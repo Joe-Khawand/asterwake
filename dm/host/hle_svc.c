@@ -1,6 +1,7 @@
 // Horizon kernel system calls (triggered by the SDK runtime once the SDK is loaded). Only what the P1 boot chain needs is implemented: memory layout + heap + query + debug output + timing.
 // Register convention: inputs w1.. / outputs w0=Result, x1=value (GetInfo / SetHeapSize), consistent with the public Horizon ABI.
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <sys/mman.h>
 #include "plat/plat_guestmap.h"
 #include "mem_pretend.h"
@@ -122,8 +123,7 @@ static void alias_fault_explain(void *addr) {
 #ifndef STACK_REGION
 #define STACK_REGION (PLAT_ANDROID ? (size_t)2 << 30 : 0)
 #endif
-static void mem_init_once(void) {
-    size_t pg = (size_t)getpagesize();
+static void place_regions(size_t pg) {
     if (RESERVE < 0x10000000 || DM_GAME_MEM_ALIAS > RESERVE - 0x10000000 ||
         DM_GAME_MEM_STACK > RESERVE - 0x10000000 - DM_GAME_MEM_ALIAS ||
         ((RESERVE | DM_GAME_MEM_ALIAS | DM_GAME_MEM_STACK) & (pg - 1)))
@@ -151,6 +151,20 @@ static void mem_init_once(void) {
     g_stack = g_alias + g_alias_cap; g_stack_cap = DM_GAME_MEM_STACK;
     g_heap  = g_stack + g_stack_cap; g_heap_cap  = g_reserve - (size_t)(g_heap - g_as);
     if (stacks) { g_stack = g_heap + g_heap_cap; g_stack_cap = stacks; g_reserve += stacks; }
+}
+static pthread_mutex_t g_map_lock = PTHREAD_MUTEX_INITIALIZER;
+static void map_add(uint64_t b, uint64_t n, uint64_t src, uint32_t st);
+// A 32-bit game: the regions are parts of its 4 GB window (arm32.h). What lies below them there, the modules and the host's own pages, is outside the block as in a 64-bit game
+static void place_regions32(void) {
+    g_as = g_guest32_base + ARM32_STACK_START; g_reserve = (size_t)ARM32_HEAP_START + ARM32_HEAP_SIZE - ARM32_STACK_START;
+    g_stack = g_as; g_stack_cap = ARM32_STACK_SIZE;
+    g_alias = g_guest32_base + ARM32_ALIAS_START; g_alias_cap = ARM32_ALIAS_SIZE;
+    g_heap = g_guest32_base + ARM32_HEAP_START; g_heap_cap = ARM32_HEAP_SIZE;
+    pthread_mutex_lock(&g_map_lock); map_add((uint64_t)(uintptr_t)g_stack, ARM32_MAIN_STACK, 0, 0x0B); pthread_mutex_unlock(&g_map_lock);   // the main thread's stack
+}
+static void mem_init_once(void) {
+    size_t pg = (size_t)getpagesize();
+    if (g_is_arm32) place_regions32(); else place_regions(pg);
     if (!(g_alias_bits = calloc((g_alias_cap >> 18) + 1, sizeof *g_alias_bits))) die("alias region page bitmap calloc");
     if (!(g_alias_exposed = calloc(g_alias_cap / pg / 64 + 1, sizeof *g_alias_exposed))) die("alias exposure bitmap calloc");
 #if PLAT_ANDROID || defined(DM_TEST_ALIAS_HISTORY)
@@ -249,7 +263,6 @@ static uint8_t g_seen[256];
 #define MAX_MAP 4096
 static struct { uint64_t base, size, src; uint32_t state; } g_map[MAX_MAP];
 static int g_nmap;
-static pthread_mutex_t g_map_lock = PTHREAD_MUTEX_INITIALIZER;
 // A hole-free read / write of guest heap bytes for the cheat VM (hle_cheats.c): under g_map_lock no concurrent SetHeapSize
 // can mprotect the span away between the bounds check and the copy (both hold this same lock), so a live heap address cannot
 // turn into a fault while the cheat VM touches it. Both return 0 when every byte was inside the currently opened (readable

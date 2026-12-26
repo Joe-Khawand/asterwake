@@ -1547,6 +1547,7 @@
     <string name="prepare_generated_split_missing">Việc chuẩn bị phiên bản này chưa hoàn tất. Hãy chuẩn bị lại trò chơi.</string>
     <string name="prepare_imported_changed">Tệp trò chơi đã thay đổi. Hãy thêm lại.</string>
     <string name="prepare_imported_incomplete_shader_scan">Quá trình quét không xuất ra đầy đủ dữ liệu đầu vào cho shader.</string>
+    <string name="prepare_32bit">Đây là trò chơi 32-bit. Tính năng hỗ trợ còn mới và đang thử nghiệm: trò chơi có thể không khởi động, hiển thị sai hoặc dừng lại.</string>
     <string name="prepare_incomplete">Trò chơi này khởi động chưa đầy đủ. Tệp không đọc được: %1$d (shader của chúng vẫn có thể được tạo trong khi bạn chơi). Shader không dịch được: %2$d (sẽ thiếu cho đến khi ứng dụng được cập nhật). Một số phần hình ảnh có thể bị thiếu.</string>
     <string name="prepare_incomplete_later">Bản cập nhật ứng dụng tiếp theo sẽ tự đọc lại các tệp còn thiếu và giữ nguyên phần còn lại.</string>
     <string name="prepare_gpu">Đang chuẩn bị GPU</string>

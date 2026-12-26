@@ -450,7 +450,7 @@ public final class GameListJvmTest {
         DumpLayout.Found f = DumpLayout.find(dump, false, 1);
         check(f.error == null && f.titleId.equals(p1) && f.version == 65536 && f.buildIds.keySet().equals(new java.util.HashSet<>(List.of("main", "sdk")))
                 && f.buildIds.get("main").startsWith(id(17)) && f.profile.generated && f.profile.buildKey.equals(Profile.dumpKey(dump, p1)), "program 1 on the generic host: " + f.error);
-        check(DumpLayout.find(dump).titleId.equals(app) && Profile.dumpKey(dump, app) == null, "program 0 found as before, not registered by program 1");
+        check(Profile.dumpKey(dump, app) == null && DumpLayout.find(dump).titleId.equals(app), "program 0 found as before, not registered by program 1");
         Pack pack = pack(new File(run, "edition-pack"), p1, "65536", "main=" + id(17), "sdk=" + id(3));
         Files.write(new File(pack.dir, "pack.tsv").toPath(), ("source_build\tmain=" + id(17) + "\nsource_build\tsdk=" + id(3) + "\nprogram\t1\napplication\t" + app + "\n")
                 .getBytes(StandardCharsets.US_ASCII), java.nio.file.StandardOpenOption.APPEND);
@@ -489,7 +489,7 @@ public final class GameListJvmTest {
         check(DumpLayout.find(mixed).version == 0 && Profile.curated(FIX2) != null, "a prepared game goes on with its version when the file gets a newer one");
         File marker = new File(Profile.registry, FIX2 + ".no-profile"), broken = new File(run, "broken");
         version(new File(broken, "updates/917504"), FIX2, 12, true);
-        byte[] arm32 = meta.clone(); arm32[0xc] = 0; write(new File(broken, "updates/917504/exefs/main.npdm"), arm32);
+        write(new File(broken, "updates/917504/exefs/main.npdm"), meta); write(new File(broken, "updates/917504/exefs/rtld"), new byte[4]);   // a module cut short
         check(DumpLayout.find(broken, true).error != null && !marker.exists() && Profile.curated(FIX2) != null, "a version that can't be prepared leaves the prepared one its host");
         check(!Profile.anywayHolds(FIX2), "an older job's Try anyway is no answer to the question about the prepared one");
         f = DumpLayout.find(newer, true);
@@ -544,8 +544,7 @@ public final class GameListJvmTest {
         File dump = new File(run, "unlisted"), base = new File(dump, "base"), upd = new File(dump, "updates/65536");
         version(base, tid, 16, true);
         byte[] meta = npdm(tid);
-        check(DumpLayout.find(dump).error.contains("32-bit") && Profile.of(tid) == null, "invalid architecture cannot register");
-        meta[0xc] = 1;
+        meta[0xc] = 0;   // a 32-bit program registers like any other
         System.arraycopy("Fixture".getBytes(StandardCharsets.US_ASCII), 0, meta, 0x20, 7);
         write(new File(base, "exefs/main.npdm"), meta);
         write(new File(base, "exefs/rtld"), nso(19, 512));
@@ -590,6 +589,10 @@ public final class GameListJvmTest {
         File lib = new File(pack.dir, "shaders/v-c0ffee000001/dmsh_vk.lib"), lost = new File(lib.getParentFile(), "failed.tsv");
         write(lib, library(tid, 2));
         check(Pack.libraryProblem(pack.dir, tid) != null && Pack.incomplete(pack.dir, tid) == null, "a library that lacks a shader of the scan with no word about it is refused");
+        File tables = new File(pack.dir, "main.fixups.tsv"); byte[] had = tables.isFile() ? Files.readAllBytes(tables.toPath()) : null;
+        write(tables, "# ARCH\t32\n# BUILD_ID\tab\n");
+        check(Pack.incomplete(pack.dir, tid).startsWith("This is a 32-bit game.") && !Pack.incomplete(pack.dir, tid).contains("Files not read"), "a 32-bit game says that it may not work");
+        if (had == null) tables.delete(); else Files.write(tables.toPath(), had);
         write(lost, "00000000000000bb\tps\ttranslation failed\tbad code\n");
         check(Pack.libraryProblem(pack.dir, tid) == null && Pack.incomplete(pack.dir, tid).contains("Files not read: 0") && Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 1"),
                 "one that says which shader did not build plays, and the player is told: " + Pack.libraryProblem(pack.dir, tid));

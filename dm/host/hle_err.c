@@ -2,6 +2,7 @@
 // (front_message, front.h) and the call waits as there; before, they were only logged, and a game that stopped after its message looked like one that hung or closed by itself.
 // With no front end, or with scripted input (DM_KEYS, DM_CTL: nobody there to close it), the call returns at once. Network errors stay in the log (hle_offline.c)
 #include "hle.h"
+#include "arm32_hooks.h"
 #include "front.h"
 
 __attribute__((weak)) int front_message(const char *title, const char *text) { (void)title; (void)text; return -1; }
@@ -77,8 +78,8 @@ ERR_MORE("_ZN2nn3err9ShowErrorENS0_9ErrorCodeERKNS0_16CallerIdentifierE", h_err_
 ERR_MORE("_ZN2nn3err15ShowErrorRecordENS_6ResultENS_4time9PosixTimeE", h_err_Record, Result, h_err_ShowError)
 ERR_MORE("_ZN2nn3err15ShowErrorRecordENS0_9ErrorCodeENS_4time9PosixTimeE", h_err_RecordCode, uint64_t, h_err_ShowCode)
 HLE_FORCE("_ZN2nn3err15ShowSystemErrorERKNS0_14SystemErrorArgE", "system error applet: the argument's code, until the player closes it", void, h_err_ShowSystem, const void *arg) {
-    static uint64_t (*code)(const void *); if (!code) code = guest_sym("_ZNK2nn3err14SystemErrorArg12GetErrorCodeEv");
-    if (code) h_err_ShowCode(code(arg)); else LOG("[RED] game asks to show a system error whose code the host cannot read");
+    static void *code; if (!code) code = guest_sym("_ZNK2nn3err14SystemErrorArg12GetErrorCodeEv");
+    if (code) h_err_ShowCode(guest_call(code, GUEST_P(arg), 0, 0, 0)); else LOG("[RED] game asks to show a system error whose code the host cannot read");
 }
 #define ERR_NOTICE(m, id, what) HLE_FORCE(m, what ": not shown, only logged", Result, id, void) { LOG("[RED] game asks to show " what ": not shown"); return RES_OK; }
 ERR_NOTICE("_ZN2nn3err8ShowEulaENS_8settings6system10RegionCodeE", h_err_Eula, "the console's licence agreement")

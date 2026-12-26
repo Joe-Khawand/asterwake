@@ -15,6 +15,7 @@
 // a pool without its mode, and a submission event returned rather than written out. Its player can take pictures the GPU route: GetDecoderImagePoolNativeImageHandle's handle goes through
 // nvnNativeImage to an RGBA texture (hle_nvn.c "Native images"), so a pool whose handle was asked for keeps each picture as RGBA in the pool's own memory, which the texture is made over
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -56,7 +57,7 @@ enum { CV_VP8, CV_VP9, CV_H264, CV_AV1 };
 #endif
 static const char *const k_cv_name[] = {"VP8", "VP9", "H.264", "AV1"};
 typedef struct {
-    uint32_t magic, id; pthread_mutex_t mu; vpx_codec_ctx_t vpx; int vpx_ok; void *event; uint64_t submits, pictures;
+    uint32_t magic, id; pthread_mutex_t mu; vpx_codec_ctx_t vpx; int vpx_ok; void *event; uint8_t event32[0x80]; uint64_t submits, pictures;
     int codec; uint16_t w, h; mavc *avc; uint8_t *csd; size_t csd_n;   // H.264: VideoToolbox and the parameter sets Initialize gave
     mav1 *av1;   // AV1: VideoToolbox, or dav1d where the chip has no AV1 decoder (hle_movie_av1.c)
     struct { cv_pool *pool; uint32_t pidx; int reg, filled; uint32_t gen, filled_gen; uint16_t w, h; int64_t ts; uint8_t eos, passed, first; } buf[CV_BUFS];   // passed: cv_pass; first: spt_first
@@ -190,7 +191,13 @@ static vpx_image_t *img_copy(const vpx_image_t *im) {   // an owned I420 copy of
 // initialisation the host replaces, so CreateSyncPointEvent jumped through its null table (pc 0). The event type (0x80 bytes in Bananza's layout) holds a SystemEvent the host
 // binds at +0 (0x30 bytes) and the awaited handle at +0x40; an armed one is signalled when its buffer is filled
 typedef struct { uint32_t magic, armed; cv_sync want; } cv_spt;
-#define SPT(e) ((cv_spt *)((uint8_t *)(e) + 0x40))
+static cv_spt *spt_of(const void *e) {
+    if (!g_is_arm32) return (cv_spt *)((uint8_t *)e + 0x40);
+    cv_spt *t = objmap_get(e); if (t) return t;   // a 32-bit event type is smaller, by how much is not known: the host keeps its part
+    if (!(t = calloc(1, sizeof *t))) die("nn::syncpt: no memory for an event");
+    objmap_put(e, t); return t;
+}
+#define SPT(e) spt_of(e)
 static void *g_spt[64];   // armed events (g_spt_mu)
 static pthread_mutex_t g_spt_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool sync_reached(const cv_sync *s);
@@ -571,7 +578,8 @@ static Result cv_dec_init(const char *route, void *t, int codec, uint16_t w, uin
         LOG("[codec] AVC session %d decoder %u route %s, supplied %d, bytes %llu, accepted %zu, size %ux%u, input %u, output %u",
             d->seq, d->id, route, csd != NULL, (unsigned long long)csd_n, d->csd_n, w, h, in, out);
     if (codec == CV_VP9 && cv_trace_width(w)) d->picture_trace = cv_trace_open(d);
-    d->event = (uint8_t *)t + CV_EVENT_OFF; hle_bind_system_event(d->event, 0); hle_signal_system_event(d->event);
+    // A 32-bit game's decoder type is smaller: the event stays with the host and the game gets a copy of its own
+    d->event = g_is_arm32 ? d->event32 : (uint8_t *)t + CV_EVENT_OFF; hle_bind_system_event(d->event, 0); hle_signal_system_event(d->event);
     if (cv_thread_on()) { if (!pthread_create(&d->th, NULL, cv_worker, d)) d->th_ok = 1; else LOG("[RED] nn::codec: the decode thread did not start: packets decode on the submitting thread"); }
     *(cv_dec **)t = d;
     LOGQ(codec, "[codec] %s decoder %u at %.1f s: %ux%u, input format %u, output format %u%s (%s on the host, %s)", k_cv_name[codec], d->id, dm_rel_s(), w, h, in, out,
@@ -598,8 +606,8 @@ static Result cv_dec_fin(void *t) {
     free(d->csd); d->magic = 0;
     // The submission-ready event goes with the decoder, as in the SDK. Kept, it stayed in the host's bound-event table, so the next decoder initialised in the same memory found its
     // event "bound" and was not given one: the game had cleared that memory, and nn::os aborted on the uninitialised event (Donkey Kong Bananza, its second movie)
-    static void (*destroy)(void *); if (!destroy && !(destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"))) die("nn::os::DestroySystemEvent missing");
-    destroy(d->event);
+    static void *destroy; if (!destroy && !(destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"))) die("nn::os::DestroySystemEvent missing");
+    guest_call(destroy, GUEST_P(d->event), 0, 0, 0);
     pthread_cond_destroy(&d->qcv); pthread_cond_destroy(&d->idle); pthread_mutex_destroy(&d->mu); free(d); *(cv_dec **)t = NULL;
     return 0;
 }
@@ -1081,12 +1089,13 @@ HLE_FORCE("_ZN2nn2gs17TryWaitNativeSyncERKNS0_16NativeSyncHandleE", "decoder syn
     return sync_reached(s);
 }
 HLE_FORCE("_ZN2nn6syncpt3sdk20CreateSyncPointEventEPNS1_18SyncPointEventTypeE", "a host-bound SystemEvent inside the event type", Result, h_spt_create, void *e) {
-    memset(e, 0, 0x58); hle_bind_system_event(e, 0); SPT(e)->magic = CV_SYNC;
+    if (!g_is_arm32) memset(e, 0, 0x58);
+    hle_bind_system_event(e, 0); SPT(e)->magic = CV_SYNC;
     return 0;
 }
 HLE_FORCE("_ZN2nn6syncpt3sdk25InitializeMultiWaitHolderEPNS_2os19MultiWaitHolderTypeEPNS1_18SyncPointEventTypeE", "links the event's SystemEvent", void, h_spt_holder, void *holder, void *e) {
-    static void (*init)(void *, void *); if (!init && !(init = guest_sym("_ZN2nn2os25InitializeMultiWaitHolderEPNS0_19MultiWaitHolderTypeEPNS0_15SystemEventTypeE"))) die("nn::os::InitializeMultiWaitHolder(SystemEventType) missing");
-    init(holder, e);
+    static void *init; if (!init && !(init = guest_sym("_ZN2nn2os25InitializeMultiWaitHolderEPNS0_19MultiWaitHolderTypeEPNS0_15SystemEventTypeE"))) die("nn::os::InitializeMultiWaitHolder(SystemEventType) missing");
+    guest_call(init, GUEST_P(holder), GUEST_P(e), 0, 0);
 }
 // A client that asks for an event on a buffer it registered and never released is told when the first picture is in it, as if it had released the buffer. Signalled at once, the
 // event woke the worker of nn::movie's player (built into the game) for an empty buffer. It gives that back only while the player is not started; if Start came first it read the
@@ -1123,11 +1132,12 @@ HLE_FORCE("_ZN2nn6syncpt3sdk20CancelSyncPointEventEPNS1_18SyncPointEventTypeE", 
 // Whether the awaited picture is in its buffer: the event's SystemEvent is signalled (manual clear, so the look leaves it signalled). Mario Kart World's base game asks it before each
 // request (main+0x19e779c, SDK 19.3.3); the SDK's own went through the same null table as CreateSyncPointEvent (pc 0)
 HLE_FORCE("_ZN2nn6syncpt3sdk21TryWaitSyncPointEventEPKNS1_18SyncPointEventTypeE", "the event's SystemEvent is signalled", bool, h_spt_trywait, const void *e) {
-    static uint32_t (*tw)(void *); if (!tw && !(tw = guest_sym("_ZN2nn2os18TryWaitSystemEventEPNS0_15SystemEventTypeE"))) die("nn::os::TryWaitSystemEvent missing");
-    return (tw((void *)e) & 0xff) != 0;
+    static void *tw; if (!tw && !(tw = guest_sym("_ZN2nn2os18TryWaitSystemEventEPNS0_15SystemEventTypeE"))) die("nn::os::TryWaitSystemEvent missing");
+    return (guest_call(tw, GUEST_P(e), 0, 0, 0) & 0xff) != 0;
 }
 HLE_FORCE("_ZN2nn6syncpt3sdk21DestroySyncPointEventEPNS1_18SyncPointEventTypeE", "destroys the event's SystemEvent", void, h_spt_destroy, void *e) {
     spt_unarm(e);
-    static void (*destroy)(void *); if (!destroy && !(destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"))) die("nn::os::DestroySystemEvent missing");
-    destroy(e); SPT(e)->magic = 0;
+    static void *destroy; if (!destroy && !(destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"))) die("nn::os::DestroySystemEvent missing");
+    guest_call(destroy, GUEST_P(e), 0, 0, 0); SPT(e)->magic = 0;
+    if (g_is_arm32) free(objmap_del(e));
 }

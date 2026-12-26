@@ -9,6 +9,7 @@
 #else
 #include "hle.h"
 #endif
+#include "arm32_hooks.h"
 #include <stdatomic.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -22,11 +23,31 @@ static void *req(const char *n){ void *p=guest_sym(n); if(!p) die("missing symbo
 static char g_arg0[] = "game";
 static char *g_argv[64] = {g_arg0}; static int g_argc = 1;
 
+// The same start for a 32-bit game: its SDK's functions run translated, on a stack in its window, and read the arguments there
+static void guest_main32(uint32_t hmain) {
+    arm32_thread_init(ARM32_STACK_START + ARM32_MAIN_STACK);
+    uint32_t argv[g_argc + 1]; for (int i = 0; i < g_argc; i++) argv[i] = arm32_dup_str(g_argv[i]);
+    argv[g_argc] = 0;
+    uint32_t args = arm32_alloc_aux(sizeof argv, 8); memcpy(arm32_ptr(args), argv, sizeof argv);
+    #define RUN32(name, a) do { LOG(">>> %s (32-bit)", name); arm32_call(arm32_addr(req(name)), a, 0, 0, 0); } while (0)
+    RUN32("_init_libc0", 0); RUN32("nnosInitialize", hmain); RUN32("_init_libc1", 0); RUN32("nninitInitializeSdkModule", 0);
+    RUN32("_ZN2nn2os11SetHostArgcEi", (uint32_t)g_argc); RUN32("_ZN2nn2os11SetHostArgvEPPc", args);
+    RUN32("nninitStartup", 0); RUN32("_init_libc2", 0);
+    run_module_inits();
+    RUN32("nnMain", 0);
+    LOG("nnMain returned");
+}
 static void guest_main(void) {
     guest_thread_init();
     guest_gate_stack(0);   // the guest code runs on this thread's own stack: its SVCs get a stack of their own
     { void dm_oodle_serve_maybe(int); dm_oodle_serve_maybe(0); }   // DM_OODLE_SERVE tool mode: the game's own Oodle decoder over stdin / stdout (hle_oodle.c, exits when the input ends)
     uint32_t hmain = svc_thread_main_init();   // Main thread handle: x0 of nnosInitialize (stored in an sdk global, used by ThreadManagerImplByHorizon); x1 = pointer to the argument area
+    if (g_is_arm32) {
+        guest_main32(hmain);
+        { void crash_main_returned(void); crash_main_returned(); }
+        { void dm_exit_answered(void); dm_exit_answered(); }
+        return;
+    }
     // Copy Start step by step: _init_libc1 = __nnmusl_init_locks (initializes the stdio etc. locks as recursive locks; skipping it self-deadlocks on nested locking in putc) + __init_ssp.
     // The three callbacks passed in by rtld: A only sets an rtld flag (skipped), B = each module's DT_INIT (before nnMain), C = destructors (not done)
     ((fn0)req("_init_libc0"))();

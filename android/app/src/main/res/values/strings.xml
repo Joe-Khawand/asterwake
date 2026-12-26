@@ -1638,6 +1638,7 @@
     <string name="prepare_generated_split_missing">Preparing this version is not complete. Prepare the game again.</string>
     <string name="prepare_imported_changed">The game\'s file has changed. Add it again.</string>
     <string name="prepare_imported_incomplete_shader_scan">The scan did not publish complete shader inputs.</string>
+    <string name="prepare_32bit">This is a 32-bit game. Support for these is new and experimental: it may not start, look wrong or stop.</string>
     <string name="prepare_incomplete">This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.</string>
     <string name="prepare_incomplete_later">The next app update reads the missing files again by itself and keeps the rest.</string>
     <string name="prepare_gpu">Preparing GPU</string>

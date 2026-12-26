@@ -10,6 +10,7 @@
 // A game that sets isUseUtf8 = 1 after MakePreset reads the result back as a C string; UTF-16 output is supported as well per the original convention.
 // No window and DM_KBD unset: return as cancel (no popup, no hang). DM_KBD="text": no popup, return that text directly as OK (windowless testing / lockstep comparison).
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <stddef.h>
 #include <unistd.h>
 #include "front.h"
@@ -112,7 +113,7 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_SUB), SUB_N, sub, sizeof sub);
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_GUIDE), GUIDE_N, guide, sizeof guide);
     int32_t maxlen, minlen, ilen, ioff; memcpy(&maxlen, arg + ARG_MAXLEN, 4); memcpy(&minlen, arg + ARG_MINLEN, 4); memcpy(&ilen, arg + ARG_INIT_LEN, 4); memcpy(&ioff, arg + ARG_INIT_OFF, 4);
-    int sdk = dm_sdk_major();
+    int sdk = g_is_arm32 ? 3 : dm_sdk_major();   // a 32-bit game's argument is a copy that keeps its text buffer in SDK 3's place (custom_show_keyboard)
     size_t work_off = sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : sdk == 1 ? ARG_WORKBUF_SDK1 : ARG_WORKBUF;
     const uint8_t *work = ilen > 0 ? swkbd_work(arg, sdk, work_off, ioff, (size_t)(ilen < 500 ? ilen : 500) * 2) : NULL;
     if (work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)(ilen < 500 ? ilen : 500), init, sizeof init);
@@ -301,11 +302,13 @@ HLE_FORCE("_ZNK2nn5swkbd14InlineKeyboard13GetWindowSizeEPiS2_", "inline keyboard
 // ponytail: only characters on a US keyboard arrive (others are left out), and the box can't delete what the game already holds
 enum { MKB_STATE = 0x10, MKB_ON_INIT = 0x20, MKB_ON_CONFIRM = 0x30, MKB_ON_CANCEL = 0x38, MKB_USERS = 0x28, MKB_MUTEX = 0x1f0, MKB_SIZE = 0x280 };   // MKB_USERS: from a callback to its user pointer
 static char g_mkb_text[1024]; static size_t g_mkb_at; static bool g_mkb_down;   // what is being typed, the next character, and whether a key is held
-static int32_t *mkb_state(void **kb) { return kb && *kb ? (int32_t *)((uint8_t *)*kb + MKB_STATE) : NULL; }
+static int32_t *mkb_state(void **kb) { return !g_is_arm32 && kb && *kb ? (int32_t *)((uint8_t *)*kb + MKB_STATE) : NULL; }
 HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm", "modeless keyboard: no applet started; ready on the next Calc", unsigned, h_mkb_Init, void **kb, void *work, size_t n) {
+    // ponytail: where a 32-bit SDK keeps the callbacks is not known, and the object is 4 bytes. It stays empty, so the other calls do nothing; read the offsets from a 32-bit SDK 20 when a game has one
+    if (g_is_arm32) { *(uint32_t *)kb = 0; LOG("[RED] swkbd: modeless keyboard of a 32-bit game: not supported yet"); return 0; }
     if (!work || n < MKB_SIZE || *kb == work) return 0;
     memset(work, 0, MKB_SIZE);
-    void (*mutex)(void *, int, int) = guest_sym("_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"); if (mutex) mutex((uint8_t *)work + MKB_MUTEX, 1, 0);   // the setters lock it
+    void *mutex = guest_sym("_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"); if (mutex) guest_call(mutex, GUEST_P((uint8_t *)work + MKB_MUTEX), 1, 0, 0);   // the setters lock it
     *kb = work; LOGQ(hle, "swkbd: modeless keyboard Initialize (the host starts no applet; Appear asks for the text the way ShowKeyboard does)");
     return 1;
 }
@@ -342,5 +345,5 @@ HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard4CalcEv", "modeless keyboard per-frame 
     if (fn) fn(&user);   // guest code on the guest thread that called Calc; the argument holds only the user pointer
     return kb && *kb ? *st : 0;
 }
-HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard8FinalizeEv", "modeless keyboard: no applet to close", void, h_mkb_Fin, void **kb) { dm_kbd_press(-1); *kb = NULL; }
-HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboardD1Ev", "modeless keyboard: no applet to close", void, h_mkb_D1, void **kb) { dm_kbd_press(-1); *kb = NULL; }
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard8FinalizeEv", "modeless keyboard: no applet to close", void, h_mkb_Fin, void **kb) { if (g_is_arm32) return; dm_kbd_press(-1); *kb = NULL; }
+HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboardD1Ev", "modeless keyboard: no applet to close", void, h_mkb_D1, void **kb) { if (g_is_arm32) return; dm_kbd_press(-1); *kb = NULL; }

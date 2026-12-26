@@ -34,3 +34,4 @@ STUTTER-TEST*.md
 linux/build/
 linux/sysroot/
 dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate-linux
+dm/tools/libnxarm32.dylib

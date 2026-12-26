@@ -2,6 +2,7 @@
 // (The former 136 HLE entries for nn::os/mem/lmem/C++ ABI have been deleted: the SDK brings its own nn::os, and at load time not one of these entries was resolved and used.)
 #include <pthread.h>
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <stdatomic.h>
 
 // ---------- Side table ----------
@@ -175,7 +176,7 @@ HLE_FORCE("getenv", "the game profile's game_env answers its names; the SDK's ow
     size_t n = name ? strlen(name) : 0;
     for (const char *const *p = game_env(); n && *p; p++) if (!strncmp(*p, name, n) && (*p)[n] == '=') return (char *)*p + n + 1;
     if (!orig && !(orig = guest_sym("getenv"))) return NULL;
-    return orig(name);
+    return g_is_arm32 ? arm32_ptr((uint32_t)guest_call((void *)orig, GUEST_P(name), 0, 0, 0)) : orig(name);
 }
 
 // ---------- nn::mem::StandardAllocator::Allocate(size): large blocks aligned to 64 KB, as a memory pool's GPU address is on the Switch ----------

@@ -1525,6 +1525,7 @@
     <string name="prepare_gpu_failed">Die optionale GPU-Vorbereitung wurde nicht abgeschlossen. Du kannst jetzt spielen oder die Vorbereitung erneut versuchen.</string>
     <string name="prepare_imported_changed">Die Datei des Spiels hat sich geändert. Füge sie noch einmal hinzu.</string>
     <string name="prepare_imported_incomplete_shader_scan">Der Scan hat die Shader-Eingabedaten nicht vollständig bereitgestellt.</string>
+    <string name="prepare_32bit">Dies ist ein 32-Bit-Spiel. Die Unterstützung dafür ist neu und experimentell: Es startet vielleicht nicht, sieht falsch aus oder bricht ab.</string>
     <string name="prepare_incomplete">Dieses Spiel startet unvollständig. Nicht gelesene Dateien: %1$d (ihre Shader können noch beim Spielen erstellt werden). Nicht übersetzte Shader: %2$d (sie fehlen bis zu einem App-Update). Teile des Bildes können fehlen.</string>
     <string name="prepare_incomplete_later">Das nächste App-Update liest die fehlenden Dateien von selbst erneut und behält den Rest.</string>
     <string name="compute_cache_report">Während der Frame-Verarbeitung erstellte Compute-Pipelines · %1$s Cachetreffer · %2$s Cache-Fehlzugriffe · %3$s unbekannt · %4$s Bildvarianten · %5$s ms Erstellungszeit · %6$s fehlgeschlagen</string>

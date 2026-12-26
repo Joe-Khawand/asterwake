@@ -1563,6 +1563,7 @@
     <string name="prepare_generated_split_missing">A preparação desta versão não está completa. Prepare o jogo novamente.</string>
     <string name="prepare_imported_changed">O arquivo do jogo mudou. Adicione-o de novo.</string>
     <string name="prepare_imported_incomplete_shader_scan">A busca não disponibilizou todos os dados de entrada dos shaders.</string>
+    <string name="prepare_32bit">Este é um jogo de 32 bits. O suporte a eles é novo e experimental: ele pode não iniciar, aparecer com erros ou fechar.</string>
     <string name="prepare_incomplete">Este jogo inicia incompleto. Arquivos não lidos: %1$d (os shaders deles ainda podem ser criados enquanto você joga). Shaders não traduzidos: %2$d (vão faltar até uma atualização do app). Partes da imagem podem faltar.</string>
     <string name="prepare_incomplete_later">A próxima atualização do app lê de novo os arquivos que faltam por conta própria e mantém o resto.</string>
     <string name="prepare_gpu">Preparando a GPU</string>

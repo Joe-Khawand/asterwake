@@ -1516,6 +1516,7 @@
     <string name="prepare_generated_split_missing">此版本的準備尚未完成。請重新準備遊戲。</string>
     <string name="prepare_imported_changed">遊戲檔案已變更。請重新加入。</string>
     <string name="prepare_imported_incomplete_shader_scan">掃描未發佈完整的著色器輸入資料。</string>
+    <string name="prepare_32bit">這是一款 32 位元遊戲。對此類遊戲的支援是新增的實驗性功能：遊戲可能無法啟動、顯示異常或停止執行。</string>
     <string name="prepare_incomplete">此遊戲將以不完整的狀態啟動。未能讀取的檔案：%1$d（其著色器仍可能在遊戲過程中產生）。未能轉換的著色器：%2$d（在應用程式更新之前會一直缺少）。畫面可能會缺少部分內容。</string>
     <string name="prepare_incomplete_later">下次應用程式更新會自動重新讀取缺少的檔案，並保留其餘內容。</string>
     <string name="prepare_gpu">正在準備 GPU</string>

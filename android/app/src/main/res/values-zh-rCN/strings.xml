@@ -1517,6 +1517,7 @@
     <string name="prepare_gpu_failed">可选的 GPU 准备步骤未完成。你可以现在开始游戏，也可以重试此步骤。</string>
     <string name="prepare_imported_changed">游戏文件已更改。请重新添加。</string>
     <string name="prepare_imported_incomplete_shader_scan">扫描未发布完整的着色器输入数据。</string>
+    <string name="prepare_32bit">这是一款 32 位游戏。对此类游戏的支持是新增的实验性功能：游戏可能无法启动、显示异常或停止运行。</string>
     <string name="prepare_incomplete">此游戏将以不完整的状态启动。未能读取的文件：%1$d（其着色器仍可能在游戏过程中生成）。未能转换的着色器：%2$d（在应用更新之前会一直缺失）。画面可能会缺少部分内容。</string>
     <string name="prepare_incomplete_later">下次应用更新会自动重新读取缺少的文件，并保留其余内容。</string>
     <string name="compute_cache_report">渲染帧时创建的计算管线 · 缓存命中 %1$s 次 · 未命中 %2$s 次 · 结果未知 %3$s 次 · 图像变体 %4$s 个 · 创建耗时 %5$s 毫秒 · 创建失败 %6$s 次</string>

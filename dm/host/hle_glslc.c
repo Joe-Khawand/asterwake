@@ -5,6 +5,7 @@
 // The compile object's first word points at its last results {GLSLCcompilationStatus *, GLSLCoutput *}; the status has "success" at +0xc and "allocation error" at +0xd, which is what the
 // game itself reads after the call (main+0x9c8a04)
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -119,9 +120,13 @@ int dm_glslc_gpu_code(int *major, int *minor) {
     static int v[2] = {-1, -1};
     if (v[0] < 0) {
         typedef struct { uint32_t w[16]; } glslc_version_t;
-        glslc_version_t (*get)(void) = (glslc_version_t (*)(void))guest_sym("glslcGetVersion");
+        void *get = guest_sym("glslcGetVersion");
         v[0] = v[1] = 0;
-        if (get) { glslc_version_t r = get(); v[0] = (int)r.w[2]; v[1] = (int)r.w[3]; LOGQ(hle, "glslc: GLSLC API %u.%u, GPU code version %d.%d", r.w[0], r.w[1], v[0], v[1]); }
+        if (get) {
+            glslc_version_t r;
+            if (g_is_arm32) { uint32_t to = arm32_alloc_aux(sizeof r, 8); guest_call(get, GUEST_P(arm32_ptr(to)), 0, 0, 0); memcpy(&r, arm32_ptr(to), sizeof r); }   // its place comes as the first argument there
+            else r = ((glslc_version_t (*)(void))get)();
+            v[0] = (int)r.w[2]; v[1] = (int)r.w[3]; LOGQ(hle, "glslc: GLSLC API %u.%u, GPU code version %d.%d", r.w[0], r.w[1], v[0], v[1]); }
     }
     *major = v[0]; *minor = v[1];
     return v[0] > 0;

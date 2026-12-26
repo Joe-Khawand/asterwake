@@ -5,6 +5,7 @@
 // Paths look like "rom:/data/x". FileHandle / DirectoryHandle are 8 bytes passed by value, here they store the host fd (FH_OUT) / DIR*.
 // Struct layout follows the public Horizon ABI: DirectoryEntry = {char name[0x301], pad[3], s8 type, pad[3], s64 size} (0x310 bytes).
 #include "hle.h"
+#include "arm32_hooks.h"
 #include "front.h"
 #include <dirent.h>
 #include <errno.h>
@@ -699,8 +700,11 @@ static int sdk_mounted(const char *path) {
     if (!c || c == path || (size_t)(c - path) >= sizeof name) return 0;
     memcpy(name, path, (size_t)(c - path)); name[c - path] = 0;
     if (host_mounted(name)) return 0;
-    int (*is_mounted)(const char *) = guest_sym("_ZN2nn2fs9IsMountedEPKc");
-    return is_mounted && (is_mounted(name) & 1);
+    void *is_mounted = guest_sym("_ZN2nn2fs9IsMountedEPKc");
+    int there = is_mounted && (guest_call(is_mounted, GUEST_P(guest_text(name)), 0, 0, 0) & 1);
+    if (!there || !g_is_arm32) return there;
+    // ponytail: a 32-bit game's own mounts (a RAM disk) are not reached; each SDK_PATH call would need its arguments put back into 32-bit form
+    LOG("[RED] fs %s: mounted by the 32-bit SDK itself, which the host does not serve", name); return 0;
 }
 
 // ---------- Mount ----------
@@ -847,7 +851,7 @@ static int host_mounted(const char *name) {
 // IsMounted: the original SDK checks its own mount table, which the host's mounts never enter. Engage (IL2CPP) uses it to check whether "rom:" is mounted before opening a file; a "no" fails with an invalid-parameter error (0x57) and global-metadata.dat cannot be opened
 HLE_FORCE("_ZN2nn2fs9IsMountedEPKc", "fsp-srv; looks up the host mount table", int, h_fs_IsMounted, const char *name) {
     if (host_mounted(name)) return 1;
-    int (*sdk)(const char *) = guest_sym("_ZN2nn2fs9IsMountedEPKc"); return name && sdk && (sdk(name) & 1);   // a RAM disk is in the SDK's table
+    void *sdk = guest_sym("_ZN2nn2fs9IsMountedEPKc"); return name && sdk && (guest_call(sdk, GUEST_P(name), 0, 0, 0) & 1);   // a RAM disk is in the SDK's table
 }   // bool in w0: 1 / 0
 // IsPathMounted / GetPathLengthMax: the SDK's C library (nnmusl) checks every path with them before it calls nn::fs (sdk+0x8ef50, under open / stat / opendir), and the original SDK answers from
 // its own empty mount table. Ace Attorney Investigations Collection (Unity 2022 IL2CPP): File.Exists → SystemNative_Stat → stat → open failed with no nn::fs call at all, so Addressables
@@ -1320,11 +1324,11 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; host mounts: an add-on content or c
         pthread_mutex_unlock(&g_lock);
         return;
     }
-    int (*sdk_is_mounted)(const char *) = guest_sym("_ZN2nn2fs9IsMountedEPKc");
-    void (*sdk_unmount)(const char *) = guest_sym("_ZN2nn2fs7UnmountEPKc");
-    if (!sdk_is_mounted || !sdk_unmount || !sdk_is_mounted(name)) return;
+    void *sdk_is_mounted = guest_sym("_ZN2nn2fs9IsMountedEPKc");
+    void *sdk_unmount = guest_sym("_ZN2nn2fs7UnmountEPKc");
+    if (!sdk_is_mounted || !sdk_unmount || !(guest_call(sdk_is_mounted, GUEST_P(name), 0, 0, 0) & 0xffffffff)) return;
     LOGQ(fs, "fs unmount %s: in the SDK's own mount table, released there", name);
-    sdk_unmount(name);
+    guest_call(sdk_unmount, GUEST_P(name), 0, 0, 0);
 }
 
 // ---------- Files ----------
