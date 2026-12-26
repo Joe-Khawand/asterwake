@@ -628,17 +628,22 @@ final class Profile {
      * The games with a profile that start on the generic host all the same, as a game without one: a title belongs here once a device run has shown it as good without its profile. Its host and
      * its profile stay in the APK, and a player whose pack was made with them keeps it (owned)
      */
-    static final List<String> GENERAL = List.of();
+    static final List<String> GENERAL = List.of(
+            "0400486024DEC000",    // Ocarina of Time
+            "0400C3F00006E000");   // Mario Kart World
 
     /** Whether this device has a pack of the game that its own host made: that one stays with its host, or it could not be played until all of it is prepared again (NxApp) */
     static volatile java.util.function.Predicate<String> owned = id -> false;
 
     /** From now on this game runs on the generic host here, unless it is owned. The choice is kept in a file (curated), so it holds after an app update too. → whether it does */
-    static boolean general(String id) {
+    static boolean general(String id) { return general(id, false); }
+
+    /** asked: the player was told that the pack its own host made can't be played from then on (DumpLayout.find, anyBuild) */
+    static boolean general(String id, boolean asked) {
         if (!canGenerate(id)) return false;
         File f = new File(registry, id + ".no-profile");
         if (f.isFile()) return true;
-        if (owned.test(id)) return false;
+        if (!asked && owned.test(id)) return false;
         try {
             Files.createDirectories(registry.toPath());
             Files.write(f.toPath(), new byte[0]);
