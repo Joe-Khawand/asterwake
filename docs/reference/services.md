@@ -1696,9 +1696,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** a Switch 2 game ends at its start after `[RED] sf: the game connects to service hid itself` (nxnative: Donkey Kong Bananza 1.0, SDK 19.3.2).
 - **Cause:** the mouse calls are linked into `main` instead of the SDK, so the host's take-overs never see them. The client opens an applet resource, maps its shared page and lends the service a ring for its samples. The host's answer held no handle, and `MapSharedMemory` and `CreateTransferMemory` were answered with nothing done.
-- **Fix:** `hle_sf.c` (`hid_answer`) gives the resource, the page's handle and an empty ring; `hle_svc.c` maps shared memory that reads as zeros and hands out a handle for lent memory. Command numbers from nxnative's `hle_hid_sv.c` (MIT).
-- **Check:** `t_sf`, `t_svc_memory`.
-- **Open:** a mouse gives such a game no samples. Not run with a game.
+- **Fix:** none yet. A first one (the resource, the page and the ring served by `hle_sf.c` and `hle_svc.c`) was taken out: mapping the page could clear memory in use, and a closed handle's number could name another object. It needs real shared memory and transfer memory objects.
 
 ### Run-time symbol lookups, a shown keyboard, touch history and the version field
 
