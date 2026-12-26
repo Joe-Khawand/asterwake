@@ -552,6 +552,26 @@ final class Ondevice {
         return true;
     }
 
+    /**
+     * Whether a game's shaders are renewed without a question: the app made the pack, plays it on an older version's shaders, and the player has not put the update off ("Not now"). What the older
+     * library lacks is made in play otherwise, with pauses, and the pass that has the driver build everything belongs to this update: it never ran while the update waited for a tap. Not while the
+     * quick check may still find the older library good (sampledKeep). Reads files: off the main thread
+     */
+    static boolean shadersRenew(Context c, File dump, File packDir, String titleId) {
+        return Pack.libraryOf(packDir) == null && !Prefs.shaderUpdateDismissed(c, titleId, BuildConfig.NX_DMSH_VK_CHAIN)
+                && Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(c, titleId)) == null
+                && ownPack(dump, packDir, titleId);
+    }
+
+    /** Starts that update, or puts it in the line: once per dump and app process, not beside a running game. One the player paused stays paused (picked). → true when it runs, waits or is about to */
+    static boolean autoShaderUpdate(MainActivity a, File dump, File packDir) {
+        if (panel == null || panel.a != a) return false;
+        if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;
+        if (gameRunning(a) || !autoTried.add("shaders:" + dump.getPath())) return false;
+        panel.picked(dump, true, packDir, false, true);
+        return true;
+    }
+
     private static final java.util.Set<String> repairs = java.util.concurrent.ConcurrentHashMap.newKeySet();   // files whose lost pack is made again: the next automatic look may start a whole Prepare
 
     /**
@@ -1363,6 +1383,7 @@ final class Ondevice {
             try {
                 j.codeOnly(true);
                 j.save();
+                Prefs.dismissShaderUpdate(a, j.titleId(), BuildConfig.NX_DMSH_VK_CHAIN);   // the player's choice: not started again by itself (shadersRenew)
             } catch (IOException | RuntimeException e) {
                 a.error(Tx.s(R.string.err_could_not_save_job, e.getMessage()));
                 return;
