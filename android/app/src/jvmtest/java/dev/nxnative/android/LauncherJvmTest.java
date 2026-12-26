@@ -461,6 +461,29 @@ public final class LauncherJvmTest {
         write(SaveStore.setFile(s2), s2.getAbsolutePath() + "\t" + am.getAbsolutePath() + "\n" + d2.getAbsolutePath() + "\t" + ad.getAbsolutePath() + "\n");
         write(SaveStore.marker(s2, 1), "");
         check(SaveStore.recover(s2) && SaveStore.scan(s2).diff(wm) == null && SaveStore.scan(d2).diff(wd) == null && !SaveStore.pending(s2), "set phase with an empty .pend1: both parts restored");
+        // the same, its set file cut off in the middle (1.3.4 wrote it in place): nothing had been changed yet, so nothing is, not one part without the other
+        File s4 = save(new File(t, "cut"), "old"), d4 = SaveStore.device(s4), am4 = new File(s4.getPath() + SaveStore.RESTORE_SUFFIX), ad4 = new File(d4.getPath() + SaveStore.RESTORE_SUFFIX);
+        for (String cut : new String[] {"", "\t" + ad4.getAbsolutePath().substring(0, 5)}) {
+            write(new File(d4, "dev.bin"), "dev old"); write(new File(am4, "slot0.bin"), "main new"); write(new File(ad4, "dev.bin"), "dev new");
+            SaveStore.Manifest before = SaveStore.scanParts(SaveStore.parts(s4));
+            write(SaveStore.setFile(s4), s4.getAbsolutePath() + "\t" + am4.getAbsolutePath() + "\n" + d4.getAbsolutePath() + cut);
+            SaveStore.recover(s4);
+            check(SaveStore.scanParts(SaveStore.parts(s4)).diff(before) == null && !SaveStore.pending(s4), "half a set file restores no half of a save");
+        }
+        // another user's stopped restore is finished before the game starts, not over what that user plays afterwards
+        File s5 = save(new File(t, "users"), "first"), u5 = new File(s5.getPath() + "_user_00000000000000000000000000000002"), a5 = new File(u5.getPath() + SaveStore.RESTORE_SUFFIX);
+        write(new File(u5, "slot0.bin"), "older"); write(new File(a5, "slot0.bin"), "restored");
+        SaveStore.Manifest first = SaveStore.scan(s5), wu = SaveStore.scan(a5);
+        write(SaveStore.setFile(u5), u5.getAbsolutePath() + "\t" + a5.getAbsolutePath() + "\n");
+        check(SaveStore.recoverAll(s5) && SaveStore.scan(u5).diff(wu) == null && SaveStore.scan(s5).diff(first) == null, "the second user's restore is finished at the game's start");
+        write(new File(u5, "slot0.bin"), "played on");
+        check(!SaveStore.recover(u5) && new String(Files.readAllBytes(new File(u5, "slot0.bin").toPath()), StandardCharsets.UTF_8).equals("played on"), "and never again");
+        // a copy into an empty save is there whole or not at all
+        File s6 = new File(t, "whole/save"), link = new File(t, "whole/from/z");
+        write(new File(t, "whole/from/a.bin"), "a"); s6.mkdirs(); Files.createSymbolicLink(link.toPath(), s6.toPath());
+        try { SaveStore.copyWhole(new File(t, "whole/from"), s6); check(false, "a copy that fails says so"); } catch (IOException e) { check(s6.list().length == 0, "nothing half in the save"); }
+        check(link.delete(), "link"); SaveStore.copyWhole(new File(t, "whole/from"), s6);
+        check(new File(s6, "a.bin").isFile(), "the whole copy");
         // a backup without a device save into a save that has one: refused
         File s3 = save(new File(t, "mix"), "cur"), bk = new File(t, "mix/bk");
         SaveStore.Backup noDev = SaveStore.backup(s3, bk, "20261101-000000");

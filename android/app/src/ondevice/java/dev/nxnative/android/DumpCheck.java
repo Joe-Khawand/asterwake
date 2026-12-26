@@ -81,6 +81,10 @@ final class DumpCheck {
         r.build = f.build;
         for (Map.Entry<String, String> e : f.buildIds.entrySet()) r.buildIds.put(e.getKey(), e.getValue());
         r.dlc = f.dlc;
+        String no = space(r, needFree || f.turn);   // (an older job's folder says nothing about the room for this one)
+        if (no != null || !f.turn) return no;
+        // Off its own host only now that this version can be prepared: a full or read-only storage leaves the prepared one playable. Its folder has the build in its name from here on
+        if (!Profile.general(f.titleId, anyBuild)) return "This version could not be noted as the one to prepare: the device's storage is full. Free some space and try again.";
         return space(r, needFree);
     }
 

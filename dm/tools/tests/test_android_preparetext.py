@@ -77,7 +77,7 @@ class Wiring(unittest.TestCase):
 
     def test_try_anyway_relaxes_only_named_checks(self):
         src = (ONDEVICE / 'PackService.java').read_text(encoding='utf-8')
-        self.assertIn('DumpCheck.check(j.dump(), false, j.tryAnyway(), j.program())', src)   # (and the job's program: a Switch 2 Edition's program 1 on the generic host)
+        self.assertIn('DumpCheck.check(j.dump(), false, any, j.program())', src)   # (and the job's program: a Switch 2 Edition's program 1 on the generic host)
         self.assertIn('j.tryAnyway() ? null : splitMatchesProfile(j, split)', src)
         self.assertIn('PackEngine.setenv("DMSH_VK_REQUIRE_ALL", !generated && j.tryAnyway() ? "0" : "1")', src)
         self.assertIn('PrepareText.toolStopped(Job.stepText(i), code, why, log.getPath(), generated)', src)

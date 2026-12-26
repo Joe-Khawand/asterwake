@@ -493,11 +493,16 @@ public final class GameListJvmTest {
         check(DumpLayout.find(broken, true).error != null && !marker.exists() && Profile.curated(FIX2) != null, "a version that can't be prepared leaves the prepared one its host");
         check(!Profile.anywayHolds(FIX2), "an older job's Try anyway is no answer to the question about the prepared one");
         f = DumpLayout.find(newer, true);
-        check(f.error == null && !f.untested && f.version == 917504 && f.profile.generated && marker.delete(), "Prepare after the question takes the newer version without the profile: " + f.error);
+        check(f.error == null && !f.untested && f.version == 917504 && f.profile.generated && f.turn, "Prepare after the question takes the newer version without the profile: " + f.error);
+        check(!marker.exists() && Profile.curated(FIX2) != null, "and the prepared one keeps its host until the new one can be prepared (DumpCheck: room, a folder to write to)");
+        String job = "/x/" + FIX2 + "-work/ondevice/job.json", keyed = "/x/" + FIX2 + "-work/917504-" + "ab".repeat(32) + "/ondevice/job.json";
+        List<String> line = java.util.Arrays.asList(null, "/x/0100000000000000-work/ondevice/job.json", keyed, job);
+        check(Profile.ownJob(FIX2, line, x -> x.getPath().equals(job)) && !Profile.ownJob(FIX2, line, x -> x.getPath().equals(keyed)) && !Profile.ownJob(FIX2, line, x -> false),
+                "a preparation with the game's own profile that isn't finished keeps the host, one without a profile or a finished one doesn't");
         Profile.owned = id -> false;
         check(Profile.anywayHolds(FIX2), "Try anyway holds where no such pack is");
         f = DumpLayout.find(newer);
-        check(f.error == null && !f.otherBuild && f.version == 917504 && f.profile.generated && Profile.of(FIX2).generated, "a version the profile doesn't list is prepared without it: " + f.error);
+        check(f.error == null && !f.otherBuild && f.version == 917504 && f.profile.generated && !f.turn && Profile.of(FIX2).generated, "a version the profile doesn't list is prepared without it: " + f.error);
         check(DumpLayout.find(listed).profile.generated, "and the game stays there");
         check(marker.delete(), "the choice is in its file");
         f = DumpLayout.find(mixed);

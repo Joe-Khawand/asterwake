@@ -77,6 +77,13 @@ final class ThorProfile {
         for (String[] b : bundled()) installOnce(c, b[0], b[1]);
         dropRetired(c);
     }
+    private static boolean refreshFailed;   // in this process: the start goes on, the next one tries again
+    /** Before a game's start: the driver it can't start without, then the others as far as they go. One that can't be installed again (full storage) stays as it was and stops no game */
+    static synchronized void ensureForStart(Context c, String title) throws IOException {
+        ensureDriver(c, title);
+        try { ensureBundled(c); }
+        catch (IOException e) { refreshFailed = true; Log.w("nxnative", "bundled drivers not renewed: " + e); }
+    }
     /** A build an older APK bundled (it has our stamp) and this one does not goes, unless a game or the main screen has it picked */
     private static void dropRetired(Context c) {
         File[] dirs = GpuDriver.root(c).listFiles();
@@ -96,7 +103,7 @@ final class ThorProfile {
     /** A bundled build installed by an older APK (its stamp another version code): the game's start installs them again (GameActivity.readinessHold) before it opens
      *  a driver, so a start that never opened the launcher after an update does not run the old build. A few small file reads */
     static boolean staleBundled(Context c) {
-        if (!onAdreno()) return false;
+        if (!onAdreno() || refreshFailed) return false;
         String version = String.valueOf(BuildConfig.VERSION_CODE);
         for (String[] b : bundled()) if (present(c, b[0]) && !version.equals(readStamp(stamp(c, b[0])))) return true;
         return false;

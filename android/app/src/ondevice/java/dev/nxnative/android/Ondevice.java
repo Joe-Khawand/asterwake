@@ -1166,7 +1166,8 @@ final class Ondevice {
             for (File receipt : receipts) {
                 try {
                     Job done = Job.readCompleted(receipt);
-                    if (done != null && ready(done) && !addedKey(done).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(done);
+                    if (done == null && Job.completedAway(a, receipt)) continue;   // its card is out: asked again
+                    if (done != null && (ready(done) || playable(done)) && !addedKey(done).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(done);
                     java.nio.file.Files.deleteIfExists(receipt.toPath());
                 } catch (IOException e) {
                     android.util.Log.w("nxpack", "Could not read finished Prepare", e);
@@ -1339,7 +1340,7 @@ final class Ondevice {
         void tryAnyway() {
             Job j = job;
             if (j == null || alive()) return;
-            if (!Profile.anywayHolds(j.titleId())) { picked(j.dump(), true, null, false, false, false, j.program()); return; }   // asks with what it gives up (untested)
+            if (!"done".equals(j.stepState("identify")) && !Profile.anywayHolds(j.titleId())) { picked(j.dump(), true, null, false, false, false, j.program()); return; }   // asks with what it gives up (untested)
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_try_anyway_2)).setMessage(PrepareText.ANYWAY_WARNING())
                     .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> {
                         if (a.needAccess(j.dump())) return;
@@ -1439,6 +1440,9 @@ final class Ondevice {
             android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, g.name) + (!j.codeOnly() ? "" : ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())) ? Tx.s(R.string.prepare_it_builds_shaders_while_you) : Tx.s(R.string.prepare_it_plays_on_its_older_shaders)) + (miss[0] > 0 && prof != null ? " " + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort()) : ""),
                     android.widget.Toast.LENGTH_LONG).show();
         }
+
+        /** A finished job from before an app update, whose game plays on its older shaders until they are made anew (Game.ready) */
+        private static boolean playable(Job j) { return ("done".equals(j.state()) || j.gpuPhase()) && Game.ready(new Game(j.titleId(), j.name(), j.dump().getPath(), j.pack().getPath())); }
 
         /** Play needs the pack (Pack.read: pack.tsv and its modules) and its shader library of this APK's version; a code-only job (Job.codeOnly) needs no library: the game builds its shaders while it plays */
         boolean ready(Job j) {

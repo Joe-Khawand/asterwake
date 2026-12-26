@@ -602,6 +602,7 @@ final class DumpLayout {
         final Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (64 hex digits)
         int dlc;
         boolean otherBuild;   // refused only because no version is one of the profile's builds: Try anyway (find with anyBuild) can prepare it untested
+        boolean turn;         // the game gives up a pack its own host plays for this version: noted (Profile.general) only once it can be prepared (DumpCheck)
         boolean untested;     // found with anyBuild: the newest version, of a build the profile does not list
         String detail = "";   // the technical part of error (build IDs, what this app supports), for Details
     }
@@ -702,7 +703,8 @@ final class DumpLayout {
                     File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
                     f.dlc = dlc == null ? 0 : dlc.length;
                 }
-                if (turn && !Profile.general(f.titleId, anyBuild)) return "This version could not be noted as the one to prepare: the device's storage is full. Free some space and try again.";
+                f.turn = turn && !Profile.mayTurn(f.titleId, false);
+                if (turn && !f.turn && !Profile.general(f.titleId, anyBuild)) return "This version could not be noted as the one to prepare: the device's storage is full. Free some space and try again.";
                 return null;
             } catch (IOException e) { return e.getMessage(); }
         }

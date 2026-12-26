@@ -113,9 +113,33 @@ class Wiring(unittest.TestCase):
         o = (OD / 'Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('packOverride == null ? Edition.preparesFirst(a, dump) : card && Edition.isPack(dump, packOverride)', o)
         self.assertIn('f.r = DumpCheck.check(dump, f.existing == null, any, program);', o)
-        e = (MAIN / 'Edition.java').read_text(encoding='utf-8').split('static boolean preparesFirst(', 1)[1].split('\n    }', 1)[0]
-        self.assertLess(e.index('if (chosen(c, app)) return on(c, app)'), e.index('set(c, app, true)'), "the player's own choice stands")
+        edition = (MAIN / 'Edition.java').read_text(encoding='utf-8')
+        body = lambda name: edition.split(f'static boolean {name}(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('if (!chosen(c, app)) set(c, app, true)', body('preparesFirst'), "the player's own choice stands")
+        self.assertIn('return !chosen(c, app) || on(c, app)', body('wouldPrepareFirst'))
+        self.assertNotIn(' set(', body('wouldPrepareFirst'), 'a look at Home makes no choice')
+        self.assertNotIn('preparesFirst(', (MAIN / 'MainActivity.java').read_text(encoding='utf-8'))
         self.assertIn('Folders.repack(this, Edition.shown(this, card))', (MAIN / 'MainActivity.java').read_text(encoding='utf-8'))   # the card's state is of what Play starts
+
+    def test_an_app_update_leaves_what_was_prepared_and_chosen(self):
+        read = lambda d, n: (d / n).read_text(encoding='utf-8')
+        own = read(MAIN, 'AppStorage.java').split('static boolean ownPack(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('Profile.ownJob(id, jobs, f -> Job.unfinished(f) || !f.isFile() && away(c, f))', own, 'an unfinished preparation keeps the host it began with')
+        self.assertIn('if (g.titleId.equals(id)) jobs.add(', own, 'an absent card says nothing about other games')
+        self.assertIn('id + "-work/android-pack")', own, "an Edition's pack beside the game on a card that is out")
+        repack = read(MAIN, 'Folders.java').split('static Game repack(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('!new File(picked).exists() && !AppStorage.away(a, new File(picked))) pickedPack(', repack, 'a picked folder on a card that is out is not forgotten')
+        self.assertLess(repack.index('if (!own && AppStorage.away(a, pd)) return n;'), repack.index('Game.save('), 'nor is the place in the list')
+        dump = read(OD, 'DumpCheck.java')
+        self.assertLess(dump.index('space(r, needFree || f.turn)'), dump.index('Profile.general(f.titleId, anyBuild)'), 'room first, then the change of the host')
+        ondevice = read(OD, 'Ondevice.java')
+        self.assertIn('if (!"done".equals(j.stepState("identify")) && !Profile.anywayHolds(j.titleId()))', ondevice, 'Try anyway after a failed shader search goes on with it')
+        done = ondevice.split('void collectCompleted() {', 1)[1].split('\n        }', 1)[0]
+        self.assertLess(done.index('Job.completedAway(a, receipt)) continue;'), done.index('deleteIfExists(receipt'), 'a finished game on a card that is out gets its card later')
+        self.assertIn('(ready(done) || playable(done))', done, 'and one that plays on its older shaders gets it now')
+        self.assertIn('Prefs.folder(a, "save_" + saveId(g))', read(MAIN, 'Folders.java'))
+        self.assertIn('String saveId = pack.saveId();', read(MAIN, 'GameActivity.java'), 'the save a card manages is the one its game plays')
+        self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'GameActivity.java'))
 
     def test_a_stopped_search_is_not_lost_to_the_next_game_in_the_line(self):
         s = (OD / 'PackService.java').read_text(encoding='utf-8').split('private void dropOtherSplitScans(Job j) {', 1)[1].split('\n    }', 1)[0]

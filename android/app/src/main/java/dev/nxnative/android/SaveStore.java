@@ -524,12 +524,25 @@ final class SaveStore {
         }
     }
 
+    /** recoverLocked, and the same for the saves of the other users beside it (Users.saveDir), whose stopped restore would else be finished over what they play from now on */
+    static boolean recoverAll(File save) throws IOException {
+        boolean did = recoverLocked(save);
+        File dir = save.getAbsoluteFile().getParentFile();
+        String[] names = dir.list();
+        if (names != null) for (String n : names)
+            if (n.startsWith(save.getName() + "_user_") && n.endsWith(SET_SUFFIX)) did |= recover(new File(dir, n.substring(0, n.length() - SET_SUFFIX.length())));
+        return did;
+    }
+
     /** recover, the caller holding the save's lock (a game start keeps it while the game runs) */
     static boolean recoverLocked(File save) throws IOException {
         boolean did = false;
         File set = setFile(save);
         if (!Files.notExists(set.toPath())) {   // a restore stopped after its set file: every pair it names gets its marker (a copy without one is complete, or the set file would not be there)
-            for (String line : Files.readAllLines(set.toPath(), StandardCharsets.UTF_8)) {
+            byte[] raw = Files.readAllBytes(set.toPath());
+            // 1.3.4 and earlier wrote it in place: one cut off in the middle is from before anything was changed, so the save stays as it is, with none of its parts restored
+            boolean whole = raw.length > 0 && raw[raw.length - 1] == '\n';
+            for (String line : whole ? new String(raw, StandardCharsets.UTF_8).split("\n") : new String[0]) {
                 String[] c = line.split("\t");
                 if (c.length != 2) continue;
                 File b = new File(c[0]), a = new File(c[1]);
@@ -655,6 +668,15 @@ final class SaveStore {
             while ((n = in.read(b)) > 0) out.write(b, 0, n);
             out.getFD().sync();
         }
+    }
+
+    /** copyTree into a folder that holds nothing, which gets the copy whole or not at all */
+    static void copyWhole(File from, File to) throws IOException {
+        File part = new File(to.getAbsoluteFile().getParentFile(), "." + to.getName() + ".copy");
+        deleteTree(part);
+        copyTree(from, part);
+        if (to.exists() && !to.delete() || !part.renameTo(to)) throw new IOException("cannot move " + part + " to " + to);
+        dirSync(to);
     }
 
     /** Writes a file whole or not at all: a stop or a full disk leaves no half of a marker, which every later start would refuse */
