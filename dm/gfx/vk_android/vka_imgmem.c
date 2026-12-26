@@ -117,8 +117,8 @@ static int spare_free_tab(vksp_tab *s, int drop) {
 static int ready_drop(void);
 static int ready_held(void);
 // Memory of very large textures ahead (DM_VK_BIG_AHEAD; vka_tex.c big_ahead_ask): a texture of 64 MiB or more got its memory at its first draw, on the thread that records the drawing, 0.25 ms a
-// MiB (Metroid Prime 4: five 3D textures of 189 MiB in one frame, 256 of its 499 ms). The game creates it earlier, so a helper asks for the memory then. The first draw takes memory of its type
-// and size that is ready, waits when the only one is being made, and otherwise asks itself. It only changes when the memory is asked for, except for a texture that is never drawn: so at most
+// MiB (Metroid Prime 4: five 3D textures of 189 MiB in one frame, 256 of its 499 ms). The game creates it earlier, so a helper asks for the memory then. The first draw takes the memory got for
+// its texture when it is ready and of its type and size, waits when it is being made, and otherwise asks itself. It only changes when the memory is asked for, except for a texture that is never drawn: so at most
 // DM_VK_BIG_AHEAD_MB at a time, none that would leave less than BA_KEEP_MB available, none with RAM saver on, and what is not taken goes with its texture, after BA_AGE_NS, or at once under
 // memory pressure
 #define BA_KEEP_MB 2048ull
@@ -154,10 +154,11 @@ int vka_imem_ahead_make(void) {   // the helper: the next one wanted; 0 = none
               kept ? "ready" : dm ? "not wanted any more" : room ? "refused" : "left out, too little memory", (t1 - t0) / 1e6, avail / 1048576.0);
     return 1;
 }
+_Thread_local uint64_t vka_imem_ahead_for;   // the texture whose image is being made (vka_tex.c img_create_)
 static VkDeviceMemory ahead_take(uint32_t type, uint64_t size) {
     vkba_ent e = {0}; int r; uint64_t t0 = now_ns();
     pthread_mutex_lock(&g_imu);
-    while ((r = vkba_take(&g_ba, type, size, &e)) < 0) pthread_cond_wait(&g_bacv, &g_imu);
+    while ((r = vkba_take(&g_ba, vka_imem_ahead_for, type, size, &e)) < 0) pthread_cond_wait(&g_bacv, &g_imu);
     pthread_mutex_unlock(&g_imu);
     uint64_t t1 = now_ns();
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 64)

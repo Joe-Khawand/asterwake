@@ -53,6 +53,12 @@ int main(void) {
 
 
 class PartLayout(unittest.TestCase):
+    def test_the_extension_list_is_not_read_after_it_is_freed(self):
+        # the sizes the fixed places need were asked for with it: garbage there turned them off for a start
+        text = (PSO.parent / 'vka_dev.c').read_text()
+        self.assertEqual(text.count('\n    free(de);\n'), 1)
+        self.assertNotIn('has_ext(de', text[text.index('\n    free(de);\n'):])
+
     def test_which_parts_have_their_own_layout(self):
         text = PSO.read_text()
         body = ''.join(text[(i := text.index(name)):text.index('\n}\n', i) + 3]

@@ -146,7 +146,7 @@ public final class GameListJvmTest {
                 } else if (folder == updOnly) {
                     check(vs.equals(List.of(65537L)) && Pack.isDump(d), tag + ": update only " + vs);
                     // said plainly (no build IDs in the main text: they are in detail, for Details), and Try anyway can take it
-                    check(f.error != null && f.version < 0 && f.otherBuild && f.error.contains("not a version this app supports (it supports 1.8.0)") && f.error.contains("update 65537")
+                    check(f.error != null && f.version < 0 && f.otherBuild && f.error.contains("prepared on this device is 1.8.0") && f.error.contains("update 65537")
                             && !f.error.contains(id(12).substring(0, 16)) && f.detail.contains("update 65537 (main " + id(12).substring(0, 16))
                             && f.detail.contains("1.8.0 (the base game, version 0, main " + id(11).substring(0, 16)), tag + ": another version, said plainly: " + f.error + " | " + f.detail);
                     DumpLayout.Found any = DumpLayout.find(d, true);
@@ -242,7 +242,7 @@ public final class GameListJvmTest {
                 BuildCheck.Result r = BuildCheck.build(v0, d);
                 check(!r.ok() && (r.kind == BuildCheck.Kind.OTHER_BUILD || r.kind == BuildCheck.Kind.MISSING), tag + ": refused: " + r.kind + " " + r.detail);
                 DumpLayout.Found f = DumpLayout.find(d);
-                check(f.error != null && f.error.contains("not a version this app supports") && f.version < 0, tag + ": Prepare refuses: " + f.error);
+                check(f.error != null && f.error.contains("prepared on this device is") && f.version < 0, tag + ": Prepare refuses: " + f.error);
             }
         }
         // the same main under another number but another sdk: another build, refused
@@ -428,6 +428,7 @@ public final class GameListJvmTest {
         generated(repo, new File(run, "switch"), python, "0100000000CA0000");
         generated(repo, new File(run, "switch2"), python, "0400000000CA0000");
         program1(new File(run, "program1"));
+        hosts(new File(run, "hosts"));
         System.out.println("ok " + n);
     }
 
@@ -466,6 +467,51 @@ public final class GameListJvmTest {
         String none = DumpLayout.find(plain, false, 1).error;
         check(none != null && none.contains("no program 1"), "a dump without program 1: " + none);
         check(DumpLayout.programs(plain).isEmpty(), "a game of one program");
+        Profile.registry = null;
+    }
+
+    /** Which host a game with a profile gets: its own for the versions the profile lists, the generic one for any other, unless a pack of its own host is on the device */
+    static void hosts(File run) throws Exception {
+        Profile.registry = new File(run, "registry");
+        byte[] meta = npdm(FIX2);
+        meta[0xc] = 1;   // AArch64
+        File listed = new File(run, "listed"), newer = new File(run, "newer");
+        version(new File(listed, "base"), FIX2, 11, true); write(new File(listed, "base/exefs/main.npdm"), meta);
+        version(new File(newer, "updates/917504"), FIX2, 12, true); write(new File(newer, "updates/917504/exefs/main.npdm"), meta);
+        DumpLayout.Found f = DumpLayout.find(listed);
+        check(f.error == null && Profile.curated(FIX2) != null, "a listed version keeps its profile: " + f.error);
+        Profile.owned = id -> id.equals(FIX2);
+        f = DumpLayout.find(newer);
+        check(f.otherBuild && Profile.curated(FIX2) != null, "a pack of the game's own host stays playable: another version is still asked about");
+        File mixed = new File(run, "mixed");   // the listed version and a newer one in one file
+        version(new File(mixed, "base"), FIX2, 11, true); write(new File(mixed, "base/exefs/main.npdm"), meta);
+        version(new File(mixed, "updates/917504"), FIX2, 12, true); write(new File(mixed, "updates/917504/exefs/main.npdm"), meta);
+        check(DumpLayout.find(mixed).version == 0 && Profile.curated(FIX2) != null, "a prepared game goes on with its version when the file gets a newer one");
+        File marker = new File(Profile.registry, FIX2 + ".no-profile");
+        f = DumpLayout.find(newer, true);
+        check(f.error == null && !f.untested && f.version == 917504 && f.profile.generated && marker.delete(), "Prepare after the question takes the newer version without the profile: " + f.error);
+        Profile.owned = id -> false;
+        f = DumpLayout.find(newer);
+        check(f.error == null && !f.otherBuild && f.version == 917504 && f.profile.generated && Profile.of(FIX2).generated, "a version the profile doesn't list is prepared without it: " + f.error);
+        check(DumpLayout.find(listed).profile.generated, "and the game stays there");
+        check(marker.delete(), "the choice is in its file");
+        f = DumpLayout.find(mixed);
+        check(f.error == null && f.version == 917504 && f.build == 917504 && f.profile.generated && f.buildIds.get("main").startsWith(id(12)), "a new game's newest version is taken, not the older one the profile lists: " + f.error);
+        check(Profile.GENERAL.stream().allMatch(Profile::canGenerate), "every game of the list is a title the generic host takes: " + Profile.GENERAL);
+        // the choice at the start of a process: a Switch 2 Edition's program always, a game registered without a profile before the app had one, no other
+        String p1 = "0400000000CA0001";
+        String oot = Profile.GENERAL.get(0);
+        Profile.owned = id -> id.equals(p1) || id.equals(oot);
+        Profile.chooseHosts();
+        check(Profile.curated(p1) != null, "an Edition's pack made on a computer keeps its host");
+        check(Profile.curated(oot) != null, "a game of GENERAL prepared with its own host keeps it after an app update");
+        Profile.owned = id -> false;
+        write(new File(Profile.registry, FIX3 + "/title"), "Fixture Three");
+        Profile.chooseHosts();
+        for (String g : Profile.GENERAL) check(Profile.curated(g) == null, g + " starts without its profile");
+        check(Profile.curated(p1) == null && Profile.otherPrograms("0100000000CA0000").isEmpty(), "an Edition's program runs without its profile");
+        check(Profile.curated(FIX3) == null && Profile.of(FIX3).generated, "a game prepared without a profile stays so when an app brings one");
+        check(Profile.curated(FIX_TID) != null && Profile.curated("040074A01BF12000") != null, "every other game keeps its profile");
         Profile.registry = null;
     }
 

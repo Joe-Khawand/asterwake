@@ -102,6 +102,11 @@ class Collect(unittest.TestCase):
     def test_zlib_archive(self):   # Nintendo 64 Classics' .dtz
         self.assertIn('zlib title.bin+0x7', self.packed('title.bin', zlib.compress(b'a title' + self.body + b'more')))
 
+    def test_zlib_archive_whose_first_bytes_show_the_module(self):   # stored blocks: NRO0 lies in the file's head, as in an LZ4 block
+        self.body += random.Random(1).randbytes(70000 - len(self.body)); self.body = self.body[:0x18] + struct.pack('<I', len(self.body)) + self.body[0x1c:]
+        (self.rom / 'game.nrr').write_bytes(nrr([hashlib.sha256(self.body).digest()]))
+        self.assertIn('zlib title.bin+0x7', self.packed('title.bin', zlib.compress(b'a title' + self.body, 0)))
+
     def test_yaz0(self):   # Breath of the Wild, Switch 2 edition
         groups = b''.join(b'\xff' + self.body[i:i + 8] for i in range(0, len(self.body), 8))
         self.assertIn('yaz0 a.bin', self.packed('a.bin', b'Yaz0' + struct.pack('>I', len(self.body)) + bytes(8) + groups))
@@ -111,6 +116,14 @@ class Collect(unittest.TestCase):
         (self.rom / 'game.nrr').write_bytes(nrr([hashlib.sha256(self.body).digest()]))
         block = b'\xff' + bytes([0x81 - 15]) + self.body[:0x81] + b'\x01\0' + bytes([0x5f - 19]) + b'\xf0' + bytes([0x20 - 15]) + self.body[0xe0:]   # literals, a run of zeros, literals
         self.assertIn('lz4 b.bin', self.packed('b.bin', struct.pack('>I', len(self.body)) + block))
+
+    def test_lz4_block_with_the_magic_where_a_module_has_it(self):   # eight bytes, a run of zeros: NRO0 lands at +0x10 of the packed file
+        self.body = b'\0\0\0\0\0\x20\x30\0' + bytes(8) + self.body[0x10:-0x21] + bytes(13) + self.body[-20:]
+        (self.rom / 'game.nrr').write_bytes(nrr([hashlib.sha256(self.body).digest()]))
+        rest = self.body[0x18:-0x20]   # (its last bytes: a run again, and literals)
+        data = struct.pack('>I', len(self.body)) + b'\x84' + self.body[:8] + b'\x01\0' + b'\x40NRO0\x0c\0' + b'\xf8' + bytes([len(rest) - 15]) + rest + b'\x01\0' + b'\xf0\x05' + self.body[-20:]
+        self.assertEqual(data[0x10:0x14], b'NRO0')
+        self.assertIn('lz4 b.bin', self.packed('b.bin', data))
 
     def test_zstd_with_the_games_dictionary(self):   # Tears of the Kingdom, Switch 2 edition
         import nro_collect

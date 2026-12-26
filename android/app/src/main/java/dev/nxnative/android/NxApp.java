@@ -29,10 +29,12 @@ public final class NxApp extends Application {
         };
         Profile.registry = new java.io.File(getNoBackupFilesDir(), "generated-profiles");
         Profile.packs = AppStorage.packs(this);
+        Profile.owned = id -> AppStorage.ownPack(this, id);
         PickedNup.install(this);
         Nup.imports = CopyPlan.games(AppStorage.root(this));
         Nup.records = game -> NxPlayback.records(this, game);
         ShaderLibs.appFiles = getExternalFilesDir(null);   // where the games' temporary folders are: the shader layer's fallback (ShaderLibs.layerWritable)
+        Profile.chooseHosts();
         Readiness.minSdk = BuildConfig.NX_MIN_SDK;
         UpdateCheck.android12 = BuildConfig.NX_MIN_SDK < 33;
         applyTheme(this);

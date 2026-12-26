@@ -29,10 +29,9 @@ typedef struct jit_env {
     uint64_t (*generate)(int *ret, jit_range *code, jit_range *data, jit_config *cfg, uint64_t cmd, const void *in, size_t in_size, const jit_range *code_in, const jit_range *data_in,
                          const void *req, size_t req_size, void *out, size_t out_size);
     uint64_t (*control)(int *ret, jit_config *cfg, uint64_t cmd, const void *in, size_t in_size, void *out, size_t out_size);
-    pthread_mutex_t mu;   // one request at a time, as the service's session serves them
     struct jit_env *next;   // g_jit_live
 } jit_env;
-static jit_env *g_jit_live; static pthread_mutex_t g_jit_mu = PTHREAD_MUTEX_INITIALIZER;   // the environments there are, and the lock their start and end hold
+static jit_env *g_jit_live; static pthread_mutex_t g_jit_mu = PTHREAD_MUTEX_INITIALIZER;   // the environments there are, and the lock every call into a plugin holds: two environments share its data (jit_start)
 static bool jit_in_use(const module_t *m) { for (const jit_env *e = g_jit_live; e; e = e->next) if (e->plugin == m) return true; return false; }
 
 // The functions the plugin looks up by name; on Horizon the service's own
@@ -101,9 +100,10 @@ static void jit_start(jit_env *e) {
     if (m->init && !shared) ((void (*)(void))(m->base + m->init))();
     uint64_t v = version(); if (v != 1) die("jit: %s is plugin version %llu, the service takes 1", m->name, (unsigned long long)v);
     void *resolve = (void *)jit_resolve; uint32_t flags = 0;
-    if (basic) basic(resolve);
-    if (diagnostics) diagnostics(0, &resolve);
-    configure(&flags); prepared(&e->cfg);
+    if (basic && !shared) basic(resolve);   // (these three set up the image, not the environment)
+    if (diagnostics && !shared) diagnostics(0, &resolve);
+    if (!shared) configure(&flags);
+    prepared(&e->cfg);
 }
 
 // config = {code size, data size}; plugin = {NRR, NRO, transfer memory size}; work = code | data | transfer memory. The game checks no failure here: the SDK stops, and so does the host
@@ -117,7 +117,6 @@ HLE_FORCE("_ZN2nn3jit20CreateJitEnvironmentEPNS0_9JitHandleERKNS0_27JitEnvironme
     if (!fits || (((uintptr_t)work | rx | ro | tmem) & JIT_ALIGN_MASK)) die("jit::CreateJitEnvironment: sizes %#llx / %#llx / %#llx, work %p + %#llx", (unsigned long long)rx, (unsigned long long)ro,
         (unsigned long long)tmem, work, (unsigned long long)work_size);
     jit_env *e = calloc(1, sizeof *e); if (!e) die("jit: out of memory");
-    pthread_mutex_init(&e->mu, NULL);
     e->plugin = jit_plugin(plugin);
     e->info = (jit_info){(uint64_t)jit_memory(rx, 1), rx, (uint64_t)jit_memory(ro, 0), ro};
     jit_range code = {e->info.rx, rx}, data = {e->info.ro, ro};
@@ -137,7 +136,7 @@ HLE_FORCE("_ZN2nn3jit21DestroyJitEnvironmentENS0_9JitHandleE", "end the plugin a
     if (e->plugin->fini && !jit_in_use(e->plugin)) ((void (*)(void))(e->plugin->base + e->plugin->fini))();
     pthread_mutex_unlock(&g_jit_mu);
     munmap((void *)e->info.rx, e->info.rx_size); munmap((void *)e->info.ro, e->info.ro_size);
-    pthread_mutex_destroy(&e->mu); free(e);
+    free(e);
 }
 
 HLE_FORCE("_ZN2nn3jit21GetJitEnvironmentInfoENS0_9JitHandleE", "where the code and data memory are mapped in the game", jit_info, h_jit_Info, jit_env *e) { return e->info; }
@@ -145,9 +144,9 @@ HLE_FORCE("_ZN2nn3jit21GetJitEnvironmentInfoENS0_9JitHandleE", "where the code a
 HLE_FORCE("_ZN2nn3jit7ControlENS0_9JitHandleEmPKvmPvm", "the plugin's nnjitpluginControl", int, h_jit_Control, jit_env *e, uint64_t cmd, const void *in, size_t in_size, void *out, size_t out_size) {
     if (!e->control) die("jit::Control: the plugin has no nnjitpluginControl");
     int ret = -1;
-    pthread_mutex_lock(&e->mu); jit_writable(1);
+    pthread_mutex_lock(&g_jit_mu); jit_writable(1);
     uint64_t failed = e->control(&ret, &e->cfg, cmd, in, in_size, out, out_size);
-    jit_writable(0); pthread_mutex_unlock(&e->mu);
+    jit_writable(0); pthread_mutex_unlock(&g_jit_mu);
     if (failed) die("jit::Control: command %llu failed in the plugin", (unsigned long long)cmd);
     return ret;
 }
@@ -158,7 +157,7 @@ HLE_FORCE("_ZN2nn3jit12GenerateCodeEPNS0_9CodeRangeES2_NS0_9JitHandleEmPKvmRKS1_
     if (req_size > JIT_DATA_MAX) die("jit::GenerateCode: %zu request bytes, the service takes %d", req_size, JIT_DATA_MAX);
     uint8_t padded[JIT_DATA_MAX] = {0}; if (req_size) memcpy(padded, req, req_size);
     jit_range code = {0}, data = {0}; int ret = -1;
-    pthread_mutex_lock(&e->mu); jit_writable(1);
+    pthread_mutex_lock(&g_jit_mu); jit_writable(1);
     uint64_t failed = e->generate(&ret, &code, &data, &e->cfg, cmd, in, in_size, code_in, data_in, padded, req_size, out, out_size);
     jit_writable(0);
     if (failed) die("jit::GenerateCode: command %llu failed in the plugin", (unsigned long long)cmd);
@@ -167,7 +166,7 @@ HLE_FORCE("_ZN2nn3jit12GenerateCodeEPNS0_9CodeRangeES2_NS0_9JitHandleEmPKvmRKS1_
         plat_icache_invalidate((void *)(e->info.rx + code.offset), code.size);
         jit_check((const uint32_t *)(e->info.rx + (code.offset & ~3ull)), code.size / 4);
     }
-    pthread_mutex_unlock(&e->mu);
+    pthread_mutex_unlock(&g_jit_mu);
     if (ret) { static int red; if (red++ < 8) LOG("[RED] jit::GenerateCode: command %llu, the plugin returned %d", (unsigned long long)cmd, ret); }
     if (code_out) *code_out = code;
     if (data_out) *data_out = data;

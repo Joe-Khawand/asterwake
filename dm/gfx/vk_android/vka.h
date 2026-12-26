@@ -280,6 +280,7 @@ int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns);   // background 
 int vka_wait_done(uint64_t fence, uint64_t timeout_ns);
 int vka_wait_sync(uint64_t fence, uint64_t timeout_ns);   // vka_dev.c: the game's nvnSyncWait and QueueFinish: that submission alone, and a gate or park at it is not opened for it
 int vka_wait_acquire(uint64_t fence, uint64_t timeout_ns);   // the same for a window's acquire sync, which opens a gate
+extern _Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none
 enum { VKA_WAIT_ALL = 1, VKA_WAIT_SYNC, VKA_WAIT_ACQ };   // every fence up to it (opens gates and parks); a game's sync (neither, but gates before it); an acquire (gates)
 int vka_worker_cpu_wait(uint64_t fence, int how);    // vka_worker.c: a CPU thread is about to block on fence
 uint64_t vka_worker_cpu_blocked_gate(void);   // vka_worker.c: the fence CPU threads block on, for the gates (the game's own sync waits count one fence back; 0: none)
@@ -415,6 +416,7 @@ uint64_t vka_imem_slack(void);   // bytes free in the blocks
 uint64_t vka_imem_spare_bytes(void);   // bytes of freed images' memory kept for the next ones
 // Memory of very large textures ahead (vka_imgmem.c): what a texture's image will need, asked for by the helper (vka_tex.c big_ahead_main) before its first draw
 void vka_imem_ahead_want(uint64_t serial, VkImage img, uint32_t type, const VkMemoryRequirements *mr); int vka_imem_ahead_make(void); int vka_imem_ahead_age(void); void vka_imem_ahead_gone(uint64_t serial);
+extern _Thread_local uint64_t vka_imem_ahead_for;
 void vka_imem_spare_tick(int drop);   // frees the spares kept too long, or all of them (drop)
 uint64_t vka_imem_cache_bytes(uint64_t *slack);   // allocated image memory and the free bytes in its blocks
 void vka_imem_avoid(const void *const *blks, int n);   // blocks no image is placed in until the next call (n 0: none; at most 16): the ones a move pass empties
@@ -861,7 +863,7 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-vis
 // translated shader reads such an input's words, so the value is right wherever the fetch goes by the format alone, as on Turnip (ir3 loads an input untyped, and the pure
 // integer bit comes from the format). A vertex shader then has one state for every format, the plain one the parts made before play have (vka_parts.inc): 14 % of Ocarina
 // of Time's recorded vertex states were retyped ones. This is the same for a recorded key (vin_u and vin_s both set: 32-bit integers converted to floats, which stays)
-// DM_VK_TEX_RAW (restart, on with Turnip on an Adreno 740, the only chip it was tested on; V.tex_raw): the same for textures and images: a float one bound to an integer view keeps its module, the view is the integer one, and
+// DM_VK_TEX_RAW (restart, 0; V.tex_raw; on by default in Dev 831 with Turnip on an Adreno 740, where it drew dark noise on the walls of PRAGMATA's first corridor, cause open): the same for textures and images: a float one bound to an integer view keeps its module, the view is the integer one, and
 // the chip hands the shader the view's words whatever type the instruction names (vka_draw.c raw_classes). So tex_u and tex_s are zero, in a recorded key too, except for
 // images of 16-bit integers the shader writes: a record keeps the bits of the images its shaders write (vka_shader_writes)
 static inline int vka_bind_writes(int desc, uint32_t flags) { return (desc == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) && (flags & DMSH_VK_BF_RW); }

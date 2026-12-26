@@ -62,6 +62,42 @@ class PartsQueue(unittest.TestCase):
                     self.assertTrue(reached == n if stop < 0 else stop < reached < n)
                     self.assertLessEqual(writes, n // 50 + 1)
 
+    def test_an_empty_store_opens_its_record(self):
+        """A store lost while its record says that all is made would never be made again (pt_open_play)"""
+        body = re.search(r'^static void pt_open_play\(.*?^}\n', SRC.read_text(), re.M | re.S).group(0)
+        code = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int store, same; static uint32_t g_pt_n; static int at, of;
+static int parts_on(void) { return 1; }
+static int pt_open(uint32_t more) { g_pt_n = store > 0 ? store : 0; return store >= 0; }
+static int pt_set_same(char *a, size_t n, char *b, size_t m) { *a = *b = 0; return same; }
+static void pt_line(char *s) {}
+static void pt_progress(uint32_t d, uint32_t n, uint32_t s) { at = d; of = n; }
+#define VRED(...) ((void)0)
+''' + body + r'''
+static void is(const char *rec, int st, int sm, int d, int n) {
+    remove("r.parts"); if (rec) { FILE *f = fopen("r.parts", "w"); fputs(rec, f); fclose(f); }
+    store = st; same = sm; at = of = -1; pt_open_play(); assert(at == d && of == n);
+}
+int main(void) {
+    setenv("DM_VK_IMPORT_PROGRESS", "r", 1);
+    is("1 00 50 50 0\\n", -1, 1, 0, 50); is("1 00 50 50 7\\n", 0, 1, 0, 50);   // no index, or an empty one
+    is("1 00 50 50 50\\n", -1, 1, -1, -1);                                    // no room for any: nothing is missing
+    is("1 00 20 50 0\\n", -1, 1, -1, -1); is("1 00 0 0 0\\n", -1, 1, -1, -1); is(NULL, -1, 1, -1, -1);   // open already, none wanted, none recorded
+    is("1 00 50 50 0\\n", 50, 1, -1, -1); is("1 00 50 50 0\\n", 50, 0, 0, 50); is("1 00 20 50 0\\n", 50, 0, -1, -1); is(NULL, 9, 0, 0, 9);
+}
+'''.replace('\\\\n', '\\n')
+        with tempfile.TemporaryDirectory() as d:
+            c, x = pathlib.Path(d, 't.c'), pathlib.Path(d, 't')
+            c.write_text(code)
+            subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', str(c), '-o', str(x)], check=True)
+            subprocess.run([str(x)], check=True, cwd=d)
+
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -26,6 +26,14 @@ int main(void) {
     CHECK(vkps_wait(&q, 2, 0, 0, 0) && !vkps_wait(&q, 3, 0, 0, 0) && !vkps_idle(&q), "a submission does not wait for asks made after it");
     int n = 0; while (vkps_push(&q, 1000 + 16 * n, 1016 + 16 * n, "f")) n++;
     CHECK(n == VKPS_N - 1, "a full queue sends the ask back to its thread");
+    {   // a pool that goes takes its waiting asks along, not its neighbour's and not the one in work; a helper that is stuck keeps nobody for long
+        static vkps s = VKPS_INIT; vkps_push(&s, 100, 200, "in work"); vkps_next(&s); vkps_push(&s, 100, 200, "p"); vkps_push(&s, 200, 300, "beside"); vkps_cancel(&s, 100, 200);
+        struct timespec t0, t1; vkps_stuck(&s, 1); clock_gettime(CLOCK_MONOTONIC, &t0); int got = vkps_wait(&s, 3, 0, 0, 5); clock_gettime(CLOCK_MONOTONIC, &t1); vkps_stuck(&s, 0);
+        double ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6; CHECK(!got && ms > 40 && ms < 2000, "a wait for a stuck helper ends early");
+        CHECK(!vkps_wait(&s, 3, 100, 200, 0), "the one in work is still waited for"); vkps_done(&s);
+        CHECK(vkps_wait(&s, 3, 100, 200, 0) && !vkps_wait(&s, 3, 200, 300, 0) && !vkps_next(&s).e, "the ask of the pool that went is struck off"); vkps_done(&s);
+        CHECK(vkps_next(&s).a == 200, "its neighbour's stays");
+    }
     pthread_t h, r; int missing = 0; pthread_create(&h, NULL, helper, NULL); pthread_create(&r, NULL, replay, &missing);
     for (int i = 0; i < ASKS; i++) { while (!vkps_push(&g_q, 16 * i, 16 * i + 16, NULL)) sched_yield(); if (i % 7 == 6 || i == ASKS - 1) atomic_store(&g_sub, i + 1); }
     pthread_join(r, NULL); vkps_push(&g_q, 0, 1, "end"); pthread_join(h, NULL);

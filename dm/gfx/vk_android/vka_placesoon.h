@@ -7,10 +7,12 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <time.h>
-enum { VKPS_N = 256 };   // asks not placed yet; a full queue leaves the ask with its thread, as before
+enum { VKPS_N = 256, VKPS_STUCK_MS = 50 };   // VKPS_STUCK_MS: how long the others wait on while the helper itself waits for a give-back or another thread's placement, which may need them to go on
+// asks not placed yet; a full queue leaves the ask with its thread, as before
 typedef struct { uintptr_t a, e; const char *why; } vkps_ask;
 typedef struct {
     pthread_mutex_t mu; pthread_cond_t cv; vkps_ask q[VKPS_N];
+    int stuck;   // the helper waits for something that is not its own work (vkps_stuck)
     int busy;   // the helper has taken the oldest ask: a later one for the same range may mean a new pool there, so it is no longer a duplicate
     _Atomic uint64_t in, out;   // asks ever made and ever placed; ask k (from 0) lies at q[k % VKPS_N] and is placed once out > k
 } vkps;
@@ -33,20 +35,30 @@ static inline vkps_ask vkps_next(vkps *p) {   // the helper: the oldest ask, onc
     pthread_mutex_unlock(&p->mu);
     return k;
 }
+static inline void vkps_stuck(vkps *p, int on) { pthread_mutex_lock(&p->mu); p->stuck = on; pthread_cond_broadcast(&p->cv); pthread_mutex_unlock(&p->mu); }
 static inline void vkps_done(vkps *p) {
     pthread_mutex_lock(&p->mu); p->busy = 0; atomic_fetch_add_explicit(&p->out, 1, memory_order_release); pthread_cond_broadcast(&p->cv); pthread_mutex_unlock(&p->mu);
 }
-// Until the first seq asks are placed; with e > a only until those among them that touch [a, e) are. 0 = not within secs (the caller goes on without them)
+// A pool that goes: its asks not begun are struck off, so none places a later pool at the same address (the one in work: vkps_wait over its range)
+static inline void vkps_cancel(vkps *p, uintptr_t a, uintptr_t e) {
+    pthread_mutex_lock(&p->mu);
+    for (uint64_t k = atomic_load(&p->out) + (uint64_t)p->busy, in = atomic_load(&p->in); k < in; k++) { vkps_ask *q = &p->q[k % VKPS_N]; if (a <= q->a && q->e <= e) q->a = q->e = 0; }
+    pthread_mutex_unlock(&p->mu);
+}
+static inline void vkps_in(struct timespec *t, long ms) { clock_gettime(CLOCK_REALTIME, t); t->tv_nsec += ms % 1000 * 1000000; t->tv_sec += ms / 1000 + t->tv_nsec / 1000000000; t->tv_nsec %= 1000000000; }
+// Until the first seq asks are placed; with e > a only until those among them that touch [a, e) are. 0 = not within secs, or VKPS_STUCK_MS once the helper is stuck (the caller goes on without them)
 static inline int vkps_wait(vkps *p, uint64_t seq, uintptr_t a, uintptr_t e, int secs) {
     if (atomic_load_explicit(&p->out, memory_order_acquire) >= seq) return 1;
-    struct timespec t; clock_gettime(CLOCK_REALTIME, &t); t.tv_sec += secs;
-    int ok = 1;
+    struct timespec t, s; vkps_in(&t, secs * 1000L);
+    int ok = 1, was = 0;
     pthread_mutex_lock(&p->mu);
     for (;;) {
         uint64_t in = atomic_load(&p->in), last = seq < in ? seq : in, k = atomic_load(&p->out);
         if (e > a) while (k < last && (p->q[k % VKPS_N].e <= a || p->q[k % VKPS_N].a >= e)) k++;
         if (k >= last) break;
-        if (pthread_cond_timedwait(&p->cv, &p->mu, &t)) { ok = 0; break; }
+        if (p->stuck && !was) vkps_in(&s, VKPS_STUCK_MS);
+        was = p->stuck;
+        if (pthread_cond_timedwait(&p->cv, &p->mu, was && (s.tv_sec < t.tv_sec || (s.tv_sec == t.tv_sec && s.tv_nsec < t.tv_nsec)) ? &s : &t)) { ok = 0; break; }
     }
     pthread_mutex_unlock(&p->mu);
     return ok;

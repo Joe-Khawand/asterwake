@@ -83,13 +83,16 @@ def packed(mm):
     if head[:4] == b'Yaz0':
         first = decomp.yaz0(b'Yaz0' + (0x40).to_bytes(4, 'big') + mm[8:0x200])
         return ('yaz0', decomp.yaz0(mm[:])) if 0 < nro_size(first) == int.from_bytes(head[4:8], 'big') <= UNPACKED_MAX else None
-    if b'NRO0' in head and not nro_size(head):
-        n = int.from_bytes(head[:4], 'big')
-        body = decomp.lz4_block(mm[4:], n) if 0x40 < n <= UNPACKED_MAX else None
+    n = int.from_bytes(head[:4], 'big')
+    if b'NRO0' in head and 0x40 < n <= UNPACKED_MAX and len(mm) <= 4 + n + n // 255 + 16:   # (at +0x10 too, where an NRO as it is has it; the length: no block of n bytes is longer)
+        body = decomp.lz4_block(mm[4:], n)
         return ('lz4', body) if body else None
     if head[0] == 0x78 and not int.from_bytes(head[:2], 'big') % 31:
-        dec = zlib.decompressobj(); body = dec.decompress(mm[:], UNPACKED_MAX)
-        return ('zlib', body) if dec.eof else None
+        dec, parts, size = zlib.decompressobj(), [], 0
+        for q in range(0, len(mm), 1 << 20):   # in pieces: the file is not held in memory beside what it holds
+            parts.append(dec.decompress(mm[q:q + (1 << 20)])); size += len(parts[-1])
+            if dec.eof or size > UNPACKED_MAX: break
+        return ('zlib', b''.join(parts)) if dec.eof and size <= UNPACKED_MAX else None
     return None
 
 

@@ -72,7 +72,7 @@ final class PackCheck {
         File older = Pack.olderLibrary(packDir, titleId);
         if (older == null) return null;
         String built = j.oldBuilt();   // before that pass begins the driver's record is still the older library's
-        return built != null ? built.equals(older.getParentFile().getName()) ? older : null : ComputeProgress.allBuilt(c, packDir, titleId) ? older : null;
+        return built != null ? built.equals(older.getParentFile().getName()) ? older : null : ComputeProgress.builtOnce(c, packDir, titleId) ? older : null;
     }
 
     /** The unfinished job of this pack folder (the job beside the dump, or the one the launcher shows), else null */
