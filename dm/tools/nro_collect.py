@@ -62,6 +62,7 @@ def zdict(romfs, head, zstd):   # the dictionary a frame names, or None
             if os.path.exists(p):
                 with open(p, 'rb') as f: _DICTS[romfs] = {k: zstd.ZstdDict(v) for k, v in decomp.zs_dicts(zstd.decompress(f.read())).items()}
             else: _DICTS[romfs] = {}
+        except (MemoryError, OSError): raise   # no answer: the files that need one count as not read
         except Exception as e: print(f'[RED] zstd dictionaries not read: {e}'); _DICTS[romfs] = {}
     return _DICTS[romfs].get(did)
 
