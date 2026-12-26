@@ -200,6 +200,13 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             srcB = context.FPSaturate(srcB, saturate, dstType.ToInstFPType());
 
+            // Narrowed to a half, bits 39 to 40 say which way: 1 down, 2 up, 3 towards zero
+            if (srcType == DstFmt.F32 && dstType == DstFmt.F16 && ((int)roundingMode & 3) != 0)
+            {
+                context.Copy(GetDest(rd), APackHalf(context, srcB, (int)roundingMode & 3));
+                return;
+            }
+
             WriteFP(context, dstType, srcB, rd, roundedHalf);
 
             // TODO: CC.
@@ -597,6 +604,14 @@ namespace Ryujinx.Graphics.Shader.Instructions
                         ? context.IClampS32(src, Const(min), Const(max))
                         : context.IClampU32(src, Const(min), Const(max));
                 }
+            }
+            else if (dstType is ISrcDstFmt.U16 or ISrcDstFmt.U8 ||
+                (dstType is ISrcDstFmt.S16 && !srcIsSmallInt) ||
+                (dstType is ISrcDstFmt.S8 && srcType is not (ISrcDstFmt.U8 or ISrcDstFmt.S8)))
+            {
+                // Cut to the size, upper bits zero for signed results too (a saturated one keeps its sign): I2I results recorded on a console, for 32-bit sources.
+                // A signed value that is not cut (S8 to S16, S16 to S16) keeps its sign: no public result shows those
+                src = context.BitwiseAnd(src, Const(dstType is ISrcDstFmt.U16 or ISrcDstFmt.S16 ? 0xffff : 0xff));
             }
 
             context.Copy(GetDest(rd), src);

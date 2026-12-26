@@ -2,6 +2,7 @@
 layout in nsp.py's header: a game snapshot, a game with a version, a DLC, the folder dump they extract to (read by pack_dump.scan), and what is refused (an encrypted NCA,
 a patch, a damaged NCA, a stray file, an existing folder). No game files needed."""
 import hashlib
+import os
 import shutil
 import struct
 import subprocess
@@ -339,6 +340,12 @@ class InPlace(Base):
         self.assertEqual(sorted(vers), [131072, 196608])
         self.assertTrue(str(vers[196608]).endswith('other.nsp:update/196608'))
 
+    def test_imported_update_of_a_game_elsewhere_is_found(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / 'other.nsp').write_bytes(build('game', TID, 196608, GAME0))
+            with mock.patch.dict(os.environ, DM_NUP_IMPORTS=t):
+                self.assertEqual(sorted(pack_dump.scan(self.g)[1]), [131072, 196608])
+
     def test_nup_scan_with_nup_beside(self):
         d = self.nup_split('nn')
         app, vers, dlc = pack_dump.scan(d / 'game.nup')
@@ -397,6 +404,11 @@ class Host(Base):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{d}:aoc/{DLC & 0xFFF}', str(out / f'dlc/{DLC:016X}/0/romfs')], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        many = self.write('many.nsp', build('game', TID, 0, GAME0, programs={i: {'x': bytes([i])} for i in range(1, 65)}))
+        nsp_extract.extract(many, out, say=lambda *a: None)
+        r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{many}:program/64', str(out / 'base/program64/romfs')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('every file matches', r.stdout)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

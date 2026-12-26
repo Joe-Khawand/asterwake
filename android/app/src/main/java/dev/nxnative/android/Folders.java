@@ -9,6 +9,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.List;
 
 /**
@@ -125,8 +126,7 @@ final class Folders {
     }
 
     /**
-     * The save folder the next start of the game uses (the host's DM_SAVE: GameActivity.saveDir): the picked one, else the app's saves/<id>, except while an older
-     * version's save beside the game waits to be copied in (SaveMigrate.needed): then that one, which the next start copies, and which Back up / Restore use until then
+     * The next start's DM_SAVE (GameActivity.saveDir). Until an earlier save beside the game or in the private folder is copied, Back up and Restore use it too.
      */
     static File save(Context a, Game g) {
         if (g == null) return null;
@@ -138,9 +138,12 @@ final class Folders {
 
     /**
      * The save of the user games start with (Settings › Users): save(a, g) for the first user, else the folder beside it the host mounts for that user (DM_SAVE_user_&lt;uid&gt;,
-     * Users.saveDir). Back up / Restore / Import act on this one; the lock that tells a running game is the one of save(a, g) (gameRunning), the game's own save folder
+     * Users.saveDir). Back up, Restore and Import also need the game's own folder for its lock and the shared device save.
      */
-    static File userSave(Context a, Game g) { return Users.activeSave(a, save(a, g)); }
+    static SaveStore.Target userSave(Context a, Game g) {
+        File base = save(a, g);
+        return new SaveStore.Target(base, Users.activeSave(a, base));
+    }
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */
     static String saveState(Context a, Game g, File save) {
@@ -264,8 +267,15 @@ final class Folders {
         if (g == null) return;
         String key = "save_" + g.titleId;
         File old = save(a, g);
-        if (old != null && old.getAbsolutePath().equals(dir.getAbsolutePath())) { dialog(a, g); return; }
-        if (isEmpty(dir) && old != null && !isEmpty(old)) {
+        if (old != null && SaveStore.same(old, dir)) { dialog(a, g); return; }
+        boolean copy;
+        try {
+            copy = isEmpty(dir) && old != null && hasSave(old);
+        } catch (IOException | RuntimeException e) {
+            a.error(Tx.s(R.string.err_copy_failed_save_unchanged, e.getMessage()));
+            return;
+        }
+        if (copy) {
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_copy_the_save))
                     .setMessage(Tx.s(R.string.prepare_copy_save_question, old.toString(), dir.toString()))
                     .setPositiveButton(Tx.s(R.string.prepare_copy_and_use), (x, w) -> new Thread(() -> {
@@ -273,7 +283,7 @@ final class Folders {
                         try {
                             copyTree(old, dir);
                         } catch (IOException | RuntimeException e) {
-                            err = e.getMessage();
+                            err = e.getMessage() == null ? e.toString() : e.getMessage();
                         }
                         String fe = err;
                         a.runOnUiThread(() -> {
@@ -290,14 +300,36 @@ final class Folders {
         dialog(a, g);
     }
 
-    private static boolean isEmpty(File d) { String[] l = d.list(); return l == null || l.length == 0; }
+    private static boolean isEmpty(File d) throws IOException {
+        String[] l = d.list();
+        if (l == null || Files.isSymbolicLink(d.toPath())) throw new IOException("cannot list " + d);
+        return l.length == 0;
+    }
 
-    /** Copies, never overwrites: a file already in the target stays */
+    private static boolean hasSave(File save) throws IOException {
+        boolean any = SaveStore.pending(save);
+        for (File p : SaveStore.parts(save).values()) if (!Files.notExists(p.toPath())) any |= !isEmpty(p);
+        for (File u : SaveStore.users(save)) any |= SaveStore.pending(u) || !isEmpty(u);
+        return any;
+    }
+
+    /** The same checked copy as at startup. Here the player owns the surrounding folder too. */
     private static void copyTree(File from, File to) throws IOException {
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot create " + to);
-            File[] l = from.listFiles();
-            if (l != null) for (File f : l) copyTree(f, new File(to, f.getName()));
-        } else if (!to.exists()) Files.copy(from.toPath(), to.toPath());   // no attributes: FUSE /sdcard has no xattrs
+        if (!isEmpty(to) || hasSave(to)) throw new IOException("no longer empty: " + to);
+        for (File p : SaveStore.parts(from).values()) if (SaveStore.inside(to, p)) throw new IOException("inside the save: " + to);
+        for (File u : SaveStore.users(from)) {
+            if (SaveStore.inside(to, u)) throw new IOException("inside the save: " + to);
+            File target = new File(to.getPath() + u.getName().substring(from.getName().length()));
+            if (!Files.notExists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("already exists: " + target);
+        }
+        File stage = SaveMigrate.staging(to), record = new File(stage.getPath() + SaveStore.MANIFEST);
+        for (File f : new File[] {SaveStore.device(to), stage, new File(record.getPath() + ".tmp")})
+            if (!Files.notExists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("already exists: " + f);
+        // A check that failed before publication leaves the migration's own record for a retry.
+        if (!Files.notExists(record.toPath(), LinkOption.NOFOLLOW_LINKS) && (!Files.isRegularFile(record.toPath(), LinkOption.NOFOLLOW_LINKS)
+                || !from.getAbsolutePath().equals(SaveStore.readManifest(record).source))) throw new IOException("already exists: " + record);
+        SaveMigrate.Result r = SaveMigrate.migrate(from, to);
+        if (r.state != SaveMigrate.State.COPIED) throw new IOException(r.message != null ? r.message : "cannot copy " + from + " to " + to);
+        try (SaveStore.Lock lock = SaveStore.lock(to)) { SaveMigrate.finish(to, path -> {}); }
     }
 }

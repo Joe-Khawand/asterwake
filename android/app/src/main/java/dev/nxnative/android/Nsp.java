@@ -32,6 +32,7 @@ final class Nsp {
 
     /** What to tell the player about a file that is refused, in the app's language where it has one */
     static String say(String plain) {
+        if (CUT_OFF.equals(plain)) return Words.s("err_file_damaged", CUT_OFF);
         if (DLC_ONLY.equals(plain)) return Words.s("dlc_no_game", "This file holds only DLC. Add its game first, then add this file again.");
         if (PATCH.equals(plain)) return Words.s("update_part", "This file holds only a part of an update and cannot be used. Add the complete update instead.");
         return plain;
@@ -51,7 +52,15 @@ final class Nsp {
         List<Ent> sources = List.of();   // the archive members it is made from
     }
 
-    static final class Ent { String name; long off, size; byte[] restoredHash; Long requestedBase; }
+    /** accept counts resumable work, including bytes kept from an earlier run. The other callbacks
+     * count only what the current run actually did, in chunks, for the import dialog. */
+    interface Progress extends LongConsumer {
+        default void checked(int bytes) {}
+        default void unpacked(int bytes) {}
+        default void written(int bytes) {}
+    }
+
+    static final class Ent { String name; long off, size; byte[] restoredHash; Long requestedBase; Progress progress; }
     private interface DataLevel { NspCrypto.View open() throws IOException; }
 
     static final class Sec {
@@ -720,8 +729,10 @@ final class Nsp {
         if (icon == null) icon = files.get("icon_AmericanEnglish.dat");
         if (icon == null) icon = files.get(anyIcon);
         byte[] image = icon == null || icon[2] > (1 << 20) ? null : rd(r, icon[3], icon[2], "Control icon");
-        Nacp.Control details = Nacp.decode(rd(r, nacp[3], nacp[2], "control.nacp"), lang, image);
+        byte[] control = rd(r, nacp[3], nacp[2], "control.nacp");
+        Nacp.Control details = Nacp.decode(control, lang, image);
         ByteArrayOutputStream meta = new ByteArrayOutputStream();
+        metaRecord(meta, 2, control);
         metaRecord(meta, 3, details.icon);
         String[] text = {details.version, details.title, details.publisher};
         for (int i = 0; i < text.length; i++) {
@@ -737,7 +748,8 @@ final class Nsp {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (int o = 0; o + 8 <= meta.length; ) {
             int size = 8 + (int) Nup.u32(meta, o + 4);
-            if (Nup.u16(meta, o) != 4) out.write(meta, o, size);
+            int type = Nup.u16(meta, o);
+            if (type != 2 && type != 4) out.write(meta, o, size);   // the raw control data also gives the base's version
             o += size;
         }
         return out.toByteArray();
@@ -787,6 +799,7 @@ final class Nsp {
             int count = (int) Math.min(buf.length, n.size - offset);
             r.read(n.off + offset, buf, 0, count);
             sha.update(buf, 0, count);
+            if (n.progress != null) n.progress.checked(count);
             pace.did(count);
             offset += count;
         }
@@ -794,12 +807,12 @@ final class Nsp {
     }
 
     /** room: the bytes that may be written */
-    static void finish(NspCrypto crypto, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    static void finish(NspCrypto crypto, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, Progress progress, long restored) throws IOException {
         checkStopped(cancelled);
         if (!goOn) Files.createFile(output.toPath());
         boolean complete = false;
         try {
-            writeNup(crypto, built, output, room, goOn, cancelled, bytesWritten);
+            writeNup(crypto, built, output, room, goOn, cancelled, progress, restored);
             Nup nup = Nup.open(output);
             for (Nup.Pkg pkg : nup.packages) {
                 if (pkg.kind != ADDON) {
@@ -856,7 +869,7 @@ final class Nsp {
         Files.move(next.toPath(), mark(output).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
-    private static void writeNup(Nup.Source r, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    private static void writeNup(Nup.Source r, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, Progress progress, long restored) throws IOException {
         ByteBuffer toc = ByteBuffer.wrap(built.toc).order(ByteOrder.LITTLE_ENDIAN);
         int fileTable = 0x30 + 0x40 * built.packages.size() + Math.toIntExact(0x18 * built.dirs);
         long blob = (0x80L + toc.capacity() + 15) & ~15L, pos = blob, copied = 0;
@@ -892,9 +905,11 @@ final class Nsp {
                     if (at < have) {   // there from an earlier run: only read for its hash
                         count = (int) Math.min(count, have - at);
                         out.readFully(buf, 0, count);
+                        progress.checked(count);
                     } else {
                         r.read(offset, buf, 0, count);
                         out.write(buf, 0, count);
+                        progress.written(count);
                     }
                     at += count;
                     if (goOn && at >= marked + markEvery) mark(output, key, out, marked = at);
@@ -903,7 +918,7 @@ final class Nsp {
                     offset += count;
                     remaining -= count;
                     copied += count;
-                    bytesWritten.accept(copied);
+                    progress.accept(restored + copied);
                 }
                 toc.position(rec + 32);
                 toc.put(sha.digest());

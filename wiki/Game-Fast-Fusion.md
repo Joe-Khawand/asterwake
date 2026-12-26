@@ -29,7 +29,7 @@ Common settings are in [Settings overview](Settings-Overview).
 | Setting | What it does | When to toggle | What to expect | Default |
 |---|---|---|---|---|
 | **Resolution** | Two choices: **Docked (1080p)** and **Handheld (720p)**, the console's two modes | Handheld if the GPU is short of time | Handheld saves about 2 ms of GPU time per frame on the tested phone; the picture is softer | Docked (1080p) |
-| **Upscaler** | Picks what enlarges the 3D picture: the DLSS stand-in's choices GSR 2, FSR 1, FSR 3.1 or Bilinear ([Settings Performance](Settings-Performance)) | If the picture looks too soft, or to save GPU time | Cost per choice is not measured yet | GSR 2 (smooth) |
+| **Game image** | Picks what enlarges the 3D picture: the DLSS stand-in's choices GSR 2, FSR 1, FSR 3.1 or Bilinear ([Settings Performance](Settings-Performance)) | If the picture looks too soft, or to save GPU time | Cost per choice is not measured yet | GSR 2 (smooth) |
 
 The game's own **Options**, **GRAPHICS** (PURE, PERFORMANCE, BALANCED, QUALITY, ULTRA QUALITY) has no effect on the phone yet: every mode looks and runs the same as PERFORMANCE, and the menu shows PERFORMANCE again when it is opened again. Leave it on PERFORMANCE.
 

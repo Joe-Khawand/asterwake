@@ -1,6 +1,7 @@
 package dev.nxnative.android;
 
 import java.io.File;
+import java.nio.file.Files;
 
 /** CopyPlan on the JVM (dm/tools/tests/test_android_copyplan.py): where copies go, safe names, the space check. Prints "ok" or throws */
 public final class CopyPlanJvmTest {
@@ -56,6 +57,27 @@ public final class CopyPlanJvmTest {
         check(CopyPlan.shortBy(100, 100, "x") == null && CopyPlan.shortBy(0, 5, "x") == null && CopyPlan.shortBy(-1, 5, "x") == null, "a full copy, or a provider that gave no size, passes");
         check(CopyPlan.shortBy(100, 60, "g.nup").contains("40 bytes short") && CopyPlan.shortBy(100, 130, "g.nup").contains("30 bytes long"), "a short or long copy is named");
         check(CopyPlan.partOf(new File("/x/games/DKB")).getPath().equals("/x/games/DKB.part"), "part");
+        File games = Files.createTempDirectory("games").toFile(), dest = new File(games, "Dump"), mine = new File(games, "Dump.part");
+        check(mine.mkdir(), "user's folder");
+        File slot = new File(mine, "slot");
+        Files.writeString(slot.toPath(), "mine");
+        File next = CopyPlan.partOf(dest);
+        check(!next.exists() && games.equals(next.getParentFile()) && next.getName().endsWith(".part"), "a new copy cannot take a player's Dump.part");
+        check(next.createNewFile() && !CopyPlan.partOf(dest).exists(), "two collisions");
+        check(next.equals(CopyPlan.recordedPart(games, next.getPath())), "resume the recorded alternate name");
+        for (String path : new String[] {null, games.getPath(), games + "/.import.part", games + "/Dump", games + "/../outside.part", games + "/Dump.part/a.part"})
+            check(CopyPlan.recordedPart(games, path) == null, "not a copy record: " + path);
+        File link = new File(games, "alias.part");
+        Files.createSymbolicLink(link.toPath(), mine.toPath());
+        check(CopyPlan.recordedPart(games, link.getPath()) == null && link.delete(), "a link cannot own its target");
+        File alias = new File(mine, "link");
+        Files.createSymbolicLink(alias.toPath(), slot.toPath());
+        try {
+            CopyPlan.copy(() -> new java.io.ByteArrayInputStream(new byte[4]), alias, 4, false, () -> false, n -> {});
+            check(false, "resuming a file cannot write through a link");
+        } catch (java.io.IOException expected) { check(alias.delete(), "the link was left alone"); }
+        check(Files.readString(slot.toPath()).equals("mine"), "neither taken nor cleared");
+        check(next.delete() && slot.delete() && mine.delete() && games.delete(), "test cleanup");
         long g = 1L << 30;
         check(CopyPlan.fits(10 * g, 13 * g) == null, "fits");
         check(CopyPlan.fits(10 * g, 11 * g) != null && CopyPlan.fits(10 * g, 11 * g).contains("10.0 GiB"), "does not fit with the reserve: " + CopyPlan.fits(10 * g, 11 * g));

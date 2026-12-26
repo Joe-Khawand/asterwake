@@ -98,6 +98,10 @@ final class PadPanel {
         return cur;
     }
 
+    /** A quick finger across the screen: the tab it goes to, as at a side (-1 left, +1 right; the finger pulls the page the other way), or 0. far: the least way in pixels */
+    static int swipe(float dx, float dy, long ms, float far) { return ms > SWIPE_MS || Math.abs(dx) < far || Math.abs(dx) < 2 * Math.abs(dy) ? 0 : dx < 0 ? 1 : -1; }
+    private static final int SWIPE_MS = 600;
+
     /** The tab delta away from cur among n, round */
     static int tab(int cur, int delta, int n) { return n <= 0 ? 0 : ((cur + delta) % n + n) % n; }
 

@@ -52,7 +52,8 @@ static void fixture(int i) {
 static void load(int i) { assert(h_ro_LoadModule(&handles[i - 1], raw[i - 1], NULL, 32, 1) == 0); }
 static void unload(int i) { h_ro_UnloadModule(&handles[i - 1]); assert(!g_mod[i].loaded); }
 
-void *dm_bigstack_caller(void *ra) { (void)ra; return images[0].slots; }   // the caller is in module 0
+static int caller;
+void *dm_bigstack_caller(void *ra) { (void)ra; return images[caller].slots; }
 static void manual_lookup_slot(void) {
     static struct { Elf64_Sym sym[2]; char names[80]; void **slot; } im;
     strcpy(im.names + 1, "_ZN2nn2ro6detail36g_pLookupGlobalManualFunctionPointerE");
@@ -91,6 +92,11 @@ int main(void) {
 
     // A lookup by name at run time gives what an import is bound to: the host's replacement where it has one
     assert(h_ro_LookupSymbol(&p, "shared") == 0 && p == second);
+    // The activation list is main, test2, test1. Neither lookup should depend on the order of the hashes in the manifest.
+    assert(h_ro_LookupNext(&p, "shared") == 0 && p == second);
+    caller = 2; assert(h_ro_LookupNext(&p, "shared") == 0 && p == first);
+    caller = 1; assert(h_ro_LookupNext(&p, "shared") == RO_SYMBOL_NOT_FOUND && p == first);
+    caller = 0;
     { static int ours; static const hle_force_ent ent = {.name = "shared", .fn = &ours}; static unsigned hits, idx[2] = {1, 1};
       g_force = &ent; g_nforce = 1; g_force_hits = &hits; g_fidx = idx; g_fmask = 1; idx[(sym_hash("shared") + 1) & 1] = 0;
       assert(h_ro_LookupSymbol(&p, "shared") == 0 && p == (uintptr_t)&ours && hits == 1);
@@ -100,9 +106,13 @@ int main(void) {
     unload(2);
     assert((uint64_t)guest_sym("shared") == first && images[0].slots[0] == first + 8);
     assert(h_ro_LookupModuleSymbol(&p, &handles[1], "shared") != 0);
+    caller = 2; assert(h_ro_LookupNext(&p, "shared") == RO_SYMBOL_NOT_FOUND);
     images[2].value = 999; images[2].bss = 456; load(2);
     assert(images[2].value == 123 && images[2].bss == 0 && images[2].slots[0] == first + 8);
     assert((uint64_t)guest_sym("shared") == first);
+    assert(h_ro_LookupNext(&p, "shared") == RO_SYMBOL_NOT_FOUND);   // reloaded at the end
+    caller = 1; assert(h_ro_LookupNext(&p, "shared") == 0 && p == second);
+    caller = 0; assert(h_ro_LookupNext(&p, "shared") == 0 && p == first);
     unload(1);
     assert(images[0].slots[0] == second + 8 && images[0].slots[1] == 0 && images[2].slots[1] == 0);
     unload(2);

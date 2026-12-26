@@ -15,13 +15,22 @@ static int g_test_switch2 = 1;
 #include <signal.h>
 #include <sys/wait.h>
 void dm_thread_native_wait(int entering) { (void)entering; } // queue-only test, without the guest scheduler
+void thr_svc_enter(uint64_t *regs, uint64_t pc) { (void)regs; (void)pc; }
+void thr_svc_leave(void) {}
 uint64_t now_ns(void) { return 0; }
 void dm_audio_suspend(int on) { (void)on; }   // stubs for the bg item of DM_OE_SCRIPT (hle_audio.c / hle_os.c / hle_nvn.c)
 void guest_clock_freeze_for(int reason, int on) { (void)reason; (void)on; }
 void dm_gfx_suspend(int on) { (void)on; }
 // The notification event (hle_thread.c binds a kernel event): the unit test only tracks whether it is signalled
 static int ev_bound, ev_sig, defres_sig;   // defres_sig: signals of any other event (the default display resolution change event)
-void hle_bind_system_event(void *g, int autoclear) { (void)autoclear; if (g == g_mq_ev) ev_bound = 1; }
+static struct { void *ev; uint64_t id; } bound[8]; static uint64_t next_binding = 1;   // the other events: id 0 = destroyed (its write handle closed)
+uint64_t hle_system_event_binding(void *g) { for (int i = 0; i < 8; i++) if (bound[i].id && bound[i].ev == g) return bound[i].id; return 0; }
+void hle_bind_system_event(void *g, int autoclear) {
+    (void)autoclear; if (g == g_mq_ev) { ev_bound = 1; return; }
+    if (!hle_system_event_binding(g)) for (int i = 0; i < 8; i++) if (!bound[i].id) { bound[i].ev = g; bound[i].id = next_binding++; return; }
+}
+static void destroy_event(void *g) { for (int i = 0; i < 8; i++) if (bound[i].ev == g) bound[i].id = 0; }
+int hle_signal_system_event_binding(uint64_t id) { for (int i = 0; i < 8; i++) if (id && bound[i].id == id) { defres_sig++; return 1; } return 0; }
 void hle_signal_system_event(void *g) { if (g == g_mq_ev) ev_sig = 1; else defres_sig++; }
 void hle_clear_system_event(void *g) { (void)g; ev_sig = 0; }
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }   // hle_bigstack.c: no game thread here
@@ -290,7 +299,14 @@ int main(void) {
       nxhost_graphics_mode_set(0, 1); CHECK(defres_sig == 0, "default display resolution change event: not signalled without a mode change");
       nxhost_graphics_mode_set(0, 0); CHECK(defres_sig == 1, "default display resolution change event: signalled once on a mode change (asked for twice, kept once)");
       while (h_oe_TryPopMsg(&(uint32_t){0})) {}
-      g_defres_n = 0; }
+      destroy_event(ev); nxhost_graphics_mode_set(0, 1);
+      CHECK(defres_sig == 1, "default display resolution change event: a destroyed one is left alone, its memory may be anything");
+      uint8_t more[6]; for (int i = 0; i < 6; i++) { h_oe_DefResEv(&more[i]); if (i < 5) destroy_event(&more[i]); }
+      nxhost_graphics_mode_set(0, 0); CHECK(defres_sig == 2, "default display resolution change event: the sixth is signalled when the first five are gone");
+      destroy_event(&more[5]); h_oe_DefResEv(&more[5]);
+      nxhost_graphics_mode_set(0, 1); CHECK(defres_sig == 3, "default display resolution change event: one made again at the same address is signalled once");
+      destroy_event(&more[5]); nxhost_graphics_mode_set(0, 0);
+      while (h_oe_TryPopMsg(&(uint32_t){0})) {} }
     // Graphics size (DM_GRAPHICS_SIZE, the in-game panel's nxhost_graphics_set): read once, 0x0 the game's own; a live change posts 300 so the game sizes its scenes again
     { fflush(stdout); pid_t p = fork();
       if (!p) { int w, h, a; setenv("DM_GRAPHICS_SIZE", "960x540", 1); g_gfx_size = UINT32_MAX; dm_graphics_size(&w, &h); a = w == 960 && h == 540;

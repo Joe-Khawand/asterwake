@@ -781,6 +781,13 @@ HLE_FORCE("_ZN2nn5audio22ContainsAudioOutBufferEPKNS0_8AudioOutEPKNS0_14AudioOut
     return found;
 }
 // Devil May Cry 3 Special Edition (SDK 8.2.0) calls it right after StopAudioOut; the SDK's version read the audout session the host never made (sdk+0x9a3e4).
+static void au_flush_playing(aout *a) {   // g_aos_lock held, the output started
+    if (atomic_load_explicit(&a->q_head, memory_order_acquire) == atomic_load_explicit(&a->q_tail, memory_order_acquire)) return;
+    backend_stop(a);
+    au_release_pending(a);
+    if (a->au && !g_suspended) { a->stalled = 0; au_go(a, now_ns()); }
+    else null_start(a);
+}
 // A playing output hands its queued buffers back (the consumer stopped while they are taken, then started again as Start starts it) and answers true, queued or not; a stopped one
 // keeps them for the next Start and answers false. It runs on the big host stack, as Start and Stop do (the backend's stop and start)
 HLE_FORCE_BIG("_ZN2nn5audio20FlushAudioOutBuffersEPNS0_8AudioOutE", "flush a playing output's queued buffers to the released queue", unsigned, h_au_Flush, void *g) {
@@ -788,12 +795,7 @@ HLE_FORCE_BIG("_ZN2nn5audio20FlushAudioOutBuffersEPNS0_8AudioOutE", "flush a pla
     pthread_mutex_lock(&g_aos_lock);
     int playing = atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED;
     au_note(a, playing ? "Flush" : "Flush (stopped: nothing)", dm_bigstack_caller(__builtin_return_address(0)));
-    if (playing && atomic_load_explicit(&a->q_head, memory_order_acquire) != atomic_load_explicit(&a->q_tail, memory_order_acquire)) {
-        backend_stop(a);
-        au_release_pending(a);
-        if (a->au && !g_suspended) { a->stalled = 0; au_go(a, now_ns()); }
-        else null_start(a);
-    }
+    if (playing) au_flush_playing(a);
     pthread_mutex_unlock(&g_aos_lock);
     return playing;
 }
@@ -940,10 +942,14 @@ HLE_FORCE_BIG("_ZN2nn5audio16StopOutputStreamEPNS0_16OutputStreamTypeE", "stop t
     au_stop_at(o->key, dm_bigstack_caller(__builtin_return_address(0))); o->state = OS_STOPPED;
     pthread_mutex_lock(&o->m); o->stops++; os_log_stats(o, NULL); pthread_mutex_unlock(&o->m);
 }
-HLE_FORCE("_ZN2nn5audio17PurgeOutputStreamEPNS0_16OutputStreamTypeE", "drop the frames not yet played", void, h_os_Purge, void *g) {
+HLE_FORCE_BIG("_ZN2nn5audio17PurgeOutputStreamEPNS0_16OutputStreamTypeE", "drop the frames not yet played", void, h_os_Purge, void *g) {
     ostream *o = os_of(g); if (!o) return;
     pthread_mutex_lock(&o->m); os_reclaim(o); int before = o->queued; pthread_mutex_unlock(&o->m);
-    pthread_mutex_lock(&g_aos_lock); au_release_pending(ao(o->key)); pthread_mutex_unlock(&g_aos_lock);
+    aout *a = ao(o->key); if (!a) return;
+    pthread_mutex_lock(&g_aos_lock);
+    if (atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED) au_flush_playing(a);   // the blocks are freed below: not while the output still reads one
+    else au_release_pending(a);
+    pthread_mutex_unlock(&g_aos_lock);
     pthread_mutex_lock(&o->m); os_reclaim(o); o->purges++; if (before > o->queued) o->purged += (uint64_t)(before - o->queued); os_log_stats(o, NULL); pthread_mutex_unlock(&o->m);
 }
 HLE_FORCE_BIG("_ZN2nn5audio17CloseOutputStreamEPNS0_16OutputStreamTypeE", "close the stream's output", void, h_os_Close, void *g) {

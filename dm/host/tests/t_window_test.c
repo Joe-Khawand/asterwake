@@ -26,7 +26,7 @@ HLE_FORCE("_ZN2nn2oe14ExecuteProgramEiPKvm", "test", void, t_exec, int i, const 
 HLE_FORCE("_ZN2nn2oe14RestartProgramEPKvm", "test", void, t_restart, const void *p, size_t n) { (void)p; g_exec = -1; g_param = n; }
 static void open_(const char *w) { g_at = g_boxes = 0; window_run(strdup(w)); }
 int main(void) {
-    unsetenv("DM_KBD"); unsetenv("DM_KEYS"); unsetenv("DM_CTL");
+    unsetenv("DM_KBD"); unsetenv("DM_KEYS"); unsetenv("DM_CTL"); unsetenv("DM_UNATTENDED");
     g_answers[0] = "bad"; g_answers[1] = "ask"; g_answers[2] = "ask"; open_("keyboard");
     assert(g_boxes == 3 && !strcmp(g_title, "Window test") && !strcmp(g_note, "Really ask? OK again means yes.") && !strcmp(g_start, "ask"));
     g_answers[0] = NULL; open_("lines"); assert(g_boxes == 1 && !strcmp(g_start, "Link"));

@@ -226,6 +226,8 @@ class GpuPrepareClient(unittest.TestCase):
         java = SERVICE.parent
         worker = (java / 'PackService.java').read_text()
         policy = worker[worker.index('    private void policy()'):worker.index('    // ---- The job ----')]
+        rules = (java / 'PackPolicy.java').read_text()
+        reason = rules[rules.index('    static String reason('):rules.index('    /** Whether the job waits')]
         source = 'import java.util.*;\npublic class Renew {\n' + policy + """
     static final long WAKE_MS = 1;
     static class Job { boolean gpuPhase() { return true; } }
@@ -233,9 +235,9 @@ class GpuPrepareClient(unittest.TestCase):
     static class Engine { void interrupt() {} }
     static class Ondevice { static boolean gameRunning(Object o) { return false; } }
     static class PackPolicy { static final int BATTERY_MIN = 20;
-        static String reason(int pct, boolean c, int t, String was, boolean h, boolean play, boolean only) { return pct < BATTERY_MIN && !c ? "battery" : null; }
+""" + reason + """
         static String thermalName(int t) { return ""; } }
-    static class Prefs { static boolean onlyCharging(Object c) { return false; } }
+    static class Prefs { static boolean only; static boolean onlyCharging(Object c) { return only; } }
     static class Wake { boolean held = true; int renewed; boolean isHeld() { return held; } void acquire(long ms) { held = true; renewed++; } }
     static final String TAG = ""; final Object lock = new Object(); final Engine engine = new Engine(); final Wake wake = new Wake();
     Job job = new Job(); Thread worker; boolean gpuRecheckOnly, heatOverride, inTool, charging; int batteryPct = 50, thermal; String autoReason;
@@ -249,6 +251,15 @@ class GpuPrepareClient(unittest.TestCase):
         r.batteryPct = 10; r.policy(); check(r.wake.renewed == 2, "a pause");
         r.batteryPct = 50; r.wake.held = false; r.policy(); check(!r.wake.held, "a lock the worker let go");
         r.worker.interrupt();
+        r.worker.join();
+        Prefs.only = true;
+        for (boolean recheck : new boolean[] {false, true}) {
+            r.gpuRecheckOnly = recheck;
+            r.policy(); check("charger".equals(r.autoReason), "off charger, recheck=" + recheck);
+            r.charging = true; r.policy(); check(r.autoReason == null, "connected");
+            r.charging = false; r.policy(); check("charger".equals(r.autoReason), "unplugged again");
+        }
+        Prefs.only = false; r.policy(); check(r.autoReason == null, "preference turned off");
     }
 }
 """
@@ -558,7 +569,8 @@ class Home {
         static Map<String,String> read(Context c) { return run; }
     }
     static class ComputeProgress {
-        static ComputeProgress v2=new ComputeProgress(); int done=50,total=100;
+        static ComputeProgress v2=new ComputeProgress(); int done=50,total=100,skipped;
+        boolean finished() { return done == total; }
         static ComputeProgress forBuild(Context c, String title, String key) { return v2; }
     }
     static class Job {
@@ -586,7 +598,8 @@ class Home {
     static Home panel;
     MainActivity a=new MainActivity(); Timer h=new Timer(); Job job; File gpuSent, silentGpu;
     Map<File, Job> gpuQueue=new LinkedHashMap<>();
-    boolean resumed=true, bound, running, inList=true;
+    boolean resumed=true, bound, running, inList=true, offerNotify;
+    void offerNotifications() { assert resumed && offerNotify; offerNotify=false; }
     long sampleNotBefore, resumedAt;
     boolean alive() { return running; } boolean occupied() { return running || PackService.active != null; } boolean sampleAny() { return false; }
     boolean listed(Job j) { return inList; }
@@ -617,6 +630,8 @@ class Home {
         // a complete record counts for the app install whose pass ended: an update runs one pass before the next play, and only one
         ComputeProgress.v2.done=100; assert gpuRecheck(p.a,g)==j;   // no note: from an app before it
         j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null;
+        ComputeProgress.v2.skipped=3; assert gpuRecheck(p.a,g)==null;   // ended with skips: no automatic repeat
+        ComputeProgress.v2.skipped=0;
         Job.install=2; assert gpuRecheck(p.a,g)==j; j.finishGpu(p.a); assert gpuRecheck(p.a,g)==null; ComputeProgress.v2.done=50;
         j.state="paused"; assert gpuRecheck(p.a,g)==null; j.state="done";
         g.packDir=new File(root,"other").getPath(); assert gpuRecheck(p.a,g)==null; g.packDir=j.pack.getPath();
@@ -645,7 +660,7 @@ class Home {
         j.dump=new File(root,"dump"); g.gameDir=j.dump.getPath();
         for (boolean oldComplete : new boolean[]{true,false}) {
             j.savedComplete=oldComplete;
-            p=panel=new Home(); p.resumed=false; p.resume();
+            p=panel=new Home(); p.resumed=false; p.offerNotify=true; p.resume(); assert !p.offerNotify;
             assert p.job.interruptedGpuPass() && gpuRecheck(p.a,g)==j;
             assert p.gpuQueue.get(j.file)==j;
             ActivityManager.process.pid=100; p.drainGpuQueue(); assert p.a.starts==0;
@@ -694,7 +709,7 @@ class Prefs {
 class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
 class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
-class R { static class string { static int compute_checkpoint, compute_empty; } }
+class R { static class string { static int compute_checkpoint, compute_tile, compute_empty, compute_skipped; } }
 class Profile { String buildKey; boolean noShaders, asksAll; }
 class Pack {
     static Profile profile;
@@ -741,6 +756,15 @@ class ProgressTest {
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // full while a pass runs: the screen may not say 100%
         AdvancedSettings.parts = "1";   // a game prepared before the parts were asked for: not complete until their pass ran
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // only the uncounted parts are left
+        // No share until the parts are counted, then one that never falls (Ocarina on the Pixel: 60 %, an hour later 38 %)
+        File counting = ComputeProgress.file(context, cache, "title"), laterParts = new File(counting + ".parts"); float last = -1;
+        for (int[] r : new int[][]{{100, 5999, -1, 0}, {5999, 5999, -1, 0}, {5999, 5999, 0, 45429}, {5999, 5999, 20000, 45429}, {5999, 5999, 45429, 45429}}) {
+            Files.writeString(counting.toPath(), stamp+r[0]+" "+r[1]+" 0"); if (r[2] >= 0) Files.writeString(laterParts.toPath(), stamp+r[2]+" "+r[3]+" 0");
+            ComputeProgress p = ComputeProgress.forBuild(context, "title", null);
+            assert r[2] < 0 ? p.share() == -1 && !p.percent().contains("%") && !p.detail().contains("%") : p.share() > last && p.percent().contains("%") : p.detail();
+            last = p.share();
+        }
+        assert last == 1; Files.delete(laterParts.toPath()); Files.writeString(counting.toPath(), stamp+"8092 8092 0");
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8093;
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"0 0 0");   // (nothing to make on this driver)
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8092;
@@ -766,6 +790,17 @@ class ProgressTest {
         Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0"); assert !ComputeProgress.partsBuilt(context, "title", null);
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"50 50 7");   // the storage was full: seven were not made
         assert !ComputeProgress.partsBuilt(context, "title", null) && ComputeProgress.forBuild(context, "title", null).done == 8142;
+        ComputeProgress partial = ComputeProgress.forBuild(context, "title", null);
+        assert partial.skipped == 7 && !ComputeProgress.allBuilt(context, cache, "title") : partial.skipped + " skipped, " + partial.detail();
+        assert partial.detail().equals("[8,135, 7, 0]") && ComputeProgress.builtOnce(context, cache, "title");
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 2");
+        Files.writeString(logged.toPath(), stamp+"8 10 3");
+        partial = ComputeProgress.forBuild(context, "title", null);
+        assert partial.skipped == 12 && partial.detail().equals("[8,138, 12, 2]") : partial.detail();
+        Files.delete(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath());
+        assert ComputeProgress.forBuild(context, "title", null).skipped == 5;   // even while parts are uncounted
+        Files.delete(logged.toPath());
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"50 50 0"); assert ComputeProgress.partsBuilt(context, "title", null);
         AdvancedSettings.parts = "0"; assert !ComputeProgress.partsBuilt(context, "title", null) && ComputeProgress.forBuild(context, "title", null).total == 8092;
         AdvancedSettings.parts = null; RendererEnv.on = false; assert !ComputeProgress.partsBuilt(context, "title", null);

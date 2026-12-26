@@ -69,8 +69,10 @@ final class StorageScan {
     /** Where the app writes, and the save folders that are never touched */
     static final class Roots {
         final File ext, files, cache, noBackup;
+        File unfinished;   // the copy named by GameCopy's record, if any
         final List<File> saves = new ArrayList<>();
-        final Set<File> parts = new HashSet<>();   // the listed games' updates and DLC that are files of their own (Nup.companions): in use, though no card names them
+        final Set<File> parts = new HashSet<>();   // listed games, packs and their separate updates and DLC (Nup.companions)
+        final Set<File> preparing = new HashSet<>();   // unfinished jobs and the files they need, even before a game has a card
         final Set<File> jobs = new HashSet<>();   // work folders of a preparation, beside the game's file (preparation): only the job's own files in them go
         /** ext: AppStorage.root; files: getFilesDir; cache: getCacheDir; noBackup: getNoBackupFilesDir (null for none) */
         Roots(File ext, File files, File cache, File noBackup) {
@@ -113,6 +115,14 @@ final class StorageScan {
         }
         if (!in) return Words.s("game_outside_the_app_s_folders", "outside the app's folders: ") + f;
         String name = new File(c).getName(), parent = new File(c).getParent();
+        // A whole work folder is never an unused copy. Only explicit removal can take the job's own files (preparation).
+        if (r.ext != null && name.matches(TITLE + "-work") && same(CopyPlan.games(r.ext), parent))
+            return Words.s("prepare_notification_channel", "Preparing a game") + ": " + f;
+        for (File w : r.preparing) {
+            String wc;
+            try { wc = canon(w); } catch (IOException e) { return "cannot resolve " + w; }
+            if (c.equals(wc) || inside(c, wc) || inside(wc, c)) return Words.s("prepare_preparing_is_not_finished", "Preparing is not finished") + ": " + f;
+        }
         for (File s : r.saves) {
             String sc;
             try { sc = canon(s); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }
@@ -160,6 +170,10 @@ final class StorageScan {
         for (Item it : items) {
             boolean job = r.jobs.contains(it.file);
             String why = job ? refuseJob(r, it.file) : refuse(r, it.file);
+            if (why == null && r.ext != null && CopyPlan.games(r.ext).equals(it.file.getParentFile())) {
+                if (it.kind == Kind.UNFINISHED && !it.file.equals(r.unfinished)) why = "no longer the unfinished copy: " + it.file;
+                if (copyInUse(r, it.file)) why = "still used: " + it.file;
+            }
             if (why != null) { res.problems.add("not removed (" + why + ")"); continue; }
             try {
                 if (job) deleteJob(it.file); else deleteTree(it.file.toPath());
@@ -202,6 +216,13 @@ final class StorageScan {
         try { String p = canon(new File(path)), d = canon(dir); return p.equals(d) || inside(p, d); } catch (IOException e) { return false; }
     }
 
+    static boolean copyInUse(Roots r, File dir) {
+        Path path = dir.toPath().toAbsolutePath().normalize();
+        for (File part : r.parts)   // keep both the path the list uses and the file it leads to
+            if (part.toPath().toAbsolutePath().normalize().startsWith(path) || within(part.getPath(), dir)) return true;
+        return false;
+    }
+
     /**
      * What can go. current: this APK's DMSH_VK_CHAIN; keep: an update download waiting for its install (not listed), or null; listed: the game list (their packs and
      * copies are not offered)
@@ -241,12 +262,13 @@ final class StorageScan {
             try { key = canon(l); } catch (IOException e) { continue; }
             if (layers.add(key)) add(r, out, Kind.LAYER, l, r.ext);
         }
-        // Game copies: a cut copy (<name>.part), and copies no listed game uses
+        // Only the recorded copy is known to be unfinished. Older leftovers are offered unchecked.
+        for (Listed l : listed) {
+            if (l.gameDir != null) r.parts.add(new File(l.gameDir));
+            if (l.packDir != null) r.parts.add(new File(l.packDir));
+        }
         for (File g : list(r.ext == null ? null : CopyPlan.games(r.ext))) {
-            if (g.getName().endsWith(".part")) { add(r, out, Kind.UNFINISHED, g, r.ext); continue; }
-            boolean used = r.parts.contains(g);
-            for (Listed l : listed) used |= within(l.gameDir, g);
-            if (!used) add(r, out, Kind.UNUSED_COPIES, g, r.ext);
+            if (!copyInUse(r, g)) add(r, out, g.equals(r.unfinished) ? Kind.UNFINISHED : Kind.UNUSED_COPIES, g, r.ext);
         }
         // Logs: all but the newest of each game (names sort by time: <title ID>-yyyyMMdd-HHmmss.log), each with its digest
         Map<String, List<File>> logs = new HashMap<>();

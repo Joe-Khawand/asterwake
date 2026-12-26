@@ -57,7 +57,7 @@ class UsersSaves(unittest.TestCase):
         ui = (d / 'SaveUi.java').read_text(encoding='utf-8')
         body = ui[ui.index('static void backup('):]
         self.assertNotIn('Folders.save(a, g)', body)   # only ready() and gameRunning (the game's own lock) keep the game's save folder
-        self.assertEqual(body.count('Folders.userSave(a, g)'), 3)   # backup, exportTo, confirm (Restore and Import both end in confirm)
+        self.assertEqual(body.count('Folders.userSave(a, g)'), 5)   # backup, exportTo, confirm (Restore and Import both end in confirm), and the save a pick belongs to (remember, documentResult)
         self.assertIn('Users.activeSave', (d / 'Folders.java').read_text(encoding='utf-8'))
 
 

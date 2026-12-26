@@ -414,25 +414,36 @@ static int ue_rows(const module_t *m, lock_t *out, int *missing) {
 // the game by the time that really passed. The device takes the count only through the setter, so writing the level's count does not change the interval the game asks for: the
 // host's present cap does (hle_nvn.c), as for every engine limit here; the write keeps what the game reads back (QualitySettings.vSyncCount) the same as what it shows. Fire Emblem
 // Engage steps its frame-counted logic by that count (GameTime.VsyncFixedCount), so 60 / cap is also its speed. A count is a whole number of vsyncs: 60, 30, 20 and 15 only.
-// When the cap goes back to the game's own while the game runs, the count the game had is put back (the last level written; the game sets a level's count again at its next scene)
-static struct { uint8_t *base; uint64_t ptr; uint32_t idx, arr, size, vsync; uint64_t at; uint32_t orig; int nlog; } uq;
+// Restore the last count chosen by the game if the current level still holds our override. Overrides are 1 to 4, the log count stops at 8.
+static struct { uint8_t *base; uint64_t ptr; uint32_t idx, arr, size, vsync; uint64_t at; uint32_t orig; uint8_t written, nlog; } uq;
 static uint64_t unity_vsync_at(void) {   // the current level's vSyncCount, or 0 while the game has not made its settings
     uint64_t obj = 0, arr = 0; int32_t lvl;
     if (!rd((uint64_t)(uintptr_t)(uq.base + uq.ptr), &obj, sizeof obj) || !obj) return 0;
     if (!rd(obj + uq.idx, &lvl, sizeof lvl) || lvl < 0 || lvl > 64 || !rd(obj + uq.arr, &arr, sizeof arr) || !arr) return 0;
     return arr + (uint64_t)lvl * uq.size + uq.vsync;
 }
+static int unity_vsync_write(uint64_t at, uint32_t cur, uint32_t want) {
+    uint32_t *p = (uint32_t *)(uintptr_t)at; dm_guest_write_prepare(p, sizeof *p);
+    // A scene may have replaced the levels array or chosen another count while the page was being prepared.
+    return unity_vsync_at() == at && __atomic_compare_exchange_n(p, &cur, want, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
 static void unity_vsync_tick(int target, const char *src) {
     uint64_t a = unity_vsync_at(); uint32_t cur, want = 60 / (uint32_t)target;
-    if (!a || !rd(a, &cur, sizeof cur) || cur == want || cur < 1 || cur > 4) return;   // already set, or 0: the game paces by targetFrameRate instead
-    if (a != uq.at) { uq.at = a; uq.orig = cur; }
-    uint32_t *p = (uint32_t *)(uintptr_t)a; dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
+    if (!a || !rd(a, &cur, sizeof cur)) { uq.at = 0; return; }
+    if (a != uq.at || cur != uq.written) uq.at = 0;   // new level or the game's own new choice
+    if (cur == want || cur < 1 || cur > 4) return;   // already set, or 0: the game paces by targetFrameRate instead
+    if (!unity_vsync_write(a, cur, want)) { uq.at = 0; return; }
+    if (!uq.at) { uq.at = a; uq.orig = cur; }
+    uq.written = want;
     if (uq.nlog < 8) { uq.nlog++; LOGQ(perf, "main: Unity QualitySettings.vSyncCount %u → %u vsyncs (%d fps; %s)", cur, want, target, src); }
 }
 static void unity_vsync_restore(const char *src) {
-    uint32_t cur; if (!uq.at || !rd(uq.at, &cur, sizeof cur)) return;
-    if (cur != uq.orig) { uint32_t *p = (uint32_t *)(uintptr_t)uq.at; dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, uq.orig, __ATOMIC_RELAXED); LOGQ(perf, "main: Unity QualitySettings.vSyncCount back to the game's %u (%s)", uq.orig, src); }
+    uint64_t at = uq.at; uint32_t cur;
     uq.at = 0; uq.nlog = 0;
+    if (!at || at != unity_vsync_at() || !rd(at, &cur, sizeof cur)) return;
+    if (cur != uq.written || cur == uq.orig) return;   // the game's setter wins, including a switch to targetFrameRate
+    if (unity_vsync_write(at, cur, uq.orig))
+        LOGQ(perf, "main: Unity QualitySettings.vSyncCount back to the game's %u (%s)", uq.orig, src);
 }
 // The running main's engine limiters, found once: by the first present (dm_fps_lock_tick) or by the graphics layer's present cap, which may ask first (dm_fps_lock_engine, from the acquire)
 #define NROWS (NLOCKS + 8 + NSTEPS)   // target, Monolith, four Unreal rows, Unity targetFrameRate, the steps found by their code, the steps rows
@@ -532,6 +543,48 @@ static int floor_max(const lock_t *L) {
     uint64_t obj = row_obj(L); int32_t mx;
     if (!obj || !rd(obj + L->field + 4, &mx, sizeof mx) || mx < 1 || mx > 60) return 0;
     return mx;
+}
+// Restore a cap only to the object we wrote and only while it still holds that value. A level change can
+// replace the controller or set a different limit in the same one. Each copy of an engine setting may change on its own.
+typedef struct { uint64_t obj; uint32_t orig, written; } row_write_t;
+static int row_read(const lock_t *L, uint64_t obj, int c, uint32_t *cur, row_write_t *saved) {
+    *cur = 0;
+    int ok = rd(obj + L->field + 4 * (uint64_t)c, cur, L->kind == EXTRA_VSYNCS_U8 ? sizeof(uint16_t) : sizeof *cur);
+    if (c < 2 && (!ok || saved[c].obj != obj || *cur != saved[c].written)) saved[c].obj = 0;
+    return ok;
+}
+static int row_write(const lock_t *L, uint64_t obj, int c, uint32_t cur, uint32_t want, row_write_t *saved) {
+    void *p = (void *)(uintptr_t)(obj + L->field + 4 * (uint64_t)c);
+    int pair = L->kind == EXTRA_VSYNCS_U8;
+    uint32_t orig = cur;
+    if (saved && c < 2) {
+        if (saved[c].obj) orig = saved[c].orig;
+        saved[c].obj = 0;
+    }
+    dm_guest_write_prepare(p, pair ? sizeof(uint16_t) : sizeof(uint32_t));
+    // Check again after preparing the page. On a race the next present reads the game's choice.
+    if (L->kind == MIN_VSYNCS_I32 && want > (uint32_t)floor_max(L)) return 0;
+    if (L->ptr_off && row_obj(L) != obj) return 0;
+    if (pair) {
+        uint16_t old = (uint16_t)cur;
+        if (!__atomic_compare_exchange_n((uint16_t *)p, &old, (uint16_t)want, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return 0;
+    } else if (!__atomic_compare_exchange_n((uint32_t *)p, &cur, want, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return 0;
+    if (saved && c < 2) saved[c] = (row_write_t){ obj, orig, want };
+    return 1;
+}
+static void row_restore(const lock_t *L, row_write_t *saved, const char *src) {
+    for (int c = 0; c < L->copies && c < 2; c++) {
+        row_write_t old = saved[c]; saved[c].obj = 0;
+        if (!old.obj || old.obj != row_obj(L) || old.written == old.orig) continue;
+        uint32_t cur, orig = old.orig; int pair = L->kind == EXTRA_VSYNCS_U8;
+        if (!row_read(L, old.obj, c, &cur, saved) || cur != old.written) continue;
+        if (!row_write(L, old.obj, c, cur, orig, NULL)) continue;
+        if (pair) LOGQ(perf, "main: %s back to the game's least %u most %u (%s)", L->what, orig & 0xff, (orig >> 8) & 0xff, src);
+        else if (L->kind == FPS_F32 || L->kind == MS_F32 || L->kind == SECS_F32) {
+            float fv; memcpy(&fv, &orig, sizeof fv);
+            LOGQ(perf, "main: %s back to the game's %g (%s)", L->what, fv, src);
+        } else LOGQ(perf, "main: %s back to the game's %u (%s)", L->what, orig, src);
+    }
 }
 // Whether a row can hold cap t: its kind's rates (rate_ok), and for a floor no more vsyncs than the controller's own maximum (while that is unknown, the write waits for it)
 static int row_holds(const lock_t *L, int t) {
@@ -1151,6 +1204,53 @@ static void auto60_tick(void) {
     int r = auto60_rate(A60_NOW());
     if (r != dm_fps_target()) dm_fps_target_set(r, A60_SRC);
 }
+// The display mode and device interval (k_nier_dr). The game sets 0/1 and 1/2. Only accept a larger value if we wrote it there.
+static void nier_tick(int target, const char *src) {
+    static struct { uint64_t addr; uint32_t game, mine; } saved[2];
+    static int nlog;
+    uint64_t dev;
+    if (!rd((uintptr_t)(base + display), &dev, sizeof dev)) dev = 0;
+    for (uint32_t c = 0; c < 2; c++) {
+        uint64_t a = c ? (dev ? dev + 0x9c160 : 0) : (uintptr_t)(base + display + 0x504);
+        uint32_t cur;
+        if (!rd(a, &cur, sizeof cur)) { saved[c].addr = 0; continue; }
+        int ours = a == saved[c].addr && cur == saved[c].mine;
+        if (!ours || !target) saved[c].addr = 0;
+        if (!ours && (!target || (cur != c && cur != c + 1))) continue;
+        uint32_t want = target ? 60 / target - 1 + c : saved[c].game;
+        if (cur == want) continue;
+        uint32_t *p = (uint32_t *)(uintptr_t)a;
+        dm_guest_write_prepare(p, sizeof *p);
+        if (!__atomic_compare_exchange_n(p, &cur, want, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) { saved[c].addr = 0; continue; }
+        if (target) {
+            if (!ours) saved[c].game = cur;
+            saved[c].addr = a; saved[c].mine = want;
+            if (c && nlog++ < 8) LOGQ(perf, "main: NieR frame interval %u → %u (%d fps; %s)", cur, want, target, src);
+        }
+    }
+}
+// The two copies may have different rates. Give each back only while it still holds our last write in the same object.
+static void fps64_tick(int r, uint64_t obj, int target, const char *src, int *nlog) {
+    static struct { uint64_t addr; double game, mine; } saved[NROWS][2];
+    const lock_t *L = rows[r];
+    for (int c = 0; c < L->copies && c < 2; c++) {
+        uint64_t a = obj + L->field + 8 * (uint64_t)c; double cur;
+        if (!obj || !rd(a, &cur, sizeof cur)) { for (; c < 2; c++) saved[r][c].addr = 0; break; }
+        int ours = a == saved[r][c].addr && cur == saved[r][c].mine;
+        if (!ours || !target) saved[r][c].addr = 0;
+        if (!ours && (!target || !(cur >= 10 && cur <= 120))) continue;
+        double want = target ? target : saved[r][c].game;
+        if (cur == want) continue;
+        double *p = (double *)(uintptr_t)a;
+        dm_guest_write_prepare(p, sizeof *p);
+        if (!__atomic_compare_exchange(p, &cur, &want, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) { saved[r][c].addr = 0; continue; }
+        if (target) {
+            if (!ours) saved[r][c].game = cur;
+            saved[r][c].addr = a; saved[r][c].mine = want;
+            if (*nlog < 8) { (*nlog)++; LOGQ(perf, "main: %s%s %g → %d fps (%s)", L->what, L->copies > 1 ? (c ? " (reported rate)" : " (target)") : "", cur, target, src); }
+        }
+    }
+}
 void dm_fps_lock_tick(void) {
     if (profile_main) profile_tick(limit_raw());
     fps_limit_wait();
@@ -1161,7 +1261,7 @@ void dm_fps_lock_tick(void) {
     half_tick();   // before the rows: its module may not be main, and it needs none of them
     if (profile_main) return;
     static int state = -2, nlog[NROWS], target, gen = -1, start_cap; static const char *src; static uint8_t over[NROWS];
-    static uint32_t orig[NROWS][2]; static uint8_t have_orig[NROWS][2];   // what a row held before the host first wrote it: put back when the cap goes to 0 while the game runs
+    static row_write_t saved[NROWS][2];
     if (state == -1) return;
     if (state == -2) {
         pthread_once(&g_found, lock_find);
@@ -1179,19 +1279,10 @@ void dm_fps_lock_tick(void) {
             if (first) { for (int r = 0; r < nrow; r++) LOGQ(perf, "main: %s left as the game sets it (%s)", rows[r]->what, src); if (nier) LOGQ(perf, "main: NieR frame interval left as the game sets it (%s)", src);
                          if (fb.n) LOGQ(perf, "main: Frostbite simulation rate left as the game sets it (%s)", src); if (uq.base) LOGQ(perf, "main: Unity vSyncCount left as the game sets it (%s)", src); }
             else if (uq.base) unity_vsync_restore(src);
-            if (!first) for (int r = 0; r < nrow; r++) {   // back to the game's own: the values the game had before the host wrote them (NieR and Frostbite keep the last cap until the game sets them again)
-                uint64_t obj = row_obj(rows[r]); if (!obj) continue;
-                if (rows[r]->kind == EXTRA_VSYNCS_U8) {   // the two bytes the game had (least 0, most 1 in play)
-                    if (have_orig[r][0]) { uint16_t *p = (uint16_t *)(uintptr_t)(obj + rows[r]->field); dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, (uint16_t)orig[r][0], __ATOMIC_RELAXED);
-                                           LOGQ(perf, "main: %s back to the game's least %u most %u (%s)", rows[r]->what, orig[r][0] & 0xff, (orig[r][0] >> 8) & 0xff, src); }
-                    continue;
-                }
-                for (int c = 0; c < rows[r]->copies && c < 2; c++) if (have_orig[r][c] && rows[r]->kind != FPS_F64) {
-                    uint32_t *p = (uint32_t *)(uintptr_t)(obj + rows[r]->field + 4 * (uint64_t)c); dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, orig[r][c], __ATOMIC_RELAXED);
-                    int k = rows[r]->kind; float fv; memcpy(&fv, &orig[r][c], sizeof fv);
-                    if (k == FPS_F32 || k == MS_F32 || k == SECS_F32) LOGQ(perf, "main: %s back to the game's %g (%s)", rows[r]->what, fv, src);
-                    else LOGQ(perf, "main: %s back to the game's %u (%s)", rows[r]->what, orig[r][c], src);
-                }
+            if (!first && nier) nier_tick(0, src);
+            if (!first) for (int r = 0; r < nrow; r++) {   // back to the game's own (Frostbite's simulation keeps the last cap until the game sets it again)
+                if (rows[r]->kind == FPS_F64) fps64_tick(r, row_obj(rows[r]), 0, src, &nlog[r]);
+                else row_restore(rows[r], saved[r], src);
             }
         }
         else for (int r = 0; r < nrow; r++) if (!rate_ok(rows[r]->kind, t) && rows[r]->kind != STEPS_I32) LOGQ(perf, "main: %s cannot hold %d fps (whole vsyncs only): left as the game sets it (%s)", rows[r]->what, t, src);
@@ -1219,57 +1310,26 @@ void dm_fps_lock_tick(void) {
             }
         }
     }
-    if (nier && 60 % target == 0) {
-        // NieR:Automata US/EU 1.0.3 (3c10ec35c5ef4c3686b4053afb0e58e7):
-        // - [base + 0x192be00] points to the NVN graphics device object whose +0x9c160 holds the present interval (1 = 60 FPS, 2 = 30 FPS),
-        //   and base + 0x192c304 (+0x504) holds the requested interval mode (0 = 60 FPS, 1 = 30 FPS).
-        // Resolution policy is applied independently above, so 30/60 FPS does
-        // not implicitly enable or disable the native resolution controller.
-        uint64_t p = 0; static int nlog_nier;
-        uint32_t want = (uint32_t)(60 / target), want_mode = want - 1, cur_mode = 0;
-        if (rd((uint64_t)(uintptr_t)(base + display + 0x504), &cur_mode, sizeof cur_mode) && cur_mode != want_mode && (cur_mode == 0 || cur_mode == 1)) {
-            uint32_t *dst = (uint32_t *)(uintptr_t)(base + display + 0x504);
-            dm_guest_write_prepare(dst, sizeof *dst);
-            __atomic_store_n(dst, want_mode, __ATOMIC_RELAXED);
-        }
-        if (rd((uint64_t)(uintptr_t)(base + display), &p, sizeof p) && p) {
-            uint64_t a = p + 0x9c160; uint32_t cur = 0;
-            if (rd(a, &cur, sizeof cur) && cur != want && (cur == 1 || cur == 2)) {
-                uint32_t *dst = (uint32_t *)(uintptr_t)a;
-                dm_guest_write_prepare(dst, sizeof *dst); __atomic_store_n(dst, want, __ATOMIC_RELAXED);
-                if (nlog_nier++ < 8) LOGQ(perf, "main: NieR frame interval %u → %u (%d fps; %s)", cur, want, target, src);
-            }
-        }
-    }
+    if (nier && 60 % target == 0) nier_tick(target, src);
     if (fb.n) fb_tick(target, src);
     if (uq.base && 60 % target == 0 && 60 / target <= 4) unity_vsync_tick(target, src);   // a count of whole vsyncs: 40 and 45 leave it (targetFrameRate, where found, takes them)
     for (int r = 0; r < nrow; r++) {
         const lock_t *L = rows[r]; if (!rate_ok(L->kind, target) || L->kind == STEPS_I32) continue;   // step counts: steps_tick
-        uint64_t obj = row_obj(L); if (!obj) continue;   // not created yet
+        uint64_t obj = row_obj(L);
+        if (L->kind == FPS_F64) { fps64_tick(r, obj, target, src, &nlog[r]); continue; }
+        if (!obj) { saved[r][0].obj = saved[r][1].obj = 0; continue; }   // not created yet, or gone
         if (L->flag) { uint8_t b; if (!rd(obj + (L->flag >> 8), &b, 1) || !(b & (L->flag & 0xff))) continue; }   // the object's flag is off (Unreal: no fixed frame rate in use)
         if (L->kind == MIN_VSYNCS_I32) { sead_pin(obj + L->field, 0); sead_ctl_tune(obj + L->field, target, src); }
-        if (L->kind == FPS_F64) {
-            for (int c = 0; c < L->copies; c++) {
-                uint64_t a = obj + L->field + 8 * (uint64_t)c; double cur, want = target;
-                if (!rd(a, &cur, sizeof cur)) break;
-                if (cur == want || !(cur >= 10 && cur <= 120)) continue;   // already set, or not set yet
-                double *p = (double *)(uintptr_t)a;
-                dm_guest_write_prepare(p, sizeof *p); __atomic_store_n((uint64_t *)p, *(uint64_t *)&want, __ATOMIC_RELAXED);
-                if (nlog[r] < 8) { nlog[r]++; LOGQ(perf, "main: %s%s %g → %d fps (%s)", L->what, L->copies > 1 ? (c ? " (reported rate)" : " (target)") : "", cur, target, src); }
-            }
-            continue;
-        }
         if (L->kind == EXTRA_VSYNCS_U8) {   // the least and the most extra vsyncs, two bytes, re-asserted every frame (the game rewrites them)
-            uint64_t a = obj + L->field; uint16_t cur, want = target == 60 ? 0x0000 : target == 30 ? 0x0101 : 0xffff;
-            if (want == 0xffff || !rd(a, &cur, sizeof cur) || cur == want) continue;
-            if (!have_orig[r][0]) { orig[r][0] = cur; have_orig[r][0] = 1; }
-            uint16_t *p = (uint16_t *)(uintptr_t)a; dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
+            uint32_t cur, want = target == 60 ? 0x0000 : target == 30 ? 0x0101 : 0xffff;
+            if (want == 0xffff || !row_read(L, obj, 0, &cur, saved[r]) || cur == want) continue;
+            if (!row_write(L, obj, 0, cur, want, saved[r])) continue;
             if (nlog[r] < 8) { nlog[r]++; LOGQ(perf, "main: %s least %u most %u → least %u most %u (%d fps; %s)", L->what, cur & 0xff, cur >> 8, want & 0xff, want >> 8, target, src); }
             continue;
         }
         for (int c = 0; c < L->copies; c++) {
-            uint64_t a = obj + L->field + 4 * (uint64_t)c; uint32_t cur, want; char was[16];
-            if (!rd(a, &cur, sizeof cur)) break;
+            uint32_t cur, want; char was[16];
+            if (!row_read(L, obj, c, &cur, saved[r])) break;
             if (L->kind == FPS_F32 || L->kind == MS_F32) {
                 int ms = L->kind == MS_F32; float f, w = ms ? ms_want(target) : (float)target; memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
                 if (cur == want || !(ms ? f >= 8 && f <= 100 : f >= 10 && f <= 120)) continue;   // already set, or not set yet (RE Engine: 6000 at boot; Unreal: 0 = no limit until the config sets it)
@@ -1297,9 +1357,7 @@ void dm_fps_lock_tick(void) {
                 }
                 snprintf(was, sizeof was, "%u", cur);
             }
-            if (c < 2 && !have_orig[r][c]) { orig[r][c] = cur; have_orig[r][c] = 1; }
-            uint32_t *p = (uint32_t *)(uintptr_t)a;
-            dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
+            if (!row_write(L, obj, c, cur, want, saved[r])) continue;
             if (nlog[r] < 8) { nlog[r]++; char now[24];
                 if (L->kind == MS_F32) snprintf(now, sizeof now, "%.3f ms (%d fps)", ms_want(target), target);
                 else if (L->kind == SECS_F32) snprintf(now, sizeof now, "%.5f s (%d fps)", 1.0 / target, target);

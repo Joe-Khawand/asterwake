@@ -137,7 +137,7 @@ class Refused(unittest.TestCase):
         forms = {'WARPSYNC by register': inst(0x348, 0, 0, [(32, 8, 5)]), 'F2FP.BF16 rounded down': alu(0x3e, 0, 4, 5, RZ, (76, 1, 1), (79, 2, 1)), 'SULD.B by uniform': inst(0xf99, 0, 4, LOAD), 'SUST.B by uniform': inst(0xf9d, 0, 4, STORE),
                  'SUST with two channels': inst(0xf9b, 0, 4, STORE[:1] + [(64, 32, 0x08100500)] + STORE[2:]), 'SULD into a predicate': inst(0xf97, 0, 4, LOAD[:1] + [(64, 32, 0x08120f00)] + LOAD[2:]),
                  'SUST 1D': inst(0xf9b, 0, 4, [(61, 3, 0)] + STORE[1:]), 'SURED.S32.INC': inst(0x59f, 0, 4, [*reduce, (87, 4, 3)]), 'SURED.S32 operation 8': inst(0x59f, 0, 4, [*reduce, (87, 4, 8)]),
-                 'SURED.STRONG.SYS': struct.pack('<QQ', 0x60804a000600759f, 0x004fe20001114000), 'I2I with a stray bit': alu(0x38, 0, 0, 1, 0, (32, 1, 1), form=5),
+                 'SURED operation 8': inst(0x59f, 0, 4, [*reduce[:-1], (87, 4, 8)]), 'SURED.STRONG.SYS': struct.pack('<QQ', 0x60804a000600759f, 0x004fe20001114000), 'I2I with a stray bit': alu(0x38, 0, 0, 1, 0, (32, 1, 1), form=5),
                  'VABSDIFF with a stray bit': alu(0x14, 0, 4, 5, 6, NONE, (40, 1, 1)), 'VABSDIFF by handle': alu(0x14, 0, 4, 1, 6, NONE, (91, 1, 1), form=5)}
         for name, code in forms.items():
             with self.subTest(name): self.assertTrue(refused(code + EXIT))
@@ -152,9 +152,9 @@ class Refused(unittest.TestCase):
 @unittest.skipUnless(rules.fixture.XLATE, 'requires dmsh_xlate')
 class NeverRun(unittest.TestCase):
     def test_no_trace(self):
-        """@!PT before one of the new forms: the module is the one without it, though an indexed load's banks and the stores are looked for in every instruction"""
+        """@!PT before an instruction: the module is the one without it, though an indexed load's banks and the stores are looked for in every instruction"""
         ldc = inst(0xb82, 0, 4, [(73, 3, 4), (78, 2, 2)])
-        dead = [inst(op, 0, 0, [(15, 1, 1), (54, 5, bank), (38, 16, at)]) for op in (0xa38, 0x614, 0xa14) for bank, at in ((29, 0x100), (7, 8))]
+        dead = [inst(op, 0, 0, [(15, 1, 1), (54, 5, bank), (38, 16, at)]) for op in (0xa38, 0x614, 0xa14, 0xa24, 0xa10, 0xb82) for bank, at in ((29, 0x100), (7, 8))]
         dead += [inst(op, 0, 0, [(15, 1, 1)]) for op in (0xf97, 0xf9b, 0x826, 0x21f)]
         tail = [ldc, images.shared_store(0, run.SINK), EXIT]
         modules, _ = run.translate([b''.join(load() + x + tail) for x in ([], *([d] for d in dead))], arch='sm86')

@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.ConsoleMessage;
+import android.webkit.JsPromptResult;
 import android.webkit.MimeTypeMap;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
@@ -34,7 +35,7 @@ import java.util.Map;
 final class WebPage {
     private WebPage() {}
 
-    private static final int X = 0, B = 1, LINK = 3;   // nn::web's exit reasons
+    private static final int X = 0, B = 1, LINK = 3, WINDOW = 4;   // nn::web's exit reasons
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
     private static final class Request {
@@ -191,6 +192,13 @@ final class WebPage {
         });
         v.setWebChromeClient(new WebChromeClient() {
             private int said;
+
+            @Override public boolean onJsPrompt(WebView w, String url, String message, String value, JsPromptResult result) {
+                if (!"nx.end".equals(message)) return super.onJsPrompt(w, url, message, value, result);
+                result.confirm("");
+                UI.post(() -> { if (w == r.view) finish(r, "4".equals(value) ? WINDOW : X, ""); });   // after this call: finish destroys the view
+                return true;
+            }
 
             @Override public boolean onConsoleMessage(ConsoleMessage m) {
                 if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && said++ < 20) Native.note("web page: line " + m.lineNumber() + ": " + m.message());

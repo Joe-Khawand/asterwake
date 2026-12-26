@@ -45,7 +45,8 @@ def module(tag):
     """A valid NSO whose text differs by tag: three uncompressed segments on pages from 0 with their hashes (as test_nso.make_nso, without lz4)"""
     hdr, body, mo = bytearray(0x100), b'', 0
     hdr[:4] = b'NSO0'; hdr[0x40:0x60] = hashlib.sha256(tag).digest()
-    for i, s in enumerate((bytes(range(256)) * 20 + tag, b'read-only ' * 300, b'\x01\x02' * 0x900)):
+    text = bytearray(bytes(range(256)) * 20 + tag); struct.pack_into('<I', text, 4, 0x100); struct.pack_into('<4si', text, 0x100, b'MOD0', 0x2f00)   # its dynamic section at 0x3000, the data
+    for i, s in enumerate((bytes(text), b'read-only ' * 300, b'\x01\x02' * 0x900)):
         struct.pack_into('<III', hdr, 0x10 + i * 0x10, 0x100 + len(body), mo, len(s)); struct.pack_into('<I', hdr, 0x60 + 4 * i, len(s))
         hdr[0xa0 + 0x20 * i:0xc0 + 0x20 * i] = hashlib.sha256(s).digest()
         body += s; mo = (mo + len(s) + 0xfff) & ~0xfff

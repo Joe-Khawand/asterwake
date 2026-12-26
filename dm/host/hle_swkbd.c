@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include "front.h"
 #include "dm_input.h"
+#include "kbd_us.h"
 
 enum { ARG_TYPE = 0, ARG_LEFT_KEY = 0x16, ARG_RIGHT_KEY = 0x18, ARG_PASSWORD = 0x3b4, ARG_FORM = 0x3b8, ARG_RETURN = 0x3bc, ARG_CHECK = 0x3d0, ARG_CHECK_FN = 0x3d8, ARG_CHECK_FN2 = 0x4c8, ARG_CHECK_USER = 0x4d0,
        ARG_HEADER = 0x24, ARG_SUB = 0xa6, ARG_GUIDE = 0x1a8, ARG_MAXLEN = 0x3ac, ARG_MINLEN = 0x3b0, ARG_UTF8 = 0x3bd,
@@ -299,9 +300,10 @@ HLE_FORCE("_ZNK2nn5swkbd14InlineKeyboard13GetWindowSizeEPiS2_", "inline keyboard
 // is a pointer to the game's work buffer, where the SDK keeps the state (+0x10: 0 not started, 1 appearing, 2 shown, 3 going, 4 hidden) and the callbacks with their user pointers; its own setters
 // write them there and keep running. Initialize, Appear, Disappear and Calc talk to the applet, which the host does not have
 // Appear asks for the text with the host's input box, as the inline keyboard does, and Calc then types it: one key press per call, with a release between, and the confirm after the last.
-// ponytail: only characters on a US keyboard arrive (others are left out), and the box can't delete what the game already holds
+// Only characters on a US keyboard can be typed, and the box can't delete what the game already holds.
 enum { MKB_STATE = 0x10, MKB_ON_INIT = 0x20, MKB_ON_CONFIRM = 0x30, MKB_ON_CANCEL = 0x38, MKB_USERS = 0x28, MKB_MUTEX = 0x1f0, MKB_SIZE = 0x280 };   // MKB_USERS: from a callback to its user pointer
-static char g_mkb_text[1024]; static size_t g_mkb_at; static bool g_mkb_down;   // what is being typed, the next character, and whether a key is held
+enum { MKB_MAX = 1023 };
+static char g_mkb_text[MKB_MAX + 2]; static size_t g_mkb_at; static bool g_mkb_down;   // one extra byte to detect truncation before typing
 static int32_t *mkb_state(void **kb) { return !g_is_arm32 && kb && *kb ? (int32_t *)((uint8_t *)*kb + MKB_STATE) : NULL; }
 HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm", "modeless keyboard: no applet started; ready on the next Calc", unsigned, h_mkb_Init, void **kb, void *work, size_t n) {
     // ponytail: where a 32-bit SDK keeps the callbacks is not known, and the object is 4 bytes. It stays empty, so the other calls do nothing; read the offsets from a 32-bit SDK 20 when a game has one
@@ -323,15 +325,26 @@ HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard9DisappearEv", "modeless keyboard hidde
 static bool mkb_ask(void) {
     const char *script = getenv("DM_KBD"); int r = 1; g_mkb_text[0] = 0; g_mkb_at = 0; g_mkb_down = false;
     if (script) snprintf(g_mkb_text, sizeof g_mkb_text, "%s", script);
-    else { guest_clock_freeze_for(2, 1); r = front_text_input("", "", "", "", 0, g_mkb_text, sizeof g_mkb_text); guest_clock_freeze_for(2, 0); }
+    else {
+        guest_clock_freeze_for(2, 1); g_swkbd_kind = SWKBD_US_KEYS;
+        r = front_text_input("", "", "", "", MKB_MAX, g_mkb_text, sizeof g_mkb_text);
+        g_swkbd_kind = 0; guest_clock_freeze_for(2, 0);
+    }
+    // Once a key reaches the game it cannot be taken back. Check the whole answer, including scripted input.
+    if (r > 0) for (size_t i = 0; g_mkb_text[i]; i++) {
+        if (i == MKB_MAX || !kbd_us_key((uint8_t)g_mkb_text[i])) {
+            LOG("[RED] swkbd: modeless input cancelled before typing. Use up to %d characters from a US keyboard.", MKB_MAX);
+            return false;
+        }
+    }
     LOGQ(hle, "swkbd: modeless keyboard → %s, %zu bytes", r > 0 ? "OK" : r == 0 ? "cancel" : "no window, treated as cancel", r > 0 ? strlen(g_mkb_text) : 0);
     return r > 0;
 }
 // The next key event of the text; false when all of it is typed
 static bool mkb_type(void) {
     if (g_mkb_down) { g_mkb_down = false; dm_kbd_press(0); return true; }
-    while (g_mkb_text[g_mkb_at]) if (dm_kbd_press((uint8_t)g_mkb_text[g_mkb_at++])) { g_mkb_down = true; return true; }
-    return false;
+    if (!g_mkb_text[g_mkb_at]) return false;
+    dm_kbd_press((uint8_t)g_mkb_text[g_mkb_at++]); g_mkb_down = true; return true;
 }
 HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard4CalcEv", "modeless keyboard per-frame update: the initialized callback; the text asked for, typed and confirmed, or a cancel; returns the state", int, h_mkb_Calc, void **kb) {
     int32_t *st = mkb_state(kb); if (!st) return 0;

@@ -19,7 +19,16 @@ static module_t test_modules[2];
 module_t *g_mod = test_modules;
 int g_nmod;
 static int writes;
-void dm_guest_write_prepare(void *p, size_t n) { (void)p; assert(n == 1 || n == 4 || n == 8); writes++; }
+static int32_t *change_to_zero;
+static uintptr_t *retire_pointer;
+static uint16_t *interval_pair;
+void dm_guest_write_prepare(void *p, size_t n) {
+    if (interval_pair) assert(p == interval_pair && n == sizeof *interval_pair);
+    else assert(n == 1 || n == 4 || n == 8);
+    writes++;
+    if (change_to_zero && change_to_zero == p) { *change_to_zero = 0; change_to_zero = NULL; }
+    if (retire_pointer) { *retire_pointer = 0; retire_pointer = NULL; }
+}
 static void (*g_sead_gate)(uint64_t *, int), (*g_steps_gate)(uint64_t *, int);
 void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { if (id == OBS_SEAD_RATE) g_sead_gate = fn; if (id == OBS_STEPS) g_steps_gate = fn; }
 static int g_gate_present, g_steps_present;
@@ -72,6 +81,36 @@ static void found_check(int which, uint8_t *base, uint8_t *object, float *f, int
             dm_fps_target_set(45, "test"); dm_fps_lock_tick(); assert(*sync == 3);   // no whole vsyncs: the count stays
             dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*sync == 2 && *t == -1);
             assert(sync[-0x40] == 3);
+            // A scene replaces the levels array between the last capped frame and returning to the game's own rate.
+            dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*sync == 1);
+            int before = writes;
+            *(uintptr_t *)(object + 0x20) = (uintptr_t)object;   // the current level is now at sync[-0x40]
+            dm_fps_target_set(0, "test"); dm_fps_lock_tick();
+            assert(*sync == 1 && sync[-0x40] == 3 && writes == before);
+            // At the same address the game can switch to targetFrameRate while the cap is on.
+            dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(sync[-0x40] == 1);
+            before = writes;
+            sync[-0x40] = 0;
+            dm_fps_target_set(0, "test"); dm_fps_lock_tick();
+            assert(sync[-0x40] == 0 && writes == before);
+            // A new scene requests 30 fps in place of 20. The cap still applies, then gives back that last choice.
+            sync[-0x40] = 3;
+            dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(sync[-0x40] == 1);
+            sync[-0x40] = 2; dm_fps_lock_tick(); assert(sync[-0x40] == 1);
+            dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(sync[-0x40] == 2);
+            // Simulate a setter between the read and the host's store, on the way in and on the way out.
+            change_to_zero = &sync[-0x40];
+            dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(!change_to_zero && sync[-0x40] == 0);
+            sync[-0x40] = 3; dm_fps_lock_tick(); assert(sync[-0x40] == 1);
+            change_to_zero = &sync[-0x40];
+            dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(!change_to_zero && sync[-0x40] == 0);
+            // The array can also disappear while a tracked page is made writable. The old value has not changed.
+            sync[-0x40] = 3; retire_pointer = (uintptr_t *)(object + 0x20);
+            dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(!retire_pointer && sync[-0x40] == 3);
+            *(uintptr_t *)(object + 0x20) = (uintptr_t)object;
+            dm_fps_lock_tick(); assert(sync[-0x40] == 1);
+            retire_pointer = (uintptr_t *)(object + 0x20);
+            dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(!retire_pointer && sync[-0x40] == 1);
         } else if (which == 25) assert(*sync == 2 && *t == -1 && writes == 0);   // no cap: left as the game sets them, though the engine limit is there
         else if (which == 26) assert(*sync == 0 && *t == 60 && writes == 1);   // a count of 0 is the game's choice to pace by targetFrameRate, which is raised
         else assert(*sync == 1 && *(int32_t *)(base + 0x4afc868) == 60 && writes == 2);   // 27: the count and the target, each written once
@@ -154,6 +193,19 @@ static void check(int which) {
         *(int32_t *)(object + 0x64) = 1; *(uintptr_t *)(object + 0x20) = (uintptr_t)(object + 0x100);   // two levels from object + 0x100: level 1's count at +0x288
         sync = (int32_t *)(object + 0x100 + 0x100 + 0x88); *sync = which == 26 ? 0 : 2; sync[-0x40] = 3;   // and level 0's, which the host must not touch
         if (which != 27) { int32_t *t = (int32_t *)(base + 0x8d33de8); *t = which == 26 ? 30 : -1; }
+    } else if (which == 36) {   // least and most extra vsyncs: a new level can set its own limits
+        strcpy(g_mod[0].build_id, "909e904af78ac1b8deefe97ab2ccdb51");
+        *(uintptr_t *)(base + 0x1c97188) = (uintptr_t)object;
+        interval_pair = (uint16_t *)(object + 0x4e2);
+        *interval_pair = 0x0100;
+        dm_fps_lock_tick(); assert(*interval_pair == 0 && writes == 1);
+        *interval_pair = 0x0101;
+        dm_fps_lock_tick(); assert(*interval_pair == 0 && writes == 2);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*interval_pair == 0x0101 && writes == 3);
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*interval_pair == 0 && writes == 4);
+        *interval_pair = 0x0100;
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*interval_pair == 0x0100 && writes == 4);
+        munmap(base, len); return;
     } else if (which >= 28) {   // Monolith's interval found by monolith_fps.py in any build (Xenoblade Chronicles 2 and 3, X DE): 2 vsyncs (1 in 29, 0 = the native 2 in 31 and 32, not
         // set yet in 33, unexpected in 34); the int32 after it belongs to the engine. 35: a required timing correction did not match (NATIVE_FPS_BLOCKED)
         strcpy(g_mod[0].build_id, "0123456789abcdef0123456789abcdef");
@@ -190,6 +242,15 @@ static void check(int which) {
         assert(*unity == 60 && writes == 1);
         dm_fps_lock_tick(); assert(writes == 1);
         *unity = 30; dm_fps_lock_tick(); assert(*unity == 60 && writes == 2);
+        *unity = -1;   // the setter disabled this limiter since the last frame
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*unity == -1 && writes == 2);
+        *unity = 45;
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*unity == 60);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*unity == 45);
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*unity == 60);
+        *unity = -1; dm_fps_lock_tick(); assert(*unity == -1);
+        *unity = 60;   // now the game's own choice
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*unity == 60);
     } else if (which == 1) assert(*unity == 30 && writes == 1);
     else if (which >= 2 && which <= 5) {
         assert(writes == 0);
@@ -199,16 +260,48 @@ static void check(int which) {
         assert(dm_fps_lock_rates() == 63);   // a rate the engine paces itself: any cap
         dm_fps_target_set(45, "test"); dm_fps_lock_tick(); assert(*f == 45 && writes == 2);   // set while the game runs
         dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*f == 30 && writes == 3);   // back to the game's own
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*f == 60 && writes == 4);
+        float *next = (float *)(base + 0x2434); *next = 60;   // same value, different object
+        *(uintptr_t *)(base + 0x1295b3f0) = (uintptr_t)(base + 0x2000);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*next == 60 && writes == 4);
+        *next = 20;
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*next == 60);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*next == 20);
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(*next == 60);
+        *(uintptr_t *)(base + 0x1295b3f0) = 0; dm_fps_lock_tick();
+        *(uintptr_t *)(base + 0x1295b3f0) = (uintptr_t)(base + 0x2000);   // a new object at the same address
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(*next == 60);
     }
     else if (which == 7) assert(fabsf(*f - (1000.0f / 60 - 0.5f)) < 0.001f && writes == 1);
-    else if (which == 8) assert(f[0] == 60 && f[1] == 60 && sync[0] == 1 && sync[1] == 1 && writes == 4);
+    else if (which == 8) {
+        assert(f[0] == 60 && f[1] == 60 && sync[0] == 1 && sync[1] == 1 && writes == 4);
+        f[0] = 45; sync[1] = 3;   // the game changed one copy of each while the cap was active
+        dm_fps_lock_tick(); assert(f[0] == 60 && sync[1] == 1);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick();
+        assert(f[0] == 45 && f[1] == 30 && sync[0] == 2 && sync[1] == 3);
+    }
     else if (which == 9) {
         assert(sync[0] == 1 && sync[1] == 1 && writes == 2);
         dm_fps_lock_tick(); assert(writes == 2);
         sync[0] = sync[1] = 2; dm_fps_lock_tick();
         assert(sync[0] == 1 && sync[1] == 1 && writes == 4);
     } else if (which == 10) assert(sync[0] == 2 && sync[1] == 2 && writes == 2);
-    else if (which == 14) { double *d = (double *)(object + 8); assert(d[0] == 60 && d[1] == 60 && writes == 2); }
+    else if (which == 14) {
+        double *d = (double *)(object + 8); assert(d[0] == 60 && d[1] == 60 && writes == 2);
+        dm_fps_lock_tick(); assert(writes == 2);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(d[0] == 30 && d[1] == 30 && writes == 4);
+        d[0] = 29.75; d[1] = 30.25;
+        dm_fps_target_set(45, "test"); dm_fps_lock_tick();
+        dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(d[0] == 20 && d[1] == 20);
+        d[1] = 50;   // the game changed the reported rate
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(d[0] == 29.75 && d[1] == 50);
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick();
+        double *next = (double *)(object + 0x108); next[0] = next[1] = 60;
+        *(uintptr_t *)(base + 0xda20e38) = (uintptr_t)(object + 0x100);
+        int n = writes;
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick();
+        assert(writes == n && next[0] == 60 && next[1] == 60 && d[0] == 60 && d[1] == 60);
+    }
     else if (which == 15) {
         assert(*(float *)(object + 0x34) == 60 && *(int32_t *)(object + 0x38) == 60 && writes == 2);
         dm_fps_lock_tick(); assert(writes == 2);
@@ -228,6 +321,13 @@ static void check(int which) {
         dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(sync[0] == 1 && writes == 3);   // back to the game's own floor
         dm_fps_lock_tick(); assert(writes == 3);
         dm_fps_target_set(33, "test"); assert(dm_fps_target() == 0);   // not a cap: unchanged
+        dm_fps_target_set(30, "test"); dm_fps_lock_tick(); assert(sync[0] == 2);
+        retire_pointer = (uintptr_t *)(object + 0x200 + 0x218);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(!retire_pointer && sync[0] == 2);
+        *(uintptr_t *)(object + 0x200 + 0x218) = (uintptr_t)sync;
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick(); assert(sync[0] == 1);
+        sync[1] = 1;   // the earlier floor of two no longer fits
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(sync[0] == 1 && sync[1] == 1);
     } else if (which == 18) {
         assert(sync[0] == 1 && writes == 0);   // the game's own at start: nothing written, nothing to restore
         dm_fps_target_set(30, "test"); dm_fps_lock_tick(); assert(sync[0] == 2 && writes == 1);
@@ -495,7 +595,7 @@ int main(void) {
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     { pid_t p = fork(); assert(p >= 0); if (!p) { sead_auto_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     // Each process starts the production one-time initialization with a fresh build and target.
-    for (int i = 0; i < 36; i++) {
+    for (int i = 0; i < 37; i++) {
         pid_t p = fork(); assert(p >= 0);
         if (!p) { check(i); _exit(0); }
         int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);

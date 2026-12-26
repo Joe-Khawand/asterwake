@@ -967,7 +967,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             // S32: addition, signed MIN and MAX, AND, OR and XOR; INC and DEC wrap at an unsigned limit
             bool signedForm = size == (int)SuatomSize.S32 && x.Bits(87, 91) is (0 or 1 or 2 or 5 or 6 or 7) && x.Bits(61, 64) <= (int)SuDim._3d && x.Bits(96, 105) == 0;
 
-            if ((x.Bits(64, 96) & ~(0xf << 23) & ~(0x7 << 9) & ~handleReg) != 0x0010e000 || x.Bits(59, 61) != 0 || (size != 0 && size != (int)SuatomSize.U64 && !signedForm))
+            if ((x.Bits(64, 96) & ~(0xf << 23) & ~(0x7 << 9) & ~handleReg) != 0x0010e000 || x.Bits(59, 61) != 0 || (size == 0 && x.Bits(87, 91) > (int)RedOp.Xor) || (size != 0 && size != (int)SuatomSize.U64 && !signedForm))
             {
                 throw AFail(context, $"SURED form {x.Bits(64, 96):x8}");
             }

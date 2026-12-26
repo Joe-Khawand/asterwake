@@ -61,6 +61,8 @@ public final class LauncherJvmTest {
         backup(new File(t, "backup"));
         restore(new File(t, "restore"));
         device(new File(t, "device"));
+        userDevice(new File(t, "user-device"));
+        ownBackup(new File(t, "own-backup"));
         damaged(new File(t, "damaged"));
         crash(new File(t, "crash"));
         markers(new File(t, "markers"));
@@ -69,6 +71,7 @@ public final class LauncherJvmTest {
         review3(new File(t, "review3"));
         unreadable(new File(t, "unreadable"));
         migrate(new File(t, "migrate"));
+        migrateUsers(new File(t, "migrate-users"));
         System.out.println("ok " + n);
     }
 
@@ -342,6 +345,54 @@ public final class LauncherJvmTest {
         SaveStore.setFile(s).delete();
     }
 
+    /** &lt;folder&gt;.old beside a save folder that is there can be the player's own backup: no start, backup or restore deletes it, and it is no unfinished restore */
+    static void ownBackup(File t) throws Exception {
+        File s = save(t, "MySave"), own = new File(s + ".old");
+        write(new File(own, "slot"), "my backup");
+        check(!SaveStore.pending(s) && !SaveStore.recover(s) && text(new File(own, "slot")).equals("my backup"), "the player's own backup stays");
+    }
+
+    static void userDevice(File t) throws Exception {
+        // A picked folder may itself look like a user's. Only the launcher knows the game's base.
+        String suffix = "_user_00000000000000000000000000000002";
+        File base = new File(t, "picked" + suffix), user = new File(base + suffix), dev = SaveStore.device(base), bk = new File(t, "bk");
+        SaveStore.Target selected = new SaveStore.Target(base, user);
+        write(new File(base, "first"), "keep");
+        write(new File(user, "account"), "old");
+        write(new File(dev, "shared"), "old device");
+        File src = new File(t, "from");
+        write(new File(src, "account"), "new");
+        write(new File(SaveStore.device(src), "shared"), "new device");
+        try (SaveStore.Lock l = SaveStore.lock(base)) {
+            refused(() -> SaveStore.restore(src, selected, bk, "restore"), "the game lock also protects a second user's restore");
+            refused(() -> SaveStore.backup(selected, bk, "backup"), "and the second user's backup");
+        }
+        SaveStore.Restored r = SaveStore.restore(src, selected, bk, "restore");
+        check(text(new File(r.before.dir, "main/account")).equals("old") && text(new File(r.before.dir, "device/shared")).equals("old device"), "undo holds the account and shared device");
+        SaveStore.Backup now = SaveStore.backup(selected, bk, "backup");
+        check(text(new File(now.dir, "main/account")).equals("new") && text(new File(now.dir, "device/shared")).equals("new device"), "both in the manual backup");
+        SaveStore.restore(r.before.dir, selected, bk, "undo");
+        check(text(new File(user, "account")).equals("old") && text(new File(dev, "shared")).equals("old device"), "both restored together");
+        check(text(new File(base, "first")).equals("keep") && !SaveStore.device(user).exists(), "the first user stays and there is no per-user device folder");
+        // An older restore named a device folder under the user's name. Finish it there, without overwriting the game's shared device.
+        File legacy = SaveStore.device(user);
+        write(new File(user + ".restore", "account"), "earlier");
+        write(new File(legacy + ".restore", "shared"), "earlier device");
+        write(SaveStore.setFile(user), row(user) + row(legacy));
+        check(SaveStore.recover(base) && text(new File(user, "account")).equals("earlier") && text(new File(legacy, "shared")).equals("earlier device")
+                && text(new File(dev, "shared")).equals("old device"), "an older user's journal finishes at its original paths");
+        // Check every target before starting stage 1, including the parent and the full Uid.
+        write(new File(dev + ".restore", "replacement"), "next");
+        for (File bad : new File[] {new File(t, "outside/" + user.getName()), new File(user + "a"), new File(base + "_user_short")}) {
+            write(new File(bad + ".restore", "other"), "unrelated");
+            write(SaveStore.setFile(base), "2\n" + row(dev) + row(bad));
+            refused(() -> SaveStore.recover(base), "a set cannot name " + bad);
+            check(text(new File(dev, "shared")).equals("old device") && !bad.exists(), "both targets left as they were");
+        }
+    }
+
+    static String row(File part) { return part.getAbsolutePath() + "\t" + part.getAbsolutePath() + SaveStore.RESTORE_SUFFIX + "\n"; }
+
     static void damaged(File t) throws Exception {
         File s = save(t, "cur"), bk = new File(t, "save-backups/040074A01BF12000");
         SaveStore.Backup b = SaveStore.backup(s, bk, "20261101-000000");
@@ -408,9 +459,18 @@ public final class LauncherJvmTest {
         write(new File(old, "slot.bin"), "legacy");
         SaveStore.Backup b = SaveStore.backup(s2, new File(t, "bk2"), "20261103-120000");
         check(new File(s2, "slot.bin").isFile() && !old.exists() && new File(b.dir, "main/slot.bin").isFile(), "<save>.old with no save came back and was backed up");
-        write(new File(old, "slot.bin"), "stale old");
+        write(new File(old, "slot.bin"), "own copy");
         SaveStore.recover(s2);
-        check(!old.exists() && SaveStore.sha256(new File(s2, "slot.bin")).equals(SaveStore.sha256(new File(b.dir, "main/slot.bin"))), "<save>.old beside a save goes");
+        check(text(new File(old, "slot.bin")).equals("own copy") && SaveStore.sha256(new File(s2, "slot.bin")).equals(SaveStore.sha256(new File(b.dir, "main/slot.bin"))), "<save>.old beside a save stays");
+        String user = "_user_00000000000000000000000000000002";
+        File account = new File(s2 + user), dev = SaveStore.device(s2);
+        write(new File(account, "a"), "old"); write(new File(dev, "d"), "old");
+        write(new File(account + ".new/a"), "user"); write(new File(dev + ".new/d"), "device");
+        write(new File(s2 + ".commit-set"), "commit\t2\n_device\n" + user + "\n");
+        check(SaveStore.pending(s2) && SaveStore.recover(s2) && !SaveStore.pending(s2), "a list without the first account finishes at the game's next start");
+        check(text(new File(account, "a")).equals("user") && text(new File(dev, "d")).equals("device"), "both listed saves were committed");
+        check(text(new File(old, "slot.bin")).equals("own copy") && SaveStore.sha256(new File(s2, "slot.bin")).equals(SaveStore.sha256(new File(b.dir, "main/slot.bin"))),
+                "recovery changes neither the unlisted account nor its owner's .old");
     }
 
     /** Within one process the lock is taken once */
@@ -461,6 +521,13 @@ public final class LauncherJvmTest {
         write(SaveStore.setFile(s2), s2.getAbsolutePath() + "\t" + am.getAbsolutePath() + "\n" + d2.getAbsolutePath() + "\t" + ad.getAbsolutePath() + "\n");
         write(SaveStore.marker(s2, 1), "");
         check(SaveStore.recover(s2) && SaveStore.scan(s2).diff(wm) == null && SaveStore.scan(d2).diff(wd) == null && !SaveStore.pending(s2), "set phase with an empty .pend1: both parts restored");
+        // A set still names complete copies. Check both before touching either, including an intentionally empty device part.
+        write(new File(am, "other.bin"), "next");
+        write(SaveStore.setFile(s2), s2 + "\t" + am + "\n" + d2 + "\t" + ad + "\n");
+        write(SaveStore.marker(s2, 1), am.getAbsolutePath());
+        refused(() -> SaveStore.recover(s2), "a missing copy stops the whole restore");
+        check(SaveStore.scan(s2).diff(wm) == null && SaveStore.scan(d2).diff(wd) == null && SaveStore.setFile(s2).exists(), "neither part touched, set kept");
+        check(ad.mkdir() && SaveStore.recover(s2) && !SaveStore.hasFiles(d2) && text(new File(s2, "other.bin")).equals("next"), "an empty copy in an older set clears the old device save");
         // the same, its set file cut off in the middle (1.3.4 wrote it in place): nothing had been changed yet, so nothing is, not one part without the other
         File s4 = save(new File(t, "cut"), "old"), d4 = SaveStore.device(s4), am4 = new File(s4.getPath() + SaveStore.RESTORE_SUFFIX), ad4 = new File(d4.getPath() + SaveStore.RESTORE_SUFFIX);
         write(new File(d4, "dev.bin"), "dev old"); write(new File(am4, "slot0.bin"), "main new"); write(new File(ad4, "dev.bin"), "dev new");
@@ -611,6 +678,7 @@ public final class LauncherJvmTest {
         check(SaveMigrate.needed(old, app), "needed: the app save is empty, the old one has a save");
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
         check(r.state == SaveMigrate.State.COPIED, "copied: " + r);
+        finishCopy(old, app);
         check(SaveStore.scanParts(SaveStore.parts(app)).diff(SaveStore.scanParts(SaveStore.parts(old))) == null, "the app save (main and device) is the old one, file by file");
         check(new File(app, "empty").isDirectory() && r.copied.files == 3, "empty folders kept; three files copied");
         check(snapshot(oldRoot).equals(before), "the old folder is untouched (files, sizes, hashes, times)");
@@ -630,12 +698,19 @@ public final class LauncherJvmTest {
         write(new File(SaveStore.device(priv), "dev.bin"), "device old");
         check(priv.equals(SaveMigrate.source(none, priv, mine, false)), "a private device save alone is copied");
         check(SaveMigrate.migrate(priv, mine).state == SaveMigrate.State.COPIED && SaveMigrate.source(none, priv, mine, true) == null, "once");
+        finishCopy(priv, mine);
         write(new File(SaveStore.device(mine), "dev.bin"), "device played");
         for (boolean done : new boolean[] {true, false}) check(SaveMigrate.source(none, priv, mine, done) == null, "the next start plays the app's changed device save");
         write(new File(priv, "slot0.bin"), "main old");
         check(SaveMigrate.source(none, priv, mine, false) == null, "also beside a private main save");
         write(new File(SaveStore.device(mine), "dev.bin"), "device old");
+        check(SaveMigrate.source(none, priv, mine, true) == null, "a completed device-only migration stays complete, even when the device saves still match");
         check(priv.equals(SaveMigrate.source(none, priv, mine, false)), "a copy cut off between its two renames is made again");
+        File staged = new File(SaveMigrate.staging(mine), "main/slot0.bin");
+        write(staged, "part");
+        check(SaveMigrate.source(none, priv, mine, true) == null, "an incomplete staged main is no proof of an earlier copy");
+        write(staged, "main old");
+        check(priv.equals(SaveMigrate.source(none, priv, mine, true)), "the older copy stopped after the device rename, with a complete staged main");
         check(SaveMigrate.migrate(priv, mine).state == SaveMigrate.State.COPIED && SaveMigrate.source(none, priv, mine, true) == null && new File(mine, "slot0.bin").isFile(), "and then whole");
         check(old.equals(SaveMigrate.source(old, priv, new File(t0, "saves/y"), false)) && priv.equals(SaveMigrate.source(old, priv, new File(t0, "saves/y"), true)), "the save beside the game first, and only once");
 
@@ -672,6 +747,17 @@ public final class LauncherJvmTest {
         check(SaveStore.hasFiles(SaveStore.device(app5)), "set up: the failure came after the device save went in");
         check(!SaveStore.hasFiles(app5) && SaveMigrate.needed(old5, app5), "no main save in the app: the old folder is played, and the copy is needed still");
         check(!SaveMigrate.staging(app5).exists() && snapshot(old5.getParentFile()).equals(before), "no staging left; the old folder untouched");
+        // While the original is unavailable this is a known partial copy, not a game with only a device save.
+        check(SaveMigrate.source(none, none, app5, true) == null, "no source available at this start");
+        try (SaveStore.Lock l = SaveStore.lock(app5)) {
+            refused(() -> SaveMigrate.finish(app5, path -> check(false, "unfinished copy recorded")), "never play the device half on its own");
+        }
+        check(old5.equals(SaveMigrate.source(none, old5, app5, true)), "an earlier migration preference does not hide this interrupted copy");
+        File played = new File(SaveStore.device(app5), "dev.bin");
+        write(played, "played since");
+        for (boolean done : new boolean[] {true, false}) check(SaveMigrate.source(none, old5, app5, done) == null, "a changed device save wins even with a migration record");
+        check(SaveMigrate.migrate(old5, app5).state == SaveMigrate.State.FAILED && text(played).equals("played since"), "checked again under the locks");
+        write(played, "device five");
         r = SaveMigrate.migrate(old5, app5);
         check(r.state == SaveMigrate.State.COPIED && SaveStore.scanParts(SaveStore.parts(app5)).diff(SaveStore.scanParts(SaveStore.parts(old5))) == null,
                 "the next start copies it whole (the device save left in the app was the old one's copy): " + r);
@@ -688,5 +774,40 @@ public final class LauncherJvmTest {
             r = SaveMigrate.migrate(old7, app7);
         }
         check(r.state == SaveMigrate.State.FAILED && !SaveMigrate.hasSave(app7), "the old save in use: not copied, " + r);
+    }
+
+    static void finishCopy(File from, File app) throws Exception {
+        try (SaveStore.Lock l = SaveStore.lock(app)) {
+            String[] copied = {null};
+            SaveMigrate.finish(app, path -> copied[0] = path);
+            check(from.getAbsolutePath().equals(copied[0]), "the preference records the finished copy");
+            SaveMigrate.finish(app, path -> check(false, "a completed copy is recorded only once"));
+        }
+    }
+
+    static void migrateUsers(File t) throws Exception {
+        String a = "_user_00000000000000000000000000000002", b = "_user_0123456789abcdef0123456789abcdef";
+        File priv = new File(t, "save/x"), app = new File(t, "saves/x"), none = new File(t, "none/x");
+        File u = new File(priv + a), copy = new File(u + ".restore");
+        write(new File(copy, "slot"), "second");
+        write(SaveStore.marker(u, 2), copy.getAbsolutePath());
+        check(priv.equals(SaveMigrate.source(none, priv, app, false)), "even a user's journal alone selects the private folder");
+        check(SaveMigrate.migrate(priv, app).state == SaveMigrate.State.FAILED && SaveStore.pending(u), "recovery runs there before any copy");
+        check(SaveStore.recover(priv) && text(new File(u, "slot")).equals("second"), "the second user's journal finishes under the game lock");
+        write(new File(priv + b, "slot"), "third");
+        for (String tail : new String[] {a + ".work", a + ".new", a + "0", "_user_short", "y" + a}) write(new File(priv + tail, "other"), "unrelated");
+        Map<String, String> before = snapshot(priv.getParentFile());
+        check(SaveMigrate.migrate(priv, app).state == SaveMigrate.State.COPIED, "two users without a primary save");
+        finishCopy(priv, app);
+        check(SaveStore.users(app).size() == 2 && text(new File(app + a, "slot")).equals("second") && text(new File(app + b, "slot")).equals("third"), "both users copied");
+        check(snapshot(priv.getParentFile()).equals(before) && !new File(app + a + ".work").exists() && !new File(app + "_user_short").exists(), "the originals and other names are left alone");
+        File hidden = new File(t, "hidden");
+        check(hidden.mkdirs() && hidden.setReadable(false), "set up: a folder that cannot be listed");
+        check(!SaveMigrate.needed(new File(hidden, "x"), new File(t, "saves/new")), "a folder that cannot be listed is no older save: a new game plays from the app's");
+        hidden.setReadable(true);
+        write(new File(app + b, "slot"), "played");
+        write(new File(priv, "main"), "old");
+        check(SaveMigrate.source(none, priv, app, false) == null && SaveMigrate.source(none, priv, app, true) == null, "another user's app save also wins");
+        check(SaveMigrate.migrate(priv, app).state == SaveMigrate.State.FAILED && text(new File(app + b, "slot")).equals("played"), "another user's progress is never replaced");
     }
 }

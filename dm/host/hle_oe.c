@@ -2,6 +2,7 @@
 // oe::Initialize is in hle_sdkinit.c, not here.
 // Environment switches: DM_OPMODE=0 handheld / 1 console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code; the iOS app sets it from the IPA's DMLanguage, main.m).
 #include "hle.h"
+#include "hle_wait.h"
 #include <ctype.h>
 
 // The operation mode is runtime state (the front end can change it: iOS overheat downgrade switches to handheld): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
@@ -346,7 +347,9 @@ HLE_FORCE("_ZN2nn2oe42SetGraphicsScaleChangedNotificationEnabledEb", "graphics s
           void, h_oe_GfxScaleNotify, unsigned on) { g_ntf_gfxscale = on & 0xff; }
 // Default display resolution change events the game asked for (GetDefaultDisplayResolutionChangeEvent): signalled when an operation mode change changes the resolution
 #define DEFRES_EV 4
-static void *g_defres_ev[DEFRES_EV]; static _Atomic int g_defres_n;
+// An event is known by its binding as well as its address: the game may destroy one, and use its memory for something else, without telling the host
+static struct { void *ev; uint64_t binding; } g_defres[DEFRES_EV];
+static pthread_mutex_t g_defres_lock = PTHREAD_MUTEX_INITIALIZER;
 // Operation mode and graphics scale changes, as the console makes them (docking, the system's graphics settings): the whole new state first, then one notification per query
 // whose answer changed (30 and 31 for the mode, 300 for the scale), each only when the game turned it on, so a game that re-queries on the first one already sees all of it.
 // m -1 keeps the mode; scale -2 keeps the setting, 3 follows the mode, 0-2 holds that scale in every mode; size -1 keeps the graphics size, else w << 16 | h (0: the game's own).
@@ -367,7 +370,9 @@ static void oe_state_set(int m, int scale, int64_t size, int in_hand) {   // in_
     if (nm != om && g_ntf_opmode) mq_push(MSG_OPMODE);
     if (nsz != osz) {
         if (g_ntf_perfmode && !DM_GAME_PERF_BOOST) mq_push(MSG_PERFMODE);   // the performance mode follows the operation mode (profile perf_mode boost: always Boost, it does not change)
-        int n = atomic_load(&g_defres_n); for (int i = 0; i < n; i++) hle_signal_system_event(g_defres_ev[i]);
+        pthread_mutex_lock(&g_defres_lock);
+        for (int i = 0; i < DEFRES_EV; i++) if (g_defres[i].binding) hle_signal_system_event_binding(g_defres[i].binding);   // a destroyed event's binding is skipped
+        pthread_mutex_unlock(&g_defres_lock);
     }
     if (nm != om) {
         dm_audio_opmode_changed();
@@ -532,10 +537,15 @@ HLE_FORCE("_ZN2nn2oe27GetDefaultDisplayResolutionEPiS1_", "default display resol
 HLE_FORCE("_ZN2nn2oe38GetDefaultDisplayResolutionChangeEventEPNS_2os11SystemEventE", "default display resolution change event: signalled when the operation mode changes",
           void, h_oe_DefResEv, void *ev) {
     hle_bind_system_event(ev, 0);
-    int n = atomic_load(&g_defres_n);
-    for (int i = 0; i < n; i++) if (g_defres_ev[i] == ev) return;
-    if (n < DEFRES_EV) { g_defres_ev[n] = ev; atomic_store(&g_defres_n, n + 1); }
+    uint64_t binding = hle_system_event_binding(ev); int slot = -1;
+    pthread_mutex_lock(&g_defres_lock);
+    for (int i = 0; i < DEFRES_EV; i++) {
+        if (g_defres[i].ev == ev) { slot = i; break; }
+        if (slot < 0 && (!g_defres[i].ev || hle_system_event_binding(g_defres[i].ev) != g_defres[i].binding)) slot = i;   // free, or its event is gone
+    }
+    if (slot >= 0) { g_defres[slot].ev = ev; g_defres[slot].binding = binding; }
     else LOG("[RED] oe: more than %d default display resolution change events; the later ones are not signalled", DEFRES_EV);
+    pthread_mutex_unlock(&g_defres_lock);
 }
 HLE_FORCE("_ZN2nn2oe40SendServerMaintenanceOverlayNotificationENS_4time9PosixTimeES2_", "server maintenance overlay (through am); the host has no system overlay", void, h_oe_MaintOverlay, int64_t a, int64_t b) { (void)a; (void)b; }
 // apm performance configurations: Normal 0x00010000 (CPU 1020 / GPU 384 / EMC 1600 MHz, the handheld default), Boost 0x00010001 (GPU 768 MHz, the docked default)
@@ -608,18 +618,30 @@ HLE_FORCE("_ZN2nn2oe25TryPopNotificationMessageEPj", "system notification queue;
 }
 // The blocking form (Link's Awakening pops on a thread of its own, main+0xfa1ff8): the SDK's version waits on the system event oe::Initialize would have created,
 // and the host's oe::Initialize is a no-op, so it aborted on an uninitialized event. Wait for the host queue instead, then take the message the Try path's way
-HLE_FORCE("_ZN2nn2oe22PopNotificationMessageEv", "system notification queue (blocking); waits on the host queue", uint32_t, h_oe_PopMsg, void) {
-    pthread_once(&g_oe_once, oe_script_start);   // DM_OE_SCRIPT also for games that only pop this way (Mario Kart 8 Deluxe): the wait below reaches the Try path only once a notification is queued
-    uint32_t m = 0;
+HLE_WAIT(mq_wait, uint32_t, void) {
+    regs[0] = regs[1] = 0;
+    uint32_t m;
     for (;;) {
-        pthread_mutex_lock(&g_mq_lock);
+        hle_wait_enter(regs);
         while (!g_mqn) {
             dm_thread_native_wait(1);
             pthread_cond_wait(&g_mq_cond, &g_mq_lock);
             dm_thread_native_wait(0);
         }
         pthread_mutex_unlock(&g_mq_lock);
-        if (h_oe_TryPopMsg(&m)) return m;   // another thread may have taken it in between: wait again
+        thr_svc_leave();
+        if (h_oe_TryPopMsg(&m)) return m;
+        pthread_mutex_lock(&g_mq_lock);
+    }
+}
+HLE_FORCE("_ZN2nn2oe22PopNotificationMessageEv", "system notification queue (blocking); waits on the host queue", uint32_t, h_oe_PopMsg, void) {
+    pthread_once(&g_oe_once, oe_script_start);   // DM_OE_SCRIPT also for games that only pop this way (Mario Kart 8 Deluxe): the wait below reaches the Try path only once a notification is queued
+    uint32_t m;
+    for (;;) {
+        pthread_mutex_lock(&g_mq_lock);
+        if (!g_mqn) { __attribute__((musttail)) return mq_wait(); }
+        pthread_mutex_unlock(&g_mq_lock);
+        if (h_oe_TryPopMsg(&m)) return m;
     }
 }
 HLE_FORCE("_ZN2nn2oe27GetNotificationMessageEventEv", "notification event: the host's auto-clear SystemEvent, signalled while the queue holds notifications", void *, h_oe_GetMsgEv, void) {

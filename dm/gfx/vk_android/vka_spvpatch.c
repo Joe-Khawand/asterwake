@@ -2312,25 +2312,27 @@ static int fair_waits(const uint32_t *w, size_t nw, uint32_t *voidty) {
     }
     free(k); return waits && !(barrier && group > FAIR_GROUP_MAX);
 }
-uint32_t *vka_spv_half_even(const uint32_t *w, size_t nw, size_t *out_nw) {
-    static const char ext[] = "SPV_KHR_float_controls"; enum { EXTW = sizeof ext / 4 + 1, OpExtension = 10, OpMemoryModel = 14, OpExecutionMode = 16, OpCapability = 17, OpFConvert = 115, PackHalf2x16 = 58, CapRTE = 4467, ModeRTE = 4462 };
+uint32_t *vka_spv_round_even(const uint32_t *w, size_t nw, int which, size_t *out_nw) {
+    static const char ext[] = "SPV_KHR_float_controls"; enum { EXTW = sizeof ext / 4 + 1, OpExtension = 10, OpMemoryModel = 14, OpExecutionMode = 16, OpCapability = 17, OpConvertSToF = 111, OpConvertUToF = 112, OpFConvert = 115, PackHalf2x16 = 58, CapRTE = 4467, ModeRTE = 4462 };
     *out_nw = 0; if (nw < 5 || w[0] != 0x07230203) return NULL;
-    uint32_t std450 = 0, half = 0; int packs = 0;
+    uint32_t std450 = 0, half = 0, full = 0; int has = 0;
     for (size_t i = 5; i < nw; i += w[i] >> 16) {
         uint32_t op = w[i] & 0xffff, n = w[i] >> 16; if (!n || i + n > nw) return NULL;
         if (op == OpExecutionMode && n >= 3 && (w[i + 2] == ModeRTE || w[i + 2] == ModeRTE + 1)) return NULL;   // it says how already
         if (op == 11 && n == 6 && !memcmp(w + i + 2, "GLSL.std.450", 13)) std450 = w[i + 1];
         if (op == OpTypeFloat && w[i + 2] == 16) half = w[i + 1];
-        packs |= (op == OpExtInst && n > 4 && std450 && w[i + 3] == std450 && w[i + 4] == PackHalf2x16) || (op == OpFConvert && half && w[i + 1] == half);
+        if (op == OpTypeFloat && w[i + 2] == 32) full = w[i + 1];
+        if ((op == OpExtInst && n > 4 && std450 && w[i + 3] == std450 && w[i + 4] == PackHalf2x16) || (op == OpFConvert && half && w[i + 1] == half)) has |= 1;
+        if ((op == OpConvertSToF || op == OpConvertUToF) && full && w[i + 1] == full) has |= 2;
     }
-    if (!packs) return NULL;
+    if (!(has &= which)) return NULL;
     const uint32_t cap[2] = {2 << 16 | OpCapability, CapRTE}; uint32_t extension[1 + EXTW] = {(1 + EXTW) << 16 | OpExtension}; memcpy(extension + 1, ext, sizeof ext);
     vec_t o = {0}; int ok = put_n(&o, w, 5) && put_n(&o, cap, 2), extended = 0, entries = 0, moded = 0;
     for (size_t i = 5; ok && i < nw; i += w[i] >> 16) {
         uint32_t op = w[i] & 0xffff;
         if (!extended && op != OpCapability) { ok = put_n(&o, extension, 1 + EXTW); extended = 1; }
         if (entries && !moded && op != OpEntryPoint) {   // behind the last entry point: the mode for each
-            for (size_t j = 5; ok && j < i; j += w[j] >> 16) if ((w[j] & 0xffff) == OpEntryPoint) { const uint32_t mode[4] = {4 << 16 | OpExecutionMode, w[j + 2], ModeRTE, 16}; ok = put_n(&o, mode, 4); }
+            for (size_t j = 5; ok && j < i; j += w[j] >> 16) if ((w[j] & 0xffff) == OpEntryPoint) for (int b = 0; ok && b < 2; b++) if (has >> b & 1) { const uint32_t mode[4] = {4 << 16 | OpExecutionMode, w[j + 2], ModeRTE, 16u << b}; ok = put_n(&o, mode, 4); }
             moded = 1; }
         entries |= op == OpEntryPoint; ok = ok && put_n(&o, w + i, w[i] >> 16);
     }

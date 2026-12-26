@@ -37,8 +37,12 @@ class NetLookupSource(unittest.TestCase):
             self.assertRegex(text, r'GameMeta\.loadControl\(.*g\.titleId, null, m ->')   # with a title ID: the kept or online picture too
         self.assertNotIn('GameMeta.load(job.dump()', card)
 
+    def test_a_missing_picture_is_looked_for_again_on_return(self):
+        home = (SRC / 'MainActivity.java').read_text()
+        self.assertRegex(home[home.index('void onResume()'):], r'^[^}]*?\{[\s\S]{0,1500}?NetIcons\.due\(\)\)\) refresh\(\);')
+
     def test_one_place_for_the_sources(self):
-        for host in ('tinfoil.media', 'nlib.cc'):
+        for host in ('tinfoil.media', 'nlib.cc', 'igdb.com'):
             self.assertEqual(['NetLookup.java'], [f.name for f in SRC.glob('*.java') if host in f.read_text()])
 
 

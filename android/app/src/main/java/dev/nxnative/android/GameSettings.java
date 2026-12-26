@@ -309,12 +309,12 @@ final class GameSettings {
         return ShaderState.neededText(off, Pack.libraryOf(dir) != null, dump, Pack.deltaShaders(dir, titleId), total, ShaderLibs.minutesText(total));
     }
 
-    /** A controller's L1 / R1: the next (+1) or previous (-1) tab of the game's page, round; false when there is nothing to switch to */
+    /** A controller's L1 / R1: the next (+1) or previous (-1) tab of the game's page; false at the ends */
     static boolean stepTab(Game g, int delta) {
         String[] keys = keys(Profile.missing(g.titleId, g.name) == null);
         int cur = Math.max(0, Arrays.asList(keys).indexOf(tab));
-        int next = PadPanel.tab(cur, delta, keys.length);
-        if (next == cur) return false;
+        int next = cur + delta;
+        if (next < 0 || next >= keys.length) return false;
         tab = keys[next];
         return true;
     }
@@ -488,13 +488,13 @@ final class GameSettings {
         }
         // Every game can scale the finished window. Both FSR 1 stages use the same sharpness preference.
         int sc = GameUpscaler.screen(a, id);
-        picture.add(new Ui.Setting(a, "📐", Tx.s(R.string.common_screen_scaling), v -> screenScale(a, g, again)).value(dflt(GameUpscaler.ownScreen(a, id), shortName(Tx.arr(R.array.arr_screen_scale)[sc]))).chevron(a));
+        picture.add(new Ui.Setting(a, "📐", Tx.s(R.string.common_screen_scaling), v -> screenScale(a, g, again)).value(DlssTune.screenValid(GameUpscaler.storedScreen(a, id)) ? shortName(Tx.arr(R.array.arr_screen_scale)[sc]) : GameUpscaler.screenDefaultLabel(a, id)).wrapValue().chevron(a));
         if (DlssTune.showsScreenSharp(sc) && (Prefs.dlssGame(id) || GameUpscaler.mode(a, id) != GameUpscaler.MODE_FSR))
             picture.add(new Ui.Setting(a, "✨", Tx.s(R.string.common_screen_sharpness), v -> screenSharp(a, g, again)).value(dflt(GameUpscaler.ownSharp(a, id), GameUpscaler.sharpName(a, id))).chevron(a).sub());
         if (perf && NpuSettings.enabled(a, id)) {
             NpuSettings.rows(a, id, picture::add, again);
         }
-        picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_fit_to_screen), v -> display(a, g, again)).value(Tx.arr(R.array.arr_display)[Prefs.stretch(a, id) ? 1 : 0]).chevron(a));
+        picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.game_fit_to_screen), v -> display(a, g, again)).value(Tx.arr(R.array.arr_display)[Prefs.stretch(a, id) ? 1 : 0]).wrapValue().chevron(a));
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, "🔳", Tx.s(R.string.game_aspect_ratio), v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
         picture.add(new Ui.Setting(a, "🧶", Tx.s(R.string.game_texture_detail), v -> texDetail(a, g, again))
@@ -538,7 +538,7 @@ final class GameSettings {
         Ui.Setting queryWait = GpuDriver.queryWaitSupported(a, selectedDriver)
                 ? track(recRows, Recommend.SKIP_QUERY_WAITS, new Ui.Setting(a, "⏱", Tx.s(R.string.game_skip_query_waits), null)
                     .toggle(a, Prefs.skipQueryWaits(a, id), (button, on) -> { Prefs.skipQueryWaits(a, id, on); refresh[0].run(); })
-                    .badge(Tx.s(R.string.game_experimental)).value(Tx.s(R.string.game_skip_query_waits_note)))
+                    .badge(Tx.s(R.string.game_experimental)).notice(Tx.s(R.string.game_skip_query_waits_note)))
                 : null;
 
         // ---- Game options: the profile's own switches ----
@@ -609,7 +609,7 @@ final class GameSettings {
         if (queryWait != null && queryWait.view.getParent() == null) options.add(queryWait);
         if (LinkPlay.has(id))
             options.add(new Ui.Setting(a, "🔗", Tx.s(R.string.game_link_play), v -> LinkPlay.dialog(a, g, again)).value(LinkPlay.label(a, id)).chevron(a));
-        options.add(new Ui.Setting(a, "🌐", Tx.s(R.string.game_game_language), v -> language(a, g, again)).value(GameLanguage.label(Prefs.gameLang(a, id), phoneTag())).chevron(a));   // not a tester's knob: with the game's options, never folded
+        options.add(new Ui.Setting(a, "🌐", Tx.s(R.string.game_game_language), v -> language(a, g, again)).value(GameLanguage.label(Prefs.gameLang(a, id), Languages.phoneTag())).chevron(a));   // not a tester's knob: with the game's options, never folded
         options.add(new Ui.Setting(a, "🔊", Tx.s(R.string.common_volume), v -> volume(a, g, again))
                 .value(ownLabel(Prefs.ownVolume(a, id), AppVolume.label(Prefs.volume(a, id)))).note(Ui.groups() ? Tx.s(R.string.help_volume_game) : null).chevron(a));
         if (!Prefs.memoryNotice(a, id).isEmpty())   // the player hid the start's memory notice (GameActivity): the way back
@@ -1167,13 +1167,11 @@ final class GameSettings {
         d[0] = Ui.sheet(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_3d_scene), g.name), box).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    static String phoneTag() { return java.util.Locale.getDefault().toLanguageTag(); }
-
     /** Game language (DM_LANG, GameLanguage): the phone's language first (the default), then the console's languages; a game without the one picked uses one it has */
     static void language(android.app.Activity a, Game g, Runnable done) {   // the in-game panel's shortcut too
         String[] labels = new String[GameLanguage.CODES.length + 1];
-        labels[0] = GameLanguage.label(null, phoneTag());
-        System.arraycopy(GameLanguage.NAMES, 0, labels, 1, GameLanguage.NAMES.length);
+        labels[0] = GameLanguage.label(null, Languages.phoneTag());
+        for (int i = 0; i < GameLanguage.CODES.length; i++) labels[i + 1] = GameLanguage.name(GameLanguage.CODES[i]);
         String m = Prefs.gameLang(a, g.titleId);
         int checked = m == null ? 0 : 1 + Math.max(0, Arrays.asList(GameLanguage.CODES).indexOf(m));
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.game_game_language), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {
@@ -1374,7 +1372,7 @@ final class GameSettings {
 
     private static void screenScale(MainActivity a, Game g, Runnable done) {   // the present's scaling (GameUpscaler.screen, DM_VK_PRESENT_SCALE); the in-game panel changes it live
         choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_screen_scaling), g.name), Tx.arr(R.array.arr_screen_scale),
-               Tx.s(R.string.game_default_value, Tx.arr(R.array.arr_screen_scale)[GameUpscaler.screenDefault(a, g.titleId)]), GameUpscaler.ownScreen(a, g.titleId),
+               GameUpscaler.screenDefaultLabel(a, g.titleId), DlssTune.screenValid(GameUpscaler.storedScreen(a, g.titleId)),
                GameUpscaler.screen(a, g.titleId), v -> GameUpscaler.screen(a, g.titleId, v), done);
     }
 

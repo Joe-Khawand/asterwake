@@ -246,6 +246,7 @@ DM_NRO_DIR	developer	Diagnostics			text			both
 DM_NUP_CACHE_MB	developer	Diagnostics			text			both							
 DM_NUP_DISK_MB	developer	Diagnostics			text			both							
 DM_NUP_FD	developer	Diagnostics			text			both							
+DM_NUP_IMPORTS	internal	Diagnostics			text			both						set by the launcher	
 DM_NVN_ALLOCPROF	internal	Diagnostics			text			both						Mac or iOS only	
 DM_NVN_API	developer	Graphics			text			both							
 DM_NVN_BARRIER	developer	Graphics			text			both							
@@ -560,6 +561,7 @@ DM_UE_FREE_CHECK	developer	Diagnostics			text			both
 DM_UE_SHADERS	developer	Diagnostics			text			both							
 DM_UE_TEXTURE_POOL	internal	Memory			text			both						Mac or iOS only	
 DM_UI_NATIVE_WAIT	developer	Game			text			both							
+DM_UNATTENDED	internal	Diagnostics			text			both						test harness	
 DM_UNMOUNT_DROP	developer	Diagnostics			text			both							
 DM_USER	developer	Game			text			both							
 DM_USERS	developer	Game			text			both							

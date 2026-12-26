@@ -1,6 +1,7 @@
 // Networking (out of scope: online play/friends/store/cloud saves): all hooked up as "network unavailable", the game takes the offline branch.
 // Cuts: nifm reports no network; socket only hooks up Initialize (returns success, creates no session), the rest of socket/ssl/friends are hooked up as failures when they come into use.
 #include "hle.h"
+#include "hle_wait.h"
 #include "arm32_hooks.h"
 #include "hle_coop.h"
 #include <stdatomic.h>
@@ -57,6 +58,8 @@ void dm_guest_sleep_ns(int64_t ns);
 #ifndef __ANDROID__
 // Standalone socket tests link this file without the guest scheduler.
 __attribute__((weak)) void dm_thread_native_wait(int entering) { (void)entering; }
+__attribute__((weak)) void thr_svc_enter(uint64_t *regs, uint64_t pc) { (void)regs; (void)pc; }
+__attribute__((weak)) void thr_svc_leave(void) {}
 #endif
 static int g_net_native_wait;
 static void net_wait_init(void) {
@@ -129,22 +132,50 @@ HLE_FORCE("_ZN2nn6socket7EventFdEmNS0_12EventFdFlagsE", "eventfd: a local counte
     { static _Atomic int once; if (!atomic_exchange(&once, 1)) LOGQ(net, "eventfd: served by the host (first: descriptor %d, flags %#x)", EFD_BASE + i, f); }
     return EFD_BASE + i;
 }
-HLE_FORCE("_ZN2nn6socket11EventFdReadEiPm", "eventfd: takes the counter (or 1 with the semaphore flag)", int, h_sk_EventFdRead, int fd, uint64_t *v) {
-    pthread_mutex_lock(&g_efd_mu); int i;
-    while ((i = efd_slot(fd)) >= 0 && !g_efd[i].count && !g_efd[i].nonblock) efd_wait(-1);
+static int efd_result(int r) {
+    return r == -2 ? efd_err(SK_EBADF, LIBC_EBADF) : r ? efd_err(SK_EAGAIN, LIBC_EAGAIN) : 0;
+}
+static int efd_take(int i, uint64_t *v) {
     int r = i < 0 ? -2 : !g_efd[i].count ? -1 : 0;
     if (!r) { uint64_t take = g_efd[i].sem ? 1 : g_efd[i].count; g_efd[i].count -= take; if (v) *v = take; pthread_cond_broadcast(&g_efd_cv); }
     pthread_mutex_unlock(&g_efd_mu);
-    return r == -2 ? efd_err(SK_EBADF, LIBC_EBADF) : r ? efd_err(SK_EAGAIN, LIBC_EAGAIN) : 0;
+    return r;
 }
-HLE_FORCE("_ZN2nn6socket12EventFdWriteEim", "eventfd: adds to the counter", int, h_sk_EventFdWrite, int fd, uint64_t v) {
-    pthread_mutex_lock(&g_efd_mu); int i;
-    if (v == UINT64_MAX) { pthread_mutex_unlock(&g_efd_mu); return efd_err(SK_EINVAL, LIBC_EINVAL); }
-    while ((i = efd_slot(fd)) >= 0 && g_efd[i].count > UINT64_MAX - 1 - v && !g_efd[i].nonblock) efd_wait(-1);
+static int efd_empty(int i) { return i >= 0 && !g_efd[i].count && !g_efd[i].nonblock; }
+HLE_WAIT(efd_read_wait, int, int fd, uint64_t *v) {
+    int i;
+    hle_wait_enter(regs);
+    do efd_wait(-1); while (efd_empty(i = efd_slot((int)regs[0])));
+    int r = efd_take(i, (uint64_t *)regs[1]);
+    thr_svc_leave();
+    return efd_result(r);
+}
+HLE_FORCE("_ZN2nn6socket11EventFdReadEiPm", "eventfd: takes the counter (or 1 with the semaphore flag)", int, h_sk_EventFdRead, int fd, uint64_t *v) {
+    pthread_mutex_lock(&g_efd_mu); int i = efd_slot(fd);
+    if (efd_empty(i)) { __attribute__((musttail)) return efd_read_wait(fd, v); }
+    return efd_result(efd_take(i, v));
+}
+static int efd_add(int i, uint64_t v) {
     int r = i < 0 ? -2 : g_efd[i].count > UINT64_MAX - 1 - v ? -1 : 0;
     if (!r) { g_efd[i].count += v; pthread_cond_broadcast(&g_efd_cv); }
     pthread_mutex_unlock(&g_efd_mu);
-    return r == -2 ? efd_err(SK_EBADF, LIBC_EBADF) : r ? efd_err(SK_EAGAIN, LIBC_EAGAIN) : 0;
+    return r;
+}
+static int efd_full(int i, uint64_t v) { return i >= 0 && g_efd[i].count > UINT64_MAX - 1 - v && !g_efd[i].nonblock; }
+HLE_WAIT(efd_write_wait, int, int fd, uint64_t v) {
+    int i;
+    hle_wait_enter(regs);
+    do efd_wait(-1); while (efd_full(i = efd_slot((int)regs[0]), regs[1]));
+    int r = efd_add(i, regs[1]);
+    thr_svc_leave();
+    return efd_result(r);
+}
+HLE_FORCE("_ZN2nn6socket12EventFdWriteEim", "eventfd: adds to the counter", int, h_sk_EventFdWrite, int fd, uint64_t v) {
+    pthread_mutex_lock(&g_efd_mu);
+    if (v == UINT64_MAX) { pthread_mutex_unlock(&g_efd_mu); return efd_err(SK_EINVAL, LIBC_EINVAL); }
+    int i = efd_slot(fd);
+    if (efd_full(i, v)) { __attribute__((musttail)) return efd_write_wait(fd, v); }
+    return efd_result(efd_add(i, v));
 }
 
 typedef struct { int32_t fd; int16_t events, revents; } sk_pollfd;

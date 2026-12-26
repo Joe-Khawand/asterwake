@@ -16,7 +16,7 @@ Honest limits: the numbers below were measured on a few phones (mainly a Snapdra
 |---|---|---|---|
 | 1 | **Frame rate** to 30 (or the game's lower choices) | the game looks less smooth | the game swings between rates; a steady 30 beats 25 to 40 |
 | 2 | **Resolution** one step down (or the Performance preset) | a softer picture | the GPU is the limit |
-| 3 | **Upscaler**: a cheaper one | sharpness | the game has a neural upscaler that the app replaces |
+| 3 | **Game image**: a cheaper one | sharpness | the game has a neural upscaler that the app replaces |
 | 4 | **Dynamic resolution** (Donkey Kong Bananza) or a game's Graphics quality | sharpness in heavy scenes | heavy scenes drop frames |
 | 5 | **Game options**: Full vegetation off, Skip hidden layers (experimental); Ocarina of Time: **Shadow range** | less foliage or a few layers; shadows end sooner | the game has the option; see [the Ocarina of Time page](Game-Zelda-Ocarina-of-Time) |
 | 6 | **Graphics driver**: try the other | a new shader cache to build, and it can behave differently | the game runs better on one driver |

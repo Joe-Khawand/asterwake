@@ -85,14 +85,15 @@
     <string name="common_resolution">Resolution</string>
     <string name="common_rumble">Rumble</string>
     <string name="common_screen_rotation">Screen rotation</string>
-    <string name="common_screen_scaling">Screen scaling</string>
+    <string name="common_screen_scaling">Final screen scaling</string>
+    <string name="game_same_as_game">Same as game</string>
     <string name="common_screen_sharpness">Screen sharpness</string>
     <string name="common_share_log">Share a log</string>
     <string name="common_stop">Stop</string>
     <string name="common_system">System</string>
     <string name="common_time_of_day">Time of day</string>
-    <string name="common_game_upscaler">Game upscaler (DLSS)</string>
-    <string name="common_upscaler">Upscaler</string>
+    <string name="common_game_upscaler">Game image (DLSS)</string>
+    <string name="common_upscaler">Game image</string>
     <string name="common_use_fast_cores">Fast cores</string>
     <string name="common_users">Users</string>
     <string name="common_volume">Volume</string>
@@ -161,6 +162,9 @@
     <string name="home_shaders_build_as_you_play">Shaders build as you play</string>
     <string name="home_shaders_missing">Shaders missing</string>
     <string name="home_show_defaults_for_all_games">Show defaults for all games</string>
+    <string name="big_pages_title">Not supported yet</string>
+    <string name="big_pages_text">Phones with 16 KB memory pages are not supported yet. A game may show wrong pictures, stop or not start. Your game files and saves stay as they are.</string>
+    <string name="big_pages_prepare">Prepare anyway</string>
     <string name="home_start_anyway">Start anyway</string>
     <string name="home_update_then_start">This game is being updated. It starts by itself when that is done.</string>
     <string name="home_not_all_built">Not everything is built yet</string>
@@ -316,6 +320,7 @@
     <string name="game_dynamic_rendering">Dynamic rendering</string>
     <string name="game_edit_the_controls_layout">Edit the controls layout…</string>
     <string name="game_enter_text">Enter text</string>
+    <string name="game_us_keyboard">Use up to %1$d characters from a US keyboard (A–Z, a–z, numbers, spaces and symbols).</string>
     <string name="game_error">Error</string>
     <string name="game_error_code">Error code %1$s</string>
     <string name="game_error_reported">The game reported an error.</string>
@@ -334,6 +339,26 @@
     <string name="game_full_vegetation">Full vegetation</string>
     <string name="game_game">Game</string>
     <string name="game_game_language">Game language</string>
+    <string name="game_lang_phone">Phone\'s language · %1$s</string>
+    <string name="game_lang_fallback">Phone\'s language · not a console language, so English (US)</string>
+    <string name="game_lang_en_us">English (US)</string>
+    <string name="game_lang_en_gb">English (UK)</string>
+    <string name="game_lang_ja">Japanese</string>
+    <string name="game_lang_fr">French</string>
+    <string name="game_lang_fr_ca">French (Canada)</string>
+    <string name="game_lang_de">German</string>
+    <string name="game_lang_it">Italian</string>
+    <string name="game_lang_es">Spanish (Spain)</string>
+    <string name="game_lang_es_419">Spanish (Latin America)</string>
+    <string name="game_lang_nl">Dutch</string>
+    <string name="game_lang_pt">Portuguese</string>
+    <string name="game_lang_pt_br">Portuguese (Brazil)</string>
+    <string name="game_lang_ru">Russian</string>
+    <string name="game_lang_ko">Korean</string>
+    <string name="game_lang_zh_hans">Chinese (Simplified)</string>
+    <string name="game_lang_zh_hant">Chinese (Traditional)</string>
+    <string name="game_lang_pl">Polish</string>
+    <string name="game_lang_th">Thai</string>
     <string name="game_cover_image">Cover picture</string>
     <string name="game_cover_own">Your picture</string>
     <string name="game_cover_default">The game\'s own</string>
@@ -684,7 +709,8 @@
     <!-- placeholders (MainActivity dialogs) -->
     <string name="settings_adb_control_warning">While it is on, adb, and any other app on this phone, can add games, start Prepare and install or pick a graphics driver through Asterwake\'s launcher, without asking you. A graphics driver is code that runs inside the game. Turn it on only while you use adb, then off again.</string>
     <string name="home_pick_dump_folder_again">Pick the dump folder of %1$s again</string>
-    <string name="err_no_game_in_folder">%1$s has no main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ or exefs/), no .nup file and no game folder in it. Pick the game\'s own folder, its .nup file, or the folder that holds your games.</string>
+    <string name="err_no_game_in_folder">There is no game in “%1$s”. Pick a game file (.nup, .nsp, .nsz, .xci or .xcz) or a game folder.</string>
+    <string name="err_file_damaged">This file is incomplete or damaged. Copy it again, wait until the copy is finished, and check that it has the same size as the original.</string>
     <string name="err_nup_rename">%1$s: rename it so that its name ends in ".nup" or ".nsp" (lower case); the game and the tools read only that name.</string>
     <string name="err_cannot_be_read">%1$s cannot be read. Check that All files access is on.</string>
     <string name="home_no_pack_found_for_this">No pack found for this %1$s, and it is not a dump Prepare can start from.</string>
@@ -774,6 +800,7 @@
     <string name="game_restore_save_from">Restore the save of %1$s from</string>
     <string name="game_import_save_from">Import the save of %1$s from</string>
     <string name="game_folder_not_a_save">That folder could not be read as a save. Nothing was changed.</string>
+    <string name="game_no_save_files">No save files were found. Your save was not changed.</string>
     <string name="game_zip_not_a_save">That zip could not be read as a save. Nothing was changed.</string>
     <string name="err_not_restored">Not restored: %1$s.</string>
     <string name="game_restore_save_question">Restore the save of %1$s?</string>
@@ -961,8 +988,7 @@
     <string name="home_why">Why?</string>
     <string name="home_shaders_need_one_update">Shaders need one update</string>
     <string name="home_nup">" (.nup)"</string>
-    <string name="game_applies_from_the_next_frame">Applies from the next frame, kept for this game (the same setting as Game settings › Upscaler).</string>
-    <string name="game_applies_from_the_next_frame_2">Applies from the next frame, kept for this game (the same setting as Game settings › Screen scaling).</string>
+    <string name="game_applies_from_the_next_frame">Applies from the next frame and is saved for this game. You can also change it in Game settings › %1$s.</string>
     <string name="game_applies_at_the_next_start">Applies at the next start (this run takes no live changes: DM_CTL is off).</string>
     <string name="game_applies_at_once_kept_for">Applies at once, kept for this game (the same setting as Game settings › Advanced).</string>
     <string name="game_shaders_the_game_lacks_are_3">Shaders the game lacks are built as it runs. The switch is under the game page › Advanced › Shaders while playing (on by default; a change applies at the next start).</string>
@@ -1034,6 +1060,8 @@
     <string name="game_the_game_plays_with_its">"The game plays with its shader library meanwhile. "</string>
     <string name="game_shaders_built_while_playing">Shaders: built while playing</string>
     <string name="game_all_shaders_ready">All shaders ready</string>
+    <string name="game_no_shaders_waiting">No shaders waiting</string>
+    <string name="game_shader_failures">%1$s built · %2$s failed · %3$s waiting</string>
     <string name="game_checking_shaders_in_the_background">Checking shaders in the background: %1$s left</string>
     <string name="game_shaders_checked">Shaders checked</string>
     <string name="game_shaders_not_built_while_playing">Shaders: not built while playing (off for this run)</string>
@@ -1068,6 +1096,13 @@
     <string name="ready_guest_address_memory_is_available">Guest-address memory is available through a tested exported-memory alias (memory.fdAlias=1).</string>
     <string name="ready_placed_remap_test_failed">The driver reports placed memory maps, but its guest-buffer remap test failed: %1$s</string>
     <string name="ready_gpu_features">GPU features</string>
+    <string name="ready_probe_error">The graphics driver could not be used (%1$s). The game needs Vulkan 1.3.</string>
+    <string name="ready_unchecked">Couldn’t check the GPU (%1$s). We don’t know if it meets the game’s needs.</string>
+    <string name="ready_value_pass">Present (%1$s %2$s, needs %3$s).</string>
+    <string name="ready_value_fail">(%1$s reports %2$s, needs %3$s)</string>
+    <string name="ready_value_absent">(%1$s not reported, needs %2$s)</string>
+    <string name="ready_driver_info">%1$s, Vulkan %2$s; driver %3$s, driver ID %4$s, version %5$s, %6$s</string>
+    <string name="ready_custom">custom driver %1$s</string>
     <string name="ready_texture_tables_runtime_arrays_the">Texture tables (runtime arrays): the game\'s texture pools live in them</string>
     <string name="ready_texture_tables_partially_bound_the">Texture tables (partially bound): the game\'s texture pools live in them</string>
     <string name="ready_texture_tables_update_after_bind">Texture tables (update after bind): the game\'s texture pools live in them</string>
@@ -1089,10 +1124,17 @@
     <string name="ready_diagnostic_switches">Diagnostic switches</string>
     <string name="ready_none_in_the_last_7">None in the last 7 days.</string>
     <string name="ready_memory_kills">Memory kills</string>
+    <string name="ready_pick_driver">Pick a graphics driver</string>
+    <string name="ready_ram_now">Android reports %1$.1f GiB, less than the amount on the label. %2$.1f GiB is free now.</string>
+    <string name="ready_granted">Granted.</string>
+    <string name="ready_space_left">%1$.1f GB free.</string>
     <string name="ready_last_game_exit">Last game exit</string>
-    <string name="ready_ended_normally">ended normally</string>
-    <string name="ready_stopped_responding">stopped responding</string>
-    <string name="ready_stopped_by_android_for_memory">stopped by Android for memory</string>
+    <string name="ready_game_crashed">The game crashed</string>
+    <string name="ready_exit_other">The game stopped (%1$s)</string>
+    <string name="ready_exit_reason">reason %1$d</string>
+    <string name="ready_ended_normally">The game closed normally</string>
+    <string name="ready_stopped_responding">The game stopped responding</string>
+    <string name="ready_stopped_by_android_for_memory">Android stopped the game to free memory</string>
     <string name="ready_no_game_has_run_yet">No game has run yet.</string>
     <string name="ready_no_restriction">No restriction.</string>
     <string name="ready_battery">Battery</string>
@@ -1105,10 +1147,13 @@
     <string name="ready_readiness_report">Readiness report</string>
     <string name="ready_share_the_readiness_report">Share the readiness report</string>
     <string name="ready_open_the_app_s_settings">Open the app\'s settings</string>
-    <string name="ready_every_game_s_needs_are">Every game\'s needs are met.</string>
-    <string name="ready_every_game_s_needs_are_2">Every game\'s needs are met; see the warnings below.</string>
     <string name="ready_ready_with_limits">Ready, with limits</string>
     <string name="ready_not_ready">Not ready</string>
+    <string name="ready_game_counts">Games — Passed %1$d · With warnings %2$d · Failed %3$d · Unknown %4$d</string>
+    <string name="ready_unknown_build">The requirements for this version haven’t been confirmed.</string>
+    <string name="ready_incomplete">Check incomplete</string>
+    <string name="ready_phone_checked">Phone checked</string>
+    <string name="ready_no_games">No games added yet. Add a game to check what it needs.</string>
     <string name="ready_its_own_gpu_driver">Its own graphics driver</string>
     <string name="ready_this_phone">This phone</string>
     <string name="ready_gpu_driver_picked">Graphics driver picked</string>
@@ -1403,9 +1448,9 @@
     <string name="prepare_the_game_plays_now_it">"The game plays now. It builds the shaders it needs while you play (Settings › Free up space lists them as the shader cache); the first start can be black or half-empty for several minutes and objects pop in for a while. "</string>
     <string name="prepare_or_import_a_whole_pack">or import a whole pack (the game page › Files and mods › Import pack…).</string>
     <string name="prepare_this_game_s_file_is_2">" This game's file is not one the phone can prepare: build the library on a computer (scripts/pack_android.py) and add it with Import a library on the game's page, "</string>
-    <string name="prepare_the_game_s_code_is">; the game\'s code is kept).</string>
+    <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Prepare shaders makes them from your dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Prepare shaders updates them; none needs translating again (the game's code is kept)."</string>
+    <string name="prepare_prepare_shaders_updates_them_none">" Prepare shaders updates them; none needs translating again."</string>
     <string name="prepare_free_some_space_or_pick">Free some space, or pick a pack folder the app can write (the game page › Files and mods › Folders).</string>
     <string name="prepare_turns_off_building_them_while">" turns off building them while you play. Remove it to play now and build them as you play."</string>
     <string name="prepare_to_play_now_and_build">) to play now and build them as you play.</string>
@@ -1420,13 +1465,12 @@
     <string name="err_is_read_from_a_dump">" is read from a dump folder"</string>
     <string name="err_a_nup_holds_program_0">"a .nup holds program 0 only; this pack's "</string>
     <string name="ready_on_in_env_txt">"On in env.txt: "</string>
-    <string name="ready_stopped_for_memory_in_the">" stopped for memory in the last 7 days, the last "</string>
+    <string name="ready_stopped_for_memory_in_the">Times Android stopped a game to free memory in the last 7 days · %1$d. Most recently · %2$s. Close other apps before playing.</string>
     <string name="ready_settings_share_log_sends_its">. Settings › Share a log sends its log.</string>
-    <string name="ready_the_last_game">"The last game "</string>
-    <string name="ready_a_game_s_pack_takes">: a game\'s pack takes several GB.</string>
+    <string name="ready_a_game_s_pack_takes">A game’s pack takes several GB.</string>
     <string name="ready_on_the_phone">on the phone.</string>
     <string name="ready_not_granted_the_app_reads">"Not granted: the app reads .nup files picked with the file picker and dump folders copied into it, not a dump folder elsewhere "</string>
-    <string name="ready_which_android_counts_as_low">, which Android counts as low</string>
+    <string name="ready_which_android_counts_as_low">Android considers this low.</string>
     <string name="ready_not_a_64_bit_arm">: not a 64-bit ARM phone, which the app needs</string>
     <string name="ready_last_start_of">"-- last start of "</string>
     <string name="ready_settings_changed_from_the_defaults">-- Settings changed from the defaults</string>
@@ -1441,8 +1485,6 @@
     <string name="ready_its_card_s_button_picks_2">" (its card's button picks it.)"</string>
     <string name="ready_packages_its_table_of_contents">" packages, its table of contents checked). It needs no All files access."</string>
     <string name="ready_a_nup_used_where_it">": a .nup used where it is (picked with the file picker; "</string>
-    <string name="ready_with_less_here">" with less here."</string>
-    <string name="ready_what_it_needs">" what it needs"</string>
     <string name="ready_the_check_before_the_game">. The check before the game starts uses the game\'s driver, and its result can differ from this one.</string>
     <string name="ready_this_screen_checked">"; this screen checked "</string>
     <string name="ready_this_game_uses_its_own">"This game uses its own graphics driver, "</string>
@@ -1458,7 +1500,7 @@
     <string name="err_the_frontend_sent">"The frontend sent "</string>
     <string name="ready_gib_android_sdk">" GiB; Android SDK "</string>
     <string name="ready_gib_android_sdk_2">" GiB, Android SDK "</string>
-    <string name="ready_the_system_s_driver">, the system\'s driver</string>
+    <string name="ready_the_system_s_driver">the system\'s driver</string>
     <string name="ready_gpu_not_reported">GPU not reported</string>
     <string name="ready_docs_env_switches_tsv_lists">" (docs/env_switches.tsv lists the switches)"</string>
     <string name="ready_did_you_mean">"; did you mean "</string>
@@ -1527,9 +1569,6 @@
     <string name="prepare_the_pack_s_game_code_2">"The app was updated, so this game's code has to be made again.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">\n\nIt goes on from where it stopped.</string>
     <string name="prepare_translating_shaders_from_your_dump">Translating shaders from your dump (</string>
-    <string name="ready_whether_this_gpu_has_what">): whether this GPU has what the game needs is not known.</string>
-    <string name="ready_the_game_needs_vulkan_1">): the game needs Vulkan 1.3.</string>
-    <string name="ready_the_gpu_driver_could_not">The graphics driver could not be used (</string>
 
     <!-- text of the classes without Android (Words.s): Prepare progress, Readiness report, Recommend, Storage, notices -->
     <string name="prepare_translator_does_not_match_the">"translator does not match the lock file: "</string>
@@ -1649,6 +1688,7 @@
     <string name="loading_shaders">Loading shaders · %1$s</string>
     <string name="compute_empty">This library has no compute pipelines</string>
     <string name="compute_checkpoint">Building graphics for play · %1$s · %2$s of %3$s done</string>
+    <string name="compute_skipped">Graphics preparation · %1$s built · %2$s skipped · %3$s waiting</string>
     <string name="compute_paused">Compute paused · %1$s</string>
     <string name="pipelines_ready">Warmup complete · 100%</string>
     <string name="pipelines_incomplete">Pipeline warmup incomplete</string>
@@ -1681,7 +1721,10 @@
     <string name="home_nsp_keys_failed">Could not import prod.keys.</string>
     <string name="home_decrypt_nsp">Decrypt NSP</string>
     <string name="home_decrypting_nsp">Decrypting %1$s</string>
-    <string name="home_decrypted_progress">%1$s GiB written</string>
+    <string name="home_decrypted_progress">Writing game files · %1$s written</string>
+    <string name="home_check_start">Opening game files…</string>
+    <string name="home_check_progress">Checking game files · %1$s checked</string>
+    <string name="home_unpack_progress">Unpacking · %1$s unpacked</string>
     <string name="home_decrypt_failed">Could not decrypt this NSP. %1$s</string>
     <string name="home_import_keys_file">Import prod.keys or title.keys</string>
     <string name="home_pick_base_dump">Pick the base game</string>
@@ -1851,7 +1894,8 @@
     <string name="state_soon">Update starts in a moment</string>
     <string name="state_after_game">Updates when you stop playing</string>
     <string name="state_tap">Tap to update</string>
-    <string name="state_offer">Update available</string>
+    <string name="state_offer">Prepare game update</string>
+    <string name="state_game_update_version">Prepare game update %1$s</string>
     <string name="home_layout_groups">Overhaul</string>
     <string name="groups_controls_sound">Controls and sound</string>
     <string name="groups_files_mods">Files and mods</string>
@@ -1863,7 +1907,7 @@
     <string name="groups_about_advanced">For testing and fixing problems</string>
     <string name="groups_updating">Updating, %1$s</string>
     <string name="groups_preparing">Getting ready to play</string>
-    <string name="groups_work_once">Each game does this once, so it runs smoothly when you play.</string>
+    <string name="groups_work_once">This can take a while. Some shaders may be built as you play.</string>
     <string name="groups_work_play">You can play now. The update waits while you play and goes on afterwards.</string>
     <string name="groups_work_leave">You can leave the app or turn the screen off. Playing another game pauses it.</string>
     <string name="job_not_started">Not started yet.</string>
@@ -1937,6 +1981,7 @@
     <string name="game_memory_notice">Memory notice</string>
     <string name="game_memory_notice_hidden">Hidden</string>
     <string name="game_memory_notice_show">Tap to show it again before this game starts</string>
+    <string name="game_memory_short">This game uses a lot of memory. RAM saver helps, but the game may close if memory runs out.</string>
 
     <!-- Updates and DLC (PartText, BuildCheck, Nsp.say) -->
     <string name="state_other_version">Prepare again for this version</string>

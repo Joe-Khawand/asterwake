@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -788,14 +789,14 @@ final class Ondevice {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
         if (j == null) return -1f;
         if (j.outdated()) return 0f;   // its update has not begun
-        if (j.gpuPhase()) return !counted(j) ? -1f : panel.compute.total == 0 ? 1f : (float)panel.compute.done / panel.compute.total;
+        if (j.gpuPhase()) return !counted(j) ? -1f : panel.compute.share();
         return (float)j.overall();
     }
 
-    /** How far a job is that no card shows: in its last step by the pipelines' count, as every step before it is done. Reads files */
+    /** How far a job is that no card shows: in its last step by the pipelines' count (-1: not all counted yet), as every step before it is done. Reads files */
     static float part(Context c, Job j) {
         ComputeProgress made = j.gpuPhase() ? ComputeProgress.forBuild(c, j.titleId(), j.buildKey()) : null;
-        return made != null && made.total > 0 ? (float) made.done / made.total : (float) j.overall();
+        return made != null && made.total > 0 ? made.share() : (float) j.overall();
     }
 
     /** Whether the pipelines' count says how far the job is: not once it is full while the job still runs, nor for an update that has not begun */
@@ -961,7 +962,7 @@ final class Ondevice {
         final Handler h = new Handler(Looper.getMainLooper());
         final Messenger client = new Messenger(new Handler(Looper.getMainLooper(), this::onMessage));
         Messenger service;
-        boolean bound, resumed;
+        boolean bound, resumed, offerNotify;
         long resumedAt;
         Job job;
         final java.util.Map<File, Job> gpuQueue = new java.util.LinkedHashMap<>();
@@ -1056,6 +1057,7 @@ final class Ondevice {
 
         void resume() {
             resumed = true;
+            if (offerNotify) offerNotifications();
             gpuSent = null;
             resumedAt = SystemClock.elapsedRealtime();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, 0);   // 0: only while the service runs; never starts it
@@ -1316,10 +1318,10 @@ final class Ondevice {
             int pct = (int) Math.round(job.overall() * 1000);
             boolean optionalGpu = job.gpuPhase() && "running".equals(st);
             compute = job.gpuPhase() ? ComputeProgress.forBuild(a, job.titleId(), job.buildKey()) : null;
-            if (compute != null) pct = compute.total == 0 ? 1000 : (int)(compute.done * 1000L / compute.total);
+            if (compute != null) pct = Math.max(0, (int)(compute.share() * 1000));
             status.setText(notIncluded != null ? notIncluded : optionalGpu ? job.gpuStepText() : job.statusText(alive));
             boolean measuring = optionalGpu && (compute == null || !compute.measures());   // it runs, so a full count is not the end: no 100 %
-            bar.setIndeterminate(measuring);
+            bar.setIndeterminate(measuring || optionalGpu && compute.share() < 0);
             bar.setProgress(pct);
             String progress = compute != null && !measuring ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText(alive);
             bar.setStateDescription(progress);
@@ -1327,7 +1329,7 @@ final class Ondevice {
             bar.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
             detail.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
             why.set(failed || notIncluded != null ? job.errorDetail() : "");
-            boolean running = alive && ("running".equals(st) || "paused".equals(st) && !"user".equals(job.reason()) && !"timeout".equals(job.reason()));
+            boolean running = alive && ("running".equals(st) || "paused".equals(st) && !"user".equals(job.reason()) && !"timeout".equals(job.reason()) && !"storage".equals(job.reason()));
             boolean noFix = notIncluded != null || failed && PrepareText.FIX_NONE.equals(job.fix());   // nothing in this app can make it work: no Retry that cannot succeed
             boolean broken = failed && !alive && job.brokenApk(Job.installed(a));   // this app build cannot do it: no Retry until another install; an older pack may still play
             go.setText(running ? Tx.s(R.string.prepare_pause) : outdated ? Tx.s(R.string.settings_update) : "done".equals(st) && !job.apkChanged() ? Tx.s(R.string.common_prepare_again) : failed ? Tx.s(R.string.prepare_retry) : "pending".equals(st) ? Tx.s(R.string.prepare_start) : Tx.s(R.string.prepare_resume));
@@ -1534,11 +1536,18 @@ final class Ondevice {
                                 && (f.r.buildKey == null || f.r.buildKey.equals(p.generatedKey()))) {
                             f.pack = p;
                             f.build = PackCheck.blocking(a, p, f.r.dump);
+                            if (f.build == null && f.r.buildKey == null && (!p.builds.isEmpty() || BuildCheck.parse(p.version) != f.r.version))
+                                f.build = BuildCheck.target(p, f.r.dump, f.r.titleId, f.r.version);
                             if (f.build == null) f.code = PackCheck.code(a, p, f.r.dump);
                         }
                     } catch (IOException e) {
                         // no usable pack: the whole job
                     }
+                }
+                if (f.r.ok() && f.pack == null && f.existing == null) {
+                    File to = packOverride != null ? packOverride : AppStorage.pack(a, dump, f.r.titleId);
+                    f.r.error = DumpCheck.room(f.r, true, to, AppStorage.root(a), a.getCacheDir(), a.getNoBackupFilesDir());
+                    if (f.r.error != null && f.r.turned) Profile.back(f.r.titleId);
                 }
                 h.post(() -> {
                     checked(f, start, packOverride, again, card);   // an update behind another job: the service puts it in its line
@@ -1587,15 +1596,20 @@ final class Ondevice {
                     }
                     if (same && (s.equals("running") || s.equals("paused") || s.equals("failed") || s.equals("pending"))) {
                         if (card && s.equals("paused") && "user".equals(j.reason())) return;   // the player paused it: an automatic update never starts it again (the sheet's Resume does)
+                        if (card && s.equals("paused") && "storage".equals(j.reason())) return;   // wait for room and Resume
                         if (j.file.getPath().equals(PackService.active(a)) && alive()) { if (!card) reveal(a); return; }
                         select(j);
                         show();
                         if (start) startService(j, card);
-                        else if (canSkip(j))   // stopped in the shader translation: it can also finish with the code only and play now
-                            new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_resume_preparing)).setMessage(j.statusText(false) + "\n\n" + Tx.s(R.string.prepare_it_goes_on) + " " + PrepareText.SKIP_SHADERS_TEXT())
-                                    .setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> startService(j)).setNeutralButton(PrepareText.SKIP_SHADERS(), (d, w) -> skipShaders(j))
+                        else {
+                        // a failed job's text says "Tap Retry": the button has the same word
+                        String title = s.equals("failed") ? j.name() : Tx.s(R.string.prepare_resume_preparing), go = Tx.s(s.equals("failed") ? R.string.prepare_retry : R.string.prepare_resume);
+                        if (canSkip(j))   // stopped in the shader translation: it can also finish with the code only and play now
+                            new PadFocus.Builder(a).setTitle(title).setMessage(j.statusText(false) + "\n\n" + Tx.s(R.string.prepare_it_goes_on) + " " + PrepareText.SKIP_SHADERS_TEXT())
+                                    .setPositiveButton(go, (d, w) -> startService(j)).setNeutralButton(PrepareText.SKIP_SHADERS(), (d, w) -> skipShaders(j))
                                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
-                        else confirm(Tx.s(R.string.prepare_resume_preparing), j.statusText(false) + Tx.s(R.string.prepare_n_nit_goes_on_from), Tx.s(R.string.prepare_resume), () -> startService(j));
+                        else confirm(title, j.statusText(false) + Tx.s(R.string.prepare_n_nit_goes_on_from), go, () -> startService(j));
+                        }
                         return;
                     }
                     if (!s.equals("done") && !s.isEmpty()) {   // unfinished, for another pack folder: never written over (its job.json is this dump's)
@@ -1808,6 +1822,10 @@ final class Ondevice {
         void startService(Job j) { startService(j, false); }
 
         void startService(Job j, boolean automatic) {
+            if (!automatic && BigPages.asks(a, j.titleId())) {   // Cancel: the job waits with its Start button
+                BigPages.ask(a, j.titleId(), R.string.big_pages_prepare, () -> startService(j, false), this::show);
+                return;
+            }
             silentGpu = null;
             if (userAsked) { userAsked = false;
                 if (!sheetShowing() && job != null && job.file.equals(j.file)) h.post(() -> reveal(a));
@@ -1821,12 +1839,20 @@ final class Ondevice {
             a.startForegroundService(start);
             scheduleTick();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, Context.BIND_AUTO_CREATE);
-            // Allow Android to start the job while the launcher is foreground. Notifications are optional.
-            Profile profile = Profile.of(j.titleId());
-            if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    && (profile == null || !profile.prepareOnImport(j.version())))
-                a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
+            offerNotifications();
             resumedAt = SystemClock.elapsedRealtime();
+        }
+
+        /** Start the work first. Ask once, on screen, also when adding a game started the job. */
+        private void offerNotifications() {
+            offerNotify = !resumed;
+            if (!resumed || android.os.Build.VERSION.SDK_INT < 33) return;
+            String permission = Manifest.permission.POST_NOTIFICATIONS;
+            if (a.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return;
+            SharedPreferences prefs = Prefs.open(a, "ondevice");
+            if (prefs.getBoolean("notifications_asked", false)) return;
+            prefs.edit().putBoolean("notifications_asked", true).apply();
+            a.requestPermissions(new String[] {permission}, ASK_NOTIFY);
         }
 
         /** from: who asked (PackService.EXTRA_FROM: launcher or adb), for the logs */
@@ -1872,7 +1898,7 @@ final class Ondevice {
         void manage() {
             if (job == null) return;
             Job j = job;
-            boolean running = alive() && ("running".equals(j.state()) || "paused".equals(j.state()) && !"user".equals(j.reason()) && !"timeout".equals(j.reason()));
+            boolean running = alive() && ("running".equals(j.state()) || "paused".equals(j.state()) && !"user".equals(j.reason()) && !"timeout".equals(j.reason()) && !"storage".equals(j.reason()));
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             TextView info = Ui.small(a, j.statusText(alive()) + "\n\nDump: " + j.dump() + "\nWorking files: " + j.dir() + "\nPack: " + j.pack() + "\nLogs: " + new File(j.dir(), "logs"));

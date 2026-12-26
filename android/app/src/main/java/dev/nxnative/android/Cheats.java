@@ -67,12 +67,17 @@ final class Cheats {
         return new String[] {t.substring(0, 1), name, t.substring(e + 1)};
     }
 
-    /** Whether a line (or a header's rest) is code words only: tokens of hex digits whose length is a multiple of 8, at least one */
-    static boolean codeLine(String s) {
-        String[] tok = s.trim().split("[ \t\r]+");
-        if (tok.length == 0 || tok[0].isEmpty()) return false;
-        for (String t : tok) if (t.length() % 8 != 0 || !t.matches("[0-9A-Fa-f]+")) return false;
-        return true;
+    /** As in hle_cheats.c parse_file: prose alone is ignored. A partial hex word or code mixed with prose breaks the entry. */
+    private enum Line { PROSE, CODE, MALFORMED }
+
+    private static Line words(String s) {
+        boolean code = false, prose = false;
+        for (String t : s.trim().split("[ \t\r]+")) {
+            if (!t.matches("[0-9A-Fa-f]+")) prose = true;
+            else if (t.length() % 8 != 0) return Line.MALFORMED;
+            else code = true;
+        }
+        return !code ? Line.PROSE : prose ? Line.MALFORMED : Line.CODE;
     }
 
     /** EdiZon's section marker: 1 start, 2 end, 0 none; out[0] gets the section's name */
@@ -89,7 +94,8 @@ final class Cheats {
     /** The entries of a cheat file, in file order */
     static List<Entry> parse(String text) {
         List<String> names = new ArrayList<>();
-        List<Boolean> masters = new ArrayList<>(), code = new ArrayList<>();
+        List<Boolean> masters = new ArrayList<>();
+        List<Line> code = new ArrayList<>();
         List<String> sections = new ArrayList<>();
         String section = "";
         int cur = -1;
@@ -100,19 +106,22 @@ final class Cheats {
                 String[] sec = new String[1];
                 int mark = sectionMarker(h[1], sec);
                 if (mark == 1) section = sec[0];
-                names.add(h[1]); masters.add(h[0].equals("{")); code.add(false); sections.add(mark == 1 ? sec[0] : section);
+                names.add(h[1]); masters.add(h[0].equals("{")); code.add(Line.PROSE); sections.add(mark == 1 ? sec[0] : section);
                 if (mark == 2) section = "";
                 cur = names.size() - 1;
                 rest = h[2];
             }
-            if (cur >= 0 && codeLine(rest)) code.set(cur, true);
+            if (cur >= 0 && code.get(cur) != Line.MALFORMED) {
+                Line kind = words(rest);
+                if (kind != Line.PROSE) code.set(cur, kind);
+            }
         }
         List<Entry> out = new ArrayList<>();
         for (int i = 0; i < names.size(); i++) {
             int dup = 0;
             for (int k = 0; k < i; k++) if (names.get(k).equals(names.get(i))) dup++;
             String key = dup == 0 ? names.get(i) : names.get(i) + " #" + (dup + 1);
-            out.add(new Entry(names.get(i), key, sections.get(i), masters.get(i), !code.get(i)));
+            out.add(new Entry(names.get(i), key, sections.get(i), masters.get(i), code.get(i) != Line.CODE));
         }
         return Collections.unmodifiableList(out);
     }
@@ -203,14 +212,22 @@ final class Cheats {
         for (Named f : imported) {
             String label = f.label.replaceAll("[\\[\\]{}\n\r]", "_");
             sb.append("[--SectionStart:").append(SECTION_IMPORTED).append(label).append("--]\n");
-            boolean in = false;
+            int body = -1;
             for (String line : f.text.replace("\r\n", "\n").split("\n")) {
                 String[] h = header(line);
                 if (h == null) {
-                    if (in && codeLine(line)) sb.append(line.trim()).append('\n');   // code of the entry; prose and the build line are left out
+                    if (body < 0) continue;
+                    Line kind = words(line);
+                    if (kind == Line.CODE) sb.append(line.trim()).append('\n');
+                    if (kind == Line.MALFORMED) {
+                        // A dropped condition would leave its write unconditional. Keep only the name so later toggles keep their keys.
+                        sb.setLength(body);
+                        sb.append('\n');
+                        body = -1;
+                    }
                     continue;
                 }
-                if (sectionMarker(h[1], new String[1]) != 0) { in = false; continue; }
+                if (sectionMarker(h[1], new String[1]) != 0) { body = -1; continue; }
                 String name = h[1];
                 if (names.contains(name)) {
                     String n = name + SUFFIX;
@@ -218,9 +235,10 @@ final class Cheats {
                     name = n;
                 }
                 names.add(name);
-                in = true;
                 sb.append(h[0]).append(name).append(h[0].equals("[") ? "]" : "}");
-                if (codeLine(h[2])) sb.append(' ').append(h[2].trim());
+                Line kind = words(h[2]);
+                body = kind == Line.MALFORMED ? -1 : sb.length();
+                if (kind == Line.CODE) sb.append(' ').append(h[2].trim());
                 sb.append('\n');
             }
             sb.append("[--SectionEnd:").append(SECTION_IMPORTED).append(label).append("--]\n");

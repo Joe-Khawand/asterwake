@@ -478,8 +478,7 @@ static void copy_xattrs(const char *from, const char *to) {
         if (k >= 0) lsetxattr(to, names + o, v, (size_t)k, 0);
     }
 }
-// The next entry with errno 0 before it, so NULL with errno set is a folder that could not be read to its end: counted as the end, files would be missed without a word
-static struct dirent *next_entry(DIR *d) { errno = 0; return readdir(d); }
+#include "swap_tree.h"
 int plat_clone_tree(const char *from, const char *to) {
     struct stat st; if (lstat(from, &st)) return -1;
     if (S_ISLNK(st.st_mode)) { char l[4096]; ssize_t k = readlink(from, l, sizeof l - 1); if (k < 0) return -1; l[k] = 0; return symlink(l, to); }
@@ -498,43 +497,11 @@ int plat_clone_tree(const char *from, const char *to) {
     struct timespec t[2] = {st.st_atim, st.st_mtim}; utimensat(AT_FDCWD, to, t, AT_SYMLINK_NOFOLLOW);
     errno = e; return r;
 }
-static int swap_rm_cb(const char *p, const struct stat *st, int f, struct FTW *w) { (void)st; (void)f; (void)w; return remove(p); }
-static int swap_rm_tree(const char *p) { return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }
 // RENAME_EXCHANGE where the filesystem has it (app-private ext4/f2fs). Shared storage (/sdcard, a FUSE mount) answers EINVAL, and renaming a DIRECTORY there costs
 // about 1.2 s each (measured on the phone; a file rename is 10 ms), so three directory renames made a commit take 4 s. There b is brought to a's content by FILE
 // operations under a roll-forward journal instead: marker b.pend1 (holds a's path) is written once a is complete; stage 1 deletes what b has and a lacks; b.pend2
 // replaces b.pend1; stage 2 renames a's files over b's (each rename atomic), and the markers go. A crash after the marker is finished at the next mount
 // (plat_swap_recover), a crash before it leaves b untouched, so b ends as the old version or the new one, never a mix. a is left empty (the callers delete it).
-static int swap_stage1(const char *a, const char *b) {   // remove from b what a does not have
-    DIR *d = opendir(b); if (!d) return errno == ENOENT ? 0 : -1;
-    int r = 0;
-    for (struct dirent *e; !r && (e = next_entry(d));) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        char pa[4096], pb[4096];
-        if (snprintf(pa, sizeof pa, "%s/%s", a, e->d_name) >= (int)sizeof pa || snprintf(pb, sizeof pb, "%s/%s", b, e->d_name) >= (int)sizeof pb) { r = -1; errno = ENAMETOOLONG; break; }
-        struct stat sa, sb;
-        if (lstat(pb, &sb)) { if (errno != ENOENT) r = -1; continue; }
-        if (lstat(pa, &sa)) r = errno == ENOENT ? swap_rm_tree(pb) : -1;   // only what a surely lacks is deleted
-        else if (S_ISDIR(sb.st_mode) && S_ISDIR(sa.st_mode)) r = swap_stage1(pa, pb);
-        else if (S_ISDIR(sb.st_mode) != S_ISDIR(sa.st_mode)) r = swap_rm_tree(pb);   // a file where a directory is or the reverse
-    }
-    if (!r && errno) r = -1;
-    int er = errno; closedir(d); errno = er; return r;
-}
-static int swap_stage2(const char *a, const char *b) {   // move a's files over b's
-    DIR *d = opendir(a); if (!d) return errno == ENOENT ? 0 : -1;
-    int r = 0;
-    for (struct dirent *e; !r && (e = next_entry(d));) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        char pa[4096], pb[4096];
-        if (snprintf(pa, sizeof pa, "%s/%s", a, e->d_name) >= (int)sizeof pa || snprintf(pb, sizeof pb, "%s/%s", b, e->d_name) >= (int)sizeof pb) { r = -1; errno = ENAMETOOLONG; break; }
-        struct stat sa; if (lstat(pa, &sa)) { if (errno != ENOENT) r = -1; continue; }
-        if (S_ISDIR(sa.st_mode)) { if (mkdir(pb, sa.st_mode & 07777) && errno != EEXIST) r = -1; else if (!(r = swap_stage2(pa, pb))) rmdir(pa); }
-        else r = rename(pa, pb);
-    }
-    if (!r && errno) r = -1;
-    int er = errno; closedir(d); errno = er; return r;
-}
 // A marker that could not be written whole goes again: half a folder name would be refused at every later start
 static int swap_marker(const char *m, const char *a) {
     int fd = open(m, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600); if (fd < 0) return -1;
@@ -563,11 +530,11 @@ static int swap_has_files(const char *a) {
 static int swap_apply(const char *a, const char *b, int stage1) {
     char m1[4200], m2[4200]; snprintf(m1, sizeof m1, "%s.pend1", b); snprintf(m2, sizeof m2, "%s.pend2", b);
     if (stage1) {
-        if (swap_stage1(a, b)) return -1;
+        if (swap_stage1(a, b, NULL)) return -1;
         if (swap_marker(m2, a) || unlink(m1)) return -1;
     } else if (unlink(m1) && errno != ENOENT) return -1;   // recovery from .pend2: a .pend1 beside it (a stop between writing .pend2 and unlinking .pend1) goes first
     swap_dir_sync(b);
-    if (swap_stage2(a, b)) return -1;
+    if (swap_stage2(a, b, NULL)) return -1;
     unlink(m2); return 0;
 }
 int plat_rename_swap(const char *a, const char *b) {
@@ -597,9 +564,9 @@ static int swap_marker_ok(const char *a, const char *b) {
 // would delete everything in b); both leave b and the marker as they are, with a [RED] line
 void plat_swap_recover(const char *b) {
     char m[4200], a[4096];
-    {   // b.old: left by the earlier three-directory-rename scheme (b -> b.old, a -> b): b missing -> the old version comes back; both present -> b is the new one, b.old goes
+    {   // b.old: left by the earlier three-directory-rename scheme (b -> b.old, a -> b): b missing -> the old version comes back; both present -> b is the new one, b.old stays: beside a folder the player picked it can be the player's own backup
         char o[4200]; struct stat st; snprintf(o, sizeof o, "%s.old", b);
-        if (!lstat(o, &st)) { if (lstat(b, &st)) rename(o, b); else swap_rm_tree(o); }
+        if (!lstat(o, &st) && lstat(b, &st)) rename(o, b);
     }
     for (int k = 2; k >= 1; k--) {
         snprintf(m, sizeof m, "%s.pend%d", b, k);

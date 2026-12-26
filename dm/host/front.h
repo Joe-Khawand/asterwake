@@ -33,7 +33,7 @@ void front_progress(const char *title, long done, long total);
 // exit reason (nn::web: 0 X, 1 B, 3 a link to localhost, whose address is in url); link_ends 0 = such a link does not close it. -1: this host shows no pages, or the game has none here
 int front_web_page(int kind, const char *path, int link_ends, char *url, int url_cap);
 int front_text_input(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap);
-enum { SWKBD_DIGITS = 1, SWKBD_PASSWORD = 2, SWKBD_LINES = 4 };   // g_swkbd_kind (hle_swkbd.c), what the input box takes: digits (and the ASCII keys in bits 8-15 and 16-23), hidden text, line breaks
+enum { SWKBD_DIGITS = 1, SWKBD_PASSWORD = 2, SWKBD_LINES = 4, SWKBD_US_KEYS = 8 };   // g_swkbd_kind (hle_swkbd.c): digits (extra keys in bits 8-15 and 16-23), hidden text, line breaks, US keys only
 extern int g_swkbd_kind;
 // User selector (nn::account::ShowUserSelector, hle_account.c): the front end shows the n users' names (UTF-8), offered[i] = whether user i may be picked (the game leaves
 // some out), def = the preselected user; the calling thread blocks until one is picked. The picked index, -1 for a cancel, -2 when the front end has no picker (the host

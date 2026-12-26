@@ -39,7 +39,7 @@ import java.util.Set;
  */
 @SuppressLint("ViewConstructor")
 final class GroupsHome extends FrameLayout {
-    /** Up to this many games there is nothing to sort: one group */
+    /** The most covers on the recent page */
     private static final int RECENT_MAX = 8;
     private static final long HOLD_MS = 500, REGROUP_MS = 120;
     private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80, CHARGING = 44;
@@ -48,6 +48,7 @@ final class GroupsHome extends FrameLayout {
     /** What the player looked at last; Home is built anew after every change */
     private static String openKey, chosen, coming, spot = "cover";
     private static int order = LAST_PLAYED;
+    private static boolean ordered;   // Your games keeps the library order until the player chooses one
     /** Whether a game still has to be prepared, as last found: a new Home knows it before its checks are done */
     private static final Map<String, Boolean> PREP = new HashMap<>();
     private static final Map<String, String> LAST = new HashMap<>();
@@ -262,9 +263,6 @@ final class GroupsHome extends FrameLayout {
             waiting.add(i);
         }
         waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
-        List<Item> yours = new ArrayList<>();
-        for (Item i : all) yours.add(i.copy());
-        for (Item i : waiting) if (i.g == null) yours.add(i.copy());
         recent.sort(Comparator.comparingLong((Item i) -> i.g.used).reversed());
         if (recent.size() > RECENT_MAX) recent = recent.subList(0, RECENT_MAX);
         Collator words = Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
@@ -272,6 +270,9 @@ final class GroupsHome extends FrameLayout {
         List<Item> every = new ArrayList<>();
         for (Item i : all) every.add(i.copy());
         every.sort(by(name));
+        List<Item> yours = new ArrayList<>();
+        for (Item i : ordered ? every : all) yours.add(i.copy());
+        for (Item i : waiting) if (i.g == null) yours.add(i.copy());   // files still being added have no game to sort by
         List<Group> out = new ArrayList<>();
         for (String page : HomeWork.pages(all.size(), yours.size(), recent.size(), fresh.size(), waiting.size())) out.add(switch (page) {
             case HomeWork.YOURS -> new Group(page, R.string.groups_yours, yours);
@@ -392,7 +393,7 @@ final class GroupsHome extends FrameLayout {
         tabs = new Tabs(s, names, counts, 12, open, which -> { if (which != open) go(which, last(which), false); });
         for (int i = 0; i < groups.size(); i++) track(tabs.at(i), "tab");
         float x = s.wide ? 48 + edge.left / s.unit : 8, y = (s.wide ? 2 : PHONE_TABS) + edge.top / s.unit;
-        s.put(this, tabs, x, y, s.wide ? shelfWidth() - 8 : wide - 16, Tabs.HIGH);
+        tabs.put(this, x, y, s.wide ? shelfWidth() - 8 : wide - 16);
     }
 
     /** A phone's lower part, taller for large letters */
@@ -516,8 +517,10 @@ final class GroupsHome extends FrameLayout {
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.groups_sort_by)).setSingleChoiceItems(names, order, (d, w) -> {
             d.dismiss();
             order = w;
-            openKey = "all";
-            for (Group g : groups) if (g.key.equals("all")) LAST.remove("all");
+            ordered = true;
+            openKey = HomeWork.ALL;
+            for (Group g : groups) if (g.key.equals(HomeWork.YOURS)) openKey = g.key;
+            LAST.remove(openKey);
             chosen = null;
             made = "";
             arrange();
@@ -750,7 +753,8 @@ final class GroupsHome extends FrameLayout {
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }
 
-    static String percent(float part) { return NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
+    /** "…" below 0: how much there is to do is not known yet */
+    static String percent(float part) { return part < 0 ? "…" : NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
 
     private String line(Item i) {
         if (i.ti == null) return after(a, i.id.substring("queue".length()), false, false);
@@ -786,7 +790,7 @@ final class GroupsHome extends FrameLayout {
     /** How the running job stands; `ready` when its game can be started meanwhile, `asks` when Play then asks first */
     static String working(boolean ready, boolean asks) {
         float part = Ondevice.progress();
-        String done = percent(Math.max(0, part)), more = said();
+        String done = percent(part), more = said();
         return switch (HomeWork.says(Ondevice.tileState(), ready, asks)) {
             case GETTING_READY -> join(Tx.s(R.string.groups_getting_ready, done), more);
             case UPDATING -> Tx.s(R.string.groups_updating, done);
@@ -812,13 +816,21 @@ final class GroupsHome extends FrameLayout {
     private final Runnable hold = () -> { held = true; menu(); };
     private boolean held;
 
+    /** The group before or after this one; false at the ends */
+    boolean turn(int step, boolean focus) {
+        int to = open + step;
+        if (main == null || now == null || to < 0 || to >= groups.size()) return false;
+        go(to, last(to), focus);
+        return true;
+    }
+
     /** What the buttons of a controller do, and its way from part to part of the screen */
     boolean key(KeyEvent e) {
-        int code = e.getKeyCode(), tab = PadFocus.tabStep(code);
+        int code = e.getKeyCode();
         boolean move = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
         boolean x = code == KeyEvent.KEYCODE_BUTTON_X, y = code == KeyEvent.KEYCODE_BUTTON_Y && now != null && !now.ready && now.turn > 0;
         boolean start = code == KeyEvent.KEYCODE_BUTTON_START, select = code == KeyEvent.KEYCODE_BUTTON_SELECT;
-        if (main == null || !move && tab == 0 && !x && !y && !start && !select) return false;
+        if (main == null || !move && !x && !y && !start && !select) return false;
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN, once = down && e.getRepeatCount() == 0;
         if (x) {
             if (once) { held = false; postDelayed(hold, HOLD_MS); }
@@ -826,7 +838,6 @@ final class GroupsHome extends FrameLayout {
         } else if (y) { if (once) doFirst(now); }
         else if (start) { if (once) settings.performClick(); }
         else if (select) { if (once) a.addGame(); }
-        else if (down && tab != 0) { if (now != null && open + tab >= 0 && open + tab < groups.size()) go(open + tab, last(open + tab), true); }
         else if (down) {
             if (!hasFocus()) focus(now == null ? "main" : "cover");
             else if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) vertical(code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);

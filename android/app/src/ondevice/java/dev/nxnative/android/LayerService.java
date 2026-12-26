@@ -258,6 +258,7 @@ public final class LayerService extends Service {
         PackEngine.setenv("J", "1");
         PackEngine.setenv("DM_NUP_FD", nupFd);
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
+        PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);
         root.mkdirs();
         long t0 = System.currentTimeMillis();
@@ -297,6 +298,7 @@ public final class LayerService extends Service {
         PackEngine.setenv("DMSH_VK_XLATE_J", Integer.toString(procs));
         PackEngine.setenv("DMSH_VK_PROCS", Integer.toString(procs));
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
+        PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);
         work.mkdirs();
         long t0 = System.currentTimeMillis();
@@ -335,6 +337,7 @@ public final class LayerService extends Service {
         PackEngine.setenv("DMSH_VK_XLATE_J", Integer.toString(procs));     // the game is running: one or two translator calls at a time and as many workers (LayerGuard.procs)
         PackEngine.setenv("DMSH_VK_PROCS", Integer.toString(procs));
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
+        PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);
         File log = new File(root, "layer.log");
         root.mkdirs();

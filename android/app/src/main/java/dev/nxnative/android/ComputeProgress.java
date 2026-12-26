@@ -13,11 +13,20 @@ import java.util.UUID;
 final class ComputeProgress {
     final int done, total, skipped;   // skipped: counted as done but not made
     private final boolean uncounted;  // the shader parts are still to come and nobody knows how many: total holds one step for all of them
-    ComputeProgress(int done, int total) { this(done, total, 0, false); }
     private ComputeProgress(int done, int total, int skipped, boolean uncounted) { this.done = done; this.total = total; this.skipped = skipped; this.uncounted = uncounted; }
+
+    private ComputeProgress plus(ComputeProgress other) {
+        return new ComputeProgress(done + other.done, total + other.total, skipped + other.skipped, false);
+    }
+
+    boolean finished() { return done == total; }   // a skipped item ends its turn too
+    boolean allBuilt() { return finished() && skipped == 0; }
 
     /** Whether a running pass can be measured by this record. Not when its count is full (what still runs is not in it) or only the uncounted parts are left */
     boolean measures() { return done < (uncounted ? total - 1 : total); }
+
+    /** How much is done, 0..1, or -1 while the shader parts are not counted: they are most of the work in a big game, and a share without them fell from nearly 100 to 12 % when they came */
+    float share() { return uncounted ? -1f : total == 0 ? 1f : (float) done / total; }
 
     static File file(Context c, File cache, String title) {
         String choice = Prefs.driverChoice(c, title) + "\n" + Prefs.fp16(c, title);
@@ -47,10 +56,10 @@ final class ComputeProgress {
         if (compute == null) return null;
         // The pipelines earlier plays recorded, the pass's last part (vka_pso.c). No record: made by a version that did not count them, or no pass since
         ComputeProgress logged = read(new File(file + ".logged"));
-        if (logged != null) compute = new ComputeProgress(compute.done + logged.done, compute.total + logged.total);
+        if (logged != null) compute = compute.plus(logged);
         if (!partsWanted(c, title)) return compute;
         // No record yet: a game prepared before the parts were asked for. One step open, so its pass runs again and makes them
-        return parts == null ? new ComputeProgress(compute.done, compute.total + 1, 0, true) : new ComputeProgress(compute.done + parts.done, compute.total + parts.total);
+        return parts == null ? new ComputeProgress(compute.done, compute.total + 1, compute.skipped, true) : compute.plus(parts);
     }
 
     /** This record as it is now. The start itself goes on with an incomplete one (the boot hold), so what was read before it is soon old */
@@ -67,12 +76,12 @@ final class ComputeProgress {
         if (!wholeLibrary(pack, title)) return false;
         Profile profile = Pack.profileFor(pack, title);
         ComputeProgress all = forBuild(c, title, profile == null ? null : profile.buildKey);
-        return all != null && all.done == all.total;
+        return all != null && all.allBuilt();
     }
 
     /**
-     * Whether everything was built once and the old pipelines still serve: allBuilt, or a pass goes over them again (an update makes the shader parts in another way). The game then
-     * plays with what is there, the driver finds what still fits and makes the rest in play, and the pass goes on afterwards. Notes a complete record, so ask before a pass opens it
+     * Whether Play can use a pass that ended once, even during renewal. Keep the existing note for a finished pass with skips too:
+     * the game plays with what is there and makes the rest in play. Ask before a pass opens the record.
      */
     static boolean builtOnce(Context c, File pack, String title) {
         Profile profile = Pack.profileFor(pack, title);
@@ -90,10 +99,10 @@ final class ComputeProgress {
         try {
             String id = identity(record);
             boolean noted = note.isFile() && note.length() == id.length() && id.equals(new String(Files.readAllBytes(note.toPath()), StandardCharsets.UTF_8));
-            if (all.done != all.total) return noted;
+            if (!all.finished()) return noted;
             if (!noted) Files.write(note.toPath(), id.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) { android.util.Log.w("nxnative", title + ": the note that everything was built: " + e); }   // (then Play asks during the next renewal)
-        return all.done == all.total;
+        return all.finished();
     }
 
     private static String identity(File record) throws IOException {   // (of a record read() took)
@@ -117,13 +126,17 @@ final class ComputeProgress {
         return parts != null && parts.total > 0 && parts.skipped == 0;   // (0 of 0: the game's files name no pairs, nothing was made. Skipped: no room for the rest. The start keeps its other help)
     }
 
+    /** The share in words; what is done of a total nobody knows yet: "5,999 / …" */
     String percent() {
+        if (uncounted) return java.text.NumberFormat.getIntegerInstance().format(done) + " / …";
         return java.text.NumberFormat.getPercentInstance().format(total == 0 ? 1.0 : (done * 100L / total) / 100.0);
     }
 
     String detail() {
         if (total == 0) return Tx.s(R.string.compute_empty);
         java.text.NumberFormat n = java.text.NumberFormat.getIntegerInstance();
+        if (skipped > 0) return Tx.s(R.string.compute_skipped, n.format(done - skipped), n.format(skipped), uncounted ? "…" : n.format(total - done));
+        if (uncounted) return Tx.s(R.string.compute_tile, percent());
         return Tx.s(R.string.compute_checkpoint, percent(), n.format(done), n.format(total));
     }
 }

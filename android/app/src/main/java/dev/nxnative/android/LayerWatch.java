@@ -68,8 +68,9 @@ final class LayerWatch {
             else { bound = false; ctx.unbindService(cores); }
         } catch (RuntimeException e) { Native.note("shader layer: the packer stays on the small cores: " + e); }
     }
-    /** What the last tick saw, for the in-game panel's line (LayerStatus.panelLine); read on the main thread, like the tick */
-    private volatile int nPending, nBuilt;
+    /** The latest tick on the work thread, read by the in-game panel (LayerStatus.panelLine) */
+    private volatile int nPending, nBuilt, nFailed = -1;   // before the first scan
+    private volatile String nFailure;
     private volatile String nPaused;
     private volatile boolean nGaveUp;
 
@@ -109,6 +110,8 @@ final class LayerWatch {
 
     int pending() { return nPending; }
     int built() { return nBuilt; }
+    int failed() { return nFailed; }
+    String firstFailure() { return nFailure; }
     /** Why the build waits (LayerGuard.pauseReason, or "storage"), null when it may run or nothing is pending */
     String pausedReason() { return nPaused; }
     boolean gaveUp() { return nGaveUp; }
@@ -228,7 +231,8 @@ final class LayerWatch {
         }
         boolean gaveUp = emptyRuns >= MAX_EMPTY_RUNS || killedRuns >= MAX_KILLED_RUNS;   // (a watcher that gave up, e.g. the packer was killed by battery or RAM-saver limits, no longer claims shaders are being built)
         boolean busy = LayerPending.building(root, System.currentTimeMillis());   // the packer is still on the last run: no new start, and no empty run counted
-        nPending = n; nBuilt = scan.built; nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
+        nPending = n; nBuilt = scan.built; nFailure = scan.firstFailure; nFailed = scan.failed;
+        nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
         long wait = LayerStatus.retryWait(emptyRuns, killedRuns, RETRY_MS, RETRY_SLOW_MS);
         int retryIn = busy || lastStart == 0 || emptyRuns == 0 ? 0 : (int) Math.max(1, (wait - (now - lastStart) + 999) / 1000);
         // (Off hides the label only: the build below goes on; a screen that throws while it draws the label must not take the tick, and so the build, with it)

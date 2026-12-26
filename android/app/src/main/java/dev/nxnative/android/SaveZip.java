@@ -163,7 +163,7 @@ final class SaveZip {
                 }
             }
         }
-        if (files == 0 && list(stage).isEmpty()) throw new IOException("the zip is empty");
+        if (files == 0) throw new SaveStore.EmptySave();
         return files;
     }
 
@@ -190,11 +190,15 @@ final class SaveZip {
         if (manifests.size() == 1) {
             String n = manifests.get(0).getName();
             File d = new File(stage, n.substring(0, n.length() - SaveStore.MANIFEST.length()));
-            if (d.isDirectory()) return d;
+            if (d.isDirectory()) {
+                if (!SaveStore.hasFiles(d)) throw new SaveStore.EmptySave();
+                return d;
+            }
         }
         File from = stage;
         if (top.size() == 1 && dirs.size() == 1) from = dirs.get(0);
         else if (top.size() == 2 && dirs.size() == 2 && dirs.get(1).getName().equals(dirs.get(0).getName() + SaveStore.DEVICE_SUFFIX)) from = dirs.get(0);
+        if (!SaveStore.hasFiles(from) && !SaveStore.hasFiles(SaveStore.device(from))) throw new SaveStore.EmptySave();
         return backupLayout(from);
     }
 

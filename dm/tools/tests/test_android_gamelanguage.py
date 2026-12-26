@@ -20,7 +20,7 @@ class GameLanguage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix='gamelang_'))
-        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.tmp), str(SRC), str(TEST)], check=True)
+        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.tmp), str(SRC.with_name('Words.java')), str(SRC), str(TEST)], check=True)
 
     @classmethod
     def tearDownClass(cls):

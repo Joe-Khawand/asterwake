@@ -1,5 +1,5 @@
 // nn::hid (controller): on the real device shared memory is read through the hid service; the host takes the current state written by the front end (Mac keyboard / controller, iOS virtual gamepad / controller).
-// Generic, game-independent version: player 1 is always connected, as the handheld controller (Npad id 0x20) with DM_OPMODE=0 (handheld), otherwise as the 1P full-key controller (id 0);
+// Player 1 uses the handheld controller (Npad id 0x20) in handheld mode when supported, otherwise No1 (id 0) if allowed;
 // players 2..8 are full-key controllers on No2..No8 (ids 1..7) while the front end reports a controller for them (dm_pad_players; the Mac gives each physical controller a player
 // of its own, front_mac.m). A player whose npad the game does not support (SetSupportedNpadIdType) is not reported: in a one-player game it feeds player 1, otherwise it is not used.
 // Six-axis sensor: one per connected controller (two for handheld), at rest lying flat, player 1's shaken side to side while the front end holds DM_BTN_SHAKE (see the six-axis section below).
@@ -7,6 +7,7 @@
 #include "hle.h"
 #include "hle_haptics.h"
 #include "dm_input.h"
+#include "kbd_us.h"
 #include "front.h"
 #include <stdatomic.h>
 #include <unistd.h>
@@ -17,7 +18,7 @@
 #include "motion_fusion.h"
 #include "pad_join.h"
 
-enum { NPAD_NO1 = 0, NPAD_HANDHELD = 0x20 };
+enum { NPAD_NO1 = 0, NPAD_HANDHELD = 0x20, NPAD_NONE = UINT32_MAX };
 enum { STYLE_FULLKEY = 1u << 0, STYLE_HANDHELD = 1u << 1, STYLE_JOYDUAL = 1u << 2, STYLE_JOYLEFT = 1u << 3, STYLE_JOYRIGHT = 1u << 4 };
 enum { ATTR_CONNECTED = 1u << 0, ATTR_WIRED = 1u << 1, ATTR_LEFT_CONN = 1u << 2, ATTR_LEFT_WIRED = 1u << 3, ATTR_RIGHT_CONN = 1u << 4, ATTR_RIGHT_WIRED = 1u << 5 };
 // Stick direction pseudo-buttons (NpadButton 16..23): derived from the stick values, threshold about half travel
@@ -297,13 +298,20 @@ static void ctl_start(void) {
 }
 
 static uint32_t g_styles_supported = 0xffffffffu;   // SetSupportedNpadStyleSet; every style until the game sets them
+static _Atomic uint32_t g_ids_supported = 0x3ff;   // No1..No8, Handheld and Other until SetSupportedNpadIdType
+static uint32_t id_bit(uint32_t id) { return id < DM_PLAYERS ? 1u << id : id == NPAD_HANDHELD ? 1u << 8 : id == 0x10 ? 1u << 9 : 0; }
 #define STYLES_DETACHED (STYLE_FULLKEY | STYLE_JOYDUAL | STYLE_JOYLEFT | STYLE_JOYRIGHT)
 // Player 1's npad: No1 docked, Handheld in handheld mode. A game that takes no Handheld style (party games played with the controllers off the console) has its controller on No1
 // in handheld mode too, as on a console out of its dock with the controllers detached: the hid service connects none in a style the game does not support
-// Player 1's controller is two separate Joy-Con (dm_pad_pairs) and the game takes a pair: No1 in handheld mode too, as on a console in tabletop mode
+// A pair (dm_pad_pairs) prefers No1 in handheld mode too. Neither choice may use an id the game won't read.
 static _Atomic uint32_t g_pairs;
 static uint32_t pairs_shown(uint32_t styles) { return styles & STYLE_JOYDUAL ? atomic_load(&g_pairs) : 0; }
-static uint32_t connected_id(void) { return dm_opmode() == 0 && !(pairs_shown(g_styles_supported) & 1) && (g_styles_supported & STYLE_HANDHELD || !(g_styles_supported & STYLES_DETACHED)) ? NPAD_HANDHELD : NPAD_NO1; }
+static uint32_t connected_id(void) {
+    uint32_t ids = atomic_load(&g_ids_supported), styles = g_styles_supported;
+    if (dm_opmode() == 0 && (ids & id_bit(NPAD_HANDHELD)) && (styles & STYLE_HANDHELD || !(styles & STYLES_DETACHED))
+        && (!(ids & 1) || !(pairs_shown(styles) & 1))) return NPAD_HANDHELD;
+    return (ids & 1) && styles != STYLE_HANDHELD ? NPAD_NO1 : NPAD_NONE;   // keep pad_style's fallback for unknown styles
+}
 // A game that takes the Handheld style alone is played out of the dock only; a console in its dock connects no controller for it, and it asks the player to take the console out.
 // Once it has kept to that for a second (a game may set its styles in steps), the operation mode goes to handheld, with the messages of a console taken out of its dock
 #define UNDOCK_NS 1000000000ull
@@ -317,11 +325,8 @@ static void undock_check(void) {
 uint32_t hle_hid_connected_npad(void) { return connected_id(); }   // nfp's NFC device sits on player 1's controller (hle_sdk16.c)
 // Player n is on No n in handheld mode too, where No1 stays empty: games take Handheld and No1 both for player 1, so a second controller on No1 would act as player 1 again
 uint32_t dm_player_npad(int p) { return p <= 0 ? connected_id() : (uint32_t)p; }
-// The players with a controller (bit p = player p + 1, from the front end's dm_pad_players; player 1 always) and the npads the game supports (bit id for No1..No8, bit 8
-// Handheld, bit 9 Other: all of them until SetSupportedNpadIdType, as the hid service starts)
-static _Atomic uint32_t g_players = 1, g_ids_supported = 0x3ff;
-static uint32_t id_bit(uint32_t id) { return id < DM_PLAYERS ? 1u << id : id == NPAD_HANDHELD ? 1u << 8 : id == 0x10 ? 1u << 9 : 0; }
-static int reported(int p) { return p == 0 || (atomic_load(&g_players) >> p & 1 && atomic_load(&g_ids_supported) & id_bit((uint32_t)p)); }
+static _Atomic uint32_t g_players = 1;   // bit p = player p + 1, from the front end's dm_pad_players
+static int reported(int p) { return p == 0 ? connected_id() != NPAD_NONE : (atomic_load(&g_players) >> p & 1 && atomic_load(&g_ids_supported) & id_bit((uint32_t)p)); }
 // Players with a controller whose npad the game does not support. A one-player game (no npad past No1 supported) gets them as player 1, so any controller plays it; in a game for
 // fewer players than are connected (a fifth controller in a four-player game) they are not used, as on the Switch, where the system does not connect them
 static uint32_t unsupported_players(void) {
@@ -331,8 +336,8 @@ static uint32_t unsupported_players(void) {
 static int one_player(void) { return !(atomic_load(&g_ids_supported) & ((1u << DM_PLAYERS) - 2)); }
 static uint32_t merged_players(void) { return one_player() ? unsupported_players() : 0; }
 static int player_of(uint32_t id) {   // the reported player on npad id; -1 when none
-    if (id == connected_id()) return 0;
-    return id > 0 && id < DM_PLAYERS && reported((int)id) ? (int)id : -1;
+    if (id == NPAD_NO1 || id == NPAD_HANDHELD) return id == connected_id() ? 0 : -1;
+    return id < DM_PLAYERS && reported((int)id) ? (int)id : -1;
 }
 // No npad has a style until the game has set its supported styles (SetSupportedNpadStyleSet), as the hid service keeps an application's npads empty until
 // then. Pokemon Sword asks for No1's style between InitializeNpad and that call (main+0x65adb4 -> main+0x65af30): with a style there it made its four vibration
@@ -658,10 +663,13 @@ HLE_FORCE("_ZN2nn3hid14InitializeNpadEv", "connect to the hid service; the host 
 // game ({No1..No4, Handheld}) gets players 1..4, and a fifth controller is not used
 HLE_FORCE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", "supported controller ids; the host records them and reports further players only on supported ids", void, h_hid_SetIds, const uint32_t *ids, uint64_t n) {
     uint32_t m = 0; for (uint64_t i = 0; ids && i < n; i++) m |= id_bit(ids[i]);
+    uint32_t one = connected_id();
     uint32_t was = 0; for (int p = 1; p < DM_PLAYERS; p++) was |= (uint32_t)reported(p) << p;
     if (atomic_exchange(&g_ids_supported, m) == m) return;
     for (int p = 0; p < DM_PLAYERS; p++) dm_haptics_clear(p);
     LOGQ(input, "hid supported controller ids %#x (bit n: No n+1, bit 8 Handheld, bit 9 Other)", m);
+    uint32_t next = connected_id();
+    if (one != next && styles_set()) { style_changed(one); style_changed(next); }
     for (int p = 1; p < DM_PLAYERS; p++) if ((uint32_t)reported(p) != (was >> p & 1)) style_changed((uint32_t)p);
     note_merged();
     usable_changed();   // controllers on players the game no longer reads move to free ones it reads
@@ -691,7 +699,7 @@ HLE_FORCE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj", "right Joy-
 // controller, so neither drove what the game expected. The player of an npad: player 1 on the connected one (Handheld in handheld mode, else No1), player n on No n
 static void (*_Atomic g_assign_fn)(int op, int a, int b);
 void dm_pad_assign_callback(void (*fn)(int op, int a, int b)) { atomic_store(&g_assign_fn, fn); }
-static int player_of_npad(uint32_t id) { return id == connected_id() ? 0 : id > 0 && id < DM_PLAYERS ? (int)id : -1; }
+static int player_of_npad(uint32_t id) { return id != NPAD_NONE && id == connected_id() ? 0 : id > 0 && id < DM_PLAYERS ? (int)id : -1; }
 HLE_FORCE("_ZN2nn3hid14DisconnectNpadERKj", "disconnect a controller: the front end lets its controller go until it presses again", void, h_hid_Disconnect, const uint32_t *id) {
     int p = id ? player_of_npad(*id) : -1;
     LOGQ(input, "hid: the game disconnects npad %#x (player %d)", id ? *id : 0, p + 1);
@@ -728,7 +736,15 @@ HLE_FORCE("_ZN2nn3hid20StopLrAssignmentModeEv", "L/R assignment mode (Joy-Con pa
 // in 2P and opened the applet again every few frames on it (GitHub issue #550)
 #define RES_CTRL_CANCELED (202u | 3101u << 9)
 __attribute__((weak)) int front_controller_support(const void *arg, int *count) { (void)arg; (void)count; return -2; }
+static Result ctrl_result(int32_t *info, int count, int canceled) {
+    uint32_t id = connected_id();   // the supported ids or styles can change while the join screen is open
+    if (id == NPAD_NONE) { count = 0; canceled = 1; }
+    if (info) { info[0] = count; info[1] = (int32_t)id; }
+    return canceled ? RES_CTRL_CANCELED : RES_OK;
+}
 static Result ctrl_support(int32_t *info, const int8_t *arg) {
+    undock_check();
+    if (!reported(0)) return ctrl_result(info, 0, 1);
     ctrl_arg a; ctrl_arg_parse(&a, (const uint8_t *)arg);
     // The applet a game opens right after the operation mode changed: the mode moves player 1's controller between No1 and Handheld, the game sees its controller go
     // and asks for controllers again (Link's Awakening, a second after each change in the in-game panel: the join screen came up every time, "1 to 1 players, 1 already
@@ -740,8 +756,7 @@ static Result ctrl_support(int32_t *info, const int8_t *arg) {
         if (have >= a.min && have >= 1) {
             if (lim > 0 && have > lim) have = lim;
             LOGQ(input, "hid controller applet: %d to %d players wanted right after an operation mode change: answered with the %d connected, no join screen", a.min, lim, have);
-            if (info) { info[0] = have; info[1] = (int32_t)connected_id(); }
-            return RES_OK;
+            return ctrl_result(info, have, 0);
         }
     }
     // One player wanted and one controller there (player 1's, or the on-screen controls; no other device holds a player): the join screen has nothing to choose, so the
@@ -749,23 +764,20 @@ static Result ctrl_support(int32_t *info, const int8_t *arg) {
     { int lim = a.single ? 1 : a.max;
       if (arg && lim == 1 && a.min <= 1 && !(atomic_load(&g_players) & ~1u)) {
           LOGQ(input, "hid controller applet: one player wanted and one controller connected: answered with player 1, no join screen");
-          if (info) { info[0] = 1; info[1] = (int32_t)connected_id(); }
-          return RES_OK;
+          return ctrl_result(info, 1, 0);
       } }
     int joined = 0, r = front_controller_support(&a, &joined);
     if (r != -2) {
         LOGQ(input, "hid controller applet: %d to %d players wanted%s%s: %s, %d player%s", a.min, a.single ? 1 : a.max, a.single ? ", single mode" : "", a.take_over ? "" : ", no take over",
             r == 1 ? "OK" : "canceled", joined, joined == 1 ? "" : "s");
-        if (info) { info[0] = r == 1 ? joined : 0; info[1] = (int32_t)connected_id(); }
-        return r == 1 ? RES_OK : RES_CTRL_CANCELED;
+        return ctrl_result(info, r == 1 ? joined : 0, r != 1);
     }
     usable_changed();   // as the applet assigns them: a controller on a player the game does not read takes a free one it reads before the count
     int count = 0; for (int p = 0; p < DM_PLAYERS; p++) count += reported(p);
     int canceled = arg && arg[0] > count;
     if (arg) LOGQ(input, "hid controller applet: %d to %d players wanted, %d connected%s", arg[0], arg[1], count, canceled ? ": too few, closed as the player would (canceled)" : "");
     if (arg && arg[1] > 0 && count > arg[1]) count = arg[1];
-    if (info) { info[0] = count; info[1] = (int32_t)connected_id(); }
-    return canceled ? RES_CTRL_CANCELED : RES_OK;
+    return ctrl_result(info, count, canceled);
 }
 HLE_FORCE("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE", "controller applet; the host reports the connected players right away (canceled with fewer than the minimum)",
           Result, h_hid_ShowCtrl, int32_t *info, const int8_t *arg) {
@@ -1406,20 +1418,14 @@ HLE_FORCE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", "mouse state: a mouse 
     memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;
 }
 // Keyboard: connected only while the modeless software keyboard types (dm_kbd_press). KeyboardState is 0x30 bytes {sampling number i64, modifiers u32 (bit 1 shift), attributes u32 (bit 0 connected),
-// 256 key bits by USB usage}. The characters of a US keyboard by usage, from KBD_FIRST on, alone and with shift
+// 256 key bits by USB usage}.
 enum { KBD_CAPS = 1 << 8, KBD_SCROLL = 1 << 9, KBD_NUM = 1 << 10 };   // the locks among a KeyboardState's modifiers (libnx hid.h)
-enum { KBD_FIRST = 4, KBD_SHIFT = 1 << 8, KBD_ON = 1 << 9 };
-static const char KBD_US[2][54] = {"abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\b\t -=[]\\\\;'`,./", "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\b\t _+{}||:\"~<>?"};
-_Static_assert(sizeof KBD_US[0] - 1 == 0x38 - KBD_FIRST + 1, "usages 4 to 0x38");
+enum { KBD_ON = 1 << 9 };
 static _Atomic uint32_t g_kbd;   // the held key's usage (0: none) | KBD_SHIFT | KBD_ON
 int dm_kbd_press(int ch) {
-    uint32_t v = ch < 0 ? 0 : KBD_ON;
-    if (ch > 0) {
-        const char *at; int shift = 0;
-        if (ch > 0x7e || !((at = strchr(KBD_US[0], ch)) || (shift = 1, at = strchr(KBD_US[1], ch)))) return 0;
-        v |= (uint32_t)(at - KBD_US[shift] + KBD_FIRST) | (shift ? KBD_SHIFT : 0);
-    }
-    atomic_store(&g_kbd, v); return 1;
+    uint32_t key = kbd_us_key(ch);
+    if (ch > 0 && !key) return 0;
+    atomic_store(&g_kbd, ch < 0 ? 0 : KBD_ON | key); return 1;
 }
 // A keyboard on the host (dm_key), by evdev key code (Android's KeyEvent.getScanCode): each code's USB usage, as Linux's hid-input maps them. Connected from its first key on
 static const uint8_t KBD_USAGE[128] = {

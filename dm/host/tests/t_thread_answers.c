@@ -76,6 +76,16 @@ int main(void) {
     { volatile double x = 1; uint64_t t0 = now_ns(); while (now_ns() - t0 < 30000000) x *= 1.0000001;
       uint32_t res = 0; int64_t all = dm_thread_ticks(SELF, UINT64_MAX, &res); want("ticks: 30 ms of work are counted", all > 192000 && all < 19200000ll * 30 && !res, 1);
       want("on its core", dm_thread_ticks(SELF, 1, &res) >= all && !res, 1); want("on another", (uint64_t)dm_thread_ticks(SELF, 0, &res), 0); want("no error", res, 0);
+      want("move to core 2", svc(0x0F, SELF, 2, 4, 0, 0, 0), 0);
+      int64_t first = dm_thread_ticks(SELF, 1, &res);
+      want("the work on core 1 stayed there", first >= all && !res, 1);
+      t0 = now_ns(); while (now_ns() - t0 < 10000000) x *= 1.0000001;
+      want("core 1 stopped counting", dm_thread_ticks(SELF, 1, &res), first);
+      want("move back to core 1", svc(0x0F, SELF, 1, 2, 0, 0, 0), 0);
+      int64_t second = dm_thread_ticks(SELF, 2, &res);
+      want("the work on core 2 stayed there", second > 0 && !res, 1);
+      int64_t before = dm_thread_ticks(SELF, UINT64_MAX, &res), sum = dm_thread_ticks(SELF, 1, &res) + second;
+      want("the per-core counts add up", before <= sum && sum <= dm_thread_ticks(SELF, UINT64_MAX, &res), 1);
       dm_thread_ticks(SELF, 8, &res); want("core 8", res, 0xE801); res = 0; dm_thread_ticks(0, UINT64_MAX, &res); want("no thread", res, 0xE401); }
 
     // WaitSynchronization(→index; handles, count, timeout)

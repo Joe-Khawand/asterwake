@@ -151,10 +151,21 @@ final class DumpLayout {
         @Override public String toString() { return kind + ": " + title + (detail == null ? "" : " — " + detail); }
     }
 
+    private static String updateVersion(File dump, Profile prof, long v) {
+        String d = displayVersion(dump, 0, v);
+        return d == null && prof != null ? prof.display(v) : d;
+    }
+
+    /** The file the card will prepare, which can be a different dump from the one it plays. */
+    static String updateOffer(File dump, Profile prof, long v) {
+        if (v < 0) v = newest(dump);
+        String d = v < 0 ? null : updateVersion(dump, prof, v);
+        return d == null ? Words.s("state_offer", "Prepare game update") : Words.s("state_game_update_version", "Prepare game update %1$s", d);
+    }
+
     /** An update in the player's words: "Update 1.2.1", or "Update" alone when neither the game's files nor the profile say its version (458752 is no version to show) */
     static String updateName(File dump, Profile prof, long v) {
-        String d = displayVersion(dump, 0, v);
-        if (d == null && prof != null) d = prof.display(v);
+        String d = updateVersion(dump, prof, v);
         return d == null ? Words.s("update_name_plain", "Update") : Words.s("update_name", "Update %1$s", d);
     }
 
@@ -788,7 +799,7 @@ final class DumpLayout {
     }
 
     /** A version's modules' build IDs when they are all of this profile build row's, else null */
-    private static Map<String, String> ids(File dump, long v, Map<String, String> row) {
+    static Map<String, String> ids(File dump, long v, Map<String, String> row) {
         Map<String, String> out = new LinkedHashMap<>();
         if (row.isEmpty()) return null;
         for (Map.Entry<String, String> m : row.entrySet()) {
@@ -808,8 +819,8 @@ final class DumpLayout {
     /** The program ID of a version's main.npdm (its own, else the base's) */
     static String npdmTitle(File dump, long v) throws IOException {
         if (!Nup.isNup(dump)) return Pack.programId(new File(path(dump, v, "exefs/main.npdm")));
-        Nup n = Nup.open(dump);
         String sel = selector(dump, v, false);
+        Nup n = Nup.open(Nup.holder(dump, sel));   // an update can be a file of its own
         Nup.Pkg p = n.find(sel);
         Nup.Node x = p == null ? null : n.lookup(p, "exefs/main.npdm");
         if (x == null || x.dir) throw new IOException("no exefs/main.npdm");

@@ -46,13 +46,14 @@ public final class NspJvmTest {
         java.util.List<File> games = PackFind.gamesIn(dir);
         check(games.size() == 1 && games.get(0).equals(newer), "Add game lists " + games + ", not " + newer + " alone");
         check(Nup.companions(newer).size() == 2, "companions of the newest: " + Nup.companions(newer).size());
-        check(Nup.companions(dlc).isEmpty() == false || true, "companions of a DLC");
+        check(Nup.companions(dlc).isEmpty(), "companions of a DLC: " + Nup.companions(dlc).size());
         java.util.List<Long> v = DumpLayout.versions(newer);
         check(v.size() == 2 && v.get(0) < v.get(1), "versions " + v);
         Nup.Pkg po = Nup.open(older).newest();
         check(Nup.holder(newer, po.selector()).equals(older), "the holder of " + po.selector());
         check(DumpLayout.path(newer, po.version, "romfs").startsWith(older.getPath() + ":" + po.selector()), "the path of the older version: " + DumpLayout.path(newer, po.version, "romfs"));
         check(DumpLayout.exists(newer, po.version, "exefs/main"), "the older version's exefs/main");
+        check(DumpLayout.npdmTitle(newer, po.version).equals(DumpLayout.npdmTitle(older, po.version)), "the program ID from the file that holds the version");
         check(DumpLayout.hasRomfs(newer, po.version), "the older version's RomFS");
         java.util.List<DumpLayout.Item> items = DumpLayout.contents(newer, null);
         check(items.stream().anyMatch(i -> i.kind.equals("dlc") && i.title.startsWith("DLC ")), "contents has a DLC: " + items);
@@ -73,6 +74,7 @@ public final class NspJvmTest {
         check(Nup.holder(game, "base").equals(game), "the holder of the base");
         check(Nup.open(dlc).of(Nup.ADDON).get(0).needs == (a[4].endsWith(".nsp") ? 131072 : 0) && pu.needs == 0, "the game version the DLC asks for: " + Nup.open(dlc).of(Nup.ADDON).get(0).needs);
         check(DumpLayout.exists(game, pu.version, "exefs/main"), "the update's exefs/main");
+        check(DumpLayout.npdmTitle(game, pu.version).equals(DumpLayout.npdmTitle(upd, pu.version)), "the program ID from the update's own file");
         check(DumpLayout.hasRomfs(game, pu.version), "the update's RomFS");
         java.util.List<DumpLayout.Item> items = DumpLayout.contents(game, null);
         check(items.stream().anyMatch(i -> i.kind.equals("dlc")), "contents has a DLC: " + items);
@@ -96,7 +98,25 @@ public final class NspJvmTest {
         System.out.println("ok " + n + " (refused)");
     }
 
+    // The script that goes into every page, run as it is: a browser window of its own ignores close()
+    private static void pageScript() throws Exception {
+        String test = """
+                const assert = require('node:assert/strict'), vm = require('node:vm');
+                for (const [code, reason] of [['close()', '4'], ['window.close()', '4'], ['nx.endApplet()', '0']]) {
+                    const calls = [];
+                    const w = {prompt: (...args) => { calls.push(args) }, close() {}, console, addEventListener() {},
+                               document: {querySelectorAll: () => [], addEventListener() {}}};
+                    w.window = w;
+                    vm.runInNewContext(process.argv[1], w);
+                    vm.runInNewContext('nx.other.name(1);' + code + ';close();nx.endApplet()', w);
+                    assert.deepEqual(calls, [['nx.end', reason]]);
+                }
+                """;
+        check(new ProcessBuilder("node", "-e", test, PageFiles.SHIM).inheritIO().start().waitFor() == 0, "a page ends itself once, with its reason");
+    }
+
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("page-script")) { pageScript(); return; }
         if (a[0].equals("installed-update")) {
             File base = new File(a[1]), update = new File(a[2]), installed = new File(a[4]);
             Nsp.Built index;
@@ -184,6 +204,12 @@ public final class NspJvmTest {
             try (java.io.InputStream keys = Files.newInputStream(new File(a[1]).toPath())) {
                 NspCrypto.validateKeys(keys);
             }
+            return;
+        }
+        if (a[0].equals("sizes")) {
+            File game = new File(a[1]);
+            long v = Long.parseLong(a[2]);
+            System.out.println(DumpLayout.sizesEnv(game, 0, v) + "|" + Nup.displayVersion(game, v == 0 ? "base" : "update/" + v));
             return;
         }
         if (a[0].equals("metadata")) {

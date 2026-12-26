@@ -33,6 +33,9 @@
     <color name="groups_switch_off">#5a4f74</color>
     <color name="groups_quiet">#2b2440</color>
     <color name="groups_danger">#ff7a7a</color>
+    <color name="groups_danger_tint">#3d1622</color>
+    <color name="groups_warn_tint">#3d2f17</color>
+    <color name="groups_leaf">#6bee9e</color>
     <color name="groups_line">#cfc6e0</color>
     <color name="groups_line_phone">#b5abc6</color>
     <color name="groups_title">#a99cf0</color>

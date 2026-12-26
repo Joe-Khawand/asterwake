@@ -35,10 +35,6 @@ public final class ReadinessJvmTest {
     }
 
     static void run(String[] a) throws Exception {
-        // Only a notice about memory alone may be hidden
-        Readiness.Check noRam = new Readiness.Check("Memory", Readiness.Status.FAIL, "", "memory", "ram_gib"), noMaps = new Readiness.Check("Placed maps", Readiness.Status.FAIL, "", "driver", "feature.memoryMapPlaced");
-        check(Readiness.memoryOnly(List.of(noRam)) && !Readiness.memoryOnly(List.of(noRam, noMaps)) && !Readiness.memoryOnly(List.of(noMaps)) && !Readiness.memoryOnly(List.of()), "memory alone");
-        check(!Readiness.memoryOnly(List.of(new Readiness.Check("GPU features", Readiness.Status.FAIL, "", null))), "a check without a fact is not memory");
         // Per-game query waits require support from the selected driver and the GPU.
         String query = "driver.id=18\ngpu.device=0x43050a01\nfeature.tu_query_wait_skip=1";
         check(Readiness.queryWaitSupported(true, Readiness.facts(query), false, 0), "supported Turnip and device");
@@ -135,7 +131,13 @@ public final class ReadinessJvmTest {
         String s = Readiness.summary("0123456789ABCDEF", f, l);
         check(s.contains(": FAIL;") && s.contains("missing (required): Placed memory maps, Compute shared memory") && s.contains("missing (degraded): Memory, Sparse BC6H"), "summary " + s);
         l = Readiness.evaluate(Readiness.merge(all, 8.0, 36), Readiness.parseReqs("required|ram_gib|10|Memory: a;degraded|ram_gib|14|Memory: b"));
-        check(find(l, "Memory").status == Readiness.Status.FAIL && Readiness.of(l, Readiness.Status.WARNING).isEmpty(), "the degraded row of a failed fact is left out");
+        // Too little memory never fails a game: one warning (the degraded row is left out), which the start shows as its memory notice
+        Readiness.Check ram = find(l, "Memory");
+        check(ram.status == Readiness.Status.WARNING && !Readiness.any(l, Readiness.Status.FAIL) && Readiness.of(l, Readiness.Status.WARNING).size() == 1, "short memory is one warning: " + l);
+        check(ram.message.startsWith("This game uses a lot of memory.") && !ram.message.contains("needs"), "short memory: " + ram.message);
+        check(Readiness.memoryShort(l).equals(List.of(ram)), "a start shows the memory notice");
+        l = Readiness.evaluate(Readiness.merge(all, 11.2, 36), Readiness.parseReqs("required|ram_gib|10|Memory: a;degraded|ram_gib|14|Memory: b"));
+        check(find(l, "Memory") != null && Readiness.memoryShort(l).isEmpty(), "a degraded row alone shows no notice at the start");
 
         // No Vulkan facts (no answer, or a host that cannot report): one warning, nothing called missing; the launcher's own facts still checked
         l = Readiness.evaluate(Readiness.merge(null, 15, 32), game);

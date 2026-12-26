@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.widget.Toast;
@@ -41,7 +42,6 @@ import java.util.Set;
 final class SaveUi {
     static final int PICK_IMPORT_ZIP = 30, PICK_IMPORT_DIR = 31, CREATE_EXPORT = 32;
     private static final Set<String> busy = new HashSet<>();
-    private static Game pendingFor;
 
     private SaveUi() {}
 
@@ -107,17 +107,18 @@ final class SaveUi {
     interface Work { Object run() throws IOException; }
     interface Done { void done(Object result, String error); }
 
-    private static boolean hasSave(File save) {
+    private static boolean hasSave(SaveStore.Target save) {
+        if (SaveStore.pending(save)) return true;   // backup recovers under the lock before looking at the files
         for (File p : SaveStore.parts(save).values()) { String[] l = p.list(); if (l != null && l.length > 0) return true; }
         return false;
     }
 
     static void backup(MainActivity a, Game g) {
         if (!ready(a, g, Tx.s(R.string.game_back_up))) return;
-        File save = Folders.userSave(a, g);
+        SaveStore.Target save = Folders.userSave(a, g);
         if (!hasSave(save)) { a.error(Tx.s(R.string.err_no_save_yet, g.name)); return; }
         if (exports(a, g)) {   // the picker first: the backup is made when the user has said where its zip goes
-            pendingFor = g;
+            remember(a, g, CREATE_EXPORT);
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
                     .putExtra(Intent.EXTRA_TITLE, SaveZip.zipName(g.titleId, stamp()));
             Toast.makeText(a, Tx.s(R.string.game_pick_where_the_backup_goes), Toast.LENGTH_LONG).show();
@@ -135,7 +136,7 @@ final class SaveUi {
     /** The backup made in app storage, then written as a zip to the picked document, read back and checked */
     private static void exportTo(MainActivity a, Game g, Uri doc) {
         if (!ready(a, g, Tx.s(R.string.game_back_up))) return;
-        File save = Folders.userSave(a, g);
+        SaveStore.Target save = Folders.userSave(a, g);
         ContentResolver cr = a.getContentResolver();
         run(a, g, Tx.s(R.string.game_backing_up_save, g.name), () -> {
             SaveStore.Backup b = SaveStore.backup(save, appBackups(a, g), stamp());
@@ -189,7 +190,7 @@ final class SaveUi {
         if (!ready(a, g, "import")) return;
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_import_save_from, g.name))
                 .setItems(new String[] {Tx.s(R.string.game_a_zip_from_back_up), Tx.s(R.string.game_a_save_folder)}, (d, w) -> {
-                    pendingFor = g;
+                    remember(a, g, w == 0 ? PICK_IMPORT_ZIP : PICK_IMPORT_DIR);
                     if (w == 0) {
                         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                         a.startActivityForResult(i, PICK_IMPORT_ZIP);
@@ -201,14 +202,34 @@ final class SaveUi {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    /** MainActivity.onActivityResult: the documents of Back up saves (export) and Import save… */
-    static boolean documentResult(MainActivity a, int request, Uri doc) {
+    private static void remember(MainActivity a, Game g, int request) {
+        Bundle b = new Bundle();
+        b.putInt("request", request);
+        b.putString("title", g.titleId);
+        b.putString("game", g.gameDir);
+        b.putString("pack", g.packDir);
+        b.putString("user", Users.defaultUid(a));
+        b.putString("save", Folders.userSave(a, g).main.getPath());
+        a.pendingSave = b;
+    }
+
+    /** Consume this pick once, even on cancellation. Use the current card only if the same player and save are still selected. */
+    static boolean documentResult(MainActivity a, int request, int result, Intent data) {
         if (request != PICK_IMPORT_ZIP && request != PICK_IMPORT_DIR && request != CREATE_EXPORT) return false;
-        Game g = pendingFor;
-        pendingFor = null;
-        if (g == null) return true;
-        if (request == CREATE_EXPORT) exportTo(a, g, doc);
-        else stage(a, g, doc, request == PICK_IMPORT_DIR);
+        Bundle b = a.pendingSave;
+        a.pendingSave = null;
+        if (result != MainActivity.RESULT_OK) return true;
+        Uri doc = data == null ? null : data.getData();
+        if (doc != null && b != null && b.getInt("request") == request && Users.defaultUid(a).equals(b.getString("user"))) {
+            for (Game g : Game.load(a)) {
+                if (!g.titleId.equals(b.getString("title")) || !g.gameDir.equals(b.getString("game")) || !g.packDir.equals(b.getString("pack"))
+                        || !Folders.userSave(a, g).main.getPath().equals(b.getString("save"))) continue;
+                if (request == CREATE_EXPORT) exportTo(a, g, doc);
+                else stage(a, g, doc, request == PICK_IMPORT_DIR);
+                return true;
+            }
+        }
+        a.error(Tx.s(request == CREATE_EXPORT ? R.string.game_backup_not_exported : R.string.game_not_imported));
         return true;
     }
 
@@ -219,16 +240,19 @@ final class SaveUi {
         File base = new File(AppStorage.root(a), "save-import"), st = new File(base, stamp());
         run(a, g, Tx.s(R.string.game_reading_the_save), () -> {
             SaveStore.deleteTree(base);   // an import left there when its question was cancelled
-            if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
-            else try (InputStream in = cr.openInputStream(doc)) {
-                if (in == null) throw new IOException("the zip cannot be opened");
-                SaveZip.unpack(in, st);
-            }
-            return SaveZip.importRoot(st);
+            try {
+                if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
+                else try (InputStream in = cr.openInputStream(doc)) {
+                    if (in == null) throw new IOException("the zip cannot be opened");
+                    SaveZip.unpack(in, st);
+                }
+                return SaveZip.importRoot(st);
+            } catch (SaveStore.EmptySave e) { return null; }
         }, (r, err) -> {
-            if (err != null) {
+            if (r == null) {
                 SaveStore.deleteTree(st);
-                Ui.explain(a, Tx.s(R.string.game_not_imported), tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save), err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
+                String why = err == null ? Tx.s(R.string.game_no_save_files) : tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save);
+                Ui.explain(a, Tx.s(R.string.game_not_imported), why, err == null ? doc.toString() : err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
                 return;
             }
             confirm(a, g, (File) r, tree ? Tx.s(R.string.game_the_picked_folder) : Tx.s(R.string.game_the_picked_zip), () -> SaveStore.deleteTree(st));
@@ -274,7 +298,7 @@ final class SaveUi {
     }
 
     private static void confirm(MainActivity a, Game g, File from, String what, Runnable after) {
-        File save = Folders.userSave(a, g);
+        SaveStore.Target save = Folders.userSave(a, g);
         String why = SaveStore.refuseSource(from, save);
         if (why != null) { if (after != null) after.run(); a.error(Tx.s(R.string.err_not_restored, why)); return; }
         String st = stamp();

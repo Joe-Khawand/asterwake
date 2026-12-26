@@ -35,7 +35,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             context.Copy(Register(op.DestPred, RegisterType.Predicate), p0Res);
             context.Copy(Register(op.DestPredInv, RegisterType.Predicate), p1Res);
 
-            // TODO: CC.
+            LogOption(context, op.WriteCC, "condition code result");
         }
 
         private static Operand GetCondition(EmitterContext context, Ccc cond, int defaultCond = IrConsts.True)

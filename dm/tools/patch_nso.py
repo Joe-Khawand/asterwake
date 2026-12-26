@@ -11,6 +11,8 @@
 #   ldxr* / ldxp → ldaxr* / ldaxp, stxr* / stxp → stlxr* / stlxp: every exclusive access gets acquire or release ordering (exclusive_order_sites; the games ran on the Switch's Cortex-A57 without it, Apple cores need it)
 #   stlr* followed by a plain ldr* [Xn] → ldar*: the load sees no older value than the store allows (store_load_sites; two threads that each set a flag and read the other's hung without it)
 #   a plain store of a constant followed by ldar* and a branch on it → the store, then dmb ish, in the patch area (flag_store_sites: a flag another thread must see first; Trinity's rendezvous parked for good)
+#   a task ring's plain item store, and the plain load of its tail before an item is taken → the access, then dmb ish, in the patch area (ring_sites: a worker saw the new tail with the slot still empty)
+#   an allocator's check before it fills a new block with 0x7fbfffff → always past the fill (fill_sites: 5.5 GB of fresh memory touched at boot)
 #   spin wait loops     → a copy whose back-edges pass a spin gate (the host yields there; a busy poll costs nothing on the Switch, see "Spin waits")
 #   Registered cuts (CUTS of the patch files, restricted by NSO build ID, see "Registered patches"): before rewriting, the original bytes are asserted one by one and any mismatch aborts; results are listed in <name>.cuts.tsv
 #   Function-matched cuts (MATCH_CUTS of the selected game's patches.py): unknown builds only, unique complete-function and direct-callee fingerprints, then original-byte assertions
@@ -306,10 +308,10 @@ import snowdrop_pools
 sd_sites, sd_why = snowdrop_pools.find(bytes(IMG), TEXT_END) if NAME == 'main' else (None, '')
 if sd_sites is not None:
     sd_sizes, sd_from = snowdrop_pools.profile_sizes()
-    for off, ob, nb, why in snowdrop_pools.cuts(IMG, sd_sites, sd_sizes):
+    for off, ob, nb, why in snowdrop_pools.cuts(IMG, sd_sites, sd_sizes) if sd_sizes else ():
         cuts.append((off, ob, nb, why))
         IMG[off:off + 4] = bytes.fromhex(nb)
-    print(f'{NAME}: {sd_why}: large {sd_sizes[0]} MB, 512 KB pages {sd_sizes[1]} MB, 64 KB pages {sd_sizes[2]} MB ({sd_from})')
+    print(f'{NAME}: {sd_why}: ' + (f'large {sd_sizes[0]} MB, 512 KB pages {sd_sizes[1]} MB, 64 KB pages {sd_sizes[2]} MB ({sd_from})' if sd_sizes else f'not cut, {sd_from}'))
 elif sd_why.startswith('[RED] '): print(f'[RED] {NAME}: {sd_why[6:]}: its 12 GB reservation stays and fails on an iPhone')
 
 # ---- Unreal's engine address region (main: dm/tools/ue_region.py finds the store of its size right before nninitStartup reserves it, without a build ID) ----
@@ -1067,7 +1069,86 @@ def flag_store_sites(img, ranges):
                 if (w & 0x3FC00000 == 0x39000000 or w & 0x3FE00C00 == 0x38000000) and w >> 5 & 31 not in (29, 31) and (w & 31 == 31 or constant(w & 31, p, s)):
                     out.add(p); break
     return sorted(out)
-FLAG_STORES = flag_store_sites(IMG, CODE_RANGES)   # on the unchanged stores; the barriers go in after the spin waits
+def ring_sites(img, ranges):
+    """Offsets of the plain accesses of a task ring that need a barrier after them. The push stores an item at ring[tail & mask], then the tail plus one, both plain; the pop loads the tail,
+    then the item at ring[head & mask]. Armv8 lets the new tail be seen before the item, and the item be read before the tail, so a worker takes an empty slot and the task never runs
+    (Batman: Arkham Knight 1.0.5 main+0xc5ae28 and the tail's load before main+0xc5ab8c). The Switch's Cortex-A57 practically never shows it, newer cores do. Found by shape in every module:
+      push: str x, [ring, i, lsl #3], i masked to its low bits, then within 6 instructions in a straight line the counter's store, a value plus one, to a place loaded just before
+      pop:  ldr x, [ring, i, lsl #3], i masked from a counter [q, #h], after a load of the counter beside it ([q, #h +- 4]) within 20 instructions: the site is that load
+    A list with a 16-bit count has the push's shape too; ordering only removes outcomes, so a site that needs none is harmless.
+    ponytail: items of 8 bytes and 32-bit counters side by side only; other sizes when a game shows one"""
+    out, word = set(), lambda o: struct.unpack_from('<I', img, o)[0]
+    calls = lambda w: w & 0xFC000000 in (0x94000000, 0x14000000) or w & 0xFE000000 == 0xD6000000               # bl, b; br, blr, ret
+    ordered = lambda w: w & 0xFFFFF0FF == 0xD50330BF or w & 0x3FFFFC00 in (0x089FFC00, 0x08DFFC00)               # dmb of any kind; stlr*, ldar*
+    def loads(w):   # (base, offset, register) of each counter an ldr or ldp reads
+        n = w >> 5 & 31
+        if w & 0xFFC00000 == 0xB9400000: return [(n, (w >> 10 & 0xFFF) * 4, w & 31)]                             # ldr w, [n, #imm]
+        if w & 0xFFC00000 == 0x29400000: return [(n, (at := (w >> 15 & 127 ^ 64) - 64) * 4, w & 31), (n, at * 4 + 4, w >> 10 & 31)]   # ldp w, w, [n, #imm]
+        return []
+    def masked(i, o, s):   # the offset and source of i's mask: and / ubfx to its low 2 to 24 bits, within 6 instructions before o
+        for q in range(o - 4, max(o - 28, s - 4), -4):
+            w = word(q)
+            if calls(w): return None
+            if w & 31 == i and w & 0xFFFF0000 in (0x12000000, 0x92400000, 0x53000000, 0xD3400000) and 1 <= w >> 10 & 63 <= 23: return q, w >> 5 & 31
+        return None
+    for s, e in ranges:
+        for m in re.compile(rb'[\x58-\x5B\x78-\x7B][\x20-\x3F\x60-\x7F]\xF8').finditer(img, s, e):                # str / ldr x, [n, i, lsl #3 or uxtw #3]
+            o = m.start() - 1
+            if o & 3 or o < s or not (k := masked(word(o) >> 16 & 31, o, s)): continue
+            if not word(o) & 0x400000:                                                                           # the push
+                for p in range(o + 4, min(o + 28, e - 3), 4):
+                    w = word(p)
+                    if calls(w) or ordered(w): break
+                    if w & 0xFFC00000 != 0xB9000000: continue                                                    # str w, [q, #imm]
+                    back = [word(q) for q in range(p - 4, max(p - 68, s - 4), -4)]
+                    if any(v & 0xFFFFFC1F == 0x11000400 | w & 31 for v in back[:8]) and any((w >> 5 & 31, (w >> 10 & 0xFFF) * 4) == l[:2] for v in back for l in loads(v)): out.add(o)
+                    break
+                continue
+            head = next((l for q in range(k[0] - 4, max(k[0] - 52, s - 4), -4) for l in loads(word(q)) if l[2] == k[1]), None)
+            if not head: continue
+            tested = False
+            for q in range(o - 4, max(o - 84, s - 4), -4):                                                       # the pop
+                w = word(q); branch = w & 0x7C000000 == 0x34000000 or w & 0xFF000010 == 0x54000000               # cbz, cbnz, tbz, tbnz; b.cond
+                if calls(w) or ordered(w): break
+                tested |= branch
+                if any(b == head[0] and abs(at - head[1]) == 4 for b, at, _ in loads(w)):
+                    if tested: out.add(q)                                                                        # the empty test lies between
+                    break
+                if w & 31 == head[0] and not branch: break                                                       # the ring's address is made here: another object before
+    return sorted(out)
+def fill_sites(img, ranges):
+    """(offset, new word) of the checks that let an allocator fill each new block with 0x7fbfffff (a signaling NaN: a float read before it is written shows). The check becomes its own branch
+    past the fill, as if the game's no-fill byte were set. The fill touches every page: Kirby and the Forgotten Land writes 5.5 GB in the first second, which a 12 GB phone does not have.
+    By shape: ldrb w, then cbnz w past a stretch with no call, no way out but its end and no store to the stack, that stores the constant or a vector made of it"""
+    out, word = {}, lambda o: struct.unpack_from('<I', img, o)[0]
+    def leaves(o, lo, hi):   # a branch at o that ends outside (lo, hi]
+        w = word(o)
+        if w & 0xFE000000 == 0xD6000000 or w & 0xFC000000 == 0x94000000 or w & 0xFF000000 == 0xD4000000: return True   # br, blr, ret; bl; svc, brk
+        if w & 0xFC000000 == 0x14000000: d = (w & 0x3FFFFFF ^ 0x2000000) - 0x2000000
+        elif w & 0x7E000000 == 0x34000000 or w & 0xFF000010 == 0x54000000: d = (w >> 5 & 0x7FFFF ^ 0x40000) - 0x40000
+        elif w & 0x7E000000 == 0x36000000: d = (w >> 5 & 0x3FFF ^ 0x2000) - 0x2000
+        else: return False
+        return not lo < o + 4 * d <= hi
+    for s, e in ranges:
+        for m in re.compile(rb'[\x00-\x1F]\x08\xB0\x12').finditer(img, s, e):                                   # mov w, #0x7fbfffff
+            c = m.start()
+            if c & 3: continue
+            r = word(c) & 31
+            for o in range(min(c + 64, e - 4), max(c - 256, s - 4), -4):
+                w = word(o)
+                if w & 0xFF800000 != 0x35000000: continue                                                        # cbnz w, forward
+                end = o + 4 * (w >> 5 & 0x7FFFF)
+                if not max(o, c) < end <= min(o + 512, e): continue
+                if not any(word(q) & 0xFFC0001F == 0x39400000 | w & 31 for q in range(o - 4, max(o - 36, s - 4), -4)): continue   # ldrb w, [n, #imm]
+                span = range(o + 4, end, 4)
+                if any(leaves(q, o, end) or word(q) & 0x0A000000 == 0x08000000 and not word(q) & 0x400000 and word(q) >> 5 & 31 == 31 for q in span): continue
+                if any(word(q) & 0xFFFFFFE0 == 0x4E040C00 | r << 5 or word(q) & 0xFF80001F == 0xB9000000 | r or word(q) & 0xFFE0001F == 0xB8000000 | r for q in span):   # dup v.4s; str w
+                    out[o] = 0x14000000 | end - o >> 2; break
+    return sorted(out.items())
+for o, w in (found := fill_sites(IMG, CODE_RANGES)): struct.pack_into('<I', IMG, o, w)
+if found: stats['nan_fill_skipped'] = len(found)
+FLAG_STORES = sorted({*flag_store_sites(IMG, CODE_RANGES), *(rings := ring_sites(IMG, CODE_RANGES))})   # on the unchanged accesses; the barriers go in after the spin waits
+if rings: stats['ring_ordered'] = len(rings)
 md_lite = Cs(CS_ARCH_ARM64, CS_MODE_ARM)   # no details: the x18 scan reads only the operand text
 R18 = re.compile(r'\b[xw]18\b')
 def x18_words(lo, hi):

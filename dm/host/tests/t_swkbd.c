@@ -4,14 +4,19 @@
 #include <stdio.h>
 
 Result swkbd_show(void *out, const void *arg, int (*input)(const char *, const char *, const char *, const char *, int, char *, int));
-int front_text_input(const char *t, const char *s, const char *g, const char *i, int m, char *o, int c) { (void)t; (void)s; (void)g; (void)i; (void)m; (void)o; (void)c; return -1; }
-static char g_keys[64]; static int g_nkeys;   // the key presses the modeless keyboard makes: a character, '_' for none, '!' for the keyboard taken away
-int dm_kbd_press(int ch) { if (ch > 0x7e) return 0; if (g_nkeys < 63) g_keys[g_nkeys++] = ch < 0 ? '!' : ch ? (char)ch : '_'; g_keys[g_nkeys] = 0; return 1; }
+static const char *g_dialog;
+static int g_dialog_kind; extern int g_swkbd_kind;
+int front_text_input(const char *t, const char *s, const char *g, const char *i, int m, char *o, int c) {
+    if (!g_dialog) return -1;
+    g_dialog_kind = g_swkbd_kind; snprintf(o, c, "%s", g_dialog); return 1;
+}
+static char g_keys[2052]; static int g_nkeys;   // the key presses the modeless keyboard makes: a character, '_' for none, '!' for the keyboard taken away
+int dm_kbd_press(int ch) { if (ch > 0x7e) return 0; if (g_nkeys < (int)sizeof g_keys - 1) g_keys[g_nkeys++] = ch < 0 ? '!' : ch ? (char)ch : '_'; g_keys[g_nkeys] = 0; return 1; }
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-static char g_sub[256]; static int g_kind; extern int g_swkbd_kind;
+static char g_sub[256]; static int g_kind;
 static const char *g_second; // the reply from the second box on (NULL: the first again)
 // Input stub: record the arguments received and return as configured
 static const char *g_reply; static int g_ret, g_called; static char g_title[256], g_init[256]; static int g_max;
@@ -205,12 +210,28 @@ int main(void) {
     CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 4 && g_mcancel == 1 && mcalc(&mk) == 4 && g_mcancel == 1 && g_minit == 1, "Appear, then a cancel once");
     printf("13 modeless keyboard: the text arrives as key presses, one per Calc with a release between, then the confirm\n");
     unsigned (*mdis)(void **) = hook("_ZN2nn5swkbd16ModelessKeyboard9DisappearEv");
-    mwork[0x30 / 8] = (uint64_t)on_mconfirm; mwork[0x58 / 8] = (uint64_t)work; setenv("DM_KBD", "aA\xc3\xa9" "a", 1); g_nkeys = 0;   // the accented letter has no key
+    mwork[0x30 / 8] = (uint64_t)on_mconfirm; mwork[0x58 / 8] = (uint64_t)work; setenv("DM_KBD", "aAa", 1); g_nkeys = 0;
     CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 2 && !g_mconfirm, "shown, nothing confirmed yet");
     int calcs = 0; while (calcs < 50 && mcalc(&mk) == 2) calcs++;
     CHECK(!strcmp(g_keys, "_a_A_a_!") && g_mconfirm == 1 && g_mcancel == 1 && mcalc(&mk) == 4 && g_mconfirm == 1, "keys '%s', %d confirms, %d cancels", g_keys, g_mconfirm, g_mcancel);
     g_nkeys = 0; CHECK(mappear(&mk, arg) == 1 && mcalc(&mk) == 2 && mcalc(&mk) == 2 && mdis(&mk) == 1 && !mdis(&mk) && mcalc(&mk) == 4, "hidden by the game while typing");
     CHECK(!strcmp(g_keys, "_a!") && g_mconfirm == 1 && g_mcancel == 1, "hidden: keys '%s', no callback", g_keys);
+    // The whole name must fit on the keyboard before the game sees even its first key.
+    char long_name[1025]; memset(long_name, 'a', 1024); long_name[1024] = 0;
+    const char *bad[] = {"\xe7\x8c\xab", "aA\xc3\xa9" "a", "a\x01" "b", "x\xf0\x9f\x98\x80", long_name};
+    for (int script = 0; script < 2; script++) for (int i = 0; i < 5; i++) {
+        if (script) setenv("DM_KBD", bad[i], 1); else { unsetenv("DM_KBD"); g_dialog = bad[i]; }
+        int before = g_mcancel, confirms = g_mconfirm; g_nkeys = 0; g_keys[0] = 0;
+        int state = mappear(&mk, arg) ? mcalc(&mk) : 0;
+        for (int j = 0; j < 2100 && state == 2; j++) state = mcalc(&mk);
+        CHECK(state == 4 && mcalc(&mk) == 4 && !g_nkeys && g_mconfirm == confirms && g_mcancel == before + 1,
+              "untypable input %d (script %d): %d key events, %d confirms, %d cancels", i, script, g_nkeys, g_mconfirm - confirms, g_mcancel - before);
+    }
+    unsetenv("DM_KBD"); g_dialog = "A?b"; g_nkeys = 0;
+    CHECK(mappear(&mk, arg) && mcalc(&mk) == 2 && g_dialog_kind == 8 && !g_swkbd_kind, "only the modeless box asks for US keys");
+    for (int i = 0; i < 10 && mcalc(&mk) == 2; i++) {}
+    CHECK(!strcmp(g_keys, "_A_?_b_!") && g_mconfirm == 2 && g_mcancel == 11, "valid retry: keys '%s', %d confirms, %d cancels", g_keys, g_mconfirm, g_mcancel);
+    g_dialog = NULL;
     printf("14 inline keyboard: ready, shown with its text, the typed text, then hidden\n");
     #define IKB(ret, args, name) ((ret (*) args)hook("_ZN2nn5swkbd14InlineKeyboard" name))
     int (*icalc)(void *) = IKB(int, (void *), "4CalcEv"); void (*iappear)(void *, void *) = IKB(void, (void *, void *), "6AppearERKNS0_9AppearArgE"); static int ik; uint16_t old[4] = {'A', 'b', 0};

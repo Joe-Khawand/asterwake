@@ -481,7 +481,7 @@ final class NxPlayback {
         }
     }
 
-    private static void release(Context c, String uri) {
+    static void release(Context c, String uri) {
         if (uri.isEmpty()) return;
         try {
             for (Game g : Game.load(c)) {

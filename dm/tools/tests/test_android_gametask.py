@@ -90,6 +90,89 @@ class ResumedBeforeStart(unittest.TestCase):
         self.assertIn('if (resumedNow) Native.lifecycle(3);', setup)
         self.assertLess(setup.index('if (resumedNow) Native.lifecycle(3);'), setup.index('Native.motionStart()'))
 
+    def test_leave_during_shader_check(self):
+        """Complete the shader callback on either side of the return. Count native starts and audio setup at their call sites."""
+        g = (SRC / 'GameActivity.java').read_text()
+        callback = g[g.index('layerReady = true;'):g.index('});', g.index('layerReady = true;'))]
+        start = g[g.index('private void start() {'):g.index('String id = getIntent()', g.index('private void start() {'))]
+        launched = g[g.index('\n', g.index('if (r != 0) throw', g.index('int r = Native.start('))):g.index('// Rumble (Game settings, Settings) once')]
+        ready = g[g.index('started = true;', g.index('int r = Native.start(')):g.index('hostSetup();', g.index('int r = Native.start('))]
+        events = g[g.index('@Override protected void onStart()'):g.index('@Override public void onConfigurationChanged(')]
+        src = '''
+class Activity {
+    protected void onStart() {} protected void onStop() {} protected void onPause() {} protected void onResume() {}
+}
+class Screen extends Activity {
+    boolean started, stopped, paused, hostInBackground, layerReady, startPending, awaitingHelper, destroyed, changing, finishing, noPause;
+    int starts, audioSetups, lastWindowPresent;
+    Object focus, audioMode;
+    Screen controls = this, pausedView = this, focusState = this, audio, padMotion;
+    static class Native {
+        static String events = "";
+        static void lifecycle(int n) { events += n; }
+        static void motionStart() {} static void motionStop() {} static void audioVolume(int g) {}
+        static void motionRotation(int r) {} static void audioInterrupt(boolean b) {} static void note(String s) {}
+    }
+    static class Prefs {
+        static boolean pause;
+        static boolean pauseOnReturn(Screen a, String id) { return pause; }
+        static int volume(Screen a, String id) { return 0; }
+    }
+    static class AppVolume { static int gain(int n) { return n; } }
+    static class GameHold { static void start(Screen s) {} static void stop() {} }
+    static class AudioFocus { static boolean interrupts(int m) { return false; } }
+    static class GameReturn { static void homeInRecents(Screen s, boolean b) {} }
+    static class GameUpscaler { static void shown(Screen s, String id) {} }
+    static class ThorLowerScreen { static void release(Screen s) {} }
+    static class WebPage { static void running(boolean b) {} }
+    static class View { static int VISIBLE = 1; }
+    boolean isDestroyed() { return destroyed; } boolean isFinishing() { return finishing; }
+    boolean isChangingConfigurations() { return changing; } boolean editing() { return false; }
+    boolean getBooleanExtra(String k, boolean d) { return noPause; }
+    Screen getDisplay() { return this; } int getRotation() { return 0; } Screen getIntent() { return this; }
+    boolean askAgain() { return false; } boolean requestFocus() { return true; } int getMode() { return 0; }
+    String titleId() { return ""; } void trackPlayTime(boolean b) {} void updatePlayTime() {} void lowerScreen() {}
+    void resume() {} void pause() {} void setVisibility(int n) { Native.events += "view"; }
+    void hostSetup() { audioSetups++; if (resumedNow) Native.lifecycle(3); }
+    void complete() {
+        ''' + callback + '''
+    }
+    ''' + start + '''
+        starts++;
+        ''' + launched + ready + '''
+        hostSetup();
+    }
+    ''' + events + '''
+    void show() { onStart(); onResume(); }
+    void leave() { onPause(); onStop(); }
+    public static void main(String[] args) {
+        Screen normal = new Screen(); normal.show(); normal.complete();
+        assert normal.starts == 1 && normal.audioSetups == 1 && !normal.paused;
+        for (int mode = 0; mode < 4; mode++) for (boolean early : new boolean[]{true, false}) {
+            Screen s = new Screen(); Prefs.pause = mode != 1; s.noPause = mode == 2; s.changing = mode == 3;
+            Native.events = "";
+            s.show(); s.leave();
+            if (early) s.complete();
+            assert s.starts == 0 && s.audioSetups == 0 : "while stopped: starts=" + s.starts + " audio=" + s.audioSetups;
+            s.show();
+            if (!early) s.complete();
+            assert s.starts == 1 && s.audioSetups == 1;
+            assert Native.events.equals(mode == 0 ? "4view3" : "3") && s.paused == (mode == 0) : Native.events;
+            s.leave(); s.show(); assert s.starts == 1;
+        }
+        Screen shade = new Screen(); Prefs.pause = true; shade.show(); shade.onPause(); shade.complete();
+        assert shade.starts == 0; shade.onResume(); assert shade.starts == 1 && !shade.paused;
+        Screen gone = new Screen(); gone.show(); gone.leave(); gone.complete(); gone.finishing = true; gone.show();
+        assert gone.starts == 0;
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'Screen.java'
+            p.write_text(src)
+            subprocess.run(['javac', '-d', d, p], check=True)
+            subprocess.run(['java', '-ea', '-cp', d, 'Screen'], check=True)
+
     def test_continue_gives_focus_only_when_resumed(self):   # the host rule the fix relies on
         t = (REPO / 'dm/host/android/input_android.c').read_text()
         self.assertIn('if (g_resumed) dm_focus_set(1);', t)

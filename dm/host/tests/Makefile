@@ -11,6 +11,7 @@ QUIET = $(if $(findstring -fsanitize,$(SAN)),,2>/dev/null)
 # tests that use the game profile need GAME=<base game title ID> (there is no default game); GINC only expands when used, so tests without the profile build as before
 GINC = $(if $(strip $(GAME)),-I../gen/$(GAME) -I../../games/$(GAME),$(error GAME is not set: make GAME=<base game title ID>: $(shell python3 ../../games/game.py list | awk -F'\t' '{printf "%s (%s)  ", $$1, $$3}')))
 $(B)/t_fs $(B)/t_fs_case $(B)/t_fs_commit_list $(B)/t_fs_commit_list_tsan: ../romfs_image.h
+$(addprefix $(B)/,t_fs t_fs_case t_fs_commit_list t_fs_commit_list_tsan t_fs_directory t_fs_results t_nup_dump t_mii_sysdata t_save_sync): ../plat/swap_tree.h
 GAME_H = ../gen/$(GAME)/game_profile.h
 # hle_movie.c and android/av_android.h ask the Vulkan replay whether the swapchain swaps red and blue (vka_swap_rb, a weak reference the Android host defines); Mach-O links a weak
 # reference to an undefined symbol only when it is named as allowed to stay undefined
@@ -29,6 +30,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_fs $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_commit_list
 	$(B)/t_thread_leak
+	$(B)/t_thread_close
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_case $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_mii_sysdata $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_swap_tree $(QUIET)
@@ -64,7 +66,11 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_condvar
 	$(B)/t_arbitrate_lock
 	$(B)/t_thread_answers
+	$(B)/t_sync_wait
+	$(B)/t_sync_stress
+	$(B)/t_thread_activity
 	$(B)/t_thread_regs
+	$(B)/t_counter_gate
 	$(B)/t_condvar_old
 	$(B)/t_pollwait
 	$(B)/t_preempt
@@ -96,6 +102,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_haptics_apple
 	TMPDIR="$(abspath $(B))" $(B)/t_cheats $(QUIET)
 	$(B)/t_nro
+	TMPDIR="$(abspath $(B))" $(B)/t_module_pages
 	$(B)/t_jit
 	$(B)/t_version_extras $(QUIET)
 	$(B)/t_pack_modules
@@ -181,7 +188,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_android_tf_index
 	TMPDIR="$(abspath $(B))" $(B)/t_android_layerreq
 	$(B)/t_server_environment
-run: $(B)/t_nro $(B)/t_jit $(B)/t_version_extras
+run: $(B)/t_nro $(B)/t_module_pages $(B)/t_jit $(B)/t_version_extras
 run: $(B)/t_pack_modules $(B)/t_generic_profile
 run: $(B)/t_game_args
 run: $(B)/t_symbols
@@ -217,8 +224,8 @@ run: audren-service
 .PHONY: audren-service
 audren-service: $(B)/t_audren_service
 	$(B)/t_audren_service
-$(B)/t_audren_service: t_audren_service.c ../hle_audren_svc.c ../audren_fx.h ../audren_pitch.h ../audren_service.h ../hle_audren.c ../audio_sync.c ../audio_sync.h ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c ../audio_sync.c
+$(B)/t_audren_service: t_audren_service.c audren_output.c ../hle_audio.c ../hle_audren_svc.c ../audren_fx.h ../audren_pitch.h ../audren_service.h ../hle_audren.c ../audio_sync.c ../audio_sync.h ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c audren_output.c ../audio_sync.c -framework AudioToolbox
 
 run: $(B)/t_audren_layout
 $(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../audren_service.h ../audio_sync.c ../audio_sync.h ../hle.h ../dm.h $(GAME_H) | $(B)
@@ -244,6 +251,9 @@ system-event: $(B)/t_system_event
 	$(B)/t_system_event
 $(B)/t_jit: t_jit.c ../loader.c ../hle_jit.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_jit.c
+
+$(B)/t_module_pages: t_module_pages.c ../loader.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_module_pages.c
 
 $(B)/t_nro: t_nro.c ../loader.c ../hle_ro.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_nro.c
@@ -281,6 +291,9 @@ heap_size: $(B)/t_heap_size
 	$(B)/t_heap_size
 $(B)/t_touch: t_touch.c ../hle_touch.c ../front.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_touch.c ../hle_touch.c
+run: $(B)/t_thread_close
+$(B)/t_thread_close: t_thread_close.c t_condvar_stub.c ../hle_thread.c ../thread.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -DDM_TEST_REAL_THREAD -I.. $(GINC) -o $@ t_thread_close.c t_condvar_stub.c
 $(B)/t_gesture: t_gesture.c ../hle_touch.c ../front.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_gesture.c ../hle_touch.c
 $(B)/t_thread_leak: t_thread_leak.c ../thread.c ../dm.h $(GAME_H) | $(B)
@@ -322,8 +335,8 @@ $(B)/t_fs_case: t_fs_case.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_big
 run: $(B)/t_swap_tree
 $(B)/swap_tree.inc: ../plat/plat_android.c | $(B)
 	sed -n '/^static int copy_file(/,/^\/\/ Linux keeps an application/p' $< > $@
-$(B)/t_swap_tree: t_swap_tree.c $(B)/swap_tree.inc
-	$(CLANG) -O1 -Wall -Wno-unused-function -I$(B) -o $@ t_swap_tree.c
+$(B)/t_swap_tree: t_swap_tree.c $(B)/swap_tree.inc ../plat/swap_tree.h
+	$(CLANG) -O1 -Wall -Wno-unused-function -I$(B) -I../plat -o $@ t_swap_tree.c
 run: $(B)/t_save_sync $(B)/t_save_sync_metadata
 $(B)/t_save_sync: t_save_sync.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_save_sync.c t_fs_stub.c ../hle_bigstack.c ../save_sync.c
@@ -362,7 +375,7 @@ $(B)/t_fpslock: t_fpslock.c ../hle_fpslock.c ../hle.h ../dm.h $(GAME_H) | $(B)
 run: $(B)/t_uecvar
 $(B)/t_uecvar: t_uecvar.c ../hle_uecvar.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function $(GINC) -o $@ t_uecvar.c
-$(B)/t_swkbd: t_swkbd.c ../hle_swkbd.c ../dm_input.h ../hle.h ../dm.h $(GAME_H) | $(B)
+$(B)/t_swkbd: t_swkbd.c ../kbd_us.h ../hle_swkbd.c ../dm_input.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_swkbd.c ../hle_swkbd.c
 run: $(B)/t_bigstack
 $(B)/t_bigstack: t_bigstack.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
@@ -422,9 +435,9 @@ $(B)/t_motion_pro: t_motion_pro.c ../motion_pro.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ t_motion_pro.c
 $(B)/t_motion_pro_mac: t_motion_pro_mac.m ../motion_pro_mac.h ../motion_pro.h ../dm_input.h | $(B)
 	$(CLANG) -O1 -g -fobjc-arc -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_motion_pro_mac.m -framework Foundation -framework GameController -framework IOKit
-$(B)/t_hid: t_hid.c ../hle_hid.c ../motion_fusion.h ../hle_haptics.c ../hle_haptics.h ../pad_slots.h ../pad_join.h ../dm_input.h ../hle.h ../dm.h $(GAME_H) | $(B)
+$(B)/t_hid: t_hid.c ../kbd_us.h ../hle_hid.c ../motion_fusion.h ../hle_haptics.c ../hle_haptics.h ../pad_slots.h ../pad_join.h ../dm_input.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_hid.c ../hle_haptics.c
-$(B)/t_hid_tsan: t_hid.c ../hle_hid.c ../motion_fusion.h ../hle_haptics.c ../hle_haptics.h ../pad_slots.h ../pad_join.h ../dm_input.h ../hle.h ../dm.h $(GAME_H) | $(B)
+$(B)/t_hid_tsan: t_hid.c ../kbd_us.h ../hle_hid.c ../motion_fusion.h ../hle_haptics.c ../hle_haptics.h ../pad_slots.h ../pad_join.h ../dm_input.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -fsanitize=thread -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_hid.c ../hle_haptics.c
 $(B)/t_haptics: t_haptics.c ../hle_haptics.c ../hle_haptics.h ../dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -I.. -o $@ t_haptics.c ../hle_haptics.c
@@ -435,17 +448,26 @@ $(B)/t_time: t_time.c ../hle_time.c ../hle_net.c ../hle_table.c ../hle.h ../dm.h
 $(B)/t_oe: t_oe.c ../hle_oe.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_oe.c ../hle_bigstack.c
 run: $(B)/t_err $(B)/t_window_test
-$(B)/t_window_test: t_window_test.c ../window_test.c ../hle_swkbd.c ../hle_err.c ../hle.h ../dm.h ../front.h $(GAME_H) | $(B)
+$(B)/t_window_test: t_window_test.c ../kbd_us.h ../window_test.c ../hle_swkbd.c ../hle_err.c ../hle.h ../dm.h ../front.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_window_test.c ../hle_swkbd.c ../hle_err.c
 $(B)/t_err: t_err.c t_err_stub.c ../hle_err.c ../hle.h ../dm.h ../front.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_err.c t_err_stub.c
 run: $(B)/t_friends
 $(B)/t_friends: t_friends.c ../hle_friends.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_friends.c
-run: $(B)/t_thread_regs
+run: $(B)/t_thread_regs $(B)/t_counter_gate
+$(B)/t_counter_gate: t_counter_gate.c ../hle.c ../thread.c ../entry.S ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O2 -Wall -Werror -Wno-unused-function -Wl,-dead_strip -I.. $(GINC) -o $@ t_counter_gate.c ../hle.c ../thread.c ../entry.S
 $(B)/t_thread_regs: t_thread_regs.c ../entry.S | $(B)
 	$(CLANG) -O1 -Wall -Werror -o $@ t_thread_regs.c ../entry.S
 run: $(B)/t_thread_answers
+run: $(B)/t_sync_wait $(B)/t_sync_stress $(B)/t_thread_activity
+$(B)/t_thread_activity: t_thread_activity.c t_condvar_stub.c ../hle_thread.c ../dm.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_thread_activity.c t_condvar_stub.c
+$(B)/t_sync_stress: t_sync_stress.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_sync_stress.c t_condvar_stub.c
+$(B)/t_sync_wait: t_sync_wait.c t_condvar_stub.c ../hle_thread.c ../dm.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_sync_wait.c t_condvar_stub.c
 $(B)/t_thread_answers: t_thread_answers.c t_condvar_stub.c ../hle_thread.c ../thread.c ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -DDM_TEST_REAL_THREAD -I.. $(GINC) -o $@ t_thread_answers.c t_condvar_stub.c ../thread.c
 run: $(B)/t_arbitrate_lock
@@ -583,6 +605,13 @@ notify-scheduler: $(B)/t_notify_sched
 	$(B)/t_notify_sched --all-peers
 run: notify-scheduler
 
+$(B)/t_native_pause: t_native_pause.c t_condvar_stub.c ../hle_wait.h ../hle_thread.c ../hle_net.c ../hle_oe.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -DDM_TEST_THREAD_ENTER -I.. $(GINC) -o $@ t_native_pause.c t_condvar_stub.c ../hle_net.c ../hle_oe.c ../hle_bigstack.c
+.PHONY: native-pause
+native-pause: $(B)/t_native_pause
+	$(B)/t_native_pause
+run tsan-threads-run: native-pause
+
 # Sanitizer builds (../../sanitizers/sanitizers.mk): make asan runs every test of run under ASan and UBSan; make tsan-threads runs the tests that start threads under TSan
 # (t_audio_spsc, t_hid and t_svc_memory have their own TSan targets above: tsan, memory-tsan)
 include ../../sanitizers/sanitizers.mk
@@ -591,14 +620,19 @@ asan:
 	@$(call san_fresh,$(B)/asan,$(ASAN_FLAGS))
 	$(ASAN_ENV) $(MAKE) B=$(B)/asan SAN="$(ASAN_FLAGS)" run
 TSAN_T = t_audio t_audio_stats t_audio_device t_thread_leak t_oe t_fs_commit_list t_fs_case t_save_sync t_condvar t_condvar_old t_preempt t_system_event t_notify_sched t_altstack t_arbitrate_lock
+TSAN_T += t_sync_wait t_sync_stress t_thread_activity t_thread_close
 tsan-threads:
 	@$(call san_fresh,$(B)/tsan,$(TSAN_FLAGS))
 	$(TSAN_ENV) $(MAKE) B=$(B)/tsan SAN="$(TSAN_FLAGS)" tsan-threads-run
 tsan-threads-run: $(addprefix $(B)/,$(TSAN_T))
+	$(B)/t_sync_wait
+	$(B)/t_sync_stress
+	$(B)/t_thread_activity
 	$(B)/t_audio
 	DM_LOG=all $(B)/t_audio_stats
 	$(B)/t_audio_device
 	$(B)/t_thread_leak
+	$(B)/t_thread_close
 	$(B)/t_oe
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_commit_list
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_case

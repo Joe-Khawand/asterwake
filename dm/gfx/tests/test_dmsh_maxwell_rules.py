@@ -177,7 +177,7 @@ class Rules(Checks):
 
         def value(w, ab, c, na, nb, nc, inverse=0):
             a, b, p = (bits_of(w[2], i) ^ n for i, n in enumerate((na, nb, nc)))
-            return boolean(c, boolean(ab, a, b) ^ inverse, p)
+            return boolean(c, boolean(ab, a ^ inverse, b), p)   # PSETP's second result inverts the first source (Mesa NAK, checked on hardware)
 
         combos = list(itertools.product(range(3), range(3), (0, 1), (0, 1), (0, 1)))
         fields = lambda ab, c, na, nb, nc: ((12, 3, 0), (15, 1, na), (24, 2, ab), (29, 3, 1), (32, 1, nb), (39, 3, 2), (42, 1, nc), (45, 2, c))

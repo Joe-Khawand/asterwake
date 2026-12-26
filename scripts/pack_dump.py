@@ -131,6 +131,13 @@ def main_npdm(folder):   # the dump's main.npdm the title ID is read from: the b
     return ups[-1] / 'exefs/main.npdm' if ups else base
 
 
+def beside(path):
+    """The .nsp and .nup files that may belong to a game file: those in its folder, then those the app imported (DM_NUP_IMPORTS), as Nup.companions looks for them"""
+    here, more = Path(path).parent, os.environ.get('DM_NUP_IMPORTS')
+    dirs = [here] + ([Path(more)] if more and os.path.isdir(more) and not os.path.samefile(more, here) else [])
+    return [f for d in dirs for f in sorted(g for ext in ('*.nsp', '*.nup') for g in d.glob(ext))]
+
+
 def nup_scan(path):
     """scan() of a NUP file: its packages as romfs.Path folders named as android/NUP.md names them (`<file>.nup:update/<version>`, `<file>.nup:addon/<tid>/romfs`)"""
     try: n = nup.open_nup(path)
@@ -153,7 +160,7 @@ def nup_scan(path):
         if p.romfs == nup.NONE: raise Error(f'{path}: add-on {p.title_id:016X} has no RomFS')
         dlc[(app & ~0xFF) + 0x1000 + index] = pkg(p, '/romfs')   # named in the game's range, as scan() names them
     if True:   # NSP Box writes each DLC, and each version of the game, as an NSP of its own, and a .nup can be split the same way: the NSPs and .nup files beside the game's that are of it (found by their content, whatever they are called)
-        for f in sorted(g for ext in ('*.nsp', '*.nup') for g in Path(n.path).parent.glob(ext)):
+        for f in beside(n.path):
             if str(f) == n.path: continue
             try: m = nup.open_nup(f)
             except (nup.Error, OSError): continue

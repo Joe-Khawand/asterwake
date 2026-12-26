@@ -40,7 +40,7 @@ final class Ncz {
     }
 
     /** Writes the NCA to output, whose length says how much of it an earlier run left there: blocks go on after it, one long stream is unpacked again from its start */
-    static long restore(View src, RandomAccessFile output, MessageDigest hash, long space, BooleanSupplier stopped, LongConsumer progress) throws IOException {
+    static long restore(View src, RandomAccessFile output, MessageDigest hash, long space, BooleanSupplier stopped, Nsp.Progress report, LongConsumer progress) throws IOException {
         byte[] header = Nsp.rd(src, HEADER, 16, "NCZ header");
         long count = u64(header, 8);
         need(magic(header, "NCZSECTN") && count > 0 && count <= 65536, "Invalid NCZ section header");
@@ -71,6 +71,7 @@ final class Ncz {
             output.seek(0);
             if (have == 0) {
                 output.write(prefix);
+                report.unpacked(prefix.length);
                 hash.update(prefix);
                 have = HEADER;
             } else {
@@ -80,6 +81,7 @@ final class Ncz {
                     int n = (int) Math.min(kept.length, have - at);
                     output.readFully(kept, 0, n);
                     hash.update(kept, 0, n);
+                    report.checked(n);
                     at += n;
                 }
                 progress.accept(have);
@@ -108,6 +110,7 @@ final class Ncz {
                     }
                     hash.update(b, 0, n);
                     output.write(b, 0, n);
+                    report.unpacked(n);
                     progress.accept(n);
                 }
             };

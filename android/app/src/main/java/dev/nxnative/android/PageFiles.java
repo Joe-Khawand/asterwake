@@ -53,7 +53,9 @@ final class PageFiles {
     static final String SHIM = "(function(){delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;var said={};"   // the one way to the internet that WebPage does not see
             + "function any(name){return new Proxy(function(){},{get:function(t,k){return typeof k==='symbol'||k==='then'?undefined:any(name+'.'+k)},set:function(){return true},"
             + "apply:function(){if(!said[name]){said[name]=1;console.error('not answered: '+name)}}})}"
-            + "var own={sendMessage:function(){return false},addEventListener:function(){},removeEventListener:function(){}};"
+            // A page that ends itself (nxnative web_apple.m, MIT: close() is exit reason 4, nx.endApplet() is 0). WebPage takes the prompt, once per page
+            + "var ended=false;function end(why){if(!ended){ended=true;window.prompt('nx.end',why)}}window.close=function(){end('4')};"
+            + "var own={endApplet:function(){end('0')},sendMessage:function(){return false},addEventListener:function(){},removeEventListener:function(){}};"
             + "window.nx=new Proxy(own,{get:function(t,k){return k in t||typeof k==='symbol'?t[k]:any('nx.'+k)}});"
             + "function wide(){var m=document.querySelectorAll('meta[name=viewport]');for(var i=0;i<m.length;i++)m[i].content='width=" + WIDTH + "';"
             + "if(!m.length&&document.head){var n=document.createElement('meta');n.name='viewport';n.content='width=" + WIDTH + "';document.head.appendChild(n)}}"

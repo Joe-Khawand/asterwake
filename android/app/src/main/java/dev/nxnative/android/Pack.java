@@ -420,7 +420,7 @@ final class Pack {
         try (RandomAccessFile r = new RandomAccessFile(npdm, "r")) {
             byte[] h = new byte[0x80];
             r.readFully(h);
-            if (h[0] != 'M' || h[1] != 'E' || h[2] != 'T' || h[3] != 'A') throw new IOException(npdm + ": not an NPDM");
+            if (h[0] != 'M' || h[1] != 'E' || h[2] != 'T' || h[3] != 'A') throw new Nsp.Refused(Nsp.CUT_OFF, npdm + ": not an NPDM");
             long off = le32(h, 0x70);
             byte[] aci = new byte[0x18];
             r.seek(off);
@@ -431,7 +431,7 @@ final class Pack {
 
     /** The same, of a main.npdm's bytes (a .nup's: Nup.programId); name says which in an error */
     static String programId(byte[] npdm, String name) throws IOException {
-        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') throw new IOException(name + ": not an NPDM");
+        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') throw new Nsp.Refused(Nsp.CUT_OFF, name + ": not an NPDM");
         long off = le32(npdm, 0x70);
         if (off + 0x18 > npdm.length) throw new IOException(name + ": no ACI0 section");
         return aciProgramId(java.util.Arrays.copyOfRange(npdm, (int) off, (int) off + 0x18), name);
@@ -561,7 +561,7 @@ final class Pack {
         return null;
     }
 
-    /** The RomFS folder the host mounts: the one pack.tsv names, else the game folder's romfs/, else the newest updates/<version>/romfs */
+    /** The RomFS folder the host mounts: the one pack.tsv names, else the same program's of the pack's version, else the game folder's romfs/, else the newest updates/<version>/romfs */
     File romfs(File game) {
         DumpLayout.Split pair = DumpLayout.Split.from(game);
         if (pair != null) {
@@ -570,6 +570,9 @@ final class Pack {
                     && romfsRel.equals(pair.first.getName() + "/romfs") && index.isFile() ? index : null;
         }
         File f = new File(game, romfsRel);
+        if (f.isDirectory()) return f;
+        File own = program > 0 ? DumpLayout.programDir(game, program) : null;   // moved into another layout: a newer update's data can hold modules this pack has no code for
+        f = program == 0 ? new File(DumpLayout.path(game, BuildCheck.parse(version), "romfs")) : own == null ? f : new File(own, "romfs");
         if (f.isDirectory()) return f;
         f = new File(game, "romfs");
         if (f.isDirectory()) return f;
@@ -622,6 +625,8 @@ final class Pack {
      */
     String gameVersion(File game) {
         if (program > 0) return programSelector();   // a program pack: its program/<n> folder (BuildCheck.module reads it), not one of program 0's versions
+        // A pack made from its game's own files stays with its version while the dump has it: a newer one with the same build IDs can load other modules from its RomFS
+        if (!sourceBuilds.isEmpty() && DumpLayout.ids(game, BuildCheck.parse(version), BuildCheck.builds(this)) != null) return version;
         long v = DumpLayout.versionWith(game, BuildCheck.builds(this));
         return v >= 0 ? String.valueOf(v) : version;
     }

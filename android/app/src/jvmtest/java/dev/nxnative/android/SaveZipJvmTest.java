@@ -57,6 +57,7 @@ public final class SaveZipJvmTest {
         File t = new File(args[0]);
         where(t);
         roundTrip(t);
+        emptyImport(new File(t, "empty-import"));
         unpacking(t);
         gone();
         System.out.println("ok " + n);
@@ -114,6 +115,29 @@ public final class SaveZipJvmTest {
         } catch (IOException e) {
             check(e.getMessage().contains("does not match its manifest") && read(new File(other, "user/slot0.bin")).equals("slot zero"), "a damaged backup is refused, the save unchanged: " + e.getMessage());
         }
+    }
+
+    static void emptyImport(File t) throws IOException {
+        File stage = new File(t, "picked"), empty = new File(stage, "save"), live = new File(t, "live"), backups = new File(t, "backups");
+        check(new File(empty, "one/two").mkdirs(), "picked folders");
+        write(new File(live, "slot"), "mine");
+        SaveStore.Manifest before = SaveStore.scan(live);
+        List<String> accepted = new ArrayList<>();
+        if (refused(zip(new String[][] {{"one/"}, {"one/two/"}}), new File(t, "zip")) == null) accepted.add("folders-only zip");
+        try { SaveZip.importRoot(stage); accepted.add("picked folder"); } catch (IOException e) { check(e.getMessage().contains("no save files"), "empty folder explained"); }
+        try { SaveStore.restore(empty, live, backups, "now"); accepted.add("restore"); } catch (IOException e) { check(e.getMessage().contains("no save files"), "restore explained"); }
+        if (before.diff(SaveStore.scan(live)) != null) accepted.add("live save replaced");
+        check(accepted.isEmpty(), "empty input reached " + accepted);
+        check(!backups.exists() && !SaveStore.pending(live), "no backup or journal needed");
+        File blank = new File(t, "blank");
+        check(blank.mkdir(), "empty backup source");
+        File b = SaveStore.backup(blank, new File(t, "exports"), "empty").dir;
+        try { SaveZip.importRoot(b.getParentFile()); check(false, "the manifest alone is not a save"); } catch (IOException e) { n++; }
+        write(new File(SaveStore.device(empty), "flag"), "");
+        File from = SaveZip.importRoot(stage);
+        check(SaveStore.source(from).manifest.files == 1, "a zero-byte file in the device part counts");
+        write(new File(empty, "one/two/flag"), "");
+        check(SaveStore.source(SaveZip.importRoot(stage)).manifest.files == 2, "a nested zero-byte file counts");
     }
 
     static void unpacking(File t) throws IOException {

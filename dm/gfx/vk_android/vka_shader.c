@@ -515,13 +515,14 @@ static VkResult VKAPI_CALL csm_fair_(VkDevice d, const VkShaderModuleCreateInfo 
     VkResult r = csm_wcb(d, &c2, a, m);
     free(o); return r;
 }
-// ---------- Half floats rounded as the consoles round them (DM_VK_HALF_EVEN, vka_spv_half_even) ----------
-// Off by default: Turnip cuts a half off for free as part of the instruction before it, but needs one more instruction to round it (ir3_cf.c is_safe_conv). Its cost in a game is not measured
+// ---------- Half floats rounded as the consoles round them (DM_VK_HALF_EVEN, vka_spv_round_even) ----------
+// Bit 0 halves, bit 1 whole numbers made floats: above 2^24 Turnip cuts the last bit off, and its conversion rounds for no further instruction.
+// Off by default: it cuts a half off for free as part of the instruction before it, but needs one more instruction to round it (ir3_cf.c is_safe_conv). Its cost in a game is not measured
 static VkResult VKAPI_CALL csm_fair(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
-    size_t on = 0; uint32_t *o = VKA_ENV("DM_VK_HALF_EVEN", 0) && V.half_even && ci && ci->pCode ? vka_spv_half_even(ci->pCode, ci->codeSize / 4, &on) : NULL;
+    size_t on = 0; int which = VKA_ENV("DM_VK_HALF_EVEN", 0) & V.round_even; uint32_t *o = which && ci && ci->pCode ? vka_spv_round_even(ci->pCode, ci->codeSize / 4, which, &on) : NULL;
     if (!o) return csm_fair_(d, ci, a, m);
     static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
-    if (!(n & (n - 1))) VLOGQ(shader, "half floats: %llu modules ask for rounding to the nearest (DM_VK_HALF_EVEN=0 off)", (unsigned long long)n);
+    if (!(n & (n - 1))) VLOGQ(shader, "rounding: %llu modules ask for rounding to the nearest (DM_VK_HALF_EVEN=0 off)", (unsigned long long)n);
     VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
     VkResult r = csm_fair_(d, &c2, a, m);
     free(o); return r;

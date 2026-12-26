@@ -717,7 +717,8 @@ final class Job {
     boolean gpuCompleteFor(Context context) {
         if (!gpuComplete() || !gpuPassOf(installed(context))) return false;
         ComputeProgress progress = ComputeProgress.forBuild(context, titleId(), buildKey());
-        return progress != null && progress.done == progress.total;
+        // A pass with skips has ended. Report the skips in its details without queuing the same pass again.
+        return progress != null && progress.finished();
     }
 
     /** Whether the pass ended under this install of the app. An app update can change what the stored shader parts must contain, which only the native pass can tell: one pass runs
@@ -732,7 +733,7 @@ final class Job {
     /** Stopped until the player acts on it (Resume, Retry) or, after the time limit, the phone charges: other games' updates do not wait for it */
     synchronized boolean stopped() {
         return "failed".equals(state()) || "paused".equals(state())
-                && (gpuUserPaused() || "user".equals(reason()) || "timeout".equals(reason()) || "refused".equals(reason()));
+                && (gpuUserPaused() || "user".equals(reason()) || "storage".equals(reason()) || "timeout".equals(reason()) || "refused".equals(reason()));
     }
     boolean homeGpuPass(Context c) {
         if (gpuUserPaused()) return false;
@@ -974,6 +975,7 @@ final class Job {
     static String reasonText(String r) {
         switch (r) {
             case "user": return Tx.s(R.string.job_by_you);
+            case "storage": return Tx.s(R.string.settings_storage);
             case "game": return Tx.s(R.string.prepare_gpu_wait_game);
             case "play": return Tx.s(R.string.prepare_wait_play);
             case "battery": return Tx.s(R.string.job_battery);

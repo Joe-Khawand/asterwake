@@ -35,6 +35,14 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('Prefs.rumbleOwn(a, id, ', self.gs)
         self.assertIn('Prefs.gameOption(a, id, opt.env, checked)', self.gs, "the profile's options")
 
+    def test_reset_clears_every_choice(self):   # a new per-game setting is in GAME_SETTINGS, or here because it is no choice in the game's settings
+        prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
+        cleared = set(re.findall(r'"(\w+)"', prefs.split('GAME_SETTINGS = {')[1].split('};')[0]))
+        kept = {'env', 'lp_mode', 'opt_', 'ndsr_seen', 'layer_build', 'layer_explained', 'big_pages', 'save_migrated', 'shader_update_dismissed',   # reset by a line of its own, or a note of the app's
+                'companion_screen', 'scene_hold', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_', 'mode'}
+        self.assertEqual(sorted(set(re.findall(r'gameKey\("(\w+)"', prefs)) - cleared - kept), [])
+        self.assertIn('TouchControls.mode(c, titleId, null);', prefs.split('static void resetGame')[1].split('\n    }')[0])
+
     def test_gpu_diagnostics(self):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('getBoolean(gameKey("gpu_diagnostics", titleId), false)', prefs)

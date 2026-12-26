@@ -393,13 +393,13 @@ final class TouchControls extends View {
     void startEditLayout() {
         if (editing || prof == null) return;
         if (onEditStart != null) onEditStart.run();
-        editing = true; shown = true; gamepad = false;
+        editing = true;   // the editor draws its own controls and leaves the play settings alone
         Native.note("on-screen controls: the layout editor is open (screen " + prof + ")");
         relayout();   // every control, the hidden ones too, so a tap can show them
         apply();
     }
 
-    private void endEditLayout() {
+    void endEditLayout() {
         editing = false; dragG = -1; dragId = -1; pinchId = -1;
         saveLayout(); relayout();
         if (onEditEnd != null) onEditEnd.run();
@@ -604,7 +604,7 @@ final class TouchControls extends View {
     private int alpha(float a) { return Math.max(0, Math.min(255, Math.round(255 * a * opacity * dim))); }
 
     @Override protected void onDraw(Canvas c) {
-        if (!available || clean || !visible() && !editing) return;
+        if (!editing && (clean || !visible())) return;
         float dp = getResources().getDisplayMetrics().density;
         line.setStrokeWidth(Math.max(1.5f, 1.6f * dp));
         if (editing) { drawControls(c); drawEditor(c, dp); return; }
@@ -670,8 +670,10 @@ final class TouchControls extends View {
             if (g == dragG) { fill.setColor(Look.part(bright, 0.24f)); c.drawRoundRect(rect, 8 * u, 8 * u, fill); }
             c.drawRoundRect(rect, 8 * u, 8 * u, line);
         }
-        float bw = 74 * u, bh = 34 * u, gap = 8 * u, x = (w - (TOOL.length * bw + (TOOL.length - 1) * gap)) / 2, y = 14 * u;
-        text.setTextSize(15 * u);
+        float gap = Math.min(8 * u, w * .02f), bw = Math.min(74 * u, (w - (TOOL.length + 1) * gap) / TOOL.length);
+        float x = (w - (TOOL.length * bw + (TOOL.length - 1) * gap)) / 2, y = Math.min(14 * u, h / 8f), bh = Math.min(34 * u, h - y);
+        float font = Math.min(15 * u, bh * .8f);
+        String[] labels = Tx.arr(dev.nxnative.android.R.array.arr_touch_tool);
         for (int k = 0; k < TOOL.length; k++, x += bw + gap) {
             if (tool[k] == null) tool[k] = new RectF();
             tool[k].set(x, y, x + bw, y + bh);
@@ -681,7 +683,10 @@ final class TouchControls extends View {
             line.setColor(Color.argb(220, 255, 255, 255));
             c.drawRoundRect(tool[k], 8 * u, 8 * u, line);
             text.setColor(k == 4 || cur ? Color.BLACK : Color.WHITE);
-            c.drawText(Tx.arr(dev.nxnative.android.R.array.arr_touch_tool)[k], tool[k].centerX(), tool[k].centerY() - (text.descent() + text.ascent()) / 2, text);
+            text.setTextSize(font);
+            float width = text.measureText(labels[k]);
+            if (width > .9f * bw) text.setTextSize(font * .9f * bw / width);
+            c.drawText(labels[k], tool[k].centerX(), tool[k].centerY() - (text.descent() + text.ascent()) / 2, text);
         }
         text.setTextSize(13 * u);
         text.setColor(Color.argb(230, 255, 255, 255));
@@ -737,7 +742,12 @@ final class TouchControls extends View {
         mg.setOrientation(RadioGroup.HORIZONTAL);
         for (int i = 0; i < MODE_NAMES.length; i++) { RadioButton b = new RadioButton(ctx); b.setId(4000 + i); b.setText(Tx.arr(dev.nxnative.android.R.array.arr_touch_mode)[i]); mg.addView(b); }
         mg.check(4000 + mode);
-        mg.setOnCheckedChangeListener((g, id) -> { mode(ctx, id - 4000); setMode(id - 4000); });
+        mg.setOnCheckedChangeListener((g, id) -> {
+            int m = id - 4000;
+            if (ctx instanceof GameActivity a && ownMode(ctx, a.titleId())) mode(ctx, a.titleId(), m);   // the game has a choice of its own: that one changes, not every game's
+            else mode(ctx, m);
+            setMode(m);
+        });
         box.addView(mg);
         TextView ol = new TextView(ctx), sl = new TextView(ctx);
         SeekBar os = new SeekBar(ctx), ss = new SeekBar(ctx);

@@ -111,7 +111,7 @@ typedef struct {
     float volume, gain[CHANNELS][LANES], last[CHANNELS][LANES];
     uint8_t begun;                    // a new voice starts at its volumes
 } voice_state;
-typedef struct { void *ptr; uint64_t cap, size; } pcm_block;
+typedef struct { void *next, *ptr; uint64_t cap, size; void *tag; } pcm_block;   // hle_audio.c's gbuf (nn::audio::AudioOutBuffer): the output reads the blocks as these
 struct aud_renderer {
     renderer_param p;
     update_header input, output;
@@ -678,7 +678,7 @@ static void *render_thread(void *arg) {
     unsigned count = BLOCKS;
     void *output = dm_pcmout_open(2);
     for (unsigned i = 0; i < BLOCKS; i++) {
-        blocks[i] = (pcm_block){samples[i], sizeof samples[i], sizeof samples[i]};
+        blocks[i] = (pcm_block){.ptr = samples[i], .cap = sizeof samples[i], .size = sizeof samples[i]};
         available[i] = &blocks[i];
     }
     dm_pcmout_start(output);

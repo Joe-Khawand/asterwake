@@ -186,6 +186,37 @@ static void t_npads(void) {
     CHECK(info[0] == 2 && info[1] == NPAD_HANDHELD, "handheld: the applet selects the handheld controller");
 }
 
+static void t_player_one_ids(void) {
+    uint32_t no1 = 0, hand = NPAD_HANDHELD;
+    int32_t info[2]; int8_t arg[CTRL_ARG_SIZE] = {1, 1}; NpadState s;
+    g_mode = 0; dm_pad_players(1); h_hid_SetStyles(STYLE_FULLKEY | STYLE_HANDHELD);
+    g_signals = 0; ids(&no1, 1);
+    CHECK(g_signals == 2, "restricting player 1 to No1 signals both No1 and Handheld");
+    CHECK(h_hid_ShowCtrl(info, arg) == RES_OK && info[0] == 1 && info[1] == 0, "one-player applet selects the only allowed id");
+    CHECK(h_hid_GetStyle(&no1) == STYLE_FULLKEY && !h_hid_GetStyle(&hand), "only No1 has a style");
+    dm_pad_set(DM_BTN_A, 100, 0, 0, 0); dm_input_set(DM_BTN_X, 0, 0, 0, 0);
+    h_hid_StateHandheld(&s, &hand); CHECK(!s.attributes && !s.buttons, "the excluded id gets no input");
+    h_hid_StateFullKey(&s, &no1);
+    CHECK((s.attributes & ATTR_CONNECTED) && s.buttons == (DM_BTN_A | DM_BTN_X) && s.lx == 100, "pad and on-screen input reach No1");
+    dm_pad_set(0, 0, 0, 0, 0); dm_input_set(0, 0, 0, 0, 0);
+    g_signals = 0; ids(&no1, 1); CHECK(!g_signals, "no events for the same ids");
+    ids(&hand, 1);
+    CHECK(g_signals == 2 && h_hid_GetStyle(&hand) == STYLE_HANDHELD && !h_hid_GetStyle(&no1), "player 1 moves back to Handheld");
+    h_hid_SetStyles(STYLE_HANDHELD | STYLE_JOYDUAL); dm_pad_pairs(1);
+    CHECK(h_hid_GetStyle(&hand) == STYLE_HANDHELD && !h_hid_GetStyle(&no1), "a pair cannot take an excluded No1");
+    dm_pad_pairs(0);
+    h_hid_SetStyles(STYLE_FULLKEY);
+    CHECK(!h_hid_GetStyle(&no1) && !h_hid_GetStyle(&hand), "no matching id and style");
+    CHECK(h_hid_ShowCtrl(info, arg) == RES_CTRL_CANCELED && !info[0] && h_hid_ShowCtrl0(arg) == RES_CTRL_CANCELED, "no usable player 1 cancels either applet");
+    ids(&no1, 1); h_hid_SetStyles(STYLE_HANDHELD);
+    CHECK(!h_hid_GetStyle(&no1) && !h_hid_GetStyle(&hand) && h_hid_ShowCtrl(info, arg) == RES_CTRL_CANCELED, "Handheld alone cannot play on No1");
+    g_mode = 1; ids((uint32_t[]){0, 1, 2, 3, NPAD_HANDHELD}, 5); h_hid_SetStyles(STYLE_HANDHELD);
+    CHECK(h_hid_ShowCtrl(info, arg) == RES_CTRL_CANCELED && !info[0], "Handheld alone cannot join while docked");
+    motion_now += UNDOCK_NS;
+    CHECK(h_hid_ShowCtrl(info, arg) == RES_OK && info[1] == NPAD_HANDHELD && !g_mode, "the applet sees the automatic undock too");
+    h_hid_SetStyles(7);
+}
+
 // Controllers on players the game does not read move to free ones it reads (pad_slot_fill, dm_pad_usable and its callback; the Android front end's fill), in the order they press
 // a button, as a Switch's controller applet takes them. Orbitals (two players, {No1, No2}): an Xbox controller paired during play was device 12 on player 2, came back as device
 // 13 on player 3 before device 12 went, and the controller applet then counted one player for ever (2202-3101 at every co-op start)
@@ -1008,6 +1039,7 @@ int main(void) {
       CHECK(mouse == 0 && !state[8] && !state[0x27] && h_hid_MouseStatesBy(state, 1, &mouse) == 0, "a mouse by handle reads as not connected"); }
     t_slots();
     t_npads();
+    t_player_one_ids();
     t_script();
     t_vibration(); t_six_settings(); t_absent_styles();
     t_rumble_log();

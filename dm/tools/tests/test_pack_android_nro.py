@@ -15,7 +15,10 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / 'dm/tools'))
+from dm.tools.tests.test_pack_android import module_files  # noqa: E402
+
 spec = importlib.util.spec_from_file_location('pack_android', REPO / 'scripts/pack_android.py')
 assert spec and spec.loader
 pack_android = importlib.util.module_from_spec(spec); spec.loader.exec_module(pack_android)
@@ -176,10 +179,52 @@ class Manifest(unittest.TestCase):
             self.assertEqual((out / 'nro.tsv').read_text(), (coll / 'nro.tsv').read_text())
             self.assertEqual(pack_android.pack_nros(out), ['nro0'], 'a refused row has no files')
             self.assertEqual(pack_android.unfinished_nros(out), ['nro0 (nro0.patched.bin and nro0.android.key missing)'])
-            (out / 'nro0.patched.bin').write_bytes(b'x'); (out / 'nro0.android.key').write_text('k\n')
+            files = module_files('nro0', 'test')
+            (out / 'nro0.patched.bin').write_text(files['nro0.patched.bin']); (out / 'nro0.android.key').write_text('k\n')
+            self.assertIn('nro0.fixups.tsv', str(pack_android.unfinished_nros(out)))
+            (out / 'nro0.fixups.tsv').write_text(files['nro0.fixups.tsv'])
             self.assertEqual(pack_android.unfinished_nros(out), [])
+            for off, value in ((0x30, 0), (0x34, 0x4000)):
+                with (out / 'nro0.patched.bin').open('r+b') as f:
+                    f.seek(0x30); f.write(struct.pack('<II', 0x200, 0))
+                    f.seek(off); f.write(struct.pack('<I', value))
+                self.assertIn('nro0.patched.bin', str(pack_android.unfinished_nros(out)))
             pack_android.place_nros(None, out)
             self.assertFalse((out / 'nro.tsv').exists(), 'a game without NROs leaves no manifest behind')
+
+    def test_refused_only_pack(self):
+        # Pack an already rewritten main and one registered module exporting the online SDK entry point.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve(); out = root / 'pack'; out.mkdir()
+            exe, rom = root / 'base/exefs', root / 'base/romfs'
+            exe.mkdir(parents=True); rom.mkdir()
+            meta = bytearray(0x100); meta[:4] = b'META'; meta[12] = 1
+            struct.pack_into('<II', meta, 0x70, 0x80, 0x20); meta[0x80:0x84] = b'ACI0'
+            struct.pack_into('<Q', meta, 0x90, 0x0100000000000000)
+            (exe / 'main.npdm').write_bytes(meta); (exe / 'main').write_bytes(b'NSO0' + bytes(0x100))
+            (root / 'game.tsv').write_text('modules\tmain\n')
+            key = pack_android.rewrite_key(exe / 'main', pack_android.game.Game(root))
+            (out / 'main.android.key').write_text(key); (out / 'main.patched.bin').write_bytes(b'kept')
+            body = bytearray(nro()); body[0x80:] = bytes(0x80)
+            struct.pack_into('<I', body, 4, 0x60); struct.pack_into('<4sI', body, 0x60, b'MOD0', 0x10)
+            struct.pack_into('<6Q', body, 0x70, 6, 0xa0, 5, 0xd0, 0, 0)
+            struct.pack_into('<IBBH', body, 0xb8, 1, 16, 0, 1); body[0xd1:0xe4] = b'EOS_Platform_Create'
+            sha = hashlib.sha256(body).digest()
+            (rom / 'sdk.nro').write_bytes(body); (rom / 'game.nrr').write_bytes(nrr([sha]))
+            argv = ['pack_android.py', str(root), '--out', str(out), '--code-only', '--in-process']
+            # Only the tool version check needs these imports when all code is current.
+            deps = {'capstone': mock.Mock(cs_version=lambda: (5,)), 'lz4': mock.Mock(), 'lz4.block': mock.Mock()}
+            with mock.patch.dict(sys.modules, deps), mock.patch.object(sys, 'argv', argv), mock.patch.object(pack_android.game, 'prepared_dir', return_value=root), \
+                    mock.patch.object(pack_android, 'module_problem', return_value=None):   # b'kept' stands for a whole module
+                pack_android.main()
+                coll = pack_android.collected_nros(pack_android.work_dir(out, 0x0100000000000000))
+                self.assertIn('refused\t' + sha.hex(), (coll / 'nro.tsv').read_text())
+                self.assertTrue((out / 'nro.tsv').is_file())
+                self.assertEqual((out / 'nro.tsv').read_bytes(), (coll / 'nro.tsv').read_bytes())
+                self.assertEqual(pack_android.pack_nros(out), [])
+                self.assertEqual((out / 'main.patched.bin').read_bytes(), b'kept')
+                (rom / 'game.nrr').unlink(); pack_android.main()
+                self.assertFalse((out / 'nro.tsv').exists())
 
     def test_nro_text_size(self):
         with tempfile.TemporaryDirectory() as d:
