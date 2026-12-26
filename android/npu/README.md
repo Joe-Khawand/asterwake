@@ -2,7 +2,7 @@
 
 GPU play works without the companion. A game needs it only for NPU Lite or ML frame generation. DSP motion and the device access kit have separate jobs. Keep both generation and NPU off by default.
 
-## Private builds
+## Building the pair
 
 Use the same Android SDK, Java 17, signing environment and staged Lite files as the launcher. From the repository root, run `python3 android/npu/build.py "$STAGE" "$OUT/support.apk"` with a new output path. The stage contains `assets` and `jni/arm64-v8a`. The build uses Android 36, Build Tools 36.0.0 and NDK 28.2.13676358.
 
@@ -19,4 +19,4 @@ The game exchanges a socket with the service for each graph. Model loading takes
 3. Verify the service process, shared buffers and increasing consumed results in a supported scene. An installed APK or a selected option alone does not demonstrate acceleration.
 4. Restore the previous game settings and compare the save and controller files. Test ML generation separately with eligible pre-HUD color, motion and depth.
 
-Keep this pair private pending review of all inputs and the worker's licensing. See [the Android notices](../NOTICE.md). An external download still needs distribution rights.
+For releases, the companion is the separate, optional [Asterwake NPU](https://github.com/Link-248/asterwake/releases/tag/npu-3) download and is not part of the app's release file. See [the Android notices](../NOTICE.md).
