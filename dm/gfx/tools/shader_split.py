@@ -4383,7 +4383,7 @@ def pixel_input_cover(shaders):
         k = min(ins, key=lambda k: (-len(ins[k] & left), k)); cover.append(k); left -= ins[k]
     return cover
 
-SINGLE_STAGE = ('#FOUND@', '#NNDX', '#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#FOUND@', '#NNDX', '#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#TTFX@')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
@@ -4988,6 +4988,16 @@ def scan_open(args, ext, stream):
                 if len(shaders) != 1 or shaders[0][1] != VFS3_STAGES[os.path.splitext(name)[1].lower()]: red(f'{label}: VFS3 shader stage mismatch')
                 found.extend(shaders)
         return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:4] in (b'ZCTT', b'NCTT'):   # a Telltale .ttarch2 (ttarch.py): the shader records of its effect packs
+        import ttarch
+        d = map_file(path)
+        packs = ttarch.packs(d)
+        for at, offs in packs:
+            for c, ctl, code in ttarch.records(ttarch.chunks(d, at, offs)):
+                label = f'/{rel}#TTFX@{at:#x}+{c:#x}'; st = glslc_stage(ctl, code)
+                if st and not check(label, st, ctl, code): found.append((label, st, ctl, code))
+        if packs and not found: red(f'/{rel}: its Telltale effect pack holds no shader record this reader knows')
+        if packs or head[:4] == ttarch.BLOCK: return rel, uniq_keys(found), var_pairs(found), trees   # (an archive of stored entries without a pack goes on below)
     if head[:4] == DRP:   # a DRPF archive (New Pokémon Snap, drp.py): each entry decrypted and decoded (its Oodle payload by the game's own decoder, oodle), then scanned as a file of its own
         from romfs import mmap
         import drp
