@@ -718,6 +718,9 @@ static void cv_fp_take(void *c_, const mav1_picture *p, int64_t ts) {
     c->pic[c->n] = im; c->pts[c->n++] = ts;
 }
 static int cv_room(cv_dec *d) { return d->codec == CV_AV1 && mav1_async(d->av1) ? CV_HOLDMAX : CV_HOLD; }   // pictures a decoder may hold (CV_HOLDMAX: frame-parallel dav1d)
+// The most pictures one packet can bring: frame-parallel dav1d gives none or several, up to its frames in flight (DM_DAV1D_FRAME_DELAY, at most 8) with the packet's own and one to spare.
+// Taking a packet with room for one lost the others: Ocarina of Time's title film on the Pixel, whose player takes nothing while the game loads
+static int cv_burst(cv_dec *d) { return cv_room(d) == CV_HOLDMAX ? 10 : 1; }
 static int cv_decode(cv_dec *d, const void *data, uint64_t size, int64_t ts, bool eos, vpx_image_t **pic, int64_t *pts, int cap) {
     int n = 0;
     if (d->codec == CV_AV1 && size && !mav1_async(d->av1) && mav1_key_switch(d->av1, data, (size_t)size)) cap = CV_HOLDMAX - d->nheld;   // (cv_room is larger from here on; only this thread adds pictures)
@@ -791,7 +794,7 @@ static void *cv_worker(void *a) {
     pthread_mutex_lock(&d->mu);
     for (;;) {
         // A packet is taken once its pictures have room (the packets wait queued meanwhile, CV_QMAX; drain_from wakes this thread when pictures go to buffers)
-        while (!d->quit && (!d->q || cv_room(d) - d->nheld <= 0)) pthread_cond_wait(&d->qcv, &d->mu);
+        while (!d->quit && (!d->q || cv_room(d) - d->nheld < cv_burst(d))) pthread_cond_wait(&d->qcv, &d->mu);
         if (d->quit) break;
         cv_pkt *p = d->q; d->q = p->next; if (!d->q) d->qtail = &d->q;
         // The room the pictures have, taken under the lock as the synchronous path does: only this thread adds pictures and releases only take them, so it holds until
