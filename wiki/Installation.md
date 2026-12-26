@@ -5,7 +5,7 @@ New here? The [Quick start](Quick-Start) has the five steps on one page, and the
 ## What you need
 
 - **Android 13 or newer**, 64-bit ARM and Vulkan 1.3. Custom drivers require a supported Adreno GPU. See [GPU drivers](GPU-Drivers) and [Tested devices](Tested-Devices).
-- **Memory.** RAM saver helps devices with less memory. Switch 2 games start with it **On** at 12 GB and **Strong** at 8 GB, and you can change it for each game.
+- **Memory.** There is no memory minimum: every game may be prepared and started. RAM saver helps devices with less memory. Switch 2 games start with it **On** at 12 GB and **Strong** at 8 GB, and you can change it for each game. A demanding game can still close if memory runs out.
 - **Your own dump** of the game, made from your own console, as a folder (or a `.nup` file of one). The folder has `base/`, and `updates/<version>/` and `dlc/` if you have them, each with `exefs/` and `romfs/`. **Add game** also takes NSP, XCI, NSZ and XCZ files. A dump folder or `.nup` file needs no keys; an encrypted file needs your own console's `prod.keys`, plus `title.keys` if prompted. No firmware is needed, and this wiki does not explain how to get games.
 - **Free space.** Allow room for the pack and temporary files. Copying a dump or importing an encrypted game also requires space for another copy. Size varies by game.
 - Recommended: a phone cooler (strongly for Mario Kart World), and a Windows PC or a Mac to prepare games faster ([PC or Mac](First-Start-and-Prepare#preparing-on-a-pc-or-a-mac)).

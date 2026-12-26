@@ -11,7 +11,7 @@ Hyrule Warriors: Age of Imprisonment is in bring-up on the phone. On the tested 
 | Version | update 196608 (NUP container with update only, 47 GB) |
 | Result so far | Initial settings, opening VP9 movie, intro cutscene (46.6 fps) and first playable 3D forest field (52.3-55.7 fps) on an AYN Thor (Adreno 740, 16 GB, Android 13) on Turnip 27.0.0-devel |
 | Frame rate | 59.8 fps in menus and the opening VP9 movie, 46.6 fps in the intro realtime cutscene, 52.3-55.7 fps in the first 3D field (GPU busy 16.10-17.57 ms) |
-| Memory | 6.85 GiB PSS / 6.96 GiB RSS in the first field on the tested 16 GB handheld (5.90 GiB MemAvailable). Phones with less than 12 GB get a required memory warning; under 16 GB gets a degraded memory notice |
+| Memory | 6.85 GiB PSS / 6.96 GiB RSS in the first field on the tested 16 GB handheld (5.90 GiB MemAvailable). Under 10 GiB (as Android reports it) the app shows a notice first; **Try anyway** starts the game |
 | Driver | Tested on Turnip (`Mesa 27.0.0-devel`, Vulkan 1.4.363) only ([GPU drivers](GPU-Drivers)); Qualcomm's system driver is not tested yet |
 | Package | A `.nup` holding the update only (47 GB, no NACP or icon; `readiness.tsv` notes 160 compute shaders in the full archive request up to 48,128 bytes of shared memory) |
 

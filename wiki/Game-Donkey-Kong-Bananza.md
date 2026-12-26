@@ -1,6 +1,6 @@
 # Donkey Kong Bananza (`040074A01BF12000`)
 
-Supported. This was the first game the app ran, and it is the app's default game. On the tested phone it holds 30 fps in the first level on both the system driver and Turnip, with stretches near 60. It needs a 16 GB phone to be comfortable.
+Supported. This was the first game the app ran, and it is the app's default game. On the tested phone it holds 30 fps in the first level on both the system driver and Turnip, with stretches near 60.
 
 ![Donkey Kong Bananza](images/donkey-kong-bananza.jpg)
 
@@ -11,7 +11,7 @@ Supported. This was the first game the app ran, and it is the app's default game
 | Status | Supported |
 | Version | update 458752 |
 | Frame rate | 30 fps (the game switches itself between 20, 30 and 60 by load) |
-| Memory | 6.3 to 8.1 GB resident while playing on a 16 GB phone; the readiness check refuses a phone that reports under 10 GiB of RAM and warns under 14 GiB |
+| Memory | 6.3 to 8.1 GB resident while playing on a 16 GB phone; under 10 GiB (as Android reports it) the app shows a notice first; **Try anyway** starts the game |
 | Driver | system (Qualcomm) and Turnip both work |
 
 ## What was measured
