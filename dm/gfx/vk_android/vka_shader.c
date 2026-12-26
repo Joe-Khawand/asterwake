@@ -836,6 +836,13 @@ void vka_shader_rows(const vka_shlib *L, const dmsh_vk_entry *e, uint32_t **w, s
     int n = rows_slots(L, e, only);
     if (n && (o = vka_spv_rows(*w, *nb / 4, only, n, got, ROWS_MAX, &k, &on))) { free(*w); *w = o; *nb = on * 4; }
 }
+static int spv_rays(const uint32_t *w, size_t n) { for (size_t i = 5; i + 1 < n && w[i] == (2u << 16 | 17); i += 2) if (w[i + 1] == 4472) return 1; return 0; }
+// Whether a compute program is refused only because this device traces no rays (lib_words): no failure of a preparation
+static int cs_no_rays(const vka_shlib *L, const dmsh_vk_entry *e) {
+    const dmsh_vk_module *m = V.ray ? NULL : vka_shlib_module(L, e, 0); char err[256]; size_t nb = 0;
+    uint32_t *w = m ? vka_shlib_spirv(L, m, &nb, err, sizeof err) : NULL; int r = w && spv_rays(w, nb / 4);
+    free(w); return r;
+}
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
 // vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too. A pixel shader the
 // profile names in fs_nan_zero has its colour outputs made finite here for the same reason (fs_nan_zero)
@@ -854,6 +861,8 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
             return NULL;
         }
     }
+    // A program that traces rays (OpCapability RayQueryKHR) on a device made without them: left out, as before there were any
+    if (w && !V.ray && spv_rays(w, *nb / 4)) { snprintf(err, errn, "it traces rays, and ray tracing is off (DM_VK_RAY) or not offered by the driver"); free(w); return NULL; }
     if (w && (m->variant & ~DMSH_VK_MOD_MESH) == DMSH_VK_MOD_DUAL) { size_t n = *nb / 4; vka_spv_dual_source(&w, &n); *nb = n * 4; }   // (made from the base module: fs_module)
     if (w && e && e->stage == DMSH_VK_STAGE_FS) { int named = fs_nan_zero_key(e->key); if (named || !g_fnz_off) fs_nan_zero(e->key, !named, &w, nb); }
     if (w && V.memu && e && e->stage == DMSH_VK_STAGE_FS && (e->flags & DMSH_VK_F_MESH_PRIM)) {
@@ -881,8 +890,6 @@ static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_v
             VLOGQ(shader, "shader %016llx: recovered vertex input array locations (%#x -> %#x)", (unsigned long long)key, e->vin_mask, vin->vin_mask);
     }
     if (deferred) { free(w); return VK_NULL_HANDLE; }
-    // A program that traces rays (OpCapability RayQueryKHR) on a device made without them: left out, as before there were any
-    if (!V.ray) for (size_t i = 5; i + 1 < nb / 4 && w[i] == (2u << 16 | 17); i += 2) if (w[i + 1] == 4472) { free(w); *why = "it traces rays, and ray tracing is off (DM_VK_RAY) or not offered by the driver"; return VK_NULL_HANDLE; }
     prep_words(e, key, &w, &nb);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(dev, &ci, NULL, &mod);
@@ -1802,7 +1809,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
                 vka_shader *sh[VKA_NSTAGE] = {0};
                 sh[5] = vka_shader_make(&g_lib, e->key);
                 job->cs = sh[5] && vka_layout_of(sh, 1, &job->layout) ? sh[5] : NULL;
-                job->result = job->cs ? 0 : -1;
+                job->result = job->cs || cs_no_rays(&g_lib, e) ? 0 : -1;
                 if (job->cs && (vka_pso_prep_skip(key) || vka_pso_prep_skip(e->key) || vka_pso_crash_skip(job->cs))) job->cs = NULL;
                 uint64_t buf; if (job->cs && it->form == FORM_INT && !vka_shader_int_uses(job->cs, &job->umask, &buf)) job->cs = NULL;
                 if (it->form == FORM_INT && !job->cs) job->result = 0;   // (a shader that cannot be made failed as itself)
@@ -1813,7 +1820,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
         import_run(jobs, count, two && slots > 1 ? slots / 2 : slots);   // (a long one among them: two slots each)
         for (int j = 0; j < count; j++) {
             if (jobs[j].result > 0) made++;
-            else if (jobs[j].result < 0) failed++;
+            else if (jobs[j].result < 0 && !(jobs[j].cs && cs_no_rays(&g_lib, jobs[j].cs->e))) failed++;
             else skipped++;
         }
         if (ordinal / 25 != (ordinal - count) / 25)
