@@ -208,7 +208,22 @@ static void check(int which) {
         sync[0] = sync[1] = 2; dm_fps_lock_tick();
         assert(sync[0] == 1 && sync[1] == 1 && writes == 4);
     } else if (which == 10) assert(sync[0] == 2 && sync[1] == 2 && writes == 2);
-    else if (which == 14) { double *d = (double *)(object + 8); assert(d[0] == 60 && d[1] == 60 && writes == 2); }
+    else if (which == 14) {
+        double *d = (double *)(object + 8); assert(d[0] == 60 && d[1] == 60 && writes == 2);
+        dm_fps_lock_tick(); assert(writes == 2);
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(d[0] == 30 && d[1] == 30 && writes == 4);
+        d[0] = 29.75; d[1] = 30.25;
+        dm_fps_target_set(45, "test"); dm_fps_lock_tick();
+        dm_fps_target_set(20, "test"); dm_fps_lock_tick(); assert(d[0] == 20 && d[1] == 20);
+        d[1] = 50;   // the game changed the reported rate
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick(); assert(d[0] == 29.75 && d[1] == 50);
+        dm_fps_target_set(60, "test"); dm_fps_lock_tick();
+        double *next = (double *)(object + 0x108); next[0] = next[1] = 60;
+        *(uintptr_t *)(base + 0xda20e38) = (uintptr_t)(object + 0x100);
+        int n = writes;
+        dm_fps_target_set(0, "test"); dm_fps_lock_tick();
+        assert(writes == n && next[0] == 60 && next[1] == 60 && d[0] == 60 && d[1] == 60);
+    }
     else if (which == 15) {
         assert(*(float *)(object + 0x34) == 60 && *(int32_t *)(object + 0x38) == 60 && writes == 2);
         dm_fps_lock_tick(); assert(writes == 2);
