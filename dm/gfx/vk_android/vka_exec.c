@@ -4029,8 +4029,7 @@ static int rc_block_ok(const uint8_t *p) {
     return 0;
 }
 // OP_RENDER_COND on two counter records (mode 0 / 1): 1 = skipped on the CPU. Sets S.rc_cat and, for a block that goes to the GPU, S.rc_gpu / rc_slot / rc_inv
-#ifdef DM_GENERIC_HOST
-// Never use the CPU-inaccessible virtual reservation for a report. Counter records are word aligned.
+// Never use the CPU-inaccessible virtual reservation for a report or event. Both are word aligned.
 static uint64_t rc_address(uint64_t a, uint64_t n) {
     extern int nvn_sparse_alias(uint64_t lo, uint64_t hi);
     extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
@@ -4039,7 +4038,14 @@ static uint64_t rc_address(uint64_t a, uint64_t n) {
     uint64_t p;
     return nvn_sparse_buffer_run(a, n, &p) == n ? p : 0;
 }
+volatile uint32_t *vka_event_word(volatile uint32_t *w) {
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+    extern int nvn_sparse_buffer_candidate(uint64_t);
+    if (!nvn_sparse_buffer_candidate((uintptr_t)w)) return w;   // outside all reservations
 #endif
+    if (!VKA_ENV("DM_VK_EVENT_SPARSE", 1)) return w;
+    return (volatile uint32_t *)(uintptr_t)rc_address((uintptr_t)w, sizeof *w);
+}
 static int rc_cond(const p_render_cond *rc, const uint8_t *next) {
     int on = next && VKA_ENV("DM_VK_RC_GPU", V.driver_id == VK_DRIVER_ID_MESA_TURNIP) != 0, why, which, inv;   // (next: the record after the condition; none for a condition the GPU does not take)
     uint64_t q[2]; rcg_side s[2];
@@ -4251,8 +4257,12 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_CALL: { uint64_t t; memcpy(&t, a, 8);
             if (depth < 16) { g_xret[g_nxret++] = p + h.size; int pk = exec((const uint8_t *)(uintptr_t)t, depth + 1); g_nxret--; if (pk) return 1; } else VRED_ONCE("command lists nested deeper than 16");
             break; }
-        case OP_SIGNAL_EVENT: { uint64_t val; uint32_t m, v; memcpy(&val, a, 8); memcpy(&m, (const uint8_t *)a + 8, 4); memcpy(&v, (const uint8_t *)a + 12, 4); post((pop){1, m, v, 0, val});
-            vka_event_replayed((volatile uint32_t *)(uintptr_t)val, m, v); break; }
+        case OP_SIGNAL_EVENT: {
+            p_wait_event e; memcpy(&e, a, sizeof e);   // SignalEvent and ReportValue carry the same word, mode and value
+            volatile uint32_t *w = vka_event_word(e.val);
+            if (!w) { VRED_ONCE("event signal at %p has no backing, skipped", (const void *)e.val); break; }
+            post((pop){1, e.mode, e.value, 0, (uintptr_t)w});
+            vka_event_replayed(w, e.mode, e.value); break; }
         case OP_WAIT_EVENT: case OP_WAIT_SYNC:
             if (h.op == OP_WAIT_EVENT) vka_staging_wait();
             if (g_pk && !vka_hung() && !vka_wait_pass(h.op, a, p)) {
