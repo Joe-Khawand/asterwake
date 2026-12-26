@@ -172,7 +172,7 @@ final class StorageScan {
             String why = job ? refuseJob(r, it.file) : refuse(r, it.file);
             if (why == null && r.ext != null && CopyPlan.games(r.ext).equals(it.file.getParentFile())) {
                 if (it.kind == Kind.UNFINISHED && !it.file.equals(r.unfinished)) why = "no longer the unfinished copy: " + it.file;
-                if (copyInUse(r, it.file)) why = "in use by a listed game: " + it.file;
+                if (copyInUse(r, it.file)) why = "still used: " + it.file;
             }
             if (why != null) { res.problems.add("not removed (" + why + ")"); continue; }
             try {
