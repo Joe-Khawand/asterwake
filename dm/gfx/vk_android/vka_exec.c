@@ -4117,11 +4117,24 @@ void vka_later_op(uint32_t op, const void *arg, uint32_t size, const p_set_rt *r
 int vka_rc_gpu(void) { return S.rc_gpu != 0; }
 int vka_oq_pause(void) { int was = g_oq_count | g_ps_count << 1; g_oq_count = g_ps_count = 0; return was; }
 void vka_oq_resume(int was) { g_oq_count = was & 1; g_ps_count = was >> 1; }
+// An unseen start (DM_GLSLC_CAPTURE, GpuPrepareService) only has to compile shaders: its pictures are not drawn, so the chip is free for the app's own screen, whose drawing hung beside
+// one (2026-12-25). Buffer copies, reports, fences and events stay: the game may wait for them. Draws left out count as visible
+static int unseen_op(uint32_t op) {
+    static int on = -1; if (on < 0) { const char *e = getenv("DM_GLSLC_CAPTURE"); on = e && *e; if (on) VLOG("unseen start for its shaders: draws, clears, dispatches and texture copies are left out"); }
+    if (!on) return 0;
+    switch (op) {
+    case OP_DRAW: case OP_DRAW_IDX: if (!S.rc_skip && g_oq_count) g_oq_lost++; return 1;
+    case OP_DRAW_TEX: case OP_DISPATCH: case OP_DLSS: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_RESOLVE_DEPTH:
+    case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T: return 1;
+    default: return 0;
+    }
+}
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         if (g_cb && vka_hung()) abandon_recording();
         op_hdr h; memcpy(&h, p, sizeof h);
         const void *a = p + 8;
+        if (unseen_op(h.op)) { p += h.size; continue; }
         if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) {
             if (h.size >= 8 && mdi_rest(h.op, a, h.size)) { p += h.size; continue; }
         } else if (h.op == OP_UPDATE_UB && V.ub_join && h.size >= 24) {
