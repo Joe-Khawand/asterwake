@@ -828,11 +828,8 @@ public final class MainActivity extends Activity {
 
     private void buildSettings(LinearLayout target) {
         if (Ui.groups()) {
-            LinearLayout built = new LinearLayout(this);
-            Ui.Setting.hush = getResources().getConfiguration().screenWidthDp >= 600;   // the rows are made before their page
-            buildSettingsInto(built);
             settingsGroup = Math.max(0, Math.min(settingsGroup, GroupsSettings.SECTIONS - 1));
-            GroupsSettings.show(this, target, built, settingsGroup, i -> { settingsGroup = i; build(); }, () -> page(false));
+            GroupsSettings.show(this, target, settingsGroup, i -> { settingsGroup = i; build(); }, () -> page(false));
             return;
         }
         boolean narrow = getResources().getConfiguration().screenWidthDp < 600;
@@ -939,7 +936,7 @@ public final class MainActivity extends Activity {
         return row;
     }
 
-    private void buildSettingsInto(LinearLayout content) {
+    void buildSettingsInto(LinearLayout content) {
         accessCard = null;
         gameBox = null;
         content.addView(Ui.header(this, Ui.back(this, v -> page(false)), Tx.s(R.string.settings_settings), null));
@@ -1166,7 +1163,7 @@ public final class MainActivity extends Activity {
                 .value(Tx.s(R.string.settings_while_home_shows_a_game)).view);
         sys.addView(new Ui.Setting(this, "🔌", Tx.s(R.string.prepare_only_charging), null).toggle(this, Prefs.onlyCharging(this), (b, on) -> Prefs.onlyCharging(this, on)).view);
         sys.addView(new Ui.Setting(this, "🌐", Tx.s(R.string.settings_online_details), null).toggle(this, Prefs.onlineDetails(this), (b, on) -> Prefs.onlineDetails(this, on))
-                .value(Tx.s(R.string.settings_online_details_note)).view);   // NetIcons
+                .notice(Tx.s(R.string.settings_online_details_note)).view);   // NetIcons
         // the game, pack and save folders, kept across updates (Folders.java)
 
         Ui.add(content, Ui.section(this, Tx.s(R.string.common_help)), Ui.SECTION_GAP);

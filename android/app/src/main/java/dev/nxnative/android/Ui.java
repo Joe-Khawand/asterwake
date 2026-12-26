@@ -14,7 +14,9 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -762,13 +764,33 @@ final class Ui {
         private final LinearLayout col;   // the title and the lines under it
         /** The Groups look with a controller: a row is one line, and its helper is shown big beside the buttons while the row has the focus (GroupsPage) */
         static boolean hush;
+        private boolean panel = hush, notice;
 
         /** A row's view: it knows its setting */
         static final class Row extends LinearLayout implements Look.Inked {
             final Setting of;
             Row(Context c, Setting of) { super(c); this.of = of; }
             @Override public void ink() { of.ink(); }
-            @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); ink(); }   // the colours may have changed since it was made
+            @Override protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                ink();
+                if (!groups()) return;
+                // GroupsPage reattaches its rows on resize. A dialog has no panel of its own.
+                ViewParent p = getParent();
+                while (p != null && !(p instanceof GroupsPage)) p = p.getParent();
+                of.panel(p instanceof GroupsPage page && page.s.wide);
+            }
+            @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                if (!groups()) return;
+                info.setContentDescription(of.description());
+                if (of.togglesOnTap) {
+                    info.setClassName(Switch.class.getName());
+                    info.setCheckable(true);
+                    info.setChecked(of.toggle.isChecked());
+                    if (!of.toggle.isEnabled()) { info.setEnabled(false); info.setClickable(false); }
+                }
+            }
             @Override public boolean performClick() {
                 if (hasOnClickListeners() && (!of.togglesOnTap || of.toggle.isEnabled()))
                     feedback(this, android.view.HapticFeedbackConstants.CLOCK_TICK);
@@ -845,9 +867,12 @@ final class Ui {
             view.setClipToPadding(false);
             view.setClipChildren(false);   // the icon box and the switch lean out of their own views
             view.setPadding(dp(c, 16), dp(c, 5), dp(c, 18), dp(c, 5));
-            view.setMinimumHeight(dp(c, hush ? 48 : 62));
+            view.setScreenReaderFocusable(true);
+            col.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            value.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            view.setMinimumHeight(dp(c, panel ? 48 : 62));
             Slab.press(view, .98f);
-            title.setTextSize(sp(hush ? 15.5f : 16));
+            title.setTextSize(sp(panel ? 15.5f : 16));
             title.setTypeface(face(700));
             title.setTextColor(col(c, R.color.bn_text));
             value.setTextColor(col(c, R.color.bn_text_2));
@@ -883,12 +908,32 @@ final class Ui {
                     value.setTypeface(face(end ? 700 : 400));
                     value.setTextSize(sp(end ? 15 : 12));
                     value.setMaxLines(end ? 1 : 8);
-                    value.setMaxWidth(end ? dp(view.getContext(), hush && !Look.wideRows ? 92 : 170) : Integer.MAX_VALUE);   // a long one is cut; what the row opens has it whole
+                    value.setMaxWidth(end ? dp(view.getContext(), panel && !Look.wideRows ? 92 : 170) : Integer.MAX_VALUE);   // a long one is cut; what the row opens has it whole
                     value.setPaddingRelative(0, 0, end ? dp(view.getContext(), 4) : 0, 0);
                 }
             }
-            boolean away = groups() && t.getParent() == col && (hush || t == value && help != null);   // one line under the title: its help
+            boolean away = groups() && t.getParent() == col && (panel && !notice || t == value && help != null);   // one line under the title: its help
             t.setVisibility(empty || away ? View.GONE : View.VISIBLE);
+        }
+
+        private void panel(boolean atSide) {
+            if (panel == atSide) return;
+            panel = atSide;
+            line(note, note.getText());
+            line(value, value.getText());
+        }
+
+        /** Read the current value and warning even when the panel is the only place showing them. */
+        private String description() {
+            StringBuilder words = new StringBuilder(title.getText());
+            if (toggle != null && !togglesOnTap) words.append(" · ").append(now());
+            if (value.length() > 0 && (value.getParent() == view || help == null && note.length() > 0))
+                words.append(" · ").append(value.getText());
+            CharSequence hint = helper();
+            if (hint.length() > 0) words.append(" · ").append(hint);
+            for (TextView t : new TextView[]{status, badge, tag})
+                if (t.getVisibility() == View.VISIBLE && t.length() > 0) words.append(" · ").append(t.getText());
+            return words.toString();
         }
 
         /** What the setting is for, in a line: its note, else the description it has as its value */
@@ -940,13 +985,22 @@ final class Ui {
             view.addView(toggle);
             if (!view.hasOnClickListeners()) {
                 togglesOnTap = true;
-                if (groups()) toggle.setFocusable(false);   // the row is the one stop for a controller
+                if (groups()) {
+                    toggle.setFocusable(false);   // the row is the one stop for a controller or a screen reader
+                    toggle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                }
                 view.setOnClickListener(v -> { if (toggle.isEnabled()) toggle.toggle(); });
-            }
+            } else if (groups()) toggle.setContentDescription(title.getText());   // the row opens options, the switch has its own action
             return this;
         }
 
         Setting value(CharSequence s) { line(value, s); return this; }
+        /** Keep this explanation visible before the first tap, even beside a help panel. */
+        Setting notice(CharSequence s) {
+            notice = true;
+            if (help != null) line(note, help);
+            return value(s);
+        }
         /** What the setting needs before it works, in a short line of its own under the value (null: none), so the value still says what the setting does */
         Setting status(CharSequence s) { status.setText(s); status.setVisibility(s == null || s.length() == 0 ? View.GONE : View.VISIBLE); return this; }
         /** The tag on the tags' line (null: none); warn picks the warning tint (Ui.tag) */

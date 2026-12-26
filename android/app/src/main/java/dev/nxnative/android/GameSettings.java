@@ -538,7 +538,7 @@ final class GameSettings {
         Ui.Setting queryWait = GpuDriver.queryWaitSupported(a, selectedDriver)
                 ? track(recRows, Recommend.SKIP_QUERY_WAITS, new Ui.Setting(a, "⏱", Tx.s(R.string.game_skip_query_waits), null)
                     .toggle(a, Prefs.skipQueryWaits(a, id), (button, on) -> { Prefs.skipQueryWaits(a, id, on); refresh[0].run(); })
-                    .badge(Tx.s(R.string.game_experimental)).value(Tx.s(R.string.game_skip_query_waits_note)))
+                    .badge(Tx.s(R.string.game_experimental)).notice(Tx.s(R.string.game_skip_query_waits_note)))
                 : null;
 
         // ---- Game options: the profile's own switches ----

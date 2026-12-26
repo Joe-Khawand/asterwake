@@ -47,7 +47,7 @@ final class GroupsSettings {
 
     private static GroupsPage.Part part(int name, int about, int[] look) { return new GroupsPage.Part(Tx.s(name), Tx.s(about), look); }
 
-    static void show(MainActivity a, LinearLayout outer, LinearLayout built, int open, IntConsumer pick, Runnable back) {
+    static void show(MainActivity a, LinearLayout outer, int open, IntConsumer pick, Runnable back) {
         List<GroupsPage.Part> parts = List.of(
                 part(R.string.groups_look, R.string.groups_about_look, Look.LOOK),
                 part(R.string.groups_all, R.string.groups_about_all_games, Look.GAMES),
@@ -58,6 +58,9 @@ final class GroupsSettings {
         GroupsPage page = new GroupsPage(a, parts, open, pick, Tx.s(R.string.groups_app_settings), () -> Updater.versionText(a), back);
         outer.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         a.groupsPage = page;
+        // The page has measured the window and knows whether it has a help panel.
+        LinearLayout built = new LinearLayout(a);
+        a.buildSettingsInto(built);
         LinearLayout card = null;
         for (Item i : sorted(built)) {
             if (i.section >= 0 && i.section != open) continue;
