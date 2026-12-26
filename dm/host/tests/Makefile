@@ -994,7 +994,7 @@ $(B)/t_companion: t_companion.c ../companion.c ../companion.h ../companion_servi
 	$(CLANG) -O1 -Wall -Werror -DCOMPANION_UNIT_TEST -I.. $(GINC) -I$(dir $(wildcard ../../third_party/*/aw_companion.h)) -o $@ $<
 # 32-bit games: the ARM to AArch64 translator, run on the CPU. dm/tools/tests/arm32_diff.py compares it with an independent model
 run: $(B)/t_arm32_xlate $(B)/arm32_xlate
-$(B)/arm32_xlate: ../../tools/arm32_xlate.c ../arm32.h | $(B)
+$(B)/arm32_xlate: ../../tools/arm32_xlate.c ../../tools/arm32_dsp.h ../arm32.h | $(B)
 	$(CLANG) -O2 -Wall -Werror -Wno-unused-function -I.. -o $@ $<
 $(B)/t_arm32_xlate: t_arm32_xlate.c ../arm32_entry.S ../arm32.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. -o $@ t_arm32_xlate.c ../arm32_entry.S

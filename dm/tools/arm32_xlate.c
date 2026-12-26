@@ -540,7 +540,7 @@ static int translate_vfp(emit_t *e, uint32_t w) {
             uint32_t bytes = imm8 * 4;
             int count = dp ? (int)(imm8 / 2) : (int)imm8;
             int start = dp ? (((int)D << 4) | vd4) : ((vd4 << 1) | (int)D);
-            if ((dp && (imm8 & 1)) || count == 0 || start + count > 32) return 0;
+            if (count == 0 || start + count > 32) return 0;
             if (P == 1 && U == 0) { // DB (VPUSH / VSTMDB / VLDMDB)
                 emit(e, a64_sub_imm(0, 0, REG_X15, rn, bytes, 0));
                 if (W) emit(e, a64_mov_w(rn, REG_X15));
@@ -1446,6 +1446,8 @@ static int translate_uncond_simd(emit_t *e, uint32_t w) {
     return 0;
 }
 
+#include "arm32_dsp.h"
+
 // ---- Translate one ARM32 instruction ----
 static void translate_insn(emit_t *e, uint32_t w) {
     uint32_t cond = w >> 28;
@@ -1579,7 +1581,7 @@ static void translate_insn(emit_t *e, uint32_t w) {
         int W = (int)((w >> 21) & 1), L = (int)((w >> 20) & 1);
         int rn = (int)((w >> 16) & 0xF), rt = (int)((w >> 12) & 0xF);
         int wb = (!P) || W;
-        if (!(P == 0 && W == 1)) { // exclude LDRT/STRT
+        { // P == 0 && W == 1: LDRT/STRT, the same for a program without privileges
             int rn_reg = read_reg(e, rn, REG_X15, 8);
             if (op1 == 2) {
                 uint32_t imm12 = w & 0xFFFu;
@@ -1639,14 +1641,7 @@ static void translate_insn(emit_t *e, uint32_t w) {
             emit(e, (mop1 == 0x11u) ? a64_sdiv_w(dst, a, b) : a64_udiv_w(dst, a, b));
             ok = 1;
         }
-        // UHADD8 averages four unsigned bytes independently, rounding down.
-        else if (mop1 == 7 && (w & 0xff0) == 0xf90 && rn != 15 && rm != 15 && rd != 15) {
-            emit(e, a64_fmov_sw(16, rn));
-            emit(e, a64_fmov_sw(17, rm));
-            emit(e, 0x2E310610u); // UHADD v16.8b, v16.8b, v17.8b
-            emit(e, a64_fmov_ws(rd, 16));
-            ok = 1;
-        }
+        else if (translate_dsp_media(e, w)) ok = 1;
         // UBFX / SBFX: (mop1 & 0x1A) == 0x1A (bit 0 is widthm1[4]!), (mop2 & 3) == 2
         else if ((mop1 & 0x1Au) == 0x1Au && (mop2 & 3u) == 2) {
             int is_u = (int)((mop1 >> 2) & 1);
@@ -1769,6 +1764,8 @@ static void translate_insn(emit_t *e, uint32_t w) {
                 }
             }
             emit(e, a64_msr_nzcv(REG_X25));
+            emit(e, a64_log_reg(0, 2, 0, REG_X17, rd, REG_X16, 0, 0));
+            emit_q_if_nonzero(e, REG_X17); // the value was cut
             ok = 1;
         }
         // UDF (0xE7F....F): leave ok = 0 so it hits fallback/trap cleanly!
@@ -1889,7 +1886,7 @@ static void translate_insn(emit_t *e, uint32_t w) {
             int rn = (int)((w >> 16) & 0xF), rt = (int)((w >> 12) & 0xF);
             int op2 = (int)((w >> 5) & 3); // 1=H, 2=SB/D, 3=SH/D
             int wb = (!P) || W;
-            if (!(P == 0 && W == 1)) {
+            if (!(P == 0 && W == 1) || op2 == 1 || L) { // with both: LDRHT/STRHT/LDRSBT/LDRSHT
                 int rn_reg = read_reg(e, rn, REG_X15, 8);
                 uint32_t imm8 = ((w >> 4) & 0xF0u) | (w & 0xFu);
                 int rm = (int)(w & 0xF);
@@ -1950,6 +1947,11 @@ static void translate_insn(emit_t *e, uint32_t w) {
                 }
             }
         }
+        // QADD / QSUB / QDADD / QDSUB
+        else if (op1 == 0 && (b24_20 & 0x19u) == 0x10u && b7_4 == 5u) {
+            emit_qadd(e, (int)((w >> 21) & 3u), (int)((w >> 12) & 0xF), (int)(w & 0xF), (int)((w >> 16) & 0xF));
+            ok = 1;
+        }
         // 7f. Misc instructions (op1 == 0, (b24_20 & 0x19) == 0x10): BX, BLX, CLZ, MRS, MSR, halfword muls
         else if (op1 == 0 && (b24_20 & 0x19u) == 0x10u && ((w >> 7) & 1) == 0) {
             uint32_t op = (w >> 21) & 3u;
@@ -2001,14 +2003,18 @@ static void translate_insn(emit_t *e, uint32_t w) {
             if (op == 0 || op == 3) { // SMLAxy (0) / SMULxy (3)
                 emit(e, a64_sbfm(0, REG_X15, rn, N ? 16 : 0, N ? 31 : 15));
                 emit(e, a64_sbfm(0, REG_X16, rm, M ? 16 : 0, M ? 31 : 15));
-                emit(e, a64_madd(0, rd, REG_X15, REG_X16, (op == 0) ? ra : REG_ZR));
+                if (op == 0) {
+                    emit(e, a64_smaddl(REG_X15, REG_X15, REG_X16, REG_ZR));
+                    emit(e, a64_add_sxtw(REG_X15, REG_X15, ra));
+                    emit_result_q(e, rd, REG_X15);
+                } else emit(e, a64_madd(0, rd, REG_X15, REG_X16, REG_ZR));
                 ok = 1;
             } else if (op == 1) { // SMLAWy (N==0) / SMULWy (N==1)
                 emit(e, a64_sbfm(1, REG_X16, rm, M ? 16 : 0, M ? 31 : 15)); // sign-ext 16->64
                 emit(e, a64_sbfm(1, REG_X15, rn, 0, 31));                  // sign-ext 32->64
                 emit(e, a64_madd(1, REG_X15, REG_X15, REG_X16, REG_ZR));
                 emit(e, a64_sbfm(1, REG_X15, REG_X15, 16, 47));
-                if (N == 0) emit(e, a64_add_reg(0, 0, rd, REG_X15, ra, 0, 0));
+                if (N == 0) { emit(e, a64_add_sxtw(REG_X15, REG_X15, ra)); emit_result_q(e, rd, REG_X15); }
                 else        emit(e, a64_mov_w(rd, REG_X15));
                 ok = 1;
             } else if (op == 2) { // SMLALxy
