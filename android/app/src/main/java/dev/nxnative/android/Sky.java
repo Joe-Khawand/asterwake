@@ -20,14 +20,14 @@ import java.util.Random;
 
 /**
  * Space behind every screen: glowing clouds in the {@link Look}'s colours, three depths of stars that drift, a few that twinkle and now and then a shooting star.
- * It stands still while a game is being prepared, in power saving, with animations switched off, and whenever the screen is not in front.
+ * It stands still in power saving, with animations switched off and whenever its screen is not to be seen (a game covers it), and takes fewer steps while a game is being prepared.
  */
 @SuppressLint("ViewConstructor")
 final class Sky extends FrameLayout {
     private static final int[] COUNT = {90, 40, 12}, SAIL_S = {90, 60, 40};   // stars on the design's screen, and how long one drift takes
     private static final float[] SMALL = {.5f, .9f, 1.5f}, LARGE = {.9f, 1.4f, 2.1f}, SHINE = {.55f, .8f, 1};
     private static final float SCREEN = 300000, DRIFT_X = 14, DRIFT_Y = 7, SLOPE = (float) Math.tan(Math.toRadians(11)), TWINKLE_S = 4.8f, SHOOT_S = 9;
-    private static final int TWINKLES = 9, SHOOT_MS = 800, STEP_MS = 50, LOOK_MS = 1000;   // the stars move so slowly that 20 steps a second look smooth
+    private static final int TWINKLES = 9, SHOOT_MS = 800, LOOK_MS = 1000;
 
     private final float dp;
     private final boolean quiet;
@@ -38,7 +38,7 @@ final class Sky extends FrameLayout {
     private View shot;
     private static float time;   // the next page's sky goes on where this one was
     private float looked;
-    private boolean moving;
+    private int step;   // ms from one step to the next; 0: it stands still
     private int filledW, filledH;
     private final Runnable tick = this::tick;
 
@@ -174,25 +174,27 @@ final class Sky extends FrameLayout {
     }
 
     private void tick() {
-        if (looked <= 0) { moving = mayMove(); looked = LOOK_MS; }
-        looked -= moving ? STEP_MS : LOOK_MS;
-        if (moving) {
+        if (looked <= 0) { step = step(); looked = LOOK_MS; }
+        looked -= step > 0 ? step : LOOK_MS;
+        if (step > 0) {
             float before = time;
-            time += STEP_MS / 1000f;
+            time += step / 1000f;
             place();
             if (shot != null && (int) (time / SHOOT_S) > (int) (before / SHOOT_S)) shoot();
         }
-        postDelayed(tick, moving ? STEP_MS : LOOK_MS);
+        postDelayed(tick, step > 0 ? step : LOOK_MS);
     }
 
-    private boolean mayMove() {
+    private int step() {
         PowerManager power = getContext().getSystemService(PowerManager.class);
-        return hasWindowFocus() && isShown() && ValueAnimator.areAnimatorsEnabled() && !(power != null && power.isPowerSaveMode()) && Ondevice.tileState() != Ondevice.TILE_RUNNING;
+        // Seen, not focused: with two screens the other one has the focus after a touch there
+        return HomeWork.skyStep(getWindowVisibility() == VISIBLE && isShown(), ValueAnimator.areAnimatorsEnabled(), power != null && power.isPowerSaveMode(),
+                Ondevice.showing() && Ondevice.tileState() == Ondevice.TILE_RUNNING);   // (without a job the tile's state says running too)
     }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); postDelayed(tick, LOOK_MS); }
     @Override protected void onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow(); }
-    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); looked = 0; }
+    @Override protected void onWindowVisibilityChanged(int now) { super.onWindowVisibilityChanged(now); looked = 0; }
 
     private void paintGround(Canvas k, float w, float h) {
         k.drawColor(Look.night());
