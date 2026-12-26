@@ -1797,6 +1797,7 @@ enum { EARLY = 256 };
 static struct { const prog_t *p; uint64_t serial; } g_early[EARLY]; static unsigned g_early_n; static pthread_mutex_t g_early_mu = PTHREAD_MUTEX_INITIALIZER;
 void mtl_prog_release(prog_t *p) {
     if (!p || !p->serial) return;
+    vka_later_lock(); vka_later_gone(p->serial); vka_later_unlock();
     pthread_mutex_lock(&g_early_mu);
     for (unsigned i = 0; i < g_early_n; i++) if (g_early[i].p == p) g_early[i--] = g_early[--g_early_n];
     pthread_mutex_unlock(&g_early_mu);
@@ -2266,7 +2267,7 @@ static void req_retry(time_t now) {
     if (want) layer_stale(1);
 }
 static void layer_early(void);
-// Once a second (the present path), and from vka_layer_wait
+// Once a second (the present path)
 void vka_layer_poll(void) {
     const char *root = layer_root(); if (!root) return;
     time_t now = time(NULL); if (now == g_layer_polled) return;
@@ -2312,40 +2313,6 @@ static void layer_early(void) {
     g_early_n = 0;
     pthread_mutex_unlock(&g_early_mu);
 }
-// Shaders asked for this run that the layer does not have yet
-static unsigned layer_open(void) {
-    unsigned n = 0; vka_lyh *h = vka_ly_get(&g_ly); const vka_shlib *LY = h ? h->obj : NULL;
-    pthread_mutex_lock(&g_req_mu);
-    for (unsigned i = 0; i < 2 * VKA_KEYSET_CAP; i++) if (g_req.k[i] && !(LY && vka_shlib_find(LY, g_req.k[i]))) n++;
-    pthread_mutex_unlock(&g_req_mu);
-    vka_ly_put(&g_ly, h);
-    return n;
-}
-// A draw into a picture the game keeps (vka_texlimit.h vktl_kept) was lost for good when its shader was still being built: Azure Striker Gunvolt's first stage stayed black for the
-// rest of the visit. It waits for the layer here instead. Bounded, so a builder that is paused, or a shader that cannot be translated, never stops the game for long:
-// DM_VK_KEPT_WAIT_MS a program (0: never wait), three times that a run, and not at all while more shaders are open than the builder makes in that time (KEPT_OPEN), or
-// without a prepared library, where every picture waits for its shaders
-enum { KEPT_OPEN = 64 };
-int vka_layer_wait(const prog_t *p) {
-    static vka_keyset given_up; static uint64_t spent;   // (submit thread)
-    const char *root = layer_root(); vka_progsh ps; uint64_t max = (uint64_t)VKA_ENV("DM_VK_KEPT_WAIT_MS", 12000) * 1000000ull;
-    if (!p || !vka_prog_shaders(p, &ps)) return 0;
-    if (!(ps.bad & VKA_BAD_MISSING)) return 1;
-    if (!root || g_lib_empty || (int64_t)max <= 0 || spent >= 3 * max || vka_keyset_has(&given_up, p->serial) || layer_open() > KEPT_OPEN) return 0;
-    uint64_t t0 = now_ns(), d = 0;
-    while ((ps.bad & VKA_BAD_MISSING) && d < max && !vka_hung()) {
-        usleep(20000);
-        vka_layer_poll();
-        if (!vka_prog_shaders(p, &ps)) break;
-        d = now_ns() - t0;
-    }
-    spent += d;
-    int ok = !(ps.bad & VKA_BAD_MISSING);
-    if (!ok) vka_keyset_add(&given_up, p->serial);
-    static unsigned n; if (n++ < 32) VLOG("a draw into a picture the game keeps waited %.0f ms for its shaders: %s (DM_VK_KEPT_WAIT_MS)", d / 1e6, ok ? "drawn" : "not built in time, left out");
-    return ok;
-}
-
 // A missing compute shader skips its dispatches, whose results later work may read (a wrong picture until the layer has it, never a wait: vka_dispatch returns at once).
 // A line for each of the first 32 keys a run, then one at every 1,000th
 static void miss_compute(const prog_t *p, unsigned i, uint64_t key) {

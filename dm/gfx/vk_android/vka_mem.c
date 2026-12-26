@@ -1267,7 +1267,7 @@ static void uncover(seglist *l, segvec *v) {
 }
 
 // Without placed maps (an emulator's driver), host memory the GPU sees: one allocation of the guest type mapped wherever the driver maps it, entered as a segment at that address.
-// For the selftest only (a game's pools must sit at their own addresses); it stays for the process's life
+// For the selftest and vka_later.inc (a game's pools must sit at their own addresses); it stays for the process's life
 void *vka_mem_mapped(size_t n) {
     if (!vka_init()) return NULL;
     seg_t s = {.refs = 1 << 30}; void *p = NULL; VkMemoryRequirements mr;
