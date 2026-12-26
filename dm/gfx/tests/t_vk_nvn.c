@@ -1595,6 +1595,9 @@ static void g_unseen(void) {   // alone (main): a start for its shaders leaves t
 int main(int argc, char **argv) {
     setenv("DM_VK_RATE_LOG", "4", 0);
     if ((argc == 5 || argc == 6) && !strcmp(argv[1], "prepare")) { setenv("DM_VK_PSO_ASYNC", "2", 1); return prepare(argv[2], atoi(argv[3]), atoi(argv[4]), argv[5]); }
+    if (argc == 2 && !strcmp(argv[1], "importing")) {   // a preparation's process, alone: opening the renderer gives the chip no work (the timeline probe goes to the driver empty)
+        extern _Atomic uint64_t vka_unseen_n; vka_importing = 1; CHECK(vka_init()); T(vka_unseen_n == 1 && !V.tl_host, "importing: %llu submissions emptied, expected the probe's; host timelines %d", (unsigned long long)vka_unseen_n, V.tl_host);
+        printf("%s: %d checks, %d wrong\n", g_fails ? "FAILED" : "passed", g_checks, g_fails); fflush(stdout); _exit(g_fails); }
     setenv("DM_VK_ZSHARE_BIND_MB", "4", 0);
     setenv("DM_VK_SHUFFLE_LDS", "1", 0);   // (Turnip's default: one shader here has such a module)
     setenv("DM_SCENE_HOLD", "1", 0);   // (read once: the group gputime)

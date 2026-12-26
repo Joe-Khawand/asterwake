@@ -115,13 +115,14 @@ static void fp_wrap_compiles(void) {
     if ((g_ccp = vk.vkCreateComputePipelines)) vk.vkCreateComputePipelines = fp_ccp;
 }
 // An unseen start (DM_GLSLC_CAPTURE, GpuPrepareService) only has to compile shaders, and the chip hung in the app's own screen beside one (2026-12-25): every submission goes to the
-// driver without its command buffers, so the chip gets nothing and the semaphores and fences still come. What the game may wait for is written on the processor (vka_exec.c unseen_op)
+// driver without its command buffers, so the chip gets nothing and the semaphores and fences still come. A preparation's process (vka_importing) does the same: all it sent was the
+// timeline probe's waiting job. What the game may wait for is written on the processor (vka_exec.c unseen_op)
 int vka_unseen(void) { static _Atomic int on = -1; int v = atomic_load(&on); if (v < 0) { const char *e = getenv("DM_GLSLC_CAPTURE"); atomic_store(&on, v = e && *e); } return v; }
 static PFN_vkQueueSubmit g_submit; _Atomic uint64_t vka_unseen_n;   // submissions emptied
 static VKAPI_ATTR VkResult VKAPI_CALL submit_empty(VkQueue q, uint32_t n, const VkSubmitInfo *s, VkFence f) {
     VkResult r = n ? VK_SUCCESS : g_submit(q, 0, NULL, f);
     for (uint32_t i = 0; i < n && !r; i++) { VkSubmitInfo e = s[i]; e.commandBufferCount = 0; e.pCommandBuffers = NULL; r = g_submit(q, 1, &e, i + 1 == n ? f : VK_NULL_HANDLE); }
-    uint64_t k = atomic_fetch_add(&vka_unseen_n, 1) + 1; if (!(k & (k - 1))) VLOG("unseen start for its shaders: the graphics chip gets nothing, %llu submissions emptied so far", (unsigned long long)k);
+    uint64_t k = atomic_fetch_add(&vka_unseen_n, 1) + 1; if (!(k & (k - 1))) VLOG("a start only for shaders: the graphics chip gets nothing, %llu submissions emptied so far", (unsigned long long)k);
     return r;
 }
 // Keep the device recipe (including all pointed-to data) for the hold's compiler.
@@ -488,7 +489,7 @@ static int init_once(void) {
     if ((r = vk.vkCreateDevice(V.pd, &g_dci, vka_hostmem_callbacks(), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
-    if (vka_unseen()) { g_submit = vk.vkQueueSubmit; vk.vkQueueSubmit = submit_empty; }
+    if (vka_unseen() || vka_importing) { g_submit = vk.vkQueueSubmit; vk.vkQueueSubmit = submit_empty; }
     if (x_border && fborder.customBorderColors && fborder.customBorderColorWithoutFormat) {
         VkPhysicalDeviceCustomBorderColorPropertiesEXT pb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_PROPERTIES_EXT}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pb};
         vk.vkGetPhysicalDeviceProperties2(V.pd, &p2); V.border_max = pb.maxCustomBorderColorSamplers < INT32_MAX ? (int)pb.maxCustomBorderColorSamplers : INT32_MAX;
