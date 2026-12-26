@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Шейдери збираються під час гри</string>
     <string name="home_shaders_missing">Шейдери відсутні</string>
     <string name="home_show_defaults_for_all_games">Показати стандартні для всіх ігор</string>
+    <string name="big_pages_title">Поки не підтримується</string>
+    <string name="big_pages_text">Телефони зі сторінками пам’яті 16 КБ поки не підтримуються. Гра може показувати неправильне зображення, зупинитися або не запуститися. Файли ігор і збереження залишаться без змін.</string>
+    <string name="big_pages_prepare">Усе одно підготувати</string>
     <string name="home_start_anyway">Усе одно запустити</string>
     <string name="home_update_then_start">Гра оновлюється. Після цього вона запуститься сама.</string>
     <string name="home_not_all_built">Ще не все зібрано</string>

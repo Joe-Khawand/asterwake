@@ -161,6 +161,9 @@
     <string name="home_shaders_build_as_you_play">Shaders build as you play</string>
     <string name="home_shaders_missing">Shaders missing</string>
     <string name="home_show_defaults_for_all_games">Show defaults for all games</string>
+    <string name="big_pages_title">Not supported yet</string>
+    <string name="big_pages_text">Phones with 16 KB memory pages are not supported yet. A game may show wrong pictures, stop or not start. Your game files and saves stay as they are.</string>
+    <string name="big_pages_prepare">Prepare anyway</string>
     <string name="home_start_anyway">Start anyway</string>
     <string name="home_update_then_start">This game is being updated. It starts by itself when that is done.</string>
     <string name="home_not_all_built">Not everything is built yet</string>

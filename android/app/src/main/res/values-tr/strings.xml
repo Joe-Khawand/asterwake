@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Gölgelendiriciler oynarken oluşturulur</string>
     <string name="home_shaders_missing">Gölgelendiriciler eksik</string>
     <string name="home_show_defaults_for_all_games">Tüm oyunların varsayılanlarını göster</string>
+    <string name="big_pages_title">Henüz desteklenmiyor</string>
+    <string name="big_pages_text">16 KB bellek sayfası kullanan telefonlar henüz desteklenmiyor. Oyun yanlış görüntü gösterebilir, durabilir veya başlamayabilir. Oyun dosyaların ve kayıtların olduğu gibi kalır.</string>
+    <string name="big_pages_prepare">Yine de hazırla</string>
     <string name="home_start_anyway">Yine de başlat</string>
     <string name="home_update_then_start">Bu oyun güncelleniyor. Bitince kendiliğinden başlar.</string>
     <string name="home_not_all_built">Henüz her şey oluşturulmadı</string>

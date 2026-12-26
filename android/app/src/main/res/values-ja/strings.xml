@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">プレイ中にシェーダーをビルドします</string>
     <string name="home_shaders_missing">シェーダーが不足しています</string>
     <string name="home_show_defaults_for_all_games">全ゲームのデフォルト設定を表示</string>
+    <string name="big_pages_title">まだ対応していません</string>
+    <string name="big_pages_text">16 KBのメモリページを使うスマートフォンには、まだ対応していません。ゲームの画面が正しく表示されない、途中で止まる、起動しないことがあります。ゲームファイルとセーブデータはそのまま残ります。</string>
+    <string name="big_pages_prepare">このまま準備</string>
     <string name="home_start_anyway">このまま起動</string>
     <string name="home_update_then_start">このゲームを更新しています。完了すると自動的に起動します。</string>
     <string name="home_not_all_built">まだすべてビルドされていません</string>

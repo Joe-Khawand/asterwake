@@ -107,6 +107,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         Profile.pack(titleId(), getIntent().getStringExtra("pack"));
         if (saved == null && ThorLowerScreen.moveToTop(this)) { movedToTop = true; return; }   // the Thor: started on the lower screen, the game starts on the top one instead
         if (finishing) { movedToTop = true; startAfterEnd(); return; }   // this process ends, or finishes a game that was swiped away: a new process plays
+        if (!hostRunning && BigPages.asks(this, titleId())) {   // before any native code of the game loads
+            movedToTop = true;
+            BigPagesAsk.instead(this);
+            return;
+        }
         fitOrientation();
         setShowWhenLocked(true);
         setTurnScreenOn(true);

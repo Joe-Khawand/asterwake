@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Gli shader si creano mentre giochi</string>
     <string name="home_shaders_missing">Shader mancanti</string>
     <string name="home_show_defaults_for_all_games">Mostra i predefiniti per tutti i giochi</string>
+    <string name="big_pages_title">Non ancora supportato</string>
+    <string name="big_pages_text">I telefoni con pagine di memoria da 16 KB non sono ancora supportati. Un gioco può mostrare immagini sbagliate, interrompersi o non avviarsi. I file dei giochi e i salvataggi restano come sono.</string>
+    <string name="big_pages_prepare">Prepara comunque</string>
     <string name="home_start_anyway">Avvia comunque</string>
     <string name="home_update_then_start">Questo gioco è in aggiornamento. Si avvierà da solo al termine.</string>
     <string name="home_not_all_built">Non è ancora tutto pronto</string>

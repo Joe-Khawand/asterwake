@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Shader dikompilasi saat Anda bermain</string>
     <string name="home_shaders_missing">Ada shader yang belum tersedia</string>
     <string name="home_show_defaults_for_all_games">Tampilkan setelan default semua game</string>
+    <string name="big_pages_title">Belum didukung</string>
+    <string name="big_pages_text">Ponsel dengan halaman memori 16 KB belum didukung. Game mungkin menampilkan gambar yang salah, berhenti, atau tidak mau dimulai. File game dan data simpananmu tetap seperti semula.</string>
+    <string name="big_pages_prepare">Tetap siapkan</string>
     <string name="home_start_anyway">Tetap mulai</string>
     <string name="home_update_then_start">Game ini sedang diperbarui. Setelah selesai, game mulai sendiri.</string>
     <string name="home_not_all_built">Belum semuanya dikompilasi</string>

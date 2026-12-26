@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Shader entstehen beim Spielen</string>
     <string name="home_shaders_missing">Shader fehlen</string>
     <string name="home_show_defaults_for_all_games">Standards für alle Spiele anzeigen</string>
+    <string name="big_pages_title">Noch nicht unterstützt</string>
+    <string name="big_pages_text">Handys mit 16-KB-Speicherseiten werden noch nicht unterstützt. Ein Spiel zeigt vielleicht falsche Bilder, bricht ab oder startet nicht. Deine Spieldateien und Spielstände bleiben, wie sie sind.</string>
+    <string name="big_pages_prepare">Trotzdem vorbereiten</string>
     <string name="home_start_anyway">Trotzdem starten</string>
     <string name="home_update_then_start">Dieses Spiel wird aktualisiert. Es startet danach von selbst.</string>
     <string name="home_not_all_built">Noch nicht alles gebaut</string>

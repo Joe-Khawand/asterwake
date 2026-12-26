@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Os shaders são compilados enquanto você joga</string>
     <string name="home_shaders_missing">Faltam shaders</string>
     <string name="home_show_defaults_for_all_games">Mostrar padrões para todos os jogos</string>
+    <string name="big_pages_title">Ainda não compatível</string>
+    <string name="big_pages_text">Celulares com páginas de memória de 16 KB ainda não são compatíveis. Um jogo pode mostrar imagens erradas, parar ou não iniciar. Seus arquivos de jogo e saves ficam como estão.</string>
+    <string name="big_pages_prepare">Preparar mesmo assim</string>
     <string name="home_start_anyway">Iniciar mesmo assim</string>
     <string name="home_update_then_start">Este jogo está sendo atualizado. Ele inicia sozinho quando terminar.</string>
     <string name="home_not_all_built">Ainda falta compilar shaders</string>

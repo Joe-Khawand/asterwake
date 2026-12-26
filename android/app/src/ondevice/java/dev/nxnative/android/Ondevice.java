@@ -1820,6 +1820,10 @@ final class Ondevice {
         void startService(Job j) { startService(j, false); }
 
         void startService(Job j, boolean automatic) {
+            if (!automatic && BigPages.asks(a, j.titleId())) {   // Cancel: the job waits with its Start button
+                BigPages.ask(a, j.titleId(), R.string.big_pages_prepare, () -> startService(j, false), this::show);
+                return;
+            }
             silentGpu = null;
             if (userAsked) { userAsked = false;
                 if (!sheetShowing() && job != null && job.file.equals(j.file)) h.post(() -> reveal(a));

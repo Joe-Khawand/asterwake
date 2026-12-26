@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Shader được tạo trong khi chơi</string>
     <string name="home_shaders_missing">Thiếu shader</string>
     <string name="home_show_defaults_for_all_games">Hiện cài đặt mặc định cho mọi trò chơi</string>
+    <string name="big_pages_title">Chưa được hỗ trợ</string>
+    <string name="big_pages_text">Điện thoại dùng trang bộ nhớ 16 KB chưa được hỗ trợ. Trò chơi có thể hiện sai hình, dừng lại hoặc không khởi động. Tệp trò chơi và dữ liệu lưu của bạn vẫn giữ nguyên.</string>
+    <string name="big_pages_prepare">Vẫn chuẩn bị</string>
     <string name="home_start_anyway">Vẫn khởi động</string>
     <string name="home_update_then_start">Trò chơi này đang được cập nhật. Trò chơi sẽ tự khởi động khi xong.</string>
     <string name="home_not_all_built">Chưa tạo xong tất cả</string>

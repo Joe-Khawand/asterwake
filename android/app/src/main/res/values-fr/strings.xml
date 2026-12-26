@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">Les shaders se créent pendant que vous jouez</string>
     <string name="home_shaders_missing">Shaders manquants</string>
     <string name="home_show_defaults_for_all_games">Afficher les valeurs par défaut pour tous les jeux</string>
+    <string name="big_pages_title">Pas encore pris en charge</string>
+    <string name="big_pages_text">Les téléphones avec des pages mémoire de 16 Ko ne sont pas encore pris en charge. Un jeu peut afficher des images incorrectes, s’arrêter ou ne pas démarrer. Vos fichiers de jeu et vos sauvegardes restent tels quels.</string>
+    <string name="big_pages_prepare">Préparer quand même</string>
     <string name="home_start_anyway">Lancer quand même</string>
     <string name="home_update_then_start">Ce jeu est en cours de mise à jour. Il démarrera tout seul ensuite.</string>
     <string name="home_not_all_built">Tout n\'est pas encore créé</string>

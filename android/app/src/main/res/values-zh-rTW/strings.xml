@@ -148,6 +148,9 @@
     <string name="home_shaders_build_as_you_play">著色器在遊玩時生成</string>
     <string name="home_shaders_missing">缺少著色器</string>
     <string name="home_show_defaults_for_all_games">顯示所有遊戲的預設設定</string>
+    <string name="big_pages_title">尚未支援</string>
+    <string name="big_pages_text">尚未支援使用 16 KB 記憶體分頁的手機。遊戲可能畫面出錯、中途停止或無法啟動。你的遊戲檔案和存檔會保持原樣。</string>
+    <string name="big_pages_prepare">仍然準備</string>
     <string name="home_start_anyway">仍然啟動</string>
     <string name="home_update_then_start">正在更新此遊戲。完成後遊戲會自動啟動。</string>
     <string name="home_not_all_built">尚未全部生成</string>

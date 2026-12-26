@@ -892,6 +892,9 @@ final class Prefs {
 
     /** The one-time explanation at the first start of a game that builds its shaders as it plays (MainActivity.launch) was shown */
     static boolean layerExplained(Context c, String titleId) { return of(c).getBoolean(gameKey("layer_explained", titleId), false); }
+    /** "Start anyway" was chosen for this game on a phone with large memory pages (BigPages) */
+    static boolean bigPages(Context c, String titleId) { return of(c).getBoolean(gameKey("big_pages", titleId), false); }
+    static void markBigPages(Context c, String titleId) { of(c).edit().putBoolean(gameKey("big_pages", titleId), true).commit(); }
     static void markLayerExplained(Context c, String titleId) { of(c).edit().putBoolean(gameKey("layer_explained", titleId), true).commit(); }
     static void gameEnv(Context c, String titleId, String text) { put(c, gameKey("env", titleId), text == null || text.trim().isEmpty() ? null : text.trim()); }
 
