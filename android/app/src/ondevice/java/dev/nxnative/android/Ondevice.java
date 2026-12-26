@@ -1527,8 +1527,18 @@ final class Ondevice {
             if (card) UPDATE_CHECKS.execute(look); else new Thread(look, "nxpack-check").start();
         }
 
+        /** Whether the pack only stands in for the game's own, whose card is out (Folders.repack): an update by itself would make it the game's for good */
+        private boolean standsIn(File dump, File pack) {
+            for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, dump.getPath())) {
+                String picked = Folders.pickedPack(a, g.titleId);
+                for (String own : new String[] {g.packDir, picked}) if (own != null && !GameList.samePath(own, pack.getPath()) && AppStorage.away(a, new File(own))) return true;
+            }
+            return false;
+        }
+
         void checked(Found f, boolean start, File packOverride, boolean again, boolean card) {
             DumpCheck.Result r = f.r;
+            if (card && packOverride != null && standsIn(r.dump, packOverride)) return;
             boolean repair = card && r.dump != null && repairs.remove(r.dump.getPath());   // autoRepair
             if (!r.ok()) {
                 if (card) return;
@@ -1645,6 +1655,7 @@ final class Ondevice {
                     show();
                     startService(j, card);
                 } catch (Exception e) {
+                    if (r.turned && !Job.fileOf(r.work).isFile()) Profile.back(r.titleId);
                     a.error(Tx.s(R.string.err_cannot_start_reason, e.getMessage()));
                 }
             };

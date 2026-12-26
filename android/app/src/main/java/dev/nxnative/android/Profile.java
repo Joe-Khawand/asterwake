@@ -657,6 +657,9 @@ final class Profile {
         } catch (IOException e) { return false; }   // no room: the profile is used as before
     }
 
+    /** general undone: the preparation it was for could not begin, so the game's own host goes on playing its pack */
+    static void back(String id) { new File(registry, id + ".no-profile").delete(); }
+
     /** Whether general would take the game off its own host; nothing is written */
     static boolean mayTurn(String id, boolean asked) {
         return canGenerate(id) && (new File(registry, id + ".no-profile").isFile() || asked || !owned.test(id));
