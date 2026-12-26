@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * {@link #PICTURE} and {@link #NAME} are the only sources, both community databases that take a title ID and need no account or key. No usage terms were found for
  * either (2026-12-22, docs/reference/packing.md). A request is a plain https GET with the title ID in the path and a fixed User-Agent (not Android's default, which
  * names the phone's model and Android version), no cookies, nothing else about the player. What was found is kept by the caller (NetIcons) or here (a name, as
- * &lt;title ID&gt;.name), so it is asked for once. A title a source does not have is asked for again after a week, one that timed out after a day, and nothing is
+ * &lt;title ID&gt;.name), so it is asked for once. A title a source does not have is asked for again after a week, one that timed out or got a server error after a day, and nothing is
  * asked of a source for ten minutes after it could not be reached. Has no Android classes: NetLookupJvmTest runs it.
  */
 final class NetLookup {
@@ -114,7 +114,7 @@ final class NetLookup {
                 int code = c.getResponseCode();
                 if (code == 429 || code == 503) { paused.put(source, now + PAUSE); return null; }   // too many requests, or down for now
                 byte[] b = code == 200 ? read(c, max) : null;
-                if (b == null) later(id, miss, WEEK);   // also a 500, which is how the picture source answers for a title it does not have
+                if (b == null) later(id, miss, code >= 500 ? DAY : WEEK);   // a 500 is how the picture source answers for a title it does not have, but also for one it had days before
                 return b;
             } finally { c.disconnect(); }
         } catch (SocketTimeoutException e) {

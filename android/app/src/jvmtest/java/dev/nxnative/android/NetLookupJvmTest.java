@@ -58,16 +58,19 @@ public final class NetLookupJvmTest {
         eq(1, asked.size(), "one request for a name");
         eq(null, l.name("../../x", true), "not a title ID");
 
-        // A title the source does not have is not asked for again for a week, also after a restart
+        // A title the source does not have is not asked for again for a week, after a fault of the source for a day, also after a restart
         for (int c : new int[] {404, 500, 302}) {
             reset(dir);
             answer(c, "{}");
             eq(null, l.name(OTHER, true), "no name: " + c);
             eq(null, make(dir, base).name(OTHER, true), "still none");
             eq(1, asked.size(), "one request for a missing name: " + c);
-            now += NetLookup.WEEK + 1000;
+            now += (c == 500 ? NetLookup.DAY : NetLookup.WEEK) - 60_000;
+            eq(null, l.name(OTHER, true), "not before its time: " + c);
+            eq(1, asked.size(), "no request before its time: " + c);
+            now += 61_000;
             answer(200, "{\"name\":\"Found\",\"id\":\"" + OTHER + "\"}");
-            eq("Found", l.name(OTHER, true), "found a week later");
+            eq("Found", l.name(OTHER, true), "found later: " + c);
         }
         // An answer that is not this game's name
         for (String bad : new String[] {"", "<html>", "{\"id\":\"" + ID + "\",\"name\":\"Other game\"}", "{\"id\":\"" + OTHER + "\",\"name\":\"  \"}",
