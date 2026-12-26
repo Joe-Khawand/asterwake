@@ -6,22 +6,27 @@ PSO = Path(__file__).resolve().parents[2] / 'gfx/vk_android/vka_pso.c'
 MODEL = r'''
 #include <assert.h>
 #include <stdint.h>
-enum { VKA_NSTAGE = 8 };
-typedef struct { int first, memu; } vka_shader;
+enum { VKA_NSTAGE = 8, VKA_PAD_BINDING = 255, DMSH_VK_SET_DRAW = 0, DMSH_VK_KIND_TEX_POOL = 1, DMSH_VK_KIND_SAMP_POOL = 2 };
+typedef struct { int set, kind, desc; uint32_t binding, count; } dmsh_vk_bind;
+typedef struct { unsigned bind_count; } entry;
+typedef struct { int first, memu, gs_fx; const entry *e; const dmsh_vk_bind *b; } vka_shader;
+static struct { int ssbo_units; } V;
+static uint32_t vka_pad_size(int desc, int units) { (void)units; return (uint32_t)desc; }
+static uint32_t vka_pad_start(uint32_t n) { return n <= 16 ? 16 : (n + 15) / 16 * 16; }
 typedef struct { uint64_t id; } vka_layout;
 static uint32_t vka_vs_base; static int vka_free_parts;
-static uint32_t pad_units(const vka_shader *vs) { (void)vs; return 16; }
 static int pre_layout_on(void) { return 1; }
 static int vka_tf_shader(const vka_shader *s) { (void)s; return 0; }
 static int layout_pad(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *o) { (void)compute; o->id = (sh[0] ? 1 : 2) + pad; return 1; }
 '''
 MAIN = r'''
+static const entry NONE = {0}, ONE = {1};
 int main(void) {
     const vka_layout both = {3};
     for (int pixel_first = 0; pixel_first < 2; pixel_first++) for (int mesh = 0; mesh < 2; mesh++) {
         // a mesh draw's generated vertex shader binds at VKA_MEMU_ARENA_BINDING, behind every pixel shader's bindings
         vka_vs_base = pixel_first ? 320 : 0;
-        vka_shader vs = {mesh ? 382 : (int)vka_vs_base, mesh ? 2 : 0}, fs = {64, 0}, *sh[VKA_NSTAGE] = {&vs, &fs};
+        vka_shader vs = {mesh ? 382 : (int)vka_vs_base, mesh ? 2 : 0, 0, &NONE, 0}, fs = {64, 0, 0, &NONE, 0}, *sh[VKA_NSTAGE] = {&vs, &fs};
         assert(part_layout_of(sh, &both, 0).id == (vs.first < fs.first ? 1 : 3));
         uint64_t pixel = part_layout_of(sh, &both, 1).id;
         assert(pixel == 3 || (pixel == 2 && fs.first < vs.first));
@@ -29,9 +34,19 @@ int main(void) {
     // parts that fit every partner: both alone, the pixel shader's behind the padding of its vertex shader (a mesh draw's too), the generated vertex shader's with the pair
     vka_vs_base = 0; vka_free_parts = 1;
     for (int mesh = 0; mesh < 2; mesh++) {
-        vka_shader vs = {mesh ? 382 : 0, mesh ? 2 : 0}, fs = {64, 0}, *sh[VKA_NSTAGE] = {&vs, &fs};
+        vka_shader vs = {mesh ? 382 : 0, mesh ? 2 : 0, 0, &NONE, 0}, fs = {64, 0, 0, &NONE, 0}, *sh[VKA_NSTAGE] = {&vs, &fs};
         assert(part_layout_of(sh, &both, 0).id == (mesh ? 3 : 1));
         assert(part_layout_of(sh, &both, 1).id == 2 + 16);
+    }
+    // geometry and tessellation bind before the pixel shader: its part starts behind them all, the other part keeps the joined set
+    const dmsh_vk_bind ten = {.desc = 10, .count = 1, .binding = 200}, last = {.desc = 10, .count = 1, .binding = VKA_PAD_BINDING};
+    for (int stage = 2; stage < VKA_NSTAGE; stage++) for (int how = 0; how < 3; how++) {
+        vka_shader vs = {.e = &ONE, .b = &ten}, fs = {.e = &NONE}, more = {.e = &ONE, .b = how == 1 ? &last : &ten, .gs_fx = how == 2}, *sh[VKA_NSTAGE] = {&vs, &fs};
+        sh[stage] = &more;
+        int fits = stage < 5 && !how;   // (how 1, 2: the padding's place is taken by a binding, by the claim words)
+        assert(vs_units(sh) == (fits ? 32 : 0));
+        assert(part_layout_of(sh, &both, 0).id == 3 && part_layout_of(sh, &both, 1).id == (fits ? 2 + 32 : 3));
+        vka_free_parts = 0; assert(!vs_units(sh) && part_layout_of(sh, &both, 1).id == 3); vka_free_parts = 1;
     }
 }
 '''
@@ -40,8 +55,8 @@ int main(void) {
 class PartLayout(unittest.TestCase):
     def test_which_parts_have_their_own_layout(self):
         text = PSO.read_text()
-        start = text.index('static vka_layout part_layout_of(')
-        body = text[start:text.index('\n}\n', start) + 3]
+        body = ''.join(text[(i := text.index(name)):text.index('\n}\n', i) + 3]
+                       for name in ('static uint32_t binding_units(', 'static uint32_t vs_units(', 'static vka_layout part_layout_of('))
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / 't.c'
             src.write_text(MODEL + body + MAIN)

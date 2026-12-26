@@ -115,20 +115,26 @@ static hc_device g_hc;
 // a pair the preparation did not know (Unreal's files name none: 0 of 677 pipelines of one game were in the 20,000 guessed pairs) was compiled in play. Now the vertex shader's
 // bindings come first and the pixel shader's start at a multiple of VKA_PAD_UNITS descriptors: a binding nobody writes or reads fills what is between (VKA_PAD_BINDING). A vertex shader has one
 // part then, a pixel shader one for each start its partners need, mostly one or two. Turnip only (part_layout_of): its offsets are the sizes of the bindings before, 64 bytes a unit
-static uint32_t pad_units(const vka_shader *vs) {   // where the pixel shader's bindings start behind vs
+static uint32_t binding_units(const vka_shader *s) {
     uint32_t n = 0;
-    for (unsigned i = 0; i < vs->e->bind_count; i++) {
-        const dmsh_vk_bind *b = &vs->b[i];
+    for (unsigned i = 0; i < s->e->bind_count; i++) {
+        const dmsh_vk_bind *b = &s->b[i];
         if (b->set == DMSH_VK_SET_DRAW && b->kind != DMSH_VK_KIND_TEX_POOL && b->kind != DMSH_VK_KIND_SAMP_POOL) n += vka_pad_size(b->desc, V.ssbo_units) * (b->count ? b->count : 1);
     }
-    return vka_pad_start(n);
+    return n;
 }
+static uint32_t pad_units(const vka_shader *vs) { return vka_pad_start(binding_units(vs)); }   // where the pixel shader's bindings start behind vs alone
 // Which start (pad_units / VKA_PAD_UNITS) vs can stand for in the pixel shaders' parts: 0 = none, as its pipelines keep the pair's layout (vs_units) or it is left out of the preparation
 static uint32_t pad_start_of(const vka_shader *vs) { return vs && vs->chash && !vka_tf_shader(vs) && !vka_pso_prep_skip(vs->key) ? pad_units(vs) / VKA_PAD_UNITS : 0; }
 static uint32_t vs_units(vka_shader *const sh[VKA_NSTAGE]) {   // the start in the layout of these stages, 0 = no padding
     if (!vka_free_parts || !sh[0] || !sh[1] || vka_tf_shader(sh[0])) return 0;
-    for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return 0;
-    return pad_units(sh[0]);
+    uint32_t n = binding_units(sh[0]);
+    for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) {   // geometry and tessellation: their bindings lie before the pixel shader's too, so its part fits behind them as well
+        if (i > 4 || vka_tf_shader(sh[i]) || sh[i]->gs_fx > 0) return 0;   // (gs_fx: VKA_GS_CLAIM_BINDING has the place)
+        for (unsigned j = 0; j < sh[i]->e->bind_count; j++) if (sh[i]->b[j].binding == VKA_PAD_BINDING) return 0;   // (its place is taken)
+        n += binding_units(sh[i]);
+    }
+    return vka_pad_start(n);
 }
 static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *out, int keep_fail, const hc_device *target) {
     lkey k; memset(&k, 0, sizeof k);
@@ -690,11 +696,12 @@ static int pre_layout_on(void) {
 // a new store of parts they come first: the vertex shaders' bindings lie behind them (vka_vs_base). DM_VK_PIXEL_FIRST=0 / 1 (restart) says which; unset, a store that holds
 // parts keeps the order it was made in (vka_parts.inc vka_parts_order), so no prepared game is prepared again for this. The codes differ in descriptor numbers alone
 static vka_layout part_layout_of(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, int fs) {
-    for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return *lay;
+    const uint32_t start = vs_units(sh);   // (0: no fixed place)
+    for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i] && !(fs && start)) return *lay;   // (with more stages than two only the pixel shader's part has a layout of its own)
     if (!sh[0] || !sh[1] || !pre_layout_on() || (!vka_free_parts && fs != (vka_vs_base != 0)) || vka_tf_shader(sh[0])) return *lay;
     if (!fs && sh[0]->memu) return *lay;   // a mesh draw's generated vertex shader reads the arena at VKA_MEMU_ARENA_BINDING, behind the pixel shader's bindings in every order
     vka_shader *own[VKA_NSTAGE] = {0}; vka_layout o; own[fs] = sh[fs];
-    return layout_pad(own, 0, fs && vka_free_parts ? pad_units(sh[0]) : 0, &o) ? o : *lay;
+    return layout_pad(own, 0, fs ? start : 0, &o) ? o : *lay;
 }
 
 // The keys of the two shader parts of the pipeline this thread makes now, both made already (parts_known): pstate_fill then makes no shader module, and gpl_keys takes these. NULL: none

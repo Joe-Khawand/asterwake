@@ -168,23 +168,25 @@ static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gk
 }
 static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     static uint64_t window, spent;   // (the frame path is one thread)
-    if (!parts_on() || !P->sh[0] || P->sh[2] || P->sh[3] || P->sh[4]) return 0;
+    const int more = P->sh[2] || P->sh[3] || P->sh[4];   // geometry or tessellation: the preparation knows no such sets of stages, but the pixel shader's part fits them too (vs_units)
+    if (!parts_on() || !P->sh[0] || (more && !vka_free_parts)) return 0;
     pthread_once(&g_pt_open, pt_open_play);
     if (!g_pt_n) return 0;
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
-    for (int i = 0; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
+    if (more && frame && !(have & 1)) return 0;
+    for (int i = more; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
         const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i)) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) return 0;   // (one part must be compiled: the background thread takes the other from here)
     }
-    if (!n && (have == 3 || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
+    if (!n && (have == 3 || more || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
     uint64_t t0 = now_ns();
     if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > PT_FRAME_NS) return 0; }
     int ok = 0, bad = 0;
     for (int i = 0; i < 2; i++) if (r[i]) { if ((t_part_pc[i] = pt_cache(r[i]))) t_part_raw[i] = r[i]->raw; else bad = 1; }
     if (!(frame && bad)) { VkPipeline part[2]; uint32_t np = 0; ok = gpl_shader_parts(P, G, part, &np, PART_CACHED); }
     for (int i = 0; i < 2; i++) { if (t_part_pc[i]) vk.vkDestroyPipelineCache(V.dev, t_part_pc[i], NULL); t_part_pc[i] = VK_NULL_HANDLE; }
-    atomic_fetch_add(ok ? &g_pt_loads : bad ? &g_pt_bad : &g_pt_other, 1);
+    atomic_fetch_add(ok || (more && gpl_made(G) & 2) ? &g_pt_loads : bad ? &g_pt_bad : &g_pt_other, 1);
     uint64_t ns = now_ns() - t0, m = atomic_load(&g_pt_max);
     if (frame) spent += ns;
     atomic_fetch_add(&g_pt_ns, ns);
