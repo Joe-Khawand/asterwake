@@ -560,7 +560,9 @@ int vka_memu_batch(int phase, const vka_dstate *d, const p_draw *dw, const uint8
             e->mesh = memu_dispatch(d, 7, e->mcs, &e->ml, e->mp, idx, VKA_ENV("DM_VK_MEMU_ARG_ALIGN", 1) ? VKA_MEMU_R_MESH_XA : VKA_MEMU_R_MESH_X);
         break;
     case MEMU_END:
-        memu_many(7); memu_bar(1); vka_memu_n_batches++; vka_memu_n_draws += (uint64_t)MB.o.n; break;
+        memu_many(7); memu_bar(1);
+        if (MB.writes) vka_ind_writer();   // a later quad draw can read the result
+        vka_memu_n_batches++; vka_memu_n_draws += (uint64_t)MB.o.n; break;
     }
     return 1;
 }

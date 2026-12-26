@@ -28,26 +28,28 @@ def slice_helpers(replay):
 
 
 class ReplaySwitches(unittest.TestCase):
-    def test_indirect_cache_rollover(self):
+    def indirect_fixture(self, types):
         replay = (VK / "vka_exec.c").read_text()
         mesh = replay[replay.index("enum { MDX_MAX"):replay.index("static int qdx_pipe_fail(")]
         watch = mesh.index("// Same recorded-command traversal as ind_scan_collect")   # (the breadcrumbs' own look-ahead: not this test's)
         mesh = mesh[:watch] + mesh[mesh.index("// Collect unique indirect records", watch):]
         quad = replay[replay.index("static void qdx_convert("):replay.index("\n}", replay.index("int vka_qdx_args(")) + 2]
-        run_fixture(r"""
+        return r"""
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <vulkan/vulkan_core.h>
+""" + types + r"""
 #include "nvn_obj.h"
 #define VKA_ENV(k,v) (v)
 #define VRED_ONCE(...) ((void)0)
 #define VLOGQ(...) ((void)0)
 typedef struct { uint8_t *ptr; VkBuffer buf; VkDeviceSize off; } vka_span;
 static uint64_t g_n_sub;
-static struct { int push_desc, sb_align; } V = {1, 64};
+static struct { int push_desc, sb_align, memu; } V = {1, 64};
 static int g_cb, inside, fail;
+static uint32_t argument, visited;
+#define draw_rec(...) (visited++, draw_rec(__VA_ARGS__))
 static uint32_t scratch[160000], next, writes;
 static int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *s) {
     if (fail) return 0;
@@ -61,7 +63,7 @@ static int vka_indirect_range(uint64_t ind, int n, VkBuffer *b, VkDeviceSize *o)
 static int vka_cpu_read(uint64_t a, void *p, size_t n) { return 0; }
 static void copy(int cb, VkBuffer src, VkBuffer dst, int n, const VkBufferCopy *c) {
     assert(src==(VkBuffer)1 && dst==(VkBuffer)2 && n==1 && !inside);
-    scratch[c->dstOffset/4]=(uint32_t)c->srcOffset; writes++;
+    scratch[c->dstOffset/4]=argument ? argument : (uint32_t)c->srcOffset; writes++;
 }
 static void fill(int cb, VkBuffer b, VkDeviceSize off, VkDeviceSize n, uint32_t val) {
     assert(val==1 && n==8); scratch[off/4]=scratch[off/4+1]=val;
@@ -83,7 +85,160 @@ static void vka_barrier(int cb) {}
 static int qdx_init_pipe(void) { return 1; }
 static void qdx_phase_barrier(int cb, int phase) {}
 static void vka_dyn_invalidate(void) {}
-""" + mesh + quad + r"""
+""" + mesh + quad
+
+    def writer_fixture(self):
+        replay = (VK / "vka_exec.c").read_text()
+        draw = (VK / "vka_draw.c").read_text()
+        memu = (VK / "vka_memu_draw.inc").read_text()
+        start = replay.index("case OP_BARRIER:", replay.index("static int exec("))
+        game_barrier = replay[start:replay.index("case OP_CLEAR_COLOR:", start)]
+        barrier = draw[draw.index("int vka_rp_game_barrier("):draw.index("void vka_rp_bar_stats(")]
+        writes = draw[draw.index("static int draw_writes("):draw.index("// Without a target the draw")]
+        writer = draw[draw.index("    if (!R.swrite && draw_writes"):draw.index("    d->b.samples = R.samples;")]
+        start = memu.index("    case MEMU_END:")
+        end = memu[start:memu.index("\n    }", start)]
+        return self.indirect_fixture(r"""
+// Only the fields the mock copy and conversion commands exchange.
+typedef uint64_t VkBuffer, VkDeviceSize, VkDescriptorSetLayout, VkPipelineLayout, VkPipeline, VkDeviceMemory;
+typedef struct { VkDeviceSize srcOffset, dstOffset, size; } VkBufferCopy;
+typedef struct { VkBuffer buffer; VkDeviceSize offset, range; } VkDescriptorBufferInfo;
+typedef struct { int type, dstBinding, descriptorCount, descriptorType; const VkDescriptorBufferInfo *pBufferInfo; } VkWriteDescriptorSet;
+enum { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+       VK_PIPELINE_BIND_POINT_COMPUTE, VK_SHADER_STAGE_COMPUTE_BIT };
+""") + r"""
+#include "vka_bind.h"
+static struct { int on, swrite, block_mask, bar_pending, df; } R;
+static struct { int nbk; } g_zs;
+static int g_bar_in, g_bar_kept;
+#define g_zlog_pass 0
+#define zlog_room() 0
+#define VLOG(...) ((void)0)
+#define memu_drop_after_barrier() ((void)0)
+typedef struct { int gs_fx; } vka_shader;
+typedef struct { int rast_discard; } vka_dstate;
+static struct { int n[VKA_NSTAGE]; vka_res r[VKA_NSTAGE][1]; } g_wk;
+""" + writes + barrier + r"""
+static void draw(int writable) {
+    vka_shader pixel = {0}, *sh[VKA_NSTAGE] = {[1] = &pixel};
+    vka_dstate state = {0}, *d = &state;
+    g_wk.n[1] = 1;
+    g_wk.r[1][0].flags = writable ? DMSH_VK_BF_RW : 0;
+""" + writer + r"""
+}
+static void compute_mesh(int writable) {
+    enum { MEMU_END };
+    struct { int writes; struct { int n; } o; } MB = {writable};
+    int vka_memu_n_batches = 0, vka_memu_n_draws = 0;
+#define memu_many(stage) ((void)0)
+#define memu_bar(end) ((void)0)
+    switch (MEMU_END) {
+""" + end + r"""
+    }
+}
+static void barrier(void) {
+    int bits_in = 0, bar_open = 0, bar_kept = 0, g_memu_cover = 0;
+    const void *a = &bits_in;
+#define vka_memu_on() V.memu
+#define vka_memu_bar_met(...) 1
+    switch (OP_BARRIER) {
+""" + game_barrier + r"""
+    }
+}
+typedef struct cmd { op_hdr h; p_draw d; } cmd;
+static uint32_t value(int quad, uint64_t addr) {
+    VkBuffer b; VkDeviceSize o;
+    if (!(quad ? vka_qdx_args(addr, &b, &o) : vka_mdx_args(addr, &b, &o))) return 0;
+    return scratch[o / 4];
+}
+static void before(int quad, const cmd *p) {
+    if (quad) qdx_before_draw((const uint8_t *)p, &p->d);
+    else mdx_before_draw((const uint8_t *)p, &p->d);
+}
+"""
+
+    def test_indirect_cache_after_writer_barrier(self):
+        run_fixture(self.writer_fixture() + r"""
+int main(void) {
+    int stale = 0, late = 0;
+    for (int q = 0; q <= 1; q++) for (int emu = 0; emu <= q; emu++)
+    for (int split = 0; split <= 1; split++) for (int same = 0; same <= 1; same++) {
+        int prim = q ? NVN_DRAW_PRIMITIVE_QUADS : NVN_PRIM_MESH;
+        cmd cmds[] = {
+            {{OP_DRAW, sizeof(cmd)}, {.prim=prim, .ind=16}},
+            {{OP_BARRIER, sizeof(cmd)}},
+            {{OP_DRAW, sizeof(cmd)}, {.prim=prim, .ind=same ? 16 : 32}},
+            {{OP_END, 8}}
+        };
+        g_n_sub++; g_cb = 1; inside = next = writes = 0; V.memu = emu;
+        argument = 4;
+        before(q, cmds);
+        if (emu) compute_mesh(1);
+        R = (typeof(R)){.on=1}; inside = 1;
+        draw(!emu);
+        assert(value(q, 16) == 4 && value(q, cmds[2].d.ind) == 4);
+        argument = 12;  // shader wrote the record after the scan
+        if (split) { vka_rp_end(); R = (typeof(R)){.on=1}; inside = 1; }
+        barrier();
+        if (value(q, cmds[2].d.ind)) late++;
+        before(q, cmds + 2);
+        if (value(q, cmds[2].d.ind) != 12) stale++;
+        unsigned copies = writes;
+        R = (typeof(R)){.on=1}; inside = 1;
+        draw(0); barrier(); before(q, cmds + 2);
+        assert(inside && writes == copies);  // the next read-only barrier keeps the fresh copy
+    }
+    fprintf(stderr, "stale indirect arguments: %d, retained at barrier: %d\n", stale, late);
+    assert(!stale && !late);
+}
+""")
+
+    def test_indirect_writer_keeps_pass_until_barrier(self):
+        run_fixture(self.writer_fixture() + r"""
+int main(void) {
+    for (int q = 0; q <= 1; q++) for (int writable = 0; writable <= 1; writable++) {
+        int prim = q ? NVN_DRAW_PRIMITIVE_QUADS : NVN_PRIM_MESH;
+        cmd cmds[] = {
+            {{OP_DRAW, sizeof(cmd)}, {.prim=prim, .ind=16}},
+            {{OP_DRAW, sizeof(cmd)}, {.prim=prim, .ind=32}},
+            {{OP_END, 8}}
+        };
+        g_n_sub++; g_cb = 1; inside = next = writes = 0; argument = 4;
+        before(q, cmds);
+        if (q) compute_mesh(0);
+        R = (typeof(R)){.on=1}; inside = 1;
+        draw(writable);
+        assert(value(q, 16) == 4 && writes == 2);
+        if (!writable) barrier();
+        before(q, cmds + 1);
+        draw(writable);
+        assert(inside && value(q, 32) == 4 && writes == 2);
+        assert(!g_mdx_splits && !g_qdx_splits);
+
+        // A transfer has already retired these copies. A later barrier
+        // must leave the new ones alone.
+        vka_rp_end();
+        if (q) qdx_write(); else mdx_write();
+        argument = 20;
+        before(q, cmds + 1);
+        R = (typeof(R)){0};
+        barrier();
+        assert(value(q, 32) == 20 && writes == 3);
+
+        // No indirect arguments in this submission. Even with a writer,
+        // reopening the pass must not walk the command list again.
+        g_n_sub++; visited = 0;
+        cmds[0].d.ind = cmds[1].d.ind = 0;
+        before(q, cmds);
+        R = (typeof(R)){.on=1}; inside = 1;
+        draw(1); barrier(); before(q, cmds + 1);
+        assert(visited == 2 && writes == 3);
+    }
+}
+""")
+
+    def test_indirect_cache_rollover(self):
+        run_fixture(self.indirect_fixture("#include <vulkan/vulkan_core.h>\n") + r"""
 enum { N=1281 };
 static struct cmd { op_hdr h; p_draw d; } cmds[N+1];
 static int check(int quad, int i) {

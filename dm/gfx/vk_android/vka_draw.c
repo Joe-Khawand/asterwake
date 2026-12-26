@@ -5130,6 +5130,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (vka_later_n && !g_lt_run && draw_writes(sh, d)) vka_later_gen++;
     if (!R.swrite && draw_writes(sh, d)) {
         R.swrite = 1;
+        vka_ind_writer();
         // A texture upload can reopen the pass without this writer before the next game barrier.
         if (V.memu) memu_drop_after_barrier();
     }
