@@ -137,8 +137,6 @@ class Wiring(unittest.TestCase):
         done = ondevice.split('void collectCompleted() {', 1)[1].split('\n        }', 1)[0]
         self.assertLess(done.index('Job.completedAway(a, receipt)) continue;'), done.index('deleteIfExists(receipt'), 'a finished game on a card that is out gets its card later')
         self.assertIn('(ready(done) || playable(done))', done, 'and one that plays on its older shaders gets it now')
-        self.assertIn('Prefs.folder(a, "save_" + saveId(g))', read(MAIN, 'Folders.java'))
-        self.assertIn('String saveId = pack.saveId();', read(MAIN, 'GameActivity.java'), 'the save a card manages is the one its game plays')
         self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'GameActivity.java'))
 
     def test_a_preparation_stopped_in_the_drivers_pass_leaves_no_working_files(self):

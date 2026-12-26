@@ -34,6 +34,9 @@ final class AppStorage {
     /** A game's save in app storage (the default save folder) */
     static File save(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
 
+    /** The private save of the first versions, copied into save() at a start (SaveMigrate.source) and the place a start falls back to when save() can't be used */
+    static File firstSave(Context c, String titleId) { return new File(root(c), "save/" + titleId); }
+
     /** The folder that holds the packs (packs/&lt;title ID&gt;) */
     static File packs(Context c) { return new File(root(c), "packs"); }
 
