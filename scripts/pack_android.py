@@ -294,8 +294,19 @@ def nro_key(exe, romfs, nrrs):
 
 def pack_nros(d):   # the NROs d/nro.tsv lists with files (a 'refused' row, an online SDK, has none)
     t = Path(d) / 'nro.tsv'
-    if not t.is_file(): return []
-    return [l.split('\t')[0] for l in t.read_text(encoding='utf-8').splitlines() if l and not l.startswith('#') and not l.startswith('refused\t')]
+    if not t.exists(): return []
+    if t.is_symlink() or not t.is_file(): raise Error(f'{t}: invalid NRO manifest')
+    try: lines = t.read_text(encoding='utf-8').splitlines()
+    except UnicodeError as e: raise Error(f'{t}: invalid NRO manifest') from e
+    names = {}
+    for line in lines:
+        if not line or line.startswith('#'): continue
+        row = line.split(None, 3)
+        if (len(row) < 3 or not re.fullmatch(r'nro[0-9]{1,12}|refused', row[0]) or not re.fullmatch('[0-9A-Fa-f]{64}', row[1])
+                or not re.fullmatch('[0-9]{1,10}', row[2]) or not 0 < int(row[2]) <= 0xffffffff or row[0] in names):
+            raise Error(f'{t}: invalid NRO row')
+        if row[0] != 'refused': names[row[0]] = None
+    return list(names)
 
 
 def collect_nros(exe, romfs, work, in_process=False):
@@ -348,10 +359,17 @@ def keep_nros(coll, out):   # a search that could not read everything never take
     if lost: raise Error(f'{len(lost)} module(s) the game loads while it runs were not found again: the memory ran out, or a file of the game could not be read ({Path(coll) / "unread.tsv"}). The prepared game stays as it was; prepare it again')
 
 
-def unfinished_nros(out):   # the pack's NROs whose rewrite did not finish: '<name> (<files> missing)'
-    out = Path(out)
-    return [f'{n} ({" and ".join(f for f in (f"{n}.patched.bin", f"{n}.android.key") if not (out / f).is_file())} missing)'
-            for n in pack_nros(out) if not (out / f'{n}.patched.bin').is_file() or not (out / f'{n}.android.key').is_file()]
+def unfinished(out, modules):
+    gaps = []
+    for m in modules:
+        missing = [f for f in (f'{m}.patched.bin', f'{m}.android.key') if not (out / f).is_file()]
+        why = ' and '.join(missing) + ' missing' if missing else module_problem(out, m)
+        if why: gaps.append(f'{m} ({why})')
+    return gaps
+
+
+def unfinished_nros(out):
+    return unfinished(Path(out), pack_nros(out))
 
 
 def nso_build_id(path):   # the module's build ID (NSO header +0x40), as the profile's build rows name it
@@ -517,16 +535,75 @@ def write_key(folder, m, key):
     tmp = folder / f'{m}.android.key.tmp'; write_lf(tmp, key + '\n'); os.replace(tmp, folder / f'{m}.android.key')
 
 
+def module_problem(folder, m, moved=None):
+    """loader.c read_layout, map_image and parse_dynamic, arm32_load.c for ARCH 32. Read only the headers, never a whole image."""
+    def file(ext):
+        f = folder / (m + ext)
+        return moved / f.name if moved and not f.exists() else f
+
+    fix, image = file('.fixups.tsv'), file('.patched.bin')
+    try:
+        size = image.stat().st_size
+        if not size or image.is_symlink() or not image.is_file(): return image.name
+        if fix.is_symlink() or not fix.is_file(): return fix.name
+        fields = {}
+        with fix.open(encoding='utf-8') as f:
+            for line in f:
+                row = re.fullmatch(r'# (\S{1,47})\t(-?(?:0[xX])?[0-9a-fA-F]+)\n?', line)
+                if not row or len(line) > 255: return fix.name
+                k, v = row.groups()
+                if k == 'BUILD_ID':
+                    if not re.fullmatch('[0-9a-fA-F]{32}', v): return fix.name
+                elif k.startswith('KEY_') and k.endswith('_IDX'):
+                    if not v.isdecimal(): return fix.name
+                    fields[k] = int(v)
+                else: fields[k] = int(v, 16)
+        text, ro, data = (fields[k] for k in ('TEXT_END', 'RO_OFF', 'DATA_OFF'))
+        if not 0 < text <= ro <= data <= size: return fix.name
+        if 'ARCH' in fields:
+            if fields['ARCH'] != 0x32 or text % 4 or fields['FILE_IMAGE_LEN'] != size or size > fields['IMAGE_SIZE']: return fix.name
+            tr, idx = file('.tr.bin'), file('.tr.idx')
+            code = tr.stat().st_size
+            if tr.is_symlink() or not tr.is_file() or not code or fields.get('TR_CODE_SIZE', code) != code: return tr.name
+            if idx.is_symlink() or not idx.is_file(): return idx.name
+            with idx.open('rb') as f: magic, version, length, n = struct.unpack('<4sIII', f.read(16))
+            left = idx.stat().st_size - 16 - text
+            if magic != b'AR32' or version != 1 or length != text or n != code or left < 0 or left % 8: return idx.name
+        else:
+            patch, page = fields['PATCH_OFF'], fields['KEY_PAGE_OFF']
+            slots = {fields['KEY_' + k + '_IDX'] for k in ('K18', 'KTLS', 'KTLR', 'KGATE')}
+            if (not fields['TARGET_ANDROID'] or not patch or page < data or page % 0x4000 or fields['KEY_PAGE_SIZE'] != 0x4000
+                    or len(slots) != 4 or max(slots) >= 0x800): return fix.name
+            back, bl = fields.get('BACK_OFF', 0), fields.get('BACK_LEN', 0)
+            if patch < 0:
+                mem, fl = fields['IMAGE_SIZE'], fields['FILE_IMAGE_LEN']
+                if (patch % 0x4000 or not data <= fl <= page or fl % 0x4000 or page + 0x4000 > mem or not 0 <= size - fl - bl <= -patch
+                        or (back or bl) and (back < page + 0x4000 or bl <= 0 or (back | bl) % 0x4000 or back + bl != mem)): return fix.name
+            elif not page + 0x4000 <= patch <= size or back or bl: return fix.name
+        with image.open('rb') as f:
+            f.seek(4); mod0, = struct.unpack('<I', f.read(4))
+            f.seek(mod0); magic, rel = struct.unpack('<4si', f.read(8))
+            if magic != b'MOD0' or not 0 <= mod0 + rel < size: return image.name
+            if m.startswith('nro'):
+                f.seek(0x30); start, length = struct.unpack('<II', f.read(8))
+                limit = fields['IMAGE_SIZE'] if 'ARCH' in fields else fields['KEY_PAGE_OFF']
+                if start != data or length > limit - data: return image.name
+    except (KeyError, OSError, ValueError, struct.error) as e:
+        return Path(e.filename).name if isinstance(e, OSError) and e.filename else fix.name
+    return None
+
+
 def staged(out, m, key):
     """Whether a stopped run left module m complete under this key in staging(out, m). Its key goes there last (finish_staging). A swap cut short may already have
     moved some of its files, after the pack's own key went: the rest still goes in"""
     st = staging(out, m); kf = st / f'{m}.android.key'
-    return (kf.is_file() and kf.read_text().strip() == key
-            and ((st / f'{m}.patched.bin').is_file() or (out / f'{m}.patched.bin').is_file() and not (out / f'{m}.android.key').is_file()))
+    moved = not (out / kf.name).exists() and ((out / SWAPPING).is_file() or (out.parent / SWAPPING).is_file())
+    return kf.is_file() and kf.read_text().strip() == key and not module_problem(st, m, out if moved else None)
 
 
 def finish_staging(out, m, key):   # the module's files are complete: on the storage first, then the key that says so
     st = staging(out, m)
+    if why := module_problem(st, m): raise Error(f'{m}: missing or invalid {why} in {st}')
     for f in st.iterdir():
         if f.is_file():
             with f.open('rb+') as h: os.fsync(h.fileno())
@@ -551,6 +628,12 @@ def swap_in(out, parts, coll=None):
     the launcher refuses and the next run completes. A running game may still load from the pack, so the swap waits for its end (the phone's service stops the wait, and
     the step continues later). A game starting now sees SWAPPING, or is seen here: each side writes its file before it looks for the other's"""
     marker = out / SWAPPING
+    for d, m, key in parts:
+        if not staged(d, m, key): raise Error(f'{m}: incomplete rewrite in {staging(d, m)}')
+    if coll is not None:
+        changed = {m for d, m, key in parts if d == out}
+        gaps = unfinished(out, [m for m in pack_nros(coll) if m not in changed])
+        if gaps: raise Error(f'incomplete NROs: {", ".join(gaps)}')
     if parts:
         while True:
             while game_running(): time.sleep(0.5)
@@ -602,7 +685,7 @@ def translate_32bit(srcs, out, g, reuse=None):
     prefixes, parts, todo = rewriter_prefixes(), [], []
     for m, src in srcs.items():
         key = rewrite_keys(src, g, out, prefixes=prefixes)[0]; kf = out / f'{m}.android.key'
-        if reuse != '0' and (out / f'{m}.patched.bin').is_file() and kf.is_file() and kf.read_text().strip() == key and arm32_module.current(out / m): print(f'  {m}: unchanged, kept'); continue
+        if reuse != '0' and kf.is_file() and kf.read_text().strip() == key and not module_problem(out, m) and arm32_module.current(out / m): print(f'  {m}: unchanged, kept'); continue
         parts.append((out, m, key))
         if reuse != '0' and staged(out, m, key) and arm32_module.current(staging(out, m) / m): print(f'  {m}: complete from an earlier run, kept'); continue
         todo.append((m, src, key))
@@ -637,7 +720,7 @@ def rewrite(py, srcs, out, jobs, g, in_process=False, reuse=None):
     prefixes = rewriter_prefixes() if srcs else None
     for m, src in srcs.items():
         keys = rewrite_keys(src, g, out, prefixes=prefixes); key = keys[0]; kf = out / f'{m}.android.key'
-        if reuse != '0' and (out / f'{m}.patched.bin').is_file() and kf.is_file() and (have := kf.read_text().strip()) in keys:   # the current rewriter's key, an equivalent one's (EQUIV), an earlier formula's
+        if reuse != '0' and kf.is_file() and (have := kf.read_text().strip()) in keys and not module_problem(out, m):   # the current rewriter's key, an equivalent one's (EQUIV), an earlier formula's
             if have != key: write_key(out, m, key)   # the same rewrite: its key as rewrite_key's (upgrade_keys)
             shutil.rmtree(staging(out, m), ignore_errors=True)
             print(f'  {m}: unchanged, kept'); continue
@@ -718,7 +801,7 @@ def rewrite_variants(py, srcs, out, g, in_process=False, reuse=None):
             bases = rewrite_keys(srcs[m], g, out) if reuse == '1' else [rewrite_key(srcs[m], g)]
             keys = [base + f' variant={v}' for base in bases]
             key = keys[0]; kf = vout / f'{m}.android.key'
-            if reuse != '0' and (vout / f'{m}.patched.bin').is_file() and kf.is_file() and (have := kf.read_text().strip()) in keys:
+            if reuse != '0' and kf.is_file() and (have := kf.read_text().strip()) in keys and not module_problem(vout, m):
                 if have != key: write_key(vout, m, key)
                 shutil.rmtree(staging(vout, m), ignore_errors=True)
                 print(f'  {m} ({v}): unchanged, kept'); continue
@@ -752,7 +835,7 @@ def rewrite_fps60(py, src, build, out, g, in_process=False, reuse=None):
     tag = f' variant=fps60 {hashlib.sha256(own.read_bytes()).hexdigest()[:16]}'
     vout.mkdir(exist_ok=True)
     key, kf = rewrite_key(src, g) + tag, vout / 'main.android.key'
-    if reuse != '0' and (vout / 'main.patched.bin').is_file() and kf.is_file() and (have := kf.read_text().strip()) in [k + tag for k in rewrite_keys(src, g, out)]:
+    if reuse != '0' and not module_problem(vout, 'main') and kf.is_file() and (have := kf.read_text().strip()) in [k + tag for k in rewrite_keys(src, g, out)]:
         if have != key: write_key(vout, 'main', key)
         shutil.rmtree(staging(vout, 'main'), ignore_errors=True)
         print('  main (60 fps): unchanged, kept'); return []
@@ -1375,9 +1458,10 @@ def main():
         if a.keep_code:
             stage('checking the rewritten code')
             # each module needs its rewritten code and, written last by the rewrite, its key: a module without the key is a rewrite that did not finish (or one from before keys)
-            gaps = [f'{m} ({" and ".join(f for f in (f"{m}.patched.bin", f"{m}.android.key") if not (out / f).is_file())} missing)'
-                    for m in mods if not (out / f'{m}.patched.bin').is_file() or not (out / f'{m}.android.key').is_file()]
-            gaps += unfinished_nros(out)
+            gaps = unfinished(out, mods) + unfinished_nros(out)
+            if (out / SWAPPING).exists(): gaps.append(SWAPPING)
+            for v, names in variants(g) + [('fps60', ['main'])]:
+                gaps += unfinished(out / v, [m for m in names if (out / v / f'{m}.patched.bin').exists()])
             if gaps: raise Error(f'--keep-code: the rewrite step has not finished for {", ".join(gaps)} in {out}: run the rewrite step again')
             print('  modules kept as they are (--keep-code)')
         else:

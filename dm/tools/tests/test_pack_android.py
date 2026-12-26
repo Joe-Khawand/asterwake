@@ -7,6 +7,7 @@ import hashlib
 import io
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,16 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts'))
 import pack_android   # noqa: E402
+
+
+def module_files(m, tag):
+    """A minimal Android module image and the layout read by loader.c. Both files distinguish old from new."""
+    image = bytearray(0x8000)
+    struct.pack_into('<I4sI', image, 4, 8, b'MOD0', 8)
+    if m.startswith('nro'): struct.pack_into('<I', image, 0x30, 0x200)
+    layout = ('# PATCH_OFF\t0x8000\n# KEY_PAGE_OFF\t0x4000\n# KEY_PAGE_SIZE\t0x4000\n# TEXT_END\t0x100\n# RO_OFF\t0x100\n# DATA_OFF\t0x200\n'
+              '# KEY_K18_IDX\t0\n# KEY_KTLS_IDX\t1\n# KEY_KTLR_IDX\t2\n# KEY_KGATE_IDX\t3\n# TARGET_ANDROID\t1\n# BUILD_ID\t' + hashlib.sha256(tag.encode()).hexdigest()[:32] + '\n')
+    return {m + '.patched.bin': image.decode() + tag.ljust(4), m + '.fixups.tsv': layout}
 
 
 class Stop(BaseException):
@@ -36,7 +47,7 @@ class Swap(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def files(self, folder, m, text):
-        for f in f'{m}.patched.bin', f'{m}.fixups.tsv': (folder / f).write_text(text)
+        for f, data in module_files(m, text).items(): (folder / f).write_text(data)
 
     def rewriter(self, local, out, m, *rest):
         self.ran.append(m)
@@ -50,8 +61,43 @@ class Swap(unittest.TestCase):
     def rewrite(self, **kw): return pack_android.rewrite(None, {m: Path(m) for m in self.MODULES}, self.out, 1, mock.Mock(id='0'), in_process=True, **kw)
 
     def assert_new(self):
-        self.assertEqual(self.pack(), {f'{m}.{f}': t for m in self.MODULES for f, t in (('patched.bin', 'new'), ('fixups.tsv', 'new'), ('android.key', f'new-{m}\n'))})
+        self.assertEqual(self.pack(), {f: t for m in self.MODULES for f, t in (module_files(m, 'new') | {m + '.android.key': f'new-{m}\n'}).items()})
         self.assertEqual([p.name for p in self.out.iterdir() if p.is_dir()], [])
+
+    def test_a_key_alone_never_certifies_a_broken_module(self):
+        pack_android.swap_in(self.out, self.rewrite())
+        for bad in (None, '', 'half', self.pack()['main.fixups.tsv'].replace('TARGET_ANDROID', 'OTHER'),
+                    self.pack()['main.fixups.tsv'].replace('KGATE_IDX\t3', 'KGATE_IDX\t1')):
+            with self.subTest(bad=bad):
+                layout = self.out / 'main.fixups.tsv'
+                if bad is None: layout.unlink()
+                else: layout.write_text(bad)
+                self.ran = []
+                parts = self.rewrite()
+                self.assertTrue(self.ran == ['main'], f'only main needs rewriting, got {self.ran}')
+                pack_android.swap_in(self.out, parts)
+                self.assert_new()
+
+    def test_broken_staging_cannot_replace_even_the_first_module(self):
+        parts = self.rewrite()
+        (pack_android.staging(self.out, 'sdk') / 'sdk.fixups.tsv').unlink()
+        with self.assertRaisesRegex(pack_android.Error, 'sdk'):
+            pack_android.swap_in(self.out, parts)
+        self.assertEqual(self.pack(), self.old)
+        self.ran = []
+        parts = self.rewrite()
+        self.assertEqual(self.ran, ['sdk'])
+        pack_android.swap_in(self.out, parts)
+        self.assert_new()
+
+    def test_bad_manifest_cannot_replace_the_working_pack(self):
+        parts = self.rewrite()
+        coll = self.out.parent / 'collection'; coll.mkdir()
+        for row in ('nro0\tbad\n', 'nro0\t' + 'ab' * 32 + '\t256\n'):
+            (coll / 'nro.tsv').write_text(row)
+            with self.assertRaises(pack_android.Error):
+                pack_android.swap_in(self.out, parts, coll)
+            self.assertEqual(self.pack(), self.old)
 
     def test_the_old_code_is_whole_until_everything_is_complete(self):
         parts = self.rewrite()

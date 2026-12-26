@@ -31,11 +31,19 @@ public final class PackZipJvmTest {
 
     static String read(File f) throws IOException { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); }
 
+    static final String FIXUPS = "# PATCH_OFF\t0x8000\n# KEY_PAGE_OFF\t0x4000\n# KEY_PAGE_SIZE\t0x4000\n# TEXT_END\t0x100\n# RO_OFF\t0x100\n# DATA_OFF\t0x200\n"
+            + "# KEY_K18_IDX\t0\n# KEY_KTLS_IDX\t1\n# KEY_KTLR_IDX\t2\n# KEY_KGATE_IDX\t3\n# TARGET_ANDROID\t1\n# BUILD_ID\t" + "ab".repeat(16) + "\n";
+
+    static String image(String tag) {
+        return ("\0\0\0\0\010\0\0\0MOD0\010\0\0\0" + "\0".repeat(0x8000 - 16) + tag + "    ").substring(0, 0x8004);
+    }
+
     /** A pack folder like pack_android.py's: pack.tsv, a finished module, a library of this APK's version (or of lib) */
     static File pack(File dir, String id, String lib, String tag) throws IOException {
         write(new File(dir, "pack.tsv"), "format\t1\ntarget\tandroid\ntitle_id\t" + id + "\nname\tDonkey Kong Bananza\nversion\t458752\nromfs\tupdates/458752/romfs\n"
                 + "modules\tmain\nshaders\tshaders\n");
-        write(new File(dir, "main.patched.bin"), "code " + tag);
+        write(new File(dir, "main.patched.bin"), image(tag));
+        write(new File(dir, "main.fixups.tsv"), FIXUPS);
         write(new File(dir, "main.android.key"), "key");
         write(new File(dir, "shaders/v-" + lib + "/dmsh_vk.lib"), "library " + tag);
         write(new File(dir, "shaders/v-" + lib + "/inputs.tsv"), "inputs\tabcdef012345\n");
@@ -64,6 +72,7 @@ public final class PackZipJvmTest {
         slip(new File(t, "slip"));
         wrongTitle(new File(t, "title"));
         damaged(new File(t, "damaged"));
+        loaderFiles(new File(t, "loader"));
         swap(new File(t, "swap"));
         layerLeftOut(new File(t, "layer"));
         System.out.println("ok " + n);
@@ -90,12 +99,12 @@ public final class PackZipJvmTest {
         // a folder import replaces it; the old one stays until the new one checks out
         File src2 = pack(new File(t, "src2"), ID, "c0ffee", "b");
         String e = error(() -> PackZip.stage(new File(t, "src2-missing"), packs, ID));
-        check(e != null && read(new File(target, "main.patched.bin")).equals("code a"), "a missing source changes nothing");
+        check(e != null && read(new File(target, "main.patched.bin")).equals(image("a")), "a missing source changes nothing");
         Pack p2 = PackZip.stage(src2, packs, null);
-        check(read(new File(target, "main.patched.bin")).equals("code a"), "staging keeps the current pack");
+        check(read(new File(target, "main.patched.bin")).equals(image("a")), "staging keeps the current pack");
         PackZip.swapIn(p2.dir, target);
-        check(read(new File(target, "main.patched.bin")).equals("code b"), "the folder's pack is in");
-        check(read(new File(src2, "main.patched.bin")).equals("code b"), "the source folder is only read");
+        check(read(new File(target, "main.patched.bin")).equals(image("b")), "the folder's pack is in");
+        check(read(new File(src2, "main.patched.bin")).equals(image("b")), "the source folder is only read");
         // an older library is taken (the restamp / shader update at Play makes this APK's)
         File old = pack(new File(t, "older"), ID, "0123456789ab", "c");
         Pack p3 = PackZip.stage(old, packs, ID);
@@ -117,7 +126,7 @@ public final class PackZipJvmTest {
         try (ZipFile zf = new ZipFile(z)) {
             java.util.Set<String> names = new java.util.TreeSet<>();
             for (java.util.Enumeration<? extends ZipEntry> e = zf.entries(); e.hasMoreElements(); ) names.add(e.nextElement().getName());
-            check(names.equals(new java.util.TreeSet<>(java.util.List.of("pack.tsv", "main.patched.bin", "main.android.key", "shaders/v-c0ffee/dmsh_vk.lib", "shaders/v-c0ffee/inputs.tsv",
+            check(names.equals(new java.util.TreeSet<>(java.util.List.of("pack.tsv", "main.patched.bin", "main.fixups.tsv", "main.android.key", "shaders/v-c0ffee/dmsh_vk.lib", "shaders/v-c0ffee/inputs.tsv",
                     "shaders/layered.txt"))), "the export holds the pack without its shader layer and half-written files: " + names);
         }
         check(PackZip.exported("shaders/v-x/dmsh_vk.lib") && !PackZip.exported("shaders/layer") && !PackZip.exported("shaders/layer/built.tsv") && !PackZip.exported("a.partial") && !PackZip.exported(".rewrite-main/main.patched.bin"), "exported()");
@@ -144,7 +153,8 @@ public final class PackZipJvmTest {
         File z = new File(t, "top.zip");
         Map<String, String> m = new java.util.LinkedHashMap<>();
         m.put("android-pack/pack.tsv", tsv);
-        m.put("android-pack/main.patched.bin", "code");
+        m.put("android-pack/main.patched.bin", image("code"));
+        m.put("android-pack/main.fixups.tsv", FIXUPS);
         m.put("android-pack/main.android.key", "k");
         m.put("android-pack/shaders/v-c0ffee/dmsh_vk.lib", "lib");
         zip(z, m);
@@ -186,18 +196,74 @@ public final class PackZipJvmTest {
         check(!new File(packs, ID + ".partial").exists(), "nothing staged");
     }
 
+    static void loaderFiles(File t) throws Exception {
+        File packs = new File(t, "packs"), target = pack(new File(packs, ID), ID, "c0ffee", "old");
+        File src = pack(new File(t, "src"), ID, "c0ffee", "new"), layout = new File(src, "main.fixups.tsv");
+        SaveStore.Manifest before = SaveStore.scan(target);
+        for (String bad : new String[] {null, "", "half", FIXUPS.replace("TARGET_ANDROID", "OTHER"), FIXUPS.replace("KGATE_IDX\t3", "KGATE_IDX\t1"),
+                FIXUPS.replace("0x8000", "0xc000"), FIXUPS + "old row\n"}) {
+            if (bad == null) Files.delete(layout.toPath()); else write(layout, bad);
+            for (File source : new File[] {src, PackZip.export(src, new File(t, "out"))}) {
+                String e = error(() -> PackZip.stage(source, packs, ID));
+                check(e != null && e.contains("main.fixups.tsv"), "bad layout refused before import: " + e);
+                check(before.diff(SaveStore.scan(target)) == null && !new File(packs, ID + ".partial").exists(), "working pack untouched");
+            }
+        }
+        write(layout, FIXUPS);
+        File binary = new File(src, "main.patched.bin");
+        for (String bad : new String[] {"", "truncated", image("x").replace("MOD0", "lost")}) {
+            write(binary, bad);
+            check(error(() -> PackZip.stage(src, packs, ID)) != null, "bad module image refused");
+        }
+        write(binary, image("new"));
+        File manifest = new File(src, "nro.tsv");
+        write(manifest, "refused\t" + "ab".repeat(32) + "\t10\n");
+        Pack staged = PackZip.stage(src, packs, ID);
+        Files.delete(new File(staged.dir, "main.fixups.tsv").toPath());
+        check(error(() -> PackZip.swapIn(staged.dir, target)) != null && before.diff(SaveStore.scan(target)) == null, "a file lost after staging keeps the old pack");
+        write(manifest, "nro0\t" + "ab".repeat(32) + "\t256\n");
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "a listed module needs its own code and layout");
+        write(new File(src, "nro0.fixups.tsv"), FIXUPS);
+        File nro = new File(src, "nro0.patched.bin");
+        write(nro, image("nro"));
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "the NRO data must match the layout");
+        StringBuilder bytes = new StringBuilder(image("nro"));
+        bytes.setCharAt(0x31, (char)2);   // data at 0x200
+        write(nro, bytes.toString());
+        check(PackZip.stage(src, packs, ID).dir.isDirectory(), "a complete NRO stages");
+        bytes.setCharAt(0x35, (char)0x40);
+        write(nro, bytes.toString());
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "initialized NRO data cannot reach the key page");
+        write(manifest, "nro0\tbroken\n");
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "bad NRO manifest refused");
+        Files.delete(manifest.toPath());
+        write(layout, FIXUPS.replace("0x8000", "-0x8000") + "# IMAGE_SIZE\t8000\n# FILE_IMAGE_LEN\t4000\n");
+        check(PackZip.stage(src, packs, ID).dir.isDirectory(), "a patch before the base stages");
+        write(new File(src, "wide/main.patched.bin"), image("wide"));
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "a variant cannot borrow the base layout");
+        write(new File(src, "wide/main.fixups.tsv"), FIXUPS);
+        write(layout, "# ARCH\t32\n# TEXT_END\t100\n# RO_OFF\t100\n# DATA_OFF\t200\n# IMAGE_SIZE\tc000\n# FILE_IMAGE_LEN\t8004\n# TR_CODE_SIZE\t4\n");
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "32-bit code needs the translation");
+        write(new File(src, "main.tr.bin"), "code");
+        File idx = new File(src, "main.tr.idx");
+        write(idx, "bad");
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "short translation index refused");
+        write(idx, "AR32\1\0\0\0\0\1\0\0\4\0\0\0" + "\0".repeat(0x100));
+        check(PackZip.stage(src, packs, ID).dir.isDirectory(), "a complete 32-bit pack stages");
+    }
+
     static void swap(File t) throws Exception {
         File packs = new File(t, "packs"), target = new File(packs, ID);
         pack(target, ID, "c0ffee", "old");
         // a swap stopped after the old pack went aside: recover puts it back
         check(target.renameTo(new File(packs, ID + ".replaced")), "set up");
         PackZip.recover(target);
-        check(read(new File(target, "main.patched.bin")).equals("code old"), "the old pack came back");
+        check(read(new File(target, "main.patched.bin")).equals(image("old")), "the old pack came back");
         // a stale .partial from a stopped import is cleared by the next one
         write(new File(packs, ID + ".partial/stale.bin"), "stale");
         Pack p = PackZip.stage(pack(new File(t, "new"), ID, "c0ffee", "new"), packs, ID);
         check(!new File(p.dir, "stale.bin").exists(), "the stale .partial was cleared");
         PackZip.swapIn(p.dir, target);
-        check(read(new File(target, "main.patched.bin")).equals("code new") && !new File(packs, ID + ".replaced").exists(), "swapped in");
+        check(read(new File(target, "main.patched.bin")).equals(image("new")) && !new File(packs, ID + ".replaced").exists(), "swapped in");
     }
 }

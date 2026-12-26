@@ -15,7 +15,10 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / 'dm/tools'))
+from dm.tools.tests.test_pack_android import module_files  # noqa: E402
+
 spec = importlib.util.spec_from_file_location('pack_android', REPO / 'scripts/pack_android.py')
 assert spec and spec.loader
 pack_android = importlib.util.module_from_spec(spec); spec.loader.exec_module(pack_android)
@@ -176,8 +179,16 @@ class Manifest(unittest.TestCase):
             self.assertEqual((out / 'nro.tsv').read_text(), (coll / 'nro.tsv').read_text())
             self.assertEqual(pack_android.pack_nros(out), ['nro0'], 'a refused row has no files')
             self.assertEqual(pack_android.unfinished_nros(out), ['nro0 (nro0.patched.bin and nro0.android.key missing)'])
-            (out / 'nro0.patched.bin').write_bytes(b'x'); (out / 'nro0.android.key').write_text('k\n')
+            files = module_files('nro0', 'test')
+            (out / 'nro0.patched.bin').write_text(files['nro0.patched.bin']); (out / 'nro0.android.key').write_text('k\n')
+            self.assertIn('nro0.fixups.tsv', str(pack_android.unfinished_nros(out)))
+            (out / 'nro0.fixups.tsv').write_text(files['nro0.fixups.tsv'])
             self.assertEqual(pack_android.unfinished_nros(out), [])
+            for off, value in ((0x30, 0), (0x34, 0x4000)):
+                with (out / 'nro0.patched.bin').open('r+b') as f:
+                    f.seek(0x30); f.write(struct.pack('<II', 0x200, 0))
+                    f.seek(off); f.write(struct.pack('<I', value))
+                self.assertIn('nro0.patched.bin', str(pack_android.unfinished_nros(out)))
             pack_android.place_nros(None, out)
             self.assertFalse((out / 'nro.tsv').exists(), 'a game without NROs leaves no manifest behind')
 

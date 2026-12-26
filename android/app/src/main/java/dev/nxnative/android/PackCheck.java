@@ -40,8 +40,7 @@ final class PackCheck {
     static String blocking(Context c, Pack p, File game) {
         Job now = updating(c, p.dir, game, p.titleId);
         if (now != null) return Words.s("err_being_updated", "%1$s is being updated. It is ready in a few minutes.", now.name());
-        String m = p.unfinishedModule();
-        if (m != null) return PrepareText.needsPreparing(true, true, false);
+        if (p.unfinishedModule() != null || PackZip.withoutLayout(p) != null) return PrepareText.needsPreparing(true, true, false);
         return NxPlayback.build(c, p, game).message;
     }
 
@@ -107,6 +106,8 @@ final class PackCheck {
      * null when it cannot be told (no tools in this APK, or no key file). Cached by the files' sizes and times, in memory and across launches (Verdict, stored per pack with the APK's install time; only true or false).
      */
     static Boolean code(Context c, Pack p, File game) {
+        // A matching rewrite key (even a cached one) cannot vouch for missing output files.
+        if (p.unfinishedModule() == null && PackZip.withoutLayout(p) != null) return false;
         String[] mods = p.modules;
         String gv = p.gameVersion(game);   // the dump's version with the pack's build (BuildCheck.build)
         StringBuilder id = new StringBuilder(p.dir.getPath()).append('|').append(game.getPath());
