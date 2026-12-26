@@ -1463,7 +1463,13 @@ static int cpu_read(uint64_t addr, void *out, size_t n) {   // guest bytes as th
     if (ok && UB.n) ub_apply(addr, out, n);
     return ok;
 }
-static int rd_cb(void *ctx, uint64_t addr, void *out, size_t n) { (void)ctx; return cpu_read(addr, out, n); }
+static int rd_cb(void *ctx, uint64_t addr, void *out, size_t n) {
+    (void)ctx;
+    // Only SBUF_UBO reads eight bytes. A writable buffer can cover the table
+    // without touching it. In doubt keep the old CPU read of the entire pointer.
+    if (n == 8 && VKA_ENV("DM_VK_PTR_PENDING", 1) && vka_tex_storage_pointer(addr, out)) return 1;
+    return cpu_read(addr, out, n);
+}
 int vka_cpu_read(uint64_t addr, void *out, size_t n) { return cpu_read(addr, out, n); }
 // DM_VK_TEX_STATS_TABLE (vka_nanscan.c has the format): the bindless textures a draw reads through a record table of handles in a storage buffer, added to ims / bs / ts
 // (m used of cap); returns the new count. Words are read as the CPU sees them now (the records are the CPU's). Every texture is scanned once a frame (the draw's own inputs too)

@@ -1771,6 +1771,36 @@ static const gw_t *gw_source(int before, uint64_t *src, uint64_t *len, uint64_t 
     }
     return NULL;
 }
+// An inline update outlives the pass that deferred it. Resolve each part of
+// the pointer on its backing, following copies at their position in the log.
+int vka_tex_storage_pointer(uint64_t addr, void *out) {
+    if (addr > UINT64_MAX - 8) return 0;
+    for (unsigned i = 0; i < 8;) {
+        VkBuffer b; VkDeviceSize o; uint64_t p;
+        uint64_t run = vka_buffer_run(addr + i, 8 - i, &b, &o, &p);
+        if (!run) { p = addr + i; run = 8 - i; }   // guarded read for unplaced uniforms
+        pthread_mutex_lock(&g_tmu);
+        uint64_t done = vka_done();
+        if (gml_may_write(p, run, done)) goto unknown;
+        while (run) {
+            uint64_t src = p, len = run;
+            const gw_t *w = gw_source(g_ngw, &src, &len, done, 1, gml_may_write);
+            uint8_t *dst = (uint8_t *)out + i;
+            if (!w) {
+                if (gw_base(dst, src, len, done)) goto unknown;
+            } else if (w->kind == GW_UPDATE) memcpy(dst, w->data + (src - w->lo), len);
+            else if (w->kind == GW_FILL) {
+                for (uint64_t k = 0; k < len; k++) dst[k] = ((const uint8_t *)&w->value)[(src - w->lo + k) & 3];
+            } else goto unknown;
+            i += len; p += len; run -= len;
+        }
+        pthread_mutex_unlock(&g_tmu);
+    }
+    return 1;
+unknown:
+    pthread_mutex_unlock(&g_tmu);
+    return 0;
+}
 // Overlay pending writes in GPU order (g_tmu held). Only handle prefetch
 // accepts a partial result, revisiting unknown words when their fence lands.
 static _Atomic uint64_t g_gwo_calls, g_gwo_scan;   // walks over the pending writes and the writes they looked at (the "address searches" line, vka_perf.c)
