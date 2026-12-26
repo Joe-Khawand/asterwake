@@ -2226,7 +2226,7 @@ static uint32_t *module_roots(const uint8_t *img, uint32_t len, uint32_t text_si
     if (len < 8) return NULL;
     uint32_t mod0 = rd32(img + 4);
     if (mod0 > len - 8 || memcmp(img + mod0, "MOD0", 4)) return NULL;
-    for (uint64_t at = (uint64_t)mod0 + rd32(img + mod0 + 4); at + 8 <= len && rd32(img + at); at += 8) if (rd32(img + at) < 20) dyn[rd32(img + at)] = rd32(img + at + 4);
+    for (uint64_t at = mod0 + rd32(img + mod0 + 4) /* may point back */; at + 8 <= len && rd32(img + at); at += 8) if (rd32(img + at) < 20) dyn[rd32(img + at)] = rd32(img + at + 4);
     uint32_t nrel = dyn[DT_REL] < len ? dyn[DT_RELSZ] / 8 : 0, nsym = dyn[DT_HASH] && dyn[DT_HASH] <= len - 8 ? rd32(img + dyn[DT_HASH] + 4) : 0;
     if (nrel > (len - dyn[DT_REL]) / 8 || dyn[DT_SYMTAB] >= len || nsym > (len - dyn[DT_SYMTAB]) / 16) { fprintf(g_log, "arm32_xlate: tables outside the module\n"); return NULL; }
     uint32_t *roots = malloc(((size_t)nrel + nsym + 1) * 4); if (!roots) return NULL;
@@ -2348,6 +2348,8 @@ static int translate_module(const char *path, const char *prefix) {
     if (mo[0] || !sz[0] || bss_sz > MAX_IMAGE) { fprintf(g_log, "%s: not a layout of a 32-bit module\n", path); return 1; }
     uint32_t file_end = 0;
     for (int i = 0; i < 3; i++) if (mo[i] + sz[i] > file_end) file_end = mo[i] + sz[i];
+    const uint32_t size[3] = {sz[0], sz[1], sz[2]};
+    sz[0] = (sz[0] + 3) & ~3u; if (sz[0] > file_end) file_end = sz[0];   // Thumb code may end between two words; the table of addresses has whole ones
     uint32_t image_size = (file_end + bss_sz + 0x3FFFu) & ~0x3FFFu;
     uint8_t *img = calloc(1, file_end);
     if (!img) return 1;
@@ -2355,12 +2357,12 @@ static int translate_module(const char *path, const char *prefix) {
     for (int i = 0; i < 3; i++) {
         if (!sz[i]) continue;
         if (flags & (1u << i)) {
-            if (lz4_decompress(nso + fo[i], csz[i], img + mo[i], sz[i])) {
+            if (lz4_decompress(nso + fo[i], csz[i], img + mo[i], size[i])) {
                 fprintf(g_log, "%s: LZ4 decompress failed for segment %d\n", path, i);
                 return 1;
             }
         } else {
-            memcpy(img + mo[i], nso + fo[i], sz[i]);
+            memcpy(img + mo[i], nso + fo[i], size[i]);
         }
     }
 

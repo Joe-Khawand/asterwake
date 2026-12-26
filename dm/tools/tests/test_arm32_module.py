@@ -70,6 +70,14 @@ class Module(unittest.TestCase):
         self.assertEqual([p for p, _ in struct.iter_unpack('<II', index)], [0x81, 0x83, 0x85])
         self.assertTrue(arm32_module.current(self.tmp / 'out'))
 
+    def test_code_that_ends_between_two_words(self):   # Thumb code may; the host's table counts whole ones
+        nso = bytearray(module([])); struct.pack_into('<I', nso, 0x120, 0xFA0003F4)   # blx 0xff8
+        struct.pack_into('<3H', nso, 0x100 + 0xFF8, 0xB510, 0x3001, 0xBD10); struct.pack_into('<I', nso, 0x18, 0xFFE)
+        self.assertEqual(self.translate(bytes(nso)), 0)
+        self.assertIn('TEXT_END\t1000\n', (self.tmp / 'out.fixups.tsv').read_text())
+        index = (self.tmp / 'out.tr.idx').read_bytes()[16 + 0x1000:]
+        self.assertEqual([p for p, _ in struct.iter_unpack('<II', index)], [0xFF9, 0xFFB, 0xFFD])
+
     def test_damaged_files_are_refused_with_a_reason(self):
         good = module([])
         for at, value in ((0x10, 0x7FFFFFFF), (0x18, 0x7FFFFFFF), (0x14, 0x40), (0x3C, 0xFFFFFFFF), (0x0C, 0x80)):
