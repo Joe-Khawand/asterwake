@@ -245,6 +245,13 @@ public final class PackService extends Service {
         boolean manual = ACTION_START.equals(action) && !intent.getBooleanExtra(EXTRA_AUTOMATIC, false);
         String remembered = active(this);
         List<String> waiting = queued(this);
+        if (worker == null && ACTION_RESUME_QUEUE.equals(action) && remembered != null) {
+            // An app update cut a long preparation off, and prepared games wait for their new code. The old code may not even start on the new version: they go first, then it goes on
+            Job cut = readJob(remembered);
+            List<String> line = cut == null || cut.renewsCode() || cut.publishedPack() ? null
+                    : PrepareQueue.quickFirst(waiting, remembered, p -> { Job w = readJob(p); return w != null && w.renewsCode(); });
+            if (line != null && storeQueue(line, null)) { waiting = line; remembered = null; }
+        }
         File resuming = manual && intent.hasExtra(EXTRA_RESUME_REPLY) && remembered == null ? Job.remembered(this) : null;
         if (manual && path != null && PackPolicy.queueManual(worker != null, !waiting.isEmpty(), remembered, path, resuming == null ? null : resuming.getPath())) {
             if ((worker == null || !job.file.getPath().equals(path)) && !waiting.contains(path)) {

@@ -762,6 +762,8 @@ final class Job {
     synchronized void automatic(boolean automatic) {
         try { o.put("automatic", automatic); } catch (JSONException e) { throw new IllegalStateException(e); }
     }
+    /** An app update's new game code for a prepared game, without its shaders: a matter of minutes */
+    synchronized boolean renewsCode() { return automatic() && o.optBoolean("redo_code") && "done".equals(stepState("shaders")); }
     /** Whether it leaves the pack's shaders as they are (adopt): what the driver built is of that library, never of an older one */
     synchronized boolean keepsShaders() { return !o.optString("shader_cache").isEmpty(); }
     /** Whether the pack already had this version's library when the job was made: the job makes no newer one, and what the driver built is of that library */

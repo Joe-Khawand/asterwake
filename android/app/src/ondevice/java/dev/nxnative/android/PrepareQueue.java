@@ -48,5 +48,16 @@ final class PrepareQueue {
         waiting.add(at, path);
     }
 
+    /** The line when a preparation that was cut off goes on: the waiting updates that take minutes before it, the others behind it; null when none of them does */
+    static List<String> quickFirst(List<String> waiting, String cut, java.util.function.Predicate<String> quick) {
+        List<String> line = new ArrayList<>(waiting), later = new ArrayList<>(waiting);
+        line.removeIf(quick.negate());
+        if (line.isEmpty()) return null;
+        later.removeAll(line);
+        line.add(cut);
+        line.addAll(later);
+        return line;
+    }
+
     private PrepareQueue() {}
 }

@@ -530,7 +530,7 @@ class JSONObject {
     long optLong(String k, long other) { return m.containsKey(k) ? (Long)m.get(k) : other; }
 }
 class Home {
-    static class MainActivity extends Context {
+    static class MainActivity extends Context { static int checks;
         boolean home=true; int starts; Intent intent;
         int refreshed; void refresh() { refreshed++; }
         boolean homeForeground() { return home; }
@@ -581,6 +581,7 @@ class Home {
     static class PackUi { static boolean busy(String id) { return false; } }
     static class GameCopy { static boolean running() { return false; } }
     static class Log { static void i(String tag, String s) {} static void w(String tag, String s) {} }
+    static final int CHECKS_S=20; static final Set<String> lining=new HashSet<>();
     static Home panel;
     MainActivity a=new MainActivity(); Timer h=new Timer(); Job job; File gpuSent, silentGpu;
     Map<File, Job> gpuQueue=new LinkedHashMap<>();
@@ -657,7 +658,10 @@ class Home {
         p=panel=new Home(); p.resumed=false; p.resume(); p.h.cut.run(); assert p.a.starts==0;   // an empty line
         PackService.active="cut/job.json"; p.running=true; p.h.cut.run(); assert p.a.starts==0; p.running=false;
         ActivityManager.process.processName="example:game"; p.h.cut.run(); assert p.a.starts==0; ActivityManager.process.pid=0;
-        p.h.cut.run(); assert p.a.starts==1 && p.a.intent.action.equals("queue");
+        MainActivity.checks=1; p.h.due=null; p.h.cut.run(); assert p.a.starts==0 && p.h.due!=null;   // Home still looks at the games: their updates may go first
+        MainActivity.checks=0; lining.add("dump"); p.h.fire(); assert p.a.starts==0 && p.h.due!=null; lining.clear(); p.h.fire(); assert p.a.starts==1 && p.a.intent.action.equals("queue");
+        autoTried.clear(); MainActivity.checks=1; p.h.due=null; p.h.cut.run(); int looks=0; while (p.a.starts==1) { p.h.fire(); looks++; } assert looks==CHECKS_S : looks; MainActivity.checks=0;   // not for ever
+        autoTried.clear(); p.a.starts=0; p.h.cut.run(); assert p.a.starts==1;
         p.h.free.run(); assert p.a.refreshed==0; PackService.active=null; p.h.free.run(); assert p.a.refreshed==1; PackService.active="cut/job.json";
         p.h.cut.run(); assert p.a.starts==1;
     }

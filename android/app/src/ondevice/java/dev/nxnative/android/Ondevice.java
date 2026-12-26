@@ -1068,9 +1068,14 @@ final class Ondevice {
          * A Prepare cut off while it ran by an app update (Android brings its service back only after a kill): it still holds the line's first place, so every other game's
          * update waits for it. It goes on by itself, and is tried again only if it was seen running since; the service takes the next one, or frees the place, when it cannot
          */
-        private void resumeCutOff() {
+        private void resumeCutOff() { resumeCutOff(CHECKS_S); }
+
+        /** Home first looks at every game, as long as that takes no more than the seconds left: the updates it finds are in the line then, and the service puts the short ones first */
+        private void resumeCutOff(int left) {
             String active = PackService.active(a);
-            if (active == null || alive() || gameRunning(a) || !autoTried.add("cut:" + active)) return;
+            if (active == null || alive() || gameRunning(a)) return;
+            if (left > 0 && (MainActivity.checks > 0 || !lining.isEmpty())) { h.postDelayed(() -> resumeCutOff(left - 1), 1000); return; }
+            if (!autoTried.add("cut:" + active)) return;
             try { a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE)); }
             catch (IllegalStateException e) { android.util.Log.w("nxpack", "the cut-off Prepare waits: " + e); return; }
             h.postDelayed(() -> {
@@ -1773,6 +1778,7 @@ final class Ondevice {
             new PadFocus.Builder(a).setTitle(t).setMessage(msg).setPositiveButton(yes, (d, w) -> r.run()).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         }
 
+        private static final int CHECKS_S = 20;
         private static final long SENT_MS = 3000;   // the service has it in its line or runs it by then
         private final Handler sent = new Handler(Looper.getMainLooper());   // (h is cleared when Home goes)
         private String lineSeen = "";

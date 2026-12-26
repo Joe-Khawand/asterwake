@@ -43,6 +43,9 @@ public final class PrepareQueueJvmTest {
         PrepareQueue.add(line, "/b", p -> p.startsWith("/auto")); // what the player asks for goes before the updates
         check(line.equals(List.of("/a", "/b", "/auto1", "/auto2")));
         check(PrepareQueue.first(line, "/auto2"));
+        List<String> wait = List.of("/shaders", "/code1", "/new", "/code2");
+        check(PrepareQueue.quickFirst(wait, "/cut", p -> p.startsWith("/code")).equals(List.of("/code1", "/code2", "/cut", "/shaders", "/new"))); // new code before a long preparation that was cut off
+        check(PrepareQueue.quickFirst(List.of("/shaders"), "/cut", p -> p.startsWith("/code")) == null && PrepareQueue.quickFirst(List.of(), "/cut", p -> true) == null);
         PrepareQueue.add(line, "/c", p -> p.equals("/auto1")); // (Do this first made auto2 the player's own)
         check(line.equals(List.of("/auto2", "/a", "/b", "/c", "/auto1")));
         System.out.println("ok");

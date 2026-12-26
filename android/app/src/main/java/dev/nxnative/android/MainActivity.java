@@ -2089,8 +2089,11 @@ public final class MainActivity extends Activity {
         } catch (IOException e) { return null; }   // (the card's check says what is wrong with the file)
     }
 
+    static int checks;   // the cards being checked now; main thread only
+
     /** The card's state, checked off the main thread (NSO headers, the stamp, and for a ready pack the rewriter's key, which hashes the modules) */
     private void check(Game card, TextView st, Ui.Action play, LinearLayout info, TileInfo tile) {
+        checks++;
         new Thread(() -> {
             Game g = Folders.repack(this, Edition.shown(this, card));   // a remembered pack folder that is gone: the usual search instead (app storage first)
             // An APK update whose shaders did not change: the pack's older library becomes this version's by its header (Pack.restamp), before anything else is decided
@@ -2230,6 +2233,7 @@ public final class MainActivity extends Activity {
                 }
                 // A pack whose code other tools made shows no chip: it usually runs; the game page offers Prepare again
             });
+            runOnUiThread(() -> checks--);   // (after what was found is shown and sent on)
         }, "nx-pack-check").start();
     }
 
