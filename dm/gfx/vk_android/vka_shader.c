@@ -1304,6 +1304,12 @@ int vka_shader_tex_range(const vka_shader *s) {
     return st == DMSH_VK_STAGE_TS ? DMSH_VK_STAGE_TCS : st == DMSH_VK_STAGE_MS || st == DMSH_VK_STAGE_CS ? DMSH_VK_STAGE_VS : st;
 }
 uint32_t vka_shader_bind_base(const vka_shader *s) { return s->e->stage == DMSH_VK_STAGE_VS ? vka_vs_base : (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS; }
+uint64_t vka_shader_writes(const vka_shader *s) {
+    uint64_t m = 0; uint32_t lo = vka_shader_bind_base(s);
+    for (unsigned i = 0; s->b && i < s->e->bind_count; i++)
+        if (vka_bind_writes(s->b[i].desc, s->b[i].flags) && s->b[i].set == DMSH_VK_SET_DRAW && s->b[i].binding >= lo && s->b[i].binding < lo + 64) m |= 1ull << (s->b[i].binding - lo);
+    return m;
+}
 VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     vka_texmod_key k = tex_key(key);
     VkShaderModule mod = VK_NULL_HANDLE, drop = VK_NULL_HANDLE; char err[256] = "";

@@ -14,6 +14,7 @@
 
 enum { VKA_DRV_RADV = 3, VKA_DRV_QCOM = 8, VKA_DRV_TURNIP = 18 };   // VK_DRIVER_ID_MESA_RADV, _QUALCOMM_PROPRIETARY, _MESA_TURNIP (vka_dev.c checks them against the Vulkan header)
 static inline int vka_auto_mesh_off(int driver_id) { return driver_id == VKA_DRV_QCOM || driver_id == VKA_DRV_RADV; }   // mesh draws through compute although the driver has mesh shaders
+static inline int vka_auto_a740(unsigned device_id) { return device_id >> 12 == 0x43050; }   // an Adreno 740 (0x43050a01 the Snapdragon 8 Gen 2's, 0x43050b00 the XR2 Gen 2's), as Turnip names it
 static inline int vka_auto_a8xx(unsigned device_id) { return device_id >> 24 == 0x44 || device_id >> 24 == 8; }        // an Adreno 8xx, by VkPhysicalDeviceProperties.deviceID
 
 typedef struct {

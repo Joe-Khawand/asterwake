@@ -2657,11 +2657,36 @@ static void walk_all(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE]) {
 // them (as half floats, as normalized bytes; an R32 float view may flush denormal or NaN patterns). So the draw's pipeline takes the stage's module with those bindings
 // retyped (vka_shader_tex_module, vka_pso.c pstate_fill) and their records ask for views of the integer class. From the walk (walk_all, just before); a stage whose module
 // the rewrite refuses keeps the class twins. DM_VK_TEX_RETYPE=0 (live): never, as before
+// With V.tex_raw (Turnip on an Adreno 740: vka_dev.c) no module changes: the chip hands a shader the view's own words whatever type its instruction names, so only the records ask for integer views (raw_classes).
+// The one exception is an image the shader writes in 16-bit integers: a store of floats converts them to halves on the way (seen on the Thor's Adreno 740, 2026-12-25; every read, and stores of 8, 10 and 32 bits, give the same words), so it keeps the retype
+static int res_view_class(int st, int i) {   // binding i of stage st's walk as raw_classes binds it: 1 uint, 2 sint, 0 the shader's own type
+    const vka_res *r = &g_wk.r[st][i];
+    if (!r->tid || (r->dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT | DMSH_VK_DIM_DEPTH))) return 0;
+    switch (r->desc) {
+    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: break;
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: if (!vka_tex_id_is_buffer(r->tid)) return 0; break;
+    default: return 0;
+    }
+    int c = vka_slot_class(VKA_SLOT(st, i), r->tid, r->dim);
+    if (!c || !vka_bind_writes(r->desc, r->flags)) return c;
+    for (int j = 0; j < g_wk.n[st]; j++) if (g_wk.r[st][j].binding == r->binding && g_wk.r[st][j].elem) return 0;   // (an array the shader writes: one type for all its elements, the retype's to judge)
+    return vka_tex_id_bits16(r->tid) ? 0 : c;
+}
+static int raw_classes(int st) {   // 1 = a binding got one
+    int any = 0;
+    for (int i = 0; i < g_wk.n[st]; i++) {
+        int c = res_view_class(st, i);
+        if (c) { g_wk.r[st][i].dim |= c == 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT; any = 1; }
+    }
+    return any;
+}
 static void tex_masks(vka_shader *const sh[VKA_NSTAGE], uint64_t tu[5], uint64_t ts[5]) {
     if (!VKA_ENV("DM_VK_TEX_RETYPE", 1)) return;
     static const int st_of[] = {0, 1, 2, 3, 4, 6, 7};
     for (size_t j = 0; j < sizeof st_of / sizeof *st_of; j++) {
         int st = st_of[j]; vka_shader *s = sh[st]; if (!s) continue;
+        if (V.tex_raw) raw_classes(st);   // (those it marks are passed over below)
         int rg = vka_shader_tex_range(s); if (rg < 0 || rg >= 5) continue;
         vka_res *r = g_wk.r[st]; uint64_t um = 0, sm = 0, fm = 0, lo = vka_shader_bind_base(s);
         for (int i = 0; i < g_wk.n[st]; i++) {
@@ -5723,6 +5748,7 @@ static int g_cs_typed;   // cs_pipe's last pipeline has retyped images
 static VkPipeline cs_pipe(vka_shader *cs, const vka_layout *lay) {
     uint64_t um = 0, sm = 0, fm = 0; vka_res *r = g_wk.r[5]; g_cs_typed = 0;
     if (VKA_ENV("DM_VK_IMG_RETYPE", 1)) {
+        if (V.tex_raw) g_cs_typed = raw_classes(5);   // (as in tex_masks)
         for (int i = 0; i < g_wk.n[5]; i++) {
             if (!r[i].tid || r[i].binding >= 64 || (r[i].dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT))) continue;
             int c;

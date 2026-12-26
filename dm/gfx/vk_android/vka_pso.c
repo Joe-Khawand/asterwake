@@ -1961,7 +1961,7 @@ static vkla_state *la_state(void) { if (!g_la_init) { vkla_init(&g_la); g_la_ini
 // A pipeline key met: a prewarm record at load, a pipeline noted this run (pw_note); key: its five stage keys (pwrec.key); known: its program counts as known
 static void la_learn(const uint64_t key[5], const void *kb, uint32_t klen, int known) {
     if (!la_on()) return;
-    vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, klen < sizeof k ? klen : sizeof k);
+    vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, klen < sizeof k ? klen : sizeof k); vka_vin_plain(&k);
     pthread_mutex_lock(&g_la_mu); vkla_learn(la_state(), key, &k, known); pthread_mutex_unlock(&g_la_mu);
 }
 static int la_known(const uint64_t key[5]) { pthread_mutex_lock(&g_la_mu); int r = vkla_prog_has(&la_state()->known, key); pthread_mutex_unlock(&g_la_mu); return r; }
@@ -3186,6 +3186,7 @@ static void *pw_main(void *a) {
         else if (vka_pw_is_compute(r.kind)) {
             vka_pw_images image = {0};
             if (r.kind == VKA_PW_CS_IMAGE) memcpy(&image, kb, sizeof image);
+            if (V.tex_raw) { uint64_t w = vka_shader_writes(sh[5]); image.uint_mask &= w; image.sint_mask &= w; }   // (none left: the program's own pipeline)
             // Over the maps' share: from the driver's cache alone; one it lacks waits for the maps as every one did, unless that wait has no end (pw_wait_maps)
             if (cached && cs_cached(sh[5], &lay, image.uint_mask, image.sint_mask, &made)) built = made;
             else if (cached && !pw_wait_maps(&tok, heavy)) left = 1;
@@ -3196,7 +3197,9 @@ static void *pw_main(void *a) {
             }
         }
         else {
-            vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k); vka_vin_plain(&k);
+            vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k);
+            uint64_t tu[5], ts[5]; memcpy(tu, k.tex_u, sizeof tu); memcpy(ts, k.tex_s, sizeof ts); vka_vin_plain(&k);
+            for (int s = 0; s < VKA_NSTAGE && V.tex_raw; s++) if (sh[s]) { int rg = vka_shader_tex_range(sh[s]); if (rg >= 0 && rg < 5) { uint64_t w = vka_shader_writes(sh[s]); k.tex_u[rg] = tu[rg] & w; k.tex_s[rg] = ts[rg] & w; } }
             if (k.vin_static != (uint32_t)!V.vin_dyn || !conservative_supported(&k, sh) || !representative_supported(&k, sh)) { bad = 1; atomic_fetch_add(&g_pw_bad, 1); }   // retain for compatible devices
             else {
                 gkey_full fk; memset(&fk, 0, sizeof fk); memcpy(fk.sh, sh, sizeof fk.sh); fk.layout = lay.layout; fk.k = k;

@@ -135,7 +135,7 @@ typedef struct {
     int slice_views;  // a 2D view of one slice of a 3D image can be sampled and written (VK_EXT_image_2d_view_of_3d)
     int border_max;   // samplers with a border colour of their own (VK_EXT_custom_border_color, without a format); 0: none
     PFN_vkCmdSetPrimitiveRestartIndexEXT set_restart_index;
-    int push_desc, sample_shading, vin_dyn, vin_raw, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;
+    int push_desc, sample_shading, vin_dyn, vin_raw, tex_raw, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;
     int depth_bounds;   // depthBounds: NVN's depth bounds test (nvnCommandBufferSetDepthBounds, vka_draw.c); without it the bounds are ignored, as before
     int vstores, fstores;   // vertexPipelineStoresAndAtomics, fragmentStoresAndAtomics: texture-use feedback of the pool (vka_tex.c "Texture pool reads") writes from those stages
     // NVN2 task and mesh programs (VK_EXT_mesh_shader: mesh = meshShader, task = taskShader too; DM_VK_MESH=0 leaves it off): their shaders are refused without it (vka_shader.c refusal)
@@ -681,6 +681,7 @@ int vka_tex_ahead(const int *ids, int n);
 void vka_tex_ahead_end(void);
 int vka_tex_id_storage_pending(int id);            // texture ID id's image exists without storage use and would be remade with it at its next storage binding (a draw ends its pass first)
 int vka_tex_id_class(int id);                       // the numeric class of texture ID id's view format: 1 uint, 2 sint, 0 other
+int vka_tex_id_bits16(int id);                      // that format has 16-bit integers (R16, RG16, RGBA16 UINT / SINT)
 int vka_tex_id_class_rec(int id);                   // the same, memoized for the recording thread (by the ID's registration version)
 VkSampler vka_samp_id_rec(int id);
 VkSampler vka_samp_id(int id);                      // sampler ID id; VK_NULL_HANDLE = not registered
@@ -854,7 +855,13 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-vis
 // translated shader reads such an input's words, so the value is right wherever the fetch goes by the format alone, as on Turnip (ir3 loads an input untyped, and the pure
 // integer bit comes from the format). A vertex shader then has one state for every format, the plain one the parts made before play have (vka_parts.inc): 14 % of Ocarina
 // of Time's recorded vertex states were retyped ones. This is the same for a recorded key (vin_u and vin_s both set: 32-bit integers converted to floats, which stays)
-#define vka_vin_plain(k) do { if (V.vin_raw) (k)->vin_u = (k)->vin_s = (k)->vin_u & (k)->vin_s; } while (0)
+// DM_VK_TEX_RAW (restart, on with Turnip on an Adreno 740, the only chip it was tested on; V.tex_raw): the same for textures and images: a float one bound to an integer view keeps its module, the view is the integer one, and
+// the chip hands the shader the view's words whatever type the instruction names (vka_draw.c raw_classes). So tex_u and tex_s are zero, in a recorded key too, except for
+// images of 16-bit integers the shader writes: a record keeps the bits of the images its shaders write (vka_shader_writes)
+static inline int vka_bind_writes(int desc, uint32_t flags) { return (desc == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) && (flags & DMSH_VK_BF_RW); }
+uint64_t vka_shader_writes(const vka_shader *s);   // the images a shader writes, as bits of its binding range
+#define vka_vin_plain(k) do { if (V.vin_raw) (k)->vin_u = (k)->vin_s = (k)->vin_u & (k)->vin_s; \
+                              if (V.tex_raw) { memset((k)->tex_u, 0, sizeof (k)->tex_u); memset((k)->tex_s, 0, sizeof (k)->tex_s); } } while (0)
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; int push; uint32_t ndesc; uint64_t id; } vka_layout;   // id: its bindings as a hash, the same in every run
 int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out);   // the set-0 layout of these stages' records with the pools' set 1
 VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k);

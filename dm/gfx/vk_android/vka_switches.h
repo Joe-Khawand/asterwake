@@ -579,6 +579,7 @@
     X(DM_VK_TEX_PEEK,            VKS_AT_USE, restart, tex, "", 0, "=<hex key>[,…] or =all: logs each texture and shader-image binding of those shaders' draws and dispatches...") \
     X(DM_VK_TEX_PEEK_FROM,       0, live, tex, "", 0, "=<frame>: with DM_VK_TEX_PEEK, logs only from that frame on") \
     X(DM_VK_TEX_PEEK_LINES,      400, live, tex, "", 0, "=<n>: with DM_VK_TEX_PEEK, the most lines logged in a run (default 400)") \
+    X(DM_VK_TEX_RAW,             VKS_AT_USE, restart, tex, "", 0, "1: a float texture or image of a shader bound to an integer view keeps its module (no second one with integer types)...") \
     X(DM_VK_TEX_RELOAD,          VKS_AT_USE, live, tex, "", 1, "=<serial>[,...]: reloads those textures from guest memory once per change") \
     X(DM_VK_TEX_RETYPE,          1, live, tex, "", 0, "0: a graphics stage's float textures and images bound to texture views of an integer format (R16G16_UINT,...") \
     X(DM_VK_TEX_SCOPED,          1, live, tex, "", 0, "0: every texture the game throws away expires the whole memo of texture views, not only its own views") \

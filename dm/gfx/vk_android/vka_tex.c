@@ -6898,6 +6898,17 @@ int vka_tex_id_class(int id) {
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
+int vka_tex_id_bits16(int id) {   // that format has 16-bit integers
+    pthread_mutex_lock(&g_tmu);
+    const treg_ent *e = direct_texture(id); vka_fmt f; int r = 0;
+    if (id > 0 && e && e->t.serial && vka_fmt_of(e->has_v && e->v.set_format ? e->v.format : e->t.d.format, &f))
+        switch (f.vk) {
+        case VK_FORMAT_R16_UINT: case VK_FORMAT_R16_SINT: case VK_FORMAT_R16G16_UINT: case VK_FORMAT_R16G16_SINT: case VK_FORMAT_R16G16B16A16_UINT: case VK_FORMAT_R16G16B16A16_SINT: r = 1; break;
+        default: break;
+        }
+    pthread_mutex_unlock(&g_tmu);
+    return r;
+}
 // vka_tex_id_class for the recording thread: a memo by ID, valid while the ID was not registered again (its version: the class is its registration's format); the draws ask it for each texture they bind (vka_draw.c tex_masks, img_retype)
 int vka_tex_id_class_rec(int id) {
     static struct { int id; uint32_t ver; int cls; } m[8192];
