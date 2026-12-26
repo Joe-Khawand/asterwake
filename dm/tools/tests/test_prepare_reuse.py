@@ -383,7 +383,8 @@ class Prepare(unittest.TestCase):
         marker.write_text('old variant=43\n')
         with patch.object(pack_android, 'variants', return_value=[('43', ['main'])]), \
              patch.object(pack_android, 'shared_patches_only', return_value='0'), \
-             patch.object(pack_android, 'rewrite_keys', return_value=['new', 'old']):
+             patch.object(pack_android, 'module_problem', return_value=None), \
+             patch.object(pack_android, 'rewrite_keys', return_value=['new', 'old']):   # b'code' stands for a whole module
             pack_android.rewrite_variants(None, {'main': None}, self.root, None, reuse='1')
         self.assertEqual(marker.read_text(), 'new variant=43\n')
 
