@@ -1289,6 +1289,20 @@ int vka_shader_first_group(vka_shader *s) {
     }
     return s->first_group == 1;
 }
+int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf) {
+    if (!s->int_known) {   // (two threads at once read the same answer)
+        const uint64_t only = V.tex_raw ? vka_shader_writes(s) : ~0ull; uint64_t a = 0, b = 0;
+        if (only && s->b && s->e->bind_count && !s->own_mod && !s->gen) {
+            size_t nb = 0; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
+            if (w) prep_words(s->e, s->key, &w, &nb);   // (as the module: some textures become buffer textures)
+            if (w) vka_spv_int_uses(w, nb / 4, vka_shader_bind_base(s), &a, &b);
+            free(w);
+        }
+        s->int_all = a & only; s->int_buf = b & only; s->int_known = 1;
+    }
+    *all = s->int_all; *buf = s->int_buf;
+    return *all != 0;
+}
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask) { MOD_ASK(img_find(s->img, umask, smask), vka_shader_img_module(s, umask, smask)) }
 // A graphics stage's module with its float textures and images at the bindings of tex_u / tex_s (of its binding range) retyped as uint / int (vka_spv_img_retype), for
 // integer texture views bound there (an R16G16_UINT, R32_UINT or RGBA8_UINT view: the hardware hands the shader their integer bits, and a float view of the same size,
@@ -1613,6 +1627,7 @@ typedef struct {
     vka_shader *cs;
     vka_layout layout;
     uint64_t mesh;   // instead of cs: a task or mesh shader, its compute form `form`
+    uint64_t umask;   // with cs: made with these images and textures as uints (vka_shader_int_uses)
     int form, result, big, started;
 } import_job;
 // A long Turnip compile holds up to 28,000 memory maps, so one of these runs at a time, beside the small ones. By the SPIR-V it compiles: Kirby Air Riders' 85 shaders of
@@ -1621,12 +1636,33 @@ enum { IMPORT_BIG_BYTES = 768 << 10, IMPORT_PER_WORKER = 8, IMPORT_JOBS = VKPG_C
 typedef struct { pthread_mutex_t mu; import_job *jobs; int count, big; } import_group;
 
 // The pass's work in order: every compute shader (*compute of them), then with mesh draws through compute (V.memu) the forms a draw can ask of each task and mesh shader, which
-// are compute pipelines too: as it is, and with GL's depth range where the viewport does not give it. out NULL: only counted
-typedef struct { uint32_t entry; int form; } pass_item;   // form -1: a compute shader, else vka_memu_tag's
+// are compute pipelines too: as it is, and with GL's depth range where the viewport does not give it. Last, the compute shaders that can need a second version for whole-number
+// textures (vka_shader_int_uses says which do): with V.tex_raw those that write images, else those with any texture. out NULL: only counted
+enum { FORM_CS = -1, FORM_INT = -2 };
+typedef struct { uint32_t entry; int form; } pass_item;   // form: FORM_CS a compute shader, FORM_INT its second version, else vka_memu_tag's
+#define INT_KEY_XOR 0x494e545645525331ull   // a second version's name in the records of long compiles and of those a pass died with
+static int may_retype(const dmsh_vk_entry *e) {
+    const dmsh_vk_bind *b = vka_shlib_binds(&g_lib, e);
+    for (unsigned i = 0; i < e->bind_count; i++) {
+        int d = b[i].desc, image = d == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || d == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
+        if (b[i].set != DMSH_VK_SET_DRAW || (b[i].dim & (DMSH_VK_DIM_SINT | DMSH_VK_DIM_UINT | DMSH_VK_DIM_DEPTH))) continue;
+        if (V.tex_raw ? vka_bind_writes(d, b[i].flags) : image || d == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || d == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || d == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) return 1;
+    }
+    return 0;
+}
+int vka_pass_typed(int who) {
+    const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100], parts[1100];
+    if (!base || !*base || snprintf(path, sizeof path, "%s.typed", base) >= (int)sizeof path) return 1;
+    if (!access(path, F_OK)) return 1;
+    snprintf(parts, sizeof parts, "%s.parts", base);
+    int fresh = who == TYPED_PASS && access(base, F_OK) && access(parts, F_OK);
+    if ((fresh || who == TYPED_PLAY) && !vka_cache_replace(path, "1\n", 2)) return 0;
+    return fresh;
+}
 static unsigned pass_items(pass_item *out, unsigned *compute) {
-    unsigned n = 0;
+    unsigned n = 0; const int typed = vka_pass_typed(TYPED_ASK);
     for (uint32_t i = 0; i < g_lib.h->entry_count; i++)
-        if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS) { if (out) out[n] = (pass_item){i, -1}; n++; }
+        if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS) { if (out) out[n] = (pass_item){i, FORM_CS}; n++; }
     *compute = n;
     for (uint32_t i = 0; V.memu && i < g_lib.h->entry_count; i++) {
         const dmsh_vk_entry *e = &g_lib.ent[i];
@@ -1634,11 +1670,13 @@ static unsigned pass_items(pass_item *out, unsigned *compute) {
         int forms = e->stage == DMSH_VK_STAGE_MS && (e->flags & DMSH_VK_F_GL_DEPTH) && !V.clip_ctl ? 2 : 1;
         for (int f = 0; f < forms * (V.memu_many ? 2 : 1); f++) { if (out) out[n] = (pass_item){i, f < forms ? f : 8 + f - forms}; n++; }   // (8, 9: several draws in one dispatch)
     }
+    for (uint32_t i = 0; typed && i < g_lib.h->entry_count; i++)
+        if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS && may_retype(&g_lib.ent[i])) { if (out) out[n] = (pass_item){i, FORM_INT}; n++; }
     return n;
 }
 
 static void import_compile(import_job *job) {
-    if (job->cs) job->result = vka_prepare_compute_pipeline(job->cs, &job->layout);
+    if (job->cs) job->result = vka_prepare_compute_pipeline(job->cs, &job->layout, job->umask);
     else if (job->mesh) job->result = vka_prepare_mesh_pipeline(job->mesh, job->form);
 }
 // The next job for a worker: a big one first when none runs, since it takes longest; NULL: nothing left that may start
@@ -1672,7 +1710,7 @@ static void import_run(import_job *jobs, int count, int workers) {
     uint64_t keys[IMPORT_JOBS];
     int n = 0, started = 0;
     for (int i = 0; i < count; i++)
-        if (jobs[i].cs || jobs[i].mesh) keys[n++] = jobs[i].cs ? jobs[i].cs->key : jobs[i].mesh ^ vka_memu_tag(jobs[i].form);
+        if (jobs[i].cs || jobs[i].mesh) keys[n++] = jobs[i].cs ? jobs[i].cs->key ^ (jobs[i].umask ? INT_KEY_XOR : 0) : jobs[i].mesh ^ vka_memu_tag(jobs[i].form);
     vka_pso_prep_begin(keys, n);
     import_group g = {PTHREAD_MUTEX_INITIALIZER, jobs, count, 0};
     if (workers > count) workers = count;
@@ -1691,16 +1729,18 @@ static int compute_cursor_save(const char *path, uint64_t id, unsigned done, uns
     return vka_cache_replace(path, record, (size_t)n) != 0;
 }
 
-// Both the offline importer and the hold count the pass's items in order (pass_items). A record of the compute shaders alone (compute of them) is a verified prefix.
+// Both the offline importer and the hold count the pass's items in order (pass_items). A record of another count (the compute shaders alone, or an
+// older version's, without the items that came later) vouches for the compute shaders, the first ones.
 static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigned total, unsigned compute, unsigned *skipped) {
     *skipped = 0;
     FILE *mark = path ? fopen(path, "r") : NULL;
     if (!mark) return 0;
     unsigned long long id; unsigned done, count, unused;
     int valid = fscanf(mark, "1 %llx %u %u %u", &id, &done, &count, &unused) == 4 &&
-                id == identity && (count == total || count == compute) && done <= count && unused <= done;
+                id == identity && count >= compute && done <= count && unused <= done;
     fclose(mark);
     if (!valid) return 0;
+    if (count != total && done > compute) { done = compute; if (unused > done) unused = done; }
     *skipped = unused;
     return done;
 }
@@ -1720,6 +1760,7 @@ static int mesh_lanes_old(const char *path, int set) {
 __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg) {
     vka_fp_host("vk-import"); vka_importing = 1;
     if (!vka_init() || !lib_ready() || g_lib_empty) return -1;
+    vka_pass_typed(TYPED_PASS);
     unsigned made = 0, failed = 0, skipped = 0, compute, total = pass_items(NULL, &compute); int partial = 0;
     pass_item *items = malloc((total + 1) * sizeof *items);
     if (!items) return 1;
@@ -1748,10 +1789,10 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
         while (count < most && ordinal < total) {
             const pass_item *it = &items[ordinal];
             const dmsh_vk_entry *e = &g_lib.ent[it->entry];
-            uint64_t key = it->form < 0 ? e->key : e->key ^ vka_memu_tag(it->form);
+            uint64_t key = it->form == FORM_CS ? e->key : e->key ^ (it->form == FORM_INT ? INT_KEY_XOR : vka_memu_tag(it->form));
             // Even on a cold cache, keep the large matrix kernels alone. On a
             // later run the driver also knows which other compiles took seconds.
-            int heavy = vka_pso_prep_heavy(key), alone = heavy > 1 || (e->flags & DMSH_VK_F_HMMA);
+            int heavy = vka_pso_prep_heavy(it->form == FORM_INT && !vka_pso_prep_heavy(key) ? e->key : key), alone = heavy > 1 || (e->flags & DMSH_VK_F_HMMA);
             if (alone && count) break;
             two |= heavy;
             ordinal++;
@@ -1762,7 +1803,9 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
                 sh[5] = vka_shader_make(&g_lib, e->key);
                 job->cs = sh[5] && vka_layout_of(sh, 1, &job->layout) ? sh[5] : NULL;
                 job->result = job->cs ? 0 : -1;
-                if (job->cs && (vka_pso_prep_skip(key) || vka_pso_crash_skip(job->cs))) job->cs = NULL;
+                if (job->cs && (vka_pso_prep_skip(key) || vka_pso_prep_skip(e->key) || vka_pso_crash_skip(job->cs))) job->cs = NULL;
+                uint64_t buf; if (job->cs && it->form == FORM_INT && !vka_shader_int_uses(job->cs, &job->umask, &buf)) job->cs = NULL;
+                if (it->form == FORM_INT && !job->cs) job->result = 0;   // (a shader that cannot be made failed as itself)
                 job->big = job->cs && cs_bytes(job->cs) >= IMPORT_BIG_BYTES;
             } else if (!vka_pso_prep_skip(key)) { job->mesh = e->key; job->form = it->form; }
             if (alone || ordinal % 100 == 0) break;
@@ -1782,7 +1825,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
     int saved = !made || vka_pso_checkpoint();
     if (progress && saved && !failed)
         saved = compute_cursor_save(progress, identity, made + skipped, total, skipped);
-    VLOG("import GPU preparation: %u/%u compute pipelines made (%u of them for mesh and task shaders), %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
+    VLOG("import GPU preparation: %u/%u compute pipelines made (%u of them for mesh and task shaders or tried again for whole-number textures), %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
          made, total, total - compute, failed, skipped, partial, saved);
     vka_compute_report_log();
     return failed ? -2 : !saved ? -3 : partial ? 1 : 0;

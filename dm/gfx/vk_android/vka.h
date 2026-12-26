@@ -733,6 +733,7 @@ typedef struct vka_shader {
     uint8_t multi_vp;                  // a stage before the rasterizer: 1 its module picks a viewport, 2 it does not, 0 not read yet (vka_shader_multi_vp)
     uint8_t srgb_opaque;                // a compute shader: 1 its module decodes sRGB into opaque texels, 2 it does not, 0 not read yet (vka_shader_srgb_opaque)
     uint16_t pixel_cuts;                // a pixel shader: vka_spv_pixel_cuts of its module + 1, 0 not read yet (vka_shader_pixel_cuts)
+    _Atomic uint8_t int_known; uint64_t int_all, int_buf;   // vka_shader_int_uses: 1 read
     _Atomic uint8_t first_group;        // a compute shader: 1 its first workgroup sets up memory for the others, 2 it does not, 0 not read yet (vka_shader_first_group)
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
@@ -868,13 +869,20 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-vis
 // images of 16-bit integers the shader writes: a record keeps the bits of the images its shaders write (vka_shader_writes)
 static inline int vka_bind_writes(int desc, uint32_t flags) { return (desc == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) && (flags & DMSH_VK_BF_RW); }
 uint64_t vka_shader_writes(const vka_shader *s);   // the images a shader writes, as bits of its binding range
+// The bindings of its range a shader treats as whole numbers (vka_spv_int_uses), and the buffer textures among them: what the second version made before play is retyped for (as uints:
+// one bound to a view of ints is still made at its draw). With V.tex_raw only images it writes, the only ones that can need one. 0 when there are none. Read once; any thread
+int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf);
+// Whether the preparation's passes make those second versions for this game. A game prepared before they existed gets them only once it is played again, not with every game after an app update:
+// TYPED_ASK, TYPED_PASS (a pass begins: yes for a game nothing was made for yet), TYPED_PLAY (a start: from the next pass on; 0 = not until now)
+enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
+int vka_pass_typed(int who);
 #define vka_vin_plain(k) do { if (V.vin_raw) (k)->vin_u = (k)->vin_s = (k)->vin_u & (k)->vin_s; \
                               if (V.tex_raw) { memset((k)->tex_u, 0, sizeof (k)->tex_u); memset((k)->tex_s, 0, sizeof (k)->tex_s); } } while (0)
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; int push; uint32_t ndesc; uint64_t id; } vka_layout;   // id: its bindings as a hash, the same in every run
 int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out);   // the set-0 layout of these stages' records with the pools' set 1
 VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k);
 extern _Thread_local int vka_pso_wait;   // after vka_gfx_pipeline / vka_cs_pipeline_frame returned NULL: 1 when the pipeline is still being made in the background (the draw waits, no failure), 0 when it was refused
-int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay);
+int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay, uint64_t umask);   // umask: its version with those images and textures as uints; 1 made, 0 none to make, -1 failed
 int vka_prepare_mesh_pipeline(uint64_t key, int form);   // a task or mesh shader's compute form (vka_memu_tag) into the driver's cache: 1 made, 0 not. Any thread
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay);
 VkPipeline vka_cs_pipeline_spare(vka_shader *cs, const vka_layout *lay);   // one a dispatch can do without: from the driver's cache, else VK_NULL_HANDLE and made in the background (DM_VK_CS_ASYNC). Never compiled or waited for here

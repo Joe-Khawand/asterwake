@@ -173,12 +173,15 @@ static void pt_open_play(void) {
         if (read && done >= all && left < all) { VRED("shader parts made before play: the store is empty, though its record says %u. The next preparation makes them again", all - left); pt_progress(0, all, 0); }
         return;
     }
-    if (pt_set_same(made, sizeof made, now, sizeof now)) return;
+    const int typed = vka_pass_typed(TYPED_PLAY), same = pt_set_same(made, sizeof made, now, sizeof now);
+    if (same && typed) return;
     pt_line(made); pt_line(now);
-    VRED("shader parts made before play: with other settings than this start's, so some are not found and are compiled during play. Made with: %s. Now: %s. The next preparation makes those again",
+    if (same) VLOG("shader parts before play: this game was prepared without the second versions for whole-number textures: the pass after this play makes those alone");
+    else VRED("shader parts made before play: with other settings than this start's, so some are not found and are compiled during play. Made with: %s. Now: %s. The next preparation makes those again",
          made[0] ? made : "none", now[0] ? now : "none");
     // The record goes back to 0 of what the pass had (all its parts, which the store may not hold); one a pass has opened already says how far that pass is, and stays
-    if (!read) pt_progress(0, g_pt_n, 0); else if (done >= all) pt_progress(0, all, 0);
+    if (same) { if (!read || done >= all) pt_progress(read ? all : g_pt_n, (read ? all : g_pt_n) + 1, left); }   // (one step open: the pass counts what there is)
+    else if (!read) pt_progress(0, g_pt_n, 0); else if (done >= all) pt_progress(0, all, 0);
 }
 static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one stored part, VK_NULL_HANDLE when the blob is damaged
     uint8_t *z = malloc(r->len), *b = malloc(r->raw); uLongf raw = r->raw; VkPipelineCache c = VK_NULL_HANDLE; uint64_t t0 = now_ns();
@@ -235,7 +238,8 @@ static int parts_line(char *out, size_t n) {
 }
 
 // ---- The pass ----
-typedef struct { ptpair p; ptrec *need[PT_NEED]; uint32_t bytes; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment; the size of their shaders
+enum { PT_KINDS = 3 };   // a pair's parts as they are, and for whole-number textures (pt_typed)
+typedef struct { ptpair p; ptrec *need[PT_NEED]; uint32_t bytes; int kind; } ptjob;   // a pair and the parts this pass makes with it: vertex in state 0, in state 1, fragment; the size of their shaders
 static int pt_larger(const void *a, const void *b) { uint32_t x = ((const ptjob *)a)->bytes, y = ((const ptjob *)b)->bytes; return (x < y) - (x > y); }
 // Workers take the pairs one after the other. The crash record on disk names all that are being made and the next ones, and is written again before they run out, so no worker waits
 // for the slowest of a group or for the storage. mu holds next, open (the first pair the record does not name), noting (a worker writes the record) and at (the pair of each worker, -1 none)
@@ -263,6 +267,17 @@ static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay)
     if (sh[0] && V.memu && sh[0]->e->stage == DMSH_VK_STAGE_MS) sh[0] = vka_memu_vs_for(vka_memu_vs_of(sh[0], 0), sh[1]);
     return sh[0] && sh[1] && sh[0]->chash && sh[1]->chash && vka_nvn_stage(sh[0]->e->stage) == 0 && vka_nvn_stage(sh[1]->e->stage) == 1 && vka_layout_of(sh, 0, lay);
 }
+// The second version of a pair's shaders for whole-number textures, into its states k: what a game binds is not known before play, so it is made beside the first. Kind 1: every texture the
+// shader treats as whole numbers (vka_shader_int_uses), 2: the buffer textures alone, where that is not the same. 0 = there is none
+static int pt_typed(vka_shader *const sh[VKA_NSTAGE], int kind, vka_gkey k[2]) {
+    int any = !kind;
+    for (int i = 0; i < 2 && kind; i++) {
+        uint64_t all, buf; if (!vka_shader_int_uses(sh[i], &all, &buf) || (kind == 2 && (!buf || buf == all))) continue;
+        int rg = vka_shader_tex_range(sh[i]); any = 1;
+        for (int q = 0; q < 2; q++) { k[q].tex_u[rg] = kind == 2 ? buf : all; k[q].tex_s[rg] = 0; }
+    }
+    return any;
+}
 // The driver's cache of a part just made into its record: 1 stored, -1 not written
 static int pt_store(ptrec *r, VkPipelineCache c, int made) {
     uint8_t *b = NULL, *z = NULL; size_t raw = 0; uLongf len = 0;
@@ -275,6 +290,7 @@ static int pt_store(ptrec *r, VkPipelineCache c, int made) {
 static void pt_one(const ptjob *j, pt_group *g) {
     uint64_t t0 = now_ns(), t1;
     vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; int ok = pt_pair(&j->p, sh, &lay), nk = pt_states(ok ? sh[0]->key : j->p.vs, j->p.fs, k);
+    if (ok) pt_typed(sh, j->kind, k);
     t_part_alone = g->alone;
     for (int i = 0; i < nk; i++) {
         ptrec *need[2] = {j->need[i], i ? NULL : j->need[2]}; VkPipeline part[2] = {0}; uint32_t np = 0; VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
@@ -416,11 +432,14 @@ static int pt_compact(const uint8_t *used, uint32_t more) {
 // *left: those of them to make or try, *used: the bytes of those stored already
 static uint32_t pt_jobs(const ptpair *all, uint32_t n, int retry, ptjob *job, uint32_t *parts, uint32_t *left, uint8_t *seen, uint64_t *used) {
     uint32_t todo = 0, had = g_pt_n; *parts = *left = 0; *used = 0;
-    for (uint32_t i = 0; i < n; i++) {   // in the list's order (the most used first)
-        vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; ptjob j = {all[i]}; int any = 0;
+    const uint32_t kinds = vka_pass_typed(TYPED_ASK) ? PT_KINDS : 1;
+    for (uint32_t at = 0; at < n * kinds; at++) {   // in the list's order (the most used first), the second versions after all the others
+        const uint32_t i = at % n;
+        vka_shader *sh[VKA_NSTAGE] = {0}; vka_layout lay; vka_gkey k[2]; ptjob j = {all[i], .kind = (int)(at / n)}; int any = 0;
         if (vka_pso_prep_skip(all[i].vs) || vka_pso_prep_skip(all[i].fs) || !pt_pair(&all[i], sh, &lay)) continue;
         const uint64_t part_id[2] = {part_layout_of(sh, &lay, 0).id, part_layout_of(sh, &lay, 1).id};
         int nk = pt_states(sh[0]->key, all[i].fs, k);   // (recipes name the shader drawn)
+        if (!pt_typed(sh, j.kind, k)) continue;
         for (int q = 0; q < PT_NEED; q++) if (q == 2 || q < nk) {
             uint64_t id = pt_id(sh, part_id[q == 2], &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
             if (*s) {
@@ -444,8 +463,9 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     if (!vka_init()) return -1;
     pc_open();
     if (g_unf_blocked) return -3;   // (every shader counts as held back then, so no stored part would seem used)
+    vka_pass_typed(TYPED_PASS);
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
-    if (!n || !gpl_on() || g_pre_adapt || !pt_open(PT_NEED * n)) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
+    if (!n || !gpl_on() || g_pre_adapt || !pt_open(PT_KINDS * PT_NEED * n)) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
     uint64_t t0 = now_ns(), noted = t0, used = 0; uint32_t kept = 0;
     char set[2048], set_now[2048]; int same = pt_set_same(set, sizeof set, set_now, sizeof set_now), retry = g_pt_n && !same;
     const int older = retry && !strstr(set, pt_free) != !vka_free_parts;   // a store of another order: its game may be played until this pass is done, so its parts go last
@@ -454,11 +474,11 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     const uint32_t had = g_pt_n;   // (stored before this pass)
     pt_learn();
     uint32_t tried = retry ? pt_tried_open() : 0;
-    ptjob *p = calloc(n, sizeof *p); uint8_t *seen = calloc(g_pt_n + 1, 1);
+    ptjob *p = calloc(n, PT_KINDS * sizeof *p); uint8_t *seen = calloc(g_pt_n + 1, 1);
     if (p && seen) todo = pt_jobs(all, n, retry, p, &total, &left, seen, &used);
     if (p && seen && total && !older && g_pt_end > 2 * used) {   // (no part of any pair known: the list or the library is wrong, not the store)
-        g_pt_n = atomic_load(&g_pt_disk); memset(p, 0, n * sizeof *p);
-        if (!pt_compact(seen, PT_NEED * n)) { free(all); free(p); free(seen); pt_tried_close(0); return -3; }
+        g_pt_n = atomic_load(&g_pt_disk); memset(p, 0, n * PT_KINDS * sizeof *p);
+        if (!pt_compact(seen, PT_KINDS * PT_NEED * n)) { free(all); free(p); free(seen); pt_tried_close(0); return -3; }
         if (retry) tried = pt_tried_open();
         free(seen); seen = calloc(g_pt_n + 1, 1); todo = seen ? pt_jobs(all, n, retry, p, &total, &left, seen, &used) : 0;
     }

@@ -2962,7 +2962,7 @@ static int hc_one(unsigned i) {   // HC_*, -1 failed or deferred, -2 the hold st
             VLOG("compute retry %016llx index %u token %d private %d start", (unsigned long long)key, i, tok, g_hc_private);
         }
 #endif
-        r = g_hc_private ? hc_build(i) : vka_prepare_compute_pipeline(sh[5], &lay);
+        r = g_hc_private ? hc_build(i) : vka_prepare_compute_pipeline(sh[5], &lay, 0);
 #if DM_VK_HC_RETRY
         if (retry) {
             pthread_mutex_lock(&g_prep_mu);
@@ -4121,11 +4121,12 @@ VkPipeline vka_cs_pipeline_spare(vka_shader *cs, const vka_layout *lay) {
     }
 }
 // Import is a headless process. Only the driver's compiled cache survives it.
-int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
+int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay, uint64_t umask) {
     if (VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(cs->key)) return 0;
+    if (umask && !vka_shader_img_ok(cs, umask, 0)) return 0;   // (cannot be retyped: play takes the program as it is)
     gval temporary = {0};
-    cs_build(&temporary, cs, lay, 0, 0, 1, 0);
-    if (!temporary.p) return -1;
+    cs_build(&temporary, cs, lay, umask, 0, 1, 0);
+    if (!temporary.p) return umask ? 0 : -1;
     vk.vkDestroyPipeline(V.dev, temporary.p, NULL);
     return 1;
 }
@@ -4133,7 +4134,7 @@ int vka_prepare_mesh_pipeline(uint64_t key, int form) {   // (private shaders: n
     struct vka_lyh *held; vka_shader *parent = vka_memu_parent_open(key, &held);
     if (!parent) return 0;
     vka_shader *cs = vka_memu_private_cs(parent, form), *sh[VKA_NSTAGE] = {[5] = cs}; vka_layout lay;
-    int made = cs && layout_slow(sh, 1, 0, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay) > 0;
+    int made = cs && layout_slow(sh, 1, 0, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay, 0) > 0;
     if (cs) vka_memu_free_cs(cs);
     vka_memu_parent_close(parent, held);
     return made;

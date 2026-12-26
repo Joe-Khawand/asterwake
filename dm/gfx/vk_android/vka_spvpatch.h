@@ -26,6 +26,8 @@ enum { VKA_CUTS_WRITE = 254, VKA_CUTS_ALL = 255 };
 int vka_spv_pixel_cuts(const uint32_t *w, size_t nw);
 // Whether the first invocation of the first workgroup of a compute module sets up memory for the other workgroups (vka_spv_first.inc, DM_VK_FIRST_GROUP)
 int vka_spv_first_group(const uint32_t *w, size_t nw);
+// The float textures and images (bindings base + n) whose texels a module treats as whole numbers: all, and the buffer textures among them (vka_spv_intuse.inc)
+void vka_spv_int_uses(const uint32_t *w, size_t nw, uint32_t base, uint64_t *all, uint64_t *buf);
 // A module whose 2D texture slots read only as rows of 16384 texels are uniform texel buffers instead (vka_spv_rows.inc, DM_VK_TBUF_DIRECT): malloc'd (*out_nw words), their bindings in
 // slots (*nslots, at most max). only: take no other binding than those nonly (NULL: any). NULL: no such slot, or the module was not understood
 uint32_t *vka_spv_rows(const uint32_t *w, size_t nw, const uint16_t *only, int nonly, uint16_t *slots, int max, int *nslots, size_t *out_nw);

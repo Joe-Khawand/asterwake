@@ -640,6 +640,11 @@ static void g_buffers(void) {   // buffer textures
     for (int i = 0; i < NFM; i++) { const struct fmt *f = &FM[i]; if (f->kind == I || f->kind == E5 || f->kind == SRGB || f->bytes == 2 && f->bits[0] < 8) continue; NVNtexture *t = TEX(f->f, NVN_TEXTURE_TARGET_BUFFER, .w = W); if (!t) continue; size_t n = f->bytes * W; uint8_t *m = P(nvnTextureGetTextureAddress)(t) ? (uint8_t *)(uintptr_t)P(nvnTextureGetTextureAddress)(t) : NULL; if (!m) continue; fill(n); if (f->kind == F) for (size_t k = 0; k < n; k++) if (f->bits[0] == 16 ? k % 2 == 1 : k % 4 == 3) base[O_BUF + k] &= 0xBF; memcpy(m, base + O_BUF, n);
         memset(out(0), 0xEE, K); begin(); fetch(f->kind == UI ? S_CSBU : S_CSB, handle(t, NULL, nearest()), 0, 0, W, 0); submit(); int bad = -1; for (int k = 0; k < W && bad < 0; k++) for (int c = 0; c < 4; c++) if (!same(f, out(0)[4 * k + c], decode(f, m + k * f->bytes, c))) bad = 4 * k + c; if (bad >= 0) { uint32_t g = out(0)[bad], w = decode(f, m + bad / 4 * f->bytes, bad % 4); float a, b; memcpy(&a, &g, 4); memcpy(&b, &w, 4); T(0, "buffer texture %s: texel %d channel %d reads %g (%#x), expected %g (%#x)", f->name, bad / 4, bad % 4, a, g, b, w); } else g_checks++;
         free(t); }
+    // Whole numbers in a buffer texture that the shader declares float: the words themselves (ints are bound as uints for its second version)
+    static const NVNformat whole[] = {NVN_FORMAT_R32I, NVN_FORMAT_R32UI, NVN_FORMAT_RGBA32I, NVN_FORMAT_RG32I}; static const int nc[] = {1, 1, 4, 2};
+    for (int i = 0; i < 4; i++) { NVNtexture *t = TEX(whole[i], NVN_TEXTURE_TARGET_BUFFER, .w = W); if (!t) continue; uint32_t *m = (uint32_t *)(uintptr_t)P(nvnTextureGetTextureAddress)(t); if (!m) { free(t); continue; } for (int k = 0; k < W * nc[i]; k++) m[k] = 0x3F800000u + (uint32_t)k * 0x10203u;
+        memset(out(0), 0xEE, K); begin(); fetch(S_CSB, handle(t, NULL, nearest()), 0, 0, W, 0); submit(); int bad = 0; const uint32_t *g = (const uint32_t *)out(0); for (int k = 0; k < W; k++) for (int c = 0; c < nc[i]; c++) bad += g[4 * k + c] != m[k * nc[i] + c];
+        T(!bad, "a float shader on a buffer texture of format %#x: %d words differ, first %#x, expected %#x", whole[i], bad, g[0], m[0]); free(t); }
 }
 static void g_samplers(void) {   // coordinates outside the texture; border colours
     NVNtexture *t = TEX(NVN_FORMAT_RGBA8); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) ((uint32_t *)(base + O_BUF))[y * W + x] = 0xFF000000 | x * 16; static const float bc[4][4] = {{0, 0, 0, 0}, {1, 1, 1, 1}, {1, 1, 1, 0}, {0.25f, 0.5f, 0.75f, 1}}; float c[16][4] = {{-0.5f / W, 0.5f}, {(W + 0.5f) / W, 0.5f}, {-1.5f / W, 0.5f}, {(W + 1.5f) / W, 0.5f}};
@@ -926,7 +931,7 @@ static void pass_whole(int rule) {
 }
 static void g_meshagain(void) {
     extern int vka_importing; int was = vka_importing; unlink("lanes-cursor"); unlink("lanes-cursor.lanes"); setenv("DM_VK_IMPORT_PROGRESS", "lanes-cursor", 1);
-    vka_shader *c[VKA_NSTAGE] = {[5] = vka_shader_by_key(KEY(S_CSF))}; vka_layout l; CHECK(c[5] && vka_layout_of(c, 1, &l) && vka_prepare_compute_pipeline(c[5], &l) == 1 && vka_pso_checkpoint());   // (a record counts beside a saved cache only)
+    vka_shader *c[VKA_NSTAGE] = {[5] = vka_shader_by_key(KEY(S_CSF))}; vka_layout l; CHECK(c[5] && vka_layout_of(c, 1, &l) && vka_prepare_compute_pipeline(c[5], &l, 0) == 1 && vka_pso_checkpoint());   // (a record counts beside a saved cache only)
     T(vka_shader_cs_short(), "meshagain: this device has the lanes of a mesh workgroup, nothing is tested");
     T(pass_again() > 0 && g_pass_done == 0, "meshagain: the first pass begins at %u", g_pass_done);
     pass_whole(0); T(pass_again() == 0, "meshagain: a complete pass ran again");
@@ -1211,7 +1216,7 @@ static void g_ahead(void) {
     static const int cs[3] = {S_CSF, S_CSU, S_CSI}; static const NVNformat f[3] = {NVN_FORMAT_RGBA32F, NVN_FORMAT_RGBA32UI, NVN_FORMAT_RGBA32I}; NVNtexture *t[3];
     for (int i = 0; i < 3; i++) {
         vka_shader *s = vka_shader_by_key(KEY(cs[i])), *sh[VKA_NSTAGE] = {[5] = s}; vka_layout l; CHECK(s); g_sh[cs[i]] = s;
-        if (i < 2) { CHECK(vka_layout_of(sh, 1, &l)); CHECK(vka_prepare_compute_pipeline(s, &l) == 1); }
+        if (i < 2) { CHECK(vka_layout_of(sh, 1, &l)); CHECK(vka_prepare_compute_pipeline(s, &l, 0) == 1); }
         ahead_key(program(-1, -1, cs[i]), KEY(cs[i]));
         t[i] = TEX(f[i]); fill(N); for (size_t k = 3; k < N; k += 4) base[O_BUF + k] &= 0xBF; begin();   // (no NaN)
         from_buf(t[i], NULL, 0, 0, 0, W, H, 1, 0); submit();
@@ -1313,10 +1318,26 @@ static void g_free(void) {
     FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_FSF)); fclose(f);
     for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
     #define COMPILED() (g_compiled - g_wholes)
-    int two = 2, r = nxhost_vk_prepare_parts(some, &two), made = COMPILED(), parts = stat(ix, &st) ? -1 : (int)(st.st_size - 40) / 40;
+    // A game prepared before the second versions were made: an update's pass leaves them out, a start asks for them, and the pass after it makes them alone
+    int two = 2, r, made, had; unsigned d = 0, all = 0; unlink("cursor.parts"); unlink("cursor.typed"); CHECK((f = fopen("cursor", "w"))); fclose(f);
+    r = nxhost_vk_prepare_parts(some, &two); had = COMPILED(); T(!r && had > 10 && access("cursor.typed", F_OK), "free: an old game's pass returns %d after %d compiles, and asks for second versions itself", r, had);
+    { NVNtexture *a = rt32(); int n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, 64 * K); CHECK((f = fopen("cursor.parts", "r"))); int q = fscanf(f, "1 %*x %u %u", &d, &all); fclose(f);
+      T(q == 2 && n > 0 && COMPILED() == had && all == d + 1 && !access("cursor.typed", F_OK), "free: after a start the record says %u of %u, expected one step open (%d pixels, %d compiles)", d, all, n, COMPILED() - had); }
+    r = nxhost_vk_prepare_parts(some, &two); T(V.tex_raw ? COMPILED() == had : COMPILED() > had && COMPILED() < 2 * had, "free: the pass after it makes %d parts beside the %d there were", COMPILED() - had, had);
+    made = COMPILED(); int parts = stat(ix, &st) ? -1 : (int)(st.st_size - 40) / 40;
     T(r == 0 && made == parts && made > 10, "free: the pass returns %d after %d compiles with %d parts, expected 0 and a part of every shader", r, made, parts);
     static const int pair[5][2] = {{S_VSV, S_FS2}, {S_VS, S_FST}, {S_VSV, S_FST}, {S_VS, S_FS1}, {S_VSV, S_FSF}}; NVNtexture *a = rt32(), *z = TEX(NVN_FORMAT_DEPTH32F);
     for (int i = 0; i < 5; i++) { int n = join_first(a, pair[i][0], pair[i][1], NVN_POLYGON_MODE_FILL, 64 * K); T(COMPILED() == made && (n > 0 || pair[i][1] == S_FST), "free: pair %d, not in the list, covers %d pixels after %d compiles, expected some and none", i, n, COMPILED() - made); }
+    {   // whole numbers in a texture the pixel shader declares float: its second version (or with DM_VK_TEX_RAW=1 its own) was made too, so the first draw is there
+        NVNtexture *t = TEX(NVN_FORMAT_R32UI), *o = TEX(NVN_FORMAT_RGBA32UI); static uint64_t fr = 5000; int n = 0; uint32_t *src = (uint32_t *)(base + O_BUF); for (int i = 0; i < W * H; i++) src[i] = 0x3F800000u + (uint32_t)i * 0x10203u;
+        float *v = (float *)(base + O_VTX); for (int i = 0; i < 4; i++) v[2 * i] = i & 1, v[2 * i + 1] = i >> 1; begin(); from_buf(t, NULL, 0, 0, 0, W, H, 1, 0); barrier(); submit();
+        for (int i = 0; i < 4; i++) { mtl_set_frame(++fr); begin(); states(); target(o, NULL); clearf(0, 0, 0, 0);
+            if (i == 3) { P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_FRAGMENT, 0, handle(t, NULL, nearest())); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FSTW, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, 1, 2, -2, 0.5f);
+                attr_state(NVN_FORMAT_RG32F, 8, (uintptr_t)v, 256); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); barrier(); to_buf(o, NULL, 0, 0, 0, W, H, 1, 64 * K); }
+            submit(); }
+        for (int i = 0; i < W * H; i++) n += out(64 * K)[4 * i] == src[i];
+        T(COMPILED() == made && n == W * H, "free: a whole-number texture's first draw has %d of %d texels right after %d compiles, expected all and none", n, W * H, COMPILED() - made);
+    }
     {   // a game that binds the stages apart: two programs of one stage each, their parts loaded before the first draw, which takes nothing from the store
         char g[8192]; uint64_t v = KEY(S_VSI), f = KEY(S_FSU); g_mklay = vk.vkCreatePipelineLayout; vk.vkCreatePipelineLayout = m_lay; g_lays = 0; vka_pso_libs_ahead(1, &v, 1); vka_pso_libs_ahead(2, &f, 1);
         for (int i = 0; i < 300; i++) { usleep(10000); vka_gpl_line(g, sizeof g); if (strstr(g, ", 2 loaded from the store")) break; }

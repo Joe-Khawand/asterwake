@@ -238,7 +238,7 @@ static uint64_t active_key;
 static void spec_begin(uint64_t key) { assert(!active_key); active_key = key; }
 static void spec_end(uint64_t key) { assert(active_key == key); active_key = 0; }
 static int use_private, mergefail, finished;
-static int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay) {
+static int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay, uint64_t umask) {
     (void)lay; assert(g_gate.busy == 1 && atomic_load(&g_hold_busy) == 1);   // through the gate, as hold work
     built++;
     if (cs->key == (uint64_t)stop_key) prep_end("the player skipped the rest");   // a Skip while it compiles: this one finishes, no other starts
@@ -254,7 +254,7 @@ static void hc_start(void) { g_hc_private = use_private; }
 static int hc_present(uint64_t key) { return reuse && key == 3; }
 static int hc_build(unsigned i) {
     assert(use_private && active_key == g_hc_keys[i]);
-    return vka_prepare_compute_pipeline(vka_shader_by_key(active_key), NULL);
+    return vka_prepare_compute_pipeline(vka_shader_by_key(active_key), NULL, 0);
 }
 typedef struct { int fd; } vka_cache_snapshot;
 static double hc_unmapped(void) { return 0; }
@@ -283,7 +283,8 @@ int main(int argc, char **argv) {
         forms = 2; record("1 1234567890abcdef 4 6 1\n"); assert(!vka_compute_pass_list(&k, &resume, &skipped));   // the compute shaders done, the forms not
         record("1 1234567890abcdef 3 6 1\n"); assert(vka_compute_pass_list(&k, &resume, &skipped) == 1 && resume == 3); free(k); assert(vka_compute_pass_done(4, 1) && has("1 1234567890abcdef 4 6 1\n")); forms = 0;
         record("1 0000000000000001 4 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // another driver or library
-        record("1 1234567890abcdef 5 5 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // another entry count
+        record("1 1234567890abcdef 3 3 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // fewer than the library's compute shaders: no record of this pass
+        record("1 1234567890abcdef 5 5 1\n");  assert(!vka_compute_pass_list(&k, &resume, &skipped) && resume == 4);   // an app version with other items behind them: they stay
         return 0;
     }
     setenv("DM_VK_IMPORT_PROGRESS", rec, 1); unlink(rec);
