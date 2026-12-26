@@ -65,7 +65,8 @@ static as_mem *as_grow(as_mem **m, VkDeviceSize n, VkBufferUsageFlags usage) {
 // ---------- Structures ----------
 typedef struct vka_as {
     VkAccelerationStructureKHR as; VkDeviceAddress at; as_mem *home, *in;   // in: the instances Vulkan builds from, after the map to them
-    VkDeviceSize size; uint32_t tris, geoms, flags; int instances;
+    VkDeviceSize size; uint64_t shape; uint32_t flags; int instances;   // shape: a hash of what an update may not change
+   
     int refs, owners;                    // refs: places in the game's memory and structures of instances that hold it (g_as_mu); owners: the places alone (replay thread)
     struct vka_as **kids; int nkids;     // the structures its instances may name
 } vka_as;
@@ -166,7 +167,7 @@ static const p_as_build *as_noted(const void *rec) {   // stays until the submis
     pthread_mutex_lock(&g_as_nmu);
     const as_note *n = g_as_notes; while (n && (n->rec != rec || n->fence != vka_rp_fence())) n = n->next;
     pthread_mutex_unlock(&g_as_nmu);
-    return n ? &n->b : (const p_as_build *)rec;   // replayed on the submitting thread: the game's own descriptors, at the same moment
+    return n ? &n->b : g_cur_fence ? NULL : (const p_as_build *)rec;   // replayed on the submitting thread: the game's own descriptors, at the same moment
 }
 
 // ---------- The compute program ----------
@@ -217,7 +218,7 @@ static int as_format(uint32_t f, uint32_t *bytes) {   // the program's number fo
 // structure, says where each corner starts
 static VkDeviceAddress as_corners(uint32_t tris) {
     static as_mem *list; static uint32_t have;
-    if (tris <= have) return list->at;
+    if (list && tris <= have) return list->at;
     uint32_t n = have ? have : 1u << 16; while (n < tris) n = n > UINT32_MAX / 2 ? tris : 2 * n;
     as_mem *m = as_mem_new(12ull * n, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, 1); if (!m) return 0;
     uint32_t *at = m->ptr;
@@ -229,19 +230,19 @@ static VkDeviceAddress as_corners(uint32_t tris) {
 
 // ---------- Builds ----------
 // Structures of triangles wait here for one Vulkan call: the driver then builds them side by side
-typedef struct { VkAccelerationStructureBuildGeometryInfoKHR info; VkAccelerationStructureGeometryKHR *geom; VkAccelerationStructureBuildRangeInfoKHR *range; VkDeviceSize scratch; } as_job;
+typedef struct { VkAccelerationStructureBuildGeometryInfoKHR info; VkAccelerationStructureGeometryKHR *geom; VkAccelerationStructureBuildRangeInfoKHR *range; VkDeviceSize scratch; uint64_t addr, size; } as_job;   // addr, size: where in the game's memory, which the build reads
 static as_job g_as_job[AS_BATCH]; static int g_as_njob; static VkDeviceSize g_as_scratch;
 static as_mem *g_as_scr;
 static void as_flush(VkCommandBuffer cb) {
     if (!g_as_njob) return;
     vka_barrier(cb);
-    as_mem *scr = as_grow(&g_as_scr, g_as_scratch + V.as_scratch_align, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    const VkDeviceAddress scratch = (g_as_scr->at + V.as_scratch_align - 1) / V.as_scratch_align * V.as_scratch_align;   // (large enough: as_queue)
     VkAccelerationStructureBuildGeometryInfoKHR info[AS_BATCH]; const VkAccelerationStructureBuildRangeInfoKHR *range[AS_BATCH];
     for (int i = 0; i < g_as_njob; i++) {
         info[i] = g_as_job[i].info; info[i].pGeometries = g_as_job[i].geom; range[i] = g_as_job[i].range;
-        if (scr) info[i].scratchData.deviceAddress = (scr->at + V.as_scratch_align - 1) / V.as_scratch_align * V.as_scratch_align + g_as_job[i].scratch;
+        info[i].scratchData.deviceAddress = scratch + g_as_job[i].scratch;
     }
-    if (scr) { vka_enc_sync(); vk.vkCmdBuildAccelerationStructuresKHR(cb, (uint32_t)g_as_njob, info, range); }
+    vka_enc_sync(); vk.vkCmdBuildAccelerationStructuresKHR(cb, (uint32_t)g_as_njob, info, range);
     for (int i = 0; i < g_as_njob; i++) { free(g_as_job[i].geom); free(g_as_job[i].range); }
     g_as_njob = 0; g_as_scratch = 0;
     vka_barrier(cb);
@@ -250,10 +251,11 @@ static void as_flush(VkCommandBuffer cb) {
 static vka_as *as_queue(VkCommandBuffer cb, const nvn_as_build *b, const as_layout *l, uint32_t n, uint32_t prims, VkAccelerationStructureGeometryKHR *geom, VkAccelerationStructureBuildRangeInfoKHR *range) {
     uint32_t count[1] = {0}, *counts = n > 1 ? malloc(n * sizeof *counts) : count;
     if (!counts) goto fail;
-    for (uint32_t i = 0; i < n; i++) counts[i] = range[i].primitiveCount;
+    uint64_t shape = 0xcbf29ce484222325ull ^ prims;
+    for (uint32_t i = 0; i < n; i++) { counts[i] = range[i].primitiveCount; shape = ((shape ^ counts[i]) * 0x100000001b3ull ^ geom[i].flags) * 0x100000001b3ull; }
     vka_as *was = as_find(b->destination);
     int own = was && was->owners == 1 && was->instances == l->instances;
-    int update = b->operation == 1 && own && (!b->source || b->source == b->destination) && was->flags & NVN_AS_ALLOW_UPDATE && was->tris == prims && was->geoms == n;   // else built anew: the same rays hit
+    int update = b->operation == 1 && own && (!b->source || b->source == b->destination) && was->flags & NVN_AS_ALLOW_UPDATE && was->shape == shape;   // else built anew: the same rays hit
     uint32_t flags = update ? was->flags : b->flags & 0x1d;   // Vulkan's flags, without the wish to compact: copies share the structure
     if ((flags & 0xc) == 0xc) flags &= ~8u;   // (fast to trace and fast to build at once is not allowed)
     VkAccelerationStructureBuildGeometryInfoKHR in = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR, .flags = flags, .geometryCount = n, .pGeometries = geom,
@@ -264,18 +266,19 @@ static vka_as *as_queue(VkCommandBuffer cb, const nvn_as_build *b, const as_layo
     if (counts != count) free(counts);
     counts = count;
     VkDeviceSize need = ((update ? sz.updateScratchSize : sz.buildScratchSize) + V.as_scratch_align - 1) / V.as_scratch_align * V.as_scratch_align;
-    vka_as *a = own && was->size >= sz.accelerationStructureSize ? was : as_new(sz.accelerationStructureSize, l->instances);
-    if (!a) goto fail;
-    int again = 0; for (int i = 0; i < g_as_njob; i++) again |= g_as_job[i].info.dstAccelerationStructure == a->as;
+    int again = 0; for (int i = 0; was && i < g_as_njob; i++) again |= g_as_job[i].info.dstAccelerationStructure == was->as;
     if (again || g_as_njob == AS_BATCH || (g_as_njob && g_as_scratch + need > AS_SCRATCH)) as_flush(cb);
+    if (!as_grow(&g_as_scr, g_as_scratch + need + V.as_scratch_align, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) goto fail;   // (here, where the build can still be refused)
+    vka_as *a = own && was->size >= sz.accelerationStructureSize ? was : update ? NULL : as_new(sz.accelerationStructureSize, l->instances);   // (an update has its first build's size)
+    if (!a) goto fail;
     if (a != was || g_as[as_at(b->destination)].size != l->size) {
         pthread_mutex_lock(&g_as_mu); a->refs++; pthread_mutex_unlock(&g_as_mu);   // (kept while the place it stands at is made anew)
         int ok = as_put(b->destination, l->size, a); as_unref(a);
         if (!ok) goto fail;
     }
-    a->tris = prims; a->geoms = n; a->flags = flags;
+    a->shape = shape; a->flags = flags;
     in.dstAccelerationStructure = a->as; in.srcAccelerationStructure = update ? a->as : VK_NULL_HANDLE;
-    g_as_job[g_as_njob++] = (as_job){in, geom, range, g_as_scratch}; g_as_scratch += need;
+    g_as_job[g_as_njob++] = (as_job){in, geom, range, g_as_scratch, b->destination, l->size}; g_as_scratch += need;
     return a;
 fail:
     if (counts && counts != count) free(counts);
@@ -300,7 +303,7 @@ static void as_header(VkCommandBuffer cb, const nvn_as_build *b, const as_layout
 static int as_bake(VkCommandBuffer cb, const nvn_as_geometry *g, const as_layout *l, VkDeviceAddress dst, uint32_t base) {
     const typeof(g->triangles) *t = &g->triangles; uint32_t bytes = 0; int f = as_format(t->vertex_format, &bytes);
     if (f < 0) { VRED_ONCE("ray tracing: vertex format %#x is not known: its triangles are left out", t->vertex_format); return 0; }
-    if (!t->vertex_count || t->index_type > 2) return 0;
+    if (!t->vertex_count || (t->index_count && t->index_type > 2)) return 0;
     if (t->primitive_offset) { VRED_ONCE("ray tracing: triangles with a primitive offset (%#x) are left out", t->primitive_offset); return 0; }
     as_push p = {.dst = dst, .count = as_tris(g), .base = base, .vertices = t->vertex_count, .stride = t->vertex_stride ? t->vertex_stride : bytes, .format = (uint32_t)f,
         .index_type = t->index_count ? t->index_type : 3, .has_transform = t->transform != 0, .index_table = (uint32_t)l->index, .blocks = (uint32_t)l->blocks};
@@ -318,8 +321,8 @@ static vka_as *as_triangles(VkCommandBuffer cb, const nvn_as_build *b, const as_
         if (g->type != NVN_AS_TRIANGLES) VRED_ONCE("ray tracing: a geometry of kind %u (2: boxes with shapes of the game's own) is left out", g->type);
         geom[i] = (VkAccelerationStructureGeometryKHR){VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
             .flags = g->type == NVN_AS_TRIANGLES ? g->triangles.flags & 3 : 0,
-            .geometry.triangles = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR, .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT, .vertexData.deviceAddress = dst + l->blocks,
-                .vertexStride = 4, .maxVertex = l->tris / AS_BLOCK_TRIS * (AS_BLOCK / 4) + 32, .indexType = VK_INDEX_TYPE_UINT32, .indexData.deviceAddress = corners}};
+            .geometry.triangles = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR, .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT, .vertexData.deviceAddress = dst + (l->tris ? l->blocks : 0),
+                .vertexStride = 4, .maxVertex = l->tris ? (l->tris - 1) / AS_BLOCK_TRIS * (AS_BLOCK / 4) + (l->tris - 1) % AS_BLOCK_TRIS * 9 + 6 : 0, .indexType = VK_INDEX_TYPE_UINT32, .indexData.deviceAddress = corners}};
         range[i] = (VkAccelerationStructureBuildRangeInfoKHR){.primitiveCount = tris && as_bake(cb, g, l, dst, base) ? tris : 0, .primitiveOffset = base * 12};
         base += tris;
     }
@@ -340,7 +343,7 @@ static vka_as *as_instances(VkCommandBuffer cb, const nvn_as_build *b, const as_
     if (!a) { for (uint32_t i = 0; i < nmap; i++) as_unref(kids[i]); free(kids); return NULL; }
     as_kids_drop(a); free(a->kids); a->kids = kids; a->nkids = (int)nmap;
     const VkDeviceSize map = 64ull * n, bytes = map + 16ull * nmap + 64;
-    if (!as_grow(&a->in, bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)) { range->primitiveCount = 0; return a; }
+    if (!as_grow(&a->in, bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)) { g_as_njob--; free(geom); free(range); return NULL; }   // (the caller lets go of the structure)
     geom->geometry.instances.data.deviceAddress = a->in->at;
     if (nmap) vk.vkCmdCopyBuffer(cb, s.buf, a->in->buf, 1, &(VkBufferCopy){s.off, map, 16ull * nmap});
     vka_barrier(cb);
@@ -351,7 +354,7 @@ static vka_as *as_instances(VkCommandBuffer cb, const nvn_as_build *b, const as_
 static void as_build(VkCommandBuffer cb, const void *rec) {
     if (!V.ray || !as_pipeline()) return;
     const p_as_build *p = as_noted(rec);
-    if (!p->builds) return;
+    if (!p || !p->builds) return;
     as_sweep(); vka_barrier(cb); vka_compute_push_invalidate();
     for (uint64_t i = 0; i < p->count; i++) {
         const nvn_as_build *b = &p->builds[i]; VkBuffer buf; VkDeviceSize off; VkDeviceAddress dst;
@@ -360,7 +363,8 @@ static void as_build(VkCommandBuffer cb, const void *rec) {
         if (b->destination & 255 || b->destination_size < l.size || !as_guest(b->destination, l.size, &dst, "a structure")) {
             VRED_ONCE("ray tracing: a structure of %llu bytes at %#llx (%llu bytes) is not built", (unsigned long long)l.size, (unsigned long long)b->destination, (unsigned long long)b->destination_size); continue; }
         vka_addr(b->destination, l.size, &buf, &off, NULL);
-        if (l.instances) as_flush(cb);   // it names structures of this very call
+        int wait = l.instances; for (int j = 0; j < g_as_njob; j++) wait |= g_as_job[j].addr < b->destination + l.size && b->destination < g_as_job[j].addr + g_as_job[j].size;
+        if (wait) as_flush(cb);   // it names structures of this very call, or stands where one waits to be built from
         as_header(cb, b, &l, buf, off);
         vka_as *a = l.instances ? as_instances(cb, b, &l, dst) : as_triangles(cb, b, &l, dst);
         if (!a) { as_put(b->destination, l.size, NULL); VRED_ONCE("ray tracing: a structure at %#llx could not be built", (unsigned long long)b->destination); continue; }
@@ -368,8 +372,9 @@ static void as_build(VkCommandBuffer cb, const void *rec) {
             as_flush(cb);
             const uint32_t link[4] = {(uint32_t)a->at, (uint32_t)(a->at >> 32), VKA_AS_MAGIC, ~(uint32_t)VKA_AS_MAGIC};
             vk.vkCmdUpdateBuffer(cb, buf, off + VKA_AS_LINK, sizeof link, link);
+            if (i + 1 < p->count) vka_barrier(cb);
         }
-        for (uint64_t j = 0; j < p->post_count; j++) {
+        for (uint64_t j = 0; p->post && j < p->post_count; j++) {
             VkBuffer rb; VkDeviceSize ro;
             if (p->post[j].type) { VRED_ONCE("ray tracing: report %u about a build is not known", p->post[j].type); continue; }
             if (!(p->post[j].address & 3) && vka_addr(p->post[j].address + 8 * i, 8, &rb, &ro, NULL)) vk.vkCmdUpdateBuffer(cb, rb, ro, 8, &l.size);

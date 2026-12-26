@@ -56,6 +56,7 @@ static void g_rays(void) {
     struct { float m[12]; uint32_t id_mask, sbt_flags; uint64_t as; } *in = (void *)(base + R_INST); const float at_x[4] = {0, 10, 20, 0}, at_y[4] = {0, 0, 0, 10}; const uint64_t whose[4] = {b[0].destination, b[0].destination, nobody, b[1].destination};
     for (int i = 0; i < 4; i++) { memset(&in[i], 0, sizeof in[i]); in[i].m[0] = in[i].m[5] = in[i].m[10] = 1; in[i].m[3] = at_x[i]; in[i].m[7] = at_y[i]; in[i].id_mask = 100u + (uint32_t)i | (i == 1 ? 2u : 1u) << 24; in[i].as = whose[i]; }
     uint64_t *post = (uint64_t *)(base + R_POST); memset(post, 0, 64); const nvn_as_post ask = {0, 0, (uintptr_t)post};
+    nvn_as_build empty = {.destination = other + 0x10000, .destination_size = 0x1000}; begin(); build(&cmd, 1, &empty, 0, NULL); submit();   // before any triangle: nothing to index yet
     begin(); build(&cmd, 3, b, 1, &ask); barrier();   // all in one call: the instances name the structures before them
     ray_io *a = ray(scene, 1, -0.5f, -0.25f, 5, 100), *c = ray(scene, 1, 0.5f, 0.75f, 5, 100), *off = ray(scene, 1, 3, 3, 5, 100), *second = ray(scene, 1, 4.25f, -0.5f, 5, 100), *masked = ray(scene, 1, 9.5f, -0.5f, 5, 100), *moved = ray(scene, 3, 9.5f, -0.5f, 5, 100);
     ray_io *gone = ray(scene, 1, 19.5f, -0.5f, 5, 100), *near_ = ray(scene, 1, -0.5f, -0.5f, 5, 4), *none = ray(nobody, 1, -0.5f, -0.5f, 5, 100), *ask1 = ray(scene, 1, -0.5f, 9.5f, 5, 100), *ask2 = ray(scene, 1, -0.5f, 9.5f, 5, 100), *part = ray(b[0].destination, 1, -0.5f, -0.5f, 5, 100);
@@ -77,6 +78,11 @@ static void g_rays(void) {
         nvn_as_build u[2] = {b[0], b[2]}; u[0].operation = 1; begin(); build(&cmd, 2, u, 0, NULL); barrier(); ray_io *r = ray(scene, 1, -0.5f, -0.25f, 5, 100); submit(); memset(u, 0xff, sizeof u);
         if (!near(fl(r->hit[1]), 5 - 0.01f * (float)i, 1e-3f) || miss(r->hit)) { T(0, "a structure moved %d times: the ray ends at %g, expected %g", i, fl(r->hit[1]), 5 - 0.01f * (float)i); break; }
     }
+    // An update whose geometries hold other numbers of triangles, the same in all; and two builds of one call at one place, where the later one stands (its square is at z = 2)
+    const nvn_as_geometry turned[2] = {g0[1], g0[0]}; nvn_as_build u[2] = {b[0], b[2]}; u[0].operation = 1; u[0].geometries = turned; begin(); build(&cmd, 2, u, 0, NULL); barrier(); ray_io *turn = ray(scene, 1, -0.5f, -0.25f, 5, 100); submit();
+    T(!miss(turn->hit) && near(fl(turn->hit[1]), 3.01f, 1e-3f), "an update with its geometries changed over: the ray ends at %g, expected 3.01", fl(turn->hit[1]));
+    nvn_as_geometry solid = g1; solid.triangles.flags = 1; nvn_as_build twice[3] = {b[0], b[1], b[2]}; twice[1].geometries = &solid; twice[1].destination = twice[1].source = b[0].destination; begin(); build(&cmd, 3, twice, 0, NULL); barrier(); ray_io *later = ray(scene, 1, -0.5f, -0.25f, 5, 100); submit();
+    ray_is("two builds at one place", later, 3, 0, 0);
     begin(); P(nvnCommandBufferClearBuffer)(&cmd, scene, size[2], 0); barrier(); ray_io *wiped = ray(scene, 1, -0.5f, -0.25f, 5, 100); submit(); ray_misses("a structure overwritten with zeros", wiped);
 }
 #else

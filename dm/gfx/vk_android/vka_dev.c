@@ -485,6 +485,8 @@ static int init_once(void) {
     V.minmax = f12.samplerFilterMinmax;   // (enabled with the rest of f12)
     fas.accelerationStructureCaptureReplay = fas.accelerationStructureHostCommands = VK_FALSE;
     V.ray = x_ray && fas.accelerationStructure && frq.rayQuery && f12.bufferDeviceAddress && f2.features.shaderInt64;
+    fas.accelerationStructureIndirectBuild = fas.descriptorBindingAccelerationStructureUpdateAfterBind = VK_FALSE;
+    fas.accelerationStructure = frq.rayQuery = V.ray;   // both or neither
     if (V.ray) {
         VkPhysicalDeviceAccelerationStructurePropertiesKHR pas = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pas};
         vk.vkGetPhysicalDeviceProperties2(V.pd, &p2);
