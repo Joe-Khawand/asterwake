@@ -26,6 +26,7 @@
 #define R_BAD_HANDLE  0xE401u   // 114
 #define R_BAD_STATE   0xFA01u   // 125
 #define R_OUT_OF_RES  0xCE01u   // 103
+#define R_OUT_OF_HANDLES 0xD201u // 105
 #define R_OUT_OF_RANGE 0xEE01u  // 119
 #define R_BAD_PRIO    0xE001u   // 112
 #define R_BAD_CORE    0xE201u   // 113
@@ -35,7 +36,7 @@
 #define WAITERS_BIT   0x40000000u
 #define H_CUR_THREAD  0xFFFF8000u
 
-enum { O_FREE, O_THREAD, O_EVENT_R, O_EVENT_W };
+enum { O_FREE, O_THREAD, O_EVENT_R, O_EVENT_W, O_RESERVED };
 // Service-layer SystemEvent bindings (see hle_bind_system_event): guest SystemEventType address → the write-end handle of its kernel event.
 // An entry lives as long as that handle: CloseHandle on it removes the entry (se_unbind), so a SystemEvent destroyed and created again at the same address gets a new kernel event.
 // Entries used to stay forever: the second bind returned early, the new event was never created and signals went to the closed handle (or to whatever event reused its number).
@@ -587,6 +588,7 @@ static int g_lead_prio = -1;   // under G
 void dm_lead_locks(int prio) { pthread_mutex_lock(&G); g_lead_prio = prio; pthread_mutex_unlock(&G); }
 static int leads(const thr_t *t) { return t->mask == 1 && t->prio <= g_lead_prio; }
 static const char *thr_name(thr_t *t, char *buf, size_t n);
+static void thr_try_free(thr_t *t);
 static void *thread_main(void *p) {
     thr_t *t = p;
     pthread_setspecific(g_keythr, t);
@@ -599,7 +601,18 @@ static void *thread_main(void *p) {
     crash_thread_init();
     guest_thread_init(); guest_thread_set_handle(t->handle); t->arm32 = arm32_thread_ctx();
     guest_gate_stack(1);   // the guest runs on its own stack from dm_thread_enter on: this pthread's stack below this frame is where its SVCs run
-    pthread_mutex_lock(&G); while (!t->started) pthread_cond_wait(&t->cv, &G); t->entered = 1; pthread_mutex_unlock(&G);
+    pthread_mutex_lock(&G);
+    while (!t->started && !t->closed) pthread_cond_wait(&t->cv, &G);
+    if (!t->started) {
+        // Close won. Retire the pthread without running guest code or signalling
+        // a guest exit to an outstanding wait. A successful start still runs.
+        t->exited = 1;
+        pthread_setspecific(g_keythr, NULL);
+        thr_try_free(t);
+        pthread_mutex_unlock(&G);
+        return NULL;
+    }
+    t->entered = 1; pthread_mutex_unlock(&G);
     // The guest has named the thread before StartThread. Use the full name before the platform truncates it.
     char nb[48], hn[64];
     const char *name = thr_name(t, nb, sizeof nb);
@@ -614,6 +627,9 @@ static void *thread_main(void *p) {
     dm_thread_enter(t->entry, t->arg, t->stack_top);   // Does not return: the guest must exit through ExitThread
     die("guest thread entry returned");
 }
+static void thr_destroy(thr_t *t) {
+    pthread_cond_destroy(&t->cv); pthread_cond_destroy(&t->pcv); free(t);
+}
 static void thr_try_free(thr_t *t) {   // Holding G
     if (!t->closed || !t->exited || t->refs) return;
     for (thr_t **p = &g_all; *p; p = &(*p)->all) if (*p == t) { *p = t->all; break; }
@@ -622,7 +638,7 @@ static void thr_try_free(thr_t *t) {   // Holding G
         for (int i = 0; i < u->nhand; ) if (u->hand[i].by == t) u->hand[i] = u->hand[--u->nhand]; else i++;
         if (u->start_by == t) u->start_by = NULL;
     }
-    pthread_cond_destroy(&t->cv); pthread_cond_destroy(&t->pcv); free(t);
+    thr_destroy(t);
 }
 static void wake_sync_waiters(const void *obj);
 static void thread_exit(thr_t *t) {
@@ -1535,6 +1551,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         uint32_t refused = core_check(want); if (!refused) refused = prio_check((int)regs[4]);   // in the kernel's order (kern_svc_thread.cpp)
         if (refused) { LOG("CreateThread refused as Horizon does (%#x): priority %d, core %d", refused, (int)regs[4], want); regs[0] = refused; regs[1] = 0; return 1; }
         thr_t *t = calloc(1, sizeof *t);
+        if (!t) { regs[0] = R_OUT_OF_RES; regs[1] = 0; return 1; }
         wait_cv_init(&t->cv); wait_cv_init(&t->pcv);
         t->entry = regs[1]; t->arg = regs[2]; t->stack_top = regs[3] & ~0xFull;
         // Core -2 (IdealCoreUseProcessValue) = the process's default ideal core (g_process_core), with an affinity mask of just that core - as in the Horizon kernel. It used to be recorded as -2 and GetCurrentProcessorNumber answered -2;
@@ -1542,15 +1559,21 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         t->prio = (int)regs[4]; t->core = t->ideal = want; t->mask = 1ull << t->core;
         t->born_ns = now_ns(); t->born_tick = dm_thread_tick_fn ? dm_thread_tick_fn() : 0;
         { thr_t *c = pthread_getspecific(g_keythr); if (c && atomic_load(&c->svc_regs) == regs) { t->init_fpsr = (uint32_t)regs[97]; t->init_fpcr = (uint32_t)regs[98]; } }   // the gate frame (entry.S)
-        pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; pthread_mutex_unlock(&G);
+        // The child needs its handle at startup. Keep the slot private until
+        // we can publish the pthread and registry link together under G.
+        pthread_mutex_lock(&G); uint32_t h = t->handle = h_try_new(O_RESERVED, t); t->id = g_next_id++; pthread_mutex_unlock(&G);
+        if (!h) { thr_destroy(t); regs[0] = R_OUT_OF_HANDLES; regs[1] = 0; return 1; }
         pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20);
         pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);   // Host resources are reclaimed on exit (the guest waits through the handle, no join)
-        pthread_t pt; if (pthread_create(&pt, &a, thread_main, t)) die("pthread_create");
+        pthread_t pt; int err = pthread_create(&pt, &a, thread_main, t);
         pthread_attr_destroy(&a);
-        // pthread_create writes its output without G; publish that value and the registry link together.
-        pthread_mutex_lock(&G); t->pt = pt; t->all = g_all; g_all = t; pthread_mutex_unlock(&G);
-        if (g_flag.thr) LOG("CreateThread h=%#x entry=%#llx arg=%#llx sp=%#llx prio=%d core=%d", t->handle, t->entry, t->arg, t->stack_top, t->prio, t->core);
-        regs[0] = 0; regs[1] = t->handle; return 1;
+        if (err) {
+            pthread_mutex_lock(&G); g_h[h - 0x1000] = (handle_t){0}; pthread_mutex_unlock(&G);
+            thr_destroy(t); regs[0] = R_OUT_OF_RES; regs[1] = 0; return 1;
+        }
+        if (g_flag.thr) LOG("CreateThread h=%#x entry=%#llx arg=%#llx sp=%#llx prio=%d core=%d", h, t->entry, t->arg, t->stack_top, t->prio, t->core);
+        pthread_mutex_lock(&G); t->pt = pt; t->all = g_all; g_all = t; g_h[h - 0x1000].type = O_THREAD; pthread_mutex_unlock(&G);
+        regs[0] = 0; regs[1] = h; return 1;
     }
     case 0x09: {  // StartThread(w0)
         pthread_mutex_lock(&G);
@@ -1811,7 +1834,8 @@ static int svc_thread_impl(int num, uint64_t *regs) {
             thr_t *t = g_h[i].obj;
             g_h[i].type = O_FREE; g_h[i].obj = NULL;
             t->closed = 1;
-            thr_try_free(t);
+            if (!t->started) pthread_cond_signal(&t->cv);
+            else thr_try_free(t);
         }
         pthread_mutex_unlock(&G);
         regs[0] = 0; return 1;
