@@ -161,6 +161,9 @@ class Mesh(unittest.TestCase):
                     _, out = self.values(code, 'ms', [3, 1, 64, 0, 1, 2, 3], [word if i == at // 4 else other for i in range(16)])
                     self.assertIn((word >> 8 * offset & mask,) * 4, [v for _, _, v in out])
 
+        code = program(mov(1, 0xffffffff), mov(2, 0x1234), mov(3, 0xabcd), stage(STAGE_STORE, TASK_WRITE, rb=1, imm=at), stage(STAGE_STORE, 0xb400, rb=2, imm=at), stage(STAGE_STORE, 0xb400, rb=3, imm=at + 2))
+        self.assertEqual(self.values(code, 'ts', [0, 0, 64])[0][at // 4], 0xabcd1234)
+
     def test_refused_small_plane(self):   # only the task memory's
         self.refused(program(stage(STAGE_STORE, 0xf400, rb=1)), 'stage memory mode 0xf400', stage='ms', mesh=self.MESH_LAYOUT)
 

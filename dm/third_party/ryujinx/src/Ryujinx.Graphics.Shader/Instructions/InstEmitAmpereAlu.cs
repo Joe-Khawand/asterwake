@@ -46,7 +46,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             alu(0x030, InstName.Hadd2, AHadd2);
             alu(0x032, InstName.Hmul2, AHmul2);
             alu(0x031, InstName.Hfma2, AHfma2);
-            alu(0x035, InstName.Hfma2, AHfma2);   // HFMA2.MMA: another unit, the same result
             alu(0x002, InstName.Mov, AMov);
             alu(0x007, InstName.Sel, ASel);
             alu(0x087, InstName.Sel, ASel, uniform: true);
@@ -1119,7 +1118,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             AmpereOp x = new(context.CurrOp);
 
-            if (x.Form is not (1 or 4 or 5 or 6) || (x.Form != 4 && x.Bits(59, 64) != 0) || (x.Form is 1 or 6 && x.Bits(40, 59) != 0) || x.Bit(91) != (x.Form == 6))
+            if (x.Form is not (1 or 4 or 5 or 6) || AStraySourceBits(x) || x.Bit(91) != (x.Form == 6))
             {
                 throw AFail(context, "F2IP source form");
             }
@@ -2533,8 +2532,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             AmpereOp x = new(context.CurrOp);
             int mode = x.Bits(76, 78);
 
-            if (x.Form is not (1 or 4 or 5 or 6) || x.Ra != 0 || x.Bits(64, 76) != 0 || x.Bits(78, 91) != 0 || x.Bit(91) != (x.Form == 6) || x.Bits(92, 105) != 0 ||
-                (x.Form != 4 && x.Bits(59, 64) != 0) || (x.Form is 1 or 6 && x.Bits(40, 59) != 0))
+            if (x.Form is not (1 or 4 or 5 or 6) || x.Ra != 0 || x.Bits(64, 76) != 0 || x.Bits(78, 91) != 0 || x.Bit(91) != (x.Form == 6) || x.Bits(92, 105) != 0 || AStraySourceBits(x))
             {
                 throw AFail(context, "I2I other than U8, S8, U16 or S16 from a saturated S32");
             }
@@ -2552,13 +2550,22 @@ namespace Ryujinx.Graphics.Shader.Instructions
             ASet(context, x, context.IClampS32(value, Const(min), Const(max)));
         }
 
+        // Bits of the source slot at 32..63 that the form does not use: a register takes 8 of them, a uniform register 6, a constant's offset and bank 38..58, an immediate all
+        private static bool AStraySourceBits(AmpereOp x) => x.Form switch
+        {
+            1 => x.Bits(40, 64) != 0,
+            3 or 5 => x.Bits(32, 38) != 0 || x.Bits(59, 64) != 0,
+            6 or 7 => x.Bits(38, 64) != 0,
+            _ => false,
+        };
+
         // VABSDIFF Rd, a, b, c: |a - b| + c in 32 bits, signed by bit 73. The decoding is seedds' (nxnative, MIT), recorded on SM87; any other field is refused
         public static void AVabsdiff(EmitterContext context)
         {
             AmpereOp x = new(context.CurrOp);
             (ASrc a, ASrc b, ASrc c) = AAluSrcs(context, x, neg: false, abs: false);
 
-            if (x.Bits(81, 84) != RegisterConsts.PredicateTrueIndex || x.Bit(72) || x.Bits(74, 81) != 0 || x.Bits(84, 91) != 0 || (x.Bit(91) && x.Form is (1 or 2 or 4)) || x.Bits(92, 105) != 0)
+            if (x.Bits(81, 84) != RegisterConsts.PredicateTrueIndex || x.Bit(72) || x.Bits(74, 81) != 0 || x.Bits(84, 91) != 0 || x.Bit(91) != (x.Form is 6 or 7) || AStraySourceBits(x) || x.Bits(92, 105) != 0)
             {
                 throw AFail(context, "VABSDIFF predicate field or modifiers");
             }

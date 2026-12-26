@@ -254,6 +254,14 @@ class BindlessConstants(unittest.TestCase):
                     want = (5, [base + 16]) if length == 32 else (9, [])
                     self.assertEqual(got, want if pred != inv else (0xffffffff, []))
 
+    def test_dot_halves(self):
+        # .2A: -2 and 3 times the low (1, 2) or, with .H1, the high (4, -1) bytes
+        base = 0x1abcdfffffff0
+        for high, want in ((0, 9), (1, 0xfffffffa)):
+            asm = fixture.IndexedFragmentInterpolation.translate(self, dot_pixel(12, True, True, flip=1 << 76 | high << 77), 'sm86')
+            for length in (0, 16):
+                self.assertEqual(evaluate(asm, base, length, 0x0003fffe, accumulator=5, word=0xff040201), (want, [base + 12]) if length else (5, []))
+
     def test_invalid_dot(self):
         for bit in (38, 39, *range(54, 64), 72, 75, *range(77, 105)):
             with self.subTest(bit=bit):

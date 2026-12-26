@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Ampere forms no captured game has yet, run on values: VABSDIFF, PLOP3.SIGN, every source of I2I, IDP and F2IP, HFMA2.MMA, images through a uniform register, SURED's memory orders,
-more than 256 deferred writes at once, and tessellation factors written by index."""
+"""Ampere forms no captured game has yet, run on values: VABSDIFF, PLOP3.SIGN, every source of I2I, IDP and F2IP, images through a uniform register, SURED on signed numbers and
+more than 256 deferred writes at once. What could not be shown to be right stays refused (Refused), and one of the new forms that never runs changes nothing (NeverRun)."""
 import itertools
 import math
 from pathlib import Path
@@ -82,40 +82,87 @@ class Values(rules.Checks):
         self.check([(code, ())], lambda w: [7, 397, 604] if w[0] >= 100 else [5, 5, 5], [(0, 0, 0, 0), (100, 0, 0, 0), (5000, 0, 0, 0)])
 
 
-class Same(unittest.TestCase):
-    @unittest.skipUnless(rules.fixture.XLATE, 'requires dmsh_xlate')
-    def test_hfma2_mma(self):
-        """HFMA2.MMA gives the module HFMA2 gives"""
-        fields = [(), ((74, 2, 2), (60, 2, 3)), ((86, 1, 1),), ((77, 1, 1),)]
-        for f, form in itertools.product(fields, (1, 5, 6)):
-            store = [images.shared_store(0, run.SINK), EXIT]
-            (a, b), _ = run.translate([b''.join(load() + TO_UNIFORM + [alu(op, 0, 4, B[form], 6, *f, form=form)] + store) for op in (0x031, 0x035)], arch='sm86')
-            self.assertEqual(a[1], b[1])
+class Slots(rules.Checks):
+    def test_vabsdiff_slots(self):
+        """The immediate, constant or uniform register as the B and as the C operand, and never the integer register of the same number"""
+        def code(form, sign):
+            slot = {1: [(32, 8, 5), (64, 8, 6)], 2: [(32, 32, 2), (64, 8, 5)], 3: [*cbuf(2), (64, 8, 5)], 4: [(32, 32, 0x7fffffff), (64, 8, 6)],
+                    5: [*cbuf(1), (64, 8, 6)], 6: [(32, 6, 5), (64, 8, 6), (91, 1, 1)], 7: [(32, 6, 6), (64, 8, 5), (91, 1, 1)]}[form]
+            other = {3: 6, 7: 6, 5: 5, 6: 5}.get(form)
+            return TO_UNIFORM + ([images.mov32(other, 0xdeadbeef)] if other else []) + [inst(form << 9 | 0x14, 0, 4, [*slot, NONE, (73, 1, sign)])]
+        self.check([(code(form, sign), (sign,)) for form in range(1, 8) for sign in (0, 1)], lambda w, sign: 1 if sign else 3, [(0x80000000, 0x7fffffff, 2, 0)])
 
-    def test_tessellation_factor_by_index(self):
-        header = bytearray(128)
-        struct.pack_into('<III', header, 0, 1 | 4 << 5 | 2 << 10, 0, 4 << 24)
-        for size, base in ((0, 0), (0, 0x10), (1, 0x10), (3, 0)):
-            code = [inst(0x919, 4, 0, [(72, 8, 17)]), alu(0x019, 5, 4, 2, RZ, (75, 1, 0), (73, 2, 3), form=4), inst(0x322, 0, 5, [(32, 8, 8), (40, 10, base), (64, 8, RZ), (74, 2, size), (76, 1, 1)]), EXIT]
-            (module,), log = run.translate([bytes(header) + b''.join(code)], 'tcs', arch='sm86')
-            self.assertIn('TessLevelOuter', module[1])
-            self.assertIn('TessLevelInner', module[1])
-            self.assertNotRegex(log, 'nvalid|not implemented')
+    def test_not_the_integer_register(self):
+        cases = []
+        for form, b in ((5, 1), (6, 5)):
+            for op, a, c, fields, words, want in ((0x38, 0, 0, [(76, 2, 1)], (0, 0xffffff7f, 0, 0), 0xffffff80), (0x43, 4, RZ, [(74, 1, 1), (76, 1, 1)], (F(2.5), F(-3.5), 0, 0), 0x02fc),
+                                                  (0x26, 4, 6, [(73, 1, 1), (74, 1, 1), (76, 1, 1), (77, 1, 1)], (0x0003fffe, 0xff040201, 5, 0), 0xfffffffa)):
+                self.check([(TO_UNIFORM + [images.mov32(5, 0), alu(op, 0, a, b, c, *fields, form=form)], ())], lambda w: want, [words])
+
+
+def refused(code, stage='cs', **job):
+    try: run.translate([code], stage, arch='sm86', **job)
+    except AssertionError: return True
+    return False
+
+
+@unittest.skipUnless(rules.fixture.XLATE, 'requires dmsh_xlate')
+class Refused(unittest.TestCase):
+    def test_refused(self):
+        """Forms whose result could not be shown to be right, and fields nobody has seen"""
+        LOAD, STORE = [(61, 3, 3), (64, 32, 0x081e0f00), (40, 6, 12)], [(61, 3, 3), (64, 32, 0x08100f00), (40, 6, 12), (32, 8, 8)]
+        reduce = [(32, 8, 8), (40, 14, 0x20), (54, 5, 2), (61, 3, 3), (77, 3, 7), (84, 1, 1), (73, 3, 1)]
+        forms = {'WARPSYNC by register': inst(0x348, 0, 0, [(32, 8, 5)]), 'HFMA2.MMA': alu(0x35, 0, 4, 5, 6), 'SULD.B by uniform': inst(0xf99, 0, 4, LOAD), 'SUST.B by uniform': inst(0xf9d, 0, 4, STORE),
+                 'SUST with two channels': inst(0xf9b, 0, 4, STORE[:1] + [(64, 32, 0x08100500)] + STORE[2:]), 'SULD into a predicate': inst(0xf97, 0, 4, LOAD[:1] + [(64, 32, 0x08120f00)] + LOAD[2:]),
+                 'SUST 1D': inst(0xf9b, 0, 4, [(61, 3, 0)] + STORE[1:]), 'SURED.S32.INC': inst(0x59f, 0, 4, [*reduce, (87, 4, 3)]), 'SURED.S32 operation 8': inst(0x59f, 0, 4, [*reduce, (87, 4, 8)]),
+                 'SURED.STRONG.SYS': struct.pack('<QQ', 0x60804a000600759f, 0x004fe20001114000), 'I2I with a stray bit': alu(0x38, 0, 0, 1, 0, (32, 1, 1), form=5),
+                 'VABSDIFF with a stray bit': alu(0x14, 0, 4, 5, 6, NONE, (40, 1, 1)), 'VABSDIFF by handle': alu(0x14, 0, 4, 1, 6, NONE, (91, 1, 1), form=5)}
+        for name, code in forms.items():
+            with self.subTest(name): self.assertTrue(refused(code + EXIT))
+        good = inst(0xf97, 0, 4, LOAD), inst(0xf9b, 0, 4, STORE), inst(0x59f, 0, 4, [*reduce, (87, 4, 2)])
+        for code in good: self.assertFalse(refused(code + EXIT))
+
+    def test_indexed_patch_store(self):
+        header = bytearray(128); struct.pack_into('<III', header, 0, 1 | 4 << 5 | 2 << 10, 0, 4 << 24)
+        for base in (0, 0x10): self.assertTrue(refused(bytes(header) + images.mov32(5, 8) + inst(0x322, 0, 5, [(32, 8, 8), (40, 10, base), (64, 8, RZ), (76, 1, 1)]) + EXIT, 'tcs'))
+
+
+@unittest.skipUnless(rules.fixture.XLATE, 'requires dmsh_xlate')
+class NeverRun(unittest.TestCase):
+    def test_no_trace(self):
+        """@!PT before one of the new forms: the module is the one without it, though an indexed load's banks and the stores are looked for in every instruction"""
+        ldc = inst(0xb82, 0, 4, [(73, 3, 4), (78, 2, 2)])
+        dead = [inst(op, 0, 0, [(15, 1, 1), (54, 5, bank), (38, 16, at)]) for op in (0xa38, 0x614, 0xa14) for bank, at in ((29, 0x100), (7, 8))]
+        dead += [inst(op, 0, 0, [(15, 1, 1)]) for op in (0xf97, 0xf9b, 0x826, 0x21f)]
+        tail = [ldc, images.shared_store(0, run.SINK), EXIT]
+        modules, _ = run.translate([b''.join(load() + x + tail) for x in ([], *([d] for d in dead))], arch='sm86')
+        for m in modules[1:]: self.assertEqual(m[1], modules[0][1])
 
 
 @unittest.skipUnless(rules.fixture.XLATE and rules.fixture.VAL and rules.fixture.DIS, 'requires dmsh_xlate and SPIR-V Tools')
-class UniformHandle(images.Surfaces):
-    """SULD and SUST with the handle in UR12, and SURED with its other orders and eviction priorities"""
-    UNIFORM = {0x998: 0xf97, 0x99a: 0xf99, 0x99c: 0xf9b, 0x99e: 0xf9d}
-
-    def surface(self, ops, bound, *fields):
-        if bound or ops[1] not in self.UNIFORM: return super().surface(ops, bound, *fields)
-        return inst(self.UNIFORM[ops[1]], 0, 4, [(32, 8, 8), (40, 6, 12), NONE, *fields])
-
-    def reduce(self, dim, op, bound):
-        return inst(0x59f if bound else 0x3a0, 0, 4, [(32, 8, 8), (77, 4, 10 if bound else 5), (84, 3, 2 * bound), *(((40, 14, run.IMAGE), (54, 5, 2)) if bound else ((64, 8, 12),)), (61, 3, dim), (87, 4, op)])
-
+class Images(images.Surfaces):
+    """SULD.P and SUST.P of four channels of a 2D image with the handle in UR12, and SURED on signed numbers"""
     def program(self, code): return inst(0xab9, 12, 0, [(38, 16, 4 * run.IMAGE), (54, 5, 2), (73, 3, 4)]) + super().program(code)
+
+    def test_uniform_handle(self):
+        texel, where = [11, 22, 33, 44], (11, 12)
+        words = [*where, 0, 0, *texel]
+        self.run_all([('load', inst(0xf97, 0, 4, [(40, 6, 12), (61, 3, 3), (64, 32, 0x081e0f00)]), 'R32G32B32A32Uint', words, {where: texel}, texel, {where: texel}),
+                      ('store', inst(0xf9b, 0, 4, [(32, 8, 8), (40, 6, 12), (61, 3, 3), (64, 32, 0x08100f00)]), 'R32G32B32A32Uint', words, {}, None, {where: texel})])
+
+    def test_signed_reduction(self):
+        a, b = 2, 0xfffffffd   # the image's number and the shader's, -3
+        want = {0: a + b & MASK, 1: b, 2: a, 5: a & b, 6: a | b, 7: a ^ b}
+        cases = []
+        for bound, dim, op in itertools.product((False, True), (0, 3, 4, 5), want):
+            where = (11, 0) if dim == 0 else (11, 12) if dim == 3 else (11, 12, 13)
+            handle = [(40, 14, run.IMAGE), (54, 5, 2)] if bound else [(64, 8, 12)]
+            code = inst(0x59f if bound else 0x3a0, 0, 4, [(32, 8, 8), *handle, (61, 3, dim), (73, 3, 1), (77, 3, 7), (84, 1, 1), (87, 4, op)])
+            cases.append(((bound, dim, op), code, 'R32Sint', [11, 12, 13, 0, b, 0, 0, 0], {where: [a]}, None, {where: [want[op]]}))
+        self.run_all(cases)
+
+
+for name in [n for n in dir(images.Surfaces) if n.startswith('test_')]: setattr(Images, name, None)   # (the bound and register forms have their own file)
 
 
 if __name__ == '__main__': unittest.main()

@@ -59,7 +59,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             const InstProps B = InstProps.Bra;
 
             // Control flow. Convergence barriers (BSSY 0x945, BSYNC 0x941, BREAK 0x942), DEPBAR 0x91a and NOP 0x918 only order the warp's
-            // threads: per thread they do nothing. So does WARPSYNC with its thread mask in a register (0x348).
+            // threads: per thread they do nothing.
             X(AmpereOpcodes.Bra, InstName.Bra, InstEmit.ABra, B, writesRd: false);
             X(AmpereOpcodes.BraU, InstName.Bra, InstEmit.ABra, B, writesRd: false);
             X(AmpereOpcodes.Brx, InstName.Brx, InstEmit.ABrx, B, writesRd: false);
@@ -72,7 +72,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             X(0x348, InstName.Bar, InstEmit.AWarpSyncMask, InstProps.None, writesRd: false);
             // ERRBAR 0x9ab, which follows a MEMBAR, only orders error reporting. YIELD 0x946 (CuAssembler's sm_86 records: 0x...7946 is "YIELD ;") only lets the scheduler
             // run another of the warp's paths: Resident Evil 4's 21 compute shaders with it have it after MEMBAR; ERRBAR, before a branch.
-            foreach (int op in new[] { 0x348, 0x918, 0x91a, 0x945, 0x941, 0x942, 0x946, 0x9ab })
+            foreach (int op in new[] { 0x918, 0x91a, 0x945, 0x941, 0x942, 0x946, 0x9ab })
             {
                 X(op, InstName.Nop, InstEmit.ANop, InstProps.None, writesRd: false);
             }
@@ -113,9 +113,19 @@ namespace Ryujinx.Graphics.Shader.Instructions
             return _exact.TryGetValue(opcode, out entry) || _alu.TryGetValue(opcode & 0x1ff, out entry);
         }
 
+        // Forms translated since games were prepared without them
+        private static bool AddedLater(int opcode) => (opcode & 0x1ff) == 0x014 || ((opcode & 0x1ff) == 0x038 && opcode != 0x238) || opcode is 0x21f or 0x348 or 0x826 or 0xf97 or 0xf9b;
+
         public static InstOp GetOp(ulong address, ulong lo, ulong hi)
         {
             int opcode = (int)(lo & 0xfff);
+
+            // One that never runs (@!PT) stays the unknown instruction it was: the scans that read every instruction (the constant banks an indexed load can reach, stores) would
+            // otherwise take its operands into account, and a prepared shader would change or fail
+            if ((lo >> 12 & 0xf) == 0xf && AddedLater(opcode))
+            {
+                return new InstOp(address, lo & ~0xffful, hi, InstName.Invalid, InstEmit.AUnsupported, InstProps.None);
+            }
 
             if (TryGet(opcode, out Entry e))
             {
