@@ -4793,8 +4793,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     }
     if (!d->inited) vka_dstate_reset(d);
     if (vka_later_n && has_rt && !g_lt_run) {
-        if (later_can(d, has_rt, dw, di) && later_due(d, rt) && later_take(d, rt, sc, has_sc, dw, di)) { COUNT_SKIP_DRAW(VKS_COMPILING, VKS_N, NULL); return; }
-        later_settle_rt(rt);   // drawn now
+        if (later_can(d, has_rt, dw, di) && later_depth_ok(d, rt) && later_due(d, rt, dw, di) && later_take(d, rt, sc, has_sc, dw, di)) { COUNT_SKIP_DRAW(VKS_COMPILING, VKS_N, NULL); return; }
+        later_settle_rt(rt); if (vka_later_n && later_kept(rt)) later_settle_reads(d, 1);   // drawn now
     }
     uint64_t mdi = dw ? dw->mdi_cnt : di->mdi_cnt; int mdi_i = dw ? dw->mdi_i : di->mdi_i; uint32_t mdi_n = 0, mdi_st = 0;
     int mesh_multi = dw && dw->prim == NVN_PRIM_MESH;
@@ -4868,7 +4868,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     } else {
         int want_tf = d->tf_on && d->rast_discard && vka_tf_enabled();
         for (int st = 0; st < 5; st++) if (!(want_tf && st == 1) && !resolve(d->bst[st], st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
-        if ((bad & VKA_BAD_MISSING) && vka_layer_on() && later_can(d, has_rt, dw, di) && later_kept(rt) && later_take(d, rt, sc, has_sc, dw, di)) { COUNT_SKIP(VKS_COMPILING); return; }
+        if ((bad & VKA_BAD_MISSING) && vka_layer_on() && later_can(d, has_rt, dw, di) && later_kept(rt) && later_depth_ok(d, rt) && later_take(d, rt, sc, has_sc, dw, di)) { COUNT_SKIP(VKS_COMPILING); return; }
         if (bad) { COUNT_SKIP((bad & VKA_BAD_MISSING) ? VKS_ABSENT : VKS_REFUSED); SKIP_COUNT(bad); return; }   // a refused or missing shader (logged when it was made; a missing one is not the device's: vka_skipwarn.h)
         if (!sh[0]) SKIP_WHY(VKS_UNBOUND, "draw with no vertex shader bound: skipped");
         if (sh[1] && (d->bst[0] != d->bst[1] || (sh[1]->e->flags & DMSH_VK_F_MESH_PRIM) ||
@@ -5200,7 +5200,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         int lmw = !ldw && !lsw && R.swrite && draw_writes(sh, d);   // (R.swrite clear: this draw writes no memory, set above)
         vka_pso_late = (vklb_draw){(uint8_t)ldw, (uint8_t)lsw, (uint8_t)(d->rast_discard != 0), (uint8_t)lmw, (uint8_t)(mesh != 0)};
     }
-    int later = !vka_pso_redrawn && !mesh && !g_lt_run && later_can(d, has_rt, dw0, di0) && later_kept_pass(rt) && !later_writes(sh) && !vka_oq_counting();   // a new pipeline for a picture the game keeps: the draw comes later, the game goes on (not where its samples are counted: the count is read once)
+    int later = !vka_pso_redrawn && !mesh && !g_lt_run && later_can(d, has_rt, dw0, di0) && later_kept_pass(rt) && later_depth_ok(d, rt) && !later_writes(sh) && !vka_oq_counting();   // a new pipeline for a picture the game keeps: the draw comes later, the game goes on (not where its samples are counted: the count is read once)
     if (later) vka_pso_defer = 1;
     VkPipeline p = vka_gfx_pipeline(sh, &lay, &k);
     if (later) {

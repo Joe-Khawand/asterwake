@@ -760,9 +760,9 @@ void vka_layer_want(const prog_t *p);   // a draw skipped because p lacks a shad
 // Draws made up later (vka_later.inc)
 extern int vka_later_n; extern uint64_t vka_later_gen;
 void vka_later_gone(uint64_t serial);
-void vka_later_run(int force);
+void vka_later_run(void);
 void vka_later_part(void);
-void vka_later_lock(void); void vka_later_unlock(void);   // around a release of a texture or program and its vka_later_gone
+int vka_later_lock(uint64_t serial); void vka_later_unlock(void);   // around the release of a texture or program and its vka_later_gone: 1 = locked
 int vka_later_clear(const p_set_rt *rt, const p_scissor *sc, int has_sc, int ci, int whole, uint32_t op, const void *arg, uint32_t size);
 void vka_later_op(uint32_t op, const void *arg, uint32_t size, const p_set_rt *rt, const p_scissor *sc, int has_sc);   // a kept clear (vka_exec.c)
 void vka_later_write(const tex_t *t);
@@ -920,7 +920,7 @@ void vka_draw_slot_done(unsigned slot);                         // its submissio
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot);    // the slot's per-draw descriptor sets are free again (its last fence is done)
 void vka_rp_end(void);
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
-void vka_later_read(const tex_t *t, const vka_dstate *d);
+void vka_later_read(uint64_t serial, const vka_dstate *d);
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)
 void vka_compute_push_invalidate(void);               // another compute pass replaced set 0: the next dispatch pushes its descriptors again

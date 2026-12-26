@@ -1797,7 +1797,7 @@ enum { EARLY = 256 };
 static struct { const prog_t *p; uint64_t serial; } g_early[EARLY]; static unsigned g_early_n; static pthread_mutex_t g_early_mu = PTHREAD_MUTEX_INITIALIZER;
 void mtl_prog_release(prog_t *p) {
     if (!p || !p->serial) return;
-    vka_later_lock(); vka_later_gone(p->serial); vka_later_unlock();
+    if (vka_later_lock(p->serial)) { vka_later_gone(p->serial); vka_later_unlock(); }
     pthread_mutex_lock(&g_early_mu);
     for (unsigned i = 0; i < g_early_n; i++) if (g_early[i].p == p) g_early[i--] = g_early[--g_early_n];
     pthread_mutex_unlock(&g_early_mu);

@@ -4878,7 +4878,7 @@ static int tex_obj_holds(uintptr_t obj, uint64_t serial) {   // read through the
 }
 void mtl_tex_init(const tex_t *t) { if (!t || !t->serial) return; pthread_mutex_lock(&g_tmu); vto_own(&g_tex_own, t->serial, t); pthread_mutex_unlock(&g_tmu); }
 static void tex_release(tex_t *t);
-void mtl_tex_release(tex_t *t) { vka_later_lock(); tex_release(t); vka_later_unlock(); }
+void mtl_tex_release(tex_t *t) { int l = vka_later_lock(t->serial); tex_release(t); if (l) vka_later_unlock(); }
 static void tex_release(tex_t *t) {
     pthread_mutex_lock(&g_tmu);
     if (!vto_release(&g_tex_own, t->serial, t, tex_obj_holds)) {

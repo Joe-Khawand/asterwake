@@ -3496,7 +3496,7 @@ typedef struct {
     unsigned levels, layers, depth;
     char *mem;
     uint64_t gpu_first, gpu_last, gpu_until, last_frame, wr_frame, wr_prev, wr_run, kept_ns;
-    uint64_t drawn_seq;
+    uint64_t drawn_seq, drawn_n;
     int gpu_again, gpu_pfb, sup_again, gpu_owned;
 } vka_img;
 enum { VKA_SUP_BIND = 1, VKA_SUP_CLEAR, VK_FORMAT_R32_SFLOAT };

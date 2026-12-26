@@ -1185,7 +1185,7 @@ void vka_rp_sub_begin(void) {
     if (!cont) { uint64_t tp0 = now_ns(); vka_tex_prepare(g_cb); g_t_prep += now_ns() - tp0;
                  vka_barrier(g_cb); }   // the re-uploads of CPU-written textures before the submission's draws read them
     vka_draw_sub_begin(g_cb, k);
-    vka_later_part(); if (!cont) vka_later_run(0);
+    vka_later_part(); if (!cont) vka_later_run();
     g_copy_fmt = VKA_ENV("DM_VK_COPY_FMT", 1);
     g_copy_slices = VKA_ENV("DM_VK_COPY_SLICES", 1);
     { void vka_pso_pause(int on); vka_pso_pause(0); }   // the game submits: resumed (mtl_drain paused the pipeline threads)
@@ -4094,12 +4094,13 @@ static int compute_skipped(void) { return vka_nvn2() ? S.cs_skip : S.rc_skip; }
 static int later_op(const op_hdr *h, const void *a) {
     switch (h->op) {
     case OP_UPDATE_UB: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_MESSAGE_RESET: vka_later_gen++; break;
-    case OP_DISPATCH: case OP_DLSS: vka_later_gen++; if (!compute_skipped()) vka_later_read(NULL, &S.d); break;
-    case OP_COPY_T2B: vka_later_gen++; if (!S.copy_skip) vka_later_read(((const p_copy_b2t *)a)->tex, NULL); break;
+    case OP_DLSS: vka_later_gen++; break;
+    case OP_DISPATCH: vka_later_gen++; if (!compute_skipped()) vka_later_read(0, &S.d); break;
+    case OP_COPY_T2B: vka_later_gen++; if (!S.copy_skip) vka_later_read(((const p_copy_b2t *)a)->tex->serial, NULL); break;
     case OP_COPY_B2T: if (!S.copy_skip) vka_later_write(((const p_copy_b2t *)a)->tex); break;
-    case OP_COPY_T2T: if (!S.copy_skip) { const p_copy_t2t *c = a; if (vka_tex_kept(c->dst)) vka_later_read(c->src, NULL); vka_later_write(c->dst); } break;
+    case OP_COPY_T2T: if (!S.copy_skip) { const p_copy_t2t *c = a; if (vka_tex_kept(c->dst)) vka_later_read(c->src->serial, NULL); vka_later_write(c->dst); } break;
     case OP_CLEAR_TEX: if (!S.rc_skip) vka_later_write(((const p_clear_tex *)a)->tex); break;
-    case OP_DRAW_TEX: if (!S.rc_skip && S.has_rt && S.rt.n > 0 && S.rt.color[0]) vka_later_write(S.rt.color[0]); break;
+    case OP_DRAW_TEX: if (!S.rc_skip && S.has_rt && S.rt.n > 0 && S.rt.color[0]) { uint64_t seq; if (vka_tex_kept(S.rt.color[0])) vka_later_read(vka_tex_id_serial((int)(((const p_draw_tex *)a)->h & 0xfffff), &seq), NULL); vka_later_write(S.rt.color[0]); } break;
     case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: { const p_clear_color *c = a;
         return !S.rc_skip && S.has_rt && vka_later_clear(&S.rt, &S.sc, S.has_sc, c->index, (c->mask & 15) == 15, h->op, a, h->size - 8); }
     case OP_CLEAR_DS: { const p_clear_ds *c = a; return !S.rc_skip && S.has_rt && vka_later_clear(&S.rt, &S.sc, S.has_sc, 8, c->depth_mask && (c->stencil_mask & 255) == 255, h->op, a, h->size - 8); }

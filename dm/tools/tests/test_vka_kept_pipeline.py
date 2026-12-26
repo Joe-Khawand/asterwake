@@ -57,7 +57,7 @@ typedef struct { int slot; } vka_shader;
 #include "vka_gkey.h"
 typedef struct { VkPipelineLayout layout; } vka_layout;
 typedef struct { uint64_t wr_prev; } vka_img;
-static vka_img *vka_pso_kept_im;
+static vka_img *vka_pso_kept_im; static int vka_pso_defer;
 """
 
 MOCK = r"""
