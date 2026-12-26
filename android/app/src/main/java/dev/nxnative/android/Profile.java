@@ -634,11 +634,14 @@ final class Profile {
     static volatile java.util.function.Predicate<String> owned = id -> false;
 
     /** From now on this game runs on the generic host here, unless it is owned. The choice is kept in a file (curated), so it holds after an app update too. → whether it does */
-    static boolean general(String id) {
+    static boolean general(String id) { return general(id, false); }
+
+    /** asked: the player was told that the pack its own host made can't be played from then on (DumpLayout.find, anyBuild) */
+    static boolean general(String id, boolean asked) {
         if (!canGenerate(id)) return false;
         File f = new File(registry, id + ".no-profile");
         if (f.isFile()) return true;
-        if (owned.test(id)) return false;
+        if (!asked && owned.test(id)) return false;
         try {
             Files.createDirectories(registry.toPath());
             Files.write(f.toPath(), new byte[0]);
