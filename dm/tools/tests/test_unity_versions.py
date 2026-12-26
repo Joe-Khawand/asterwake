@@ -110,6 +110,11 @@ class UnityVersions(unittest.TestCase):
         found = []
         with mock.patch.object(ss, 'COMMON', {}), mock.patch.object(cpk, 'read', lambda path, e: e[1]): ss.cpk_shaders('a.cpk', 'a.cpk', [('ui/a', d), ('b', g.junk(64))], found)
         self.assertEqual({ss.skey(c, k) for _, _, c, k in found}, self.want)   # inside a CRI archive
+        found, other = [], bundle(shader_file(bytes.fromhex('31c1d774d30883c78dfe966a3fc76e7e'), program({0: g.nvn1('vs', 71), 4: g.nvn1('ps', 72)}, False), 19))
+        with mock.patch.object(ss, 'COMMON', {}), mock.patch.object(cpk, 'read', lambda path, e: e[1]):
+            _, lost = ss.cpk_shaders('a.cpk', 'a.cpk', [('a', d), ('b', b'UnityFS\0'), ('c', other)], found)
+        self.assertEqual({ss.skey(c, k) for _, _, c, k in found}, self.want | g.keys([g.nvn1('vs', 71), g.nvn1('ps', 72)]))   # a damaged one between two good ones
+        self.assertEqual((lost[0], lost[2]), ('unreadable', 1))
         self.assertIsNone(unityfs.bundle_payload(g.junk(100) + d + b'more'))
         self.assertIsNone(unityfs.bundle_payload(g.junk(4096)))
 

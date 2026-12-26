@@ -46,6 +46,15 @@ class Ttarch(unittest.TestCase):
                 self.assertEqual({v[1] for v in keys.values()}, {'vs', 'ps', 'cs'})
         with mock.patch.object(ss, 'pixel_input_cover', lambda ps: sorted(ps)[:1]): self.assertEqual(len(ss.separable_pairs(keys)[0]), 1)   # a vertex program names no pixel program: it is paired with a cover
 
+    def test_stored_and_packed_entries_in_one_archive(self):
+        d = b'NCTT' + bytes(8) + NAME + b''.join(rec(p) + g.junk(3, i) for i, p in enumerate(self.PROGS[1:])) + block(NAME + rec(self.PROGS[0]))
+        self.assertEqual(set(self.scan(d)[1]), g.keys(self.PROGS))
+        packed = block(NAME + rec(self.PROGS[0])); d = b'NCTT' + bytes(8) + packed + b'one' + packed + b'three'
+        self.assertEqual([(a, b''.join(p)) for a, p in ttarch.stored(d, ttarch.packs(d))], [(0, d[:12]), (12 + len(packed), b'one'), (15 + 2 * len(packed), b'three')])
+
+    def test_a_chunk_too_long_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'longer'): list(ttarch.chunks(None, 0, (0, ttarch.CHUNK_MAX + 1)))
+
     def test_the_general_finder_does_not_reach_them(self):   # why the reader is needed
         self.assertEqual(ss.generic_programs(block(self.pack()), '/a')[0], [])
 

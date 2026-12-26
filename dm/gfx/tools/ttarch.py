@@ -31,10 +31,21 @@ def offsets(d, at=0):
 
 def chunks(d, at, offs):
     for a, b in zip(offs, offs[1:]):
+        if b - a > CHUNK_MAX: raise ValueError('a Telltale chunk is longer than one can be')
         z = zlib.decompressobj(-15)
         out = z.decompress(d[at + a:at + b], CHUNK_MAX)
         if not z.eof: raise ValueError('a Telltale chunk does not decode to its end')
         yield out
+
+
+def pieces(d, a, b):
+    for i in range(a, b, STEP): yield d[i:min(i + STEP, b)]
+
+
+def stored(d, blocks):
+    """[(offset, its parts)] of what lies between an archive's packed blocks: entries kept as they are"""
+    ends = [0] + [at + offs[-1] for at, offs in blocks]
+    return [(a, pieces(d, a, b)) for a, b in zip(ends, [at for at, _ in blocks] + [len(d)]) if a < b]
 
 
 def head(d, at, offs):

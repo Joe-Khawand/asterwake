@@ -1379,20 +1379,22 @@ def cpk_jobs(files, parts=64, names=None):
     return jobs, {p for p, _, _ in with_head}
 
 def cpk_shaders(path, rel, ents, out):
-    """A range of CPK entries (cpk_jobs), each decoded (CRILAYLA or stored) and scanned like a loose file → the Unity bundles' pass pairs"""
+    """A range of CPK entries (cpk_jobs), each decoded (CRILAYLA or stored) and scanned like a loose file → (the Unity bundles' pass pairs, Lost.extra)"""
     import cpk, unityfs
-    pairs = set()
+    pairs, lost = set(), Lost()
     for e in ents:
-        try: d = cpk.read(path, e)
-        except (ValueError, IndexError) as x:   # a compression cpk.py does not decode: the entry is left out, and the split goes on
-            print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
-        asset = unityfs.bundle_payload(d) if COMMON is not None else None
-        if asset is None: scan_blob(d, f'/{rel}/{e[0]}', out); continue
-        member = []   # a Unity bundle (Ace Angler: Fishing Spirits, by nxnative's notes); one without type trees takes unityfs.py's layouts at once
-        try: pairs |= unity_shaders(asset, f'/{rel}/{e[0]}', member, {**{k: unityfs.known_tree(*k) for k in unityfs.KNOWN_TREES}, **(TREES or {})})
-        except unityfs.NoTree as x: print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True)
-        out.extend(member)
-    return pairs
+        label = f'/{rel}/{e[0]}'
+        with lost.part(label):   # a damaged entry costs itself, not the others of its range
+            try: d = cpk.read(path, e)
+            except (ValueError, IndexError) as x:   # a compression cpk.py does not decode: the entry is left out, and the split goes on
+                print(f'[RED] {label}: {x}; not scanned', flush=True); continue
+            asset = unityfs.bundle_payload(d) if COMMON is not None else None
+            if asset is None: scan_blob(d, label, out); continue
+            member = []   # a Unity bundle (Ace Angler: Fishing Spirits, by nxnative's notes); one without type trees takes unityfs.py's layouts at once
+            try: pairs |= unity_shaders(asset, label, member, {**{k: unityfs.known_tree(*k) for k in unityfs.KNOWN_TREES}, **(TREES or {})})
+            except unityfs.NoTree as x: print(f'[RED] {label}: {x}; not scanned', flush=True)
+            out.extend(member)
+    return pairs, lost.extra()
 
 # Media.Vision's MVGL archives in their 64-bit layout (Digimon Story Time Stranger, 010062E01FE0C000: 176,835 entries in app_0.nx64.mvgl, 6.2 GB; The Hundred Line -Last Defense Academy-,
 # 010093C0215B4000). Read whole, the 6.2 GB archive failed on macOS (one read() of more than 2 GB: OSError EINVAL) and gave no shader. Its shaders are the archive's 'shad' entries (the
@@ -4995,8 +4997,8 @@ def scan_open(args, ext, stream):
         cra_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if len(args) > 2 and head[:4] == CPK:   # entries of a CRI CPK (cpk_jobs)
-        pairs = cpk_shaders(path, rel, args[2], found)
-        return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, trees
+        pairs, lost = cpk_shaders(path, rel, args[2], found)
+        return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, lost or trees
     if len(args) > 2 and head[:4] == KPKA:   # entries of an RE Engine PAK (kpka_jobs)
         lost = kpka_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), lost or trees
@@ -5020,8 +5022,8 @@ def scan_open(args, ext, stream):
         import ttarch
         d = map_file(path)
         packs = ttarch.packs(d)
-        for at, offs in packs:
-            for c, ctl, code in ttarch.records(ttarch.chunks(d, at, offs)):
+        for at, parts in [(at, ttarch.chunks(d, at, offs)) for at, offs in packs] + (ttarch.stored(d, packs) if packs and head[:4] == ttarch.STORED else []):
+            for c, ctl, code in ttarch.records(parts):
                 label = f'/{rel}#TTFX@{at:#x}+{c:#x}'; st = glslc_stage(ctl, code)
                 if st and not check(label, st, ctl, code): found.append((label, st, ctl, code))
         if packs and not found: red(f'/{rel}: its Telltale effect pack holds no shader record this reader knows')
