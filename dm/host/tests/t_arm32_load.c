@@ -16,7 +16,6 @@ static const void *no_table(const char *sect, unsigned long *size) { (void)sect;
 struct dm_flags g_flag;
 uint64_t g_t0_ns;
 uint64_t unimpl_stubs[MAX_STUB];
-__thread _Atomic int dm_host_work;
 uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 uint64_t guest_ns(void) { return now_ns(); }
 static uint64_t g_ticks = 0x123456789;
@@ -27,13 +26,16 @@ void guest_clock_read_wait(void) {}
 void hlecount_seal(void) {}
 void hlecount_svc(int n) { (void)n; }
 void *hlecount_wrap(const char *kind, const char *name, void *fn) { (void)kind; (void)name; return fn; }
-void crash_thread_init(void) {}
-void dm_backtrace(uint64_t fp) { (void)fp; }
 void dm_audren_dump(void) {}
-void dm_guest_write_prepare(void *p, size_t n) { (void)p; (void)n; }
 int dm_ue_heap_owns(uint64_t a, uint64_t n) { (void)a; (void)n; return 0; }
 void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) { (void)a; (void)n; snprintf(buf, len, "no Unreal allocator"); }
+#ifndef ARM32_DRAW   // crash.c and hle_bigstack.c, which the graphics layer brings, have these
+__thread _Atomic int dm_host_work;
+void crash_thread_init(void) {}
+void dm_backtrace(uint64_t fp) { (void)fp; }
+void dm_guest_write_prepare(void *p, size_t n) { (void)p; (void)n; }
 void dm_fault_explain_register(void (*fn)(void *)) { (void)fn; }
+#endif
 Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size) { (void)h; (void)m; (void)size; abort(); }
 
 void guest_thread_init(void); uint32_t svc_thread_main_init(void);
@@ -97,6 +99,35 @@ static void keyboard(void) {
     }
 }
 
+#ifdef ARM32_DRAW
+#include "arm32_program/draw.h"
+#include "nvn_obj.h"
+#include <dlfcn.h>
+#include "../arm32_bridge.h"
+// draw.c as the game's 32-bit code and as the host's own, on the same memory (no graphics device): the same answers and the same recorded commands
+static void drawing(void) {
+    uint32_t at = arm32_alloc_aux(sizeof(scene), 4096), boot = arm32_hle_register("nvnBootstrapLoader"); assert(at && boot);
+    scene *s = arm32_ptr(at), *first = malloc(sizeof *first); assert(first);
+    memset(s, 0, sizeof *s); int bad = (int)arm32_call(address("draw"), at, boot, 0, 0); memcpy(first, s, sizeof *s);
+    memset(s, 0, sizeof *s); assert(!draw(s, (PFNNVNBOOTSTRAPLOADERPROC)arm32_host_function("nvnBootstrapLoader", NULL)) && !bad);
+    assert(s->count > 50 && s->used > 0x400 && first->count == s->count && first->used == s->used && first->controls == s->controls);
+    int wrong = 0;
+    for (uint32_t i = 0; i < s->count; i++) if (first->answers[i] != s->answers[i]) { wrong++; fprintf(stderr, "draw: answer %u is %#llx, for the host's own code %#llx\n", i, (unsigned long long)first->answers[i], (unsigned long long)s->answers[i]); }
+    const uint8_t *a = first->memory, *b = s->memory; size_t recorded = 0;
+    enum { MADE = 6, SHADERS = 8 + 2 * 16 };   // textures and programs of a run, which the graphics layer numbers on and on; the start of its copy of a program: two shaders' code and control
+    int programs = 0;
+    for (size_t i = 0; i < sizeof s->memory; i += 8) { recorded += i < s->used && memcmp(b + i, "\0\0\0\0\0\0\0", 8); 
+        uint64_t x, y; Dl_info info; memcpy(&x, a + i, 8); memcpy(&y, b + i, 8);
+        if (x == y || (x - 1 < MADE && y == x + MADE)) continue;
+        uint32_t op; memcpy(&op, b + i - 8, 4);
+        if (op == OP_BIND_PROGRAM && !memcmp((void *)(uintptr_t)(x + 8), (void *)(uintptr_t)(y + 8), SHADERS - 8)) { programs++; continue; }
+        if (dladdr((void *)(uintptr_t)x, &info) && dladdr((void *)(uintptr_t)y, &info)) continue;   // where a dispatch was called from, for the log: a thunk, or draw.c
+        if (wrong++ < 40) fprintf(stderr, "draw: memory +%#zx is %016llx, for the host's own code %016llx\n", i, *(unsigned long long *)(a + i), *(unsigned long long *)(b + i)); }
+    if (memcmp(first->control, s->control, sizeof s->control)) { wrong++; fprintf(stderr, "draw: other control memory\n"); }
+    printf("draw: %u answers, %zu bytes of commands with content, %d differences\n", s->count, recorded * 8, wrong); assert(!wrong && recorded > 300 && programs == 1); free(first);
+}
+#endif
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *names[] = {"main", "sdk"};
@@ -115,6 +146,9 @@ int main(int argc, char **argv) {
     int kind = (int)arm32_call(address("kinds"), 0, 0, 0, 0);
     if (kind || g_kind_wrong || g_kind_calls != KINDS) { fprintf(stderr, "t_arm32_load: calls into the host: %d of %d made, %d wrong arguments, wrong result of %s\n", g_kind_calls, KINDS, g_kind_wrong, kind ? g_kind_name[kind - 1] : "none"); return 1; }
     tokens(); host_side(); keyboard();
+#ifdef ARM32_DRAW
+    drawing();
+#endif
     assert(!signal_of("call_missing"));      // a function nobody has: said in the log, answers 0
     int s = signal_of("write_code"); assert(s == SIGSEGV || s == SIGBUS);
     puts("32-bit program: two modules loaded, bound to each other, initialized and run, with kernel calls and threads: OK");

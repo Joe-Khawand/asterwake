@@ -1007,5 +1007,16 @@ arm32-program: $(B)/t_arm32_load $(B)/arm32_xlate
 $(B)/arm32_program/kinds.c: arm32_program/kinds.py ../../tools/arm32_thunks.py ../../tools/arm32_exceptions.py ../../tools/gen_arm32_bridges.py $(wildcard ../*.c ../../gfx/*.c ../../gfx/nvn/*.c) | $(B)
 	python3 arm32_program/kinds.py $(B)/arm32_program
 ARM32_SRC = ../hle_guestthread.c ../hle_swkbd.c ../arm32_load.c ../arm32_run.c ../arm32_svc.c ../arm32_bridge.c ../arm32_custom.c ../arm32_entry.S
+# The same with the graphics layer: 32-bit code records a frame. Nothing is drawn: what the layer calls of the drawing side (mtl_*) does nothing and answers 0
+.PHONY: arm32-draw
+arm32-draw: arm32-program $(B)/t_arm32_draw
+	$(B)/t_arm32_draw $(B)/arm32_program
+ARM32_GFX = $(sort $(wildcard ../../gfx/nvn/*.c ../../gfx/nvn/*.S ../../gfx/tex/*.c)) ../crash.c ../hle_bigstack.c ../../gfx/tests/t_host_stubs.c
+ARM32_GFX_FLAGS = -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -DARM32_DRAW -I.. -I../../gfx/nvn/include -I../../gfx/nvn -I$(B)/arm32_program $(GINC)
+$(B)/t_arm32_draw: t_arm32_load.c arm32_program/draw.c arm32_program/draw.h arm32_program/no_backend.py $(ARM32_GFX) $(wildcard ../../gfx/nvn/*.h ../../gfx/nvn/*.inc) $(B)/t_arm32_load
+	mkdir -p $(B)/arm32_gfx
+	for f in $(ARM32_GFX); do $(CLANG) $(ARM32_GFX_FLAGS) -c -o $(B)/arm32_gfx/`basename $$f`.o $$f || exit 1; done
+	python3 arm32_program/no_backend.py $(B)/arm32_gfx
+	$(CLANG) $(ARM32_GFX_FLAGS) -o $@ t_arm32_load.c arm32_program/draw.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S $(B)/arm32_gfx/*.o $(B)/arm32_gfx/no_backend.s -framework CoreFoundation
 $(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/arm32_program $(GINC) -o $@ t_arm32_load.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S
