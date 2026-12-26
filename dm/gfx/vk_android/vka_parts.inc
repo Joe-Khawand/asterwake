@@ -93,19 +93,19 @@ static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {  
 // The order of the bindings for this run (vka_order_init, before the cache's files are open): 1 = the pixel shader's first. A store that holds parts of this driver keeps its own;
 // a new one, or one that starts again, gets them first. So only the import process (vka_importing) starts with them first: a game played without a store keeps the order its
 // driver cache was made in
-static const char pt_pixel_first[] = "pixel bindings first\n";
-int vka_parts_order(void) {
-    const int fresh = vka_importing;
+static const char pt_pixel_first[] = "pixel bindings first\n", pt_free[] = "parts that fit every partner\n";
+int vka_parts_order(void) {   // 0 the vertex shader's first, 1 the pixel shader's, 2 parts that fit every partner (DM_VK_FREE_PARTS)
+    const int fresh = vka_importing ? 2 : 0;
     char base[1024], path[1120], made[2048]; vkpt_hdr want, h; struct stat st; FILE *f;
     if (!parts_on()) return 0;
     pc_name(base, sizeof base); if (!base[0]) return 0;
     snprintf(path, sizeof path, "%s.parts.idx", base); if (!(f = fopen(path, "rb"))) return fresh;
     pt_header(&want);
     int holds = fread(&h, sizeof h, 1, f) == 1 && !memcmp(&h, &want, sizeof h) && !fstat(fileno(f), &st) && st.st_size >= (off_t)(sizeof h + sizeof(ptrec)); fclose(f);
-    if (!holds) return fresh;
+    if (!holds || fresh) return fresh;   // (a preparation makes the parts of an older order anew; until it has, a game plays with those: the .set file still names theirs)
     snprintf(path, sizeof path, "%s.parts.set", base); if (!(f = fopen(path, "r"))) return 0;
     made[fread(made, 1, sizeof made - 1, f)] = 0; fclose(f);
-    return strstr(made, pt_pixel_first) != NULL;
+    return strstr(made, pt_free) ? 2 : strstr(made, pt_pixel_first) != NULL;
 }
 // The switches the store was made with against those in force: 1 = the same; both texts for the log
 static size_t pt_set_now(char *b, size_t n) {
@@ -113,6 +113,7 @@ static size_t pt_set_now(char *b, size_t n) {
     size_t m = vka_build_switches(b, n);
     if (pre_layout_on() && m + sizeof own <= n) { memcpy(b + m, own, sizeof own); m += sizeof own - 1; }
     if (vka_vs_base && m + sizeof pt_pixel_first <= n) { memcpy(b + m, pt_pixel_first, sizeof pt_pixel_first); m += sizeof pt_pixel_first - 1; }
+    if (vka_free_parts && m + sizeof pt_free <= n) { memcpy(b + m, pt_free, sizeof pt_free); m += sizeof pt_free - 1; }
     // The same: rules of the build that are on without their switch (set, a switch is a line above)
     const struct { const char *key, *line; int on; } rule[] = {{"DM_VK_FS_NAN_ZERO", "colours under alpha 0 finite\n", 1},
         {"DM_VK_LOW_BITS", "integer results from constants\n", 1}, {"DM_VK_LOAD_SINK", "memory reads next to their uses\n", vka_load_sink_on()}};
@@ -162,16 +163,16 @@ static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one
 static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     static uint64_t window, spent;   // (the frame path is one thread)
-    if (!parts_on() || !P->sh[0] || !P->sh[1] || P->sh[2] || P->sh[3] || P->sh[4]) return 0;
+    if (!parts_on() || !P->sh[0] || P->sh[2] || P->sh[3] || P->sh[4]) return 0;
     pthread_once(&once, pt_open_play);
     if (!g_pt_n) return 0;
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
-    for (int i = 0; i < 2; i++) if (!(have >> i & 1)) {
+    for (int i = 0; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
         const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i)) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) return 0;   // (one part must be compiled: the background thread takes the other from here)
     }
-    if (!n) return have == 3;   // (3: another thread made both since the caller asked)
+    if (!n && (have == 3 || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
     uint64_t t0 = now_ns();
     if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > PT_FRAME_NS) return 0; }
     int ok = 0, bad = 0;
@@ -306,6 +307,30 @@ static int pt_room(void) {   // the store under its size and the disk not nearly
     return (!mb || g_pt_end >> 20 < mb) && !fstatvfs(g_pt_fd, &v) && (uint64_t)v.f_bavail * v.f_frsize >> 20 > PT_FREE_MB;
 }
 // The game's pairs, each once: *out malloc'd, their number
+// With parts that fit every partner (vka_free_parts) every shader of the library gets its own, in a pair or not: each vertex shader once (its pipelines without a pixel shader take it too), and each
+// pixel shader that no pair names at every start the library's vertex shaders need. The list of pairs then only says which other starts a pixel shader needs. PT_GUESSED pairs exactly are
+// the ones fitting_pairs (shader_split.py) made up where the files name none: they say nothing, so they are left out and every pixel shader gets every start
+static int pt_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return (x > y) - (x < y); }
+enum { PT_GUESSED = 20000, PT_STARTS = 32 };
+static uint32_t pt_any(ptpair **list, uint32_t n) {
+    uint64_t *vs, *fs, at[PT_STARTS] = {0}; uint32_t nvs, nfs = vka_shader_lib_graphics(&vs, &nvs, &fs), most = 0, small = 0, m = n == PT_GUESSED ? 0 : n, starts = 0; uint64_t few = 0;
+    if (!nfs || !nvs) { free(vs); free(fs); return n; }
+    for (uint32_t i = 0; i < nvs; i++) {   // the first vertex shader of each start stands for all of them
+        vka_shader *s = vka_shader_by_key(vs[i]); uint32_t c = s ? pad_units(s) / VKA_PAD_UNITS : 0;
+        if (c && c < PT_STARTS && !at[c]) { at[c] = vs[i]; if (c > most) most = c; starts++; }
+    }
+    for (uint32_t i = 0; i < nfs; i++) { vka_shader *s = vka_shader_by_key(fs[i]); if (s && (!few || s->e->bind_count < small)) { few = fs[i]; small = s->e->bind_count; } }
+    ptpair *p = few ? realloc(*list, (m + nvs + (size_t)nfs * starts) * sizeof *p) : NULL;
+    if (!p) { free(vs); free(fs); return n; }
+    uint64_t *seen = malloc((m + 1) * sizeof *seen);   // the pixel shaders of the pairs, sorted
+    if (seen) { for (uint32_t i = 0; i < m; i++) seen[i] = p[i].fs; qsort(seen, m, sizeof *seen, pt_u64); }
+    for (uint32_t i = 0; i < nvs; i++) p[m + i] = (ptpair){vs[i], few};
+    uint32_t o = m + nvs;
+    for (uint32_t i = 0; i < nfs; i++) if (!seen || !bsearch(&fs[i], seen, m, sizeof *seen, pt_u64)) for (uint32_t c = 1; c <= most; c++) if (at[c]) p[o++] = (ptpair){at[c], fs[i]};
+    VLOG("shader parts before play: parts that fit every partner: %u vertex and %u pixel shaders, %u starts of the pixel shader's descriptors, %u pairs named", nvs, nfs, starts, m);
+    free(vs); free(fs); free(seen); *list = p;
+    return o;
+}
 static uint32_t pt_pairs(ptpair **out) {
     const char *lib = vka_shader_lib_path(), *slash = strrchr(lib, '/'); char path[1100], line[96]; uint32_t n = 0, cap = 0; ptpair *p = NULL;
     snprintf(path, sizeof path, "%.*s/source-programs.tsv", slash ? (int)(slash - lib) : 1, slash ? lib : ".");
@@ -318,6 +343,7 @@ static uint32_t pt_pairs(ptpair **out) {
         p[n++] = (ptpair){v, x};
     }
     if (f) fclose(f);
+    if (vka_free_parts) n = pt_any(&p, n);
     *out = p;
     return n;
 }
@@ -379,12 +405,14 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     if (!n || !gpl_on() || g_pre_adapt || !pt_open(PT_NEED * n)) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
     uint64_t t0 = now_ns(), noted = t0, used = 0; uint32_t kept = 0;
     char set[2048], set_now[2048]; int same = pt_set_same(set, sizeof set, set_now, sizeof set_now), retry = g_pt_n && !same;
+    const int older = retry && !strstr(set, pt_free) != !vka_free_parts;   // a store of another order: its game may be played until this pass is done, so its parts go last
     if (!g_pt_n && !pt_set_save()) { free(all); return -3; }   // (nothing stored yet: what follows is made with this start's)
     if (retry) { pt_line(set); pt_line(set_now); VLOG("shader parts before play: the %u stored ones were made with other settings (%s; now %s): each is tried in the driver, those that no longer fit are made again", g_pt_n, set[0] ? set : "none", set_now[0] ? set_now : "none"); }
+    const uint32_t had = g_pt_n;   // (stored before this pass)
     pt_learn();
     ptjob *p = calloc(n, sizeof *p); uint8_t *seen = calloc(g_pt_n + 1, 1);
     if (p && seen) todo = pt_jobs(all, n, retry, p, &total, &left, seen, &used);
-    if (p && seen && total && g_pt_end > 2 * used) {   // (no part of any pair known: the list or the library is wrong, not the store)
+    if (p && seen && total && !older && g_pt_end > 2 * used) {   // (no part of any pair known: the list or the library is wrong, not the store)
         g_pt_n = atomic_load(&g_pt_disk); memset(p, 0, n * sizeof *p);
         if (!pt_compact(seen, PT_NEED * n)) { free(all); free(p); free(seen); return -3; }
         free(seen); seen = calloc(g_pt_n + 1, 1); todo = seen ? pt_jobs(all, n, retry, p, &total, &left, seen, &used) : 0;
@@ -427,6 +455,11 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     double s = (now_ns() - t0) / 1e9;
     if (!rc && retry && !full && !pt_set_save()) rc = -3;
     if (retry) VLOG("shader parts before play: %u stored parts still fit and stay", kept);
+    if (!rc && older && !full) {
+        uint8_t *live = malloc(g_pt_n + 1u);
+        if (live) { for (uint32_t i = 0; i < g_pt_n; i++) live[i] = i >= had || seen[i]; pt_compact(live, PT_NEED); }
+        free(live);
+    }
     VLOG("shader parts before play: %u parts made in %.1f s (%.1f ms each), %llu bytes on disk each, %u the driver refused, %u left, result %d", made, s, made ? s * 1000 / made : 0.0,
          (unsigned long long)(made ? (g_pt_end - start) / made : 0), none, left, rc);
     free(all); free(p); free(seen);

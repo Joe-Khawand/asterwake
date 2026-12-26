@@ -56,6 +56,11 @@ uint32_t *vka_shlib_spirv(const vka_shlib *L, const dmsh_vk_module *m, size_t *n
 // shader). vka_shlib_spirv then gives a vertex module with its set-0 bindings moved there; whoever takes a vertex entry's binding records moves them too (vka_shader.c make_new)
 enum { VKA_VS_LAST = 5 * DMSH_VK_STAGE_BINDINGS };   // (compute has the vertex range, so this one is free; the hosts' own bindings of vertex stages start at 381)
 extern uint32_t vka_vs_base;
+// The place of the pixel shader's bindings behind the vertex shader's (DM_VK_FREE_PARTS, vka_pso.c pad_units), in units of one descriptor (64 bytes with Turnip)
+enum { VKA_PAD_UNITS = 16, VKA_PAD_BINDING = DMSH_VK_STAGE_FS * DMSH_VK_STAGE_BINDINGS - 1 };   // (the geometry stage's last binding: a pipeline with that stage has no padding)
+extern int vka_free_parts;
+static inline uint32_t vka_pad_size(uint32_t desc, uint32_t ssbo) { return desc == 7 ? ssbo : desc == 1 ? 2 : 1; }   // VkDescriptorType: a storage buffer, a combined image sampler
+static inline uint32_t vka_pad_start(uint32_t units) { return units <= VKA_PAD_UNITS ? VKA_PAD_UNITS : (units + VKA_PAD_UNITS - 1) / VKA_PAD_UNITS * VKA_PAD_UNITS; }
 // Adds `add` to the binding of every variable of a vertex module's descriptor set 0, in place; the number moved, 0 for a module of another stage
 int vka_shlib_move_vertex(uint32_t *w, size_t nw, uint32_t add);
 // The device's VkSubgroupFeatureFlags (vka_dev.c, once known): a profile edit whose module declares a subgroup capability outside them is not applied (vka_shlib_spirv).

@@ -273,6 +273,7 @@ static uint32_t edit_needs_missing(const uint32_t *w, size_t nb) {
 #endif
 
 uint32_t vka_vs_base;
+int vka_free_parts;
 int vka_shlib_move_vertex(uint32_t *w, size_t nw, uint32_t add) {
     enum { OpEntryPoint = 15, OpFunction = 54, OpDecorate = 71, Vertex = 0, Binding = 33, DescriptorSet = 34 };
     int vertex = 0, moved = 0;

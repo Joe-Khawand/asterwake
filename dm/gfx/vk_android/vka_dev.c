@@ -565,6 +565,15 @@ static int init_once(void) {
     vka_shader_pfb_hook();   // (over the FPCR wrapper: the module it makes is the rewritten one)
     V.placed_align = pmp.minPlacedMemoryMapAlignment ? pmp.minPlacedMemoryMapAlignment : 4096; V.max_alloc = pm3.maxMemoryAllocationSize;
     V.max_push = V.push_desc ? ppd.maxPushDescriptors : 0;
+    if (has_ext(de, nde, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME)) {   // (only its sizes are read: DM_VK_FREE_PARTS)
+        enum { UNIT = 64 };
+        VkPhysicalDeviceDescriptorBufferPropertiesEXT db = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_PROPERTIES_EXT}; VkPhysicalDeviceProperties2 pd = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &db};
+        vk.vkGetPhysicalDeviceProperties2(V.pd, &pd);
+        const size_t one[] = {db.uniformBufferDescriptorSize, db.sampledImageDescriptorSize, db.storageImageDescriptorSize, db.samplerDescriptorSize, db.uniformTexelBufferDescriptorSize, db.storageTexelBufferDescriptorSize};
+        int as = db.combinedImageSamplerDescriptorSize == 2 * UNIT && db.storageBufferDescriptorSize && db.storageBufferDescriptorSize % UNIT == 0;
+        for (size_t i = 0; i < sizeof one / sizeof *one; i++) as &= one[i] == UNIT;
+        V.ssbo_units = as ? (uint32_t)(db.storageBufferDescriptorSize / UNIT) : 0;
+    }
     if (V.tb_align) { V.tb_align_u = p13.uniformTexelBufferOffsetAlignmentBytes; V.tb_align_s = p13.storageTexelBufferOffsetAlignmentBytes;
                       V.tb_align_u1 = p13.uniformTexelBufferOffsetSingleTexelAlignment; V.tb_align_s1 = p13.storageTexelBufferOffsetSingleTexelAlignment;
                       VLOGQ(dev, "texel buffer offsets: uniform %llu bytes%s, storage %llu bytes%s (minTexelBufferOffsetAlignment %llu)", (unsigned long long)V.tb_align_u, V.tb_align_u1 ? " or one texel" : "",

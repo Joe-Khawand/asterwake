@@ -79,20 +79,22 @@ static kmap g_layouts = {.klen = sizeof(lkey)};
 static uint64_t g_nlayouts;
 
 // The layout of a set of shaders, remembered by the shaders themselves: building the bindings key (3 KB) and hashing it was a third of the replay's CPU time at 5,500 draws a frame
-typedef struct { vka_shader *sh[VKA_NSTAGE]; uint64_t compute; } skey;
+typedef struct { vka_shader *sh[VKA_NSTAGE]; uint64_t compute; } skey;   // compute: 1, or 2 x the padding asked for (layout_pad)
 static kmap g_lshort = {.klen = sizeof(skey)};
-static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out, int keep_fail);   // keep_fail 0 (work before play): a layout that cannot be made is not remembered, so a later draw tries it again
-int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out) {
+static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *out, int keep_fail);   // keep_fail 0 (work before play): a layout that cannot be made is not remembered, so a later draw tries it again
+static int layout_pad(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *out);   // pad: the pixel shader's bindings start there, whoever its partner is (0: as these stages need)
+int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out) { return layout_pad(sh, compute, 0, out); }
+static int layout_pad(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *out) {
     skey sk; memset(&sk, 0, sizeof sk);
     for (int st = 0; st < VKA_NSTAGE; st++) if ((st == 5) == (compute != 0)) sk.sh[st] = sh[st];
-    sk.compute = compute != 0;
+    sk.compute = (uint64_t)(compute != 0) | (uint64_t)pad << 1;
     uint64_t h = fnv(&sk, sizeof sk, 1469598103934665603ull);
     pthread_mutex_lock(&g_mu);
     vka_layout *L = km_get(&g_lshort, &sk, h);
     if (L) { *out = *L; pthread_mutex_unlock(&g_mu); return out->layout != VK_NULL_HANDLE; }
     pthread_mutex_unlock(&g_mu);
     memset(out, 0, sizeof *out);
-    int ok = layout_slow(sh, compute, out, 1);
+    int ok = layout_slow(sh, compute, pad, out, 1);
     L = malloc(sizeof *L); *L = *out;
     pthread_mutex_lock(&g_mu);
     if (!km_get(&g_lshort, &sk, h)) km_put(&g_lshort, &sk, h, L); else free(L);
@@ -109,7 +111,24 @@ typedef struct {
     vka_pck_ent *stamp;
 } hc_device;
 static hc_device g_hc;
-static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out, int keep_fail, const hc_device *target) {
+// DM_VK_FREE_PARTS: shader parts that fit every partner. A compiled part holds its descriptors' offsets, so the stage whose bindings come second had a part for each size of its partner's:
+// a pair the preparation did not know (Unreal's files name none: 0 of 677 pipelines of one game were in the 20,000 guessed pairs) was compiled in play. Now the vertex shader's
+// bindings come first and the pixel shader's start at a multiple of VKA_PAD_UNITS descriptors: a binding nobody writes or reads fills what is between (VKA_PAD_BINDING). A vertex shader has one
+// part then, a pixel shader one for each start its partners need, mostly one or two. Turnip only (part_layout_of): its offsets are the sizes of the bindings before, 64 bytes a unit
+static uint32_t pad_units(const vka_shader *vs) {   // where the pixel shader's bindings start behind vs
+    uint32_t n = 0;
+    for (unsigned i = 0; i < vs->e->bind_count; i++) {
+        const dmsh_vk_bind *b = &vs->b[i];
+        if (b->set == DMSH_VK_SET_DRAW && b->kind != DMSH_VK_KIND_TEX_POOL && b->kind != DMSH_VK_KIND_SAMP_POOL) n += vka_pad_size(b->desc, V.ssbo_units) * (b->count ? b->count : 1);
+    }
+    return vka_pad_start(n);
+}
+static uint32_t vs_units(vka_shader *const sh[VKA_NSTAGE]) {   // the start in the layout of these stages, 0 = no padding
+    if (!vka_free_parts || !sh[0] || !sh[1] || vka_tf_shader(sh[0])) return 0;
+    for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return 0;
+    return pad_units(sh[0]);
+}
+static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *out, int keep_fail, const hc_device *target) {
     lkey k; memset(&k, 0, sizeof k);
     uint32_t ndesc = 0;
     for (int st = 0; st < VKA_NSTAGE; st++) {
@@ -146,6 +165,14 @@ static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
     if (!compute && sh[4] && !sh[3]) {
         if (k.pc || sh[7]) return 0;
         k.pc = VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT;
+    }
+    if (!compute) {   // (not counted as descriptors: none is written, and Turnip takes push sets of any size)
+        uint32_t used = 0, start = pad ? pad : vs_units(sh);
+        for (uint32_t i = 0; i < k.n; i++) if (k.b[i].binding < VKA_PAD_BINDING) used += vka_pad_size(k.b[i].desc, V.ssbo_units) * k.b[i].count;
+        if (start > used) {
+            if (k.n == MAXB) return 0;
+            k.b[k.n++] = (typeof(k.b[0])){.binding = VKA_PAD_BINDING, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .count = (uint16_t)(start - used), .stages = VK_SHADER_STAGE_FRAGMENT_BIT};
+        }
     }
     // Sorted by binding, so the same set of records gives the same key whatever the order of stages
     for (uint32_t i = 1; i < k.n; i++) for (uint32_t j = i; j > 0 && k.b[j - 1].binding > k.b[j].binding; j--) { typeof(k.b[0]) t = k.b[j]; k.b[j] = k.b[j - 1]; k.b[j - 1] = t; }
@@ -187,8 +214,8 @@ static int layout_make(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
     pthread_mutex_unlock(&g_mu);
     return out->layout != VK_NULL_HANDLE;
 }
-static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out, int keep_fail) {
-    return layout_make(sh, compute, out, keep_fail, NULL);
+static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, uint32_t pad, vka_layout *out, int keep_fail) {
+    return layout_make(sh, compute, pad, out, keep_fail, NULL);
 }
 
 
@@ -662,10 +689,10 @@ static int pre_layout_on(void) {
 // parts keeps the order it was made in (vka_parts.inc vka_parts_order), so no prepared game is prepared again for this. The codes differ in descriptor numbers alone
 static vka_layout part_layout_of(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, int fs) {
     for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return *lay;
-    if (!sh[0] || !sh[1] || !pre_layout_on() || fs != (vka_vs_base != 0) || vka_tf_shader(sh[0])) return *lay;
+    if (!sh[0] || !sh[1] || !pre_layout_on() || (!vka_free_parts && fs != (vka_vs_base != 0)) || vka_tf_shader(sh[0])) return *lay;
     if (!fs && sh[0]->memu) return *lay;   // a mesh draw's generated vertex shader reads the arena at VKA_MEMU_ARENA_BINDING, behind the pixel shader's bindings in every order
     vka_shader *own[VKA_NSTAGE] = {0}; vka_layout o; own[fs] = sh[fs];
-    return vka_layout_of(own, 0, &o) ? o : *lay;
+    return layout_pad(own, 0, fs && vka_free_parts ? pad_units(sh[0]) : 0, &o) ? o : *lay;
 }
 
 // The keys of the two shader parts of the pipeline this thread makes now, both made already (parts_known): pstate_fill then makes no shader module, and gpl_keys takes these. NULL: none
@@ -1617,7 +1644,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
         par_fs_job pj = {G, cf, VK_NULL_HANDLE}; pthread_t pth; int par = !cached && par_fs_want(G) && !vka_compiler_thread(&pth, par_fs_main, &pj);   // (joined before this returns)
         if (!(part[(*nparts)++] = lib_make(L_PRE, &G->key.pre, sizeof G->key.pre, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, &refused, vs_key, 0, G->id, cached))) {
             if (par) pthread_join(pth, NULL);   // (its fragment library stays in the map)
-            if (cached) part[(*nparts)++] = lib_make(L_FS, &G->key.fs, sizeof G->key.fs, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, G->id, cached);   // (kept for the pipeline's build)
+            if (cached && fs) part[(*nparts)++] = lib_make(L_FS, &G->key.fs, sizeof G->key.fs, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, G->id, cached);   // (kept for the pipeline's build)
             if (refused && !__atomic_load_n(&g_nlib[L_PRE], __ATOMIC_RELAXED)) {
                 int first = 0;
                 pthread_mutex_lock(&g_mu); int nref = ++g_pre_refused; if (!g_pre_probed) { g_pre_probed = 1; first = 1; } pthread_mutex_unlock(&g_mu);
@@ -1634,7 +1661,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
             return 0;
         }
         if (par) { pthread_join(pth, NULL); atomic_fetch_add(&g_par_fs, 1); }
-        if (!(part[(*nparts)++] = par ? pj.p : lib_make(L_FS, &G->key.fs, sizeof G->key.fs, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, G->id, cached))) return 0;
+        if (!(part[(*nparts)++] = par ? pj.p : lib_make(L_FS, &G->key.fs, sizeof G->key.fs, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, G->id, fs ? cached : 0))) return 0;   // (without a pixel shader there is nothing to compile)
     }
     return 1;
 }
@@ -4069,7 +4096,7 @@ int vka_prepare_mesh_pipeline(uint64_t key, int form) {   // (private shaders: n
     struct vka_lyh *held; vka_shader *parent = vka_memu_parent_open(key, &held);
     if (!parent) return 0;
     vka_shader *cs = vka_memu_private_cs(parent, form), *sh[VKA_NSTAGE] = {[5] = cs}; vka_layout lay;
-    int made = cs && layout_slow(sh, 1, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay) > 0;
+    int made = cs && layout_slow(sh, 1, 0, &lay, 0) && vka_prepare_compute_pipeline(cs, &lay) > 0;
     if (cs) vka_memu_free_cs(cs);
     vka_memu_parent_close(parent, held);
     return made;
@@ -4173,7 +4200,7 @@ static int hc_build(unsigned i) {
     vka_shader *sh[VKA_NSTAGE] = {[5] = cs};
     vka_layout lay = {0};
     int made = -1;
-    if (layout_make(sh, 1, &lay, 0, h)) {
+    if (layout_make(sh, 1, 0, &lay, 0, h)) {
         VkShaderModule mod = vka_hold_module(h->dev, cs);
         if (mod) {
             cs_result b = {0};
@@ -4267,7 +4294,11 @@ void vka_pso_clean_exit(void) {
 // The order of the bindings, before any shader is made (vka_vs_base; part_layout_of)
 int vka_importing;
 void vka_order_init(void) {
-    vka_vs_base = pre_layout_on() && VKA_ENV("DM_VK_PIXEL_FIRST", vka_parts_order()) ? VKA_VS_LAST : 0;
+    const int order = pre_layout_on() ? vka_parts_order() : 0;
+    vka_free_parts = pre_layout_on() && VKA_ENV("DM_VK_FREE_PARTS", order == 2 && V.ssbo_units) != 0;
+    if (!V.ssbo_units) V.ssbo_units = 1;   // (the switch alone, on a driver of other sizes: a test)
+    vka_vs_base = pre_layout_on() && !vka_free_parts && VKA_ENV("DM_VK_PIXEL_FIRST", order != 0) ? VKA_VS_LAST : 0;
+    if (vka_free_parts) VLOGQ(pso, "descriptors: the pixel shader's start at a fixed place, so its shader parts fit every vertex shader (DM_VK_FREE_PARTS)");
     if (vka_vs_base) VLOGQ(pso, "descriptors: the pixel shader's come first (DM_VK_PIXEL_FIRST)");
 }
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay) { int made; return cs_obtain(cs, lay, 0, &made, 0, 0, 1); }
