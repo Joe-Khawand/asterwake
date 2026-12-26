@@ -590,14 +590,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private File saveDir(File files, File game, String id) throws IOException {
         File priv = new File(files, "save/" + id);
         String chosen = Prefs.folder(this, "save_" + id);   // the user's pick (Folders…): used as it is, never migrated into or seeded (the launcher asked about copying)
-        File dir = testSave != null ? new File(testSave) : chosen != null ? new File(chosen) : defaultSave(game, id);
+        File dir = testSave != null ? new File(testSave) : chosen != null ? new File(chosen) : defaultSave(game, id, priv);
         // A picked save folder that is gone is never made again here: that would start a new empty save in its place (the launcher asks: the app's save, or pick it again)
         if (testSave == null && chosen != null && !dir.isDirectory()) throw new IOException(GameFile.saveGoneText(dir.getName()));
         // The save's lock first (kept while the game runs), then a restore (Restore saves…) or swap stopped part way is finished (SaveStore's journal, the host's
         // rules); one that cannot be finished stops the start: never a half save
         holdLock(dir);
         try {
-            if (SaveStore.recoverLocked(dir)) saveNote = "a save restore or swap that was stopped was finished first";
+            if (SaveStore.recoverAll(dir)) saveNote = "a save restore or swap that was stopped was finished first";
         } catch (IOException e) {
             throw new IOException("The save folder has an unfinished restore that cannot be finished: " + e.getMessage());
         }
@@ -616,9 +616,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!dir.isDirectory() && !dir.mkdirs() || !dir.canWrite()) throw new IOException("cannot create " + dir);
             if (chosen != null) { saveHow = isEmpty(dir) ? "chosen, new" : "chosen"; return dir; }
             if (!isEmpty(dir)) { saveHow = "existing"; return dir; }
-            if (!isEmpty(priv)) { copyTree(priv, dir); saveHow = "migrated"; return dir; }
             File seed = new File(root, "save-seed/" + id);
-            if (!isEmpty(seed)) { copyTree(seed, dir); saveHow = "seeded"; return dir; }
+            if (!isEmpty(seed)) { SaveStore.copyWhole(seed, dir); saveHow = "seeded"; return dir; }
             return dir;
         } catch (IOException | RuntimeException e) {
             if (e instanceof SaveLocked) throw (SaveLocked) e;
@@ -633,9 +632,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * locks, never over a save the app has, the old folder only read). When the copy fails, this start plays the old folder, as before, and says so; the next start
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
      */
-    private File defaultSave(File game, String id) {
+    private File defaultSave(File game, String id, File priv) {
         File app = AppStorage.save(this, id), old = Prefs.oldSaveDefault(game, id);
-        if (Prefs.migratedFrom(this, id) != null) return app;
+        if (Prefs.migratedFrom(this, id) != null || !SaveMigrate.needed(old, app)) old = priv;   // else the private save, copied the same way
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
         switch (r.state) {
             case COPIED:
@@ -660,13 +659,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private static boolean isEmpty(File d) { String[] l = d.list(); return l == null || l.length == 0; }
 
-    private static void copyTree(File from, File to) throws IOException {
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot create " + to);
-            File[] l = from.listFiles();
-            if (l != null) for (File f : l) copyTree(f, new File(to, f.getName()));
-        } else Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-    }
 
     // ---- The readiness check before the host starts (Readiness.java, android/README.md "Readiness check"): the Vulkan facts of the driver this game starts with, against the
     // host's needs and the game's readiness.tsv. Required items missing: a dialog names them with the GPU and driver, and the player goes back or tries anyway; degraded
@@ -825,7 +817,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             overlay.setText(Tx.s(R.string.thor_preparing_driver));
             overlay.setVisibility(View.VISIBLE);
             new Thread(() -> {
-                try { ThorProfile.ensureDriver(this, id); ThorProfile.ensureBundled(this); MesaGl.ensure(this, Profile.of(id)); }
+                try { ThorProfile.ensureForStart(this, id); MesaGl.ensure(this, Profile.of(id)); }
                 catch (IOException err) {
                     android.util.Log.e("nxnative", "Bundled driver preparation failed", err);
                     ui.post(() -> {
@@ -1222,7 +1214,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             user.addAll(guard(userEnv(new File(files, "env-" + id + ".txt")), "env-" + id + ".txt", testApp()));   // and env-<title ID>.txt (adb), the same for one game
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
-            String saveId = pack.application.isEmpty() ? id : pack.application;
+            String saveId = pack.saveId();
             File save = saveDir(files, game, saveId), root = mkdirs(new File(files, "root"));
             // The DLC links live in internal app storage: the external files folder is shared storage (FUSE), which refuses symbolic links (errno not yet confirmed on a phone; a refused link is now a [RED] line), so
             // every link failed there and no game saw its DLC (docs/reference/packing.md "DLC links in shared storage"). Their targets stay where they are

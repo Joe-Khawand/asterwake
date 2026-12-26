@@ -33,6 +33,9 @@ final class Pack {
     final String application;
     final Map<Integer, String> romfsProgram = new LinkedHashMap<>();
 
+    /** Whose save the game plays: a program's is its application's, as on the console */
+    String saveId() { return application.isEmpty() ? titleId : application; }
+
     private Pack(File dir, Map<String, List<String>> rows) throws IOException {
         this.dir = dir;
         String format = one(rows, "format");
