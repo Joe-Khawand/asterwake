@@ -71,7 +71,7 @@ static retired *g_retired;   // (g_mu)
 static job_t g_cur; static int g_cur_cap, g_in_sub; static uint64_t g_pend_serial; static int g_pend_origin;
 
 // ---------- Upload sources at the submit (vka_staging.h) ----------
-typedef struct stgs { int n, cap; vka_stg *v; } stgs;
+typedef struct stgs { int n, cap, after_event; vka_stg *v; } stgs;
 static _Atomic uint64_t g_stg_bytes;
 static stgs *g_stg_cur; static int g_stg_at;   // the submission being replayed (replay thread), and where its next copy is expected
 size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, int64_t img_st, int64_t *row, int64_t *img);   // hle_nvn.c
@@ -102,12 +102,16 @@ static void stg_free(stgs *g) {
     for (int i = 0; i < g->n; i++) if (g->v[i].data) { free(g->v[i].data); atomic_fetch_sub(&g_stg_bytes, g->v[i].n); }
     free(g->v); free(g);
 }
+// A list can be called on both sides of the wait. Remember it across a park
+// even when the lookup restarts at the first occurrence of the same record.
+void vka_staging_wait(void) { if (g_stg_cur && VKA_ENV("DM_VK_STAGING_WAIT", 1)) g_stg_cur->after_event = 1; }
 const uint8_t *vka_staging_kept(const void *rec, int64_t row_st, int64_t img_st, uint64_t *n) {
     const stgs *g = g_stg_cur; if (!g) return NULL;
     int i = g_stg_at < g->n && g->v[g_stg_at].rec == rec ? g_stg_at : -1;
     for (int k = 0; i < 0 && k < g->n; k++) if (g->v[k].rec == rec) i = k;
     if (i < 0) return NULL;
     g_stg_at = i + 1; const vka_stg *s = &g->v[i];
+    if (g->after_event && !s->data) return NULL;   // the producer may fill it up to the signal. Kept bytes still follow the usual checks
     if (s->row != row_st || s->img != img_st || vka_tex_raw_pending(s->src, s->n)) return NULL;
     int was = vka_stg_keeping(), use = vka_stg_use(s);
     if (!was && vka_stg_keeping()) VLOG("staging uploads: this game reuses an upload's source before the replay reads it (%#llx, %llu bytes): from now on each submit keeps those bytes (DM_VK_STAGING_KEEP=0: no)",

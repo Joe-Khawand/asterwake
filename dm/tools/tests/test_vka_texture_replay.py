@@ -3437,6 +3437,146 @@ int main(void) {
 """
         run_fixture(code)
 
+    def staging_fixture(self):
+        worker = (DM / "gfx/vk_android/vka_worker.c").read_text()
+        replay = (DM / "gfx/vk_android/vka_exec.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <stdio.h>
+#include "nvn_obj.h"
+#include "vka_qsched.h"
+#include "vka_staging.h"
+#define mtl_addr(...) 1
+#define vka_tex_raw_pending(...) raw
+#define vka_as_note(...) ((void)0)
+#define VKA_ENV(k,d) (d)
+#define VLOG(...) ((void)0)
+#define VRED_ONCE(...) assert(0)
+static int raw;
+static size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row, int64_t img, int64_t *a, int64_t *b) { return 1; }
+"""
+        code += worker[worker.index("enum { J_SUB"):worker.index("enum { NJOB")]
+        code += worker[worker.index("typedef struct stgs {"):worker.index("size_t dm_copy_span(")]
+        code += worker[worker.index("static int stg_mode("):worker.index("int vka_worker_on(void) {")]
+        code += worker[worker.index("static void fence_syncs("):worker.index("// ---------- The mtl_* calls")]
+        code += r"""
+typedef struct { op_hdr h; union { p_copy_b2t copy; p_wait_event event; const void *call; }; } cmd;
+static uint8_t src;
+static tex_t texture;
+static uint32_t signal_word;
+#define COPY {{OP_COPY_B2T, sizeof(cmd)}, .copy = {.tex = &texture, .src = (uintptr_t)&src}}
+#define WAIT {{OP_WAIT_EVENT, sizeof(cmd)}, .event = {&signal_word, 0, 1}}
+#define END {{OP_END, 8}}
+static void submit(const cmd *list) {
+    job_t j = {J_SUB};
+    int cap = 0, sq = stg_queue(1);
+    fence_syncs((const uint8_t *)list, 1, 0, &j, &cap, &sq);
+    free(j.ws);
+    g_stg_cur = j.stg; g_stg_at = 0;
+}
+static int replay_wait(const cmd *w, int park) {
+    op_hdr h = w->h;
+    const uint8_t *p = (const uint8_t *)w, *g_xret[QS_NRET];
+    const void *a = p + 8;
+    qs_cont cont, *g_pk = &cont;
+    int g_nxret = 0;
+#define vka_hung() 0
+#define vka_wait_pass(...) (!park)
+    switch (h.op) {
+"""
+        start = replay.index("        case OP_WAIT_EVENT: case OP_WAIT_SYNC:\n")
+        return code + replay[start:replay.index("        case OP_REPORT_COUNTER:", start)] + r"""
+    }
+    return 0;
+}
+static int upload(const cmd *c) {
+    uint64_t n;
+    const uint8_t *p = vka_staging_kept(&c->copy, 0, 0, &n);
+    if (p) assert(n == 1);
+    return p ? *p : src;
+}
+static void finish(void) {
+    stg_free(g_stg_cur); g_stg_cur = NULL;
+    assert(!g_stg_bytes);
+}
+"""
+
+    def test_upload_after_event_does_not_teach_reuse(self):
+        run_fixture(self.staging_fixture() + r"""
+int main(int argc, char **argv) {
+    setenv("DM_VK_STAGING_KEEP", argv[1], 1);
+    cmd list[] = {WAIT, COPY, END};
+    int stale = 0;
+    for (int i = 1; i <= VKS_LEARN + 1; i++) {
+        submit(list);
+        src = i;  // the producer finishes between submission and its signal
+        assert(!replay_wait(list, 0));
+        if (upload(list + 1) != i) stale++;
+        finish();
+    }
+    fprintf(stderr, "changes counted after an event: %d, stale uploads: %d\n", (int)g_stg_seen, stale);
+    assert(!g_stg_seen && !stale);
+    cmd normal[] = {COPY, END};  // the next submission has no wait
+    src = 7; submit(normal); src = 9;
+    if (argv[1][0] == '2') assert(upload(normal) == 7 && !g_stg_seen);
+    else assert(upload(normal) == 9 && g_stg_seen == 1);
+    finish();
+}
+""", args=(("1",), ("2",)))
+
+    def test_upload_repeated_across_parked_event(self):
+        run_fixture(self.staging_fixture() + r"""
+int main(void) {
+    setenv("DM_VK_STAGING_KEEP", "1", 1);
+    cmd sub[] = {COPY, END};
+    cmd call = {{OP_CALL, sizeof(cmd)}, .call = sub};
+    cmd list[] = {call, WAIT, call, END};
+    submit(list);
+    src = 1;
+    assert(upload(sub) == 1 && g_stg_seen == 1);
+    assert(replay_wait(list + 1, 1));
+    g_stg_at = 0;  // qs_run_cb restarts the lookup when the submission resumes
+    src = 2;
+    assert(upload(sub) == 2 && g_stg_seen == 1);
+    finish();
+}
+""")
+
+    def test_learned_reuse_still_keeps_uploads_after_event(self):
+        run_fixture(self.staging_fixture() + r"""
+int main(int argc, char **argv) {
+    setenv("DM_VK_STAGING_KEEP", argv[1], 1);
+    cmd plain[] = {{{OP_WAIT_SYNC, sizeof(cmd)}}, COPY, END};
+    cmd waited[] = {WAIT, COPY, END};
+    for (int i = 0; i < VKS_LEARN; i++) {
+        g_stg_bytes = VKS_CAP;  // no room for the automatic copy in mode 2
+        submit(plain);
+        g_stg_bytes = 0;
+        src++;
+        assert(!replay_wait(plain, 0));
+        assert(upload(plain + 1) == src && g_stg_seen == i + 1);
+        finish();
+    }
+    assert(vka_stg_keeping());
+    for (int park = 0; park <= 1; park++) {
+        src = 7; submit(waited); src = 9;
+        assert(replay_wait(waited, park) == park);
+        uint64_t n;
+        assert(!vka_staging_kept(&waited[1].copy, 1, 0, &n));
+        assert(!vka_staging_kept(&waited[1].copy, 0, 1, &n));
+        assert(upload(waited + 1) == 7);
+        raw = 1;
+        assert(upload(waited + 1) == 9);  // pending raw store
+        raw = 0;
+        if (park) {
+            vka_stg_gpu((uintptr_t)&src, 1);
+            assert(upload(waited + 1) == 9);  // the GPU was given the block after submission
+        }
+        finish();
+    }
+}
+""", args=(("1",), ("2",)))
+
     def test_upload_batch_claims(self):
         code = r"""
 #include <assert.h>
