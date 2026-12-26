@@ -122,6 +122,25 @@ class OnTheChip(rules.Checks):
             with self.subTest(name): self.check([([code[name]], ())], lambda w: want[tuple(w)], list(want))
 
 
+@unittest.skipUnless(rules.fixture.XLATE and rules.fixture.DIS, 'requires dmsh_xlate and spirv-dis')
+class Lanes(unittest.TestCase):
+    def test_lane_numbers(self):
+        """SHFL.IDX and .BFLY use the low five bits of the lane number (PTX, shfl.sync; the Orin's shfl_idx and shfl_bfly records): 32 threads, each naming a lane past 31"""
+        lane_id = inst(0x919, 4, 0, [(72, 8, 0)])   # S2R R4, SR_LANEID
+        where = lambda i: 37 * i + 64
+        for mode, name in ((0, 'idx'), (3, 'bfly')):
+            shfl = inst(0x589, 7, 6, [(32, 8, 5), (40, 13, 0x1f), (58, 2, mode), (81, 3, PT)])
+            code = [lane_id, images.mov32(8, 64), images.mov32(9, 1000), alu(0x24, 5, 4, 37, 8, (81, 3, PT), form=4), alu(0x24, 6, 4, 3, 9, (81, 3, PT), form=4), alu(0x24, 10, 4, 4, RZ, (81, 3, PT), form=4)]
+            code += [shfl, inst(0x388, 0, 10, [(32, 8, 7), (73, 3, 4)])]
+            (module, _), = run.translate([b''.join(code) + EXIT], arch='sm86', local=[32, 1, 1])[0]
+            env = run.Env(module, {})
+            spirv.Env, spirv.Lane, saved = lambda *a: env, run.Lane, (spirv.Env, spirv.Lane)
+            try: spirv.run(module)
+            finally: spirv.Env, spirv.Lane = saved
+            got = {k[1][0]: v for k, v in env.shared.items()}
+            self.assertEqual([got[i] for i in range(32)], [1000 + 3 * ((where(i) if mode == 0 else i ^ where(i)) & 31) for i in range(32)], name)
+
+
 def refused(code, stage='cs', **job):
     try: run.translate([code], stage, arch='sm86', **job)
     except AssertionError: return True
@@ -137,7 +156,7 @@ class Refused(unittest.TestCase):
         forms = {'WARPSYNC by register': inst(0x348, 0, 0, [(32, 8, 5)]), 'F2FP.BF16 rounded down': alu(0x3e, 0, 4, 5, RZ, (76, 1, 1), (79, 2, 1)), 'SULD.B by uniform': inst(0xf99, 0, 4, LOAD), 'SUST.B by uniform': inst(0xf9d, 0, 4, STORE),
                  'SUST with two channels': inst(0xf9b, 0, 4, STORE[:1] + [(64, 32, 0x08100500)] + STORE[2:]), 'SULD into a predicate': inst(0xf97, 0, 4, LOAD[:1] + [(64, 32, 0x08120f00)] + LOAD[2:]),
                  'SUST 1D': inst(0xf9b, 0, 4, [(61, 3, 0)] + STORE[1:]), 'SURED.S32.INC': inst(0x59f, 0, 4, [*reduce, (87, 4, 3)]), 'SURED.S32 operation 8': inst(0x59f, 0, 4, [*reduce, (87, 4, 8)]),
-                 'SURED.STRONG.SYS': struct.pack('<QQ', 0x60804a000600759f, 0x004fe20001114000), 'I2I with a stray bit': alu(0x38, 0, 0, 1, 0, (32, 1, 1), form=5),
+                 'SURED operation 8': inst(0x59f, 0, 4, [*reduce[:-1], (87, 4, 8)]), 'SURED.STRONG.SYS': struct.pack('<QQ', 0x60804a000600759f, 0x004fe20001114000), 'I2I with a stray bit': alu(0x38, 0, 0, 1, 0, (32, 1, 1), form=5),
                  'VABSDIFF with a stray bit': alu(0x14, 0, 4, 5, 6, NONE, (40, 1, 1)), 'VABSDIFF by handle': alu(0x14, 0, 4, 1, 6, NONE, (91, 1, 1), form=5)}
         for name, code in forms.items():
             with self.subTest(name): self.assertTrue(refused(code + EXIT))
@@ -152,9 +171,9 @@ class Refused(unittest.TestCase):
 @unittest.skipUnless(rules.fixture.XLATE, 'requires dmsh_xlate')
 class NeverRun(unittest.TestCase):
     def test_no_trace(self):
-        """@!PT before one of the new forms: the module is the one without it, though an indexed load's banks and the stores are looked for in every instruction"""
+        """@!PT before an instruction: the module is the one without it, though an indexed load's banks and the stores are looked for in every instruction"""
         ldc = inst(0xb82, 0, 4, [(73, 3, 4), (78, 2, 2)])
-        dead = [inst(op, 0, 0, [(15, 1, 1), (54, 5, bank), (38, 16, at)]) for op in (0xa38, 0x614, 0xa14) for bank, at in ((29, 0x100), (7, 8))]
+        dead = [inst(op, 0, 0, [(15, 1, 1), (54, 5, bank), (38, 16, at)]) for op in (0xa38, 0x614, 0xa14, 0xa24, 0xa10, 0xb82) for bank, at in ((29, 0x100), (7, 8))]
         dead += [inst(op, 0, 0, [(15, 1, 1)]) for op in (0xf97, 0xf9b, 0x826, 0x21f)]
         tail = [ldc, images.shared_store(0, run.SINK), EXIT]
         modules, _ = run.translate([b''.join(load() + x + tail) for x in ([], *([d] for d in dead))], arch='sm86')

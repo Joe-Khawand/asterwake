@@ -343,7 +343,7 @@ namespace Ryujinx.Graphics.Shader.Translation
             EmitterContext context = new();
 
             Operand value = Argument(0);
-            Operand index = Argument(1);
+            Operand index = context.BitwiseAnd(Argument(1), Const(0x1f));   // a lane number has five bits (PTX, shfl; recorded on a Jetson Orin)
             Operand mask = Argument(2);
 
             Operand clamp = context.BitwiseAnd(mask, Const(0x1f));
@@ -415,7 +415,7 @@ namespace Ryujinx.Graphics.Shader.Translation
             EmitterContext context = new();
 
             Operand value = Argument(0);
-            Operand index = Argument(1);
+            Operand index = context.BitwiseAnd(Argument(1), Const(0x1f));   // a lane number has five bits (PTX, shfl; recorded on a Jetson Orin)
             Operand mask = Argument(2);
 
             Operand clamp = context.BitwiseAnd(mask, Const(0x1f));

@@ -25,6 +25,7 @@
 from pathlib import Path
 import itertools
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,39 @@ wide = lambda low, high: low | high << 32
 flag = lambda cc: word(0x5098, 0, cc, (39, 3, PT))   # CSET: all ones where the condition holds
 Z, S, C, O = 10, 21, 22, 23
 CARRY = word(0x5c10, 0, RZ, (20, 8, RZ), (43, 1, 1))   # IADD.X R0 = RZ + RZ + C
+
+
+class Halves(Checks):
+    def test_f2f_directions(self):
+        """F2F.F16.F32 to the nearest, down, up and towards zero, from a register and a constant"""
+        bits = lambda v: struct.unpack('<I', struct.pack('<f', v))[0]
+
+        def half(w, mode, form):
+            v = struct.unpack('<f', struct.pack('<I', w[0]))[0]
+            near = struct.unpack('<H', struct.pack('<e', v))[0]
+            back = struct.unpack('<e', struct.pack('<H', near))[0]
+            up, down = back < v, back > v   # which way the nearest one has to move to stand on the other side
+            if mode == 0 or not (up and (mode == 2 or mode == 3 and v < 0) or down and (mode == 1 or mode == 3 and v > 0)): return near
+            return near + (1 if (up and v > 0) or (down and v < 0) else -1)
+
+        values = [s * v for s in (1.0, -1.0) for v in (1.0, 1.0001, 1.0009, 1.00048828125, 1.00146484375, 0.1, 3.14159, 1000.3, 65503.0, 6.2e-5, 3e-6)]
+        forms = {'R': (0x5ca8, (20, 8, 4)), 'C': (0x4ca8, (20, 14, 0), (34, 5, 3))}
+        cases = [([word(b, 0, 0, *src, (8, 2, 1), (10, 2, 2), (39, 2, mode))], (mode, form)) for form, (b, *src) in forms.items() for mode in range(4)]
+        self.check(cases, half, [(bits(v), 0, 0, 0) for v in values])
+
+    def test_hfma2_32i(self):
+        """HFMA2_32I Rd = A * the immediate + Rd: A's halves as they are, the low or the high one twice, and Rd negated"""
+        two = lambda w: struct.unpack('<2e', struct.pack('<I', w))
+        pack = lambda low, high: struct.unpack('<I', struct.pack('<2e', low, high))[0]
+        imm = pack(2.0, -0.5)
+
+        def want(w, swizzle, neg):
+            a, k, c = two(w[0]), two(imm), two(w[1])
+            a = (a[swizzle & 1],) * 2 if swizzle else a
+            return pack(*(x * y + (-z if neg else z) for x, y, z in zip(a, k, c)))
+
+        cases = [([word(0x2800, 5, 4, (20, 32, imm), (52, 1, neg), (53, 2, swizzle)), word(0x5c98, 0, 0, (20, 8, 5), (39, 4, 15))], (swizzle, neg)) for swizzle in (0, 2, 3) for neg in (0, 1)]
+        self.check(cases, want, [(pack(a, b), pack(c, d), 0, 0) for a, b, c, d in ((1.0, 3.0, 0.25, 8.0), (-1.5, 0.75, 4.0, -2.0), (100.0, -7.0, 0.5, 0.5))])
 
 
 class Carries(Checks):
