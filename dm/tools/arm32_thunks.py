@@ -34,6 +34,8 @@ KINDS = {}
 OBJECTS = {}
 # Structs returned by value: the host's type, and its size in bytes
 STRUCT_RESULTS = {}
+# Bound to a function of the SDK's own, by host name
+STANDS_IN = {}
 # Names only 32-bit SDKs have, with the host function that serves them
 NAMES = {}
 # Hand-written in dm/host/arm32_custom.c as custom_<key>, by host name
@@ -206,6 +208,7 @@ def collect():
         if name in KINDS: used.add(name)
         left = next((p for p in LEFT if re.fullmatch(p, name)), None)
         if left: used.add(left); continue
+        if name in STANDS_IN: used.add(name); kind, ret = 'HLE_FORCE_ALIAS', STANDS_IN[name]
         params = [' '.join(p.split()) for p in params if p and p != 'void']
         force = int(kind.startswith('HLE_FORCE'))
         if kind == 'HLE_FORCE_ALIAS':
@@ -225,7 +228,7 @@ def collect():
     for n, host in NAMES.items():
         if host in entries: entries.setdefault(n, entries[host])
         else: unknown.append(f'NAMES: no {host}')
-    stale = [k for k in (*LEFT, *CUSTOM, *KINDS) if k not in used]
+    stale = [k for k in (*LEFT, *CUSTOM, *KINDS, *STANDS_IN) if k not in used]
     return entries, unknown, stale
 
 

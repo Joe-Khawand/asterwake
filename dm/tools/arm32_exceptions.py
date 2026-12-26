@@ -2,6 +2,8 @@
 
 # These call 64-bit SDK code, or stand for something only 64-bit games need: the game's own 32-bit SDK does them
 LEFT = {
+    r'_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_E.*': 'wraps the SDK function of the same name',
+    r'_ZN2nn5codec\w*(HardwareOpus(MultiStream)?DecoderManager|DataToHardwareOpus|ExecuteHardwareOpus|DataFromHardwareOpus|DecodeRequestCount|DecoderFrameDuration)\w*': 'decoder managers came with SDK 21; the host calls the 64-bit software decoder for them',
     r'_ZN2nn3jit.*': 'code made at run time is 64-bit code for the host',
     r'_ZN2nn3mem17StandardAllocator8AllocateE.*': 'wraps the SDK function of the same name',
     r'_ZN2nn6fontll18ScalableFontEngine.*': 'wraps the SDK functions of the same names',
@@ -57,3 +59,25 @@ OBJECTS = {
 STRUCT_RESULTS = {'os_stats': 24, 'os_format': 12, 'cv_pref': 24, 'chat_uid_t': 16}
 
 NAMES = {'_ZN2nn2vi15GetNativeWindowEPPvPKNS0_5LayerE': '_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE'}
+
+
+def _opus():
+    """The hardware Opus decoder's functions (the hwopus service) and the SDK's software decoder with the same parameters, which decodes in the same memory: a 32-bit game gets that one
+    directly, where hle_codec.c calls it for a 64-bit game. The hardware form's last parameter, an option, is left over in a register or on the stack and does no harm."""
+    def name(function, kind, before, after, const=''):
+        own = f'P{const}NS0_{len(kind)}{kind}E' if kind else ''
+        return f'_ZN2nn5codec{len(function)}{function}E{own}{before}{after}'
+    pairs = {}
+    for ms, sizes, more in (('', 'ii', ''), ('MultiStream', 'iiii', 'PKh')):
+        soft, hard = f'Opus{ms}Decoder', f'HardwareOpus{ms}Decoder'
+        pairs[name(f'Get{hard}WorkBufferSize', '', sizes, '')] = pairs[name(f'Get{hard}WorkBufferSize', '', sizes, 'i')] = name(f'Get{soft}WorkBufferSize', '', sizes, '')
+        pairs[name(f'Initialize{hard}', hard + 'Type', sizes, more + 'Pvmi')] = name(f'Initialize{soft}', soft + 'Type', sizes, more + 'Pvm')
+        pairs[name(f'DecodeOpus{ms}InterleavedWithHardware', hard + 'Type', 'PmPiPsmPKvm', '')] = name(f'DecodeOpus{ms}Interleaved', soft + 'Type', 'PmPiPsmPKvm', '')
+        for verb in ('Finalize', 'Reset'): pairs[name(verb + hard, hard + 'Type', '', '')] = name(verb + soft, soft + 'Type', '', '')
+        for what in ('SampleRate', 'ChannelCount', *(('TotalStreamCount', 'StereoStreamCount') if ms else ())):
+            pairs[name(f'Get{hard}{what}', hard + 'Type', '', '', 'K')] = name(f'Get{soft}{what}', soft + 'Type', '', '', 'K')
+    return pairs
+
+
+# Bound to a function of the SDK's own instead of the host's, by host name
+STANDS_IN = _opus()
