@@ -21,7 +21,7 @@ import java.util.function.IntConsumer;
 /** The names across the top, one of them open; the bright shape under it glides to the next. More names than fit are swiped. */
 @SuppressLint("ViewConstructor")
 final class Tabs extends HorizontalScrollView {
-    static final float HIGH = 48, RING = 36;
+    static final float HIGH = 48, RING = 36, MARK = 22, GAP = 3;
     private final Slab s;
     private final Row row;
     private final List<Tab> tabs = new ArrayList<>();
@@ -49,6 +49,40 @@ final class Tabs extends HorizontalScrollView {
         }
         addView(row, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         for (Tab t : tabs) t.ink();
+    }
+
+    /** Puts the names there; with a controller they stand between its L and R, which go to the tab at that side (MainActivity.turnTab) */
+    void put(ViewGroup in, float x, float y, float w) {
+        if (tabs.size() < 2 || !HintBar.hasPad(s.c)) { s.put(in, this, x, y, w, HIGH); return; }
+        LinearLayout all = new LinearLayout(s.c);
+        all.setClipChildren(false);
+        int side = s.px(MARK + GAP);
+        LinearLayout.LayoutParams names = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT), last = mark();
+        names.setMarginEnd(side);   // kept free for the second mark, which then moves back into it
+        last.setMarginStart(s.px(GAP) - side);
+        all.addView(letter(s.rtl ? "R" : "L"), mark());
+        all.addView(this, names);
+        all.addView(letter(s.rtl ? "L" : "R"), last);
+        ((LinearLayout.LayoutParams) all.getChildAt(0).getLayoutParams()).setMarginEnd(s.px(GAP));
+        s.put(in, all, x, y, w, HIGH);
+    }
+
+    private LinearLayout.LayoutParams mark() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s.px(MARK), s.px(MARK - 2));
+        lp.gravity = Gravity.CENTER_VERTICAL;
+        return lp;
+    }
+
+    private TextView letter(String l) {
+        TextView t = s.words(l, 13, Slab.BOLD, 1);
+        t.setTextAlignment(TEXT_ALIGNMENT_GRAVITY);
+        t.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable plate = new android.graphics.drawable.GradientDrawable();
+        plate.setColor(0x33ffffff);
+        plate.setCornerRadius(s.px(7));
+        t.setBackground(plate);
+        t.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return t;
     }
 
     TextView at(int i) { return tabs.get(i); }

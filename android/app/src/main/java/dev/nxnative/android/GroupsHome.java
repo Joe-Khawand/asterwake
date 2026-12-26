@@ -392,7 +392,7 @@ final class GroupsHome extends FrameLayout {
         tabs = new Tabs(s, names, counts, 12, open, which -> { if (which != open) go(which, last(which), false); });
         for (int i = 0; i < groups.size(); i++) track(tabs.at(i), "tab");
         float x = s.wide ? 48 + edge.left / s.unit : 8, y = (s.wide ? 2 : PHONE_TABS) + edge.top / s.unit;
-        s.put(this, tabs, x, y, s.wide ? shelfWidth() - 8 : wide - 16, Tabs.HIGH);
+        tabs.put(this, x, y, s.wide ? shelfWidth() - 8 : wide - 16);
     }
 
     /** A phone's lower part, taller for large letters */
@@ -813,12 +813,20 @@ final class GroupsHome extends FrameLayout {
     private boolean held;
 
     /** What the buttons of a controller do, and its way from part to part of the screen */
+    /** The group before or after this one; false at the ends */
+    boolean turn(int step, boolean focus) {
+        int to = open + step;
+        if (main == null || now == null || to < 0 || to >= groups.size()) return false;
+        go(to, last(to), focus);
+        return true;
+    }
+
     boolean key(KeyEvent e) {
-        int code = e.getKeyCode(), tab = PadFocus.tabStep(code);
+        int code = e.getKeyCode();
         boolean move = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
         boolean x = code == KeyEvent.KEYCODE_BUTTON_X, y = code == KeyEvent.KEYCODE_BUTTON_Y && now != null && !now.ready && now.turn > 0;
         boolean start = code == KeyEvent.KEYCODE_BUTTON_START, select = code == KeyEvent.KEYCODE_BUTTON_SELECT;
-        if (main == null || !move && tab == 0 && !x && !y && !start && !select) return false;
+        if (main == null || !move && !x && !y && !start && !select) return false;
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN, once = down && e.getRepeatCount() == 0;
         if (x) {
             if (once) { held = false; postDelayed(hold, HOLD_MS); }
@@ -826,7 +834,6 @@ final class GroupsHome extends FrameLayout {
         } else if (y) { if (once) doFirst(now); }
         else if (start) { if (once) settings.performClick(); }
         else if (select) { if (once) a.addGame(); }
-        else if (down && tab != 0) { if (now != null && open + tab >= 0 && open + tab < groups.size()) go(open + tab, last(open + tab), true); }
         else if (down) {
             if (!hasFocus()) focus(now == null ? "main" : "cover");
             else if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) vertical(code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);

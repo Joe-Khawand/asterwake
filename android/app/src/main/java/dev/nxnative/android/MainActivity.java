@@ -235,7 +235,7 @@ public final class MainActivity extends Activity {
 
     private View pageRoot() { return bananas.getParent() instanceof View ? (View) bananas.getParent() : bananas; }
 
-    /** A controller: B goes back one level (a game's page or Settings to Home), L1 / R1 switch a game page's tabs; the rest is Android's focus (D-pad, A) */
+    /** A controller: B goes back one level (a game's page or Settings to Home), L1 / R1 go to the tab at that side; the rest is Android's focus (D-pad, A) */
     @Override public boolean dispatchKeyEvent(KeyEvent raw) {
         KeyEvent e = GameActivity.joyKey(raw, false);
         int k = e.getKeyCode();
@@ -246,7 +246,7 @@ public final class MainActivity extends Activity {
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && (k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) && getCurrentFocus() != null) UiSound.press(getCurrentFocus());
         boolean once = e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0;
         if (moveId != null && onHome() && moveKey(e)) return true;
-        if (groups != null && onHome() && !advancedOpen && groups.key(e)) { if (once && !isMove(k) && PadFocus.tabStep(k) == 0) UiSound.select(this); return true; }
+        if (groups != null && onHome() && !advancedOpen && groups.key(e)) { if (once && !isMove(k)) UiSound.select(this); return true; }
         if (k == KeyEvent.KEYCODE_BUTTON_X && onHome() && !advancedOpen) {   // Hold X: the focused game's options, as a long press
             View f = getCurrentFocus();
             if (f != null && f.getTag() instanceof TileInfo && !((TileInfo) f.getTag()).work) {
@@ -262,34 +262,60 @@ public final class MainActivity extends Activity {
             return true;   // elsewhere Y does nothing: Android's fallback made it Back, which closed the app from the top bar or Add game
         }
         if (groupsPage != null && groupsPage.key(e)) { if (once) UiSound.select(this); return true; }
-        int step = PadFocus.tabStep(k);
-        if (step != 0 && settingsPage && groupsPage != null) {
-            int to = settingsGroup + step;
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && to >= 0 && to < GroupsSettings.SECTIONS) { settingsGroup = to; build(); UiSound.tick(this); }
-            return true;
-        }
-        if (step != 0 && settingsGame != null) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && GameSettings.stepTab(settingsGame, step)) { gameSettingsTop(); UiSound.tick(this); }
-            return true;
-        }
+        int side = PadFocus.tabStep(k);
+        if (side != 0) { if (once) turnTab(side, true); return true; }
         return super.dispatchKeyEvent(e);
+    }
+
+    /** L / R, or a finger's swipe: the tab at that side (-1 left, +1 right) of Home, Settings or a game's page */
+    private boolean turnTab(int side, boolean pad) {
+        int step = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -side : side, to = settingsGroup + step;
+        if (advancedOpen || moveId != null) return false;
+        if (onHome()) { if (groups == null || !groups.turn(step, pad)) return false; }
+        else if (settingsPage && groupsPage != null && to >= 0 && to < GroupsSettings.SECTIONS) { settingsGroup = to; build(); }
+        else if (settingsGame != null && GameSettings.stepTab(settingsGame, step)) gameSettingsTop();
+        else return false;
+        UiSound.tick(this);
+        return true;
     }
 
     private static boolean isMove(int k) { return k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_RIGHT; }
 
     private float tapX, tapY;
     private long tapAt;
+    private boolean swipes;   // the finger may turn a tab: alone, and not on something that itself moves sideways
 
     /** The select sound (UiSound) for a tap that lands on something with a click action: a touch that goes nowhere, or a scroll, is silent */
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
         int a = e.getActionMasked();
-        if (a == android.view.MotionEvent.ACTION_DOWN) { tapX = e.getRawX(); tapY = e.getRawY(); tapAt = e.getEventTime(); }
+        if (a == android.view.MotionEvent.ACTION_DOWN) { tapX = e.getRawX(); tapY = e.getRawY(); tapAt = e.getEventTime(); swipes = !sideways(getWindow().getDecorView(), tapX, tapY); }
+        else if (a == android.view.MotionEvent.ACTION_POINTER_DOWN) swipes = false;
         else if (a == android.view.MotionEvent.ACTION_UP) {
             float slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
             boolean tap = Math.abs(e.getRawX() - tapX) <= slop && Math.abs(e.getRawY() - tapY) <= slop && e.getEventTime() - tapAt < android.view.ViewConfiguration.getLongPressTimeout();
             if (tap) UiSound.press(clickableAt(getWindow().getDecorView(), e.getRawX(), e.getRawY()));
+            int side = swipes ? PadPanel.swipe(e.getRawX() - tapX, e.getRawY() - tapY, e.getEventTime() - tapAt, dp(SWIPE)) : 0;
+            if (side != 0 && turnTab(side, false)) {   // what lay under the finger is not pressed
+                android.view.MotionEvent off = android.view.MotionEvent.obtain(e);
+                off.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(off);
+                off.recycle();
+                return true;
+            }
         }
         return super.dispatchTouchEvent(e);
+    }
+
+    private static final int SWIPE = 56;
+
+    /** Whether a slider or a row that scrolls sideways is there */
+    private static boolean sideways(View v, float x, float y) {
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        if (v.getVisibility() != View.VISIBLE || x < at[0] || y < at[1] || x >= at[0] + v.getWidth() || y >= at[1] + v.getHeight()) return false;
+        if (v instanceof android.widget.AbsSeekBar || v instanceof android.widget.HorizontalScrollView) return true;
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) if (sideways(g.getChildAt(i), x, y)) return true;
+        return false;
     }
 
     private static View clickableAt(View v, float x, float y) {

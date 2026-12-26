@@ -233,7 +233,7 @@ class GroupsPage extends FrameLayout {
         for (Part p : parts) names.add(p.name);
         int from = shown.equals(name) && shownPart < parts.size() ? shownPart : open;
         Tabs t = new Tabs(s, names, null, s.wide ? 9 : 12, from, pick);
-        s.put(this, t, x, y, w, Tabs.HIGH);
+        t.put(this, x, y, w);
         t.post(() -> t.open(open, true));
     }
 

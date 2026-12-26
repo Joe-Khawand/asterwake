@@ -309,12 +309,12 @@ final class GameSettings {
         return ShaderState.neededText(off, Pack.libraryOf(dir) != null, dump, Pack.deltaShaders(dir, titleId), total, ShaderLibs.minutesText(total));
     }
 
-    /** A controller's L1 / R1: the next (+1) or previous (-1) tab of the game's page, round; false when there is nothing to switch to */
+    /** A controller's L1 / R1: the next (+1) or previous (-1) tab of the game's page; false at the ends */
     static boolean stepTab(Game g, int delta) {
         String[] keys = keys(Profile.missing(g.titleId, g.name) == null);
         int cur = Math.max(0, Arrays.asList(keys).indexOf(tab));
-        int next = PadPanel.tab(cur, delta, keys.length);
-        if (next == cur) return false;
+        int next = cur + delta;
+        if (next < 0 || next >= keys.length) return false;
         tab = keys[next];
         return true;
     }
