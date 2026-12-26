@@ -1831,6 +1831,7 @@
     <string name="game_memory_notice">記憶體提示</string>
     <string name="game_memory_notice_hidden">已隱藏</string>
     <string name="game_memory_notice_show">點按即可在此遊戲啟動前再次顯示</string>
+    <string name="game_memory_short">此遊戲佔用大量記憶體。記憶體節省會有幫助，但記憶體不足時遊戲可能會關閉。</string>
     <string name="state_other_version">為此版本重新準備</string>
     <string name="state_unreadable">無法讀取遊戲檔案</string>
     <string name="state_other_data">其他版本的遊戲資料</string>

@@ -1937,6 +1937,7 @@
     <string name="game_memory_notice">Memory notice</string>
     <string name="game_memory_notice_hidden">Hidden</string>
     <string name="game_memory_notice_show">Tap to show it again before this game starts</string>
+    <string name="game_memory_short">This game uses a lot of memory. RAM saver helps, but the game may close if memory runs out.</string>
 
     <!-- Updates and DLC (PartText, BuildCheck, Nsp.say) -->
     <string name="state_other_version">Prepare again for this version</string>

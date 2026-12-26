@@ -1838,6 +1838,7 @@
     <string name="game_memory_notice">Bellek bildirimi</string>
     <string name="game_memory_notice_hidden">Gizli</string>
     <string name="game_memory_notice_show">Bu oyun başlamadan önce yeniden göstermek için dokunun</string>
+    <string name="game_memory_short">Bu oyun çok bellek kullanır. RAM tasarrufu yardımcı olur, ancak bellek biterse oyun kapanabilir.</string>
     <string name="state_other_version">Bu sürüm için yeniden hazırla</string>
     <string name="state_unreadable">Oyun dosyası okunamıyor</string>
     <string name="state_other_data">Başka bir sürümün oyun verileri</string>

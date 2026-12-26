@@ -888,11 +888,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         List<Readiness.Check> fails = Readiness.of(l, Readiness.Status.FAIL), warns = Readiness.of(l, Readiness.Status.WARNING);
         String gpu = "GPU: " + Readiness.gpu(f) + "\nMemory: " + f.get("ram_gib") + " GiB as Android reports it.";
         // The notice is short (what is missing, by name); Details has each item's sentence, the GPU and Copy report
-        boolean memoryOnly = Readiness.memoryOnly(fails);
-        if (memoryOnly && warnKey(f, fails).equals(Prefs.memoryNotice(this, id))) {   // the player hid it for this game; the log and Settings › Readiness check still say it
-            triedAnyway = true;
-            start();
-        } else if (!fails.isEmpty()) {
+        List<Readiness.Check> memory = Readiness.memoryShort(l);
+        if (!fails.isEmpty()) {
             StringBuilder m = new StringBuilder(Tx.s(R.string.game_missing));
             for (Readiness.Check c : fails) m.append(c.title).append(", ");
             m.setLength(m.length() - 2);
@@ -904,7 +901,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (placed && drv == null && !custom) m.append(".\n\n").append(Tx.s(R.string.err_gpu_no_placed_maps));
             else if (placed) m.append(".\n\n").append(Tx.s(drv == null ? R.string.err_gpu_driver_black_pick_custom : R.string.err_gpu_driver_black_pick_system, drv == null ? Tx.s(R.string.common_system) : drv.label()));
             else m.append(".\n\n").append(Tx.s(custom ? R.string.err_may_stop_custom_driver : R.string.err_may_stop));
-            readinessDialog(Tx.s(R.string.game_not_ready_for_this_game), m.toString(), details(fails, warns, gpu), report, placed ? Tx.s(R.string.game_start_anyway_black_screen) : Tx.s(R.string.prepare_try_anyway_3), memoryOnly ? warnKey(f, fails) : null);
+            readinessDialog(Tx.s(R.string.game_not_ready_for_this_game), m.toString(), details(fails, warns, gpu), report, placed ? Tx.s(R.string.game_start_anyway_black_screen) : Tx.s(R.string.prepare_try_anyway_3), null);
+        } else if (!memory.isEmpty() && !warnKey(f, memory).equals(Prefs.memoryNotice(this, id))) {   // little memory shuts no game out: a plain notice, until the player hides it for this game
+            readinessDialog(Tx.s(R.string.game_memory_notice), Tx.s(R.string.game_memory_short), details(fails, warns, gpu), report, Tx.s(R.string.prepare_start), warnKey(f, memory));
         } else {   // warnings only ("Ready, with limits"): no notice at the start, it stopped every start; the log has the line (readinessLine) and Settings › Readiness check the details
             start();
         }
@@ -926,8 +925,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * The start-up notice, for required items that are missing: Try anyway, Back, Details. hideKey: "Don't show this again" is offered and keeps this key (warnKey);
-     * null when something other than memory is missing too, which no player should start past unseen
+     * The start-up notice, for required items that are missing (Try anyway, Back, Details) or little memory (Start). hideKey: "Don't show this again" is offered and
+     * keeps this key (warnKey); null when something other than memory is missing, which no player should start past unseen
      */
     private void readinessDialog(String title, String msg, String details, String report, String go, String hideKey) {
         String id = titleId();

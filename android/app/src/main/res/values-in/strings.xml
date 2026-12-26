@@ -1829,6 +1829,7 @@
     <string name="game_memory_notice">Pemberitahuan memori</string>
     <string name="game_memory_notice_hidden">Disembunyikan</string>
     <string name="game_memory_notice_show">Ketuk untuk menampilkannya lagi sebelum game ini dimulai</string>
+    <string name="game_memory_short">Game ini memakai banyak memori. Penghemat RAM membantu, tetapi game bisa tertutup jika memori habis.</string>
     <string name="state_other_version">Siapkan ulang untuk versi ini</string>
     <string name="state_unreadable">File game tidak dapat dibaca</string>
     <string name="state_other_data">Data game dari versi lain</string>

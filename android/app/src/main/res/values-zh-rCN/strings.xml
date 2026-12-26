@@ -1830,6 +1830,7 @@
     <string name="game_memory_notice">内存提示</string>
     <string name="game_memory_notice_hidden">已隐藏</string>
     <string name="game_memory_notice_show">点按即可在此游戏启动前再次显示</string>
+    <string name="game_memory_short">此游戏占用大量内存。内存节省会有帮助，但内存不足时游戏可能会关闭。</string>
     <string name="state_other_version">为此版本重新准备</string>
     <string name="state_unreadable">无法读取游戏文件</string>
     <string name="state_other_data">其他版本的游戏数据</string>

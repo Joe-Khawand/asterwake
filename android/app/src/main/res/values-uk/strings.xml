@@ -1854,6 +1854,7 @@
     <string name="game_memory_notice">Сповіщення про пам\'ять</string>
     <string name="game_memory_notice_hidden">Приховано</string>
     <string name="game_memory_notice_show">Натисніть, щоб знову показувати його перед запуском цієї гри</string>
+    <string name="game_memory_short">Ця гра використовує багато пам\'яті. Економія ОЗП допомагає, але гра може закритися, якщо пам\'ять закінчиться.</string>
     <string name="state_other_version">Підготувати знову для цієї версії</string>
     <string name="state_unreadable">Не вдається прочитати файл гри</string>
     <string name="state_other_data">Дані іншої версії гри</string>

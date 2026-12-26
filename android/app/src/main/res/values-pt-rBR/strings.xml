@@ -1845,6 +1845,7 @@
     <string name="game_memory_notice">Aviso de memória</string>
     <string name="game_memory_notice_hidden">Oculto</string>
     <string name="game_memory_notice_show">Toque para mostrá-lo de novo antes de este jogo iniciar</string>
+    <string name="game_memory_short">Este jogo usa muita memória. A economia de RAM ajuda, mas o jogo pode fechar se a memória acabar.</string>
     <string name="state_other_version">Preparar novamente para esta versão</string>
     <string name="state_unreadable">Não é possível ler o arquivo do jogo</string>
     <string name="state_other_data">Dados de outra versão do jogo</string>

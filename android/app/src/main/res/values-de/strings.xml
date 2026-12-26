@@ -1838,6 +1838,7 @@
     <string name="game_memory_notice">Speicherhinweis</string>
     <string name="game_memory_notice_hidden">Ausgeblendet</string>
     <string name="game_memory_notice_show">Tippen, um ihn vor dem Start dieses Spiels wieder zu zeigen</string>
+    <string name="game_memory_short">Dieses Spiel braucht viel Speicher. Der RAM-Sparer hilft, aber das Spiel kann sich schließen, wenn der Speicher ausgeht.</string>
     <string name="state_other_version">Für diese Version erneut vorbereiten</string>
     <string name="state_unreadable">Spieldatei kann nicht gelesen werden</string>
     <string name="state_other_data">Spieldaten einer anderen Version</string>

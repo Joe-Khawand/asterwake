@@ -1829,6 +1829,7 @@
     <string name="game_memory_notice">Thông báo bộ nhớ</string>
     <string name="game_memory_notice_hidden">Đã ẩn</string>
     <string name="game_memory_notice_show">Chạm để hiện lại trước khi trò chơi này bắt đầu</string>
+    <string name="game_memory_short">Trò chơi này dùng nhiều bộ nhớ. Tiết kiệm RAM giúp ích, nhưng trò chơi có thể đóng nếu hết bộ nhớ.</string>
     <string name="state_other_version">Chuẩn bị lại cho phiên bản này</string>
     <string name="state_unreadable">Không đọc được tệp trò chơi</string>
     <string name="state_other_data">Dữ liệu của phiên bản khác</string>

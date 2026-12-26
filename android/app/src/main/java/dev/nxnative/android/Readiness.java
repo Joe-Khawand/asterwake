@@ -165,19 +165,26 @@ final class Readiness {
             if (ok) out.add(new Check(r.title, Status.PASS, "Present (" + label(r.fact) + " " + have + ", needs " + r.min + ").", null));
             else {
                 if (r.required) { failed.add(r.fact); failed.add("title " + r.title); }
+                if (r.required && r.fact.equals("ram_gib")) {   // no game is shut out for its memory: a warning (RAM saver starts by itself, ExitNotice.ramSaverStart), and memoryShort's notice
+                    out.add(new Check(r.title, Status.WARNING, Words.s("game_memory_short", "This game uses a lot of memory. RAM saver helps, but the game may close if memory runs out.")
+                            + " (" + label(r.fact) + " " + shown + ")", "memory", r.fact));
+                    continue;
+                }
                 String msg = (r.required ? Words.s("ready_this_device_lacks_it_this", "This device lacks it; this game needs it. ") : Words.s("ready_missing_this_game_runs_without", "Missing: this game runs without it, with less. "))
                         + (r.why.isEmpty() ? "" : r.why.substring(0, 1).toUpperCase(Locale.ROOT) + r.why.substring(1) + ". ")
                         + "(" + label(r.fact) + " " + shown + ", needs " + r.min + ")";
-                out.add(new Check(r.title, r.required ? Status.FAIL : Status.WARNING, msg, r.fact.equals("ram_gib") ? "memory" : "driver", r.fact));
+                out.add(new Check(r.title, r.required ? Status.FAIL : Status.WARNING, msg, r.fact.equals("ram_gib") ? null : "driver", r.fact));
             }
         }
         return out;
     }
 
-    /** Whether memory is all that is missing: the one notice a player may hide, since many games run with less than they ask for (asterwake#62) */
-    static boolean memoryOnly(List<Check> fails) {
-        for (Check c : fails) if (!"ram_gib".equals(c.fact)) return false;
-        return !fails.isEmpty();
+    /** The warning of a device with less memory than the game asks for (a required ram_gib row), else empty: the start shows it as a notice the player may hide, since many
+     *  games run with less than they ask for (asterwake#62) */
+    static List<Check> memoryShort(List<Check> l) {
+        List<Check> m = new ArrayList<>();
+        for (Check c : l) if ("memory".equals(c.fix)) m.add(c);
+        return m;
     }
 
     /** The game's status on Android (its readiness.tsv status row): a game in bring-up gets a warning of its own, whatever the phone has */

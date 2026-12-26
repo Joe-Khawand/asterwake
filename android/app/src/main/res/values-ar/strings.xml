@@ -1870,6 +1870,7 @@
     <string name="game_memory_notice">تنبيه الذاكرة</string>
     <string name="game_memory_notice_hidden">مخفي</string>
     <string name="game_memory_notice_show">اضغط لإظهاره مجددًا قبل بدء هذه اللعبة</string>
+    <string name="game_memory_short">تستهلك هذه اللعبة الكثير من الذاكرة. يساعد توفير الذاكرة، لكن قد تُغلق اللعبة إذا نفدت الذاكرة.</string>
     <string name="state_other_version">أعد التجهيز لهذا الإصدار</string>
     <string name="state_unreadable">تعذّرت قراءة ملف اللعبة</string>
     <string name="state_other_data">بيانات لعبة من إصدار آخر</string>

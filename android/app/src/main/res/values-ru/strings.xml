@@ -1853,6 +1853,7 @@
     <string name="game_memory_notice">Уведомление о памяти</string>
     <string name="game_memory_notice_hidden">Скрыто</string>
     <string name="game_memory_notice_show">Нажмите, чтобы снова показывать его перед запуском этой игры</string>
+    <string name="game_memory_short">Эта игра использует много памяти. Экономия ОЗУ помогает, но игра может закрыться, если память закончится.</string>
     <string name="state_other_version">Подготовить заново для этой версии</string>
     <string name="state_unreadable">Не удаётся прочитать файл игры</string>
     <string name="state_other_data">Данные другой версии игры</string>

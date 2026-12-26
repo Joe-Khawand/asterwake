@@ -1829,6 +1829,7 @@
     <string name="game_memory_notice">メモリのお知らせ</string>
     <string name="game_memory_notice_hidden">非表示</string>
     <string name="game_memory_notice_show">タップすると、このゲームの起動前にまた表示します</string>
+    <string name="game_memory_short">このゲームは多くのメモリを使います。RAM節約が役立ちますが、メモリが足りなくなるとゲームが終了することがあります。</string>
     <string name="state_other_version">このバージョン用に再準備</string>
     <string name="state_unreadable">ゲームファイルを読み込めません</string>
     <string name="state_other_data">別のバージョンのゲームデータ</string>

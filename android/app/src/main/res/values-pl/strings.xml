@@ -1854,6 +1854,7 @@
     <string name="game_memory_notice">Powiadomienie o pamięci</string>
     <string name="game_memory_notice_hidden">Ukryte</string>
     <string name="game_memory_notice_show">Dotknij, aby znów je pokazać przed startem tej gry</string>
+    <string name="game_memory_short">Ta gra zużywa dużo pamięci. Oszczędzanie RAM pomaga, ale gra może się zamknąć, jeśli zabraknie pamięci.</string>
     <string name="state_other_version">Przygotuj ponownie dla tej wersji</string>
     <string name="state_unreadable">Nie można odczytać pliku gry</string>
     <string name="state_other_data">Dane innej wersji gry</string>
