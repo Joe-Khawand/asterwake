@@ -644,6 +644,19 @@ class ScanFile(unittest.TestCase):
         adir = b'ADIR' + struct.pack('<QIII', 4 + 44, 1, 0, 0) + struct.pack('<I', 1) + bytes(44)
         return rfrm(b'PACK', []) + adir + zstd.compress(record(self.prog))
 
+    def test_archive_leftovers_keep_the_readers_result(self):
+        from dm.tools.tests.test_split_targeted import bnsh, sarc
+        v, p = nvn1('vs', 1), nvn1('ps', 2)
+        for count in (1, 89):
+            # The second member has controls but no code. Leave its first control clear of the first member's code.
+            others = bytes(512) + b''.join(nvn1('vs', 3 + i)[0] for i in range(count))
+            data = sarc([(b'stages', bnsh(v, p)), (b'other', others)])
+            with self.subTest(count=count):
+                (_, found, pairs, extra), note = self.scan(data, 'pack.sarc', True)
+                self.assertEqual((set(found), pairs, extra), (keys([v, p]), {(ss.skey(*v), ss.skey(*p))}, {}))
+                self.assertEqual(note, '[RED] /pack.sarc: the generic program finder left a part out and went on: '
+                                 f'/pack.sarc: {count} control section(s) with no code area the layout gives\n')
+
     def test_reader_stops_generic_reads_it(self):
         (rel, uniq, pairs, extra), out = self.scan(self.bad_pak(), 'a.pak', True)
         self.assertEqual(set(uniq), keys(self.prog)); self.assertEqual(extra[0], 'generic'); self.assertIn('none of 36, 52 or 60 bytes each', extra[1])
