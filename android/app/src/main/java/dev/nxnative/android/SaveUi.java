@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.widget.Toast;
@@ -41,7 +42,6 @@ import java.util.Set;
 final class SaveUi {
     static final int PICK_IMPORT_ZIP = 30, PICK_IMPORT_DIR = 31, CREATE_EXPORT = 32;
     private static final Set<String> busy = new HashSet<>();
-    private static Game pendingFor;
 
     private SaveUi() {}
 
@@ -118,7 +118,7 @@ final class SaveUi {
         SaveStore.Target save = Folders.userSave(a, g);
         if (!hasSave(save)) { a.error(Tx.s(R.string.err_no_save_yet, g.name)); return; }
         if (exports(a, g)) {   // the picker first: the backup is made when the user has said where its zip goes
-            pendingFor = g;
+            remember(a, g, CREATE_EXPORT);
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
                     .putExtra(Intent.EXTRA_TITLE, SaveZip.zipName(g.titleId, stamp()));
             Toast.makeText(a, Tx.s(R.string.game_pick_where_the_backup_goes), Toast.LENGTH_LONG).show();
@@ -190,7 +190,7 @@ final class SaveUi {
         if (!ready(a, g, "import")) return;
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_import_save_from, g.name))
                 .setItems(new String[] {Tx.s(R.string.game_a_zip_from_back_up), Tx.s(R.string.game_a_save_folder)}, (d, w) -> {
-                    pendingFor = g;
+                    remember(a, g, w == 0 ? PICK_IMPORT_ZIP : PICK_IMPORT_DIR);
                     if (w == 0) {
                         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                         a.startActivityForResult(i, PICK_IMPORT_ZIP);
@@ -202,14 +202,34 @@ final class SaveUi {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    /** MainActivity.onActivityResult: the documents of Back up saves (export) and Import save… */
-    static boolean documentResult(MainActivity a, int request, Uri doc) {
+    private static void remember(MainActivity a, Game g, int request) {
+        Bundle b = new Bundle();
+        b.putInt("request", request);
+        b.putString("title", g.titleId);
+        b.putString("game", g.gameDir);
+        b.putString("pack", g.packDir);
+        b.putString("user", Users.defaultUid(a));
+        b.putString("save", Folders.save(a, g).getPath());
+        a.pendingSave = b;
+    }
+
+    /** Consume this pick once, even on cancellation. Use the current card only if the same player and save are still selected. */
+    static boolean documentResult(MainActivity a, int request, int result, Intent data) {
         if (request != PICK_IMPORT_ZIP && request != PICK_IMPORT_DIR && request != CREATE_EXPORT) return false;
-        Game g = pendingFor;
-        pendingFor = null;
-        if (g == null) return true;
-        if (request == CREATE_EXPORT) exportTo(a, g, doc);
-        else stage(a, g, doc, request == PICK_IMPORT_DIR);
+        Bundle b = a.pendingSave;
+        a.pendingSave = null;
+        if (result != MainActivity.RESULT_OK) return true;
+        Uri doc = data == null ? null : data.getData();
+        if (doc != null && b != null && b.getInt("request") == request && Users.defaultUid(a).equals(b.getString("user"))) {
+            for (Game g : Game.load(a)) {
+                if (!g.titleId.equals(b.getString("title")) || !g.gameDir.equals(b.getString("game")) || !g.packDir.equals(b.getString("pack"))
+                        || !Folders.save(a, g).getPath().equals(b.getString("save"))) continue;
+                if (request == CREATE_EXPORT) exportTo(a, g, doc);
+                else stage(a, g, doc, request == PICK_IMPORT_DIR);
+                return true;
+            }
+        }
+        a.error(Tx.s(request == CREATE_EXPORT ? R.string.game_backup_not_exported : R.string.game_not_imported));
         return true;
     }
 

@@ -67,6 +67,7 @@ public final class MainActivity extends Activity {
     private boolean merged;   // the list's duplicates were merged (Game.collapse) since this activity started
     private File pendingNsp;
     private String pendingNx;
+    Bundle pendingSave;   // SaveUi: the system picker can outlive this process
     private NspImport nspImport;
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
     private String pendingId;
@@ -100,6 +101,7 @@ public final class MainActivity extends Activity {
         if (saved != null) {
             settingsPage = saved.getBoolean("settings");
             pendingNx = saved.getString("nx_card");
+            pendingSave = saved.getBundle("save_pick");
         }
         if (saved != null && saved.getString("game_settings") != null)   // a fold or unfold makes the activity again: the game's settings page stays open
             for (Game g : Game.load(this)) if (g.gameDir.equals(saved.getString("game_settings"))) { settingsGame = g; break; }
@@ -137,6 +139,7 @@ public final class MainActivity extends Activity {
         out.putBoolean("settings", settingsPage);
         if (pendingNsp != null) out.putString("nsp_input", pendingNsp.getPath());
         if (pendingNx != null) out.putString("nx_card", pendingNx);
+        if (pendingSave != null) out.putBundle("save_pick", pendingSave);
         if (settingsGame != null) out.putString("game_settings", settingsGame.gameDir);
     }
 
@@ -2821,6 +2824,7 @@ public final class MainActivity extends Activity {
             if (result == RESULT_OK) NpuDevice.home(this);
             return;
         }
+        if (SaveUi.documentResult(this, request, result, data)) return;
         if (request == PICK_NX) { nxPicked(result, data); return; }
         if (request == PICK_NSP_BASE) {
             File update = pendingNsp;
@@ -2860,7 +2864,6 @@ public final class MainActivity extends Activity {
         if (request == PICK_DRIVER) { GpuDriver.picked(this, data.getData()); return; }
         if (GameCopy.activityResult(this, request, data)) return;
         if (PackUi.documentResult(this, request, data.getData())) return;
-        if (SaveUi.documentResult(this, request, data.getData())) return;
         if (CheatsUi.documentResult(this, request, data.getData())) return;
         if (ModsUi.documentResult(this, request, data.getData())) return;
         if (request == PICK_NUP_HERE) { nupHere(data.getData()); return; }
