@@ -674,7 +674,8 @@ public final class PackService extends Service {
     private void dropScan(Job j) {
         File scan = j.splitScan(this);
         Profile p = j.profile();
-        if (p != null && p.unreadable > 0 && scan.isDirectory() && scan.getUsableSpace() > SPLIT_UNREAD_FREE) try {
+        // (nor after a search that found no shader: its files count as read, and a later reader has to see them again)
+        if (p != null && p.unreadable > 0 && !p.asksAll && scan.isDirectory() && scan.getUsableSpace() > SPLIT_UNREAD_FREE) try {
             new File(scan, SPLIT_UNREAD).createNewFile();
             return;
         } catch (IOException e) { Log.w(TAG, "split scan not kept: " + e); }
@@ -1073,6 +1074,7 @@ public final class PackService extends Service {
     /** Whether this job of a game with no bundled profile stops before the translation (ShaderLibs.startsBeforeWholeSet): its scan is published, the layer builds the rest in play. Not with the shader parts made before play: they need the whole set */
     private boolean playsBeforeWholeSet(Job j) {
         Profile p = j.buildKey() == null ? null : j.profile();
+        if (p != null && p.asksAll) return true;   // no list to translate from
         return p != null && !ComputeProgress.partsWanted(this, j.titleId()) && ShaderLibs.layerInputs(p.generated, p.shaderInputs)
                 && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(this, j.titleId())), j.adopted().isEmpty(), p.shaderTotal);
     }
@@ -1258,6 +1260,7 @@ public final class PackService extends Service {
         PackEngine.setenv("J", s.equals("split") ? "1" : String.valueOf(workers));   // the split's J is its process pool: 1 = in this process
         File lists = Pack.libraryOf(pack);   // (a list of shader pairs by an older rule needs every file read again)
         PackEngine.setenv("DM_SPLIT_MISSING", new File(splitScan, SPLIT_UNREAD).isFile() && (lists == null || !ShaderLibs.pairsOld(lists)) ? "1" : "0");
+        PackEngine.setenv("DM_SPLIT_HAD", !Pack.libraryVersions(pack).isEmpty() ? "1" : "0");   // a search that finds no shader is then a fault, not a game without a reader (split_android.py)
         PackEngine.setenv("DM_SPLIT_RESUME", splitScan.getPath());   // the split's kept scan results (only shader_split.py reads it)
         // the dump the split's RomFS is of: a program n > 0 (a Switch 2 Edition's program 1) keeps its shaders in its application's add-ons, which the split then
         // reads too, as pack_android.py does (scripts/pack_dump.py split_addons; BananaNative issue #356: only the base's RomFS was read)

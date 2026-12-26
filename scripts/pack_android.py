@@ -923,7 +923,8 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=(), generated=False):
     if generated and g.get('graphics') in ('vulkan', 'gl'):   # (split_android.py publish_none)
         print('shaders: the game does not draw with NVN and brings its own: the pack needs no library')
         return None
-    require_shaders(g)   # an empty map without the profile's word for it is no library to pack
+    if not (generated and a.optional_shaders and g.table('split.tsv').is_file()):   # (a finished search that found none: the shader layer makes them in play)
+        require_shaders(g)   # an empty map without the profile's word for it is no library to pack
     v = vk_chain(); name = VK_PREFIX + v
     cache = (a.shader_cache or work / 'android-shaders' / 'lib').resolve(); lib = cache / name
     dst = out / 'shaders' / name

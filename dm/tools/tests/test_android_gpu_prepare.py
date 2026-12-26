@@ -637,7 +637,7 @@ class AdvancedSettings { static String parts; static String effective(Context c,
 class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_empty; } }
-class Profile { String buildKey; boolean noShaders; }
+class Profile { String buildKey; boolean noShaders, asksAll; }
 class Pack {
     static Profile profile;
     static String problem; static File older;
@@ -742,6 +742,7 @@ class ProgressTest {
         assert !ComputeProgress.builtOnce(context, cache, "title");   // whole without the parts is no note for a game that now wants them
         Pack.profile = new Profile(); Files.delete(record.toPath()); assert !ComputeProgress.builtOnce(context, cache, "title");
         Pack.profile.noShaders = true; assert ComputeProgress.builtOnce(context, cache, "title");   // a game that brings its own shaders has nothing to build: Play never asks
+        Pack.profile.noShaders = false; Pack.profile.asksAll = true; Pack.problem = "no library"; assert ComputeProgress.builtOnce(context, cache, "title");   // nor one whose search found no shader
     }
 }
 ''')
