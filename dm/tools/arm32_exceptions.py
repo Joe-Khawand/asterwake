@@ -17,6 +17,10 @@ LEFT = {
 
 # A kind for single parameters (arm32_thunks.py): P where the host does not look at the words, A<n> an array of argument n's length
 KINDS = {
+    'nvnCommandBufferBindVertexBuffers': {3: 'G2'},
+    'nvnCommandBufferBindTransformFeedbackBuffers': {3: 'G2'},
+    'nvnCommandBufferBindUniformBuffers': {4: 'G3'},
+    'nvnCommandBufferBindStorageBuffers': {4: 'G3'},
     '_ZN2nn5audio18StartOutputStreamsEPKPNS0_16OutputStreamTypeEi': {0: 'A1'},
     '_ZN2nn5audio17StopOutputStreamsEPKPNS0_16OutputStreamTypeEi': {0: 'A1'},
     '_ZN2nn2fs6CommitEPKPKci': {0: 'A1'},

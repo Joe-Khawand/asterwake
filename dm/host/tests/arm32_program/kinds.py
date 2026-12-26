@@ -8,7 +8,7 @@ import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / 'tools'))
 import arm32_thunks as t
 
-GUEST = dict(i='u32', s='int', u='u32', n='int', l='u64', f='float', d='double', P='void *', Z='u32 *', Q='u32 *', A='void *const *', C='void *', O='struct buf *', H='void *', X='void *')
+GUEST = dict(i='u32', s='int', u='u32', n='int', l='u64', f='float', d='double', P='void *', Z='u32 *', Q='u32 *', A='void *const *', C='void *', O='struct buf *', G='u64 *', H='void *', X='void *')
 GUEST_RET = dict(v='void', i='u32', l='u64', f='float', d='double', P='void *', S='const char *', R='struct r2', b='unsigned char', h='unsigned short', B='signed char', W='short', O='struct buf *')
 HOST_RET = {**t.RET_TYPE, 'O': 'void *'}
 COUNT = 3
@@ -19,7 +19,7 @@ def value(k, i): return (0x9E3779B1 * (k * 17 + i + 1)) & 0xffffffff
 
 def pair(k, sig):
     ret, kinds = sig.split('_'); kinds = t.split_kinds(kinds)
-    counts = {int(x[1:]) for x in kinds if x[0] == 'A'}
+    counts = {int(x[1:]) for x in kinds if x[0] in 'AG'}
     pre, args, after, checks = [], [], [], []
     for i, x in enumerate(kinds):
         v, a = value(k, i), f'a{i}'
@@ -37,6 +37,9 @@ def pair(k, sig):
         elif x[0] == 'A':
             pre.append(f'u32 w{i}[{COUNT}] = {{{", ".join(f"{v ^ j}u" for j in range(COUNT))}}}; void *p{i}[{COUNT}] = {{{", ".join(f"&w{i}[{j}]" for j in range(COUNT))}}};'); args.append(f'p{i}')
             checks += [f'*((uint32_t **){a})[{j}] == {v ^ j}u' for j in range(COUNT)]
+        elif x[0] == 'G':
+            pre.append(f'u64 w{i}[{2 * COUNT}] = {{{", ".join(f"{v << 32 | j}ull, {(v ^ 1) << 32 | j + 7}ull" for j in range(COUNT))}}};'); args.append(f'w{i}')
+            checks += [f'((uint64_t *){a})[{2 * j}] == {v << 32 | j}ull && ((uint64_t *){a})[{2 * j + 1}] == {j + 7}' for j in range(COUNT)]
         elif x == 'C': args.append('kind_callback'); checks.append(f'((uint32_t (*)(void *, uint32_t)){a})(arm32_ptr(arm32_thread_ctx()->r[13]), {v}u) == {(v + 7) & 0xffffffff}u')
         elif x[0] == 'O':
             pre.append(f'u32 w{i} = {v}u; struct buf b{i} = {{0, &w{i}, {v}u, 5, (void *)3}};'); args.append(f'&b{i}')

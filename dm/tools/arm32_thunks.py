@@ -7,7 +7,7 @@ gen_arm32_bridges.py. A function this file cannot place stops it: it needs a han
 
 Kinds: i / s 32-bit value; u / n 32-bit value the host takes as an unsigned / signed 64-bit one (size_t, ptrdiff_t); l 64-bit value; f d float, double; P pointer;
 Z pointer to a size_t the host writes; Q pointer to a pointer or handle the host reads and writes; H X a file handle, X closes it; A<n> array of pointers the host reads, its length
-is argument n; C a function of the game's that the host calls back. A pointer to something outside the game's window is a token for the game (arm32_out() in arm32_bridge.c), which every pointer argument takes back. Results: also v none, b h 8 and 16-bit unsigned, B W signed, S string,
+is argument n; G<n> the same for NVNbufferRange; C a function of the game's that the host calls back. A pointer to something outside the game's window is a token for the game (arm32_out() in arm32_bridge.c), which every pointer argument takes back. Results: also v none, b h 8 and 16-bit unsigned, B W signed, S string,
 R a 64-bit struct, which AAPCS32 returns in memory, M<n> a struct of n words, the same.
 O<n> is an object that holds pointers or sizes, so that the host's 64-bit layout differs from the game's: the host gets a copy in its own layout that belongs to the game's address for
 good (OBJECTS, arm32_object() in arm32_bridge.c)."""
@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from gen_arm32_bridges import classify_param, classify_ret, parse_mangled_params, split_mangled_head_tail
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-HOST_TYPE = dict(i='uint32_t', s='int32_t', u='uint64_t', n='int64_t', l='uint64_t', f='float', d='double', P='void *', Z='void *', Q='void *', A='void *', C='void *', O='void *', H='uint64_t', X='uint64_t')
+HOST_TYPE = dict(i='uint32_t', s='int32_t', u='uint64_t', n='int64_t', l='uint64_t', f='float', d='double', P='void *', Z='void *', Q='void *', A='void *', C='void *', O='void *', G='void *', H='uint64_t', X='uint64_t')
 RET_TYPE = dict(v='void', i='uint32_t', l='uint64_t', f='float', d='double', P='void *', S='const char *', R='uint64_t', b='uint8_t', h='uint16_t', B='int8_t', W='int16_t')
 WIDE = re.compile(r'\b(size_t|uintptr_t|uint64_t|unsigned long)\b')
 WIDE_SIGNED = re.compile(r'\b(ssize_t|ptrdiff_t|intptr_t|int64_t|long)\b')
@@ -258,7 +258,7 @@ def fetch(kind, place):
     if kind in 'fd': return f'arm32_{kind}(' + (f'c->v + {n * 4})' if where == 's' else f'STACK({n}))')
     if kind == 'l': return f'(c->r[{n}] | (uint64_t)c->r[{n + 1}] << 32)' if where == 'r' else f'*(const uint64_t *)STACK({n})'
     v = f'c->r[{n}]' if where == 'r' else f'*(const uint32_t *)STACK({n})'
-    return {'i': v, 'u': v, 's': f'(int32_t){v}', 'n': f'(int32_t){v}', 'P': f'arm32_in({v})', 'Z': v, 'Q': v, 'H': f'arm32_handle({v})', 'X': v, 'A': v, 'C': f'arm32_callback({v})', 'O': f'arm32_object({v}, &g_objects[{kind[1:]}])'}[kind[0]]
+    return {'i': v, 'u': v, 's': f'(int32_t){v}', 'n': f'(int32_t){v}', 'P': f'arm32_in({v})', 'Z': v, 'Q': v, 'H': f'arm32_handle({v})', 'X': v, 'A': v, 'G': v, 'C': f'arm32_callback({v})', 'O': f'arm32_object({v}, &g_objects[{kind[1:]}])'}[kind[0]]
 
 
 def thunk(sig):
@@ -274,6 +274,8 @@ def thunk(sig):
         elif k[0] == 'A':
             n = fetch('i', at_all[int(k[1:])])
             pre.append(f'void *a{i}[ARM32_ARRAY]; void **p{i} = arm32_array(a{i}, {v}, {n});'); args.append(f'p{i}')
+        elif k[0] == 'G':
+            pre.append(f'uint64_t a{i}[ARM32_ARRAY][2]; void *p{i} = arm32_ranges(a{i}, {v}, {fetch("i", at_all[int(k[1:])])});'); args.append(f'p{i}')
         elif k == 'X':
             pre.append(f'uint32_t h{i} = {v};'); args.append(f'arm32_handle(h{i})'); post.append(f'arm32_handle_free(h{i});')
         elif k[0] == 'O': pre.append(f'uint32_t g{i} = {v.split("(", 1)[1].rsplit(", &", 1)[0]};'); args.append(f'arm32_object(g{i}, &g_objects[{k[1:]}])'); post.append(f'arm32_object_back(g{i}, &g_objects[{k[1:]}]);')

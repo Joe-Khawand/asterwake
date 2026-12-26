@@ -17,6 +17,7 @@ static inline void *arm32_in(uint32_t v) { return v - ARM32_TOKEN_START < ARM32_
 static inline float arm32_f(const void *p) { float v; memcpy(&v, p, 4); return v; }
 static inline double arm32_d(const void *p) { double v; memcpy(&v, p, 8); return v; }
 void **arm32_array(void **to, uint32_t from, uint32_t n);
+void *arm32_ranges(uint64_t (*to)[2], uint32_t from, uint32_t n);   // NVNbufferRange: 16 bytes in both, but the upper half of a 32-bit game's size is padding
 void *arm32_callback(uint32_t fn);        // a function of the game's as the host can call it: up to four arguments, pointers or 32-bit values
 // arm32_mirror(), arm32_text(), arm32_host_entry(): arm32.h
 void *arm32_object(uint32_t at, const arm32_layout *l); // the host's copy of the object at this address, with the game's present fields

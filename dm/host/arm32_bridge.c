@@ -57,6 +57,14 @@ void **arm32_array(void **to, uint32_t from, uint32_t n) {
     return to;
 }
 
+void *arm32_ranges(uint64_t (*to)[2], uint32_t from, uint32_t n) {
+    if (!from) return NULL;
+    if ((int32_t)n > ARM32_ARRAY) die("arm32: %u buffer ranges in one call", n);
+    if ((int32_t)n > 0) memcpy(to, arm32_ptr(from), n * sizeof *to);
+    for (int32_t i = 0; i < (int32_t)n; i++) to[i][1] &= 0xffffffff;
+    return to;
+}
+
 // ---- Functions of the game's that the host calls ----
 #define CALLBACKS 64
 static _Atomic uint32_t g_callback[CALLBACKS];
