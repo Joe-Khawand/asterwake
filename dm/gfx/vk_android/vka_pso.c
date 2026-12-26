@@ -2055,13 +2055,16 @@ static void la_alone(vka_shader *sh[VKA_NSTAGE], const uint64_t k5[5]) {
     int met = vkla_prog_has(&la_state()->known, k5) || (sh[0] ? vkla_last_get(&la_state()->pre_by_vs, k5[0]) : vkla_last_get(&la_state()->fs_by_fs, k5[1])) != NULL;
     vkla_prog_add(&la_state()->known, k5);
     pthread_mutex_unlock(&g_la_mu);
-    if (sh[0]) { uint32_t c = pad_start_of(sh[0]); if (c && c < PT_STARTS) atomic_store(&g_la_at[c], sh[0]); }
+    if (sh[0]) { uint32_t c = pad_start_of(sh[0]); vka_shader *none = NULL; if (c && c < PT_STARTS) atomic_compare_exchange_strong(&g_la_at[c], &none, sh[0]); }   // (the first stays: each other one would make more layouts)
     if (met) { atomic_fetch_add(&g_la_known, 1); return; }
     if (la_over_budget()) { atomic_fetch_add(&g_la_budget, 1); return; }
     static pthread_once_t once = PTHREAD_ONCE_INIT; if (sh[1]) pthread_once(&once, la_first_start);
     for (int c = sh[0] ? PT_STARTS - 1 : 1; c < PT_STARTS; c++) {
-        vka_shader *q[VKA_NSTAGE] = {sh[0] ? sh[0] : atomic_load(&g_la_at[c]), sh[1]}; vka_layout lay; vka_gkey k;
-        if (!q[0] || !vka_layout_of(q, 0, &lay)) continue;
+        vka_shader *q[VKA_NSTAGE] = {sh[0] ? sh[0] : atomic_load(&g_la_at[c]), sh[1]}; vka_layout none = {0}, lay = none; vka_gkey k;
+        if (!q[0]) continue;
+        // A pixel shader's own layout is all its part needs. The one joined with the stand-in would serve no draw, and layouts are never freed (Kirby Air Riders: 12,000 such programs)
+        if (sh[1]) lay = part_layout_of(q, &none, 1);
+        if (!lay.id && !vka_layout_of(q, 0, &lay)) continue;
         pthread_mutex_lock(&g_la_mu); int donor = vkla_guess(la_state(), q[0]->key, k5[1], (uint32_t)!V.vin_dyn, &k); pthread_mutex_unlock(&g_la_mu);
         if (!donor) la_plain(&k);
         if (sh[1] && !parts_has(q, part_layout_of(q, &lay, 1).id, &k)) continue;   // (no vertex shader it is known to be drawn with starts it there)

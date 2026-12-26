@@ -1262,6 +1262,10 @@ static void g_parts(void) {
         static const char *const made[] = {"DM_VK_OTHER=1\n", "DM_VK_OTHER=1\npixel bindings first\n"}; char moved[1120]; int got[4], ip = vka_importing;
         vka_importing = 0; for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); got[i] = vka_parts_order(); }
         snprintf(moved, sizeof moved, "%s.away", ix); CHECK(!rename(ix, moved)); got[2] = vka_parts_order(); CHECK(!rename(moved, ix)); vka_importing = 1; got[3] = vka_parts_order(); vka_importing = ip;
+        char *sw = getenv("DM_VK_FREE_PARTS"); if (sw) sw = strdup(sw); setenv("DM_VK_FREE_PARTS", "0", 1); nxhost_env_changed(); int off[2]; vka_importing = 1;   // (an import where free parts are not possible)
+        for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); off[i] = vka_parts_order(); }
+        vka_importing = ip; if (sw) setenv("DM_VK_FREE_PARTS", sw, 1); else unsetenv("DM_VK_FREE_PARTS"); nxhost_env_changed(); free(sw);
+        T(off[0] == 0 && off[1] == 1, "parts: an import without free parts takes the orders %d and %d over the older stores, expected theirs, 0 and 1", off[0], off[1]);
         T(got[0] == 0 && got[1] == 1 && got[2] == 0 && got[3] == 2, "parts: the order is %d in an older store, %d in one of pixel bindings first, %d without one in play, %d in an import over the second; expected 0 1 0 2", got[0], got[1], got[2], got[3]);
     }
     CHECK((q = fopen(set, "w"))); fwrite(was, 1, z0, q); fclose(q);
@@ -1298,6 +1302,8 @@ static void g_parts(void) {
 
 // Parts that fit every partner (DM_VK_FREE_PARTS): the list names one pair, and pairs it lacks and a draw without a pixel shader compile nothing. Then a store of the older order: played until
 // the pass is done, its parts go last
+static PFN_vkCreatePipelineLayout g_mklay; static _Atomic int g_lays;
+static VKAPI_ATTR VkResult VKAPI_CALL m_lay(VkDevice d, const VkPipelineLayoutCreateInfo *ci, const VkAllocationCallbacks *a, VkPipelineLayout *l) { g_lays++; return g_mklay(d, ci, a, l); }
 static void g_free(void) {
     if (!V.gpl) { printf("LIMIT free: no pipeline libraries on this driver\n"); g_limits++; return; }
     T(vka_pad_start(0) == 16 && vka_pad_start(16) == 16 && vka_pad_start(17) == 32, "free: the pixel shader's descriptors start at %u, %u and %u behind 0, 16 and 17, expected 16 16 32", vka_pad_start(0), vka_pad_start(16), vka_pad_start(17));
@@ -1312,8 +1318,9 @@ static void g_free(void) {
     static const int pair[5][2] = {{S_VSV, S_FS2}, {S_VS, S_FST}, {S_VSV, S_FST}, {S_VS, S_FS1}, {S_VSV, S_FSF}}; NVNtexture *a = rt32(), *z = TEX(NVN_FORMAT_DEPTH32F);
     for (int i = 0; i < 5; i++) { int n = join_first(a, pair[i][0], pair[i][1], NVN_POLYGON_MODE_FILL, 64 * K); T(COMPILED() == made && (n > 0 || pair[i][1] == S_FST), "free: pair %d, not in the list, covers %d pixels after %d compiles, expected some and none", i, n, COMPILED() - made); }
     {   // a game that binds the stages apart: two programs of one stage each, their parts loaded before the first draw, which takes nothing from the store
-        char g[8192]; uint64_t v = KEY(S_VSI), f = KEY(S_FSU); vka_pso_libs_ahead(1, &v, 1); vka_pso_libs_ahead(2, &f, 1);
+        char g[8192]; uint64_t v = KEY(S_VSI), f = KEY(S_FSU); g_mklay = vk.vkCreatePipelineLayout; vk.vkCreatePipelineLayout = m_lay; g_lays = 0; vka_pso_libs_ahead(1, &v, 1); vka_pso_libs_ahead(2, &f, 1);
         for (int i = 0; i < 300; i++) { usleep(10000); vka_gpl_line(g, sizeof g); if (strstr(g, ", 2 loaded from the store")) break; }
+        vk.vkCreatePipelineLayout = g_mklay; T(g_lays <= 1, "free: two programs of one stage make %d layouts, expected at most the vertex shader's: none joined for a pixel shader", g_lays);
         T(strstr(g, ", 2 loaded from the store"), "free: programs of one stage are not loaded ahead: %.400s", strstr(g, "libraries ahead") ? strstr(g, "libraries ahead") : g);
     }
     char l[8192]; void mtl_pso_line(char *, size_t); mtl_set_frame(900); begin(); states(); target(a, z); float v[8] = {1, 1, 1, 1, 1, 1, 1, 1}; quad(S_VS, -1, v, 32, 0.5f); submit(); mtl_pso_line(l, sizeof l);
@@ -1323,6 +1330,15 @@ static void g_free(void) {
         CHECK((q = fopen(set, "w"))); fputs("pixel bindings first\n", q); fclose(q); int ip = vka_importing; vka_importing = 0; int before = vka_parts_order(); vka_importing = ip;
         r = nxhost_vk_prepare_parts(some, &two); vka_importing = 0; int after = vka_parts_order(); vka_importing = ip;
         T(r == 0 && before == 1 && after == 2, "free: the pass over an older store returns %d, the order %d before and %d after it, expected 0 1 2", r, before, after);
+    }
+    {   // the store is full while one of an older order is made anew: the old order's parts go (here one that lies behind the limit), the next process makes the rest
+        struct { uint64_t id, off, sum, check; uint32_t len, raw; } old = {.id = 77, .off = 1 << 20, .len = 16, .raw = 16}; old.check = vka_pw_fnv(&old, sizeof old, VKA_PW_FNV0);
+        int c0 = COMPILED(), n0, d = open(ix, O_WRONLY | O_APPEND), r2; CHECK(!stat(ix, &st)); n0 = (int)(st.st_size - 40) / 40; CHECK(d >= 0 && write(d, &old, sizeof old) == sizeof old); close(d); CHECK(!truncate(bl, (1 << 20) + 16));
+        CHECK((q = fopen(set, "w"))); fputs("pixel bindings first\n", q); fclose(q); setenv("DM_VK_PARTS_MB", "1", 1); nxhost_env_changed();
+        r = nxhost_vk_prepare_parts(some, &two); r2 = nxhost_vk_prepare_parts(some, &two); setenv("DM_VK_PARTS_MB", "4096", 1); nxhost_env_changed(); int ip = vka_importing; vka_importing = 0; int after = vka_parts_order(); vka_importing = ip;
+        CHECK(!stat(ix, &st)); int n1 = (int)(st.st_size - 40) / 40;
+        T(r == 1 && r2 == 0 && after == 2 && n1 == n0 && COMPILED() == c0, "free: a full store of an older order gives %d, then %d, order %d, %d parts of %d after %d compiles; expected 1 0 2, the same parts and none", r, r2, after, n1, n0, COMPILED() - c0);
+        char left[1150]; snprintf(left, sizeof left, "%s.new", ix); T(access(left, F_OK), "free: the new index is left beside the store");
     }
     {   // a pass over parts of other settings that is stopped goes on after what it tried; other settings again, or a pass that was through, leave nothing of it
         char tr[1100]; struct stat ts; snprintf(tr, sizeof tr, "%s.tried", bl); int full = COMPILED(), left[4]; unsigned d, all;
