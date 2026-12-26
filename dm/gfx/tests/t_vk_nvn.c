@@ -1568,7 +1568,10 @@ static void g_unseen(void) {   // alone (main): a start for its shaders leaves t
     NVNtexture *t = rt32(); uint64_t *r = (uint64_t *)out(512 * K); memset(r, 0xEE, 64); fill(64); memset(out(0), 0xEE, 16 * W * H); memset(out(256 * K), 0, 64); extern uint64_t vka_n_rp; uint64_t rp = vka_n_rp;
     begin(); states(); target(t, NULL); clearf(1, 1, 1, 1); P(nvnCommandBufferResetCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED); quad(S_VS, S_FSF, (float[4]){1, 1, 1, 1}, 16, 0.5f);
     P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_SAMPLES_PASSED, (uintptr_t)r); P(nvnCommandBufferReportCounter)(&cmd, NVN_COUNTER_TYPE_TIMESTAMP, (uintptr_t)(r + 2)); read_rt(t, 0);
-    P(nvnCommandBufferCopyBufferToBuffer)(&cmd, (uintptr_t)(base + O_BUF), (uintptr_t)out(256 * K), 64, 0); submit();
+    P(nvnCommandBufferCopyBufferToBuffer)(&cmd, (uintptr_t)(base + O_BUF), (uintptr_t)out(256 * K), 64, 0);
+    P(nvnCommandBufferClearBuffer)(&cmd, (uintptr_t)out(260 * K), 64, 0x12345678); uint32_t ub[4] = {7, 8, 9, 10}; P(nvnCommandBufferUpdateUniformBuffer)(&cmd, (uintptr_t)out(264 * K), 256, 0, 16, ub);
+    extern _Atomic uint64_t vka_unseen_n; uint64_t em = vka_unseen_n; submit(); T(vka_unseen_n > em, "the submission reaches the driver empty");
+    T(*out(260 * K) == 0x12345678 && out(260 * K)[15] == 0x12345678 && !memcmp(out(264 * K), ub, 16), "buffer fills and inline data arrive: %#x %u", *out(260 * K), *out(264 * K));
     T(vka_n_rp == rp && *out(0) == 0xEEEEEEEEu, "nothing is drawn or read back: %d passes", (int)(vka_n_rp - rp)); T(r[0] && r[0] != 0xEEEEEEEEEEEEEEEEull && r[3] != 0xEEEEEEEEEEEEEEEEull, "its reports come, the draw counts as visible: %llu", (unsigned long long)r[0]);
     T(!memcmp(out(256 * K), base + O_BUF, 64), "buffers are still copied");
 }

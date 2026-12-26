@@ -77,6 +77,7 @@ static double g_sq_ns = 1;
 #define ps_done(...) ((void)0)
 #define ps_read(...) 0ull
 #define tfc_read(t) 0ull
+#define unseen_done(o) ((void)0)
 '''
         source += replay[replay.index('typedef struct { uint64_t addr; unsigned mask, next; } rc_store_slot;'):
                          replay.index('static unsigned g_rc_live;') + len('static unsigned g_rc_live;')] + '\n'

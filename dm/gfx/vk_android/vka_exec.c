@@ -726,9 +726,10 @@ static inline void rc_store(const pop *op, const uint64_t rec[2]) {
     g_rc_free = (unsigned)op->q1;
     pthread_mutex_unlock(&g_rc_mu);
 }
+static void unseen_done(const pop *o);
 static void post_run(void *ops_, int n) {   // the completion thread, in submission order, before the fence reads as done
     pop *ops = ops_;
-    for (int i = 0; i < n; i++) if (ops[i].kind < 1 || ops[i].kind > 9) {   // (diagnostic: an op array that is not one, see vka_dev.c's checks of the post records)
+    for (int i = 0; i < n; i++) if (ops[i].kind < 1 || ops[i].kind > 12) {   // (diagnostic: an op array that is not one, see vka_dev.c's checks of the post records)
         static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8) VRED("completion effects: op %d of %d has kind %d (address %#llx): not an op array (freed or overwritten); its effects are dropped (not freed)",
                                                                    i, n, ops[i].kind, (unsigned long long)ops[i].addr);
         return;
@@ -759,6 +760,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
         if (ops[i].kind == 4) { atomic_store(&g_rc_done, ops[i].addr); continue; }   // DM_VK_RC_LOG: this submission's reports up to here are written
         if (ops[i].kind == 5 || ops[i].kind == 6) { oq_done(&ops[i], ticks); continue; }   // a counted samples-passed report, queries given back (Occlusion queries)
         if (ops[i].kind == 8) { tfc_done(&ops[i]); continue; }
+        if (ops[i].kind >= 10) { unseen_done(&ops[i]); continue; }
         if (ops[i].kind == 9) { ps_done(&ops[i], ticks); continue; }
         if (ops[i].kind == 7) { atomic_store(&g_cal_post[(ops[i].q0 - 1) % NSLOT], now_ns()); continue; }   // this slot's submission had its completion processed now
         if (ops[i].kind == 3) {   // the frame's span to here (the adaptive GPU clock floor)
@@ -4117,15 +4119,30 @@ void vka_later_op(uint32_t op, const void *arg, uint32_t size, const p_set_rt *r
 int vka_rc_gpu(void) { return S.rc_gpu != 0; }
 int vka_oq_pause(void) { int was = g_oq_count | g_ps_count << 1; g_oq_count = g_ps_count = 0; return was; }
 void vka_oq_resume(int was) { g_oq_count = was & 1; g_ps_count = was >> 1; }
-// An unseen start (DM_GLSLC_CAPTURE, GpuPrepareService) only has to compile shaders: its pictures are not drawn, so the chip is free for the app's own screen, whose drawing hung beside
-// one (2026-12-25). Buffer copies, reports, fences and events stay: the game may wait for them. Draws left out count as visible
-static int unseen_op(uint32_t op) {
-    static int on = -1; if (on < 0) { const char *e = getenv("DM_GLSLC_CAPTURE"); on = e && *e; if (on) VLOG("unseen start for its shaders: draws, clears, dispatches and texture copies are left out"); }
-    if (!on) return 0;
+static void unseen_done(const pop *o) {   // 10 a buffer copy, 11 a fill, 12 inline data (its copy is freed here): an unseen start's, on the processor. A page with nothing behind it reads as zeros and takes nothing
+    for (uint64_t i = 0, k; i < o->q1; i += k) {
+        VkBuffer b; VkDeviceSize f; uint64_t d, s = o->q0 + i, n = vka_buffer_run(o->addr + i, k = o->q1 - i, &b, &f, &d); int zero = 0;
+        if (n) k = n; else if (!(k = hole_run(o->addr + i, k))) break;
+        if (o->kind == 10) { uint64_t m = vka_buffer_run(o->q0 + i, k, &b, &f, &s); if (m) k = m; else if ((m = hole_run(o->q0 + i, k))) { k = m; zero = 1; } else break; }
+        if (!n) continue;
+        if (zero) memset((void *)(uintptr_t)d, 0, k);
+        else if (o->kind != 11) memmove((void *)(uintptr_t)d, (const void *)(uintptr_t)s, k);
+        else for (uint64_t j = 0; j < k; j++) ((uint8_t *)(uintptr_t)d)[j] = (uint8_t)(o->v >> ((i + j) & 3) * 8);
+    }
+    if (o->kind == 12) free((void *)(uintptr_t)o->q0);
+}
+// An unseen start (vka_unseen, vka_dev.c): draws, clears, dispatches and texture copies are left out, and draws left out count as visible. Buffer writes are made on the processor when their
+// submission is done (post_run), in order with its events and reports: the game may wait for them
+static int unseen_op(uint32_t op, const void *a) {
+    if (!vka_unseen()) return 0;
+    uint64_t w[3];
     switch (op) {
     case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: if (!S.rc_skip && g_oq_count) g_oq_lost++; return 1;
     case OP_DISPATCH: case OP_DLSS: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_RESOLVE_DEPTH:
-    case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T: return 1;
+    case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T: case OP_MESSAGE_RESET: return 1;
+    case OP_COPY_B2B: memcpy(w, a, 24); if (!S.copy_skip) post((pop){10, .q0 = w[0], .addr = w[1], .q1 = w[2]}); return 1;
+    case OP_CLEAR_BUF: { const p_clear_buf *c = a; if (!S.copy_skip) post((pop){11, .addr = c->addr, .q1 = c->size, .v = c->value}); return 1; }
+    case OP_UPDATE_UB: { memcpy(w, a, 16); void *data = w[1] ? malloc(w[1]) : NULL; if (data) { memcpy(data, (const uint8_t *)a + 16, w[1]); post((pop){12, .q0 = (uint64_t)(uintptr_t)data, .addr = w[0], .q1 = w[1]}); } return 1; }
     default: return 0;
     }
 }
@@ -4134,7 +4151,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         if (g_cb && vka_hung()) abandon_recording();
         op_hdr h; memcpy(&h, p, sizeof h);
         const void *a = p + 8;
-        if (unseen_op(h.op)) { p += h.size; continue; }
+        if (unseen_op(h.op, a)) { p += h.size; continue; }
         if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) {
             if (h.size >= 8 && mdi_rest(h.op, a, h.size)) { p += h.size; continue; }
         } else if (h.op == OP_UPDATE_UB && V.ub_join && h.size >= 24) {
