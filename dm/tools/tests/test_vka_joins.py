@@ -103,6 +103,8 @@ int main(void) {
     setup(32*M, 64*M); V.max_alloc = 40*M; vka_mem_join_due(); assert(calls == 1 && bytes == 32*M && g_nsg == 2);
     setup(32*M, 64*M); reject = 1; vka_mem_join_due(); assert(errors == 1 && !calls); vka_mem_join_due(); assert(errors == 1);
     atomic_fetch_add(&g_sg_gen, 1); vka_mem_join_due(); assert(errors == 2);
+    // The renderer's own blocks (vka_mem_mapped) side by side: left alone, with no wait for the queue. A driver without placed maps has no way to join them
+    setup(32*M, 64*M); g_sg[1].refs = g_sg[2].refs = 1 << 30; idles = 0; atomic_fetch_add(&g_sg_gen, 1); vka_mem_join_due(); assert(!calls && !idles && g_nsg == 3);
     pressure = 0;
     // Joining the first two must keep exactly one reference to the shared tail.
     setup(32*M,64*M);

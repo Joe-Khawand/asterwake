@@ -2471,6 +2471,7 @@ static int coalesce_pressure(void) {
 }
 static int contig(int k0, int k1) {   // segment k1 follows k1 - 1 without a gap, and k0..k1 may be one allocation
     uintptr_t n = g_sg[k1].hi - g_sg[k0].lo;
+    if (g_sg[k0].refs >= 1 << 30 || g_sg[k1].refs >= 1 << 30) return 0;   // (vka_mem_mapped's stay where the driver put them: outside the game's range, and perhaps on a driver without placed maps)
     return g_sg[k1 - 1].hi == g_sg[k1].lo && !g_sg[k1 - 1].fd_alias && !g_sg[k1].fd_alias && n <= join_cap() && (!V.max_alloc || n <= V.max_alloc);
 }
 static uint64_t g_contig_failed;   // the table's generation at which such a join failed: not tried again (the queue idle each time) before the table changes
