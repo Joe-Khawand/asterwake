@@ -2118,6 +2118,7 @@ public final class MainActivity extends Activity {
             boolean lacks = problem == null && Pack.filesMissing(new File(g.packDir), g.titleId);
             Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
             boolean own = Boolean.FALSE.equals(ok) && !NxPlayback.restorable(this, g.titleId, new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
+            boolean renews = !inside && problem != null && problem.playable && problem.prepare && !Boolean.FALSE.equals(ok) && Ondevice.shadersRenew(this, new File(g.gameDir), new File(g.packDir), g.titleId);
             runOnUiThread(() -> {
                 if (info.getParent() == null) return;
                 tile.prep = problem != null && problem.prepare && !problem.playable && !problem.legacy;
@@ -2147,7 +2148,9 @@ public final class MainActivity extends Activity {
                     File pack = new File(g.packDir);
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
                             && (Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
-                    if (offer) {
+                    if (renews && paused == null && Ondevice.verifyText(pack) == null && Ondevice.autoShaderUpdate(this, new File(g.gameDir), pack))
+                        state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
+                    else if (offer) {
                         state(st, GroupsHome.playNow(Tx.s(R.string.state_offer)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                         st.setOnClickListener(v -> updateShaders(g));
                     }

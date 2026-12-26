@@ -136,6 +136,15 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('if (card && occupied())', od)
         start = od[od.index('static boolean autoCodeUpdate('):][:700]
         self.assertIn('if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;', start); self.assertNotIn('occupied()', start)
+        # Ocarina of Time on 829: the code was renewed by itself, the shaders then waited for a tap, and the driver's pass, which belongs to them, never ran ("Compute paused, 8%" in play)
+        renew = od[od.index('static boolean shadersRenew('):od.index('static final java.util.Set<String> repairs')]
+        for part in ('!Prefs.shaderUpdateDismissed(', 'Pack.sampledKeepCandidate(', 'ownPack(dump, packDir, titleId)', 'gameRunning(a) || !autoTried.add("shaders:"', 'panel.picked(dump, true, packDir, false, true);'):
+            self.assertIn(part, renew)
+        self.assertNotIn('withoutShaders(', renew)   # true of every pack whose code alone was renewed
+        home = read(J / 'main/java/dev/nxnative/android/MainActivity.java')
+        self.assertLess(home.index('Ondevice.autoShaderUpdate('), home.index('else if (offer) {'))
+        skip = od[od.index('void skipShaders(Job j) {'):][:700]
+        self.assertIn('Prefs.dismissShaderUpdate(', skip)
         service = read(J / 'ondevice/java/dev/nxnative/android/PackService.java')
         self.assertIn('PackPolicy.queueAutomatic(worker != null, !waiting.isEmpty(), remembered, path)', service)
         select = od[od.index('void select(Job next) {'):]
