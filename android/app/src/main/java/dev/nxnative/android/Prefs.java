@@ -629,7 +629,7 @@ final class Prefs {
         return hasFpsLocker(id) && of(c).getBoolean(gameKey("fps_locker", id), false);
     }
     static void fpsLocker(Context c, String id, boolean on) {
-        of(c).edit().putBoolean(gameKey("fps_locker", id), on).apply();
+        of(c).edit().putBoolean(gameKey("fps_locker", id), on).commit();
     }
     static int fpsCap(Context c) { return capOf(of(c).getInt("fps_cap", -1)); }
     static void fpsCap(Context c, int v) { of(c).edit().putInt("fps_cap", v).commit(); }

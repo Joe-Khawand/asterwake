@@ -153,6 +153,40 @@ class Prefs {
             Path(d, 'Prefs.java').write_text(code)
             subprocess.run(['java', 'Prefs.java'], cwd=d, check=True)
 
+    @unittest.skipUnless(shutil.which('java'), 'no JDK')
+    def test_switches_when_stopped_before_the_background_write(self):
+        p = (SRC / 'Prefs.java').read_text()
+        setter = p[p.index('static void fpsLocker('):p.index('static int fpsCap(Context c)')]
+        lower = self.gs.split('String lowerKey = ', 1)[1].split('.says(', 1)[0]
+        code = '''import java.util.*;
+class Prefs {
+    static class Context {}
+    static String gameKey(String k, String id) { return k + "@" + id; }
+    static Prefs of(Context c) { return new Prefs(); }
+    static Map<String,Boolean> disk = new HashMap<>(), memory = new HashMap<>();
+    Prefs edit() { return this; }
+    Prefs putBoolean(String k, boolean v) { memory.put(k, v); return this; }
+    void apply() {}   // the queued write has not run yet
+    boolean commit() { disk.putAll(memory); return true; }
+    @setter@
+    public static void main(String[] args) {
+        Context a = new Context();
+        String id = "g", lowerKey = @key@;
+        boolean on = false;
+        @toggle@;
+        memory.clear();   // launcher stopped
+        fpsLocker(a, id, true);
+        memory.clear();
+        if (!disk.equals(Map.of("quiet_lower_screen@g", false, "fps_locker@g", true)))
+            throw new AssertionError("saved switches " + disk);
+    }
+}'''
+        code = code.replace('@setter@', setter).replace('@key@', lower.split(';')[0])
+        code = code.replace('@toggle@', lower.split('(b, on) -> ')[1].rstrip()[:-1])
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'Prefs.java').write_text(code)
+            subprocess.run(['java', 'Prefs.java'], cwd=d, check=True)
+
     def test_step_slider_default_locks(self):   # Default ticked: the slider can't move (a move was dropped at OK); unticked: OK keeps where the slider is
         ss = (SRC / 'StepSlider.java').read_text(encoding='utf-8')
         self.assertIn('sb.setEnabled(!on);', ss, 'Default ticked locks the slider')
