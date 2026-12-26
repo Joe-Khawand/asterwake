@@ -1470,7 +1470,7 @@ static void g_keptdraw(void) {   // alone (main): a picture drawn once with a sh
     n = kept_seen(never); T(!vka_later_n && n == W * H / 2, "a shader that never comes is given up once the picture is drawn every frame: %d kept, %d pixels", vka_later_n, n);
     // A shader is missing again (a program of its own key that the layer never gets is given up, so a pipeline is what is late from here): scissored clears, a copy over it, a released target
     static const NVNblendFunc bf[] = {NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ONE_MINUS_DST_ALPHA, NVN_BLEND_FUNC_SRC_ALPHA, NVN_BLEND_FUNC_ONE_MINUS_DST_COLOR, NVN_BLEND_FUNC_SRC_COLOR, NVN_BLEND_FUNC_SRC_ALPHA_SATURATE};
-    uint64_t taken = vka_later_taken(); g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = s_slow; setenv("DM_VK_PSO_JOIN", "0", 1); nxhost_env_changed(); double most = 0; for (int c = 0; c < 5; c++) {   // c: what comes between the kept draw and the next
+    uint64_t taken = vka_later_taken(); g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = s_slow; setenv("DM_VK_PSO_JOIN", "0", 1); setenv("DM_VK_DRAW_LATER", "2", 1); nxhost_env_changed(); double most = 0; for (int c = 0; c < 5; c++) {   // c: what comes between the kept draw and the next
         NVNtexture *k = rt32(), *o = rt32(); mtl_set_frame(++f); kept_box(&p, o, 1, -1, 2, 7); while (vka_later_n) { usleep(20000); mtl_set_frame(++f); begin(); states(); submit(); }
         begin(); states(); target(k, NULL); clearf(0, 0, 0, 0);
         NVNblendState b; P(nvnBlendStateSetDefaults)(&b); P(nvnBlendStateSetBlendTarget)(&b, 0); P(nvnBlendStateSetBlendFunc)(&b, bf[c], NVN_BLEND_FUNC_ONE, bf[c], NVN_BLEND_FUNC_ONE); P(nvnCommandBufferBindBlendState)(&cmd, &b);
@@ -1503,7 +1503,7 @@ static void g_keptdraw(void) {   // alone (main): a picture drawn once with a sh
         n = kept_seen(to); float got = ((const float *)out(0))[0]; int left = kept_seen(from);
         T(n == W * H && got > 0 && !left, "%s: %d of %d pixels (first %g), %d left in the cleared one (%d kept)", c ? "a late draw reads a picture that is cleared next" : "a late picture is read, then cleared", n, W * H, got, left, kept);
     }
-    vk.vkCreateGraphicsPipelines = g_create; unsetenv("DM_VK_PSO_JOIN"); nxhost_env_changed(); T(most < 200, "no new pipeline stops the game: %.0f ms at most", most);
+    vk.vkCreateGraphicsPipelines = g_create; unsetenv("DM_VK_PSO_JOIN"); setenv("DM_VK_DRAW_LATER", "1", 1); nxhost_env_changed(); T(most < 200, "no new pipeline stops the game: %.0f ms at most", most);
     T(vka_later_taken() - taken >= 5, "a new pipeline keeps the draw: %d kept", (int)(vka_later_taken() - taken));
     // Three images in turn are a picture drawn every frame: nothing is kept for it
     NVNtexture *turn[3]; for (int i = 0; i < 3; i++) turn[i] = rt32();

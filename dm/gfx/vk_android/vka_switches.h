@@ -129,7 +129,7 @@
     X(DM_VK_DONE_LAST,           0, live, sync, "", 0, "1: the completion thread waits for the last fence handed to the queue instead of the next one, as before (it...") \
     X(DM_VK_DRAW,                -1, live, draw, "", 0, "0 / 1: turns draws and dispatches off or on (their records are skipped; events, counters and fences still...") \
     X(DM_VK_DRAW_SKIP_KEY,       VKS_AT_USE, restart, draw, "", 0, "=<hex pixel shader key>[,…]: the draws of those pixel shaders are not drawn (their render pass still opens...") \
-    X(DM_VK_DRAW_LATER,          1, live, draw, "", 0, "0: a draw into a picture the game keeps is left out when its shader is missing, and waits for a new pipeline, instead of being made up later") \
+    X(DM_VK_DRAW_LATER,          1, live, draw, "", 0, "0: a draw into a picture the game keeps is left out when its shader is missing, instead of being made up later; 2: one whose pipeline is new is made up later too, instead of waiting for it") \
     X(DM_VK_DRAW_TEXTURE,        1, live, draw, "", 0, "0: leave out DrawTexture (sampled 2D rectangles into colour targets)") \
     X(DM_VK_DREAD_KEEP,          1, live, draw, "", 0, "1: a draw that writes depth goes on in a pass that sampled the depth, when the game set no barrier or targets between; 2: also after the same targets were set again") \
     X(DM_VK_DRIVER,              VKS_AT_USE, restart, dev, "", 0, "=<folder> or =<file>.so: a custom Vulkan driver (a folder with a meta.json naming its library, loaded through...") \
