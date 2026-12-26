@@ -17,6 +17,8 @@
 #define SF_MAX 256
 // A service's own answer to a command: its result, and a kernel handle to copy to the client in *copy (0: none). NULL: success, zeroed output (olsc:u)
 typedef Result (*sf_answer)(unsigned cmd, uint32_t *copy);
+// What the answer being made (under g_sf_mu) takes from the request, and an object it opens: the first copied handle, the domain object asked, and the answers of the new object
+static struct { uint32_t in; unsigned obj; sf_answer opens; const char *name; } g_call;
 // Duplicate handles share their service object and domain children. Object IDs increase
 // across closes so an old ID cannot address a newly opened renderer.
 typedef struct {
@@ -101,6 +103,23 @@ static Result fsp_answer(unsigned cmd, uint32_t *copy) {
     return 2u | 1u << 9;
 }
 
+// hid, for a game that holds the Joy-Con 2 mouse client itself (Donkey Kong Bananza 1.0, SDK 19.3: linked into main, so the host's InitializeJcms never sees the call; commands from nxnative's note, MIT).
+// CreateAppletResource opens an object whose command 0 gives a shared page (read as zeros, hle_svc.c MapSharedMemory), and InitializeJcms lends the ring its samples arrive in, which starts empty:
+// the game sees no mouse. Without these the page's handle was 0 and the SDK ended the game. Other commands succeed with empty output, as in every service the host does not know
+enum { HID_CREATE_APPLET_RESOURCE = 0, HID_SHARED_MEMORY = 0, HID_INITIALIZE_JCMS = 0xc26, HID_APPLET_OBJECT = 2 };
+static Result hid_applet_answer(unsigned cmd, uint32_t *copy) { if (cmd == HID_SHARED_MEMORY) *copy = hle_new_event(NULL); return RES_OK; }
+static Result hid_answer(unsigned cmd, uint32_t *copy) {
+    if (g_call.obj == HID_APPLET_OBJECT) return hid_applet_answer(cmd, copy);
+    if (cmd == HID_CREATE_APPLET_RESOURCE) { g_call.opens = hid_applet_answer; g_call.name = "hid:ar"; }
+    if (cmd == HID_INITIALIZE_JCMS) {
+        int dm_transfer_memory(uint32_t h, uint64_t *addr, uint64_t *size);   // hle_svc.c
+        static const uint8_t none[0x1000]; uint64_t a, n;
+        if (!dm_transfer_memory(g_call.in, &a, &n)) { LOG("[RED] sf: hid InitializeJcms: %#x is no transfer memory", g_call.in); return 0xe401u; }
+        for (; n; a += sizeof none, n -= sizeof none) if (dm_guest_write_checked(a, none, sizeof none)) return 0xe401u;   // whole pages (CreateTransferMemory)
+    }
+    return RES_OK;
+}
+
 HLE_FORCE("_ZN2nn2sf4hipc31InitializeHipcServiceResolutionEv", "service name resolution (connects to sm); the host resolves the names it serves itself", Result, h_sf_InitRes, void) { return RES_OK; }
 HLE_FORCE("_ZN2nn2sf4hipc29FinalizeHipcServiceResolutionEv", "service name resolution (sm)", void, h_sf_FinRes, void) {}
 HLE_FORCE("_ZN2nn2sf4hipc20ConnectToHipcServiceEPNS_3svc6HandleEPKc", "connect to a service through sm → a host session for the services the host serves", Result, h_sf_Connect,
@@ -120,7 +139,7 @@ HLE_FORCE("_ZN2nn2sf4hipc20ConnectToHipcServiceEPNS_3svc6HandleEPKc", "connect t
     }
     char any[9]; snprintf(any, sizeof any, "%.8s", name);
     if (!strncmp(name, "fsp-", 4)) { *out = sf_new(any, 0, fsp_answer); LOGQ(hle, "sf: %s → host session %#x (every request fails: path not found)", any, *out); return RES_OK; }
-    *out = sf_new(any, 0, NULL);
+    *out = sf_new(any, 0, !strcmp(any, "hid") ? hid_answer : NULL);
     dm_host_mutex_lock(&g_sf_mu); g_sf[*out - SF_H0].zero = 1; pthread_mutex_unlock(&g_sf_mu);   // the handle is not the caller's yet
     LOG("[RED] sf: the game connects to service %s itself, which the host does not know: every request succeeds with empty output", any);
     return RES_OK;
@@ -267,7 +286,14 @@ static Result sf_send_locked(uint32_t h, uint32_t *m, uint64_t size) {
     unsigned key = (obj & 0xff) << 16 | (cmd & 0xffff);   // log each object / command once
     int first = g_sf[i].seen != key; g_sf[i].seen = key;
     uint32_t copy = reply.copy;
-    if (!audio && g_sf[i].answer) res = g_sf[i].answer(cmd & 0xffff, &copy);
+    if (!audio && g_sf[i].answer) {
+        g_call.in = sh >> 1 & 15 ? m[3 + 2 * (sh & 1)] : 0; g_call.obj = obj; g_call.opens = NULL;
+        res = g_sf[i].answer(cmd & 0xffff, &copy);
+        if (!res && g_call.opens) {   // an object of its own: a new session, or a number within a domain
+            if (dom) child = HID_APPLET_OBJECT;
+            else if (!(move = sf_new_locked(g_call.name, 0, g_call.opens))) res = 0xce01u;
+        }
+    }
     if (!audio && ((first && LOG_ON(hle)) || trace)) LOG("sf: %s object %u command %u (%u data words in): %s%s", g_sf[i].name, obj, cmd, ndw, res ? "fails" : "success, zeroed output", copy ? ", a copied handle" : "");
     // The response: no descriptors. Without a handle there is no special header, so the data words start at +8; a copied handle takes a special header (its copy count) and the handle,
     // so they start at +0x10. The CMIF part starts at +0x10 either way (16-byte aligned); everything after the headers up to the buffer's end reads as zero
@@ -281,8 +307,8 @@ static Result sf_send_locked(uint32_t h, uint32_t *m, uint64_t size) {
     uint32_t *o = (uint32_t *)(base + out); o[0] = 0x4f434653; o[1] = ver; o[2] = res; o[3] = 0;   // "SFCO"; a domain's out-object count before it stays 0
     if (audio) {
         if (!res) memcpy(o + 4, &reply.value, reply.value_size);
-        if (child) { m[4] = 1; o[4] = child; }
     }
+    if (child) { m[4] = 1; o[4] = child; }
     return RES_OK;
 }
 

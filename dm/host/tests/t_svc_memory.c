@@ -39,6 +39,8 @@ module_t *g_mod = test_modules;
 int g_nmod;
 struct dm_flags g_flag;
 void hlecount_svc(int num) { (void)num; }
+static uint32_t new_event = 0x1000;
+uint32_t hle_try_new_event(uint32_t *write_end) { (void)write_end; return new_event ? ++new_event : 0; }
 int svc_thread(int num, uint64_t *regs) { (void)num; (void)regs; return 0; }
 void dm_backtrace(uint64_t fp) { (void)fp; }
 void guest_clock_read_wait(void) {}
@@ -725,6 +727,23 @@ static void permission_arguments(void) {   // SetMemoryPermission(address, size,
         {2, alias, UINT64_MAX & ~0xfffull, 3, 0, 0xD401}, {2, alias, 0x1000, 2, 0, 0xD801}, {2, alias, 0x1000, 5, 0, 0xD801}, {3, alias, 0x1000, 8, 8, 0}, {3, alias, 0x1000, 8, 0, 0}, {3, alias, 0x1000, 0, 8, 0xE801}, {3, alias + 8, 0x1000, 8, 8, 0xCC01}};
     for (unsigned i = 0; i < sizeof k / sizeof *k; i++) { uint64_t r[31] = {k[i].a, k[i].n, k[i].x, k[i].y}; svc_dispatch(k[i].svc, r, 0); assert(r[0] == k[i].want); }
 }
+// A service's shared page reads as zeros and goes again; memory lent to a service is found by its handle
+static void service_memory(void) {
+    uint64_t lo = (heap + g_heap_cap - 0x100000) & ~UINT64_C(0x3fff), a = 0, n = 0, r[31] = {0x1234, lo, 0x40000, 1};
+    int before = g_nmap;
+    assert(call(0x13, 1, lo + 8, P) == 0xcc01 && call(0x13, 1, lo, 0) == 0xca01 && call(0x13, 1, 0x1000, P) == 0xdc01);
+    for (int again = 0; again < 2; again++) {
+        assert(!svc_dispatch(0x13, r, 0) && !r[0] && g_nmap == before + 1);
+        for (size_t i = 0; i < 0x40000; i += 8) assert(!*(uint64_t *)(lo + i));
+        memset((void *)lo, 0xa5, 0x40000);
+        assert(call(0x13, 1, lo + P, P) == BAD && call(0x14, 1, lo, P) == BAD);
+        assert(!call(0x14, 1, lo, 0x40000) && g_nmap == before && call(0x14, 1, lo, 0x40000) == BAD);
+    }
+    uint64_t t[31] = {0, lo, 0x4000, 1};
+    assert(!svc_dispatch(0x15, t, 0) && !t[0] && t[1] == new_event && dm_transfer_memory((uint32_t)t[1], &a, &n) && a == lo && n == 0x4000);
+    assert(!dm_transfer_memory(0, &a, &n) && !dm_transfer_memory(0x999, &a, &n) && call(0x15, 0, lo + 1, P) == 0xcc01 && call(0x15, 0, lo, 5) == 0xca01);
+    uint32_t keep = new_event; new_event = 0; assert(call(0x15, 0, lo, P) == 0xce01); new_event = keep;
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
@@ -751,7 +770,7 @@ int main(int argc, char **argv) {
     assert(heap == alias + DM_GAME_MEM_ALIAS + DM_GAME_MEM_STACK && info(I_HeapSize) == RESERVE - 0x10000000 - DM_GAME_MEM_ALIAS - DM_GAME_MEM_STACK);   // wherever the stacks are
     assert(STACK_REGION ? stack == heap + info(I_HeapSize) && info(I_StackSize) == STACK_REGION && info(I_AslrSize) == RESERVE + STACK_REGION
                         : stack == alias + DM_GAME_MEM_ALIAS && info(I_StackSize) == DM_GAME_MEM_STACK && info(I_AslrSize) == RESERVE);
-    lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
+    service_memory(); lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
     guest_helper(); read_mapped_race(); address_space_walk(); physical_arguments(); permission_arguments();
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
