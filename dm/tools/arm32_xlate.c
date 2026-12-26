@@ -30,6 +30,10 @@ typedef struct {
     uint32_t guest_target; // guest .text byte offset of branch target
 } br_fixup_t;
 
+// What a Thumb instruction has and its ARM word has no room for (arm32_thumb.h): a constant or offset, or for a halfword access by register its shift; the flag
+// carry a constant sets (-1: none); the second register of a pair; ORN, which is ORR with the other operand inverted
+typedef struct { int on; uint32_t imm; int carry, rt2, invert; } thumb_extra;
+
 typedef struct {
     uint32_t *code;
     size_t len, cap;
@@ -38,6 +42,7 @@ typedef struct {
     uint32_t text_size;
     uint32_t cur_off;      // current guest .text byte offset
     uint32_t n_lowered, n_fallback;
+    thumb_extra thumb;
 } emit_t;
 
 static void emit(emit_t *e, uint32_t insn) {
@@ -1867,7 +1872,8 @@ static void translate_insn(emit_t *e, uint32_t w) {
                 //   bit 11:8 = 0xE: LDAEX/STLEX (acq/rel exclusive)
                 //   bit 11:8 = 0xC: LDA/STL (acquire/release non-exclusive!)
                 uint32_t b11_8 = (w >> 8) & 0xFu;
-                emit(e, a64_add_uxtw(REG_X15, REG_BASE, rn));
+                if (e->thumb.on && e->thumb.imm) { emit(e, a64_add_imm(0, 0, REG_X15, rn, e->thumb.imm, 0)); emit(e, a64_add_uxtw(REG_X15, REG_BASE, REG_X15)); }
+                else emit(e, a64_add_uxtw(REG_X15, REG_BASE, rn));
                 if (b11_8 == 0xCu && sz_code != 1) { // LDA / STL
                     int sz = (sz_code == 0) ? 2 : (sz_code == 2) ? 0 : 1;
                     if (is_load) emit(e, a64_ldar(sz, rt, REG_X15));
@@ -1883,10 +1889,10 @@ static void translate_insn(emit_t *e, uint32_t w) {
                         if (is_load) {
                             emit(e, a64_ldxr(3, ord, REG_X16, REG_X15));
                             emit(e, a64_mov_w(rt, REG_X16));
-                            emit(e, a64_ubfm(1, rt + 1, REG_X16, 32, 63));
+                            emit(e, a64_ubfm(1, e->thumb.on ? e->thumb.rt2 : rt + 1, REG_X16, 32, 63));
                         } else {
                             emit(e, a64_mov_w(REG_X16, rm));
-                            emit(e, a64_bfm(1, REG_X16, rm + 1, 32, 31));
+                            emit(e, a64_bfm(1, REG_X16, e->thumb.on ? e->thumb.rt2 : rm + 1, 32, 31));
                             emit(e, a64_stxr(3, ord, rt, REG_X16, REG_X15));
                         }
                         ok = 1;
@@ -1908,16 +1914,16 @@ static void translate_insn(emit_t *e, uint32_t w) {
             int wb = (!P) || W;
             if (!(P == 0 && W == 1) || op2 == 1 || L) { // with both: LDRHT/STRHT/LDRSBT/LDRSHT
                 int rn_reg = read_reg(e, rn, REG_X15, 8);
-                uint32_t imm8 = ((w >> 4) & 0xF0u) | (w & 0xFu);
-                int rm = (int)(w & 0xF);
+                uint32_t imm8 = e->thumb.on ? e->thumb.imm : ((w >> 4) & 0xF0u) | (w & 0xFu);
+                int rm = (int)(w & 0xF), sh = e->thumb.on && !I ? (int)e->thumb.imm : 0, rt2 = e->thumb.on ? e->thumb.rt2 : rt + 1;
                 if (P) {
                     if (I) {
                         if (imm8 == 0) emit(e, a64_mov_w(REG_X15, rn_reg));
                         else if (U) emit(e, a64_add_imm(0, 0, REG_X15, rn_reg, imm8, 0));
                         else        emit(e, a64_sub_imm(0, 0, REG_X15, rn_reg, imm8, 0));
                     } else {
-                        if (U) emit(e, a64_add_reg(0, 0, REG_X15, rn_reg, rm, 0, 0));
-                        else   emit(e, a64_sub_reg(0, 0, REG_X15, rn_reg, rm, 0, 0));
+                        if (U) emit(e, a64_add_reg(0, 0, REG_X15, rn_reg, rm, 0, sh));
+                        else   emit(e, a64_sub_reg(0, 0, REG_X15, rn_reg, rm, 0, sh));
                     }
                 } else {
                     if (rn_reg != REG_X15) emit(e, a64_mov_w(REG_X15, rn_reg));
@@ -1928,8 +1934,8 @@ static void translate_insn(emit_t *e, uint32_t w) {
                             if (U) emit(e, a64_add_imm(0, 0, REG_X17, REG_X15, imm8, 0));
                             else   emit(e, a64_sub_imm(0, 0, REG_X17, REG_X15, imm8, 0));
                         } else {
-                            if (U) emit(e, a64_add_reg(0, 0, REG_X17, REG_X15, rm, 0, 0));
-                            else   emit(e, a64_sub_reg(0, 0, REG_X17, REG_X15, rm, 0, 0));
+                            if (U) emit(e, a64_add_reg(0, 0, REG_X17, REG_X15, rm, 0, sh));
+                            else   emit(e, a64_sub_reg(0, 0, REG_X17, REG_X15, rm, 0, sh));
                         }
                     } else {
                         emit(e, a64_mov_w(REG_X17, REG_X15));
@@ -1954,14 +1960,14 @@ static void translate_insn(emit_t *e, uint32_t w) {
                 } else if (L == 0 && op2 == 2) { // LDRD
                     emit(e, a64_add_uxtw(REG_X15, REG_BASE, REG_X15));
                     emit(e, a64_ldr_uimm(2, REG_X16, REG_X15, 0));
-                    emit(e, a64_ldr_uimm(2, rt + 1, REG_X15, 4));
+                    emit(e, a64_ldr_uimm(2, rt2, REG_X15, 4));
                     emit(e, a64_mov_w(rt, REG_X16));
-                    if (wb && rn != 15 && rn != rt && rn != rt + 1) emit(e, a64_mov_w(rn, REG_X17));
+                    if (wb && rn != 15 && rn != rt && rn != rt2) emit(e, a64_mov_w(rn, REG_X17));
                     ok = 1;
                 } else if (L == 0 && op2 == 3) { // STRD
                     emit(e, a64_add_uxtw(REG_X15, REG_BASE, REG_X15));
                     emit(e, a64_str_uimm(2, rt, REG_X15, 0));
-                    emit(e, a64_str_uimm(2, rt + 1, REG_X15, 4));
+                    emit(e, a64_str_uimm(2, rt2, REG_X15, 4));
                     if (wb && rn != 15) emit(e, a64_mov_w(rn, REG_X17));
                     ok = 1;
                 }
@@ -2066,9 +2072,10 @@ static void translate_insn(emit_t *e, uint32_t w) {
                     uint32_t rot = ((w >> 8) & 0xFu) * 2;
                     uint32_t imm8 = w & 0xFFu;
                     uint32_t imm = rot ? ((imm8 >> rot) | (imm8 << (32 - rot))) : imm8;
+                    if (e->thumb.on) imm = e->thumb.imm;
                     emit_mov_imm32(e, REG_X16, imm);
-                    if (want_c && rot != 0) {
-                        uint32_t cbit = (imm >> 31) & 1u;
+                    if (want_c && (e->thumb.on ? e->thumb.carry >= 0 : rot != 0)) {
+                        uint32_t cbit = e->thumb.on ? (uint32_t)e->thumb.carry : (imm >> 31) & 1u;
                         emit(e, a64_movz_w(REG_X15, (uint16_t)cbit, 0));
                         emit(e, a64_bfm(0, REG_X25, REG_X15, 3, 0));
                     }
@@ -2097,7 +2104,7 @@ static void translate_insn(emit_t *e, uint32_t w) {
                          emit(e, a64_sub_imm(0, 1, REG_ZR, REG_X16, 0, 0)); break;                   // TEQ
                 case 10: emit(e, a64_sub_reg(0, 1, REG_ZR, rn_reg, REG_X16, 0, 0)); break;           // CMP
                 case 11: emit(e, a64_add_reg(0, 1, REG_ZR, rn_reg, REG_X16, 0, 0)); break;           // CMN
-                case 12: emit(e, a64_log_reg(0, 1u, 0, dst, rn_reg, REG_X16, 0, 0));
+                case 12: emit(e, a64_log_reg(0, 1u, e->thumb.invert, dst, rn_reg, REG_X16, 0, 0));
                          if (S) emit(e, a64_sub_imm(0, 1, REG_ZR, dst, 0, 0)); break;                // ORR
                 case 13: emit(e, a64_mov_w(dst, REG_X16));
                          if (S) emit(e, a64_sub_imm(0, 1, REG_ZR, dst, 0, 0)); break;                // MOV
@@ -2165,60 +2172,13 @@ static int write_all(const char *path, const void *buf, size_t len) {
     return fclose(f) == 0 ? 0 : -1;
 }
 
-// arm32_thumb.py sends sorted (PC, operation, operand, word) records. The same
-// register file and instruction emitters serve both encodings. Direct branches
-// are fixed up locally, indirect branches retain the guest Thumb bit.
 typedef struct { uint32_t pc, offset; } thumb_entry;
 static int thumb_compare(const void *a, const void *b) {
     uint32_t x = ((const thumb_entry *)a)->pc, y = ((const thumb_entry *)b)->pc;
     return (x > y) - (x < y);
 }
 
-static int translate_thumb(emit_t *e, thumb_entry **index, size_t *count) {
-    uint32_t rec[4];
-    size_t cap = 0;
-    while (fread(rec, sizeof rec, 1, stdin)) {
-        uint32_t pc = rec[0], kind = rec[1], arg = rec[2], w = rec[3];
-        if ((pc & 1) || pc >= e->text_size || (*count && (pc | 1) < (*index)[*count-1].pc)) return -1;
-        if (!*count || (*index)[*count-1].pc != (pc | 1)) {
-            if (*count == cap) {
-                cap = cap ? cap * 2 : 256;
-                *index = realloc(*index, cap * sizeof(thumb_entry));
-                if (!*index) return -1;
-            }
-            (*index)[(*count)++] = (thumb_entry){pc | 1, (uint32_t)e->len * 4};
-        }
-        if (!kind) {
-            // ARM reads PC+8, Thumb PC+4 (aligned down for literals).
-            e->cur_off = (arg ? pc & ~3u : pc) - 4;
-            uint32_t before = e->n_fallback;
-            translate_insn(e, w);
-            if (before != e->n_fallback) fprintf(stderr, "Thumb fallback at %#x: %#x\n", pc, w);
-        } else if (kind == 3) { // BLX register
-            emit(e, a64_mov_w(REG_X17, w));
-            emit_load_guest_pc(e, 14, (pc + arg) | 1, REG_X15);
-            emit(e, a64_br(REG_DISP));
-        } else if (kind == 5) { // TBB/TBH
-            int half = w >> 4;
-            emit_load_guest_pc(e, REG_X17, pc + 4, REG_X16);
-            emit(e, a64_add_reg(0, 0, REG_X15, arg == 15 ? REG_X17 : arg, w & 15, 0, half));
-            emit(e, a64_ldr_uxtw(half, REG_X15, REG_BASE, REG_X15));
-            emit(e, a64_add_reg(0, 0, REG_X17, REG_X17, REG_X15, 0, 1));
-            emit(e, a64_add_imm(0, 0, REG_X17, REG_X17, 1, 0));
-            emit(e, a64_br(REG_DISP));
-        } else if (kind == 6) { // ORN
-            emit(e, 0x2A200000u | ((w >> 4) << 16) | ((w & 15) << 5) | arg);
-        } else {
-            if (w >= e->text_size) return -1;
-            if (kind == 1 && arg != 14) emit(e, a64_bcond(arg ^ 1, 2));
-            if (kind == 2) emit_load_guest_pc(e, 14, (pc + arg) | 1, REG_X15);
-            if (kind == 4) emit(e, arg & 16 ? a64_cbz(0, arg & 15, 2) : a64_cbnz(0, arg & 15, 2));
-            add_fixup(e, (uint32_t)e->len, w);
-            emit(e, a64_b(0));
-        }
-    }
-    return ferror(stdin) ? -1 : 0;
-}
+#include "arm32_thumb.h"
 
 // Level-5 ARM32: the renderer caches an interval, stores interval / 60 seconds
 // (one tick for zero), then passes the same r1 to the device's interval setter.
@@ -2253,7 +2213,30 @@ static uint32_t level5_interval(const uint8_t *text, uint32_t size) {
     return site;
 }
 
-static int translate_text(int thumb, const uint8_t *text, uint32_t text_size, const char *tr_path, const char *idx_path,
+// Addresses of Thumb functions that a module's exports and its data name: values with bit 0 set
+static uint32_t *module_roots(const uint8_t *img, uint32_t len, uint32_t text_size, size_t *count) {
+    enum { DT_HASH = 4, DT_SYMTAB = 6, DT_REL = 17, DT_RELSZ = 18, R_ARM_RELATIVE = 23 };
+    uint32_t dyn[20] = {0}; *count = 0;
+    if (len < 8) return NULL;
+    uint32_t mod0 = rd32(img + 4);
+    if (mod0 > len - 8 || memcmp(img + mod0, "MOD0", 4)) return NULL;
+    for (uint64_t at = (uint64_t)mod0 + rd32(img + mod0 + 4); at + 8 <= len && rd32(img + at); at += 8) if (rd32(img + at) < 20) dyn[rd32(img + at)] = rd32(img + at + 4);
+    uint32_t nrel = dyn[DT_REL] < len ? dyn[DT_RELSZ] / 8 : 0, nsym = dyn[DT_HASH] && dyn[DT_HASH] <= len - 8 ? rd32(img + dyn[DT_HASH] + 4) : 0;
+    if (nrel > (len - dyn[DT_REL]) / 8 || dyn[DT_SYMTAB] >= len || nsym > (len - dyn[DT_SYMTAB]) / 16) { fprintf(stderr, "arm32_xlate: tables outside the module\n"); return NULL; }
+    uint32_t *roots = malloc(((size_t)nrel + nsym + 1) * 4); if (!roots) return NULL;
+    for (uint32_t i = 0; i < nrel; i++) {
+        uint32_t at = rd32(img + dyn[DT_REL] + 8 * i), type = rd32(img + dyn[DT_REL] + 8 * i + 4) & 0xFF;
+        if (type != R_ARM_RELATIVE || at > len - 4) continue;
+        uint32_t v = rd32(img + at); if ((v & 1) && v < text_size) roots[(*count)++] = v;
+    }
+    for (uint32_t i = 0; i < nsym; i++) {
+        const uint8_t *sym = img + dyn[DT_SYMTAB] + 16 * i; uint32_t v = rd32(sym + 4);
+        if ((sym[12] & 15) == 2 && (sym[14] | sym[15]) && (v & 1) && v < text_size) roots[(*count)++] = v;
+    }
+    return roots;
+}
+
+static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *text, uint32_t text_size, const char *tr_path, const char *idx_path,
                           uint32_t interval_site, uint32_t timing_page,
                           uint32_t *out_tr_size, uint32_t *out_lowered, uint32_t *out_fb) {
     uint32_t nwords = text_size / 4;
@@ -2282,7 +2265,7 @@ static int translate_text(int thumb, const uint8_t *text, uint32_t text_size, co
 
     thumb_entry *index = NULL;
     size_t count = 0;
-    if (thumb && translate_thumb(&e, &index, &count)) return -1;
+    if (translate_thumb(&e, text, roots, nroots, &index, &count)) return -1;
 
     // Pass 2: patch intra-module direct B placeholders
     for (size_t k = 0; k < e.nfix; k++) {
@@ -2327,23 +2310,23 @@ static int translate_text(int thumb, const uint8_t *text, uint32_t text_size, co
 }
 
 int main(int argc, char **argv) {
-    int thumb = argc > 1 && !strcmp(argv[argc - 1], "--thumb");
-    if (thumb) argc--;
-    if (argc == 5 && !strcmp(argv[1], "--raw")) {
+    if (argc >= 5 && !strcmp(argv[1], "--raw")) {
         FILE *f = fopen(argv[2], "rb");
         if (!f) { perror(argv[2]); return 1; }
         fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
         uint8_t *buf = malloc((size_t)sz);
         if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); return 1; }
         fclose(f);
-        uint32_t tr_sz = 0, nl = 0, nfb = 0;
-        if (translate_text(thumb, buf, (uint32_t)sz, argv[3], argv[4], 0, 0, &tr_sz, &nl, &nfb)) return 1;
+        uint32_t tr_sz = 0, nl = 0, nfb = 0, *roots = malloc((size_t)argc * 4 + (size_t)sz * 4); size_t nroots = 0;
+        if (!roots) return 1;
+        if (argc == 7) for (uint32_t at = (uint32_t)strtoul(argv[5], NULL, 0), step = (uint32_t)strtoul(argv[6], NULL, 0); step && at < (uint32_t)sz; at += step) roots[nroots++] = at | 1;
+        if (translate_text(roots, nroots, buf, (uint32_t)sz, argv[3], argv[4], 0, 0, &tr_sz, &nl, &nfb)) return 1;
         fprintf(stderr, "arm32_xlate --raw: %ld bytes -> %u bytes AArch64 (%u lowered, %u fallback)\n", sz, tr_sz, nl, nfb);
         free(buf);
         return 0;
     }
     if (argc != 3) {
-        fprintf(stderr, "usage: arm32_xlate <in.nso> <out_prefix>\n       arm32_xlate --raw <in.text.bin> <out.tr.bin> <out.tr.idx>\n");
+        fprintf(stderr, "usage: arm32_xlate <in.nso> <out_prefix>\n       arm32_xlate --raw <in.text.bin> <out.tr.bin> <out.tr.idx> [<first Thumb function> <distance to the next>]\n");
         return 1;
     }
     FILE *f = fopen(argv[1], "rb");
@@ -2396,7 +2379,8 @@ int main(int argc, char **argv) {
     uint32_t tr_sz = 0, nl = 0, nfb = 0;
     uint32_t site = level5_interval(img + mo[0], sz[0]);
     if (site && image_size > UINT32_MAX - 0x4000) return 1;
-    if (translate_text(thumb, img + mo[0], sz[0], p_tr, p_idx, site, image_size, &tr_sz, &nl, &nfb)) return 1;
+    size_t nroots; uint32_t *roots = module_roots(img, file_end, sz[0], &nroots);
+    if (translate_text(roots, nroots, img + mo[0], sz[0], p_tr, p_idx, site, image_size, &tr_sz, &nl, &nfb)) return 1;
 
     FILE *ff = fopen(p_fix, "w");
     if (!ff) return 1;

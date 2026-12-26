@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build the 32-bit test program as two NSO files (kinds.c is made by kinds.py first): build.py <ld.lld> <clang> <output folder>."""
+"""Build the 32-bit test program as two NSO files (kinds.c is made by kinds.py first): build.py <ld.lld> <clang> <folder of kinds.c> [thumb].
+With thumb its C parts are Thumb code, in <folder>/thumb."""
 import pathlib, struct, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-CFLAGS = ['-target', 'armv8-none-eabihf', '-march=armv8-a', '-mfpu=neon-fp-armv8', '-mfloat-abi=hard', '-marm', '-fPIC', '-fsemantic-interposition', '-O2', '-ffast-math', '-nostdinc', '-ffreestanding', '-fno-builtin', '-Wall', '-Werror']
+CFLAGS = ['-target', 'armv8-none-eabihf', '-march=armv8-a', '-mfpu=neon-fp-armv8', '-mfloat-abi=hard', '-fPIC', '-fsemantic-interposition', '-O2', '-ffast-math', '-nostdinc', '-ffreestanding', '-fno-builtin', '-Wall', '-Werror']
 NVN = HERE.parents[2] / 'gfx/nvn'
 PT_LOAD = 1
 
@@ -25,13 +26,15 @@ def nso(elf):
 
 def main():
     lld, clang, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+    kinds, thumb = out / 'kinds.c', sys.argv[4:] == ['thumb']
+    if thumb: out /= 'thumb'
     out.mkdir(parents=True, exist_ok=True)
     own = subprocess.run([clang, '-print-resource-dir'], check=True, capture_output=True, text=True).stdout.strip()
-    flags = [*CFLAGS, '-isystem', f'{own}/include', '-I', NVN / 'include', '-I', NVN]
+    flags = [*CFLAGS, '-mthumb' if thumb else '-marm', '-isystem', f'{own}/include', '-I', NVN / 'include', '-I', NVN]
     subprocess.run([clang, '-target', 'armv8-none-eabihf', '-c', '-o', out / 'start.o', HERE / 'start.S'], check=True)
     for name, parts in {'main': ('main', 'threads', 'kinds', 'draw'), 'sdk': ('sdk',)}.items():
         objects = [out / 'start.o', *(out / f'{p}.o' for p in parts)]
-        for p in parts: subprocess.run([clang, *flags, '-c', '-o', out / f'{p}.o', out / 'kinds.c' if p == 'kinds' else HERE / f'{p}.c'], check=True)
+        for p in parts: subprocess.run([clang, *flags, '-c', '-o', out / f'{p}.o', kinds if p == 'kinds' else HERE / f'{p}.c'], check=True)
         subprocess.run([lld, '-shared', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', *objects], check=True)
         (out / f'{name}.nso').write_bytes(nso((out / f'{name}.elf').read_bytes()))
 

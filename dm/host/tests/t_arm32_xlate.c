@@ -75,25 +75,9 @@ static void run_arm32_prog(const uint32_t *insns, size_t ninsns, arm32_ctx_t *ct
     fwrite(insns, 4, ninsns, f);
     fclose(f);
 
-    char *argv[] = { (char *)g_xlate_path, "--raw", p_in, p_tr, p_idx, mixed ? "--thumb" : NULL, NULL };
+    char *argv[] = { (char *)g_xlate_path, "--raw", p_in, p_tr, p_idx, NULL };
     pid_t child = 0;
-    // The Thumb front end is tested separately without adding Python packages to host tests.
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    int fd[2];
-    if (mixed) {
-        const uint32_t records[][4] = {
-            {16, 0, 0, 0xe92d4010}, {18, 0, 0, 0xe2900001}, {20, 2, 4, 28},
-            {24, 0, 0, 0xe2900004}, {26, 0, 0, 0xe8bd8010},
-        };
-        assert(pipe(fd) == 0);
-        assert(write(fd[1], records, sizeof records) == sizeof records);
-        close(fd[1]);
-        posix_spawn_file_actions_adddup2(&actions, fd[0], STDIN_FILENO);
-    }
-    int sp_rc = posix_spawn(&child, g_xlate_path, &actions, NULL, argv, environ);
-    posix_spawn_file_actions_destroy(&actions);
-    if (mixed) close(fd[0]);
+    int sp_rc = posix_spawn(&child, g_xlate_path, NULL, NULL, argv, environ);
     assert(sp_rc == 0);
     int status = 0;
     assert(waitpid(child, &status, 0) == child);

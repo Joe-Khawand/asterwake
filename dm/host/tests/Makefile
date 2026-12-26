@@ -994,7 +994,7 @@ $(B)/t_companion: t_companion.c ../companion.c ../companion.h ../companion_servi
 	$(CLANG) -O1 -Wall -Werror -DCOMPANION_UNIT_TEST -I.. $(GINC) -I$(dir $(wildcard ../../third_party/*/aw_companion.h)) -o $@ $<
 # 32-bit games: the ARM to AArch64 translator, run on the CPU. dm/tools/tests/arm32_diff.py compares it with an independent model
 run: $(B)/t_arm32_xlate $(B)/arm32_xlate
-$(B)/arm32_xlate: ../../tools/arm32_xlate.c ../../tools/arm32_dsp.h ../../tools/arm32_neon.h ../arm32.h | $(B)
+$(B)/arm32_xlate: ../../tools/arm32_xlate.c ../../tools/arm32_dsp.h ../../tools/arm32_neon.h ../../tools/arm32_thumb.h ../arm32.h | $(B)
 	$(CLANG) -O2 -Wall -Werror -Wno-unused-function -I.. -o $@ $<
 $(B)/t_arm32_xlate: t_arm32_xlate.c ../arm32_entry.S ../arm32.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. -o $@ t_arm32_xlate.c ../arm32_entry.S
@@ -1002,8 +1002,10 @@ $(B)/t_arm32_xlate: t_arm32_xlate.c ../arm32_entry.S ../arm32.h | $(B)
 .PHONY: arm32-program
 arm32-program: $(B)/t_arm32_load $(B)/arm32_xlate
 	python3 arm32_program/build.py $(ARM32_LLVM)/ld.lld $(ARM32_LLVM)/clang $(B)/arm32_program
-	for m in main sdk; do $(B)/arm32_xlate $(B)/arm32_program/$$m.nso $(B)/arm32_program/$$m || exit 1; done
+	python3 arm32_program/build.py $(ARM32_LLVM)/ld.lld $(ARM32_LLVM)/clang $(B)/arm32_program thumb
+	for m in main sdk thumb/main thumb/sdk; do $(B)/arm32_xlate $(B)/arm32_program/$$m.nso $(B)/arm32_program/$$m || exit 1; done
 	$(B)/t_arm32_load $(B)/arm32_program
+	$(B)/t_arm32_load $(B)/arm32_program/thumb
 $(B)/arm32_program/kinds.c: arm32_program/kinds.py ../../tools/arm32_thunks.py ../../tools/arm32_exceptions.py ../../tools/gen_arm32_bridges.py $(wildcard ../*.c ../../gfx/*.c ../../gfx/nvn/*.c) | $(B)
 	python3 arm32_program/kinds.py $(B)/arm32_program
 ARM32_SRC = ../hle_guestthread.c ../hle_swkbd.c ../arm32_load.c ../arm32_run.c ../arm32_svc.c ../arm32_bridge.c ../arm32_custom.c ../arm32_entry.S
@@ -1011,6 +1013,7 @@ ARM32_SRC = ../hle_guestthread.c ../hle_swkbd.c ../arm32_load.c ../arm32_run.c .
 .PHONY: arm32-draw
 arm32-draw: arm32-program $(B)/t_arm32_draw
 	$(B)/t_arm32_draw $(B)/arm32_program
+	$(B)/t_arm32_draw $(B)/arm32_program/thumb
 ARM32_GFX = $(sort $(wildcard ../../gfx/nvn/*.c ../../gfx/nvn/*.S ../../gfx/tex/*.c)) ../crash.c ../hle_bigstack.c ../../gfx/tests/t_host_stubs.c
 ARM32_GFX_FLAGS = -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -DARM32_DRAW -I.. -I../../gfx/nvn/include -I../../gfx/nvn -I$(B)/arm32_program $(GINC)
 $(B)/t_arm32_draw: t_arm32_load.c arm32_program/draw.c arm32_program/draw.h arm32_program/no_backend.py $(ARM32_GFX) $(wildcard ../../gfx/nvn/*.h ../../gfx/nvn/*.inc) $(B)/t_arm32_load
