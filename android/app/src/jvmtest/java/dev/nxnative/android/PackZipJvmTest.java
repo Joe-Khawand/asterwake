@@ -248,7 +248,7 @@ public final class PackZipJvmTest {
         File idx = new File(src, "main.tr.idx");
         write(idx, "bad");
         check(error(() -> PackZip.stage(src, packs, ID)) != null, "short translation index refused");
-        write(idx, "AR32\1\0\0\0\0\1\0\0\4\0\0\0" + "\0".repeat(0x100));
+        write(idx, "AR32" + (char) PackZip.ARM32_TR_VERSION + "\0\0\0\0\1\0\0\4\0\0\0" + "\0".repeat(0x100));
         check(PackZip.stage(src, packs, ID).dir.isDirectory(), "a complete 32-bit pack stages");
     }
 

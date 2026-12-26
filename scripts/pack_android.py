@@ -535,6 +535,9 @@ def write_key(folder, m, key):
     tmp = folder / f'{m}.android.key.tmp'; write_lf(tmp, key + '\n'); os.replace(tmp, folder / f'{m}.android.key')
 
 
+ARM32_TR_VERSION = 2   # dm/host/arm32.h; test_arm32_module.py compares them
+
+
 def module_problem(folder, m, moved=None):
     """loader.c read_layout, map_image and parse_dynamic, arm32_load.c for ARCH 32. Read only the headers, never a whole image."""
     def file(ext):
@@ -568,7 +571,7 @@ def module_problem(folder, m, moved=None):
             if idx.is_symlink() or not idx.is_file(): return idx.name
             with idx.open('rb') as f: magic, version, length, n = struct.unpack('<4sIII', f.read(16))
             left = idx.stat().st_size - 16 - text
-            if magic != b'AR32' or version != 1 or length != text or n != code or left < 0 or left % 8: return idx.name
+            if magic != b'AR32' or version != ARM32_TR_VERSION or length != text or n != code or left < 0 or left % 8: return idx.name
         else:
             patch, page = fields['PATCH_OFF'], fields['KEY_PAGE_OFF']
             slots = {fields['KEY_' + k + '_IDX'] for k in ('K18', 'KTLS', 'KTLR', 'KGATE')}

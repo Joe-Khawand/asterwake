@@ -45,6 +45,7 @@ import java.util.zip.ZipOutputStream;
  * </ul>
  */
 final class PackZip {
+    static final int ARM32_TR_VERSION = 2;   // dm/host/arm32.h; test_arm32_module.py compares them
     static final String PARTIAL = ".partial", REPLACED = ".replaced";
 
     private PackZip() {}
@@ -273,7 +274,7 @@ final class PackZip {
                     throw new IOException("missing or invalid " + tr);
                 if (!Files.isRegularFile(index.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("missing " + index);
                 try (RandomAccessFile f = new RandomAccessFile(index, "r")) {
-                    if (rest < 0 || rest % 8 != 0 || f.readInt() != 0x41523332 || Integer.reverseBytes(f.readInt()) != 1
+                    if (rest < 0 || rest % 8 != 0 || f.readInt() != 0x41523332 || Integer.reverseBytes(f.readInt()) != ARM32_TR_VERSION
                             || Integer.reverseBytes(f.readInt()) != text || Integer.reverseBytes(f.readInt()) != code)
                         throw new IOException("invalid " + index);
                 }

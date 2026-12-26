@@ -33,7 +33,7 @@
 
 // Header at offset 0 of a .tr.idx file
 #define ARM32_TR_MAGIC         0x32335241u   // "AR32"
-#define ARM32_TR_VERSION       1u
+#define ARM32_TR_VERSION       2u
 
 // Per-module descriptor for fast indirect branch lookup: g_arm32_mod_dir[pc >> 16]
 #ifndef __ASSEMBLER__
