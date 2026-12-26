@@ -561,7 +561,7 @@ int vka_pso_checkpoint(void) {
 void vka_gpl_line(char *out, size_t n);
 void vka_pso_async_line(char *out, size_t n);
 static int parts_line(char *out, size_t n);   // vka_parts.inc
-static int ca_wait(uint64_t key, int ms); static int ca_line(char *out, size_t n);   // vka_csahead.inc
+static int ca_wait(uint64_t key, int ms); static _Atomic int g_ca_busy; static int ca_line(char *out, size_t n);   // vka_csahead.inc
 void mtl_pso_line(char *out, size_t n) {
     if (!n) return;
     int k = snprintf(out, n, "%llu graphics + %llu compute pipelines (%llu failed, %llu compute (program, layout) pairs not made for shared memory, %llu on the frame path), %llu set layouts, %.0f ms creating", (unsigned long long)g_ngfx, (unsigned long long)g_ncs,
@@ -3999,9 +3999,13 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
     ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask;
     uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
     int async = frame && !prewarm && cs_async_on(), wms = async ? VKA_ENV("DM_VK_CS_WAIT_MS", 5000) : 0;
-    int late = !prewarm && !(umask | smask) && !ca_wait(cs->key, async ? wms : -1);   // (only the shader as it is gets fetched ahead)
+    int late = 0; gval *g = NULL;
+    if (!prewarm && !(umask | smask) && atomic_load(&g_ca_busy)) {   // (only the shader as it is gets fetched ahead)
+        pthread_mutex_lock(&g_mu); g = km_get(&g_cs, &k, h); int ready = g && !g->busy; pthread_mutex_unlock(&g_mu);
+        late = !ready && !ca_wait(cs->key, async ? wms : -1);   // (one that is there is used, whatever its fetch still does)
+    }
     pthread_mutex_lock(&g_mu);
-    gval *g = km_get(&g_cs, &k, h);
+    g = km_get(&g_cs, &k, h);
     if (late && (!g || g->busy)) {   // the driver is still at its fetch after the whole wait: skipped, as one that is still being made
         pthread_mutex_unlock(&g_mu);
         atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); vka_pso_wait = 1;

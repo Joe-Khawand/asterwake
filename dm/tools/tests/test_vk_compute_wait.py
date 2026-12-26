@@ -96,7 +96,9 @@ int main(void) {
     t = now_ns(); assert(!dispatch(9) && !dispatch(10) && !dispatch(9) && now_ns() - t < 20000000); ca_now(3, 0);
     ca_now(2, 0); assert(dispatch(9) == 9010 && !vka_pso_wait);
     // made, and its fetch not signed off yet: used, not skipped
-    wait_ms = 0; ca_now(2, 9010); assert(dispatch(9) == 9010 && !vka_pso_wait); ca_now(2, 0);
+    wait_ms = 0; ca_now(2, 9010); assert(dispatch(9) == 9010 && !vka_pso_wait);
+    // and without a wait, with a limit as without one (a caller off the frame path, which waits for as long as it takes)
+    wait_ms = 3000; t = now_ns(); int made; assert(dispatch(9) == 9010 && cs_obtain(&S[9], &L, 0, &made, 0, 0, 0) == 9010 && now_ns() - t < 100000000); ca_now(2, 0);
     return 0;
 }
 '''

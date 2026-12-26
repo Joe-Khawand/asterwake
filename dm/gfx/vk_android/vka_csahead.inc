@@ -25,6 +25,7 @@ static void ca_one(int slot, uint64_t key) {
     vka_shader *sh[VKA_NSTAGE] = {[5] = s}; vka_layout lay; int made;
     if (!vka_layout_of(sh, 1, &lay)) return;
     uint64_t t0 = now_ns(); int have = cs_cached(s, &lay, 0, 0, &made); uint64_t ns = now_ns() - t0;
+    if (have) ca_now(slot, 0);   // there: who waits for it goes on, before the note below is written
     if (made) { atomic_fetch_add(&g_ca_made, 1); atomic_fetch_add(&g_ca_ns, ns); pw_note_cs(s, 0, 0, ns); }   // (recorded as the drawing thread's are, so the next start makes it in its hold)
     else if (!have && ns > CA_SLOW_MISS_NS && !atomic_exchange(&g_ca_off, 1))
         VLOG("compute programs ahead: off for this run, the driver took %.0f ms to say that its cache lacks one", ns / 1e6);
