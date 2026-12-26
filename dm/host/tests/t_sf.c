@@ -10,9 +10,7 @@
 
 // Audio sessions have their own command and lifetime tests.
 __thread dm_guest_local_memory dm_guest_local;
-static uint8_t ring[0x4000];   // the memory a game lends to hid
-int dm_guest_copy_checked(uint64_t a, void *p, size_t n, int w, const dm_guest_local_memory *t) { if (!w || a < (uintptr_t)ring || a + n > (uintptr_t)ring + sizeof ring) abort(); memcpy((void *)(uintptr_t)a, p, n); return 0; }
-int dm_transfer_memory(uint32_t h, uint64_t *a, uint64_t *n) { *a = (uintptr_t)ring; *n = sizeof ring; return h == 0x77; }
+int dm_guest_copy_checked(uint64_t a, void *p, size_t n, int w, const dm_guest_local_memory *t) { abort(); }
 Result aud_service_command(aud_object obj, unsigned cmd, const aud_request *req, aud_reply *reply) { abort(); }
 void aud_service_close(aud_object obj) { abort(); }
 void aud_service_close_event(uint32_t h) { abort(); }
@@ -127,20 +125,6 @@ int main(void) {
     CHECK(request(dup, m, 5) == RES_OK && m[6] == 0x7c4u, "the duplicate answers as the camera");
     CHECK(request(dup, m, 4) == RES_OK && m[6] == RES_OK, "finalizing the camera library: success");
     h_sf_Close(dup); h_sf_Close(cam); h_sf_Close(h);
-
-    // hid, for a game with the Joy-Con 2 mouse client in its own code: an applet resource whose shared page has a handle, as a session and within a domain, and a ring that starts empty
-    uint32_t hid = 0, ar = 0;
-    CHECK(h_sf_Connect(&hid, "hid") == RES_OK && request(hid, m, 0) == RES_OK && m[6] == RES_OK && m[1] >> 31 && m[2] == 1u << 5, "hid CreateAppletResource: one moved handle");
-    ar = m[3]; CHECK(ar && ar != hid && request(ar, m, 0) == RES_OK && m[6] == RES_OK && m[2] == 1u << 1 && m[3], "its shared page: one copied handle");
-    memset(ring, 0xa5, sizeof ring); memset(m, 0xcc, sizeof m);
-    m[0] = 4; m[1] = 12 | 1u << 31; m[2] = 1 | 1u << 1; m[3] = m[4] = 0; m[5] = 0x77; m[8] = 0x49434653; m[9] = 0; m[10] = 0xc26; m[11] = 0;   // process ID, then the copied handle
-    CHECK(h_sf_Send(hid, m, sizeof m) == RES_OK && m[6] == RES_OK && !ring[0] && !ring[sizeof ring - 1], "InitializeJcms empties the lent ring");
-    CHECK(request(hid, m, 0xc26) == RES_OK && m[6] == 0xe401u, "without the memory it fails");
-    CHECK(request(hid, m, 0xc28) == RES_OK && m[6] == RES_OK && !(m[1] >> 31), "StartJcms: success");
-    CHECK(h_sf_ToDomain(&obj, hid) == RES_OK && domain_request(hid, m, 0, 0, NULL, 0) == RES_OK && m[4] == 1 && m[12] == 2, "in a domain: a new object number");
-    memset(m, 0xcc, sizeof m); m[0] = 4; m[1] = 16; m[4] = 1 | 16u << 16; m[5] = 2; m[6] = m[7] = 0; m[8] = 0x49434653; m[9] = m[10] = m[11] = 0;
-    CHECK(h_sf_Send(hid, m, sizeof m) == RES_OK && m[2] == 1u << 1 && m[3], "and that object gives the page");
-    h_sf_Close(ar); h_sf_Close(hid);
     printf("t_sf: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

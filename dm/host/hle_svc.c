@@ -753,7 +753,7 @@ static uint64_t program_id(void) { static uint64_t pid; if (!pid) { const char *
 // The calls a program may make and the host does not answer, by name for the log (switchbrew.org/wiki/SVC)
 static const char *svc_name(int num) {
     static const struct { uint8_t num; const char *name; } k[] = {
-        {0x1F, "ConnectToNamedPort"}, {0x20, "SendSyncRequestLight"}, {0x21, "SendSyncRequest"},
+        {0x13, "MapSharedMemory"}, {0x14, "UnmapSharedMemory"}, {0x15, "CreateTransferMemory"}, {0x1F, "ConnectToNamedPort"}, {0x20, "SendSyncRequestLight"}, {0x21, "SendSyncRequest"},
         {0x22, "SendSyncRequestWithUserBuffer"}, {0x23, "SendAsyncRequestWithUserBuffer"}, {0x24, "GetProcessId"}, {0x28, "ReturnFromException"}, {0x2A, "FlushEntireDataCache"}, {0x2B, "FlushDataCache"},
         {0x2E, "GetDebugFutureThreadInfo"}, {0x2F, "GetLastThreadInfo"}, {0x30, "GetResourceLimitLimitValue"}, {0x31, "GetResourceLimitCurrentValue"}, {0x36, "SynchronizePreemptionState"},
         {0x37, "GetResourceLimitPeakValue"}, {0x40, "CreateSession"}, {0x41, "AcceptSession"}, {0x43, "ReplyAndReceive"}, {0x44, "ReplyAndReceiveWithUserBuffer"},
@@ -763,17 +763,6 @@ static const char *svc_name(int num) {
     return "unnamed";
 }
 int svc_thread(int num, uint64_t *regs);   // hle_thread.c: thread and synchronization kind
-// Memory a game lends to a service it talks to itself (CreateTransferMemory): the service's stand-in finds it by the handle (hle_sf.c)
-// ponytail: the last 32, a stand-in looks right after the call; a list freed by CloseHandle if one ever keeps the handle
-static struct { uint32_t h; uint64_t addr, size; } g_lent[32]; static unsigned g_nlent;   // under g_map_lock
-int dm_transfer_memory(uint32_t h, uint64_t *addr, uint64_t *size) {
-    int found = 0; pthread_mutex_lock(&g_map_lock);
-    for (unsigned k = 0; h && k < 32 && k < g_nlent && !found; k++) {
-        unsigned i = (g_nlent - 1 - k) % 32;
-        if (g_lent[i].h == h) { *addr = g_lent[i].addr; *size = g_lent[i].size; found = 1; }
-    }
-    pthread_mutex_unlock(&g_map_lock); return found;
-}
 
 __attribute__((weak)) void dm_program_ended(void) {}   // hle_oe.c; the weak default is for builds without it (the unit tests that include this file)
 // Freed memory the SDK's allocator keeps mapped, asked back while the device is short of memory. nn::mem's heap marks pages the game freed as "free, still mapped" and gives them back only
@@ -977,39 +966,6 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         pthread_mutex_unlock(&g_map_lock);
         { static _Atomic int nl; if (g_flag.svc || (LOG_ON(mem) && atomic_fetch_add(&nl, 1) < 256)) LOG("UnmapMemory %#llx -> %#llx +%#llx (contents copied back)", dst, src, size); }
         regs[0] = 0; return 0;
-    }
-    // MapSharedMemory / UnmapSharedMemory(handle, address, size): a service's shared page. The host's services are answered at the SDK's functions, so a game that maps one talks to a service itself;
-    // the page reads as zeros (no controller, no sample). Answered with nothing mapped, the game's first read of it was a crash
-    case 0x13: case 0x14: {
-        uint64_t a = regs[1], n = regs[2]; uint32_t r = a & 0xfff ? 0xCC01 : !n || n & 0xfff ? 0xCA01 : 0;
-        uint64_t as = (uint64_t)g_as, st = (uint64_t)g_stack, hp = (uint64_t)g_heap;
-        if (!r && !(a >= as && n <= g_reserve && a - as <= g_reserve - n) && !(a >= st && n <= g_stack_cap && a - st <= g_stack_cap - n)) r = 0xDC01;
-        if (r) { regs[0] = r; return 0; }
-        pthread_mutex_lock(&g_map_lock);
-        int k = map_find(a, n);
-        if (num == 0x14) {
-            if (k && g_map[k - 1].base == a && g_map[k - 1].size == n && g_map[k - 1].state == 6) { map_del(k - 1); guest_drop_pages(a, n); }
-            else r = 0xD401;
-        } else if (k || (a < hp + g_heap_cur && hp < a + n) || map_source_backed(a, n)) r = 0xD401;
-        else if (g_nmap == MAX_MAP) r = 0xCE01;
-        else {
-            uint64_t mask = (size_t)getpagesize() - 1, lo = a & ~mask, hi = (a + n + mask) & ~mask;
-            for (int tries = 0; mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE);) if (!maps_again("MapSharedMemory", lo, hi - lo, &tries)) die("MapSharedMemory mprotect errno=%d", errno);
-            dm_guest_write_prepare((void *)a, n); memset((void *)a, 0, n);
-            map_add(a, n, 0, 6 /*Shared*/);
-        }
-        pthread_mutex_unlock(&g_map_lock);
-        static _Atomic int nl; if (atomic_fetch_add(&nl, 1) < 8) LOG("svc: %sSharedMemory %#llx +%#llx: %#x (reads as zeros)", num == 0x13 ? "Map" : "Unmap", (unsigned long long)a, (unsigned long long)n, r);
-        regs[0] = r; return 0;
-    }
-    case 0x15: {  // CreateTransferMemory(address, size, permission) → x1 = handle
-        uint64_t a = regs[1], n = regs[2]; uint32_t r = a & 0xfff ? 0xCC01 : !n || n & 0xfff ? 0xCA01 : 0;
-        uint32_t hle_try_new_event(uint32_t *write_end);   // any kernel object will do: the game only passes it on and closes it
-        uint32_t h = r ? 0 : hle_try_new_event(NULL);
-        if (!r && !h) r = 0xCE01;
-        if (h) { pthread_mutex_lock(&g_map_lock); unsigned i = g_nlent++ % 32; g_lent[i].h = h; g_lent[i].addr = a; g_lent[i].size = n; pthread_mutex_unlock(&g_map_lock); }
-        regs[0] = r; if (!r) regs[1] = h;
-        return 0;
     }
     case 0x06: {  // QueryMemory(MemoryInfo* out, PageInfo* pout, addr) → x1 = pageinfo
         uint64_t mi = regs[0], addr = regs[2];
