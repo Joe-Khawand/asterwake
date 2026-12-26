@@ -51,6 +51,7 @@ static void device(int turnip, int sparse, int remap, int fd) {
         code += cut(dev, "int vka_geometry_capable(void) {", "int vka_geometry_queue(")
         code += r"""
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER, g_pl = PTHREAD_MUTEX_INITIALIZER, g_pendmu = PTHREAD_MUTEX_INITIALIZER;
+static vkps g_ps = VKPS_INIT; static __thread int t_ps;
 static pthread_cond_t g_lzcv = PTHREAD_COND_INITIALIZER, g_pendcv = PTHREAD_COND_INITIALIZER;
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; int refs, fd_alias; uint32_t head; VkDeviceSize allocation; uint64_t serial; } seg_t;
@@ -131,7 +132,8 @@ static void beside(void) {   // DM_VK_PLACE_SOON=1: the game goes on while its p
     vka_pool_need_soon((void *)(128 * M), 4 * M, "the pool's address"); assert(mtl_addr(128 * M + 64, 64, NULL, NULL) && g_nsg == 2);   // a lookup of the game's own waits for it
     giving = 192 * M + 4096; at = vka_place_seq(); vka_pool_need_soon((void *)(192 * M), 256, "a buffer"); assert(vka_place_seq() == at && g_nsg == 3 && mine());   // (the replay may be what the give-back waits for)
     pools(); giving = 0; g_pool[1].part = 1; at = vka_place_seq(); vka_pool_need_soon((void *)(128 * M), 256, "a buffer"); assert(vka_place_seq() == at && g_nsg == 1 && mine());
-    pools(); soon = 0; vka_pool_need_soon((void *)(64 * M), 256, "a buffer"); assert(vka_place_seq() == at && g_nsg == 1 && mine());
+    pools(); hold = 1; vka_pool_need_soon((void *)(64 * M), 256, "a buffer"); hold = 0; assert(mtl_addr(64 * M + 2 * M, 64, NULL, NULL) && g_nsg == 1);   // also one elsewhere in the pool than the ask
+    pools(); soon = 0; at = vka_place_seq(); vka_pool_need_soon((void *)(64 * M), 256, "a buffer"); assert(vka_place_seq() == at && g_nsg == 1 && mine());
 }
 int main(void) {
     beside();

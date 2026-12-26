@@ -659,7 +659,7 @@ static void mkdir_p(const char *path) {   // the capture's folder
 void nvn_cap_submit(int n, const uint64_t *h) {
     if (!nvn_cap_enabled() || !g_cap_frame || g_cap_presents + 1 != (uint64_t)g_cap_frame) return;
     uint64_t t0 = now_ns();
-    mtl_finish();
+    mtl_finish(); vka_place_wait(vka_place_seq());   // (the pools asked for since belong to this submission)
     g_cap_cur_submit = ++g_cap_submit;
     if (!g_cap_active) {
         mkdir_p(g_cap_path);
