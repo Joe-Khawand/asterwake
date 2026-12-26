@@ -113,16 +113,13 @@ namespace Ryujinx.Graphics.Shader.Instructions
             return _exact.TryGetValue(opcode, out entry) || _alu.TryGetValue(opcode & 0x1ff, out entry);
         }
 
-        // Forms translated since games were prepared without them
-        private static bool AddedLater(int opcode) => (opcode & 0x1ff) is 0x014 or 0x035 || ((opcode & 0x1ff) == 0x038 && opcode != 0x238) || opcode is 0x21f or 0x348 or 0x826 or 0xf97 or 0xf9b;
-
         public static InstOp GetOp(ulong address, ulong lo, ulong hi)
         {
             int opcode = (int)(lo & 0xfff);
 
-            // One that never runs (@!PT) stays the unknown instruction it was: the scans that read every instruction (the constant banks an indexed load can reach, stores) would
-            // otherwise take its operands into account, and a prepared shader would change or fail
-            if ((lo >> 12 & 0xf) == 0xf && AddedLater(opcode))
+            // One that never runs (@!PT) is no instruction at all: the scans that read every instruction (the constant banks an indexed load can reach, stores) would
+            // otherwise take its operands into account
+            if ((lo >> 12 & 0xf) == 0xf)
             {
                 return new InstOp(address, lo & ~0xffful, hi, InstName.Invalid, InstEmit.AUnsupported, InstProps.None);
             }

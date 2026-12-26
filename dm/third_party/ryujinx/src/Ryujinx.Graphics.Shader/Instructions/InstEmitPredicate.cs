@@ -31,7 +31,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = context.BitwiseNot(Register(op.Src1Pred, RegisterType.Predicate), op.Src1PredInv);
 
             Operand p0Res = GetPredLogicalOp(context, op.BoolOpAB, srcA, srcB);
-            Operand p1Res = context.BitwiseNot(p0Res);
+            // nxnative: the second result inverts the first source, not the combination (Mesa NAK OpPSetP, checked on hardware by its test_op_psetp)
+            Operand p1Res = GetPredLogicalOp(context, op.BoolOpAB, context.BitwiseNot(srcA), srcB);
             Operand srcPred = GetPredicate(context, op.SrcPred, op.SrcPredInv);
 
             p0Res = GetPredLogicalOp(context, op.BoolOpC, p0Res, srcPred);

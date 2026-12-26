@@ -1,6 +1,6 @@
 # Translation chain tool fingerprints (written by tool_lock.py --update-lock; regenerate after changing tools and commit it)
-dmsh_xlate.dll	75352653f28a8106
-Ryujinx.Graphics.Shader.dll	b9ae6902346bb8a7
+dmsh_xlate.dll	ddfaeb3d83cba63b
+Ryujinx.Graphics.Shader.dll	b4bb535f2d530ad5
 Ryujinx.Common.dll	c64d66d704d10a9e
 xlate_source	4a95b7744f503506
 spirv-cross	e37945d8e441d34d
