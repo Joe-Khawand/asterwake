@@ -123,7 +123,7 @@ def negative():
     word, *args = encode(4, False, False)
     for bit in (*range(40, 64), 72, 75, *range(77, 105)):
         yield (word | (1 << bit), *args), 'Ampere 226 at 0x60: IDP modifier'
-    for form in (0, 2, 3, 7):
+    for form in (0, 2, 3, 4, 7):
         opcode = form << 9 | 0x26
         yield ((word & ~0xfff) | opcode, *args), f'Ampere instruction {opcode:03x} at '
 
@@ -141,8 +141,8 @@ def invalid_constant():
 
 def invalid_uniform():
     word, *args = encode(4, False, False, b=Uniform(5))
-    for bit in (*range(38, 64), 72, 75, *range(77, 105)):
-        # Bit 91 must be present. Other bits here must be clear.
+    for bit in (*range(38, 64), 72, *range(75, 105)):
+        # Bit 91 must be present. Other bits here must be clear, including 2A.
         yield (word ^ (1 << bit), *args), 'Ampere c26 at 0x50: IDP modifier'
 
 

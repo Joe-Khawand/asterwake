@@ -264,7 +264,7 @@ namespace Ryujinx.Graphics.Shader.Decoders
                         SetUserAttributeUses(definitions, context, a.Bits(40, 50), a.Bits(74, 76) + 1, a.Bit(79), a.Ra != RegisterConsts.RegisterZeroIndex, a.Bit(76));
                         break;
                     case AmpereOpcodes.Ast:
-                        SetUserAttributeUses(definitions, context, a.Bits(40, 50), a.Bits(74, 76) + 1, true, a.Bit(77) && a.Ra != RegisterConsts.RegisterZeroIndex, a.Bit(76));
+                        SetUserAttributeUses(definitions, context, a.Bits(40, 50), a.Bits(74, 76) + 1, true, a.Ra != RegisterConsts.RegisterZeroIndex, a.Bit(76));
                         break;
                     case 0x389:
                     case 0x589:
@@ -294,8 +294,6 @@ namespace Ryujinx.Graphics.Shader.Decoders
                     case 0x3a8:
                     case 0x9a9:
                     case 0xb9b:
-                    case 0xf9b:
-                    case 0xf9d:
                     case 0x99b:
                     case 0x99d:
                     case 0x9a0:

@@ -255,7 +255,7 @@ class BindlessConstants(unittest.TestCase):
                     self.assertEqual(got, want if pred != inv else (0xffffffff, []))
 
     def test_invalid_dot(self):
-        for bit in (38, 39, *range(54, 64), 72, 75, *range(77, 105)):
+        for bit in (38, 39, *range(54, 64), 72, 75, 76, *range(77, 105)):
             with self.subTest(bit=bit):
                 code = dot_pixel(0, False, False, flip=1 << bit)
                 with self.assertRaisesRegex(AssertionError, 'Ampere a26 .*IDP modifier'):

@@ -110,9 +110,10 @@ class SignedBytePack(unittest.TestCase):
 
     def test_controls(self):
         word = encode(7, 64, 7)
-        rejected = [word ^ 1 << bit for bit in (*range(40, 76), 77, *range(80, 105))]
+        rejected = [word ^ 1 << bit for bit in (*range(40, 76), *range(77, 105))]
         rejected.extend([fixture.AMPERE_CTL | 0x0000000000001404000000060f067243,
-                         fixture.AMPERE_CTL | 0x0000000000001cff0000001207077243])
+                         fixture.AMPERE_CTL | 0x0000000000001cff0000001207077243,
+                         word | 3 << 78])
         video.Video.batch(self, [((w,), 'Ampere 243 at 0x20: F2IP') for w in rejected],
                           pixel, arch='sm86', uint_output=True)
 

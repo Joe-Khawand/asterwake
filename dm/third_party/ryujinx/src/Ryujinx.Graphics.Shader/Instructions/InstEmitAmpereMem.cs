@@ -68,10 +68,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             x(0xb99, InstName.Suld, ASurface, N);
             x(0xb9b, InstName.Sust, ASurface, N, writesRd: false);
             x(0xb9d, InstName.Sust, ASurface, N, writesRd: false);
-            x(0xf97, InstName.Suld, ASurface, N);
-            x(0xf99, InstName.Suld, ASurface, N);
-            x(0xf9b, InstName.Sust, ASurface, N, writesRd: false);
-            x(0xf9d, InstName.Sust, ASurface, N, writesRd: false);
             x(0x593, InstName.Suatom, ASuatom, N);
             x(0x595, InstName.Suatom, ASuatomCas, N);
             x(0x59f, InstName.Sured, ASured, N, writesRd: false);
@@ -327,21 +323,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
             EmitAld(context, x.Rd, x.Ra, x.Rb, x.Bits(40, 50), x.Bits(74, 76), x.Bit(76), x.Bit(79), x.Bit(77));
         }
 
-        private static void AStoreTessFactor(EmitterContext context, Operand address, Operand value)
-        {
-            Operand word = context.ShiftRightU32(address, Const(2));
-            Operand inner = Label();
-            Operand end = Label();
-
-            context.BranchIfFalse(inner, context.ICompareLessUnsigned(word, Const(4)));
-            context.Store(StorageKind.OutputPerPatch, IoVariable.TessellationLevelOuter, null, word, value);
-            context.Branch(end);
-            context.MarkLabel(inner);
-            context.BranchIfFalse(end, context.ICompareLessUnsigned(word, Const(6)));
-            context.Store(StorageKind.OutputPerPatch, IoVariable.TessellationLevelInner, null, context.ISubtract(word, Const(4)), value);
-            context.MarkLabel(end);
-        }
-
         // AST a[Ra + addr], data (32..40), vtx (64..72)
         public static void AAst(EmitterContext context)
         {
@@ -349,18 +330,6 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             if (!x.Bit(77) && x.Ra != RegisterConsts.RegisterZeroIndex)
             {
-                // AST.P with an index: Welcome Tour's hull shader writes an outer tessellation factor at InvocationId * 4. Only within the six factors at 0..0x17
-                // (seedds, nxnative, MIT). ponytail: a write past them is dropped; an indexed array of patch outputs needs a branch per location
-                if (x.Bit(76) && x.Bits(40, 50) + x.Bits(74, 76) * 4 < AttributeConsts.UserAttributePerPatchBase)
-                {
-                    for (int i = 0; i <= x.Bits(74, 76); i++)
-                    {
-                        AStoreTessFactor(context, context.IAdd(AGpr(x.Ra), Const(x.Bits(40, 50) + i * 4)), AGpr(x.Rb == RegisterConsts.RegisterZeroIndex ? x.Rb : x.Rb + i));
-                    }
-
-                    return;
-                }
-
                 throw AFail(context, "AST with an offset register and an address");
             }
 
@@ -951,34 +920,23 @@ namespace Ryujinx.Graphics.Shader.Instructions
         }
 
         // SULD Rd, [Ra] (0xb97 formatted with a channel mask at 72..76, 0xb99 binary with a size at 73..76) and SUST [Ra], Rb (0xb9b, 0xb9d): the handle as
-        // a texture's (40..59), the dimension at 61..64 (1D, 1D buffer, 1D array, 2D, 2D array, 3D: Maxwell's SuDim). 0x998..0x99e: the same with the handle in Rc.
-        // 0xf97..0xf9d: with the handle in the uniform register at 40..46 (The Witcher 3's SULD.P.2D.IGN R4, [R2], UR4 and SUST.P.2D.IGN [R2], R4, UR4, after seedds'
-        // nxnative; the two binary forms by the same step from the bound ones)
+        // a texture's (40..59), the dimension at 61..64 (1D, 1D buffer, 1D array, 2D, 2D array, 3D: Maxwell's SuDim). 0x998..0x99e: the same with the handle in Rc
         public static void ASurface(EmitterContext context)
         {
             AmpereOp x = new(context.CurrOp);
-            bool uniformHandle = x.Opcode is 0xf97 or 0xf99 or 0xf9b or 0xf9d;
-
-            if (uniformHandle && (x.Bits(46, 61) != 0 || x.Bits(64, 72) != 0))
-            {
-                throw AFail(context, "image access through a uniform register with other fields");
-            }
-
-            (int handle, int cbufSlot, bool bindless) = uniformHandle ? (0, TextureOperation.DefaultCbufSlot, true) : ASurfaceHandle(context, x);
-            int handleReg = uniformHandle ? x.Bits(40, 46) : x.Rc;
-            RegisterType handleType = uniformHandle ? RegisterType.Uniform : RegisterType.Gpr;
-            bool formatted = x.Opcode is 0xb97 or 0xb9b or 0x998 or 0x99c or 0xf97 or 0xf9b;
+            (int handle, int cbufSlot, bool bindless) = ASurfaceHandle(context, x);
+            bool formatted = x.Opcode is 0xb97 or 0xb9b or 0x998 or 0x99c;
             SuDim dim = (SuDim)x.Bits(61, 64);
             SuSize size = formatted ? 0 : (SuSize)x.Bits(73, 76);
             SuRgba mask = formatted ? (SuRgba)x.Bits(72, 76) : 0;
 
-            if (x.Opcode is 0xb97 or 0xb99 or 0x998 or 0x99a or 0xf97 or 0xf99)
+            if (x.Opcode is 0xb97 or 0xb99 or 0x998 or 0x99a)
             {
-                EmitSuld(context, CacheOpLd.Ca, dim, size, handle, mask, x.Ra, x.Rd, handleReg, formatted, false, bindless, cbufSlot, handleType);
+                EmitSuld(context, CacheOpLd.Ca, dim, size, handle, mask, x.Ra, x.Rd, x.Rc, formatted, false, bindless, cbufSlot);
             }
             else
             {
-                EmitSust(context, CacheOpSt.Wb, dim, size, handle, mask, x.Ra, x.Rb, handleReg, formatted, false, bindless, cbufSlot, handleType);
+                EmitSust(context, CacheOpSt.Wb, dim, size, handle, mask, x.Ra, x.Rb, x.Rc, formatted, false, bindless, cbufSlot);
             }
         }
 
@@ -993,10 +951,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             int handleReg = x.Opcode == 0x3a0 ? 0xff : 0;   // 64..72: the register form's handle
 
-            // 77..80 the memory scope and order and 84..86 the eviction priority may be anything (Pokemon Scarlet's Switch 2 shaders order theirs as .STRONG.SYS):
-            // every image atomic of the host is as strong
-            if ((x.Bits(64, 96) & ~(0xf << 23) & ~(0x7 << 9) & ~(0xf << 13) & ~(0x7 << 20) & ~handleReg) != 0 || x.Bits(59, 61) != 0 ||
-                size is not ((int)SuatomSize.U32 or (int)SuatomSize.S32 or (int)SuatomSize.U64))
+            if ((x.Bits(64, 96) & ~(0xf << 23) & ~(0x7 << 9) & ~handleReg) != 0x0010e000 || x.Bits(59, 61) != 0 || (size != 0 && size != (int)SuatomSize.U64))
             {
                 throw AFail(context, $"SURED form {x.Bits(64, 96):x8}");
             }
@@ -1011,7 +966,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 return;
             }
 
-            EmitSured(context, (SuDim)x.Bits(61, 64), 0, (RedOp)x.Bits(87, 91), (SuatomSize)size, handle, x.Ra, x.Rb, x.Rc, false, isBindless: bindless, cbufSlot: cbufSlot);
+            EmitSured(context, (SuDim)x.Bits(61, 64), 0, (RedOp)x.Bits(87, 91), SuatomSize.U32, handle, x.Ra, x.Rb, x.Rc, false, isBindless: bindless, cbufSlot: cbufSlot);
         }
 
         // SUATOM Rd, [Ra], Rb (0x593): an atomic on an image through a handle, laid out as SUST's (handle 40..59, dimension 61..64) and as ATOMG's (operation
