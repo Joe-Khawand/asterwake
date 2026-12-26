@@ -1,6 +1,7 @@
 """The on-device job's automatic pause (android/app/src/ondevice PackPolicy.java, used by PackService) on the JVM: battery below 20 % and not charging; thermal
 status SEVERE or worse, held until MODERATE or better; Go on anyway lifts the heat pause below CRITICAL (GitHub #38: a handheld that reports SEVERE while cool).
 Also the readings each pause writes to the step's log. Skipped without a JDK."""
+import re
 import shutil
 import subprocess
 import tempfile
@@ -29,6 +30,79 @@ class Policy(unittest.TestCase):
         r = subprocess.run(['java', '-cp', str(self.tmp), 'dev.nxnative.android.PackPolicyJvmTest', *lines], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.splitlines()
+
+    def test_reopening_home_keeps_interrupted_attempts(self):
+        """Exercise the service's actual restart choices against the Job counter: Home's own recovery keeps it, the player's start and an app update do not."""
+        service = SERVICE.read_text()
+        job = SERVICE.with_name('Job.java').read_text()
+        home = SERVICE.with_name('Ondevice.java').read_text()
+        self.assertIn('setAction(PackService.ACTION_RESUME_QUEUE)', home.split('void resumeCutOff(int left)', 1)[1].split('void pause()', 1)[0])
+
+        def statement(start):
+            pos = service.index(start)
+            return service[pos:service.index(';', pos) + 1]
+
+        counters = job[job.index('synchronized int start(String s)'):job.index('/** A step\'s count')]
+        prepare = service[service.index('if (userStart)'):service.index('if (!receiptOnly || otherDone(j))')]
+        source = '''import java.util.*;
+class Attempts {
+    static final String ACTION_START = "start", ACTION_RESUME_QUEUE = "home", ACTION_GPU_RECHECK = "gpu", EXTRA_AUTOMATIC = "auto", EXTRA_RESUME_REPLY = "reply";
+    static final String[] STEPS = {"split"};
+    static class JSONException extends RuntimeException {}
+    static class JSONObject {
+        Map<String,Object> values = new HashMap<>();
+        int optInt(String k, int d) { return (int)values.getOrDefault(k,d); }
+        String optString(String k, String d) { return (String)values.getOrDefault(k,d); }
+        JSONObject put(String k, Object v) { values.put(k,v); return this; } void remove(String k) { values.remove(k); }
+    }
+    JSONObject step = new JSONObject();
+    JSONObject step0(String s) { return step; } JSONObject step(String s) { return step; }
+    ''' + counters + statement('private static final int MAX_STARTS') + '''
+    boolean automatic, died = true, reply;
+    boolean hasExtra(String name) { return reply; }
+    String state() { return "running"; }
+    boolean getBooleanExtra(String name, boolean fallback) { return automatic; }
+    void resumeGpuByUser() {}
+    void prepareWorker(Attempts j, boolean userStart, boolean receiptOnly, Object reply) {
+        ''' + prepare + '''
+    }
+    void recover(String action) {
+        Attempts j = this, intent = action == null ? null : this;
+        Object reply = null;
+        ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('prepareWorker(j,') + '''
+    }
+    int workers(String s) {
+        Attempts j = this; int requestedSplitWorkers = 4;
+        ''' + statement('if (j.starts(s) > 1)') + '''
+        return requestedSplitWorkers;
+    }
+    public static void main(String[] args) {
+        List<String> failures = new ArrayList<>();
+        for (String a : new String[]{null, "home", "auto", "retry", "updated", "resume"}) {
+            Attempts j = new Attempts();
+            j.automatic = "auto".equals(a); j.died = !"updated".equals(a); j.reply = "resume".equals(a);
+            String s = "split";
+            j.start(s); j.crash(s, "native crash");
+            for (int i = 2; i <= MAX_STARTS + 1; i++) {
+                j.recover(j.automatic || "retry".equals(a) ? ACTION_START : a == null ? null : ACTION_RESUME_QUEUE);
+                int n = j.start(s);
+                boolean retry = a != null && List.of("retry", "updated", "resume").contains(a);   // asked for, or not ended by the step itself
+                if (n != (retry ? 1 : i) || j.crash(s).isEmpty() != retry || j.workers(s) != (retry ? 4 : 1))
+                    failures.add(a + " attempt " + i + " saw " + n + ", crash=" + j.crash(s) + ", workers=" + j.workers(s));
+            }
+        }
+        if (!failures.isEmpty()) throw new AssertionError(failures);
+    }
+}'''
+        p = self.tmp / 'Attempts.java'
+        p.write_text(source)
+        subprocess.run(['javac', '-d', self.tmp, p], check=True)
+        subprocess.run(['java', '-cp', self.tmp, 'Attempts'], check=True)
+
+    def test_which_ends_count(self):
+        src = SRC.read_text()
+        body = src.split('static boolean exitCounts(int reason) {')[1].split('return false;')[0]
+        self.assertEqual(re.findall(r'case (\d+):', body), ['8', '10', '11', '15', '16'])   # low memory (3), crashes (4, 5) and signals (2) count
 
     def test_the_line_of_games_is_whole_for_a_reader_in_another_process(self):
         with tempfile.TemporaryDirectory() as d:

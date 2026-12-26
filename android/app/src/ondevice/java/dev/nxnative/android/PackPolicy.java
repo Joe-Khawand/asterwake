@@ -74,6 +74,13 @@ final class PackPolicy {
 
     /** Whether Android ending the job's process counts toward the step's failure (PackService.MAX_STARTS): not while a game of this app runs, which is what needs the memory */
     static boolean killCounts(boolean gameRunning) { return !gameRunning; }
+    /** Whether an end of the process (ApplicationExitInfo's reason) speaks against the step when Home goes on with it: not one the player or an app update caused */
+    static boolean exitCounts(int reason) {
+        switch (reason) {
+            case 8: case 10: case 11: case 15: case 16: return false;   // PERMISSION_CHANGE, USER_REQUESTED, USER_STOPPED, PACKAGE_STATE_CHANGE, PACKAGE_UPDATED
+            default: return true;
+        }
+    }
 
     /**
      * Whether a step whose results are kept got further than any run of it before, so that the ends of the process until then no longer count toward its failure: a search

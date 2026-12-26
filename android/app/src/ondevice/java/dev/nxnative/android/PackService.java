@@ -295,7 +295,7 @@ public final class PackService extends Service {
                 : !"done".equals(j.state()) || j.apkChanged() || j.needsPublishedGpuPass(this));
         if (ACTION_START.equals(action) && !manual && !waiting.isEmpty()) go = false;
         if (reply != null && !go) reply.send(0, null);
-        if (go && "running".equals(j.state())) reportPackExit(j, previousSave);
+        boolean died = go && "running".equals(j.state()) && reportPackExit(j, previousSave);
         // A full import originally started sticky can be killed just after publishing its pack.
         // Keep its GPU checkpoint for Home even if Android already scheduled that first restart.
         if (go && intent == null && j.gpuPhase() && !j.apkChanged() && Ondevice.gameRunning(this)) {
@@ -330,7 +330,8 @@ public final class PackService extends Service {
             return START_NOT_STICKY;
         }
         if (!receiptOnly) storeQueue(waiting, j.file.getPath());
-        prepareWorker(j, intent != null && !receiptOnly, receiptOnly, reply);
+        // Home recovers a cut-off job with an intent too: only the player's own start forgets how often the step was ended
+        prepareWorker(j, intent != null && !receiptOnly && (manual || !died || intent.hasExtra(EXTRA_RESUME_REPLY)), receiptOnly, reply);
         worker.start();
         return restartWithQueue();
     }
@@ -529,18 +530,18 @@ public final class PackService extends Service {
         }
     }
 
-    private void reportPackExit(Job j, long previousSave) {
+    private boolean reportPackExit(Job j, long previousSave) {
         AtomicFile file = packProcessFile(j);
-        if (!file.getBaseFile().isFile()) return;
+        if (!file.getBaseFile().isFile()) return false;
         try {
             String[] record = new String(file.readFully(), StandardCharsets.US_ASCII).split(" ", 2);
-            if (record.length != 2) return;
+            if (record.length != 2) return false;
             long started = Long.parseLong(record[0]);
             int pid = Integer.parseInt(record[1]);
             // The saved job must belong to the run that wrote this record.
-            if (started <= 0 || started < j.created() || started > previousSave || pid <= 0) return;
+            if (started <= 0 || started < j.created() || started > previousSave || pid <= 0) return false;
             ActivityManager am = getSystemService(ActivityManager.class);
-            if (am == null) return;
+            if (am == null) return false;
             String process = Application.getProcessName();
             ApplicationExitInfo exit = null;
             // A PID can be reused. Take its first matching exit after the job's last save.
@@ -550,7 +551,7 @@ public final class PackService extends Service {
             }
             if (exit == null) {
                 stepLog(j, "the build was interrupted; Android has no matching exit record for pack process " + pid);
-                return;
+                return false;
             }
             String reason;
             switch (exit.getReason()) {
@@ -565,8 +566,10 @@ public final class PackService extends Service {
             stepLog(j, ended);
             boolean own = exit.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.getReason() == ApplicationExitInfo.REASON_CRASH;
             if (j.next() >= 0) j.crash(Job.STEPS[j.next()], own ? ended : "");
+            return PackPolicy.exitCounts(exit.getReason());
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "read pack process exit", e);
+            return false;
         }
     }
 
