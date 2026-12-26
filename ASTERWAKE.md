@@ -14,7 +14,7 @@ receive major releases. The [optional NPU 3 package](https://github.com/Link-248
 
 Tap **+** on Home and pick a supported game file or a file inside a dump folder. Android can grant access to a
 single NUP in place. For a folder, allow All files access or copy the folder into app storage.
-A game needs no profile of its own. Preparation starts by itself or asks you to tap **Prepare**. Tap **Play** when ready.
+You never need to add a game profile. Preparation starts by itself or asks you to tap **Prepare**. Tap **Play** when ready.
 See [Getting started](docs/guides/getting-started.md) and [Storage access](docs/guides/storage-access.md).
 
 A game without an icon of its own gets one from the internet: Asterwake asks tinfoil.media for the title ID’s icon (Ocarina of Time uses a fixed IGDB cover), with a fixed User-Agent and no cookies, and keeps it in app storage. Offline, no icon is shown.
