@@ -694,6 +694,7 @@ public final class GameListJvmTest {
         // An update beside or in the game's file: the version the pack was made from plays on, and the update is offered until its own pack is the one played
         check(BuildCheck.build(pack, dump).ok() && BuildCheck.build(pack, nup).ok(), "an added update does not stop the prepared version: " + BuildCheck.build(pack, dump).message);
         check(BuildCheck.update(pack, dump) == 65536 && BuildCheck.update(pack, nup) == -1 && BuildCheck.played(pack, dump) == 0, "the update waits: " + BuildCheck.update(pack, dump));
+        check(BuildCheck.target(pack, dump, tid, 0) == null && BuildCheck.target(pack, dump, tid, 65536) != null, "it still plays its own version, and is not taken for the update");
         check(BuildCheck.versionText(dump, Profile.of(tid), 0).equals("the base game"), "the base game in words");
         write(new File(base, "exefs/main"), nso(77, 512));
         check(BuildCheck.build(pack, dump).kind == BuildCheck.Kind.OTHER_BUILD, "other code in the version it plays is refused");
