@@ -32,8 +32,10 @@ final class Rumble {
     private static final int TICK_MS = 40, STEP = 6;   // the envelope's rate, and the least amplitude change (of 255) worth a new vibration
     private static final float DECAY = 0.6f;            // a tick's fall once the game goes quiet: about 0.2 s from full to off
     /** Per vibrator (players can share the phone's): the value now, the peak since the last tick, the level sent (0..1, under this) */
-    private static final class Env { float now, peak, out; int amp; }
+    private static final class Env { float now, peak, out; int amp, player; }
     private final Map<Vibrator, Env> env = new IdentityHashMap<>();
+    private final Object output = new Object();   // serialize vibrate and cancel without holding the host callback's lock across device calls
+    private volatile int generation;   // stopAll also discards input already waiting for the lock
     private ScheduledExecutorService ticker;
     private volatile boolean muted;   // the in-game panel's Rumble off (mute): the game's changes are dropped until it is on again
 
@@ -80,9 +82,17 @@ final class Rumble {
 
     /** A player's vibrator; true when it changed */
     private boolean set(int player, Vibrator v) {
-        Vibrator was;
-        synchronized (this) { was = byPlayer.get(player); if (was == v && byPlayer.containsKey(player)) return false; byPlayer.put(player, v); }
-        if (was != null) was.cancel();
+        synchronized (output) {
+            Vibrator was;
+            synchronized (this) {
+                was = byPlayer.get(player);
+                if (was == v && byPlayer.containsKey(player)) return false;
+                byPlayer.put(player, v);
+                Env e = env.get(was);
+                if (e != null && e.player == player) env.remove(was);   // the phone can still have another player's input
+            }
+            if (was != null) was.cancel();
+        }
         Native.rumbleRoute(player, v != null);
         return true;
     }
@@ -90,13 +100,15 @@ final class Rumble {
     /** From the host's rumble thread (nxlaunch.c rumble): intensity 0..1, 0 = quiet. Only noted here: tick() drives the vibrator */
     @SuppressWarnings("unused")
     void onRumble(int player, float intensity, float sharpness) {
+        int before = generation;
         if (muted) return;
         Vibrator v;
         synchronized (this) {
+            if (before != generation) return;
             v = byPlayer.get(player);
             if (v == null) return;
             Env e = env.get(v); if (e == null) env.put(v, e = new Env());
-            e.now = Math.max(0, Math.min(1, intensity)); e.peak = Math.max(e.peak, e.now);
+            e.player = player; e.now = Math.max(0, Math.min(1, intensity)); e.peak = Math.max(e.peak, e.now);
             if (ticker == null && e.now > 0) {
                 ticker = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "rumble"); t.setDaemon(true); return t; });
                 ticker.scheduleAtFixedRate(this::tick, 0, TICK_MS, TimeUnit.MILLISECONDS);
@@ -106,7 +118,7 @@ final class Rumble {
 
     /** Every TICK_MS: each vibrator to its envelope (the peak since the last tick, else the level easing off) */
     private void tick() {
-        Map<Vibrator, Integer> send = new IdentityHashMap<>();
+        Map<Vibrator, Env> send = new IdentityHashMap<>();
         synchronized (this) {
             for (Map.Entry<Vibrator, Env> m : env.entrySet()) {
                 Env e = m.getValue();
@@ -115,15 +127,18 @@ final class Rumble {
                 if (e.out < 0.02f) e.out = 0;
                 int amp = e.out <= 0 ? 0 : Math.max(1, Math.min(255, Math.round(255 * (float)Math.sqrt(e.out))));
                 if (amp == e.amp || (amp != 0 && e.amp != 0 && Math.abs(amp - e.amp) < STEP)) continue;
-                e.amp = amp; send.put(m.getKey(), amp);
+                e.amp = amp; send.put(m.getKey(), e);
             }
         }
-        for (Map.Entry<Vibrator, Integer> m : send.entrySet()) {
-            if (m.getValue() == 0) m.getKey().cancel();
+        for (Map.Entry<Vibrator, Env> m : send.entrySet()) {
+            Vibrator v = m.getKey();
+            int amp = m.getValue().amp;
             // One long step that repeats: held until the next change replaces it or cancel() stops it
-            else {
-                VibrationEffect fx = VibrationEffect.createWaveform(new long[] {10_000}, new int[] {m.getValue()}, 0);
-                if (android.os.Build.VERSION.SDK_INT >= 33 && attrs != null) m.getKey().vibrate(fx, attrs); else m.getKey().vibrate(fx);   // Android 12: the vibrator's default usage
+            VibrationEffect fx = amp == 0 ? null : VibrationEffect.createWaveform(new long[] {10_000}, new int[] {amp}, 0);
+            synchronized (output) {
+                synchronized (this) { if (env.get(v) != m.getValue()) continue; }   // stopped or rerouted since this tick began
+                if (fx == null) v.cancel();
+                else if (android.os.Build.VERSION.SDK_INT >= 33 && attrs != null) v.vibrate(fx, attrs); else v.vibrate(fx);   // Android 12: the vibrator's default usage
             }
         }
     }
@@ -133,8 +148,10 @@ final class Rumble {
 
     /** The screen goes away or the game is suspended: every vibrator stops (the host sends the next change when the game rumbles again) */
     void stopAll() {
-        Vibrator[] all;
-        synchronized (this) { all = byPlayer.values().toArray(new Vibrator[0]); for (Env e : env.values()) { e.now = e.peak = e.out = 0; e.amp = 0; } }
-        for (Vibrator v : all) if (v != null) v.cancel();
+        synchronized (output) {
+            Vibrator[] all;
+            synchronized (this) { generation++; env.clear(); all = byPlayer.values().toArray(new Vibrator[0]); }
+            for (Vibrator v : all) if (v != null) v.cancel();
+        }
     }
 }
