@@ -404,6 +404,11 @@ class Host(Base):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{d}:aoc/{DLC & 0xFFF}', str(out / f'dlc/{DLC:016X}/0/romfs')], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        many = self.write('many.nsp', build('game', TID, 0, GAME0, programs={i: {'x': bytes([i])} for i in range(1, 65)}))
+        nsp_extract.extract(many, out, say=lambda *a: None)
+        r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{many}:program/64', str(out / 'base/program64/romfs')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('every file matches', r.stdout)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

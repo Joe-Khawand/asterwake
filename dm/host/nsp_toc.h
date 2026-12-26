@@ -149,7 +149,7 @@ static int nsp_program_of(uint64_t id, uint64_t app) {
 // Builds the TOC (malloc'd, *toc_size bytes) and the package count. 0 with why on a failure
 static int nsp_toc_build(int fd, uint64_t fsize, uint8_t **toc, uint64_t *toc_size, uint32_t *npk, char *why, size_t wn) {
     nsp_ent *ents = NULL; uint32_t ne = 0; nsp_b b; memset(&b, 0, sizeof b);
-    struct { uint64_t tid; uint32_t ver, root, romfs; uint8_t kind, flags; } pk[64]; uint32_t np = 0;
+    struct { uint64_t tid; uint32_t ver, root, romfs; uint8_t kind, flags; } *pk = NULL; uint32_t np = 0; uint64_t cap = 0;
     int ok = 0;
     if (!nsp_pfs(fd, fsize, 0, fsize, &ents, &ne, why, wn)) goto done;
     for (uint32_t i = 0; i < ne; i++) {
@@ -185,7 +185,7 @@ static int nsp_toc_build(int fd, uint64_t fsize, uint8_t **toc, uint64_t *toc_si
                 }
             }
             if (!found) continue;
-            if (np >= 64) { free(c); snprintf(why, wn, "too many content metas"); goto done; }
+            if (!nsp_grow((void **)&pk, &cap, (uint64_t)np + 1, sizeof *pk)) { free(c); snprintf(why, wn, "out of memory"); goto done; }
             // the package's root directory: its only child is the RomFS folder, named "romfs"
             if (!nsp_grow((void **)&b.d, &b.cd, b.nd + 1, sizeof *b.d) || !nsp_name(&b, (const uint8_t *)"", 0, &rno)) { free(c); snprintf(why, wn, "out of memory"); goto done; }
             uint32_t me = (uint32_t)b.nd; b.d[b.nd++] = (nsp_bdir){rno, 0, 0, 0};
@@ -219,6 +219,6 @@ static int nsp_toc_build(int fd, uint64_t fsize, uint8_t **toc, uint64_t *toc_si
         *toc = t; *toc_size = total; *npk = np; ok = 1;
     }
 done:
-    free(ents); free(b.d); free(b.f); free(b.k); free(b.pool);
+    free(ents); free(pk); free(b.d); free(b.f); free(b.k); free(b.pool);
     return ok;
 }
