@@ -694,8 +694,9 @@ static int translate_vfp(emit_t *e, uint32_t w) {
             if (opc2 == 12 || opc2 == 13) { // VCVT float -> int (opc2=12 u32, opc2=13 s32), dst is ALWAYS Sd!
                 int sd = (vd4 << 1) | D;
                 int is_signed = (opc2 == 13);
-                int to_zero = (opc3 >> 1) & 1; // 1 = RZ (CVTZ), 0 = FPSCR rounding (use nearest RN)
+                int to_zero = (opc3 >> 1) & 1; // 1 = RZ (CVTZ), 0 = FPSCR's rounding mode, which FPCR holds
                 if (dp) emit_load_d(e, 16, vm); else emit_load_s(e, 16, vm);
+                if (!to_zero) emit(e, 0x1E27C000u | ftype | (16u << 5) | 16u);   // frinti
                 uint32_t op = to_zero ? (is_signed ? 0x1E380000u : 0x1E390000u) : (is_signed ? 0x1E200000u : 0x1E210000u);
                 emit(e, op | ftype | (16u << 5) | (uint32_t)REG_X15);
                 emit(e, a64_ins_w(sd >> 2, sd & 3, REG_X15));
@@ -703,7 +704,7 @@ static int translate_vfp(emit_t *e, uint32_t w) {
             }
             if (opc2 == 6 && (opc3 == 1 || opc3 == 3)) { // VRINTZ (opc3=3) / VRINTR (opc3=1)
                 if (dp) emit_load_d(e, 16, vm); else emit_load_s(e, 16, vm);
-                uint32_t rop = (opc3 == 3) ? 0x1E25C000u : 0x1E274000u; // FRINTZ / FRINTI
+                uint32_t rop = (opc3 == 3) ? 0x1E25C000u : 0x1E27C000u; // FRINTZ / FRINTI
                 emit(e, rop | ftype | (16u << 5) | 16u);
                 if (dp) emit_store_d(e, vd, 16); else emit_store_s(e, vd, 16);
                 return 1;
@@ -734,13 +735,20 @@ static int translate_vfp(emit_t *e, uint32_t w) {
                     emit(e, a64_ldr_uimm(2, REG_X15, REG_CTX, ARM32_CTX_FPSCR_NZCV_OFF));
                     emit(e, a64_msr_nzcv(REG_X15));
                 } else {
-                    emit(e, a64_ldr_uimm(2, rt, REG_CTX, ARM32_CTX_FPSCR_OFF));
+                    emit(e, 0xD53B4400u | (uint32_t)rt);              // mrs rt, fpcr: modes, bits 26:22, at the same places as in FPSCR
+                    emit(e, 0xD53B4420u | REG_X15);                   // mrs x15, fpsr: exception bits
+                    emit(e, 0x528013F0u); emit(e, 0x72A10010u);       // w16 = 0x0800009f, the bits FPSR shares with FPSCR
+                    emit(e, 0x120A1000u | (uint32_t)(rt << 5 | rt));  // and rt, rt, #0x7c00000
+                    emit(e, 0x0A1001EFu);                             // and w15, w15, w16
+                    emit(e, 0x2A0F0000u | (uint32_t)(rt << 5 | rt));  // orr rt, rt, w15
                     emit(e, a64_ldr_uimm(2, REG_X15, REG_CTX, ARM32_CTX_FPSCR_NZCV_OFF));
                     emit(e, a64_ubfm(0, REG_X15, REG_X15, 28, 31));
                     emit(e, a64_bfm(0, rt, REG_X15, 4, 3)); // insert bits 3:0 into rt[31:28]
                 }
             } else { // VMSR FPSCR, Rt
-                emit(e, a64_str_uimm(2, rt, REG_CTX, ARM32_CTX_FPSCR_OFF));
+                emit(e, 0x120A100Fu | (uint32_t)(rt << 5)); emit(e, 0xD51B440Fu);   // and w15, rt, #0x7c00000; msr fpcr, x15
+                emit(e, 0x528013F0u); emit(e, 0x72A10010u);
+                emit(e, 0x0A10000Fu | (uint32_t)(rt << 5)); emit(e, 0xD51B442Fu);   // and w15, rt, w16; msr fpsr, x15
                 emit(e, a64_ubfm(0, REG_X15, rt, 28, 31));
                 emit(e, a64_ubfm(0, REG_X15, REG_X15, 4, 3)); // shift left 28
                 emit(e, a64_str_uimm(2, REG_X15, REG_CTX, ARM32_CTX_FPSCR_NZCV_OFF));

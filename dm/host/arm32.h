@@ -24,6 +24,7 @@
 #define ARM32_AUX_SIZE         0x05000000u
 #define ARM32_STACK_START      0x10000000u   // Horizon stack region (256 MiB)
 #define ARM32_STACK_SIZE       0x10000000u
+#define ARM32_MAIN_STACK       0x00400000u   // the main thread's, at the region's start
 #define ARM32_ALIAS_START      0x20000000u   // Horizon alias region (256 MiB)
 #define ARM32_ALIAS_SIZE       0x10000000u
 #define ARM32_HEAP_START       0x30000000u   // Horizon heap region (3.218 GiB: 0x30000000..0xFE000000, fits Switch app_pool 0xCD500000)
@@ -85,7 +86,7 @@ typedef struct arm32_ctx {
     uint32_t nzcv;             // +0x40: AArch64 NZCV bits [31:28]
     uint32_t q_ge;             // +0x44: CPSR Q (bit 27) and GE[3:0] (bits 19:16)
     uint32_t fpscr_nzcv;       // +0x48: VFP FPSCR NZCV bits [31:28]
-    uint32_t fpscr;            // +0x4C: full FPSCR
+    uint32_t fpscr;            // +0x4C: unused: the thread's FPCR and FPSR hold the modes and the exception bits
     uint32_t tls32;            // +0x50: guest 32-bit TPIDRURO (Horizon TLR)
     uint32_t tpidrurw;         // +0x54: guest 32-bit TPIDRURW
     uint32_t pad0[2];          // +0x58
@@ -120,6 +121,8 @@ _Static_assert(offsetof(arm32_ctx_t, host_sp_save) == ARM32_CTX_HOST_SP_OFF, "ho
 extern int g_is_arm32;
 extern uint8_t *g_guest32_base;
 extern arm32_mod_desc_t *g_arm32_mod_dir[65536];
+void arm32_thread_run(uint64_t entry, uint64_t arg, uint64_t stack_top);
+int arm32_in_code(uint64_t pc);
 void arm32_runtime_init(void);
 void arm32_register_module(arm32_mod_desc_t *desc);
 arm32_ctx_t *arm32_thread_ctx(void);

@@ -26,9 +26,10 @@ def main():
     lld, clang, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run([clang, '-target', 'armv8-none-eabihf', '-c', '-o', out / 'start.o', HERE / 'start.S'], check=True)
-    for name in ('main', 'sdk'):
-        subprocess.run([clang, *CFLAGS, '-c', '-o', out / f'{name}.o', HERE / f'{name}.c'], check=True)
-        subprocess.run([lld, '-shared', '--no-gnu-unique', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', out / 'start.o', out / f'{name}.o'], check=True)
+    for name, parts in {'main': ('main', 'threads'), 'sdk': ('sdk',)}.items():
+        objects = [out / 'start.o', *(out / f'{p}.o' for p in parts)]
+        for p in parts: subprocess.run([clang, *CFLAGS, '-c', '-o', out / f'{p}.o', HERE / f'{p}.c'], check=True)
+        subprocess.run([lld, '-shared', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', *objects], check=True)
         (out / f'{name}.nso').write_bytes(nso((out / f'{name}.elf').read_bytes()))
 
 

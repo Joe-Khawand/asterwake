@@ -1004,5 +1004,5 @@ arm32-program: $(B)/t_arm32_load $(B)/arm32_xlate
 	python3 arm32_program/build.py $(ARM32_LLVM)/ld.lld $(ARM32_LLVM)/clang $(B)/arm32_program
 	for m in main sdk; do $(B)/arm32_xlate $(B)/arm32_program/$$m.nso $(B)/arm32_program/$$m || exit 1; done
 	$(B)/t_arm32_load $(B)/arm32_program
-$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../arm32_load.c ../arm32_load.h ../arm32_run.c ../arm32_svc.c ../arm32_entry.S ../arm32.h ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_arm32_load.c ../arm32_load.c ../arm32_run.c ../arm32_svc.c ../arm32_entry.S
+$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../arm32_load.c ../arm32_hooks.h ../arm32_run.c ../arm32_svc.c ../arm32_entry.S ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_arm32_load.c ../arm32_load.c ../arm32_run.c ../arm32_svc.c ../arm32_entry.S ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S

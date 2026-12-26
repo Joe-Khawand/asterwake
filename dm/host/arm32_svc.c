@@ -2,6 +2,7 @@
 // From seedds/nxnative dm/host/hle_arm32.c (MIT, dm/third_party/nxnative/LICENSE).
 #include "hle.h"
 #include "arm32.h"
+#include <stdatomic.h>
 
 uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr);
 
@@ -14,8 +15,11 @@ static inline uint32_t host_to_g32(uint64_t a) {
     return (uint32_t)a;
 }
 
-void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx) {
-    uint64_t r[32] = {0};
+void thr_svc_enter(uint64_t *regs, uint64_t pc);
+void thr_svc_leave(void);
+Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size);
+
+static void dispatch(uint32_t num, arm32_ctx_t *ctx, uint64_t *r) {
     uint32_t *g = ctx->r;
     uint32_t pc = ctx->r[15];
     switch (num) {
@@ -43,11 +47,11 @@ void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx) {
         uint64_t *mi = (uint64_t *)arm32_ptr(g[0]);
         r[0] = (uint64_t)(uintptr_t)mi; r[1] = 0; r[2] = g32_to_host(g[2]);
         svc_dispatch(0x06, r, pc);
-        if (r[0] == 0 && mi) {
-            // Convert MemoryInfo.addr (field 0, uint64_t) from host pointer to 32-bit guest offset
-            uintptr_t b = (uintptr_t)g_guest32_base;
-            if (mi[0] >= b && mi[0] < b + 0x100000000ULL) mi[0] -= b;
-            else if (mi[0] >= b + 0x100000000ULL) mi[0] = 0x100000000ULL;
+        if (r[0] == 0 && mi) {   // base and size are 64 bits wide here too: the part of the range inside the window, whose end is the end of the address space
+            uint64_t b = (uintptr_t)g_guest32_base, e = b + 0x100000000ULL, lo = mi[0], hi = mi[0] + mi[1];
+            if (lo < b) lo = b;
+            if (hi > e || hi < lo) hi = e;
+            mi[0] = lo - b; mi[1] = hi - lo;
         }
         g[0] = (uint32_t)r[0]; g[1] = (uint32_t)r[1];
         return;
@@ -138,12 +142,10 @@ void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx) {
         g[0] = (uint32_t)r[0]; g[1] = (uint32_t)r[1];
         return;
     case 0x21: { // SendSyncRequest(handle [r0]) -> message is at TLR[0..0x100)
-        extern Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size);
         g[0] = sf_send_sync_request(g[0], (uint32_t *)arm32_ptr(ctx->tls32), 0x100);
         return;
     }
     case 0x22: { // SendSyncRequestWithUserBuffer(buf [r0], size [r1], handle [r2])
-        extern Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size);
         g[0] = sf_send_sync_request(g[2], (uint32_t *)arm32_ptr(g[0]), g[1]);
         return;
     }
@@ -181,15 +183,28 @@ void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx) {
         r[1] = id; r[2] = g[2]; r[3] = ((uint64_t)g[3] << 32) | g[0];
         svc_dispatch(0x29, r, pc);
         uint64_t v = r[1];
-        // Convert address InfoTypes to 32-bit guest addresses
-        if (r[0] == 0 && (id == 2 /*AliasAddr*/ || id == 4 /*HeapAddr*/ || id == 12 /*AslrAddr*/ || id == 14 /*StackAddr*/ || id == 19 /*UserExcAddr*/))
-            v = host_to_g32(v);
+        if (id == 20) {   // the user exception context area, which the game writes to
+            static _Atomic uint32_t area; uint32_t none = 0;
+            if (!atomic_load(&area)) atomic_compare_exchange_strong(&area, &none, arm32_alloc_aux(0x1000, 0x1000));
+            v = atomic_load(&area);
+        } else if (id == 36) v = 0x100000000ULL;   // the address space
+        else if (r[0] == 0 && (id == 2 || id == 4 || id == 12 || id == 14)) v = host_to_g32(v);   // the alias, heap, ASLR and stack regions' addresses
         g[0] = (uint32_t)r[0]; g[1] = (uint32_t)v; g[2] = (uint32_t)(v >> 32);
         return;
     }
     case 0x2C: case 0x2D: // MapPhysicalMemory / UnmapPhysicalMemory(addr, size)
         r[0] = g32_to_host(g[0]); r[1] = g[1];
         svc_dispatch((int)num, r, pc);
+        g[0] = (uint32_t)r[0];
+        return;
+    case 0x32: // SetThreadActivity(thread [r0], activity [r1])
+        r[0] = g[0]; r[1] = g[1];
+        svc_dispatch(0x32, r, pc);
+        g[0] = (uint32_t)r[0];
+        return;
+    case 0x33: // GetThreadContext3(out [r0], thread [r1])
+        r[0] = g32_to_host(g[0]); r[1] = g[1];
+        svc_dispatch(0x33, r, pc);
         g[0] = (uint32_t)r[0];
         return;
     case 0x34: // WaitForAddress(addr [r0], arb_type [r1], value [r2], timeout [r3:r4])
@@ -214,3 +229,17 @@ void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx) {
     }
 }
 
+
+// The registers as the kernel code of a 64-bit game finds them (entry.S's gate frame), for what reads more than the arguments: the call's return address (30),
+// the floating point status and modes a new thread inherits (97, 98) and the caller's frame record (99)
+void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx) {
+    uint64_t r[100] = {0}, frame[2] = {0, ctx->r[14]};
+    r[30] = ctx->r[14]; r[99] = (uint64_t)(uintptr_t)frame;
+    for (int i = 4; i < 12; i++) r[15 + i] = ctx->r[i];   // the caller's own registers (x19 to x28 there): they tell a wait that makes progress from one that does not
+#ifdef __aarch64__
+    __asm__ volatile("mrs %0, fpsr\n\tmrs %1, fpcr" : "=r"(r[97]), "=r"(r[98]));
+#endif
+    thr_svc_enter(r, ctx->r[15]);
+    dispatch(num, ctx, r);
+    thr_svc_leave();
+}

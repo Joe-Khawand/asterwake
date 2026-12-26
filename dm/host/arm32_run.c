@@ -12,7 +12,6 @@ int g_is_arm32;
 uint8_t *g_guest32_base;
 arm32_mod_desc_t *g_arm32_mod_dir[65536];
 
-static _Atomic uint32_t g_tls32_next = ARM32_TLS_START;
 static _Atomic uint32_t g_aux32_next = ARM32_AUX_START;
 static __thread arm32_ctx_t g_arm32_ctx;
 static __thread int g_arm32_ctx_init;
@@ -22,14 +21,14 @@ uint64_t guest_ticks(void);
 void arm32_runtime_init(void) {
     if (g_guest32_base) return;
     // Reserve 4 GiB + 64 KiB guard so any uxtw + small offset cannot wrap into unrelated host memory
-    g_guest32_base = mmap(NULL, 0x100010000ULL, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-    if (g_guest32_base == MAP_FAILED) die("arm32: cannot reserve 4 GiB guest address space (errno %d)", errno);
+    g_guest32_base = plat_mem_reserve(0x100010000ULL);   // on Android where graphics memory can be placed
+    if (!g_guest32_base) die("arm32: cannot reserve 4 GiB guest address space (errno %d)", errno);
     if (mprotect(g_guest32_base + ARM32_TLS_START, ARM32_TLS_SIZE, PROT_READ | PROT_WRITE))
         die("arm32: mprotect TLS pool failed (errno %d)", errno);
     if (mprotect(g_guest32_base + ARM32_AUX_START, ARM32_AUX_SIZE, PROT_READ | PROT_WRITE))
         die("arm32: mprotect aux pool failed (errno %d)", errno);
     // Commit 4 MiB for the main thread's guest stack at the start of ARM32_STACK_START
-    if (mprotect(g_guest32_base + ARM32_STACK_START, 0x00400000u, PROT_READ | PROT_WRITE))
+    if (mprotect(g_guest32_base + ARM32_STACK_START, ARM32_MAIN_STACK, PROT_READ | PROT_WRITE))
         die("arm32: mprotect main stack failed (errno %d)", errno);
     LOG("arm32: reserved 4 GiB guest window at %p", g_guest32_base);
 }
@@ -71,11 +70,31 @@ uint32_t arm32_dup_str(const char *s) {
 
 arm32_ctx_t *arm32_thread_ctx(void) { return &g_arm32_ctx; }
 
+// The thread-local regions, one page each. A thread's page goes back when it ends: a game that starts short-lived threads all the time would run out of them
+static uint32_t g_tls_free[ARM32_TLS_SIZE >> 12], g_tls_nfree, g_tls_used;   // under g_tls_mu
+static pthread_mutex_t g_tls_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t g_tls_key;
+static void tls_give(void *p) { pthread_mutex_lock(&g_tls_mu); g_tls_free[g_tls_nfree++] = (uint32_t)(uintptr_t)p; pthread_mutex_unlock(&g_tls_mu); }
+static void tls_key_init(void) { if (pthread_key_create(&g_tls_key, tls_give)) die("arm32: no key for the thread-local regions"); }
+static uint32_t tls_take(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, tls_key_init);
+    void *had = pthread_getspecific(g_tls_key); if (had) return (uint32_t)(uintptr_t)had;   // started again on the same host thread
+    pthread_mutex_lock(&g_tls_mu);
+    uint32_t a = g_tls_nfree ? g_tls_free[--g_tls_nfree] : g_tls_used < ARM32_TLS_SIZE >> 12 ? ARM32_TLS_START + (g_tls_used++ << 12) : 0;
+    pthread_mutex_unlock(&g_tls_mu);
+    if (!a) die("arm32: more than %u threads at once", ARM32_TLS_SIZE >> 12);
+    pthread_setspecific(g_tls_key, (void *)(uintptr_t)a);
+    return a;
+}
+void arm32_thread_run(uint64_t entry, uint64_t arg, uint64_t stack_top) {
+    arm32_thread_init(arm32_addr((void *)(uintptr_t)stack_top));
+    arm32_call_ctx(&g_arm32_ctx, (g_arm32_ctx.r[0] = (uint32_t)arg, arm32_addr((void *)(uintptr_t)entry)));
+}
+
 void arm32_thread_init(uint32_t stack_top32) {
     arm32_ctx_t *c = &g_arm32_ctx;
     memset(c, 0, sizeof *c);
-    uint32_t tlr32 = atomic_fetch_add(&g_tls32_next, 0x1000u);
-    if (tlr32 + 0x1000u > ARM32_TLS_START + ARM32_TLS_SIZE) die("arm32: TLS pool exhausted");
+    uint32_t tlr32 = tls_take();
     uint8_t *tlr = g_guest32_base + tlr32;
     memset(tlr, 0, 0x1000u);
     // Horizon 32-bit TLR: current thread object pointer at +0x1FC (verified in RF4S sdk.bin)
@@ -121,7 +140,7 @@ uint32_t arm32_call6(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, 
     if (!g_arm32_ctx_init) die("arm32_call before arm32_thread_init");
     // Save outer guest registers so re-entrant calls from inside HLE handlers preserve caller state.
     uint32_t saved_r[16];
-    uint32_t saved_nzcv = ctx->nzcv, saved_qge = ctx->q_ge, saved_fnzcv = ctx->fpscr_nzcv, saved_fpscr = ctx->fpscr;
+    uint32_t saved_nzcv = ctx->nzcv, saved_qge = ctx->q_ge, saved_fnzcv = ctx->fpscr_nzcv;
     uint8_t saved_v[16 * 16];
     memcpy(saved_r, ctx->r, sizeof saved_r);
     memcpy(saved_v, ctx->v, sizeof saved_v);
@@ -135,7 +154,7 @@ uint32_t arm32_call6(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, 
     uint32_t ret = ctx->r[0];
     memcpy(ctx->r, saved_r, sizeof saved_r);
     memcpy(ctx->v, saved_v, sizeof saved_v);
-    ctx->nzcv = saved_nzcv; ctx->q_ge = saved_qge; ctx->fpscr_nzcv = saved_fnzcv; ctx->fpscr = saved_fpscr;
+    ctx->nzcv = saved_nzcv; ctx->q_ge = saved_qge; ctx->fpscr_nzcv = saved_fnzcv;
     return ret;
 }
 

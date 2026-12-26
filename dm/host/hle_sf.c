@@ -10,6 +10,7 @@
 // then the data words, whose CMIF part starts 16-byte aligned to the buffer: in a domain session the domain header {u8 type, u8 objects, u16 size, u32 object, u32, u32 token} first,
 // then {"SFCI", version, command, token} and the arguments. The response is the same with {u32 objects, 3 × u32} and {"SFCO", version, result, token}
 #include "hle.h"
+#include "arm32_hooks.h"
 #include "audren_service.h"
 #include <pthread.h>
 
@@ -176,8 +177,9 @@ HLE_FORCE("_ZN2nn2sf4hipc6client18DuplicateSessionExEPNS_3svc6HandleES4_j", "con
 
 // Map-alias descriptors hold 58 address bits and 36 size bits. Auto-select
 // supplies an empty map descriptor when the buffer uses a pointer descriptor.
+static uint64_t sf_ptr(uint64_t a) { return a && g_is_arm32 ? (uint64_t)(uintptr_t)arm32_ptr((uint32_t)a) : a; }   // a 32-bit game's address, where the host finds it
 static aud_buffer sf_alias(const uint32_t *p) {
-    return (aud_buffer){p[1] | (uint64_t)(p[2] >> 28) << 32 | (uint64_t)(p[2] >> 2 & 0x3fffff) << 36,
+    return (aud_buffer){sf_ptr(p[1] | (uint64_t)(p[2] >> 28) << 32 | (uint64_t)(p[2] >> 2 & 0x3fffff) << 36),
                         p[0] | (uint64_t)(p[2] >> 24 & 15) << 32};
 }
 // An unknown service's output buffers: the map-alias receive descriptors and the receive list after the data words. Left alone they would hand the game its own stack as the answer
@@ -185,7 +187,7 @@ static void sf_zero_outputs(const uint32_t *m, size_t b, unsigned nb, size_t end
     for (unsigned k = 0; k < nb; k++) { aud_buffer o = sf_alias(m + b + 3 * k); if (o.addr && o.size) memset((void *)(uintptr_t)o.addr, 0, o.size); }
     unsigned mode = m[1] >> 10 & 15, nc = mode >= 3 ? mode - 2 : mode == 2;
     if (nc * 8 > size - end_data) return;
-    for (const uint32_t *c = m + end_data / 4; nc--; c += 2) { uint64_t a = c[0] | (uint64_t)(c[1] & 0xffff) << 32; if (a && c[1] >> 16) memset((void *)(uintptr_t)a, 0, c[1] >> 16); }
+    for (const uint32_t *c = m + end_data / 4; nc--; c += 2) { uint64_t a = sf_ptr(c[0] | (uint64_t)(c[1] & 0xffff) << 32); if (a && c[1] >> 16) memset((void *)(uintptr_t)a, 0, c[1] >> 16); }
 }
 static Result sf_audio_request(sf_audio *a, unsigned obj, unsigned dtype, unsigned cmd, int domain,
                                const aud_request *req, aud_reply *reply, uint32_t *move, uint32_t *child) {
@@ -252,13 +254,13 @@ static Result sf_send_locked(uint32_t h, uint32_t *m, uint64_t size) {
         if (nb) req.output = sf_alias(m + ab + na * 3);
         if (nx && !req.input.size) {
             uint32_t v = m[x];
-            req.input = (aud_buffer){m[x+1] | (uint64_t)(v >> 12 & 15) << 32 | (uint64_t)(v >> 6 & 0x3f) << 36, v >> 16};
+            req.input = (aud_buffer){sf_ptr(m[x+1] | (uint64_t)(v >> 12 & 15) << 32 | (uint64_t)(v >> 6 & 0x3f) << 36), v >> 16};
         }
         unsigned mode = m[1] >> 10 & 15, nc = mode >= 3 ? mode - 2 : mode == 2;
         if (nc) {
             if (nc * 8 > size - end_data) return 0xe401u;
             const uint32_t *c = m + end_data / 4;
-            if (!req.output.size) req.output = (aud_buffer){c[0] | (uint64_t)(c[1] & 0xffff) << 32, c[1] >> 16};
+            if (!req.output.size) req.output = (aud_buffer){sf_ptr(c[0] | (uint64_t)(c[1] & 0xffff) << 32), c[1] >> 16};
         }
         res = sf_audio_request(g_sf[i].audio, dom ? obj : 1, dtype, cmd, dom, &req, &reply, &move, &child);
     }
@@ -321,3 +323,4 @@ HLE_FORCE_BIG("_ZN2nn2sf4hipc15SendSyncRequestENS_3svc6HandleEPvm", "send a requ
     pthread_mutex_unlock(&g_sf_mu);
     return res;
 }
+Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size) { return h_sf_Send(h, m, size); }   // the system call itself, which a 32-bit game's code makes (arm32_svc.c)

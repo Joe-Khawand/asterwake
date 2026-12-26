@@ -10,6 +10,7 @@
 // Semantics follow the public Horizon kernel behavior (KConditionVariable / KAddressArbiter / KSynchronization of Atmosphère mesosphère).
 // All waits hang on one global lock G, with one condition variable per thread; correctness first, performance to be measured later.
 #include "dm.h"
+#include "arm32_hooks.h"
 #include <errno.h>
 #include <sched.h>
 #include <signal.h>
@@ -98,6 +99,7 @@ typedef struct thr {
     const uint32_t *whs; int whn;   // WaitSynchronization's handle array (guest memory, valid while the thread waits there): a signal wakes only waiters that hold the signalled object
     int ctx_ok; uint64_t ctx_x[29], ctx_fp, ctx_lr, ctx_sp, ctx_pc; uint32_t ctx_pstate, ctx_fpcr, ctx_fpsr; __uint128_t ctx_v[32];
     pthread_cond_t pcv;
+    const arm32_ctx_t *arm32;   // a 32-bit game's thread: its registers there; NULL in every 64-bit game
     uint32_t woke_by;          // the guest thread whose wake() ended the current wait (its handle; 0 = a host thread or a timeout)
     uint64_t gw_ns, gw_max_ns; uint32_t gw_max_by; int gw_max_kind;
     // What the thread that ends this one's waits did meanwhile (gw_watch_begin): only for a thread that calls dm_guest_wait_take (gw_takes). gw_by: who ended its last wait
@@ -593,7 +595,7 @@ static void *thread_main(void *p) {
     t->mport = plat_thread_of(pthread_self()); t->host_work = &dm_host_work;
     pthread_mutex_unlock(&G);
     crash_thread_init();
-    guest_thread_init(); guest_thread_set_handle(t->handle);
+    guest_thread_init(); guest_thread_set_handle(t->handle); t->arm32 = arm32_thread_ctx();
     guest_gate_stack(1);   // the guest runs on its own stack from dm_thread_enter on: this pthread's stack below this frame is where its SVCs run
     pthread_mutex_lock(&G); while (!t->started) pthread_cond_wait(&t->cv, &G); t->entered = 1; pthread_mutex_unlock(&G);
     // The guest has named the thread before StartThread. Use the full name before the platform truncates it.
@@ -606,6 +608,7 @@ static void *thread_main(void *p) {
 #ifdef __aarch64__
     __asm__ volatile("msr fpcr, %0\n\tmsr fpsr, %1" :: "r"((uint64_t)t->init_fpcr), "r"((uint64_t)t->init_fpsr));
 #endif
+    if (g_is_arm32) { arm32_thread_run(t->entry, t->arg, t->stack_top); die("guest thread entry returned"); }
     dm_thread_enter(t->entry, t->arg, t->stack_top);   // Does not return: the guest must exit through ExitThread
     die("guest thread entry returned");
 }
@@ -654,7 +657,7 @@ static void on_pause_sig(int sig, siginfo_t *si, void *uc_) {
     thr_t *t = pthread_getspecific(g_keythr);
     if (!t || (!atomic_load(&t->pause_req) && !suspended_here()) || atomic_load(&t->svc_regs)) return;
     ucontext_t *uc = uc_;
-    if (!module_of((void *)PLAT_UC_PC(uc)) && !guest_code_extra(PLAT_UC_PC(uc))) return;   // in host code: do not stop; the requester resends
+    if (!module_of((void *)PLAT_UC_PC(uc)) && !guest_code_extra(PLAT_UC_PC(uc)) && !arm32_in_code(PLAT_UC_PC(uc))) return;   // in host code: do not stop; the requester resends
     pthread_mutex_lock(&G);
     if (t->pause_req || suspended_here()) {
         for (int i = 0; i < 29; i++) t->ctx_x[i] = PLAT_UC_X(uc, i);
@@ -814,6 +817,13 @@ _Static_assert(sizeof(hz_ctx_t) == 0x320, "ThreadContext");
 static void ctx_fill(const thr_t *t, hz_ctx_t *o) {   // holding G, t is stopped
     memset(o, 0, sizeof *o);
     const uint64_t *r = atomic_load(&t->svc_regs);
+    if (t->arm32) {   // r0 to r14 in the first fifteen places, as the kernel gives a 32-bit thread's (kern_k_thread_context.cpp). In translated code the guest's own address is not known: the return address
+        for (int i = 0; i < 15; i++) o->r[i] = (uint32_t)(r ? t->arm32->r[i] : t->ctx_x[i]);
+        o->pc = r ? (uint32_t)t->svc_pc : (uint32_t)o->r[14]; o->pstate = 0x10 | (r ? t->arm32->nzcv : t->ctx_pstate & 0xF0000000u);
+        memcpy(o->v, r ? (const void *)t->arm32->v : t->ctx_v, sizeof t->arm32->v);
+        o->fpcr = r ? (uint32_t)r[98] : t->ctx_fpcr; o->fpsr = r ? (uint32_t)r[97] : t->ctx_fpsr;
+        return;
+    }
     if (r) {   // gate frame: x0..x30 at +0, q0..q31 at +256, nzcv / fpsr / fpcr at +768 / +776 / +784, the gate block's sp at +792 (the guest's sp before the gate block's push less 16)
         for (int i = 0; i < 29; i++) o->r[i] = r[i];
         o->r[18] = t->svc_x18;   // the gate frame's x18 is the host's (see on_pause_sig)
@@ -944,6 +954,7 @@ uint32_t svc_thread_main_init(void) {
     t->qos = (uint32_t)plat_qos_of(pthread_self());
     pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; t->all = g_all; g_all = t; pthread_mutex_unlock(&G);
     pthread_setspecific(g_keythr, t);
+    t->arm32 = arm32_thread_ctx();
     guest_thread_set_handle(t->handle);   // main.c ran guest_thread_init before this, and no guest code has run yet
     plat_thread_set_name("0x1001 main thread");
     LOGQ(boot, "main guest thread QoS %#x (priority %d, core %d)", t->qos, t->prio, t->core);

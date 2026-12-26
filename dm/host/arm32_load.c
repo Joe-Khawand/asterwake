@@ -3,7 +3,7 @@
 // After seedds/nxnative dm/host/loader.c (MIT, dm/third_party/nxnative/LICENSE).
 #include "hle.h"
 #include "arm32.h"
-#include "arm32_load.h"
+#include <stdatomic.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -15,6 +15,9 @@ enum { R_ARM_ABS32 = 2, R_ARM_GLOB_DAT = 21, R_ARM_JUMP_SLOT = 22, R_ARM_RELATIV
 #define META_PAGE 0x4000u   // before the translated code: the module's guest base, which the code reads relative to itself
 
 static uint32_t g_next_base = ARM32_MOD_START;
+static struct { uint64_t lo, hi; } g_code[64];   // the translated code of each module; written before any game thread or, for a module loaded later, before its count
+static _Atomic int g_ncode;
+int arm32_in_code(uint64_t pc) { for (int i = 0, n = atomic_load(&g_ncode); i < n; i++) if (pc >= g_code[i].lo && pc < g_code[i].hi) return 1; return 0; }
 
 static uint32_t to_guest(const void *p) { return p ? (uint32_t)((const uint8_t *)p - g_guest32_base) : 0; }
 static int inside(const module_t *m, uint64_t off, uint64_t len) { return off <= m->size && len <= m->size - off; }
@@ -124,6 +127,9 @@ void arm32_map_image(module_t *m, const char *dir) {
     memcpy(map, &m->guest_base32, 4); memcpy(map + META_PAGE, raw, n); free(raw);
     if (mprotect(map, META_PAGE, PROT_READ) || mprotect(map + META_PAGE, code, PROT_READ | PROT_EXEC)) die("%s: mprotect translated code (errno %d)", m->name, errno);
     __builtin___clear_cache((char *)map + META_PAGE, (char *)map + META_PAGE + code);
+
+    int k = atomic_load(&g_ncode); if (k == (int)(sizeof g_code / sizeof *g_code)) die("%s: too many 32-bit modules", m->name);
+    g_code[k].lo = (uint64_t)(uintptr_t)map + META_PAGE; g_code[k].hi = g_code[k].lo + code; atomic_store(&g_ncode, k + 1);
 
     uint32_t *idx = (uint32_t *)file_into(dir, m->name, ".tr.idx", &n);   // header, then an offset per word of text, then the entries of the Thumb code; kept
     uint64_t table = 16 + (uint64_t)m->text_end / 4 * 4;

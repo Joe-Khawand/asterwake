@@ -8,13 +8,7 @@
 #include <unistd.h>
 #include <limits.h>
 #include "hle.h"
-#include "arm32_load.h"
-// Without arm32_load.c (the unit tests) a table that says ARCH 32 stops here; the others are never reached
-__attribute__((weak)) void arm32_check_layout(const module_t *m, const char *path) { die("%s: %s is a 32-bit module, this program has no loader for it", path, m->name); }
-__attribute__((weak)) void arm32_map_image(module_t *m, const char *dir) { (void)m; (void)dir; }
-__attribute__((weak)) void arm32_parse_dynamic(module_t *m) { (void)m; }
-__attribute__((weak)) void arm32_relocate(module_t *m) { (void)m; }
-__attribute__((weak)) void arm32_module_init(module_t *m) { (void)m; }
+#include "arm32_hooks.h"
 #include "fpslocker_plan.h"
 #include "fps_profile_plan.h"
 #if PLAT_ANDROID
