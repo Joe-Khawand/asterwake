@@ -20,7 +20,7 @@
 #include <sched.h>
 #include <sys/statvfs.h>
 #include <zlib.h>
-enum { PT_MB = 4096, PT_FREE_MB = 2048, PT_FRAME_NS = 2000000, PT_WINDOW_NS = 16000000, PT_NEED = 3,   // PT_NEED: parts a pair can need
+enum { PT_MB = 4096, PT_FREE_MB = 2048, PT_WINDOW_NS = 16000000, PT_NEED = 3,   // PT_NEED: parts a pair can need
        PT_OPEN = (VKPB_MAX - 2 * VKPG_CAP_MAX) / 2, PT_AHEAD = PT_OPEN / 2 };   // PT_OPEN: pairs the crash record names beside those being made; a new record is written once fewer than PT_AHEAD of them are left
 typedef struct { uint64_t id, off, sum, check; uint32_t len, raw; } ptrec;   // len 0: the driver made none (not tried again); check 0: to be made by this pass
 typedef struct { uint64_t vs, fs; } ptpair;
@@ -194,7 +194,8 @@ static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one
 }
 
 // The shader parts of P that are not made yet, from the store: 1 = both are there (in the part maps, as any other), 0 = not stored, of another state, or damaged; nothing is
-// ever compiled here. frame: on the frame path, where the loads of one 16 ms window stop after 2 ms; the draws past that take the background thread, which loads theirs
+// ever compiled here. frame: on the frame path, where the loads of one 16 ms window stop after DM_VK_PARTS_FRAME_MS (live, 8; 2 until 2026-12-26: Mario Kart World's first play then left out 181 draws of 98
+// pipelines, 27 ms of work in all); the draws past that take the background thread, which loads theirs
 static pthread_once_t g_pt_open = PTHREAD_ONCE_INIT;
 static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k) {   // sh's pixel part is in the store
     if (!parts_on()) return 0;
@@ -216,7 +217,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     }
     if (!n && (have == 3 || more || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
     uint64_t t0 = now_ns();
-    if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > PT_FRAME_NS) return 0; }
+    if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > (uint64_t)VKA_ENV("DM_VK_PARTS_FRAME_MS", 8) * 1000000) return 0; }
     int ok = 0, bad = 0;
     for (int i = 0; i < 2; i++) if (r[i]) { if ((t_part_pc[i] = pt_cache(r[i]))) t_part_raw[i] = r[i]->raw; else bad = 1; }
     if (!(frame && bad)) { VkPipeline part[2]; uint32_t np = 0; ok = gpl_shader_parts(P, G, part, &np, PART_CACHED); }

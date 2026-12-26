@@ -392,6 +392,7 @@
     X(DM_VK_PACE_PROF,           16, live, perf, "", 0, "=<n>: with DM_VK_PACE_LOG, one draw in n is timed by phase for the [vk] pace cost line (ten counter reads in...") \
     X(DM_VK_PARTLOG,             0, live, sync, "", 0, "1: one line for each part a submission goes to the queue in (its draws, when it ended) and for each part the...") \
     X(DM_VK_PARTS,               0, restart, pso, "", 0, "1: both shader parts of every pair the game's files name are compiled before play and kept on disk; a new pipeline is joined...") \
+    X(DM_VK_PARTS_FRAME_MS,      8, live, pso, "", 0, "=<ms>: how long the draws of one frame may load shader parts made before play; a draw past that is left out until a...") \
     X(DM_VK_PARTS_KEEP,        2048, live, pso, "", 0, "=<n> (default 2048): of the shader parts loaded ahead, how many of the newest stay in memory; -1 all") \
     X(DM_VK_PARTS_MB,            4096, restart, pso, "", 0, "=<MiB> (default 4096): the most the store of shader parts may hold; 0 no limit") \
     X(DM_VK_PART_SERIAL,         0, live, sync, "", 0, "1: the queue is idle before each submission and each continuation of one is recorded, so the GPU never runs...") \

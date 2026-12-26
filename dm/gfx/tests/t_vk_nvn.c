@@ -872,8 +872,9 @@ static void mesh_quad(int fs, const void *c, size_t n) {
     P(nvnCommandBufferBindProgram)(&cmd, program(S_MS, fs, -1), 0xff); ubo(NVN_SHADER_STAGE_FRAGMENT, c, n);
     ((void (*)(NVNcommandBuffer *, int, int))proc("nvnCommandBufferDrawMeshTasks"))(&cmd, 0, 1);
 }
+static uint64_t g_joinfr = 100;
 static int join_frame(NVNtexture *t, int vs, int fs, NVNpolygonMode mode, size_t at) {
-    static uint64_t fr = 100; mtl_set_frame(++fr); begin(); states(); target(t, NULL); clearf(0, 0, 0, 0);
+    mtl_set_frame(++g_joinfr); begin(); states(); target(t, NULL); clearf(0, 0, 0, 0);
     if (fs >= 0) { NVNpolygonState g; P(nvnPolygonStateSetDefaults)(&g); P(nvnPolygonStateSetCullFace)(&g, NVN_FACE_NONE); P(nvnPolygonStateSetPolygonMode)(&g, mode); P(nvnCommandBufferBindPolygonState)(&cmd, &g);
                    float v[8] = {0.3f, 0.7f, 0.1f, 1, 0.2f, 0.4f, 0.6f, 1}; if (vs == S_MS) mesh_quad(fs, v, 32); else quad(vs, fs, v, 32, 0.5f); }
     NVNformat f = P(nvnTextureGetFormat)(t); int w = f == NVN_FORMAT_RGBA32F ? 4 : f == NVN_FORMAT_RGBA16F ? 2 : 1, n = 0;   // words a pixel
@@ -1159,8 +1160,10 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_mod(VkDevice d, const VkShaderModuleCrea
     static int next; count_mod(); VkResult r = g_mkmod(d, ci, a, m); if (r) return r;
     pthread_mutex_lock(&g_mmu); int i = 0; while (i < 256 && g_mm[i].m != *m) i++; if (i == 256) i = next++ % 256; g_mm[i].m = *m; g_mm[i].h = vka_pw_fnv(ci->pCode, ci->codeSize, 1); pthread_mutex_unlock(&g_mmu); return r;
 }
+static _Atomic int g_load_us;   // how long the driver takes over a stored part
 static _Atomic int g_cleft = 1 << 30;   // driver caches the driver still makes (the group "free" stops a pass with it)
 static VKAPI_ATTR VkResult VKAPI_CALL m_cnew(VkDevice d, const VkPipelineCacheCreateInfo *ci, const VkAllocationCallbacks *a, VkPipelineCache *c) { if (atomic_fetch_sub(&g_cleft, 1) <= 0) return VK_ERROR_OUT_OF_HOST_MEMORY;
+    if (ci->initialDataSize && g_load_us) usleep((useconds_t)g_load_us);
     VkPipelineCacheCreateInfo e = *ci; e.initialDataSize = 0; VkResult r = g_cnew(d, &e, a, c); if (r) return r;
     pthread_mutex_lock(&g_mmu); int i = mc_of(*c); g_mc[i].n = (uint32_t)(ci->initialDataSize / 8); memcpy(g_mc[i].k, ci->pInitialData, g_mc[i].n * 8); pthread_mutex_unlock(&g_mmu); return r;
 }
@@ -1327,6 +1330,11 @@ static void g_free(void) {
     made = COMPILED(); int parts = stat(ix, &st) ? -1 : (int)(st.st_size - 40) / 40;
     T(r == 0 && made == parts && made > 10, "free: the pass returns %d after %d compiles with %d parts, expected 0 and a part of every shader", r, made, parts);
     static const int pair[5][2] = {{S_VSV, S_FS2}, {S_VS, S_FST}, {S_VSV, S_FST}, {S_VS, S_FS1}, {S_VSV, S_FSF}}; NVNtexture *a = rt32(), *z = TEX(NVN_FORMAT_DEPTH32F);
+    {   // all of them new in one frame, 1 ms a stored part: none of the draws is left out (DM_VK_PARTS_FRAME_MS)
+        char s[8192]; void mtl_pso_line(char *, size_t); float v[8] = {0.3f, 0.7f, 0.1f, 1, 0.2f, 0.4f, 0.6f, 1}; for (int i = 0; i < 3; i++) join_frame(a, 0, -1, 0, 64 * K);
+        g_load_us = 1000; mtl_set_frame(++g_joinfr); begin(); states(); target(a, NULL); clearf(0, 0, 0, 0); for (int i = 0; i < 5; i++) quad(pair[i][0], pair[i][1], v, 32, 0.5f); submit(); g_load_us = 0; mtl_pso_line(s, sizeof s);
+        T(strstr(s, "draws skipped waiting 0,"), "free: five new pairs in one frame, their parts stored: %.60s", strstr(s, "draws skipped") ? strstr(s, "draws skipped") : s);
+    }
     for (int i = 0; i < 5; i++) { int n = join_first(a, pair[i][0], pair[i][1], NVN_POLYGON_MODE_FILL, 64 * K); T(COMPILED() == made && (n > 0 || pair[i][1] == S_FST), "free: pair %d, not in the list, covers %d pixels after %d compiles, expected some and none", i, n, COMPILED() - made); }
     {   // whole numbers in a texture the pixel shader declares float: its second version (or with DM_VK_TEX_RAW=1 its own) was made too, so the first draw is there
         NVNtexture *t = TEX(NVN_FORMAT_R32UI), *o = TEX(NVN_FORMAT_RGBA32UI); static uint64_t fr = 5000; int n = 0; uint32_t *src = (uint32_t *)(base + O_BUF); for (int i = 0; i < W * H; i++) src[i] = 0x3F800000u + (uint32_t)i * 0x10203u;
