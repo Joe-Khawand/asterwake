@@ -291,8 +291,21 @@ class NxPlayback {
     static class Killed extends Error {}
     static int left = -1;
     static void step() { if (left == 0) throw new Killed(); if (left > 0) left--; }
+    static jdk.jfr.Recording recording;
     static class Files {
-        static Path move(Path a, Path b, CopyOption... o) throws IOException { step(); return java.nio.file.Files.move(a, b, o); }
+        static Path move(Path a, Path b, CopyOption... o) throws IOException {
+            step();
+            if (recording != null) {
+                // Verification can read dirty pages. At the rename the staged file must already be on disk.
+                Path log = a.resolveSibling("writes.jfr");
+                recording.dump(log);
+                boolean synced = jdk.jfr.consumer.RecordingFile.readAllEvents(log).stream().anyMatch(e ->
+                    e.getEventType().getName().equals("jdk.FileForce") && a.toString().equals(e.getString("path")));
+                java.nio.file.Files.delete(log);
+                assert synced : "publishing without a flush: " + a.getFileName();
+            }
+            return java.nio.file.Files.move(a, b, o);
+        }
         static void delete(Path p) throws IOException { step(); java.nio.file.Files.delete(p); }
         static boolean deleteIfExists(Path p) throws IOException { step(); return java.nio.file.Files.deleteIfExists(p); }
         static String readString(Path p) throws IOException { return java.nio.file.Files.readString(p); }
@@ -421,6 +434,9 @@ class NxPlayback {
         failedWrite = false;
         Files.writeString(nx.toPath(),"archive");
         Files.writeString(index(nx).toPath(),"manifest");
+        recording = new jdk.jfr.Recording();
+        recording.enable("jdk.FileForce").withoutThreshold();
+        recording.start();
         replace.run();
         File kept = currentArchive(c,g,Conversion.RESTORE);
         assert !nup.exists() && kept.isFile() && index(kept).isFile();
@@ -443,10 +459,19 @@ class NxPlayback {
         assert data.optString("nupSha256").equals("original");
         failedWrite = false;
         restore.run();
+        recording.close();
+        recording = null;
         assert Files.readString(nup.toPath()).equals("restored");
         assert !kept.exists() && !index(kept).exists() && data == null;
         assert records(c, nup) == null;
         assert Files.readString(outside.toPath()).equals("original");
+
+        Files.writeString(nx.toPath(),"archive");
+        Files.createSymbolicLink(index(nx).toPath(), outside.toPath());
+        refuse(() -> publish(c,g,Conversion.REPLACE,scratch,"restored","")); // cannot flush the staged index without following a link
+        assert holds(nup, "restored") && holds(outside, "original") && data == null;
+        Files.delete(index(nx).toPath());
+        Files.delete(nx.toPath());
 
         // An older installation with both formats must reuse the archive.
         data = new JSONObject().put("local", kept.getName()).put("enabled", true);

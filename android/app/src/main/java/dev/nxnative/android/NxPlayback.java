@@ -293,6 +293,13 @@ final class NxPlayback {
         return data.optLong("nupBytes");
     }
 
+    /** Verification can read dirty pages. A failed flush must keep the other copy of the game. */
+    private static void syncFile(File file) throws IOException {
+        try (java.nio.channels.FileChannel f = java.nio.channels.FileChannel.open(file.toPath(), java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            f.force(true);
+        }
+    }
+
     /** The new name is on the disk before the other copy of the game goes: a power loss must not keep the delete and lose the rename. The files' contents already are */
     private static void sync(File folder) {
         try (java.nio.channels.FileChannel f = java.nio.channels.FileChannel.open(folder.toPath(), java.nio.file.StandardOpenOption.READ)) {
@@ -310,12 +317,12 @@ final class NxPlayback {
         File target = resume ? game : rebuilt;
         if (Nup.open(target).base() == null) throw unavailable();
         String digest = SaveStore.sha256(target);
+        if (resume && !digest.equals(data.optString("nupSha256"))) throw unavailable();
+        syncFile(target);
         synchronized (Game.class) {
             idle(c, g, g);
             if (!archive.equals(currentArchive(c, g, Conversion.RESTORE))) throw unavailable();
-            if (resume) {
-                if (!digest.equals(data.optString("nupSha256"))) throw unavailable();
-            } else {
+            if (!resume) {
                 if (game.exists()) throw unavailable();
                 try {
                     write(c, g.titleId, game, data.put("nupSha256", digest));
@@ -346,6 +353,8 @@ final class NxPlayback {
         if (restore) return restore(c, g, game, archive, new File(scratch, "game.nup"));
         File stagedIndex = index(new File(scratch, "game.nx"));
         JSONObject next = checkConverted(g, archive);
+        if (mode != Conversion.USE_ORIGINAL) syncFile(archive);
+        if (replace || mode == Conversion.VERIFY_EXTERNAL) syncFile(stagedIndex);
         File published = reuse ? archive : local(c, UUID.randomUUID() + ".nx");
         try {
             next.put("local", published.getName());
