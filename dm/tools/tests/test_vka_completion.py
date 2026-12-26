@@ -53,6 +53,10 @@ static int writes, seen;
 static void effect(void *data, int n) { assert(!data); writes += n; }
 static void observe(void *data) { seen = writes; }
 static uint64_t ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
+static void *steady(void *data) {   // two submissions, each under the most one may take, together over it
+    uint64_t f = *(uint64_t *)data; vka_recording_fence = f - 1; usleep(800000); vka_recording_fence = f; usleep(800000); vka_recording_fence = 0;
+    vka_fence_cpu(f, NULL, 1, effect); return NULL;
+}
 static void *recorder(void *data) {
     uint64_t f = *(uint64_t *)data; usleep(300000); vka_recording_fence = f; usleep(400000); vka_recording_fence = 0; usleep(200000);
     vka_fence_cpu(f, NULL, 1, effect); return NULL;
@@ -95,6 +99,9 @@ int main(void) {
     vka_recording_fence = 0; step(); assert(vka_fence_ended(b) && !vka_fence_ended(a) && logged == 1);
     // A replay that never gets done with one submission: the wait ends with the game's own answer (after a minute; here a second)
     vka_recording_fence = b + 1; t = ns(); assert(!wait_done(b + 1, 300000000, VKA_WAIT_SYNC) && logged == 2); t = ns() - t; assert(t > 1000000000 && t < 2000000000);
+    // One that gets on, slowly: waited for, however long it takes in all
+    f = b + 3; vka_recording_fence = f - 1; assert(!pthread_create(&th, NULL, steady, &f)); t = ns();
+    assert(wait_done(f, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t > 1500000000 && t < 2500000000); pthread_join(th, NULL);
 }
 """
         self.run_fixture(code)
