@@ -1166,7 +1166,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (regs[0] & 0x80000000ull) return 0;   // notification only, can continue
         _exit(42);
     }
-    case 0x1E: guest_clock_read_wait(); regs[0] = 0; regs[1] = guest_ticks(); return 0;   // GetSystemTick
+    case 0x1E: guest_clock_read_wait(); regs[0] = guest_ticks(); return 0;   // GetSystemTick: no result code, the count is in x0 (Atmosphere svc_definition_macro.hpp, int64_t)
     case 0x24: regs[0] = 0; regs[1] = 0x51 /* the first process number the kernel gives to one that is not its own */; return 0;   // GetProcessId; it left the caller's x1
     case 0x27: {  // OutputDebugString(str, len)
         if (g_flag.dbg) fprintf(stderr, "[guest] %.*s\n", (int)regs[1], (char *)regs[0]);

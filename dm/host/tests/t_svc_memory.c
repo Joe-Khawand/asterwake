@@ -44,7 +44,7 @@ void dm_backtrace(uint64_t fp) { (void)fp; }
 void guest_clock_read_wait(void) {}
 uint64_t guest_ns(void) { return 0; }
 uint64_t now_ns(void) { return 0; }
-uint64_t guest_ticks(void) { return 0; }
+uint64_t guest_ticks(void) { return 0x123456789a; }
 uint64_t dm_entropy64(void) { return 0; }
 int thr_limit_used(void) { return 0; }
 void dm_thread_host_spawn(int on) { (void)on; }
@@ -698,6 +698,7 @@ static void priority_answers(void) {
         svc_dispatch(0x29, r, 0); assert(!r[0] && r[1] == 1920);
         svc_dispatch(0x29, bad, 0); assert(bad[0] == 0xE401);
     }
+    uint64_t tick[31] = {7, 8}; svc_dispatch(0x1E, tick, 0); assert(tick[0] == 0x123456789a && tick[1] == 8);   // GetSystemTick has no result code: the count itself is in x0
     uint64_t p[31] = {0, 0xFFFF8001u}; svc_dispatch(0x24, p, 0); assert(!p[0] && p[1] > 0x50 && p[1] < 0x1000);   // GetProcessId
 }
 // QueryMemory from address 0 to the end, as a program that lists its memory does: ranges join up, each holds its address, the last is inaccessible and ends at 2^64
