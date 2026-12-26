@@ -309,7 +309,7 @@ class IntegerToFloat(unittest.TestCase):
 
 class IntegerToInteger(unittest.TestCase):
     def test_cut_to_a_small_size(self):
-        # I2I from 32 bits: upper bits zero, for signed sizes too; saturated, a signed result keeps its sign. As a console answers (nxgputests, I2I.S8.S32 and I2I.S16.S32.SAT)
+        # I2I from 32 bits: upper bits zero, for signed sizes too; saturated, a signed result keeps its sign. As a console answers (recorded results of I2I.S8.S32 and I2I.S16.S32.SAT)
         cases = [(dst, sign, sat) for dst in (0, 1) for sign in (0, 1) for sat in (0, 1)]
         i2i = lambda dst, sign, sat: word(0x5ce0, 0, 0, (8, 2, dst), (10, 2, 2), (12, 1, sign), (13, 1, 1), (20, 8, 4), (50, 1, sat))
         modules, _ = translate([load_c3(1) + [i2i(*case), sts(0, SINK), EXIT] for case in cases])
@@ -322,7 +322,7 @@ class IntegerToInteger(unittest.TestCase):
 
 class KnownNan(unittest.TestCase):
     def test_folded(self):
-        # Operands known at translation: FSET .NE and .EQU with a NaN, FADD.SAT of a NaN. A console compares NE ordered (nxgputests, FSETP.NE 3 and FSETP.EQU 2) and saturates a NaN to 0
+        # Operands known at translation: FSET .NE and .EQU with a NaN, FADD.SAT of a NaN. A console compares NE ordered (recorded results of FSETP.NE 3 and FSETP.EQU 2) and saturates a NaN to 0
         one = 0x3f800000
         mov = lambda d, v: word(0x0100, d, 0, (12, 4, 15), (20, 32, v))
         fset = lambda cmp: word(0x5800, 0, 4, (20, 8, 5), (39, 3, PT), (48, 4, cmp), (52, 1, 1))
