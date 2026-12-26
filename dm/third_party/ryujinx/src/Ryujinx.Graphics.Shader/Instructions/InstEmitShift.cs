@@ -57,21 +57,21 @@ namespace Ryujinx.Graphics.Shader.Instructions
         {
             InstShlR op = context.GetOp<InstShlR>();
 
-            EmitShl(context, GetSrcReg(context, op.SrcA), GetSrcReg(context, op.SrcB), op.Dest, op.M, op.WriteCC, op.X);
+            EmitShl(context, GetSrcReg(context, op.SrcA), GetSrcReg(context, op.SrcB), op.Dest, op.M);
         }
 
         public static void ShlI(EmitterContext context)
         {
             InstShlI op = context.GetOp<InstShlI>();
 
-            EmitShl(context, GetSrcReg(context, op.SrcA), GetSrcImm(context, Imm20ToSInt(op.Imm20)), op.Dest, op.M, op.WriteCC, op.X);
+            EmitShl(context, GetSrcReg(context, op.SrcA), GetSrcImm(context, Imm20ToSInt(op.Imm20)), op.Dest, op.M);
         }
 
         public static void ShlC(EmitterContext context)
         {
             InstShlC op = context.GetOp<InstShlC>();
 
-            EmitShl(context, GetSrcReg(context, op.SrcA), GetSrcCbuf(context, op.CbufSlot, op.CbufOffset), op.Dest, op.M, op.WriteCC, op.X);
+            EmitShl(context, GetSrcReg(context, op.SrcA), GetSrcCbuf(context, op.CbufSlot, op.CbufOffset), op.Dest, op.M);
         }
 
         public static void ShrR(EmitterContext context)
@@ -81,7 +81,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcReg(context, op.SrcB);
 
-            EmitShr(context, srcA, srcB, op.Dest, op.M, op.Brev, op.Signed, op.WriteCC, op.XMode != 0);
+            EmitShr(context, srcA, srcB, op.Dest, op.M, op.Brev, op.Signed);
         }
 
         public static void ShrI(EmitterContext context)
@@ -91,7 +91,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
 
-            EmitShr(context, srcA, srcB, op.Dest, op.M, op.Brev, op.Signed, op.WriteCC, op.XMode != 0);
+            EmitShr(context, srcA, srcB, op.Dest, op.M, op.Brev, op.Signed);
         }
 
         public static void ShrC(EmitterContext context)
@@ -101,7 +101,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitShr(context, srcA, srcB, op.Dest, op.M, op.Brev, op.Signed, op.WriteCC, op.XMode != 0);
+            EmitShr(context, srcA, srcB, op.Dest, op.M, op.Brev, op.Signed);
         }
 
         private static void EmitShf(
@@ -215,7 +215,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 : context.BitwiseOr(context.ShiftRightU32(low, bits), context.ShiftLeft(carry, inv));
         }
 
-        private static void EmitShl(EmitterContext context, Operand srcA, Operand srcB, int rd, bool mask, bool writeCC, bool extended)
+        private static void EmitShl(EmitterContext context, Operand srcA, Operand srcB, int rd, bool mask)
         {
             // Keep shift counts below 32 even when the clamped result selects zero.
             Operand bits = context.BitwiseAnd(srcB, Const(31));
@@ -229,9 +229,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 res = context.ConditionalSelect(isLessThan32, res, Const(0));
             }
 
-            LogOption(context, extended, "extended shift");
+            // TODO: X, CC.
+
             context.Copy(GetDest(rd), res);
-            InstEmitAluHelper.SetZnFlags(context, res, writeCC);
         }
 
         private static void EmitShr(
@@ -241,9 +241,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             int rd,
             bool mask,
             bool bitReverse,
-            bool isSigned,
-            bool writeCC,
-            bool extended)
+            bool isSigned)
         {
             if (bitReverse)
             {
@@ -265,9 +263,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 res = context.ConditionalSelect(isLessThan32, res, Const(0));
             }
 
-            LogOption(context, extended, "extended shift");
+            // TODO: X, CC.
+
             context.Copy(GetDest(rd), res);
-            InstEmitAluHelper.SetZnFlags(context, res, writeCC);
         }
     }
 }

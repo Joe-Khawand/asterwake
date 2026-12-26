@@ -52,7 +52,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
             XMode mode,
             bool writeCC)
         {
-            if (mode != 0)
+            LogOption(context, mode == XMode.Xmed, "middle word");
+
+            if (mode is XMode.Xhi or XMode.Xlo)
             {
                 EmitImnmxWord(context, srcA, srcB, srcPred, rd, isSignedInt, mode, writeCC);
                 return;

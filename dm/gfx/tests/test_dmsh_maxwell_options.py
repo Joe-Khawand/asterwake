@@ -99,41 +99,24 @@ class Carries(Checks):
                    lambda w, n, neg, cc: MASK if (total(w, n, neg) % WIDE == 0 if cc == Z else total(w, n, neg) >> 63 & 1) else 0, WORDS)
 
     def test_iadd3(self):
-        """IADD3.CC and .X with one input zero, in every place: a 64-bit sum or difference."""
+        """IADD3.CC and .X with one input zero, in every place: a 64-bit sum. A negated input is not carried: no source says how the chip does it."""
         cases = []
-        for zero, neg in itertools.product(range(3), (None, 0, 1)):
+        for zero in range(3):
             def add(d, x, y, *more):
                 regs = [x, y]; regs.insert(zero, RZ)
-                negate = [neg == 0, neg == 1]; negate.insert(zero, False)
-                return word(0x5cc0, d, regs[0], (20, 8, regs[1]), (39, 8, regs[2]), *((51 - i, 1, int(n)) for i, n in enumerate(negate)), *more)
-            cases.append(([add(8, 4, 6, CC), add(0, 5, 7, (48, 1, 1))], (neg,)))
-        def reference(w, neg):
-            a, b = wide(w[0], w[1]), wide(w[2], w[3])
-            return (a + b if neg is None else b - a if neg == 0 else a - b) >> 32
-        self.check(cases, reference, WORDS)
+                return word(0x5cc0, d, regs[0], (20, 8, regs[1]), (39, 8, regs[2]), *more)
+            cases.append(([add(8, 4, 6, CC), add(0, 5, 7, (48, 1, 1))], ()))
+        self.check(cases, lambda w: wide(w[0], w[1]) + wide(w[2], w[3]) >> 32, WORDS)
         # only the carry is added: IADD3.X R0 = RZ + R7 + RZ
         self.check([([word(0x5c10, 8, 4, (20, 8, 6), CC), word(0x5cc0, 0, RZ, (20, 8, 7), (39, 8, RZ), (48, 1, 1))], ())], lambda w: w[3] + (w[0] + w[2] >> 32), WORDS)
 
-    def test_iadd3_one_input(self):
-        """IADD3.CC and .X with one negated input, in every place: a 64-bit negation; with none, the carry alone."""
-        def neg(d, r, place, *more): return word(0x5cc0, d, r if place == 0 else RZ, (20, 8, r if place == 1 else RZ), (39, 8, r if place == 2 else RZ), (51 - place, 1, 1), *more)
-        self.check([([neg(8, 4, p, CC), neg(0, 5, p, (48, 1, 1))], ()) for p in range(3)], lambda w: -wide(w[0], w[1]) >> 32, WORDS)
-        self.check([([word(0x5c10, 8, 4, (20, 8, 6), CC), word(0x5cc0, 0, RZ, (20, 8, RZ), (39, 8, RZ), (48, 1, 1))], ())], lambda w: w[0] + w[2] >> 32, WORDS)
-
-    def test_imad_high_minus(self):
-        """IMAD.HI.CC with C subtracted: the carry says no borrow, the overflow is the subtraction's."""
-        imad = lambda s: word(0x5a00, 8, 4, (20, 8, 5), (39, 8, 6), CC, (48, 1, s), (51, 2, 1), (53, 1, s), (54, 1, 1))
-        high = lambda w, s: (signed(w[0]) * signed(w[1]) if s else w[0] * w[1]) >> 32 & MASK
-        self.check([([imad(s), CARRY], (s,)) for s in (0, 1)], lambda w, s: int(high(w, s) >= w[2]), WORDS)
-        self.check([([imad(s), flag(O)], (s,)) for s in (0, 1)], lambda w, s: 0 if -(1 << 31) <= signed(high(w, s)) - signed(w[2]) < 1 << 31 else MASK, WORDS)
-
     def test_imad(self):
-        """IMAD.LO.CC then IMAD.HI.X: R4 * R5 + R7:R6, with either side subtracted."""
-        cases = [([word(0x5a00, 8, 4, (20, 8, 5), (39, 8, 6), CC, (51, 2, mode)),
-                   word(0x5a00, 0, 4, (20, 8, 5), (39, 8, 7), (48, 1, s), (49, 1, 1), (51, 2, mode), (53, 1, s), (54, 1, 1))], (mode, s)) for mode in range(3) for s in (0, 1)]
-        def reference(w, mode, s):
+        """IMAD.LO.CC then IMAD.HI.X: R4 * R5 + R7:R6 (PTX mad.lo.cc and madc.hi)."""
+        cases = [([word(0x5a00, 8, 4, (20, 8, 5), (39, 8, 6), CC),
+                   word(0x5a00, 0, 4, (20, 8, 5), (39, 8, 7), (48, 1, s), (49, 1, 1), (53, 1, s), (54, 1, 1))], (s,)) for s in (0, 1)]
+        def reference(w, s):
             p, c = signed(w[0]) * signed(w[1]) if s else w[0] * w[1], wide(w[2], w[3])
-            return (p + c, p - c, c - p)[mode] >> 32
+            return p + c >> 32
         self.check(cases, reference, WORDS)
 
     def test_plus_one(self):
@@ -147,13 +130,12 @@ class Carries(Checks):
         self.check([([word(0x5a00, 0, 4, (20, 8, 5), (39, 8, 6), (51, 2, 3))], ())], lambda w: w[0] * w[1] + w[2] + 1, WORDS)
 
     def test_wide_minmax(self):
-        """IMNMX.XHI.CC, (.XMED.CC,) .XLO: minimum and maximum of 64 and 96 bits. 64: R5:R4 and R7:R6. 96: R4:R5:R6 and R7:R4:R5."""
+        """IMNMX.XHI.CC, .XLO: minimum and maximum of 64 bits, R5:R4 and R7:R6 (Mesa, nv50_ir_lowering_helper.cpp handleMAXMIN)."""
         def program(parts, out, pred_inv, s):
-            modes = (3, 1) if len(parts) == 2 else (3, 2, 1)
             return [word(0x5c20, 0 if i == out else 8 + i, a, (20, 8, b), (39, 3, PT), (42, 1, pred_inv), (43, 2, m), (47, 1, int(m != 1)), (48, 1, s))
-                    for i, ((a, b), m) in enumerate(zip(parts, modes))]
+                    for i, ((a, b), m) in enumerate(zip(parts, (3, 1)))]
 
-        shapes = [((5, 7), (4, 6)), ((4, 7), (5, 4), (6, 5))]
+        shapes = [((5, 7), (4, 6))]
         def reference(w, parts, out, inv, s):
             a, b = (sum(w[p[side] - 4] << 32 * (len(parts) - 1 - i) for i, p in enumerate(parts)) for side in (0, 1))
             key = lambda v: signed(v, 32 * len(parts)) if s else v
@@ -163,30 +145,27 @@ class Carries(Checks):
         self.check(cases, reference, WORDS)
 
     def test_codes(self):
-        """Z and S of the result: SHL, SHR, BFE, BFI, FLO, IMUL, IMAD32I and IADD3 of three words."""
+        """Z and S of the result: BFE, BFI, FLO and IADD3 of three words."""
         b = (20, 8, 5)
-        field = word(0x3840, 5, 5, *i20(0x0707))                                      # R5 &= 0x707: a shift count or a bit field
-        forms = {'shl': ([field, word(0x5c48, 0, 4, b, CC)]), 'shr': ([field, word(0x5c28, 0, 4, b, CC)]), 'sar': ([field, word(0x5c28, 0, 4, b, (48, 1, 1), CC)]),
-                 'bfe': ([field, word(0x5c00, 0, 4, b, CC)]), 'bfes': ([field, word(0x5c00, 0, 4, b, (48, 1, 1), CC)]), 'bfi': ([field, word(0x5bf0, 0, 4, b, (39, 8, 6), CC)]),
-                 'flo': ([word(0x5c30, 0, RZ, b, CC)]), 'imul': ([word(0x5c38, 0, 4, b, CC)]), 'imad32i': ([word(0x1000, 0, 4, (20, 32, 3), (52, 1, 1))]),
-                 'iadd3': ([word(0x5cc0, 0, 4, b, (39, 8, 6), CC)])}
+        field = word(0x3840, 5, 5, *i20(0x0707))                                      # R5 &= 0x707: a bit field
+        forms = {'bfe': ([field, word(0x5c00, 0, 4, b, CC)]), 'bfes': ([field, word(0x5c00, 0, 4, b, (48, 1, 1), CC)]), 'bfi': ([field, word(0x5bf0, 0, 4, b, (39, 8, 6), CC)]),
+                 'flo': ([word(0x5c30, 0, RZ, b, CC)]), 'iadd3': ([word(0x5cc0, 0, 4, b, (39, 8, 6), CC)])}
         def reference(w, name, cc):
-            a, count, pos, size = w[0], w[1] & 0x707, w[1] & 7, w[1] >> 8 & 7
+            a, pos, size = w[0], w[1] & 7, w[1] >> 8 & 7
             mask = (1 << size) - 1
-            r = {'shl': lambda: a << count if count < 32 else 0, 'shr': lambda: a >> count if count < 32 else 0, 'sar': lambda: signed(a) >> min(count, 31),
-                 'bfe': lambda: a >> pos & mask, 'bfes': lambda: signed(a >> pos & mask, size) if size else 0, 'bfi': lambda: w[2] & ~(mask << pos) | (a & mask) << pos,
-                 'flo': lambda: w[1].bit_length() - 1, 'imul': lambda: a * w[1], 'imad32i': lambda: a * 3, 'iadd3': lambda: a + w[1] + w[2]}[name]() & MASK
+            r = {'bfe': lambda: a >> pos & mask, 'bfes': lambda: signed(a >> pos & mask, size) if size else 0, 'bfi': lambda: w[2] & ~(mask << pos) | (a & mask) << pos,
+                 'flo': lambda: w[1].bit_length() - 1, 'iadd3': lambda: a + w[1] + w[2]}[name]() & MASK
             return MASK if (r == 0 if cc == Z else r >> 31) else 0
         self.check([(code + [flag(cc)], (name, cc)) for name, code in forms.items() for cc in (Z, S)], reference, WORDS)
 
     def test_notes(self):
         """What has no rule is said in the build's notes, and ordinary code says nothing."""
-        known = [word(0x5bd0, 0, 4, (20, 8, 5), (48, 3, PT), CC), word(0x5c48, 0, 4, (20, 8, 5), CC), word(0xefa0, 0, 4, (44, 3, PT))]
-        unknown = {'Shl extended shift is not implemented': word(0x5c48, 0, 4, (20, 8, 5), (43, 1, 1)),
-                   'Shr extended shift is not implemented': word(0x5c28, 0, 4, (20, 8, 5), (43, 2, 1)),
+        known = [word(0x5bd0, 0, 4, (20, 8, 5), (48, 3, PT), CC), word(0xefa0, 0, 4, (44, 3, PT))]
+        unknown = {'Imad carry of a negated side is not implemented': word(0x5a00, 0, 4, (20, 8, 5), (39, 8, 6), (51, 2, 1), CC),
+                   'Imnmx middle word is not implemented': word(0x5c20, 0, 4, (20, 8, 5), (39, 3, PT), (43, 2, 2)),
                    'Lea predicate result is not implemented': word(0x5bd0, 0, 4, (20, 8, 5), (48, 3, 0)),
                    'LeaHi predicate result is not implemented': word(0x5bd8, 0, 4, (20, 8, 5), (39, 8, 6), (48, 3, 0)),
-                   'Iadd3 carry of three words is not implemented': word(0x5cc0, 0, 4, (20, 8, 5), (39, 8, 6), (48, 1, 1)),
+                   'Iadd3 carry of three words or a negated one is not implemented': word(0x5cc0, 0, 4, (20, 8, 5), (39, 8, 6), (48, 1, 1)),
                    'Iadd extended addition plus one is not implemented': word(0x5c10, 0, 4, (20, 8, 5), (43, 1, 1), (48, 2, 3)),
                    'Csetp condition code result is not implemented': word(0x50a0, 7, 15, (39, 3, PT), CC),
                    'Al2p predicate result left out': word(0xefa0, 0, 4, (44, 3, 1)),

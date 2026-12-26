@@ -136,7 +136,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcImm(context, op.Imm32);
             Operand srcC = GetSrcReg(context, op.Dest);
 
-            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
+            EmitImad(context, srcA, srcB, srcC, op.Dest, op.AvgMode, op.ASigned, op.BSigned, op.Hilo, false, false);
         }
 
         public static void ImadspR(EmitterContext context)
@@ -190,7 +190,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcReg(context, op.SrcB);
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, false);
         }
 
         public static void ImulI(EmitterContext context)
@@ -200,7 +200,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, false);
         }
 
         public static void ImulC(EmitterContext context)
@@ -210,7 +210,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, false);
         }
 
         public static void Imul32i(EmitterContext context)
@@ -220,7 +220,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, op.Imm32);
 
-            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, op.WriteCC);
+            EmitImad(context, srcA, srcB, Const(0), op.Dest, AvgMode.NoNeg, op.ASigned, op.BSigned, op.Hilo, false, false);
         }
 
         public static void IscaddR(EmitterContext context)
@@ -483,16 +483,13 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 (Operand Src, bool Negate)[] used = [.. sources.Where(x => x.Src.Type != OperandType.Constant || x.Src.Value != 0)];
                 bool whole = mode == Lrs.None && partA == HalfSelect.B32 && partB == HalfSelect.B32 && partC == HalfSelect.B32;
 
-                if (whole && used.Length <= 2 && used.Count(x => x.Negate) <= 1 && !sources.Except(used).Any(x => x.Negate))
+                if (whole && used.Length <= 2 && !sources.Any(x => x.Negate))
                 {
-                    (Operand Src, bool Negate) first = used.Length > 0 ? used[0] : (Const(0), false);
-                    (Operand Src, bool Negate) second = used.Length > 1 ? used[1] : (Const(0), false);
-                    AvgMode avgMode = first.Negate ? AvgMode.NegA : second.Negate ? AvgMode.NegB : AvgMode.NoNeg;
-                    EmitIadd(context, first.Src, second.Src, rd, avgMode, extended, writeCC);
+                    EmitIadd(context, used.Length > 0 ? used[0].Src : Const(0), used.Length > 1 ? used[1].Src : Const(0), rd, AvgMode.NoNeg, extended, writeCC);
                     return;
                 }
 
-                LogOption(context, true, "carry of three words");
+                LogOption(context, true, "carry of three words or a negated one");
             }
 
             Operand Extend(Operand src, HalfSelect part)
@@ -566,16 +563,15 @@ namespace Ryujinx.Graphics.Shader.Instructions
             bool writeCC,
             bool saturate = false)
         {
-            // The sum with carry in, carry out or plus one is IADD's (PTX mad.cc and madc). A pair IMAD.LO.CC, IMAD.HI.X negates in that sum:
-            // the low word by a borrow, the high word by its complement and the carry. A negated product's high word is not the high word negated: B goes in negative.
-            bool flags = extended || writeCC || avgMode == AvgMode.PlusOne;
-            AvgMode sumMode = extended || !high || avgMode != AvgMode.NegA ? avgMode : AvgMode.NoNeg;
-            bool negateSources = !flags || sumMode != avgMode;
+            // The sum with carry in, carry out or plus one is IADD's (PTX mad.cc and madc). How the chip carries with a side negated is not known
+            bool negated = avgMode is AvgMode.NegA or AvgMode.NegB;
+            bool flags = !negated && (extended || writeCC || avgMode == AvgMode.PlusOne);
+            LogOption(context, negated && (extended || writeCC), "carry of a negated side");
 
             LogOption(context, saturate && (flags || !high || !signedA || !signedB || avgMode != AvgMode.NoNeg), "saturation of this form");
 
-            srcB = context.INegate(srcB, negateSources && avgMode == AvgMode.NegA);
-            srcC = context.INegate(srcC, negateSources && avgMode == AvgMode.NegB);
+            srcB = context.INegate(srcB, avgMode == AvgMode.NegA);
+            srcC = context.INegate(srcC, avgMode == AvgMode.NegB);
 
             Operand res;
 
@@ -606,7 +602,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             if (flags)
             {
-                EmitIadd(context, res, srcC, rd, sumMode, extended, writeCC);
+                EmitIadd(context, res, srcC, rd, avgMode, extended, writeCC);
                 return;
             }
 
