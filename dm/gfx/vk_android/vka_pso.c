@@ -2569,7 +2569,7 @@ static void pw_explain(int kind, vka_shader *const sh[5], const vka_gkey *k, uin
     if (!same_sh) VLOGQ(pso, "pipeline made%s (%.1f ms%s%s), not in the prewarm list: no record with these shaders (%s %016llx fs %016llx; first met in this run)", where,
                        ms, linked ? ", linked" : "", extra, kind == VKA_PW_MESH ? "mesh" : "vs", (unsigned long long)want[0], (unsigned long long)want[1]);
     else VLOGQ(pso, "pipeline made%s (%.1f ms%s%s), not in the prewarm list: %d records with these shaders, the nearest differs in %s", where,
-              ms, linked ? ", linked" : "", extra, same_sh, d[0] ? d : "nothing: the same key (the prewarm threads had not reached it yet)");
+              ms, linked ? ", linked" : "", extra, same_sh, d[0] ? d : pw_pick_on() ? "nothing: the same key (left to first use by the prewarm pick, or not reached yet)" : "nothing: the same key (the prewarm threads had not reached it yet)");
 }
 static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int prewarm, int *made);
 static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, int *made, uint64_t umask, uint64_t smask, int frame);
@@ -2628,10 +2628,11 @@ static int pw_saver_heavy(const pwrec *r) {
     }
     return 0;
 }
-// DM_VK_PREWARM_PICK (restart, default 1): the prewarm pick (vka_pw_saver_keep) and its bookkeeping (built marks, saved with sessions 0). It came with RAM saver and is the
-// default since 2026-12-09: Ocarina, 4 pairs of 12-minute runs, image-making long frames 30 -> 13 and peak GPU memory 4.61 -> 4.28 GB, fps equal, while the saver's budget
-// never bound; 0 prewarms every recipe as before
-static int pw_pick_on(void) { return VKA_ENV("DM_VK_PREWARM_PICK", 1) != 0; }
+// DM_VK_PREWARM_PICK (restart; default 1 with RAM saver on Strong, else 0): the prewarm pick (vka_pw_saver_keep) and its bookkeeping (built marks, saved with sessions 0).
+// It was every game's default from 2026-12-09, for a memory gain in Ocarina that turned out to be the soft textures' (docs/reference/memory.md). What it left out was fetched from the
+// driver's cache on the drawing thread when its scene came: Kirby Air Riders stood still for 227 ms for 27 of its 89 (the Thor, 2026-12-25), and the bar rises with every session
+// played, so rarely visited places fell out. 0 prewarms every recipe
+static int pw_pick_on(void) { return VKA_ENV("DM_VK_PREWARM_PICK", vklr_prewarm_pick(VKA_ENV("DM_VK_RAM_SAVER", 0))) != 0; }
 static size_t *g_pw_order;
 static uint32_t g_pw_mesh;
 static pthread_mutex_t g_eta_mu; static vkpg_work g_prep_work;   // (with the hold's status, below)
