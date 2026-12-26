@@ -66,6 +66,7 @@ static int swkbd_kind(unsigned type, unsigned password, int lines, uint16_t left
     int k = (type == 1 ? SWKBD_DIGITS : 0) | (password ? SWKBD_PASSWORD : 0) | (lines ? SWKBD_LINES : 0);   // type 1: the number pad, with up to two more keys (a point, a minus)
     return type == 1 ? k | (left < 0x80 ? left : 0) << 8 | (right < 0x80 ? right : 0) << 16 : k;
 }
+static int swkbd_known(int sdk) { return sdk == 1 || (sdk >= 3 && sdk < 13) || sdk >= 18; }   // the SDKs whose place for the text buffers is known (swkbd_work)
 // The game's own look at the text before the keyboard accepts it (SetTextCheckCallback: a name already taken, a word it refuses). The callback gets a buffer for its message, the message's
 // length to set, and the text in the caller's String with its byte count; it answers 0 accept, 1 refuse with the message, 2 ask with the message, 3 refuse silently. SDK 18 added a form with a
 // user pointer. The arg's SDK code: GetInteractiveOutStorageCallback, which hands the String and these fields over in this order
@@ -75,8 +76,8 @@ static int swkbd_check(void *out, const uint8_t *arg, int sdk, size_t work_off, 
     msg[0] = 0;
     if (!arg[ARG_CHECK]) return CHECK_OK;
     memcpy(&fn, arg + ARG_CHECK_FN, 8); if (sdk >= 18) { memcpy(&fn2, arg + ARG_CHECK_FN2, 8); memcpy(&user, arg + ARG_CHECK_USER, 8); }
-    memcpy(&buf, out, 8); memcpy(&cap, (uint8_t *)out + 8, 8); memcpy(&mbuf, arg + work_off + 0x10, 8);
-    if (sdk >= 13 && sdk < 18) mbuf = NULL;   // where these SDKs keep it is not known (swkbd_show): never write through a guess
+    memcpy(&buf, out, 8); memcpy(&cap, (uint8_t *)out + 8, 8);
+    if (swkbd_known(sdk)) memcpy(&mbuf, arg + work_off + 0x10, 8); else mbuf = NULL;   // never write through a guess
     if ((!fn && !fn2) || !buf || cap < 2) return CHECK_OK;
     static uint8_t spare[0x7d4]; if (!mbuf) mbuf = spare;
     memset(mbuf, 0, sizeof spare); memset(buf, 0, cap);   // 0x7d4: GetRequiredTextCheckWorkBufferSize
@@ -93,11 +94,11 @@ static int swkbd_check(void *out, const uint8_t *arg, int sdk, size_t work_off, 
 // SDK 13 to 17, SDK 2 and an unknown one the argument itself tells: the buffer is handed to the keyboard as transfer memory, so it starts on a page (SwitchBrew, Software Keyboard, WorkBuffer). NULL when neither place holds one:
 // the box then opens empty. A guess read a zeroed field (a rename lost the current name) or could have read through some other value
 static const uint8_t *swkbd_work(const uint8_t *arg, int sdk, size_t work_off, int64_t text, size_t bytes) {
-    const uint8_t *work; memcpy(&work, arg + work_off, 8);
-    if (sdk == 1 || (sdk >= 3 && sdk < 13) || sdk >= 18) return work;
+    const uint8_t *work;
+    if (swkbd_known(sdk)) { memcpy(&work, arg + work_off, 8); return work; }
     static uint16_t probe[501];
     for (int i = 0; i < 2; i++) {
-        memcpy(&work, arg + (i ? ARG_WORKBUF_SDK18 : ARG_WORKBUF), 8);
+        if (dm_guest_read_checked((uint64_t)(uintptr_t)arg + (i ? ARG_WORKBUF_SDK18 : ARG_WORKBUF), &work, 8)) break;   // (an older SDK's argument may end before)
         if (work && !((uintptr_t)work & 0xFFF) && bytes <= sizeof probe && !dm_guest_read_checked((uint64_t)(uintptr_t)work + (uint64_t)text, probe, bytes)) return work;
     }
     return NULL;

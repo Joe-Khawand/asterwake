@@ -25,7 +25,9 @@ static int g_sdk = 12;
 int dm_sdk_major(void) { return g_sdk; }
 static uint8_t arg[0x540], sbuf[0x7d4]; static _Alignas(0x1000) uint8_t work[0x1000];
 __thread dm_guest_local_memory dm_guest_local;
-int dm_guest_copy_checked(uint64_t a, void *l, size_t n, int w, const dm_guest_local_memory *t) { (void)t; if (w || a < (uintptr_t)work || a + n > (uintptr_t)work + sizeof work) return -1; memcpy(l, (void *)(uintptr_t)a, n); return 0; }
+static size_t g_arg_len = sizeof arg;   // how much of arg the guest has mapped
+static int within(uint64_t a, size_t n, const void *p, size_t len) { return a >= (uintptr_t)p && a + n <= (uintptr_t)p + len; }
+int dm_guest_copy_checked(uint64_t a, void *l, size_t n, int w, const dm_guest_local_memory *t) { (void)t; if (w || (!within(a, n, work, sizeof work) && !within(a, n, arg, g_arg_len))) return -1; memcpy(l, (void *)(uintptr_t)a, n); return 0; }
 #define REQ(field, v) do { __typeof__(v) x = (v); memcpy(arg + (field), &x, sizeof x); } while (0)
 static struct { uint8_t *p; uint64_t n; } str = {sbuf, sizeof sbuf};
 static void mkarg(int utf8, int maxlen, const uint16_t *init, int ilen) {
@@ -157,6 +159,9 @@ int main(void) {
         CHECK(!strcmp(g_init, at < 2 ? "Hero" : ""), "SDK %d, place %d: initial text '%s'", g_sdk, at, g_init);
     }
 
+    g_sdk = 2; mkarg(1, 16, hero, 4); g_arg_len = 0x4d0; g_ret = 1; g_reply = "x"; g_init[0] = '?'; swkbd_show(&str, arg, stub); g_arg_len = sizeof arg;
+    CHECK(!g_init[0], "SDK 2, whose argument ends before the places looked at: '%s'", g_init);
+    g_sdk = 7;
     printf("9 inline keyboard: Appear is answered with the text it starts from, then comes the typed one\n");
     void (*set_text)(void *, const void *) = hook("_ZN2nn5swkbd14InlineKeyboard12SetInputTextERKNS0_9InputTextE"), (*appear)(void *, const void *) = hook("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE");
     void (*set_changed)(void *, void (*)(const void *)) = hook("_ZN2nn5swkbd14InlineKeyboard24SetChangedStringCallbackEPFvPKNS0_16ChangedStringArgEE");
