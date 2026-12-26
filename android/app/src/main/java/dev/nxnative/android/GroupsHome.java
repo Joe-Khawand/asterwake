@@ -39,7 +39,7 @@ import java.util.Set;
  */
 @SuppressLint("ViewConstructor")
 final class GroupsHome extends FrameLayout {
-    /** Up to this many games there is nothing to sort: one group */
+    /** The most covers on the recent page */
     private static final int RECENT_MAX = 8;
     private static final long HOLD_MS = 500, REGROUP_MS = 120;
     private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80, CHARGING = 44;
@@ -48,6 +48,7 @@ final class GroupsHome extends FrameLayout {
     /** What the player looked at last; Home is built anew after every change */
     private static String openKey, chosen, coming, spot = "cover";
     private static int order = LAST_PLAYED;
+    private static boolean ordered;   // Your games keeps the library order until the player chooses one
     /** Whether a game still has to be prepared, as last found: a new Home knows it before its checks are done */
     private static final Map<String, Boolean> PREP = new HashMap<>();
     private static final Map<String, String> LAST = new HashMap<>();
@@ -262,9 +263,6 @@ final class GroupsHome extends FrameLayout {
             waiting.add(i);
         }
         waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
-        List<Item> yours = new ArrayList<>();
-        for (Item i : all) yours.add(i.copy());
-        for (Item i : waiting) if (i.g == null) yours.add(i.copy());
         recent.sort(Comparator.comparingLong((Item i) -> i.g.used).reversed());
         if (recent.size() > RECENT_MAX) recent = recent.subList(0, RECENT_MAX);
         Collator words = Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
@@ -272,6 +270,9 @@ final class GroupsHome extends FrameLayout {
         List<Item> every = new ArrayList<>();
         for (Item i : all) every.add(i.copy());
         every.sort(by(name));
+        List<Item> yours = new ArrayList<>();
+        for (Item i : ordered ? every : all) yours.add(i.copy());
+        for (Item i : waiting) if (i.g == null) yours.add(i.copy());   // files still being added have no game to sort by
         List<Group> out = new ArrayList<>();
         for (String page : HomeWork.pages(all.size(), yours.size(), recent.size(), fresh.size(), waiting.size())) out.add(switch (page) {
             case HomeWork.YOURS -> new Group(page, R.string.groups_yours, yours);
@@ -516,8 +517,10 @@ final class GroupsHome extends FrameLayout {
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.groups_sort_by)).setSingleChoiceItems(names, order, (d, w) -> {
             d.dismiss();
             order = w;
-            openKey = "all";
-            for (Group g : groups) if (g.key.equals("all")) LAST.remove("all");
+            ordered = true;
+            openKey = HomeWork.ALL;
+            for (Group g : groups) if (g.key.equals(HomeWork.YOURS)) openKey = g.key;
+            LAST.remove(openKey);
             chosen = null;
             made = "";
             arrange();

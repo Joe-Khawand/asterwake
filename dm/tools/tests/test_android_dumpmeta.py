@@ -172,6 +172,35 @@ class DumpMetaJvm(unittest.TestCase):
         """The updates' names on the game's files page, without their details"""
         return [l.split(' — ')[0] for l in self.java('contents', dump).splitlines() if l.startswith('update')]
 
+    def test_game_update_offer(self):
+        # Exercise the card's chosen update file. Its own display version beats the file name.
+        card = (SRC / 'MainActivity.java').read_text().split('// A newer version is there', 1)[1].split('// an untested build:', 1)[0]
+        self.assertNotIn('R.string.state_offer', card, 'a fixed label drops the update version')
+        self.assertIn('GroupsHome.playNow(gameOffer)', card)
+        d = self.tmp / 'offers'
+        for sub in ('base', 'updates/458752'):
+            program(d / sub, 0x0100000000CC0000)
+            (d / sub / 'romfs/a').write_bytes(b'a')
+        unnamed, named = self.tmp / 'Game [v458752].nup', self.tmp / 'Game [v1.3.3].nup'
+        subprocess.run([sys.executable, str(REPO / 'dm/tools/nup_pack.py'), '--raw', str(d), str(unnamed)], check=True, capture_output=True)
+        nup_meta.set_meta(str(unnamed), 'base', None, None, '1.0.0', None)
+        shutil.copyfile(unnamed, named)
+        nup_meta.set_meta(str(named), 'update/458752', None, None, '1.4.0', None)
+        classes, probe = self.tmp / 'classes', self.tmp / 'Offer.java'
+        probe.write_text('''package dev.nxnative.android;
+import java.io.File;
+class Offer {
+    public static void main(String[] args) {
+        System.out.println(DumpLayout.updateOffer(new File(args[0]), null, Long.parseLong(args[1])));
+    }
+}''')
+        subprocess.run(['javac', '-cp', classes, '-d', classes, probe], check=True)
+        for file, version, label in [(unnamed, 458752, 'Prepare game update'), (named, 458752, 'Prepare game update 1.4.0'),
+                                     (named, -1, 'Prepare game update 1.4.0')]:
+            with self.subTest(file=file.name, version=version):
+                p = subprocess.run(['java', '-cp', classes, 'dev.nxnative.android.Offer', file, str(version)], capture_output=True, text=True)
+                self.assertEqual((p.returncode, p.stdout.strip()), (0, label), p.stderr)
+
     def test_unknown_version_is_left_out(self):
         """An update that does not say its version shows none: not the base's, not its number"""
         d = self.tmp / 'unsaid'; d.mkdir()

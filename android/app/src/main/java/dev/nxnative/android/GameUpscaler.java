@@ -26,7 +26,7 @@ final class GameUpscaler {
     static final String[] MODES = {"Nearest neighbor (fastest, blocky)", "Bilinear (fastest, softest)", "FSR 1 (sharp, fast; too bright on Qualcomm's driver in some games)", "Native (sharpest, slowest)", "SGSR 1 (sharp, fast, one pass)"};
     static final int[] NDSR = {3, 1, 2, 0, 4, 5};   // 5: AMD FSR 4.1.2 Lite INT8 on the Hexagon NPU (the GPU until its graph is compiled)
     static final int MODE_DEFAULT = 4;   // SGSR 1 (FSR 1 is too bright on Qualcomm's driver in Ocarina of Time: open, docs/reference/shaders.md)
-    static final int MODE_FSR = 2, MODE_FSR4 = 5;
+    static final int MODE_FSR = 2, MODE_NATIVE = 3, MODE_FSR4 = 5;
     /** RCAS sharpness in stops (0 the strongest, each stop halves it); below 0: no RCAS */
     static final float[] SHARPS = {-1f, 1f, 0.5f, 0.25f, 0f};
     static final String[] SHARP_NAMES = {"Off", "Softer", "Soft", "Default", "Max"};
@@ -93,8 +93,12 @@ final class GameUpscaler {
         return c instanceof GameActivity && requested == MODE_FSR4 && liteNextStart(c) ? activeMode : requested;
     }
     static int screen(Context c, String titleId) { return DlssTune.screen(storedScreen(c, titleId), liveMode(c, titleId)); }
-    /** The row's value with the game's own choice removed: what Default means (the stored Upscaler choice's counterpart) */
-    static int screenDefault(Context c, String titleId) { return DlssTune.screenOf(liveMode(c, titleId)); }
+    /** Native and Lite map to a different scaler, and a DLSS game chooses its first stage separately. */
+    static String screenDefaultLabel(Context c, String titleId) {
+        int mode = liveMode(c, titleId);
+        if (!Prefs.dlssGame(titleId) && mode != MODE_NATIVE && mode != MODE_FSR4) return Tx.s(R.string.game_same_as_game);
+        return Tx.s(R.string.game_default_value, Tx.arr(R.array.arr_screen_scale)[DlssTune.screenOf(mode)]);
+    }
     static void screen(Context c, String titleId, Integer v) {
         if (v == null) Prefs.of(c).edit().remove(Prefs.gameKey("screen_scale", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("screen_scale", titleId), v).commit();
         push(c, titleId);
@@ -178,7 +182,7 @@ final class GameUpscaler {
         String[] names = Tx.arr(R.array.arr_screen_scale);
         for (int i = -1; i < DlssTune.SCREEN_NAMES.length; i++) {
             RadioButton b = new RadioButton(c);
-            b.setText(i < 0 ? Tx.s(R.string.game_default_value, names[screenDefault(c, titleId)]) : names[i]);
+            b.setText(i < 0 ? screenDefaultLabel(c, titleId) : names[i]);
             b.setId(3400 + i);
             g.addView(b);
         }

@@ -949,6 +949,8 @@ final class Ui {
             tags.setVisibility(tag.getVisibility() == View.VISIBLE || badge.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);
         }
 
+        Setting wrapValue() { value.setMaxLines(4); return this; }
+
         Setting chevron(Context c) {
             ImageView ch = new ImageView(c);
             ch.setImageDrawable(icon(c, R.drawable.ic_chevron, R.color.bn_text_2));

@@ -765,10 +765,11 @@ final class SidePanel extends FrameLayout {
             boolean live = act instanceof GameActivity && ((GameActivity) act).live();
             if (live && BuildConfig.NX_FSR4 && !((GameActivity) act).liteReady())
                 note(Tx.s(R.string.npu_fsr) + " · " + Tx.s(R.string.game_applies_at_the_next_start_3));
-            else note(Tx.s(live ? R.string.game_applies_from_the_next_frame : R.string.game_applies_at_the_next_start));
+            else note(live ? Tx.s(R.string.game_applies_from_the_next_frame, Tx.s(Prefs.dlssGame(game()) ? R.string.common_game_upscaler : R.string.common_upscaler))
+                    : Tx.s(R.string.game_applies_at_the_next_start));
         }
         GameUpscaler.screenRows(act, game(), box, gameScaler);
-        note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_from_the_next_frame_2)
+        note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_from_the_next_frame, Tx.s(R.string.common_screen_scaling))
                 : Tx.s(R.string.game_applies_at_the_next_start));
         Profile rp = Profile.of(game());
         if (rp != null && rp.renderCfg() && renderHere(rp)) renderQuality(rp);   // a render_cfg game: Upscaling quality and Graphics quality under the Upscaler (Resolution is on Display)

@@ -125,7 +125,11 @@ final class Tabs extends HorizontalScrollView {
             this.name = name;
             s.style(this, 16, 0xffffffff, Slab.BOLD);
             setGravity(Gravity.CENTER);
-            setMaxLines(1);
+            setMaxLines(count == null ? 2 : 1);
+            if (count == null && getPaint().measureText(name) > s.px(84)) {
+                setMaxWidth(s.px(84 + 2 * pad));
+                s.shrink(this);
+            }
             setPadding(s.px(pad), 0, s.px(pad), 0);
             setFocusable(true);
             setDefaultFocusHighlightEnabled(false);

@@ -151,10 +151,21 @@ final class DumpLayout {
         @Override public String toString() { return kind + ": " + title + (detail == null ? "" : " — " + detail); }
     }
 
+    private static String updateVersion(File dump, Profile prof, long v) {
+        String d = displayVersion(dump, 0, v);
+        return d == null && prof != null ? prof.display(v) : d;
+    }
+
+    /** The file the card will prepare, which can be a different dump from the one it plays. */
+    static String updateOffer(File dump, Profile prof, long v) {
+        if (v < 0) v = newest(dump);
+        String d = v < 0 ? null : updateVersion(dump, prof, v);
+        return d == null ? Words.s("state_offer", "Prepare game update") : Words.s("state_game_update_version", "Prepare game update %1$s", d);
+    }
+
     /** An update in the player's words: "Update 1.2.1", or "Update" alone when neither the game's files nor the profile say its version (458752 is no version to show) */
     static String updateName(File dump, Profile prof, long v) {
-        String d = displayVersion(dump, 0, v);
-        if (d == null && prof != null) d = prof.display(v);
+        String d = updateVersion(dump, prof, v);
         return d == null ? Words.s("update_name_plain", "Update") : Words.s("update_name", "Update %1$s", d);
     }
 

@@ -2134,7 +2134,9 @@ public final class MainActivity extends Activity {
             long waits = -1;
             if (plays) try { waits = BuildCheck.update(Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { /* problem says it */ }
             if (waits >= 0) updates.add(g.gameDir); else updates.remove(g.gameDir);
-            boolean update = plays && updateOf(g) != null;
+            File update = plays ? updateOf(g) : null;
+            String gameOffer = update == null ? null : DumpLayout.updateOffer(update, Profile.of(g.titleId),
+                    update.getPath().equals(g.gameDir) ? waits : GameList.version(Game.key(update.getPath(), g.titleId)));
             Job paused = plays ? pausedUpdate(g) : null;
             float part = paused == null ? 0 : Ondevice.part(this, paused);
             boolean inside = waits >= 0;   // the app's own updates of the pack read the newest version of this file: they would make that one, not this pack's
@@ -2160,7 +2162,7 @@ public final class MainActivity extends Activity {
                     File pack = new File(g.packDir);
                     boolean verifying = Ondevice.verifying(pack);
                     if (gpu != null && held && !verifying && !Ondevice.liningUp(this, new File(g.gameDir))) {
-                        state(st, GroupsHome.playNow(Tx.s(R.string.state_offer)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                        state(st, GroupsHome.playNow(Tx.s(R.string.game_update_shaders)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                         st.setOnClickListener(v -> Ondevice.prepare(this, new File(g.gameDir), false));   // the job is done but for the driver's pass: it starts with no question
                     }
                     else if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
@@ -2186,7 +2188,7 @@ public final class MainActivity extends Activity {
                     if (renews && paused == null && Ondevice.verifyText(pack) == null && Ondevice.autoShaderUpdate(this, new File(g.gameDir), pack))
                         state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                     else if (offer) {
-                        state(st, GroupsHome.playNow(Tx.s(R.string.state_offer)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                        state(st, GroupsHome.playNow(Tx.s(R.string.game_update_shaders)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                         st.setOnClickListener(v -> updateShaders(g));
                     }
                     else state(st, Tx.s(R.string.home_ready), R.color.bn_leaf, ST_HIDDEN);
@@ -2204,9 +2206,9 @@ public final class MainActivity extends Activity {
                     info.addView(why, wl);
                 }
                 // A newer version is there (an update was added): the prepared one plays on, and a tap prepares the new one
-                if (update && !Ondevice.shows(g)) {
-                    boolean lined = Ondevice.liningUp(this, updateOf(g));
-                    state(st, lined ? GroupsHome.after(this, g.titleId, true, false) : GroupsHome.playNow(Tx.s(R.string.state_offer)), lined ? R.color.bn_leaf : R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                if (update != null && !Ondevice.shows(g) && update.equals(updateOf(g))) {
+                    boolean lined = Ondevice.liningUp(this, update);
+                    state(st, lined ? GroupsHome.after(this, g.titleId, true, false) : GroupsHome.playNow(gameOffer), lined ? R.color.bn_leaf : R.color.bn_accent, ST_SOFT | ST_UPDATE);
                     if (!lined) st.setOnClickListener(v -> prepareNewer(g));
                 }
                 // an untested build: the tile opens the page; Play there asks first (launch)
