@@ -23,7 +23,7 @@ final class Programs {
     /** ProgramLaunch's intent, and the new game screen's: what the host gets back in its environment (hle_oe.c, hle_account.c) */
     static final String PROGRAM = "program", OLD_PID = "program_old_pid", PARAM = "program_param", PREVIOUS = "program_previous", USERS = "program_users", STARTED = "program_started";   // STARTED: another program started it, also after it restarted itself
     private static final int HAND_OVER_S = 5;
-    private static final String MISSING = "program_missing";   // when (elapsedRealtime) a request for a program the file lacks started the game again
+    private static final String MISSING = "program_missing";   // a request for a program the file lacks has started the game again (kept from program to program: putExtras)
 
     private static volatile GameActivity screen;
 
@@ -55,7 +55,7 @@ final class Programs {
         if (missing) {
             Native.note("[RED] programs: " + game.getName() + " does not hold program " + next + ", which the game asks for: it starts again. Add the game again from a file that has it");
             Native.lifecycle(7);   // a save the game is in the middle of finishes first, as at Stop
-            if (next == 0 || !RunGuard.startsAgain(now.getLongExtra(MISSING, 0), android.os.SystemClock.elapsedRealtime())) return false;
+            if (next == 0 || !RunGuard.startsAgain(now.getBooleanExtra(MISSING, false))) return false;
             a.runOnUiThread(() -> Toast.makeText(a, Tx.s(R.string.game_program_missing), Toast.LENGTH_LONG).show());
             next = 0;
             try { id = Pack.titleIdOf(game); } catch (IOException e) { return false; }
@@ -65,7 +65,7 @@ final class Programs {
                 .putExtra(PARAM, hex(param)).putExtra(PREVIOUS, running).putExtra(USERS, users)
                 .putExtra(STARTED, !missing && (next != running || now.getBooleanExtra(STARTED, false)));
         if (missing) {
-            to.putExtra(MISSING, android.os.SystemClock.elapsedRealtime());
+            to.putExtra(MISSING, true);
             for (String e : new String[] {PARAM, PREVIOUS, USERS}) to.removeExtra(e);
         }
         FutureTask<Boolean> over = new FutureTask<>(() -> a.handOver(to));

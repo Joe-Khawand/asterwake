@@ -35,13 +35,11 @@ final class RunGuard {
         return asked;
     }
 
-    private static final long AGAIN_MS = 60_000;
-
     /**
-     * Whether a game that asks for a program its file lacks may start again: not when it did so less than a minute ago (last, elapsedRealtime; 0 never), since a game that asks
-     * at each start would restart for ever. It ends then
+     * Whether a game that asks for a program its file lacks may start again: once for each start by the player (did: it has), also when one of its programs started another
+     * in between. A game that asks each time would restart for ever; it ends then
      */
-    static boolean startsAgain(long last, long now) { return last <= 0 || now - last >= AGAIN_MS; }
+    static boolean startsAgain(boolean did) { return !did; }
 
     /** A task of the app with this screen on top belongs to a game started after the one that ended. own: the task of the wait that asks */
     static boolean nextGame(String top, boolean own) {
