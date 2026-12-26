@@ -42,9 +42,9 @@ need **Convert back to NUP** before a new Prepare. Keep a separate copy of the g
 
 Settings › **Help** › **Check for updates** uses the [official releases](https://github.com/Link-248/asterwake/releases).
 Stable receives major and critical updates, Hotfix also gets small fixes, and Preview adds test builds.
-Asterwake 1.4.0 is a major release on all three channels.
+Asterwake 2.0.0 is a major release on all three channels.
 
-### From 1.3.4 to 1.4.0
+### From 1.3.4 to 2.0.0
 
 Save and close your game first, and let any preparation finish or pause it. After the update, Asterwake makes each
 prepared game's code and shaders again in the background. This can take hours for a large game. You can keep playing the

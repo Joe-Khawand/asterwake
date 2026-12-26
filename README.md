@@ -5,7 +5,7 @@
 <p align="center">Play your own Switch and Switch 2 games on Android.<br>
 Built and tested on the AYN Thor.</p>
 
-<p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v1.4.0">Download Asterwake 1.4.0</a></b> ·
+<p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v2.0.0">Download Asterwake 2.0.0</a></b> ·
 <a href="#install">Install</a> · <a href="#games">Games</a> · <a href="ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a></p>
 
 <p align="center"><img src="docs/images/app/home.jpg" alt="Asterwake's Home: recent games on the left, the chosen game with Play and Options on the right" width="820"></p>
@@ -46,7 +46,7 @@ whether it worked or not.
    your device's graphics chip, through Vulkan. This happens on your device.
 3. **Play.** Anything that was missed is prepared in the background while you play.
 
-## New in 1.4.0
+## New in 2.0.0
 
 - **A new look.** Home sorts your games into Recent, New, Getting ready and All games, and takes its colours from each
   game's cover. The game pages, settings and in-game menu match, with plainer names and short explanations.
@@ -84,7 +84,7 @@ whether it worked or not.
 
 ### Tested on the Thor
 
-These results come from test builds made in December 2026, not from the final 1.4.0, on a 16 GB AYN Thor (Snapdragon 8 Gen 2,
+These results come from test builds made in December 2026, not from the final 2.0.0, on a 16 GB AYN Thor (Snapdragon 8 Gen 2,
 Adreno 740). None needed its own profile. Most tests cover only the first areas, so later parts of a game may behave differently.
 
 | Game | For | Speed | What was tested |
@@ -106,12 +106,12 @@ Adreno 740). None needed its own profile. Most tests cover only the first areas,
 | Kirby Air Riders | Switch 2 | typically 27 fps in a race, 22 at the lowest | One race. The game aims for 60, so it runs well below full speed |
 | PRAGMATA | Switch 2 | about 24 fps on Fast | First areas. See the known problem below |
 
-Asterwake has also been tried on a Pixel 9 Pro, but speed was not measured there. Other devices are untested with 1.4.0
+Asterwake has also been tried on a Pixel 9 Pro, but speed was not measured there. Other devices are untested with 2.0.0
 and may behave differently.
 
 ### Reported on other phones
 
-Players and contributors reported these on earlier versions. They have not been tested again with 1.4.0.
+Players and contributors reported these on earlier versions. They have not been tested again with 2.0.0.
 
 | Game | Version | Reported result |
 |---|---|---|
@@ -133,7 +133,7 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 
 - **PRAGMATA** can freeze for up to a second and then continue.
 - **Short pauses** can happen the first time you reach a new area.
-- **Snapdragon 8 Elite and Exynos 2400:** 1.4.0 includes changes meant to help with reported graphics
+- **Snapdragon 8 Elite and Exynos 2400:** 2.0.0 includes changes meant to help with reported graphics
   failures. We don't have these devices, so they are untested.
 - **Nintendo's online services** aren't supported.
 
@@ -148,7 +148,7 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 
 **Steps**
 
-1. Install the [Asterwake APK](https://github.com/Link-248/asterwake/releases/tag/v1.4.0).
+1. Install the [Asterwake APK](https://github.com/Link-248/asterwake/releases/tag/v2.0.0).
 2. Tap **+** and pick your game's file, or any file inside a dump folder. For a folder, the app asks for file access or
    offers to copy it.
 3. Let the game get ready. If the app asks, tap **Prepare**. Large games can take a long time, so keep the device
@@ -193,7 +193,7 @@ If two versions of a game are prepared, Home shows the newer one. To go back, re
 
 ## Releases
 
-- **[1.4.0](https://github.com/Link-248/asterwake/releases/tag/v1.4.0)** brings the new look, no need for game profiles,
+- **[2.0.0](https://github.com/Link-248/asterwake/releases/tag/v2.0.0)** brings the new look, no need for game profiles,
   play during updates, and Fast or Sharp.
 - **[1.3.4](https://github.com/Link-248/asterwake/releases/tag/v1.3.4)** improved RAM saver Strong and shader preparation,
   and added per-game GPU diagnostics.

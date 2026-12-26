@@ -10,7 +10,7 @@ Five steps from nothing to playing. Each step links to the page with the details
 
 ## The steps
 
-1. **Get the app.** Install `asterwake-1.4.0.apk` from the [1.4.0 release](https://github.com/Link-248/asterwake/releases/tag/v1.4.0). See [Installation](Installation#get-the-app).
+1. **Get the app.** Install `asterwake-2.0.0.apk` from the [2.0.0 release](https://github.com/Link-248/asterwake/releases/tag/v2.0.0). See [Installation](Installation#get-the-app).
 2. **Copy your game to the phone.** Put the game's folder (or its `.nup` file) anywhere you like, for example in a folder called `Switch2`. More: [Installation](Installation#what-you-need) shows how the folder should look.
 3. **Add the game.** Tap **+** on Home and pick the game file or a file inside your dump folder. For a folder, grant **All files access** or choose **Copy its dump folder**. [Storage options](Installation#allow-file-access)
 4. **Let it get ready.** Preparation starts by itself, or tap **Prepare** if the app asks. Keep the phone charging. Tap **Resume** if Android interrupts the job. A [PC or Mac](First-Start-and-Prepare#preparing-on-a-pc-or-a-mac) can do this faster.

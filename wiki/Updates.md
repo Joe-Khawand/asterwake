@@ -4,16 +4,16 @@ How the app updates itself, what happens to your game's shaders afterwards, and 
 
 ## Updating the app
 
-[Asterwake 1.4.0](https://github.com/Link-248/asterwake/releases/tag/v1.4.0) is a major update on all three channels.
+[Asterwake 2.0.0](https://github.com/Link-248/asterwake/releases/tag/v2.0.0) is a major update on all three channels.
 Wait for any active preparation to finish. Use Settings > **Help** > **Check for updates** or install
-`asterwake-1.4.0.apk` over your existing app. This keeps saves, settings, copied games and packs.
+`asterwake-2.0.0.apk` over your existing app. This keeps saves, settings, copied games and packs.
 [Asterwake NPU 3](https://github.com/Link-248/asterwake/releases/tag/npu-3) remains optional and unchanged.
 
 The release app checks [Asterwake releases](https://github.com/Link-248/asterwake/releases) at startup
 and verifies the download’s SHA-256 before installation. The first game launch after a driver change
 can take longer while the GPU compiles pipelines.
 
-### From 1.3.4 to 1.4.0
+### From 1.3.4 to 2.0.0
 
 Save and close your game first, and let any preparation finish or pause it. Afterwards the app makes each prepared game's code and shaders again in the background, which can take hours for a large game. You can keep playing meanwhile. If a game starts with a black screen, wait for its update to finish.
 

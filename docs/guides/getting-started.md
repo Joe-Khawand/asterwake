@@ -33,7 +33,7 @@ This guide sets up a game with the phone alone. A Windows PC or a Mac prepares a
 ## Steps
 
 1. **Copy your dump** to the phone, for example to `Switch2/DonkeyKongBananza`.
-2. **Install the app.** Download `asterwake-1.4.0.apk` from the [1.4.0 release](https://github.com/Link-248/asterwake/releases/tag/v1.4.0).
+2. **Install the app.** Download `asterwake-2.0.0.apk` from the [2.0.0 release](https://github.com/Link-248/asterwake/releases/tag/v2.0.0).
    The separate NPU package is optional.
 3. **Add the game.** Tap **+** at the top of Home. In Android’s picker choose your game file or any file inside your dump folder.
    For a folder, grant **All files access** or choose **Copy its dump folder**. A single readable NUP can stay in place.
