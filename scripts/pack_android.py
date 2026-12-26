@@ -320,6 +320,7 @@ def collect_nros(exe, romfs, work, in_process=False):
         if rc:
             tail = log.read_text(errors='replace').splitlines()[-20:]
             raise Error(f'nro_collect.py exit code {rc} (full output: {log}):\n' + '\n'.join(tail))
+        if (coll / 'unread.tsv').is_file(): key += ' unread'   # out of memory, or a file that failed to read: used now, and searched again the next time
         tmp = work / 'android-nro.key.tmp'; write_lf(tmp, key + '\n'); os.replace(tmp, kf)
     got = {n: coll / f'{n}.nro' for n in pack_nros(coll)}
     lost = coll / 'missing.tsv'

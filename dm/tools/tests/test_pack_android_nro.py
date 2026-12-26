@@ -102,6 +102,22 @@ class Collect(unittest.TestCase):
     def test_zlib_archive(self):   # Nintendo 64 Classics' .dtz
         self.assertIn('zlib title.bin+0x7', self.packed('title.bin', zlib.compress(b'a title' + self.body + b'more')))
 
+    def test_zlib_archive_of_a_smaller_window(self):   # begins with 68 81, not 78
+        c = zlib.compressobj(wbits=14)
+        self.assertIn('zlib title.bin+0x7', self.packed('title.bin', c.compress(b'a title' + self.body) + c.flush()))
+
+    def test_zlib_without_end_is_left(self):   # 64 MiB of zeros in 64 KiB: unpacked in pieces, and only up to the limit
+        import nro_collect
+        with mock.patch.object(nro_collect, 'UNPACKED_MAX', 8 << 20): self.assertIsNone(nro_collect.packed(zlib.compress(bytes(64 << 20))))
+
+    def test_out_of_memory_is_searched_again(self):
+        import nro_collect
+        (self.rom / 'mod.nro').unlink(); (self.rom / 'title.bin').write_bytes(zlib.compress(self.body))
+        with mock.patch('decomp.yaz0', side_effect=MemoryError), mock.patch.object(zlib, 'decompressobj', side_effect=MemoryError): self.assertEqual(self.collect(), {})
+        self.assertEqual((self.work / 'android-nro/unread.tsv').read_text(), 'title.bin\n')
+        self.assertIsNotNone(pack_android.collected_nros(self.work), 'what was found is used meanwhile')
+        self.assertEqual(list(self.collect()), ['nro0'])
+
     def test_zlib_archive_whose_first_bytes_show_the_module(self):   # stored blocks: NRO0 lies in the file's head, as in an LZ4 block
         self.body += random.Random(1).randbytes(70000 - len(self.body)); self.body = self.body[:0x18] + struct.pack('<I', len(self.body)) + self.body[0x1c:]
         (self.rom / 'game.nrr').write_bytes(nrr([hashlib.sha256(self.body).digest()]))
