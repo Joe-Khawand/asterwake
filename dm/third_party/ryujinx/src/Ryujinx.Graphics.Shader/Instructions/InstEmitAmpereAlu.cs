@@ -1479,7 +1479,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 src = context.PackDouble2x32(src, AGetHigh(context, s));
             }
 
-            EmitF2F(context, (DstFmt)srcSize, (DstFmt)dstSize, IntegerRound.Pass, src, x.Rd, s.Abs, s.Neg, false);
+            EmitF2F(context, (DstFmt)srcSize, (DstFmt)dstSize, 0, src, x.Rd, s.Abs, s.Neg, false);   // no Maxwell rounding (its .PASS reads as down for a half): 78..79 follow below
 
             // F2F.F16.F32 .RM / .RP / .RZ (78..79): the pack rounds to nearest; the half read back (exact in 32 bits) tells which side of the float it fell.
             // The read goes through a mask: the optimizer takes an unpack of a pack for the packed float itself (PropagatePack), which would skip the rounding

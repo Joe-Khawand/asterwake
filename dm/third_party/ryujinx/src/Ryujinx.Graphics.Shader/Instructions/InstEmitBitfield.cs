@@ -16,7 +16,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcReg(context, op.SrcB);
 
-            EmitBfe(context, srcA, srcB, op.Dest, op.Brev, op.Signed);
+            EmitBfe(context, srcA, srcB, op.Dest, op.Brev, op.Signed, op.WriteCC);
         }
 
         public static void BfeI(EmitterContext context)
@@ -26,7 +26,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
 
-            EmitBfe(context, srcA, srcB, op.Dest, op.Brev, op.Signed);
+            EmitBfe(context, srcA, srcB, op.Dest, op.Brev, op.Signed, op.WriteCC);
         }
 
         public static void BfeC(EmitterContext context)
@@ -36,7 +36,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcA = GetSrcReg(context, op.SrcA);
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitBfe(context, srcA, srcB, op.Dest, op.Brev, op.Signed);
+            EmitBfe(context, srcA, srcB, op.Dest, op.Brev, op.Signed, op.WriteCC);
         }
 
         public static void BfiR(EmitterContext context)
@@ -47,7 +47,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcB);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitBfi(context, srcA, srcB, srcC, op.Dest);
+            EmitBfi(context, srcA, srcB, srcC, op.Dest, op.WriteCC);
         }
 
         public static void BfiI(EmitterContext context)
@@ -58,7 +58,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcImm(context, Imm20ToSInt(op.Imm20));
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitBfi(context, srcA, srcB, srcC, op.Dest);
+            EmitBfi(context, srcA, srcB, srcC, op.Dest, op.WriteCC);
         }
 
         public static void BfiC(EmitterContext context)
@@ -69,7 +69,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
             Operand srcC = GetSrcReg(context, op.SrcC);
 
-            EmitBfi(context, srcA, srcB, srcC, op.Dest);
+            EmitBfi(context, srcA, srcB, srcC, op.Dest, op.WriteCC);
         }
 
         public static void BfiRc(EmitterContext context)
@@ -80,28 +80,28 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB = GetSrcReg(context, op.SrcC);
             Operand srcC = GetSrcCbuf(context, op.CbufSlot, op.CbufOffset);
 
-            EmitBfi(context, srcA, srcB, srcC, op.Dest);
+            EmitBfi(context, srcA, srcB, srcC, op.Dest, op.WriteCC);
         }
 
         public static void FloR(EmitterContext context)
         {
             InstFloR op = context.GetOp<InstFloR>();
 
-            EmitFlo(context, GetSrcReg(context, op.SrcB), op.Dest, op.NegB, op.Sh, op.Signed);
+            EmitFlo(context, GetSrcReg(context, op.SrcB), op.Dest, op.NegB, op.Sh, op.Signed, op.WriteCC);
         }
 
         public static void FloI(EmitterContext context)
         {
             InstFloI op = context.GetOp<InstFloI>();
 
-            EmitFlo(context, GetSrcImm(context, Imm20ToSInt(op.Imm20)), op.Dest, op.NegB, op.Sh, op.Signed);
+            EmitFlo(context, GetSrcImm(context, Imm20ToSInt(op.Imm20)), op.Dest, op.NegB, op.Sh, op.Signed, op.WriteCC);
         }
 
         public static void FloC(EmitterContext context)
         {
             InstFloC op = context.GetOp<InstFloC>();
 
-            EmitFlo(context, GetSrcCbuf(context, op.CbufSlot, op.CbufOffset), op.Dest, op.NegB, op.Sh, op.Signed);
+            EmitFlo(context, GetSrcCbuf(context, op.CbufSlot, op.CbufOffset), op.Dest, op.NegB, op.Sh, op.Signed, op.WriteCC);
         }
 
         public static void PopcR(EmitterContext context)
@@ -144,7 +144,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
             Operand srcB,
             int rd,
             bool bitReverse,
-            bool isSigned)
+            bool isSigned,
+            bool writeCC)
         {
             if (bitReverse)
             {
@@ -158,20 +159,20 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 : context.BitfieldExtractU32(srcA, position, size);
 
             context.Copy(GetDest(rd), res);
-
-            // TODO: CC, X.
+            InstEmitAluHelper.SetZnFlags(context, res, writeCC);
         }
 
-        private static void EmitBfi(EmitterContext context, Operand srcA, Operand srcB, Operand srcC, int rd)
+        private static void EmitBfi(EmitterContext context, Operand srcA, Operand srcB, Operand srcC, int rd, bool writeCC)
         {
             (Operand position, Operand size) = GetBitfieldRange(context, srcB, false);
 
             Operand res = context.BitfieldInsert(srcC, srcA, position, size);
 
             context.Copy(GetDest(rd), res);
+            InstEmitAluHelper.SetZnFlags(context, res, writeCC);
         }
 
-        private static void EmitFlo(EmitterContext context, Operand src, int rd, bool invert, bool sh, bool isSigned)
+        private static void EmitFlo(EmitterContext context, Operand src, int rd, bool invert, bool sh, bool isSigned, bool writeCC)
         {
             // Signed shift counts bits equal to the sign. Normalizing to a zero
             // sign also cancels any complement of the entire source.
@@ -193,6 +194,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             }
 
             context.Copy(GetDest(rd), res);
+            InstEmitAluHelper.SetZnFlags(context, res, writeCC);
         }
 
         private static void EmitPopc(EmitterContext context, Operand src, int rd, bool invert)

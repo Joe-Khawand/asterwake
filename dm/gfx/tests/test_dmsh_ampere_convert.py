@@ -193,6 +193,11 @@ class Halves(Checks):
         def reference(w, mode, merge, high): return half(w[1], mode) | ((w[2] >> 16 * high & 0xffff) if merge else half(w[0], mode)) << 16
         self.check(cases, reference, self.vectors())
 
+    def test_narrow(self):
+        """F2F.F16.F32 to the nearest half and in the three directions (78..79)"""
+        cases = [([alu(0x104, 0, 0, 4, RZ, (75, 2, 1), (84, 2, 2), (78, 2, mode))], (mode,)) for mode in range(4)]
+        self.check(cases, lambda w, mode: encode(*decode(w[0], 2), 1, mode), self.vectors())
+
     def test_integer(self):
         """I2F to a half from a word or either half of one, in the four directions"""
         cases = [([alu(0x106, 0, 0, 4, RZ, (74, 1, signed), (75, 2, 1), (78, 2, mode), (84, 2, size), (60, 2, high))], (signed, mode, size, high))

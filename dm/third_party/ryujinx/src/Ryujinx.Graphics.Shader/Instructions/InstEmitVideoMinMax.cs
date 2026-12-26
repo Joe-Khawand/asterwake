@@ -24,7 +24,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
             FinishVideoResult(context, op.Dest, op.VideoOp, op.DFormat, op.Sat, lo, hi, GetSrcReg(context, op.SrcC));
 
-            // TODO: CC.
+            LogOption(context, op.WriteCC, "condition code result");
         }
 
         private static Operand VideoCompare(

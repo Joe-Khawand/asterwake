@@ -14,6 +14,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
             InstAl2p op = context.GetOp<InstAl2p>();
 
             context.Copy(GetDest(op.Dest), context.IAdd(GetSrcReg(context, op.SrcA), Const(op.Imm11)));
+
+            // nxnative: only noted, not counted as wrong: by its use with IPA.IDX (Metroid Prime 4) it says whether the attribute exists, which it does for an index in range
+            if (op.DestPred != RegisterConsts.PredicateTrueIndex)
+            {
+                context.TranslatorContext.GpuAccessor.Log("Al2p predicate result left out.");
+            }
         }
 
         public static void Ald(EmitterContext context)
@@ -156,6 +162,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
         public static void Ipa(EmitterContext context)
         {
             InstIpa op = context.GetOp<InstIpa>();
+
+            if (op.SrcPred != RegisterConsts.PredicateTrueIndex || op.SrcPredInv)
+            {
+                context.TranslatorContext.GpuAccessor.Log("Ipa predicate operand left out.");
+            }
 
             EmitIpa(context, op.Idx ? GetSrcReg(context, op.SrcA) : null, op.Imm10, op.IpaOp, op.SrcB, op.Sat, op.Dest,
                 op.Msi == 2 ? GetSrcReg(context, op.SrcC) : null, op.Msi == 1);

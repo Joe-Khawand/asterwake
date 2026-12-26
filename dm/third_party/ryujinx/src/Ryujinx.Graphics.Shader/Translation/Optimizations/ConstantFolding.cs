@@ -105,7 +105,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
                     break;
 
                 case Instruction.FP32 | Instruction.Clamp:
-                    EvaluateFPTernary(operation, (x, y, z) => Math.Clamp(x, y, z));
+                    EvaluateFPTernary(operation, (x, y, z) => float.MinNumber(float.MaxNumber(x, y), z));   // a saturated NaN is 0
                     break;
 
                 case Instruction.FP32 | Instruction.CompareEqual:
@@ -129,7 +129,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
                     break;
 
                 case Instruction.FP32 | Instruction.CompareNotEqual:
-                    EvaluateFPBinary(operation, (x, y) => x != y);
+                    EvaluateFPBinary(operation, (x, y) => x < y || x > y);   // ordered, as the emitted FOrdNotEqual: false with a NaN
                     break;
 
                 case Instruction.FP32 | Instruction.Divide:
