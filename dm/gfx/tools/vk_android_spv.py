@@ -2531,6 +2531,7 @@ def lower_sample_offsets(m):
         else:
             lv = em(OP_COMPOSITE_EXTRACT, f32, em(105, v2f, si, coord), 0)   # OpImageQueryLod: the level accessed
             if 0x01 in pos: lv = em(OP_FADD, f32, lv, x[pos[0x01]])
+            if 0x80 in pos: lv = em(OP_EXT_INST, f32, glsl, 40, lv, x[pos[0x80]])   # FMax with MinLod: the least level sampled
         if lv is None: level = c0
         else:
             top = em(130, i32, em(106, i32, img), c1)   # OpISub(OpImageQueryLevels, 1)

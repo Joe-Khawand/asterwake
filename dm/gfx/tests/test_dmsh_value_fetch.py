@@ -193,12 +193,10 @@ class MinimumLevel(unittest.TestCase):
         self.assertEqual(self.lowered[2], (11, 2, 2, 1))
         self.assertEqual(self.lowered[3], (7, 0, 3, 1))
 
-    @unittest.expectedFailure
     def test_clamped(self):
         """TEX.LC offset uses the dimensions of level 0 while sampling level 2."""
         self.assertEqual(self.lowered[0], (11, 2, 2, 1))
 
-    @unittest.expectedFailure
     def test_biased_clamped(self):
         """TEX with bias and clamp uses the dimensions of level 1 while sampling level 2."""
         self.assertEqual(self.lowered[1], (11, 2, 2, 1))
