@@ -99,9 +99,6 @@ class Discovery(unittest.TestCase):
         app = 0x0100ACED00001000
         meta = bytearray(npdm(app))
         path = self.exe / 'main.npdm'
-        path.write_bytes(meta)
-        with self.assertRaisesRegex(ValueError, '32-bit'):
-            android_profile.discover(self.profiles, app, 0, self.exe, self.rom, [self.base], {}, can_create=True)
         meta[0xc] = 1
         path.write_bytes(meta)
         g = android_profile.discover(self.profiles, app, 0, self.exe, self.rom, [self.base], {}, can_create=True)
@@ -203,6 +200,10 @@ class Discovery(unittest.TestCase):
         self.assertIn('multiple guest graphics APIs', log.read_text())
         self.assertFalse(other.table('split.tsv').exists())
 
+    def test_32bit_game(self):   # its code is translated (dm/tools/arm32_module.py), the survey is the same
+        p = self.exe / 'main.npdm'; b = bytearray(p.read_bytes()); b[0xc] = 0; p.write_bytes(b)
+        g = self.discover(); self.assertEqual((g.get('graphics'), g.get('modules')), ('nvn', 'main subsdk1 subsdk4 sdk'))
+
     def test_opengl_game(self):
         (self.exe / 'main').write_bytes(module('other', ('eglCreateWindowSurface', 'glShaderSource')))
         (self.exe / 'subsdk7').write_bytes(module('gpu', (), ('eglCreateWindowSurface', 'glShaderSource', 'SDK MW+Nintendo+NintendoSDK_OpenGL-18_3_0-Release')))   # NVIDIA's driver: never loaded
@@ -216,9 +217,6 @@ class Discovery(unittest.TestCase):
         self.assertIsNone(pack_android.pack_shaders(None, g, self.root, self.root / 'pack', None, generated=True))
 
     def test_invalid_modules_and_architecture(self):
-        p = self.exe / 'main.npdm'; b = bytearray(p.read_bytes()); b[0xc] = 0; p.write_bytes(b)
-        with self.assertRaisesRegex(ValueError, '32-bit'): self.discover()
-        b[0xc] = 1; p.write_bytes(b)
         (self.exe / 'unexpected').write_bytes(module('unexpected'))
         with self.assertRaisesRegex(ValueError, 'unsupported ExeFS module'): self.discover()
         self.assertFalse(self.profiles.exists())

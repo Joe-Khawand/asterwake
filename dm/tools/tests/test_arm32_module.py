@@ -110,7 +110,7 @@ class Module(unittest.TestCase):
         self.write(f'{game}/base/exefs/main.npdm', npdm(0)); self.write(f'{game}/base/romfs/a.txt', b'a')
         library = nro(module(['memcpy'])); self.write(f'{game}/base/romfs/nro/library.nro', library); self.write(f'{game}/base/romfs/.nrr/game.nrr', nrr(library))
         run = lambda: subprocess.run([sys.executable, str(REPO / 'scripts/pack_android.py'), str(self.tmp / game), '--out', str(self.tmp / 'pack'), '--code-only', '--in-process'],
-                                     capture_output=True, text=True, env={**os.environ, 'DM_GAMES_DIR': str(self.tmp / 'games')})
+                                     capture_output=True, text=True, env={**{k: v for k, v in os.environ.items() if k != 'DM_GAME'}, 'DM_GAMES_DIR': str(self.tmp / 'games')})
         r = run(); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         rows = [l.split('\t') for l in (self.tmp / 'pack/nro.tsv').read_text().splitlines() if not l.startswith('#')]
         self.assertEqual([l[1:3] for l in rows], [[hashlib.sha256(library).hexdigest(), str(len(library))]])

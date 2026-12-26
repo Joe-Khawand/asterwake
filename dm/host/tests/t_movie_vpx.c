@@ -19,7 +19,7 @@ static const uint8_t vp9[] = {
     0xff,0xff,0xff,0xf2,0x2a,0xc0,0x00,
 };
 static void decode(int type, int format, const uint8_t *packet, int size) {
-    mdec_t d = { .type = type, .fmt = format, .w = 16, .h = 16 };
+    mdec_t d = { .incap = MD_INCAP, .type = type, .fmt = format, .w = 16, .h = 16 };
     assert(md_vpx(&d, packet, size, 0) == 1);
     const uint8_t *p = d.out[0].frm;
     if (format == MD_FMT_NV12) {
@@ -49,7 +49,7 @@ int nvn_host_write_texture(const void *t, const void *src, int w, int h, size_t 
 int nvn_host_signal_sync(void *s) { (void)s; return 0; }
 void *guest_sym(const char *n) { (void)n; return NULL; }
 static void argb(void) {
-    static mdec_t d = { .type = MD_TYPE_VP9, .fmt = MD_FMT_NV12, .mode = 1, .argb = 1, .w = 16, .h = 16, .nout = MD_NOUT_VIDEO, .started = 1 };
+    static mdec_t d = { .incap = MD_INCAP, .type = MD_TYPE_VP9, .fmt = MD_FMT_NV12, .mode = 1, .argb = 1, .w = 16, .h = 16, .nout = MD_NOUT_VIDEO, .started = 1 };
     void *self[2] = { NULL, &d }; int size = 0, mode = 0, buf = 0;
     G.data = px_data; G.cap = px_cap; G.set_range = px_range;
     assert(!h_movie_OutSize(self, &size, &mode) && size == 16 * 16 * 4 && mode == 1);
@@ -61,7 +61,7 @@ static void argb(void) {
     puts("ARGB film pictures in the game's own memory");
 }
 static void playing(void) {
-    static mdec_t video = { .type = MD_TYPE_VP9, .nout = MD_NOUT_VIDEO, .started = 1 }, audio = { .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
+    static mdec_t video = { .incap = MD_INCAP, .type = MD_TYPE_VP9, .nout = MD_NOUT_VIDEO, .started = 1 }, audio = { .incap = MD_INCAP, .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
     pthread_mutex_init(&video.mu, NULL); pthread_mutex_init(&audio.mu, NULL);
     void *vs[2] = { NULL, &video }, *as[2] = { NULL, &audio };
     int idx, left; int64_t pts; uint32_t flags;
@@ -114,7 +114,7 @@ static void vaudio(vpkt *p, int modes, int blockflag, int prev_long, int next_lo
     vbits(p, 1, 1); vbits(p, 255, 8); vbits(p, 255, 8); vbits(p, 0, 1); vbits(p, 0, 32);
 }
 static void vorbis_flush(void) {
-    static vpkt id, setup, audio[8]; static mdec_t d = { .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
+    static vpkt id, setup, audio[8]; static mdec_t d = { .incap = MD_INCAP, .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
     vstream(&d, &id, &setup, 0x66, 1);
     for (int i = 0; i < 8; i++) vaudio(&audio[i], 1, 0, 0, 0);
     int before = vorbis_samples(&d, audio, 8);
@@ -156,7 +156,7 @@ static void aac_flush(unsigned ch) {
         lengths[i] = b.mBuffers[0].mDataByteSize;
     }
     AudioConverterDispose(encoder); free(input);
-    mdec_t d = {.type = MD_TYPE_AAC, .nout = MD_NOUT_AAC, .started = 1, .ch = (int)ch, .rate = 48000};
+    mdec_t d = {.incap = MD_INCAP, .type = MD_TYPE_AAC, .nout = MD_NOUT_AAC, .started = 1, .ch = (int)ch, .rate = 48000};
     pthread_mutex_init(&d.dmu, NULL); pthread_mutex_init(&d.mu, NULL);
     uint8_t first[16384]; size_t first_n = 0;
     for (int i = 0; i < 12; i++) {
@@ -204,7 +204,7 @@ static void aac_he(void) {
     size_t an = 0, bn = 0; const uint8_t *asc = aac_esds(box + 4, cn, &an), *boxed = aac_esds(box, cn + 4, &bn);
     assert(asc && asc == boxed && an == bn && an >= 2 && aac_config(asc, an, &in) && in.sbr && in.rate == 48000);
     for (size_t cut = 0; cut < (size_t)(asc - (box + 4)) + an; cut++) assert(!aac_esds(box + 4, cut, &bn));   // cut short anywhere: refused
-    mdec_t d = {.type = MD_TYPE_AAC, .nout = MD_NOUT_AAC, .mode = 1, .started = 1, .ch = 2, .rate = 24000};   // what the demuxer says: the core's rate
+    mdec_t d = {.incap = MD_INCAP, .type = MD_TYPE_AAC, .nout = MD_NOUT_AAC, .mode = 1, .started = 1, .ch = 2, .rate = 24000};   // what the demuxer says: the core's rate
     d.vhdr[0] = malloc(an); memcpy(d.vhdr[0], asc, an); d.vhdr_n[0] = (int)an;
     md_aac_config(&d, NULL); assert(d.rate == 48000 && d.sbr);
     void *self[2] = {NULL, &d}; int size = 0, mode = 0; assert(!h_movie_OutSize(self, &size, &mode) && size == 2048 * 2 * 2);
@@ -215,7 +215,7 @@ static void aac_he(void) {
 // At a window change each packet leaves with (previous blocksize + its blocksize) / 4 samples. With blocksizes 64 / 256, stb_vorbis gives 176 and 32 for a long window before a short one and the short one,
 // where the specification has 128 and 80. Samples kept across a change do not survive a Flush
 static void vorbis_window_change(void) {
-    static vpkt id, setup, audio[11]; static mdec_t d = { .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
+    static vpkt id, setup, audio[11]; static mdec_t d = { .incap = MD_INCAP, .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
     static const int window[11] = { 256, 256, 256, 64, 64, 256, 256, 64, 256, 64, 256 };
     vstream(&d, &id, &setup, 0x86, 2);
     for (int i = 0; i < 11; i++) vaudio(&audio[i], 2, window[i] == 256, i && window[i - 1] == 256, i == 10 || window[i + 1] == 256);
@@ -236,7 +236,7 @@ static void vorbis_window_change(void) {
 }
 // An output takes the values asked for and leaves the rest for the next one; at most what is kept
 static void vorbis_split(void) {
-    static mdec_t d = { .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
+    static mdec_t d = { .incap = MD_INCAP, .type = MD_TYPE_VORBIS, .nout = MD_NOUT, .started = 1 };
     d.hold_cap = 1472 + 128; d.hold = malloc(d.hold_cap * sizeof *d.hold); d.hold_n = d.hold_cap;
     for (size_t i = 0; i < d.hold_n; i++) d.hold[i] = (int16_t)i;
     assert(md_vorbis_emit(&d, 0, 1024) && d.out[0].bytes == 1024 * sizeof *d.hold && d.hold_n == 576);
