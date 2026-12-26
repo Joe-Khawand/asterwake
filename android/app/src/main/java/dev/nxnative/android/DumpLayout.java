@@ -839,7 +839,6 @@ final class DumpLayout {
             label = pd == null ? title(dump) : own == null ? null : own.title;
         }
         if (!Pack.checkedProgramId(npdm, "main.npdm").equals(id)) throw new IOException("The selected version belongs to another title.");
-        if ((npdm[0xc] & 1) == 0) throw new IOException("This program uses 32-bit instructions. The Android host requires AArch64.");
         if (label == null) {
             int end = 0x20;
             while (end < 0x30 && npdm[end] != 0) end++;

@@ -119,7 +119,7 @@ void arm32_map_image(module_t *m, const char *dir) {
     m->guest_base32 = g_next_base; g_next_base += span;
     m->base = g_guest32_base + m->guest_base32; m->size = span;
     if (mprotect(m->base, span, PROT_READ | PROT_WRITE)) die("%s: mprotect image (errno %d)", m->name, errno);
-    size_t n; uint8_t *raw = file_into(dir, m->name, ".bin", &n);
+    size_t n; uint8_t *raw = file_into(dir, m->name, ".patched.bin", &n);
     if (n > m->image_size) die("%s: image of %#zx bytes, %#llx announced", m->name, n, (unsigned long long)m->image_size);
     memcpy(m->base, raw, n); free(raw);
 

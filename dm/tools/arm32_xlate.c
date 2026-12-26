@@ -30,6 +30,8 @@ typedef struct {
     uint32_t guest_target; // guest .text byte offset of branch target
 } br_fixup_t;
 
+static FILE *g_log;   // where messages go: stderr, or the preparation's log
+
 // What a Thumb instruction has and its ARM word has no room for (arm32_thumb.h): a constant or offset, or for a halfword access by register its shift; the flag
 // carry a constant sets (-1: none); the second register of a pair; ORN, which is ORR with the other operand inverted
 typedef struct { int on; uint32_t imm; int carry, rt2, invert; } thumb_extra;
@@ -49,7 +51,7 @@ static void emit(emit_t *e, uint32_t insn) {
     if (e->len == e->cap) {
         e->cap = e->cap ? e->cap * 2 : 65536;
         e->code = realloc(e->code, e->cap * sizeof(uint32_t));
-        if (!e->code) { fprintf(stderr, "arm32_xlate: out of memory\n"); exit(1); }
+        if (!e->code) { fprintf(g_log, "arm32_xlate: out of memory\n"); exit(1); }
     }
     e->code[e->len++] = insn;
 }
@@ -58,7 +60,7 @@ static void add_fixup(emit_t *e, uint32_t tr_idx, uint32_t guest_target) {
     if (e->nfix == e->fixcap) {
         e->fixcap = e->fixcap ? e->fixcap * 2 : 16384;
         e->fix = realloc(e->fix, e->fixcap * sizeof(br_fixup_t));
-        if (!e->fix) { fprintf(stderr, "arm32_xlate: out of memory\n"); exit(1); }
+        if (!e->fix) { fprintf(g_log, "arm32_xlate: out of memory\n"); exit(1); }
     }
     e->fix[e->nfix++] = (br_fixup_t){ tr_idx, guest_target };
 }
@@ -2167,7 +2169,7 @@ static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v;
 
 static int write_all(const char *path, const void *buf, size_t len) {
     FILE *f = fopen(path, "wb");
-    if (!f) { fprintf(stderr, "arm32_xlate: open %s: %s\n", path, strerror(errno)); return -1; }
+    if (!f) { fprintf(g_log, "arm32_xlate: open %s: %s\n", path, strerror(errno)); return -1; }
     if (len && fwrite(buf, 1, len, f) != len) { fclose(f); return -1; }
     return fclose(f) == 0 ? 0 : -1;
 }
@@ -2222,7 +2224,7 @@ static uint32_t *module_roots(const uint8_t *img, uint32_t len, uint32_t text_si
     if (mod0 > len - 8 || memcmp(img + mod0, "MOD0", 4)) return NULL;
     for (uint64_t at = (uint64_t)mod0 + rd32(img + mod0 + 4); at + 8 <= len && rd32(img + at); at += 8) if (rd32(img + at) < 20) dyn[rd32(img + at)] = rd32(img + at + 4);
     uint32_t nrel = dyn[DT_REL] < len ? dyn[DT_RELSZ] / 8 : 0, nsym = dyn[DT_HASH] && dyn[DT_HASH] <= len - 8 ? rd32(img + dyn[DT_HASH] + 4) : 0;
-    if (nrel > (len - dyn[DT_REL]) / 8 || dyn[DT_SYMTAB] >= len || nsym > (len - dyn[DT_SYMTAB]) / 16) { fprintf(stderr, "arm32_xlate: tables outside the module\n"); return NULL; }
+    if (nrel > (len - dyn[DT_REL]) / 8 || dyn[DT_SYMTAB] >= len || nsym > (len - dyn[DT_SYMTAB]) / 16) { fprintf(g_log, "arm32_xlate: tables outside the module\n"); return NULL; }
     uint32_t *roots = malloc(((size_t)nrel + nsym + 1) * 4); if (!roots) return NULL;
     for (uint32_t i = 0; i < nrel; i++) {
         uint32_t at = rd32(img + dyn[DT_REL] + 8 * i), type = rd32(img + dyn[DT_REL] + 8 * i + 4) & 0xFF;
@@ -2274,12 +2276,12 @@ static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *t
         if (dst & 1) {
             thumb_entry key = {dst, 0};
             thumb_entry *entry = bsearch(&key, index, count, sizeof *index, thumb_compare);
-            if (!entry) { fprintf(stderr, "missing Thumb destination %#x\n", dst); return -1; }
+            if (!entry) { fprintf(g_log, "missing Thumb destination %#x\n", dst); return -1; }
             dst_byte = entry->offset;
         } else dst_byte = tr_off[dst >> 2];
         int64_t delta_insns = ((int64_t)dst_byte / 4) - (int64_t)src_idx;
         if (delta_insns < -(1 << 25) || delta_insns >= (1 << 25)) {
-            fprintf(stderr, "arm32_xlate: direct branch delta %lld out of range\n", (long long)delta_insns);
+            fprintf(g_log, "arm32_xlate: direct branch delta %lld out of range\n", (long long)delta_insns);
             return -1;
         }
         e.code[src_idx] = a64_b((int32_t)delta_insns);
@@ -2300,7 +2302,8 @@ static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *t
     fwrite(tr_off, sizeof(uint32_t), nwords, fi);
     if (count) fwrite(index, sizeof *index, count, fi);
     free(index);
-    fclose(fi);
+    int full = ferror(fi); full |= fclose(fi);
+    if (full) { fprintf(g_log, "%s: could not be written\n", idx_path); return -1; }
 
     if (out_tr_size) *out_tr_size = (uint32_t)padded;
     if (out_lowered) *out_lowered = e.n_lowered;
@@ -2309,7 +2312,105 @@ static int translate_text(const uint32_t *roots, size_t nroots, const uint8_t *t
     return 0;
 }
 
+enum { MAX_IMAGE = 0x08000000 };   // the modules of a 32-bit game share less than this (dm/host/arm32.h)
+// A module's files for the host: <prefix>.patched.bin (its image), .tr.bin, .tr.idx, .fixups.tsv. 0, or 1 with the reason in the log
+static int translate_module(const char *path, const char *prefix) {
+    FILE *f = fopen(path, "rb");
+    if (!f) { fprintf(g_log, "%s: cannot be read\n", path); return 1; }
+    fseek(f, 0, SEEK_END); long fsz = ftell(f); fseek(f, 0, SEEK_SET);
+    uint8_t *nso = malloc((size_t)fsz);
+    if (!nso || fread(nso, 1, (size_t)fsz, f) != (size_t)fsz) { fprintf(g_log, "read failed\n"); return 1; }
+    fclose(f);
+    if (fsz > INT32_MAX) { fprintf(g_log, "%s: too large\n", path); return 1; }
+    if (fsz < 0x100 || memcmp(nso, "NSO0", 4) != 0) { fprintf(g_log, "%s: not an NSO0\n", path); return 1; }
+
+    uint32_t flags = rd32(nso + 0x0C);
+    uint32_t fo[3], mo[3], sz[3], csz[3];
+    for (int i = 0; i < 3; i++) {
+        fo[i] = rd32(nso + 0x10 + i * 0x10);
+        mo[i] = rd32(nso + 0x14 + i * 0x10);
+        sz[i] = rd32(nso + 0x18 + i * 0x10);
+        csz[i] = rd32(nso + 0x60 + i * 4);
+    }
+    uint32_t bss_sz = rd32(nso + 0x3C);
+    if (flags & 0x80) { fprintf(g_log, "%s: ZBIC compression in a 32-bit module\n", path); return 1; }
+    for (int i = 0; i < 3; i++) {
+        uint32_t stored = flags & (1u << i) ? csz[i] : sz[i];
+        if (fo[i] > (uint32_t)fsz || stored > (uint32_t)fsz - fo[i] || mo[i] > MAX_IMAGE || sz[i] > MAX_IMAGE) { fprintf(g_log, "%s: segment %d lies outside the file\n", path, i); return 1; }
+    }
+    if (mo[0] || !sz[0] || bss_sz > MAX_IMAGE) { fprintf(g_log, "%s: not a layout of a 32-bit module\n", path); return 1; }
+    uint32_t file_end = 0;
+    for (int i = 0; i < 3; i++) if (mo[i] + sz[i] > file_end) file_end = mo[i] + sz[i];
+    uint32_t image_size = (file_end + bss_sz + 0x3FFFu) & ~0x3FFFu;
+    uint8_t *img = calloc(1, file_end);
+    if (!img) return 1;
+
+    for (int i = 0; i < 3; i++) {
+        if (!sz[i]) continue;
+        if (flags & (1u << i)) {
+            if (lz4_decompress(nso + fo[i], csz[i], img + mo[i], sz[i])) {
+                fprintf(g_log, "%s: LZ4 decompress failed for segment %d\n", path, i);
+                return 1;
+            }
+        } else {
+            memcpy(img + mo[i], nso + fo[i], sz[i]);
+        }
+    }
+
+    char bid[33];
+    for (int i = 0; i < 16; i++)
+        snprintf(bid + i * 2, sizeof(bid) - (size_t)(i * 2), "%02x", nso[0x40 + i]);
+    bid[32] = 0;
+
+    char p_bin[1024], p_tr[1024], p_idx[1024], p_fix[1024];
+    snprintf(p_bin, sizeof p_bin, "%s.patched.bin", prefix);
+    snprintf(p_tr,  sizeof p_tr,  "%s.tr.bin", prefix);
+    snprintf(p_idx, sizeof p_idx, "%s.tr.idx", prefix);
+    snprintf(p_fix, sizeof p_fix, "%s.fixups.tsv", prefix);
+
+    if (write_all(p_bin, img, file_end)) return 1;
+    uint32_t tr_sz = 0, nl = 0, nfb = 0;
+    uint32_t site = level5_interval(img + mo[0], sz[0]);
+    if (site && image_size > UINT32_MAX - 0x4000) return 1;
+    size_t nroots; uint32_t *roots = module_roots(img, file_end, sz[0], &nroots);
+    if (translate_text(roots, nroots, img + mo[0], sz[0], p_tr, p_idx, site, image_size, &tr_sz, &nl, &nfb)) return 1;
+
+    FILE *ff = fopen(p_fix, "w");
+    if (!ff) return 1;
+    fprintf(ff, "# ARCH\t32\n");
+    fprintf(ff, "# BUILD_ID\t%s\n", bid);
+    fprintf(ff, "# TEXT_END\t%x\n", mo[0] + sz[0]);
+    fprintf(ff, "# RO_OFF\t%x\n", mo[1]);
+    fprintf(ff, "# DATA_OFF\t%x\n", mo[2]);
+    fprintf(ff, "# FILE_IMAGE_LEN\t%x\n", file_end);
+    if (site) {
+        fprintf(g_log, "arm32_xlate: Level-5 frame step and present interval at +%#x\n", site);
+        fprintf(ff, "# FPS_CUT_MODE\t%x\n", image_size);
+        image_size += 0x4000;
+    }
+    fprintf(ff, "# IMAGE_SIZE\t%x\n", image_size);
+    fprintf(ff, "# TR_CODE_SIZE\t%x\n", tr_sz);
+    fprintf(ff, "# FALLBACK_COUNT\t%x\n", nfb);
+    int full = ferror(ff); full |= fclose(ff);
+    if (full) { fprintf(g_log, "%s: could not be written\n", p_fix); return 1; }
+
+    fprintf(g_log, "arm32_xlate: %s (text=%#x -> tr=%#x, image=%#x, lowered=%u, fallback=%u [%.2f%%])\n",
+            path, sz[0], tr_sz, image_size, nl, nfb, (nl + nfb) ? 100.0 * nl / (nl + nfb) : 100.0);
+    free(img); free(nso); free(roots);
+    return 0;
+}
+
+const uint32_t arm32_version = ARM32_TR_VERSION;   // raise it when other code is made for the same module
+int arm32_translate(const char *path, const char *prefix, const char *log) {   // log: a file to add the messages to, NULL for stderr. One call at a time
+    FILE *f = log ? fopen(log, "a") : NULL; g_log = f ? f : stderr;
+    int rc = translate_module(path, prefix);
+    if (f) fclose(f);
+    g_log = stderr; return rc;
+}
+
+#ifndef ARM32_LIBRARY
 int main(int argc, char **argv) {
+    g_log = stderr;
     if (argc >= 5 && !strcmp(argv[1], "--raw")) {
         FILE *f = fopen(argv[2], "rb");
         if (!f) { perror(argv[2]); return 1; }
@@ -2329,79 +2430,6 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: arm32_xlate <in.nso> <out_prefix>\n       arm32_xlate --raw <in.text.bin> <out.tr.bin> <out.tr.idx> [<first Thumb function> <distance to the next>]\n");
         return 1;
     }
-    FILE *f = fopen(argv[1], "rb");
-    if (!f) { perror(argv[1]); return 1; }
-    fseek(f, 0, SEEK_END); long fsz = ftell(f); fseek(f, 0, SEEK_SET);
-    uint8_t *nso = malloc((size_t)fsz);
-    if (!nso || fread(nso, 1, (size_t)fsz, f) != (size_t)fsz) { fprintf(stderr, "read failed\n"); return 1; }
-    fclose(f);
-    if (fsz < 0x100 || memcmp(nso, "NSO0", 4) != 0) { fprintf(stderr, "%s: not an NSO0\n", argv[1]); return 1; }
-
-    uint32_t flags = rd32(nso + 0x0C);
-    uint32_t fo[3], mo[3], sz[3], csz[3];
-    for (int i = 0; i < 3; i++) {
-        fo[i] = rd32(nso + 0x10 + i * 0x10);
-        mo[i] = rd32(nso + 0x14 + i * 0x10);
-        sz[i] = rd32(nso + 0x18 + i * 0x10);
-        csz[i] = rd32(nso + 0x60 + i * 4);
-    }
-    uint32_t bss_sz = rd32(nso + 0x3C);
-    uint32_t file_end = 0;
-    for (int i = 0; i < 3; i++) if (mo[i] + sz[i] > file_end) file_end = mo[i] + sz[i];
-    uint32_t image_size = (file_end + bss_sz + 0x3FFFu) & ~0x3FFFu;
-    uint8_t *img = calloc(1, file_end);
-    if (!img) return 1;
-
-    for (int i = 0; i < 3; i++) {
-        if (!sz[i]) continue;
-        if (flags & (1u << i)) {
-            if (lz4_decompress(nso + fo[i], csz[i], img + mo[i], sz[i])) {
-                fprintf(stderr, "%s: LZ4 decompress failed for segment %d\n", argv[1], i);
-                return 1;
-            }
-        } else {
-            memcpy(img + mo[i], nso + fo[i], sz[i]);
-        }
-    }
-
-    char bid[33];
-    for (int i = 0; i < 16; i++)
-        snprintf(bid + i * 2, sizeof(bid) - (size_t)(i * 2), "%02x", nso[0x40 + i]);
-    bid[32] = 0;
-
-    char p_bin[1024], p_tr[1024], p_idx[1024], p_fix[1024];
-    snprintf(p_bin, sizeof p_bin, "%s.bin", argv[2]);
-    snprintf(p_tr,  sizeof p_tr,  "%s.tr.bin", argv[2]);
-    snprintf(p_idx, sizeof p_idx, "%s.tr.idx", argv[2]);
-    snprintf(p_fix, sizeof p_fix, "%s.fixups.tsv", argv[2]);
-
-    if (write_all(p_bin, img, file_end)) return 1;
-    uint32_t tr_sz = 0, nl = 0, nfb = 0;
-    uint32_t site = level5_interval(img + mo[0], sz[0]);
-    if (site && image_size > UINT32_MAX - 0x4000) return 1;
-    size_t nroots; uint32_t *roots = module_roots(img, file_end, sz[0], &nroots);
-    if (translate_text(roots, nroots, img + mo[0], sz[0], p_tr, p_idx, site, image_size, &tr_sz, &nl, &nfb)) return 1;
-
-    FILE *ff = fopen(p_fix, "w");
-    if (!ff) return 1;
-    fprintf(ff, "# ARCH\t32\n");
-    fprintf(ff, "# BUILD_ID\t%s\n", bid);
-    fprintf(ff, "# TEXT_END\t%x\n", mo[0] + sz[0]);
-    fprintf(ff, "# RO_OFF\t%x\n", mo[1]);
-    fprintf(ff, "# DATA_OFF\t%x\n", mo[2]);
-    fprintf(ff, "# FILE_IMAGE_LEN\t%x\n", file_end);
-    if (site) {
-        fprintf(stderr, "arm32_xlate: Level-5 frame step and present interval at +%#x\n", site);
-        fprintf(ff, "# FPS_CUT_MODE\t%x\n", image_size);
-        image_size += 0x4000;
-    }
-    fprintf(ff, "# IMAGE_SIZE\t%x\n", image_size);
-    fprintf(ff, "# TR_CODE_SIZE\t%x\n", tr_sz);
-    fprintf(ff, "# FALLBACK_COUNT\t%x\n", nfb);
-    fclose(ff);
-
-    fprintf(stderr, "arm32_xlate: %s (text=%#x -> tr=%#x, image=%#x, lowered=%u, fallback=%u [%.2f%%])\n",
-            argv[1], sz[0], tr_sz, image_size, nl, nfb, (nl + nfb) ? 100.0 * nl / (nl + nfb) : 100.0);
-    free(img); free(nso);
-    return 0;
+    return arm32_translate(argv[1], argv[2], NULL);
 }
+#endif

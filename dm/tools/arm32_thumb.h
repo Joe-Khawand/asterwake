@@ -296,7 +296,7 @@ static thumb_insn thumb_decode(const uint8_t *text, uint32_t size, uint32_t pc, 
 // ---- Which bytes are Thumb code ----
 typedef struct { uint8_t *seen; uint32_t *todo; size_t n, cap; } thumb_code;   // seen: per halfword, the condition of the instruction there + 1, 16 more behind an IT; 0 for none
 static void thumb_todo(thumb_code *c, uint32_t pc) {
-    if (c->n == c->cap) { c->cap = c->cap ? c->cap * 2 : 1024; c->todo = realloc(c->todo, c->cap * sizeof *c->todo); if (!c->todo) { fprintf(stderr, "arm32_xlate: out of memory\n"); exit(1); } }
+    if (c->n == c->cap) { c->cap = c->cap ? c->cap * 2 : 1024; c->todo = realloc(c->todo, c->cap * sizeof *c->todo); if (!c->todo) { fprintf(g_log, "arm32_xlate: out of memory\n"); exit(1); } }
     c->todo[c->n++] = pc & ~1u;
 }
 static int it_cond(int it) { return it & 15 ? it >> 4 : 14; }

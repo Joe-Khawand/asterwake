@@ -449,7 +449,7 @@ public final class GameListJvmTest {
         DumpLayout.Found f = DumpLayout.find(dump, false, 1);
         check(f.error == null && f.titleId.equals(p1) && f.version == 65536 && f.buildIds.keySet().equals(new java.util.HashSet<>(List.of("main", "sdk")))
                 && f.buildIds.get("main").startsWith(id(17)) && f.profile.generated && f.profile.buildKey.equals(Profile.dumpKey(dump, p1)), "program 1 on the generic host: " + f.error);
-        check(DumpLayout.find(dump).titleId.equals(app) && Profile.dumpKey(dump, app) == null, "program 0 found as before, not registered by program 1");
+        check(Profile.dumpKey(dump, app) == null && DumpLayout.find(dump).titleId.equals(app), "program 0 found as before, not registered by program 1");
         Pack pack = pack(new File(run, "edition-pack"), p1, "65536", "main=" + id(17), "sdk=" + id(3));
         Files.write(new File(pack.dir, "pack.tsv").toPath(), ("source_build\tmain=" + id(17) + "\nsource_build\tsdk=" + id(3) + "\nprogram\t1\napplication\t" + app + "\n")
                 .getBytes(StandardCharsets.US_ASCII), java.nio.file.StandardOpenOption.APPEND);
@@ -475,8 +475,7 @@ public final class GameListJvmTest {
         File dump = new File(run, "unlisted"), base = new File(dump, "base"), upd = new File(dump, "updates/65536");
         version(base, tid, 16, true);
         byte[] meta = npdm(tid);
-        check(DumpLayout.find(dump).error.contains("32-bit") && Profile.of(tid) == null, "invalid architecture cannot register");
-        meta[0xc] = 1;
+        meta[0xc] = 0;   // a 32-bit program registers like any other
         System.arraycopy("Fixture".getBytes(StandardCharsets.US_ASCII), 0, meta, 0x20, 7);
         write(new File(base, "exefs/main.npdm"), meta);
         write(new File(base, "exefs/rtld"), nso(19, 512));

@@ -119,7 +119,6 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
     else:
         if pack_dump.program_id(npdm) != app: raise ValueError(f'{npdm}: program ID differs from the selected title')
         with npdm.open('rb') as f: header = f.read(0x80)
-        if not header[0xc] & 1: raise ValueError(f'{npdm}: 32-bit program, the Android host requires AArch64')
         sysres = struct.unpack_from('<I', header, 0x14)[0]
         if sysres & 0xfff: raise ValueError(f'{npdm}: system resource size {sysres:#x} is not page aligned')
     ids = module_headers(exe)

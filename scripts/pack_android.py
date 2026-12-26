@@ -46,6 +46,7 @@ import dmsh_chain
 sys.path.insert(0, str(REPO / 'dm/tools'))
 from dlss_use import uses_dlss
 import version_extras
+import arm32_module
 
 REWRITER = ('patch_nso.py', 'nso.py', 'nso_code.py', 'nso_asm.py', 'nso_match.py', 'sdk_patches.py', 'engine_patches.py', 'jump_solver.py', 'ue_cvar.py', 'ue_malloc.py', 'fps_target.py',
             'ue_region.py', 'loader_census.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py', 'movie_network.py', 'ue_ring.py', 'snowdrop_pools.py',
@@ -579,6 +580,32 @@ def rewrite_module_in_process(local, out, name, game_id, shared_only, progress, 
         print(f'  {name}: repeating the rewrite with {env["DM_PATCH_FRONT"]} bytes before the module', flush=True)
         rc = run_in_process(script, args, env, log, progress)
     return rc
+
+
+def translate_32bit(srcs, out, g, reuse=None):
+    """The modules of a 32-bit program, translated (dm/tools/arm32_module.py) instead of rewritten: the same staging, keys and swap as rewrite's"""
+    prefixes, parts, todo = rewriter_prefixes(), [], []
+    for m, src in srcs.items():
+        key = rewrite_keys(src, g, out, prefixes=prefixes)[0]; kf = out / f'{m}.android.key'
+        if reuse != '0' and (out / f'{m}.patched.bin').is_file() and kf.is_file() and kf.read_text().strip() == key and arm32_module.current(out / m): print(f'  {m}: unchanged, kept'); continue
+        parts.append((out, m, key))
+        if reuse != '0' and staged(out, m, key) and arm32_module.current(staging(out, m) / m): print(f'  {m}: complete from an earlier run, kept'); continue
+        todo.append((m, src, key))
+    print('progress 0 1000 code', flush=True)
+    for n, (m, src, key) in enumerate(todo, 1):
+        st = staging(out, m); shutil.rmtree(st, ignore_errors=True); st.mkdir(parents=True)
+        stage(f'translating {m} ({n} of {len(todo)})'); t0 = time.monotonic()
+        log = out / f'rewrite_{m}.log'; log.unlink(missing_ok=True)
+        local = rewriter_src(src, out, m)
+        try: rc = arm32_module.translate(local, st / m, log)
+        except OSError as e: raise Error(str(e)) from None
+        finally:
+            if local != src: local.unlink(missing_ok=True)
+        if rc: raise Error(f'{m}: the translation of its 32-bit code failed:\n' + '\n'.join(log.read_text(errors='replace').splitlines()[-20:] if log.is_file() else []))
+        finish_staging(out, m, key)
+        print(f'  {m}: translated ({time.monotonic() - t0:.1f} s)', flush=True); print(f'progress {1000 * n // len(todo)} 1000 code', flush=True)
+    print('progress 1000 1000 code', flush=True)
+    return parts
 
 
 def shared_patches_only(g):
@@ -1340,11 +1367,14 @@ def main():
         else:
             work = nro_work
             if not generated: nros = collect_nros(exe, romfs, nro_work, a.in_process)   # into the pack's work folder (work_dir), as the shaders, unless a generated profile names NX_PACK_WORK
+            is32 = (exe / 'main.npdm').is_file() and arm32_module.is_32bit(exe / 'main.npdm')
+            if is32 and nros: print('[RED] this 32-bit game brings libraries it loads later (NRO), which are not supported yet: left out', flush=True); nros = {}
             if generated and all((out / f'{m}.android.key').is_file() for m in mods): android_profile.refine_memory(g, out)   # a new survey: the earlier code plays with it until the swap
             try:
-                parts = rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, a.prepare_reuse)
-                parts += rewrite_variants(sys.executable, srcs, out, g, a.in_process, a.prepare_reuse)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/
-                try: parts += rewrite_fps60(sys.executable, srcs['main'], ids['main'], out, g, a.in_process, a.prepare_reuse) if 'main' in srcs else []
+                if is32: parts = translate_32bit(srcs, out, g, a.prepare_reuse)
+                else: parts = rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, a.prepare_reuse)
+                if not is32: parts += rewrite_variants(sys.executable, srcs, out, g, a.in_process, a.prepare_reuse)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/
+                try: parts += rewrite_fps60(sys.executable, srcs['main'], ids['main'], out, g, a.in_process, a.prepare_reuse) if 'main' in srcs and not is32 else []
                 except OSError as e: shutil.rmtree(out / 'fps60', ignore_errors=True); print(f'[RED] main (60 fps): {e}: the game is prepared without it', flush=True)   # no room for it
             finally: shutil.rmtree(out / '.nup-src', ignore_errors=True)   # the module copies a NUP game's rewrite read (rewriter_src)
             swap_in(out, parts, work / 'android-nro' if nros else None)

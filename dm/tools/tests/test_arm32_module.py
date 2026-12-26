@@ -1,0 +1,86 @@
+"""A 32-bit program's way through the preparation: read by the survey, translated by the packer. A module made here, no game files needed; macOS with a C compiler."""
+from pathlib import Path
+import importlib.util, os, struct, subprocess, sys, tempfile, unittest
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(REPO / 'dm/tools'), str(REPO / 'scripts')]
+import arm32_module, nso_syms, pack_android
+
+ID = 0x0100AAAA00000000
+
+
+def module(imports):   # an NSO with ARM code that calls a Thumb function, and a 32-bit symbol table
+    text = bytearray(0x1000)
+    struct.pack_into('<II', text, 0, 0xEA000006, 0x20)                    # b 0x20; the offset of MOD0
+    struct.pack_into('<4s6i', text, 0x20 + 0x20, b'MOD0', 0, 0, 0, 0, 0, 0)
+    struct.pack_into('<I', text, 4, 0x40)
+    struct.pack_into('<II', text, 0x20, 0xFA000016, 0xE12FFF1E)           # blx 0x80; bx lr
+    struct.pack_into('<3H', text, 0x80, 0xB510, 0x3001, 0xBD10)           # push {r4, lr}; adds r0, #1; pop {r4, pc}
+    names, strings = [], b'\0'
+    for n in imports: names.append(len(strings)); strings += n.encode() + b'\0'
+    symbols = bytes(16) + b''.join(struct.pack('<IIIBBH', n, 0, 0, 0x12, 0, 0) for n in names)
+    ro = bytearray(0x1000); ro[0x100:0x100 + len(symbols)] = symbols; ro[0x800:0x800 + len(strings)] = strings
+    struct.pack_into('<II', ro, 0xE00, 1, len(names) + 1)
+    data = struct.pack('<10I', 4, 0x1E00, 5, 0x1800, 6, 0x1100, 17, 0, 0, 0)
+    struct.pack_into('<i', text, 0x44, 0x2000 - 0x40)
+    head, body = bytearray(0x100), b''
+    head[:4] = b'NSO0'; head[0x40:0x50] = b'32-bit unit test'
+    for i, (part, at) in enumerate(((text, 0), (ro, 0x1000), (data, 0x2000))):
+        struct.pack_into('<III', head, 0x10 + 16 * i, 0x100 + len(body), at, len(part)); struct.pack_into('<I', head, 0x60 + 4 * i, len(part)); body += part
+    return bytes(head) + body
+
+
+def npdm(flags):
+    b = bytearray(0x400); b[:4] = b'META'; b[0xC] = flags
+    struct.pack_into('<IIII', b, 0x70, 0x100, 0x100, 0x200, 0x100); b[0x100:0x104] = b'ACI0'; struct.pack_into('<Q', b, 0x110, ID)
+    return bytes(b)
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'the desktop library is built for macOS')
+class Module(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): subprocess.run(['make', '-s', '-C', str(REPO / 'dm/tools'), 'libnxarm32.dylib'], check=True)
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.tmp = Path(t.name)
+
+    def translate(self, data):
+        (self.tmp / 'main').write_bytes(data)
+        return arm32_module.translate(self.tmp / 'main', self.tmp / 'out', self.tmp / 'log')
+
+    def test_files_and_thumb_entries(self):
+        self.assertEqual(self.translate(module(['nvnBootstrapLoader'])), 0)
+        self.assertIn('ARCH\t32', (self.tmp / 'out.fixups.tsv').read_text())
+        index = (self.tmp / 'out.tr.idx').read_bytes()[16 + 0x1000:]
+        self.assertEqual([p for p, _ in struct.iter_unpack('<II', index)], [0x81, 0x83, 0x85])
+        self.assertTrue(arm32_module.current(self.tmp / 'out'))
+
+    def test_damaged_files_are_refused_with_a_reason(self):
+        good = module([])
+        for at, value in ((0x10, 0x7FFFFFFF), (0x18, 0x7FFFFFFF), (0x14, 0x40), (0x3C, 0xFFFFFFFF), (0x0C, 0x80)):
+            bad = bytearray(good); struct.pack_into('<I', bad, at, value)
+            self.assertEqual(self.translate(bytes(bad)), 1, hex(at))
+        self.assertEqual(self.translate(good[:0x80]), 1)
+        self.assertEqual(len((self.tmp / 'log').read_text().splitlines()), 6)
+
+    def test_symbols(self):
+        image = nso_syms.load(self.write('main', module(['nvnBootstrapLoader', 'memcpy'])))
+        self.assertEqual(nso_syms.dynsyms(image), [('nvnBootstrapLoader', False, 1), ('memcpy', False, 1)])
+
+    def write(self, name, data):
+        p = self.tmp / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data); return p
+
+    @unittest.skipUnless(importlib.util.find_spec('capstone') and importlib.util.find_spec('lz4'), 'the packer needs capstone and lz4')
+    def test_packer(self):
+        game = f'{ID:016X}'
+        self.write(f'{game}/base/exefs/main', module(['nvnBootstrapLoader'])); self.write(f'{game}/base/exefs/sdk', module([]))
+        self.write(f'{game}/base/exefs/main.npdm', npdm(0)); self.write(f'{game}/base/romfs/a.txt', b'a')
+        run = lambda: subprocess.run([sys.executable, str(REPO / 'scripts/pack_android.py'), str(self.tmp / game), '--out', str(self.tmp / 'pack'), '--code-only', '--in-process'],
+                                     capture_output=True, text=True, env={**os.environ, 'DM_GAMES_DIR': str(self.tmp / 'games')})
+        r = run(); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for m in ('main', 'sdk'):
+            for f in ('.patched.bin', '.tr.bin', '.tr.idx', '.fixups.tsv', '.android.key'): self.assertTrue((self.tmp / 'pack' / (m + f)).is_file(), m + f)
+        self.assertIn('main: unchanged, kept', run().stdout)
+
+
+if __name__ == '__main__': unittest.main()
