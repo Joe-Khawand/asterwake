@@ -635,6 +635,13 @@ static int path_component(char *parent, size_t n, const char *name, int create, 
     if (len + k + 2 > n) { errno = ENAMETOOLONG; return 0; }
     parent[len] = '/'; memcpy(parent + len + 1, physical, k + 1); return 1;
 }
+// Match romfs_image.py on folder dumps, after restoring the guest name. A directory named .listing is still game data.
+static int listing_name(const char *name) { return name[0] == '.' && !strcmp(name, ".listing"); }
+static int listing_file(int fd, const char *path) {
+    struct stat st;
+    if (fstatat(fd, path, &st, 0) || S_ISDIR(st.st_mode)) return 0;
+    errno = ENOENT; return 1;
+}
 static int root_path(const char *root, const char *rest, char *out, size_t n) {
     strlcpy(out, root, n);
     while (*rest) {
@@ -646,6 +653,7 @@ static int root_path(const char *root, const char *rest, char *out, size_t n) {
         memcpy(part, rest, k); part[k] = 0;
         if (!strcmp(part, "..")) { errno = ENOENT; return 0; }
         if (strcmp(part, ".") && !path_component(out, n, part, 0, 1)) return 0;   // overlay roots are all RomFS, read-only
+        if (listing_name(part) && listing_file(AT_FDCWD, out)) return 0;
         rest = end;
     }
     return 1;
@@ -709,6 +717,7 @@ static int host_path_ex(const char *p, char *out, size_t n, int *ro, int create)
             if (!strcmp(part, "..")) { errno = ENOENT; return 0; }
             const char *next = end; while (*next == '/') next++;
             if (strcmp(part, ".") && !path_component(out, n, part, create && !*next, g_mnt[i].ro)) return 0;
+            if (listing_name(part) && g_mnt[i].ro && !g_mnt[i].save && listing_file(AT_FDCWD, out)) return 0;
             rest = end;
         }
         return 1;
@@ -823,6 +832,7 @@ static void romfs_tables(const char *dir, size_t *ndir, size_t *dbytes, size_t *
     if (!d) return;
     while ((e = readdir(d))) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || !guest_name(dir, e->d_name, g, sizeof g)) continue;
+        if (listing_name(g) && listing_file(dirfd(d), e->d_name)) continue;
         size_t name = (strlen(g) + 3) & ~(size_t)3;
         if (e->d_type == DT_DIR) {
             ++*ndir; *dbytes += 0x18 + name;
@@ -2061,7 +2071,7 @@ HLE_FORCE("_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", "fsp-srv → 
 
 // ---------- Directories ----------
 #define DIR_MAGIC 0x72694474736f4861ull   // the first word of a host directory handle; an SDK one starts with a pointer
-typedef struct { uint64_t magic; DIR *d; char path[1024]; DIR *od; char opath[1024]; DirectoryEntry *snap; int64_t nsnap, psnap; int mode, files, rewound; } dirh_t;   // files: the folders are listed, the files follow
+typedef struct { uint64_t magic; DIR *d; char path[1024]; DIR *od; char opath[1024]; DirectoryEntry *snap; int64_t nsnap, psnap; int mode, files, rewound, rom; } dirh_t;   // files: the folders are listed, the files follow
 static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
     char fwd[1024]; rest = fwd_slashes(rest, fwd, sizeof fwd);
     char *roots = strdup(m->overlay);
@@ -2080,6 +2090,7 @@ static void dir_snapshot(dirh_t *h, const mount_t *m, const char *rest) {
         while ((e = readdir(x))) {
             if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
             if (!guest_name(parent, e->d_name, guest, 0x301)) continue;
+            if (listing_name(guest) && listing_file(dirfd(x), e->d_name)) continue;
             int dup = 0; for (size_t j = 0; j < nn; j++) if (!strcmp(names[j], guest)) { dup = 1; break; }
             if (dup) continue;
             if (nn == cap && !(names = realloc(names, (cap *= 2) * sizeof *names))) die("rom overlay directory snapshot allocation failed");
@@ -2117,6 +2128,7 @@ static int dir_ord_cmp(const void *a, const void *b) {
     return x->linked != y->linked ? x->linked < y->linked ? 1 : -1 : strcmp(x->e.name, y->e.name);
 }
 static void dir_ordered(dirh_t *h, int save) {
+    h->rom = !save;
     dir_ord *v = NULL; size_t n = 0, cap = 0; struct dirent *e; int bad = 0;
     while (!bad && (e = dir_next(h->d))) {
         char c[1280]; struct stat st; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name);
@@ -2126,6 +2138,7 @@ static void dir_ordered(dirh_t *h, int save) {
         if (e->d_type == DT_DIR) st.st_mode = S_IFDIR;   // no size to ask for: a game that walks its folders only pays for the names
         else if (stat(c, &st)) continue;   // gone meanwhile, or a link to nothing
         if (!guest_name(h->path, e->d_name, o->e.name, sizeof o->e.name)) { bad = 1; break; }
+        if (!save && !S_ISDIR(st.st_mode) && listing_name(o->e.name)) continue;
         o->e.type = S_ISDIR(st.st_mode) ? ENT_DIR : ENT_FILE; o->e.size = S_ISDIR(st.st_mode) ? 0 : st.st_size;
         if (save && plat_getxattr(c, FS_LINKED, &o->linked, sizeof o->linked) != sizeof o->linked) o->linked = 0;
         n++;
@@ -2183,9 +2196,11 @@ HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandl
                 else if (e->d_type == DT_REG && !h->files) continue;
                 else { if (fstatat(dfd, e->d_name, &st, 0)) continue; isdir = S_ISDIR(st.st_mode); }
                 if (isdir == h->files) continue;
-                DirectoryEntry *o = &ents[n++]; memset(o, 0, sizeof *o);
-                if (!guest_name(h->path, e->d_name, o->name, sizeof o->name)) { char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name); *count = n - 1; return err_res("directory name", c); }
+                DirectoryEntry *o = &ents[n]; memset(o, 0, sizeof *o);
+                if (!guest_name(h->path, e->d_name, o->name, sizeof o->name)) { char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name); *count = n; return err_res("directory name", c); }
+                if (h->rom && !isdir && listing_name(o->name)) continue;
                 o->type = isdir ? ENT_DIR : ENT_FILE; o->size = isdir ? 0 : st.st_size;
+                n++;
             }
             if (n == max) break;
         }
@@ -2251,6 +2266,8 @@ HLE_FORCE("_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE", "fsp-srv
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name);
         struct stat st; if (stat(c, &st)) continue;
+        char guest[0x301];
+        if (h->rom && !S_ISDIR(st.st_mode) && guest_name(h->path, e->d_name, guest, sizeof guest) && listing_name(guest)) continue;
         if (h->mode & (S_ISDIR(st.st_mode) ? DIRMODE_DIR : DIRMODE_FILE)) n++;
     }
     closedir(d); *out = n; return RES_OK;

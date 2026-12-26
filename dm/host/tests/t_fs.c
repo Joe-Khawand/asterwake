@@ -314,6 +314,13 @@ int main(void) {
     snprintf(rom, sizeof rom, "%s/rom", root); snprintf(overlay, sizeof overlay, "%s/overlay", root); snprintf(rdata, sizeof rdata, "%s/data", rom); snprintf(odata, sizeof odata, "%s/data", overlay);
     mkdir(rom, 0755); mkdir(overlay, 0755); mkdir(rdata, 0755); mkdir(odata, 0755);
     snprintf(fn, sizeof fn, "%s/same", rdata); put(fn, "base"); snprintf(fn, sizeof fn, "%s/same", odata); put(fn, "overlay"); snprintf(fn, sizeof fn, "%s/base", rdata); put(fn, "only-base"); snprintf(fn, sizeof fn, "%s/over", odata); put(fn, "only-overlay");
+    snprintf(fn, sizeof fn, "%s/.listing", rdata); mkdir(fn, 0755);
+    snprintf(fn, sizeof fn, "%s/assets", rom); mkdir(fn, 0755);
+    snprintf(fn, sizeof fn, "%s/assets/.keep", rom); put(fn, "asset");
+    snprintf(fn, sizeof fn, "%s/assets/.listing", rom); put(fn, "base listing");
+    snprintf(fn, sizeof fn, "%s/assets", overlay); mkdir(fn, 0755);
+    snprintf(fn, sizeof fn, "%s/assets/.dm-case-1", overlay); put(fn, "overlay listing");
+    CHECK(!set_guest_name(fn, "rom:/assets/.listing"), "an overlay listing under a physical alias");
     {   // *.zs game files for the zstd head check below (written before the mount, which lists the folders once)
         FILE *f; snprintf(fn, sizeof fn, "%s/good.zs", rdata); f = fopen(fn, "wb"); fwrite("\x28\xb5\x2f\xfd" "rest", 1, 8, f); fclose(f);
         snprintf(fn, sizeof fn, "%s/skip.zs", rdata); f = fopen(fn, "wb"); fwrite("\x53\x2a\x4d\x18" "rest", 1, 8, f); fclose(f);
@@ -322,6 +329,26 @@ int main(void) {
         snprintf(fn, sizeof fn, "%s/tiny.zs", rdata); put(fn, "ab");
     }
     setenv("DM_ROMFS", rom, 1); setenv("DM_ROMFS_OVERLAY", overlay, 1); CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK, "mount RomFS with two layers (base + overlay)");
+    CHECK(mount("folder", rom, 1) == RES_OK, "mount the folder without the overlay too");
+    for (int i = 0; i < 3; i++) {
+        const char *dir = i ? "folder:/assets" : "rom:/assets";
+        const char *file = i ? "folder:/assets/.listing" : "rom:/assets/.listing";
+        uint64_t h = 0; int32_t type; int64_t n = 0; DirectoryEntry e[3];
+        Result r = h_fs_OpenFile(&h, file, MODE_READ); if (!r) h_fs_CloseFile(h);
+        CHECK(r == RES_PATH_NOT_FOUND, "%s cannot be opened", file);
+        CHECK(h_fs_GetEntryType(&type, file) == RES_PATH_NOT_FOUND, "%s has no entry", file);
+        CHECK(h_fs_GetEntryType(&type, i ? "folder:/data/.listing" : "rom:/data/.listing") == RES_OK && type == ENT_DIR, "keep a directory named .listing");
+        if ((r = h_fs_OpenDirectory(&h, dir, 3))) { CHECK(!r, "open %s", dir); continue; }
+        if (i == 2) {   // also exercise the streaming fallback when the directory snapshot cannot be allocated
+            dirh_t *d = (dirh_t *)h; free(d->snap); d->snap = NULL; rewinddir(d->d);
+        }
+        CHECK(!h_fs_DirCount(&n, h) && n == 1, "%s counts one game file (%lld)", dir, (long long)n);
+        CHECK(!h_fs_ReadDirectory(&n, e, h, 3) && n == 1 && !strcmp(e[0].name, ".keep"), "%s lists only .keep", dir);
+        h_fs_CloseDirectory(h);
+    }
+    snprintf(fn, sizeof fn, "%s/assets/.listing", rom); CHECK(same(fn, "base listing"), "the dump file is unchanged");
+    snprintf(fn, sizeof fn, "%s/assets", rom);
+    CHECK(romfs_work_size(fn) == 88, "the RomFS tables count just the root and .keep (88 bytes, got %zu)", romfs_work_size(fn));
     CHECK(read_fs("rom:/data/same", got, sizeof got) && !strcmp(got, "overlay"), "the overlay file wins"); CHECK(read_fs("rom:/data/base", got, sizeof got) && !strcmp(got, "only-base"), "falls back to the base when the overlay lacks the file");
     uint64_t rh; CHECK(h_fs_OpenFile(&rh, "rom:/data/same", MODE_WRITE) == RES_BAD_OPEN_MODE, "the two-layer mount refuses writes");
     CHECK(read_fs("rom:\\data\\over", got, sizeof got) && !strcmp(got, "only-overlay") && read_fs("rom:\\data\\base", got, sizeof got) && !strcmp(got, "only-base"), "backslashes separate as slashes do, in both layers");
@@ -524,10 +551,12 @@ int main(void) {
     snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "good"), "committed a is still good");
     CHECK(write_save("save:/a", "ok2") == RES_OK && h_fs_Commit("save") == RES_OK, "the next transaction commits as usual");
     // 6c Cloning the work directory at mount fails: do not exit; mount the committed directory read-only instead. Reads work, writes fail, commits fail, the committed version is unchanged, and the front end is notified once; the next normal mount works as before
+    CHECK(!h_fs_CreateFile("save:/.listing", 0) && !write_save("save:/.listing", "mine") && !h_fs_Commit("save"), "a save may use .listing");
     setenv("DM_TEST_FS_FAILAT", "mountclone:1", 1); g_nmnt = 0; nf0 = g_nfail;
     snprintf(p, sizeof p, "rm -rf '%s'", work); system(p);
     CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_nfail == nf0 + 1, "mount returns success, front end notified once (actually %d times)", g_nfail - nf0);
     CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "ok2"), "the read-only mount reads the committed a=ok2 (read %s)", got);
+    CHECK(read_fs("save:/.listing", got, sizeof got) && !strcmp(got, "mine"), "a read-only save still reads .listing");
     CHECK(write_save("save:/a", "zzz") != RES_OK, "writes fail");
     CHECK(h_fs_Commit("save") == RES_FAIL, "commit fails: nothing was saved");
     snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "ok2"), "committed a is still ok2");
