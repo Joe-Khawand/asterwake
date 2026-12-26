@@ -561,7 +561,7 @@ final class Pack {
         return null;
     }
 
-    /** The RomFS folder the host mounts: the one pack.tsv names, else the game folder's romfs/, else the newest updates/<version>/romfs */
+    /** The RomFS folder the host mounts: the one pack.tsv names, else the same program's of the pack's version, else the game folder's romfs/, else the newest updates/<version>/romfs */
     File romfs(File game) {
         DumpLayout.Split pair = DumpLayout.Split.from(game);
         if (pair != null) {
@@ -570,6 +570,9 @@ final class Pack {
                     && romfsRel.equals(pair.first.getName() + "/romfs") && index.isFile() ? index : null;
         }
         File f = new File(game, romfsRel);
+        if (f.isDirectory()) return f;
+        File own = program > 0 ? DumpLayout.programDir(game, program) : null;   // moved into another layout: a newer update's data can hold modules this pack has no code for
+        f = program == 0 ? new File(DumpLayout.path(game, BuildCheck.parse(version), "romfs")) : own == null ? f : new File(own, "romfs");
         if (f.isDirectory()) return f;
         f = new File(game, "romfs");
         if (f.isDirectory()) return f;
@@ -622,6 +625,8 @@ final class Pack {
      */
     String gameVersion(File game) {
         if (program > 0) return programSelector();   // a program pack: its program/<n> folder (BuildCheck.module reads it), not one of program 0's versions
+        // A pack made from its game's own files stays with its version while the dump has it: a newer one with the same build IDs can load other modules from its RomFS
+        if (!sourceBuilds.isEmpty() && DumpLayout.ids(game, BuildCheck.parse(version), BuildCheck.builds(this)) != null) return version;
         long v = DumpLayout.versionWith(game, BuildCheck.builds(this));
         return v >= 0 ? String.valueOf(v) : version;
     }

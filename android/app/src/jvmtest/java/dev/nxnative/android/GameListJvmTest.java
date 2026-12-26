@@ -458,6 +458,7 @@ public final class GameListJvmTest {
         check(pack.program == 1 && f.profile.buildKey.equals(pack.generatedKey()) && Pack.profileFor(pack.dir, p1) != null, "the --program 1 pack is of the registered build");
         BuildCheck.Result b = BuildCheck.build(pack, dump);
         check(b.ok(), "program 1's pack fits program 1's folder: " + b.kind + " " + b.detail);
+        check(new File(prog, "romfs").equals(pack.romfs(dump)), "a moved program 1 still mounts its own data: " + pack.romfs(dump));
         version(new File(dump, "updates/65536/program2"), "0100000000CB0002", 18, true);   // a flattened folder, as pack_dump.py takes it
         check(DumpLayout.programs(dump).equals(List.of(1, 2)), "the programs of a folder: " + DumpLayout.programs(dump));
         Map<Integer, String> mounts = pack(new File(run, "game-pack"), app, "0", "main=" + id(16), "sdk=" + id(3)).romfsProgramPaths(dump);
@@ -536,6 +537,36 @@ public final class GameListJvmTest {
         check(Profile.curated(FIX3) == null && Profile.of(FIX3).generated, "a game prepared without a profile stays so when an app brings one");
         check(Profile.curated(FIX_TID) != null && Profile.curated("040074A01BF12000") != null, "every other game keeps its profile");
         Profile.registry = null;
+    }
+
+    /** A later update can keep every ExeFS build ID and replace a module loaded from RomFS. */
+    static void pendingUpdate(File repo, File run, String python, String tid) throws Exception {
+        File game = new File(run, "pending"), old = new File(game, "updates/65536"), next = new File(game, "updates/131072");
+        version(old, tid, 16, true);
+        version(next, tid, 16, true);
+        write(new File(old, "romfs/level.nro"), "prepared");
+        write(new File(next, "romfs/level.nro"), "pending");
+        Pack p = pack(new File(run, "pending-pack"), tid, "65536", "main=" + id(16), "sdk=" + id(3));
+        Files.writeString(new File(p.dir, "pack.tsv").toPath(), "source_build\tmain=" + id(16) + "\nsource_build\tsdk=" + id(3) + "\n",
+                java.nio.file.StandardOpenOption.APPEND);
+        p = Pack.read(p.dir);
+        List<String> seen = new ArrayList<>();
+        for (File d : new File[] {game, nup(repo, game, alone(run, game), python)}) {
+            check(BuildCheck.build(p, d).ok() && BuildCheck.played(p, d) == 65536 && BuildCheck.update(p, d) == 131072, "older pack still plays");
+            seen.add(RomfsCheck.line(p.romfsPath(d), "level.nro", 1));
+        }
+        // The same pack in a different folder layout, with different code in the newer update.
+        File nested = new File(run, "nested");
+        version(new File(nested, "updates/65536/program/0"), tid, 16, true);
+        write(new File(nested, "updates/65536/program/0/romfs/level.nro"), "prepared");
+        version(new File(nested, "updates/131072"), tid, 17, true);
+        write(new File(nested, "updates/131072/romfs/level.nro"), "pending");
+        check(BuildCheck.build(p, nested).ok(), "prepared code found under program/0");
+        seen.add(RomfsCheck.line(p.romfsPath(nested), "level.nro", 1));
+        Files.move(new File(nested, "updates/65536/program/0/romfs").toPath(), new File(nested, "gone").toPath());
+        String missing = p.romfsPath(nested);
+        check(seen.equals(List.of("prepared", "prepared", "prepared")) && missing != null,
+                "modules from folder, NUP and nested folder: " + seen + ", and without its own data it still finds some: " + missing);
     }
 
     static void generated(File repo, File run, String python, String tid) throws Exception {
@@ -677,6 +708,7 @@ public final class GameListJvmTest {
                 GameListJvmTest.class.getName(), "registered", Profile.registry.getPath(), nup.getPath(), tid).inheritIO().start();
         check(fresh.waitFor() == 0, "fresh process lookup");
         damaged(pack.dir, nup, tid, initial.profile.buildKey, stamp);
+        pendingUpdate(repo, run, python, tid);
         if (!Profile.switch2(tid)) {
             File dual = new File(run, "edition");
             String edition = "0400000000CA0001";
