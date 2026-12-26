@@ -47,7 +47,7 @@ class Ttarch(unittest.TestCase):
         with mock.patch.object(ss, 'pixel_input_cover', lambda ps: sorted(ps)[:1]): self.assertEqual(len(ss.separable_pairs(keys)[0]), 1)   # a vertex program names no pixel program: it is paired with a cover
 
     def test_the_general_finder_does_not_reach_them(self):   # why the reader is needed
-        self.assertEqual(ss.generic_programs(block(self.pack(), 700), '/a')[0], [])   # records across chunks
+        self.assertEqual(ss.generic_programs(block(self.pack()), '/a')[0], [])
 
     def test_records_across_the_search_steps(self):
         data = self.pack() + b''.join(g.junk(5000, i) + rec(g.nvn1('ps', 100 + i, n=0x900)) for i in range(40))

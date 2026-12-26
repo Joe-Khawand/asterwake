@@ -79,7 +79,7 @@
 # Memory: the shaders are deduplicated by key as they are found (Shaders), and a large compressed container is inflated into a temporary file rather than memory (idrk_shaders); a file of
 #   RomFS over LARGE bytes prints 'progress: <done>/<total> <n>%' as it is read, when the scan runs in this process (J=1)
 # Pair table: (vertex key, pixel key) of every BNSH variation (every Unity program); dmsh_build uses it to give vertex shaders the outputs their pixel shaders read but they do not write (see dmsh_build.py vs_pad)
-import base64, bisect, collections, concurrent.futures as cf, contextlib, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
+import base64, collections, concurrent.futures as cf, contextlib, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from typing import NoReturn
 from romfs import os, open, is_image, file_identity, refresh_mounts, content_identity, saved_heads
@@ -4143,36 +4143,6 @@ def gen_stage(ctl, code, exact):
     if not nvn2_ctl(ctl): return st if code[:4] in (GFX_MAGIC, CS_MAGIC) else None
     return st if st in ('vs', 'ps') else None
 
-GEN_GAP = 0x120   # the most bytes between a code area and what follows it: an alignment to 256 and a few words
-
-def gen_apart(d, ctls, lone):
-    """NVN control sections (lone, of ctls: {offset: (own length, code length)}) whose code area lies apart: behind a length word or padding, or in another part of d →
-    {offset: (stage, control, code)}. A code area starts with its code header and reaches to the next header or control section, or to d's end, with less than GEN_GAP bytes over.
-    The ones right before the control sections are taken, or right after them, whichever pairs more; else one that fits this control section alone, and that no other fits. NVN2 code areas have no header"""
-    lone = [c for c in lone if d[c + 4:c + 8] == b'\1\0\0\0']
-    if not lone: return {}
-    heads = sorted(m.start() for magic in (GFX_MAGIC, CS_MAGIC) for m in finditer(re.escape(magic), d))
-    ends = sorted([*heads, *ctls, len(d)])
-    slot = {k: ends[bisect.bisect_right(ends, k)] - k for k in heads}
-    by_end = {k + n: k for k, n in slot.items()}
-    def pair(c, k):
-        own, n = ctls[c]
-        if k is None or not 0 <= slot[k] - n < GEN_GAP: return None
-        ctl, code = bytes(d[c:c + own]), bytes(d[k:k + n]); st = gen_stage(ctl, code, False)
-        return (st, ctl, code) if st else None
-    def after(c):
-        e = c + ctls[c][0]; i = bisect.bisect_left(heads, e)
-        return heads[i] if i < len(heads) and heads[i] - e < GEN_GAP else None
-    side = max(({c: (k, v) for c in lone if (v := pair(c, k := near(c)))} for near in (by_end.get, after)), key=len)   # one way for all of them, as gen_loose
-    out, used = {c: v for c, (_, v) in side.items()}, {k for k, _ in side.values()}
-    sizes = collections.defaultdict(list)
-    for k in heads:
-        if k not in used: sizes[slot[k] // GEN_GAP].append(k)
-    fits = {c: [(k, v) for q in (n // GEN_GAP, n // GEN_GAP + 1) for k in sizes[q] if (v := pair(c, k))] for c in lone if c not in out for n in (ctls[c][1],) if sum(len(sizes[q]) for q in (n // GEN_GAP, n // GEN_GAP + 1)) < 64}
-    count = collections.Counter(k for f in fits.values() for k, _ in f)
-    out.update((c, f[0][1]) for c, f in fits.items() if len(f) == 1 and count[f[0][0]] == 1)
-    return out
-
 def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
     """Control sections no reader took (known: their key bytes), each paired with its code area by the layout around it → [(where, stage, control, code)]:
     · a record (Retro Studios' SNVN records, Metroid Prime 4: Beyond's NVN2 ones): two or more control sections back to back, after the code areas of the same stages back to
@@ -4182,7 +4152,6 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
     · each other control section with its code area right after it (at its own length, or at the next 16 or 256 bytes) or right before it (ending there, or starting at the
       16 or 256 bytes before): the side that pairs more of the buffer's control sections is taken for all of them, so alternating code areas and control sections of equal
       lengths are not read half one way and half the other. On a tie a control section both sides pair is left out: its code area could be either
-    · what is left: a code area apart from its control section (gen_apart)
     With whole_record, only the first layout is taken, and only when it fills the buffer. Otherwise a control section neither pairs is counted
     (state.lost): its program is left out, and a fallback file is then not counted as read. only_nvn2: Switch 2 control sections alone (raw_shaders has its own rules for the others)"""
     ctls = {}
@@ -4222,7 +4191,6 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
     after, before = sides
     if len(after) != len(before): pick = max(sides, key=len)
     else: pick = {c: v for s, o in ((after, before), (before, after)) for c, v in s.items() if c not in o}
-    if not only_nvn2: pick.update(gen_apart(d, ctls, [c for c in rest if c not in after and c not in before]))
     out += [(f'{label}#FOUND@{c:#x}', *pick[c]) for c in sorted(pick)]
     ray = sum(nvn2_ray(d[c:c + ctls[c][0]]) for c in rest if c not in pick)
     state.ray += ray; state.lost += len(rest) - len(pick) - ray
