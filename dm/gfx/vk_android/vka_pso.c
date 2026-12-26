@@ -2628,11 +2628,11 @@ static int pw_saver_heavy(const pwrec *r) {
     }
     return 0;
 }
-// DM_VK_PREWARM_PICK (restart; default 1 with RAM saver on Strong, else 0): the prewarm pick (vka_pw_saver_keep) and its bookkeeping (built marks, saved with sessions 0).
+// DM_VK_PREWARM_PICK (restart; default 1 with RAM saver on or on a device of 8 GB or less, else 0): the prewarm pick (vka_pw_saver_keep) and its bookkeeping (built marks, saved with sessions 0).
 // It was every game's default from 2026-12-09, for a memory gain in Ocarina that turned out to be the soft textures' (docs/reference/memory.md). What it left out was fetched from the
 // driver's cache on the drawing thread when its scene came: Kirby Air Riders stood still for 227 ms for 27 of its 89 (the Thor, 2026-12-25), and the bar rises with every session
 // played, so rarely visited places fell out. 0 prewarms every recipe
-static int pw_pick_on(void) { return VKA_ENV("DM_VK_PREWARM_PICK", vklr_prewarm_pick(VKA_ENV("DM_VK_RAM_SAVER", 0))) != 0; }
+static int pw_pick_on(void) { return VKA_ENV("DM_VK_PREWARM_PICK", vklr_prewarm_pick(VKA_ENV("DM_VK_RAM_SAVER", 0), vka_mem_total())) != 0; }
 static size_t *g_pw_order;
 static uint32_t g_pw_mesh;
 static pthread_mutex_t g_eta_mu; static vkpg_work g_prep_work;   // (with the hold's status, below)
