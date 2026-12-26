@@ -1,7 +1,10 @@
 """The launcher's game page (android/app GameSettings.java with MainActivity.gameTab, Ui.java: ⋯ on a card opens it; tabs Performance, Saves, Storage): every per-game setting still has its row and its
 picker or switch, rows keep their titles short enough for one line on a phone, and the page's parts (Recommended / Custom, the sections, the wide window's rail)
-are there. Source checks only: the look is checked on the phone (android/README.md, The launcher)."""
+are there. The texture controls also run on the JVM. The look is checked on the phone (android/README.md, The launcher)."""
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
@@ -72,18 +75,83 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('Profile.switch2(titleId), memoryNote(c, titleId), m.totalMem);', prefs, 'never set: by the device and what the game needs, no profile (test_android_exitnotice.py test_ram_saver_start)')
         self.assertRegex(prefs, r'static int ramSaverLevel\(.*\n(.*\n){2}.*"ram_saver_level".*\n.*"ram_saver2".*\n.*return ramSaverDefault', 'the player\'s own choice comes first')
         self.assertIn('memoryFile(c, titleId).delete();', prefs, 'Reset to defaults forgets what was measured')
-        self.assertIn('if (strong && !ownTexDetail(c, titleId)) texDetail(c, titleId, 2);', prefs, 'Strong starts Texture detail at Softest')
+        self.assertIn('if (strong && !ownTexDetail(c, titleId)) editTexDetail(e, titleId, 2);', prefs, 'Strong starts Texture detail at Softest')
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"ram_saver_strong", "ram_saver2", "ram_saver_level"', 'Reset to defaults clears the old and new keys')
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         self.assertIn('if (Prefs.ramSaver(this, id) || Prefs.ownRamSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));', act, 'On passes 1, Strong 2, a chosen Off 0')
         self.assertNotIn('env.add("DM_VK_TEX_SOFT', act, 'Texture detail is the Advanced rows: they come with the Advanced lines, once')
-        self.assertIn('texDetail(c, titleId, null);   // (kept in its Advanced rows', prefs, 'Reset to defaults resets Texture detail')
+        self.assertIn('editTexDetail(e, titleId, null);   // (kept in its Advanced rows', prefs, 'Reset to defaults resets Texture detail')
         self.assertIn('picture.add(new Ui.Setting(a, "🧶", "Texture detail", v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')
         self.assertIn('return p != null && p.texSoft ? 1 : 0;', prefs, 'the default is Full unless the profile says tex_soft on')
         self.assertIn('return ownTexDetail(c, titleId) ? v + 1 : 0;', prefs, 'nothing chosen shows as Automatic, the first choice')
         self.assertIn('v == null || v == 0 ? null : v - 1', self.gs, 'Automatic clears the stored choice')
         for g in (REPO / 'dm/games').glob('*/game.tsv'):
             self.assertNotRegex(g.read_text(encoding='utf-8'), r'(?m)^tex_soft\s+on', f'{g}: no game needs softer textures set for it')
+
+    @unittest.skipUnless(shutil.which('java'), 'no JDK')
+    def test_texture_at_first_commit(self):
+        """End each action at its first durable edit. The two Advanced values must describe the same choice."""
+        p = (SRC / 'Prefs.java').read_text()
+        a = (SRC / 'AdvancedSettings.java').read_text()
+        code = '''import java.util.*;
+class Prefs {
+    static class Context {}
+    static class Profile {
+        boolean texSoft; static Profile of(String id) { return null; }
+        static class Option { String env; } Option[] options;
+    }
+    static class TouchControls { static void mode(Context c, String id, String v) {} }
+    static java.io.File memoryFile(Context c, String id) { return new java.io.File("note"); }
+    static String gameKey(String k, String id) { return k + "@" + id; }
+    static final SharedPreferences prefs = new SharedPreferences();
+    static SharedPreferences of(Context c) { return prefs; }
+    static final Error stop = new Error();
+    static class SharedPreferences {
+        Map<String,Object> disk = new HashMap<>();
+        String getString(String k, String d) { return (String)disk.getOrDefault(k, d); }
+        boolean getBoolean(String k, boolean d) { return (boolean)disk.getOrDefault(k, d); }
+        boolean contains(String k) { return disk.containsKey(k); }
+        Editor edit() { return new Editor(); }
+        class Editor {
+            Map<String,Object> next = new HashMap<>(disk);
+            Editor putString(String k, String v) { next.put(k, v); return this; }
+            Editor putBoolean(String k, boolean v) { next.put(k, v); return this; }
+            Editor remove(String k) { next.remove(k); return this; }
+            boolean commit() { disk = next; throw stop; }
+        }
+    }
+    static class AdvancedSettings {
+        private static final String PREFIX = "adv:";
+        @advanced@
+    }
+    @texture@
+    @reset@
+    static void cut(Runnable action, String on, String levels) {
+        try { action.run(); throw new AssertionError("no commit"); }
+        catch (Error e) { if (e != stop) throw e; }
+        if (!Objects.equals(on, AdvancedSettings.own(null, "DM_VK_TEX_SOFT", "g"))
+                || !Objects.equals(levels, AdvancedSettings.own(null, "DM_VK_TEX_SOFT_LEVELS", "g")))
+            throw new AssertionError("partial texture choice " + prefs.disk);
+    }
+    public static void main(String[] args) {
+        cut(() -> texDetail(null, "g", 2), "1", "2");
+        cut(() -> texDetail(null, "g", null), null, null);
+        prefs.disk.put("ram_saver_strong@g", true);
+        cut(() -> strongMoved(null, "g"), "1", "2");
+        if (prefs.contains("ram_saver_strong@g") || !prefs.getBoolean("ram_saver2@g", false)) throw new AssertionError("migration");
+        cut(() -> resetGame(null, "g"), null, null);
+        if (prefs.contains("ram_saver2@g")) throw new AssertionError("reset");
+        cut(() -> texDetail(null, "g", 0), "0", null);
+        prefs.disk.put("ram_saver_strong@g", true);
+        cut(() -> strongMoved(null, "g"), "0", null);
+    }
+}'''
+        code = code.replace('@advanced@', a[a.index('private static String key('):a.index('/** Auto again')])
+        code = code.replace('@texture@', p[p.index('private static void strongMoved('):p.index("/** The dialog's choices: Automatic")])
+        code = code.replace('@reset@', p[p.index('static final String[] GAME_SETTINGS'):p.index('// ---- Recommended settings')])
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'Prefs.java').write_text(code)
+            subprocess.run(['java', 'Prefs.java'], cwd=d, check=True)
 
     def test_step_slider_default_locks(self):   # Default ticked: the slider can't move (a move was dropped at OK); unticked: OK keeps where the slider is
         ss = (SRC / 'StepSlider.java').read_text(encoding='utf-8')
