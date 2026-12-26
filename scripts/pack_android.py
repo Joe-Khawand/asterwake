@@ -1477,7 +1477,7 @@ def main():
                 try: parts += rewrite_fps60(sys.executable, srcs['main'], ids['main'], out, g, a.in_process, a.prepare_reuse) if 'main' in srcs and not is32 else []
                 except OSError as e: shutil.rmtree(out / 'fps60', ignore_errors=True); print(f'[RED] main (60 fps): {e}: the game is prepared without it', flush=True)   # no room for it
             finally: shutil.rmtree(out / '.nup-src', ignore_errors=True)   # the module copies a NUP game's rewrite read (rewriter_src)
-            swap_in(out, parts, work / 'android-nro' if nros else None)
+            swap_in(out, parts, collected_nros(work))   # a manifest of refused modules has no files to rewrite
         if generated and not a.keep_code: android_profile.refine_memory(g, out)
         if a.code_only: print(f'done: the modules in {out} (--code-only: pack.tsv and the shaders unchanged)'); return
         if a.keep_code:
