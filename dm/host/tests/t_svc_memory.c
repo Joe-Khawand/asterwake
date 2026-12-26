@@ -725,6 +725,62 @@ static void permission_arguments(void) {   // SetMemoryPermission(address, size,
         {2, alias, UINT64_MAX & ~0xfffull, 3, 0, 0xD401}, {2, alias, 0x1000, 2, 0, 0xD801}, {2, alias, 0x1000, 5, 0, 0xD801}, {3, alias, 0x1000, 8, 8, 0}, {3, alias, 0x1000, 8, 0, 0}, {3, alias, 0x1000, 0, 8, 0xE801}, {3, alias + 8, 0x1000, 8, 8, 0xCC01}};
     for (unsigned i = 0; i < sizeof k / sizeof *k; i++) { uint64_t r[31] = {k[i].a, k[i].n, k[i].x, k[i].y}; svc_dispatch(k[i].svc, r, 0); assert(r[0] == k[i].want); }
 }
+static void heap_permissions(void) {
+    const size_t unit = 0x200000;
+    assert(call(2, heap, P, 1) == BAD);
+    assert(!resize(2 * unit));
+    unsigned before = protects;
+    assert(!call(2, heap, unit, 1));
+    expect(heap, heap, unit, 5, 0, 1);
+    expect(heap + unit, heap + unit, unit, 5, 0, 3);
+    assert(!call(2, heap, unit, 3));
+    expect(heap + unit, heap, 2 * unit, 5, 0, 3);
+
+    // Guest pages are 4 KiB even when the host can protect only a group of them. Only the report changes.
+    assert(!call(2, heap + P, 3 * P, 1) && !call(2, heap + 2 * P, P, 0));
+    expect(heap, heap, P, 5, 0, 3);
+    expect(heap + P, heap + P, P, 5, 0, 1);
+    expect(heap + 3 * P - 1, heap + 2 * P, P, 5, 0, 0);
+    expect(heap + 3 * P, heap + 3 * P, P, 5, 0, 1);
+    expect(heap + 4 * P, heap + 4 * P, 2 * unit - 4 * P, 5, 0, 3);
+    *(volatile uint8_t *)(heap + 2 * P) = 0x53;
+    assert(*(volatile uint8_t *)(heap + 2 * P) == 0x53 && protects == before);
+    assert(!call(2, heap + 2 * P, P, 1) && !call(2, heap, P, 1));
+    expect(heap + P, heap, 4 * P, 5, 0, 1);
+    assert(!call(2, heap + P, 4 * P, 3));
+    expect(heap + P, heap + P, 2 * unit - P, 5, 0, 3);
+
+    // Argument errors take precedence. A range partly outside the open heap must not change even the pages inside it.
+    assert(call(2, heap - P, 2 * P, 3) == BAD && call(2, heap + 2 * unit - P, 2 * P, 1) == BAD);
+    assert(call(2, outside_end(), P, 2) == 0xd801 && call(2, outside_end(), P, 1) == BAD);
+    assert(call(2, UINT64_MAX - P + 1, P, 2) == BAD && call(2, heap + 2 * unit, P, 0) == BAD);
+    expect(heap, heap, P, 5, 0, 1);
+    expect(heap + 2 * unit - 1, heap + P, 2 * unit - P, 5, 0, 3);
+    assert(!call(2, heap, 2 * unit, 3));
+
+    // A mapped source stays as it is, and so does the whole range that touches it.
+    assert(!map(stack, heap + unit, P));
+    assert(call(2, heap + unit - P, 2 * P, 1) == BAD);
+    expect(heap, heap, unit, 5, 0, 3);
+    assert(!unmap(stack, heap + unit, P));
+
+    // Fragment in reverse order, then erase all the internal boundaries at once.
+    for (int i = 63; i >= 0; i--) assert(!call(2, heap + i * P, P, i & 1));
+    for (int i = 0; i < 64; i++) expect(heap + i * P, heap + i * P, P, 5, 0, i & 1);
+    assert(!call(2, heap, 64 * P, 3));
+    expect(heap, heap, 2 * unit, 5, 0, 3);
+
+    assert(!call(2, heap + unit - P, unit + P, 1));
+    assert(!map(stack, heap + unit, P) && resize(unit) == BAD);
+    expect(heap + unit + P, heap + unit + P, unit - P, 5, 0, 1);
+    assert(!unmap(stack, heap + unit, P) && !resize(unit));
+    expect(heap + unit - 1, heap + unit - P, P, 5, 0, 1);
+    assert(!resize(2 * unit));
+    expect(heap + unit, heap + unit, unit, 5, 0, 3);
+    assert(!resize(0) && !resize(2 * unit));
+    expect(heap, heap, 2 * unit, 5, 0, 3);
+    assert(!resize(0));
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--heap-probe")) {
         mem_init();
@@ -752,7 +808,7 @@ int main(int argc, char **argv) {
     assert(STACK_REGION ? stack == heap + info(I_HeapSize) && info(I_StackSize) == STACK_REGION && info(I_AslrSize) == RESERVE + STACK_REGION
                         : stack == alias + DM_GAME_MEM_ALIAS && info(I_StackSize) == DM_GAME_MEM_STACK && info(I_AslrSize) == RESERVE);
     lazy_commit(); alias_lifecycle(); ownership(); unmap_gives_pages_back(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
-    guest_helper(); read_mapped_race(); address_space_walk(); physical_arguments(); permission_arguments();
+    guest_helper(); read_mapped_race(); address_space_walk(); physical_arguments(); permission_arguments(); heap_permissions();
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
     ask_back();

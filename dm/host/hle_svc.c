@@ -893,6 +893,52 @@ static void outside_gap(uint64_t addr, uint64_t b, uint64_t e, uint64_t *lo, uin
     if (e <= addr && e > *lo) *lo = e;
     if (b > addr && b < *hi) *hi = b;
 }
+
+// SetMemoryPermission changes only QueryMemory's account of the heap. Host access and the protections of borrowed pages stay as they are.
+// Under g_map_lock, keep just the addresses where the answer changes, in order. Before the first change and after the last the heap is RW.
+enum { MEM_STATE = 0xD401, MEM_RESOURCE = 0xCE01 };   // svc::ResultInvalidCurrentMemory, ResultOutOfResource
+typedef struct { uint64_t addr; uint32_t perm; } heap_change;
+static heap_change *g_heap_changes;
+static size_t g_heap_count, g_heap_capacity;
+static size_t heap_after(uint64_t addr) {
+    size_t l = 0, r = g_heap_count;
+    while (l < r) {
+        size_t m = (l + r) / 2;
+        if (g_heap_changes[m].addr <= addr) l = m + 1; else r = m;
+    }
+    return l;
+}
+static uint32_t heap_change_perm(uint64_t lo, uint64_t hi, uint32_t perm) {
+    // Replace all changes in [lo, hi], putting back an edge only where the new answer differs from the neighbour.
+    size_t i = heap_after(lo - 1), j = heap_after(hi);
+    uint32_t left = i ? g_heap_changes[i - 1].perm : 3, right = j ? g_heap_changes[j - 1].perm : 3;
+    size_t tail = i + (left != perm) + (right != perm), n = tail + (g_heap_count - j);
+    if (!n) {
+        free(g_heap_changes); g_heap_changes = NULL; g_heap_count = g_heap_capacity = 0;
+        return 0;
+    }
+    if (n > g_heap_capacity) {
+        size_t cap = g_heap_capacity ? g_heap_capacity * 2 : 8;
+        heap_change *p = realloc(g_heap_changes, cap * sizeof *p);
+        if (!p) return MEM_RESOURCE;
+        g_heap_changes = p; g_heap_capacity = cap;
+    }
+    if (tail != j) memmove(g_heap_changes + tail, g_heap_changes + j, (g_heap_count - j) * sizeof *g_heap_changes);
+    if (left != perm) g_heap_changes[i++] = (heap_change){lo, perm};
+    if (right != perm) g_heap_changes[i] = (heap_change){hi, right};
+    g_heap_count = n;
+    return 0;
+}
+static uint32_t set_permission(uint64_t addr, uint64_t size, uint32_t perm) {
+    uint64_t end = addr + size, heap = (uintptr_t)g_heap;
+    if (g_is_arm32) {
+        if (!memory_contains((uintptr_t)g_guest32_base, 1ull << 32, addr, size)) return MEM_STATE;
+    } else if (!addr || (end > (uintptr_t)g_as + g_reserve && end > outside_end())) return MEM_STATE;
+    if (map_source_busy(addr, size)) return MEM_STATE;
+    if (end <= heap || addr >= heap + g_heap_cap) return 0;   // keep the existing answer outside the heap
+    if (!memory_contains(heap, g_heap_cur, addr, size)) return MEM_STATE;
+    return heap_change_perm(addr, end, perm);
+}
 uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
     { void hlecount_svc(int); hlecount_svc(num); }   // DM_HLECOUNT: svc counts by number
     mem_init();
@@ -920,7 +966,11 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         int rc = 0, tries = 0;
         if (size > g_heap_cur) do rc = dm_gfx_guest_open(g_heap + g_heap_cur, size - g_heap_cur);
                                while (rc && maps_again("SetHeapSize", (uintptr_t)g_heap + g_heap_cur, size - g_heap_cur, &tries));
-        else if (size < g_heap_cur) (void)guest_release((uintptr_t)g_heap + size, (uintptr_t)g_heap + g_heap_cur);
+        else if (size < g_heap_cur) {
+            (void)guest_release((uintptr_t)g_heap + size, (uintptr_t)g_heap + g_heap_cur);
+            // Resetting a suffix can only move or remove the final RW edge, never allocate.
+            if (g_heap_count) heap_change_perm((uintptr_t)g_heap + size, (uintptr_t)g_heap + previous, 3);
+        }
         if (rc) { int err = errno; maps_red("SetHeapSize mprotect", (uintptr_t)g_heap + g_heap_cur, size - g_heap_cur, err); die("SetHeapSize mprotect failed: req=%#zx errno=%d", size, err); }
         if (g_flag.svc) LOG("SetHeapSize %#zx -> base %p mprotect=%d errno=%d", size, g_heap, rc, errno);
         else if (size > g_heap_cur) LOGQ(mem, "[mem] heap %.2f GB (heap region %.2f GB)", size / 1073741824.0, g_heap_cap / 1073741824.0);
@@ -928,16 +978,17 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         pthread_mutex_unlock(&g_map_lock);
         regs[0] = 0; regs[1] = (uint64_t)g_heap; return 0;
     }
-    case 0x02: case 0x03: { // Permission/attribute stubs must not modify a borrowed source.
+    case 0x02: case 0x03: { // SetMemoryPermission / SetMemoryAttribute
         uint64_t addr = regs[0], size = regs[1]; uint32_t w2 = (uint32_t)regs[2], w3 = (uint32_t)regs[3];
         // Arguments in the kernel's order (Atmosphère kern_svc_memory.cpp). Unknown attribute bits pass: a Switch 2 may define more
         uint32_t bad = addr & 0xfff ? 0xCC01 : !size || size & 0xfff ? 0xCA01 : size > UINT64_MAX - addr ? 0xD401
                      : num == 0x02 ? (w2 == 0 || w2 == 1 || w2 == 3 ? 0 : 0xD801) : (w2 | w3) != w2 ? 0xE801 : 0;
         if (bad) { static _Atomic int nl; if (atomic_fetch_add(&nl, 1) < 8) LOG("SetMemory%s refused as Horizon does (%#x): %#llx +%#llx, %#x %#x", num == 2 ? "Permission" : "Attribute", bad, (unsigned long long)addr, (unsigned long long)size, w2, w3); regs[0] = bad; return 0; }
         pthread_mutex_lock(&g_map_lock);
-        int busy = map_source_busy(addr, size);
+        if (num == 0x02) regs[0] = set_permission(addr, size, w2);
+        else regs[0] = map_source_busy(addr, size) ? MEM_STATE : 0;
         pthread_mutex_unlock(&g_map_lock);
-        regs[0] = busy ? 0xD401 : 0; return 0;
+        return 0;
     }
     case 0x04: {  // MapMemory(dst, src, size): when creating a thread the SDK moves the stack on the heap into the stack region
         uint64_t dst = regs[0], src = regs[1], size = regs[2];
@@ -991,12 +1042,13 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         uint64_t ab = (uintptr_t)g_alias, ae = ab + g_alias_cap, rb = 0, rn = 0;
         int mapped = 0, in_alias = addr >= ab && addr < ae;
         if (in_alias) alias_query(addr, &rb, &rn, &mapped);
+        uint64_t heap = (uintptr_t)g_heap;
         if (a >= g_heap && a < g_heap + g_heap_cur) { base=(uint64_t)g_heap; size=g_heap_cur; state=5/*Heap*/; perm=3; }
         else if ((k = map_find(addr, 1))) { base=g_map[k-1].base; size=g_map[k-1].size; state=g_map[k-1].state; perm=3; }
         else if (in_alias && mapped) { base=rb; size=rn; state=5; perm=3; }
         else if (a >= g_as && a < g_as + g_reserve) {   // free: up to the adjacent mapping/heap boundary
             uint64_t lo = (uint64_t)g_as, hi = (uint64_t)g_as + g_reserve;
-            if (a >= g_heap) lo = (uint64_t)g_heap + g_heap_cur;
+            if (a >= g_heap) lo = heap + g_heap_cur;
             else if (hi > (uint64_t)g_heap) hi = (uint64_t)g_heap;
             if (in_alias) {
                 if (rb > ab && rb > lo) lo = rb;
@@ -1056,6 +1108,17 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
                 }
             } }
         map_source_query(addr, &base, &size, &attr, &perm);
+        if (g_heap_count && !attr && addr - heap < g_heap_cur) {
+            // Stay within the gaps between loans that map_source_query found.
+            size_t i = heap_after(addr);
+            uint64_t end = base + size;
+            if (i) {
+                perm = g_heap_changes[i - 1].perm;
+                if (g_heap_changes[i - 1].addr > base) base = g_heap_changes[i - 1].addr;
+            }
+            if (i < g_heap_count && g_heap_changes[i].addr < end) end = g_heap_changes[i].addr;
+            size = end - base;
+        }
         pthread_mutex_unlock(&g_map_lock);
         if (mi) {
             struct { uint64_t base, size; uint32_t state, attr, perm, ipc, device, reserved; }
