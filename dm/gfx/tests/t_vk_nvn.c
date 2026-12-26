@@ -1437,24 +1437,77 @@ static void *layer_builder(void *arg) {   // as the launcher's packer: the layer
     char d[300] = "layer", f[340], g[340], b[4096]; mkdir(d, 0777); strcat(d, "/lib"); mkdir(d, 0777); strcat(d, "/v-" DMSH_VK_CHAIN); mkdir(d, 0777); snprintf(f, sizeof f, "%s/tmp", d); snprintf(g, sizeof g, "%s/dmsh_vk.lib", d);
     usleep(1500000); FILE *i = fopen("parts.dmsh", "rb"), *o = fopen(f, "wb"); CHECK(i && o); for (size_t n; (n = fread(b, 1, sizeof b, i));) CHECK(fwrite(b, 1, n, o) == n); fclose(i); CHECK(!fclose(o)); *(double *)arg = ms_now(); CHECK(!rename(f, g)); return NULL;
 }
-static int kept_draw(const prog_t *p, NVNtexture *t) {   // one draw into t with a program the prepared library lacks; the pixels it covers
-    begin(); states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, (const NVNprogram *)p, NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16);
-    P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); read_rt(t, 0); submit(); return covered(0);
+static void kept_box(const prog_t *p, NVNtexture *t, int clear, float x, float w, float r) {   // a box of colour r into t, its position and colour in uniform buffers the game writes again for the next
+    begin(); states(); target(t, NULL); if (clear) clearf(0, 0, 0, 0); P(nvnCommandBufferBindProgram)(&cmd, (const NVNprogram *)p, NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(x, -1, w, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){r, r, r, 1}, 16);
+    P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); submit();
 }
-static void g_keptdraw(void) {   // alone (main): a picture drawn once with a shader that is still being built (DM_VK_KEPT_WAIT_MS)
+static VKAPI_ATTR VkResult VKAPI_CALL s_slow(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {   // a driver that has nothing in its cache and takes its time
+    if (ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT) { *p = VK_NULL_HANDLE; return VK_PIPELINE_COMPILE_REQUIRED; }
+    usleep(300000); return g_create(d, pc, n, ci, a, p);
+}
+static int kept_seen(NVNtexture *t) { begin(); states(); read_rt(t, 0); submit(); return covered(0); }
+static void g_keptdraw(void) {   // alone (main): a picture drawn once with a shader that is still being built (vka_later.inc)
+    extern void mtl_set_frame(uint64_t); uint64_t vka_frame(void), f = vka_frame(); extern int vka_later_n; uint64_t vka_later_taken(void);
     static prog_t p = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; uint8_t key[6][8] = {{0}}; p.serial = nvn_new_serial(); unlink("layer/lib/v-" DMSH_VK_CHAIN "/dmsh_vk.lib");
     for (int i = 0; i < 8; i++) { key[0][i] = (uint8_t)(KEY(S_VS) >> (56 - 8 * i)); key[1][i] = (uint8_t)(KEY(S_FSF) >> (56 - 8 * i)); } nvn_prog_keys_set(&p, key, 3);
-    NVNtexture *t = rt32(); setenv("DM_VK_KEPT_WAIT_MS", "0", 1); nxhost_env_changed(); int n = kept_draw(&p, t); T(!n, "without the wait the draw is left out: %d pixels", n);
-    setenv("DM_VK_KEPT_WAIT_MS", "12000", 1); nxhost_env_changed(); pthread_t th; double at = 0; CHECK(!pthread_create(&th, NULL, layer_builder, &at)); n = kept_draw(&p, t); double end = ms_now(); pthread_join(th, NULL);
-    T(n == W * H, "a kept picture waits for its shader: %d of %d pixels", n, W * H); T(at && end >= at && end - at < 3000, "drawn %.0f ms after the shader came", end - at);
-    static prog_t q = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; q.serial = nvn_new_serial(); key[1][0] ^= 0xff; nvn_prog_keys_set(&q, key, 3); setenv("DM_VK_KEPT_WAIT_MS", "1000", 1); nxhost_env_changed();   // a shader that never comes
-    at = ms_now(); n = kept_draw(&q, t); end = ms_now() - at; T(!n && end >= 1000 && end < 4000, "a shader that never comes: %d pixels after %.0f ms", n, end);
-    at = ms_now(); kept_draw(&q, t); end = ms_now() - at; T(end < 900, "and is not waited for again: %.0f ms", end); free(t);
-    // A game that draws into three images in turn redraws its picture: a missing shader leaves one frame incomplete and never stops it
-    extern void mtl_set_frame(uint64_t); uint64_t vka_frame(void), f0 = vka_frame(); NVNtexture *turn[3]; for (int i = 0; i < 3; i++) turn[i] = rt32();
-    for (int i = 1; i <= 90; i++) { mtl_set_frame(f0 + i); n = kept_draw(&p, turn[i % 3]); } T(n == W * H, "three images in turn: %d pixels", n);
-    static prog_t r = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; r.serial = nvn_new_serial(); key[1][1] ^= 0xff; nvn_prog_keys_set(&r, key, 3); setenv("DM_VK_KEPT_WAIT_MS", "3000", 1); nxhost_env_changed();
-    mtl_set_frame(f0 + 91); at = ms_now(); n = kept_draw(&r, turn[91 % 3]); end = ms_now() - at; T(end < 900, "three images in turn: no wait for a missing shader: %.0f ms", end); for (int i = 0; i < 3; i++) free(turn[i]);
+    static prog_t q = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}, g = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; uint8_t kq[6][8]; memcpy(kq, key, sizeof kq); kq[1][0] ^= 0xff; q.serial = nvn_new_serial(); nvn_prog_keys_set(&q, kq, 3); g.serial = nvn_new_serial(); nvn_prog_keys_set(&g, key, 3);
+    NVNtexture *t = rt32(), *u = rt32(), *v = rt32(), *never = rt32(); mtl_set_frame(++f); double slow = 0, t0;
+    #define QUICK(x) do { t0 = ms_now(); x; t0 = ms_now() - t0; if (t0 > slow) slow = t0; } while (0)
+    setenv("DM_VK_DRAW_LATER", "0", 1); nxhost_env_changed(); kept_box(&p, t, 1, -1, 2, 1); T(!vka_later_n && !kept_seen(t), "switched off, the draw is left out");
+    setenv("DM_VK_DRAW_LATER", "1", 1); nxhost_env_changed();
+    QUICK(kept_box(&p, t, 1, -1, 2, 1)); QUICK(kept_box(&p, t, 0, 0, 1, 3));   // all of it, then its right half in another colour: order and buffers must be kept
+    QUICK(kept_box(&p, u, 1, -1, 2, 1)); QUICK(kept_box(&p, u, 1, 0, 1, 1));   // cleared between: only the right half stays
+    QUICK(kept_box(&g, v, 1, -1, 2, 1)); mtl_prog_release(&g);                 // its program is released
+    QUICK(kept_box(&q, never, 1, -1, 2, 1));                                    // a shader that never comes
+    T(vka_later_n == 4, "%d draws are kept", vka_later_n); int n = 0; QUICK(n = kept_seen(t)); T(!n, "and not drawn yet: %d pixels", n); T(slow < 900, "none stops the game: %.0f ms at most", slow);
+    pthread_t th; double at = 0; CHECK(!pthread_create(&th, NULL, layer_builder, &at)); pthread_join(th, NULL); void vka_layer_poll(void);
+    for (int i = 0; i < 100 && vka_later_n > 1; i++) { usleep(50000); vka_layer_poll(); mtl_set_frame(++f); begin(); states(); submit(); }
+    T(vka_later_n == 1, "the shader is there: %d draw still kept", vka_later_n);
+    n = kept_seen(t); const float *px = (const float *)out(0); T(n == W * H, "the picture is whole: %d of %d pixels", n, W * H); T(px[0] == 1 && px[4 * (W - 1)] == 3, "in order, each with its own buffers: %g left, %g right", px[0], px[4 * (W - 1)]);
+    n = kept_seen(u); T(n == W * H / 2, "what a clear covered does not come back: %d pixels", n); n = kept_seen(v); T(!n, "a released program's draw is left out: %d pixels", n);
+    for (int i = 0; i < 12; i++) { mtl_set_frame(++f); kept_box(&p, never, 0, 0, 1, 1); }
+    for (int i = 0; i < 40 && vka_later_n; i++) { usleep(50000); mtl_set_frame(++f); begin(); states(); submit(); }
+    n = kept_seen(never); T(!vka_later_n && n == W * H / 2, "a shader that never comes is given up once the picture is drawn every frame: %d kept, %d pixels", vka_later_n, n);
+    // A shader is missing again (a program of its own key that the layer never gets is given up, so a pipeline is what is late from here): scissored clears, a copy over it, a released target
+    static const NVNblendFunc bf[] = {NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ONE_MINUS_DST_ALPHA, NVN_BLEND_FUNC_SRC_ALPHA, NVN_BLEND_FUNC_ONE_MINUS_DST_COLOR, NVN_BLEND_FUNC_SRC_COLOR, NVN_BLEND_FUNC_SRC_ALPHA_SATURATE};
+    uint64_t taken = vka_later_taken(); g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = s_slow; setenv("DM_VK_PSO_JOIN", "0", 1); nxhost_env_changed(); double most = 0; for (int c = 0; c < 5; c++) {   // c: what comes between the kept draw and the next
+        NVNtexture *k = rt32(), *o = rt32(); mtl_set_frame(++f); kept_box(&p, o, 1, -1, 2, 7); while (vka_later_n) { usleep(20000); mtl_set_frame(++f); begin(); states(); submit(); }
+        begin(); states(); target(k, NULL); clearf(0, 0, 0, 0);
+        NVNblendState b; P(nvnBlendStateSetDefaults)(&b); P(nvnBlendStateSetBlendTarget)(&b, 0); P(nvnBlendStateSetBlendFunc)(&b, bf[c], NVN_BLEND_FUNC_ONE, bf[c], NVN_BLEND_FUNC_ONE); P(nvnCommandBufferBindBlendState)(&cmd, &b);
+        NVNcolorState cs; P(nvnColorStateSetDefaults)(&cs); P(nvnColorStateSetBlendEnable)(&cs, 0, 1); P(nvnCommandBufferBindColorState)(&cmd, &cs);
+        P(nvnCommandBufferBindProgram)(&cmd, (const NVNprogram *)&p, NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){1, 1, 1, 1}, 16); int n0 = vka_later_n;
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4);
+        if (c == 0) { P(nvnCommandBufferSetScissor)(&cmd, W / 2, 0, W / 2, H); clearf(0, 0, 0, 0); }
+        if (c == 1) { NVNcopyRegion r = {0, 0, 0, W, H, 1}; barrier(); P(nvnCommandBufferCopyTextureToTexture)(&cmd, o, NULL, &r, k, NULL, &r, 0); }
+        if (c == 2) { target(o, NULL); clearf(0, 0, 0, 0); }
+        if (c == 3) clearf(0, 0, 0, 0);
+        if (c == 4) read_rt(k, 0);
+        t0 = ms_now(); submit(); t0 = ms_now() - t0; if (c != 1 && c != 4 && t0 > most) most = t0; int kept = vka_later_n - n0; if (c == 4) T(covered(0) == W * H, "a copy that reads a late picture gets all of it: %d pixels", covered(0));
+        for (int i = 0; i < 100 && vka_later_n; i++) { usleep(20000); mtl_set_frame(++f); begin(); states(); submit(); }
+        n = kept_seen(k); const float *q0 = (const float *)out(0); static const int want[] = {W * H / 2, W * H, W * H, 0, W * H};
+        T(n == want[c] && (c != 1 || q0[0] == 7), "late pipeline, case %d: %d pixels, expected %d, first %g (%d kept after the submission)", c, n, want[c], q0[0], kept);
+    }
+    // Pictures read before they are cleared: k is drawn late, o reads it, k is cleared (0); o is read by a late draw into k, o is cleared (1)
+    for (int c = 0; c < 2; c++) {
+        NVNtexture *k = rt32(), *o = rt32(); float *v2 = (float *)(base + O_VTX); for (int i = 0; i < 4; i++) v2[2 * i] = i & 1, v2[2 * i + 1] = i >> 1;
+        mtl_set_frame(++f); if (c) { kept_box(&p, o, 1, -1, 2, 7); while (vka_later_n) { usleep(20000); mtl_set_frame(++f); begin(); states(); submit(); } }
+        NVNtexture *from = c ? o : k, *to = c ? k : o; uint64_t h = handle(from, NULL, nearest()); begin(); states();
+        if (!c) { target(k, NULL); clearf(0, 0, 0, 0); NVNblendState b; P(nvnBlendStateSetDefaults)(&b); P(nvnBlendStateSetBlendTarget)(&b, 0); P(nvnBlendStateSetBlendFunc)(&b, bf[5], NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ONE);
+            P(nvnCommandBufferBindBlendState)(&cmd, &b); NVNcolorState cs; P(nvnColorStateSetDefaults)(&cs); P(nvnColorStateSetBlendEnable)(&cs, 0, 1); P(nvnCommandBufferBindColorState)(&cmd, &cs);
+            P(nvnCommandBufferBindProgram)(&cmd, (const NVNprogram *)&p, NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, (float[4]){5, 5, 5, 1}, 16); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); barrier(); states(); }
+        target(to, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_FRAGMENT, 0, h); P(nvnCommandBufferBindProgram)(&cmd, program(S_VSA, S_FST, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS); vs_const(-1, 1, 2, -2, 0.5f);
+        if (c) { NVNcolorState cs; P(nvnColorStateSetDefaults)(&cs); P(nvnColorStateSetBlendEnable)(&cs, 0, 1); P(nvnCommandBufferBindColorState)(&cmd, &cs); }
+        attr_state(NVN_FORMAT_RG32F, 8, (uintptr_t)v2, 256); P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, 0, 4); barrier();
+        target(from, NULL); clearf(0, 0, 0, 0); int before = vka_later_n; submit(); int kept = vka_later_n - before;
+        for (int i = 0; i < 150 && vka_later_n; i++) { usleep(20000); mtl_set_frame(++f); begin(); states(); submit(); }
+        n = kept_seen(to); float got = ((const float *)out(0))[0]; int left = kept_seen(from);
+        T(n == W * H && got > 0 && !left, "%s: %d of %d pixels (first %g), %d left in the cleared one (%d kept)", c ? "a late draw reads a picture that is cleared next" : "a late picture is read, then cleared", n, W * H, got, left, kept);
+    }
+    vk.vkCreateGraphicsPipelines = g_create; unsetenv("DM_VK_PSO_JOIN"); nxhost_env_changed(); T(most < 200, "no new pipeline stops the game: %.0f ms at most", most);
+    T(vka_later_taken() - taken >= 5, "a new pipeline keeps the draw: %d kept", (int)(vka_later_taken() - taken));
+    // Three images in turn are a picture drawn every frame: nothing is kept for it
+    NVNtexture *turn[3]; for (int i = 0; i < 3; i++) turn[i] = rt32();
+    for (int i = 1; i <= 90; i++) { mtl_set_frame(++f); kept_box(&p, turn[i % 3], 1, -1, 2, 1); } mtl_set_frame(++f); kept_box(&q, turn[91 % 3], 1, -1, 2, 1); T(!vka_later_n, "three images in turn: %d kept", vka_later_n);
 }
 int main(int argc, char **argv) {
     setenv("DM_VK_RATE_LOG", "4", 0);

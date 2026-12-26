@@ -1185,6 +1185,7 @@ void vka_rp_sub_begin(void) {
     if (!cont) { uint64_t tp0 = now_ns(); vka_tex_prepare(g_cb); g_t_prep += now_ns() - tp0;
                  vka_barrier(g_cb); }   // the re-uploads of CPU-written textures before the submission's draws read them
     vka_draw_sub_begin(g_cb, k);
+    vka_later_part(); if (!cont) vka_later_run();
     g_copy_fmt = VKA_ENV("DM_VK_COPY_FMT", 1);
     g_copy_slices = VKA_ENV("DM_VK_COPY_SLICES", 1);
     { void vka_pso_pause(int on); vka_pso_pause(0); }   // the game submits: resumed (mtl_drain paused the pipeline threads)
@@ -2143,6 +2144,7 @@ static void buf_copy(uint64_t src, uint64_t dst, uint64_t n) {
         src += k; dst += k; n -= k;
     }
 }
+void vka_buf_copy(uint64_t src, uint64_t dst, uint64_t n) { vka_rw_pre(g_cb); buf_copy(src, dst, n); }
 static void buf_fill(uint64_t dst, uint64_t n, uint32_t value) {
     uint64_t start = dst;
     if ((dst | n) & 3) { VRED_ONCE("buffer fill at %#llx of %llu bytes is not 4-byte aligned", (unsigned long long)dst, (unsigned long long)n); return; }
@@ -4088,6 +4090,33 @@ static void engine_cond(const p_render_cond *rc) {
     else if (rc->pad == NVN_COND_COPY) S.copy_skip = skip;
 }
 static int compute_skipped(void) { return vka_nvn2() ? S.cs_skip : S.rc_skip; }
+// Draws are kept (vka_later.inc): their copies are of the memory before these writes, and work on their targets keeps its order. 1 = the record is a clear, kept too
+static int later_op(const op_hdr *h, const void *a) {
+    switch (h->op) {
+    case OP_UPDATE_UB: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_MESSAGE_RESET: vka_later_gen++; break;
+    case OP_DLSS: vka_later_gen++; break;
+    case OP_DISPATCH: vka_later_gen++; if (!compute_skipped()) vka_later_read(0, &S.d); break;
+    case OP_COPY_T2B: vka_later_gen++; if (!S.copy_skip) vka_later_read(((const p_copy_b2t *)a)->tex->serial, NULL); break;
+    case OP_COPY_B2T: if (!S.copy_skip) vka_later_write(((const p_copy_b2t *)a)->tex); break;
+    case OP_COPY_T2T: if (!S.copy_skip) { const p_copy_t2t *c = a; if (vka_tex_kept(c->dst)) vka_later_read(c->src->serial, NULL); vka_later_write(c->dst); } break;
+    case OP_CLEAR_TEX: if (!S.rc_skip) vka_later_write(((const p_clear_tex *)a)->tex); break;
+    case OP_DRAW_TEX: if (!S.rc_skip && S.has_rt && S.rt.n > 0 && S.rt.color[0]) { uint64_t seq; if (vka_tex_kept(S.rt.color[0])) vka_later_read(vka_tex_id_serial((int)(((const p_draw_tex *)a)->h & 0xfffff), &seq), NULL); vka_later_write(S.rt.color[0]); } break;
+    case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: { const p_clear_color *c = a;
+        return !S.rc_skip && S.has_rt && vka_later_clear(&S.rt, &S.sc, S.has_sc, c->index, (c->mask & 15) == 15, h->op, a, h->size - 8); }
+    case OP_CLEAR_DS: { const p_clear_ds *c = a; return !S.rc_skip && S.has_rt && vka_later_clear(&S.rt, &S.sc, S.has_sc, 8, c->depth_mask && (c->stencil_mask & 255) == 255, h->op, a, h->size - 8); }
+    default: break;
+    }
+    return 0;
+}
+void vka_later_op(uint32_t op, const void *arg, uint32_t size, const p_set_rt *rt, const p_scissor *sc, int has_sc) {
+    p_set_rt r = S.rt; p_scissor c = S.sc; int hr = S.has_rt, hc = S.has_sc, sk = S.rc_skip;
+    S.rt = *rt; S.sc = *sc; S.has_rt = 1; S.has_sc = has_sc; S.rc_skip = 0;
+    if (op == OP_CLEAR_DS) clear_ds(arg); else clear_color(arg, op, size + 8);
+    S.rt = r; S.sc = c; S.has_rt = hr; S.has_sc = hc; S.rc_skip = sk;
+}
+int vka_rc_gpu(void) { return S.rc_gpu != 0; }
+int vka_oq_pause(void) { int was = g_oq_count | g_ps_count << 1; g_oq_count = g_ps_count = 0; return was; }
+void vka_oq_resume(int was) { g_oq_count = was & 1; g_ps_count = was >> 1; }
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         if (g_cb && vka_hung()) abandon_recording();
@@ -4120,6 +4149,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             chunk_check();
             if (g_cb && vka_hung()) abandon_recording();
         }   // before a draw that opens a new pass
+        if (vka_later_n && g_cb && later_op(&h, a)) { p += h.size; continue; }
         switch (h.op) {   // a render pass a draw opened stays open across draws and state; anything else closes it first
         case OP_END: case OP_BEGIN: case OP_JUMP: case OP_CALL: case OP_SIGNAL_EVENT: case OP_REPORT_COUNTER: case OP_FENCE_SYNC: case OP_RENDER_COND: case OP_RESET_COUNTER: case OP_WAIT_EVENT: case OP_WAIT_SYNC:
         case OP_ENGINE_MARKER: case OP_GRAPHICS_PRIORITY: case OP_SCISSOR: case OP_COPY_STRIDE: case OP_UPDATE_UB: case OP_DRAW: case OP_DRAW_IDX: break;

@@ -4885,13 +4885,16 @@ static int tex_obj_holds(uintptr_t obj, uint64_t serial) {   // read through the
     return seen.magic == MAGIC('T', 'E', 'X', 0) && seen.serial == serial;
 }
 void mtl_tex_init(const tex_t *t) { if (!t || !t->serial) return; pthread_mutex_lock(&g_tmu); vto_own(&g_tex_own, t->serial, t); pthread_mutex_unlock(&g_tmu); }
-void mtl_tex_release(tex_t *t) {
+static void tex_release(tex_t *t);
+void mtl_tex_release(tex_t *t) { int l = vka_later_lock(t->serial); tex_release(t); if (l) vka_later_unlock(); }
+static void tex_release(tex_t *t) {
     pthread_mutex_lock(&g_tmu);
     if (!vto_release(&g_tex_own, t->serial, t, tex_obj_holds)) {
         static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
         if (k <= 4 || !(k & (k - 1))) VLOGQ(tex, "texture serial %llu: Finalize of a copy of its texture object, the original still holds it: its image stays (%llu so far)", (unsigned long long)t->serial, (unsigned long long)k);
         pthread_mutex_unlock(&g_tmu); return;
     }
+    vka_later_gone(t->serial);
     smap_ent *e = map_get(t->serial); vka_img *im = e ? e->im : NULL;
     if (e) map_del(t->serial);
     cpuw_take(t->serial, 0);
@@ -4998,7 +5001,7 @@ static void img_written_locked(vka_img *im, const char *file, int line, int kind
                                     vktl_kind_drawn(g_kinds, vktl_kind_of((uint32_t)im->d.width, (uint32_t)im->d.height, (uint32_t)im->d.format), f); }   // (vka_draw.c pass_redrawn)
       if (im->kept_ns && im->wr_run >= 8) { vka_pso_kept_every(im->kept_ns); im->kept_ns = 0; } }
     if (kind != VKA_SUP_BIND) gpu_written(im);
-    im->drawn_seq = g_gwseq;
+    im->drawn_seq = g_gwseq; im->drawn_n++;
     drawn_watch(im);
     if (kind && vka_sup_diag()) sup_mark(im, kind);
     img_used(im);
@@ -7060,6 +7063,18 @@ void vka_tex_id_check(int id) {
     pthread_mutex_unlock(&g_tmu); nvn_pool_use(0);
 }
 // What texture ID id is, for a report: its texture, the registration's view and the image (or why there is none)
+uint64_t vka_tex_id_serial(int id, uint64_t *seq) {
+    pthread_mutex_lock(&g_tmu); const treg_ent *e = id > 0 && id < (1 << 20) ? direct_texture(id) : NULL; uint64_t s = e ? e->t.serial : 0; smap_ent *m = s ? map_get(s) : NULL;
+    *seq = m && m->im ? m->im->drawn_n : 0; pthread_mutex_unlock(&g_tmu);
+    return s;
+}
+void vka_tex_wr(uint64_t serial, uint64_t v[4], int set) {
+    pthread_mutex_lock(&g_tmu); smap_ent *e = map_get(serial); vka_img *im = e ? e->im : NULL;
+    if (!set) { v[0] = im ? im->wr_frame : 0; v[1] = im ? im->wr_prev : 0; v[2] = im ? im->wr_run : 0; v[3] = im ? im->drawn_n : 0; }
+    else if (im) { im->wr_frame = v[0]; im->wr_prev = v[1]; im->wr_run = v[2]; }
+    pthread_mutex_unlock(&g_tmu);
+}
+uint32_t vka_tex_id_ver(int id) { return g_tver && id > 0 && id < (1 << 20) ? atomic_load_explicit(&g_tver[id], memory_order_acquire) : 0; }
 void vka_tex_id_desc(int id, char *b, size_t n) {
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te = direct_texture(id);

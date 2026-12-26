@@ -461,6 +461,7 @@ typedef struct vka_img {
     int wt;                  // the game writes it through WriteTexels (vka_tex.c mtl_tex_write_region): never tracked again
     uint64_t edge_h[2]; int edged;
     struct up_job *up_job;   // its first upload, handed to a helper (vka_tex.c upload_beside), until its edge hashes are asked for
+    uint64_t drawn_n;        // GPU writes so far (vka_later.inc)
     uint64_t drawn_seq;      // the buffer writes recorded before its last draw (gw_t.seq)
     uint32_t *draw_h;   // the storage of a GPU-drawn image, sampled at its last draw; watch: 1 = the CPU's writes to it are followed, 2 = part of it was written, -1 = never (vka_tex.c drawn_watch)
     uint8_t edge_skipped, rc_reason, rc_repeat, rc_named;   // texture experiments only (vka_tex.c)
@@ -551,6 +552,7 @@ void vka_grid_flush(VkCommandBuffer cb);
 void vka_grid_commit(uint64_t fence);
 void vka_img_read(vka_img *im);    // copy source
 extern vka_img *vka_pso_kept_im; void vka_pso_kept_every(uint64_t ns);   // the target that made the open pass wait; and its time, once the game drew it in many frames in a row
+extern int vka_pso_defer;     // 1: this draw is kept and made up later when its pipeline is not ready, whatever its target; -1: it waits for it (vka_later.inc)
 extern int vka_pso_redrawn;   // the open pass's targets were all drawn in the two frames before (vka_draw.c pass_redrawn): its draws may be skipped for a pipeline made in the background (vka_pso.c)
 #include "vka_lateblend.h"
 extern vklb_draw vka_pso_late;   // the next pipeline call's draw state the key does not hold (vka_draw.c, before vka_gfx_pipeline): DM_VK_PSO_ASYNC_BLEND (vka_pso.c late_draw)
@@ -645,6 +647,8 @@ int vka_rect_source(uint64_t handle, VkCommandBuffer cb, vka_img **im, VkExtent2
 VkImageView vka_tex_id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout);   // texture ID id as a view of shape dim (DMSH_VK_DIM_*); VK_NULL_HANDLE = none fits
 // (storage: 0 sampled, else VKA_VIEW_* of vka_wbfollow.h: VKA_VIEW_STORAGE a storage view the GPU writes, with VKA_VIEW_RO one the shader only reads)
 void vka_tex_id_desc(int id, char *b, size_t n);
+uint64_t vka_tex_id_serial(int id, uint64_t *seq);  // the texture ID id is registered for, 0 = none; seq: rises when the GPU draws into it
+uint32_t vka_tex_id_ver(int id);                    // raised at each registration of ID id
 int vka_tex_handle_words(uint64_t addr, uint32_t *words, size_t n);   // 0 if the compute pass already scanned these words in this submission
 void vka_tex_handle_prefetch(VkCommandBuffer cb, const uint32_t *words, size_t n);
 void vka_tex_handle_log(const uint32_t *words, size_t n, uint64_t key, int binding);   // DM_VK_POOL_HANDLES_LOG: what a pass's handles name (vka_tex.c)   // before a compute pass that reads the pool: images of handles in its uniform buffers (vka_tex.c "Handle tables")   // texture ID id described for a [RED] line
@@ -753,7 +757,19 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out);      // 1 = resolved (st
 void vka_layer_pair(const prog_t *vs, const prog_t *ps, vka_shader **sh);
 unsigned vka_layer_gen(void);   // raised when the run-time shader layer (vka_shader.c) gains a library, or its requests are to be asked again: vka_progsh.layer_gen is zero for programs independent of layer updates
 void vka_layer_want(const prog_t *p);   // a draw skipped because p lacks a shader: the builder takes what the picture lacks now first (submit thread)
-int vka_layer_wait(const prog_t *p);   // a draw that must not be lost lacks a shader of p: waits until the layer has it, within limits; 1 = p has all its shaders (submit thread)
+// Draws made up later (vka_later.inc)
+extern int vka_later_n; extern uint64_t vka_later_gen;
+void vka_later_gone(uint64_t serial);
+void vka_later_run(void);
+void vka_later_part(void);
+int vka_later_lock(uint64_t serial); void vka_later_unlock(void);   // around the release of a texture or program and its vka_later_gone: 1 = locked
+int vka_later_clear(const p_set_rt *rt, const p_scissor *sc, int has_sc, int ci, int whole, uint32_t op, const void *arg, uint32_t size);
+void vka_later_op(uint32_t op, const void *arg, uint32_t size, const p_set_rt *rt, const p_scissor *sc, int has_sc);   // a kept clear (vka_exec.c)
+void vka_later_write(const tex_t *t);
+int vka_rc_gpu(void);            // the draws being replayed are under a condition the GPU decides
+int vka_oq_pause(void);          // draws are not counted until vka_oq_resume, which takes what this returns
+void vka_oq_resume(int was);
+void vka_tex_wr(uint64_t serial, uint64_t v[4], int set);   // the frames an image was last drawn in (wr_frame, wr_prev, wr_run) and drawn_n: read, or the first three set
 void vka_layer_poll(void);    // once a second from the present path: maps a layer the packer made (cheap: one stat a second)
 void vka_prog_put(uint64_t serial, const vka_progsh *ps);   // a program made by the host itself (the selftest), by serial
 int vka_pso_libs_ahead_on(void);   // DM_VK_PSO_LIBS_AHEAD (vka_pso.c "A program's shader libraries made ahead")
@@ -904,6 +920,7 @@ void vka_draw_slot_done(unsigned slot);                         // its submissio
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot);    // the slot's per-draw descriptor sets are free again (its last fence is done)
 void vka_rp_end(void);
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
+void vka_later_read(uint64_t serial, const vka_dstate *d);
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)
 void vka_compute_push_invalidate(void);               // another compute pass replaced set 0: the next dispatch pushes its descriptors again

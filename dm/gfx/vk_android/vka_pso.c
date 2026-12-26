@@ -3334,6 +3334,7 @@ static void busy_wait(gval *g) {
 // (vka_pso_redrawn, vka_draw.c pass_redrawn; counted as "waited"). Mesh pipelines are still made on the frame path; compute pipelines go through the same queue
 // (DM_VK_CS_ASYNC, cs_obtain). Open: the cause, slow library compiles on Turnip, is not addressed. cs: a compute job (sh[5] its shader, g an entry of g_cs; len, k unused)
 int vka_pso_redrawn = 1;
+int vka_pso_defer;
 static _Atomic uint64_t g_as_kept, g_as_kept_ns, g_as_kept_max;   // frame-path builds for passes whose targets are not drawn every frame, the frame's time in them and the longest
 // Which targets those were, by size and format, and how much of the time went to one the game then drew in 8 frames in a row: a picture of its every frame after all, whose
 // draws could have been left out as anywhere else (the first frame of a new scene looks like a picture drawn once). Logged at each further whole second
@@ -3497,7 +3498,7 @@ static int layer_prog(vka_shader *const sh[VKA_NSTAGE]) {
 }
 // This draw may come late (the pass's rule, vka_pso_redrawn, is the caller's): the mode in effect, not a mesh pipeline, and the rule on the key's blend and the draw's state,
 // or a program with a shader of the run-time layer (DM_VK_PSO_ASYNC_LAYER)
-static inline int late_draw(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k) { return !sh[7] && vka_pso_late_on() && (vklb_late_ok(k, &vka_pso_late) || layer_prog(sh)); }
+static inline int late_draw(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k) { return !sh[7] && vka_pso_late_on() && (vka_pso_defer > 0 || vklb_late_ok(k, &vka_pso_late) || layer_prog(sh)); }
 void vka_pso_async_line(char *out, size_t n) {
     if (!n) return;
     out[0] = 0;
@@ -3529,10 +3530,10 @@ void vka_pso_async_line(char *out, size_t n) {
 }
 static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int prewarm, int *made) {
     *made = 0;
-    int async = !prewarm && !sh[7] && as_threads() > 0, kept = (async && !vka_pso_redrawn) || vka_tf_shader(sh[0]);
+    int async = !prewarm && !sh[7] && as_threads() > 0, kept = (async && (vka_pso_defer < 0 || (!vka_pso_redrawn && !vka_pso_defer))) || vka_tf_shader(sh[0]);
     if (kept) async = 0;   // a pass into a target the game keeps: its draws must not be skipped (vka_draw.c pass_redrawn)
     if (!async && !kept && !prewarm && late_draw(sh, k)) {   // DM_VK_PSO_ASYNC_BLEND: a draw that can come late, in a pass the game draws again (else it waits, counted as kept)
-        if (!vka_pso_redrawn) kept = 1; else async = lb_threads() > 0;
+        if (vka_pso_defer < 0 || (!vka_pso_redrawn && !vka_pso_defer)) kept = 1; else async = lb_threads() > 0;
     }
     pthread_mutex_lock(&g_mu);
     gval *g = km_get(&g_gfx, fk, h);
@@ -3719,7 +3720,7 @@ VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *
     // The blend worker also needs the current draw's permission to come late. A finished hit needs neither check.
     if (last_g && !memcmp(&fk, &last, len)
         && (!__atomic_load_n(&last_g->busy, __ATOMIC_ACQUIRE)
-            || (vka_pso_redrawn && (!atomic_load_explicit(&g_lb_n, memory_order_relaxed) || late_draw(sh, k))))) return gval_use(last_g);
+            || (vka_pso_defer >= 0 && (vka_pso_redrawn || vka_pso_defer) && (!atomic_load_explicit(&g_lb_n, memory_order_relaxed) || late_draw(sh, k))))) return gval_use(last_g);
     int made;
     gval *g = gfx_obtain(&fk, fnv(&fk, len, 1469598103934665603ull), len, sh, lay, k, 0, &made);
     memcpy(&last, &fk, len); last_g = g;
