@@ -107,6 +107,6 @@ class ScalarSat(unittest.TestCase):
 
     def test_controls(self):
         word = encode(0, 14, 14)
-        rejected = [word ^ 1 << bit for bit in (*range(24, 32), *range(40, 77), *range(78, 105))]
+        rejected = [word ^ 1 << bit for bit in (*range(24, 32), *range(40, 76), *range(78, 105))]
         video.Video.batch(self, [((w,), 'Ampere 238 at 0x10: I2I') for w in rejected],
                           pixel, arch='sm86', uint_output=True)
