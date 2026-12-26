@@ -31,7 +31,7 @@ class ComputeLayout(unittest.TestCase):
 #define VLOGQ(...)
 #define VLOG(...)
 #define VKA_NSTAGE 6
-typedef struct { uint64_t key; } vka_shader;
+typedef struct { uint64_t key; const dmsh_vk_entry *e; } vka_shader;
 enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
 static int vka_cache_replace(const char *path, const char *data, size_t n);
 static uint32_t cs_bytes(const vka_shader *s) { return s->key % 9 == 3 ? 2 << 20 : 4096; }   // some big ones in every group
@@ -51,7 +51,8 @@ static struct { dmsh_vk_header *h; dmsh_vk_entry *ent; } g_lib = {&header, entri
 static int vka_importing, g_lib_empty;
 static vka_shader shaders[107];
 static pthread_t caller;
-static int samples, stop, fail, saved, write_error;
+static int samples, stop, fail, saved, write_error, rays;
+static int cs_no_rays(const void *lib, const dmsh_vk_entry *e) { return rays && (int)e->key == rays; }   // traces rays, which are off: never made
 static _Atomic int active, seen[110], started, big, beside;
 static void vka_fp_host(const char *who) {}
 static int vka_init(void) { return 1; }
@@ -81,7 +82,7 @@ static int vka_compiler_thread(pthread_t *th, void *(*fn)(void *), void *arg) {
 }
 static vka_shader *vka_shader_make(void *lib, uint64_t k) {
     assert(!active);
-    shaders[k].key = k;
+    shaders[k].key = k; shaders[k].e = &entries[k];
     return &shaders[k];
 }
 static int vka_layout_of(vka_shader **sh, int cs, int *out) { *out = sh[5]->key; return 1; }
@@ -150,9 +151,10 @@ int main(int argc, char **argv) {
     assert(nxhost_vk_prepare_compute(limit, NULL) == 1 && saved == 11);   // up to the matrix kernel, 12
     stop = 0;
     fail = atoi(argv[2]);
-    write_error = atoi(argv[3]);
+    write_error = atoi(argv[3]); rays = atoi(argv[4]);
     int rc = nxhost_vk_prepare_compute(limit, NULL);
     unsigned cursor = compute_cursor_read(argv[1], 42, 109, 106, &skipped);
+    if (rays) { assert(rc == 0 && cursor == 109 && skipped == 3); return 0; }   // left out, not failed: the preparation ends
     if (write_error) assert(rc == -3 && cursor == 11 && saved == 100);
     else if (fail) assert(rc == -2 && cursor == 100);
     else {
@@ -180,8 +182,8 @@ int main(int argc, char **argv) {
             exe = Path(temp, 'import')
             subprocess.run(['clang', '-std=gnu11', '-Werror', '-I', str(DM / 'third_party/vulkan-headers/include'), '-I', str(VK), '-o', str(exe),
                             str(path), '-pthread'], check=True)
-            for error, save in [('0', '0'), ('104', '0'), ('0', '1')]:
-                subprocess.run([exe, Path(temp, error + save), error, save], check=True, timeout=10)
+            for error, save, rays in [('0', '0', '0'), ('104', '0', '0'), ('0', '1', '0'), ('104', '0', '104')]:
+                subprocess.run([exe, Path(temp, error + save + rays), error, save, rays], check=True, timeout=10)
 
     def test_import_and_guest_layouts_and_cursor(self):
         device = (VK / 'vka_dev.c').read_text()
