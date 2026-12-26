@@ -630,6 +630,7 @@ static void thread_exit(thr_t *t) {
     // No logging here: the exit happens on the guest thread's own stack (some are only a dozen or so KiB), and a printf with floating point would blow the stack (real-device smoke test: SIGBUS when LibcurlResolver exits, backtrace fprintf → __dtoa). Only the time is recorded, and it is printed later in the state dump
     pthread_mutex_lock(&G);
     t->exited = 1;
+    if (t->pause_req) pthread_cond_broadcast(&t->pcv);
     wake_sync_waiters(t);
     pthread_setspecific(g_keythr, NULL);
     thr_try_free(t);
@@ -1631,13 +1632,18 @@ static int svc_thread_impl(int num, uint64_t *regs) {
             // resumed before the SVC ended" it stayed 1 and the next pause took a running thread for a stopped one. ctx_ok: still held in the pause signal's handler
             t->paused = !t->started || t->exited || (st & 1) || t->ctx_ok;
             uint64_t t0 = now_ns(); int warned = 0;
-            while (!t->paused && !t->exited) {
-                pthread_mutex_unlock(&G); pthread_kill(t->pt, SIGUSR2); pthread_mutex_lock(&G);
-                if (t->paused || t->exited) break;
+            // Send under G while the pthread is still alive. The condition
+            // wait drops G, so retain the thread and its pcv across exit.
+            t->refs++;
+            // Another thread can resume it before the signal reaches guest
+            // code. Once the request is gone there will be no acknowledgement.
+            while (t->pause_req && !t->paused && !t->exited) {
+                pthread_kill(t->pt, SIGUSR2);
                 struct timespec dl; clock_gettime(WAIT_CLOCK, &dl); dl.tv_nsec += 100000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
                 pthread_cond_timedwait(&t->pcv, &G, &dl);
                 if (!warned && now_ns() - t0 > 1000000000ull) { warned = 1; LOG("[RED] thread %#x still not suspended after more than 1 second (stuck in host code?)", t->handle); }
             }
+            t->refs--; thr_try_free(t);
         } else { atomic_store(&t->pause_req, 0); atomic_fetch_and(&t->svc_state, ~2); if (!t->ctx_ok) t->paused = 0; pthread_cond_broadcast(&t->pcv); }   // (a thread held in the handler clears its own)
         pthread_mutex_unlock(&G);
         { static int n; if (n++ < 4) LOGQ(hle, "SetThreadActivity %#x → %s (%s)", (uint32_t)regs[0], act ? "pause" : "resume", r ? "failed" : "ok"); }

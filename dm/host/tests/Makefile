@@ -65,6 +65,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_arbitrate_lock
 	$(B)/t_thread_answers
 	$(B)/t_sync_wait
+	$(B)/t_thread_activity
 	$(B)/t_thread_regs
 	$(B)/t_condvar_old
 	$(B)/t_pollwait
@@ -447,7 +448,9 @@ run: $(B)/t_thread_regs
 $(B)/t_thread_regs: t_thread_regs.c ../entry.S | $(B)
 	$(CLANG) -O1 -Wall -Werror -o $@ t_thread_regs.c ../entry.S
 run: $(B)/t_thread_answers
-run: $(B)/t_sync_wait
+run: $(B)/t_sync_wait $(B)/t_thread_activity
+$(B)/t_thread_activity: t_thread_activity.c t_condvar_stub.c ../hle_thread.c ../dm.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_thread_activity.c t_condvar_stub.c
 $(B)/t_sync_wait: t_sync_wait.c t_condvar_stub.c ../hle_thread.c ../dm.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_sync_wait.c t_condvar_stub.c
 $(B)/t_thread_answers: t_thread_answers.c t_condvar_stub.c ../hle_thread.c ../thread.c ../dm.h $(GAME_H) | $(B)
@@ -595,12 +598,13 @@ asan:
 	@$(call san_fresh,$(B)/asan,$(ASAN_FLAGS))
 	$(ASAN_ENV) $(MAKE) B=$(B)/asan SAN="$(ASAN_FLAGS)" run
 TSAN_T = t_audio t_audio_stats t_audio_device t_thread_leak t_oe t_fs_commit_list t_fs_case t_save_sync t_condvar t_condvar_old t_preempt t_system_event t_notify_sched t_altstack t_arbitrate_lock
-TSAN_T += t_sync_wait
+TSAN_T += t_sync_wait t_thread_activity
 tsan-threads:
 	@$(call san_fresh,$(B)/tsan,$(TSAN_FLAGS))
 	$(TSAN_ENV) $(MAKE) B=$(B)/tsan SAN="$(TSAN_FLAGS)" tsan-threads-run
 tsan-threads-run: $(addprefix $(B)/,$(TSAN_T))
 	$(B)/t_sync_wait
+	$(B)/t_thread_activity
 	$(B)/t_audio
 	DM_LOG=all $(B)/t_audio_stats
 	$(B)/t_audio_device
