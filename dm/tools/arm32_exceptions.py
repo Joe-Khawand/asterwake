@@ -2,6 +2,7 @@
 
 # These call 64-bit SDK code, or stand for something only 64-bit games need: the game's own 32-bit SDK does them
 LEFT = {
+    r'_ZN2nn4diag(16GetAllModuleInfo|40GetRequiredBufferSizeForGetAllModuleInfo).*': 'the list has other entries; the SDK makes it itself from the kernel\'s answers',
     r'_ZN2nn7nlibsdk4heap14TlsHeapCentral9AllocPhy_E.*': 'wraps the SDK function of the same name',
     r'_ZN2nn5codec\w*(HardwareOpus(MultiStream)?DecoderManager|DataToHardwareOpus|ExecuteHardwareOpus|DataFromHardwareOpus|DecodeRequestCount|DecoderFrameDuration)\w*': 'decoder managers came with SDK 21; the host calls the 64-bit software decoder for them',
     r'_ZN2nn3jit.*': 'code made at run time is 64-bit code for the host',
@@ -35,6 +36,8 @@ KINDS = {
 
 # Written by hand in dm/host/arm32_custom.c
 CUSTOM = {
+    '_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE': 'custom_show_keyboard',
+    '_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgENS0_7TriggerE': 'custom_show_keyboard',
     '_ZN2nn5swkbd14InlineKeyboard23SetDecidedEnterCallbackEPFvPKNS0_15DecidedEnterArgEE': 'custom_keyboard_text',
     '_ZN2nn5swkbd14InlineKeyboard24SetChangedStringCallbackEPFvPKNS0_16ChangedStringArgEE': 'custom_keyboard_text',
     '_ZN2nn2pl13GetSharedFontEPiPNS0_14SharedFontDataEiNS_8settings12LanguageCodeE': 'custom_shared_fonts',

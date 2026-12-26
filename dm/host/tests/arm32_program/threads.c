@@ -128,3 +128,9 @@ void _ZN2nn2os13DestroyThreadEPNS0_10ThreadTypeE(thread_type *t) { SVC(0x16, t->
 u32 _ZN2nn2os17CreateSystemEventEPNS0_15SystemEventTypeENS0_14EventClearModeEb(u32 *ev, int clear, int between) { (void)clear; (void)between; regs r = SVC(0x45, 0, 0, 0, 0, 0); ev[0] = r.r1; ev[1] = r.r2; return r.r0; }
 u32 _ZN2nn2os30GetWritableHandleOfSystemEventEPKNS0_15SystemEventTypeE(const u32 *ev) { return ev[0]; }
 u32 event_is_set(const u32 *ev) { return !wait_one(ev[1], 0, 0); }
+// A game's look at the text typed on the software keyboard (nn::swkbd TextCheckCallback): refuses "ab" with a message
+u32 check_text(char *message, u32 *length, u32 *string) {
+    const char *text = (const char *)string[0]; int bad = string[1] == 2 && text[0] == 'a' && text[1] == 'b';
+    if (bad) { message[0] = 'n'; message[1] = 'o'; *length = 2; }
+    return bad;
+}

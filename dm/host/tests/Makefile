@@ -1006,6 +1006,6 @@ arm32-program: $(B)/t_arm32_load $(B)/arm32_xlate
 	$(B)/t_arm32_load $(B)/arm32_program
 $(B)/arm32_program/kinds.c: arm32_program/kinds.py ../../tools/arm32_thunks.py ../../tools/arm32_exceptions.py ../../tools/gen_arm32_bridges.py $(wildcard ../*.c ../../gfx/*.c ../../gfx/nvn/*.c) | $(B)
 	python3 arm32_program/kinds.py $(B)/arm32_program
-ARM32_SRC = ../hle_guestthread.c ../arm32_load.c ../arm32_run.c ../arm32_svc.c ../arm32_bridge.c ../arm32_custom.c ../arm32_entry.S
+ARM32_SRC = ../hle_guestthread.c ../hle_swkbd.c ../arm32_load.c ../arm32_run.c ../arm32_svc.c ../arm32_bridge.c ../arm32_custom.c ../arm32_entry.S
 $(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/arm32_program $(GINC) -o $@ t_arm32_load.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S

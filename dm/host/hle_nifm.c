@@ -23,7 +23,7 @@ static pthread_mutex_t g_nifm_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void nifm_new(void *self, int autoclear) {
     nifm_request *r = calloc(1, sizeof *r); if (!r) die("nifm: no memory for a network request");
-    memset(self, 0, 8);   // the session pointer, which the SDK's own methods read
+    memset(self, 0, g_is_arm32 ? 4 : 8);   // the session pointer, which the SDK's own methods read
     r->state = REQ_FREE; r->result = RES_NIFM_DISABLED; r->event = r->own_event;
     hle_bind_system_event(r->event, autoclear); objmap_put(self, r);
 }

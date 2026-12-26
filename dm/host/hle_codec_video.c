@@ -191,7 +191,13 @@ static vpx_image_t *img_copy(const vpx_image_t *im) {   // an owned I420 copy of
 // initialisation the host replaces, so CreateSyncPointEvent jumped through its null table (pc 0). The event type (0x80 bytes in Bananza's layout) holds a SystemEvent the host
 // binds at +0 (0x30 bytes) and the awaited handle at +0x40; an armed one is signalled when its buffer is filled
 typedef struct { uint32_t magic, armed; cv_sync want; } cv_spt;
-#define SPT(e) ((cv_spt *)((uint8_t *)(e) + 0x40))
+static cv_spt *spt_of(const void *e) {
+    if (!g_is_arm32) return (cv_spt *)((uint8_t *)e + 0x40);
+    cv_spt *t = objmap_get(e); if (t) return t;   // a 32-bit event type is smaller, by how much is not known: the host keeps its part
+    if (!(t = calloc(1, sizeof *t))) die("nn::syncpt: no memory for an event");
+    objmap_put(e, t); return t;
+}
+#define SPT(e) spt_of(e)
 static void *g_spt[64];   // armed events (g_spt_mu)
 static pthread_mutex_t g_spt_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool sync_reached(const cv_sync *s);
@@ -1083,7 +1089,8 @@ HLE_FORCE("_ZN2nn2gs17TryWaitNativeSyncERKNS0_16NativeSyncHandleE", "decoder syn
     return sync_reached(s);
 }
 HLE_FORCE("_ZN2nn6syncpt3sdk20CreateSyncPointEventEPNS1_18SyncPointEventTypeE", "a host-bound SystemEvent inside the event type", Result, h_spt_create, void *e) {
-    memset(e, 0, 0x58); hle_bind_system_event(e, 0); SPT(e)->magic = CV_SYNC;
+    if (!g_is_arm32) memset(e, 0, 0x58);
+    hle_bind_system_event(e, 0); SPT(e)->magic = CV_SYNC;
     return 0;
 }
 HLE_FORCE("_ZN2nn6syncpt3sdk25InitializeMultiWaitHolderEPNS_2os19MultiWaitHolderTypeEPNS1_18SyncPointEventTypeE", "links the event's SystemEvent", void, h_spt_holder, void *holder, void *e) {
@@ -1132,4 +1139,5 @@ HLE_FORCE("_ZN2nn6syncpt3sdk21DestroySyncPointEventEPNS1_18SyncPointEventTypeE",
     spt_unarm(e);
     static void *destroy; if (!destroy && !(destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"))) die("nn::os::DestroySystemEvent missing");
     guest_call(destroy, GUEST_P(e), 0, 0, 0); SPT(e)->magic = 0;
+    if (g_is_arm32) free(objmap_del(e));
 }

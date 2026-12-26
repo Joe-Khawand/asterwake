@@ -70,6 +70,33 @@ static void host_side(void) {
     hle_signal_system_event(event); assert(arm32_call(address("event_is_set"), at, 0, 0, 0));
 }
 
+// The software keyboard with a 32-bit argument: the first text, the game's refusal with its message, the second text
+#include "../arm32_custom.h"
+Result swkbd_show(void *out, const void *arg, int (*input)(const char *, const char *, const char *, const char *, int, char *, int));
+void dm_applet_enter(const char *name) { (void)name; }
+void dm_applet_leave(void) {}
+int dm_kbd_press(int ch) { (void)ch; return 0; }
+void guest_clock_freeze_for(int reason, int on) { (void)reason; (void)on; }
+int front_text_input(const char *t, const char *s, const char *g, const char *i, int m, char *o, int c) { (void)t; (void)s; (void)g; (void)i; (void)m; (void)o; (void)c; return -1; }
+static int g_typed;
+static int type_text(const char *title, const char *sub, const char *guide, const char *initial, int max, char *out, int cap) {
+    (void)guide; assert(!strcmp(title, "T") && max == 9 && !strcmp(sub, g_typed ? "no" : "") && !strcmp(initial, g_typed ? "ab" : "hi"));
+    return snprintf(out, (size_t)cap, "%s", g_typed++ ? "good" : "ab") > 0;
+}
+static Result show(void *out, const void *arg, int trigger) { assert(trigger == 7); return swkbd_show(out, arg, type_text); }
+static void keyboard(void) {
+    for (int grown = 0; grown < 2; grown++) {   // the work buffer right after the grouping, and behind the dictionaries
+        uint32_t arg = arm32_alloc_aux(0x540, 8), string = arm32_alloc_aux(16, 8), text = arm32_alloc_aux(32, 8), work = (arm32_alloc_aux(0x3000, 16) + 0xfff) & ~0xfffu;
+        uint8_t *a = arm32_ptr(arg); uint32_t *s = arm32_ptr(string);
+        memset(a, 0, 0x540); a[0x24] = 'T'; a[0x3ac] = 9; a[0x3bd] = 1; a[0x3c0] = 0x14; a[0x3c4] = 2; a[0x3d0] = 1;
+        uint32_t check = address("check_text"), at[2] = {work, 0x1000}; memcpy(a + 0x3d4, &check, 4); memcpy(a + (grown ? 0x4c8 : 0x3f8), at, 8);
+        memcpy(arm32_ptr(work + 0x14), "h\0i\0", 4); s[0] = text; s[1] = 32; s[2] = 0x5a5a5a5a; g_typed = 0;
+        arm32_ctx_t c = *arm32_thread_ctx(); c.r[0] = string; c.r[1] = arg; c.r[2] = 7;
+        custom_show_keyboard(&c, (void *)show);
+        assert(!c.r[0] && g_typed == 2 && !strcmp(arm32_ptr(text), "good") && s[0] == text && s[1] == 32 && s[2] == 0x5a5a5a5a);
+    }
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *names[] = {"main", "sdk"};
@@ -87,7 +114,7 @@ int main(int argc, char **argv) {
     assert(arm32_thread_ctx()->r[13] == ARM32_STACK_START + 0x100000);
     int kind = (int)arm32_call(address("kinds"), 0, 0, 0, 0);
     if (kind || g_kind_wrong || g_kind_calls != KINDS) { fprintf(stderr, "t_arm32_load: calls into the host: %d of %d made, %d wrong arguments, wrong result of %s\n", g_kind_calls, KINDS, g_kind_wrong, kind ? g_kind_name[kind - 1] : "none"); return 1; }
-    tokens(); host_side();
+    tokens(); host_side(); keyboard();
     assert(!signal_of("call_missing"));      // a function nobody has: said in the log, answers 0
     int s = signal_of("write_code"); assert(s == SIGSEGV || s == SIGBUS);
     puts("32-bit program: two modules loaded, bound to each other, initialized and run, with kernel calls and threads: OK");

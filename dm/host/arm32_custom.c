@@ -23,6 +23,37 @@ void custom_keyboard_text(arm32_ctx_t *c, void *fn) {
     ((void (*)(void *, void (*)(const void *)))fn)(arm32_in(c->r[0]), f ? host[k] : NULL);
 }
 
+// ---- Software keyboard: its argument is the same up to the text check's callback; that and the work buffer behind it are narrower ----
+// Up to 0x3d4 and what follows (grouping, dictionaries): libnx nx/include/switch/applets/swkbd.h (SwkbdArgCommon, SwkbdArgV7, SwkbdArgVB). Read by swkbd_show (hle_swkbd.c)
+enum { KEYBOARD_SAME = 0x3d4, KEYBOARD_CHECK = 0x3d4, KEYBOARD_WORK = 0x3f8, KEYBOARD_END = 0x520,   // of the game's: the callback; the work buffer lies in between, by SDK
+       WIDE_CHECK = 0x3d8, WIDE_SIZE = 0x540, MESSAGE = 0x7d4 };
+typedef struct { uint32_t text, size; } string32;
+typedef struct { uint8_t *text; uint64_t size; } string64;
+static __thread struct { uint32_t check, string; } t_keyboard;
+static int keyboard_check(void *message, uint64_t *length, void *string) {   // the game's own look at the text: (message buffer, size_t *, String *)
+    static __thread uint32_t at; if (!at) at = arm32_alloc_aux(MESSAGE + 4, 8);
+    uint8_t *m = arm32_ptr(at); string32 *s = arm32_ptr(t_keyboard.string); uint32_t capacity = s->size, n;
+    memset(m, 0, MESSAGE + 4); s->size = (uint32_t)((string64 *)string)->size;
+    int r = (int)arm32_call(t_keyboard.check, at, at + MESSAGE, t_keyboard.string, 0);
+    s->size = capacity; memcpy(message, m, MESSAGE); memcpy(&n, m + MESSAGE, 4); *length = n;
+    return r;
+}
+void custom_show_keyboard(arm32_ctx_t *c, void *fn) {   // Result ShowKeyboard(String *, const ShowKeyboardArg &[, Trigger])
+    const uint8_t *from = arm32_ptr(c->r[1]); const string32 *s = arm32_ptr(c->r[0]);
+    _Alignas(8) uint8_t to[WIDE_SIZE] = {0}; memcpy(to, from, KEYBOARD_SAME);
+    memcpy(&t_keyboard.check, from + KEYBOARD_CHECK, 4); t_keyboard.string = c->r[0];
+    if (t_keyboard.check) { int (*check)(void *, uint64_t *, void *) = keyboard_check; memcpy(to + WIDE_CHECK, &check, 8); }
+    // The work buffer goes to the keyboard as shared memory, so its address and size are whole pages: the first such pair is it, and swkbd_show looks for it in one of three places
+    for (uint32_t off = KEYBOARD_WORK, w[2]; off + 8 <= KEYBOARD_END; off += 4) {
+        memcpy(w, from + off, 8);
+        if (!w[0] || !w[1] || (w[0] | w[1]) & 0xfff) continue;
+        uint64_t wide[2] = {(uint64_t)(uintptr_t)arm32_ptr(w[0]), w[1]};
+        memcpy(to + 0x400, wide, 16); memcpy(to + 0x4d0, wide, 16); memcpy(to + 0x518, wide, 16); break;
+    }
+    string64 out = {s ? arm32_ptr(s->text) : NULL, s ? s->size : 0};
+    c->r[0] = ((uint32_t (*)(void *, const void *, int))fn)(&out, to, (int)c->r[2]);
+}
+
 // ---- Shared fonts: the fonts are copied into the game's window once ----
 typedef struct { uint32_t type, pad; const void *address; uint64_t size; } font64;
 typedef struct { uint32_t type, address, size; } font32;

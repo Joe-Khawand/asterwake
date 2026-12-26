@@ -1,6 +1,7 @@
 // The calls written by hand (arm32_custom.c), by the names dm/tools/arm32_exceptions.py gives them
 #pragma once
 #include "arm32_bridge.h"
+void custom_show_keyboard(arm32_ctx_t *c, void *fn);
 void custom_keyboard_text(arm32_ctx_t *c, void *fn);
 void custom_shared_fonts(arm32_ctx_t *c, void *fn);
 void custom_font_lists(arm32_ctx_t *c, void *fn);
