@@ -38,7 +38,7 @@ class Check {
         for (long n : sizes) items.add(new Item(null, "" + items.size(), n, 0));
         File part = new File(games, "partial");
         boolean tree = true;
-        ''' + part(s, 'long total =', 'if (!games.isDirectory()') + part(s, 'long there =', 'for (Item i : items) {\n                    File out') + '''
+        ''' + part(s, 'long total =', 'if (Files.isSymbolicLink(games') + part(s, 'long there =', 'for (Item i : items) {\n                    File out') + '''
         return progress("game", done, all, "file");
     }
     static class Volume extends File {

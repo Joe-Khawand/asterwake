@@ -26,6 +26,7 @@ public final class BuildConfig {
 # glibc declares nftw and FTW_DEPTH / FTW_PHYS only with the XSI declarations on
 HARNESS = '''#define _XOPEN_SOURCE 700
 #define _DARWIN_C_SOURCE
+#include <stdatomic.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
