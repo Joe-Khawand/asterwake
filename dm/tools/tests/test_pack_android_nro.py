@@ -122,7 +122,9 @@ class Collect(unittest.TestCase):
         got = self.collect(); coll, out = self.work / 'android-nro', self.work / 'pack'; out.mkdir()
         self.assertEqual(list(got), ['nro0']); pack_android.place_nros(coll, out); before = (out / 'nro.tsv').read_bytes()
         (coll / 'nro.tsv').write_text('# name\tsha256\tsize\tnrr\twhere\n'); pack_android.keep_nros(coll, out)   # everything read: the module is gone from the game
-        (coll / 'unread.tsv').write_text('title.bin\n')
+        (coll / 'unread.tsv').write_text('title.bin\n'); (coll / 'missing.tsv').write_text('ab' * 32 + '\tgame.nrr\n')
+        pack_android.keep_nros(coll, out)   # another module was not found; the pack's own is no longer registered: an update dropped it
+        (coll / 'missing.tsv').write_text(hashlib.sha256(self.body).hexdigest() + '\tgame.nrr\n')
         with self.assertRaisesRegex(pack_android.Error, '1 module'): pack_android.keep_nros(coll, out)
         self.assertEqual((out / 'nro.tsv').read_bytes(), before)
 

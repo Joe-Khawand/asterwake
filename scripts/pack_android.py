@@ -341,7 +341,9 @@ def nro_hashes(d):
 
 
 def keep_nros(coll, out):   # a search that could not read everything never takes a module from a pack that has it: the game would stop where it loads that one
-    lost = nro_hashes(out) - nro_hashes(coll) if (Path(coll) / 'unread.tsv').is_file() else ()
+    if not (Path(coll) / 'unread.tsv').is_file(): return
+    miss = Path(coll) / 'missing.tsv'; missing = {l.split('\t')[0] for l in miss.read_text(encoding='utf-8').splitlines()} if miss.is_file() else set()
+    lost = (nro_hashes(out) - nro_hashes(coll)) & missing   # (one the game's new version no longer registers is gone, not lost)
     if lost: raise Error(f'{len(lost)} module(s) the game loads while it runs were not found again: the memory ran out, or a file of the game could not be read ({Path(coll) / "unread.tsv"}). The prepared game stays as it was; prepare it again')
 
 
