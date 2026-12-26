@@ -11,8 +11,11 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
-enum { F_EMPTY, F_DOWN, F_LIFTED };
-static struct { int st, reported, again; float x, y, ax, ay; } g_f[16];   // again/ax/ay: the same id was pressed again before End went out (the next read reports End first, then the new Start)
+#define TOUCH_HISTORY 16
+// One position per press. Only the newest can still be down. Release the head after both its Start and End have been sampled.
+typedef struct { float x, y; } touch_pos;
+static struct { int head, n, reported; } g_f[16];
+static touch_pos g_presses[16][TOUCH_HISTORY];
 static struct { int down, pend; float x, y; } g_gf[16];   // the gesture recognizer's own view of the fingers; pend: pressed since its last sample (a press and lift between two samples still counts once)
 static pthread_mutex_t g_tl = PTHREAD_MUTEX_INITIALIZER;
 static int64_t g_tsamp; static uint64_t g_tlast_ns;
@@ -31,18 +34,16 @@ static void touch_apply(const dm_touch *t, int n) {
     for (int i = 0; i < n; i++) {
         uint32_t id = t[i].id; if (id >= 16) continue;
         seen[id] = 1;
-        if (!g_gf[id].down) g_gf[id].pend = 1;
+        if (!g_gf[id].down) {
+            g_gf[id].pend = 1;
+            // If the game stops reading, coalesce overflow into the last unseen press, never the one it has seen start.
+            if (g_f[id].n < TOUCH_HISTORY) g_f[id].n++;
+        }
         g_gf[id].down = 1; g_gf[id].x = t[i].x; g_gf[id].y = t[i].y;
-        if (g_f[id].st == F_LIFTED && g_f[id].reported) { g_f[id].again = 1; g_f[id].ax = t[i].x; g_f[id].ay = t[i].y; continue; }
-        if (g_f[id].st == F_EMPTY) { g_f[id].st = F_DOWN; g_f[id].reported = 0; }
-        else if (g_f[id].st == F_LIFTED) g_f[id].st = F_DOWN;              // Pressed again before the lift was reported: treat it as held down all along
-        g_f[id].x = t[i].x; g_f[id].y = t[i].y;
+        int tail = (g_f[id].head + g_f[id].n - 1) % TOUCH_HISTORY;
+        g_presses[id][tail] = (touch_pos){t[i].x, t[i].y};
     }
-    for (int id = 0; id < 16; id++) {
-        if (!seen[id]) g_gf[id].down = 0;
-        if (!seen[id] && g_f[id].st == F_DOWN) g_f[id].st = F_LIFTED;
-        if (!seen[id] && g_f[id].again) g_f[id].again = 0;                   // Pressed again and then lifted again (End not even reported yet): drop the re-press, still report End for the original lift
-    }
+    for (int id = 0; id < 16; id++) if (!seen[id]) g_gf[id].down = 0;
     pthread_mutex_unlock(&g_tl);
 }
 // The front ends' touches (the Mac mouse, the iPhone's screen) go through dm_touch_set, which DM_REC sees (hle_hid.c sets the observer); DM_KEYS and DM_CTL touch through
@@ -61,7 +62,6 @@ static int32_t clampi(float v, int hi) { int32_t r = (int32_t)(v * (float)(hi + 
 // touches after leaving the dock (Unity drops a sampling number at or below the last one it took).
 // ponytail: samples are made by reads, not by a timer; a game that reads every 16 ms gets a history 16 ms apart
 #define TOUCH_PERIOD_NS 4000000ull
-#define TOUCH_HISTORY 16
 #define TOUCH_POINTS 16
 typedef struct { int64_t dt; uint32_t attr; int32_t id, x, y, dx, dy, rot, pad; } touch_point;
 _Static_assert(sizeof(touch_point) == 0x28, "TouchState is 0x28 bytes");
@@ -74,15 +74,15 @@ static void touch_take(uint64_t now_ns, int on) {   // one complete sample; the 
     touch_sample *s = &g_th[++g_tsamp % TOUCH_HISTORY]; memset(s, 0, sizeof *s);
     g_tlast_ns = now_ns; g_ton = on; s->samp = g_tsamp;
     for (int id = 0; on && id < TOUCH_POINTS; id++) {
-        if (g_f[id].st == F_EMPTY) continue;
+        if (!g_f[id].n) continue;
+        touch_pos pos = g_presses[id][g_f[id].head];
         uint32_t attr = 0;
-        if (!g_f[id].reported) { attr |= 1; g_f[id].reported = 1; }          // Start (reported for the first time this time)
-        else if (g_f[id].st == F_LIFTED) attr |= 2;                         // End (Start already reported, already lifted)
-        s->p[s->n++] = (touch_point){dt, attr, id, clampi(g_f[id].x, g_tw - 1), clampi(g_f[id].y, g_tht - 1), 30, 30, 0, 0};
-        if (attr & 2) {                                                      // End has been reported: release; if the same id was pressed again in the meantime, turn it into a new press
-            if (g_f[id].again) { g_f[id].st = F_DOWN; g_f[id].reported = 0; g_f[id].again = 0; g_f[id].x = g_f[id].ax; g_f[id].y = g_f[id].ay; }
-            else g_f[id].st = F_EMPTY;
+        if (!g_f[id].reported) { attr = 1; g_f[id].reported = 1; }
+        else if (g_f[id].n > 1 || !g_gf[id].down) {
+            attr = 2; g_f[id].reported = 0; g_f[id].n--;
+            g_f[id].head = (g_f[id].head + 1) % TOUCH_HISTORY;
         }
+        s->p[s->n++] = (touch_point){dt, attr, id, clampi(pos.x, g_tw - 1), clampi(pos.y, g_tht - 1), 30, 30, 0, 0};
     }
 }
 // The newest n TouchScreenState<max> (each 0x10 + 0x28 * max bytes, max 1-16), newest first; on: the screen is in reach (handheld), else the samples are empty. Returns how many were written.

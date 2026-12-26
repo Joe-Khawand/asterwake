@@ -82,6 +82,28 @@ int main(void) {
     touch_range(0, 1920, 1080); touch_range(0, 0, 0);
     dm_touch w[2] = {{0, 0.5f, 0.5f}, {1, 1.0f, 1.0f}}; dm_touch_set(w, 2);
     expect("in 1920x1080", t + 20000000, 23, 2, (want_pt[]){{13800000, 0, 0, 960, 540}, {13800000, 1, 1, 1919, 1079}});
+    // The front end reuses the lowest free slot. A second tap can finish before the first End is read.
+    dm_touch_set(NULL, 0);
+    dm_touch tap = {0, 0.25f, 0.25f};
+    dm_touch_set(&tap, 1); dm_touch_set(NULL, 0);
+    t += 24000000;
+    expect("both original fingers end at their own positions", t, 24, 2, (want_pt[]){{4000000, 2, 0, 960, 540}, {4000000, 2, 1, 1919, 1079}});
+    expect("the second tap starts", t += 4000000, 25, 1, (want_pt[]){{4000000, 1, 0, 480, 270}});
+    expect("a second reader sees the same Start", t + 1, 25, 1, (want_pt[]){{4000000, 1, 0, 480, 270}});
+    expect("the second tap ends", t += 4000000, 26, 1, (want_pt[]){{4000000, 2, 0, 480, 270}});
+    expect("no finger left down", t += 4000000, 27, 0, NULL);
+    // Three presses between reads, the last still held and moving.
+    dm_touch_set(&tap, 1); dm_touch_set(NULL, 0);
+    tap.x = 0.5f; dm_touch_set(&tap, 1); dm_touch_set(NULL, 0);
+    tap.x = 0.75f; dm_touch_set(&tap, 1);
+    expect("first short tap", t += 4000000, 28, 1, (want_pt[]){{4000000, 1, 0, 480, 270}});
+    tap.y = 0.5f; dm_touch_set(&tap, 1);
+    expect("first lift", t += 4000000, 29, 1, (want_pt[]){{4000000, 2, 0, 480, 270}});
+    expect("second short tap", t += 4000000, 30, 1, (want_pt[]){{4000000, 1, 0, 960, 270}});
+    expect("second lift", t += 4000000, 31, 1, (want_pt[]){{4000000, 2, 0, 960, 270}});
+    expect("held press at its latest position", t += 4000000, 32, 1, (want_pt[]){{4000000, 1, 0, 1440, 540}});
+    dm_touch_set(NULL, 0);
+    expect("last lift", t += 4000000, 33, 1, (want_pt[]){{4000000, 2, 0, 1440, 540}});
     printf("== %d checks, %d failed ==\n", cases, fails);
     return fails != 0;
 }
