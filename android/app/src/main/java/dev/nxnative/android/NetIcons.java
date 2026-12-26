@@ -21,7 +21,7 @@ final class NetIcons {
     private static final String TAG = "nxicons";
     private static final int EDGE = 512;
     private static final long MAX_PIXELS = 16_000_000L;
-    private static NetLookup lookup;
+    private static volatile NetLookup lookup;
 
     private static File dir(Context c) { return new File(c.getFilesDir(), "net-icons"); }
 
@@ -42,13 +42,17 @@ final class NetIcons {
             Bitmap b = BitmapFactory.decodeFile(f.getPath());
             if (b != null) return b;
         }
-        byte[] data = online ? lookup(c).picture(id) : null;
-        if (data == null) return null;
-        Bitmap b = square(data);
-        if (b == null) { lookup(c).badPicture(id); return null; }
+        Bitmap b = online ? lookup(c).picture(id, NetIcons::square) : null;
+        if (b == null) return null;
         save(f, b);
         Log.i(TAG, "icon for " + id + " from the internet");
         return b;
+    }
+
+    /** Whether a picture that could not be had may be looked for again by now; says so once (Home's cards are then made again). Takes no lock: a fetch may hold it */
+    static boolean due() {
+        NetLookup l = lookup;
+        return l != null && l.due();
     }
 
     /** The name for titleId, as get */

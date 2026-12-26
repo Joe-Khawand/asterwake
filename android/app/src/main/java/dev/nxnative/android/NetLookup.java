@@ -10,37 +10,49 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * A game's picture and name from the internet by title ID, for a game whose own files have none: where they come from, and when they are asked for again.
- * {@link #PICTURE} and {@link #NAME} are the only sources, both community databases that take a title ID and need no account or key. No usage terms were found for
- * either (2026-12-22, docs/reference/packing.md). A request is a plain https GET with the title ID in the path and a fixed User-Agent (not Android's default, which
- * names the phone's model and Android version), no cookies, nothing else about the player. What was found is kept by the caller (NetIcons) or here (a name, as
- * &lt;title ID&gt;.name), so it is asked for once. A title a source does not have is asked for again after a week, one that timed out or got a server error after a day, and nothing is
- * asked of a source for ten minutes after it could not be reached. Has no Android classes: NetLookupJvmTest runs it.
+ * {@link #PICTURES} are asked one after the other until one has a usable picture, {@link #KNOWN} first; {@link #NAME} is the only source of names. All take a title ID
+ * and need no account or key, so a picture is never guessed from a name. No usage terms were found for them (docs/reference/packing.md). A request is a plain https GET
+ * with the title ID in the path and a fixed User-Agent (not Android's default, which names the phone's model and Android version), no cookies, nothing else about the
+ * player. What was found is kept by the caller (NetIcons) or here (a name, as &lt;title ID&gt;.name), so it is asked for once. What was not found is looked for again
+ * whenever Home or the game's page asks, at most every five minutes (PAUSE), so that no source gets a flood of requests; a title a source hangs on waits an hour there.
+ * Has no Android classes: NetLookupJvmTest runs it.
  */
 final class NetLookup {
-    static final String PICTURE = "https://tinfoil.media/ti/%s/512/512/", NAME = "https://api.nlib.cc/nx/%s?fields=name";
+    static final List<String> PICTURES = List.of("https://tinfoil.media/ti/%s/512/512/", "https://api.nlib.cc/nx/%s/icon/512/512");
+    static final String NAME = "https://api.nlib.cc/nx/%s?fields=name";
+    /** Pictures by title ID that no source above has (IGDB's cover art, as in 1.3.4) */
+    static final Map<String, String> KNOWN = Map.of(
+            "0400486024DEC000", "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/cocv5r.jpg");   // The Legend of Zelda: Ocarina of Time (Switch 2)
 
-    static final long WEEK = 7 * 86_400_000L, DAY = 86_400_000L, PAUSE = 600_000L;
+    static final long PAUSE = 300_000L, HOUR = 3_600_000L;
     private static final int MAX_PICTURE = 2 << 20, MAX_NAME_ANSWER = 64 << 10, MAX_NAME = 200;
 
     private final File dir;
-    private final String picture, name;
+    private final List<String> pictures;
+    private final Map<String, String> known;
+    private final String name;
     private final LongSupplier clock;
     private final int timeout;
-    private final Map<String, Long> paused = new HashMap<>();   // a source → when to try it again
+    private final Map<String, Long> again = new ConcurrentHashMap<>();     // a source, or an address of it → when it may be asked again
+    private final Map<String, Long> missing = new ConcurrentHashMap<>();   // a title without a picture → when looking again makes sense
 
-    NetLookup(File dir) { this(dir, PICTURE, NAME, System::currentTimeMillis, 8000); }
+    NetLookup(File dir) { this(dir, PICTURES, KNOWN, NAME, System::currentTimeMillis, 8000); }
 
-    NetLookup(File dir, String picture, String name, LongSupplier clock, int timeout) {
+    NetLookup(File dir, List<String> pictures, Map<String, String> known, String name, LongSupplier clock, int timeout) {
         this.dir = dir;
-        this.picture = picture;
+        this.pictures = pictures;
+        this.known = known;
         this.name = name;
         this.clock = clock;
         this.timeout = timeout;
@@ -48,16 +60,25 @@ final class NetLookup {
 
     static boolean isTitleId(String id) { return id != null && id.matches("[0-9A-F]{16}"); }
 
-    /** A JPEG's or PNG's bytes, not yet decoded; null when there is none to be had now. Blocks */
-    byte[] picture(String id) {
-        byte[] b = ask(picture, id, ".no-picture", MAX_PICTURE);
-        if (b == null || Nacp.isImage(b, 0, b.length)) return b;
-        later(id, ".no-picture", WEEK);
+    /** The first source's JPEG or PNG that decode takes (it answers null for one that is no good); null when there is none to be had now. Blocks */
+    <T> T picture(String id, Function<byte[], T> decode) {
+        if (!isTitleId(id)) return null;
+        List<String> sources = new ArrayList<>(pictures);
+        if (known.containsKey(id)) sources.add(0, known.get(id));
+        for (String source : sources) {
+            byte[] b = ask(source, id, MAX_PICTURE);
+            T t = b != null && Nacp.isImage(b, 0, b.length) ? decode.apply(b) : null;
+            if (t != null) return t;
+        }
+        missing.putIfAbsent(id, clock.getAsLong() + PAUSE);
         return null;
     }
 
-    /** The picture could not be used (NetIcons decodes it): not asked for again for a week */
-    void badPicture(String id) { later(id, ".no-picture", WEEK); }
+    /** Whether a picture was missing and may be looked for again by now; says so once. Never blocks */
+    boolean due() {
+        long now = clock.getAsLong();
+        return missing.values().removeIf(t -> t <= now);
+    }
 
     /** The kept name, else (online) the source's, which is then kept; null when there is none to be had now. Blocks */
     String name(String id, boolean online) {
@@ -66,11 +87,10 @@ final class NetLookup {
         try {
             if (kept.isFile()) return new String(Files.readAllBytes(kept.toPath()), StandardCharsets.UTF_8);
         } catch (IOException e) { /* asked for again */ }
-        byte[] b = online ? ask(name, id, ".no-name", MAX_NAME_ANSWER) : null;
+        byte[] b = online ? ask(name, id, MAX_NAME_ANSWER) : null;
         if (b == null) return null;
         String n = parseName(new String(b, StandardCharsets.UTF_8), id);
-        if (n == null) later(id, ".no-name", WEEK);
-        else keep(kept, n.getBytes(StandardCharsets.UTF_8));
+        if (n != null) keep(kept, n.getBytes(StandardCharsets.UTF_8));
         return n;
     }
 
@@ -99,12 +119,14 @@ final class NetLookup {
     }
 
     /** The source's answer about a title, null when it has none, when it was asked too recently, or when it cannot be reached (the phone is offline) */
-    private byte[] ask(String source, String id, String miss, int max) {
+    private byte[] ask(String source, String id, int max) {
         if (!isTitleId(id)) return null;
-        long now = clock.getAsLong(), again = new File(dir, id + miss).lastModified();   // the time to ask again; 0 when never asked
-        if (again > now && again - now <= WEEK || paused.getOrDefault(source, 0L) > now) return null;
+        String address = String.format(source, id);
+        long now = clock.getAsLong();
+        if (again.getOrDefault(address, 0L) > now || again.getOrDefault(source, 0L) > now) return null;
+        again.put(address, now + PAUSE);
         try {
-            HttpURLConnection c = (HttpURLConnection) new URL(String.format(source, id)).openConnection();
+            HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
             try {
                 c.setRequestProperty("User-Agent", "Asterwake");
                 c.setUseCaches(false);
@@ -112,16 +134,14 @@ final class NetLookup {
                 c.setReadTimeout(timeout);
                 c.setInstanceFollowRedirects(false);
                 int code = c.getResponseCode();
-                if (code == 429 || code == 503) { paused.put(source, now + PAUSE); return null; }   // too many requests, or down for now
-                byte[] b = code == 200 ? read(c, max) : null;
-                if (b == null) later(id, miss, code >= 500 ? DAY : WEEK);   // a 500 is how the picture source answers for a title it does not have, but also for one it had days before
-                return b;
+                if (code == 429 || code == 503) again.put(source, now + PAUSE);   // too many requests, or down for now: no other title either
+                return code == 200 ? read(c, max) : null;
             } finally { c.disconnect(); }
         } catch (SocketTimeoutException e) {
-            later(id, miss, DAY);
-            paused.put(source, now + PAUSE);
+            again.put(source, now + PAUSE);
+            again.put(address, now + HOUR);
         } catch (IOException | RuntimeException e) {   // offline or the host is down: the card stays as it is
-            paused.put(source, now + PAUSE);
+            again.put(source, now + PAUSE);
         }
         return null;
     }
@@ -137,13 +157,6 @@ final class NetLookup {
             }
             return out.toByteArray();
         }
-    }
-
-    /** An empty file whose time is when to ask again */
-    private void later(String id, String miss, long wait) {
-        File f = new File(dir, id + miss);
-        keep(f, new byte[0]);
-        if (!f.setLastModified(clock.getAsLong() + wait)) paused.put(miss.equals(".no-name") ? name : picture, clock.getAsLong() + PAUSE);
     }
 
     /** Written whole or not at all; what cannot be kept is asked for again */

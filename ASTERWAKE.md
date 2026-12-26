@@ -18,7 +18,7 @@ Bundled profiles cover selected Switch and Switch 2 titles. The app can generate
 whose compatibility is unverified. Tap **Prepare**, then **Play** when ready.
 See [Getting started](docs/guides/getting-started.md) and [Storage access](docs/guides/storage-access.md).
 
-A game without an icon of its own gets one from the internet: Asterwake asks tinfoil.media for the title ID’s icon (Ocarina of Time uses a fixed IGDB cover), with a fixed User-Agent and no cookies, and keeps it in app storage. Offline, no icon is shown.
+A game without an icon of its own gets one from the internet: Asterwake asks tinfoil.media, then api.nlib.cc, for the title ID’s icon (Ocarina of Time uses a fixed IGDB cover), with a fixed User-Agent and no cookies, and keeps it in app storage. A missing icon is looked for again when Home or the game’s page opens, at most every five minutes. Offline, no icon is shown.
 
 ### Import an encrypted Switch NSP
 
