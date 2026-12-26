@@ -137,7 +137,6 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 - **Short pauses** can happen the first time you reach a new area.
 - **Snapdragon 8 Elite and Exynos 2400:** 2.0.0 includes changes meant to help with reported graphics
   failures. We don't have these devices, so they are untested.
-- **Nintendo's online services** aren't supported.
 
 ## Install
 
@@ -145,8 +144,6 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 
 - Android 13 or newer on a 64-bit ARM device with Vulkan 1.3. Snapdragon (Adreno) devices are the best tested.
 - Your own dump of the game.
-- 12 GB of RAM for most games, 16 GB for Mario Kart World. Support for 8 GB is experimental. The lower limits were only
-  tried by reserving memory on a 16 GB Thor.
 
 **Steps**
 

@@ -6,7 +6,7 @@ Short answers, with links to the page that has the detail.
 
 **Does it include games, keys or firmware?** No. It contains no Nintendo code, firmware or keys. It reads a dump folder or a game file (NUP, NSP, XCI, NSZ or XCZ) made from your own console. A dump folder or `.nup` file needs no keys; an encrypted file opens only with your own console's `prod.keys`, plus `title.keys` if prompted. This project does not explain how to get games; please don't ask.
 
-**Which phones work?** Android 13 or newer, 64-bit ARM and Vulkan 1.3. We recommend 12 GB of RAM for most games and 16 GB for Mario Kart World. Ocarina of Time on 8 GB is experimental. See [Installation](Installation) and [Tested devices](Tested-Devices).
+**Which phones work?** Android 13 or newer, 64-bit ARM and Vulkan 1.3. RAM saver helps devices with less memory. See [Installation](Installation) and [Tested devices](Tested-Devices).
 
 **Which games work?** See [Games](Games). Donkey Kong Bananza (`040074A01BF12000`), Fire Emblem Fortune's Weave (`04007EF01F8AE000`), Mario Kart World (`0400C3F00006E000`) and Pokémon Pokopia (`0400A3A01EE4C000`) are supported; several others are experimental.
 

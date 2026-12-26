@@ -7,8 +7,7 @@ This guide sets up a game with the phone alone. A Windows PC or a Mac prepares a
 
 - Android 13 or newer on a 64-bit ARM device with Vulkan 1.3. Custom drivers require a supported Adreno GPU.
   Asterwake defaults to [Universal v3](gpu-drivers.md) on supported Adreno 6xx, 7xx and 8xx devices.
-- We recommend 12 GB of RAM for most games and 16 GB for Mario Kart World. Ocarina of Time has experimental
-  8 GB support. We tested the lower memory limits by reserving RAM on a 16 GB AYN Thor (Adreno 740).
+- RAM saver helps devices with less memory. Switch 2 games start with it **On** at 12 GB and **Strong** at 8 GB, and you can change it for each game.
 - A phone cooler is recommended, strongly for Mario Kart World (`0400C3F00006E000`).
 - Your own dump of the game, made from your own console, as a folder (or a `.nup` file of one). **Add game** (the **+** on Home) also
   accepts NSP, XCI, NSZ and XCZ files, whatever they are called, and files split into numbered parts (choose any part, or their folder).

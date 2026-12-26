@@ -4,7 +4,7 @@ Five steps from nothing to playing. Each step links to the page with the details
 
 ## Before you start (2 minutes)
 
-- Check the [device requirements](Installation#what-you-need). You need **Android 13 or newer**, 64-bit ARM and Vulkan 1.3. We recommend 12 GB of RAM for most games and 16 GB for Mario Kart World.
+- Check the [device requirements](Installation#what-you-need). You need **Android 13 or newer**, 64-bit ARM and Vulkan 1.3.
 - Use a dump from **your own console**. A dump folder or plain NUP needs no keys. Encrypted imports require your own `prod.keys`, plus `title.keys` if prompted.
 - You have a few GB free on the phone and a charger. The first setup of a game takes a while.
 
