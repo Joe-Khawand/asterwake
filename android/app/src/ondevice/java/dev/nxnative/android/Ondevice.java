@@ -118,6 +118,7 @@ final class Ondevice {
         if (panel == null || panel.a != a) return;
         if (panel.occupied() ? Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(a, titleId)) != null : sampledKeep(a, dump, packDir, titleId)) return;   // the quick check first (below): the older library may stand as this version's; a difference goes on to the update as before
         // (never an optional update, which the layer makes unnecessary for play: Pack.deltaAutomatic is false for it, and the game's page offers it)
+        if (onTapOnly(a)) return;
         if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;
         panel.picked(dump, true, packDir, false, true);
     }
@@ -558,10 +559,16 @@ final class Ondevice {
      * quick check may still find the older library good (sampledKeep). Reads files: off the main thread
      */
     static boolean shadersRenew(Context c, File dump, File packDir, String titleId) {
-        return Pack.libraryOf(packDir) == null && !Prefs.shaderUpdateDismissed(c, titleId, BuildConfig.NX_DMSH_VK_CHAIN)
+        return !onTapOnly(c) && Pack.libraryOf(packDir) == null && !Prefs.shaderUpdateDismissed(c, titleId, BuildConfig.NX_DMSH_VK_CHAIN)
                 && Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(c, titleId)) == null
                 && ownPack(dump, packDir, titleId);
     }
+
+    /**
+     * For test builds that make every game's shaders or parts anew: with an empty file prepare-on-tap.txt in the app's external files folder no such update starts by itself, and only the
+     * game that is tapped is prepared. A code update, and a preparation that was started, go on as usual. Reads the storage: off the main thread or once
+     */
+    static boolean onTapOnly(Context c) { return new File(c.getExternalFilesDir(null), "prepare-on-tap.txt").isFile(); }
 
     /** Starts that update, or puts it in the line: once per dump and app process, not beside a running game. One the player paused stays paused (picked). → true when it runs, waits or is about to */
     static boolean autoShaderUpdate(MainActivity a, File dump, File packDir) {

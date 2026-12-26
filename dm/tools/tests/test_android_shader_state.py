@@ -143,6 +143,10 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('withoutShaders(', renew)   # true of every pack whose code alone was renewed
         home = read(J / 'main/java/dev/nxnative/android/MainActivity.java')
         self.assertLess(home.index('Ondevice.autoShaderUpdate('), home.index('else if (offer) {'))
+        # prepare-on-tap.txt (a test build that makes everything anew): none of the three starts by itself
+        self.assertIn('!onTapOnly(c) &&', renew)
+        self.assertIn('if (onTapOnly(a)) return;', od[od.index('static void autoUpdate('):][:1100])
+        self.assertIn('!Ondevice.onTapOnly(this) ? Ondevice.gpuRecheck(this, g) : null;', home)
         skip = od[od.index('void skipShaders(Job j) {'):][:700]
         self.assertIn('Prefs.dismissShaderUpdate(', skip)
         service = read(J / 'ondevice/java/dev/nxnative/android/PackService.java')

@@ -2116,7 +2116,7 @@ public final class MainActivity extends Activity {
             Boolean code = ok;
             boolean asks = problem != null && problem.converted && buildsFirst(this, g);
             boolean lacks = problem == null && Pack.filesMissing(new File(g.packDir), g.titleId);
-            Job gpu = problem == null && !Boolean.FALSE.equals(code) ? Ondevice.gpuRecheck(this, g) : null;
+            Job gpu = problem == null && !Boolean.FALSE.equals(code) && !Ondevice.onTapOnly(this) ? Ondevice.gpuRecheck(this, g) : null;
             boolean own = Boolean.FALSE.equals(ok) && !NxPlayback.restorable(this, g.titleId, new File(g.gameDir)) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools
             boolean renews = !inside && problem != null && problem.playable && problem.prepare && !Boolean.FALSE.equals(ok) && Ondevice.shadersRenew(this, new File(g.gameDir), new File(g.packDir), g.titleId);
             runOnUiThread(() -> {
