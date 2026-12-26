@@ -4123,8 +4123,8 @@ static int unseen_op(uint32_t op) {
     static int on = -1; if (on < 0) { const char *e = getenv("DM_GLSLC_CAPTURE"); on = e && *e; if (on) VLOG("unseen start for its shaders: draws, clears, dispatches and texture copies are left out"); }
     if (!on) return 0;
     switch (op) {
-    case OP_DRAW: case OP_DRAW_IDX: if (!S.rc_skip && g_oq_count) g_oq_lost++; return 1;
-    case OP_DRAW_TEX: case OP_DISPATCH: case OP_DLSS: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_RESOLVE_DEPTH:
+    case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: if (!S.rc_skip && g_oq_count) g_oq_lost++; return 1;
+    case OP_DISPATCH: case OP_DLSS: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_RESOLVE_DEPTH:
     case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T: return 1;
     default: return 0;
     }
