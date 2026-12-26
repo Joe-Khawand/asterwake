@@ -141,6 +141,12 @@ class Wiring(unittest.TestCase):
         self.assertIn('String saveId = pack.saveId();', read(MAIN, 'GameActivity.java'), 'the save a card manages is the one its game plays')
         self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'GameActivity.java'))
 
+    def test_a_preparation_stopped_in_the_drivers_pass_leaves_no_working_files(self):
+        s = (OD / 'PackService.java').read_text(encoding='utf-8')
+        again = s.split('if (j.needsPublishedGpuPass(this)) {\n                // A completed import', 1)[1].split('return;', 1)[0]
+        self.assertLess(again.index('if (finishGpu(j)) {'), again.index('dropWork(j);'))
+        self.assertEqual(s.count('dropWork(j);'), 2, 'both ends of a preparation')
+
     def test_a_stopped_search_is_not_lost_to_the_next_game_in_the_line(self):
         s = (OD / 'PackService.java').read_text(encoding='utf-8').split('private void dropOtherSplitScans(Job j) {', 1)[1].split('\n    }', 1)[0]
         self.assertIn('System.currentTimeMillis() - g.lastModified() > (new File(g, SPLIT_UNREAD).isFile() ? SPLIT_UNREAD_KEEP_MS : SPLIT_SCAN_KEEP_MS)', s)   # (a search that left files out stays longer)
