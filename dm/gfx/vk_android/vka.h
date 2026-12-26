@@ -932,6 +932,7 @@ void vka_rp_end(void);
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
 void vka_later_read(uint64_t serial);
 void vka_later_dispatch(const vka_dstate *d);
+int vka_unseen(void);            // a start only for its shaders (vka_dev.c): the chip gets nothing
 int vka_later_running(void);     // the draws recorded now are made-up ones (the submit thread)
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)

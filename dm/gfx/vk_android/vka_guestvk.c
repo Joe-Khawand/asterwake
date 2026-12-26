@@ -199,8 +199,10 @@ GVK(vkCreateCommandPool, VkResult, VkDevice d, const VkCommandPoolCreateInfo *ci
 static VkResult sent(VkResult r) { if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("the game's submission"); return r; }
 #define LOCKED(call) ({ dm_gfx_enter(); pthread_mutex_lock(&V.qmu); VkResult r_ = vka_hung() ? VK_ERROR_DEVICE_LOST : (call); pthread_mutex_unlock(&V.qmu); dm_gfx_leave(); sent(r_); })
 static void ran(uint32_t n, const VkCommandBuffer *cb);
-GVKB(vkQueueSubmit, VkResult, VkQueue q, uint32_t n, const VkSubmitInfo *s, VkFence f) { for (uint32_t i = 0; i < n; i++) ran(s[i].commandBufferCount, s[i].pCommandBuffers); return LOCKED(DRV(vkQueueSubmit)(q, n, s, f)); }
-GVKB(vkQueueSubmit2, VkResult, VkQueue q, uint32_t n, const VkSubmitInfo2 *s, VkFence f) { for (uint32_t i = 0; i < n; i++) for (uint32_t c = 0; c < s[i].commandBufferInfoCount; c++) ran(1, &s[i].pCommandBufferInfos[c].commandBuffer); return LOCKED(DRV(vkQueueSubmit2)(q, n, s, f)); }
+GVKB(vkQueueSubmit, VkResult, VkQueue q, uint32_t n, const VkSubmitInfo *s, VkFence f) { for (uint32_t i = 0; i < n; i++) ran(s[i].commandBufferCount, s[i].pCommandBuffers); return LOCKED(vk.vkQueueSubmit(q, n, s, f)); }   // (vk.: an unseen start's, vka_dev.c)
+GVKB(vkQueueSubmit2, VkResult, VkQueue q, uint32_t n, const VkSubmitInfo2 *s, VkFence f) { for (uint32_t i = 0; i < n; i++) for (uint32_t c = 0; c < s[i].commandBufferInfoCount; c++) ran(1, &s[i].pCommandBufferInfos[c].commandBuffer);
+    if (vka_unseen()) { VkResult r = VK_SUCCESS; for (uint32_t i = 0; i < n && !r; i++) { VkSubmitInfo2 e = s[i]; e.commandBufferInfoCount = 0; e.pCommandBufferInfos = NULL; r = LOCKED(DRV(vkQueueSubmit2)(q, 1, &e, i + 1 == n ? f : VK_NULL_HANDLE)); } if (n) return r; }
+    return LOCKED(DRV(vkQueueSubmit2)(q, n, s, f)); }
 GVKB(vkQueueBindSparse, VkResult, VkQueue q, uint32_t n, const VkBindSparseInfo *s, VkFence f) { return LOCKED(DRV(vkQueueBindSparse)(q, n, s, f)); }
 GVK(vkQueueWaitIdle, VkResult, VkQueue q) { (void)q; idle(); return vka_is_lost() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; }
 GVK(vkDeviceWaitIdle, VkResult, VkDevice d) { (void)d; idle(); return vka_is_lost() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; }
