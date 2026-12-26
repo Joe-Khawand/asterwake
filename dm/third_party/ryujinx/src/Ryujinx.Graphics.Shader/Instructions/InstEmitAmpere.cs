@@ -69,7 +69,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             X(AmpereOpcodes.Ret, InstName.Ret, InstEmit.ARet, B, writesRd: false);
             X(AmpereOpcodes.Call, InstName.Cal, InstEmit.ACall, B, writesRd: false);
             X(0x948, InstName.Bar, InstEmit.AWarpSync, InstProps.None, writesRd: false);
-            // 0x348 is WARPSYNC with the lane mask in a register, which the compiler puts before a ray is traced.
+            X(0x348, InstName.Bar, InstEmit.AWarpSyncMask, InstProps.None, writesRd: false);
             // ERRBAR 0x9ab, which follows a MEMBAR, only orders error reporting. YIELD 0x946 (CuAssembler's sm_86 records: 0x...7946 is "YIELD ;") only lets the scheduler
             // run another of the warp's paths: Resident Evil 4's 21 compute shaders with it have it after MEMBAR; ERRBAR, before a branch.
             foreach (int op in new[] { 0x918, 0x91a, 0x945, 0x941, 0x942, 0x946, 0x9ab })
@@ -184,6 +184,17 @@ namespace Ryujinx.Graphics.Shader.Instructions
 
         public static void ANop(EmitterContext context)
         {
+        }
+
+        // WARPSYNC with its thread mask in a register: the compiler puts one before a ray, which orders nothing the host does not. Where threads could hand each other words of shared
+        // memory it would have to be a barrier, and elsewhere it has not been seen: refused
+        public static void AWarpSyncMask(EmitterContext context)
+        {
+            if (context.Program.UsedFeatures.HasFlag(FeatureFlags.SharedMemory) ||
+                !context.Program.Any(function => function.Blocks.Any(block => block.OpCodes.Any(op => (op.RawOpCode & 0xfff) == 0x3d0))))
+            {
+                throw AFail(context, "WARPSYNC with its mask in a register, outside a program that traces rays");
+            }
         }
 
         // An unpredicated, full-mask WARPSYNC synchronizes the whole workgroup only
