@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -81,13 +82,13 @@ final class CtrlScreen {
         hint = text(a, "", 15, 0xFFB8C4CC);
         box.addView(hint, lp(LinearLayout.LayoutParams.WRAP_CONTENT, 8));
         cards = new LinearLayout(a); cards.setOrientation(LinearLayout.HORIZONTAL); cards.setGravity(Gravity.CENTER);
-        box.addView(cards, lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
+        box.addView(row(a, cards), lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
         LinearLayout buttons = new LinearLayout(a); buttons.setGravity(Gravity.CENTER);
         Button cancel = button(a, Tx.s(R.string.game_cancel_b), v -> Native.ctrlButton(0));
         touchJoin = button(a, Tx.s(R.string.game_join_with_on_screen_controls), v -> Native.ctrlButton(2));
         ok = button(a, Tx.s(R.string.game_ok_a), v -> Native.ctrlButton(1));
         buttons.addView(cancel); buttons.addView(touchJoin); buttons.addView(ok);
-        box.addView(buttons, lp(LinearLayout.LayoutParams.WRAP_CONTENT, 20));
+        box.addView(row(a, buttons), lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
         FrameLayout root = a.rootView();
         int at = root.indexOfChild(a.panelView());   // under the in-game panel, so Stop stays reachable
         root.addView(box, at < 0 ? root.getChildCount() : at, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -161,5 +162,14 @@ final class CtrlScreen {
     private static LinearLayout.LayoutParams lp(int w, int topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.WRAP_CONTENT);
         p.topMargin = Math.round(topDp * dp); return p;
+    }
+
+    /** Centre a short row as before. A long one scrolls by touch while the game keeps the controller keys. */
+    private static HorizontalScrollView row(GameActivity a, LinearLayout content) {
+        HorizontalScrollView row = new HorizontalScrollView(a);
+        row.setFillViewport(true);
+        row.setFocusable(false);
+        row.addView(content);
+        return row;
     }
 }

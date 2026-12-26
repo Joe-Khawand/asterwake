@@ -2405,7 +2405,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * while the controller applet's join screen shows, it cancels that
      */
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { if (panel != null && !panel.isOpen() && CtrlScreen.back()) return; if (panel != null) panel.back(); else end(); }
+    @Override public void onBackPressed() {
+        if (panel != null && !panel.isOpen() && CtrlScreen.back()) return;
+        if (controls != null && controls.editing()) { controls.endEditLayout(); return; }
+        if (panel != null) panel.back(); else end();
+    }
 
     // For CtrlScreen: the view tree it goes into (under the in-game panel), and whether a gamepad is connected (then the on-screen controls are hidden and cannot join)
     FrameLayout rootView() { return rootView; }
