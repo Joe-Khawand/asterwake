@@ -79,7 +79,7 @@
 # Memory: the shaders are deduplicated by key as they are found (Shaders), and a large compressed container is inflated into a temporary file rather than memory (idrk_shaders); a file of
 #   RomFS over LARGE bytes prints 'progress: <done>/<total> <n>%' as it is read, when the scan runs in this process (J=1)
 # Pair table: (vertex key, pixel key) of every BNSH variation (every Unity program); dmsh_build uses it to give vertex shaders the outputs their pixel shaders read but they do not write (see dmsh_build.py vs_pad)
-import base64, collections, concurrent.futures as cf, contextlib, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
+import base64, bisect, collections, concurrent.futures as cf, contextlib, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from typing import NoReturn
 from romfs import os, open, is_image, file_identity, refresh_mounts, content_identity, saved_heads
@@ -1379,13 +1379,20 @@ def cpk_jobs(files, parts=64, names=None):
     return jobs, {p for p, _, _ in with_head}
 
 def cpk_shaders(path, rel, ents, out):
-    """A range of CPK entries (cpk_jobs), each decoded (CRILAYLA or stored) and scanned like a loose file"""
-    import cpk
+    """A range of CPK entries (cpk_jobs), each decoded (CRILAYLA or stored) and scanned like a loose file → the Unity bundles' pass pairs"""
+    import cpk, unityfs
+    pairs = set()
     for e in ents:
         try: d = cpk.read(path, e)
         except (ValueError, IndexError) as x:   # a compression cpk.py does not decode: the entry is left out, and the split goes on
             print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
-        scan_blob(d, f'/{rel}/{e[0]}', out)
+        asset = unityfs.bundle_payload(d) if COMMON is not None else None
+        if asset is None: scan_blob(d, f'/{rel}/{e[0]}', out); continue
+        member = []   # a Unity bundle (Ace Angler: Fishing Spirits, by nxnative's notes); one without type trees takes unityfs.py's layouts at once
+        try: pairs |= unity_shaders(asset, f'/{rel}/{e[0]}', member, {**{k: unityfs.known_tree(*k) for k in unityfs.KNOWN_TREES}, **(TREES or {})})
+        except unityfs.NoTree as x: print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True)
+        out.extend(member)
+    return pairs
 
 # Media.Vision's MVGL archives in their 64-bit layout (Digimon Story Time Stranger, 010062E01FE0C000: 176,835 entries in app_0.nx64.mvgl, 6.2 GB; The Hundred Line -Last Defense Academy-,
 # 010093C0215B4000). Read whole, the 6.2 GB archive failed on macOS (one read() of more than 2 GB: OSError EINVAL) and gave no shader. Its shaders are the archive's 'shad' entries (the
@@ -3815,9 +3822,11 @@ def unsized(d, where):
     print(f'[RED] {where}: a size-prefixed frame that did not open ({why}): the file is read as it is', flush=True)   # a container that stays closed holds its shaders unread
     return d
 
+UNITY_NVN2_HEADER = '<37i'   # Unity's Switch 2 program code: four arrays of nine slots and one more word (nxnative)
 def unity_program(code, where, stage=None):
     """Unity's Switch program code → [(stage, control, code)]; stage = the subprogram's stage from m_ParsedForm, which only the pre-2019.3 layout needs"""
-    if len(code) >= 0x14 and code[0x10:0x14] == CTL_MAGIC:   # before 2019.3: 0x10 header + control section + code area, one stage
+    nvn2 = nvn2_ctl(code[struct.calcsize(UNITY_NVN2_HEADER):])
+    if not nvn2 and len(code) >= 0x14 and code[0x10:0x14] == CTL_MAGIC:   # before 2019.3: 0x10 header + control section + code area, one stage
         if stage is None: red(f'{where}: pre-2019.3 subprogram whose stage is not in m_ParsedForm')
         nctl, ncode = struct.unpack_from('<2i', code, 8); a = 0x10; end = a + nctl + ncode
         ctl, cd = code[a:a + nctl], code[a + nctl:end]
@@ -3825,13 +3834,17 @@ def unity_program(code, where, stage=None):
         if why: red(f'{where} {stage}: {why}')
         if end != len(code): red(f'{where}: program code is {len(code):#x} bytes, but control section + code area end at {end:#x}')
         return [(stage, ctl, cd)]
-    h = struct.unpack_from('<24i', code, 0); out = []; end = 0x60
-    for i, st in enumerate(NV_STAGES):
-        off, nctl, ncode = h[6 + i], h[12 + i], h[18 + i]
+    n, header = (9, UNITY_NVN2_HEADER) if nvn2 else (6, '<24i')
+    h = field(code, header, 0, where); out = []; start = end = struct.calcsize(header)
+    for i in range(n):
+        off, nctl, ncode = h[n + i], h[2 * n + i], h[3 * n + i]
         if off == -1: continue
-        a = 0x60 + off; ctl, cd = code[a:a + nctl], code[a + nctl:a + nctl + ncode]
-        why = check(where, st, ctl, cd) if a + nctl + ncode <= len(code) else 'block out of bounds'
-        if why: red(f'{where} {st}: {why}')
+        a = start + off
+        if min(off, nctl, ncode) < 0 or a + nctl + ncode > len(code): red(f'{where} slot {i}: block out of bounds')
+        ctl, cd = code[a:a + nctl], code[a + nctl:a + nctl + ncode]
+        st = (nvn2_stage(ctl, cd) if nvn2_ctl(ctl) else None) if nvn2 else NV_STAGES[i]
+        why = check(where, st, ctl, cd) if st else 'no NVN2 control section of a known stage'
+        if why: red(f'{where} {st or i}: {why}')
         out.append((st, ctl, cd)); end = max(end, a + nctl + ncode)
     if end != len(code): red(f'{where}: program code is {len(code):#x} bytes, but the stage blocks end at {end:#x}')
     return out
@@ -3868,10 +3881,11 @@ def unity_compute(x, base, trees):
                 for k in v['kernels']:
                     variants = k['uniqueVariants'] if 'uniqueVariants' in k else [p['second'] for p in k['variantMap']] if 'variantMap' in k else [k]
                     for i, u in enumerate(variants):
-                        where = f'{base}#{o["m_Name"]}#{k["name"]}.{i}'
+                        where = f'{base}#{o["m_Name"]}#{k["name"]["name"] if isinstance(k["name"], dict) else k["name"]}.{i}'   # (a FastPropertyName in Unity 5.5)
                         # a kernel variant with 0 bytes of code is no program (My Time at Sandrock's `shader` bundle: SkyboxCompute's CubemapFilteringSecondPassCS).
                         # unity_program raised on it, and the whole file went as unreadable, its 152 Shader objects with it
                         if not u['code']: empty.append(where); continue
+                        if v['targetRenderer'] not in (22, 29) and CTL_MAGIC not in u['code']: continue   # another renderer's (Unity's GraphicsDeviceType: 22 Switch, 29 Switch 2), as nxnative met in Unity 5.5
                         out.extend((where, st, ctl, cd) for st, ctl, cd in unity_program(u['code'], where, 'cs'))
         if empty: print(f'unity compute: {len(empty)} kernel variant(s) without code left out (first: {empty[0]})', flush=True)   # counted, not silent
     except unityfs.NoTree as e:
@@ -4129,6 +4143,36 @@ def gen_stage(ctl, code, exact):
     if not nvn2_ctl(ctl): return st if code[:4] in (GFX_MAGIC, CS_MAGIC) else None
     return st if st in ('vs', 'ps') else None
 
+GEN_GAP = 0x120   # the most bytes between a code area and what follows it: an alignment to 256 and a few words
+
+def gen_apart(d, ctls, lone):
+    """NVN control sections (lone, of ctls: {offset: (own length, code length)}) whose code area lies apart: behind a length word or padding, or in another part of d →
+    {offset: (stage, control, code)}. A code area starts with its code header and reaches to the next header or control section, or to d's end, with less than GEN_GAP bytes over.
+    The ones right before the control sections are taken, or right after them, whichever pairs more; else one that fits this control section alone, and that no other fits. NVN2 code areas have no header"""
+    lone = [c for c in lone if d[c + 4:c + 8] == b'\1\0\0\0']
+    if not lone: return {}
+    heads = sorted(m.start() for magic in (GFX_MAGIC, CS_MAGIC) for m in finditer(re.escape(magic), d))
+    ends = sorted([*heads, *ctls, len(d)])
+    slot = {k: ends[bisect.bisect_right(ends, k)] - k for k in heads}
+    by_end = {k + n: k for k, n in slot.items()}
+    def pair(c, k):
+        own, n = ctls[c]
+        if k is None or not 0 <= slot[k] - n < GEN_GAP: return None
+        ctl, code = bytes(d[c:c + own]), bytes(d[k:k + n]); st = gen_stage(ctl, code, False)
+        return (st, ctl, code) if st else None
+    def after(c):
+        e = c + ctls[c][0]; i = bisect.bisect_left(heads, e)
+        return heads[i] if i < len(heads) and heads[i] - e < GEN_GAP else None
+    side = max(({c: (k, v) for c in lone if (v := pair(c, k := near(c)))} for near in (by_end.get, after)), key=len)   # one way for all of them, as gen_loose
+    out, used = {c: v for c, (_, v) in side.items()}, {k for k, _ in side.values()}
+    sizes = collections.defaultdict(list)
+    for k in heads:
+        if k not in used: sizes[slot[k] // GEN_GAP].append(k)
+    fits = {c: [(k, v) for q in (n // GEN_GAP, n // GEN_GAP + 1) for k in sizes[q] if (v := pair(c, k))] for c in lone if c not in out for n in (ctls[c][1],) if sum(len(sizes[q]) for q in (n // GEN_GAP, n // GEN_GAP + 1)) < 64}
+    count = collections.Counter(k for f in fits.values() for k, _ in f)
+    out.update((c, f[0][1]) for c, f in fits.items() if len(f) == 1 and count[f[0][0]] == 1)
+    return out
+
 def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
     """Control sections no reader took (known: their key bytes), each paired with its code area by the layout around it → [(where, stage, control, code)]:
     · a record (Retro Studios' SNVN records, Metroid Prime 4: Beyond's NVN2 ones): two or more control sections back to back, after the code areas of the same stages back to
@@ -4138,6 +4182,7 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
     · each other control section with its code area right after it (at its own length, or at the next 16 or 256 bytes) or right before it (ending there, or starting at the
       16 or 256 bytes before): the side that pairs more of the buffer's control sections is taken for all of them, so alternating code areas and control sections of equal
       lengths are not read half one way and half the other. On a tie a control section both sides pair is left out: its code area could be either
+    · what is left: a code area apart from its control section (gen_apart)
     With whole_record, only the first layout is taken, and only when it fills the buffer. Otherwise a control section neither pairs is counted
     (state.lost): its program is left out, and a fallback file is then not counted as read. only_nvn2: Switch 2 control sections alone (raw_shaders has its own rules for the others)"""
     ctls = {}
@@ -4177,6 +4222,7 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False):
     after, before = sides
     if len(after) != len(before): pick = max(sides, key=len)
     else: pick = {c: v for s, o in ((after, before), (before, after)) for c, v in s.items() if c not in o}
+    if not only_nvn2: pick.update(gen_apart(d, ctls, [c for c in rest if c not in after and c not in before]))
     out += [(f'{label}#FOUND@{c:#x}', *pick[c]) for c in sorted(pick)]
     ray = sum(nvn2_ray(d[c:c + ctls[c][0]]) for c in rest if c not in pick)
     state.ray += ray; state.lost += len(rest) - len(pick) - ray
@@ -4273,6 +4319,85 @@ def gen_streams(d, label, state, depth):
         if sign and p: out += gen_buffer(p, f'{label}@{i:#x}', state, depth + 1)
     return out
 
+GEN_LZ4 = 4 << 20       # the largest unmarked LZ4 block tried
+GEN_BACK = 0x10000      # how far before a program's marker its block, or the chain's first block, may start
+GEN_MISSES = 24         # markers tried in one buffer without finding a block, before it counts as holding none
+GEN_SIZES = re.compile(rb'(?=..[\x00-\x40]\x00|\x00[\x00-\x40]..)', re.S)   # a u32 up to GEN_LZ4, in either byte order
+
+def gen_lz4_start(d, s):
+    """Whether an LZ4 block that needs no dictionary can start at s: its first match reaches back no further than its first literals. Bytes by chance rarely pass"""
+    lit = d[s] >> 4; k = s + 1
+    if lit == 15:
+        while k < len(d) and d[k] == 255: lit += 255; k += 1
+        if k < len(d): lit += d[k]; k += 1
+    k += lit
+    return k + 2 > len(d) or 0 < d[k] | d[k + 1] << 8 <= lit
+
+def gen_lz4_chain(d, p, order, gap):
+    """LZ4 blocks without a frame, each after its stored length (a u32 at p, the block gap bytes on), decoded one after the other, each with the output before it as its
+    dictionary (a block that needs none decodes the same) → (the output, the offset after the last one)"""
+    import lz4.block
+    out, end = bytearray(), p
+    while p + gap < len(d) and len(out) < GEN_STREAM:
+        n = int.from_bytes(d[p:p + 4], order); s = p + gap
+        if not 16 <= n <= GEN_LZ4 or s + n > len(d): break
+        z = bytes(d[s:s + n])
+        for cap in (min(n * 255, 1 << 18), min(n * 255, 16 << 20)):   # its decoded length is not known: 256 KB, then 16 MB
+            try: out += lz4.block.decompress(z, uncompressed_size=cap, dict=bytes(out[-0x10000:])); break
+            except lz4.block.LZ4BlockError: pass
+        else: break
+        p = end = s + n
+    return out, end
+
+def gen_lz4_blocks(d, label, state, depth):
+    """Programs in LZ4 blocks without a frame. Such a block has no mark of its own, but the first control section or code header in it is stored as it is, so a marker that starts
+    no control section in d may lie in one. Its start is looked for before the marker: a u32 that says how long the block is, 4 to 16 bytes ahead of it, whose block reaches past
+    the marker and decodes to its exact end. What comes out is taken only as programs that pass the finder's own tests, so bytes that decode by chance give none"""
+    try: import lz4.block   # noqa: F401 (gen_lz4_chain's)
+    except ImportError: return []
+    out, past, misses = Held(), 0, 0
+    marks = heapq.merge(*(map(re.Match.start, finditer(re.escape(m), d)) for m in (CTL_MAGIC, GFX_MAGIC, CS_MAGIC)))
+    for m in marks:
+        if m < past or d[m:m + 4] == CTL_MAGIC and gen_ctl(d, m): continue
+        if misses >= GEN_MISSES or state.left <= 0: break
+        misses += 1; lo = max(past, m - GEN_BACK); w = bytes(d[lo:m])
+        for h in GEN_SIZES.finditer(w):
+            p = lo + h.start(); hit = None
+            for order in ('little', 'big'):
+                n = int.from_bytes(w[h.start():h.start() + 4], order)
+                if not m - p - 16 < n <= GEN_LZ4: continue
+                for gap in (4, 8, 12, 16):
+                    if p + gap >= m or p + gap + n <= m or p + gap + n > len(d) or not gen_lz4_start(d, p + gap): continue
+                    data, end = gen_lz4_chain(d, p, order, gap)
+                    if end <= m or not (CTL_MAGIC in data or may_hold_shaders(data)): continue
+                    trial = GenState(len(data), False); got = gen_buffer(bytes(data), f'{label}@{p + gap:#x}', trial, depth + 1, packed=False)
+                    if got: hit = got, end, trial, len(data); break
+                if hit: break
+            if hit:
+                got, past, trial, size = hit; out += got; misses = 0
+                state.left -= size; state.lost += trial.lost; state.ray += trial.ray; state.short += trial.short
+                break
+    return out
+
+def gen_deflate_blocks(d, label, state, depth):
+    """Programs in a deflate stream without a zlib or gzip header. Nothing marks one, so only the places a small header can name are tried: the file's start, and each u32 of its
+    first 64 bytes as an offset. Taken only when it decodes to its end and gives programs"""
+    if len(d) < 64: return []
+    for at in sorted({0, 8, 16, *(v for v in struct.unpack_from('<16I', d) if v < len(d) - 16)}):
+        try:
+            if len(zlib.decompressobj(-15).decompress(bytes(d[at:at + 0x400]), 0x200)) < 0x200: continue   # what reads as deflate by chance stops within a few bytes
+            z, data = zlib.decompressobj(-15), bytearray()
+            for o in range(at, len(d), 1 << 20):
+                data += z.decompress(bytes(d[o:o + (1 << 20)]), max(1, min(GEN_STREAM, state.left) - len(data)))
+                if z.eof or z.unconsumed_tail: break
+        except zlib.error: continue
+        if not z.eof: continue
+        state.left -= len(data); trial = GenState(len(data), False)
+        if got := gen_buffer(bytes(data), f'{label}@{at:#x}', trial, depth + 1):
+            state.lost += trial.lost; state.ray += trial.ray; state.short += trial.short
+            return got
+    return []
+
 class Held(list):
     """Programs (where, stage, control, code) with each control section and code area held once. Metroid Prime 4: Beyond's OunceMaterialOverrides.pak.patch repeats its programs in
     every material: kept as they came they filled 3.5 GB, and Android gives a process no more than 65,530 mappings, which that many blocks of 16 KB and more use up"""
@@ -4282,7 +4407,7 @@ class Held(list):
         for p in progs: self.append(p)
     def __iadd__(self, progs): self.extend(progs); return self
 
-def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
+def gen_buffer(d, label, state, depth, readers=True, loose=True, known=(), packed=True):
     """The programs the generic finder finds in d: the readers that go by a magic anywhere (scan_blob, whole GLSLC outputs) when readers, then the control sections
     they did not take (gen_loose) when loose, then d's streams (gen_streams). A reader that stops inside it is a part not finished (state.short); what it found stays"""
     if depth > GEN_NEST: state.short.append(f'{label}: streams nested more than {GEN_NEST} deep'); return []
@@ -4295,6 +4420,7 @@ def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
         except (Exception, SystemExit) as e: state.short.append(unreadable_why(e, label))   # a reader's red line, or what it raised on bytes it does not know
     if loose: out += gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state)
     out += gen_streams(d, label, state, depth)
+    if packed and loose and not out and not known: out += gen_lz4_blocks(d, label, state, depth) or gen_deflate_blocks(d, label, state, depth)   # where nothing else found a program
     return out
 
 def generic_programs(d, label, readers=True, loose=True, known=(), whole=False):
@@ -4397,7 +4523,7 @@ def pixel_input_cover(shaders):
         k = min(ins, key=lambda k: (-len(ins[k] & left), k)); cover.append(k); left -= ins[k]
     return cover
 
-SINGLE_STAGE = ('#FOUND@', '#NNDX', '#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#FOUND@', '#NNDX', '#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#TTFX@')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
@@ -4981,8 +5107,8 @@ def scan_open(args, ext, stream):
         cra_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if len(args) > 2 and head[:4] == CPK:   # entries of a CRI CPK (cpk_jobs)
-        cpk_shaders(path, rel, args[2], found)
-        return rel, uniq_keys(found), var_pairs(found), trees
+        pairs = cpk_shaders(path, rel, args[2], found)
+        return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, trees
     if len(args) > 2 and head[:4] == KPKA:   # entries of an RE Engine PAK (kpka_jobs)
         lost = kpka_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), lost or trees
@@ -5002,6 +5128,16 @@ def scan_open(args, ext, stream):
                 if len(shaders) != 1 or shaders[0][1] != VFS3_STAGES[os.path.splitext(name)[1].lower()]: red(f'{label}: VFS3 shader stage mismatch')
                 found.extend(shaders)
         return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:4] in (b'ZCTT', b'NCTT'):   # a Telltale .ttarch2 (ttarch.py): the shader records of its effect packs
+        import ttarch
+        d = map_file(path)
+        packs = ttarch.packs(d)
+        for at, offs in packs:
+            for c, ctl, code in ttarch.records(ttarch.chunks(d, at, offs)):
+                label = f'/{rel}#TTFX@{at:#x}+{c:#x}'; st = glslc_stage(ctl, code)
+                if st and not check(label, st, ctl, code): found.append((label, st, ctl, code))
+        if packs and not found: red(f'/{rel}: its Telltale effect pack holds no shader record this reader knows')
+        if packs or head[:4] == ttarch.BLOCK: return rel, uniq_keys(found), var_pairs(found), trees   # (an archive of stored entries without a pack goes on below)
     if head[:4] == DRP:   # a DRPF archive (New Pokémon Snap, drp.py): each entry decrypted and decoded (its Oodle payload by the game's own decoder, oodle), then scanned as a file of its own
         from romfs import mmap
         import drp
@@ -5122,8 +5258,9 @@ def scan_buffer(d, path, rel, head, found, trees):
             d = head_d if len(head_d) >= struct.unpack_from('<I', d, 10)[0] else xnb_decompress(d)
         else:
             d = xnb_decompress(d)
-    if d[:8] == b'UnityFS\0' or (d[8:11] == b'\0\0\0' and __import__('unityfs').is_serialized(d)):
-        import unityfs
+    import unityfs
+    if COMMON is not None and (bundle := unityfs.bundle_payload(d)) is not None: d = bundle   # (one behind a short prefix or an XOR mask too)
+    if d[:8] == unityfs.UNITYFS or (d[8:11] == b'\0\0\0' and unityfs.is_serialized(d)):
         try: pairs = unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
         except unityfs.NoTree: return rel, {}, set(), 'defer'
         return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, trees
