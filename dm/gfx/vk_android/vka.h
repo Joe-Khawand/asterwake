@@ -373,6 +373,8 @@ static inline int vka_indirect_range(uint64_t addr, uint64_t size, VkBuffer *b, 
 }
 uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off);   // bytes from addr (at most len) in the segment that holds addr, 0 = none
 extern _Atomic uint32_t vka_seg_gen;   // vka_mem.c: bumped when a segment's buffer is destroyed (views over segment buffers are made again)
+uint64_t vka_place_seq(void);        // the asks so far for pools placed beside the game (vka_mem.c vka_pool_need_soon); a submission takes it when the game submits
+void vka_place_wait(uint64_t seq);   // the replay before a submission's vka_rp_sub_begin: until that many are placed
 void vka_mem_join_due(void);   // the replay thread at a submission's start: joins the parts of pools placed by parts that a range given to the GPU lies across (vka_mem.c)
 int vka_pool_bda(uint64_t addr, VkDeviceAddress *bda);   // the device address of a pool byte (the table the binding side reads)
 void *vka_mem_mapped(size_t n);   // no placed maps: a mapped allocation as a segment where the driver maps it (the selftest on an emulator)
