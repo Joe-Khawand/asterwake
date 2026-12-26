@@ -756,6 +756,25 @@ public class Dialog {
             if damage: kept.write_bytes(bytes(kept.stat().st_size))
             self.assertEqual(self.made(games, self.line(games)[1]), [want])
 
+    def test_import_after_power_loss_with_a_full_length_zeroed_file(self):
+        # A standalone add-on has no executable header to catch the missing payload.
+        source = self.write('dlc.nsp', fx.build('dlc', fx.DLC, 0, {'part0': b'A' * 60000, 'part1': b'B' * 60000}))
+        whole = self.folder('whole', {})
+        want, = self.made(whole, self.line(whole, source)[1])
+        for end in range(3, 40):
+            games = self.folder(f'cut-{end}', {})
+            self.assertTrue(self.line(games, source, end=end)[0])
+            work = games / '.import.part'
+            if (work / 'game.mark').is_file(): break
+        output = work / 'game'
+        reached = int((work / 'game.mark').read_text().split()[1])
+        self.assertTrue(b'A' * 64 in output.read_bytes()[:reached])
+        output.write_bytes(bytes(output.stat().st_size))   # length and the separate checkpoint survived
+        said = self.line(games)[1]
+        actual, = self.made(games, said)
+        self.assertEqual(actual.count(b'A' * 64), want.count(b'A' * 64), said)
+        self.assertEqual(actual, want)
+
     def test_an_import_that_never_gets_further_is_given_up(self):
         source = self.write('game.xci', self.parts_of_a_game()['game.xci'])
         games = self.folder('stuck', {})
