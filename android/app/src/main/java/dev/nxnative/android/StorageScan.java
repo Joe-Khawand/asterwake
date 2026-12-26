@@ -71,6 +71,7 @@ final class StorageScan {
         final File ext, files, cache, noBackup;
         final List<File> saves = new ArrayList<>();
         final Set<File> parts = new HashSet<>();   // the listed games' updates and DLC that are files of their own (Nup.companions): in use, though no card names them
+        final Set<File> preparing = new HashSet<>();   // unfinished jobs and the files they need, even before a game has a card
         final Set<File> jobs = new HashSet<>();   // work folders of a preparation, beside the game's file (preparation): only the job's own files in them go
         /** ext: AppStorage.root; files: getFilesDir; cache: getCacheDir; noBackup: getNoBackupFilesDir (null for none) */
         Roots(File ext, File files, File cache, File noBackup) {
@@ -113,6 +114,14 @@ final class StorageScan {
         }
         if (!in) return Words.s("game_outside_the_app_s_folders", "outside the app's folders: ") + f;
         String name = new File(c).getName(), parent = new File(c).getParent();
+        // A whole work folder is never an unused copy. Only explicit removal can take the job's own files (preparation).
+        if (r.ext != null && name.matches(TITLE + "-work") && same(CopyPlan.games(r.ext), parent))
+            return Words.s("prepare_notification_channel", "Preparing a game") + ": " + f;
+        for (File w : r.preparing) {
+            String wc;
+            try { wc = canon(w); } catch (IOException e) { return "cannot resolve " + w; }
+            if (c.equals(wc) || inside(c, wc) || inside(wc, c)) return Words.s("prepare_preparing_is_not_finished", "Preparing is not finished") + ": " + f;
+        }
         for (File s : r.saves) {
             String sc;
             try { sc = canon(s); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }

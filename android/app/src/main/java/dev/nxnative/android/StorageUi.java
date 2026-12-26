@@ -63,6 +63,34 @@ final class StorageUi {
         return r;
     }
 
+    /** A stopped service can leave a resumable job, including a copied game with no card or queue entry yet. */
+    private static void protectJobs(Context c, List<Game> games, StorageScan.Roots r) {
+        Set<String> paths = new LinkedHashSet<>(PackService.queued(c));
+        paths.add(PackService.active(c));
+        paths.addAll(Job.receipts(c));
+        File remembered = Job.remembered(c);
+        if (remembered != null) paths.add(remembered.getPath());
+        for (Game g : games) for (File dir : Ondevice.jobsOf(g)) paths.add(new File(dir, "job.json").getPath());
+        File[] roots = CopyPlan.games(r.ext).listFiles(f -> f.getName().matches(StorageScan.TITLE + "-work"));
+        if (roots != null) for (File root : roots) {
+            paths.add(Job.fileOf(root).getPath());
+            File[] builds = root.listFiles(File::isDirectory);
+            if (builds != null) for (File build : builds) paths.add(Job.fileOf(build).getPath());
+        }
+        for (String path : paths) {
+            if (path == null || !new File(path).isFile()) continue;
+            try {
+                Job j = Job.read(new File(path));
+                if ("done".equals(j.state())) continue;
+                r.preparing.add(j.work());
+                r.preparing.add(j.dump());
+                r.preparing.add(j.pack());
+                r.preparing.add(new File(r.ext, "temp/" + j.titleId()));
+                for (Nup n : Nup.companions(j.dump())) r.preparing.add(n.file);
+            } catch (java.io.IOException e) { /* the work folder itself stays protected even with an unreadable job */ }
+        }
+    }
+
     static List<StorageScan.Listed> listed(List<Game> games) {
         List<StorageScan.Listed> l = new ArrayList<>();
         for (Game g : games) l.add(new StorageScan.Listed(g.titleId, g.gameDir, g.packDir));
@@ -77,6 +105,7 @@ final class StorageUi {
         Context app = a.getApplicationContext();
         new Thread(() -> {
             StorageScan.Roots r = roots(app, games);
+            protectJobs(app, games, r);
             List<StorageScan.Item> items = StorageScan.scan(r, listed(games), BuildConfig.NX_DMSH_VK_CHAIN, Updater.pending());
             a.runOnUiThread(() -> {
                 wait.dismiss();
@@ -162,6 +191,7 @@ final class StorageUi {
             if (why != null) { a.error(why); return; }
             AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_removing)).setCancelable(false).show();
             new Thread(() -> {
+                protectJobs(a, current, r);   // a new job may have paused since the scan
                 StorageScan.Result res = StorageScan.delete(r, l);
                 a.runOnUiThread(() -> {
                     wait.dismiss();
