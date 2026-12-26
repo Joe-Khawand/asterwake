@@ -1,0 +1,210 @@
+// 32-bit games: the running side of the translated code (window, thread state, calls into the game, diagnostics).
+// From seedds/nxnative dm/host/hle_arm32.c (MIT, dm/third_party/nxnative/LICENSE).
+// Guest 32-bit memory lives inside a 4 GiB reserved window (g_guest32_base, held in x28 during translated execution).
+// Every host HLE / GL / libc symbol gets a synthetic 32-bit trampoline address ARM32_HLE_BASE + slot*4;
+// indirect jumps to that range enter arm32_hle_dispatch(), which marshals AAPCS-VFP args to the 64-bit host C function.
+#include "hle.h"
+#include "arm32.h"
+#include <stdatomic.h>
+#include <sys/mman.h>
+
+int g_is_arm32;
+uint8_t *g_guest32_base;
+arm32_mod_desc_t *g_arm32_mod_dir[65536];
+
+static _Atomic uint32_t g_tls32_next = ARM32_TLS_START;
+static _Atomic uint32_t g_aux32_next = ARM32_AUX_START;
+static __thread arm32_ctx_t g_arm32_ctx;
+static __thread int g_arm32_ctx_init;
+
+uint64_t guest_ticks(void);
+
+void arm32_runtime_init(void) {
+    if (g_guest32_base) return;
+    // Reserve 4 GiB + 64 KiB guard so any uxtw + small offset cannot wrap into unrelated host memory
+    g_guest32_base = mmap(NULL, 0x100010000ULL, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+    if (g_guest32_base == MAP_FAILED) die("arm32: cannot reserve 4 GiB guest address space (errno %d)", errno);
+    if (mprotect(g_guest32_base + ARM32_TLS_START, ARM32_TLS_SIZE, PROT_READ | PROT_WRITE))
+        die("arm32: mprotect TLS pool failed (errno %d)", errno);
+    if (mprotect(g_guest32_base + ARM32_AUX_START, ARM32_AUX_SIZE, PROT_READ | PROT_WRITE))
+        die("arm32: mprotect aux pool failed (errno %d)", errno);
+    // Commit 4 MiB for the main thread's guest stack at the start of ARM32_STACK_START
+    if (mprotect(g_guest32_base + ARM32_STACK_START, 0x00400000u, PROT_READ | PROT_WRITE))
+        die("arm32: mprotect main stack failed (errno %d)", errno);
+    LOG("arm32: reserved 4 GiB guest window at %p", g_guest32_base);
+}
+
+void arm32_register_module(arm32_mod_desc_t *desc) {
+    if (!desc || !desc->text_size) return;
+    uint32_t first = desc->guest_base >> 16;
+    uint64_t end = (uint64_t)desc->guest_base + desc->text_size - 1u;
+    uint32_t last = end > 0xFFFFFFFFu ? 0xFFFFu : (uint32_t)(end >> 16);
+    for (uint32_t p = first; p <= last; p++) g_arm32_mod_dir[p] = desc;
+}
+
+uint32_t arm32_alloc_aux(size_t size, size_t align) {
+    if (align < 4) align = 4;
+    uint32_t cur = atomic_load(&g_aux32_next), next;
+    do {
+        uint32_t aligned = (cur + (uint32_t)align - 1u) & ~((uint32_t)align - 1u);
+        next = aligned + (uint32_t)size;
+        if (next > ARM32_AUX_START + ARM32_AUX_SIZE) die("arm32: aux pool exhausted");
+    } while (!atomic_compare_exchange_weak(&g_aux32_next, &cur, next));
+    return next - (uint32_t)size;
+}
+
+uint32_t arm32_dup_str(const char *s) {
+    if (!s) return 0;
+    // Cache small static strings (glGetString etc.) so repeated calls don't grow aux pool
+    static struct { const char *host; uint32_t g32; } cache[128];
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static int nc;
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < nc; i++) if (cache[i].host == s || !strcmp(cache[i].host, s)) { uint32_t r = cache[i].g32; pthread_mutex_unlock(&mu); return r; }
+    size_t n = strlen(s) + 1;
+    uint32_t g32 = arm32_alloc_aux(n, 4);
+    memcpy(arm32_ptr(g32), s, n);
+    if (nc < 128) { cache[nc].host = strdup(s); cache[nc].g32 = g32; nc++; }
+    pthread_mutex_unlock(&mu);
+    return g32;
+}
+
+arm32_ctx_t *arm32_thread_ctx(void) { return &g_arm32_ctx; }
+
+void arm32_thread_init(uint32_t stack_top32) {
+    arm32_ctx_t *c = &g_arm32_ctx;
+    memset(c, 0, sizeof *c);
+    uint32_t tlr32 = atomic_fetch_add(&g_tls32_next, 0x1000u);
+    if (tlr32 + 0x1000u > ARM32_TLS_START + ARM32_TLS_SIZE) die("arm32: TLS pool exhausted");
+    uint8_t *tlr = g_guest32_base + tlr32;
+    memset(tlr, 0, 0x1000u);
+    // Horizon 32-bit TLR: current thread object pointer at +0x1FC (verified in RF4S sdk.bin)
+    *(uint32_t *)(tlr + 0x1FC) = tlr32 + 0x200u;
+    *(uint32_t *)(tlr + 0x1F8) = tlr32 + 0x200u; // harmless backup
+    // Copy current thread handle if already initialized in host TLR, and point g_keytlr to 32-bit TLR
+    uint8_t *host_tlr = (uint8_t *)dm_slot_get(tlr);
+    if (host_tlr && *(uint32_t *)(host_tlr + 0x110)) {
+        *(uint32_t *)(tlr + 0x110) = *(uint32_t *)(host_tlr + 0x110);
+    } else {
+        // Host-spawned helper threads (e.g. dm_guest_thread_spawn) have no Horizon thread handle;
+        // assign a unique non-zero tag so SDK mutexes (SignalEvent, etc.) see a valid owner.
+        static _Atomic uint32_t g_aux_tid = 0x1F000u;
+        *(uint32_t *)(tlr + 0x110) = atomic_fetch_add(&g_aux_tid, 1u);
+    }
+    // Host-created helpers keep the inline ThreadType instead of entering the SDK thread startup.
+    // ARM32 SDK mutexes read its handle at +0xf0 (SDK 9.3.1 and 16.2.4). A zero owner lets
+    // another thread enter while a movie callback is signalling a MultiWait holder.
+    *(uint32_t *)(tlr + 0x200 + 0xf0) = *(uint32_t *)(tlr + 0x110);
+    dm_slot_set(tlr, tlr);
+
+    c->r[13] = stack_top32;
+    c->tls32 = tlr32;
+    c->svc_tramp = (void *)arm32_svc_trampoline;
+    c->fallback_tramp = (void *)arm32_fallback_trampoline;
+    c->cntpct_tramp = (void *)arm32_cntpct_trampoline;
+    c->hle_tramp = (void *)arm32_hle_trampoline;
+    c->mod_dir = g_arm32_mod_dir;
+    c->guest_base = g_guest32_base;
+    g_arm32_ctx_init = 1;
+}
+
+uint32_t arm32_call_ctx(arm32_ctx_t *ctx, uint32_t fn_addr32) {
+    uint32_t saved_lr = ctx->r[14];
+    ctx->r[14] = ARM32_RETURN_SENTINEL;
+    arm32_enter(ctx, fn_addr32);
+    ctx->r[14] = saved_lr;
+    return ctx->r[0];
+}
+
+uint32_t arm32_call6(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3, uint32_t s0, uint32_t s1) {
+    arm32_ctx_t *ctx = &g_arm32_ctx;
+    if (!g_arm32_ctx_init) die("arm32_call before arm32_thread_init");
+    // Save outer guest registers so re-entrant calls from inside HLE handlers preserve caller state.
+    uint32_t saved_r[16];
+    uint32_t saved_nzcv = ctx->nzcv, saved_qge = ctx->q_ge, saved_fnzcv = ctx->fpscr_nzcv, saved_fpscr = ctx->fpscr;
+    uint8_t saved_v[16 * 16];
+    memcpy(saved_r, ctx->r, sizeof saved_r);
+    memcpy(saved_v, ctx->v, sizeof saved_v);
+    uint32_t sp = (ctx->r[13] - 16u) & ~7u;
+    *(uint32_t *)(g_guest32_base + sp + 0) = s0;
+    *(uint32_t *)(g_guest32_base + sp + 4) = s1;
+    ctx->r[0] = r0; ctx->r[1] = r1; ctx->r[2] = r2; ctx->r[3] = r3;
+    ctx->r[13] = sp;
+    ctx->r[14] = ARM32_RETURN_SENTINEL;
+    arm32_enter(ctx, fn_addr32);
+    uint32_t ret = ctx->r[0];
+    memcpy(ctx->r, saved_r, sizeof saved_r);
+    memcpy(ctx->v, saved_v, sizeof saved_v);
+    ctx->nzcv = saved_nzcv; ctx->q_ge = saved_qge; ctx->fpscr_nzcv = saved_fnzcv; ctx->fpscr = saved_fpscr;
+    return ret;
+}
+
+uint32_t arm32_call(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
+    return arm32_call6(fn_addr32, r0, r1, r2, r3, 0, 0);
+}
+
+uint64_t arm32_read_cntpct(void) { return guest_ticks(); }
+
+const char *arm32_pc_desc(uint32_t pc, uint32_t *out_off) {
+    arm32_mod_desc_t *d = g_arm32_mod_dir[pc >> 16];
+    if (d && pc >= d->guest_base && pc < d->guest_base + d->image_size) {
+        if (out_off) *out_off = pc - d->guest_base;
+        return d->name;
+    }
+    if (out_off) *out_off = pc;
+    return "?";
+}
+
+void *arm32_resolve_slow(arm32_ctx_t *ctx) {
+    uint32_t pc = ctx->r[15];
+    void *target = arm32_thumb_target(g_arm32_mod_dir[pc >> 16], pc);
+    if (target) return target;
+    uint32_t off = 0, lroff = 0;
+    const char *m = arm32_pc_desc(ctx->r[15], &off);
+    const char *lm = arm32_pc_desc(ctx->r[14], &lroff);
+    die("arm32: bad branch target %#x (%s+%#x) lr=%#x (%s+%#x) sp=%#x r0=%#x r1=%#x r2=%#x r3=%#x",
+        ctx->r[15], m, off, ctx->r[14], lm, lroff, ctx->r[13], ctx->r[0], ctx->r[1], ctx->r[2], ctx->r[3]);
+}
+
+uint32_t arm32_fallback_insn(uint32_t pc, uint32_t raw_word, arm32_ctx_t *ctx) {
+    uint32_t off = 0, lroff = 0;
+    const char *m = arm32_pc_desc(pc, &off);
+    const char *lm = arm32_pc_desc(ctx->r[14], &lroff);
+    if (raw_word == 0xE7FFDEFEu || raw_word == 0xE7F000F0u) {
+        die("arm32: guest TRAP (%#010x) at %s+%#x (pc=%#x lr=%s+%#x sp=%#x r0=%#x r1=%#x)",
+            raw_word, m, off, pc, lm, lroff, ctx->r[13], ctx->r[0], ctx->r[1]);
+    }
+    die("[RED] arm32: unimplemented ARM32 instruction %#010x at %s+%#x (pc=%#x lr=%s+%#x r0=%#x r1=%#x)",
+        raw_word, m, off, pc, lm, lroff, ctx->r[0], ctx->r[1]);
+    return 0;
+}
+
+
+// ---- Host functions the game imports ----
+// Each imported name gets an address of its own in [ARM32_HLE_BASE, ARM32_HLE_END); a jump there ends in arm32_hle_dispatch().
+// ponytail: names only, every call stops with the name; the argument bridges are step 4 of the plan
+static const char *g_hle_name[ARM32_HLE_MAX_SLOTS];
+static uint32_t g_hle_index[ARM32_HLE_MAX_SLOTS * 2];   // open addressing over the names, slot + 1
+static uint32_t g_nhle32;
+static pthread_mutex_t g_hle32_mu = PTHREAD_MUTEX_INITIALIZER;
+
+int arm32_hle_is_forced(const char *name) { (void)name; return 0; }
+int arm32_hle_implements(const char *name) { (void)name; return 0; }
+uint32_t arm32_hle_register(const char *name) {
+    uint32_t h = 2166136261u; for (const char *c = name; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    pthread_mutex_lock(&g_hle32_mu);
+    uint32_t i = h % (ARM32_HLE_MAX_SLOTS * 2);
+    while (g_hle_index[i] && strcmp(g_hle_name[g_hle_index[i] - 1], name)) i = (i + 1) % (ARM32_HLE_MAX_SLOTS * 2);
+    if (!g_hle_index[i]) {
+        if (g_nhle32 == ARM32_HLE_MAX_SLOTS) die("arm32: more than %u imported functions", ARM32_HLE_MAX_SLOTS);
+        g_hle_name[g_nhle32] = strdup(name);
+        g_hle_index[i] = ++g_nhle32;
+    }
+    uint32_t slot = g_hle_index[i] - 1;
+    pthread_mutex_unlock(&g_hle32_mu);
+    return ARM32_HLE_BASE + slot * 4;
+}
+void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *ctx) {
+    uint32_t off; const char *m = arm32_pc_desc(ctx->r[14], &off);
+    die("arm32: %s is not bridged yet (called from %s+%#x)", slot < g_nhle32 ? g_hle_name[slot] : "?", m, off);
+}

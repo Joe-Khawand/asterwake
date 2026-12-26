@@ -42,7 +42,7 @@ get_filename_component(companion_src "${companion_api}" DIRECTORY)
 add_subdirectory("${companion_src}" ${CMAKE_CURRENT_BINARY_DIR}/companion)
 
 # Mach-O assembly → ELF assembly (macho_asm_to_elf.py), so the Apple sources stay as they are
-set(ASM_IN ${HOST}/entry.S ${GFX}/nvn/nvn_entry.S ${GFX}/nvn/nvn_thunks.S)
+set(ASM_IN ${HOST}/entry.S ${HOST}/arm32_entry.S ${GFX}/nvn/nvn_entry.S ${GFX}/nvn/nvn_thunks.S)
 set(ASM_OUT)
 foreach(s ${ASM_IN})
   get_filename_component(n ${s} NAME_WE)

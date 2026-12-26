@@ -8,6 +8,13 @@
 #include <unistd.h>
 #include <limits.h>
 #include "hle.h"
+#include "arm32_load.h"
+// Without arm32_load.c (the unit tests) a table that says ARCH 32 stops here; the others are never reached
+__attribute__((weak)) void arm32_check_layout(const module_t *m, const char *path) { die("%s: %s is a 32-bit module, this program has no loader for it", path, m->name); }
+__attribute__((weak)) void arm32_map_image(module_t *m, const char *dir) { (void)m; (void)dir; }
+__attribute__((weak)) void arm32_parse_dynamic(module_t *m) { (void)m; }
+__attribute__((weak)) void arm32_relocate(module_t *m) { (void)m; }
+__attribute__((weak)) void arm32_module_init(module_t *m) { (void)m; }
 #include "fpslocker_plan.h"
 #include "fps_profile_plan.h"
 #if PLAT_ANDROID
@@ -33,6 +40,7 @@ static void tsd_check(void) { plat_slot_check(*(uint64_t *)(g_mod[0].base + g_mo
 
 static void build_symhash(module_t *m);
 static void parse_dynamic(module_t *m) {
+    if (m->is_arm32) { arm32_parse_dynamic(m); build_symhash(m); return; }
     uint32_t mod0 = *(uint32_t *)(m->base + 4);
     if (memcmp(m->base + mod0, "MOD0", 4)) die("%s: no MOD0", m->name);
     m->dyn = (const Elf64_Dyn *)(m->base + mod0 + *(int32_t *)(m->base + mod0 + 4));
@@ -256,7 +264,8 @@ static void read_layout(module_t *m, const char *dir) {
     char line[256], key[48]; unsigned long v; unsigned seen = 0, android = 0;
     while (fgets(line, sizeof line, f)) {
         if (sscanf(line, "# %47s %lx", key, &v) != 2) die("%s: the output comes from an old rewriter; rewrite the modules again with dm/tools/patch_nso.py", path);
-        if (!strcmp(key, "PATCH_OFF")) m->patch_off = strtoll(line + 2 + strlen(key), NULL, 16);   // may be negative (patch area before the base)
+        if (!strcmp(key, "ARCH")) { m->is_arm32 = v == 0x32; if (!m->is_arm32) die("%s: unknown ARCH %lx", path, v); }
+        else if (!strcmp(key, "PATCH_OFF")) m->patch_off = strtoll(line + 2 + strlen(key), NULL, 16);   // may be negative (patch area before the base)
         else if (!strcmp(key, "IMAGE_SIZE")) m->image_size = v;
         else if (!strcmp(key, "FILE_IMAGE_LEN")) m->file_image_len = v;
         else if (!strcmp(key, "BACK_OFF")) m->back_off = v;
@@ -298,6 +307,7 @@ static void read_layout(module_t *m, const char *dir) {
         }
     }
     fclose(f);
+    if (m->is_arm32) { arm32_check_layout(m, path); m->key_page_off = m->image_size; return; }   // no key page: there the read-only data, data and bss end
     if ((int)android != PLAT_ANDROID) die("%s: rewritten for %s, this host runs on %s: rewrite the modules with dm/tools/patch_nso.py%s", path, android ? "Android" : "Apple", PLAT_ANDROID ? "Android" : "Apple", PLAT_ANDROID ? " --target android" : "");
     if (!m->patch_off || m->key_page_off % 0x4000 || m->key_page_size != 0x4000 || seen != (1u << KEY_N) - 1)
         die("%s: the output comes from an old rewriter; rewrite the modules again with dm/tools/patch_nso.py", path);
@@ -444,6 +454,7 @@ static relocs_t relocs_of(const module_t *m) {
 }
 
 static void relocate(module_t *m) {
+    if (m->is_arm32) { arm32_relocate(m); return; }
     relocs_t rl = relocs_of(m);
     int cnt[3] = {0}, nint = 0, nweak0 = 0;
     unsigned nrelr = rl.relr ? relr_apply(m, rl.relr, rl.relrsz, (uint64_t)m->base) : 0;
@@ -1052,6 +1063,7 @@ void *dm_module_arena_tail(size_t size) {
     g_tail += size; return p;
 }
 static size_t module_span(module_t *m, const char *dir) {   // what map_image maps for m, before it runs
+    if (m->is_arm32) return 0;   // in the 4 GB window of its own
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     struct stat st; if (stat(path, &st)) die("stat %s", path);
     size_t extra = fps_profile_select(m) ? 2 * FPW_AUX_PAGE : fpslocker_select(m, 0) == LOCKER_CLOCK ? 0x4000 : 0;
@@ -1079,6 +1091,7 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
 // Seal the code area immediately after copying into anonymous pages (16 KB pages): [0, text_end) and the patch area are read-only+execute, and from then on any write to the code area crashes on the spot;
 // what lies between (ro and data on the same page can only go together) is writable
 static void map_image(module_t *m, const char *dir) {
+    if (m->is_arm32) { arm32_map_image(m, dir); return; }
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     size_t sz; uint8_t *raw = slurp(path, &sz);
     int profile = fps_profile_select(m);
@@ -1163,9 +1176,9 @@ void load_modules(const char *dir, const char **names, int n) {
     for (int i = 0; i < n; i++) {
         module_t *m = &g_mod[i];
         t = now_ns(); map_image(m, mdir[i]); tm += now_ns() - t;   // On return the code area is already read-only+execute; from here on the loader only writes data
-        if (!i) tsd_check();
+        if (!i && !m->is_arm32) tsd_check();
         t = now_ns(); parse_dynamic(m); tp += now_ns() - t;
-        t = now_ns(); register_gates(m, mdir[i]); tg += now_ns() - t;
+        t = now_ns(); if (!m->is_arm32) register_gates(m, mdir[i]); tg += now_ns() - t;
         LOGQ(boot, "%s: base %p size %#zx", names[i], m->base, m->size);
         m->loaded = 1; g_loaded[g_nloaded++] = m; g_nmod++;
     }
@@ -1191,6 +1204,7 @@ void run_module_inits(void) {
     for (int i = g_nmod - 1; i >= 0; i--) {
         module_t *m = &g_mod[i];
         if (!m->init || m->nro) continue;   // an NRO's init runs when the game loads it (hle_ro.c)
+        if (m->is_arm32) { arm32_module_init(m); continue; }
         LOGQ(boot, "%s: DT_INIT +%#llx (init_array %llu entries)", m->name, m->init, m->init_arraysz / 8);
         ((void (*)(void))(m->base + m->init))();
     }

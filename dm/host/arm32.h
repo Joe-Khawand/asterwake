@@ -116,8 +116,7 @@ _Static_assert(offsetof(arm32_ctx_t, mod_dir) == ARM32_CTX_MOD_DIR_OFF, "mod_dir
 _Static_assert(offsetof(arm32_ctx_t, guest_base) == ARM32_CTX_GBASE_OFF, "guest_base");
 _Static_assert(offsetof(arm32_ctx_t, host_sp_save) == ARM32_CTX_HOST_SP_OFF, "host_sp_save");
 
-// Global 32-bit mode state (strong definitions in hle_arm32.c; weak no-op defaults for standalone host unit tests)
-#ifdef DM_ARM32_IMPL
+// Global 32-bit mode state (arm32_run.c)
 extern int g_is_arm32;
 extern uint8_t *g_guest32_base;
 extern arm32_mod_desc_t *g_arm32_mod_dir[65536];
@@ -133,22 +132,7 @@ uint32_t arm32_call_ctx(arm32_ctx_t *ctx, uint32_t fn_addr32);
 uint32_t arm32_hle_register(const char *name);
 int arm32_hle_is_forced(const char *name);
 int arm32_hle_implements(const char *name);
-#else
-__attribute__((weak)) int g_is_arm32;
-__attribute__((weak)) uint8_t *g_guest32_base;
-__attribute__((weak)) void arm32_runtime_init(void) {}
-__attribute__((weak)) void arm32_register_module(arm32_mod_desc_t *desc) { (void)desc; }
-__attribute__((weak)) arm32_ctx_t *arm32_thread_ctx(void) { return NULL; }
-__attribute__((weak)) void arm32_thread_init(uint32_t stack_top32) { (void)stack_top32; }
-__attribute__((weak)) uint32_t arm32_alloc_aux(size_t size, size_t align) { (void)size; (void)align; return 0; }
-__attribute__((weak)) uint32_t arm32_dup_str(const char *s) { (void)s; return 0; }
-__attribute__((weak)) uint32_t arm32_call(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) { (void)fn_addr32; (void)r0; (void)r1; (void)r2; (void)r3; return 0; }
-__attribute__((weak)) uint32_t arm32_call6(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3, uint32_t s0, uint32_t s1) { (void)fn_addr32; (void)r0; (void)r1; (void)r2; (void)r3; (void)s0; (void)s1; return 0; }
-__attribute__((weak)) uint32_t arm32_call_ctx(arm32_ctx_t *ctx, uint32_t fn_addr32) { (void)ctx; (void)fn_addr32; return 0; }
-__attribute__((weak)) uint32_t arm32_hle_register(const char *name) { (void)name; return 0; }
-__attribute__((weak)) int arm32_hle_is_forced(const char *name) { (void)name; return 0; }
-__attribute__((weak)) int arm32_hle_implements(const char *name) { (void)name; return 0; }
-#endif
+const char *arm32_pc_desc(uint32_t pc, uint32_t *out_off);   // module name and offset of a guest address
 
 static inline void *arm32_ptr(uint32_t addr32) {
     return (addr32 && g_guest32_base) ? (void *)(g_guest32_base + (uint64_t)addr32) : NULL;

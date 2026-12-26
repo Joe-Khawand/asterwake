@@ -998,3 +998,11 @@ $(B)/arm32_xlate: ../../tools/arm32_xlate.c ../../tools/arm32_dsp.h ../../tools/
 	$(CLANG) -O2 -Wall -Werror -Wno-unused-function -I.. -o $@ $<
 $(B)/t_arm32_xlate: t_arm32_xlate.c ../arm32_entry.S ../arm32.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. -o $@ t_arm32_xlate.c ../arm32_entry.S
+# A 32-bit program built from source, translated, loaded by the real loader and run. Needs a linker for 32-bit ARM: ARM32_LLVM = a folder with clang and ld.lld (the NDK's)
+.PHONY: arm32-program
+arm32-program: $(B)/t_arm32_load $(B)/arm32_xlate
+	python3 arm32_program/build.py $(ARM32_LLVM)/ld.lld $(ARM32_LLVM)/clang $(B)/arm32_program
+	for m in main sdk; do $(B)/arm32_xlate $(B)/arm32_program/$$m.nso $(B)/arm32_program/$$m || exit 1; done
+	$(B)/t_arm32_load $(B)/arm32_program
+$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../arm32_load.c ../arm32_load.h ../arm32_run.c ../arm32_svc.c ../arm32_entry.S ../arm32.h ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_arm32_load.c ../arm32_load.c ../arm32_run.c ../arm32_svc.c ../arm32_entry.S

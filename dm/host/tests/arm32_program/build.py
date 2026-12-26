@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Build the 32-bit test program as two NSO files: build.py <ld.lld> <clang> <output folder>."""
+import pathlib, struct, subprocess, sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+CFLAGS = ['-target', 'armv8-none-eabihf', '-march=armv8-a', '-mfpu=neon-fp-armv8', '-mfloat-abi=hard', '-marm', '-fPIC', '-fsemantic-interposition', '-O2', '-ffast-math', '-nostdinc', '-ffreestanding', '-fno-builtin', '-Wall', '-Werror']
+PT_LOAD = 1
+
+
+def nso(elf):
+    phoff, = struct.unpack_from('<I', elf, 28); size, count = struct.unpack_from('<HH', elf, 42)
+    loads = [p for p in (struct.unpack_from('<8I', elf, phoff + i * size) for i in range(count)) if p[0] == PT_LOAD]
+    assert len(loads) == 3, loads
+    head, body = bytearray(0x100), b''
+    head[:4] = b'NSO0'
+    for i, (_, off, addr, _, filesz, _, _, _) in enumerate(loads):
+        struct.pack_into('<III', head, 0x10 + 16 * i, 0x100 + len(body), addr, filesz)
+        struct.pack_into('<I', head, 0x60 + 4 * i, filesz)
+        body += elf[off:off + filesz]
+    struct.pack_into('<I', head, 0x3C, loads[2][5] - loads[2][4])   # bss
+    head[0x40:0x50] = b'32-bit test prog'
+    return bytes(head) + body
+
+
+def main():
+    lld, clang, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run([clang, '-target', 'armv8-none-eabihf', '-c', '-o', out / 'start.o', HERE / 'start.S'], check=True)
+    for name in ('main', 'sdk'):
+        subprocess.run([clang, *CFLAGS, '-c', '-o', out / f'{name}.o', HERE / f'{name}.c'], check=True)
+        subprocess.run([lld, '-shared', '--no-gnu-unique', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', out / 'start.o', out / f'{name}.o'], check=True)
+        (out / f'{name}.nso').write_bytes(nso((out / f'{name}.elf').read_bytes()))
+
+
+if __name__ == '__main__': main()
