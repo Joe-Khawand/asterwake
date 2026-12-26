@@ -2110,7 +2110,8 @@ int mtl_wait_acq(uint64_t fence, uint64_t timeout_ns) { return vka_wait_acquire(
 void mtl_finish(void) { vka_wait_done(vka_fence_last(), UINT64_MAX); }
 void mtl_present_flush(void);
 void vka_pso_pause(int on);
-void mtl_drain(void) { vka_sup_report(); vka_pso_pause(1); vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); }
+// The pipeline threads stop last: the work still to be recorded may wait for one of their pipelines (DM_VK_CS_WAIT_MS), and paused they would let it wait for its whole limit
+void mtl_drain(void) { vka_sup_report(); vka_pso_save(1); mtl_present_flush(); mtl_finish(); vka_pso_pause(1); if (vka_ok()) vka_queue_idle(); }
 
 // ---------- Buffers ----------
 // A page of a virtual pool with nothing mapped behind it reads as zeros, and what is written there goes nowhere; the rest of the command is not affected. → the bytes at a up

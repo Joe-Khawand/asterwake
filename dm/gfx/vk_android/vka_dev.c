@@ -1033,6 +1033,9 @@ void vka_tick_wait(uint64_t tick) {
 // answer has to be "done", unless the submission stands parked for the game's own event
 _Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none (vka_worker.c qs_run_cb)
 enum { LATE_MIN_NS = 250000000, LATE_STEP_NS = 100000000 };
+#ifndef LATE_MAX_NS
+#define LATE_MAX_NS 60000000000ull   // a replay that records one submission for longer stands still: the game gets its own answer and goes on, instead of waiting without end
+#endif
 static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   // how: VKA_WAIT_*, 0 = every fence up to it, opening nothing
     int one = how >= VKA_WAIT_SYNC;
     if (one ? vka_fence_ended(fence) : vka_done() >= fence) return 1;
@@ -1049,7 +1052,7 @@ static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   //
         while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
         uint64_t rec = late ? atomic_load(&vka_recording_fence) : 0;
         left -= step;   // (work the driver has is timed by the GPU alone, whatever older parked submission is being recorded)
-        if (!ok && rec && rec <= fence && fence > g_sent && g_handed[fence % POST_RING] != fence && !vka_hung()) { more += limit - left; left = limit; }
+        if (!ok && rec && rec <= fence && more < LATE_MAX_NS && fence > g_sent && g_handed[fence % POST_RING] != fence && !vka_hung()) { more += limit - left; left = limit; }
     }
     pthread_mutex_unlock(&g_fmu);
     if (more >= limit) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("the game's wait for fence %llu had %.1f s more than its %.1f s: the replay was still recording the work", (unsigned long long)fence, more / 1e9, limit / 1e9); }

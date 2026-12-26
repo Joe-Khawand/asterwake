@@ -17,6 +17,7 @@ class CompletionOrder(unittest.TestCase):
             return dev[a:dev.index(end, a)]
 
         code = r"""
+#define LATE_MAX_NS 1000000000ull
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -92,6 +93,8 @@ int main(void) {
     vka_tick_post(++V.tl_queued, b, NULL, 1, effect); vka_recording_fence = a; t = ns();
     assert(vka_fence_queued() < b && !wait_done(b, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
     vka_recording_fence = 0; step(); assert(vka_fence_ended(b) && !vka_fence_ended(a) && logged == 1);
+    // A replay that never gets done with one submission: the wait ends with the game's own answer (after a minute; here a second)
+    vka_recording_fence = b + 1; t = ns(); assert(!wait_done(b + 1, 300000000, VKA_WAIT_SYNC) && logged == 2); t = ns() - t; assert(t > 1000000000 && t < 2000000000);
 }
 """
         self.run_fixture(code)

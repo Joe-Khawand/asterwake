@@ -59,13 +59,22 @@ void vka_pso_cs_ahead(uint64_t key) {
     if (g_ca_threads > 0 && g_ca_tail - g_ca_head < CA_QUEUE) { g_ca_q[g_ca_tail++ % CA_QUEUE] = key; pthread_cond_signal(&g_ca_cv); }
     pthread_mutex_unlock(&g_ca_mu);
 }
-static void ca_wait(uint64_t key) {   // the drawing thread, before it looks a pipeline up
-    if (!atomic_load(&g_ca_busy)) return;
-    uint64_t t0 = 0;
+static int ca_wait(uint64_t key, int ms) {   // the drawing thread, before it looks a pipeline up: at most ms (negative: until it is there), and only once for a fetch that outlives it. 0 = still being fetched
+    static uint64_t late;   // under g_ca_mu
+    if (!atomic_load(&g_ca_busy)) return 1;
+    uint64_t t0 = 0; int here = 1;
+    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+    if (ms > 0) { dl.tv_sec += ms / 1000; dl.tv_nsec += ms % 1000 * 1000000l; if (dl.tv_nsec >= 1000000000l) { dl.tv_sec++; dl.tv_nsec -= 1000000000l; } }
     pthread_mutex_lock(&g_ca_mu);
-    for (int i = 0; i < CA_MAX; i++) while (g_ca_now[i] == key) { if (!t0) t0 = now_ns(); pthread_cond_wait(&g_ca_done, &g_ca_mu); }
+    for (int i = 0; i < CA_MAX && here; i++) while (g_ca_now[i] == key) {
+        if (!t0) t0 = now_ns();
+        if (ms < 0) pthread_cond_wait(&g_ca_done, &g_ca_mu);
+        else if (late == key || pthread_cond_timedwait(&g_ca_done, &g_ca_mu, &dl)) { here = g_ca_now[i] != key; break; }
+    }
+    if (!here) late = key; else if (late == key) late = 0;
     pthread_mutex_unlock(&g_ca_mu);
     if (t0) { uint64_t ns = now_ns() - t0; atomic_fetch_add(&g_ca_waits, 1); atomic_fetch_add(&g_ca_wait_ns, ns); atomic_fetch_add(&g_pw_wait_ns, ns); }
+    return here;
 }
 static int ca_line(char *out, size_t n) {
     uint64_t m = atomic_load(&g_ca_made), w = atomic_load(&g_ca_waits);

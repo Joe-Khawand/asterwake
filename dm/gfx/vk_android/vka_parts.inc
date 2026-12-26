@@ -153,8 +153,7 @@ static uint32_t pt_tried_open(void) {   // the parts known; again after pt_compa
     return n;
 }
 static void pt_tried(uint64_t id) {
-    if (g_pt_tfd < 0) return;
-    pthread_mutex_lock(&g_pt_mu); if (write(g_pt_tfd, &id, sizeof id) != sizeof id) { close(g_pt_tfd); g_pt_tfd = -1; } pthread_mutex_unlock(&g_pt_mu);
+    pthread_mutex_lock(&g_pt_mu); if (g_pt_tfd >= 0 && write(g_pt_tfd, &id, sizeof id) != sizeof id) { close(g_pt_tfd); g_pt_tfd = -1; } pthread_mutex_unlock(&g_pt_mu);
 }
 static void pt_tried_close(int through) {
     char path[1120]; snprintf(path, sizeof path, "%s.parts.tried", g_pc_path);
