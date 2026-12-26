@@ -48,20 +48,20 @@ class Pack {
     static String problem; static String libraryProblem(File d, String t) { return problem; }
     static File olderLibrary(File d, String t) { return new File("shaders/v-old/dmsh_vk.lib"); }
 }
-class ComputeProgress { static boolean all; static boolean allBuilt(Context c, File d, String t) { return all; } }
+class ComputeProgress { static boolean once; static boolean builtOnce(Context c, File d, String t) { return once; } }
 class Check {
     static Job job; static Job jobOf(Context c, File d, File g, String t) { return job; }
     METHOD
     static boolean older() { return olderWhileBuilding(null, null, null, "") != null; }
     static void is(boolean want, String what) { if (older() != want) throw new AssertionError(what); }
     public static void main(String[] a) {
-        ComputeProgress.all = true;
+        ComputeProgress.once = true;
         job = null; is(false, "no update");
         job = new Job(); job.next = 3; job.had = true; is(false, "all shaders again, the pack's library is of this version and built: PRAGMATA");
         job.next = -1; is(false, "the same, put into the pack");
         job.had = false; job.next = 4; is(false, "the pack step has not said that the new one is in");
         job.next = -1; is(true, "a new library in the pack, the driver's record still the older one's");
-        ComputeProgress.all = false; is(false, "the older one was never built");
+        ComputeProgress.once = false; is(false, "the older one was never built");
         job.built = "v-old"; is(true, "the new one's pass runs"); job.had = true; job.keeps = true; is(true, "and a code update came in between");
         job.built = "v-other"; is(false, "another one was the built one");
         job.built = "v-old"; job.gpu = true; is(false, "complete"); job.gpu = false; job.state = "failed"; is(false, "failed");
@@ -83,7 +83,7 @@ class Check {
         job, service = read(J / 'ondevice/java/dev/nxnative/android/Job.java'), read(J / 'ondevice/java/dev/nxnative/android/PackService.java')
         self.assertIn('if ((shaders || code && Pack.libraryProblem(packDir, r.titleId) != null) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;', job)
         self.assertLess(service.index('if (j.apkChanged()) {'), service.index('if (j.keepLibrary())'))
-        self.assertIn('j.keepsShaders() || j.hadLibrary() || !ComputeProgress.allBuilt(', service)
+        self.assertIn('j.keepsShaders() || j.hadLibrary() || !built) return;', service)
 
 
 class Wiring(unittest.TestCase):
