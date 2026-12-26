@@ -107,14 +107,15 @@ final class SaveUi {
     interface Work { Object run() throws IOException; }
     interface Done { void done(Object result, String error); }
 
-    private static boolean hasSave(File save) {
+    private static boolean hasSave(SaveStore.Target save) {
+        if (SaveStore.pending(save)) return true;   // backup recovers under the lock before looking at the files
         for (File p : SaveStore.parts(save).values()) { String[] l = p.list(); if (l != null && l.length > 0) return true; }
         return false;
     }
 
     static void backup(MainActivity a, Game g) {
         if (!ready(a, g, Tx.s(R.string.game_back_up))) return;
-        File save = Folders.userSave(a, g);
+        SaveStore.Target save = Folders.userSave(a, g);
         if (!hasSave(save)) { a.error(Tx.s(R.string.err_no_save_yet, g.name)); return; }
         if (exports(a, g)) {   // the picker first: the backup is made when the user has said where its zip goes
             pendingFor = g;
@@ -135,7 +136,7 @@ final class SaveUi {
     /** The backup made in app storage, then written as a zip to the picked document, read back and checked */
     private static void exportTo(MainActivity a, Game g, Uri doc) {
         if (!ready(a, g, Tx.s(R.string.game_back_up))) return;
-        File save = Folders.userSave(a, g);
+        SaveStore.Target save = Folders.userSave(a, g);
         ContentResolver cr = a.getContentResolver();
         run(a, g, Tx.s(R.string.game_backing_up_save, g.name), () -> {
             SaveStore.Backup b = SaveStore.backup(save, appBackups(a, g), stamp());
@@ -274,7 +275,7 @@ final class SaveUi {
     }
 
     private static void confirm(MainActivity a, Game g, File from, String what, Runnable after) {
-        File save = Folders.userSave(a, g);
+        SaveStore.Target save = Folders.userSave(a, g);
         String why = SaveStore.refuseSource(from, save);
         if (why != null) { if (after != null) after.run(); a.error(Tx.s(R.string.err_not_restored, why)); return; }
         String st = stamp();

@@ -584,8 +584,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /**
      * The game's save folder: the one picked in Folders, else the app's own saves/&lt;id&gt; (AppStorage.save; the device save beside it). An older version's save in
      * the old default folder beside the game (&lt;Switch2 root&gt;/saves/&lt;id&gt; for the play app, saves-test/&lt;id&gt; for the test app: Prefs.oldSaveDefault) is
-     * copied in once, when the app's save is empty (defaultSave, SaveMigrate). An empty folder is then filled from the private save of the first versions
-     * (&lt;app files&gt;/save/&lt;id&gt;, "migrated"), else from &lt;Switch2 root&gt;/save-seed/&lt;id&gt; (seeded). Falls back to that private folder.
+     * copied in once, when the app's save is empty (defaultSave, SaveMigrate). Next in line is the private save of the first versions
+     * (&lt;app files&gt;/save/&lt;id&gt;), then &lt;Switch2 root&gt;/save-seed/&lt;id&gt; if no account or device has a save. Falls back to that private folder.
      */
     private File saveDir(File files, File game, String id) throws IOException {
         File priv = AppStorage.firstSave(this, id);
@@ -601,6 +601,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         } catch (IOException e) {
             throw new IOException("The save folder has an unfinished restore that cannot be finished: " + e.getMessage());
         }
+        if (testSave == null && chosen == null && dir.equals(AppStorage.save(this, id)))
+            SaveMigrate.finish(dir, path -> Prefs.migratedFrom(this, id, path));
         if (testSave != null) {   // a test run's own save folder (env.txt, test app only): used as it is
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create the test save folder " + dir);
             saveHow = "DM_SAVE from env-" + id + ".txt (test app)";
@@ -615,12 +617,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (GameFile.saveLocked(dir.isDirectory(), dir.list() != null, dir.canWrite())) throw new SaveLocked(GameFile.saveLockedText(dir.getPath()));
             if (!dir.isDirectory() && !dir.mkdirs() || !dir.canWrite()) throw new IOException("cannot create " + dir);
             if (chosen != null) { saveHow = isEmpty(dir) ? "chosen, new" : "chosen"; return dir; }
-            if (!isEmpty(dir)) { saveHow = "existing"; return dir; }
+            if (!isEmpty(dir) || SaveMigrate.hasSave(dir)) { saveHow = "existing"; return dir; }
             File seed = new File(root, "save-seed/" + id);
             if (!isEmpty(seed)) { SaveStore.copyWhole(seed, dir); saveHow = "seeded"; return dir; }
             return dir;
         } catch (IOException | RuntimeException e) {
             if (e instanceof SaveLocked) throw (SaveLocked) e;
+            holdLock(priv);
+            SaveStore.recoverAll(priv);
             saveNote = "save folder " + dir + " unusable (" + e.getMessage() + "), using the app's private folder";
             saveHow = isEmpty(priv) ? "new" : "existing";
             return mkdirs(priv);
@@ -638,7 +642,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
         switch (r.state) {
             case COPIED:
-                Prefs.migratedFrom(this, id, old.getPath());
                 saveNote = "copied once from " + old + " (" + r.copied.files + " files, " + SaveStore.size(r.copied.bytes) + ", checked); that folder is kept as it was";
                 Toast.makeText(this, Tx.s(R.string.game_save_copied_to_app, app, old), Toast.LENGTH_LONG).show();
                 return app;

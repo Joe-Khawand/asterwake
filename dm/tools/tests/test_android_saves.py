@@ -102,11 +102,23 @@ def scenarios(root):
     def emptied_copy(r):   # what an older recovery left by stopping after its stage 2, before deleting .pend1: stage 1 against the emptied a would delete the save
         s = base(r, 'new'); a = Path(str(s) + '.new'); (a / 'd/e').mkdir(parents=True); Path(str(s) + '.pend1').write_text(str(a)); return s
 
+    def emptied_restore(r):
+        s = base(r, 'new'); a = Path(str(s) + '.restore'); a.mkdir(); Path(str(s) + '.pend1').write_text(str(a)); return s
+
+    def clear(r):   # the launcher finished stage 1 under the restore set and handed off an intentionally empty part
+        s = r / 'saves/040074A01BF12000_device'; s.mkdir(parents=True)
+        a = Path(str(s) + '.restore'); (a / 'empty').mkdir(parents=True); Path(str(s) + '.pend2').write_text(str(a)); return s
+
+    def user_restore(r):
+        s = r / 'saves/040074A01BF12000_user_00000000000000000000000000000002'; s.mkdir(parents=True)
+        (s / 'first').write_text('moved')
+        a = copy(s, '.restore', {'second': 'next'}); Path(str(s) + '.pend2').write_text(str(a)); return s
+
     def legacy_old(r):
         s = base(r); o = Path(str(s) + '.old'); shutil.move(str(s), str(o)); return s
 
     return {'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
-            'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy}
+            'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'emptied_restore': emptied_restore, 'clear': clear, 'user_restore': user_restore}
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -170,9 +182,11 @@ class LauncherJvm(unittest.TestCase):
                         self.assertIn('[RED]', rh.stdout); self.assertTrue(ra.stdout.startswith('refused'), ra.stdout)
                         self.assertEqual(tree(host), before, f'{name}: a refused marker changes nothing')
                     else:
-                        if name != 'emptied_copy': self.assertNotIn('[RED]', rh.stdout)   # the emptied copy is logged: stage 1 refused, the marker dropped
+                        if name not in ('emptied_copy', 'emptied_restore'): self.assertNotIn('[RED]', rh.stdout)   # the emptied copy is logged: stage 1 refused, the marker dropped
                         self.assertFalse(ra.stdout.startswith('refused'), ra.stdout)
-                        if name == 'emptied_copy': self.assertEqual((sh / 'slot0.bin').read_text(), 'slot0 new', 'the save survives')
+                        if name in ('emptied_copy', 'emptied_restore'): self.assertEqual((sh / 'slot0.bin').read_text(), 'slot0 new', 'the save survives')
+                        if name == 'clear': self.assertEqual(tree(sh), {'empty': None})
+                        if name == 'user_restore': self.assertEqual(tree(sh), {'first': b'moved', 'second': b'next'})
                         if name == 'both_markers': self.assertEqual((sh / 'slot0.bin').read_text(), 'new')
                         self.assertFalse(any(k.endswith(('.pend1', '.pend2', '.old', '.restore', '.new')) for k in tree(host)), f'{name}: {list(tree(host))}')
 

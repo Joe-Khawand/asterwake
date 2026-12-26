@@ -125,8 +125,7 @@ final class Folders {
     }
 
     /**
-     * The save folder the next start of the game uses (the host's DM_SAVE: GameActivity.saveDir): the picked one, else the app's saves/<id>, except while an older
-     * version's save beside the game waits to be copied in (SaveMigrate.needed): then that one, which the next start copies, and which Back up / Restore use until then
+     * The next start's DM_SAVE (GameActivity.saveDir). Until an earlier save beside the game or in the private folder is copied, Back up and Restore use it too.
      */
     static File save(Context a, Game g) {
         if (g == null) return null;
@@ -138,9 +137,12 @@ final class Folders {
 
     /**
      * The save of the user games start with (Settings › Users): save(a, g) for the first user, else the folder beside it the host mounts for that user (DM_SAVE_user_&lt;uid&gt;,
-     * Users.saveDir). Back up / Restore / Import act on this one; the lock that tells a running game is the one of save(a, g) (gameRunning), the game's own save folder
+     * Users.saveDir). Back up, Restore and Import also need the game's own folder for its lock and the shared device save.
      */
-    static File userSave(Context a, Game g) { return Users.activeSave(a, save(a, g)); }
+    static SaveStore.Target userSave(Context a, Game g) {
+        File base = save(a, g);
+        return new SaveStore.Target(base, Users.activeSave(a, base));
+    }
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */
     static String saveState(Context a, Game g, File save) {

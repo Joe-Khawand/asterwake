@@ -51,6 +51,7 @@ final class UpdateBackup {
 
     /** Whether the save (main or device) holds no file */
     static boolean empty(File save) {
+        if (SaveStore.pending(save)) return false;   // between removing the old files and moving in the new ones
         for (File p : SaveStore.parts(save).values()) if (SaveStore.hasFiles(p)) return false;
         return true;
     }
@@ -114,9 +115,11 @@ final class UpdateBackup {
         String why = refuse(it, appRoot);
         if (why != null) return new Result(it, Outcome.REFUSED, why);
         if ((busy != null && busy.busy(it)) || SaveStore.inUse(it.lock) || SaveStore.inUse(it.save)) return new Result(it, Outcome.IN_USE, null);
-        SaveStore.Backup same = unchangedSince(it.save, it.backups);
-        if (same != null) return new Result(it, Outcome.UNCHANGED, same.dir.getPath());
-        try {
+        // A separate account backup takes the account lock below. Also hold the game lock across recovery and copying, as a restore does.
+        try (SaveStore.Lock game = it.save.equals(it.lock) ? null : SaveStore.lock(it.lock)) {
+            if (game != null) SaveStore.recoverAll(it.lock);
+            SaveStore.Backup same = unchangedSince(it.save, it.backups);
+            if (same != null) return new Result(it, Outcome.UNCHANGED, same.dir.getPath());
             SaveStore.Backup b = SaveStore.backup(it.save, it.backups, name(stamp, it));
             return new Result(it, Outcome.BACKED_UP, b.dir.getPath());
         } catch (IOException | RuntimeException e) {
