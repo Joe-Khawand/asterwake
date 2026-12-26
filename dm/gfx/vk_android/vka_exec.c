@@ -4095,7 +4095,7 @@ static int compute_skipped(void) { return vka_nvn2() ? S.cs_skip : S.rc_skip; }
 // Draws are kept (vka_later.inc): their copies are of the memory before these writes, and work on their targets keeps its order. 1 = the record is a clear, kept too
 static int later_op(const op_hdr *h, const void *a) {
     switch (h->op) {
-    case OP_UPDATE_UB: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_MESSAGE_RESET: vka_later_gen++; break;
+    case OP_UPDATE_UB: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_MESSAGE_RESET: case OP_AS_BUILD: case OP_AS_COPY: vka_later_gen++; break;
     case OP_DLSS: vka_later_gen++; if (!compute_skipped()) vka_later_write(((const p_dlss *)a)->tex[DLSS_OUTPUT]); break;
     case OP_DISPATCH: vka_later_gen++; if (!compute_skipped()) vka_later_dispatch(&S.d); break;
     case OP_COPY_T2B: vka_later_gen++; if (!S.copy_skip) vka_later_read(((const p_copy_b2t *)a)->tex->serial); break;
@@ -4139,13 +4139,14 @@ static int unseen_op(uint32_t op, const void *a) {
     switch (op) {
     case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: if (!S.rc_skip && g_oq_count) g_oq_lost++; return 1;
     case OP_DISPATCH: case OP_DLSS: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_RESOLVE_DEPTH:
-    case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T: case OP_MESSAGE_RESET: return 1;
+    case OP_COPY_B2T: case OP_COPY_T2B: case OP_COPY_T2T: case OP_MESSAGE_RESET: case OP_AS_BUILD: case OP_AS_COPY: return 1;
     case OP_COPY_B2B: memcpy(w, a, 24); if (!S.copy_skip) post((pop){10, .q0 = w[0], .addr = w[1], .q1 = w[2]}); return 1;
     case OP_CLEAR_BUF: { const p_clear_buf *c = a; if (!S.copy_skip) post((pop){11, .addr = c->addr, .q1 = c->size, .v = c->value}); return 1; }
     case OP_UPDATE_UB: { memcpy(w, a, 16); void *data = w[1] ? malloc(w[1]) : NULL; if (data) { memcpy(data, (const uint8_t *)a + 16, w[1]); post((pop){12, .q0 = (uint64_t)(uintptr_t)data, .addr = w[0], .q1 = w[1]}); } return 1; }
     default: return 0;
     }
 }
+#include "vka_accel.inc"
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         if (g_cb && vka_hung()) abandon_recording();
@@ -4168,7 +4169,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         int bar_kept = 0, bar_open = 0;   // a game barrier taken inside the open pass (vka_rp_game_barrier): no pass end, no full barrier
         switch (h.op) {   // GPU work other than a dispatch: after the barrier the dispatches before it left pending (vka_draw.c "Dispatch order"), and before a part ends at a draw
         case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_COPY_B2T:
-        case OP_COPY_T2B: case OP_COPY_T2T: case OP_MESSAGE_RESET: case OP_UPDATE_UB: case OP_RESOLVE_DEPTH: case OP_REPORT_COUNTER: vka_disp_settle(g_cb); break;
+        case OP_COPY_T2B: case OP_COPY_T2T: case OP_MESSAGE_RESET: case OP_UPDATE_UB: case OP_RESOLVE_DEPTH: case OP_REPORT_COUNTER: case OP_AS_BUILD: case OP_AS_COPY: vka_disp_settle(g_cb); break;
         default: break;
         }
         switch (h.op) {   // (the copies ended any pass)
@@ -4325,6 +4326,8 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_COPY_T2B: mdx_write(); qdx_write(); if (g_cb && !S.copy_skip) { vka_rw_pre(g_cb); copy_bt(a, 0); vka_rw_point(g_cb, 't', 0, 0, 0); } break;
         case OP_COPY_T2T: if (g_cb && !S.copy_skip) copy_t2t(a); break;
         case OP_DLSS: if (!compute_skipped() && g_cb) dlss_eval(a); break;
+        case OP_AS_BUILD: mdx_write(); qdx_write(); if (!compute_skipped() && g_cb) as_build(g_cb, a); break;
+        case OP_AS_COPY: mdx_write(); qdx_write(); if (!compute_skipped() && g_cb) as_copy(g_cb, a); break;
         case OP_BARRIER: if (g_cb && !bar_kept) { int32_t bits; memcpy(&bits, a, 4); if (!vka_gbar_game(g_cb, (uint32_t)bits)) vka_barrier(g_cb); } break;   // (vka_gbar.c: between dispatches, a compute-to-compute barrier at the next one)
         case OP_DRAW: if (vka_grid_enabled) grid_target_request("draw_request"); if (S.rc_eval) rc_draw_count();
                       if (S.rc_skip) { vka_rtlog_skip(&S.rt, S.has_rt, &S.d, "skipped by a render condition"); memu_cond_skip(p, a, h.size); }

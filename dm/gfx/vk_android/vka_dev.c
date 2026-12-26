@@ -271,6 +271,10 @@ static int init_once(void) {
     // on other drivers that and the gain are unmeasured
     int x_rate = vka_nvn2() && VKA_ENV("DM_VK_SHADING_RATE", pdr0.driverID == VK_DRIVER_ID_MESA_TURNIP) && has_ext(de, nde, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
     if (x_rate) dext[ndext++] = VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME;
+    // Ray tracing, NVN2 only and only when asked for: with it off, the device, the game's memory requirements and its shaders are what they were
+    int x_ray = vka_nvn2() && VKA_ENV("DM_VK_RAY", 0) && has_ext(de, nde, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) && has_ext(de, nde, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+                has_ext(de, nde, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+    if (x_ray) { dext[ndext++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME; dext[ndext++] = VK_KHR_RAY_QUERY_EXTENSION_NAME; dext[ndext++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME; }
     V.conservative = x_cons;
     V.cons_under = pc.primitiveUnderestimation;
     V.cons_lines = pc.conservativePointAndLineRasterization;
@@ -396,6 +400,9 @@ static int init_once(void) {
     LINK(x_provoking, fprov)
     static VkPhysicalDeviceDepthClipControlFeaturesEXT fclip = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT};
     LINK(x_clip, fclip)
+    static VkPhysicalDeviceAccelerationStructureFeaturesKHR fas = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    static VkPhysicalDeviceRayQueryFeaturesKHR frq = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    LINK(x_ray, fas) LINK(x_ray, frq)
     LINK(x_image64, fimage64) LINK(x_code, fcode) LINK(merge, f8) LINK(x_vin, fvin) LINK(x_rob, frob) LINK(x_i8, fi8) LINK(x_div, fdiv) LINK(x_ph, fph) LINK(x_gpl, fgpl) LINK(x_mesh, fmesh) LINK(x_fault, ffault) LINK(x_cr, fcr) LINK(x_tba, ftba) LINK(x_cderiv, fcd)
     static VkPhysicalDeviceRepresentativeFragmentTestFeaturesNV frep = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_REPRESENTATIVE_FRAGMENT_TEST_FEATURES_NV};
     LINK(x_rep, frep)
@@ -476,6 +483,13 @@ static int init_once(void) {
     V.imageless = f12.imagelessFramebuffer;   // (enabled with the rest of f12)
     V.draw_count = f12.drawIndirectCount;
     V.minmax = f12.samplerFilterMinmax;   // (enabled with the rest of f12)
+    fas.accelerationStructureCaptureReplay = fas.accelerationStructureHostCommands = VK_FALSE;
+    V.ray = x_ray && fas.accelerationStructure && frq.rayQuery && f12.bufferDeviceAddress && f2.features.shaderInt64;
+    if (V.ray) {
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR pas = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pas};
+        vk.vkGetPhysicalDeviceProperties2(V.pd, &p2);
+        V.as_scratch_align = pas.minAccelerationStructureScratchOffsetAlignment ? pas.minAccelerationStructureScratchOffsetAlignment : 1;
+    }
     V.bda = f12.bufferDeviceAddress; V.uab = f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingPartiallyBound && f12.runtimeDescriptorArray;
     V.placed = placed && fmp.memoryMapPlaced; V.placed_range = placed && fmp.memoryMapRangePlaced; V.unmap_reserve = placed && fmp.memoryUnmapReserve;
     if (vka_guest_gl) ndext = gl_exts(&f2, dext, ndext);

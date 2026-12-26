@@ -881,6 +881,8 @@ static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_v
             VLOGQ(shader, "shader %016llx: recovered vertex input array locations (%#x -> %#x)", (unsigned long long)key, e->vin_mask, vin->vin_mask);
     }
     if (deferred) { free(w); return VK_NULL_HANDLE; }
+    // A program that traces rays (OpCapability RayQueryKHR) on a device made without them: left out, as before there were any
+    if (!V.ray && e->stage == 5) for (size_t i = 5; i + 1 < nb / 4 && w[i] == (2u << 16 | 17); i += 2) if (w[i + 1] == 4472) { free(w); *why = "it traces rays, and ray tracing is off (DM_VK_RAY) or not offered by the driver"; return VK_NULL_HANDLE; }
     prep_words(e, key, &w, &nb);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(dev, &ci, NULL, &mod);

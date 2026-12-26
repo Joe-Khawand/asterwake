@@ -31,6 +31,7 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
         public Dictionary<int, Instruction> ConstantBuffers { get; } = new();
         public Dictionary<int, Instruction> StorageBuffers { get; } = new();
 
+        public Instruction RayQueryVariable { get; set; }   // the ray query a shader's traversal steps share (RayQuery.cs), null in a shader without rays
         public Dictionary<int, Instruction> LocalMemories { get; } = new();
         public Dictionary<int, Instruction> SharedMemories { get; } = new();
 
