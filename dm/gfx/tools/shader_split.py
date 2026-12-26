@@ -4273,6 +4273,85 @@ def gen_streams(d, label, state, depth):
         if sign and p: out += gen_buffer(p, f'{label}@{i:#x}', state, depth + 1)
     return out
 
+GEN_LZ4 = 4 << 20       # the largest unmarked LZ4 block tried
+GEN_BACK = 0x10000      # how far before a program's marker its block, or the chain's first block, may start
+GEN_MISSES = 24         # markers tried in one buffer without finding a block, before it counts as holding none
+GEN_SIZES = re.compile(rb'(?=..[\x00-\x40]\x00|\x00[\x00-\x40]..)', re.S)   # a u32 up to GEN_LZ4, in either byte order
+
+def gen_lz4_start(d, s):
+    """Whether an LZ4 block that needs no dictionary can start at s: its first match reaches back no further than its first literals. Bytes by chance rarely pass"""
+    lit = d[s] >> 4; k = s + 1
+    if lit == 15:
+        while k < len(d) and d[k] == 255: lit += 255; k += 1
+        if k < len(d): lit += d[k]; k += 1
+    k += lit
+    return k + 2 > len(d) or 0 < d[k] | d[k + 1] << 8 <= lit
+
+def gen_lz4_chain(d, p, order, gap):
+    """LZ4 blocks without a frame, each after its stored length (a u32 at p, the block gap bytes on), decoded one after the other, each with the output before it as its
+    dictionary (a block that needs none decodes the same) → (the output, the offset after the last one)"""
+    import lz4.block
+    out, end = bytearray(), p
+    while p + gap < len(d) and len(out) < GEN_STREAM:
+        n = int.from_bytes(d[p:p + 4], order); s = p + gap
+        if not 16 <= n <= GEN_LZ4 or s + n > len(d): break
+        z = bytes(d[s:s + n])
+        for cap in (min(n * 255, 1 << 18), min(n * 255, 16 << 20)):   # its decoded length is not known: 256 KB, then 16 MB
+            try: out += lz4.block.decompress(z, uncompressed_size=cap, dict=bytes(out[-0x10000:])); break
+            except lz4.block.LZ4BlockError: pass
+        else: break
+        p = end = s + n
+    return out, end
+
+def gen_lz4_blocks(d, label, state, depth):
+    """Programs in LZ4 blocks without a frame. Such a block has no mark of its own, but the first control section or code header in it is stored as it is, so a marker that starts
+    no control section in d may lie in one. Its start is looked for before the marker: a u32 that says how long the block is, 4 to 16 bytes ahead of it, whose block reaches past
+    the marker and decodes to its exact end. What comes out is taken only as programs that pass the finder's own tests, so bytes that decode by chance give none"""
+    try: import lz4.block   # noqa: F401 (gen_lz4_chain's)
+    except ImportError: return []
+    out, past, misses = Held(), 0, 0
+    marks = heapq.merge(*(map(re.Match.start, finditer(re.escape(m), d)) for m in (CTL_MAGIC, GFX_MAGIC, CS_MAGIC)))
+    for m in marks:
+        if m < past or d[m:m + 4] == CTL_MAGIC and gen_ctl(d, m): continue
+        if misses >= GEN_MISSES or state.left <= 0: break
+        misses += 1; lo = max(past, m - GEN_BACK); w = bytes(d[lo:m])
+        for h in GEN_SIZES.finditer(w):
+            p = lo + h.start(); hit = None
+            for order in ('little', 'big'):
+                n = int.from_bytes(w[h.start():h.start() + 4], order)
+                if not m - p - 16 < n <= GEN_LZ4: continue
+                for gap in (4, 8, 12, 16):
+                    if p + gap >= m or p + gap + n <= m or p + gap + n > len(d) or not gen_lz4_start(d, p + gap): continue
+                    data, end = gen_lz4_chain(d, p, order, gap)
+                    if end <= m or not (CTL_MAGIC in data or may_hold_shaders(data)): continue
+                    trial = GenState(len(data), False); got = gen_buffer(bytes(data), f'{label}@{p + gap:#x}', trial, depth + 1, packed=False)
+                    if got: hit = got, end, trial, len(data); break
+                if hit: break
+            if hit:
+                got, past, trial, size = hit; out += got; misses = 0
+                state.left -= size; state.lost += trial.lost; state.ray += trial.ray; state.short += trial.short
+                break
+    return out
+
+def gen_deflate_blocks(d, label, state, depth):
+    """Programs in a deflate stream without a zlib or gzip header. Nothing marks one, so only the places a small header can name are tried: the file's start, and each u32 of its
+    first 64 bytes as an offset. Taken only when it decodes to its end and gives programs"""
+    if len(d) < 64: return []
+    for at in sorted({0, 8, 16, *(v for v in struct.unpack_from('<16I', d) if v < len(d) - 16)}):
+        try:
+            if len(zlib.decompressobj(-15).decompress(bytes(d[at:at + 0x400]), 0x200)) < 0x200: continue   # what reads as deflate by chance stops within a few bytes
+            z, data = zlib.decompressobj(-15), bytearray()
+            for o in range(at, len(d), 1 << 20):
+                data += z.decompress(bytes(d[o:o + (1 << 20)]), max(1, min(GEN_STREAM, state.left) - len(data)))
+                if z.eof or z.unconsumed_tail: break
+        except zlib.error: continue
+        if not z.eof: continue
+        state.left -= len(data); trial = GenState(len(data), False)
+        if got := gen_buffer(bytes(data), f'{label}@{at:#x}', trial, depth + 1):
+            state.lost += trial.lost; state.ray += trial.ray; state.short += trial.short
+            return got
+    return []
+
 class Held(list):
     """Programs (where, stage, control, code) with each control section and code area held once. Metroid Prime 4: Beyond's OunceMaterialOverrides.pak.patch repeats its programs in
     every material: kept as they came they filled 3.5 GB, and Android gives a process no more than 65,530 mappings, which that many blocks of 16 KB and more use up"""
@@ -4282,7 +4361,7 @@ class Held(list):
         for p in progs: self.append(p)
     def __iadd__(self, progs): self.extend(progs); return self
 
-def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
+def gen_buffer(d, label, state, depth, readers=True, loose=True, known=(), packed=True):
     """The programs the generic finder finds in d: the readers that go by a magic anywhere (scan_blob, whole GLSLC outputs) when readers, then the control sections
     they did not take (gen_loose) when loose, then d's streams (gen_streams). A reader that stops inside it is a part not finished (state.short); what it found stays"""
     if depth > GEN_NEST: state.short.append(f'{label}: streams nested more than {GEN_NEST} deep'); return []
@@ -4295,6 +4374,7 @@ def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
         except (Exception, SystemExit) as e: state.short.append(unreadable_why(e, label))   # a reader's red line, or what it raised on bytes it does not know
     if loose: out += gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state)
     out += gen_streams(d, label, state, depth)
+    if packed and loose and not out and not known: out += gen_lz4_blocks(d, label, state, depth) or gen_deflate_blocks(d, label, state, depth)   # where nothing else found a program
     return out
 
 def generic_programs(d, label, readers=True, loose=True, known=(), whole=False):
