@@ -630,7 +630,8 @@ final class Profile {
      */
     static final List<String> GENERAL = List.of(
             "0400486024DEC000",    // Ocarina of Time
-            "0400C3F00006E000");   // Mario Kart World
+            "0400C3F00006E000",    // Mario Kart World
+            "040077201BE50000");   // Kirby Air Riders
 
     /** Whether this device has a pack of the game that its own host made: that one stays with its host, or it could not be played until all of it is prepared again (NxApp) */
     static volatile java.util.function.Predicate<String> owned = id -> false;
