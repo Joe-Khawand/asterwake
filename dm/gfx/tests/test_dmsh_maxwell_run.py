@@ -120,9 +120,14 @@ def execute(mod, constants, storage=(), between=()):
 
 def translate(programs, stage='cs', **job):
     """[code words] → [(the module, its assembly)], and what the translator printed"""
+    return translate_jobs([(code, stage, job) for code in programs])
+
+
+def translate_jobs(programs, rewrite=None, target='vulkan1.1'):
+    """Translate a batch of (code, stage, options) jobs in a single invocation."""
     with tempfile.TemporaryDirectory() as directory:
         p, jobs = Path(directory), []
-        for i, code in enumerate(programs):
+        for i, (code, stage, job) in enumerate(programs):
             (p/f'k{i}.bin').write_bytes(code if isinstance(code, bytes) else fixture.maxwell_pack(code))
             jobs.append(dict(dict(key=f'k{i}', stage=stage, code=str(p/f'k{i}.bin'), local=[1, 1, 1], shared=256, ssbo_align=64, tex={}, img={}, attr={}, fout={}, debug=False), **job))
         (p/'jobs.json').write_text(json.dumps(jobs))
@@ -131,8 +136,10 @@ def translate(programs, stage='cs', **job):
         out = []
         for i in range(len(programs)):
             module = vk_android_spv.Module((p/f'k{i}.spv').read_bytes())
-            if vk_android_spv.formatless_storage_caps(module): (p/f'k{i}.spv').write_bytes(module.data())   # as the Android build does
-            check = subprocess.run([fixture.VAL, '--target-env', 'vulkan1.1', str(p/f'k{i}.spv')], capture_output=True, text=True)
+            changed = rewrite(module) if rewrite else False
+            if vk_android_spv.formatless_storage_caps(module) or changed:
+                (p/f'k{i}.spv').write_bytes(module.data())   # as the Android build does
+            check = subprocess.run([fixture.VAL, '--target-env', target, str(p/f'k{i}.spv')], capture_output=True, text=True)
             if check.returncode: raise AssertionError(f'program {i}: {check.stdout + check.stderr}')
             asm = subprocess.check_output([fixture.DIS, '--raw-id', str(p/f'k{i}.spv')], text=True)
             out.append((spirv.Module(asm), asm))
