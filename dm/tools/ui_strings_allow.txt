@@ -2,7 +2,7 @@
 # A new user-visible string goes into res/values/strings.xml and is read with Tx.s(R.string.key), or with Words.s("key", "English") in the classes that run without Android
 # (android/README.md, Languages), not into this list.
 
-# Stays English on purpose: the Advanced page (switch names and its own words), the game's own language names (GameLanguage), the Switch button names (PadMap), the bug-report digest (LogDigest), shader-library parsing, Prepare's job log (PackService), the GitHub driver sources and their errors (DriverFetch), the debug-only sample release page and graphics self-test, regexes and keys
+# Stays English on purpose: the Advanced page (switch names and its own words), the Switch button names (PadMap), the bug-report digest (LogDigest), shader-library parsing, Prepare's job log (PackService), the GitHub driver sources and their errors (DriverFetch), the debug-only sample release page and graphics self-test, regexes and keys
 main/java/dev/nxnative/android/AdvancedPage.java	 goes back to Auto.
 main/java/dev/nxnative/android/AdvancedPage.java	Every row you set for 
 main/java/dev/nxnative/android/AdvancedPage.java	Every row you set under Advanced goes back to Auto, for every game.
@@ -53,24 +53,6 @@ main/java/dev/nxnative/android/DriverFetch.java	the download is larger than 512 
 main/java/dev/nxnative/android/DriverFetch.java	Reading the releases of 
 main/java/dev/nxnative/android/GameLanguage.java	zh-Hans
 main/java/dev/nxnative/android/GameLanguage.java	zh-Hant
-main/java/dev/nxnative/android/GameLanguage.java	English (UK)
-main/java/dev/nxnative/android/GameLanguage.java	English (US)
-main/java/dev/nxnative/android/GameLanguage.java	French
-main/java/dev/nxnative/android/GameLanguage.java	French (Canada)
-main/java/dev/nxnative/android/GameLanguage.java	German
-main/java/dev/nxnative/android/GameLanguage.java	Italian
-main/java/dev/nxnative/android/GameLanguage.java	Japanese
-main/java/dev/nxnative/android/GameLanguage.java	Spanish (Latin America)
-main/java/dev/nxnative/android/GameLanguage.java	Spanish (Spain)
-main/java/dev/nxnative/android/GameLanguage.java	Chinese (Simplified)
-main/java/dev/nxnative/android/GameLanguage.java	Chinese (Traditional)
-main/java/dev/nxnative/android/GameLanguage.java	Dutch
-main/java/dev/nxnative/android/GameLanguage.java	Korean
-main/java/dev/nxnative/android/GameLanguage.java	Polish
-main/java/dev/nxnative/android/GameLanguage.java	Portuguese
-main/java/dev/nxnative/android/GameLanguage.java	Portuguese (Brazil)
-main/java/dev/nxnative/android/GameLanguage.java	Russian
-main/java/dev/nxnative/android/GameLanguage.java	Thai
 main/java/dev/nxnative/android/GpuDriver.java	libraryName
 main/java/dev/nxnative/android/LogDigest.java	<apk>/
 main/java/dev/nxnative/android/LogDigest.java	<app cache>

@@ -293,8 +293,8 @@ public final class ReadinessActivity extends Activity {
 
     private static String fixLabel(String fix) {
         switch (fix) {
-            case "driver": return "Pick a GPU driver";
-            case "access": return "Allow file access";
+            case "driver": return Tx.s(R.string.ready_pick_driver);
+            case "access": return Tx.s(R.string.home_allow_file_access);
             default: return Tx.s(R.string.ready_open_the_app_s_settings);
         }
     }
@@ -432,18 +432,19 @@ public final class ReadinessActivity extends Activity {
         ActivityManager am = c.getSystemService(ActivityManager.class);
         ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
         am.getMemoryInfo(m);
-        l.add(new Readiness.Check(Tx.s(R.string.ready_memory), Readiness.Status.INFO, String.format(Locale.ROOT, "%.1f GiB as Android reports it (less than the label), %.1f GiB free now%s.",
-                m.totalMem / (double) (1L << 30), m.availMem / (double) (1L << 30), m.lowMemory ? Tx.s(R.string.ready_which_android_counts_as_low) : ""), null));
+        String memory = Tx.s(R.string.ready_ram_now, m.totalMem / (double) (1L << 30), m.availMem / (double) (1L << 30));
+        l.add(new Readiness.Check(Tx.s(R.string.ready_memory), Readiness.Status.INFO,
+                memory + (m.lowMemory ? " " + Tx.s(R.string.ready_which_android_counts_as_low) : ""), null));
         boolean access = Environment.isExternalStorageManager();
         l.add(new Readiness.Check(Tx.s(R.string.ready_all_files_access), access ? Readiness.Status.PASS : Readiness.Status.WARNING,   // games copied into the app (GameCopy) run without it
-                access ? "Granted." : Tx.s(R.string.ready_not_granted_the_app_reads)
+                access ? Tx.s(R.string.ready_granted) : Tx.s(R.string.ready_not_granted_the_app_reads)
                         + Tx.s(R.string.ready_on_the_phone), "access"));
         try {
             File ext = c.getExternalFilesDir(null);
             long free = new StatFs((ext != null ? ext : c.getFilesDir()).getPath()).getAvailableBytes();
             double gb = free / 1e9;
-            l.add(new Readiness.Check(Tx.s(R.string.ready_free_storage), gb >= 10 ? Readiness.Status.PASS : Readiness.Status.WARNING, String.format(Locale.ROOT, "%.1f GB free%s", gb,
-                    gb >= 10 ? "." : Tx.s(R.string.ready_a_game_s_pack_takes)), null));
+            l.add(new Readiness.Check(Tx.s(R.string.ready_free_storage), gb >= 10 ? Readiness.Status.PASS : Readiness.Status.WARNING,
+                    Tx.s(R.string.ready_space_left, gb) + (gb >= 10 ? "" : " " + Tx.s(R.string.ready_a_game_s_pack_takes)), null));
         } catch (IllegalArgumentException e) { /* no such folder: left out */ }
         UsageStatsManager us = c.getSystemService(UsageStatsManager.class);
         if (am.isBackgroundRestricted()) l.add(new Readiness.Check(Tx.s(R.string.ready_battery), Readiness.Status.WARNING, Tx.s(R.string.ready_battery_use_is_restricted_android), "app"));
@@ -464,14 +465,14 @@ public final class ReadinessActivity extends Activity {
                 CharSequence when = DateUtils.getRelativeTimeSpanString(lastGame.getTimestamp(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
                 int why = lastGame.getReason();
                 boolean normal = why == ApplicationExitInfo.REASON_EXIT_SELF || why == ApplicationExitInfo.REASON_USER_REQUESTED || why == ApplicationExitInfo.REASON_USER_STOPPED;
-                String what = memoryKill(lastGame) ? Tx.s(R.string.ready_stopped_by_android_for_memory) : why == ApplicationExitInfo.REASON_CRASH || why == ApplicationExitInfo.REASON_CRASH_NATIVE ? "crashed"
-                        : why == ApplicationExitInfo.REASON_ANR ? Tx.s(R.string.ready_stopped_responding) : normal ? Tx.s(R.string.ready_ended_normally) : "ended (" + exitName(why) + ")";
+                String what = memoryKill(lastGame) ? Tx.s(R.string.ready_stopped_by_android_for_memory) : why == ApplicationExitInfo.REASON_CRASH || why == ApplicationExitInfo.REASON_CRASH_NATIVE ? Tx.s(R.string.ready_game_crashed)
+                        : why == ApplicationExitInfo.REASON_ANR ? Tx.s(R.string.ready_stopped_responding) : normal ? Tx.s(R.string.ready_ended_normally) : Tx.s(R.string.ready_exit_other, exitName(why));
                 String desc = lastGame.getDescription();
-                l.add(new Readiness.Check(Tx.s(R.string.ready_last_game_exit), normal ? Readiness.Status.PASS : Readiness.Status.WARNING, Tx.s(R.string.ready_the_last_game) + what + ", " + when + (desc != null && !desc.isEmpty() && !normal ? " (" + desc + ")" : "")
+                l.add(new Readiness.Check(Tx.s(R.string.ready_last_game_exit), normal ? Readiness.Status.PASS : Readiness.Status.WARNING, what + " · " + when + (desc != null && !desc.isEmpty() && !normal ? " (" + desc + ")" : "")
                         + (normal ? "." : Tx.s(R.string.ready_settings_share_log_sends_its)), null));
             }
-            if (kills > 0) l.add(new Readiness.Check(Tx.s(R.string.ready_memory_kills), Readiness.Status.WARNING, kills + (kills == 1 ? " game was" : " games were") + Tx.s(R.string.ready_stopped_for_memory_in_the)
-                    + DateUtils.getRelativeTimeSpanString(lastKill, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) + ". Close other apps before playing.", null));
+            if (kills > 0) l.add(new Readiness.Check(Tx.s(R.string.ready_memory_kills), Readiness.Status.WARNING, Tx.s(R.string.ready_stopped_for_memory_in_the,
+                    kills, DateUtils.getRelativeTimeSpanString(lastKill, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)), null));
             else l.add(new Readiness.Check(Tx.s(R.string.ready_memory_kills), Readiness.Status.PASS, Tx.s(R.string.ready_none_in_the_last_7), null));
         } catch (RuntimeException e) { /* not available on this phone: left out */ }
         if (GameActivity.testApp()) {   // the test app's switches (env.txt): a report says which were on
@@ -500,7 +501,7 @@ public final class ReadinessActivity extends Activity {
             case ApplicationExitInfo.REASON_PERMISSION_CHANGE: return Tx.s(R.string.ready_a_permission_change);
             case ApplicationExitInfo.REASON_DEPENDENCY_DIED: return Tx.s(R.string.ready_a_dependency_ended);
             case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return Tx.s(R.string.ready_start_failed);
-            default: return "reason " + reason;
+            default: return Tx.s(R.string.ready_exit_reason, reason);
         }
     }
 

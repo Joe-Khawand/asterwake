@@ -339,6 +339,26 @@
     <string name="game_full_vegetation">Full vegetation</string>
     <string name="game_game">Game</string>
     <string name="game_game_language">Game language</string>
+    <string name="game_lang_phone">Phone\'s language · %1$s</string>
+    <string name="game_lang_fallback">Phone\'s language · not a console language, so English (US)</string>
+    <string name="game_lang_en_us">English (US)</string>
+    <string name="game_lang_en_gb">English (UK)</string>
+    <string name="game_lang_ja">Japanese</string>
+    <string name="game_lang_fr">French</string>
+    <string name="game_lang_fr_ca">French (Canada)</string>
+    <string name="game_lang_de">German</string>
+    <string name="game_lang_it">Italian</string>
+    <string name="game_lang_es">Spanish (Spain)</string>
+    <string name="game_lang_es_419">Spanish (Latin America)</string>
+    <string name="game_lang_nl">Dutch</string>
+    <string name="game_lang_pt">Portuguese</string>
+    <string name="game_lang_pt_br">Portuguese (Brazil)</string>
+    <string name="game_lang_ru">Russian</string>
+    <string name="game_lang_ko">Korean</string>
+    <string name="game_lang_zh_hans">Chinese (Simplified)</string>
+    <string name="game_lang_zh_hant">Chinese (Traditional)</string>
+    <string name="game_lang_pl">Polish</string>
+    <string name="game_lang_th">Thai</string>
     <string name="game_cover_image">Cover picture</string>
     <string name="game_cover_own">Your picture</string>
     <string name="game_cover_default">The game\'s own</string>
@@ -1076,6 +1096,13 @@
     <string name="ready_guest_address_memory_is_available">Guest-address memory is available through a tested exported-memory alias (memory.fdAlias=1).</string>
     <string name="ready_placed_remap_test_failed">The driver reports placed memory maps, but its guest-buffer remap test failed: %1$s</string>
     <string name="ready_gpu_features">GPU features</string>
+    <string name="ready_probe_error">The graphics driver could not be used (%1$s). The game needs Vulkan 1.3.</string>
+    <string name="ready_unchecked">Couldn’t check the GPU (%1$s). We don’t know if it meets the game’s needs.</string>
+    <string name="ready_value_pass">Present (%1$s %2$s, needs %3$s).</string>
+    <string name="ready_value_fail">(%1$s reports %2$s, needs %3$s)</string>
+    <string name="ready_value_absent">(%1$s not reported, needs %2$s)</string>
+    <string name="ready_driver_info">%1$s, Vulkan %2$s; driver %3$s, driver ID %4$s, version %5$s, %6$s</string>
+    <string name="ready_custom">custom driver %1$s</string>
     <string name="ready_texture_tables_runtime_arrays_the">Texture tables (runtime arrays): the game\'s texture pools live in them</string>
     <string name="ready_texture_tables_partially_bound_the">Texture tables (partially bound): the game\'s texture pools live in them</string>
     <string name="ready_texture_tables_update_after_bind">Texture tables (update after bind): the game\'s texture pools live in them</string>
@@ -1097,10 +1124,17 @@
     <string name="ready_diagnostic_switches">Diagnostic switches</string>
     <string name="ready_none_in_the_last_7">None in the last 7 days.</string>
     <string name="ready_memory_kills">Memory kills</string>
+    <string name="ready_pick_driver">Pick a graphics driver</string>
+    <string name="ready_ram_now">Android reports %1$.1f GiB, less than the amount on the label. %2$.1f GiB is free now.</string>
+    <string name="ready_granted">Granted.</string>
+    <string name="ready_space_left">%1$.1f GB free.</string>
     <string name="ready_last_game_exit">Last game exit</string>
-    <string name="ready_ended_normally">ended normally</string>
-    <string name="ready_stopped_responding">stopped responding</string>
-    <string name="ready_stopped_by_android_for_memory">stopped by Android for memory</string>
+    <string name="ready_game_crashed">The game crashed</string>
+    <string name="ready_exit_other">The game stopped (%1$s)</string>
+    <string name="ready_exit_reason">reason %1$d</string>
+    <string name="ready_ended_normally">The game closed normally</string>
+    <string name="ready_stopped_responding">The game stopped responding</string>
+    <string name="ready_stopped_by_android_for_memory">Android stopped the game to free memory</string>
     <string name="ready_no_game_has_run_yet">No game has run yet.</string>
     <string name="ready_no_restriction">No restriction.</string>
     <string name="ready_battery">Battery</string>
@@ -1431,13 +1465,12 @@
     <string name="err_is_read_from_a_dump">" is read from a dump folder"</string>
     <string name="err_a_nup_holds_program_0">"a .nup holds program 0 only; this pack's "</string>
     <string name="ready_on_in_env_txt">"On in env.txt: "</string>
-    <string name="ready_stopped_for_memory_in_the">" stopped for memory in the last 7 days, the last "</string>
+    <string name="ready_stopped_for_memory_in_the">Times Android stopped a game to free memory in the last 7 days · %1$d. Most recently · %2$s. Close other apps before playing.</string>
     <string name="ready_settings_share_log_sends_its">. Settings › Share a log sends its log.</string>
-    <string name="ready_the_last_game">"The last game "</string>
-    <string name="ready_a_game_s_pack_takes">: a game\'s pack takes several GB.</string>
+    <string name="ready_a_game_s_pack_takes">A game’s pack takes several GB.</string>
     <string name="ready_on_the_phone">on the phone.</string>
     <string name="ready_not_granted_the_app_reads">"Not granted: the app reads .nup files picked with the file picker and dump folders copied into it, not a dump folder elsewhere "</string>
-    <string name="ready_which_android_counts_as_low">, which Android counts as low</string>
+    <string name="ready_which_android_counts_as_low">Android considers this low.</string>
     <string name="ready_not_a_64_bit_arm">: not a 64-bit ARM phone, which the app needs</string>
     <string name="ready_last_start_of">"-- last start of "</string>
     <string name="ready_settings_changed_from_the_defaults">-- Settings changed from the defaults</string>
@@ -1467,7 +1500,7 @@
     <string name="err_the_frontend_sent">"The frontend sent "</string>
     <string name="ready_gib_android_sdk">" GiB; Android SDK "</string>
     <string name="ready_gib_android_sdk_2">" GiB, Android SDK "</string>
-    <string name="ready_the_system_s_driver">, the system\'s driver</string>
+    <string name="ready_the_system_s_driver">the system\'s driver</string>
     <string name="ready_gpu_not_reported">GPU not reported</string>
     <string name="ready_docs_env_switches_tsv_lists">" (docs/env_switches.tsv lists the switches)"</string>
     <string name="ready_did_you_mean">"; did you mean "</string>
@@ -1536,9 +1569,6 @@
     <string name="prepare_the_pack_s_game_code_2">"The app was updated, so this game's code has to be made again.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">\n\nIt goes on from where it stopped.</string>
     <string name="prepare_translating_shaders_from_your_dump">Translating shaders from your dump (</string>
-    <string name="ready_whether_this_gpu_has_what">): whether this GPU has what the game needs is not known.</string>
-    <string name="ready_the_game_needs_vulkan_1">): the game needs Vulkan 1.3.</string>
-    <string name="ready_the_gpu_driver_could_not">The graphics driver could not be used (</string>
 
     <!-- text of the classes without Android (Words.s): Prepare progress, Readiness report, Recommend, Storage, notices -->
     <string name="prepare_translator_does_not_match_the">"translator does not match the lock file: "</string>

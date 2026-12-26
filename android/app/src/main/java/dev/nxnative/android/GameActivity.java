@@ -182,16 +182,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // the game stays paused
         controls.onEditStart = () -> { panel.close(); pausedView.setVisibility(View.GONE); };
         controls.onEditEnd = () -> { if (paused) pausedView.setVisibility(View.VISIBLE); };
-        // The panel's handle: an invisible strip along the right edge, from a sixth to a half of the way down (over the HUD rather than the controls), that opens the panel
+        // The panel's handle: an invisible strip along the end edge, from a sixth to a half of the way down (over the HUD rather than the controls), that opens the panel
         // on a swipe in from the edge (a tap goes nowhere: a stray touch near the edge does not open it). Under gesture navigation the system's own Back swipe from that
         // edge wins and opens the in-game menu instead (onBackPressed, SidePanel.openMenu), as Back does. The one-time hint (panelHint) says so; TalkBack reads it as a button
         float dp = getResources().getDisplayMetrics().density;
         handle = new View(this);
+        int inward = Ui.rtl(this) ? 1 : -1;
         float[] downX = {-1};
         handle.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) downX[0] = e.getRawX();
-            else if (a == MotionEvent.ACTION_MOVE && downX[0] >= 0 && downX[0] - e.getRawX() > 24 * dp) { downX[0] = -1; panel.open(); }
+            else if (a == MotionEvent.ACTION_MOVE && downX[0] >= 0 && inward * (e.getRawX() - downX[0]) > 24 * dp) { downX[0] = -1; panel.open(); }
             else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) downX[0] = -1;
             return true;
         });
@@ -802,7 +803,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (picSize < PictureFit.SIZE_MAX) env.add("DM_VK_PICTURE_SIZE=" + picSize);
         String vol = AppVolume.envLine(Prefs.volume(this, id));   // the app's volume (Settings, Game settings, the in-game panel); 100 (full) is not passed
         if (vol != null) env.add(vol);
-        String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
+        String lang = GameLanguage.env(Prefs.gameLang(this, id), Languages.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
         env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
         String images = UserImages.env(this);
@@ -1965,7 +1966,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     String titleId() { return String.valueOf(getIntent().getStringExtra("title_id")); }
 
     /**
-     * Once per install: how the in-game panel opens, now that it has no visible button (a pill at the right edge for 8 s, touches pass through it). Settings ›
+     * Once per install: how the in-game panel opens, now that it has no visible button (a pill beside the handle for 8 s, touches pass through it). Settings ›
      * Controller: in-game panel says the same
      */
     private void panelHint(FrameLayout root) {
@@ -1989,7 +1990,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (skin != null) skin.hint(h);
         h.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
-        lp.rightMargin = Math.round(28 * dp);
+        lp.setMarginEnd(Math.round(28 * dp));
         root.addView(h, root.indexOfChild(panel), lp);
         h.postDelayed(() -> h.animate().alpha(0).setDuration(600).withEndAction(() -> root.removeView(h)).start(), 8000);
     }
