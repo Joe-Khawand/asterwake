@@ -46,6 +46,7 @@ import java.util.Locale;
  */
 public final class MainActivity extends Activity {
     private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_BG = 7, PICK_SND = 8, PICK_NSP_KEYS = 109, PICK_NSP_BASE = 110, PICK_NX = 111;
+    private static final int RELINK_NUP = 112, RELINK_NUP_HERE = 113;
 
     private final List<Game> games = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
@@ -1352,7 +1353,7 @@ public final class MainActivity extends Activity {
         if (accessFor != null) {   // back from the access settings for a picked file of a dump folder: its folder is added if the access is now on
             Uri u = accessFor;
             accessFor = null;
-            if (Environment.isExternalStorageManager()) documentPicked(u);
+            if (Environment.isExternalStorageManager()) documentPicked(u, null);
         }
         // A game may have requested new shaders even when its tile was fully checked before Play.
         if (gameBox != null && (returningFromPlay || Game.load(this).size() != games.size() || NetIcons.due())) refresh();   // due: a missing picture is looked for again
@@ -2414,8 +2415,8 @@ public final class MainActivity extends Activity {
      * back with it on (dumpNeedsAccess)
      */
     void addGame() {
-        if (Environment.isExternalStorageManager()) pickNup();
-        else pickNupHere();
+        if (Environment.isExternalStorageManager()) pickNup(PICK_NUP);
+        else pickNupHere(PICK_NUP_HERE);
     }
 
     /** A file of a dump folder picked without All files access, while the user is in the access settings: its folder is added on return when the access is on */
@@ -2440,22 +2441,22 @@ public final class MainActivity extends Activity {
      * A picked document with All files access: a .nup or .nsp by its path, any other file as the dump folder it is in (PackFind.dumpOf). A document the picker names
      * by a MediaStore number (Downloads, Recent) gets its path from MediaStore; with none, it is used where it is (PickedNup)
      */
-    private void documentPicked(Uri u) {
+    private void documentPicked(Uri u, Game target) {
         String p = PathUtil.documentToPath(u);
         if (p == null) p = PathUtil.mediaPath(this, u);
-        if (p == null) { nupHere(u); return; }
+        if (p == null) { nupHere(u, target); return; }
         File f = new File(p);
         File game = Nup.extOf(f.getName().toLowerCase(Locale.ROOT)) != null || GameInput.imports(f) || GameInput.kind(f) != GameInput.Kind.OTHER ? f : PackFind.dumpOf(f);
-        gamePicked(game, f.getName());
+        gamePicked(game, f.getName(), target);
     }
 
     /** The file picker for a .nup used where it is (PickedNup) */
-    void pickNupHere() {
+    private void pickNupHere(int request) {
         Toast.makeText(this, Tx.s(R.string.home_pick_dump_archive), Toast.LENGTH_LONG).show();
-        startActivityForResult(PickedNup.pickIntent(), PICK_NUP_HERE);
+        startActivityForResult(PickedNup.pickIntent(), request);
     }
 
-    /** The card whose gone file is being picked again (relink): the next picked game goes to it */
+    /** Only the replacement picker owns this card. Take it on return, even on cancellation, before opening the document. */
     private Game relinkFor;
 
     /**
@@ -2466,10 +2467,10 @@ public final class MainActivity extends Activity {
         if (g.nxOnly(this)) { error(Tx.s(R.string.nx_only_unavailable)); return; }
         boolean nup = Nup.extOf(g.gameDir) != null;
         if (!nup && needAccess()) return;
-        relinkFor = g;
         if (!nup) pickFolder(PICK_GAME, Tx.s(R.string.home_pick_dump_folder_again, g.name));
-        else if (Environment.isExternalStorageManager()) pickNup();
-        else pickNupHere();
+        else if (Environment.isExternalStorageManager()) pickNup(RELINK_NUP);
+        else pickNupHere(RELINK_NUP_HERE);
+        relinkFor = g;
     }
 
     /** The picked file in the card's place (its pack, settings and saves stay: they belong to the card and its title ID), when it holds the same game */
@@ -2506,7 +2507,7 @@ public final class MainActivity extends Activity {
     }
 
     /** A .nup picked to use where it is: its permission kept and the file opened off the main thread, then added as any picked game */
-    private void nupHere(Uri u) {
+    private void nupHere(Uri u, Game target) {
         new Thread(() -> {
             File f = null;
             String err = null;
@@ -2522,15 +2523,13 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing()) return;
                 if (ff == null) {
-                    boolean relinking = relinkFor != null;
-                    relinkFor = null;
-                    if (fn != null && !relinking && !Environment.isExternalStorageManager()) { dumpNeedsAccess(u, fn); return; }
+                    if (fn != null && target == null && !Environment.isExternalStorageManager()) { dumpNeedsAccess(u, fn); return; }
                     AlertDialog.Builder b = Ui.explain(this, Tx.s(R.string.home_cannot_use_this_file), fe, u.toString()).setNegativeButton(android.R.string.ok, null);
                     if (fs) b.setPositiveButton(Tx.s(R.string.home_copy_into_the_app), (d, w) -> GameCopy.copyNup(this, u));
                     b.show();
                     return;
                 }
-                if (relinkFor != null) { Game g = relinkFor; relinkFor = null; relinkTo(g, ff); return; }
+                if (target != null) { relinkTo(target, ff); return; }
                 if (GameInput.imports(ff)) gamePicked(ff);
                 else addAll(List.of(ff), true);
             });
@@ -2541,12 +2540,12 @@ public final class MainActivity extends Activity {
      * The system file picker for a .nup; its document is turned into its /storage path (PathUtil.documentToPath), as a picked folder is. A document without such a path
      * (Recent, Downloads) is used where it is (PickedNup), so the picker asks for a lasting read permission too
      */
-    private void pickNup() {
+    private void pickNup(int request) {
         Toast.makeText(this, Tx.s(R.string.home_pick_dump_archive), Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
-        startActivityForResult(i, PICK_NUP);
+        startActivityForResult(i, request);
     }
 
     void askImportFile(File input, String why, boolean base) {
@@ -2842,6 +2841,13 @@ public final class MainActivity extends Activity {
         if (Ondevice.activityResult(this, request, result, data)) return;
         if (Covers.activityResult(this, request, result, data)) return;
         if (request == ReadinessActivity.REQUEST) { if (result == ReadinessActivity.FIX_DRIVER) GpuDriver.dialog(this, PICK_DRIVER); return; }   // its "Pick a GPU driver"
+        Game target = null;
+        if (request == PICK_GAME || request == RELINK_NUP || request == RELINK_NUP_HERE) {
+            target = relinkFor;
+            relinkFor = null;
+            if (target == null) return;
+            if (request != PICK_GAME) request = request == RELINK_NUP ? PICK_NUP : PICK_NUP_HERE;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         if (request == PICK_BG) {
             if (UiLook.pickBackground(this, data.getData())) { Prefs.background(this, 2); bananas.setLook(2); }
@@ -2866,9 +2872,9 @@ public final class MainActivity extends Activity {
         if (PackUi.documentResult(this, request, data.getData())) return;
         if (CheatsUi.documentResult(this, request, data.getData())) return;
         if (ModsUi.documentResult(this, request, data.getData())) return;
-        if (request == PICK_NUP_HERE) { nupHere(data.getData()); return; }
+        if (request == PICK_NUP_HERE) { nupHere(data.getData(), target); return; }
         if (request == PICK_NUP) {
-            documentPicked(data.getData());
+            documentPicked(data.getData(), target);
             return;
         }
         if (request == PICK_DLL) {
@@ -2881,7 +2887,7 @@ public final class MainActivity extends Activity {
         File dir = new File(path);
         if (Folders.activityResult(this, request, dir)) return;
         if (PackUi.activityResult(this, request, dir)) return;
-        if (request == PICK_GAME) gamePicked(dir);
+        if (request == PICK_GAME) gamePicked(dir, dir.getName(), target);
         else if (request == PICK_PACK && pendingGame != null) { pendingPackPick = dir; addWithPack(pendingGame, pendingId, dir); }
     }
 
@@ -2889,12 +2895,12 @@ public final class MainActivity extends Activity {
      * A picked game: one .nup, one dump folder (base/exefs/main.npdm or exefs/main.npdm), or a folder that holds games (PackFind.gamesIn: its .nup files and
      * dump subfolders), all of which are added (addAll); a folder with one game is that game
      */
-    private void gamePicked(File picked) { gamePicked(picked, picked.getName()); }
+    private void gamePicked(File picked) { gamePicked(picked, picked.getName(), null); }
 
-    private void gamePicked(File picked, String pickedName) {
+    private void gamePicked(File picked, String pickedName, Game target) {
         File game;
         try { game = PickedNup.fit(this, picked); } catch (IOException e) { error(e.getMessage()); return; }
-        if (relinkFor != null) { Game g = relinkFor; relinkFor = null; relinkTo(g, game); return; }
+        if (target != null) { relinkTo(target, game); return; }
         if (GameInput.imports(game)) { nspImport = NspImport.start(this, game); return; }
         if (Nup.isNup(game) || Nup.wrongCase(game)) { nupPicked(game); return; }
         if ((Pack.npdmOf(game) != null || DumpLayout.Split.from(game) != null)) { addAll(List.of(game), true); return; }

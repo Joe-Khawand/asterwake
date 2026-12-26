@@ -26,6 +26,141 @@ public final class BuildConfig {
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class SaveZipJvm(unittest.TestCase):
+    def test_cancel_relink(self):
+        """Use the real picker dispatch, including a delayed document read and the last-owner permission check."""
+        m = (SRC / 'MainActivity.java').read_text()
+        p = (SRC / 'PickedNup.java').read_text()
+        nx = (SRC / 'NxPlayback.java').read_text()
+
+        def part(a, b):
+            start = m.index(a)
+            return m[start:m.index(b, start)]
+
+        src = '''
+import java.io.*;
+import java.util.*;
+class Picker {
+    static final int RESULT_OK = 1;
+    ''' + part('private static final int PICK_GAME', 'private final List<Game> games') + '''
+    int request, adds, links;
+    Game target;
+    Runnable done;
+    static class Game {
+        String titleId = "id", name = "", gameDir;
+        Game(String path) { gameDir = path; }
+        boolean nxOnly(Picker a) { return false; }
+        static List<Game> list = new ArrayList<>();
+        static List<Game> load(Picker a) { return list; }
+    }
+    static class R { static class string { static int nx_only_unavailable, home_pick_dump_folder_again, home_pick_dump_archive, err_folder_not_on_storage; } }
+    static class Tx { static String s(Object... x) { return ""; } }
+    static class Toast { static int LENGTH_LONG; static Toast makeText(Object... x) { return new Toast(); } void show() {} }
+    static class Environment { static boolean all; static boolean isExternalStorageManager() { return all; } }
+    static class Uri { static Uri parse(String s) { return new Uri(); } }
+    static class Intent {
+        static int ACTION_OPEN_DOCUMENT, CATEGORY_OPENABLE, FLAG_GRANT_READ_URI_PERMISSION = 1, FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+        Intent(int n) {} Intent addCategory(int n) { return this; } Intent setType(String s) { return this; }
+        Intent addFlags(int n) { return this; } void putExtra(int i, Uri u) {} Uri getData() { return new Uri(); }
+    }
+    static class DocumentsContract { static int EXTRA_INITIAL_URI; }
+    static class PathUtil {
+        static String treeToPath(Uri u) { return null; }
+        static String documentToPath(Uri u) { return "b.nup"; }
+        static String mediaPath(Picker a, Uri u) { return null; }
+    }
+    static class Nup { static String extOf(String s) { return s.endsWith(".nup") ? "nup" : null; } }
+    static class PackFind { static File dumpOf(File f) { return f; } }
+    static class GameInput {
+        enum Kind { OTHER }
+        static Kind kind(File f) { return Kind.OTHER; }
+        static boolean imports(File f) { return false; }
+    }
+    static class AppStorage { static File root(Picker a) { return null; } }
+    static class PickedPath { static String keyOf(File root, File f) { return "key"; } }
+    static class PickedNup {
+        static Intent pickIntent() { return new Intent(0); }
+        static File fit(Picker a, File f) throws IOException { if (broken) throw new IOException(); return f; }
+        static boolean broken;
+        static String uriOf(Picker a, File f) { return f.getName().startsWith("b") ? a.mapping : null; }
+        static Picker prefs(Picker a) { return a; }
+        ''' + p[p.index('static void forget('):p.index('/** Whether the app still holds')].replace('Context c', 'Picker c') + '''
+    }
+    static class NxPlayback {
+        static class JSONObject { String optString(String key) { return "content://b"; } }
+        static JSONObject read(Picker a, String id, File f) throws IOException { return f.getName().equals("archive") ? new JSONObject() : null; }
+        static void log(Object... args) {}
+        ''' + nx[nx.index('static void release('):nx.index('// A different file appearing')].replace('Context c', 'Picker c').replace('android.util.Log.w', 'log') + '''
+    }
+    String mapping = "content://b";
+    int releases;
+    Picker edit() { return this; } Picker remove(String key) { mapping = null; return this; } void commit() {}
+    Picker getContentResolver() { return this; } void releasePersistableUriPermission(Uri u, int f) { releases++; }
+    void error(String s) {} boolean needAccess() { return false; }
+    void startActivityForResult(Intent i, int n) { request = n; } void pickFolder(int n, String title) { request = n; }
+    void relinkTo(Game g, File f) { links++; target = g; PickedNup.forget(this, f); }
+    ''' + part('void addGame() {', '/** A file of a dump') + part('private void documentPicked(', '/** The picked file in the card') + '''
+    ''' + part('private void nupHere(', 'new Thread(') + '''
+        File ff = new File("b.nup");
+        done = () -> {
+            ''' + part('if (ff == null) {', 'if (GameInput.imports(ff))').rsplit('                }', 1)[1] + '''
+            adds++;
+        };
+    }
+    ''' + part('private void pickNup(', 'void askImportFile(') + '''
+    void result(int result, Intent data) {
+        int request = this.request;
+        ''' + part('if (request == ReadinessActivity.REQUEST)', 'if (request == PICK_BG)').split('\n', 1)[1] + '''
+        ''' + part('if (request == PICK_NUP_HERE)', 'if (request == PICK_DLL)') + '''
+        ''' + part('String path = PathUtil.treeToPath(data.getData());', 'if (Folders.activityResult') + '''
+        ''' + part('if (request == PICK_GAME) gamePicked(', 'else if (request == PICK_PACK') + '''
+    }
+    ''' + part('private void gamePicked(File picked)', 'if (GameInput.imports(game))') + '''
+        adds++;
+    }
+    void choose() { result(RESULT_OK, new Intent(0)); if (done != null) { done.run(); done = null; } }
+    public static void main(String[] args) {
+        Game a = new Game("a.nup"), b = new Game("b.nup");
+        Game.list.add(b);
+        List<String> bad = new ArrayList<>();
+        for (boolean all : new boolean[]{false, true}) {
+            Environment.all = all;
+            for (int mode = 0; mode < (all ? 4 : 3); mode++) {
+                Picker p = new Picker();
+                p.relink(mode == 2 ? new Game("folder") : a);
+                if (mode < 2) p.result(mode, null);
+                else { PickedNup.broken = true; p.choose(); PickedNup.broken = false; }
+                p.addGame(); p.choose();
+                if (p.links != 0 || p.adds != 1) bad.add("add after " + mode + ", all=" + all);
+            }
+            Picker p = new Picker();
+            p.relink(a); p.choose();
+            if (p.target != a || p.links != 1 || p.adds != 0) bad.add("lost replacement");
+            if (p.mapping == null || p.releases != 0) bad.add("released B");
+        }
+        Environment.all = false;
+        Picker p = new Picker();
+        p.relink(a); p.result(RESULT_OK, new Intent(0)); p.relink(b); p.done.run();
+        if (p.target != a) bad.add("changed while opening");
+        p = new Picker();
+        PickedNup.forget(p, new File("b-renamed.nup"));
+        assert p.mapping != null && p.releases == 0;
+        Game.list.clear();
+        PickedNup.forget(p, new File("b.nup"));
+        assert p.mapping == null && p.releases == 1;
+        Game.list.add(new Game("archive"));
+        p = new Picker();
+        PickedNup.forget(p, new File("b.nup"));
+        if (p.releases != 0) bad.add("released a selected archive");
+        assert bad.isEmpty() : bad;
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            test = Path(d) / 'Picker.java'
+            test.write_text(src)
+            r = subprocess.run(['java', '-ea', str(test)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
             t = Path(d)

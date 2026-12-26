@@ -200,16 +200,14 @@ final class PickedNup implements Nup.Opener {
         return u != null && u.startsWith("file:") ? new File(Uri.parse(u).getPath()) : f;
     }
 
-    /** Remove from list: the permission goes back unless another entry uses the same document (the stand-in folder, with Prepare's work files, stays) */
+    /** Remove from list: the permission goes back unless a listed entry still uses the document, even at this very path (the stand-in folder, with Prepare's work files, stays) */
     static void forget(Context c, File f) {
         String u = uriOf(c, f), k = PickedPath.keyOf(AppStorage.root(c), f);
         if (u == null) return;
-        for (Game g : Game.load(c)) if (!g.gameDir.equals(f.getPath()) && u.equals(uriOf(c, new File(g.gameDir)))) return;
+        for (Game g : Game.load(c)) if (u.equals(uriOf(c, new File(g.gameDir)))) return;
         prefs(c).edit().remove(k).commit();
         if (u.startsWith("file:")) return;   // a path (fit): no permission of the picker's
-        try {
-            c.getContentResolver().releasePersistableUriPermission(Uri.parse(u), Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (SecurityException e) { /* not held any more */ }
+        NxPlayback.release(c, u);   // a selected archive can also own the grant
     }
 
     /** Whether the app still holds the read permission of a picked .nup (the readiness check says which part is missing) */

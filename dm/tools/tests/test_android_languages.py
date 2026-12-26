@@ -101,8 +101,8 @@ class Versions(unittest.TestCase):
 class Picker(unittest.TestCase):
     def test_no_game_names_only_the_pick(self):
         main = (APP / 'main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
-        self.assertIn('gamePicked(picked, picked.getName())', main)
-        self.assertIn('gamePicked(game, f.getName())', main)   # a document can stand for its whole folder
+        self.assertIn('gamePicked(picked, picked.getName(), null)', main)
+        self.assertIn('gamePicked(game, f.getName(), target)', main)   # a document can stand for its whole folder
         self.assertIn('Tx.s(R.string.err_no_game_in_folder, pickedName)', main)
 
     def test_add_game_errors(self):
