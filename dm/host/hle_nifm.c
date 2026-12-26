@@ -11,6 +11,7 @@
 // queries, 2,000 IPCs on the Switch but 0.1 ms here, so it cancelled and submitted again forever (1.17 billion queries a minute, a host core). Its stamp, now_ns() | 1, also read
 // as settled at once whenever the next query came within the same 42 ns clock tick (30% of Hades' submissions)
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <pthread.h>
 
 enum { REQ_FREE = 1, REQ_ON_HOLD = 2, REQ_ACCEPTED = 3 };   // nn::nifm::RequestState
@@ -28,7 +29,7 @@ static void nifm_new(void *self, int autoclear) {
 }
 static void nifm_delete(void *self) {
     nifm_request *r = objmap_del(self); if (!r) return;
-    void (*destroy)(void *) = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"); if (destroy) destroy(r->event);
+    void *destroy = guest_sym("_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"); if (destroy) guest_call(destroy, GUEST_P(r->event), 0, 0, 0);
     free(r);
 }
 // A change of state signals the event. A request nobody knows (made before the host took over) reads as settled offline

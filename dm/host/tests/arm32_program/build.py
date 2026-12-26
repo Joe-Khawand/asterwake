@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 32-bit test program as two NSO files: build.py <ld.lld> <clang> <output folder>."""
+"""Build the 32-bit test program as two NSO files (kinds.c is made by kinds.py first): build.py <ld.lld> <clang> <output folder>."""
 import pathlib, struct, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -26,9 +26,9 @@ def main():
     lld, clang, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run([clang, '-target', 'armv8-none-eabihf', '-c', '-o', out / 'start.o', HERE / 'start.S'], check=True)
-    for name, parts in {'main': ('main', 'threads'), 'sdk': ('sdk',)}.items():
+    for name, parts in {'main': ('main', 'threads', 'kinds'), 'sdk': ('sdk',)}.items():
         objects = [out / 'start.o', *(out / f'{p}.o' for p in parts)]
-        for p in parts: subprocess.run([clang, *CFLAGS, '-c', '-o', out / f'{p}.o', HERE / f'{p}.c'], check=True)
+        for p in parts: subprocess.run([clang, *CFLAGS, '-c', '-o', out / f'{p}.o', out / 'kinds.c' if p == 'kinds' else HERE / f'{p}.c'], check=True)
         subprocess.run([lld, '-shared', '--hash-style=sysv', '-init', '_init', '-z', 'notext', '-T', HERE / 'link.ld', '-o', out / f'{name}.elf', *objects], check=True)
         (out / f'{name}.nso').write_bytes(nso((out / f'{name}.elf').read_bytes()))
 

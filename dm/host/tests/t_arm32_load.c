@@ -10,6 +10,7 @@ static const void *no_table(const char *sect, unsigned long *size) { (void)sect;
 #include "../hle.c"
 #include "../loader.c"
 #undef plat_table
+#include "kinds_host.h"   // made by arm32_program/kinds.py
 
 // The real kernel calls and threads (hle_svc.c, hle_thread.c, thread.c, entry.S); these are what those ask of the rest of the host
 struct dm_flags g_flag;
@@ -44,6 +45,31 @@ static int signal_of(const char *function) {   // how a call that must not come 
     return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
 }
 
+static void tokens(void) {   // what the game holds for host pointers and 64-bit handles
+    static char block[8]; uint64_t handle = 0x1234567800000001ull;
+    uint32_t a = arm32_out((uint64_t)(uintptr_t)block), b = arm32_out(handle);
+    assert(a != b && a == arm32_out((uint64_t)(uintptr_t)block) && arm32_in(a) == block && arm32_handle(b) == handle);
+    assert(arm32_out((uint64_t)(uintptr_t)arm32_ptr(ARM32_STACK_START)) == ARM32_STACK_START && !arm32_out(0) && !arm32_handle(0) && !arm32_in(0));
+    arm32_handle_free(b); assert(arm32_out(handle + 1) == b && arm32_handle(b) == handle + 1);   // the slot is used again
+    for (uint64_t i = 1; i < 200000; i++) { uint32_t t = arm32_out(handle + i); assert(arm32_handle(t) == handle + i); arm32_handle_free(t); }   // opened and closed for hours
+    assert(arm32_in(a) == block);
+    uint32_t f = address("both"); void *cb = arm32_callback(f); assert(cb == arm32_callback(f) && arm32_out((uint64_t)(uintptr_t)cb) == f && !arm32_callback(0));
+    uint32_t text = arm32_dup_str("some text"); char same[] = "some text"; assert(text == arm32_dup_str(same) && !strcmp(arm32_ptr(text), same));
+}
+
+// The host's own thread in the game, and its own event for the game
+void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack_size); void dm_guest_thread_join(void *tt); uint32_t thr_cur_handle(void);
+static uint32_t g_answer, g_handle;
+static void host_body(void *arg) { g_handle = thr_cur_handle(); g_answer = arm32_call(address("sdk_calls_both"), 0, 0, 0, 0) + *(uint32_t *)arg; }
+static void host_side(void) {
+    static uint32_t given = 41; static uint8_t event[0x80];
+    for (int i = 0; i < 20; i++) { g_answer = 0; dm_guest_thread_join(dm_guest_thread_spawn(host_body, &given, 16, 0x4000)); assert(g_answer == 42 && g_handle && g_handle != thr_cur_handle()); }
+    hle_bind_system_event(event, 1);
+    uint32_t at = arm32_out((uint64_t)(uintptr_t)event); assert(at >= ARM32_AUX_START && at < ARM32_AUX_START + ARM32_AUX_SIZE);
+    assert(!arm32_call(address("event_is_set"), at, 0, 0, 0));
+    hle_signal_system_event(event); assert(arm32_call(address("event_is_set"), at, 0, 0, 0));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *names[] = {"main", "sdk"};
@@ -59,7 +85,10 @@ int main(int argc, char **argv) {
     bad = arm32_call(address("threads"), 0, 0, 0, 0);
     if (bad) { fprintf(stderr, "t_arm32_load: failed kernel checks, one bit each (threads.c): %#x\n", bad); return 1; }
     assert(arm32_thread_ctx()->r[13] == ARM32_STACK_START + 0x100000);
-    assert(signal_of("call_missing") == SIGABRT);      // names the function and stops
+    int kind = (int)arm32_call(address("kinds"), 0, 0, 0, 0);
+    if (kind || g_kind_wrong || g_kind_calls != KINDS) { fprintf(stderr, "t_arm32_load: calls into the host: %d of %d made, %d wrong arguments, wrong result of %s\n", g_kind_calls, KINDS, g_kind_wrong, kind ? g_kind_name[kind - 1] : "none"); return 1; }
+    tokens(); host_side();
+    assert(!signal_of("call_missing"));      // a function nobody has: said in the log, answers 0
     int s = signal_of("write_code"); assert(s == SIGSEGV || s == SIGBUS);
     puts("32-bit program: two modules loaded, bound to each other, initialized and run, with kernel calls and threads: OK");
     return 0;

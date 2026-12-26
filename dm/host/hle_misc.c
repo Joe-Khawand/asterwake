@@ -1,6 +1,7 @@
 // Miscellaneous service layer: add-on content / shop / error applet / profanity filter / server name resolution / parental controls / software keyboard.
 // On the real device each goes through IPC or a system applet; the host gives results as single-player offline. Pure-computation SDK parts (hash, util, software Opus) are not taken over, the original implementation is used directly.
 #include "hle.h"
+#include "arm32_hooks.h"
 #include "hle_coop.h"
 #include <dirent.h>
 #include <pthread.h>
@@ -170,6 +171,11 @@ static void *ngc_vtable(void) {
     return &vt[2];
 }
 HLE_FORCE("_ZN2nn3ngc15ProfanityFilterC1Ev", "profanity filter, the word list is in a system save; the host builds none and gives the object a host vtable", void, h_ngc_Ctor, void *self) {
+    if (g_is_arm32) {   // the SDK's own table: the loader has bound its slots to the host's versions by name, and the destructors that are left only free
+        uint8_t *t = guest_sym("_ZTVN2nn3ngc15ProfanityFilterE");
+        if (t && self) *(uint32_t *)self = arm32_addr(t) + 8;
+        return;
+    }
     void *vt = ngc_vtable(); if (vt && self) memcpy(self, &vt, sizeof vt);
 }
 HLE_FORCE("_ZN2nn3ngc15ProfanityFilterD1Ev", "profanity filter", void, h_ngc_Dtor, void *self) { (void)self; }

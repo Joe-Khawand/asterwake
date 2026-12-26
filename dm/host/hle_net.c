@@ -1,6 +1,7 @@
 // Networking (out of scope: online play/friends/store/cloud saves): all hooked up as "network unavailable", the game takes the offline branch.
 // Cuts: nifm reports no network; socket only hooks up Initialize (returns success, creates no session), the rest of socket/ssl/friends are hooked up as failures when they come into use.
 #include "hle.h"
+#include "arm32_hooks.h"
 #include "hle_coop.h"
 #include <stdatomic.h>
 #include <errno.h>
@@ -90,9 +91,9 @@ static pthread_mutex_t g_efd_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_efd_cv = PTHREAD_COND_INITIALIZER;   // broadcast on every change of a counter
 static int efd_slot(int fd) { int i = fd - EFD_BASE; return i >= 0 && i < EFD_MAX && g_efd[i].used ? i : -1; }   // caller holds g_efd_mu
 static int efd_err(int sk, int libc) {   // -1 with the socket error code and the guest's errno
-    static int *(*loc)(void); t_skerr = sk;
+    static void *loc; t_skerr = sk;
     if (!loc) loc = guest_sym("__errno_location");
-    if (loc) *loc() = libc;
+    if (loc) *(int *)(g_is_arm32 ? arm32_ptr((uint32_t)guest_call(loc, 0, 0, 0, 0)) : (void *)(uintptr_t)guest_call(loc, 0, 0, 0, 0)) = libc;
     return -1;
 }
 static int efd_wait(int64_t ms) {   // waits for a change of any counter, at most ms (< 0: 100 ms, as an endless wait, sk_idle); 0 when the time is up. Caller holds g_efd_mu

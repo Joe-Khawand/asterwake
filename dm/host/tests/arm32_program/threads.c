@@ -112,3 +112,19 @@ u32 threads(void) {
     CHECK(14, ok && g_ran == 5000);
     return bad;
 }
+
+// As much of an SDK as the host asks for when it makes a thread or an event itself (hle_guestthread.c, hle_thread.c), with the names a 32-bit SDK gives these
+static u32 g_used;
+void *malloc(u32 n) { u32 at = heap + 0x1000000 + g_used; g_used += (n + 15) & ~15u; return (void *)at; }
+void free(void *p) { (void)p; }
+typedef struct { void (*f)(void *); void *arg; u32 handle; } thread_type;
+static void run_thread(u32 at) { thread_type *t = (thread_type *)at; t->f(t->arg); leave(); }
+u32 _ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_ji(thread_type *t, void (*f)(void *), void *arg, char *stack, u32 size, int prio) {
+    t->f = f; t->arg = arg; regs r = SVC(0x08, 28 + prio, run_thread, t, stack + size, 0); t->handle = r.r1; return r.r0;
+}
+void _ZN2nn2os11StartThreadEPNS0_10ThreadTypeE(thread_type *t) { SVC(0x09, t->handle, 0, 0, 0, 0); }
+void _ZN2nn2os10WaitThreadEPNS0_10ThreadTypeE(thread_type *t) { wait_one(t->handle, FOREVER); }
+void _ZN2nn2os13DestroyThreadEPNS0_10ThreadTypeE(thread_type *t) { SVC(0x16, t->handle, 0, 0, 0, 0); t->handle = 0; }
+u32 _ZN2nn2os17CreateSystemEventEPNS0_15SystemEventTypeENS0_14EventClearModeEb(u32 *ev, int clear, int between) { (void)clear; (void)between; regs r = SVC(0x45, 0, 0, 0, 0, 0); ev[0] = r.r1; ev[1] = r.r2; return r.r0; }
+u32 _ZN2nn2os30GetWritableHandleOfSystemEventEPKNS0_15SystemEventTypeE(const u32 *ev) { return ev[0]; }
+u32 event_is_set(const u32 *ev) { return !wait_one(ev[1], 0, 0); }

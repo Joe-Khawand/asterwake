@@ -132,9 +132,15 @@ uint32_t arm32_dup_str(const char *s);
 uint32_t arm32_call(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3);
 uint32_t arm32_call6(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3, uint32_t s0, uint32_t s1);
 uint32_t arm32_call_ctx(arm32_ctx_t *ctx, uint32_t fn_addr32);
+uint32_t arm32_out(uint64_t v); // a host pointer or 64-bit handle for the game: its address in the window, else a token (the same one for the same value)
+uint64_t arm32_from_host(void *fn, uint64_t a, uint64_t b, uint64_t c, uint64_t d);   // the game's function at this host address; a pointer outside the window arrives as arm32_out() gives it
+const char *arm32_text(const char *s);      // text the game's code can read
+uint32_t arm32_mirror(const void *host, size_t size);
+uint32_t arm32_host_entry(const char *name, void (*fn)(void *));
 uint32_t arm32_hle_register(const char *name);
 int arm32_hle_is_forced(const char *name);
 int arm32_hle_implements(const char *name);
+const char *arm32_hle_alias(const char *name);   // the SDK's own function that stands in for this one, else NULL
 const char *arm32_pc_desc(uint32_t pc, uint32_t *out_off);   // module name and offset of a guest address
 
 static inline void *arm32_ptr(uint32_t addr32) {

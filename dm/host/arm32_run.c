@@ -52,20 +52,25 @@ uint32_t arm32_alloc_aux(size_t size, size_t align) {
     return next - (uint32_t)size;
 }
 
+// Text the host returns (host constants, settings, names): one copy for each different text, for good
+// ponytail: a list to search; a hash table if a game ever holds hundreds
 uint32_t arm32_dup_str(const char *s) {
     if (!s) return 0;
-    // Cache small static strings (glGetString etc.) so repeated calls don't grow aux pool
-    static struct { const char *host; uint32_t g32; } cache[128];
+    if ((uint64_t)((const uint8_t *)s - g_guest32_base) < 0x100000000ull) return arm32_addr(s);
+    static struct text { struct text *next; uint32_t at; } *first;
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-    static int nc;
     pthread_mutex_lock(&mu);
-    for (int i = 0; i < nc; i++) if (cache[i].host == s || !strcmp(cache[i].host, s)) { uint32_t r = cache[i].g32; pthread_mutex_unlock(&mu); return r; }
-    size_t n = strlen(s) + 1;
-    uint32_t g32 = arm32_alloc_aux(n, 4);
-    memcpy(arm32_ptr(g32), s, n);
-    if (nc < 128) { cache[nc].host = strdup(s); cache[nc].g32 = g32; nc++; }
+    struct text *t = first;
+    while (t && strcmp(arm32_ptr(t->at), s)) t = t->next;
+    if (!t) {
+        size_t n = strlen(s) + 1;
+        if (!(t = malloc(sizeof *t))) die("arm32: text");
+        t->at = arm32_alloc_aux(n, 4); memcpy(arm32_ptr(t->at), s, n);
+        t->next = first; first = t;
+    }
+    uint32_t at = t->at;
     pthread_mutex_unlock(&mu);
-    return g32;
+    return at;
 }
 
 arm32_ctx_t *arm32_thread_ctx(void) { return &g_arm32_ctx; }
@@ -196,34 +201,4 @@ uint32_t arm32_fallback_insn(uint32_t pc, uint32_t raw_word, arm32_ctx_t *ctx) {
     die("[RED] arm32: unimplemented ARM32 instruction %#010x at %s+%#x (pc=%#x lr=%s+%#x r0=%#x r1=%#x)",
         raw_word, m, off, pc, lm, lroff, ctx->r[0], ctx->r[1]);
     return 0;
-}
-
-
-// ---- Host functions the game imports ----
-// Each imported name gets an address of its own in [ARM32_HLE_BASE, ARM32_HLE_END); a jump there ends in arm32_hle_dispatch().
-// ponytail: names only, every call stops with the name; the argument bridges are step 4 of the plan
-static const char *g_hle_name[ARM32_HLE_MAX_SLOTS];
-static uint32_t g_hle_index[ARM32_HLE_MAX_SLOTS * 2];   // open addressing over the names, slot + 1
-static uint32_t g_nhle32;
-static pthread_mutex_t g_hle32_mu = PTHREAD_MUTEX_INITIALIZER;
-
-int arm32_hle_is_forced(const char *name) { (void)name; return 0; }
-int arm32_hle_implements(const char *name) { (void)name; return 0; }
-uint32_t arm32_hle_register(const char *name) {
-    uint32_t h = 2166136261u; for (const char *c = name; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
-    pthread_mutex_lock(&g_hle32_mu);
-    uint32_t i = h % (ARM32_HLE_MAX_SLOTS * 2);
-    while (g_hle_index[i] && strcmp(g_hle_name[g_hle_index[i] - 1], name)) i = (i + 1) % (ARM32_HLE_MAX_SLOTS * 2);
-    if (!g_hle_index[i]) {
-        if (g_nhle32 == ARM32_HLE_MAX_SLOTS) die("arm32: more than %u imported functions", ARM32_HLE_MAX_SLOTS);
-        g_hle_name[g_nhle32] = strdup(name);
-        g_hle_index[i] = ++g_nhle32;
-    }
-    uint32_t slot = g_hle_index[i] - 1;
-    pthread_mutex_unlock(&g_hle32_mu);
-    return ARM32_HLE_BASE + slot * 4;
-}
-void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *ctx) {
-    uint32_t off; const char *m = arm32_pc_desc(ctx->r[14], &off);
-    die("arm32: %s is not bridged yet (called from %s+%#x)", slot < g_nhle32 ? g_hle_name[slot] : "?", m, off);
 }

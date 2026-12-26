@@ -1802,12 +1802,13 @@ void hle_bind_system_event(void *ev, int autoclear) {      // Must be called on 
     pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
     if (wh) return;
     if (!pthread_getspecific(g_keythr)) die("hle_bind_system_event must be called on a guest thread");
-    static uint32_t (*create)(void *, int, int); static uint32_t (*getw)(const void *);
+    static void *create, *getw;
+    if (g_is_arm32) arm32_mirror(ev, 0x40);   // an event in the host's memory: the game gets one of its own in its place
     if (!create) { create = guest_sym("_ZN2nn2os17CreateSystemEventEPNS0_15SystemEventTypeENS0_14EventClearModeEb");
                    getw = guest_sym("_ZN2nn2os30GetWritableHandleOfSystemEventEPKNS0_15SystemEventTypeE"); }
-    uint32_t r = create(ev, autoclear, 1);
+    uint32_t r = (uint32_t)guest_call(create, GUEST_P(ev), autoclear, 1, 0);
     if (r) die("CreateSystemEvent failed %#x", r);
-    wh = getw(ev);
+    wh = (uint32_t)guest_call(getw, GUEST_P(ev), 0, 0, 0);
     pthread_mutex_lock(&g_se_lock);
     if (g_nse >= (int)(sizeof g_se / sizeof g_se[0])) die("SystemEvent binding table full");
     g_se[g_nse].ev = ev; g_se[g_nse].wh = wh; g_se[g_nse++].id = g_next_se_id++;

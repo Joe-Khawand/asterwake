@@ -2,6 +2,7 @@
 // Layout follows the public Horizon ABI: PosixTime = int64 seconds; CalendarTime = {s16 year, s8 month/day/hour/minute/second};
 // CalendarAdditionalInfo = {u32 day of week, u32 day of year, char time zone name[8], u32 DST, s32 UTC offset in seconds}.
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <fcntl.h>
 #include <stdatomic.h>
 #include <sys/file.h>
@@ -407,10 +408,11 @@ HLE_FORCE("_ZN2nn4time48CalculateStandardUserSystemClockDifferenceByUserERKNS0_1
 HLE_FORCE("_ZN2nn4time39ClaimPeriodicBenefitWithUserSystemClockEPNS0_27PeriodicBenefitClaimContextERKNS0_13ClockSnapshotERKNS_8TimeSpanES8_PKNS0_25CheckCalendarTimeCallbackE",
           "periodic benefit claim (time service session check); the SDK's detail implementation compares the snapshots", uint64_t, h_time_ClaimBenefit,
           void *ctx, const uint8_t *snap, const int64_t *max_penalty, const int64_t *acceptable, const void *callback) {
-    static uint64_t (*impl)(void *, const uint8_t *, const int64_t *, const int64_t *, const void *);
+    typedef uint64_t (*claim_fn)(void *, const uint8_t *, const int64_t *, const int64_t *, const void *); static claim_fn impl;
     if (!impl && !(impl = guest_sym("_ZN2nn4time6detail39ClaimPeriodicBenefitWithUserSystemClockEPNS0_27PeriodicBenefitClaimContextERKNS0_13ClockSnapshotERKNS_8TimeSpanES9_PKNS0_25CheckCalendarTimeCallbackE")))
         die("time: the sdk has ClaimPeriodicBenefitWithUserSystemClock but not its detail:: implementation");
-    uint64_t r = impl(ctx, snap, max_penalty, acceptable, callback);
+    uint64_t r = !g_is_arm32 ? impl(ctx, snap, max_penalty, acceptable, callback)
+        : arm32_call6(arm32_addr((void *)impl), arm32_out(GUEST_P(ctx)), arm32_out(GUEST_P(snap)), arm32_out(GUEST_P(max_penalty)), arm32_out(GUEST_P(acceptable)), arm32_out(GUEST_P(callback)), 0);
     LOGQ(hle, "time: periodic benefit claim → %u", (unsigned)r);
     return r;
 }

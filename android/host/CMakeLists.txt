@@ -55,6 +55,12 @@ endforeach()
 
 # The host: every C file of dm/host but the Apple-only ones (the same wildcard as the Makefile, so a new hle_*.c needs no change here)
 file(GLOB HOST_C CONFIGURE_DEPENDS ${HOST}/*.c)
+# The calls from a 32-bit game's code into the host, one thunk for each kind
+file(GLOB_RECURSE ARM32_IN CONFIGURE_DEPENDS ${HOST}/*.c ${GFX}/*.c)
+add_custom_command(OUTPUT ${GEN}/arm32/arm32_thunks.h
+  COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/tools/arm32_thunks.py ${GEN}/arm32/arm32_thunks.h
+  DEPENDS ${ROOT}/dm/tools/arm32_thunks.py ${ROOT}/dm/tools/arm32_exceptions.py ${ROOT}/dm/tools/gen_arm32_bridges.py ${ARM32_IN})
+set_source_files_properties(${HOST}/arm32_bridge.c PROPERTIES OBJECT_DEPENDS ${GEN}/arm32/arm32_thunks.h INCLUDE_DIRECTORIES ${GEN}/arm32)
 list(REMOVE_ITEM HOST_C ${HOST}/hle_movie_avc.c)   # VideoToolbox: dm/host/plat/movie_avc_android.c stands in
 list(APPEND HOST_C ${HOST}/plat/plat_android.c ${HOST}/plat/movie_avc_android.c ${HOST}/plat/front_android.c)
 # Local wireless (nn::ldn) over IP: pokopia-native's portable co-op module, wired by dm/host/hle_coop.c and inert unless DM_COOP is set. The module is a pinned

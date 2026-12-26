@@ -62,6 +62,9 @@ void arm32_parse_dynamic(module_t *m) {
 static uint32_t bind(module_t *m, const Elf64_Sym *s) {
     const char *name = m->strtab + s->st_name;
     if (arm32_hle_is_forced(name)) return arm32_hle_register(name);
+    const char *other = arm32_hle_alias(name);
+    uint32_t stand_in = other ? to_guest(guest_sym(other)) : 0;
+    if (stand_in) return stand_in;
     uint32_t self = s->st_shndx ? m->guest_base32 + (uint32_t)s->st_value : 0;
     if (self && (ELF64_ST_BIND(s->st_info) == STB_LOCAL || ELF64_ST_VISIBILITY(s->st_other) != STV_DEFAULT)) return self;
     uint32_t v = to_guest(guest_sym(name));

@@ -10,6 +10,7 @@
 // A game that sets isUseUtf8 = 1 after MakePreset reads the result back as a C string; UTF-16 output is supported as well per the original convention.
 // No window and DM_KBD unset: return as cancel (no popup, no hang). DM_KBD="text": no popup, return that text directly as OK (windowless testing / lockstep comparison).
 #include "hle.h"
+#include "arm32_hooks.h"
 #include <stddef.h>
 #include <unistd.h>
 #include "front.h"
@@ -303,7 +304,7 @@ static int32_t *mkb_state(void **kb) { return kb && *kb ? (int32_t *)((uint8_t *
 HLE_FORCE("_ZN2nn5swkbd16ModelessKeyboard10InitializeEPvm", "modeless keyboard: no applet started; ready on the next Calc", unsigned, h_mkb_Init, void **kb, void *work, size_t n) {
     if (!work || n < MKB_SIZE || *kb == work) return 0;
     memset(work, 0, MKB_SIZE);
-    void (*mutex)(void *, int, int) = guest_sym("_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"); if (mutex) mutex((uint8_t *)work + MKB_MUTEX, 1, 0);   // the setters lock it
+    void *mutex = guest_sym("_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"); if (mutex) guest_call(mutex, GUEST_P((uint8_t *)work + MKB_MUTEX), 1, 0, 0);   // the setters lock it
     *kb = work; LOGQ(hle, "swkbd: modeless keyboard Initialize (the host starts no applet; Appear asks for the text the way ShowKeyboard does)");
     return 1;
 }
