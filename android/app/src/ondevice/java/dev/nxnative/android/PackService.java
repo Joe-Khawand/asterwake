@@ -1517,7 +1517,7 @@ public final class PackService extends Service {
             } finally { Files.deleteIfExists(staging.toPath()); }
             if (missing.isEmpty()) return capturePaths(captured, expected);
         }
-        if (!usesCompiler(j.pack(), false)) return null;
+        if (!importsGlslc(j.pack(), false)) return null;
         GpuPrepareService.Result result = bootGlslc(j, found, profile, romfs, captured, missing);
         if (result.complete) return capturePaths(captured, expected);
         if (j.tryAnyway()) return null;
@@ -1530,7 +1530,7 @@ public final class PackService extends Service {
      */
     private List<String> discoverGlslc(Job j, String romfs) throws InterruptedException {
         try {
-            if (!usesCompiler(j.pack(), false) || !usesCompiler(j.pack(), true)) return null;   // (an import no module defines is never bound)
+            if (!importsGlslc(j.pack(), false) || !importsGlslc(j.pack(), true)) return null;   // (an import no module defines is never bound)
             DumpLayout.Found found = DumpLayout.find(j.dump(), false, j.program());
             if (found.error != null) throw new IOException(found.error);
             String build = Profile.buildKey(found.version, found.buildIds);
@@ -1609,7 +1609,7 @@ public final class PackService extends Service {
     }
 
     /** Whether main or an NRO of the pack imports glslcCompile, or (defines) whether a module of it holds the compiler. */
-    private static boolean usesCompiler(File pack, boolean defines) throws IOException {
+    private static boolean importsGlslc(File pack, boolean defines) throws IOException {
         String[] images = pack.list((d, n) -> n.matches(defines ? "(subsdk[0-9]+|sdk|nro[0-9]+)\\.patched\\.bin" : "main\\.patched\\.bin"));
         List<String> all = new ArrayList<>(images == null ? List.of() : List.of(images));
         File nros = new File(pack, "nro.tsv");
@@ -1617,12 +1617,12 @@ public final class PackService extends Service {
             String module = row.split("\t", 2)[0];
             if (module.matches("nro[0-9]+")) all.add(module + ".patched.bin");
         }
-        for (String image : all) if (hasCompiler(new File(pack, image), defines)) return true;
+        for (String image : all) if (importsCompiler(new File(pack, image), defines)) return true;
         return false;
     }
 
     /** Patched images retain MOD0 and the ELF64 dynamic symbol table. An undefined symbol is an import. */
-    private static boolean hasCompiler(File image, boolean defined) throws IOException {
+    private static boolean importsCompiler(File image, boolean defined) throws IOException {
         byte[] name = "glslcCompile\0".getBytes(StandardCharsets.US_ASCII);
         try (FileChannel f = FileChannel.open(image.toPath())) {
             ByteBuffer b = f.map(FileChannel.MapMode.READ_ONLY, 0, f.size()).order(ByteOrder.LITTLE_ENDIAN);
