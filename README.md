@@ -23,13 +23,14 @@ Asterwake emulates no hardware. A game's own ARM64 code runs on the phone's proc
 services it calls, and its graphics are translated to Vulkan. Each game is prepared once on your device: its code is
 rewritten for Android and its shaders are translated for the graphics chip. After that it starts like an app.
 
-A game doesn't need a profile written for it. Asterwake reads what it needs from the game itself.
+**No game profiles needed.** Add your game and Asterwake prepares it by itself. Not every game works yet: see the
+[games we tested](#games).
 
 ## New in 1.4.0
 
 - **A new look.** Home sorts your games into Recent, New, Getting ready and All games, and takes its colours from each
   game's cover. The game pages, settings and in-game menu match, with plainer names and short explanations.
-- **Games without a profile.** New games, and versions Asterwake has never seen, no longer need a profile to be prepared.
+- **No game profiles needed.** Asterwake also prepares new games, and versions it has never seen, by itself.
 - **Prepared before you play.** Asterwake translates the shaders it finds in a game before the first start and builds
   their pipelines ahead where the graphics driver allows it. Anything missed is built in the background while you play.
 - **Play while a game updates.** A prepared game stays playable on its old version until the new one is done.
@@ -96,7 +97,7 @@ Adreno 740). None needed its own profile. Most tests cover only the first areas,
 | Metroid Prime 4: Beyond | Switch 2 Edition | 60 fps | 8 minutes of play, saving and loading |
 | Red Dead Redemption | Switch 2 | typically 46 fps | 8 minutes of play with a loaded save |
 | The Legend of Zelda: Ocarina of Time | Switch 2 | typically 30 fps, 25 in heavy moments | 30 minutes of play. Castle Town is the slowest area |
-| Kirby Air Riders | Switch 2 | about 24 fps in a race | One full race. The game aims for 60, so it runs well below full speed |
+| Kirby Air Riders | Switch 2 | typically 27 fps in a race, 22 at the lowest | One race. The game aims for 60, so it runs well below full speed |
 | PRAGMATA | Switch 2 | about 24 fps on Fast | First areas. See the known problem below |
 
 Asterwake has also been tried on a Pixel 9 Pro, but speed was not measured there. Other devices are untested with 1.4.0
@@ -118,7 +119,7 @@ Players and contributors reported these on earlier versions. They have not been 
 | Star Fox | update 131072 | Played from start to finish |
 | Super Mario Bros. Wonder - Switch 2 Edition | update 327680 (1.2.1) | Reached a first course at 30 fps |
 
-Other games may work too, but are untested. [Notes for each known game](dm/games/README.md#games) ·
+Not every game works yet. Games that aren't listed here are untested. [Notes for each known game](dm/games/README.md#games) ·
 [Experimental games](docs/guides/experimental-games.md)
 
 ### Known problems
@@ -185,7 +186,7 @@ If two versions of a game are prepared, Home shows the newer one. To go back, re
 
 ## Releases
 
-- **[1.4.0](https://github.com/Link-248/asterwake/releases/tag/v1.4.0)** brings the new look, games without profiles,
+- **[1.4.0](https://github.com/Link-248/asterwake/releases/tag/v1.4.0)** brings the new look, no need for game profiles,
   play during updates, and Fast or Sharp.
 - **[1.3.4](https://github.com/Link-248/asterwake/releases/tag/v1.3.4)** improved RAM saver Strong and shader preparation,
   and added per-game GPU diagnostics.
