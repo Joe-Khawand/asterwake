@@ -137,6 +137,8 @@ class Wiring(unittest.TestCase):
         done = ondevice.split('void collectCompleted() {', 1)[1].split('\n        }', 1)[0]
         self.assertLess(done.index('Job.completedAway(a, receipt)) continue;'), done.index('deleteIfExists(receipt'), 'a finished game on a card that is out gets its card later')
         self.assertIn('(ready(done) || playable(done))', done, 'and one that plays on its older shaders gets it now')
+        show = ondevice.split('void show() {', 1)[1].split('boolean was =', 1)[0]
+        self.assertIn('&& (ready || playable(job))) addGame(job);', show, 'the last preparation has no receipt: its card comes from the remembered job')
         self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'GameActivity.java'))
         self.assertIn('if (card && packOverride != null && standsIn(r.dump, packOverride)) return;', ondevice, 'no update by itself of a pack that stands in for one on a card that is out')
 
@@ -144,7 +146,9 @@ class Wiring(unittest.TestCase):
         s = (OD / 'PackService.java').read_text(encoding='utf-8')
         again = s.split('if (j.needsPublishedGpuPass(this)) {\n                // A completed import', 1)[1].split('return;', 1)[0]
         self.assertLess(again.index('if (finishGpu(j)) {'), again.index('dropWork(j);'))
-        self.assertEqual(s.count('dropWork(j);'), 2, 'both ends of a preparation')
+        alone = s.split('private void runGpuRecheck(Job j)', 1)[1].split('\n    }', 1)[0]
+        self.assertLess(alone.index('if (!finishGpu(j)) { save(j, true); return; }'), alone.index('dropWork(j);'), 'taken up from Home: only once it is complete')
+        self.assertEqual(s.count('dropWork(j);'), 3, 'every end of a preparation')
 
     def test_a_stopped_search_is_not_lost_to_the_next_game_in_the_line(self):
         s = (OD / 'PackService.java').read_text(encoding='utf-8').split('private void dropOtherSplitScans(Job j) {', 1)[1].split('\n    }', 1)[0]

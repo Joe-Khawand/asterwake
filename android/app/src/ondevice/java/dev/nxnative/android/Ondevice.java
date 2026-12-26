@@ -1274,7 +1274,8 @@ final class Ondevice {
             boolean alive = job != null && alive();
             boolean ready = job != null && ready(job);
             // A finished job: its game goes into the list with its pack (once), and the card goes: Play is on the game's card
-            if (ready && (job.gpuPhase() || !alive) && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(job);
+            // (also one that ended while Home was closed and whose shaders an app update has made old since: playable)
+            if (job != null && (job.gpuPhase() || !alive) && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", "")) && (ready || playable(job))) addGame(job);
             boolean was = view.getVisibility() == View.VISIBLE;
             if (job == null || (ready && !job.gpuPhase() || !alive && job.lostPack()) && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; needSeen = null; needBase = false; closeSheet(); if (was) a.refresh(); return; }
             view.setVisibility(View.VISIBLE);

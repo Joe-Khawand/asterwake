@@ -298,6 +298,7 @@ public class Handoff {
         if (pauseInGame) stopReason="user"; else Ondevice.polls=3;   // the game ends some polls later
     }
     void keepOlder(Job j) {}
+    int dropped; void dropWork(Job j) { check("done".equals(j.state())); dropped++; }
     void stepLog(Job j, String s) {}
     static class R { static class string { static int prepare_gpu_wait_game=1, prepare_gpu=2, prepare_gpu_failed=3; } }
     static class Wake { boolean isHeld() { return true; } void release() {} void acquire(long ms) {} }
@@ -402,9 +403,9 @@ public class Handoff {
         DumpLayout.now.profile.buildKey="different"; service.runGpuRecheck(j);
         check(!j.completed && GpuPrepareService.calls==4); DumpLayout.now.profile.buildKey="key";
         j.packOk=false; service.runGpuRecheck(j); check(!j.completed); j.packOk=true;
-        GpuPrepareService.mode="partial"; service.runGpuRecheck(j);
+        GpuPrepareService.mode="partial"; service.dropped=0; service.runGpuRecheck(j); check(service.dropped==0);
         check(j.recheck && !j.completed && j.stage.equals("failed"));
-        GpuPrepareService.mode="succeed"; service.runGpuRecheck(j);
+        GpuPrepareService.mode="succeed"; service.runGpuRecheck(j); check(service.dropped==1);
         check(j.completed && !j.recheck && j.stage.equals("done") && GpuPrepareService.calls==6);
         j=new Job(); j.generated=false; j.stage="done"; service.runGpuRecheck(j);
         check(j.completed && j.stage.equals("done") && GpuPrepareService.calls==7);

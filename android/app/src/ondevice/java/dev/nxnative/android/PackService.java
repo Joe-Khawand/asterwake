@@ -887,6 +887,7 @@ public final class PackService extends Service {
             return;   // a stale request must never claim completion
         } else j.finishGpu(this);
         j.state("done", null, null);
+        dropWork(j);   // (left when the driver's pass of its first preparation was stopped)
         save(j, true);
     }
 
