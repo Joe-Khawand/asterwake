@@ -94,6 +94,16 @@ void *guest_sym(const char *name) {
     pthread_rwlock_rdlock(&g_modules_mu); void *p = loaded_sym(name); pthread_rwlock_unlock(&g_modules_mu);
     return p;
 }
+// LookupNextSymbol follows the same activation list as relocation, including after an unload and reload.
+void *guest_sym_after(module_t *caller, const char *name) {
+    if (!caller || !name) return NULL;
+    pthread_rwlock_rdlock(&g_modules_mu);
+    int i = 0; void *p = NULL;
+    while (i < g_nloaded && g_loaded[i] != caller) i++;
+    for (i++; i < g_nloaded && !p; i++) p = module_sym(g_loaded[i], name);
+    pthread_rwlock_unlock(&g_modules_mu);
+    return p;
+}
 // For modules with the patch area before the base (patch_off < 0) addresses in the patch area count too, as for modules whose patch area follows the image (crash reports, the GC pause's "in guest code" test)
 module_t *module_of(const void *p) {
     for (int i = 0; i < g_nmod; i++) {
