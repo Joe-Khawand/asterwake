@@ -1542,6 +1542,11 @@ final class Ondevice {
                         // no usable pack: the whole job
                     }
                 }
+                if (f.r.ok() && f.pack == null && f.existing == null) {
+                    File to = packOverride != null ? packOverride : AppStorage.pack(a, dump, f.r.titleId);
+                    f.r.error = DumpCheck.room(f.r, true, to, AppStorage.root(a), a.getCacheDir(), a.getNoBackupFilesDir());
+                    if (f.r.error != null && f.r.turned) Profile.back(f.r.titleId);
+                }
                 h.post(() -> {
                     checked(f, start, packOverride, again, card);   // an update behind another job: the service puts it in its line
                     if (card) sent.postDelayed(() -> lining.remove(dump.getPath()), SENT_MS);
@@ -1589,6 +1594,7 @@ final class Ondevice {
                     }
                     if (same && (s.equals("running") || s.equals("paused") || s.equals("failed") || s.equals("pending"))) {
                         if (card && s.equals("paused") && "user".equals(j.reason())) return;   // the player paused it: an automatic update never starts it again (the sheet's Resume does)
+                        if (card && s.equals("paused") && "storage".equals(j.reason())) return;   // wait for room and Resume
                         if (j.file.getPath().equals(PackService.active(a)) && alive()) { if (!card) reveal(a); return; }
                         select(j);
                         show();

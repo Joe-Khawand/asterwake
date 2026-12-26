@@ -150,14 +150,23 @@ final class GameCopy {
                 if (dest.exists() || Game.load(a).stream().anyMatch(g -> GameList.canon(g.gameDir).equals(GameList.canon(dest.getPath()))
                         && NxPlayback.only(a, g.titleId, dest)))
                     throw new IOException("a copy named " + name + " is already in the app (" + dest + Tx.s(R.string.prepare_remove_that_game_with_its));
-                long total = 0; for (Item i : items) total += Math.max(0, i.size);
+                long total = 0;
+                boolean known = true;
+                for (Item i : items) {
+                    if (i.size <= 0) known = false;
+                    else total = Math.addExact(total, i.size);
+                }
                 if (!games.isDirectory() && !games.mkdirs()) throw new IOException("cannot make " + games);
                 if (!same) { deleteTree(part); state.edit().putInt("boots", boots(a)).putString("what", what).remove("best").commit(); }   // a copy of this name cut before
                 state.edit().putString("part", part.getPath()).commit();
-                long there = 0; for (Item i : items) there += (tree ? new File(part, i.rel) : part).length();
+                long there = 0;
+                for (Item i : items) if (i.size > 0) {
+                    long have = (tree ? new File(part, i.rel) : part).length();
+                    if (have <= i.size) there += have;
+                }
                 String fit = CopyPlan.fits(Math.max(0, total - there), games.getUsableSpace());
                 if (fit != null) throw new IOException(fit);
-                long all = total; long[] copied = {0}, shown = {0};
+                long all = known ? total : 0; long[] copied = {0}, shown = {0};
                 for (Item i : items) {
                     File out = tree ? new File(part, i.rel) : part;
                     File parent = out.getParentFile();
@@ -196,7 +205,8 @@ final class GameCopy {
     }
 
     private static String progress(String name, long copied, long total, String rel) {
-        int pct = total > 0 ? (int) (copied * 100 / total) : 0;
+        if (total <= 0 || copied > total) return Tx.s(R.string.prepare_copy_into_the_app) + "\n" + name + " · " + CopyPlan.gib(copied) + " GiB\n" + rel;
+        int pct = (int) (copied * 100.0 / total);
         return Tx.s(R.string.prepare_copying_progress, name, CopyPlan.gib(copied), CopyPlan.gib(total), pct, rel);
     }
 

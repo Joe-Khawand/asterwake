@@ -186,6 +186,7 @@ public final class PackService extends Service {
     }
 
     private int handleStart(Intent intent, int startId) {
+        if (worker == null) clearWriteError();
         String action = intent == null ? null : intent.getAction();
         String path = intent == null ? null : intent.getStringExtra(EXTRA_JOB);
         if (ACTION_CANCEL_QUEUED.equals(action)) {
@@ -200,7 +201,7 @@ public final class PackService extends Service {
                 Job first = readJob(path);
                 if (first != null && first.automatic()) {   // the player's choice from here on: nothing asked for later goes before it
                     first.automatic(false);
-                    try { first.save(); } catch (IOException e) { Log.w(TAG, "the game to do first: " + e.getMessage()); }
+                    try { first.save(); } catch (IOException | SecurityException e) { writeFailed(first.file, e); }
                 }
             }
             if (worker == null) stopSelf(startId);
@@ -294,6 +295,7 @@ public final class PackService extends Service {
                 ? recoverable(j, remembered != null)
                 : !"done".equals(j.state()) || j.apkChanged() || j.needsPublishedGpuPass(this));
         if (ACTION_START.equals(action) && !manual && !waiting.isEmpty()) go = false;
+        if (writeError != null) go = false;
         if (reply != null && !go) reply.send(0, null);
         boolean died = go && "running".equals(j.state()) && reportPackExit(j, previousSave);
         // A full import originally started sticky can be killed just after publishing its pack.
@@ -313,7 +315,7 @@ public final class PackService extends Service {
             }
         }
         if (!go) {
-            if (fromQueue || intent == null && !waiting.isEmpty()) {
+            if (writeError == null && (fromQueue || intent == null && !waiting.isEmpty())) {
                 if (j != null) Job.rememberCompleted(this, j);
                 if (startNext()) return restartWithQueue();
             }
@@ -329,7 +331,13 @@ public final class PackService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (!receiptOnly) storeQueue(waiting, j.file.getPath());
+        if (!receiptOnly && !storeQueue(waiting, j.file.getPath())) {
+            showWritePause(j);
+            stopForeground(STOP_FOREGROUND_DETACH);
+            nm.notify(NOTE, note(job));
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         // Home recovers a cut-off job with an intent too: only the player's own start forgets how often the step was ended
         prepareWorker(j, intent != null && !receiptOnly && (manual || !died || intent.hasExtra(EXTRA_RESUME_REPLY)), receiptOnly, reply);
         worker.start();
@@ -386,11 +394,13 @@ public final class PackService extends Service {
     }
 
     private boolean storeQueue(List<String> paths, String active) {
+        if (queueFailed) return false;
         try {
             PrepareQueue.write(queueFile(this), paths, active);
             return true;
-        } catch (IOException e) {
-            Log.e(TAG, "Could not save Prepare queue", e);
+        } catch (IOException | SecurityException e) {
+            queueFailed = true;
+            writeFailed(queueFile(this), e);
             return false;
         }
     }
@@ -398,7 +408,7 @@ public final class PackService extends Service {
     private static Job readJob(String path) {
         try {
             return Job.read(new File(path));
-        } catch (IOException e) {
+        } catch (IOException | SecurityException e) {
             Log.w(TAG, "job: " + e.getMessage());
             return null;
         }
@@ -410,6 +420,7 @@ public final class PackService extends Service {
             Job next = readJob(waiting.remove(0));
             if (next == null) continue;
             settleKept(next);
+            if (writeError != null) return false;
             if ("done".equals(next.state()) && !next.apkChanged() && !next.needsPublishedGpuPass(this)) continue;
             if (!startForeground(next)) return false;
             // A sticky restart must recognize this job even if the process dies before its worker starts.
@@ -417,8 +428,8 @@ public final class PackService extends Service {
             next.endedAll();
             next.state("running", null, null);
             try { next.save(); }
-            catch (IOException e) { Log.e(TAG, "Could not start queued Prepare", e); return false; }
-            if (!storeQueue(waiting, next.file.getPath())) return false;
+            catch (IOException | SecurityException e) { writeFailed(next.file, e); showWritePause(next); return false; }
+            if (!storeQueue(waiting, next.file.getPath())) { showWritePause(next); return false; }
             prepareWorker(next, false, false, null);
             policy();
             worker.start();
@@ -432,6 +443,7 @@ public final class PackService extends Service {
     // A waiting queue keeps the service sticky between jobs, but never overrides restartMode's not-sticky rule for a GPU pass: a death while a game runs must not
     // restart the packer (the panel's Resume starts the queue again then)
     private int restartWithQueue() {
+        if (writeError != null) return START_NOT_STICKY;
         int mode = restartMode();
         return mode == START_NOT_STICKY || queued(this).isEmpty() ? mode : START_STICKY;
     }
@@ -450,9 +462,12 @@ public final class PackService extends Service {
             j.state("paused", "timeout", null);
             save(j, true);
         }
-        requestStop("timeout");
+        requestStop(writeError == null ? "timeout" : "storage");
         stopForeground(STOP_FOREGROUND_DETACH);
-        if (j != null) { nm.notify(NOTE, note(j)); ChargingPrepare.schedule(this); }
+        if (j != null) {
+            nm.notify(NOTE, note(writeError == null ? j : null));
+            if (writeError == null) ChargingPrepare.schedule(this);
+        }
         stopSelf();
     }
 
@@ -463,8 +478,9 @@ public final class PackService extends Service {
         if (f == null || s.worker != null) return false;
         Job j = readJob(f.getPath());
         if (j == null || !PackPolicy.goOnInJob(android.os.Build.VERSION.SDK_INT, j.state(), j.reason())) return false;
+        s.clearWriteError();
+        if (!s.storeQueue(queued(s), j.file.getPath())) return false;
         s.inJob = ended;
-        s.storeQueue(queued(s), j.file.getPath());
         s.prepareWorker(j, "paused".equals(j.state()), false, null);
         s.stepLog(j, "going on while charging, after Android's daily limit for background work; " + s.readings());
         s.nm.notify(NOTE, s.note(j));
@@ -605,7 +621,7 @@ public final class PackService extends Service {
                     j.state("paused", reason, null);
                     save(j, true);
                     stopForeground(STOP_FOREGROUND_DETACH);
-                    nm.notify(NOTE, note(j));
+                    nm.notify(NOTE, note(writeError == null ? j : null));
                 }
                 Process.killProcess(Process.myPid());
             }
@@ -712,8 +728,8 @@ public final class PackService extends Service {
                 + " was kept for this one (known transition or sampled keep): not translating them again");
         try {
             j.save();
-        } catch (IOException e) {
-            Log.e(TAG, "job.json: " + e);
+        } catch (IOException | SecurityException e) {
+            writeFailed(j.file, e);
         }
     }
 
@@ -739,6 +755,14 @@ public final class PackService extends Service {
         boolean ownsPython = !gpuRecheckOnly;
         if (ownsPython) PackLock.beginJob();
         try {
+            // A queued job can start long after the picker checked the dump. One that has steps done holds most of what it needs, and a write that fails stops it
+            String low = j.next() != 0 || j.codeOnly() ? null : DumpCheck.room(null, true, j.dir(), j.pack(), AppStorage.root(this), getCacheDir(), getNoBackupFilesDir());
+            if (low != null) {
+                j.state("paused", "storage", null);
+                j.reasonDetail(low, false);
+                save(j, true);
+                return;
+            }
             recordPackProcess(j);
             // A job of a game this app version does not include (a job.json an APK with its profile made: the launcher remembers it across installs): its steps would
             // run with no profile in tools.zip and stop at an error no one can act on. One sentence instead, and no Retry (the card shows none for FIX_NONE)
@@ -790,9 +814,9 @@ public final class PackService extends Service {
                 save(j, true);
                 if (finishGpu(j)) {
                     j.state("done", null, null);
+                    save(j, true);
                     dropWork(j);   // (left when the pass was stopped the first time)
-                }
-                save(j, true);
+                } else save(j, true);
                 return;
             }
             dropOtherSplitScans(j);
@@ -865,19 +889,23 @@ public final class PackService extends Service {
                     if (!finishGpu(j)) { save(j, true); return; }
                 }
                 j.state("done", null, null);
+                save(j, true);
                 dropWork(j);
+                return;
             } else if (stopReason != null) {
                 j.state("paused", stopReason, null);
                 stepLog(j, "paused: " + stopReason + " (" + Job.reasonText(stopReason) + ")");
             }
             save(j, true);
+        } catch (WriteStopped e) {
+            // The previous checkpoint still owns its work. finished() shows the pause.
         } catch (Exception e) {
             Log.e(TAG, "job", e);
             j.fail(PrepareText.crashed(Job.stepText(j.current()), String.valueOf(e)));
-            save(j, true);
+            checkpoint(j, true);
         } finally {
             if (ownsPython) PackLock.endJob();
-            if ("done".equals(j.state()) && !gpuRecheckOnly) programs = otherPrograms(j);
+            if (writeError == null && "done".equals(j.state()) && !gpuRecheckOnly) programs = otherPrograms(j);
             if (wake.isHeld()) wake.release();
             main.post(() -> finished(self));
         }
@@ -897,8 +925,8 @@ public final class PackService extends Service {
             return;   // a stale request must never claim completion
         } else j.finishGpu(this);
         j.state("done", null, null);
-        dropWork(j);   // (left when the driver's pass of its first preparation was stopped)
         save(j, true);
+        dropWork(j);   // (left when the driver's pass of its first preparation was stopped)
     }
 
     /** New GPU preparation processes after one that ended or ran out of room, before the job says it did not finish */
@@ -1011,21 +1039,22 @@ public final class PackService extends Service {
         programs = new ArrayList<>();
         List<String> waiting = queued(this);
         next.removeAll(waiting);
-        if (waiting.addAll(0, next)) storeQueue(waiting, active(this));
+        if (writeError == null && waiting.addAll(0, next)) storeQueue(waiting, active(this));
         finished();
     }
 
     private void finished() {
         Job j = job;
-        publish(j, true);
-        if (!"timeout".equals(stopReason) && !queued(this).isEmpty()) {
+        if (writeError == null) publish(j, true);
+        if (writeError == null && !"timeout".equals(stopReason) && (j == null || !"storage".equals(j.reason())) && !queued(this).isEmpty()) {
             if (j != null) Job.rememberCompleted(this, j);
             if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
             if (startNext()) return;
         }
         storeQueue(queued(this), null);
+        if (writeError != null && j != null && j == job) showWritePause(j);   // a failed startNext already showed its own pause
         stopForeground(recheckReply == null ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
-        if (j != null && recheckReply == null) nm.notify(NOTE, note(j));
+        if ((job != null || writeError != null) && recheckReply == null) nm.notify(NOTE, note(job));
         if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
         stopSelf();
         leaveJob();
@@ -1895,24 +1924,68 @@ public final class PackService extends Service {
 
     // ---- State out: job.json, the notification, the launcher ----
 
-    /** Writes job.json (at most every 2 s unless forced) and tells the notification and the launcher */
+    private volatile String writeError;
+    private boolean queueFailed;   // never rewrite the line after a failed promotion
+
+    private void clearWriteError() { writeError = null; queueFailed = false; }
+
+    private void writeFailed(File file, Exception error) {
+        Log.e(TAG, "Could not save " + file, error);
+        if (writeError != null) return;
+        String message = Tx.s(R.string.err_could_not_save_job, file + " (" + error.getMessage() + ")");
+        writeError = message;
+        stopReason = "storage";
+        Thread interrupted = worker;
+        main.post(() -> {
+            if (interrupted != null && worker == interrupted) requestStop("storage");
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+        });
+    }
+
+    /** Report only saved progress. When the queue failed, the job itself can still record the pause for Home. */
+    private void showWritePause(Job current) {
+        Job saved = readJob(current.file.getPath());
+        job = saved;
+        if (saved == null) return;   // storage went away: the notification shows only the error
+        if (!"done".equals(saved.state())) {
+            saved.state("paused", "storage", null);
+            saved.reasonDetail(writeError, false);
+            if (queueFailed) try { saved.save(); }
+            catch (IOException | SecurityException e) { Log.w(TAG, "Cannot record the pause: " + e); }
+        }
+        publish(saved, true);
+    }
+
+    /** Only the worker unwinds. A write from the log reader or service thread asks the worker to stop instead. */
+    private static final class WriteStopped extends RuntimeException {
+        private static final long serialVersionUID = 1;
+    }
+
     private void save(Job j, boolean force) {
+        if (!checkpoint(j, force) && Thread.currentThread() == worker) throw new WriteStopped();
+    }
+
+    /** Writes job.json (at most every 2 s unless forced) and tells the notification and the launcher. */
+    private boolean checkpoint(Job j, boolean force) {
         long now = SystemClock.elapsedRealtime();
         synchronized (this) {
+            if (writeError != null) return false;
             if (force || now - lastSave >= 2000) {
-                lastSave = now;
                 try {
                     j.save();
-                } catch (IOException e) {
-                    Log.e(TAG, "job.json: " + e);
+                    lastSave = now;
+                } catch (IOException | SecurityException e) {
+                    writeFailed(j.file, e);
+                    return false;
                 }
             }
         }
-        main.post(() -> publish(j, force));
+        main.post(() -> { if (writeError == null) publish(j, force); });
+        return true;
     }
 
     private void publish(Job j, boolean force) {
-        if (j == null || worker != null && j != job) return;
+        if (j == null || worker != null && (j != job || writeError != null)) return;
         long now = SystemClock.elapsedRealtime();
         if (force || now - lastSend >= 250) {
             lastSend = now;
@@ -1959,6 +2032,8 @@ public final class PackService extends Service {
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         String name = j == null ? Tx.s(R.string.prepare_a_game) : j.name();
         String sim = engine.simulated() ? Tx.s(R.string.prepare_simulated) : "";
+        if (j == null && writeError != null) return b.setContentTitle(Tx.s(R.string.prepare_paused_name, name)).setContentText(writeError)
+                .setStyle(new Notification.BigTextStyle().bigText(writeError)).build();
         if (j == null) return b.setContentTitle(Tx.s(R.string.prepare_preparing_name, name) + sim).setContentText(Tx.s(R.string.prepare_starting)).build();
         String state = j.state();
         int pct = (int) Math.round(j.overall() * 100);
@@ -1991,6 +2066,7 @@ public final class PackService extends Service {
                     .setSubText(Tx.s(R.string.prepare_step_n_of_m_pct, i + 1, Job.STEPS.length, pct)).setOngoing(true).addAction(pauseAction);
         } else {
             String why = state.equals("failed") ? j.error() : Job.reasonText(j.reason());
+            if ("storage".equals(j.reason())) why += "\n" + j.reasonDetail();
             b.setContentText(j.stepText() + " · " + pct + " %").setStyle(new Notification.BigTextStyle().bigText(j.stepText() + " · " + pct + " %\n" + why)).setOngoing(false);
             boolean inPack = PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, state, j.reason());
             Intent resume = new Intent(this, inPack ? PrepareResumeActivity.class : PackService.class).setAction(ACTION_START).putExtra(EXTRA_JOB, j.file.getPath());

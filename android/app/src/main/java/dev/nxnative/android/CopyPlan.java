@@ -67,7 +67,7 @@ final class CopyPlan {
 
     /** null when total bytes fit in usable with RESERVE left, else what to tell the user */
     static String fits(long total, long usable) {
-        if (total + RESERVE <= usable) return null;
+        if (usable >= RESERVE && total >= 0 && total <= usable - RESERVE) return null;
         return "Not enough free space: the copy needs " + gib(total) + " GiB and " + gib(RESERVE) + " GiB stay free for Prepare and the saves; " + gib(usable) + " GiB are free.";
     }
 
@@ -120,6 +120,7 @@ final class CopyPlan {
                         o.readFully(kept, 0, k);
                         if (!same(buf, kept, k)) {
                             o.seek(at);
+                            checkSpace(out, k);
                             o.write(buf, 0, k);
                             have = at + k;
                         }
@@ -132,12 +133,19 @@ final class CopyPlan {
             o.seek(at);
             for (int n; (n = in.read(buf)) > 0;) {
                 if (stop.getAsBoolean()) throw new IOException("stopped");
+                checkSpace(out, n);
                 o.write(buf, 0, n);
                 pace.did(n);
                 reached.accept(at += n);
             }
             o.getFD().sync();   // on the storage before its copy counts as made
         }
+    }
+
+    /** Sizes from the provider may be missing or stale, and another writer can use the space while we copy. */
+    private static void checkSpace(File out, int bytes) throws IOException {
+        String why = fits(bytes, out.getUsableSpace());
+        if (why != null) throw new IOException(why);
     }
 
     private static boolean same(byte[] a, byte[] b, int n) {
