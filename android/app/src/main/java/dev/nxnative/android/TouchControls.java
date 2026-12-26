@@ -742,7 +742,12 @@ final class TouchControls extends View {
         mg.setOrientation(RadioGroup.HORIZONTAL);
         for (int i = 0; i < MODE_NAMES.length; i++) { RadioButton b = new RadioButton(ctx); b.setId(4000 + i); b.setText(Tx.arr(dev.nxnative.android.R.array.arr_touch_mode)[i]); mg.addView(b); }
         mg.check(4000 + mode);
-        mg.setOnCheckedChangeListener((g, id) -> { mode(ctx, id - 4000); setMode(id - 4000); });
+        mg.setOnCheckedChangeListener((g, id) -> {
+            int m = id - 4000;
+            if (ctx instanceof GameActivity a && ownMode(ctx, a.titleId())) mode(ctx, a.titleId(), m);   // the game has a choice of its own: that one changes, not every game's
+            else mode(ctx, m);
+            setMode(m);
+        });
         box.addView(mg);
         TextView ol = new TextView(ctx), sl = new TextView(ctx);
         SeekBar os = new SeekBar(ctx), ss = new SeekBar(ctx);

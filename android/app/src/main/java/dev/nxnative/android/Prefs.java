@@ -344,7 +344,9 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"pad_deadzone", "stick_sens", "memory_notice", "npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "driver_features", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "ram_saver_killed", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen", "custom_card"};
+    static final String[] GAME_SETTINGS = {"pad_deadzone", "stick_sens", "memory_notice", "npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "driver_features", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "ram_saver_killed", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen",
+            "app_volume", "rumble", "pad_map", "rotation_auto", "lang", "panel_pad", "motion_pct", "xbox_buttons", "stretch", "picture_size", "pin_threads",
+            "vk_classic_rp", "vk_fp16", "vk_instance", "vk_pso_async", "vk_skip_layers", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -354,6 +356,7 @@ final class Prefs {
             for (Profile.Option opt : p.options) e.remove(gameKey("opt_" + opt.env, titleId));
         }
         e.commit();
+        TouchControls.mode(c, titleId, null);   // (in a file of its own)
         texDetail(c, titleId, null);   // (kept in its Advanced rows, not in GAME_SETTINGS)
         memoryFile(c, titleId).delete();
     }
