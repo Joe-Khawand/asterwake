@@ -1129,8 +1129,8 @@ static void g_answers(void) {   // calls that only answer
     submit();
 }
 // Shader modules made for the draws, without the optimizer's thread, which makes the whole pipeline after a join
-static PFN_vkCreateShaderModule g_mkmod; static _Atomic int g_drawmods;
-static void count_mod(void) { char n[32] = ""; pthread_getname_np(pthread_self(), n, sizeof n); if (strcmp(n, "vk-psopt")) g_drawmods++; }
+static PFN_vkCreateShaderModule g_mkmod; static _Atomic int g_drawmods; static char g_modby[32];
+static void count_mod(void) { char n[32] = ""; pthread_getname_np(pthread_self(), n, sizeof n); if (strcmp(n, "vk-psopt")) { g_drawmods++; memcpy(g_modby, n, sizeof n); } }
 static VKAPI_ATTR VkResult VKAPI_CALL c_mod(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) { count_mod(); return g_mkmod(d, ci, a, m); }
 static void g_joins(void) {
     if (!V.gpl) { printf("LIMIT joins: no pipeline libraries on this driver\n"); g_limits++; return; }
@@ -1143,7 +1143,7 @@ static void g_joins(void) {
     unsetenv("DM_VK_PSO_JOIN"); nxhost_env_changed();
     int mods = g_drawmods;
     n = join_first(d, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "joins: a new target format, both shader parts made: %d pixels at once, expected %d", n, W * H);
-    T(g_drawmods == mods, "joins: %d shader modules made for a draw that only joins, expected none", g_drawmods - mods);
+    T(g_drawmods == mods, "joins: %d shader modules made for a draw that only joins, the last by thread %s, expected none", g_drawmods - mods, g_modby);
     n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_LINE, at); T(n > 0 && n < W * H, "joins: outlines, the shader in the driver's cache under another part: %d pixels at once, expected some of %d", n, W * H);
     n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == 0, "joins: a new pixel shader covers %d pixels at once, expected 0 (left out)", n);
     n = join_until(a, S_VS, S_FS2, at); T(n == W * H, "joins: %d pixels once its part was made, expected %d", n, W * H);
