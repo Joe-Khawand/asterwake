@@ -5,6 +5,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 ## Packing
 
 - Prepare finishes but the packed shader library still contains the previous shader after a rebuild of the same size. → [Prepare keeps stale shaders after a same-size rebuild](../reference/packing.md#prepare-keeps-stale-shaders-after-a-same-size-rebuild)
+- Prepare stops with `no supported NVN shaders found for <title ID>`, and the log names the kinds of file it read (`no shaders: <n> .<ext> files from <magic>`). → [A game whose shaders no reader finds could not be prepared](../reference/packing.md#a-game-whose-shaders-no-reader-finds-could-not-be-prepared)
 - Add game says the app does not include an AArch64 Switch title. A generated pack for the same title reaches the native error `invalid selected title ID`. → [Android refuses an unlisted Switch game before startup](../reference/packing.md#android-refuses-an-unlisted-switch-game-before-startup)
 - Add game recognizes an encrypted NSP, then import fails with `invalid or overlapping NCA section`. → [Android rejects valid NCA sections listed out of disk order](../reference/packing.md#android-rejects-valid-nca-sections-listed-out-of-disk-order)
 - Android import reports `content ID does not match its SHA-256` for a metadata NCA or `SHA-256 does not match the content metadata` for a program or control NCA. → [Converted cartridge archives fail the content ID check](../reference/packing.md#converted-cartridge-archives-fail-the-content-id-check)
