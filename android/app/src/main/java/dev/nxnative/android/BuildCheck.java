@@ -225,6 +225,15 @@ final class BuildCheck {
         return v > played(p, game) && (prof.generated || prof.buildMap().containsKey(v)) ? v : -1;
     }
 
+    /** Prepare must match the chosen version, even while a different build in the same dump still plays. Identical code under another number fits. */
+    static String target(Pack p, File dump, String titleId, long version) {
+        Map<String, String> have = builds(p);
+        if (!titleId.equals(p.titleId) || p.simulated || p.program != 0 || p.unfinishedModule() != null
+                || !have.containsKey("main") || !have.keySet().containsAll(java.util.Arrays.asList(p.modules)) || DumpLayout.ids(dump, version, have) == null)
+            return otherVersion(p);
+        return null;
+    }
+
     /** The version of the dump the pack plays */
     static long played(Pack p, File game) {
         Profile prof = Profile.of(p.titleId);

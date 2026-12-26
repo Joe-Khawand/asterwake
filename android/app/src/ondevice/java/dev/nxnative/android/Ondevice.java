@@ -1534,6 +1534,8 @@ final class Ondevice {
                                 && (f.r.buildKey == null || f.r.buildKey.equals(p.generatedKey()))) {
                             f.pack = p;
                             f.build = PackCheck.blocking(a, p, f.r.dump);
+                            if (f.build == null && f.r.buildKey == null && (!p.builds.isEmpty() || BuildCheck.parse(p.version) != f.r.version))
+                                f.build = BuildCheck.target(p, f.r.dump, f.r.titleId, f.r.version);
                             if (f.build == null) f.code = PackCheck.code(a, p, f.r.dump);
                         }
                     } catch (IOException e) {

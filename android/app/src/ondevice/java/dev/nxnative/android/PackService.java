@@ -1478,6 +1478,9 @@ public final class PackService extends Service {
         if (generated && s.equals("pack")) {
             String problem = Pack.finishProblem(pack, j.titleId(), j.codeOnly(), Prefs.layerEnv(this, j.titleId()));
             if (problem != null) return problem;
+        } else if (s.equals("pack") && j.program() == 0 && !"fake".equals(BuildConfig.NX_PACK_ENGINE)) {
+            String problem = BuildCheck.target(Pack.read(pack), dump, j.titleId(), j.version());
+            if (problem != null) return problem;
         }
         long t = j.stepTotal(i);
         j.stepProgress(s, t > 0 ? t : 1, t > 0 ? t : 1, "");

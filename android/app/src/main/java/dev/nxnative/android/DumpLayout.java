@@ -788,7 +788,7 @@ final class DumpLayout {
     }
 
     /** A version's modules' build IDs when they are all of this profile build row's, else null */
-    private static Map<String, String> ids(File dump, long v, Map<String, String> row) {
+    static Map<String, String> ids(File dump, long v, Map<String, String> row) {
         Map<String, String> out = new LinkedHashMap<>();
         if (row.isEmpty()) return null;
         for (Map.Entry<String, String> m : row.entrySet()) {

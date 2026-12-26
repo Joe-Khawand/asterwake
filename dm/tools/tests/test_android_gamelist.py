@@ -34,17 +34,18 @@ def nso_id(seed):
 
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
-    public static final String NX_FPS_PLANS = "";
+    public static final String NX_FPS_PLANS = "", NX_PACK_ENGINE = "real";
     public static final String NX_PROFILES = "%s\\tFixture\\t0\\tunknown\\t65536 main=%s sdk=%s\\n%s\\tDonkey Kong Bananza\\t0\\tunknown\\t%s %s %s\\t\\t\\t\\t\\t\\t%s"
             + "\\n%s\\tFixture Two\\t0\\tunknown\\t0 @1.8.0 main=%s sdk=%s"
             + "\\n%s\\tFixture Three\\t0\\tunknown\\t65536 main=%s sdk=%s\\t\\t\\t\\t\\t\\t%s"
             + "\\n0400000000CA0001\\tFixture Edition\\t0\\tunknown\\t0"
+            + "\\n0100000000AF0000\\tTwo builds\\t0\\tunknown\\t0 main=%s sdk=%s;65536 main=%s sdk=%s"
             + "%s"
             + "\\n%s\\tFixture Four\\t0\\tunknown\\t131072 main=%s sdk=%s\\t\\t\\t\\t\\t\\t%s";
     public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123", NX_DMSH_VK_ABI_COMPAT = "0dd1230dd123";
     public static final String NX_DMSH_VK_ABI_SAME = "";
 }
-''' % (FIX_TID, nso_id(2), nso_id(3), *DKB, CHECK, FIX2, nso_id(11), nso_id(3), FIX3, nso_id(2), nso_id(3), CHECK, ''.join(f'\\n{g}\\tGeneral\\t0\\tunknown\\t0' for g in GENERAL), FIX4, nso_id(2), nso_id(3), KEYCHECK)
+''' % (FIX_TID, nso_id(2), nso_id(3), *DKB, CHECK, FIX2, nso_id(11), nso_id(3), FIX3, nso_id(2), nso_id(3), CHECK, nso_id(2), nso_id(3), nso_id(2), nso_id(4), ''.join(f'\\n{g}\\tGeneral\\t0\\tunknown\\t0' for g in GENERAL), FIX4, nso_id(2), nso_id(3), KEYCHECK)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -70,6 +71,62 @@ class GameListJvm(unittest.TestCase):
     def test_general_games_are_in_the_app(self):
         games = re.search(r'^nxGames=(.*)$', (REPO / 'android/app/gradle.properties').read_text(), re.M)[1].split(',')
         self.assertTrue(GENERAL and set(GENERAL) <= set(games), GENERAL)
+
+    def test_prepare_update(self):
+        """A supported update next to the old build. Run the actual Prepare choice and pack step's final check, with current tools and shaders."""
+        java = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
+        panel = (java / 'Ondevice.java').read_text()
+        service = (java / 'PackService.java').read_text()
+        choose = panel[panel.index('f.build = PackCheck.blocking'):panel.index('if (f.build == null) f.code =')]
+        need = panel[panel.index('boolean code = f.build'):panel.index('if (need == ShaderState.Need.NOTHING)')]
+        finish = service[service.index('if (generated && s.equals("pack"))'):service.index('long t = j.stepTotal(i);', service.index('if (generated && s.equals("pack"))'))]
+        probe = self.tmp / 'Update.java'
+        probe.write_text('''package dev.nxnative.android;
+import java.io.*;
+import static dev.nxnative.android.GameListJvmTest.*;
+class Update {
+    static class PackCheck { static String blocking(Object a, Pack p, File d) { return BuildCheck.build(p, d).message; } }
+    static class Prefs { static String layerEnv(Object a, String t) { return ""; } }
+    final String tid = "0100000000AF0000";
+    DumpCheck.Result r; String build; Boolean code = true; File pack;
+    String titleId() { return tid; } boolean codeOnly() { return false; } int program() { return 0; } long version() { return r.version; }
+    void checkPack(String version, int sdk, boolean change) throws Exception {
+        Update f = this, a = this; boolean again = false, repair = false, card = false;
+        File pd = pack;
+        Pack p = pack(pd, tid, version, "main=" + id(2), "sdk=" + id(sdk));
+        for (String m : p.modules) write(new File(pd, m + ".android.key"), "key");
+        write(new File(pd, "shaders/v-c0ffee000001/dmsh_vk.lib"), library(tid, 3));
+        String lp = Pack.libraryProblem(pd, tid), env = "";
+        check(lp == null && p.unfinishedModule() == null && BuildCheck.build(p, r.dump).ok(), "old and new both play");
+        check(BuildCheck.played(p, r.dump) == (change ? 0 : 65536), "version actually played");
+        ''' + choose + need + '''
+        String error = finish();
+        check(need == (change ? ShaderState.Need.CODE_ONLY : ShaderState.Need.NOTHING) && change == (error != null),
+              "sdk " + sdk + ", selected " + r.version + ", played " + BuildCheck.played(p, r.dump) + ", Prepare " + need + ", publication error " + error);
+    }
+    String finish() throws IOException {
+        Update j = this; File dump = r.dump; boolean generated = false; String s = "pack";
+        ''' + finish + '''
+        return null;
+    }
+    void run(File root) throws Exception {
+        File d = new File(root, "dump"); pack = new File(root, "pack");
+        GameListJvmTest.version(new File(d, "base"), tid, 2, true);
+        GameListJvmTest.version(new File(d, "updates/65536"), tid, 2, true);
+        write(new File(d, "updates/65536/exefs/sdk"), nso(4, 4096));
+        r = DumpCheck.check(d, true);
+        check(r.ok() && r.buildKey == null && r.version == 65536, "selected supported update " + r.error);
+        checkPack("65536", 4, false);
+        checkPack("0", 4, false);   // same code under a different version number
+        checkPack("0", 3, true);    // old code still present and playable
+        checkPack("65536", 3, true);   // a matching number alone is not enough
+    }
+    public static void main(String[] args) throws Exception { new Update().run(new File(args[0])); }
+}
+''')
+        classes = self.tmp / 'classes'
+        subprocess.run(['javac', '-cp', classes, '-d', classes, SRC / 'ShaderState.java', probe], check=True)
+        subprocess.run(['java', '-cp', classes, 'dev.nxnative.android.Update', self.tmp / 'update'], check=True)
 
     def test_list_and_build_check(self):
         run = self.tmp / 'run'
