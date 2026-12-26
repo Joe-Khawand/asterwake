@@ -1909,6 +1909,29 @@ int main(void) {
     assert(resolve(5, physical) == row);
 """)
 
+    def test_storage_pointer_skips_the_log_when_nothing_known_is_pending(self):
+        # The early answer may only be wrong towards looking: every address under a known write must look, whatever its size, place and age.
+        self.storage_pointer(r"""
+    static uint8_t mem[2 << 20];
+    uint64_t base = (uintptr_t)mem, seed = 1;
+    physical = base;
+    for (int round = 0; round < 400; round++) {
+        uint64_t lo[24], hi[24];
+        g_gwk = (struct gwk){0};
+        int n = round % 24 + 1;
+        for (int i = 0; i < n; i++) {
+            seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+            uint64_t size = 1 + (seed >> 40) % (round % 3 ? 700 : 600 << 10);
+            lo[i] = base + (seed >> 20) % (sizeof mem - size); hi[i] = lo[i] + size;
+            gwk_note(lo[i], hi[i]);
+        }
+        for (int i = 0; i < n; i++) assert(gwk_over(lo[i] - 7, 8) && gwk_over(hi[i] - 1, 8) && gwk_over((lo[i] + hi[i]) / 2, 8));
+    }
+    g_gwk = (struct gwk){0};
+    gwk_note(base, base + 8); gwk_note(base + 4096, base + (1 << 20));
+    assert(gwk_over(base, 8) && !gwk_over(base + 256, 8) && !gwk_over(base + 4088, 8) && gwk_over(base + (1 << 20) - 8, 8) && !gwk_over(base + (1 << 20), 8));
+""")
+
     def test_storage_pointer_in_writable_arena(self):
         self.storage_pointer(r"""
     uint64_t table[] = {0, 0x1111222233334444, 0}, next = 0x5555666677778888;

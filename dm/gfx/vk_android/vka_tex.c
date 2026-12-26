@@ -1375,6 +1375,22 @@ enum { GW_COPY, GW_FILL, GW_UPDATE, GW_OPAQUE };
 typedef struct { uint64_t lo, hi, src, seq, fence; uint32_t kind, value; uint8_t *data; } gw_t;
 static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, g_gw_over, g_gw_late;
 static _Atomic uint64_t g_ub_write_epoch;
+// Where pending writes with known bytes (updates, fills, copies) lie, for vka_tex_storage_pointer: a draw asks for every buffer address it keeps in a uniform buffer
+// (PRAGMATA's shaders hold 3 on average), and nearly none is under such a write. One bit for each 256 bytes, the address taken modulo 4 MiB; ranges over 256 KiB in a list.
+// A wrong hit only costs the full look. Written with g_tmu held, by the recording thread, which is also the only one that asks
+enum { GWK_BITS = 1 << 14, GWK_BIG = 16 };
+static struct gwk { uint64_t bit[GWK_BITS / 64], big[GWK_BIG][2]; int nbig; } g_gwk;   // nbig past GWK_BIG: anything may lie under one
+static void gwk_note(uint64_t lo, uint64_t hi) {
+    if (hi <= lo) return;
+    if (hi - lo > 256u << 10) { if (g_gwk.nbig < GWK_BIG) { g_gwk.big[g_gwk.nbig][0] = lo; g_gwk.big[g_gwk.nbig][1] = hi; } if (g_gwk.nbig <= GWK_BIG) g_gwk.nbig++; return; }
+    for (uint64_t b = lo >> 8; b <= (hi - 1) >> 8; b++) g_gwk.bit[b % GWK_BITS / 64] |= 1ull << (b & 63);
+}
+static int gwk_over(uint64_t a, uint64_t n) {
+    for (uint64_t b = a >> 8; b <= (a + n - 1) >> 8; b++) if (g_gwk.bit[b % GWK_BITS / 64] >> (b & 63) & 1) return 1;
+    if (g_gwk.nbig > GWK_BIG) return 1;
+    for (int i = 0; i < g_gwk.nbig; i++) if (g_gwk.big[i][0] < a + n && a < g_gwk.big[i][1]) return 1;
+    return 0;
+}
 uint64_t vka_ub_write_epoch(void) { return atomic_load_explicit(&g_ub_write_epoch, memory_order_acquire); }
 static int g_gw_due;   // a buffer copy or fill was recorded that no image over it has yet (vka_tex_gw_apply): replay thread
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const void *data) {
@@ -1405,6 +1421,7 @@ static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t va
             }
             if (g_gw[i].lo < dst + n && dst < g_gw[i].hi) break;
         }
+    if (kind != GW_OPAQUE) gwk_note(dst, dst + n);
     uint8_t *cp = kind == GW_COPY ? (uint8_t *)data : NULL;   // an optional snapshot owned by the copy, freed with the write
     if (kind == GW_UPDATE && (cp = malloc(n))) memcpy(cp, data, n); else if (kind == GW_UPDATE) kind = GW_OPAQUE;
     g_gw[g_ngw++] = (gw_t){dst, dst + n, src, g_gwseq++, 0, (uint32_t)kind, value, cp};
@@ -1779,6 +1796,7 @@ int vka_tex_storage_pointer(uint64_t addr, void *out) {
         VkBuffer b; VkDeviceSize o; uint64_t p;
         uint64_t run = vka_buffer_run(addr + i, 8 - i, &b, &o, &p);
         if (!run) { p = addr + i; run = 8 - i; }   // guarded read for unplaced uniforms
+        if (run == 8 && p == addr && !gwk_over(p, 8)) return 0;   // no known bytes are pending there: the caller's CPU read gives the same
         pthread_mutex_lock(&g_tmu);
         uint64_t done = vka_done();
         if (gml_may_write(p, run, done)) goto unknown;
@@ -7602,6 +7620,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         }
         #undef GW_TAKES
         g_ngw = k;
+        g_gwk = (struct gwk){0}; for (int i = 0; i < k; i++) if (g_gw[i].kind != GW_OPAQUE) gwk_note(g_gw[i].lo, g_gw[i].hi);
     }
     // Tracked images whose pages the CPU wrote since their last upload (a write to a protected page moves the dirty clock, so nothing is scanned while it stands still)
     // Sparse pools' textures also when a mapping request came since (the page table's generation moved)
