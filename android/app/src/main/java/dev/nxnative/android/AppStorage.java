@@ -50,7 +50,8 @@ final class AppStorage {
             File dir = null;
             if (g.titleId.equals(id)) dir = new File(g.packDir);
             else if (Profile.program(id) > 0 && g.titleId.regionMatches(2, id, 2, 12)) dir = Programs.pack(c, new File(g.gameDir), id);
-            if (dir != null && !dir.getName().matches(id + "-[0-9]+-[0-9a-f]{64}") && new File(dir, "pack.tsv").isFile()) return true;
+            if (dir != null && !dir.getName().matches(id + "-[0-9]+-[0-9a-f]{64}")
+                    && (new File(dir, "pack.tsv").isFile() || CopyPlan.unseen(dir, CopyPlan.inApp(root(c), dir.getPath()) || android.os.Environment.isExternalStorageManager()))) return true;
         }
         return false;
     }

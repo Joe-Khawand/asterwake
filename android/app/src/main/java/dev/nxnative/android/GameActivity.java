@@ -1153,7 +1153,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 for (long end = System.currentTimeMillis() + SWAP_WAIT_MS; Pack.swapping(packDir); android.os.SystemClock.sleep(100))
                     if (System.currentTimeMillis() > end) throw new IllegalStateException("The pack's game code is unfinished: an update of the pack was stopped while it replaced the code. Prepare again finishes it.");
                 File older = PackCheck.olderWhileBuilding(this, packDir, game, id);
-                File root = LayerDir.resolve(packDir, temp);
+                // another app's pack is only read: nothing is moved into it, made or tidied there
+                boolean foreign = CopyPlan.otherApp(packDir.getPath(), getPackageName()) != null;
+                File root = foreign ? new File(temp, LayerDir.TEMP_NAME) : LayerDir.resolve(packDir, temp);
                 boolean stale = LayerPending.clearStale(root, System.currentTimeMillis());
                 String tidy = LayerDir.tidy(root, BuildConfig.NX_DMSH_VK_CHAIN);
                 File hostLib = older != null ? older : ShaderLibs.hostLibrary(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
@@ -1767,7 +1769,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
     // The locker opt-in belongs to this title. A shared env.txt cannot enable it.
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_AUTO_FILE", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "HOME", "DM_LAUNCH_PARAM", "DM_PREV_PROGRAM", "DM_OPEN_USERS", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_AUTO_FILE", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "DM_GLSLC_CAPTURE", "HOME", "DM_LAUNCH_PARAM", "DM_PREV_PROGRAM", "DM_OPEN_USERS", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 

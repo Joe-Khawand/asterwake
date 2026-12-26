@@ -487,10 +487,15 @@ public final class GameListJvmTest {
         version(new File(mixed, "base"), FIX2, 11, true); write(new File(mixed, "base/exefs/main.npdm"), meta);
         version(new File(mixed, "updates/917504"), FIX2, 12, true); write(new File(mixed, "updates/917504/exefs/main.npdm"), meta);
         check(DumpLayout.find(mixed).version == 0 && Profile.curated(FIX2) != null, "a prepared game goes on with its version when the file gets a newer one");
-        File marker = new File(Profile.registry, FIX2 + ".no-profile");
+        File marker = new File(Profile.registry, FIX2 + ".no-profile"), broken = new File(run, "broken");
+        version(new File(broken, "updates/917504"), FIX2, 12, true);
+        byte[] arm32 = meta.clone(); arm32[0xc] = 0; write(new File(broken, "updates/917504/exefs/main.npdm"), arm32);
+        check(DumpLayout.find(broken, true).error != null && !marker.exists() && Profile.curated(FIX2) != null, "a version that can't be prepared leaves the prepared one its host");
+        check(!Profile.anywayHolds(FIX2), "an older job's Try anyway is no answer to the question about the prepared one");
         f = DumpLayout.find(newer, true);
         check(f.error == null && !f.untested && f.version == 917504 && f.profile.generated && marker.delete(), "Prepare after the question takes the newer version without the profile: " + f.error);
         Profile.owned = id -> false;
+        check(Profile.anywayHolds(FIX2), "Try anyway holds where no such pack is");
         f = DumpLayout.find(newer);
         check(f.error == null && !f.otherBuild && f.version == 917504 && f.profile.generated && Profile.of(FIX2).generated, "a version the profile doesn't list is prepared without it: " + f.error);
         check(DumpLayout.find(listed).profile.generated, "and the game stays there");

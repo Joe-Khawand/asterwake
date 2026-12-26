@@ -1083,6 +1083,7 @@ public final class PackService extends Service {
     private String step(Job j, int i) throws IOException {
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
+            if (j.tryAnyway() && !Profile.anywayHolds(j.titleId())) j.tryAnyway(false);   // (the card then offers it again, with the question)
             DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway(), j.program());
             if (!r.ok()) {
                 failure = new PrepareText.Failure(r.error, r.detail, r.otherBuild ? PrepareText.FIX_ANYWAY : PrepareText.FIX_RETRY);

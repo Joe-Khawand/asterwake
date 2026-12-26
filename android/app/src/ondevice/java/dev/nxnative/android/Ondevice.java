@@ -116,6 +116,7 @@ final class Ondevice {
      */
     static void autoUpdate(MainActivity a, File dump, File packDir, String titleId) {
         if (panel == null || panel.a != a || onTapOnly(a)) return;
+        if (CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return;   // (another app's pack is only read)
         if (panel.occupied() ? Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(a, titleId)) != null : sampledKeep(a, dump, packDir, titleId)) return;   // the quick check first (below): the older library may stand as this version's; a difference goes on to the update as before
         // (never an optional update, which the layer makes unnecessary for play: Pack.deltaAutomatic is false for it, and the game's page offers it)
         if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;
@@ -203,7 +204,7 @@ final class Ondevice {
      */
     static boolean sampledKeep(Context c, File dump, File packDir, String titleId) {
         Profile p = Profile.of(titleId);
-        if (p == null || !isDump(dump)) return false;
+        if (p == null || !isDump(dump) || CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return false;
         if (new File(packDir, "shaders/" + ShaderLibs.KNOWN_DIR + BuildConfig.NX_DMSH_VK_CHAIN).isDirectory())   // a known-transition move a crash left half done: finished, or put back
             android.util.Log.i("nxnative", "sampled keep: known transition: " + (ShaderLibs.knownRecover(packDir, BuildConfig.NX_DMSH_VK_CHAIN, System.currentTimeMillis()) ? "a move left by a stop is finished" : ShaderLibs.knownWhy));
         File old = Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(c, titleId));
@@ -401,6 +402,7 @@ final class Ondevice {
      * only in the visible launcher when the device has power and memory to spare.
      */
     static void keptVerify(Context c, File packDir, String titleId) {
+        if (CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return;   // (another app's pack is only read)
         String key = packDir.getPath();
         File root = new File(new File(packDir, "shaders"), LayerDir.NAME);
         if (verifyItems.containsKey(key) && LayerPending.building(root, System.currentTimeMillis())) return;
@@ -1337,6 +1339,7 @@ final class Ondevice {
         void tryAnyway() {
             Job j = job;
             if (j == null || alive()) return;
+            if (!Profile.anywayHolds(j.titleId())) { picked(j.dump(), true, null, false, false, false, j.program()); return; }   // asks with what it gives up (untested)
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_try_anyway_2)).setMessage(PrepareText.ANYWAY_WARNING())
                     .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> {
                         if (a.needAccess(j.dump())) return;
@@ -1488,7 +1491,7 @@ final class Ondevice {
                     File jf = id == null ? null : Job.fileOf(DumpCheck.workOf(dump, id));
                     if (jf != null && jf.isFile()) {
                         f.existing = jf;
-                        try { any |= Job.read(jf).tryAnyway(); } catch (IOException e) { /* another format: a new job replaces it */ }
+                        try { any |= Job.read(jf).tryAnyway() && Profile.anywayHolds(id); } catch (IOException e) { /* another format: a new job replaces it */ }
                     }
                 } catch (IOException e) {
                     // DumpCheck says what is wrong

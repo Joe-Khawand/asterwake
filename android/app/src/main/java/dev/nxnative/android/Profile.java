@@ -640,16 +640,23 @@ final class Profile {
 
     /** asked: the player was told that the pack its own host made can't be played from then on (DumpLayout.find, anyBuild) */
     static boolean general(String id, boolean asked) {
-        if (!canGenerate(id)) return false;
+        if (!mayTurn(id, asked)) return false;
         File f = new File(registry, id + ".no-profile");
         if (f.isFile()) return true;
-        if (!asked && owned.test(id)) return false;
         try {
             Files.createDirectories(registry.toPath());
             Files.write(f.toPath(), new byte[0]);
             return true;
         } catch (IOException e) { return false; }   // no room: the profile is used as before
     }
+
+    /** Whether general would take the game off its own host; nothing is written */
+    static boolean mayTurn(String id, boolean asked) {
+        return canGenerate(id) && (new File(registry, id + ".no-profile").isFile() || asked || !owned.test(id));
+    }
+
+    /** Whether the "Try anyway" of an earlier job still holds. Up to Dev 831 it kept the game's own host; where it would now give up a pack made with that host, the player is asked again */
+    static boolean anywayHolds(String id) { return curated(id) == null || !canGenerate(id) || !owned.test(id); }
 
     /**
      * At the start of each process: the generic host for the games of GENERAL, for a Switch 2 Edition's program (the phone cannot prepare it with a profile, DumpLayout.find), and for a game this
@@ -809,7 +816,6 @@ final class Profile {
     }
 
     static Profile register(File dump, String id, String name, long version, Map<String, String> modules) throws IOException {
-        if (curated(id) != null) return curated(id);
         String key = buildKey(version, modules);
         File games = gamesDir(id, key);
         if (games == null) throw new IOException("Invalid title or module build IDs");
