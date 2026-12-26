@@ -391,10 +391,24 @@ static void alias_query(uint64_t addr, uint64_t *base, uint64_t *size, int *mapp
 // A memory call on guest memory failed with ENOMEM: on Linux that is also the answer when the change would take the process past vm.max_map_count, so the count goes to
 // the log before the caller stops (a diagnostic: docs/reference/memory.md, write tracking fills the process's memory maps)
 static void maps_red(const char *what, uintptr_t a, size_t n, int err) {
-    if (err != ENOMEM) return;
+    static _Atomic int said;   // (a count reads all of /proc/self/maps, 60 ms at the limit)
+    if (err != ENOMEM || atomic_fetch_add(&said, 1) >= 16) return;
     int mx = 0, c = plat_maps_count(&mx);
     if (c >= 0) LOG("[RED] %s %#lx+%#zx: ENOMEM with %d memory maps in the process (vm.max_map_count %d)%s", what, (unsigned long)a, n, c, mx,
                     c >= mx - 64 ? ": at the limit, a change that splits a mapping fails" : "");
+}
+// At the limit a call that needs one more map fails, but only until some map goes: an area load holds thousands of the GPU driver's for work that ends within a second or two
+// (Ocarina on a Mali phone, 51,000 maps to the limit in under 5 s, and the app ended). So a call that must succeed is made again for up to 3 s, after the maps that can go at
+// once went (dm_gfx_maps_relief). 1 = try again
+__attribute__((weak)) void dm_gfx_maps_relief(void) {}
+enum { MAPS_TRIES = 300 };   // 10 ms apart
+static int maps_again(const char *what, uintptr_t a, size_t n, int *tries) {
+    int err = errno;
+    if (err != ENOMEM) return 0;
+    if (!*tries) { maps_red(what, a, n, err); dm_gfx_maps_relief(); }
+    else if (*tries < MAPS_TRIES) usleep(10000);
+    errno = err;
+    return (*tries)++ < MAPS_TRIES;
 }
 static int guest_replace_pages(uintptr_t lo, uintptr_t hi) {
     // The block's flags and name (plat_guestmap.h): it merges with its neighbours again (without MAP_NORESERVE it stayed a mapping of its own for the process's life)
@@ -402,6 +416,8 @@ static int guest_replace_pages(uintptr_t lo, uintptr_t hi) {
     int err = errno;
     static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) LOG("[RED] guest memory %#lx+%#lx not given back (errno %d): it stays resident", (unsigned long)lo, (unsigned long)(hi - lo), err);
     maps_red("guest_release mmap", lo, hi - lo, err);
+    // At the limit of maps: the pages go without one more map, and the range stays open to a game that no longer uses it. Not zero for sure (0): a shared piece keeps its bytes
+    if (err == ENOMEM && !madvise((void *)lo, hi - lo, MADV_DONTNEED)) return 0;
     if (mprotect((void *)lo, hi - lo, PROT_NONE)) { err = errno; maps_red("guest_release mprotect", lo, hi - lo, err); die("guest_release mprotect %#lx+%#lx errno=%d", (unsigned long)lo, (unsigned long)(hi - lo), err); }
     return 0;
 }
@@ -888,8 +904,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             static int once; if (!once++) LOG("[mem] SetHeapSize %#zx > app pool %#llx less used memory %#llx", size, (unsigned long long)APP_POOL, (unsigned long long)used);
             pthread_mutex_unlock(&g_map_lock); regs[0] = 0x10801; return 0;
         }
-        int rc = 0;
-        if (size > g_heap_cur) rc = dm_gfx_guest_open(g_heap + g_heap_cur, size - g_heap_cur);
+        int rc = 0, tries = 0;
+        if (size > g_heap_cur) do rc = dm_gfx_guest_open(g_heap + g_heap_cur, size - g_heap_cur);
+                               while (rc && maps_again("SetHeapSize", (uintptr_t)g_heap + g_heap_cur, size - g_heap_cur, &tries));
         else if (size < g_heap_cur) (void)guest_release((uintptr_t)g_heap + size, (uintptr_t)g_heap + g_heap_cur);
         if (rc) { int err = errno; maps_red("SetHeapSize mprotect", (uintptr_t)g_heap + g_heap_cur, size - g_heap_cur, err); die("SetHeapSize mprotect failed: req=%#zx errno=%d", size, err); }
         if (g_flag.svc) LOG("SetHeapSize %#zx -> base %p mprotect=%d errno=%d", size, g_heap, rc, errno);
@@ -926,7 +943,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // Apple pages are 16K, Horizon pages 4K: the accessible region is extended to a 16K boundary (the extra pages opened are unused pages of the same region, semantics unaffected)
         uint64_t mask = (size_t)getpagesize() - 1;
         uint64_t lo = dst & ~mask, hi = (dst + size + mask) & ~mask;
-        if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE)) die("MapMemory mprotect errno=%d", errno);
+        for (int tries = 0; mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE);) if (!maps_again("MapMemory", lo, hi - lo, &tries)) die("MapMemory mprotect errno=%d", errno);
         dm_guest_write_prepare((void *)lo, hi - lo);
         memcpy((void *)dst, (void *)src, size);   // move semantics: the source region is not accessed while mapped (Horizon makes it inaccessible)
         map_add(dst, size, src, 0x0B /*MappedMemory*/);
@@ -1097,7 +1114,10 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
                     if (first < 0) opened = dm_gfx_fresh_alias(lo, size);
                 }
 #endif
-                if (opened < 0 || (!opened && dm_gfx_guest_open((void *)mlo, mhi - mlo))) {
+                int failed = opened < 0, tries = 0;
+                if (!opened) do failed = dm_gfx_guest_open((void *)mlo, mhi - mlo) != 0;
+                             while (failed && maps_again("MapPhysicalMemory", mlo, mhi - mlo, &tries));
+                if (failed) {
                     int err = errno; maps_red("MapPhysicalMemory mprotect", mlo, mhi - mlo, err);
                     die("SVC %#x mprotect %p+%#zx errno=%d", num, (void *)a, size, err);
                 }
