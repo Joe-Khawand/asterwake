@@ -115,6 +115,13 @@ class UnityVersions(unittest.TestCase):
             _, lost = ss.cpk_shaders('a.cpk', 'a.cpk', [('a', d), ('b', b'UnityFS\0'), ('c', other)], found)
         self.assertEqual({ss.skey(c, k) for _, _, c, k in found}, self.want | g.keys([g.nvn1('vs', 71), g.nvn1('ps', 72)]))   # a damaged one between two good ones
         self.assertEqual((lost[0], lost[2]), ('unreadable', 1))
+        import tempfile, pathlib
+        with tempfile.TemporaryDirectory() as t:   # an entry whose length disagrees with the table's, between two good ones
+            p, whole, ents = pathlib.Path(t) / 'a.cpk', b'', []
+            for name, b, size in (('a', d, len(d)), ('b', b'CRILAYLA' + bytes(300), 5000), ('c', other, len(other))): ents.append((name, len(whole), len(b), size)); whole += b
+            p.write_bytes(whole); found = []
+            with mock.patch.object(ss, 'COMMON', {}): _, lost = ss.cpk_shaders(str(p), 'a.cpk', ents, found)
+        self.assertEqual((len({ss.skey(c, k) for _, _, c, k in found}), lost[2]), (len(self.want) + 2, 1))
         self.assertIsNone(unityfs.bundle_payload(g.junk(100) + d + b'more'))
         self.assertIsNone(unityfs.bundle_payload(g.junk(4096)))
 
