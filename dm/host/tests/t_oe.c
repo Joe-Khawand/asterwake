@@ -387,7 +387,7 @@ int main(void) {
     {   static const char *const ootl = "ja en-US en-GB fr fr-CA de it es es-419 nl pt-BR ru ko zh-Hans zh-Hant pl";
         static const struct { const char *list, *ask, *want; } lim[] = {
             {"", "th", "th"}, {ootl, "th", "en-US"}, {ootl, "pl", "pl"}, {ootl, "pt", "pt-BR"}, {ootl, "fr", "fr"}, {ootl, "zh-Hans", "zh-Hans"},
-            {"ja fr", "th", "ja"}, {"fr en-GB", "th", "en-GB"}, {"fr en-GB", "en-US", "en-GB"}, {"en-US es", "es-419", "es"}, {"zh-Hant ja", "zh-Hans", "zh-Hant"}, {"de ja", "fr-CA", "de"},
+            {"ja fr", "th", "ja"}, {"en-US en-GB ja", "de", "en-GB"}, {"en-US en-GB", "fr", "en-GB"}, {"en-US en-GB", "ko", "en-US"}, {"ja pt", "es-419", "pt"}, {"pt-BR ja zh-Hans fr", "ko", "fr"}, {"pt-BR ja", "fr", "ja"}, {"pt-BR", "fr", "pt-BR"}, {"fr en-GB", "th", "en-GB"}, {"fr en-GB", "en-US", "en-GB"}, {"en-US es", "es-419", "es"}, {"zh-Hant ja", "zh-Hans", "zh-Hant"}, {"de ja", "fr-CA", "de"},
             {" ja  fr ", "th", "ja"}, {"ja", "ja", "ja"}, {"ja fr-CAx", "fr-CA", "ja"},
         };
         for (unsigned i = 0; i < sizeof lim / sizeof *lim; i++) {
