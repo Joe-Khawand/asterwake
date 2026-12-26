@@ -618,7 +618,8 @@
     <string name="err_no_app_can_open">Keine App kann %1$s öffnen</string>
     <string name="settings_adb_control_warning">Solange sie an ist, können adb und jede andere App auf diesem Handy über den Launcher von Asterwake Spiele hinzufügen, „Vorbereiten“ starten und einen GPU-Treiber installieren oder auswählen, ohne dich zu fragen. Ein GPU-Treiber ist Code, der im Spiel läuft. Schalte sie nur ein, solange du adb nutzt, und danach wieder aus.</string>
     <string name="home_pick_dump_folder_again">Wähle den Dump-Ordner von %1$s erneut</string>
-    <string name="err_no_game_in_folder">In %1$s gibt es keine main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ oder exefs/), keine .nup-Datei und keinen Spielordner. Wähle den eigenen Ordner des Spiels, seine .nup-Datei oder den Ordner mit deinen Spielen.</string>
+    <string name="err_no_game_in_folder">In „%1$s“ ist kein Spiel enthalten. Wähle eine Spieldatei (.nup, .nsp, .nsz, .xci oder .xcz) oder einen Spielordner.</string>
+    <string name="err_file_damaged">Diese Datei ist unvollständig oder beschädigt. Kopiere sie erneut. Warte, bis der Kopiervorgang abgeschlossen ist, und prüfe, ob die Kopie genauso groß ist wie das Original.</string>
     <string name="err_nup_rename">%1$s: Benenne sie so um, dass der Name auf „.nup“ oder „.nsp“ (klein geschrieben) endet; das Spiel und die Tools lesen nur diesen Namen.</string>
     <string name="err_cannot_be_read">%1$s kann nicht gelesen werden. Prüfe, ob der Zugriff auf alle Dateien an ist.</string>
     <string name="home_no_pack_found_for_this">Kein Paket für dieses %1$s gefunden, und es ist kein Dump, von dem „Vorbereiten“ ausgehen kann.</string>

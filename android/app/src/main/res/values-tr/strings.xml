@@ -618,7 +618,8 @@
     <string name="err_no_app_can_open">Hiçbir uygulama açamıyor: %1$s</string>
     <string name="settings_adb_control_warning">Açıkken adb ve bu telefondaki diğer tüm uygulamalar, Asterwake\'in başlatıcısı üzerinden size sormadan oyun ekleyebilir, Hazırla\'yı başlatabilir, GPU sürücüsü kurabilir veya seçebilir. GPU sürücüsü, oyunun içinde çalışan koddur. Yalnızca adb kullanırken açın, sonra yeniden kapatın.</string>
     <string name="home_pick_dump_folder_again">%1$s dökümünün klasörünü yeniden seçin</string>
-    <string name="err_no_game_in_folder">%1$s içinde main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ veya exefs/), .nup dosyası ve oyun klasörü yok. Oyunun kendi klasörünü, .nup dosyasını veya oyunlarınızı barındıran klasörü seçin.</string>
+    <string name="err_no_game_in_folder">“%1$s” içinde oyun yok. Bir oyun dosyası (.nup, .nsp, .nsz, .xci veya .xcz) veya oyun klasörü seçin.</string>
+    <string name="err_file_damaged">Bu dosya eksik veya bozuk. Dosyayı yeniden kopyalayın, kopyalama bitene kadar bekleyin ve kopyanın boyutunun orijinal dosyayla aynı olduğunu kontrol edin.</string>
     <string name="err_nup_rename">%1$s: adı \".nup\" veya \".nsp\" ile (küçük harf) bitecek şekilde yeniden adlandırın; oyun ve araçlar yalnızca bu adı okur.</string>
     <string name="err_cannot_be_read">%1$s okunamıyor. Tüm dosyalara erişimin açık olduğunu denetleyin.</string>
     <string name="home_no_pack_found_for_this">Bu %1$s için paket bulunamadı ve Hazırla\'nın başlayabileceği bir döküm değil.</string>

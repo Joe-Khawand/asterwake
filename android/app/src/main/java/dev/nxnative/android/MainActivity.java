@@ -2442,7 +2442,8 @@ public final class MainActivity extends Activity {
         if (p == null) p = PathUtil.mediaPath(this, u);
         if (p == null) { nupHere(u); return; }
         File f = new File(p);
-        gamePicked(Nup.extOf(f.getName().toLowerCase(Locale.ROOT)) != null || GameInput.imports(f) || GameInput.kind(f) != GameInput.Kind.OTHER ? f : PackFind.dumpOf(f));
+        File game = Nup.extOf(f.getName().toLowerCase(Locale.ROOT)) != null || GameInput.imports(f) || GameInput.kind(f) != GameInput.Kind.OTHER ? f : PackFind.dumpOf(f);
+        gamePicked(game, f.getName());
     }
 
     /** The file picker for a .nup used where it is (PickedNup) */
@@ -2885,7 +2886,9 @@ public final class MainActivity extends Activity {
      * A picked game: one .nup, one dump folder (base/exefs/main.npdm or exefs/main.npdm), or a folder that holds games (PackFind.gamesIn: its .nup files and
      * dump subfolders), all of which are added (addAll); a folder with one game is that game
      */
-    private void gamePicked(File picked) {
+    private void gamePicked(File picked) { gamePicked(picked, picked.getName()); }
+
+    private void gamePicked(File picked, String pickedName) {
         File game;
         try { game = PickedNup.fit(this, picked); } catch (IOException e) { error(e.getMessage()); return; }
         if (relinkFor != null) { Game g = relinkFor; relinkFor = null; relinkTo(g, game); return; }
@@ -2895,7 +2898,7 @@ public final class MainActivity extends Activity {
         List<File> found = PackFind.gamesIn(game);
         if (found.size() == 1) { gamePicked(found.get(0)); return; }
         if (found.isEmpty()) {
-            error(Tx.s(R.string.err_no_game_in_folder, game));
+            error(Tx.s(R.string.err_no_game_in_folder, pickedName));
             return;
         }
         List<File> fit = new ArrayList<>();

@@ -651,7 +651,8 @@
     <string name="err_no_app_can_open">Không có ứng dụng nào mở được %1$s</string>
     <string name="settings_adb_control_warning">Khi bật, adb và mọi ứng dụng khác trên điện thoại này đều có thể thêm trò chơi, bắt đầu Chuẩn bị, cài hoặc chọn trình điều khiển GPU qua trình khởi chạy Asterwake mà không cần hỏi bạn. Trình điều khiển GPU là mã chạy bên trong trò chơi. Chỉ bật khi dùng adb, sau đó hãy tắt đi.</string>
     <string name="home_pick_dump_folder_again">Chọn lại thư mục bản trích xuất của %1$s</string>
-    <string name="err_no_game_in_folder">%1$s không có main.npdm (trong base/exefs/, updates/&lt;version&gt;/exefs/ hoặc exefs/), tệp .nup hay thư mục trò chơi. Hãy chọn thư mục riêng của trò chơi, tệp .nup hoặc thư mục chứa các trò chơi.</string>
+    <string name="err_no_game_in_folder">Không có trò chơi nào trong “%1$s”. Hãy chọn tệp có đuôi .nup, .nsp, .nsz, .xci hoặc .xcz, hoặc chọn thư mục trò chơi.</string>
+    <string name="err_file_damaged">Tệp này bị thiếu dữ liệu hoặc bị hỏng. Hãy sao chép lại tệp, đợi sao chép xong rồi kiểm tra xem bản sao có cùng kích thước với tệp gốc không.</string>
     <string name="err_nup_rename">%1$s: hãy đổi tên để kết thúc bằng \".nup\" hoặc \".nsp\" (chữ thường). Trò chơi và công cụ chỉ đọc tên như vậy.</string>
     <string name="err_cannot_be_read">Không đọc được %1$s. Hãy kiểm tra xem đã bật quyền truy cập tất cả các tệp chưa.</string>
     <string name="home_no_pack_found_for_this">Không tìm thấy gói cho %1$s này và đây cũng không phải bản trích xuất có thể dùng để bắt đầu Chuẩn bị.</string>

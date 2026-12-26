@@ -32,6 +32,7 @@ final class Nsp {
 
     /** What to tell the player about a file that is refused, in the app's language where it has one */
     static String say(String plain) {
+        if (CUT_OFF.equals(plain)) return Words.s("err_file_damaged", CUT_OFF);
         if (DLC_ONLY.equals(plain)) return Words.s("dlc_no_game", "This file holds only DLC. Add its game first, then add this file again.");
         if (PATCH.equals(plain)) return Words.s("update_part", "This file holds only a part of an update and cannot be used. Add the complete update instead.");
         return plain;

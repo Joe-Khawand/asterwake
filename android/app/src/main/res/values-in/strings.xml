@@ -651,7 +651,8 @@
     <string name="err_no_app_can_open">Tidak ada aplikasi yang dapat membuka %1$s</string>
     <string name="settings_adb_control_warning">Jika aktif, adb dan aplikasi lain di ponsel ini dapat menambahkan game, memulai persiapan, serta menginstal atau memilih driver GPU melalui peluncur Asterwake tanpa meminta izin Anda. Driver GPU adalah kode yang berjalan di dalam game. Aktifkan hanya saat menggunakan adb lalu nonaktifkan kembali.</string>
     <string name="home_pick_dump_folder_again">Pilih kembali folder dump %1$s</string>
-    <string name="err_no_game_in_folder">%1$s tidak berisi main.npdm (base/exefs/, updates/&lt;versi&gt;/exefs/ atau exefs/), file .nup, maupun folder game. Pilih folder game, file .nup, atau folder yang berisi kumpulan game Anda.</string>
+    <string name="err_no_game_in_folder">Tidak ada game di dalam “%1$s”. Pilih file .nup, .nsp, .nsz, .xci, atau .xcz, atau pilih folder game.</string>
+    <string name="err_file_damaged">File ini tidak lengkap atau rusak. Salin ulang file ini, tunggu hingga proses penyalinan selesai, lalu pastikan ukuran salinannya sama dengan ukuran file asli.</string>
     <string name="err_nup_rename">%1$s: ganti nama agar diakhiri dengan \".nup\" atau \".nsp\" (huruf kecil). Game dan alat hanya membaca nama tersebut.</string>
     <string name="err_cannot_be_read">%1$s tidak dapat dibaca. Pastikan akses ke semua file aktif.</string>
     <string name="home_no_pack_found_for_this">Paket untuk %1$s ini tidak ditemukan dan dump ini tidak bisa diproses dengan Siapkan.</string>

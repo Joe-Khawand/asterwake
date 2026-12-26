@@ -622,7 +622,8 @@
     <string name="err_no_app_can_open">Żadna aplikacja nie może otworzyć: %1$s</string>
     <string name="settings_adb_control_warning">Gdy jest włączone, adb i każda inna aplikacja na tym telefonie mogą dodawać gry, uruchamiać Przygotuj oraz instalować lub wybierać sterownik GPU przez launcher Asterwake, nie pytając cię. Sterownik GPU to kod działający wewnątrz gry. Włączaj tylko na czas używania adb, potem wyłącz.</string>
     <string name="home_pick_dump_folder_again">Wybierz ponownie folder zrzutu: %1$s</string>
-    <string name="err_no_game_in_folder">W %1$s nie ma main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ ani exefs/), pliku .nup ani folderu gry. Wybierz własny folder gry, jej plik .nup albo folder z twoimi grami.</string>
+    <string name="err_no_game_in_folder">W „%1$s” nie ma gry. Wybierz plik z rozszerzeniem .nup, .nsp, .nsz, .xci lub .xcz albo folder z grą.</string>
+    <string name="err_file_damaged">Ten plik jest niekompletny lub uszkodzony. Skopiuj go ponownie, poczekaj na zakończenie kopiowania i sprawdź, czy kopia ma taki sam rozmiar jak oryginał.</string>
     <string name="err_nup_rename">%1$s: zmień nazwę tak, by kończyła się na „.nup” lub „.nsp” (małymi literami); gra i narzędzia odczytują tylko taką nazwę.</string>
     <string name="err_cannot_be_read">Nie można odczytać: %1$s. Sprawdź, czy dostęp do wszystkich plików jest włączony.</string>
     <string name="home_no_pack_found_for_this">Nie znaleziono pakietu dla: %1$s, a to nie jest zrzut, z którego Przygotuj może wystartować.</string>

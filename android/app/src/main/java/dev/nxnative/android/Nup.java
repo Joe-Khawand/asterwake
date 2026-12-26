@@ -312,7 +312,7 @@ final class Nup {
                 return n;
             }
             if (sb[0] != 'N' || sb[1] != 'U' || sb[2] != 'P')
-                throw nsp ? new Nsp.Refused(Nsp.NOT_NSP, f.getName() + " is not an NSP (no PFS0 header)") : new IOException(f.getName() + " is not a .nup (no NUP magic)");
+                throw nsp ? new Nsp.Refused(Nsp.NOT_NSP, f.getName() + " is not an NSP (no PFS0 header)") : new Nsp.Refused(Nsp.CUT_OFF, f.getName() + " is not a .nup (no NUP magic)");
             if (sb[3] != 1) throw new IOException(f.getName() + " is .nup format " + (sb[3] & 0xff) + "; this app reads format 1");
             int headerSize = u16(sb, 4);
             long tocOff = u64(sb, 8), tocSize = u64(sb, 0x10), blob = u64(sb, 0x38), size = u64(sb, 0x40);

@@ -420,7 +420,7 @@ final class Pack {
         try (RandomAccessFile r = new RandomAccessFile(npdm, "r")) {
             byte[] h = new byte[0x80];
             r.readFully(h);
-            if (h[0] != 'M' || h[1] != 'E' || h[2] != 'T' || h[3] != 'A') throw new IOException(npdm + ": not an NPDM");
+            if (h[0] != 'M' || h[1] != 'E' || h[2] != 'T' || h[3] != 'A') throw new Nsp.Refused(Nsp.CUT_OFF, npdm + ": not an NPDM");
             long off = le32(h, 0x70);
             byte[] aci = new byte[0x18];
             r.seek(off);
@@ -431,7 +431,7 @@ final class Pack {
 
     /** The same, of a main.npdm's bytes (a .nup's: Nup.programId); name says which in an error */
     static String programId(byte[] npdm, String name) throws IOException {
-        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') throw new IOException(name + ": not an NPDM");
+        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') throw new Nsp.Refused(Nsp.CUT_OFF, name + ": not an NPDM");
         long off = le32(npdm, 0x70);
         if (off + 0x18 > npdm.length) throw new IOException(name + ": no ACI0 section");
         return aciProgramId(java.util.Arrays.copyOfRange(npdm, (int) off, (int) off + 0x18), name);

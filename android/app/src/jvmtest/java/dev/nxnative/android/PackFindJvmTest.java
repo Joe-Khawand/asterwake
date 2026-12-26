@@ -83,7 +83,35 @@ public final class PackFindJvmTest {
         File repo = new File(args[0]), t = new File(args[1]);
         finder(new File(t, "finder"));
         scan(repo, new File(t, "scan"));
+        refused(new File(t, "refused"));
         System.out.println("ok " + n);
+    }
+
+    static void refused(File dir) throws IOException {
+        File photo = new File(dir, "photo.jpg"), folder = new File(dir, "Game"), nup = new File(dir, "Game.nup");
+        write(photo, "photo");
+        new File(folder, "base/exefs").mkdirs();
+        for (File pick : List.of(photo, dir, folder)) check(PackFind.gamesIn(pick).isEmpty(), "no games in " + pick);
+
+        byte[] bad = new byte[0x100];
+        write(new File(folder, "base/exefs/main.npdm"), bad);
+        write(nup, bad);
+        for (File pick : List.of(folder, nup)) {
+            try { Pack.playableIdOf(pick); check(false, "accepted " + pick); }
+            catch (Nsp.Refused e) {
+                check(Nsp.say(e.plain).equals(Nsp.CUT_OFF) && !Nsp.imported(e.plain), "damaged game: " + e.plain);
+                check(e.getMessage().contains(pick.equals(folder) ? "not an NPDM" : "no NUP magic"), "detail: " + e);
+            }
+        }
+        try { Pack.programId(bad, "base/exefs/main.npdm"); check(false, "accepted damaged metadata"); }
+        catch (Nsp.Refused e) { check(e.plain.equals(Nsp.CUT_OFF), "damaged metadata: " + e.plain); }
+
+        Words.source = new Words.Source() {
+            public String string(String key) { return key; }
+            public String plural(String key, int count) { throw new AssertionError(key); }
+        };
+        check(Nsp.say(Nsp.CUT_OFF).equals("err_file_damaged"), "the damage message uses the app language");
+        Words.source = null;
     }
 
     static void finder(File t) throws IOException {

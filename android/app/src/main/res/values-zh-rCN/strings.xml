@@ -616,7 +616,8 @@
     <string name="err_no_app_can_open">没有应用可以打开 %1$s</string>
     <string name="settings_adb_control_warning">开启后，adb 以及这部手机上的任何其他应用都可以通过 Asterwake 的启动器添加游戏、开始准备、安装或选择 GPU 驱动，而无需询问你。GPU 驱动是在游戏内部运行的代码。请仅在使用 adb 时开启，用完后再关闭。</string>
     <string name="home_pick_dump_folder_again">重新选择 %1$s 的转储文件夹</string>
-    <string name="err_no_game_in_folder">%1$s 中没有 main.npdm（base/exefs/、updates/&lt;version&gt;/exefs/ 或 exefs/）、没有 .nup 文件，也没有游戏文件夹。请选择游戏自己的文件夹、其 .nup 文件，或存放你游戏的文件夹。</string>
+    <string name="err_no_game_in_folder">“%1$s”中没有游戏。请选择游戏文件（.nup、.nsp、.nsz、.xci、.xcz）或游戏文件夹。</string>
+    <string name="err_file_damaged">此文件不完整或已损坏。请重新复制，等复制完成后，检查副本的大小是否与原文件一致。</string>
     <string name="err_nup_rename">%1$s：请重命名，使其名称以“.nup”或“.nsp”结尾（小写）；游戏和工具只读取该名称。</string>
     <string name="err_cannot_be_read">无法读取 %1$s。请检查“所有文件”访问权限是否已开启。</string>
     <string name="home_no_pack_found_for_this">未找到此 %1$s 的游戏包，并且它不是可供“准备”使用的转储。</string>

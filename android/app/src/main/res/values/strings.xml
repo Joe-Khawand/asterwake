@@ -684,7 +684,8 @@
     <!-- placeholders (MainActivity dialogs) -->
     <string name="settings_adb_control_warning">While it is on, adb, and any other app on this phone, can add games, start Prepare and install or pick a graphics driver through Asterwake\'s launcher, without asking you. A graphics driver is code that runs inside the game. Turn it on only while you use adb, then off again.</string>
     <string name="home_pick_dump_folder_again">Pick the dump folder of %1$s again</string>
-    <string name="err_no_game_in_folder">%1$s has no main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ or exefs/), no .nup file and no game folder in it. Pick the game\'s own folder, its .nup file, or the folder that holds your games.</string>
+    <string name="err_no_game_in_folder">There is no game in “%1$s”. Pick a game file (.nup, .nsp, .nsz, .xci or .xcz) or a game folder.</string>
+    <string name="err_file_damaged">This file is incomplete or damaged. Copy it again, wait until the copy is finished, and check that it has the same size as the original.</string>
     <string name="err_nup_rename">%1$s: rename it so that its name ends in ".nup" or ".nsp" (lower case); the game and the tools read only that name.</string>
     <string name="err_cannot_be_read">%1$s cannot be read. Check that All files access is on.</string>
     <string name="home_no_pack_found_for_this">No pack found for this %1$s, and it is not a dump Prepare can start from.</string>

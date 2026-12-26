@@ -626,7 +626,8 @@
     <string name="err_no_app_can_open">لا يوجد تطبيق يستطيع فتح %1$s</string>
     <string name="settings_adb_control_warning">أثناء تفعيله، يستطيع adb وأي تطبيق آخر على هذا الهاتف إضافة الألعاب وبدء التجهيز وتثبيت تعريف GPU أو اختياره عبر مشغّل Asterwake دون سؤالك. تعريف GPU رمز يعمل داخل اللعبة. فعّله فقط أثناء استخدام adb، ثم أوقفه.</string>
     <string name="home_pick_dump_folder_again">اختر مجلد التفريغ الخاص بـ %1$s مرة أخرى</string>
-    <string name="err_no_game_in_folder">لا يحتوي %1$s على main.npdm (في base/exefs/ أو updates/&lt;version&gt;/exefs/ أو exefs/) ولا على ملف .nup ولا على مجلد لعبة. اختر مجلد اللعبة نفسه، أو ملف .nup الخاص بها، أو المجلد الذي يضم ألعابك.</string>
+    <string name="err_no_game_in_folder">لا توجد لعبة في «\u2068%1$s\u2069». اختر ملفًا بامتداد \u200e.nup أو \u200e.nsp أو \u200e.nsz أو \u200e.xci أو \u200e.xcz، أو اختر مجلد لعبة.</string>
+    <string name="err_file_damaged">هذا الملف غير مكتمل أو تالف. انسخه مرة أخرى، وانتظر حتى يكتمل النسخ، ثم تأكد من أن حجم النسخة يطابق حجم الملف الأصلي.</string>
     <string name="err_nup_rename">%1$s: أعد تسميته بحيث ينتهي اسمه بـ «.nup» أو «.nsp» (بأحرف صغيرة)؛ فاللعبة والأدوات تقرأ هذا الاسم فقط.</string>
     <string name="err_cannot_be_read">تعذّرت قراءة %1$s. تأكد من تفعيل «الوصول إلى كل الملفات».</string>
     <string name="home_no_pack_found_for_this">لم يُعثر على حزمة لـ %1$s هذا، وهو ليس تفريغًا يستطيع «التجهيز» البدء منه.</string>

@@ -651,7 +651,8 @@
     <string name="err_no_app_can_open">%1$sを開けるアプリがありません</string>
     <string name="settings_adb_control_warning">オンにすると、adbやこの端末の他のアプリが確認なしでAsterwakeのランチャーからゲームの追加、準備の開始、GPUドライバのインストールや選択を行えます。GPUドライバはゲーム内で動作するコードです。adbを使用する間だけオンにし、使用後はオフにしてください。</string>
     <string name="home_pick_dump_folder_again">%1$sのダンプフォルダを選び直してください</string>
-    <string name="err_no_game_in_folder">%1$sにはmain.npdm（base/exefs/、updates/&lt;version&gt;/exefs/またはexefs/）、.nupファイル、ゲームフォルダのいずれもありません。ゲーム自体のフォルダ、.nupファイル、またはゲームをまとめたフォルダを選択してください。</string>
+    <string name="err_no_game_in_folder">「%1$s」にゲームが見つかりません。ゲームのファイル（.nup、.nsp、.nsz、.xci、.xcz）またはゲームフォルダを選択してください。</string>
+    <string name="err_file_damaged">このファイルは一部が欠けているか、破損しています。もう一度コピーし、コピーが完了してから、元のファイルと同じサイズかどうかを確認してください。</string>
     <string name="err_nup_rename">%1$s：ファイル名の末尾を小文字の「.nup」または「.nsp」に変更してください。ゲームとツールはこの名前でのみ読み込めます。</string>
     <string name="err_cannot_be_read">%1$sを読み込めません。「すべてのファイルへのアクセス」がオンか確認してください。</string>
     <string name="home_no_pack_found_for_this">この%1$sのパックが見つからず、準備を開始できるダンプでもありません。</string>

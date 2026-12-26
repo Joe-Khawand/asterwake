@@ -655,7 +655,8 @@
     <string name="err_no_app_can_open">Nenhum app pode abrir %1$s</string>
     <string name="settings_adb_control_warning">Com esta opção ativada, o adb e qualquer outro app neste celular podem adicionar jogos, iniciar a preparação e instalar ou escolher um driver de GPU pelo iniciador do Asterwake sem pedir sua autorização. O driver da GPU é código executado dentro do jogo. Ative a opção apenas enquanto usa o adb e depois desative-a.</string>
     <string name="home_pick_dump_folder_again">Escolha novamente a pasta do dump de %1$s</string>
-    <string name="err_no_game_in_folder">%1$s não contém main.npdm (base/exefs/, updates/&lt;versão&gt;/exefs/ ou exefs/), arquivo .nup nem pasta de jogo. Escolha a pasta do jogo, o arquivo .nup ou a pasta que contém seus jogos.</string>
+    <string name="err_no_game_in_folder">Não há nenhum jogo em “%1$s”. Escolha um arquivo de jogo (.nup, .nsp, .nsz, .xci ou .xcz) ou a pasta de um jogo.</string>
+    <string name="err_file_damaged">Este arquivo está incompleto ou danificado. Copie o arquivo de novo, aguarde o fim da cópia e confira se ela tem o mesmo tamanho do original.</string>
     <string name="err_nup_rename">%1$s: renomeie o arquivo para que termine em \".nup\" ou \".nsp\" (em minúsculas). O jogo e as ferramentas só leem esse nome.</string>
     <string name="err_cannot_be_read">Não é possível ler %1$s. Verifique se o acesso a todos os arquivos está ativado.</string>
     <string name="home_no_pack_found_for_this">Nenhum pacote encontrado para este %1$s. A opção Preparar também não reconhece o dump.</string>

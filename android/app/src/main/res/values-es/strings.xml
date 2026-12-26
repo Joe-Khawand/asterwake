@@ -620,7 +620,8 @@
     <string name="err_no_app_can_open">Ninguna app puede abrir %1$s</string>
     <string name="settings_adb_control_warning">Mientras esté activado, adb, y cualquier otra app de este teléfono, puede añadir juegos, iniciar Preparar e instalar o elegir un controlador de GPU a través del launcher de Asterwake, sin preguntarte. Un controlador de GPU es código que se ejecuta dentro del juego. Actívalo solo mientras uses adb y desactívalo después.</string>
     <string name="home_pick_dump_folder_again">Elige de nuevo la carpeta de volcado de %1$s</string>
-    <string name="err_no_game_in_folder">%1$s no contiene main.npdm (base/exefs/, updates/&lt;version&gt;/exefs/ o exefs/), ni archivo .nup, ni carpeta de juego. Elige la carpeta propia del juego, su archivo .nup o la carpeta que contiene tus juegos.</string>
+    <string name="err_no_game_in_folder">No hay ningún juego en «%1$s». Elige un archivo de juego (.nup, .nsp, .nsz, .xci o .xcz) o la carpeta de un juego.</string>
+    <string name="err_file_damaged">Este archivo está incompleto o dañado. Vuelve a copiarlo, espera a que termine la copia y comprueba que tenga el mismo tamaño que el original.</string>
     <string name="err_nup_rename">%1$s: renómbralo para que su nombre termine en «.nup» o «.nsp» (en minúsculas); el juego y las herramientas solo leen ese nombre.</string>
     <string name="err_cannot_be_read">No se puede leer %1$s. Comprueba que el acceso a Todos los archivos esté activado.</string>
     <string name="home_no_pack_found_for_this">No se encontró un paquete para este %1$s, y no es un volcado desde el que Preparar pueda empezar.</string>
