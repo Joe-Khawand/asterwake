@@ -1580,6 +1580,7 @@
     <string name="compute_empty">У цій бібліотеці немає обчислювальних конвеєрів</string>
     <string name="compute_checkpoint">Обчислення поза грою · %1$s · збережено %2$s із %3$s</string>
     <string name="compute_skipped">Підготовка графіки · Зібрано %1$s · Пропущено %2$s · У черзі %3$s</string>
+    <string name="compute_short">Сховище було майже заповнене, тому частина графіки створюється під час гри. Коли буде вільно %1$s, Asterwake сам підготує решту.</string>
     <string name="compute_paused">Обчислення призупинено · %1$s</string>
     <string name="pipelines_ready">Прогрівання завершено · 100%</string>
     <string name="pipelines_incomplete">Прогрівання конвеєрів не завершено</string>

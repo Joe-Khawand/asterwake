@@ -149,7 +149,9 @@ class Wiring(unittest.TestCase):
         self.assertLess(again.index('if (finishGpu(j)) {'), again.index('dropWork(j);'))
         alone = s.split('private void runGpuRecheck(Job j)', 1)[1].split('\n    }', 1)[0]
         self.assertLess(alone.index('if (!finishGpu(j)) { save(j, true); return; }'), alone.index('dropWork(j);'), 'taken up from Home: only once it is complete')
-        self.assertEqual(s.count('dropWork(j);'), 3, 'every end of a preparation')
+        self.assertEqual(s.count('dropWork(j);'), 4, 'every end of a preparation, and before the driver\'s pass')
+        run = s.split('private boolean finishGpu(Job j)', 1)[1].split('\n    }', 1)[0]
+        self.assertLess(run.index('if (j.publishedPack()) dropWork(j);'), run.index('GpuPrepareService.run('), 'the pass has the room they took')
 
     def test_a_stopped_search_is_not_lost_to_the_next_game_in_the_line(self):
         s = (OD / 'PackService.java').read_text(encoding='utf-8').split('private void dropOtherSplitScans(Job j) {', 1)[1].split('\n    }', 1)[0]

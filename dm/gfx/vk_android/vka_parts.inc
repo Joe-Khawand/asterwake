@@ -377,9 +377,10 @@ static int pt_slots(int limit) {
     if (limit <= 0 || (max > 0 && maps >= max / 2) || (mb && mb < (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048))) return 0;
     return vkpg_slots(mb, maps, max, limit);
 }
+static int pt_full(void) { uint64_t mb = (uint32_t)VKA_ENV("DM_VK_PARTS_MB", PT_MB); return mb && g_pt_end >> 20 >= mb; }   // the store at its own size
 static int pt_room(void) {   // the store under its size and the disk not nearly full
-    struct statvfs v; uint64_t mb = (uint32_t)VKA_ENV("DM_VK_PARTS_MB", PT_MB);
-    return (!mb || g_pt_end >> 20 < mb) && !fstatvfs(g_pt_fd, &v) && (uint64_t)v.f_bavail * v.f_frsize >> 20 > PT_FREE_MB;
+    struct statvfs v;
+    return !pt_full() && !fstatvfs(g_pt_fd, &v) && (uint64_t)v.f_bavail * v.f_frsize >> 20 > PT_FREE_MB;
 }
 // The game's pairs, each once: *out malloc'd, their number
 // With parts that fit every partner (vka_free_parts) every shader of the library gets its own, in a pair or not: each vertex shader once (its pipelines without a pixel shader take it too), and each
@@ -423,6 +424,12 @@ static uint32_t pt_pairs(ptpair **out) {
     return n;
 }
 static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) { pass_progress("parts", done, n, skipped); }   // (a full store counts as done, with the rest as skipped)
+// Beside that record while the disk, not the store's own size, left parts out: the app runs the pass again once there is room (ComputeProgress.partsRoom)
+static void pt_short(int on) {
+    const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100];
+    if (!base || snprintf(path, sizeof path, "%s.parts.short", base) >= (int)sizeof path) return;
+    if (on) vka_cache_replace(path, "1\n", 2); else unlink(path);
+}
 // The blobs of parts no pair uses any more (an update changed their shaders) are let go once they are the larger half (a rewrite then costs less than it frees): the used ones into new files, the index last
 static int pt_compact(const uint8_t *used, uint32_t more) {
     char path[1100], ix[1120], np[1120], ni[1140]; vkpt_hdr h; uint32_t n = 0; uint64_t end = 0; uint8_t *b = NULL; int ok = 1;
@@ -484,6 +491,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     vka_pass_typed(TYPED_PASS);
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
     if (!n || !gpl_on() || g_pre_adapt || !pt_open(PT_KINDS * PT_NEED * n)) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
+    pt_short(0);
     uint64_t t0 = now_ns(), noted = t0, used = 0; uint32_t kept = 0;
     char set[2048], set_now[2048]; int same = pt_set_same(set, sizeof set, set_now, sizeof set_now), retry = g_pt_n && !same;
     const int older = retry && !strstr(set, pt_free) != !vka_free_parts;   // a store of another order: its game may be played until this pass is done, so its parts go last
@@ -510,7 +518,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     while (at < todo && !rc) {
         int slots = pt_slots(limit(arg)), nt = 0; pthread_t th[VKPG_CAP_MAX];
         if (!slots) { rc = 1; break; }
-        if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); break; }
+        if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); pt_short(!pt_full()); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers with %u parts left", slots, left); last = slots; }
         #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].p.vs) || vka_pso_prep_heavy(p[i].p.fs))   /* a shader known to take long, or one of a record that ended the process */
         pt_group g = {.p = p + at, .n = 1, .alone = PT_ALONE(at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};

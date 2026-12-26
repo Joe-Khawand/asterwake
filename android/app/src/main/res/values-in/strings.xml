@@ -1598,6 +1598,7 @@
     <string name="compute_empty">Pustaka ini tidak memiliki pipeline komputasi</string>
     <string name="compute_checkpoint">Komputasi offline · %1$s · %2$s dari %3$s disimpan</string>
     <string name="compute_skipped">Persiapan grafis · %1$s dibuat · %2$s dilewati · %3$s menunggu</string>
+    <string name="compute_short">Penyimpanan hampir penuh, jadi sebagian grafis dibuat saat bermain. Dengan ruang kosong %1$s, Asterwake menyiapkan sisanya sendiri.</string>
     <string name="compute_paused">Komputasi dijeda · %1$s</string>
     <string name="pipelines_ready">Pemanasan selesai · 100%</string>
     <string name="pipelines_incomplete">Pemanasan pipeline belum selesai</string>

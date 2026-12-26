@@ -2348,6 +2348,8 @@ public final class MainActivity extends Activity {
         if (selected != null) {
             ComputeProgress compute = ComputeProgress.forBuild(this, g.titleId, selected.buildKey);
             if (compute != null) info.set(info.text.getText() + "\n" + compute.detail());
+            long room = ComputeProgress.partsRoom(this, g.titleId, selected.buildKey);
+            if (room > 0) info.set(info.text.getText() + "\n" + Tx.s(R.string.compute_short, SaveStore.size(room)));
         }
         info.text.setTextSize(12);
         Ui.add(content, info, 8);

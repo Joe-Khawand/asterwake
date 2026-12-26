@@ -1598,6 +1598,7 @@
     <string name="compute_empty">このライブラリにコンピュートパイプラインはありません</string>
     <string name="compute_checkpoint">オフラインコンピュート · %1$s · %2$s/%3$s保存済み</string>
     <string name="compute_skipped">グラフィックスの準備 · 作成済み %1$s · スキップ %2$s · 待機中 %3$s</string>
+    <string name="compute_short">ストレージの空きがほとんどなかったため、グラフィックスの一部はプレイ中に作成されます。%1$s の空きがあれば、残りは Asterwake が自動で準備します。</string>
     <string name="compute_paused">コンピュートを一時停止中 · %1$s</string>
     <string name="pipelines_ready">ウォームアップ完了 · 100%</string>
     <string name="pipelines_incomplete">パイプラインのウォームアップ未完了</string>

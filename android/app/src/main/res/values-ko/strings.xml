@@ -1556,6 +1556,7 @@
     <string name="compute_empty">이 라이브러리에는 컴퓨트 파이프라인이 없어요</string>
     <string name="compute_checkpoint">게임 실행 전 컴퓨트 준비 · %1$s · %3$s개 중 %2$s개 저장</string>
     <string name="compute_skipped">그래픽 준비 · 생성 %1$s · 건너뜀 %2$s · 대기 중 %3$s</string>
+    <string name="compute_short">저장 공간이 거의 가득 차서 그래픽 일부를 게임 중에 만들어요. %1$s의 여유 공간이 생기면 나머지는 Asterwake가 알아서 준비해요.</string>
     <string name="compute_paused">컴퓨트 준비 일시 중지 · %1$s</string>
     <string name="pipelines_ready">예열 완료 · 100%</string>
     <string name="pipelines_incomplete">파이프라인 예열 미완료</string>

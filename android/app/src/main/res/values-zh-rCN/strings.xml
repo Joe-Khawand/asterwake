@@ -1567,6 +1567,7 @@
     <string name="compute_empty">此库不包含计算管线</string>
     <string name="compute_checkpoint">离线计算准备 · %1$s · 已保存 %2$s/%3$s</string>
     <string name="compute_skipped">图形准备 · 已构建 %1$s · 已跳过 %2$s · 等待中 %3$s</string>
+    <string name="compute_short">存储空间几乎已满，因此部分图形会在游戏过程中构建。可用空间达到 %1$s 后，Asterwake 会自动准备其余部分。</string>
     <string name="compute_paused">计算准备已暂停 · %1$s</string>
     <string name="pipelines_ready">预热完成 · 100%</string>
     <string name="pipelines_incomplete">管线预热未完成</string>
