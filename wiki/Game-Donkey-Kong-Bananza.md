@@ -11,7 +11,7 @@ Supported. This was the first game the app ran, and it is the app's default game
 | Status | Supported |
 | Version | update 458752 |
 | Frame rate | 30 fps (the game switches itself between 20, 30 and 60 by load) |
-| Memory | 6.3 to 8.1 GB resident while playing on a 16 GB phone; under 10 GiB (as Android reports it) the app shows a notice first; **Try anyway** starts the game |
+| Memory | 6.3 to 8.1 GB resident while playing on a 16 GB phone; under 10 GiB (as Android reports it) the app shows a **Memory notice** first; **Start** starts the game |
 | Driver | system (Qualcomm) and Turnip both work |
 
 ## What was measured
@@ -47,4 +47,4 @@ See [Settings overview](Settings-Overview) and [Side panel in game](Side-Panel-I
 ## Tips
 
 - First start: let Prepare finish; see [First start and Prepare](First-Start-and-Prepare). The game has about 22,852 shaders.
-- If your phone has under 14 GB of RAM, expect the app to warn you that Android may stop the game when memory runs short. Not measured yet on phones with less than 16 GB.
+- On phones with less than about 12 GB the app shows a memory notice first. You can start the game anyway. RAM saver is on by itself, but the game may close if memory runs out. Not measured yet on phones with less than 16 GB.
