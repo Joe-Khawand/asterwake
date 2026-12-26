@@ -2070,7 +2070,7 @@ public final class MainActivity extends Activity {
             return s;
         }
         if (Pack.libraryProblem(pd, g.titleId) != null) {
-            Problem s = new Problem(Tx.s(R.string.game_shaders_needed), dump);
+            Problem s = new Problem(Tx.s(dump ? R.string.home_needs_preparing : R.string.game_shaders_needed), dump);   // the button beside it prepares
             s.shadersOnly = true;
             s.playable = Pack.playableLibrary(pd, g.titleId) != null;
             s.legacy = !s.playable && Pack.legacyLibrary(pd, g.titleId) != null;
