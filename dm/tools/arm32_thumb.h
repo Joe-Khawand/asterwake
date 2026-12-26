@@ -315,7 +315,7 @@ static int thumb_function(const uint8_t *text, uint32_t size, uint32_t pc) {
     return 0;
 }
 
-// The branches of a table: its size is the comparison before it, its place behind the instruction or what ADR put in the register
+// The branches of a table: its size is the comparison before it or what fits, its place behind the instruction or what ADR put in the register
 static void thumb_table(thumb_code *c, const uint8_t *text, uint32_t size, uint32_t pc, const thumb_insn *t) {
     uint32_t table = t->rn == 15 ? pc + 4 : 0, half = t->word;
     for (uint32_t p = pc; p >= 2 && pc - p < 128;) {
@@ -328,6 +328,15 @@ static void thumb_table(thumb_code *c, const uint8_t *text, uint32_t size, uint3
         if (!table || !n || n > 65536 || table + (uint64_t)n * (half + 1) > size) return;
         for (uint32_t i = 0; i < n; i++) thumb_todo(c, pc + 4 + 2 * (half ? rd16(text + table + 2 * i) : text[table + i]));
         return;
+    }
+    // No comparison (the number is masked, or checked further away): every branch goes behind the table, so it ends at the nearest place one of its entries names
+    if (t->rn != 15) return;
+    for (uint32_t at = table, end = size; at + half < end; at += half + 1) {
+        uint32_t target = pc + 4 + 2 * (half ? rd16(text + at) : text[at]);
+        if (target >= size) return;
+        if (target < at + half + 1) continue;   // points into the table: a number that never comes
+        if (target < end) end = target;
+        thumb_todo(c, target);
     }
 }
 
@@ -350,9 +359,13 @@ static uint32_t address_made(thumb_constants_seen *k, uint32_t w, uint32_t pc, u
 static void thumb_follow(thumb_code *c, const uint8_t *text, uint32_t size) {
     while (c->n) {
         uint32_t pc = c->todo[--c->n]; int it = 0; thumb_constants_seen k = {.known = 0};
-        while (pc < size && size - pc >= 2 && !c->seen[pc / 2]) {
-            int cond = it_cond(it); thumb_insn t = thumb_decode(text, size, pc, it & 15);
-            c->seen[pc / 2] = (uint8_t)((cond + 1) | (it & 15 ? 16 : 0));
+        // Numbers behind a call that never returns are read as code too, up to the next function. An IT among them must not make that one conditional: a jump's target never is
+        int again = pc < size && c->seen[pc / 2] && c->seen[pc / 2] != 14 + 1;
+        while (pc < size && size - pc >= 2) {
+            int cond = it_cond(it); uint8_t state = (uint8_t)((cond + 1) | (it & 15 ? 16 : 0));
+            if (c->seen[pc / 2] && (!again || c->seen[pc / 2] == state)) break;
+            thumb_insn t = thumb_decode(text, size, pc, it & 15);
+            c->seen[pc / 2] = state;
             if (t.kind == T_B || t.kind == T_CB || (t.kind == T_BL && (t.target & 1))) thumb_todo(c, t.target);
             if (t.kind == T_WORD) {
                 uint32_t made = address_made(&k, t.word, (t.aligned ? pc & ~3u : pc) + 4, t.x.on ? t.x.imm : 0, text, size);

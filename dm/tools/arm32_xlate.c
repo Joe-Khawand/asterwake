@@ -244,8 +244,10 @@ static void emit_indirect_branch(emit_t *e, int reg_with_target) {
     emit(e, a64_br(REG_DISP));
 }
 
+static FILE *g_sites;   // --raw with a list of functions: where to name the instructions without a rule
 static void emit_fallback(emit_t *e, uint32_t raw_word) {
     e->n_fallback++;
+    if (g_sites) fprintf(g_sites, "%x %08x\n", e->cur_off, raw_word);
     emit_load_guest_pc(e, REG_X15, e->cur_off, REG_X16);
     emit_mov_imm32(e, REG_X17, raw_word);
     emit(e, a64_ldr_uimm(3, REG_X16, REG_CTX, ARM32_CTX_FB_TRAMP_OFF));
@@ -2423,6 +2425,10 @@ int main(int argc, char **argv) {
         fclose(f);
         uint32_t tr_sz = 0, nl = 0, nfb = 0, *roots = malloc((size_t)argc * 4 + (size_t)sz * 4); size_t nroots = 0;
         if (!roots) return 1;
+        if (argc == 6) {   // the Thumb functions' addresses, in a file
+            FILE *r = fopen(argv[5], "rb"); if (!r) { perror(argv[5]); return 1; }
+            nroots = fread(roots, 4, (size_t)sz, r); fclose(r); g_sites = stdout;
+        }
         if (argc == 7) for (uint32_t at = (uint32_t)strtoul(argv[5], NULL, 0), step = (uint32_t)strtoul(argv[6], NULL, 0); step && at < (uint32_t)sz; at += step) roots[nroots++] = at | 1;
         if (translate_text(roots, nroots, buf, (uint32_t)sz, argv[3], argv[4], 0, 0, &tr_sz, &nl, &nfb)) return 1;
         fprintf(stderr, "arm32_xlate --raw: %ld bytes -> %u bytes AArch64 (%u lowered, %u fallback)\n", sz, tr_sz, nl, nfb);
@@ -2430,7 +2436,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc != 3) {
-        fprintf(stderr, "usage: arm32_xlate <in.nso> <out_prefix>\n       arm32_xlate --raw <in.text.bin> <out.tr.bin> <out.tr.idx> [<first Thumb function> <distance to the next>]\n");
+        fprintf(stderr, "usage: arm32_xlate <in.nso> <out_prefix>\n       arm32_xlate --raw <in.text.bin> <out.tr.bin> <out.tr.idx> [<first Thumb function> <distance to the next> | <file of their addresses>]\n");
         return 1;
     }
     return arm32_translate(argv[1], argv[2], NULL);

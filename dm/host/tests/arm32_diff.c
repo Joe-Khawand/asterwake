@@ -32,7 +32,7 @@ uint8_t *diff_init(uint32_t text, uint32_t data, uint32_t size) {
     g_guest32_base = mmap(NULL, 0x100010000ull, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (g_guest32_base == MAP_FAILED || mprotect(g_guest32_base + text, size, PROT_READ | PROT_WRITE) || mprotect(g_guest32_base + data, size, PROT_READ | PROT_WRITE)) return NULL;
     struct sigaction sa = {.sa_handler = on_signal, .sa_flags = SA_NODEFER};
-    sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); sigaction(SIGILL, &sa, 0); sigaction(SIGTRAP, &sa, 0);
+    sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0); sigaction(SIGILL, &sa, 0); sigaction(SIGTRAP, &sa, 0); sigaction(SIGALRM, &sa, 0);
     return g_guest32_base;
 }
 int diff_load(uint32_t text, uint32_t size, const uint8_t *code, size_t len, const uint32_t *off, uint32_t thumbs) {
@@ -56,6 +56,7 @@ int diff_run(arm32_ctx_t *ctx, uint32_t pc) {
     ctx->mod_dir = g_arm32_mod_dir; ctx->guest_base = g_guest32_base; ctx->host_sp_save = 0;
     ctx->r[14] = ARM32_RETURN_SENTINEL;
     g_fallback = 0; g_nsig = 0; g_word = *(uint32_t *)(g_guest32_base + (pc & ~1u));
+    __asm__ volatile("msr fpsr, xzr");
     int rc = sigsetjmp(g_back, 1);
     if (rc) { g_running = 0; __asm__ volatile("msr fpcr, xzr"); return rc; }
     g_running = 1;
