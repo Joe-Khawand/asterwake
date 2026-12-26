@@ -7,6 +7,7 @@
 // (on Horizon they become the module's memory; the game keeps them until UnloadModule).
 // Only success matters for the failures: the game checks IsSuccess only, so a failure code is a non-zero value under the ro module number 22.
 #include "hle.h"
+#include "arm32_hooks.h"
 
 #define RO_FAIL ((Result)(22 | (1 << 9)))   // a failure under ro module 22
 #define RO_NOT_NRO ((Result)0x816)           // the SDK's result for an image without NRO0 (sdk+0x3471e8)
@@ -47,7 +48,13 @@ HLE("EOS_Initialize", int32_t, h_eos_Initialize, const void *options) { (void)op
 
 // nn::ro::Module as the SDK fills it (LoadModuleInternal): +0 the module object (RoModule, inside the NRO on Horizon; the host's module_t here), +8 state (1 = loaded), +0x10 image, +0x18 buffer
 typedef struct { void *module; uint32_t state, pad; const void *image; void *buffer; } ro_module;
-static module_t *module_from(const ro_module *rm) {
+typedef struct { uint32_t module, state, image, buffer; } ro_module32;   // a 32-bit game's; module: its address there
+static module_t *module_from(const void *mod) {
+    const ro_module *rm = mod; const ro_module32 *r32 = mod;
+    if (g_is_arm32) {
+        for (int i = 0; mod && r32->state == 1 && i < g_nmod; i++) if (g_mod[i].nro && g_mod[i].loaded && g_mod[i].guest_base32 == r32->module) return &g_mod[i];
+        return NULL;
+    }
     if (!rm || rm->state != 1) return NULL;
     for (int i = 0; i < g_nmod; i++) if (rm->module == (void *)&g_mod[i] && g_mod[i].nro && g_mod[i].loaded) return &g_mod[i];
     return NULL;
@@ -91,10 +98,11 @@ HLE_FORCE("_ZN2nn2ro10LoadModuleEPNS0_6ModuleEPKvPvmi", "load an NRO rewritten o
     if (m->nro_size != n) LOG("[RED] ro::LoadModule: %s is %u bytes, nro.tsv says %u", m->name, n, m->nro_size);
     nro_load(m);
     ro_module *rm = mod;
-    if (rm) { rm->module = m; rm->state = 1; rm->image = image; rm->buffer = buf; }
+    if (rm && g_is_arm32) *(ro_module32 *)mod = (ro_module32){m->guest_base32, 1, arm32_out(GUEST_P(image)), arm32_out(GUEST_P(buf))};
+    else if (rm) { rm->module = m; rm->state = 1; rm->image = image; rm->buffer = buf; }
     pthread_mutex_unlock(&g_ro_mu);
     LOGQ(hle, "ro::LoadModule %s (SHA-256 %s…, %u bytes, buffer %#zx, bind %s): init %s", m->name, hx, n, size, flag & 1 ? "now" : "lazy", m->init ? "called" : "none");
-    if (m->init) ((void (*)(void))(m->base + m->init))();   // as RoModule::CallInit: the module's _init (registers it and runs its init_array)
+    if (m->init) guest_call(m->base + m->init, 0, 0, 0, 0);   // as RoModule::CallInit: the module's _init (registers it and runs its init_array)
     return 0;
 }
 
@@ -108,10 +116,11 @@ HLE_FORCE("_ZN2nn2ro8FinalizeEv", "Initialize opened no ldr:ro session", void, h
 HLE_FORCE("_ZN2nn2ro12UnloadModuleEPNS0_6ModuleE", "unload an NRO: its fini, then out of the symbol lookups", void, h_ro_UnloadModule, void *mod) {
     module_t *m = module_from(mod);
     if (!m || !m->loaded) { LOG("[RED] ro::UnloadModule: not a loaded module (%p)", mod); return; }
-    if (m->fini) ((void (*)(void))(m->base + m->fini))();   // as RoModule::CallFini
+    if (m->fini) guest_call(m->base + m->fini, 0, 0, 0, 0);   // as RoModule::CallFini
     pthread_mutex_lock(&g_ro_mu);
     nro_unload(m);
-    ((ro_module *)mod)->state = 0; ((ro_module *)mod)->module = NULL;
+    if (g_is_arm32) ((ro_module32 *)mod)->state = ((ro_module32 *)mod)->module = 0;
+    else { ((ro_module *)mod)->state = 0; ((ro_module *)mod)->module = NULL; }
     pthread_mutex_unlock(&g_ro_mu);
 }
 

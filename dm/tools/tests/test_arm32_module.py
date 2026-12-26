@@ -1,6 +1,6 @@
 """A 32-bit program's way through the preparation: read by the survey, translated by the packer. A module made here, no game files needed; macOS with a C compiler."""
 from pathlib import Path
-import importlib.util, os, struct, subprocess, sys, tempfile, unittest
+import hashlib, importlib.util, os, struct, subprocess, sys, tempfile, unittest
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / 'dm/tools'), str(REPO / 'scripts')]
@@ -28,6 +28,21 @@ def module(imports):   # an NSO with ARM code that calls a Thumb function, and a
     for i, (part, at) in enumerate(((text, 0), (ro, 0x1000), (data, 0x2000))):
         struct.pack_into('<III', head, 0x10 + 16 * i, 0x100 + len(body), at, len(part)); struct.pack_into('<I', head, 0x60 + 4 * i, len(part)); body += part
     return bytes(head) + body
+
+
+def nro(nso):   # the same module as one the game loads later: its image, the header in the first bytes
+    image = bytearray(0x3000)
+    for i in range(3):
+        off, at, size = struct.unpack_from('<III', nso, 0x10 + 16 * i); image[at:at + size] = nso[off:off + size]
+    image[0x80:0xA0] = image[0x40:0x60]; struct.pack_into('<I', image, 4, 0x80); struct.pack_into('<i', image, 0x84, 0x2000 - 0x80)   # MOD0 after the header
+    struct.pack_into('<II', image, 0, 0xEAFFFFFE, 0x80); struct.pack_into('<4sIII6II', image, 0x10, b'NRO0', 0, 0x3000, 0, 0, 0x1000, 0x1000, 0x1000, 0x2000, 0x1000, 0x1000)
+    image[0x40:0x60] = b'32-bit library'.ljust(32, b'\0')
+    return bytes(image)
+
+
+def nrr(*images):
+    b = bytearray(0x350); b[:4] = b'NRR0'; struct.pack_into('<II', b, 0x340, 0x350, len(images))
+    return bytes(b) + b''.join(hashlib.sha256(i).digest() for i in images)
 
 
 def npdm(flags):
@@ -75,10 +90,13 @@ class Module(unittest.TestCase):
         game = f'{ID:016X}'
         self.write(f'{game}/base/exefs/main', module(['nvnBootstrapLoader'])); self.write(f'{game}/base/exefs/sdk', module([]))
         self.write(f'{game}/base/exefs/main.npdm', npdm(0)); self.write(f'{game}/base/romfs/a.txt', b'a')
+        library = nro(module(['memcpy'])); self.write(f'{game}/base/romfs/nro/library.nro', library); self.write(f'{game}/base/romfs/.nrr/game.nrr', nrr(library))
         run = lambda: subprocess.run([sys.executable, str(REPO / 'scripts/pack_android.py'), str(self.tmp / game), '--out', str(self.tmp / 'pack'), '--code-only', '--in-process'],
                                      capture_output=True, text=True, env={**os.environ, 'DM_GAMES_DIR': str(self.tmp / 'games')})
         r = run(); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        for m in ('main', 'sdk'):
+        rows = [l.split('\t') for l in (self.tmp / 'pack/nro.tsv').read_text().splitlines() if not l.startswith('#')]
+        self.assertEqual([l[1:3] for l in rows], [[hashlib.sha256(library).hexdigest(), str(len(library))]])
+        for m in ('main', 'sdk', rows[0][0]):
             for f in ('.patched.bin', '.tr.bin', '.tr.idx', '.fixups.tsv', '.android.key'): self.assertTrue((self.tmp / 'pack' / (m + f)).is_file(), m + f)
         self.assertIn('main: unchanged, kept', run().stdout)
 

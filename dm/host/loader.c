@@ -86,7 +86,7 @@ void *module_sym(module_t *m, const char *name) {
                if (l != r) { g_symchk_bad++; LOG("[RED] DM_SYMCHECK: %s in %s hash %p ≠ linear %p", name, m->name, r, l); } }
     return r;
 }
-static void *loaded_sym(const char *name) {   // caller holds g_modules_mu, or is doing startup relocation before guest threads run
+void *loaded_sym(const char *name) {   // caller holds g_modules_mu, or is doing startup relocation before guest threads run
     for (int i = 0; i < g_nloaded; i++) { void *p = module_sym(g_loaded[i], name); if (p) return p; }
     return NULL;
 }
@@ -540,6 +540,7 @@ module_t *nro_find(const uint8_t sha256[32]) {
 
 // Bind the symbol relocations of module k again: those whose symbol nm defines (load) or whose slot points into nm (unload). Returns how many changed
 static unsigned rebind(module_t *k, module_t *nm, int load) {
+    if (k->is_arm32) return arm32_rebind(k, nm, load);
     relocs_t rl = relocs_of(k); unsigned n = 0;
     uint64_t lo = (uint64_t)nm->base, hi = lo + nm->size;
     for (int t = 0; t < 2; t++)

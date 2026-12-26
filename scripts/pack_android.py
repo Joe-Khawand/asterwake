@@ -1368,10 +1368,9 @@ def main():
             work = nro_work
             if not generated: nros = collect_nros(exe, romfs, nro_work, a.in_process)   # into the pack's work folder (work_dir), as the shaders, unless a generated profile names NX_PACK_WORK
             is32 = (exe / 'main.npdm').is_file() and arm32_module.is_32bit(exe / 'main.npdm')
-            if is32 and nros: print('[RED] this 32-bit game brings libraries it loads later (NRO), which are not supported yet: left out', flush=True); nros = {}
             if generated and all((out / f'{m}.android.key').is_file() for m in mods): android_profile.refine_memory(g, out)   # a new survey: the earlier code plays with it until the swap
             try:
-                if is32: parts = translate_32bit(srcs, out, g, a.prepare_reuse)
+                if is32: parts = translate_32bit(srcs | nros, out, g, a.prepare_reuse)
                 else: parts = rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, a.prepare_reuse)
                 if not is32: parts += rewrite_variants(sys.executable, srcs, out, g, a.in_process, a.prepare_reuse)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/
                 try: parts += rewrite_fps60(sys.executable, srcs['main'], ids['main'], out, g, a.in_process, a.prepare_reuse) if 'main' in srcs and not is32 else []

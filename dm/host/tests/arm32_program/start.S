@@ -11,6 +11,9 @@ image_start:
 start:
     b start
     .word mod0 - start
+#ifdef NRO
+    .space 0x78                        // an NRO's header
+#endif
 mod0:
     .ascii "MOD0"
     .word _DYNAMIC - mod0, __bss_start - mod0, __bss_end - mod0, 0, 0, 0

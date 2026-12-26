@@ -9,6 +9,7 @@
 static const void *no_table(const char *sect, unsigned long *size) { (void)sect; *size = 0; return NULL; }
 #include "../hle.c"
 #include "../loader.c"
+#include "../hle_ro.c"
 #undef plat_table
 #include "kinds_host.h"   // made by arm32_program/kinds.py
 
@@ -32,6 +33,7 @@ void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) { (void)a; (v
 #ifndef ARM32_DRAW   // crash.c and hle_bigstack.c, which the graphics layer brings, have these
 __thread _Atomic int dm_host_work;
 void crash_thread_init(void) {}
+void *dm_bigstack_caller(void *ra) { return ra; }
 void dm_backtrace(uint64_t fp) { (void)fp; }
 void dm_guest_write_prepare(void *p, size_t n) { (void)p; (void)n; }
 void dm_fault_explain_register(void (*fn)(void *)) { (void)fn; }
@@ -128,11 +130,32 @@ static void drawing(void) {
 }
 #endif
 
+// A module loaded while the game runs: what main had bound to nothing is bound to it, undone by the unload, and its data starts again with the next load
+static void later_module(const char *dir) {
+    char path[1200]; snprintf(path, sizeof path, "%s/plugin.nro", dir);
+    FILE *f = fopen(path, "rb"); assert(f); fseek(f, 0, SEEK_END); size_t n = (size_t)ftell(f); rewind(f);
+    uint8_t *image = arm32_ptr(arm32_alloc_aux(n, 0x1000)); assert(fread(image, 1, n, f) == n); fclose(f);
+    uint32_t *module = arm32_ptr(arm32_alloc_aux(20, 8)), use = address("use_plugin"); module[4] = 0xABCD;   // 16 bytes, then somebody else's
+    size_t buffer = 0; uintptr_t at = 0;
+    assert(!h_ro_GetBufferSize(&buffer, image) && buffer >= 0x6000);
+    for (int round = 0; round < 3; round++) {
+        assert(!arm32_call(use, 0, 0, 0, 0));
+        assert(!h_ro_LoadModule(module, image, image, buffer, 1) && module[1] == 1 && module[2] == arm32_out(GUEST_P(image)) && module[4] == 0xABCD);
+        assert(h_ro_LoadModule(module, image, image, buffer, 1));   // twice is a failure
+        assert(arm32_call(use, 1, 0, 0, 0) == 1102630 && arm32_call(use, 1, 0, 0, 0) == 1103130);
+        assert(!h_ro_LookupModuleSymbol(&at, module, "plugin_add") && at == (uintptr_t)guest_sym("plugin_add") && h_ro_LookupModuleSymbol(&at, module, "sdk_add"));
+        int before; memcpy(&before, guest_sym("sdk_counter"), 4);
+        h_ro_UnloadModule(module);
+        int after; memcpy(&after, guest_sym("sdk_counter"), 4);
+        assert(after == before + 100 && !module[0] && !module[1] && !guest_sym("plugin_add"));
+    }
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *names[] = {"main", "sdk"};
     load_modules(argv[1], names, 2);
-    assert(g_is_arm32 && g_nmod == 2 && g_mod[0].is_arm32 && g_mod[0].guest_base32 == ARM32_MOD_START && !(g_mod[1].guest_base32 & 0xFFFF));
+    assert(g_is_arm32 && g_nmod == 3 && !g_mod[2].loaded && g_mod[0].is_arm32 && g_mod[0].guest_base32 == ARM32_MOD_START && !(g_mod[1].guest_base32 & 0xFFFF));
     assert(module_of(g_mod[1].base + 4) == &g_mod[1] && dm_game_imports("sdk_") && !dm_game_imports("nothing_"));
     guest_thread_init(); svc_thread_main_init();
     arm32_thread_init(ARM32_STACK_START + 0x100000);
@@ -145,7 +168,7 @@ int main(int argc, char **argv) {
     assert(arm32_thread_ctx()->r[13] == ARM32_STACK_START + 0x100000);
     int kind = (int)arm32_call(address("kinds"), 0, 0, 0, 0);
     if (kind || g_kind_wrong || g_kind_calls != KINDS) { fprintf(stderr, "t_arm32_load: calls into the host: %d of %d made, %d wrong arguments, wrong result of %s\n", g_kind_calls, KINDS, g_kind_wrong, kind ? g_kind_name[kind - 1] : "none"); return 1; }
-    tokens(); host_side(); keyboard();
+    tokens(); host_side(); keyboard(); later_module(argv[1]);
 #ifdef ARM32_DRAW
     drawing();
 #endif

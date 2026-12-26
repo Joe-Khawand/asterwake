@@ -2322,17 +2322,20 @@ static int translate_module(const char *path, const char *prefix) {
     if (!nso || fread(nso, 1, (size_t)fsz, f) != (size_t)fsz) { fprintf(g_log, "read failed\n"); return 1; }
     fclose(f);
     if (fsz > INT32_MAX) { fprintf(g_log, "%s: too large\n", path); return 1; }
-    if (fsz < 0x100 || memcmp(nso, "NSO0", 4) != 0) { fprintf(g_log, "%s: not an NSO0\n", path); return 1; }
+    // An NRO, which a game loads later, is its own image: each segment at its address in the file, not compressed
+    int nro = fsz >= 0x80 && !memcmp(nso + 0x10, "NRO0", 4);
+    if (!nro && (fsz < 0x100 || memcmp(nso, "NSO0", 4) != 0)) { fprintf(g_log, "%s: neither an NSO0 nor an NRO0\n", path); return 1; }
 
-    uint32_t flags = rd32(nso + 0x0C);
+    uint32_t flags = nro ? 0 : rd32(nso + 0x0C);
     uint32_t fo[3], mo[3], sz[3], csz[3];
     for (int i = 0; i < 3; i++) {
+        if (nro) { fo[i] = mo[i] = rd32(nso + 0x20 + i * 8); sz[i] = csz[i] = rd32(nso + 0x24 + i * 8); continue; }
         fo[i] = rd32(nso + 0x10 + i * 0x10);
         mo[i] = rd32(nso + 0x14 + i * 0x10);
         sz[i] = rd32(nso + 0x18 + i * 0x10);
         csz[i] = rd32(nso + 0x60 + i * 4);
     }
-    uint32_t bss_sz = rd32(nso + 0x3C);
+    uint32_t bss_sz = rd32(nso + (nro ? 0x38 : 0x3C));
     if (flags & 0x80) { fprintf(g_log, "%s: ZBIC compression in a 32-bit module\n", path); return 1; }
     for (int i = 0; i < 3; i++) {
         uint32_t stored = flags & (1u << i) ? csz[i] : sz[i];
