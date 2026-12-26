@@ -149,9 +149,10 @@ static void dispatch(uint32_t num, arm32_ctx_t *ctx, uint64_t *r) {
         g[0] = sf_send_sync_request(g[2], (uint32_t *)arm32_ptr(g[0]), g[1]);
         return;
     }
+    case 0x24: // GetProcessId(handle [r1]) -> r0=res, r1:r2=pid
     case 0x25: // GetThreadId(handle [r1]) -> r0=res, r1:r2=tid
         r[1] = g[1];
-        svc_dispatch(0x25, r, pc);
+        svc_dispatch((int)num, r, pc);
         g[0] = (uint32_t)r[0]; g[1] = (uint32_t)r[1]; g[2] = (uint32_t)(r[1] >> 32);
         return;
     case 0x26: { // Break(reason, ptr, size)

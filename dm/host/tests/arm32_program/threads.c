@@ -110,6 +110,7 @@ u32 threads(void) {
     static u32 g_ran; ok = 1;   // more threads, one after the other, than there are thread-local regions
     for (int i = 0; i < 5000 && ok; i++) { r = create(nothing, (u32)&g_ran, 0); ok = !r.r0; SVC(0x09, r.r1, 0, 0, 0, 0); wait_one(r.r1, FOREVER); SVC(0x16, r.r1, 0, 0, 0, 0); }
     CHECK(14, ok && g_ran == 5000);
+    r = SVC(0x24, 0, 0xFFFF8001, 0x55, 0, 0); CHECK(15, !r.r0 && r.r1 == 0x51 && !r.r2);   // the process's own number
     return bad;
 }
 
