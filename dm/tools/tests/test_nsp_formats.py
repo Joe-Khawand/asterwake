@@ -9,6 +9,7 @@ import unittest
 
 from dm.tools.tests import test_nsp as fx
 from encrypted_nsp_fixture import Fixture, aes, xts_header
+import nup_meta
 
 
 def entries(archive):
@@ -83,6 +84,9 @@ def lz4_section(payload, bad=False):
 def control(version):   # a Control NCA
     nacp = bytearray(0x4000)
     for offset, value in [(0, b'Example Game'), (0x3060, version.encode())]: nacp[offset:offset + len(value)] = value
+    struct.pack_into('<4Q', nacp, 0x3080, 4096, 8192, 16384, 32768)
+    struct.pack_into('<4Q', nacp, 0x3148, 65536, 131072, 262144, 524288)
+    struct.pack_into('<3QH', nacp, 0x3170, 1024, 2048, 3072, 7)
     return fx.nca([fx.section(0, fx.romfs({'control.nacp': bytes(nacp)}))], fx.TID, 2)
 
 
@@ -388,6 +392,31 @@ class Formats(fx.Base):
                     self.assertEqual(package.read(package.node(selector + '/exefs/main')), code)
                     self.assertEqual(package.read(package.node(selector + '/romfs/which')), b'old' if code in (b'game v0', b'one v0') else code)
 
+    def sizes(self, path, version):
+        return subprocess.check_output(self.java + ['sizes', str(path), str(version)], text=True).strip()
+
+    def test_control_sizes(self):
+        program = fx.nca([exefs(b'main'), fx.section(0, fx.romfs(fx.GAME0))], fx.TID, 0)
+        source = self.write('base.nsp', fx.pfs0(archive(program, shown='1.0.0')))
+        output = self.convert(source)
+        n = fx.nup.open_nup(output)
+        offset, length = fx.nup.PKG.unpack_from(n.toc, n.o_pkg)[9:11]
+        control = [b for t, b in nup_meta.records(output.read_bytes()[offset:offset + length]) if t == 2]
+        fx.nsp_extract.extract(source, self.dir / 'dump', say=lambda *a: None)
+        expected = (self.dir / 'dump/base/control/control.nacp').read_bytes()
+        self.assertEqual(len(control), 1)
+        self.assertEqual(control[0], expected)
+        sizes = 'DM_NACP_SIZES=4096,8192,16384,32768,65536,131072,262144,524288,1024,2048,3072,7|1.0.0'
+        self.assertEqual(self.sizes(output, 0), sizes)
+        self.assertEqual(self.sizes(source, 0), sizes)
+
+    def test_old_conversion_without_control(self):
+        old = self.nup_split('previous') / 'game.nup'
+        nup_meta.set_meta(str(old), None, None, 'Example Game', '1.0.0', None)
+        before = old.read_bytes()
+        self.assertEqual(self.sizes(old, 0), 'null|1.0.0')
+        self.assertEqual(old.read_bytes(), before)
+
     def test_update_keeps_its_own_version(self):
         """The version an import stores is the update's; one without control data has the base's name but not its version"""
         before = fx.section(0, fx.romfs({'kept': b'unchanged from base'.ljust(8192, b'!')}))
@@ -400,6 +429,9 @@ class Formats(fx.Base):
                 patch = self.write('update.nsp', fx.pfs0(archive(patch_program(exefs(b'v1'), before[1], after), True, 65536, shown=shown)))
                 output = self.convert(patch, base=basefile)
                 self.assertEqual(fx.nup.open_nup(output).display_version('update/65536'), shown)
+                sizes, version = self.sizes(output, 65536).split('|')
+                self.assertEqual(version, shown or 'null')
+                self.assertEqual(sizes, 'DM_NACP_SIZES=4096,8192,16384,32768,65536,131072,262144,524288,1024,2048,3072,7' if shown else 'null')
                 self.assertIn(b'Example Game', output.read_bytes())
 
     def test_update_inherits_exefs(self):

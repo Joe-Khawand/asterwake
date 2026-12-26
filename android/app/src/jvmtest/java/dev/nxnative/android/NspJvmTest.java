@@ -206,6 +206,12 @@ public final class NspJvmTest {
             }
             return;
         }
+        if (a[0].equals("sizes")) {
+            File game = new File(a[1]);
+            long v = Long.parseLong(a[2]);
+            System.out.println(DumpLayout.sizesEnv(game, 0, v) + "|" + Nup.displayVersion(game, v == 0 ? "base" : "update/" + v));
+            return;
+        }
         if (a[0].equals("metadata")) {
             Nup.Meta meta = Nup.open(new File(a[1])).gameMeta();
             check("Example Game".equals(meta.title), "converted title: " + meta.title);
