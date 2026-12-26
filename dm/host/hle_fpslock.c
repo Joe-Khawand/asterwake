@@ -1100,6 +1100,57 @@ static void frame_clock_tick(void) {
     }
     pthread_mutex_unlock(&lock);
 }
+// 60 fps by itself in any Unreal game that holds 30 (DM_FPS_AUTO60=1; off by default until a device run), without a profile or a build ID. Only where the engine steps by the time
+// that passed: the rewriter found bUseFixedFrameRate and it is clear. Every Unreal version its profile runs at 60 was checked for that (their READMEs). A fixed step (Pikmin 4) is left
+// alone, and so is an Unreal the search cannot read. Any cap or limit the player, env.txt or a profile sets wins. A device too slow for it goes to a steady 30 instead of an uneven
+// 40: A60_SLOW seconds in a row under 50 fps give 30 for A60_HOLD seconds, twice as long after each failed try, A60_HOLD_MAX at most; a minute at 60 forgets that
+// ponytail: tries again by time, not by the frame's cost: a hopeless scene pays about 3 uneven seconds every 8 minutes; use the GPU and CPU time of a frame if that shows
+#ifndef A60_NOW
+#define A60_NOW() plat_abs_time()
+#endif
+enum { A60_WINDOW = 60, A60_SLOW = 3, A60_HOLD = 30, A60_HOLD_MAX = 480, A60_GOOD = 60 };
+#define A60_LATE_NS 20000000ull    // 50 fps on average: under it the picture is steadier at 30
+#define A60_STOP_NS 100000000ull   // a longer frame is a load or a hitch and says nothing about the rate
+static const char A60_SRC[] = "60 fps by itself: an Unreal game that steps by the time that passed";
+static struct { uint64_t last, until, sum; int n, slow, good, hold, rate; } a60 = { .hold = A60_HOLD, .rate = 60 };
+static int auto60_rate(uint64_t now) {   // called at every present: the rate to hold from here on
+    uint64_t dt = now - a60.last; int first = !a60.last; a60.last = now;
+    if (a60.rate == 30) {
+        if (now >= a60.until) { a60.rate = 60; a60.n = a60.slow = a60.good = 0; a60.sum = 0; }
+        return a60.rate;
+    }
+    if (first || dt > A60_STOP_NS) return 60;
+    a60.sum += dt;
+    if (++a60.n < A60_WINDOW) return 60;
+    if (a60.sum > A60_WINDOW * A60_LATE_NS) { a60.slow++; a60.good = 0; } else { a60.slow = 0; if (++a60.good >= A60_GOOD) a60.hold = A60_HOLD; }
+    a60.n = 0; a60.sum = 0;
+    if (a60.slow >= A60_SLOW) { a60.rate = 30; a60.until = now + (uint64_t)a60.hold * 1000000000ull; a60.hold = a60.hold * 2 < A60_HOLD_MAX ? a60.hold * 2 : A60_HOLD_MAX; }
+    return a60.rate;
+}
+static int ue_holds30(void) {   // the game asks for two vsyncs a frame, or limits itself to about 30
+    for (int k = 0; k < nrow; k++) if (rows[k] >= ue && rows[k] < ue + 4 && !rows[k]->flag) {
+        uint64_t obj = row_obj(rows[k]); uint32_t v; float f;
+        if (!obj || !rd(obj + rows[k]->field, &v, sizeof v)) continue;
+        memcpy(&f, &v, sizeof f);
+        if (rows[k]->kind == VSYNCS_I32 ? v == 2 : f >= 10 && f <= 31) return 1;
+    }
+    return 0;
+}
+static void auto60_tick(void) {
+    static int state;   // 0: looking, 1: on, -1: not this game, or a cap was set
+    if (state < 0) return;
+    if (!state && (!getenv("DM_FPS_AUTO60") || atoi(getenv("DM_FPS_AUTO60")) <= 0 || getenv("DM_FPS_TARGET") || dm_fps_target() || dm_fps_target_gen())) { state = -1; return; }
+    if (state && g_target_src != A60_SRC) { state = -1; return; }   // the in-game panel's or DM_CTL's cap
+    const lock_t *fixed = NULL; for (int r = 0; r < nrow; r++) if (rows[r]->flag) fixed = rows[r];
+    if (!fixed) { state = -1; return; }
+    uint64_t engine = row_obj(fixed); uint8_t b;
+    if (!engine || !rd(engine + (fixed->flag >> 8), &b, 1)) return;   // the engine is not made yet
+    if (b & (fixed->flag & 0xff)) { LOGQ(perf, "main: Unreal steps by a fixed frame time: the game's own frame rate"); if (state) dm_fps_target_set(0, "a fixed frame time"); state = -1; return; }
+    if (limit_raw()) { a60.last = 0; return; }   // a frame limit rules
+    if (!state) { if (!ue_holds30()) return; state = 1; dm_fps_target_set(60, A60_SRC); return; }
+    int r = auto60_rate(A60_NOW());
+    if (r != dm_fps_target()) dm_fps_target_set(r, A60_SRC);
+}
 void dm_fps_lock_tick(void) {
     if (profile_main) profile_tick(limit_raw());
     fps_limit_wait();
@@ -1120,6 +1171,7 @@ void dm_fps_lock_tick(void) {
         if (!nrow && !nier && !fb.n && !uq.base && !sk.n) { state = -1; return; }
         state = 0;
     }
+    auto60_tick();   // may set the cap taken over here
     int g = dm_fps_target_gen();
     if (g != gen) {   // the start, or a cap set while the game runs
         int first = gen < 0, t = dm_fps_target(); gen = g; src = g_target_src;
