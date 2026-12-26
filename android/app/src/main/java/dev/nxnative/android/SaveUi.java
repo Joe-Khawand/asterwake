@@ -209,7 +209,7 @@ final class SaveUi {
         b.putString("game", g.gameDir);
         b.putString("pack", g.packDir);
         b.putString("user", Users.defaultUid(a));
-        b.putString("save", Folders.save(a, g).getPath());
+        b.putString("save", Folders.userSave(a, g).main.getPath());
         a.pendingSave = b;
     }
 
@@ -223,7 +223,7 @@ final class SaveUi {
         if (doc != null && b != null && b.getInt("request") == request && Users.defaultUid(a).equals(b.getString("user"))) {
             for (Game g : Game.load(a)) {
                 if (!g.titleId.equals(b.getString("title")) || !g.gameDir.equals(b.getString("game")) || !g.packDir.equals(b.getString("pack"))
-                        || !Folders.save(a, g).getPath().equals(b.getString("save"))) continue;
+                        || !Folders.userSave(a, g).main.getPath().equals(b.getString("save"))) continue;
                 if (request == CREATE_EXPORT) exportTo(a, g, doc);
                 else stage(a, g, doc, request == PICK_IMPORT_DIR);
                 return true;

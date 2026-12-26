@@ -42,7 +42,7 @@ class MainActivity {
         static List<Game> list = new ArrayList<>();
         static List<Game> load(MainActivity a) { return list; }
     }
-    static class Folders { static File save(MainActivity a, Game g) { return new File(folder); } }
+    static class Folders { static class Save { File main = new File(folder); } static Save userSave(MainActivity a, Game g) { return new Save(); } }
     static class Users { static String defaultUid(MainActivity a) { return uid; } }
     static class Toast { static int LENGTH_LONG; static Toast makeText(Object... args) { return new Toast(); } void show() {} }
     static class R { static class string {
