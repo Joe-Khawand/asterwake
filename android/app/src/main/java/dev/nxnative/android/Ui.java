@@ -82,6 +82,9 @@ final class Ui {
             {R.color.bn_bg, R.color.groups_night}, {R.color.bn_card, R.color.groups_row}, {R.color.bn_card_stroke, R.color.groups_second},
             {R.color.bn_tint, R.color.groups_second}, {R.color.bn_banana, R.color.groups_lilac}, {R.color.bn_accent, R.color.groups_lilac},
             {R.color.bn_on_banana, R.color.groups_night}, {R.color.bn_text, R.color.groups_white}, {R.color.bn_text_2, R.color.groups_line},
+            // The look is dark also on a phone in light mode: the notices' tints and the state colours too, or their white words stand on a pale ground
+            {R.color.bn_warn_tint, R.color.groups_warn_tint}, {R.color.bn_danger_tint, R.color.groups_danger_tint}, {R.color.bn_danger, R.color.groups_danger},
+            {R.color.bn_leaf, R.color.groups_leaf}, {R.color.bn_on_leaf, R.color.groups_night}, {R.color.bn_banana_deep, R.color.groups_lilac},
         };
         android.util.SparseIntArray colors = new android.util.SparseIntArray(map.length);
         for (int[] m : map) colors.put(m[0], m[1]);
