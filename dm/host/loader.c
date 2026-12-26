@@ -238,6 +238,21 @@ static void *force_lookup(const char *name) {
     }
     return NULL;
 }
+// A name looked up while the game runs (nn::ro::LookupSymbol): what an import of it would be bound to, NULL when no module defines it
+void *guest_lookup_symbol(const char *name) {
+    pthread_rwlock_wrlock(&g_modules_mu);   // force_lookup counts its hits
+    void *p = loaded_sym(name), *forced = p ? force_lookup(name) : NULL;
+    pthread_rwlock_unlock(&g_modules_mu);
+    return forced ? forced : p;
+}
+// The console's runtime linker gives each startup module that exports this pointer the address of one slot, where nn::ro::InitializeForRuntime puts the lookup for modules loaded later. Without it
+// the SDK wrote through a null pointer (NBA 2K26, nxnative's note)
+static void init_manual_lookup(module_t *m) {
+    static void *slot;
+    void **p = module_sym(m, "_ZN2nn2ro6detail36g_pLookupGlobalManualFunctionPointerE");
+    uint64_t off = p ? (uint64_t)((uint8_t *)p - m->base) : 0;
+    if (off >= m->data_off && off && off + sizeof *p <= m->size) *p = &slot;
+}
 // Generic host: the list serves several games, so entries a game does not reference are only noted; with DM_FORCE_STRICT=1 it still fails loudly (for checking a mistyped list)
 static void force_check(void) {
     unsigned unused = 0; int strict = getenv("DM_FORCE_STRICT") != NULL;
@@ -1174,6 +1189,7 @@ void load_modules(const char *dir, const char **names, int n) {
 #endif
     force_init();
     t = now_ns(); for (int i = 0; i < g_nmod; i++) relocate(&g_mod[i]); tr = now_ns() - t;
+    for (int i = 0; i < g_nmod; i++) init_manual_lookup(&g_mod[i]);
     force_check();
     dm_oe_linked();
     preload_nros(dir, nros);   // mapped now, relocated when the game loads them (hle_ro.c)

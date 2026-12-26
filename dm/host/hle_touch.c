@@ -93,8 +93,10 @@ int touch_states(void *out, int max, int n, uint64_t now_ns, int on) {
     int fresh = g_ton != on || now_ns - g_tlast_ns >= TOUCH_PERIOD_NS;
     if (fresh) touch_take(now_ns, on);
     if (n > TOUCH_HISTORY) n = TOUCH_HISTORY;
-    if (n > g_tsamp) n = (int)g_tsamp;
+    // Every entry asked for is cleared, also those no sample fills yet: the console samples from InitializeTouchScreen on, so its history is full by a game's first read. Brotato walks all 16
+    // entries whatever count comes back, and an unwritten one sent it through a huge number of fingers: no more frames (nxnative's note)
     size_t stride = 0x10 + 0x28 * (size_t)max; memset(out, 0, stride * (size_t)n);
+    if (n > g_tsamp) n = (int)g_tsamp;
     for (int i = 0; i < n; i++) {
         const touch_sample *s = &g_th[(g_tsamp - i) % TOUCH_HISTORY]; uint8_t *o = (uint8_t *)out + stride * (size_t)i;
         int32_t k = s->n < max ? s->n : max;

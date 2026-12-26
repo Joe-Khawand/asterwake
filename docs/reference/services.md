@@ -1691,3 +1691,19 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `touch_states` in `hle_touch.c` keeps the last 16 samples with rising sampling numbers, the permission is the rumble setting, and the fusion switch, its parameters and the zero-drift mode are kept per sensor (`six_fusion_t`), starting at the SDK's defaults.
 - **Check:** `t_touch`, `t_hid`.
 - **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### A game that holds the Joy-Con 2 mouse client itself
+
+- **Symptom:** a Switch 2 game ends at its start after `[RED] sf: the game connects to service hid itself` (nxnative: Donkey Kong Bananza 1.0, SDK 19.3.2).
+- **Cause:** the mouse calls are linked into `main` instead of the SDK, so the host's take-overs never see them. The client opens an applet resource, maps its shared page and lends the service a ring for its samples. The host's answer held no handle, and `MapSharedMemory` and `CreateTransferMemory` were answered with nothing done.
+- **Fix:** `hle_sf.c` (`hid_answer`) gives the resource, the page's handle and an empty ring; `hle_svc.c` maps shared memory that reads as zeros and hands out a handle for lent memory. Command numbers from nxnative's `hle_hid_sv.c` (MIT).
+- **Check:** `t_sf`, `t_svc_memory`.
+- **Open:** a mouse gives such a game no samples. Not run with a game.
+
+### Run-time symbol lookups, a shown keyboard, touch history and the version field
+
+- **Symptom:** a crash in the SDK's error window or in `nn::ro::InitializeForRuntime`; a name prompt that never closes; no more frames after the splash screens; every save shown as empty. All from nxnative's notes on real games (Errors by lookup, NBA 2K26, GRID Autosport, Brotato, Fate/hollow ataraxia).
+- **Cause:** `ro::LookupSymbol` gave the SDK's own function where the host replaces it; the runtime linker's lookup slot was missing; the inline keyboard went from asked to hidden without a shown state; `GetTouchScreenStates` left entries without a sample unwritten; `GetDisplayVersion` cut "1.0.2 b723" to "1.0.2".
+- **Fix:** `loader.c` (`guest_lookup_symbol`, `init_manual_lookup`), `hle_swkbd.c` (the first `Calc` after `Appear` returns 3, the next asks for the text; also SDK 1's place of the starting text), `hle_touch.c` (every entry asked for is cleared), `hle_sdk16.c` (`version_from_file`).
+- **Check:** `t_nro`, `t_swkbd`, `t_touch`, `t_language`.
+- **Open:** not run with these games.

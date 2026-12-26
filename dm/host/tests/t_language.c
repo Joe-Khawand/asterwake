@@ -39,6 +39,9 @@ static void version(const char *file, const char *want, const char *msg) {
 int main(void) {
     // No module is loaded, so no profile row matches: the player's file says the version, else the default
     version(NULL, "1.0.0", "a version nothing says is 1.0.0");
+    version("1.0.2 b723", "1.0.2 b723", "the whole field, as the console hands it over");
+    CHECK(version_from_file("1.0.2", "1.0.2 b723") && version_from_file("?", "1.2.0"), "the file says more than the row");
+    CHECK(!version_from_file("1.0.2", "1.0.2") && !version_from_file("1.0.2", "1.0.25") && !version_from_file("1.0", "1.0.2") && !version_from_file("1.0.2", "1.1.0 b7") && !version_from_file("1.0.2", NULL), "else the row stands");
     version("1.3.3", "1.3.3", "the version of the player's file");
     version("?", "1.0.0", "no version in the file's place");
     version("1.2.3.4.5.6.7.8.9", "1.0.0", "a version longer than the field");

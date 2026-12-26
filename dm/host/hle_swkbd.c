@@ -17,7 +17,7 @@
 
 enum { ARG_TYPE = 0, ARG_LEFT_KEY = 0x16, ARG_RIGHT_KEY = 0x18, ARG_PASSWORD = 0x3b4, ARG_FORM = 0x3b8, ARG_RETURN = 0x3bc, ARG_CHECK = 0x3d0, ARG_CHECK_FN = 0x3d8, ARG_CHECK_FN2 = 0x4c8, ARG_CHECK_USER = 0x4d0,
        ARG_HEADER = 0x24, ARG_SUB = 0xa6, ARG_GUIDE = 0x1a8, ARG_MAXLEN = 0x3ac, ARG_MINLEN = 0x3b0, ARG_UTF8 = 0x3bd,
-       ARG_INIT_OFF = 0x3c0, ARG_INIT_LEN = 0x3c4, ARG_WORKBUF_SDK3 = 0x400, ARG_WORKBUF = 0x4d0, ARG_WORKBUF_SDK18 = 0x518,
+       ARG_INIT_OFF = 0x3c0, ARG_INIT_LEN = 0x3c4, ARG_WORKBUF_SDK1 = 0x3e0, ARG_WORKBUF_SDK3 = 0x400, ARG_WORKBUF = 0x4d0, ARG_WORKBUF_SDK18 = 0x518,
        HEADER_N = 65, SUB_N = 129, GUIDE_N = 257 };
 #define SWKBD_RESULT_CANCELED 0x29Fu   // swkbd module 159 / description 1: the constant the SDK returns when CloseResult != 0
 
@@ -89,12 +89,12 @@ static int swkbd_check(void *out, const uint8_t *arg, int sdk, size_t work_off, 
     LOGQ(hle, "swkbd: the game's text check answers %d '%s'", r, msg);
     return r;
 }
-// Where the config keeps the initial text's buffer moved twice: +0x400 in SDK 3 to 5 (Cuphead), +0x4d0 after, +0x518 from SDK 18 (the config grew). When between 12 and 18 it moved is not known, so for
-// SDK 13 to 17 the argument itself tells: the buffer is handed to the keyboard as transfer memory, so it starts on a page (SwitchBrew, Software Keyboard, WorkBuffer). NULL when neither place holds one:
+// Where the config keeps the initial text's buffer moved: +0x3e0 in SDK 1 (Rayman Legends, nxnative's note), +0x400 in SDK 3 to 5 (Cuphead), +0x4d0 after, +0x518 from SDK 18 (the config grew). When between 12 and 18 it moved is not known, so for
+// SDK 13 to 17, SDK 2 and an unknown one the argument itself tells: the buffer is handed to the keyboard as transfer memory, so it starts on a page (SwitchBrew, Software Keyboard, WorkBuffer). NULL when neither place holds one:
 // the box then opens empty. A guess read a zeroed field (a rename lost the current name) or could have read through some other value
 static const uint8_t *swkbd_work(const uint8_t *arg, int sdk, size_t work_off, int64_t text, size_t bytes) {
     const uint8_t *work; memcpy(&work, arg + work_off, 8);
-    if (sdk < 13 || sdk >= 18) return work;
+    if (sdk == 1 || (sdk >= 3 && sdk < 13) || sdk >= 18) return work;
     static uint16_t probe[501];
     for (int i = 0; i < 2; i++) {
         memcpy(&work, arg + (i ? ARG_WORKBUF_SDK18 : ARG_WORKBUF), 8);
@@ -112,7 +112,7 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_GUIDE), GUIDE_N, guide, sizeof guide);
     int32_t maxlen, minlen, ilen, ioff; memcpy(&maxlen, arg + ARG_MAXLEN, 4); memcpy(&minlen, arg + ARG_MINLEN, 4); memcpy(&ilen, arg + ARG_INIT_LEN, 4); memcpy(&ioff, arg + ARG_INIT_OFF, 4);
     int sdk = dm_sdk_major();
-    size_t work_off = sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : ARG_WORKBUF;
+    size_t work_off = sdk >= 18 ? ARG_WORKBUF_SDK18 : sdk >= 3 && sdk <= 5 ? ARG_WORKBUF_SDK3 : sdk == 1 ? ARG_WORKBUF_SDK1 : ARG_WORKBUF;
     const uint8_t *work = ilen > 0 ? swkbd_work(arg, sdk, work_off, ioff, (size_t)(ilen < 500 ? ilen : 500) * 2) : NULL;
     if (work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)(ilen < 500 ? ilen : 500), init, sizeof init);
 
@@ -168,7 +168,8 @@ HLE_FORCE("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgENS0_7
 // ---------- InlineKeyboard (Super Mario 3D World + Bowser's Fury) ----------
 // On hardware Initialize starts a resident keyboard applet (swkbd::detail::InlineKeyboardImpl::Launch -> applet::CreateLibraryApplet); after that Calc collects its results every frame and calls the callbacks the game registered,
 // Appear / Disappear / SetInputText / SetCursorPos send requests through applet storage, and GetImage takes the keyboard picture from shared memory. The host has no applet proxy: entering the save select after the character select, Initialize crashed on a null pointer in CreateLibraryApplet.
-// Every entry that touches the applet is taken over here. Appear arms one request; the next Calc (on hardware the callbacks are called from Calc too) asks for the text the way ShowKeyboard does
+// Every entry that touches the applet is taken over here. Appear arms one request; the next Calc only shows the keyboard (state 3: GRID Autosport closes its prompt on a hidden state that follows a shown
+// one, and waited for good without it), and the one after (on hardware the callbacks are called from Calc too) asks for the text the way ShowKeyboard does
 // (DM_KBD, else the front end's input box) and hands it to the game's changed-string and enter callbacks, or calls its cancel callback (no callbacks, no input box, or the player cancelled).
 // No picture (GetImage reports none). Monster Hunter Rise names the hunter, the Palico and the Palamute through it; with every Appear counted as a cancel the name box stayed empty for good
 // The constructor, GetRequiredWorkBufferSize / GetImageMemoryRequirement / GetRequiredStringBufferSize and InputText::Set are pure computations and keep running in the SDK
@@ -216,7 +217,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard27SetFinishedKeyboardCallbackEPFvvE", "in
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE", "inline keyboard appears: the next Calc asks for the text (DM_KBD or the front end's input box)", void, h_ikb_Appear, void *kb, const void *arg) {
     int32_t max = 0; uint32_t type = 0; uint16_t key[2] = {0}; if (arg) { memcpy(&max, (const uint8_t *)arg + 0x20, 4); memcpy(&type, arg, 4); memcpy(key, (const uint8_t *)arg + ARG_LEFT_KEY, 4); }   // the type and the two keys lie as in the config above
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 1; g_ikb[i].echo_due = 1; g_ikb[i].state = 3; g_ikb[i].max_len = max > 0 && max <= 500 ? max : 0; g_ikb[i].kind = swkbd_kind(type, 0, 0, key[0], key[1]); } pthread_mutex_unlock(&g_ikb_mu);
-    LOGQ(hle, "swkbd: inline keyboard Appear %p (at most %d characters) → text asked for on the next tick", kb, max);
+    LOGQ(hle, "swkbd: inline keyboard Appear %p (at most %d characters) → shown on the next tick, text asked for on the one after", kb, max);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard9DisappearEv", "inline keyboard hidden: the finished callback follows on the next Calc", void, h_ikb_Disappear, void *kb) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = 0; g_ikb[i].echo_due = 0; g_ikb[i].finished_due = 1; if (g_ikb[i].state) g_ikb[i].state = 1; } pthread_mutex_unlock(&g_ikb_mu);
@@ -226,11 +227,11 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
     ikb_cb1 echo = NULL; ikb_str_arg start; memset(&start, 0, sizeof start);
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb);
     if (i >= 0) start = g_ikb_text[i];
-    if (i >= 0 && g_ikb[i].echo_due) { g_ikb[i].echo_due = 0; echo = g_ikb[i].changed; }
     if (i >= 0 && g_ikb[i].fin_init_due) { if (!g_ikb[i].state) g_ikb[i].state = 1; if (g_ikb[i].fin_init) { g_ikb[i].fin_init_due = 0; init = g_ikb[i].fin_init; } }
     if (i >= 0 && g_ikb[i].released_due && g_ikb[i].released) { g_ikb[i].released_due = 0; rel = g_ikb[i].released; }
     if (i >= 0 && g_ikb[i].finished_due) { g_ikb[i].finished_due = 0; fin = g_ikb[i].finished; }
-    if (i >= 0 && g_ikb[i].pending) { g_ikb[i].pending = 0; ask = 1; fn = g_ikb[i].cancel; enter = g_ikb[i].enter; changed = g_ikb[i].changed; max = g_ikb[i].max_len; kind = g_ikb[i].kind; }
+    if (i >= 0 && g_ikb[i].echo_due) { g_ikb[i].echo_due = 0; echo = g_ikb[i].changed; }
+    else if (i >= 0 && g_ikb[i].pending) { g_ikb[i].pending = 0; ask = 1; fn = g_ikb[i].cancel; enter = g_ikb[i].enter; changed = g_ikb[i].changed; max = g_ikb[i].max_len; kind = g_ikb[i].kind; }
     pthread_mutex_unlock(&g_ikb_mu);
     if (init) init();   // guest code, called on the guest thread that called Calc (as on hardware)
     if (rel) rel();
