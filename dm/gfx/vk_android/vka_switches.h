@@ -102,7 +102,7 @@
     X(DM_VK_CS_PARALLEL,         V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: the preparation before play makes several compute pipelines at once on Adreno (1, Turnip) or one at a time (0)") \
     X(DM_VK_CS_SHARED_OVER,      0, live, shader, "", 0, "1: makes compute programs whose shared memory exceeds the device's maxComputeSharedMemorySize anyway (by...") \
     X(DM_VK_CS_STORAGE_ROBUST,   0, restart, dev, "", 0, "1: checks the bounds of storage buffer accesses in compute shaders too") \
-    X(DM_VK_CS_WAIT_MS,          150, live, pso, "", 0, "=<ms>: how long a dispatch waits for a compute pipeline that neither the map nor the pipeline cache has...") \
+    X(DM_VK_CS_WAIT_MS,         5000, live, pso, "", 0, "=<ms>: how long a dispatch waits for a compute pipeline that is still to be made before it is skipped") \
     X(DM_VK_CUBE_VIEWS,          0, restart, tex, "", 0, "1: honor sampled single-cube views and six-face cube arrays on compatible images") \
     X(DM_VK_D16_ARRAY_UBWC,      0, restart, tex, "", 0, "1: D16 depth arrays that are drawn into and sampled keep their compression on the Adreno 740 with Turnip too") \
     X(DM_VK_DEAD_DRAWS,          1, live, draw, "", 0, "0: draws that change nothing (no colour, depth, stencil or memory write, no query counting) are drawn all the same...") \
@@ -408,6 +408,9 @@
     X(DM_VK_PLACED_PROBE,        1, restart, mem, "", 0, "0: on a driver that lists neither VK_EXT_map_memory_placed nor VK_KHR_map_memory2, the readiness check and...") \
     X(DM_VK_PLACE_GRANULE_MB,    16, restart, mem, "", 0, "=<MB>: the part size of a memory pool placed by parts (DM_VK_PLACE_PART_MB): only the parts the GPU is given...") \
     X(DM_VK_PLACE_JOIN_MB,       256, restart, mem, "", 0, "=<MB>: the largest run of parts of a memory pool placed by parts that a range given to the GPU lies across,...") \
+    X(DM_VK_BIG_AHEAD,           0, live, mem, "", 0, "1: a texture of 64 MiB or more gets its memory on a thread of its own as soon as the game creates it, not at its first draw...") \
+    X(DM_VK_BIG_AHEAD_MB,        1536, live, mem, "", 0, "=<MiB>: the most memory got ahead for large textures at a time; 0 none") \
+    X(DM_VK_PLACE_SOON,          0, live, mem, "", 0, "1: a memory pool whose address the game takes is placed on a thread of its own; the replay waits for it before the next submission...") \
     X(DM_VK_PLACE_LAZY,          1, restart, mem, "", 0, "0: every memory pool is placed when it is made, instead of when the GPU is first given an address in it...") \
     X(DM_VK_PLACE_PART_MB,       VKS_AT_USE, restart, mem, "", 0, "=<MB>: memory pools of at least this size are placed by parts of DM_VK_PLACE_GRANULE_MB instead of whole...") \
     X(DM_VK_PLACE_TOUCHED,       1, live, mem, "", 0, "0: placing a pool of 8 MiB or more reads all its pages, also those the game never touched (default 1: those are zeroed instead)") \
@@ -488,7 +491,7 @@
     X(DM_VK_RAM_SAVER,           0, live, mem, "", 0, "1 targets 70% of MemTotal for the process (DM_VK_RAM_BUDGET_MB overrides) with one background compile in play. 2 (Strong) targets 63% and adds softest textures, pools from 64 MiB placed by parts, the prewarm pick at 40% of sessions and Ocarina of Time plant and model detail distances.") \
     X(DM_VK_RAM_SAVER_AUTO,      1, live, mem, "", 0, "0: RAM saver does not come on by itself when under 350 MiB of memory is left, or on a device of 12 GB or less when the game reaches 70 % of its RAM (any game, nothing chosen for RAM saver).") \
     X(DM_VK_RAM_SAVER_KEEP_FRAMES, VKS_AT_USE, live, mem, "", 0, "=<frames>: RAM saver protects images used within this window. Default 300, minimum 9.") \
-    X(DM_VK_PREWARM_PICK,        1, restart, pso, "", 0, "0 / 1: the prewarm pick (recipes by sessions, build time, heavy shaders); 0 prewarms every recipe. Default 1.") \
+    X(DM_VK_PREWARM_PICK,        VKS_AT_USE, restart, pso, "", 0, "0 / 1: the prewarm pick (recipes by sessions, build time, heavy shaders); 0 prewarms every recipe. Unset: 1 with RAM saver on or 8 GB of RAM or less, else 0.") \
     X(DM_VK_RAM_SAVER_PREWARM_MS, 50, restart, pso, "", 0, "=<ms>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes whose measured peak build time reaches this threshold.") \
     X(DM_VK_RAM_SAVER_PREWARM_PCT, 12, restart, pso, "", 0, "=<percent>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes used in at least this share of the highest session count, rounded down to a minimum of one session.") \
     X(DM_VK_RANGE_WATCH,         VKS_AT_USE, live, draw, "", 0, "=<hex addr>[+<hex bytes>]: finds who writes those guest bytes whatever the path (a storage binding, a store...") \
@@ -579,6 +582,7 @@
     X(DM_VK_TEX_PEEK,            VKS_AT_USE, restart, tex, "", 0, "=<hex key>[,…] or =all: logs each texture and shader-image binding of those shaders' draws and dispatches...") \
     X(DM_VK_TEX_PEEK_FROM,       0, live, tex, "", 0, "=<frame>: with DM_VK_TEX_PEEK, logs only from that frame on") \
     X(DM_VK_TEX_PEEK_LINES,      400, live, tex, "", 0, "=<n>: with DM_VK_TEX_PEEK, the most lines logged in a run (default 400)") \
+    X(DM_VK_TEX_RAW,             VKS_AT_USE, restart, tex, "", 0, "1: a float texture or image of a shader bound to an integer view keeps its module (no second one with integer types)...") \
     X(DM_VK_TEX_RELOAD,          VKS_AT_USE, live, tex, "", 1, "=<serial>[,...]: reloads those textures from guest memory once per change") \
     X(DM_VK_TEX_RETYPE,          1, live, tex, "", 0, "0: a graphics stage's float textures and images bound to texture views of an integer format (R16G16_UINT,...") \
     X(DM_VK_TEX_SCOPED,          1, live, tex, "", 0, "0: every texture the game throws away expires the whole memo of texture views, not only its own views") \

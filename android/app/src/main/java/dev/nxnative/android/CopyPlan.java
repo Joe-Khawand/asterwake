@@ -34,6 +34,15 @@ final class CopyPlan {
         return p.startsWith(r);
     }
 
+    private static final java.util.regex.Pattern APP_FOLDER = java.util.regex.Pattern.compile(
+            "(?i)^/(?:(?:sdcard|storage/(?:emulated/\\d+|self/primary|[^/]+)|data/media/\\d+)/Android/(?:data|obb)|data/(?:data|user(?:_de)?/\\d+))/([^/]+)");
+
+    /** The other app whose own storage holds path, null when none does (this app's own, or a shared folder such as Download). own: this app's package. Such a folder is never written to */
+    static String otherApp(String path, String own) {
+        java.util.regex.Matcher m = path == null ? null : APP_FOLDER.matcher(new File(path).getAbsolutePath());
+        return m != null && m.find() && !m.group(1).equals(own) ? m.group(1) : null;
+    }
+
     /** A provider's display name as one safe file name: null for none, ".", "..", ".import" (its .part is ImportLine's folder), or one with a path separator or a NUL in it (refused, not repaired) */
     static String safeName(String name) {
         if (name == null) return null;

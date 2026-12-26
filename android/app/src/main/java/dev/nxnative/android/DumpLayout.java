@@ -614,7 +614,8 @@ final class DumpLayout {
     static Found find(File dump) { return find(dump, false); }
 
     /**
-     * anyBuild (Try anyway, the player's choice after a warning): a dump none of whose versions is one of the profile's builds is not refused; its newest version with
+     * anyBuild (Prepare, the player's choice after the question): the dump is taken as a game without a profile, also where a pack made with the profile is here (Profile.general).
+     * Where the generic host can't take the title (Try anyway): a dump none of whose versions is one of the profile's builds is not refused; its newest version with
      * main.npdm and a RomFS is taken (untested), with its modules' own build IDs. The rewriter then applies only what holds for any build (build-gated cuts and the
      * host's fixed addresses check the build ID), and the shaders are found by key
      */
@@ -682,6 +683,7 @@ final class DumpLayout {
             return e.getMessage();
         }
         Profile prof = Profile.curated(f.titleId);
+        if (program > 0 && prof != null && Profile.general(f.titleId)) prof = null;
         if (program > 0 && (prof != null || !Profile.canGenerate(f.titleId)))   // only the generic host's program n is prepared here
             return prof == null ? Profile.notIncluded(f.titleId, null)
                     : f.titleId + " (program " + program + " of this dump) has a profile of its own: make its pack on a computer with scripts/pack_android.py --program " + program + ".";
@@ -715,6 +717,13 @@ final class DumpLayout {
                 if (ids != null) { f.version = v; f.build = row.getKey(); f.buildIds.putAll(ids); break; }
             }
         }
+        // A profile holds for the versions it lists. Any other one is prepared as a game without a profile, which takes every version
+        // (also when an older version in the file is a listed one: the newest is what the player expects)
+        if (f.version < 0 ? Profile.general(f.titleId, anyBuild) : f.version != have.get(have.size() - 1) && Profile.general(f.titleId)) {
+            f.version = f.build = -1;
+            f.buildIds.clear();
+            return find(f, dump, false, program);
+        }
         if (f.version < 0 && anyBuild) {   // Try anyway: the newest version that has its code, its main.npdm and a RomFS, with its modules' own build IDs
             Map<String, String> first = builds.isEmpty() ? Map.of() : builds.values().iterator().next();
             for (int i = have.size() - 1; i >= 0 && f.version < 0; i--) {
@@ -738,8 +747,8 @@ final class DumpLayout {
         if (f.version < 0) {
             f.otherBuild = true;
             f.detail = "The dump holds " + describe(dump) + ".\n" + prof.supported();
-            return "This file holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "), not a version this app supports (it supports " + prof.supportedShort()
-                    + "). Add that version, or Try anyway: parts of the picture are likely to be missing, or it may not start or crash.";
+            return "This file holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "). The version prepared on this device is " + prof.supportedShort()
+                    + ". You can prepare this one too, but the prepared one can't be played from then on. Your saves stay.";
         }
         long v = f.version;
         String where = nup ? fn + ":" + selector(dump, v, false) : name(v);

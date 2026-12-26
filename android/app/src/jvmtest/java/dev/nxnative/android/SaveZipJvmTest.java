@@ -162,6 +162,8 @@ public final class SaveZipJvmTest {
         // a remembered pack folder that is gone: the search's pack, else the app's packs/<id>; never the gone one
         String app = "/data/files/packs/A";
         check(GameFile.packFix("/sd/old-pack", true, null, app) == null, "a pack that is there: unchanged");
+        check(GameFile.packStays(true, null, true) && GameFile.packStays(true, "dev.x.one", false) && !GameFile.packStays(true, "dev.x.one", true) && !GameFile.packStays(false, null, false),
+                "a pack in another app's storage stays only while this app has none of its own");
         check(GameFile.packFix("/sd/old-pack", false, app, app).equals(app), "gone: the app's pack the search found");
         check(GameFile.packFix("/sd/old-pack", false, "/sd/A-work/android-pack", app).equals("/sd/A-work/android-pack"), "gone: another pack the search found");
         check(GameFile.packFix("/sd/old-pack", false, null, app).equals(app), "gone, none found: the app's packs/<id>, where Prepare puts one");

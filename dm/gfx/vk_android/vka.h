@@ -135,7 +135,7 @@ typedef struct {
     int slice_views;  // a 2D view of one slice of a 3D image can be sampled and written (VK_EXT_image_2d_view_of_3d)
     int border_max;   // samplers with a border colour of their own (VK_EXT_custom_border_color, without a format); 0: none
     PFN_vkCmdSetPrimitiveRestartIndexEXT set_restart_index;
-    int push_desc, sample_shading, vin_dyn, vin_raw, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;
+    int push_desc, sample_shading, vin_dyn, vin_raw, tex_raw, sample_mask_dyn, null_desc, idx8, divisor, logic_op, dual_src, geom, tess, depth_clamp, cs_deriv, fsr_ahb, fill_lines, wide_lines, depth_bias_clamp, multi_vp, a2c;
     int depth_bounds;   // depthBounds: NVN's depth bounds test (nvnCommandBufferSetDepthBounds, vka_draw.c); without it the bounds are ignored, as before
     int vstores, fstores;   // vertexPipelineStoresAndAtomics, fragmentStoresAndAtomics: texture-use feedback of the pool (vka_tex.c "Texture pool reads") writes from those stages
     // NVN2 task and mesh programs (VK_EXT_mesh_shader: mesh = meshShader, task = taskShader too; DM_VK_MESH=0 leaves it off): their shaders are refused without it (vka_shader.c refusal)
@@ -278,6 +278,7 @@ int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns);   // background 
 int vka_wait_done(uint64_t fence, uint64_t timeout_ns);
 int vka_wait_sync(uint64_t fence, uint64_t timeout_ns);   // vka_dev.c: the game's nvnSyncWait and QueueFinish: that submission alone, and a gate or park at it is not opened for it
 int vka_wait_acquire(uint64_t fence, uint64_t timeout_ns);   // the same for a window's acquire sync, which opens a gate
+extern _Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none
 enum { VKA_WAIT_ALL = 1, VKA_WAIT_SYNC, VKA_WAIT_ACQ };   // every fence up to it (opens gates and parks); a game's sync (neither, but gates before it); an acquire (gates)
 int vka_worker_cpu_wait(uint64_t fence, int how);    // vka_worker.c: a CPU thread is about to block on fence
 uint64_t vka_worker_cpu_blocked_gate(void);   // vka_worker.c: the fence CPU threads block on, for the gates (the game's own sync waits count one fence back; 0: none)
@@ -373,6 +374,8 @@ static inline int vka_indirect_range(uint64_t addr, uint64_t size, VkBuffer *b, 
 }
 uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off);   // bytes from addr (at most len) in the segment that holds addr, 0 = none
 extern _Atomic uint32_t vka_seg_gen;   // vka_mem.c: bumped when a segment's buffer is destroyed (views over segment buffers are made again)
+uint64_t vka_place_seq(void);        // the asks so far for pools placed beside the game (vka_mem.c vka_pool_need_soon); a submission takes it when the game submits
+void vka_place_wait(uint64_t seq);   // the replay before a submission's vka_rp_sub_begin: until that many are placed
 void vka_mem_join_due(void);   // the replay thread at a submission's start: joins the parts of pools placed by parts that a range given to the GPU lies across (vka_mem.c)
 int vka_pool_bda(uint64_t addr, VkDeviceAddress *bda);   // the device address of a pool byte (the table the binding side reads)
 void *vka_mem_mapped(size_t n);   // no placed maps: a mapped allocation as a segment where the driver maps it (the selftest on an emulator)
@@ -409,6 +412,9 @@ enum { VKA_PACK_CANCEL, VKA_PACK_LOAD, VKA_PACK_IDLE };
 void vka_imem_finish(const vka_imem *src, const vka_imem *dst, uint32_t runs, int commit);
 uint64_t vka_imem_slack(void);   // bytes free in the blocks
 uint64_t vka_imem_spare_bytes(void);   // bytes of freed images' memory kept for the next ones
+// Memory of very large textures ahead (vka_imgmem.c): what a texture's image will need, asked for by the helper (vka_tex.c big_ahead_main) before its first draw
+void vka_imem_ahead_want(uint64_t serial, VkImage img, uint32_t type, const VkMemoryRequirements *mr); int vka_imem_ahead_make(void); int vka_imem_ahead_age(void); void vka_imem_ahead_gone(uint64_t serial);
+extern _Thread_local uint64_t vka_imem_ahead_for;
 void vka_imem_spare_tick(int drop);   // frees the spares kept too long, or all of them (drop)
 uint64_t vka_imem_cache_bytes(uint64_t *slack);   // allocated image memory and the free bytes in its blocks
 void vka_imem_avoid(const void *const *blks, int n);   // blocks no image is placed in until the next call (n 0: none; at most 16): the ones a move pass empties
@@ -681,6 +687,7 @@ int vka_tex_ahead(const int *ids, int n);
 void vka_tex_ahead_end(void);
 int vka_tex_id_storage_pending(int id);            // texture ID id's image exists without storage use and would be remade with it at its next storage binding (a draw ends its pass first)
 int vka_tex_id_class(int id);                       // the numeric class of texture ID id's view format: 1 uint, 2 sint, 0 other
+int vka_tex_id_bits16(int id);                      // that format has 16-bit integers (R16, RG16, RGBA16 UINT / SINT)
 int vka_tex_id_class_rec(int id);                   // the same, memoized for the recording thread (by the ID's registration version)
 VkSampler vka_samp_id_rec(int id);
 VkSampler vka_samp_id(int id);                      // sampler ID id; VK_NULL_HANDLE = not registered
@@ -854,7 +861,13 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-vis
 // translated shader reads such an input's words, so the value is right wherever the fetch goes by the format alone, as on Turnip (ir3 loads an input untyped, and the pure
 // integer bit comes from the format). A vertex shader then has one state for every format, the plain one the parts made before play have (vka_parts.inc): 14 % of Ocarina
 // of Time's recorded vertex states were retyped ones. This is the same for a recorded key (vin_u and vin_s both set: 32-bit integers converted to floats, which stays)
-#define vka_vin_plain(k) do { if (V.vin_raw) (k)->vin_u = (k)->vin_s = (k)->vin_u & (k)->vin_s; } while (0)
+// DM_VK_TEX_RAW (restart, 0; V.tex_raw; on by default in Dev 831 with Turnip on an Adreno 740, where it drew dark noise on the walls of PRAGMATA's first corridor, cause open): the same for textures and images: a float one bound to an integer view keeps its module, the view is the integer one, and
+// the chip hands the shader the view's words whatever type the instruction names (vka_draw.c raw_classes). So tex_u and tex_s are zero, in a recorded key too, except for
+// images of 16-bit integers the shader writes: a record keeps the bits of the images its shaders write (vka_shader_writes)
+static inline int vka_bind_writes(int desc, uint32_t flags) { return (desc == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) && (flags & DMSH_VK_BF_RW); }
+uint64_t vka_shader_writes(const vka_shader *s);   // the images a shader writes, as bits of its binding range
+#define vka_vin_plain(k) do { if (V.vin_raw) (k)->vin_u = (k)->vin_s = (k)->vin_u & (k)->vin_s; \
+                              if (V.tex_raw) { memset((k)->tex_u, 0, sizeof (k)->tex_u); memset((k)->tex_s, 0, sizeof (k)->tex_s); } } while (0)
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; int push; uint32_t ndesc; uint64_t id; } vka_layout;   // id: its bindings as a hash, the same in every run
 int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out);   // the set-0 layout of these stages' records with the pools' set 1
 VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k);
@@ -925,6 +938,7 @@ void vka_rp_end(void);
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
 void vka_later_read(uint64_t serial);
 void vka_later_dispatch(const vka_dstate *d);
+int vka_unseen(void);            // a start only for its shaders (vka_dev.c): the chip gets nothing
 int vka_later_running(void);     // the draws recorded now are made-up ones (the submit thread)
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)

@@ -51,7 +51,7 @@ final class Folders {
      */
     static File packFor(Context a, File game, String id) {
         String p = pickedPack(a, id);
-        File picked = p != null && isPackOf(new File(p), id) ? new File(p) : null;   // a picked folder that lost its pack is not looked at
+        File picked = p != null && CopyPlan.otherApp(p, BuildConfig.APPLICATION_ID) == null && isPackOf(new File(p), id) ? new File(p) : null;   // a picked folder that lost its pack is not looked at
         PackFind.Found f = find(a, picked, game, id);
         if (f != null) return f.dir;
         return picked != null && Profile.dumpKey(game, id) == null ? picked : oldDefault(a, game, id);
@@ -59,18 +59,20 @@ final class Folders {
 
     /**
      * A card whose remembered pack folder is gone (GameFile.packFix): the pack the usual search finds instead (app storage first), else the app's packs/&lt;id&gt;; a
-     * picked pack folder that is gone is forgotten. The list entry is updated; returns the card as it is now. Reads packs: off the main thread
+     * picked pack folder that is gone is forgotten. One in another app's storage counts as gone once this app has its own (GameFile.packStays: an update of Dev 831 and earlier
+     * could write there and name it in the list; Job.notAnotherApps). The list entry is updated; returns the card as it is now. Reads packs: off the main thread
      */
     static Game repack(Context a, Game g) {
         File pd = new File(g.packDir);
-        boolean there = new File(pd, "pack.tsv").isFile();
-        if (there || !android.os.Environment.isExternalStorageManager() && !CopyPlan.inApp(AppStorage.root(a), g.packDir)) return g;   // there, or not to be told without access
+        String other = CopyPlan.otherApp(g.packDir, BuildConfig.APPLICATION_ID);
+        boolean own = other != null && isPackOf(AppStorage.pack(a, new File(g.gameDir), g.titleId), g.titleId);
+        if (GameFile.packStays(new File(pd, "pack.tsv").isFile(), other, own) || !own && !android.os.Environment.isExternalStorageManager() && !CopyPlan.inApp(AppStorage.root(a), g.packDir)) return g;   // there, or not to be told without access
         String picked = Prefs.folder(a, "pack_" + g.titleId);
         if (picked != null && !new File(picked).exists()) pickedPack(a, g.titleId, null);   // a picked pack folder that is gone: the search below takes over
         File found = packFor(a, new File(g.gameDir), g.titleId);
         String fix = GameFile.packFix(g.packDir, false, found != null && isPackOf(found, g.titleId) ? found.getPath() : null, AppStorage.pack(a, new File(g.gameDir), g.titleId).getPath());
         if (fix == null) return g;
-        Logs.i("nxnative", g.titleId + ": the pack folder " + g.packDir + " is gone; using " + fix);
+        Logs.i("nxnative", g.titleId + ": the pack folder " + g.packDir + (own ? " is another app's (" + other + ")" : " is gone") + "; using " + fix);
         Game n = new Game(g.titleId, g.name, g.gameDir, fix, g.used);
         synchronized (Game.class) {
             List<Game> list = Game.load(a);

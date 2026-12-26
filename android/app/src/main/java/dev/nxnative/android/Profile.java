@@ -23,6 +23,7 @@ final class Profile {
     final String titleId, name, shaderInputs, builds, reqs, status;
     final int shaderTotal;
     boolean noShaders;   // the scan found that the game draws with Vulkan or OpenGL and brings its own shaders: no library (split.tsv "none")
+    boolean asksAll;   // the scan finished and found no shader (a container no reader knows): the game starts without a library and the layer builds everything it asks for
     boolean openGl;   // it draws with OpenGL (split.tsv "api"): the start unpacks Mesa for it (MesaGl)
     String reader = "";   // the app version that could not read them (its commit)
     int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
@@ -617,10 +618,46 @@ final class Profile {
         return all;
     }
 
-    /** A file "<title ID>.no-profile" beside the generated ones (made by hand, for tests) leaves the game's profile out: the same app then prepares and plays it as any new game */
+    /** A file "<title ID>.no-profile" beside the generated ones (general, or made by hand for tests) leaves the game's profile out: the same app then prepares and plays it as any new game */
     static Profile curated(String titleId) {
         for (Profile p : all()) if (p.titleId.equals(titleId)) return registry != null && new File(registry, titleId + ".no-profile").isFile() ? null : p;
         return null;
+    }
+
+    /**
+     * The games with a profile that start on the generic host all the same, as a game without one: a title belongs here once a device run has shown it as good without its profile. Its host and
+     * its profile stay in the APK, and a player whose pack was made with them keeps it (owned)
+     */
+    static final List<String> GENERAL = List.of(
+            "0400486024DEC000",    // Ocarina of Time
+            "0400C3F00006E000");   // Mario Kart World
+
+    /** Whether this device has a pack of the game that its own host made: that one stays with its host, or it could not be played until all of it is prepared again (NxApp) */
+    static volatile java.util.function.Predicate<String> owned = id -> false;
+
+    /** From now on this game runs on the generic host here, unless it is owned. The choice is kept in a file (curated), so it holds after an app update too. → whether it does */
+    static boolean general(String id) { return general(id, false); }
+
+    /** asked: the player was told that the pack its own host made can't be played from then on (DumpLayout.find, anyBuild) */
+    static boolean general(String id, boolean asked) {
+        if (!canGenerate(id)) return false;
+        File f = new File(registry, id + ".no-profile");
+        if (f.isFile()) return true;
+        if (!asked && owned.test(id)) return false;
+        try {
+            Files.createDirectories(registry.toPath());
+            Files.write(f.toPath(), new byte[0]);
+            return true;
+        } catch (IOException e) { return false; }   // no room: the profile is used as before
+    }
+
+    /**
+     * At the start of each process: the generic host for the games of GENERAL, for a Switch 2 Edition's program (the phone cannot prepare it with a profile, DumpLayout.find), and for a game this
+     * device prepared without a profile before the app had one
+     */
+    static void chooseHosts() {
+        for (Profile p : all())
+            if (curated(p.titleId) != null && (GENERAL.contains(p.titleId) || program(p.titleId) > 0 || new File(new File(registry, p.titleId), "title").isFile())) general(p.titleId);
     }
 
     /** Only registration after an actual import makes the generic host available for this title. */
@@ -710,7 +747,7 @@ final class Profile {
         String inputs = "";
         int total = 0, unreadable = 0;
         String reader = "";
-        boolean none = false, gl = false;
+        boolean none = false, gl = false, asksAll = false;
         if (games != null) {
             File stamp = new File(new File(games, id), "split.tsv");
             try {
@@ -723,8 +760,9 @@ final class Profile {
                     total = Integer.parseInt(rows.getOrDefault("count", "0"));
                     none = total == 0 && "1".equals(rows.get("none"));
                     gl = none && "gl".equals(rows.get("api"));
-                    if (total > 0 || none) inputs = rows.get("inputs");
                     unreadable = Integer.parseInt(rows.getOrDefault("unreadable", "0"));
+                    asksAll = total == 0 && !none && unreadable > 0;   // (split_android.py publish)
+                    if (total > 0 || none || asksAll) inputs = rows.get("inputs");
                     reader = rows.getOrDefault("reader", "");
                 }
             } catch (IOException | NumberFormatException e) {
@@ -736,6 +774,7 @@ final class Profile {
         p.unreadable = unreadable;
         p.reader = reader;
         p.noShaders = none;
+        p.asksAll = asksAll;
         p.openGl = gl;
         String[] fps = fpsPlan(id);   // the generic host takes the repo profile's timing plan from the launcher (GameActivity: DM_FPS_PROFILE_*)
         if (fps != null) p.fpsProfileCaps = java.util.Arrays.stream(fps[1].trim().split(" +")).mapToInt(Integer::parseInt).toArray();
@@ -838,7 +877,7 @@ final class Profile {
         for (Profile p : all()) {
             long id;
             try { id = Long.parseUnsignedLong(p.titleId, 16); } catch (NumberFormatException e) { continue; }
-            if ((id & 0xFF) != 0 && (id & TITLE_NUMBER & ~0xFFL) == (app & TITLE_NUMBER)) out.add(p);
+            if ((id & 0xFF) != 0 && (id & TITLE_NUMBER & ~0xFFL) == (app & TITLE_NUMBER) && curated(p.titleId) != null) out.add(p);
         }
         out.sort((x, y) -> Integer.compare(program(x.titleId), program(y.titleId)));
         return out;

@@ -128,10 +128,23 @@ final class Job {
         return j;
     }
 
+    /**
+     * Two installed apps share the job.json beside a game file in Download. One whose pack lies in the other app's storage is not this app's job: it is read as a damaged one is
+     * (a new job for this app's own pack replaces it) and never written, so that no update changes another app's files
+     */
+    private static void notAnotherApps(File f, JSONObject o) throws IOException {
+        for (String path : new String[] {f.getPath(), o.optString("pack"), o.optString("shader_cache"), o.optString("adopted")}) {
+            String app = path.isEmpty() ? null : CopyPlan.otherApp(path, BuildConfig.APPLICATION_ID);
+            if (app != null) throw new IOException(path + " is in the folder of another app (" + app + "), which this app does not change. "
+                    + (path.equals(f.getPath()) ? "Copy the game file to a folder of yours, such as Download, and add it from there." : "Prepare the game again to make this app's own copy."));
+        }
+    }
+
     static Job read(File f) throws IOException {
         try {
             JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
+            notAnotherApps(f, o);
             return new Job(f, o);
         } catch (JSONException | java.nio.file.InvalidPathException e) {
             throw new IOException(f + ": " + e.getMessage());
@@ -238,6 +251,7 @@ final class Job {
     }
 
     synchronized void save() throws IOException {
+        notAnotherApps(file, o);
         try {
             o.put("updated", System.currentTimeMillis());
         } catch (JSONException e) {

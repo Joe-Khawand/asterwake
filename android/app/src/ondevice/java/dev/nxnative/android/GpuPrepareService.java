@@ -124,6 +124,8 @@ public final class GpuPrepareService extends Service {
                 "DM_SAVE=" + Files.createDirectory(new File(scratch, "save").toPath()),
                 "DM_TEMP=" + Files.createDirectory(new File(scratch, "temp").toPath()), "TMPDIR=" + scratch,
                 "DM_GLSLC_CAPTURE=" + request.getString("capture"), "DM_AUDIO=0", "DM_VK_LAYER=0", "DM_VK_PREWARM=0"));
+        String threads = request.getString("threads");
+        if (threads != null && !threads.isEmpty()) env.addAll(List.of(threads.split("\n")));
         GpuDriver.env(this, title, env);
         int rc = Native.start(args.toArray(new String[0]), env.toArray(new String[0]), request.getString("log"), scratch.getPath());
         if (rc != 0) throw new IOException("the capture host did not start (" + rc + ")");

@@ -21,6 +21,8 @@ static void strong_checks(void) {   // RAM saver: Strong is the level alone (DM_
           vklr_room_target(100 * VKTL_MIB, 299 * VKTL_MIB, 0) == 0, "the image's size comes out of the cache, never out of the working set");
     CHECK(vklr_half_map(2, 1, 12288, 12288, 1, 1, 1) && !vklr_half_map(1, 1, 12288, 12288, 1, 1, 1) && !vklr_half_map(2, 0, 12288, 12288, 1, 1, 1) &&
           !vklr_half_map(2, 1, 4096, 4096, 1, 1, 1) && !vklr_half_map(2, 1, 12288, 12288, 1, 2, 1), "only Strong halves a shadow map, and only a huge plain one");
+    CHECK(!vklr_prewarm_pick(0, 15255 * VKTL_MIB) && !vklr_prewarm_pick(0, 11265 * VKTL_MIB) && !vklr_prewarm_pick(0, 0) && vklr_prewarm_pick(0, 7475 * VKTL_MIB) &&
+          vklr_prewarm_pick(1, 11265 * VKTL_MIB) && vklr_prewarm_pick(2, 15255 * VKTL_MIB), "rarely used pipelines wait for first use with RAM saver or on 8 GB, nowhere else");
     CHECK(vklr_prewarm_pct(1) == 12 && vklr_prewarm_pct(2) == VKLR_STRONG_PREWARM_PCT, "the prewarm pick's share of sessions by level");
     CHECK(vklr_place_part_mb(0, 1) == 0 && vklr_place_part_mb(128, 1) == 128, "level 1: the profile's part size or the host's default");
     CHECK(vklr_place_part_mb(0, 2) == VKLR_STRONG_PLACE_PART_MB && vklr_place_part_mb(128, 2) == VKLR_STRONG_PLACE_PART_MB && vklr_place_part_mb(32, 2) == 32, "Strong: its part size unless the profile's is smaller");

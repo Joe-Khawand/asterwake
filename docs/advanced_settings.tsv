@@ -504,6 +504,7 @@ DM_SPIN_POLL	developer	Performance			text			both
 DM_SPLIT_DUMP	developer	Diagnostics			text			both							
 DM_SPLIT_FILES	developer	Diagnostics			text			both							
 DM_SPLIT_GENERIC	developer	Diagnostics			text			both							
+DM_SPLIT_HAD	internal	Packing			text			both						set by the launcher during Prepare	
 DM_SPLIT_INCOMPLETE	internal	Packing			text			both						set by the launcher during Prepare	
 DM_SPLIT_LARGE	developer	Diagnostics			text			both							
 DM_SPLIT_MISSING	internal	Packing			text			both						set by the launcher during Prepare	
@@ -578,6 +579,8 @@ DM_VK_BAR_KEEP	developer	Diagnostics			text			both
 DM_VK_BAR_NARROW	developer	Graphics			text			both							
 DM_VK_BC_RT	developer	Graphics			text			both							
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both							
+DM_VK_BIG_AHEAD	developer	Graphics			text			both							
+DM_VK_BIG_AHEAD_MB	developer	Graphics			text			both							
 DM_VK_BIND_LOG	developer	Diagnostics			text			both							
 DM_VK_BIND_LOG_ALL	developer	Diagnostics			text			both							
 DM_VK_BIND_SLOTS	developer	Graphics			text			both							
@@ -917,6 +920,7 @@ DM_VK_PLACE_JOIN_MB	developer	Diagnostics			text			both
 DM_VK_PLACE_LAZY	developer	Graphics			text			both							
 DM_VK_PLACE_PART_MB	developer	Diagnostics			text			both							
 DM_VK_PLACE_SHADER_POOLS	developer	Memory			text			both							
+DM_VK_PLACE_SOON	developer	Graphics			text			both							
 DM_VK_PLACE_TOUCHED	developer	Memory			text			both							
 DM_VK_POOL_EAGER	developer	Graphics			text			both							
 DM_VK_POOL_FB	developer	Memory			text			both							
@@ -1079,6 +1083,7 @@ DM_VK_TEX_MEMO	developer	Memory			text			both
 DM_VK_TEX_PEEK	developer	Diagnostics			text			both							
 DM_VK_TEX_PEEK_FROM	developer	Diagnostics			text			both							
 DM_VK_TEX_PEEK_LINES	developer	Diagnostics			text			both							
+DM_VK_TEX_RAW	developer	Graphics			text		Off	both							
 DM_VK_TEX_RELOAD	developer	Diagnostics			text			both							
 DM_VK_TEX_RETYPE	developer	Graphics			text			both							
 DM_VK_TEX_SCOPED	developer	Graphics			text			both							

@@ -5,6 +5,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -39,6 +40,24 @@ class NvnDumps(unittest.TestCase):
         out, log = self.dumps({k + '.ctl': ctl[:0x48], k + '.code': code, '0123456789abcdef.ctl': ctl, '0123456789abcdef.code': code})
         self.assertEqual(out, [])
         self.assertIn('less than 0xd8 bytes', log); self.assertIn('do not hash to the file name', log)
+
+    def test_program_of_an_unseen_start(self):
+        """hle_glslc.c dm_glslc_save_program's file: each stage under its key, a program of several stages paired, a GLSLC output left to its own reader"""
+        def saved(*stages):
+            d = bytearray(0x48); d[:8] = b'\x91\x68\x86\x19NVNP'; struct.pack_into('<I', d, 8, len(stages))
+            for i, (ctl, code) in enumerate(stages):
+                struct.pack_into('<2I', d, 0xc + 8 * i, len(ctl), len(code)); d += ctl + code
+            struct.pack_into('<I', d, 0x44, len(d)); return bytes(d)
+        ctl, code = nvn2()
+        self.assertEqual(ss.saved_program(saved((ctl, code)), '/glslc_capture/a'), [('/glslc_capture/a#GLSLC@0x0', 'cs', ctl, code)])
+        self.assertIsNone(ss.saved_program(b'\x91\x68\x86\x19' + bytes(0x60), '/a'))
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(ss.saved_program(saved((ctl, code))[:-4], '/a'), [])
+        self.assertIn('cut short', log.getvalue())
+        stages = [(c, bytes(k)) for c, k in (nvn2(1), nvn2(2))]
+        with unittest.mock.patch.object(ss, 'check', lambda *a: None), unittest.mock.patch.object(ss, 'glslc_stage', lambda c, k: {1: 'ps', 2: 'vs'}[c[0x56]]):
+            two = ss.saved_program(saved(*stages), '/b')
+        self.assertEqual(ss.var_pairs(two), {(ss.skey(*stages[1]), ss.skey(*stages[0]))})
 
     def test_no_folder(self):
         self.assertEqual(self.dumps({})[0], [])

@@ -51,6 +51,7 @@ static uint64_t thread_cpu_ns(void) { struct timespec t; clock_gettime(CLOCK_THR
 enum { J_SUB = 1, J_PRESENT, J_FORGET, J_WAIT, J_PROG_FORGET };
 typedef struct {
     int kind;
+    uint64_t place;   // J_SUB: vka_place_seq at the submit
     uint64_t serial, fence, frame; int origin_ll;   // J_SUB: the queue, its window origin, the fence reserved for it, the game's frame when it submitted; J_WAIT: the queue, the fence it waits for
     const uint8_t **h; int nh;                   // J_SUB: the command handles, in order
     qs_wsnap *ws; int nws;                       // J_SUB: what the syncs of its WAIT_SYNC records held when it was submitted
@@ -360,9 +361,11 @@ static void qs_present(const job_t *j) {
 static int g_cut;   // qs_gate_cb: the gate has to wait until the part before it is committed
 static int qs_run_cb(void *c, qs_sub *s) {
     (void)c; int parked;
+    atomic_store(&vka_recording_fence, s->fence);   // (the game's waits: vka_dev.c wait_done)
     do {
         vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
-        vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont((s->resumed || s->hi > 0) && !s->cpu); s->cpu = 0; vka_rp_next_fence(s->fence); vka_rp_sub_begin();
+        // (after a wait for the game's CPU also for the pools asked for since the submit: it may have passed an address of theirs before it went on)
+        vka_place_wait(s->resumed || s->w0kind ? vka_place_seq() : s->place); vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont((s->resumed || s->hi > 0) && !s->cpu); s->cpu = 0; vka_rp_next_fence(s->fence); vka_rp_sub_begin();
         parked = g_cut; g_cut = 0; g_stg_cur = s->stg; g_stg_at = 0;
         if (parked && qs_wait_event(&g_qs, (volatile uint32_t *)s->word, s->mode, s->value)) parked = s->wkind = 0;   // asked again, with nothing recorded before it: gated now
         while (!parked && s->hi < s->nh) {
@@ -374,6 +377,7 @@ static int qs_run_cb(void *c, qs_sub *s) {
         qs_commit(&g_qs, s->fence, !parked); g_ctick[g_qs.commits % (VKA_NSLOT * 2)] = vka_rp_tick(); qs_done_cb(NULL);
         vka_qtrace(QT_COMMIT, s->serial, s->fence, vka_rp_tick(), !parked, (uint32_t)vka_tick_done(), (uint32_t)vka_tick_queued(), 0, NULL);
     } while (parked && g_cut);
+    atomic_store(&vka_recording_fence, 0);
     g_last_serial = s->serial; g_last_fence = s->fence;
     return parked;
 }
@@ -503,17 +507,18 @@ static void *worker_main(void *arg) {
         aff_check();
         if (j.kind == J_SUB && qon) {
             qs_sub *q = calloc(1, sizeof *q);
-            q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws; q->stg = j.stg;
+            q->serial = j.serial; q->fence = j.fence; q->place = j.place; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws; q->stg = j.stg;
             q->w0kind = j.w0kind; q->w0word = j.w0word; q->w0mode = j.w0mode; q->w0value = j.w0value; q->w0fence = j.w0fence;
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
             qs_submit(&g_qs, q); qs_poll(&g_qs);
         } else if (j.kind == J_SUB) {
+            atomic_store(&vka_recording_fence, j.fence);
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
-            vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_next_fence(j.fence); vka_rp_sub_begin();
+            vka_place_wait(j.place); vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_next_fence(j.fence); vka_rp_sub_begin();
             g_stg_cur = j.stg; g_stg_at = 0;
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
             g_stg_cur = NULL; stg_free(j.stg);
-            vka_rp_sub_commit(j.fence);
+            vka_rp_sub_commit(j.fence); atomic_store(&vka_recording_fence, 0);
             free(j.h); free(j.ws);
         } else if (j.kind == J_WAIT) {
             if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); }
@@ -606,7 +611,7 @@ void mtl_set_queue_origin_lower_left(int on) { if (up()) g_pend_origin = on != 0
 void mtl_queue_forget(uint64_t serial) { if (up()) { job_t j = {J_FORGET}; j.serial = serial; push(&j); } else { uint64_t f = vka_fp_host(NULL); vka_rp_queue_forget(serial); vka_fp_back(f); } }
 void mtl_prog_forget(const prog_t *p) { if (up()) { job_t j = {J_PROG_FORGET}; j.serial = (uint64_t)(uintptr_t)p; push(&j); } else { uint64_t f = vka_fp_host(NULL); vka_rp_prog_forget(p); vka_fp_back(f); } }
 void mtl_sub_begin(void) {
-    if (!up()) { uint64_t f = vka_fp_host(NULL); vka_fence_inline(1); vka_rp_sub_begin(); vka_fp_back(f); return; }
+    if (!up()) { uint64_t f = vka_fp_host(NULL); vka_fence_inline(1); vka_place_wait(vka_place_seq()); vka_rp_sub_begin(); vka_fp_back(f); return; }
     g_in_sub = 1; g_cur.nh = 0;
 }
 void mtl_exec(const uint8_t *handle) {
@@ -620,7 +625,7 @@ uint64_t mtl_sub_commit(void) {
     g_in_sub = 0;
     job_t j = {J_SUB}; j.serial = g_pend_serial; j.origin_ll = g_pend_origin; j.nh = g_cur.nh;
     j.h = malloc((size_t)(j.nh ? j.nh : 1) * sizeof *j.h); if (j.nh) memcpy(j.h, g_cur.h, (size_t)j.nh * sizeof *j.h);
-    j.fence = vka_fence_next(); j.frame = vka_frame();
+    j.fence = vka_fence_next(); j.frame = vka_frame(); j.place = vka_place_seq();
     int cap = 0, sq = stg_mode() ? stg_queue(j.serial) : -1; for (int i = 0; i < j.nh; i++) fence_syncs(j.h[i], j.fence, 0, &j, &cap, &sq);
     push(&j);
     return j.fence;

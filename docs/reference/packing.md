@@ -9,6 +9,19 @@
 - **Fix:** Compare distinct files in bounded chunks and replace the library before its stamp. A code-only job that adopts the same path needs no payload reads. Each module pass reads the shared rewriter inputs once and extends independent copies for the module checks. A later pass reads the inputs again.
 - **Found on:** Synthetic Android packing fixtures in `dm/tools/tests/test_pack_android.py`. This covers publication from a current cache. Selecting the right cache for changed source data is a separate check.
 
+### A game whose shaders no reader finds could not be prepared
+
+- **Symptom:** Prepare stops with `no supported NVN shaders found for <title ID>`, and the log names the kinds of file it read (`no shaders: <n> .<ext> files from <magic>`).
+- **Cause:** The game keeps its shaders in a container `shader_split.py` has no reader for. The empty scan was an error, although the shader layer can build every shader from what the game hands to NVN.
+- **Fix:** `split_android.py` publishes the empty scan (`count 0`, `unreadable 1`). `Profile.asksAll` skips the translation and Play's question, `pack_android.py --optional-shaders` packs without a library, and an app of another commit searches again. The first start stays black or half empty until the layer has the first shaders. Tested on the Mac with made-up files only.
+
+### An update writes its files into another installed app's folder
+
+- **Symptom:** With two apps installed (a test version beside another), Prepare or an update finishes, but the game still runs its old files, and the pack in the other app's `Android/data` folder has changed.
+- **Cause:** The job file lies beside the game file (`<title ID>-work/.../job.json`), and one in Download is shared by both apps. A job that was not finished went on in the pack folder it names, which was the other app's.
+- **Fix:** `Job.read` refuses a job whose pack, or whose own file, lies in another app's storage (`CopyPlan.otherApp`), as it does a damaged one: a new job for this app's own pack replaces it. `Job.save` never writes one and says why, and such a pack gets no update by itself. A game whose list entry already names the other app's pack goes back to this app's own when there is one (`Folders.repack`).
+- **Found on:** PRAGMATA on the AYN Thor, 2026-12-25. The fix is tested on the Mac only.
+
 ### Android refuses an unlisted Switch game before startup
 
 - **Symptom:** Add game says the app does not include an AArch64 Switch title. A generated pack for the same title reaches the native error `invalid selected title ID`.

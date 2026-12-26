@@ -75,8 +75,9 @@ final class ComputeProgress {
      * plays with what is there, the driver finds what still fits and makes the rest in play, and the pass goes on afterwards. Notes a complete record, so ask before a pass opens it
      */
     static boolean builtOnce(Context c, File pack, String title) {
-        if (!wholeLibrary(pack, title)) return false;
         Profile profile = Pack.profileFor(pack, title);
+        if (profile != null && profile.asksAll) return true;   // nothing is known to build ahead: Play never asks
+        if (!wholeLibrary(pack, title)) return false;
         return profile != null && profile.noShaders || builtOnce(c, title, profile == null ? null : profile.buildKey);   // (it brings its own shaders: nothing to build)
     }
 

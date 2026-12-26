@@ -39,6 +39,13 @@ public final class CopyPlanJvmTest {
         check(!CopyPlan.isCopy(root, root + "/gamesX/a"), "a sibling with the same prefix is no copy");
         check(!CopyPlan.isCopy(root, "/storage/emulated/0/Switch2/DKB"), "shared storage is no copy");
         check(!CopyPlan.isCopy(root, null), "null");
+        String own = "dev.x.two", data = "/storage/emulated/0/Android/data/";
+        for (String p : new String[] {data + "dev.x.two/files/packs/A", data + "dev.x.two", "/data/user/0/dev.x.two/files", "/storage/emulated/0/Download/A-work/ondevice/job.json", "/storage/1A2B-3C4D/Games/a.nup",
+                "/storage/emulated/0/Download/Android/data/dev.x.one/files", null, ""})
+            check(CopyPlan.otherApp(p, own) == null, "not another app's: " + p);
+        for (String p : new String[] {data + "dev.x.one/files/packs/A", data + "dev.x.one", "/sdcard/android/data/dev.x.one/files", "/storage/1A2B-3C4D/Android/data/dev.x.one/files", "/data/user/0/dev.x.one/files",
+                "/data/data/dev.x.one/files"})
+            check("dev.x.one".equals(CopyPlan.otherApp(p, own)), "another app's: " + p + ": " + CopyPlan.otherApp(p, own));
         check(CopyPlan.inApp(root, root + "/packs/x") && !CopyPlan.inApp(root, root + "x/y") && !CopyPlan.inApp(root, "/sdcard/x"), "inApp");
         check("base".equals(CopyPlan.safeName(" base ")) && "a b.nup".equals(CopyPlan.safeName("a b.nup")), "plain names");
         for (String bad : new String[] {null, "", " ", ".", "..", "a/b", "a\\b", "a\0b"}) check(CopyPlan.safeName(bad) == null, "refused: " + bad);

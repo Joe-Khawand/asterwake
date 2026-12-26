@@ -674,7 +674,8 @@ public final class PackService extends Service {
     private void dropScan(Job j) {
         File scan = j.splitScan(this);
         Profile p = j.profile();
-        if (p != null && p.unreadable > 0 && scan.isDirectory() && scan.getUsableSpace() > SPLIT_UNREAD_FREE) try {
+        // (nor after a search that found no shader: its files count as read, and a later reader has to see them again)
+        if (p != null && p.unreadable > 0 && !p.asksAll && scan.isDirectory() && scan.getUsableSpace() > SPLIT_UNREAD_FREE) try {
             new File(scan, SPLIT_UNREAD).createNewFile();
             return;
         } catch (IOException e) { Log.w(TAG, "split scan not kept: " + e); }
@@ -928,8 +929,8 @@ public final class PackService extends Service {
 
     /** Before the driver builds the new library's shaders: an older library it has built completely plays until they are done (PackCheck.olderWhileBuilding) */
     private void keepOlder(Job j) {
-        ComputeProgress.builtOnce(this, j.pack(), j.titleId());   // notes a complete record before the pass opens it: Play then goes on without a question
-        if (j.gpuComplete() || j.gpuRecheck() || j.keepsShaders() || j.hadLibrary() || !ComputeProgress.allBuilt(this, j.pack(), j.titleId())) return;   // the record is still the older library's
+        boolean built = ComputeProgress.builtOnce(this, j.pack(), j.titleId());   // notes a complete record before the pass opens it: Play then goes on without a question
+        if (j.gpuComplete() || j.gpuRecheck() || j.keepsShaders() || j.hadLibrary() || !built) return;   // the record is still the older library's
         File older = Pack.olderLibrary(j.pack(), j.titleId());
         if (older == null) return;
         j.oldBuilt(older.getParentFile().getName());
@@ -1073,6 +1074,7 @@ public final class PackService extends Service {
     /** Whether this job of a game with no bundled profile stops before the translation (ShaderLibs.startsBeforeWholeSet): its scan is published, the layer builds the rest in play. Not with the shader parts made before play: they need the whole set */
     private boolean playsBeforeWholeSet(Job j) {
         Profile p = j.buildKey() == null ? null : j.profile();
+        if (p != null && p.asksAll) return true;   // no list to translate from
         return p != null && !ComputeProgress.partsWanted(this, j.titleId()) && ShaderLibs.layerInputs(p.generated, p.shaderInputs)
                 && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(this, j.titleId())), j.adopted().isEmpty(), p.shaderTotal);
     }
@@ -1258,6 +1260,7 @@ public final class PackService extends Service {
         PackEngine.setenv("J", s.equals("split") ? "1" : String.valueOf(workers));   // the split's J is its process pool: 1 = in this process
         File lists = Pack.libraryOf(pack);   // (a list of shader pairs by an older rule needs every file read again)
         PackEngine.setenv("DM_SPLIT_MISSING", new File(splitScan, SPLIT_UNREAD).isFile() && (lists == null || !ShaderLibs.pairsOld(lists)) ? "1" : "0");
+        PackEngine.setenv("DM_SPLIT_HAD", !Pack.libraryVersions(pack).isEmpty() ? "1" : "0");   // a search that finds no shader is then a fault, not a game without a reader (split_android.py)
         PackEngine.setenv("DM_SPLIT_RESUME", splitScan.getPath());   // the split's kept scan results (only shader_split.py reads it)
         // the dump the split's RomFS is of: a program n > 0 (a Switch 2 Edition's program 1) keeps its shaders in its application's add-ons, which the split then
         // reads too, as pack_android.py does (scripts/pack_dump.py split_addons; BananaNative issue #356: only the base's RomFS was read)
@@ -1535,7 +1538,7 @@ public final class PackService extends Service {
             if (found.error != null) throw new IOException(found.error);
             String build = Profile.buildKey(found.version, found.buildIds);
             if (build == null || !build.equals(j.buildKey()) || !j.titleId().equals(found.titleId)) throw new IOException("the dump is not the build being prepared");
-            File captured = new File(new File(getNoBackupFilesDir(), "glslc/" + j.titleId()), build + "/glslc_capture"), done = new File(captured, ".done");
+            File captured = new File(new File(getNoBackupFilesDir(), "glslc/" + j.titleId()), build + "/glslc_capture"), done = new File(captured, ".whole");   // (".done" of earlier builds: without the programs the game does not compile itself)
             boolean complete = true;
             if (!done.isFile()) {
                 String own = j.program() > 0 ? DumpLayout.programRomfs(j.dump(), j.program()) : null;   // a program starts with its own files, not those it is searched with
@@ -1587,6 +1590,7 @@ public final class PackService extends Service {
         request.putString("modules", String.join(" ", modules));
         request.putString("build", "v" + found.version + "\t" + String.join("\t", builds));
         request.putString("romfs", romfs);
+        request.putString("threads", String.join("\n", DumpLayout.npdmEnv(j.dump(), j.program(), found.version)));   // as at a normal start: Gunvolt's first thread asks for 32 MiB of stack
         request.putString("capture", captured.getPath());
         File scratch = new File(getCacheDir(), "glslc-boot");
         request.putString("scratch", scratch.getPath());

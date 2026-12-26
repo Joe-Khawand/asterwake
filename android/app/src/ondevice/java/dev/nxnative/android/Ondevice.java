@@ -601,6 +601,7 @@ final class Ondevice {
      */
     static boolean withoutShaders(Context c, File dump, File packDir, String titleId) {
         Profile p = Pack.profileFor(packDir, titleId);
+        if (p != null && p.asksAll) return true;
         if (p != null && p.generated) return !ComputeProgress.partsWanted(c, titleId)
                 && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(titleId, Prefs.layerEnv(c, titleId)), true, p.shaderTotal);
         try {
@@ -691,6 +692,7 @@ final class Ondevice {
      * Reads files: call it off the main thread
      */
     static boolean ownPack(File dump, File packDir, String titleId) {
+        for (File f : new File[] {dump, packDir}) if (CopyPlan.otherApp(f.getPath(), BuildConfig.APPLICATION_ID) != null) return false;   // another app's storage: no update by itself (Job.notAnotherApps)
         try {
             if (Pack.read(packDir).madeByApp()) return true;
             File jf = Job.fileOf(DumpCheck.workOf(dump, titleId));
@@ -1722,13 +1724,13 @@ final class Ondevice {
         }
 
         /**
-         * A dump of a build this app does not list (DumpCheck otherBuild): what it holds and what this app supports, plainly, with the build IDs in Details; then
-         * Try anyway (the warning says what may go wrong; the job prepares its newest version untested), a pack made elsewhere, or Cancel
+         * A dump of a build the game's profile does not list while a pack made with that profile is here (DumpCheck otherBuild): what each is, with the build IDs in Details; then
+         * Prepare (its newest version as a game without a profile, in a pack folder of its own), a pack made elsewhere, or Cancel
          */
         void untested(DumpCheck.Result r, boolean start, File packOverride, boolean again) {
             Profile p = Profile.of(r.titleId);
-            Ui.explain(a, p != null ? Tx.s(R.string.prepare_unsupported_version_of, p.name) : Tx.s(R.string.prepare_unsupported_version), r.error + "\n\n" + PrepareText.UNSUPPORTED_WARNING(), r.detail)
-                    .setPositiveButton(Tx.s(R.string.prepare_try_anyway_3), (d, w) -> picked(r.dump, start, packOverride, again, false, true))
+            Ui.explain(a, p != null ? p.name : r.titleId, r.error, r.detail)
+                    .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> picked(r.dump, start, null, again, false, true))
                     .setNeutralButton(Tx.s(R.string.prepare_use_a_pack), (d, w) -> a.pickPackFor(r.dump, r.titleId))
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         }

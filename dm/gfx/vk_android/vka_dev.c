@@ -114,6 +114,17 @@ static void fp_wrap_compiles(void) {
     if ((g_cgp = vk.vkCreateGraphicsPipelines)) vk.vkCreateGraphicsPipelines = fp_cgp;
     if ((g_ccp = vk.vkCreateComputePipelines)) vk.vkCreateComputePipelines = fp_ccp;
 }
+// An unseen start (DM_GLSLC_CAPTURE, GpuPrepareService) only has to compile shaders, and the chip hung in the app's own screen beside one (2026-12-25): every submission goes to the
+// driver without its command buffers, so the chip gets nothing and the semaphores and fences still come. A preparation's process (vka_importing) does the same: all it sent was the
+// timeline probe's waiting job. What the game may wait for is written on the processor (vka_exec.c unseen_op)
+int vka_unseen(void) { static _Atomic int on = -1; int v = atomic_load(&on); if (v < 0) { const char *e = getenv("DM_GLSLC_CAPTURE"); atomic_store(&on, v = e && *e); } return v; }
+static PFN_vkQueueSubmit g_submit; _Atomic uint64_t vka_unseen_n;   // submissions emptied
+static VKAPI_ATTR VkResult VKAPI_CALL submit_empty(VkQueue q, uint32_t n, const VkSubmitInfo *s, VkFence f) {
+    VkResult r = n ? VK_SUCCESS : g_submit(q, 0, NULL, f);
+    for (uint32_t i = 0; i < n && !r; i++) { VkSubmitInfo e = s[i]; e.commandBufferCount = 0; e.pCommandBuffers = NULL; r = g_submit(q, 1, &e, i + 1 == n ? f : VK_NULL_HANDLE); }
+    uint64_t k = atomic_fetch_add(&vka_unseen_n, 1) + 1; if (!(k & (k - 1))) VLOG("a start only for shaders: the graphics chip gets nothing, %llu submissions emptied so far", (unsigned long long)k);
+    return r;
+}
 // Keep the device recipe (including all pointed-to data) for the hold's compiler.
 static VkDeviceCreateInfo g_dci;
 #include "vka_glext.h"
@@ -352,6 +363,7 @@ static int init_once(void) {
         VLOG("LSFG DSP DMA-BUF: import support %d", V.motion_dmabuf);
     }
 #endif
+    const int x_db = has_ext(de, nde, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);   // (not switched on: only its sizes are read, below)
     free(de);
 
     // Every feature the device has, but robustness and capture-replay (they cost and nothing needs them); the shader side takes what it needs from the same device
@@ -477,6 +489,7 @@ static int init_once(void) {
     if ((r = vk.vkCreateDevice(V.pd, &g_dci, vka_hostmem_callbacks(), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
+    if (vka_unseen() || vka_importing) { g_submit = vk.vkQueueSubmit; vk.vkQueueSubmit = submit_empty; }
     if (x_border && fborder.customBorderColors && fborder.customBorderColorWithoutFormat) {
         VkPhysicalDeviceCustomBorderColorPropertiesEXT pb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_PROPERTIES_EXT}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pb};
         vk.vkGetPhysicalDeviceProperties2(V.pd, &p2); V.border_max = pb.maxCustomBorderColorSamplers < INT32_MAX ? (int)pb.maxCustomBorderColorSamplers : INT32_MAX;
@@ -565,7 +578,7 @@ static int init_once(void) {
     vka_shader_pfb_hook();   // (over the FPCR wrapper: the module it makes is the rewritten one)
     V.placed_align = pmp.minPlacedMemoryMapAlignment ? pmp.minPlacedMemoryMapAlignment : 4096; V.max_alloc = pm3.maxMemoryAllocationSize;
     V.max_push = V.push_desc ? ppd.maxPushDescriptors : 0;
-    if (has_ext(de, nde, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME)) {   // (only its sizes are read: DM_VK_FREE_PARTS)
+    if (x_db) {   // (its sizes: DM_VK_FREE_PARTS)
         enum { UNIT = 64 };
         VkPhysicalDeviceDescriptorBufferPropertiesEXT db = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_PROPERTIES_EXT}; VkPhysicalDeviceProperties2 pd = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &db};
         vk.vkGetPhysicalDeviceProperties2(V.pd, &pd);
@@ -609,7 +622,7 @@ static int init_once(void) {
     // characters as long spikes with the vertex input set per draw (vkCmdSetVertexInputEXT); 512.800 (Adreno 830), 512.863 and Turnip draw them correctly, and so
     // does 512.676 with the vertex input in the pipeline (the path of a device without the extension), which it gets here. DM_VK_VIN_DYN (restart only): 0 off, 1 on
     // wherever the device has it, unset as above
-    int vin_dyn_ext = V.vin_dyn; V.vin_raw = VKA_ENV("DM_VK_VIN_RAW", 0) != 0;
+    int vin_dyn_ext = V.vin_dyn; V.vin_raw = VKA_ENV("DM_VK_VIN_RAW", 0) != 0; V.tex_raw = VKA_ENV("DM_VK_TEX_RAW", 0) != 0;
     if (V.vin_dyn) {
         const char *e = getenv("DM_VK_VIN_DYN");
         if (e && *e) V.vin_dyn = strcmp(e, "0") != 0; else if (V.qcom_old) V.vin_dyn = 0;
@@ -617,7 +630,7 @@ static int init_once(void) {
     }
     auto_log(&(vka_auto_in){.driver_id = V.driver_id, .qcom_old = V.qcom_old, .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
                             .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS,
-                            .a8xx = vka_auto_a8xx(V.props.deviceID)}, pdr.driverName);
+                            .a8xx = vka_auto_a8xx(V.props.deviceID), .a740 = vka_auto_a740(V.props.deviceID)}, pdr.driverName);
     vka_enc_install();
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;
@@ -998,18 +1011,31 @@ void vka_tick_wait(uint64_t tick) {
     if (vka_tick_done() >= tick) return;
     pthread_mutex_lock(&g_fmu); while (g_tick < tick) pthread_cond_wait(&g_fcv, &g_fmu); pthread_mutex_unlock(&g_fmu);
 }
+// The limit of a game's own wait counts from when the GPU has the work. On the console that is the submit; here the replay records the submission first, and a program it has to
+// compile there can take longer than the limit. Kirby Air Riders waits 3 s, then goes on and writes over what the submission still being recorded reads (the Thor, 2026-12-26: it was
+// recorded for 42 s, and the GPU then stood in it). A limit under a quarter second stays as it is. nvnSyncWait's wait for an old poll (POLL_WAIT_NS, exactly that long) counts too: its
+// answer has to be "done", unless the submission stands parked for the game's own event
+_Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none (vka_worker.c qs_run_cb)
+enum { LATE_MIN_NS = 250000000, LATE_STEP_NS = 100000000 };
 static inline int wait_done(uint64_t fence, uint64_t timeout_ns, int how) {   // how: VKA_WAIT_*, 0 = every fence up to it, opening nothing
     int one = how >= VKA_WAIT_SYNC;
     if (one ? vka_fence_ended(fence) : vka_done() >= fence) return 1;
     if (!timeout_ns) return 0;
     if (how == VKA_WAIT_SYNC && VKA_ENV("DM_VK_GATE_SYNC_OPENS", 0)) how = VKA_WAIT_ACQ;
     int cw = how ? vka_worker_cpu_wait(fence, how) : 0;
-    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
-    uint64_t ns = (uint64_t)dl.tv_nsec + (timeout_ns > 3600000000000ull ? 3600000000000ull : timeout_ns);
-    dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
-    pthread_mutex_lock(&g_fmu); int ok;
-    while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
+    const uint64_t limit = timeout_ns > 3600000000000ull ? 3600000000000ull : timeout_ns; const int late = one && timeout_ns >= LATE_MIN_NS;
+    uint64_t left = limit, more = 0; int ok = 0;
+    pthread_mutex_lock(&g_fmu);
+    while (!ok && left) {
+        uint64_t step = late && left > LATE_STEP_NS ? LATE_STEP_NS : left;
+        struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+        uint64_t ns = (uint64_t)dl.tv_nsec + step; dl.tv_sec += (time_t)(ns / 1000000000ull); dl.tv_nsec = (long)(ns % 1000000000ull);
+        while (!(ok = one ? vka_fence_ended(fence) : g_done >= fence)) if (pthread_cond_timedwait(&g_fcv, &g_fmu, &dl)) { ok = one ? vka_fence_ended(fence) : g_done >= fence; break; }
+        uint64_t rec = late ? atomic_load(&vka_recording_fence) : 0;
+        left -= step; if (rec && rec <= fence) { more += limit - left; left = limit; }
+    }
     pthread_mutex_unlock(&g_fmu);
+    if (more >= limit) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("the game's wait for fence %llu had %.1f s more than its %.1f s: the replay was still recording the work", (unsigned long long)fence, more / 1e9, limit / 1e9); }
     vka_worker_cpu_wait_end(cw);
     return ok;
 }

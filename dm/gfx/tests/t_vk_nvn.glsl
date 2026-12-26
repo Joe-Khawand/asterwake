@@ -196,8 +196,13 @@ void main() {
 #ifdef FSTEX    // the texture of slot 0 at uv
 layout(set = 0, binding = 256) uniform sampler2D t0;
 layout(location = 0) noperspective in vec4 uv;   // screen-linear, for the group samesize; no other group's vertices have a w but 1
+#ifdef WORDS     // as words, for a texture of integers
+layout(location = 0) out uvec4 o0;
+void main() { o0 = floatBitsToUint(texture(t0, uv.xy)); }
+#else
 layout(location = 0) out vec4 o0;
 void main() { o0 = texture(t0, uv.xy); }
+#endif
 #endif
 #ifdef CS       // texel (x, y) of level c.x, layer / slice c.y of the texture of slot 0, as bits: word 4 * (y * c.z + x); the first c.z columns and rows only, as one
                 // invocation reads them all: two whole 3072 x 3072 textures were not finished after 2 s on an Adreno 740 and ended as a GPU hang

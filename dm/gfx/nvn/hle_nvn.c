@@ -665,6 +665,7 @@ static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
 // Keep the page walk and its stack frame off the ordinary indexed draw path.
 static __attribute__((noinline)) void sparse_buffer_need(uint64_t, uint64_t);
 extern void vka_pool_need_virtual(const void *addr, uint64_t len, const char *why);   // vka_mem.c
+extern void vka_pool_need_soon(const void *addr, uint64_t len, const char *why);
 static void sparse_buffer_address(uint64_t, uint64_t);
 #endif
 static inline void shp_bind(int k, uint64_t a, uint64_t n) {
@@ -720,6 +721,14 @@ void vka_tex_uploads_done(void);
 static void vka_tex_uploads_done(void) {}
 #endif
 // (uploads are queued to helpers under the read lock: with the write lock held none is added, and the helpers need no pool lock to finish theirs)
+// The game takes an address in a pool: the guest's own, so on Android it need not wait for the placement (vka_mem.c "Pools placed beside the game"). Virtual pools wait: their
+// pages are matched to placed segments right after
+static void pool_need_soon(const pool_t *p, const void *addr, uint64_t len, const char *why) {
+#ifdef __ANDROID__
+    if (!(p->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL)) { vka_pool_need_soon(addr, len, why); return; }
+#endif
+    (void)p; mtl_pool_need(addr, len, why);
+}
 NVN(nvnMemoryPoolFinalize, void, NVNmemoryPool *p) {
     if (getenv("DM_NVN_VLOG")) LOG("[nvn] MemoryPool %p finalized: mem=%p size=%#llx", (void *)p, (void *)((const pool_t *)p)->mem, (unsigned long long)((const pool_t *)p)->size);
     pthread_rwlock_wrlock(&g_pl_use); vka_tex_uploads_done(); pl_del((const pool_t *)p); pthread_rwlock_unlock(&g_pl_use); pc_del((const pool_t *)p); shp_del((const pool_t *)p); if (((pool_t *)p)->flags & 0x200 && ((pool_t *)p)->vp) vpool_release((pool_t *)p);
@@ -743,7 +752,7 @@ NVN(nvnMemoryPoolGetBufferAddress, NVNbufferAddress, const NVNmemoryPool *p) {
     // A client can record the address before it supplies any backing pages.
     if (o->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) vpool_texture_ref(o);
 #endif
-    if (o->mem && !shp_skip(SHK_ADDR, (uint64_t)(uintptr_t)o->mem, o->size)) mtl_pool_need(o->mem, o->size, "the pool's address");   // (a shader-code pool under DM_VK_PLACE_SHADER_POOLS=0: not)
+    if (o->mem && !shp_skip(SHK_ADDR, (uint64_t)(uintptr_t)o->mem, o->size)) pool_need_soon(o, o->mem, o->size, "the pool's address");   // (a shader-code pool under DM_VK_PLACE_SHADER_POOLS=0: not)
     return (NVNbufferAddress)o->mem;
 }
 
@@ -2078,6 +2087,19 @@ int nvn_prog_restore_keys(const prog_t *p, const uint8_t key[6][8], uint8_t ok, 
 void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok) {
     nvn_prog_restore_keys(p, key, ok, NULL);
 }
+__attribute__((weak)) void dm_glslc_save_program(int n, const void *const *ctl, const uint32_t *nctl, const void *const *code, const uint32_t *ncode) { (void)n; (void)ctl; (void)nctl; (void)code; (void)ncode; }   // hle_glslc.c: DM_GLSLC_CAPTURE
+// An unseen start saves each program whose code is all there (every key was computed: the code is readable)
+static void save_program(const prog_keys_t *k, int n, const NVNshaderData *sd) {
+    const void *ctl[6], *code[6]; uint32_t nctl[6], ncode[6];
+    if (!n || k->ok != (1u << n) - 1) return;
+    for (int i = 0; i < n; i++) {
+        uint32_t own;
+        nvn_ctl_lens(sd[i].control, &own, &ncode[i]);
+        ctl[i] = k->ctl + k->off[i]; nctl[i] = k->off[i + 1] - k->off[i]; code[i] = (const void *)(uintptr_t)sd[i].data;
+        if (!nctl[i]) return;
+    }
+    dm_glslc_save_program(n, ctl, nctl, code, ncode);
+}
 NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData *sd) {
     prog_t *o = (prog_t *)p;
     if (n < 0 || n > 6) { LOG("[RED] ProgramSetShaders stage count %d", n); return 0; }
@@ -2090,6 +2112,7 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
     }
     // The keys are computed here (see prog_key in nvn_obj.h): the control section is only guaranteed valid during this call; the code area lives in a memory pool and stays valid while the program is in use
     static int dump = -1; if (dump < 0) dump = getenv("DM_NVN_SHDUMP") != NULL;
+    static int unseen = -1; if (unseen < 0) { const char *e = getenv("DM_GLSLC_CAPTURE"); unseen = e && *e; }
     static const char *trace; static int trace_init;
     if (!trace_init) { trace = getenv("DM_NVN_PROGTRACE"); trace_init = 1; }
     for (int i = 0; i < n; i++) {
@@ -2105,6 +2128,7 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
         // Both debug dumpers read the control through sd, possibly after the caller has freed its section.
         if (dump) o->sd[i].control = k->off[i + 1] > k->off[i] ? k->ctl + k->off[i] : NULL;
     }
+    if (unseen) save_program(k, n, sd);
     pk_publish(p, k);
     OLOG("ProgramSetShaders %p n=%d data0=%#llx", (void *)p, n, n ? (unsigned long long)sd[0].data : 0ull);
     mtl_prog_prefetch(o);   // its libraries load in the background now, not at its first draw
@@ -4459,7 +4483,7 @@ NVN(nvnBufferInitialize, NVNboolean, NVNbuffer *buf, const NVNbufferBuilder *b) 
     // compressing encoder (when the pause menu opens, and near a save commit): the buffer's one use is a texture-to-buffer copy of the picture's own extent, which lies inside the pool. Not an error by itself: one line.
     if ((uint64_t)bb->off + bb->size > bb->pool->size) ONCE_LOGQ(nvn, "BufferInitialize: a buffer reaches past the end of its pool (offset %#llx size %#llx pool %#llx); only an access that leaves the pool is an error, and it is reported where it happens", (unsigned long long)bb->off, (unsigned long long)bb->size, (unsigned long long)bb->pool->size);
     *(buf_t *)buf = (buf_t){.magic = MAGIC('B', 'U', 'F', 0), .pool = bb->pool, .off = bb->off, .size = bb->size};
-    pc_use(bb->pool, 'b', bb->off, bb->size); if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)(bb->pool->mem + bb->off), bb->size)) mtl_pool_need(bb->pool->mem + bb->off, bb->size, "a buffer");   // the GPU reaches a buffer by its address (Shader-code pools: by a command naming it)
+    pc_use(bb->pool, 'b', bb->off, bb->size); if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)(bb->pool->mem + bb->off), bb->size)) pool_need_soon(bb->pool, bb->pool->mem + bb->off, bb->size, "a buffer");   // the GPU reaches a buffer by its address (Shader-code pools: by a command naming it)
 #ifdef __ANDROID__
     // Before the first mapping the pool can still become an alias: the buffer's address decides then.
     if (bb->pool->vmode == 2) sparse_buffer_address((uintptr_t)bb->pool->mem + bb->off, bb->size);
@@ -4478,7 +4502,7 @@ NVN(nvnBufferGetAddress, NVNbufferAddress, const NVNbuffer *buf) {
     }
 #endif
     uint8_t *addr = b->pool->mem + b->off;
-    if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)addr, b->size)) mtl_pool_need(addr, b->size, "a buffer's address");
+    if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)addr, b->size)) pool_need_soon(b->pool, addr, b->size, "a buffer's address");
     return (NVNbufferAddress)addr;
 }
 // A buffer or pool the CPU has no access to (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) maps to NULL, as in NVN, though the host's storage is CPU memory: EA SPORTS FC 27's Frostbite

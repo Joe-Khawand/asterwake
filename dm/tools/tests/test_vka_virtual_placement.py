@@ -28,7 +28,12 @@ class VirtualPlacement(unittest.TestCase):
 #define VLOGQ(...) ((void)0)
 #define VLOG(...) ((void)0)
 #define VRED(...) ((void)0)
-#define VKA_ENV(name, value) (value)
+#define VKA_ENV(name, value) (strcmp(name, "DM_VK_PLACE_SOON") ? (value) : soon)
+static int soon;
+#include "vka_placesoon.h"
+#include <unistd.h>
+#define pthread_setname_np(...) ((void)0)
+#define setpriority(...) ((void)0)
 typedef uint64_t VkDeviceSize, VkBuffer, VkDeviceMemory, VkDeviceAddress;
 typedef struct { uint64_t resourceOffset, size, memory, memoryOffset; int flags; } VkSparseMemoryBind;
 enum { VK_DRIVER_ID_MESA_TURNIP = 18, GEO_BIND_MAX = 16 };
@@ -46,6 +51,7 @@ static void device(int turnip, int sparse, int remap, int fd) {
         code += cut(dev, "int vka_geometry_capable(void) {", "int vka_geometry_queue(")
         code += r"""
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER, g_pl = PTHREAD_MUTEX_INITIALIZER, g_pendmu = PTHREAD_MUTEX_INITIALIZER;
+static vkps g_ps = VKPS_INIT; static __thread int t_ps;
 static pthread_cond_t g_lzcv = PTHREAD_COND_INITIALIZER, g_pendcv = PTHREAD_COND_INITIALIZER;
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; int refs, fd_alias; uint32_t head; VkDeviceSize allocation; uint64_t serial; } seg_t;
@@ -54,6 +60,9 @@ static uint64_t vka_mem_gen(void) { return 1; }
 static int lock_whole(void) { return 0; }
 static uintptr_t pg_align(void) { return 4096; }
 static int pend_wait(uintptr_t a, uintptr_t b) { return 0; }
+static uintptr_t giving;   // a range still being given back starts here
+static int pend_overlaps(uintptr_t a, uintptr_t b) { return giving && a <= giving && giving < b; }
+static _Atomic int hold; static pthread_t placer;
 static uint64_t mono_ns(void) { return 0; }
 static uint64_t g_placed_bytes, g_placed_logged; static _Atomic uint64_t g_place_ns, g_place_bytes, g_place_n;
 static __thread uint64_t t_place_bytes, t_pend_ns;
@@ -66,6 +75,8 @@ static int vka_addr(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o, VkDevi
         code += cut(mem, "static int place_exported(", "static int place(")
         code += r"""
 static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head, int stitched) {
+    while (hold) usleep(100);
+    placer = pthread_self();
     int fd = place_exported(stitched), i = g_nsg++;
     while (i && g_sg[i - 1].lo > lo) { g_sg[i] = g_sg[i - 1]; i--; }
     g_sg[i] = (seg_t){lo, hi, 100 + lo / M, 1, 1, fd, 0, fd ? 0 : hi - lo};
@@ -90,6 +101,7 @@ typedef struct { uint64_t gen; uintptr_t a, e; unsigned retry; } negent; static 
 """
         code += cut(mem, "static int place_pool(", "static void placed_line(")
         code += cut(mem, "static void pool_need(", "// Already sampled mode 4")
+        code += cut(mem, "int mtl_addr(", "uint64_t vka_mem_placed_nolock(")
         code += cut(mem, "static int geo_translate(", "static void geo_notice(")
         code += r"""
 enum { GIVE_N = 1024, GIVE_BYTES = 256 << 20 };
@@ -111,7 +123,20 @@ static int bindable(void) {   // the two physical pools as one view, in the othe
 }
 static void demand(void) { pools(); NEED_VIRTUAL(64 * M, 65536); NEED_VIRTUAL(128 * M, 65536); mtl_pool_need((void *)(192 * M), 256, "a buffer"); assert(g_nsg == 3); }
 static int queued(int k) { segvec v = {malloc(sizeof(seg_t)), 1, 1}; v.s[0] = g_sg[k]; const char *no = give_enqueue(&v, 1); if (no) free(v.s); return !no; }
+static int mine(void) { return pthread_equal(placer, pthread_self()); }
+static void beside(void) {   // DM_VK_PLACE_SOON=1: the game goes on while its pool is placed, and the submission's replay finds it placed
+    device(1, 1, 1, 1); pools(); soon = 1; hold = 1;
+    vka_pool_need_soon((void *)(64 * M), 4 * M, "the pool's address"); vka_pool_need_soon((void *)(64 * M + 4096), 64, "a buffer");
+    uint64_t at = vka_place_seq(); assert(at && !g_nsg);
+    hold = 0; vka_place_wait(at); assert(g_nsg == 1 && !mine() && vka_addr(64 * M, 4 * M, NULL, NULL, NULL) && !g_pool[0].lazy && g_nlazy == 2);
+    vka_pool_need_soon((void *)(128 * M), 4 * M, "the pool's address"); assert(mtl_addr(128 * M + 64, 64, NULL, NULL) && g_nsg == 2);   // a lookup of the game's own waits for it
+    giving = 192 * M + 4096; at = vka_place_seq(); vka_pool_need_soon((void *)(192 * M), 256, "a buffer"); assert(vka_place_seq() == at && g_nsg == 3 && mine());   // (the replay may be what the give-back waits for)
+    pools(); giving = 0; g_pool[1].part = 1; at = vka_place_seq(); vka_pool_need_soon((void *)(128 * M), 256, "a buffer"); assert(vka_place_seq() == at && g_nsg == 1 && mine());
+    pools(); hold = 1; vka_pool_need_soon((void *)(64 * M), 256, "a buffer"); hold = 0; assert(mtl_addr(64 * M + 2 * M, 64, NULL, NULL) && g_nsg == 1);   // also one elsewhere in the pool than the ask
+    pools(); soon = 0; at = vka_place_seq(); vka_pool_need_soon((void *)(64 * M), 256, "a buffer"); assert(vka_place_seq() == at && g_nsg == 1 && mine());
+}
 int main(void) {
+    beside();
     // Turnip as on the Adreno 740: exported memory in general, ordinary memory where views are made of it
     device(1, 1, 1, 1); demand();
     assert(V.fd_alias && bindable());
