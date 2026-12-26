@@ -591,6 +591,10 @@ public final class GameListJvmTest {
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\n");
         check(Pack.libraryProblem(pack.dir, tid) != null && !Pack.profileFor(pack.dir, tid).noShaders, "a scan that found nothing is not complete");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\nunreadable\t1\nreader\tabc\n");
+        Profile asks = Pack.profileFor(pack.dir, tid);
+        check(asks.asksAll && !asks.noShaders && "123456abcdef".equals(asks.shaderInputs) && Pack.filesMissing(pack.dir, tid) && Pack.libraryProblem(pack.dir, tid) != null,
+                "a finished scan that found no shader: the layer has its inputs, and the game is not called ready");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\nnone\t1\n");
         check(Pack.libraryProblem(pack.dir, tid) == null && Pack.profileFor(pack.dir, tid).noShaders, "a game that brings its own shaders plays with no library: " + Pack.libraryProblem(pack.dir, tid));
         check(!Pack.profileFor(pack.dir, tid).openGl, "it draws with Vulkan");

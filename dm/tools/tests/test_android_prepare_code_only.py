@@ -35,6 +35,18 @@ class OptionalShaders(unittest.TestCase):
             a = self.args(d); a.optional_shaders = False
             with self.assertRaises(pack_android.Error): pack_android.pack_shaders(a, g, d, d / 'out', d)
 
+    def test_a_finished_search_that_found_no_shader_packs_without_a_library(self):   # split_android.py publish: the shader layer builds what the game asks for
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); p = d / '0100ACED00001000'; p.mkdir()
+            (p / 'game.tsv').write_text('title_id\t0100ACED00001000\nprovisional\t1\ngraphics\tnvn\n')
+            (p / 'shader_map.tsv').write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n')
+            g = game.Game(p); a = self.args(d)
+            with self.assertRaises(pack_android.Error): pack_android.pack_shaders(a, g, d, d / 'out', d, generated=True)   # not searched yet
+            (p / 'split.tsv').write_text('game\t0100ACED00001000\ncount\t0\nunreadable\t1\n')
+            self.assertIsNone(pack_android.pack_shaders(a, g, d, d / 'out', d, generated=True))
+            a.optional_shaders = False
+            with self.assertRaises(pack_android.Error): pack_android.pack_shaders(a, g, d, d / 'out', d, generated=True)
+
     def test_pack_carries_programs_from_split_through_a_cached_repack(self):
         g = game.load('040074A01BF12000')
         with tempfile.TemporaryDirectory() as d, mock.patch.object(pack_android, 'library_current', return_value=True):

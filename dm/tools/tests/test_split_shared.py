@@ -170,9 +170,20 @@ class PrepareShared(unittest.TestCase):
         (self.rom / 'data').mkdir()
         (self.rom / 'data/a.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'data/b.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'list').write_bytes(b'')
         log = io.StringIO()
-        with patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(log), self.assertRaisesRegex(ValueError, 'no supported NVN shaders'): split_android.main()
+        with patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(log): split_android.main()
         self.assertIn("no shaders: 2 .xyz files from 58595a31 b'XYZ1', 0.0 MB\nno shaders: 1 (no extension) files from  b'', 0.0 MB\n", log.getvalue())
-        self.assertFalse(self.marker.exists())
+        # the game is not lost: it starts with no library, the shader layer builds what it asks for, and an app with the reader searches again ("unreadable")
+        stamp = dict(ln.split('\t', 1) for ln in self.marker.read_text().splitlines())
+        self.assertEqual((stamp['count'], stamp['unreadable']), ('0', '1')); self.assertNotIn('none', stamp)
+        g = split_android.game.load()
+        self.assertEqual(stamp['inputs'], split_android.dmsh_chain.inputs(g)); self.assertEqual(g.get('graphics'), 'nvn')   # the host refuses 'unknown'
+        self.assertEqual(self.publish_after_reader(), 1)
+
+    def publish_after_reader(self):
+        shared(self.rom, 'Game.utoc', LIB, pixel(1))
+        rows = self.publish()
+        self.assertNotIn('unreadable', self.marker.read_text())
+        return len(rows)
 
     def predecode(self, root, out):
         work = self.root / 'desktop'

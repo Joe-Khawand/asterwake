@@ -601,6 +601,7 @@ final class Ondevice {
      */
     static boolean withoutShaders(Context c, File dump, File packDir, String titleId) {
         Profile p = Pack.profileFor(packDir, titleId);
+        if (p != null && p.asksAll) return true;
         if (p != null && p.generated) return !ComputeProgress.partsWanted(c, titleId)
                 && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(titleId, Prefs.layerEnv(c, titleId)), true, p.shaderTotal);
         try {

@@ -674,7 +674,8 @@ public final class PackService extends Service {
     private void dropScan(Job j) {
         File scan = j.splitScan(this);
         Profile p = j.profile();
-        if (p != null && p.unreadable > 0 && scan.isDirectory() && scan.getUsableSpace() > SPLIT_UNREAD_FREE) try {
+        // (nor after a search that found no shader: its files count as read, and a later reader has to see them again)
+        if (p != null && p.unreadable > 0 && !p.asksAll && scan.isDirectory() && scan.getUsableSpace() > SPLIT_UNREAD_FREE) try {
             new File(scan, SPLIT_UNREAD).createNewFile();
             return;
         } catch (IOException e) { Log.w(TAG, "split scan not kept: " + e); }
@@ -1073,6 +1074,7 @@ public final class PackService extends Service {
     /** Whether this job of a game with no bundled profile stops before the translation (ShaderLibs.startsBeforeWholeSet): its scan is published, the layer builds the rest in play. Not with the shader parts made before play: they need the whole set */
     private boolean playsBeforeWholeSet(Job j) {
         Profile p = j.buildKey() == null ? null : j.profile();
+        if (p != null && p.asksAll) return true;   // no list to translate from
         return p != null && !ComputeProgress.partsWanted(this, j.titleId()) && ShaderLibs.layerInputs(p.generated, p.shaderInputs)
                 && ShaderLibs.startsBeforeWholeSet(ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(this, j.titleId())), j.adopted().isEmpty(), p.shaderTotal);
     }

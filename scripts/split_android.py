@@ -59,7 +59,9 @@ def publish(g, pkg, sources, unreadable=0):
                 raise ValueError(f'invalid shader map entry {row}')
             if key in keys or not re.fullmatch('[0-9a-f]{16}', key): raise ValueError(f'invalid or repeated shader key {key}')
             keys.add(key); indices[file] += 1
-        if not keys: raise ValueError(f'no supported NVN shaders found for {g.id} (detected graphics {g.get("graphics")})')
+        if not keys:   # its shaders lie in a container no reader knows: the game starts without a library and the shader layer makes what it hands to NVN (Profile.asksAll)
+            unreadable = max(unreadable, 1)   # a later app version, which may have the reader, searches again
+            print(f'[RED] no shader found in the files of {g.id} (detected graphics {g.get("graphics")}): it builds its shaders while it plays', flush=True)
         for file in indices:
             if (pkg / file).stat().st_size == 0: raise ValueError(f'empty split package {file}')
         for row in records(tmp / TABLES[1]):
@@ -76,6 +78,7 @@ def publish(g, pkg, sources, unreadable=0):
         android_profile.pack_dump.settle()   # the tables are in place on storage before the marker says so
         os.replace(tmp / marker.name, marker)
     print(f'shaders: published {len(keys):,} shader keys for {g.id}', flush=True)
+    return len(keys)
 
 
 def census(roots, top=12):
@@ -139,10 +142,7 @@ def main():
     if unreadable:
         parts = 'file or part' if unreadable == 1 else 'files or parts'
         print(f'[RED] The split left out {unreadable} unreadable {parts}. Publishing the shaders it found.', flush=True)
-    try: publish(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]], unreadable)
-    except ValueError as e:
-        if str(e).startswith('no supported NVN shaders'): census(shader_split.path_list(sys.argv[1]))
-        raise
+    if not publish(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]], unreadable): census(shader_split.path_list(sys.argv[1]))
 
 
 DAMAGED = 'The .nup is damaged'   # PrepareText.toolStopped matches it (nup.py's refused zstd extent says it too)
