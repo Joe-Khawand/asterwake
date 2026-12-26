@@ -101,6 +101,38 @@ class UnityVersions(unittest.TestCase):
         for k in unityfs.KNOWN_TREES:
             if k[1].hex().startswith('43a0948a'): self.assertEqual(set(self.kernels(k[1], [(29, program({5: cs2}, True))])[1]), {ss.skey(*cs2)})
 
+    def test_cpk_middle_member_is_retried(self):
+        import cpk
+        stages = [{0: g.nvn1('vs', i), 4: g.nvn1('ps', i + 1)} for i in (11, 21, 31)]
+        members = [bundle(shader_file(bytes.fromhex('31c1d774d30883c78dfe966a3fc76e7e'), program(s, False), 19)) for s in stages]
+        for error in (b'UnityFS\0', ValueError('bad length'), IndexError('bad offset'), unityfs.NoTree('unknown layout')):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+                path = Path(tmp) / 'a.cpk'
+                path.write_bytes(b'CPK ' + bytes(12))
+                jobs = [(str(path), path.name, [('first',), ('middle',), ('last',)])]
+                def scan():
+                    cache = ss.ScanCache(str(Path(tmp) / 'resume'), 'same')
+                    return ss.pooled(ss.InProcess(ss._pool_init, ({}, {})), jobs, 1, cache=cache)[0]
+                unity = ss.unity_shaders
+                unresolved = isinstance(error, unityfs.NoTree)
+                def parse(d, label, *args):
+                    nonlocal unresolved
+                    if unresolved and label.endswith('/middle'):
+                        unresolved = False
+                        raise error
+                    return unity(d, label, *args)
+                reads = [members[0], members[1] if unresolved else error, members[2], *members]
+                with mock.patch.object(cpk, 'read', side_effect=reads) as read, mock.patch.object(ss, 'unity_shaders', parse):
+                    _, keys, _, lost = scan()
+                    self.assertEqual(set(keys), g.keys(stages[0].values()) | g.keys(stages[2].values()))
+                    self.assertIsInstance(lost, tuple)
+                    self.assertEqual((lost[0], lost[2]), ('unreadable', 1))
+                    self.assertIn('middle', lost[1])
+                    for _ in range(2):
+                        _, keys, _, extra = scan()
+                        self.assertEqual((set(keys), extra), (set().union(*(g.keys(s.values()) for s in stages)), {}))
+                    self.assertEqual(read.call_count, 6)
+
     def test_bundles_behind_a_prefix_or_a_mask(self):
         d = bundle(shader_file(bytes.fromhex('31c1d774d30883c78dfe966a3fc76e7e'), program(self.NVN, False), 19))
         masked = bytes(b ^ (i % 4 == 0) for i, b in enumerate(d))

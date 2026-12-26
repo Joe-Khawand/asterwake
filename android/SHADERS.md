@@ -265,6 +265,8 @@ The pass drains each group before saving a checkpoint every 100 entries. `vka_ps
 
 When the ordinary readers find no shader, `shader_split.py` also checks for LZ4 blocks with a stored length in the preceding four words and raw deflate at the start, at offsets 8 and 16, or at offsets named in the first 64 bytes. A new copy cannot displace a shader already found by a reader or saved from play. Curated profiles keep their existing readers.
 
+New matches across a gap require the offsets and lengths in an HBH1/NXGL, GLSLCOBJ, four-offset NVN primitive or loose NVN table. The control and program header must agree with the table. The finder leaves conflicting claims out.
+
 The split spends one allowance in file order, including work returned by the workers. [unmarked.py](../dm/gfx/tools/unmarked.py) bounds a stream at 24 MiB. A file, across its parts and retries, gets 32 MiB of output, 64 MiB of decoder input and 1,024 calls. A split gets 512 MiB, 1 GiB and 1,048,576 calls. Nested streams and failed decodes spend the same allowances. `MAX_FILE_PAYLOAD` and `MAX_SEARCH_PAYLOAD` count additional buffers and shader bytes. The original input, interpreter, allocator and codec overhead are separate.
 
 If a reader finishes, leftover controls without code keep their usual note. Exhausting a limit or finding a fault in the new search marks the file unreadable in `split.tsv`. Prepare can keep the good stages and retry incomplete work on a later reader. A reader change alone leaves a finished preparation and both translation chains in place.

@@ -1397,7 +1397,23 @@ def cpk_shaders(path, rel, ents, out):
         with lost.part(label):   # one that is damaged or packed in a way cpk.py does not decode costs itself, not the others of its range, and counts as not read
             d = cpk.read(path, e)
             asset = unityfs.bundle_payload(d) if COMMON is not None else None
-            if asset is None: scan_blob(d, label, out); continue
+            if asset is None:
+                before = len(out)
+                scan_blob(d, label, out)
+                if GENERIC and len(out) == before and d[:4] == b'HBH1' and os.environ.get('DM_SPLIT_NVN') != '2':
+                    ranges = gen_index(d)
+                    if not ranges: red(f'{label}: invalid HBH1 table')
+                    budget = unmarked.current()
+                    if budget.short: continue
+                    try: part = gen_indexed(d, ranges, label, budget)
+                    except unmarked.Limit as e:
+                        budget.short = f'{label}: shader budget exhausted ({e})'
+                        red(budget.short)
+                    if not part: red(f'{label}: invalid HBH1 program')
+                    if why := gen_why(*part[0][1:]): red(f'{label}: {why}')
+                    if budget.parts is not None: budget.parts.extend(part)
+                    else: out.extend(part)
+                continue
             member = []   # a Unity bundle (Ace Angler: Fishing Spirits, by nxnative's notes); one without type trees takes unityfs.py's layouts at once
             try: pairs |= unity_shaders(asset, label, member, {**{k: unityfs.known_tree(*k) for k in unityfs.KNOWN_TREES}, **(TREES or {})})
             finally: out.extend(member)
@@ -4111,6 +4127,7 @@ class GenState:
     def __init__(self, size, whole):
         self.left, self.short, self.lost, self.ray, self.whole = GEN_SPACE * size + GEN_FLOOR, [], 0, 0, whole
         self.probes, self.invalid, self.ordinary = None, 0, False
+        self.discovery = GENERIC
 
     def finish(self, label):
         if self.ray: print(f'[RED] {label}: {self.ray} NVN2 ray tracing shader(s) (stage byte 8) left out: the host has no ray tracing', flush=True)
@@ -4153,6 +4170,78 @@ def gen_stage(ctl, code, exact):
     if not nvn2_ctl(ctl): return st if code[:4] in (GFX_MAGIC, CS_MAGIC) else None
     return st if st in ('vs', 'ps') else None
 
+def gen_index(d):
+    """Control offset and size, code offset and size, expected stage, in the file's own order.
+    None for no index, [] for a recognized but invalid one. Only fixed-size tables at the start of a member.
+    No search of gaps, and no candidate data copied here."""
+    if len(d) < 16: return [] if d[:4] == b'HBH1' else None
+    a, b, x, y = struct.unpack_from('<4I', d)
+    if d[:4] == b'HBH1':   # the embedded NXGL offsets are relative to the block
+        if len(d) < 0x40: return []
+        start, size = struct.unpack_from('<II', d, 0x24)
+        if start < 0x40 or size < 32 or start + size > len(d): return []
+        magic, version, k, n, c, own = struct.unpack_from('<4s5I', d, start)
+        if magic != b'NXGL' or version != 1 or k < 32 or k + n > c or c + own > size: return []
+        return [(start + c, own, start + k, n, None)]
+    if a == 2 and len(d) >= 24 and 0 < b <= len(d) - 24 and not d[23 + b]:   # GLSLCOBJ: name and two stage records
+        first, second = struct.unpack_from('<QQ', d, 8)
+        if not (24 + b <= first < second < len(d)): return None
+        ranges = []
+        for start, end in ((first, second), (second, len(d))):
+            k = start + 16
+            if k > end: return []
+            slot, n, own, c = struct.unpack_from('<4I', d, start)
+            if slot > 1 or k + n > c or c + own > end: return []
+            ranges.append((c, own, k, n, ('vs', 'ps')[slot]))
+        return ranges if ranges[0][-1] != ranges[1][-1] else []
+    if a == 16 and d[a:a + 4] == CTL_MAGIC and not nvn2_ctl(d[a:a + 0x48]):   # same four offsets as sead_prim_shaders
+        if not a < b < x < y < len(d): return []
+        ranges = []
+        for c, end, k, stop, st in ((a, b, x, y, 'vs'), (b, x, y, len(d), 'ps')):
+            if c + 0x760 > end: return []
+            own, n = struct.unpack_from('<I', d, c + 0x20)[0], struct.unpack_from('<I', d, c + 0x704)[0]
+            if c + own > end or k + n > stop: return []
+            ranges.append((c, own, k, n, st))
+        return ranges
+    if 0x760 <= a < 0x10000 and b >= 16 and d[b:b + 4] == CTL_MAGIC:   # loose NVN: size and offset of each
+        if y < 16 or max(b + a, y + x) > len(d) or not (b + a <= y or y + x <= b): return []
+        return [(b, a, y, x, None)]
+    return None
+
+
+def gen_indexed(d, ranges, label, budget, charged=()):
+    """Every extent must agree with the control and the program header. The whole pair of stages passes or neither does."""
+    if IN_WORKER or _PROBE_WORKER.get(): raise ForParent
+    if budget.short: return []
+    view, out = memoryview(d), []
+    controls = {c for c, *_ in ranges}
+    if any(m.start() not in controls for m in finditer(CTL_MAGIC, d)): return []   # another claim in this member
+    for c, own, k, n, want in ranges:
+        if not (0x760 <= own < 0x10000 and 0x80 <= n < 1 << 24): return []
+        ctl, code = view[c:c + own], view[k:k + n]
+        if ctl[:4] != CTL_MAGIC or struct.unpack_from('<I', ctl, 4)[0] not in (0, 1): return []
+        c1 = struct.unpack_from('<I', ctl, 0x700)[0]   # start of the constants within the code area
+        if struct.unpack_from('<I', ctl, 0x20)[0] != own or c1 and not 0x80 <= c1 <= n: return []
+        st = gen_stage(ctl, code, False)   # includes the code length at control +0x704
+        if not st or want and st != want: return []
+        # In a tightly packed four-offset table the vertex code touches the pixel control.
+        # Its SPH rules it out for that slot. An equally valid direct neighbour is a conflict.
+        for other in (c - n, c + own):
+            if other == k or other < 0 or other + n > len(d): continue
+            alt = gen_stage(ctl, view[other:other + n], False)
+            if alt and (not want or alt == want): return []
+        if st == 'cs':
+            if n <= 0x100 or any(code[0x30:0x100]): return []
+        else:
+            w = struct.unpack_from('<I', code, 0x30)[0]
+            if w & 31 != 1 + (st == 'ps') or w >> 5 & 31 != 3 or w >> 10 & 15 not in SPH_STAGE: return []
+        out.append((st, ctl, code))
+    for c, own, k, n, _ in ranges:
+        if c not in charged: budget.record(own + n)
+    where = f'{label}#FOUND@{ranges[0][0]:#x}' + ('#var' if len(out) == 2 else '') + '#indexed'
+    return [(where, st, bytes(ctl), bytes(code)) for st, ctl, code in out]
+
+
 def gen_conflicts(areas):
     """Controls with overlapping code claims, including partial overlaps. A previously taken area has owner -1."""
     end, owner, bad = 0, -1, set()
@@ -4187,6 +4276,25 @@ def gen_disputed(ctls, claims, pick, taken):
     return bad
 
 
+_CODE_HEAD = re.compile(rb'[\x78\x79]\x56\x34\x12')
+_SPH_HEAD = re.compile(rb'[\x61\x62\x81\x82]')   # type 1 or 2, version 3 or 4
+
+def gen_rival(d, c, own, k, n):
+    """A competing header no farther from the control than the aligned match. Check only headers
+    in the alignment gaps, at most 255 bytes on each side. A rival can only veto a pair."""
+    ctl = d[c:c + own]
+    gap = k - c - own if k > c else c - k - n
+    head, width = (_SPH_HEAD, 1) if nvn2_ctl(ctl) else (_CODE_HEAD, 4)
+    for a in (c - n - gap, c + own):
+        for m in head.finditer(d, max(0, a), min(a + gap, len(d) - n) + width):
+            i = m.start()
+            if i == k: continue
+            code = d[i:i + n]
+            st = glslc_stage(ctl, code)
+            if st and (head is _CODE_HEAD or st in ('vs', 'ps') and gen_sph(ctl, code, st)): return True
+    return False
+
+
 def gen_sides(d, ctls, rest, used, strict, state):
     """Keep the existing order and choice of side, subject to exclusive ownership. An alternating run of equal
     lengths can be settled by its end. A match elsewhere in the file cannot settle a tie in this run."""
@@ -4206,11 +4314,21 @@ def gen_sides(d, ctls, rest, used, strict, state):
     after, before = sides
     if len(after) != len(before): pick = max(sides, key=len)
     else: pick = {c: v for s, o in ((after, before), (before, after)) for c, v in s.items() if c not in o}
-    if not strict: return pick, set()   # keep the original neighbour rule outside the new probes
-    exact = {(c, k) for side in sides for c, (_, k) in side.items()}
+    if not state.discovery: return pick, set()   # keep the curated readers' original neighbour rule
+    claims = {(c, k) for side in sides for c, (_, k) in side.items()}
+    exact = {(c, k) for c, k in claims if k == c + ctls[c][0] or k + ctls[c][1] == c}
     taken = [(k, end, -1) for k, end in used]
     bad = gen_disputed(ctls, exact, pick, taken)
-    kept = {c: v for c, v in pick.items() if c not in bad}
+    # A padded claim never gets a byte needed by a record or a direct neighbour, including one a reader took.
+    direct = {c for c, k in exact}
+    padded = {(c, k) for c, k in claims if c not in direct}
+    if padded: bad |= gen_disputed(ctls, padded, pick, taken + [(k, k + ctls[c][1], -1) for c, k in exact])
+    kept = {}
+    for c, (st, k) in pick.items():
+        if c in bad: continue
+        own, n = ctls[c]
+        if (c, k) not in exact and gen_rival(d, c, own, k, n): continue
+        kept[c] = st, k
     if len(kept) != len(pick): state.invalid += 1   # a competing claim ruled out a match the old finder would have used
     return kept, exact
 
@@ -4255,20 +4373,27 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False, bu
       back, so the code areas start their lengths' sum before the first control section. The sums pin each code area down, so a record is taken when every stage checks and
       one of them (or, for a lone section, the whole buffer: a decoded stream holding one record) passes the stricter test too (gen_stage). Its stages are one program when
       none repeats (var_pairs)
-    · adjacent areas, including the existing 16- and 256-byte alignments. New probes require direct neighbours with no competing claim
+    · adjacent areas, including the existing 16- and 256-byte alignments. gen_sides rejects ambiguous or already claimed areas. New probes have no alignment rule
+    · a file naming each control and code area in its own table (gen_index). No association by distance or length alone
     With whole_record, only the first layout is taken, and only when it fills the buffer. Otherwise a control section neither pairs is counted
     (state.lost): its program is left out, and a fallback file is then not counted as read. only_nvn2: Switch 2 control sections alone (raw_shaders has its own rules for the others)"""
-    ctls = {}
+    ctls, used, claimed = {}, [], []
     for c in gen_headers(d, marks):
         if only_nvn2 and d[c + 4:c + 8] != b'\xc9\0\0\0': continue
         if not (info := gen_ctl(d, c)):
             if marks is not None and len(marks) <= unmarked.FILE_MARKS: marks.append(c)
             continue
-        if known and key_ctl(bytes(d[c:c + min(info[0], 0x880)])) in known: continue
+        if known and key_ctl(bytes(d[c:c + min(info[0], 0x880)])) in known:
+            claimed.append((c, *info))
+            continue
         if budget: budget.record(sum(info))
         ctls[c] = info
-    if not ctls: return []
-    d = memoryview(d)
+    ranges = gen_index(d) if marks is not None and (ctls or marks or d[:4] == b'HBH1') and os.environ.get('DM_SPLIT_NVN') != '2' else None
+    if not ctls and ranges is None: return []
+    source, d = d, memoryview(d)   # compare views, keep the mapping for windowed searches of the file
+    for c, own, n in claimed:
+        for k in (c - n, c + own):
+            if 0 <= k and k + n <= len(d) and gen_stage(d[c:c + own], d[k:k + n], False): used.append((k, k + n))
     runs, run = [], []
     for c in sorted(ctls):
         if run and c not in (run[-1] + ctls[run[-1]][0], (run[-1] + ctls[run[-1]][0] + 15) & ~15): runs.append(run); run = []
@@ -4291,10 +4416,28 @@ def gen_loose(d, label, known, state, *, whole_record=False, only_nvn2=False, bu
     if whole_record and not records: return []
     # A run's lengths locate all its stages together. A conflicting claim on any one invalidates that layout.
     spans = [(base, run[0]) for base, run, *_ in records]
-    pick, exact = gen_sides(d, ctls, rest, spans, strict=budget is not None, state=state)
+    pick, exact = gen_sides(d, ctls, rest, used + spans, strict=budget is not None, state=state)
+    if ranges is not None and not claimed:
+        # Keep the old source and priority when the table confirms the old layout. A neighbouring
+        # area of the right length but the wrong stage must not pre-empt a checked table.
+        table = {c: (own, k, n, want) for c, own, k, n, want in ranges}
+        if not table or ctls.keys() <= table.keys():
+            agrees = table and pick and all(table[c][:3] == (ctls[c][0], k, ctls[c][1]) and
+                                            table[c][3] in (None, st) for c, (st, k) in pick.items())
+            if not agrees:
+                if ranges and not records:
+                    try:
+                        if indexed := gen_indexed(source, ranges, label, state.probes, ctls if budget else ()): return indexed
+                    except unmarked.Limit as e:
+                        if budget: raise
+                        state.probes.short = f'{label}: shader budget exhausted ({e})'
+                        return []
+                state.invalid += 1
+                state.short.append(f'{label}: conflicting or incomplete NVN section table')
+                return []
     blocked, out = set(), []
-    if budget and records and exact:
-        claims = []
+    if state.discovery and records and (used or exact):
+        claims = [(k, end, -1) for k, end in used]
         for c, k in exact:
             own, n = ctls[c]
             if (c, c - n if k > c else c + own) not in exact: claims.append((k, k + n, -1))
@@ -4516,7 +4659,12 @@ def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
         except (Exception, SystemExit) as e: state.short.append(unreadable_why(e, label))   # a reader's red line, or what it raised on bytes it does not know
     invalid = state.invalid
     marks = [] if state.probes and not state.ordinary and not out else None
-    if loose: out += gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state, marks=marks)
+    if loose:
+        records = gen_loose(d, label, set(known) | {key_ctl(c) for _, _, c, _ in out}, state, marks=marks)
+        if records and records[0][0].endswith('#indexed'):
+            state.extra += records
+            marks = None
+        else: out += records
     if out: state.ordinary = True
     before = len(state.extra) if state.probes else 0
     out += gen_streams(d, label, state, depth)
@@ -4529,6 +4677,7 @@ def generic_programs(d, label, readers=True, loose=True, known=(), whole=False, 
     game's SDK (DM_SPLIT_NVN, set by split from the ExeFS sdk module) is left out: Metroid Prime 4: Beyond's MaterialArchive.arc holds each of its 1,740 programs twice, as
     NVN2 and as the Switch 1's NVN, and the game, built for the Switch 2, asks only for the first; translating both would double what Prepare builds"""
     state = GenState(len(d), whole)
+    state.discovery = True
     if loose and not known:
         state.probes, state.extra = unmarked.current(), Held()
         state.probes.left = min(state.probes.left, state.left)
@@ -6263,7 +6412,7 @@ def prefer_existing(results, dumps):
     # A job gets new records only if no ordinary record in it survived. The tag follows the offset,
     # never part of a filename. It travels with the result through worker pipes and resume checkpoints.
     extra = {i for i, (_, uniq, _, _) in enumerate(results) if uniq and
-             re.search(r'#FOUND@0x[0-9a-f]+(?:#var)?#unmarked$', next(iter(uniq.values()))[0])}
+             re.search(r'#FOUND@0x[0-9a-f]+(?:#var)?(?:#indexed(?:#unmarked)?|#unmarked)$', next(iter(uniq.values()))[0])}
     if not extra: return results
     maybe = {key for i in extra for key in results[i][1]}
     old = {key for i, r in enumerate(results) if i not in extra for key in r[1] if key in maybe}
