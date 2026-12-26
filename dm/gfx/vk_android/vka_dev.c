@@ -362,6 +362,7 @@ static int init_once(void) {
         VLOG("LSFG DSP DMA-BUF: import support %d", V.motion_dmabuf);
     }
 #endif
+    const int x_db = has_ext(de, nde, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);   // (not switched on: only its sizes are read, below)
     free(de);
 
     // Every feature the device has, but robustness and capture-replay (they cost and nothing needs them); the shader side takes what it needs from the same device
@@ -576,7 +577,7 @@ static int init_once(void) {
     vka_shader_pfb_hook();   // (over the FPCR wrapper: the module it makes is the rewritten one)
     V.placed_align = pmp.minPlacedMemoryMapAlignment ? pmp.minPlacedMemoryMapAlignment : 4096; V.max_alloc = pm3.maxMemoryAllocationSize;
     V.max_push = V.push_desc ? ppd.maxPushDescriptors : 0;
-    if (has_ext(de, nde, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME)) {   // (only its sizes are read: DM_VK_FREE_PARTS)
+    if (x_db) {   // (its sizes: DM_VK_FREE_PARTS)
         enum { UNIT = 64 };
         VkPhysicalDeviceDescriptorBufferPropertiesEXT db = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_PROPERTIES_EXT}; VkPhysicalDeviceProperties2 pd = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &db};
         vk.vkGetPhysicalDeviceProperties2(V.pd, &pd);
