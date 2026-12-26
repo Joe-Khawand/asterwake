@@ -1079,7 +1079,7 @@ DM_VK_TEX_MEMO	developer	Memory			text			both
 DM_VK_TEX_PEEK	developer	Diagnostics			text			both							
 DM_VK_TEX_PEEK_FROM	developer	Diagnostics			text			both							
 DM_VK_TEX_PEEK_LINES	developer	Diagnostics			text			both							
-DM_VK_TEX_RAW	developer	Graphics			text			both							
+DM_VK_TEX_RAW	developer	Graphics			text		On with Turnip on an Adreno 740; off elsewhere	both							
 DM_VK_TEX_RELOAD	developer	Diagnostics			text			both							
 DM_VK_TEX_RETYPE	developer	Graphics			text			both							
 DM_VK_TEX_SCOPED	developer	Graphics			text			both							
