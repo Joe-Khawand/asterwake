@@ -2,6 +2,18 @@
 
 Back to the [main page](../../.github/README.md).
 
+- **Adding games:** NUP, NSP, XCI, NSZ or XCZ files, or a dump folder. An update or DLC beside the game is taken along.
+  Encrypted files need your own console's `prod.keys`, and `title.keys` if asked.
+- **Getting ready** shows what is being prepared. You can pause it, choose **Do this first**, or prepare **Only while
+  charging**.
+- **Switch 2 Editions** (experimental): if your files hold both editions, choose one. They share saves.
+- **NX files:** Asterwake can convert suitable games to NX, which may read compressed game files faster, and turn them
+  back ([guide](../guides/pc-mac-packing.md#play-from-an-nxformat-archive-on-android)). Keep your own copy of the game.
+- **Mods, cheats and Miis:** import mods as `.zip` files and cheats as Atmosphère `.txt` files. Create, edit or import Miis.
+- **RAM saver** helps devices with less memory. Switch 2 games start with it **On** at 12 GB and **Strong** at 8 GB.
+- **Second screen:** on the Thor, the lower screen can show live stats, the game's cover, a companion or another app.
+  28 companions for Switch 1 games are included (experimental).
+- **NPU upscaling** needs the separate [Asterwake NPU](https://github.com/Link-248/asterwake/releases/tag/npu-3) package.
 - **Frame generation (LSFG):** Lossless Scaling's frame generation is built in: 2x, 3x or 4x, or a target of 60 / 90 /
   120 fps, with some added latency. It needs your own `Lossless.dll` (put it in `Download/` or pick it in Settings ›
   Frame generation).

@@ -17,20 +17,40 @@ Built and tested on the AYN Thor.</p>
 > Unofficial and experimental. Not affiliated with Nintendo. No game dumps, firmware, keys or complete translated
 > shader libraries are included: use your own dump, made from your own console. [More](../docs/players/about.md).
 
+## What is Asterwake?
+
+Asterwake is an Android app that plays the Switch and Switch 2 games you own. You add your own copy of a game, the app
+gets it ready on your device, and from then on you start it from Home like any other app.
+
+It isn't a classic emulator that imitates the whole console. The processors in Switch consoles and Android devices speak
+the same language, so a game's own code runs directly on your device. Asterwake supplies what the console would
+have provided around it: graphics, sound, controls, saves and system services.
+
+## The goal: every game
+
+**We want every Switch and Switch 2 game to work, without game profiles or special setup.** Asterwake is built around how
+the consoles work, not around a list of games. When something breaks, we look for the shared cause, so that
+one fix can help many games.
+
+In theory, that means any game should work. In practice, each one has to be tested, and we have only tested a small number
+so far. Some games won't start yet, or will have wrong graphics, run slowly or stop. A game that isn't on
+[our list](#games) isn't blocked, it just hasn't been tested.
+
+**You can help.** Try a game you own and [tell us how it went](https://github.com/Link-248/asterwake/issues/new/choose),
+whether it worked or not.
+
 ## How it works
 
-Asterwake emulates no hardware. A game's own ARM64 code runs on the phone's processor, Asterwake supplies the system
-services it calls, and its graphics are translated to Vulkan. Each game is prepared once on your device: its code is
-rewritten for Android and its shaders are translated for the graphics chip. After that it starts like an app.
-
-**No game profiles needed.** Add your game and Asterwake prepares it by itself. Not every game works yet: see the
-[games we tested](#games).
+1. **Add your game.** Pick the file or folder of your own dump.
+2. **Asterwake gets it ready.** It adapts the game's code for Android and translates its graphics programs (shaders) for
+   your device's graphics chip, through Vulkan. This happens on your device.
+3. **Play.** Anything that was missed is prepared in the background while you play.
 
 ## New in 1.4.0
 
 - **A new look.** Home sorts your games into Recent, New, Getting ready and All games, and takes its colours from each
   game's cover. The game pages, settings and in-game menu match, with plainer names and short explanations.
-- **No game profiles needed.** Asterwake also prepares new games, and versions it has never seen, by itself.
+- **No game profiles needed.** Asterwake prepares games and versions it has never seen by itself.
 - **Prepared before you play.** Asterwake translates the shaders it finds in a game before the first start and builds
   their pipelines ahead where the graphics driver allows it. Anything missed is built in the background while you play.
 - **Play while a game updates.** A prepared game stays playable on its old version until the new one is done.
@@ -38,31 +58,17 @@ rewritten for Android and its shaders are translated for the graphics chip. Afte
   on Fast and Switch 1 games on Sharp. Your choice for a game always wins.
 - **More games draw.** Games that use Vulkan themselves now run, such as Super Mario Galaxy and Super Mario Galaxy 2.
 
-## What it does
+## What you can do with it
 
-**Your games**
+- **Bring your games** as NUP, NSP, XCI, NSZ or XCZ files, or from a dump folder, with their updates and DLC.
+  Encrypted files need your own console's keys ([details](../ASTERWAKE.md#import-an-encrypted-switch-nsp)).
+- **Make it yours.** Change picture, frame rate, controls and sound for every game or just one, many of them while you play.
+- **Add mods, cheats and Miis.**
+- **Use both screens.** On the Thor, the lower screen can show live stats, the game's cover, a companion or another app.
+- **Get more from your device** with a choice of [graphics drivers](../docs/guides/gpu-drivers.md), a RAM saver, and
+  optional frame generation and NPU upscaling.
 
-- **Add games** as NUP, NSP, XCI, NSZ or XCZ files, or from a dump folder. An update or DLC beside the game is taken along.
-  Encrypted files need your own console's `prod.keys`, and `title.keys` if asked
-  ([details](../ASTERWAKE.md#import-an-encrypted-switch-nsp)).
-- **Getting ready** shows what is being prepared. You can pause it, choose **Do this first**, or prepare
-  **Only while charging**.
-- **Switch 2 Editions** (experimental). If your files hold both editions, choose one. They share saves.
-- **NX files.** Asterwake can convert suitable games to NX, which may read compressed game files faster, and turn them
-  back ([guide](../docs/guides/pc-mac-packing.md#play-from-an-nxformat-archive-on-android)). Keep your own copy of the game.
-- **Mods, cheats and Miis.** Import mods as `.zip` files and cheats as Atmosphère `.txt` files. Create, edit or import Miis.
-
-**Playing**
-
-- **Settings for every game or just one:** picture, frame rate, graphics driver, controls, sound and more. Many can be
-  changed from the menu while you play.
-- **RAM saver** helps devices with less memory. Switch 2 games start with it **On** at 12 GB and **Strong** at 8 GB.
-- **Graphics drivers.** A [Turnip driver](../docs/guides/gpu-drivers.md) is included for supported Adreno 6xx, 7xx and 8xx
-  chips. You can choose another one for each game.
-- **Second screen.** On the Thor, the lower screen can show live stats, the game's cover, a companion or another app.
-  28 companions for Switch 1 games are included (experimental).
-- **Optional extras.** Frame generation needs your own `Lossless.dll`. NPU upscaling needs the separate
-  [Asterwake NPU](https://github.com/Link-248/asterwake/releases/tag/npu-3) package.
+[See all features](../docs/players/features.md)
 
 <p align="center"><img src="../docs/images/app/getting-ready.jpg" alt="Getting ready: three games in line, with Resume, Do this first and Only while charging" width="410">
 <img src="../docs/images/app/game-page.jpg" alt="A game's page with its Picture settings" width="410"></p>
@@ -119,7 +125,8 @@ Players and contributors reported these on earlier versions. They have not been 
 | Star Fox | update 131072 | Played from start to finish |
 | Super Mario Bros. Wonder - Switch 2 Edition | update 327680 (1.2.1) | Reached a first course at 30 fps |
 
-Not every game works yet. Games that aren't listed here are untested. [Notes for each known game](../dm/games/README.md#games) ·
+Your game isn't here? It may work, we just haven't tested it yet. Try it and
+[tell us](https://github.com/Link-248/asterwake/issues/new/choose). [Notes for each known game](../dm/games/README.md#games) ·
 [Experimental games](../docs/guides/experimental-games.md)
 
 ### Known problems

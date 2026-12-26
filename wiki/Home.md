@@ -1,6 +1,6 @@
 # Asterwake wiki
 
-Asterwake runs Switch and Switch 2 games from your own dumps on Android phones. It emulates no hardware: the game's own ARM64 code runs on the phone's CPU, and Asterwake supplies the system services the game calls and translates its graphics to Vulkan. This wiki is for players: how to install, set up, play and fix things. It is unofficial and experimental, and not affiliated with Nintendo, nxnative or Eden.
+Asterwake runs Switch and Switch 2 games from your own dumps on Android phones. It emulates no hardware: the game's own ARM64 code runs on the phone's CPU, and Asterwake supplies the system services the game calls and translates its graphics to Vulkan. The goal is for every Switch and Switch 2 game to work without a game profile. In theory any game should, but each one needs testing, and only a small number has been tested so far. This wiki is for players: how to install, set up, play and fix things. It is unofficial and experimental, and not affiliated with Nintendo, nxnative or Eden.
 
 ![Donkey Kong Bananza on Asterwake](images/donkey-kong-bananza.jpg)
 
