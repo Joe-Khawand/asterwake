@@ -34,6 +34,10 @@ public final class HomeWorkJvmTest {
         check(HomeWork.pages(6, 6, 2, 3, 1).equals(work), "few games, one waits");
         check(HomeWork.pages(0, 1, 0, 0, 1).equals(work), "the first game is being added");
         check(HomeWork.pages(0, 0, 0, 0, 0).isEmpty(), "no games");
+        // "Recent" leaves the card in view: beside the last cover, or in a row of its own
+        check(HomeWork.recent(3, 2, 150, 110, 300) == 4 && HomeWork.recent(4, 2, 150, 110, 300) == 6 && HomeWork.recent(2, 2, 200, 100, 520) == 4, "recent games beside the card");
+        check(HomeWork.recent(3, 2, 200, 130, 300) == 1 && HomeWork.recent(2, 2, 200, 100, 9999) == 6 && HomeWork.recent(2, 2, 200, 100, 50) == 1, "one row, all, and no room at all");
+        check(HomeWork.at(4, 3, 2) == 4 && HomeWork.at(5, 3, 2) == 6 && HomeWork.at(3, 2, 2) == 4 && HomeWork.at(4, 2, 2) == 4, "the card's place");
         check(HomeWork.pages(7, 7, 2, 4, 1).equals(List.of("recent", "new", "ready", "all")), "many games");
         check(HomeWork.comes(List.of("a", "b"), "b") == 1, "a game just added, under its own id");
         check(HomeWork.comes(List.of("adding", "queueb"), "b") == 1, "it waits behind another game that is being added");

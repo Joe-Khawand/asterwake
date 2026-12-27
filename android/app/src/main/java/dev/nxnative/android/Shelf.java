@@ -163,12 +163,15 @@ final class Shelf extends ScrollView {
             ink();
         }
 
-        void tell(GroupsHome.Item i, String state, float part) {
+        /** @param others how many wait after it */
+        void tell(GroupsHome.Item i, String state, float part, int others) {
             item = i;
+            String what = Tx.s(R.string.groups_ready) + (others > 0 ? " · " + Tx.s(R.string.prepare_waiting_name, others) : "");
+            if (!what.contentEquals(head.getText())) head.setText(what);
             name.setText(i.name);
             says.setText(state);
             done = part;
-            setContentDescription(Tx.s(R.string.groups_ready) + ", " + i.name + ", " + state);
+            setContentDescription(what + ", " + i.name + ", " + state);
             invalidate();
         }
 

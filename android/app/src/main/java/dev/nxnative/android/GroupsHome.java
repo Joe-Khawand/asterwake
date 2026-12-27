@@ -39,8 +39,6 @@ import java.util.Set;
  */
 @SuppressLint("ViewConstructor")
 final class GroupsHome extends FrameLayout {
-    /** The most covers on the recent page */
-    private static final int RECENT_MAX = 8;
     private static final long HOLD_MS = 500, REGROUP_MS = 120;
     private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80, CHARGING = 44;
     private static final int NAME = 0, MOST_PLAYED = 1, LAST_PLAYED = 2, NEWEST = 3;
@@ -264,7 +262,8 @@ final class GroupsHome extends FrameLayout {
         }
         waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
         recent.sort(Comparator.comparingLong((Item i) -> i.g.used).reversed());
-        if (recent.size() > RECENT_MAX) recent = recent.subList(0, RECENT_MAX);
+        int most = waiting.stream().anyMatch(i -> inWork(i)) ? recentFit() : HomeWork.RECENT_MAX;
+        if (recent.size() > most) recent = recent.subList(0, most);
         Collator words = Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
         Comparator<Item> name = (x, y) -> words.compare(x.name, y.name);
         List<Item> every = new ArrayList<>();
@@ -419,7 +418,7 @@ final class GroupsHome extends FrameLayout {
         charging = null;
         touch.clear();
         card = null;
-        float side = SHELF_SIDE, top = (s.wide ? SHELF_TOP : PHONE_SHELF) + edge.top / s.unit, room = shelfWidth() - 2 * side + (s.wide ? 4 : 0);
+        float side = SHELF_SIDE, top = shelfTop(), room = room();
         if (g.key.equals("ready")) {
             float tall = CHARGING * s.text;
             charging = Slab.charging(s);
@@ -428,7 +427,7 @@ final class GroupsHome extends FrameLayout {
             top += Shelf.TOP + tall + 2;
         }
         shelf = new Shelf(s, side, 0, 12 + (s.wide ? edge.bottom / s.unit : 0));
-        s.put(this, shelf, edge.left / s.unit, top, shelfWidth(), s.wide ? high - top : high - top - dock() - edge.bottom / s.unit + 10);
+        s.put(this, shelf, edge.left / s.unit, top, shelfWidth(), shelfHigh(top));
         if (g.key.equals("ready")) rows(g, room - (s.wide ? 18 : 0)); else covers(g, room);
         for (View v : new View[] {hero, shelf}) { removeView(v); addView(v, 2); }   // the shelf, the picture over it, everything else over both
         for (Item i : g.items) say(i);
@@ -436,15 +435,32 @@ final class GroupsHome extends FrameLayout {
         if (from != 0) shelf.enter(from);
     }
 
+    private float gap() { return s.wide ? GAP : GAP + 2; }
+
+    /** Covers in a row (more: smaller ones on an upright phone, so that the card of the game being prepared finds room), a cover's side, and the way to the next row */
+    private int per(float room, boolean more) { return Math.max(s.wide || more ? 3 : 2, (int) ((room + gap()) / ((s.wide ? TILE : PHONE_TILE) + gap()))); }
+    private float tile(float room, int per) { return (room - gap() * (per - 1)) / per; }
+    private float step(float tile) { return tile + Cover.UNDER + 2 * Cover.NAME_LINE * s.text + gap(); }
+
+    /** The width for covers, and where the shelf starts and how high it is */
+    private float room() { return shelfWidth() - 2 * SHELF_SIDE + (s.wide ? 4 : 0); }
+    private float shelfTop() { return (s.wide ? SHELF_TOP : PHONE_SHELF) + edge.top / s.unit; }
+    private float shelfHigh(float top) { return s.wide ? high - top : high - top - dock() - edge.bottom / s.unit + 10; }
+
+    /** The games on "Recent" while one is prepared, whose card stays in view under them */
+    private int recentFit() {
+        int per = per(room(), true);
+        float tile = tile(room(), per), seen = shelfHigh(shelfTop()) - Shelf.TOP - (s.wide ? 4 + edge.bottom / s.unit : 10);
+        return HomeWork.recent(per, s.wide ? 2 : per, step(tile), s.wide ? tile : CARD * s.text, seen);
+    }
+
     private void covers(Group g, float room) {
-        float gap = s.wide ? GAP : GAP + 2;
-        int per = Math.max(s.wide ? 3 : 2, (int) ((room + gap) / ((s.wide ? TILE : PHONE_TILE) + gap))), n = g.items.size(), at = n;
-        float tile = (room - gap * (per - 1)) / per, step = tile + Cover.UNDER + 2 * Cover.NAME_LINE * s.text + gap;
-        for (int i = 0; i < n; i++) shelf.add(cover(g.items.get(i), -1), i % per * (tile + gap), i / per * step, tile, step - gap);
         Item job = g.key.equals("recent") || g.key.equals("new") ? working() : null;
+        int per = per(room, job != null && g.key.equals("recent")), n = g.items.size(), at = n;
+        float gap = gap(), tile = tile(room, per), step = step(tile);
+        for (int i = 0; i < n; i++) shelf.add(cover(g.items.get(i), -1), i % per * (tile + gap), i / per * step, tile, step - gap);
         if (job != null) {
-            if (!s.wide) at = (n + per - 1) / per * per;
-            else if (at % per + 2 > per) at += per - at % per;
+            at = HomeWork.at(n, per, s.wide ? 2 : per);
             card = new Shelf.Card(s);
             card.setOnClickListener(v -> ready());
             track(card, "cover");
@@ -495,14 +511,20 @@ final class GroupsHome extends FrameLayout {
     }
 
     /** The first of those that are getting ready */
+    /** Of those on "Getting ready": prepared or updated now, or in the line for it */
+    private static boolean inWork(Item i) { return i.ti != null && i.ti.work || i.turn >= 0; }
+
     private Item working() {
-        for (Group g : groups) if (g.key.equals("ready")) for (Item i : g.items) if (!i.ready) if (i.ti != null && i.ti.work || i.turn >= 0) return i;
+        for (Group g : groups) if (g.key.equals("ready")) for (Item i : g.items) if (inWork(i)) return i;
         return null;
     }
 
     private void card() {
         Item i = card == null ? null : working();
-        if (i != null) card.tell(i, line(i), i.ti != null && i.ti.work ? Ondevice.progress() : 0);
+        if (i == null) return;
+        int others = -1;
+        for (Group g : groups) if (g.key.equals("ready")) for (Item o : g.items) if (inWork(o)) others++;
+        card.tell(i, line(i), i.ti != null && i.ti.work ? Ondevice.progress() : 0, others);
     }
 
     /** The card's game on "Getting ready": not the first one there, which may be an update that runs before it */

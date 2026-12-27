@@ -43,7 +43,8 @@ class HomeActions(unittest.TestCase):
         self.run_java('''
 class Ondevice { %s }
 class Check {
-    %s
+    static boolean inWork(Item i) { return i.turn >= 0; }
+    int recentFit() { return 4; }
     %s
     static final Map<String,String> LAST = new HashMap<>();
     static class R { static class string { static int groups_yours, groups_recent, groups_new, groups_ready, groups_all; } }
@@ -92,7 +93,6 @@ class Check {
         if (wrong.length() != 0) throw new AssertionError(wrong);
     }
 }''' % (re.search(r'static final int TILE_RUNNING = [^;]*;', states)[0],
-         between(home, 'private static final int RECENT_MAX', 'private static final long HOLD_MS'),
          between(home, 'private static final int NAME', '/** Whether a game still'),
          make.replace('getResources().getConfiguration().getLocales().get(0)', 'Locale.ROOT'),
          between(home, 'private Comparator<Item> by(', '/** Whether a game that can be played'),

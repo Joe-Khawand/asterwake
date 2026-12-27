@@ -32,6 +32,21 @@ final class HomeWork {
         return out;
     }
 
+    /**
+     * How many games "Recent" shows: as many as leave the card of the game being prepared in view, with nothing to scroll
+     * @param per   covers in a row, and span the places the card takes in one
+     * @param step  from one row to the next, and card the height of the card; room: what is to be seen
+     */
+    static int recent(int per, int span, float step, float card, float room) {
+        int n = RECENT_MAX;
+        while (n > 1 && at(n, per, span) / per * step + card > room) n--;
+        return n;
+    }
+    static final int RECENT_MAX = 6;
+
+    /** The place of a card behind n covers: beside them where it fits, else in the next row */
+    static int at(int n, int per, int span) { return n % per + span > per ? n + (per - n % per) % per : n; }
+
     /** The page to open: the one the player was on, if it still has the chosen game, else the first that has it, else the first */
     static int opens(List<String> pages, String last, IntPredicate hasChosen) {
         int same = pages.indexOf(last), with = -1;
