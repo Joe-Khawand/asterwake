@@ -730,7 +730,9 @@ typedef struct vka_shader {
     struct vka_texmod *tex;             // stage modules with float textures and images retyped for integer textures (vka_shader_tex_module)
     uint32_t inst_bind;                 // an instanced variant: the uniform binding it was made for + 1 (the prewarm list records it with the base key)
     struct vka_gslink *gslink;          // a geometry shader's modules with outputs added for a pixel shader's inputs, by vertex / pixel pair (vka_shader_gs_link_module)
+    struct vka_shader *gs_alt;          // a geometry shader: those made of it for other primitives, linked (vka_shader_gs_input, under its lock)
     uint8_t gs_in, gs_decl;            // a geometry shader: the vertices of the primitive its modules are rewritten for (vka_shader_gs_input), 0 as in the library; those the library module declares, 0 not read yet
+    uint8_t gs_no;                      // a bit per number of vertices no module could be made for
     uint8_t multi_vp;                  // a stage before the rasterizer: 1 its module picks a viewport, 2 it does not, 0 not read yet (vka_shader_multi_vp)
     uint8_t srgb_opaque;                // a compute shader: 1 its module decodes sRGB into opaque texels, 2 it does not, 0 not read yet (vka_shader_srgb_opaque)
     uint16_t pixel_cuts;                // a pixel shader: vka_spv_pixel_cuts of its module + 1, 0 not read yet (vka_shader_pixel_cuts)

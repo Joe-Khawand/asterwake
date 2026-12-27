@@ -1121,23 +1121,20 @@ static uint32_t *base_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
     return gs_in_words(s, &w, nb, err, errn) ? w : NULL;
 }
 vka_shader *vka_shader_gs_input(vka_shader *s, int vertices) {
-    static struct { const vka_shader *s; vka_shader *v; int n; } cache[64]; static int nc; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     size_t nb = 0; char err[256] = "";
     if (!s->gs_decl) { uint32_t *w = base_words(s, &nb, err, sizeof err); int n = w ? vka_spv_gs_vertices(w, nb / 4) : 0; free(w); s->gs_decl = n ? (uint8_t)n : 255; }
     if (s->gs_decl == vertices || s->gs_decl == 255) return s;
     pthread_mutex_lock(&mu);
-    vka_shader *v = NULL; int i = 0; while (i < nc && !(cache[i].s == s && cache[i].n == vertices)) i++;
-    if (i < nc) { v = cache[i].v; goto out; }
-    if (nc == 64) { snprintf(err, sizeof err, "more than 64 such shaders"); goto refused; }
-    if (!(v = calloc(1, sizeof *v))) goto out;
+    vka_shader *v = s->gs_alt; while (v && v->gs_in != vertices) v = v->gs_alt;
+    if (v || s->gs_no >> vertices & 1 || !(v = calloc(1, sizeof *v))) goto out;
     vka_shader_own_init(v, s, VK_NULL_HANDLE); v->gs_in = (uint8_t)vertices; v->gs_decl = (uint8_t)vertices;
     v->key = s->key ^ 0x494e5055545f4753ull ^ (uint64_t)vertices * 0x9E3779B97F4A7C15ull;   // ("INPUT_GS"): no library key
     uint32_t *w = base_words(v, &nb, err, sizeof err); VkResult r = VK_ERROR_UNKNOWN;
     if (w) { prep_words(v->e, s->key, &w, &nb); VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w}; r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &v->mods[DMSH_VK_MOD_BASE]); free(w); }
-    if (r) { if (!err[0]) snprintf(err, sizeof err, "vkCreateShaderModule %d", r); free(v); v = NULL; }
-    cache[nc].s = s; cache[nc].n = vertices; cache[nc++].v = v;
+    if (r) { if (!err[0]) snprintf(err, sizeof err, "vkCreateShaderModule %d", r); free(v); v = NULL; s->gs_no |= (uint8_t)(1u << vertices); }
+    else { v->gs_alt = s->gs_alt; s->gs_alt = v; }
     if (v) VLOGQ(shader, "geometry shader %016llx: a module for primitives of %d vertices (the library's takes %d)", (unsigned long long)s->key, vertices, s->gs_decl);
-refused:
     if (!v) VRED("geometry shader %016llx: no module for primitives of %d vertices (the library's takes %d): %s", (unsigned long long)s->key, vertices, s->gs_decl, err);
 out:
     pthread_mutex_unlock(&mu); return v;
