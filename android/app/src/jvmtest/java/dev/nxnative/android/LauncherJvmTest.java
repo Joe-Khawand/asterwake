@@ -550,6 +550,16 @@ public final class LauncherJvmTest {
         new File(a, "x/y").mkdirs();
         write(SaveStore.marker(s, 1), a.getAbsolutePath());
         check(SaveStore.recover(s) && SaveStore.scan(s).diff(want) == null && !SaveStore.pending(s) && !a.exists(), ".pend1 naming an emptied copy: the save kept, the marker gone");
+        File empty = new File(a, "empty");
+        check(empty.mkdirs() && empty.setReadable(false), "make an unreadable empty stage");
+        write(SaveStore.marker(s, 1), a.getAbsolutePath());
+        try {
+            if (empty.list() == null) {
+                refused(() -> SaveStore.recover(s), "an unreadable stage might be the end of an older swap");
+                check(SaveStore.scan(s).diff(want) == null && SaveStore.marker(s, 1).exists(), "the save and marker both stay");
+            }
+        } finally { empty.setReadable(true); }
+        check(SaveStore.recover(s) && SaveStore.scan(s).diff(want) == null, "finish the older swap once the copy can be read");
         // the set phase: the set file there, main's .pend1 written but empty, the device part without one
         File s2 = save(new File(t, "set"), "old"), d2 = SaveStore.device(s2);
         write(new File(d2, "dev.bin"), "dev old");

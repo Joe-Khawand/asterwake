@@ -16,6 +16,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -237,9 +238,13 @@ final class SaveUi {
     private static void stage(MainActivity a, Game g, Uri doc, boolean tree) {
         if (!ready(a, g, "import")) return;
         ContentResolver cr = a.getContentResolver();
-        File base = new File(AppStorage.root(a), "save-import"), st = new File(base, stamp());
+        File base = new File(AppStorage.root(a), "save-import");
+        File[] staged = new File[1];
         run(a, g, Tx.s(R.string.game_reading_the_save), () -> {
-            SaveStore.deleteTree(base);   // an import left there when its question was cancelled
+            if (Files.isSymbolicLink(base.toPath()) || !base.isDirectory() && !base.mkdirs()) throw new IOException("cannot create " + base);
+            File[] left = base.listFiles();   // of an import whose question was cancelled
+            if (left != null) for (File f : left) if (f.lastModified() < System.currentTimeMillis() - SaveStore.STALE_MS) SaveStore.deleteTree(f);
+            File st = staged[0] = Files.createTempDirectory(base.toPath(), stamp() + "-").toFile();
             try {
                 if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
                 else try (InputStream in = cr.openInputStream(doc)) {
@@ -249,8 +254,9 @@ final class SaveUi {
                 return SaveZip.importRoot(st);
             } catch (SaveStore.EmptySave e) { return null; }
         }, (r, err) -> {
+            File st = staged[0];
             if (r == null) {
-                SaveStore.deleteTree(st);
+                if (st != null) SaveStore.deleteTree(st);
                 String why = err == null ? Tx.s(R.string.game_no_save_files) : tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save);
                 Ui.explain(a, Tx.s(R.string.game_not_imported), why, err == null ? doc.toString() : err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
                 return;

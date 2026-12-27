@@ -283,6 +283,68 @@ class Sync {
             subprocess.run(['javac', '-cp', self.classes, '-d', self.classes, f], check=True)
             subprocess.run(['java', '-cp', self.classes, 'dev.nxnative.android.Sync', d], check=True)
 
+    def test_import_cleanup(self):
+        ui = (SRC/'SaveUi.java').read_text()
+        stage = ui[ui.index('    private static void stage('):ui.index('    private static String name(')]
+        stub = '''package dev.nxnative.android;
+import java.io.*;
+import java.nio.file.*;
+import java.util.function.*;
+class Import {
+    static File app;
+    static class MainActivity { ContentResolver getContentResolver() { return new ContentResolver(); } }
+    static class Game {}
+    static class Uri {}
+    static class AppStorage { static File root(MainActivity a) { return app; } }
+    static class ContentResolver { InputStream openInputStream(Uri doc) throws IOException { throw new IOException("read failed"); } }
+    static class R { static class string {
+        static int game_reading_the_save, game_no_save_files, game_folder_not_a_save, game_zip_not_a_save,
+                   game_not_imported, game_the_picked_folder, game_the_picked_zip;
+    } }
+    static class Tx { static String s(int id) { return ""; } }
+    static class Ui {
+        static Ui explain(Object... args) { return new Ui(); }
+        Ui setPositiveButton(int id, Object o) { return this; }
+        void show() {}
+    }
+    static class DocumentsContract {
+        static String getTreeDocumentId(Uri u) { return ""; }
+        static Uri buildDocumentUriUsingTree(Uri tree,String id) { return tree; }
+    }
+    static class SaveZip {
+        static void unpack(InputStream in, File to) {}
+        static File importRoot(File st) { return st; }
+    }
+    interface Work { Object run() throws IOException; }
+    static void run(MainActivity a, Game g, String msg, Work work, BiConsumer<Object,String> done) {
+        try { work.run(); throw new AssertionError("accepted unreadable import"); }
+        catch (IOException e) { done.accept(null, e.getMessage()); }
+    }
+    static boolean ready(MainActivity a, Game g,String what) { return true; }
+    static String stamp() { return "first"; }
+    static String name(ContentResolver cr, Uri u,String or) { return or; }
+    static void copyTree(ContentResolver cr, Uri u, File to) {}
+    static void confirm(MainActivity a, Game g, File from, String what, Runnable after) {}
+    public static void main(String[] args) throws IOException {
+        app = new File(args[0]);
+        for (String dir : new String[]{"first", "other"}) {
+            File live = new File(app, "save-import/"+dir+"/slot");
+            live.getParentFile().mkdirs();
+            Files.writeString(live.toPath(), "mine");
+            stage(new MainActivity(), new Game(), new Uri(), false);
+            if (!live.isFile() || !"mine".equals(Files.readString(live.toPath()))) throw new AssertionError("cleared "+dir);
+            for (String name : live.getParentFile().getParentFile().list())
+                if (!name.equals("first") && !name.equals("other")) throw new AssertionError("left an import "+name);
+        }
+    }
+'''
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d)/'Import.java'
+            src.write_text(stub + stage.replace('android.R.string.ok', '0') + '}')
+            subprocess.run(['javac', '-cp', self.classes, '-d', d, src], check=True)
+            r = subprocess.run(['java', '-cp', str(self.classes) + os.pathsep + str(d), 'dev.nxnative.android.Import', d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_pick_save_folder(self):
         """Run the picker's own decision and Copy button with a preference and a dialog stub."""
         f = (SRC / 'Folders.java').read_text()

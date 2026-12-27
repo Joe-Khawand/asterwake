@@ -588,7 +588,10 @@ void plat_swap_recover(const char *b) {
         struct stat st;
         if (!swap_marker_ok(a, b)) { LOG("[RED] save swap journal %s names %s, not %s.new / .re / .restore: refused, the save is left as it is", m, a, b); return; }
         if (k == 1 && (lstat(a, &st) || !S_ISDIR(st.st_mode))) { LOG("[RED] save swap journal %s names %s, which is gone: stage 1 refused (it would empty the save), the save is left as it is", m, a); return; }
-        if (k == 1 && !swap_has_files(a) && swap_has_files(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
+        int files = k == 1 ? swap_has_files(a) : 1;
+        int live = files || (access(b, F_OK) && errno == ENOENT) ? 0 : swap_has_files(b);
+        if (files < 0 || live < 0) { LOG("[RED] save swap: cannot list %s (errno=%d)", files < 0 ? a : b, errno); return; }
+        if (live) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
             LOG("[RED] save swap journal %s names %s, which holds no files while %s does: stage 1 refused (it would empty the save); the marker and the empty folder go, the save stays", m, a, b);
             if (unlink(m)) return;
         } else if (swap_apply(a, b, k == 1)) { LOG("[RED] save swap: cannot finish %s (errno=%d)", b, errno); return; }

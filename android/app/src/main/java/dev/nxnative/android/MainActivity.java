@@ -3297,6 +3297,8 @@ public final class MainActivity extends Activity {
                 .setMessage(save != null ? Tx.s(R.string.home_remove_copy_message_save, g.gameDir, save.getPath()) : Tx.s(R.string.home_remove_copy_message, g.gameDir))
                 .setPositiveButton(Tx.s(R.string.home_remove_only), (d, w) -> drop.getAsBoolean())
                 .setNeutralButton(Tx.s(R.string.home_delete_the_copy), (d, w) -> Ui.confirmDanger(this, Tx.s(R.string.home_delete_the_copy_2), Tx.s(R.string.home_delete_copy_confirm, g.gameDir), Tx.s(R.string.home_delete), () -> {
+                    String why = StorageScan.refuse(StorageUi.roots(this, Game.load(this)), new File(g.gameDir));
+                    if (why != null) { error(why); return; }
                     if (!drop.getAsBoolean()) return;
                     if (!GameCopy.deleteCopy(this, new File(g.gameDir))) error(Tx.s(R.string.err_not_all_deleted, g.gameDir));
                 }))

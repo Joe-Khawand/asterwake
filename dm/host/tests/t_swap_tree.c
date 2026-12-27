@@ -197,6 +197,16 @@ int main(void) {
     plat_swap_recover(S);
     CK(is(S, "a", "old") && is(own, "note", "mine") && is(undo, "note", "mine too"), "keep the live slot and both notes");
     swap_rm_tree(own); swap_rm_tree(undo);
+    for (int live = 0; live < 2; live++) {
+        setup(); swap_rm_tree(N); mkdir(N, 0755);
+        put(t, "save.pend1", N);   // an older swap already moved all the files
+        g_calls = 0; if (live) swap_has_files(N);
+        g_fail_at = g_calls + 1; g_calls = 0;
+        plat_swap_recover(S);
+        CK(there(P1) && is(S, "a", "old") && is(S, "sub/c", "old"), "cannot list %s: refuse the old marker", live ? S : N);
+        g_fail_at = 0; plat_swap_recover(S);
+        CK(!there(P1) && is(S, "a", "old") && is(S, "gone", "old"), "a retry sees that the older move is done");
+    }
     wipe(); rmdir(t);
     printf("t_swap_tree: %d checks, %d failed\n", checks, failed); return failed != 0;
 }

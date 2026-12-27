@@ -124,13 +124,14 @@ final class StorageScan {
             try { wc = canon(w); } catch (IOException e) { return "cannot resolve " + w; }
             if (c.equals(wc) || inside(c, wc) || inside(wc, c)) return Words.s("prepare_preparing_is_not_finished", "Preparing is not finished") + ": " + f;
         }
+        c = c.toLowerCase(Locale.ROOT);   // a picked path on shared storage may use different case
         for (File s : r.saves) {
             String sc;
-            try { sc = canon(s); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }
+            try { sc = canon(s).toLowerCase(Locale.ROOT); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }
             if (c.equals(sc) || inside(c, sc)) return "a save: " + f;
             if (inside(sc, c)) return "holds a save: " + f;
             File sf = new File(sc);
-            if (parent != null && parent.equals(sf.getParent()) && name.startsWith(sf.getName())) return "beside a save, named after it: " + f;
+            if (parent != null && parent.equalsIgnoreCase(sf.getParent()) && name.toLowerCase(Locale.ROOT).startsWith(sf.getName())) return "beside a save, named after it: " + f;
         }
         return null;
     }

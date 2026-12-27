@@ -285,6 +285,7 @@ final class GameCopy {
     /** Deletes a copy (or a cut one) inside app storage's games folder; anything else is left alone */
     static boolean deleteCopy(android.content.Context c, File f) {
         if (!CopyPlan.isCopy(AppStorage.root(c), f.getPath())) return false;
+        if (usable(c, f) == null) return Files.notExists(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS);
         deleteTree(f);
         return !f.exists();
     }

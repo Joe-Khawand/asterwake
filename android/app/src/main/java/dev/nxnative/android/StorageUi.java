@@ -58,11 +58,10 @@ final class StorageUi {
             r.save(Folders.save(c, g));
             r.save(Prefs.oldSaveDefault(new File(g.gameDir), g.titleId));
         }
-        for (String id : ids) {
-            String picked = Prefs.folder(c, "save_" + id);
-            if (picked != null) r.save(new File(picked));
-            r.save(AppStorage.save(c, id));
-        }
+        // A picked save outlives a removed game, even when that game's profile is gone.
+        for (java.util.Map.Entry<String, ?> e : Prefs.of(c).getAll().entrySet())
+            if (e.getKey().startsWith("folder_save_") && e.getValue() instanceof String) r.save(new File((String)e.getValue()));
+        for (String id : ids) r.save(AppStorage.save(c, id));
         return r;
     }
 

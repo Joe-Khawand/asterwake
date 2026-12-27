@@ -717,7 +717,7 @@ final class SaveStore {
         }
     }
 
-    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders). One that cannot be read counts as holding one (plat_android.c swap_has_files) */
+    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders). One that cannot be read counts as holding one */
     static boolean hasFiles(File d) {
         String[] l = d.list();
         if (l == null) return !Files.notExists(d.toPath());
@@ -726,6 +726,13 @@ final class SaveStore {
             if (!Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS) || hasFiles(f)) return true;
         }
         return false;
+    }
+
+    // An old .pend1 may name an emptied copy. A failed listing permits neither answer.
+    private static boolean checkedFiles(File d) throws IOException {
+        try (java.util.stream.Stream<java.nio.file.Path> files = Files.find(d.toPath(), Integer.MAX_VALUE, (p, attrs) -> !attrs.isDirectory())) {
+            return files.findAny().isPresent();
+        } catch (java.io.UncheckedIOException e) { throw e.getCause(); }
     }
 
     /** The folder holding f synced (Linux: a directory opens for reading and syncs), so a marker's delete is on the storage before the stage it guards */
@@ -756,7 +763,7 @@ final class SaveStore {
             if (!markerOk(af, b)) throw new IOException(m + " names " + a + ", not " + b.getName() + ".new / .re / .restore: the save is left as it is; move that marker away to use the save");
             // stage 1 deletes from b whatever a lacks: with a gone it would empty b, so it is never run then
             if (k == 1 && !af.isDirectory()) throw new IOException(m + " names " + a + ", which is gone: the save is left as it is; move that marker away to use the save");
-            if (k == 1 && !hasFiles(af) && hasFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
+            if (k == 1 && !checkedFiles(af) && !Files.notExists(b.toPath()) && checkedFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
                 if (!m.delete()) throw new IOException("cannot remove " + m);
                 dirSync(b);
                 deleteTree(af);
