@@ -737,6 +737,10 @@ class ProgressTest {
         assert ComputeProgress.read(file).percent().equals("100%");
         Files.writeString(file.toPath(), stamp+"2900 8092 0");
         assert ComputeProgress.read(file).detail().equals("[35%, 2,900, 8,092]");
+        Files.writeString(file.toPath(), stamp+"2900 8092 0\\nlanes32\\n");
+        assert ComputeProgress.read(file).detail().equals("[35%, 2,900, 8,092]");
+        Files.writeString(file.toPath(), stamp+"2900 8092 0\\nlanes32 4100 0\\n");
+        assert ComputeProgress.read(file).detail().equals("[35%, 2,900, 8,092]");
         Files.writeString(file.toPath(), stamp+"8091 8092 0");
         assert ComputeProgress.read(file).percent().equals("99%");
         Files.writeString(file.toPath(), stamp+"8092 8092 0");

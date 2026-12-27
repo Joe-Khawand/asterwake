@@ -969,6 +969,15 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 - **In the log:** `GPU fault N:` says whose job failed, whether the context lives, how long the game's last submission had been running (some 0.3 s: a hang; a few ms: a bad address or a refused command) and, for a context given up, the bad addresses.
 - **Open:** what the failing jobs did wrong; one frame can show it. No phone that sends the error here. Tested on a made-up kernel (`test_vk_kgsl_fault.py`).
 
+### Compute shaders on devices with fewer than 32 lanes
+
+- **Symptom:** on a 16-lane GPU the room stays black after loading, though the menu draws.
+- **Cause:** the game exchanges values and reduces them across 32 invocations. When the driver cannot supply that width, the one-lane version of a shuffle just returns the caller's value. For example, a depth reduction can then miss the nearest pixel.
+- **Fix:** for compute shaders with whole groups of 32, `vka_compute_lanes.inc` uses the low five bits of `LocalInvocationIndex` for the lane and the rest for its group. Workgroup memory carries values between lanes. All invocations reach the added barriers, including lanes inactive in the original branch or loop. An unsupported program keeps the old path. The first few refusals log the shader key and reason.
+- **Preparation:** `vka_shader.c` revisits candidates in an older pass, including their second versions for integer textures. The `lanes32` line below the usual progress counts marks the update. During an interrupted update it also records the old prefix length and the skips still to account for. Task and mesh shaders keep their separate rule.
+- **Test:** `dm/gfx/tests/test_vk_compute_lanes.py` checks the translated words and the results for each invocation. The room and the cost on the phone still need checking.
+- **Found on:** [Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) on a Pixel 9 Pro.
+
 ### Mesh draws through compute (Android)
 
 - **Symptom:** (Android, a driver without `VK_EXT_mesh_shader`: every Turnip build seen so far, V39 and Anka included, on the Adreno 7xx / 8xx) whole parts of a scene are missing: in Ocarina of Time the foliage, the houses and most of Castle Town, 11-40 % of the draws. The log says `mesh draw (nvnCommandBufferDrawMeshTasks) on a device without VK_EXT_mesh_shader` and the skipped-work warning names mesh shading.

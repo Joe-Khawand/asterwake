@@ -149,6 +149,10 @@ uint32_t *vka_spv_sink(const uint32_t *w, size_t nw, size_t *out_nw);
 uint32_t *vka_spv_early(const uint32_t *w, size_t nw, size_t *out_nw);
 // vka_spv_flat.inc: every lane walks past every subgroup operation, for vka_spv_lanes32. merges: the merge labels of loops all lanes go round together (*nmerges: room, then how many)
 uint32_t *vka_spv_flat(const uint32_t *w, size_t nw, uint32_t *merges, int *nmerges, size_t *out_nw, char *err, size_t errn);
+// Compute can have several functions. Flatten just fn (0: inline one-block helpers first), taking calls of sync functions and barriers outside the mask.
+// active[result] gets the participation mask of each exchange. votes[i] gets the vote that keeps the entire workgroup in loop i.
+typedef struct { uint32_t fn, *active, *votes; const uint8_t *sync; } vka_flat_cs;
+uint32_t *vka_spv_flat_cs(const uint32_t *w, size_t nw, uint32_t *merges, int *nmerges, size_t *out_nw, char *err, size_t errn, vka_flat_cs *cs);
 // A mesh module whose vertices go straight to their outputs instead of through a copy in workgroup memory (vka_spv_vstore.inc). Only for the way to the compute form, where
 // an output may be written at any time and by any lane. A malloc'd module, or NULL: not of that shape.
 uint32_t *vka_spv_vstore(const uint32_t *w, size_t nw, size_t *out_nw);

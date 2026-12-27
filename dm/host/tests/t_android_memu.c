@@ -479,6 +479,30 @@ static void t_recording(void) {
     }
 }
 
+// The 32-lane task and mesh words already in driver caches. Replace the first uint add of each fixture with a shuffle and reduction (inside a selection in the task,
+// straight through in the mesh). Fingerprints of every output word from before the compute rewrite, including the ids the flattener assigns.
+static void t_lanes32(const uint32_t *w, size_t n, const char *tag, uint64_t want) {
+    uint32_t *in = malloc((n + 16) * 4), scope = 0;
+    size_t at = 5, on = 0; int added = 0; char err[256] = "";
+    memcpy(in, w, 20);
+    uint32_t caps[] = {2u << 16 | 17, 61, 2u << 16 | 17, 63, 2u << 16 | 17, 65};
+    memcpy(in + at, caps, sizeof caps); at += sizeof caps / 4;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i; uint32_t op = x[0] & 0xffff, len = x[0] >> 16;
+        if (op == 43 && x[3] == 3) scope = x[2];
+        if (op == 128 && !added++) {
+            uint32_t id = in[3]++, ops[] = {6u << 16 | 345, x[1], id, scope, x[3], x[4], 6u << 16 | 349, x[1], x[2], scope, 0, id};
+            memcpy(in + at, ops, sizeof ops); at += sizeof ops / 4;
+        } else { memcpy(in + at, x, len * 4); at += len; }
+    }
+    CHECK(scope && added && validate(in, at, tag), "%s input", tag);
+    uint32_t *o = vka_spv_lanes32(in, at, 32768, &on, err, sizeof err);
+    CHECK(o && validate(o, on, tag), "%s output: %s", tag, err);
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < on; i++) h = (h ^ o[i]) * 1099511628211ull;
+    CHECK(h == want, "%s changed: %zu words, %016llx", tag, on, (unsigned long long)h);
+    free(o); free(in);
+}
 static uint32_t *local_x(uint32_t *w, size_t n) { for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == 16 && w[i + 2] == 17) return w + i + 3; return NULL; }
 static void t_pair(const uint32_t *w, size_t n, const char *tag) {   // two workgroups in one: only a module with 32 invocations
     char err[256] = ""; const char *why = ""; size_t on; uint32_t *m = malloc(n * 4), *x, *o;
@@ -546,6 +570,8 @@ int main(void) {
     t_primitive_id();
     t_feeds();
     t_sink();
+    t_lanes32(MEMU_TASK, sizeof MEMU_TASK / 4, "task_lanes", 0x80a6043cf5f1b4ddull);
+    t_lanes32(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "mesh_lanes", 0x4b85610f0e40950full);
     t_pair(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "pair_mesh"); t_pair(MEMU_TASK, sizeof MEMU_TASK / 4, "pair_task");
     t_many(MEMU_MESH_TRI, sizeof MEMU_MESH_TRI / 4, "many_mesh"); t_many(MEMU_TASK, sizeof MEMU_TASK / 4, "many_task");
     t_join();

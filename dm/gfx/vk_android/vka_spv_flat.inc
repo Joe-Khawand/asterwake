@@ -15,11 +15,18 @@ typedef struct {
     fl_blk *b; int nblk; uint32_t *bi, *seg, *def, *var; uint8_t *rem, *jmp;   // by id: a label's block + 1, the segment that defines it, its variable, made again; by segment: jumps out of it
     uint32_t nseg, cur, segm, segc, segh; int dry, open, term, bad, vloop; const char *why;
     struct { uint32_t mask, brk, cont, head; } lv[FL_DEPTH]; int nlv;   // the masks around this place; brk etc.: labels of the loop whose lanes (brk) or whose turn (cont, head) the mask is
-    uint32_t *merges; int nmerges, maxm;
+    uint32_t *merges; int nmerges, maxm; vka_flat_cs *cs; uint32_t result;
 } fl_t;
 static int fl_x(uint32_t op) { return (op >= 333 && op <= 366) || (op >= 4421 && op <= 4432); }
+static int fl_sync(const fl_t *f, size_t j) {   // checked for uniform reachability before flattening
+    uint32_t op = f->w[j] & 0xffff;
+    return f->cs && (op == 224 || (op == OpFunctionCall && f->cs->sync[f->w[j + 3]]));
+}
 static int fl_none(uint32_t op) { return no_result(op) || op == 5294 || op == 5295; }   // (OpEmitMeshTasksEXT, OpSetMeshOutputsEXT)
-static int fl_lit(uint32_t op, uint32_t k) { return pf_lit(op, k) || (k == 4 && op >= 349 && op <= 364); }
+static int fl_lit(const fl_t *f, uint32_t op, uint32_t k) {
+    if (f->cs && ((op == 8 && k >= 2) || (op == 342 && k == 4))) return 1;   // OpLine's line and column, BallotBitCount's group operation
+    return pf_lit(op, k) || (k == 4 && op >= 349 && op <= 364);
+}
 static void fl_no(fl_t *f, const char *why) { if (!f->bad) f->why = why; f->bad = 1; }
 static void fl_put(fl_t *f, const uint32_t *x, size_t n) { if (!f->dry && !put_n(&f->o, x, n)) fl_no(f, "out of memory"); }
 #define FI(op, ...) do { uint32_t x_[] = {0, __VA_ARGS__}; x_[0] = RLI(sizeof x_ / 4, op); fl_put(f, x_, sizeof x_ / 4); } while (0)
@@ -57,17 +64,17 @@ static uint32_t fl_use(fl_t *f, uint32_t u) {   // u as this segment sees it
     if (u >= f->m.bound || !f->def[u] || f->def[u] == f->cur || f->dry) return u;
     if (!f->rem[u]) { if (!f->var[u]) { fl_no(f, "a value without a variable"); return u; } return fl_same(f, u, fl_op1(f, OpLoad, fl_type(f, u), f->var[u])); }
     const uint32_t *x = f->w + f->m.at[u]; uint32_t len = x[0] >> 16, y[64]; if (len > 64) { fl_no(f, "a pointer too deep"); return u; }
-    memcpy(y, x, len * 4); for (uint32_t k = 3; k < len; k++) if (!fl_lit(x[0] & 0xffff, k)) y[k] = fl_use(f, x[k]);
+    memcpy(y, x, len * 4); for (uint32_t k = 3; k < len; k++) if (!fl_lit(f, x[0] & 0xffff, k)) y[k] = fl_use(f, x[k]);
     y[2] = fl_new(f); fl_put(f, y, len); return fl_same(f, u, y[2]);
 }
 static void fl_ins(fl_t *f, size_t j) {
     const uint32_t *x = f->w + j; uint32_t op = x[0] & 0xffff, len = x[0] >> 16, r = fl_none(op) || len < 3 ? 0 : x[2]; f->seg[j] = f->cur;
     if (op == OpPhi) { fl_no(f, "a phi"); return; }
-    if (op == 224) { fl_no(f, "a barrier beside it"); return; }
+    if (op == 224 && !f->cs) { fl_no(f, "a barrier beside it"); return; }
     if (r) f->def[r] = f->cur;
     if (f->dry) return;
     uint32_t *y = malloc(len * 4); if (!y) { fl_no(f, "out of memory"); return; }
-    memcpy(y, x, len * 4); for (uint32_t k = r ? 3 : 1; k < len; k++) if (!fl_lit(op, k)) y[k] = fl_use(f, x[k]);
+    memcpy(y, x, len * 4); for (uint32_t k = r ? 3 : 1; k < len; k++) if (!fl_lit(f, op, k)) y[k] = fl_use(f, x[k]);
     fl_put(f, y, len); free(y);
     if (r && f->var[r]) FI(OpStore, f->var[r], r);
 }
@@ -85,7 +92,10 @@ static void fl_leave(fl_t *f, int clear, int inside) {   // inside: not at the s
 static void fl_term(fl_t *f, int i, int level) {
     const uint32_t *x = f->w + f->b[i].term, *mg = f->b[i].merge ? f->w + f->b[i].merge : NULL; uint32_t op = x[0] & 0xffff, len = x[0] >> 16; int c; if (mg && (mg[0] & 0xffff) == 246) mg = NULL;   // (the head of a loop taken apart)
     f->seg[f->b[i].term] = f->cur;
-    if (op == OpReturn) { fl_leave(f, 0, !level); f->term = level; return; }
+    if (op == OpReturn || op == OpReturnValue) {
+        if (op == OpReturnValue) FI(OpStore, f->result, fl_use(f, x[1]));
+        fl_leave(f, 0, !level); f->term = level; return;
+    }
     if (op == 249) { if (fl_jump(f, x[1], &c)) { fl_leave(f, c, !level); f->term = level; } else fl_put(f, x, len); return; }
     if (op == 255) { FI(255); f->term = level; return; }
     if (op == OpSwitch) { for (uint32_t k = 2; k < len; k += 2) if (fl_jump(f, x[k], &c)) fl_no(f, "a switch that leaves the loop"); uint32_t s = fl_use(f, x[1]); if (mg) fl_put(f, mg, mg[0] >> 16); uint32_t h[] = {x[0], s}; fl_put(f, h, 2); fl_put(f, x + 2, len - 2); return; }
@@ -121,9 +131,10 @@ static int fl_has(const fl_t *f, int from, int to) { for (int i = from; i < to; 
 static void fl_exchange(fl_t *f, size_t j, uint32_t mask) {
     const uint32_t *x = f->w + j; uint32_t op = x[0] & 0xffff, len = x[0] >> 16, y[8]; if (len > 8) { fl_no(f, "a subgroup operation of another form"); return; }
     fl_close(f); f->seg[j] = f->cur; f->def[x[2]] = f->cur;
-    memcpy(y, x, len * 4); for (uint32_t k = 4; k < len; k++) if (!fl_lit(op, k)) y[k] = fl_use(f, x[k]);
+    memcpy(y, x, len * 4); for (uint32_t k = 4; k < len; k++) if (!fl_lit(f, op, k)) y[k] = fl_use(f, x[k]);
     uint32_t on = fl_op1(f, OpLoad, f->tb, mask), t = x[1];
-    if (op == 339) y[4] = fl_op2(f, 167, f->tb, y[4], on);   // OpLogicalAnd
+    if (f->cs) f->cs->active[x[2]] = on;   // the compute pass supplies neutral values as it lowers the operations
+    else if (op == 339) y[4] = fl_op2(f, 167, f->tb, y[4], on);   // OpLogicalAnd
     else if (op >= 349 && op <= 361 && len == 6) {
         uint32_t none = op == 353 ? 0x7fffffff : op == 354 || op == 359 ? ~0u : op == 356 ? 0x80000000 : 0, c = fl_new(f), r = fl_new(f);
         if (!rl_i32(&f->m, t) || (op >= 350 && op <= 352) || op == 355 || op == 358) { fl_no(f, "a reduction of another type"); return; }
@@ -156,12 +167,20 @@ static void fl_range(fl_t *f, int from, int to, uint32_t mask, int head, uint32_
             fl_close(f);
             uint32_t live = fl_var(f, f->tb), turn = fl_var(f, f->tb), h = fl_new(f), body = fl_new(f), c = fl_new(f), m = fl_new(f);
             FI(OpStore, live, fl_op1(f, OpLoad, f->tb, mask)); FI(249, h); FI(OpLabel, h); FI(246, m, c, 0); FI(249, body); FI(OpLabel, body);
+            int loop_index = f->nmerges;
             if (!f->dry) { if (f->nmerges == f->maxm) { fl_no(f, "too many loops"); return; } f->merges[f->nmerges++] = m; }
             fl_push(f, live, mg[1], 0, 0); fl_push(f, turn, 0, mg[2], b->label); if (f->bad) return;
             FI(OpStore, turn, fl_op1(f, OpLoad, f->tb, live)); fl_range(f, i, ct, turn, i, mg[2]); fl_close(f);
             FI(OpStore, turn, fl_op1(f, OpLoad, f->tb, live)); fl_range(f, ct, e, turn, -1, b->label); fl_close(f); f->nlv -= 2;
-            uint32_t all = fl_op2(f, 339, f->v4, f->scope, fl_op1(f, OpLoad, f->tb, live)), lo = fl_new(f), hi = fl_new(f); FI(81, f->u32, lo, all, 0); FI(81, f->u32, hi, all, 1);
-            FI(250, fl_op2(f, 171, f->tb, fl_op2(f, 197, f->u32, lo, hi), f->c0), c, m); FI(OpLabel, c); FI(249, h); FI(OpLabel, m);
+            if (f->cs) {   // one warp can finish before another. Every invocation must still reach the next turn's barriers.
+                uint32_t any = fl_op2(f, 335, f->tb, f->scope, fl_op1(f, OpLoad, f->tb, live));
+                if (!f->dry) f->cs->votes[loop_index] = any;
+                FI(250, any, c, m);
+            } else {
+                uint32_t all = fl_op2(f, 339, f->v4, f->scope, fl_op1(f, OpLoad, f->tb, live)), lo = fl_new(f), hi = fl_new(f); FI(81, f->u32, lo, all, 0); FI(81, f->u32, hi, all, 1);
+                FI(250, fl_op2(f, 171, f->tb, fl_op2(f, 197, f->u32, lo, hi), f->c0), c, m);
+            }
+            FI(OpLabel, c); FI(249, h); FI(OpLabel, m);
             i = e; fresh = 1; continue;
         }
         if (!f->open) { fl_open(f, mask); fresh = 1; }
@@ -174,7 +193,9 @@ static void fl_range(fl_t *f, int from, int to, uint32_t mask, int head, uint32_
         }
         for (size_t j = b->at + 2; j < b->term && !f->bad; j += w[j] >> 16) {
             uint32_t op = w[j] & 0xffff; if (j == b->merge || op == OpVariable) continue;
-            if (fl_x(op)) { fl_exchange(f, j, mask); fl_open(f, mask); } else fl_ins(f, j);
+            if (fl_x(op)) { fl_exchange(f, j, mask); fl_open(f, mask); }
+            else if (fl_sync(f, j)) { fl_close(f); fl_ins(f, j); fl_open(f, mask); }
+            else fl_ins(f, j);
         }
         const uint32_t *x = w + b->term; uint32_t op = x[0] & 0xffff;
         if (mg && !loop && fl_has(f, i + 1, e)) {   // a selection taken apart
@@ -206,7 +227,7 @@ static void fl_range(fl_t *f, int from, int to, uint32_t mask, int head, uint32_
     }
 }
 // Functions of one block with an operation, put in their callers; NULL with *on 0: none, or not possible
-static uint32_t *fl_inline(const uint32_t *w, size_t nw, uint32_t entry, size_t *on) {
+static uint32_t *fl_inline(const fl_t *f, const uint32_t *w, size_t nw, uint32_t entry, size_t *on) {
     size_t fs = 0, fa = 0, fe = 0; int x = 0, lab = 0, calls = 0; uint32_t g = 0, nb = w[3]; *on = 0;
     for (int pass = 0; pass < 2 && !g; pass++) for (size_t i = 5; i < nw && !g; i += w[i] >> 16) {
         uint32_t op = w[i] & 0xffff;
@@ -234,7 +255,7 @@ static uint32_t *fl_inline(const uint32_t *w, size_t nw, uint32_t entry, size_t 
                 if (q == OpVariable && l > 4) { ok = 0; break; }
                 uint32_t *y = malloc(l * 4); if (!y) { ok = 0; break; }
                 memcpy(y, w + j, l * 4); int r = !fl_none(q) && l >= 3;
-                for (uint32_t k = r ? 3 : 1; k < l; k++) if (!fl_lit(q, k) && w[j + k] < nb && map[w[j + k]] && !(q == OpVariable)) y[k] = map[w[j + k]];
+                for (uint32_t k = r ? 3 : 1; k < l; k++) if (!fl_lit(f, q, k) && w[j + k] < nb && map[w[j + k]] && !(q == OpVariable)) y[k] = map[w[j + k]];
                 if (r) y[2] = map[w[j + 2]] = bound++;
                 if (q == OpVariable) { size_t n0 = o.n; ok = put_n(&o, y, l); if (ok) { memmove(o.w + first + l, o.w + first, (n0 - first) * 4); memcpy(o.w + first, y, l * 4); } }
                 else ok = put_n(&o, y, l);
@@ -255,11 +276,17 @@ static uint32_t *fl_inline(const uint32_t *w, size_t nw, uint32_t entry, size_t 
     if (!ok) { free(o.w); return NULL; }
     o.w[3] = bound; *on = o.n; return o.w;
 }
-uint32_t *vka_spv_flat(const uint32_t *w0, size_t nw, uint32_t *merges, int *nmerges, size_t *out_nw, char *err, size_t errn) {
+uint32_t *vka_spv_flat_cs(const uint32_t *w0, size_t nw, uint32_t *merges, int *nmerges, size_t *out_nw, char *err, size_t errn, vka_flat_cs *cs) {
     int maxm = *nmerges; *nmerges = 0; *out_nw = 0; uint32_t entry = 0, *own = NULL, *ret = NULL; const uint32_t *w = w0; fl_t *f = calloc(1, sizeof *f);
     if (!f || nw < 5 || w[0] != 0x07230203) { free(f); snprintf(err, errn, "not SPIR-V"); return NULL; }
     for (size_t i = 5; i < nw; i += w[i] >> 16) { if (!(w[i] >> 16) || i + (w[i] >> 16) > nw) { free(f); snprintf(err, errn, "bad instruction"); return NULL; } if ((w[i] & 0xffff) == OpEntryPoint && !entry) entry = w[i + 2]; }
-    for (int k = 0; k < 64; k++) { size_t on; uint32_t *n = fl_inline(w, nw, entry, &on); if (!n) break; free(own); w = own = n; nw = on; }
+    f->cs = cs;
+    if (!cs || !cs->fn) for (int k = 0; k < 64; k++) { size_t on; uint32_t *n = fl_inline(f, w, nw, entry, &on); if (!n) break; free(own); w = own = n; nw = on; }
+    if (cs && !cs->fn) {
+        if (!own) snprintf(err, errn, "a call with lane operations some invocations may miss");
+        else *out_nw = nw;
+        free(f); return own;
+    }
     f->w = w; f->m = (rl_mod){w, nw, 0, w[3], NULL}; f->merges = merges; f->maxm = maxm; uint32_t bd = w[3]; size_t fa = 0, fe = 0; int homes = 0;
     f->m.at = calloc(bd, 4); f->bi = calloc(bd, 4); f->def = calloc(bd, 4); f->var = calloc(bd, 4); f->rem = calloc(bd, 1); f->seg = calloc(nw, 4); f->b = calloc(nw / 2 + 1, sizeof *f->b); f->jmp = calloc(nw + 64, 1);
     if (!f->m.at || !f->bi || !f->def || !f->var || !f->rem || !f->seg || !f->b || !f->jmp) { fl_no(f, "out of memory"); goto out; }
@@ -271,7 +298,7 @@ uint32_t *vka_spv_flat(const uint32_t *w0, size_t nw, uint32_t *merges, int *nme
         else if (op == OpLabel) id = w[i + 1]; else if (!fl_none(op) && len >= 3) id = w[i + 2];
         if (id && id < bd) f->m.at[id] = (uint32_t)i;
         if (fl_x(op)) x = 1;
-        if (op == OpFunctionEnd && x) { homes++; fa = a; fe = i; }
+        if (op == OpFunctionEnd && x && (!cs || w[a + 2] == cs->fn)) { homes++; fa = a; fe = i; }
         if (op == 20) f->tb = w[i + 1];
         if (op == OpTypeInt && len == 4 && w[i + 2] == 32 && !w[i + 3]) f->u32 = w[i + 1];
       } }
@@ -292,15 +319,16 @@ uint32_t *vka_spv_flat(const uint32_t *w0, size_t nw, uint32_t *merges, int *nme
         uint32_t op = w[i] & 0xffff;
         if (op == OpLabel) { if (!body) body = i; f->b[f->nblk].at = i; f->b[f->nblk++].label = w[i + 1]; f->bi[w[i + 1]] = (uint32_t)f->nblk; }
         else if (f->nblk) { fl_blk *b = &f->b[f->nblk - 1];
-            if (op == 246 || op == 247) b->merge = i; if (fl_x(op)) b->x = 1;
+            if (op == 246 || op == 247) b->merge = i; if (fl_x(op) || fl_sync(f, i)) b->x = 1;
             if ((op >= 249 && op <= 255) || op == OpTerminateInvocation) b->term = i;
-            if (op == OpReturnValue || op == OpKill) fl_no(f, "a function that returns a value"); }
+            if ((op == OpReturnValue && (!cs || fl_again(f, w[i + 1]))) || op == OpKill) fl_no(f, "a function that returns a value"); }
     }
-    if (f->bad || !f->nblk || (w[f->b[f->nblk - 1].term] & 0xffff) != OpReturn) { fl_no(f, "a function that does not end with its return"); goto out; }
+    uint32_t last = f->nblk ? w[f->b[f->nblk - 1].term] & 0xffff : 0;
+    if (f->bad || (last != OpReturn && !(cs && last == OpReturnValue))) { fl_no(f, "a function that does not end with its return"); goto out; }
     for (int i = 0, until = 0; i < f->nblk; i++) {   // a return inside a loop counts as an operation: only a loop taken apart can be left that way
         const uint32_t *mg = f->b[i].merge ? w + f->b[i].merge : NULL; int e = mg && (mg[0] & 0xffff) == 246 ? (int)f->bi[mg[1]] - 1 : 0;
         if (e > until) until = e;
-        if (i < until && (w[f->b[i].term] & 0xffff) == OpReturn) f->b[i].x = 1;
+        if (i < until && (w[f->b[i].term] & 0xffff) == last) f->b[i].x = 1;
     }
     uint32_t base = f->nb; size_t types = f->t.n;
     for (int pass = 0; pass < 2 && !f->bad; pass++) {
@@ -308,18 +336,20 @@ uint32_t *vka_spv_flat(const uint32_t *w0, size_t nw, uint32_t *merges, int *nme
         if (pass) {   // which values cross
             { for (size_t j = body; j < fe; j += w[j] >> 16) {
                     uint32_t op = w[j] & 0xffff, len = w[j] >> 16, s = f->seg[j]; if (!s) continue;
-                    uint32_t todo[256], n = 0; for (uint32_t k = fl_none(op) ? 1 : 3; k < len; k++) if (!fl_lit(op, k) && w[j + k] < bd && f->def[w[j + k]] && f->def[w[j + k]] != s ) { if (n < 256) todo[n++] = w[j + k]; else fl_no(f, "an instruction with too many operands"); }
+                    uint32_t todo[256], n = 0; for (uint32_t k = fl_none(op) ? 1 : 3; k < len; k++) if (!fl_lit(f, op, k) && w[j + k] < bd && f->def[w[j + k]] && f->def[w[j + k]] != s ) { if (n < 256) todo[n++] = w[j + k]; else fl_no(f, "an instruction with too many operands"); }
                     while (n) { uint32_t u = todo[--n]; if (f->var[u]) continue;
                         if (!fl_again(f, u)) { f->var[u] = 1; continue; }
                         uint32_t q = rl_op(&f->m, u); if (!(q == OpAccessChain || q == OpInBoundsAccessChain || q == 67 || q == OpLoad || q == 83 || q == OpBitcast || q == 120 || q == 86 || q == 100) || (q == OpLoad && rl_op(&f->m, fl_type(f, u)) == OpTypePointer)) { fl_no(f, "a pointer made in another way"); break; }
                         f->rem[u] = 1; const uint32_t *y = w + f->m.at[u];
-                        for (uint32_t k = 3; k < y[0] >> 16; k++) if (!fl_lit(q, k) && y[k] < bd && f->def[y[k]] && f->def[y[k]] != s ) { if (n < 256) todo[n++] = y[k]; else { fl_no(f, "a pointer too deep"); break; } } }
+                        for (uint32_t k = 3; k < y[0] >> 16; k++) if (!fl_lit(f, q, k) && y[k] < bd && f->def[y[k]] && f->def[y[k]] != s ) { if (n < 256) todo[n++] = y[k]; else { fl_no(f, "a pointer too deep"); break; } } }
                 } }
             for (uint32_t u = 1; u < bd && !f->bad; u++) if (f->var[u]) f->var[u] = fl_var(f, fl_type(f, u));
             memset(f->def, 0, bd * 4);
             for (size_t j = body; j < fe; j += w[j] >> 16) if (f->seg[j] && !fl_none(w[j] & 0xffff) && (w[j] >> 16) >= 3) f->def[w[j + 2]] = f->seg[j];
         }
-        uint32_t on = fl_var(f, f->tb); FI(OpStore, on, f->cT); fl_push(f, on, 0, 0, 0); fl_range(f, 0, f->nblk, on, -1, 0); fl_close(f); FI(OpReturn);
+        if (last == OpReturnValue) f->result = fl_var(f, w[fa + 1]);
+        uint32_t on = fl_var(f, f->tb); FI(OpStore, on, f->cT); fl_push(f, on, 0, 0, 0); fl_range(f, 0, f->nblk, on, -1, 0); fl_close(f);
+        if (last == OpReturnValue) FI(OpReturnValue, fl_op1(f, OpLoad, w[fa + 1], f->result)); else FI(OpReturn);
     }
     if (f->bad) goto out;
     { size_t deco = 5; for (size_t i = 5; i < f->m.first_fn; i += w[i] >> 16) if ((w[i] & 0xffff) == 71) deco = i + (w[i] >> 16);   // (f->d is empty without one)
@@ -332,5 +362,8 @@ out:
     if (!ret) snprintf(err, errn, "%s", f->why ? f->why : "not possible");
     free(f->m.at); free(f->bi); free(f->def); free(f->var); free(f->rem); free(f->seg); free(f->b); free(f->jmp); free(f->o.w); free(f->t.w); free(f->v.w); free(f->d.w); free(f); free(own);
     return ret;
+}
+uint32_t *vka_spv_flat(const uint32_t *w, size_t nw, uint32_t *merges, int *nmerges, size_t *out_nw, char *err, size_t errn) {
+    return vka_spv_flat_cs(w, nw, merges, nmerges, out_nw, err, errn, NULL);
 }
 #undef FI

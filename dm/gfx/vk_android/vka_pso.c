@@ -2898,7 +2898,7 @@ static int hold_decided(void) {
 // with the same shader, layout and compute flags as a dispatch, through the gate and only
 // while the hold runs (hold work: hold_enter). The last worker checkpoints the cache and publishes only the contiguous finished prefix.
 static pthread_once_t g_hc_once = PTHREAD_ONCE_INIT; static uint64_t *g_hc_keys; static unsigned g_hc_n;
-static unsigned g_hc_resume, g_hc_skipped;
+static unsigned g_hc_resume, g_hc_skipped; static vka_compute_update g_hc_old;
 enum { HC_SKIPPED = 0, HC_MADE = 1, HC_PRESENT = 2 };
 static int8_t *g_hc_result;   // one writer per index, read after all claims drain
 static unsigned g_hc_in, g_hc_end;   // under g_prep_mu: no late worker can touch the device during teardown
@@ -2927,7 +2927,7 @@ static void hold_leave(void) {
 // RAM saver can defer every loaded recipe while the library compute pass still has work.
 static void hc_list(void) {
     if (!g_pw_load_n) return;
-    g_hc_n = vka_compute_pass_list(&g_hc_keys, &g_hc_resume, &g_hc_skipped);
+    g_hc_n = vka_compute_pass_list(&g_hc_keys, &g_hc_resume, &g_hc_skipped, &g_hc_old);
     if (!g_hc_n) return;
     g_hc_result = malloc(g_hc_n);
     if (!g_hc_result) { free(g_hc_keys); g_hc_n = 0; return; }
@@ -3027,10 +3027,12 @@ static void hc_publish(int final) {
     g_hc_private = 0;
     int durable = !g_hc_lost && (made || done) && vka_pso_checkpoint();
     if (done == g_hc_n && (!hold_live() || atomic_load(&g_prep_low))) done--;
-    for (unsigned i = 0; i < done; i++) skipped += g_hc_result[i] == HC_SKIPPED;
+    vka_compute_update old = g_hc_old;
+    for (unsigned i = 0; i < done; i++)
+        if (g_hc_result[i] == HC_SKIPPED && !vka_compute_repeated_skip(&old, g_hc_resume + i)) skipped++;
     unsigned total = g_hc_resume + g_hc_n;
     if (durable && done > g_hc_saved &&
-        vka_compute_pass_done(g_hc_resume + done, skipped)) g_hc_saved = done;
+        vka_compute_pass_done(g_hc_resume + done, skipped, old)) g_hc_saved = done;
     g_hc_base = g_hc_next;
     g_hc_parts++;
     if (final) {

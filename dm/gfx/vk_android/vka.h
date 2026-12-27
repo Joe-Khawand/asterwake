@@ -891,8 +891,15 @@ VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a 
 VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)
 uint64_t vka_compute_cache_id(int *accepted);
 size_t vka_build_switches(char *b, size_t n);   // the switches in force that change what the driver compiles (vka_ctl.c, vka_buildset.h)
-unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped);   // remaining library keys after the verified prefix
-int vka_compute_pass_done(unsigned done, unsigned skipped);   // caller checkpoints first, then publishes the prefix including prior skips
+// An older pass counted skips without naming them. Account for skips that could not fit in the retained prefix first.
+// On the same driver and plan assume the remaining skips in the old part were counted already, at most once.
+typedef struct { unsigned end, skipped, kept, count; } vka_compute_update;
+static inline int vka_compute_repeated_skip(vka_compute_update *old, unsigned i) {
+    if (i >= old->end || !old->skipped) return 0;
+    return old->skipped-- <= old->kept;
+}
+unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped, vka_compute_update *old);   // remaining library keys after the verified prefix
+int vka_compute_pass_done(unsigned done, unsigned skipped, vka_compute_update old);   // caller checkpoints first, then publishes the prefix including prior skips
 void vka_compute_report_log(void);
 int vka_pso_prep_slots(int limit);
 int vka_pso_prep_heavy(uint64_t k);
