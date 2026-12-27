@@ -235,10 +235,10 @@ class ReadHeat {
         service = SERVICE.read_text()
         screen = SERVICE.with_name('Ondevice.java').read_text()
         self.assertIn('case "thermal": return Tx.s(R.string.job_hot);', job)
-        self.assertIn('case "paused": return Tx.s(R.string.job_paused, reasonText(reason()))', job)
+        self.assertIn('if ("thermal".equals(reason())) return reasonText(reason());', job)
         self.assertIn('optionalGpu = job.gpuPhase() && "running".equals(st)', screen)
         self.assertIn('optionalGpu ? job.gpuStepText() : job.statusText(alive)', screen)
-        self.assertIn('setContentText(Job.reasonText(j.reason()))', service)
+        self.assertIn('String full = j.summary(false);', service)
         eta = job[job.index('    private long eta(int i)'):].split('\n    }', 1)[0]
         self.assertIn('if (!"running".equals(state())', eta)
         self.assertIn('return alive && "running".equals(state()) && started > 0', job)
