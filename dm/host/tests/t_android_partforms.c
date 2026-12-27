@@ -4,32 +4,27 @@
 #include <stdlib.h>
 #include "gfx/nvn/dmsh_abi_vk.h"
 #include "gfx/vk_android/vka_partid.h"
+#include "gfx/vk_android/vka_libsahead.h"
 #include "gfx/vk_android/vka_spvpatch.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "forms line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
-#define VLOG(...) ((void)0)
-enum { VKA_NSTAGE = 8, TYPED_ASK, VK_POLYGON_MODE_FILL = 0, VKA_PAD_UNITS = 16 };
-typedef struct { uint64_t vs, fs; int vertex; } ptpair;
-typedef struct { uint64_t id; uint32_t len, check; } ptrec;
+enum { VKA_NSTAGE = 8, TYPED_ASK, VK_POLYGON_MODE_FILL = 0, VKA_PAD_UNITS = 16, PT_STARTS = 32 };
 typedef struct { uint64_t id; } vka_layout;
 typedef struct { uint64_t key, chash, tex, buf; dmsh_vk_entry *e; int lib, twins; uint32_t u, s; } vka_shader;
-static struct { int clip_ctl, vin_raw, vin_dyn, tex_raw, sample_shading, dual_src;
-                struct { struct { uint32_t framebufferColorSampleCounts, framebufferDepthSampleCounts; } limits; } props; } V;
+static struct { int dev, cache_ctl, ssbo_units, memu, clip_ctl, vin_raw, vin_dyn, tex_raw, sample_shading, dual_src;
+                struct { uint8_t pipelineCacheUUID[16]; struct { uint32_t framebufferColorSampleCounts, framebufferDepthSampleCounts; } limits; } props; } V;
 static vka_shader shs[5]; static dmsh_vk_entry ent[5];
-static int vka_free_parts = 1, typed, vin_reads, equal_modules, probes; static uint32_t g_pw_load_n;
-static ptrec *g_pt; static uint32_t g_pt_cap, g_pt_n, *g_pt_slot; static uint8_t *g_pt_tried, *g_pw_load; static size_t g_pw_load_len;
-static int vka_pass_typed(int who) { CHECK(who == TYPED_ASK); return typed; }
+static int vka_free_parts = 1, depth_only, typed, vin_reads, equal_modules, probes; static uint32_t g_pw_load_n;
+static uint8_t *g_pw_load; static size_t g_pw_load_len;
+static int vka_pass_typed(int who) { (void)who; return typed; }
 static int vka_pso_prep_skip(uint64_t k) { return k > 4; }
 static void vka_shader_same(uint64_t *k, uint64_t *h) { (void)h; if (*k == 33) *k = 3; }
 static vka_shader *vka_shader_by_key(uint64_t k) { return &shs[k]; }
 static uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nv, uint64_t **fs) {
     *vs = malloc(2 * sizeof **vs); *fs = malloc(2 * sizeof **fs);
-    (*vs)[0] = 2; (*vs)[1] = 1; (*fs)[0] = 3; (*fs)[1] = 4; return *nv = 2;
+    (*vs)[0] = 2; (*vs)[1] = 1; (*fs)[0] = 3; (*fs)[1] = 4; *nv = 2; return depth_only ? 0 : 2;
 }
 static uint32_t pad_start_of(const vka_shader *s) { return (uint32_t)s->key; }
-static int pt_pair(const ptpair *p, vka_shader **sh, vka_layout *lay) {
-    sh[0] = &shs[p->vs]; sh[1] = p->fs ? &shs[p->fs] : NULL; lay->id = p->vs * 16; return 1;
-}
-static vka_layout part_layout_of(vka_shader **sh, const vka_layout *lay, int fs) { (void)sh; return fs ? *lay : (vka_layout){1}; }
+static vka_layout part_layout_of(vka_shader *const *sh, const vka_layout *lay, int fs) { (void)sh; return fs ? *lay : (vka_layout){1}; }
 static int held;
 static void vka_shader_pin(vka_shader **sh, int n) { CHECK(sh[0] && n == 2 && !held); held = 1; }
 static void vka_shader_unpin(vka_shader **sh, int n) { CHECK(sh[0] && n == 2 && held); held = 0; }
@@ -41,11 +36,10 @@ static const dmsh_vk_module *vka_shlib_module(int lib, const dmsh_vk_entry *e, i
     static const dmsh_vk_module m = {.size = 64}; (void)e; return lib >> v & 1 ? &m : NULL;
 }
 static int vka_shader_dual(vka_shader *s) { return !!(s->lib & 8); }
-static int pt_pick(vka_shader *const *sh, const vka_layout *lay, const vka_gkey *k, int fs, uint8_t *picked, uint64_t *code) {
+static int mock_pick(vka_shader *const *sh, const vka_layout *lay, const vka_gkey *k, int fs, uint8_t *picked, uint64_t *code) {
     (void)lay;
     *picked = fs ? vkpt_twins((sh[1]->twins & VKPT_CENTROID) && k->samples > 1, !!(sh[1]->twins & VKPT_LATE), k->a2c & 1, k->alpha_func) : !!k->vp_swz;
     if (code) {
-        probes++;
         unsigned v = fs ? k->fs_variant : 0;
         if (equal_modules) v = v == 2 ? 1 : v == 3 ? 0 : v;
         uint64_t m[] = {v, *picked, fs ? 0 : k->vp_swz, fs ? 0 : k->vin_u, fs ? 0 : k->vin_s, k->tex_u[4 * fs], k->tex_s[4 * fs]};
@@ -54,22 +48,133 @@ static int pt_pick(vka_shader *const *sh, const vka_layout *lay, const vka_gkey 
     }
     return 1;
 }
-static uint64_t pt_id(vka_shader *const *sh, uint64_t layout, const vka_gkey *k, int fs, uint8_t picked) {
-    vka_shader *s = sh[fs];
-    return vkpt_id(s->key, s->chash, layout, k, fs, 0, !V.clip_ctl && (s->e->flags & DMSH_VK_F_GL_DEPTH), picked);
+// Exercise the pass with actual files. A stand-in driver stores one word per cache, the shader's
+// selected code and specialization. A cache-only try succeeds exactly when the word matches.
+#include <pthread.h>
+#include <stdatomic.h>
+#include "gfx/vk_android/vka_partshdr.h"
+#include "gfx/vk_android/vka_cachefile.h"
+enum { VKPB_MAX = 256, VKPG_CAP_MAX = 8, TYPED_PASS, TYPED_PLAY, VK_SUCCESS = 0,
+       VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, PART_CACHED, PART_STORE, A_COMBINED,
+       LATE_TIME, LATE_ABSENT, LATE_OTHER, LATE_PROBE };
+typedef uint64_t VkShaderModule, VkPipeline, *VkPipelineCache;
+typedef struct { int sType; size_t initialDataSize; const void *pInitialData; } VkPipelineCacheCreateInfo;
+typedef struct { vka_shader *sh[VKA_NSTAGE]; vka_layout pre_lay, fs_lay; uint8_t picked[2]; struct { uint64_t module; } ss[2]; } pstate;
+typedef struct { uint64_t key[2]; } gpl_parts;
+static int t_part_alone, t_part_try, vka_importing, vka_vs_base, g_pre_adapt, g_unf_blocked, reads, builds, refuse;
+static _Atomic int g_late[4];
+static VkPipelineCache t_part_pc[2]; static uint32_t t_part_raw[2];
+static const char g_pc_path[] = "cache";
+static void quiet(const char *fmt, ...) { (void)fmt; }
+#define VK_NULL_HANDLE 0
+#define VLOG quiet
+#define VLOGQ(group, ...) quiet(__VA_ARGS__)
+#define VRED quiet
+#define VKA_ENV(k, d) (getenv(k) ? atoi(getenv(k)) : (d))
+#define vka_memu_fragment_slot(v, f) 0
+#define vka_memu_vs_of(v, order) (v)
+#define vka_memu_vs_for(v, f) (v)
+#define vka_nvn_stage(s) ((s) == DMSH_VK_STAGE_FS)
+#define vka_fp_host(name) ((void)0)
+#define vka_pso_prep_begin(keys, n) ((void)(keys))
+#define vka_pso_prep_end(keys, n) ((void)0)
+#define vka_pso_prep_heavy(k) 0
+#define vkpg_slots(mb, n, max, limit) 1
+#define vka_compiler_thread(th, fn, arg) 1
+#define vka_load_sink_on() 0
+#define plat_maps_count(max) 0
+#define mem_avail_mb() 0
+#define vka_shader_lib_path() "./lib"
+#define now_ns() 0ull
+#define pre_layout_on() 1
+#define pc_open() ((void)0)
+#define gpl_on() 1
+#define gpl_made(g) ((void)(g), 0)
+#define vka_init() 1
+#define pstate_free(p) free(p)
+#define vka_shader_module_id(m) (m)
+#define vka_shader_module(s, v) ((s)->key)
+static void pc_name(char *p, size_t n) { snprintf(p, n, "%s", g_pc_path); }
+static size_t vka_build_switches(char *b, size_t n) { return (size_t)snprintf(b, n, "test\n"); }
+static int vka_layout_of(vka_shader **sh, int compute, vka_layout *lay) { (void)compute; lay->id = sh[0]->key * 16; return 1; }
+static void pass_progress(const char *part, uint32_t done, uint32_t all, uint32_t skip) {
+    char s[100]; CHECK(!strcmp(part, "parts"));
+    int n = snprintf(s, sizeof s, "1 %016x %u %u %u\n", all, done, all, skip);
+    CHECK(vka_cache_replace("cursor.parts", s, n));
 }
-static uint32_t *pt_find(uint64_t id) {
-    uint32_t i = (uint32_t)id % g_pt_cap;
-    while (g_pt_slot[i] && g_pt[g_pt_slot[i] - 1].id != id) i = (i + 1) % g_pt_cap;
-    return g_pt_slot + i;
+static int pstate_fill(pstate *p, vka_shader *const *sh, const vka_layout *lay, const vka_gkey *k) {
+    probes++; p->pre_lay = part_layout_of(sh, lay, 0); p->fs_lay = *lay;
+    for (int i = 0; i < 2; i++) if ((p->sh[i] = sh[i])) {
+        uint64_t code;
+        mock_pick(sh, lay, k, i, &p->picked[i], &code);
+        p->ss[i].module = code ? code : sh[i]->key;
+    }
+    return 1;
 }
-#include "gfx/vk_android/vka_partjobs.inc"
+static void gpl_keys(pstate *p, const vka_gkey *k, gpl_parts *g) {
+    g->key[0] = p->ss[0].module ^ ((uint64_t)k->gl_depth << 48);
+    g->key[1] = p->ss[1].module ^ ((uint64_t)k->alpha_func << 48) ^ ((uint64_t)(k->a2c & 2) << 56);
+}
+static int gpl_shader_parts(pstate *p, gpl_parts *g, VkPipeline *part, uint32_t *n, int mode) {
+    (void)p; (void)n;
+    if (mode == PART_CACHED) {
+        for (int i = 0; i < 2; i++) if (!t_part_pc[i] || *t_part_pc[i] != g->key[i]) return 0;
+        return 1;
+    }
+    CHECK(mode == PART_STORE);
+    for (int i = 0; i < 2; i++) if (t_part_pc[i]) {
+        if (t_part_try) { reads++; part[i] = !refuse && *t_part_pc[i] == g->key[i]; }
+        else if (!refuse) { builds++; part[i] = 1; *t_part_pc[i] = g->key[i]; }
+    }
+    return 1;
+}
+static int create(int dev, const VkPipelineCacheCreateInfo *ci, void *a, VkPipelineCache *out) {
+    (void)dev; (void)a; *out = calloc(1, sizeof **out); CHECK(*out);
+    if (ci->initialDataSize) { CHECK(ci->initialDataSize == sizeof **out); memcpy(*out, ci->pInitialData, sizeof **out); }
+    return VK_SUCCESS;
+}
+static void destroy(int dev, VkPipelineCache c, void *a) { (void)dev; (void)a; free(c); }
+static int data(int dev, VkPipelineCache c, size_t *n, void *b) {
+    (void)dev; *n = sizeof *c; if (b) memcpy(b, c, *n); return VK_SUCCESS;
+}
+static struct { typeof(create) *vkCreatePipelineCache; typeof(destroy) *vkDestroyPipelineCache; typeof(data) *vkGetPipelineCacheData; } vk = {create, destroy, data};
+#include <sys/statvfs.h>
+static int short_disk;
+static int space(int fd, struct statvfs *v) {
+    CHECK(fd >= 0); v->f_frsize = 1 << 20; v->f_bavail = short_disk ? 1 : 8192; return 0;
+}
+#define fstatvfs space
+#include <setjmp.h>
+static jmp_buf stopped;
+static const char *stop_before;
+static int move_file(const char *from, const char *to) {
+    if (stop_before && !strcmp(stop_before, to)) longjmp(stopped, 1);
+    return rename(from, to);
+}
+static int no_state, no_index, fail_grow;
+static void *resize(void *p, size_t n) {
+    if (fail_grow && !--fail_grow) return NULL;
+    return realloc(p, n);
+}
+static void *allocate(size_t n, size_t size) {
+    if (no_index && size == sizeof(uint32_t) && n == 256) return NULL;
+    if (no_state && size == sizeof(pstate)) return NULL;
+    return calloc(n, size);
+}
+#define calloc allocate
+#define realloc resize
+#define rename move_file
+#include "gfx/vk_android/vka_parts.inc"
+#undef rename
+#undef realloc
+#undef calloc
 
 static void reset(void) {
-    free(g_pt); free(g_pt_slot); free(g_pw_load); g_pw_load = NULL; g_pw_load_len = g_pt_n = g_pw_load_n = typed = vin_reads = equal_modules = probes = 0;
+    pt_close(); free(g_pw_load); g_pw_load = NULL; g_pw_load_len = g_pt_n = g_pw_load_n = typed = vin_reads = equal_modules = probes = 0;
     g_pt_cap = 4; g_pt = calloc(2, sizeof *g_pt); g_pt_slot = calloc(g_pt_cap, sizeof *g_pt_slot);
-    V = (typeof(V)){.clip_ctl = 1, .vin_raw = 1, .vin_dyn = 1, .sample_shading = 1, .dual_src = 1, .props.limits.framebufferColorSampleCounts = 7};
+    V = (typeof(V)){.cache_ctl = 1, .clip_ctl = 1, .vin_raw = 1, .vin_dyn = 1, .sample_shading = 1, .dual_src = 1, .props.limits.framebufferColorSampleCounts = 7};
     memset(ent, 0, sizeof ent); ent[1].flags = DMSH_VK_F_GL_DEPTH; ent[3].flags = DMSH_VK_F_ALPHA_TEST;
+    ent[3].stage = ent[4].stage = DMSH_VK_STAGE_FS;
     for (int i = 1; i <= 4; i++) shs[i] = (vka_shader){.key = i, .chash = 100 + i, .e = ent + i, .lib = 1};
 }
 static void add(uint64_t vs, uint64_t fs, vka_gkey k) {
@@ -88,7 +193,7 @@ static ptplan plan(const ptpair *pairs, size_t n, unsigned total, unsigned left)
         const ptjob *j = a.job + i; vka_gkey k; vka_layout lay; vka_shader *sh[VKA_NSTAGE] = {0};
         CHECK(pt_pair(&j->p, sh, &lay)); pt_state(&j->form, sh, &k);
         for (int s = 0; s < 2; s++) if (j->need[s]) {
-            uint8_t pick; CHECK(pt_pick(sh, &lay, &k, s, &pick, NULL));
+            uint8_t pick; CHECK(mock_pick(sh, &lay, &k, s, &pick, NULL));
             uint64_t id = pt_id(sh, part_layout_of(sh, &lay, s).id, &k, s, pick);
             CHECK(*pt_find(id) == j->need[s] && !requested[j->need[s]]++);
             CHECK(j->need[s] > a.had); count++;
@@ -104,7 +209,7 @@ static ptplan plan(const ptpair *pairs, size_t n, unsigned total, unsigned left)
 }
 static int has(int v, int fs, vka_gkey k) {
     vka_shader *sh[2] = {&shs[v], &shs[fs]}; vka_layout lay = {v * 16}; uint8_t picked;
-    CHECK(pt_pick(sh, &lay, &k, !!fs, &picked, NULL));
+    CHECK(mock_pick(sh, &lay, &k, !!fs, &picked, NULL));
     return !!*pt_find(pt_id(sh, fs ? lay.id : 1, &k, !!fs, picked));
 }
 static void cases(void) {
@@ -149,6 +254,14 @@ static void cases(void) {
     memset(again, 0, sizeof again); tried[3] = 1; g_pt_tried = tried;
     CHECK(pt_jobs(&a, old_pairs, 2, 0, 1, again) && a.left == 1 && a.n == 1 && a.job[0].need[1] == 2);
     g_pt_tried = NULL; free(a.names); free(a.job);
+    // A single exception was never lent to unrelated shaders when the usual state was plain.
+    reset(); plan(old_pairs, 2, 4, 4);
+    g_pt[1].len = 45; g_pt[3].len = 48;
+    add(1, 3, (vka_gkey){.samples = 4, .a2c = 2});
+    for (int i = 0; i < 2; i++) add(1, 0, (vka_gkey){.samples = 1});
+    memset(seen, 0, sizeof seen); CHECK(pt_jobs(&a, old_pairs, 2, 0, 1, seen));
+    CHECK(a.left == 2 && a.n == 2 && a.job[0].need[1] == 2 && a.job[1].need[1] == 5);
+    free(a.names); free(a.job);
     reset(); V.sample_shading = 0; add(1, 4, (vka_gkey){.samples = 4, .a2c = 3, .alpha_func = 5}); plan(pair, 1, 3, 3);
     CHECK(!has(1, 4, (vka_gkey){.alpha_func = 5}));
     for (int mask = 0; mask < 8; mask++) for (int dual = 0; dual <= 1; dual++) {
@@ -174,7 +287,19 @@ static void cases(void) {
     V.vin_raw = V.clip_ctl = 0; typed = 1; shs[3].tex = 3; shs[3].buf = 1;
     a = plan(pair, 2, 7, 5); CHECK(vin_reads == 1 && a.count[PT_VIN] == 2 && a.count[PT_TEXTURE] == 2);
     CHECK(has(1, 0, (vka_gkey){.vin_u = 1, .vin_s = 2}) && !has(1, 0, (vka_gkey){.vin_u = 1, .vin_s = 1}));
+    // No list for shader 4: it must still work at both starts, as before the extra forms.
     reset(); ptpair *list = malloc(sizeof *list); *list = *pair; uint32_t n = pt_any(&list, 1);
+    a = plan(list, n, 5, 5);
+    CHECK(a.starts == 1 && !has(2, 3, (vka_gkey){0}) && has(1, 4, (vka_gkey){0}) && has(2, 4, (vka_gkey){0}));
+    free(list);
+    reset(); list = calloc(PT_GUESSED, sizeof *list); n = pt_any(&list, PT_GUESSED);
+    a = plan(list, n, 6, 6); CHECK(a.starts == 2); free(list);
+    // A library with only vertex shaders still has depth-only draws.
+    reset(); depth_only = 1; list = NULL; n = pt_any(&list, 0);
+    a = plan(list, n, 2, 2); CHECK(has(1, 0, (vka_gkey){0}) && has(2, 0, (vka_gkey){0}));
+    free(list); depth_only = 0;
+    // Both pixel shaders are listed only at 16. A recipe or a listed partner adds 32 to just one.
+    reset(); list = malloc(2 * sizeof *list); *list = *pair; list[1] = (ptpair){1, 4, 0}; n = pt_any(&list, 2);
     plan(list, n, 4, 4); CHECK(!has(2, 3, (vka_gkey){0}) && !has(2, 4, (vka_gkey){0}));
     add(2, 3, (vka_gkey){.samples = 1}); a = plan(list, n, 5, 1);
     CHECK(a.starts == 1 && has(2, 3, (vka_gkey){0}) && !has(2, 4, (vka_gkey){0}));
@@ -196,8 +321,167 @@ static void inputs(void) {
     for (size_t i = 0; i < n; i++) { vka_spv_vin_uses(w, i, &u, &s); CHECK(!(u & s)); }
     w[3] = 0; vka_spv_vin_uses(w, n, &u, &s); CHECK(!u && !s);
 }
+// Go through the real store again after every interruption. An ordinary pixel name can hold the
+// forced shader in an old store. Keep those bytes at their old offset under the new name.
+static int passes(void *arg) { return (*(int *)arg)-- > 0; }
+static int prepare(int groups) {
+    reads = builds = 0;
+    int rc = nxhost_vk_prepare_parts(passes, &groups);
+    pt_close();
+    CHECK(pt_open(1) == 1);
+    return rc;
+}
+static ptrec *stored(int v, int f, vka_gkey k) {
+    uint32_t slot = *pt_find(vkpt_id(f, 100 + f, 16 * v, &k, 1, 0, 0, 0));
+    CHECK(slot); return &g_pt[slot - 1];
+}
+static void progress(unsigned done, unsigned total, unsigned skip) {
+    FILE *f = fopen("cursor.parts", "r"); unsigned d, n, s;
+    CHECK(f && fscanf(f, "1 %*16s %u %u %u", &d, &n, &s) == 3 && !fclose(f));
+    CHECK(d == done && n == total && s == skip);
+}
+static void draw(vka_gkey k) {
+    vka_shader *pair[VKA_NSTAGE] = {shs + 1, shs + 3}; vka_layout lay; pstate p = {0}; gpl_parts g;
+    CHECK(vka_layout_of(pair, 0, &lay) && pstate_fill(&p, pair, &lay, &k));
+    gpl_keys(&p, &k, &g);
+    CHECK(parts_load(&p, &k, &g, 1));
+    CHECK(parts_bytes() == 2 * sizeof(uint64_t)); parts_freed(t_part_raw[0] + t_part_raw[1]);
+}
+static void compact(const char *stop) {
+    uint8_t *used = calloc(g_pt_n, 1); CHECK(used);
+    for (uint32_t i = 0; i < g_pt_n; i++) used[i] = *pt_find(g_pt[i].id) == i + 1;
+    stop_before = stop;
+    if (!setjmp(stopped)) { CHECK(pt_compact(used, 1) == 1); CHECK(!stop); }
+    else { stop_before = NULL; CHECK(pt_open(0) == 1 && g_pt_n); }
+    free(used);
+}
+static void cut_short(const char *name) {
+    int fd = open(name, O_WRONLY | O_APPEND);
+    CHECK(fd >= 0 && write(fd, "cut", 3) == 3 && !close(fd));
+}
+static void files(void) {
+    char dir[1024]; snprintf(dir, sizeof dir, "%s/forms.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : ".");
+    int cwd = open(".", O_RDONLY); CHECK(cwd >= 0 && mkdtemp(dir) && !chdir(dir));
+    setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 4 1\n", f) >= 0 && !fclose(f));
+    reset(); typed = 1; vka_free_parts = 0;
+    // Memory pressure is a pause. Do not record a permanent driver refusal, or drop a request.
+    no_state = 1; CHECK(prepare(5) == 1 && !g_pt_n && !builds);
+    no_state = 0;
+    CHECK(!prepare(5) && builds == 4 && !reads); progress(4, 4, 0);
+    // A temporary failure to read the index says nothing about its contents.
+    no_index = 1; pt_open_play(); progress(4, 4, 0);
+    int groups = 5; CHECK(nxhost_vk_prepare_parts(passes, &groups) == 1); progress(4, 4, 0);
+    no_index = 0;
+    // A partial pair list must not replace completed progress or select parts to discard.
+    for (int i = 1; i <= 2; i++) {
+        vka_free_parts = i == 2; fail_grow = i;   // reading the list, then adding the library
+        CHECK(prepare(5) == 1 && !builds && !reads && g_pt_n == 4);
+        progress(4, 4, 0);
+    }
+    vka_free_parts = 0;
+    no_state = 1; shs[3].lib = 3;
+    CHECK(prepare(5) == 1 && g_pt_n == 4 && !builds && !held); progress(4, 4, 0);
+    no_state = 0; shs[3].lib = 1;
+    vka_shader *pair[VKA_NSTAGE] = {shs + 1, shs + 3}; int before = probes;
+    CHECK(parts_has(pair, 16, &(vka_gkey){.samples = 4, .a2c = 1}));
+    CHECK(!parts_has(pair, 32, &(vka_gkey){.samples = 4, .a2c = 1}));
+    CHECK(probes == before);   // the look-ahead filter must not create modules
+    CHECK(!unlink("cursor.parts.forms")); pt_open_play(); progress(4, 4, 0);
+    CHECK(!prepare(0) && !builds && !reads); progress(4, 4, 0);
+    vka_gkey plain = {.gl_depth = 1, .samples = 1}, forced = {.gl_depth = 1, .samples = 4, .a2c = 2};
+    uint64_t word = 3ull ^ (2ull << 56);
+    ptrec *old = stored(1, 3, plain); CHECK(pt_store(old, &word, 1) == 1);
+    uint64_t off = old->off, size = g_pt_end;
+    equal_modules = 1; shs[3].lib = 9;   // the dual name can share the plain part once checked
+    add(1, 3, forced); CHECK(!unlink("cursor.parts.forms"));
+    CHECK(prepare(1) == 1 && !builds && reads == 1);
+    CHECK(!access("cache.parts.tried", F_OK) && access("cursor.parts.forms", F_OK));
+    CHECK(g_pt_end == size && stored(1, 3, forced)->off == off && stored(1, 3, plain)->off == off);
+    progress(3, 5, 0);
+    // A disk with no room closes the visible pass, but must keep the migration checkpoint.
+    short_disk = 1;
+    CHECK(!prepare(5) && !builds && !reads); progress(5, 5, 2);
+    CHECK(!access("cursor.parts.short", F_OK) && !access("cache.parts.tried", F_OK) && access("cursor.parts.forms", F_OK));
+    CHECK(!has(1, 3, (vka_gkey){.fs_variant = 3}));   // never alias the old, still ambiguous offset
+    short_disk = 0;
+    CHECK(!prepare(5) && builds == 1 && reads == 2); progress(5, 5, 0);
+    CHECK(access("cursor.parts.short", F_OK) && access("cache.parts.tried", F_OK) && !access("cursor.parts.forms", F_OK));
+    CHECK(stored(1, 3, forced)->off == off && stored(1, 3, plain)->off != off);
+    CHECK(stored(1, 3, (vka_gkey){.fs_variant = 3})->off == stored(1, 3, plain)->off);
+    CHECK(!prepare(0) && !builds && !reads);
+    CHECK(!parts_bytes());   // discarded cache-only probes never consume the play budget
+    draw(plain); draw(forced);
+    // Recreate the pre-upgrade store. A settings change needs its own checks, but can
+    // still take the forced part from its old offset. An interrupted old settings pass
+    // verified that offset under the *old* ID, which tells us nothing about plain.
+    pt_close(); CHECK(!unlink("cache.parts.idx") && !unlink("cache.parts") && !unlink("cursor.parts.forms"));
+    reset(); typed = 1; CHECK(!prepare(5) && builds == 4);
+    old = stored(1, 3, plain); CHECK(pt_store(old, &word, 1) == 1);
+    off = old->off; size = g_pt_end;
+    CHECK(!pt_tried_open(0)); pt_tried(old->id); pt_tried_close(0);
+    add(1, 3, forced); CHECK(!unlink("cursor.parts.forms"));
+    CHECK(vka_cache_replace("cache.parts.set", "changed\n", 8));
+    CHECK(prepare(1) == 1 && !builds && reads == 1);
+    CHECK(g_pt_end == size && stored(1, 3, forced)->off == off);
+    // A stop in the next record leaves earlier IDs and the checkpoint usable.
+    cut_short("cache.parts.tried"); cut_short("cache.parts.idx");
+    CHECK(!prepare(5) && builds == 1 && reads == 4);
+    CHECK(stored(1, 3, forced)->off == off && stored(1, 3, plain)->off != off);
+    CHECK(!prepare(0) && !builds && !reads);
+    // A refusal must not replace a good entry with a zero-length record.
+    CHECK(vka_cache_replace("cache.parts.set", "changed\n", 8));
+    old = stored(1, 3, plain); uint64_t sum = old->sum;
+    refuse = 1;
+    CHECK(!prepare(5)); CHECK(stored(1, 3, plain)->len && stored(1, 3, plain)->sum == sum);
+    refuse = 0;
+    // Identical code under two names stays one blob, also after compaction.
+    equal_modules = 1; shs[3].lib = 15;
+    CHECK(!prepare(5) && builds == 1);
+    vka_gkey u = {.fs_variant = 1}, mixed = {.fs_variant = 2};
+    CHECK(stored(1, 3, u)->off == stored(1, 3, mixed)->off);
+    // A refused name can still use the blob of a working equivalent.
+    CHECK(pt_put(stored(1, 3, u), NULL, 0, 0));
+    CHECK(!prepare(0) && !builds && !reads && stored(1, 3, u)->len);
+    compact("cache.parts");   // stop on either side of publishing the data
+    CHECK(!prepare(0) && !builds && !reads);
+    compact("cache.parts.idx");
+    CHECK(!prepare(0) && !builds && !reads);
+    compact(NULL);
+    CHECK(stored(1, 3, u)->off == stored(1, 3, mixed)->off);
+    CHECK(!prepare(0) && !builds && !reads);
+    // A draw selects the prepared twin, including a viewport swizzle with it.
+    shs[3].twins = VKPT_CENTROID | VKPT_LATE;
+    add(1, 3, (vka_gkey){.gl_depth = 1, .samples = 1, .vp_swz = 1});
+    CHECK(!prepare(5) && builds == 5);   // three twins, forced with centroid and the swizzle
+    draw(forced);
+    for (int i = 0; i < 8; i++) draw((vka_gkey){.gl_depth = 1, .samples = i & 1 ? 4 : 1, .a2c = i >> 1 & 1, .vp_swz = i >> 2});
+    CHECK(!prepare(0) && !reads && !builds && !parts_bytes());
+    // A recipe with additional stages is no evidence that a store of the older
+    // order is unused. With no usable pairs it must not be compacted away.
+    uint32_t prior = g_pt_n; size = g_pt_end;
+    CHECK(!unlink("source-programs.tsv") && !unlink("cursor.parts.forms"));
+    CHECK(vka_cache_replace("cache.parts.set", pt_free, strlen(pt_free)));
+    reset(); typed = 1; add(1, 3, plain); ((pwrec *)g_pw_load)->key[2] = 5;
+    CHECK(!prepare(5) && !builds);
+    if (g_pt_n != prior) fprintf(stderr, "after an empty list: %u of %u records, %llu of %llu bytes\n", g_pt_n, prior, (unsigned long long)g_pt_end, (unsigned long long)size);
+    CHECK(g_pt_n == prior && g_pt_end == size);
+    CHECK(vka_cache_equal("cache.parts.set", pt_free, strlen(pt_free)) && !pt_forms_done(0));
+    // A recipe on its own can request parts but cannot name all the parts worth keeping.
+    ((pwrec *)g_pw_load)->key[2] = 0;
+    CHECK(!prepare(5) && !builds && g_pt_n >= prior && stored(2, 4, plain)->len);
+    CHECK(pt_forms_done(0) && access("cache.parts.tried", F_OK));
+    // One pair the preparation cannot use is still no list to reclaim by.
+    f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("5 3 1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(0) && g_pt_n >= prior && stored(2, 4, plain)->len);
+    CHECK(!unlink("source-programs.tsv"));
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+    CHECK(!fchdir(cwd) && !close(cwd) && !rmdir(dir));
+}
 int main(void) {
-    cases(); inputs(); free(g_pt); free(g_pt_slot); free(g_pw_load);
+    cases(); inputs(); files(); free(g_pt); free(g_pt_slot); free(g_pw_load);
     puts("android part forms: ok");
     return 0;
 }
