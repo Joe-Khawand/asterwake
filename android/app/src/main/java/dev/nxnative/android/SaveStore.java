@@ -358,14 +358,16 @@ final class SaveStore {
     static Backup backup(Target save, File backups, String name) throws IOException {
         try (Lock l = lock(save.base)) {
             recoverAll(save.base);
-            return backupLocked(save, backups, name);
+            return backupLocked(save, backups, name, null);
         }
     }
 
-    private static Backup backupLocked(Target save, File backups, String name) throws IOException {
+    private static Backup backupLocked(Target save, File backups, String name, Source replacing) throws IOException {
         Map<String, File> parts = parts(save);
         if (!save.main.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
         if (Files.notExists(save.main.toPath())) parts.remove(MAIN);
+        // Only an undo needs an explicit empty part for a folder this restore will add.
+        if (replacing != null) for (String p : replacing.parts.keySet()) parts.putIfAbsent(p, save.part(p));
         if (!backups.isDirectory() && !backups.mkdirs()) throw new IOException("cannot create " + backups);
         for (File p : parts.values()) if (inside(backups, p) || inside(p, backups)) throw new IOException("the backups folder " + backups + " and the save folder " + p + " overlap");
         String n = freeName(backups, name);
@@ -374,7 +376,12 @@ final class SaveStore {
         want.source = save.main.getAbsolutePath();
         try {
             if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
-            for (Map.Entry<String, File> e : parts.entrySet()) copyTree(e.getValue(), new File(tmp, e.getKey()));
+            for (Map.Entry<String, File> e : parts.entrySet()) {
+                File to = new File(tmp, e.getKey());
+                if (replacing != null && Files.notExists(e.getValue().toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!to.mkdir()) throw new IOException("cannot create " + to);
+                } else copyTree(e.getValue(), to);
+            }
             String d = want.diff(scan(tmp));
             if (d != null) throw new IOException("the copy does not match the save (" + d + ")");
             Manifest again = scanParts(parts);
@@ -470,7 +477,7 @@ final class SaveStore {
             Restored r = new Restored();
             boolean any = false;
             for (File p : parts(save).values()) { String[] c = p.list(); if (c == null ? !Files.notExists(p.toPath()) : c.length > 0) any = true; }
-            if (any) r.before = backupLocked(save, backups, stamp + BEFORE_RESTORE);
+            if (any) r.before = backupLocked(save, backups, stamp + BEFORE_RESTORE, src);
             Map<File, File> pairs = new LinkedHashMap<>();   // target → its copy
             boolean clear = false;
             try {
@@ -502,11 +509,13 @@ final class SaveStore {
             for (Map.Entry<File, File> e : pairs.entrySet()) { apply(e.getValue(), e.getKey(), false); deleteTree(e.getValue()); }
             Map<String, File> now = new LinkedHashMap<>();
             for (String p : r.parts) now.put(p, save.part(p));
-            r.now = scanParts(now);
+            String failed = "The replacement was installed but could not be verified." + (r.before == null ? "" : " Previous save: " + r.before.dir);
+            try { r.now = scanParts(now); }
+            catch (IOException e) { throw new IOException(failed + " (" + e.getMessage() + ")", e); }
             Manifest want = new Manifest();
             for (String p : r.parts) want.add(p, src.manifest.sub(p));
             String d = want.diff(r.now, true);
-            if (d != null) throw new IOException("the save does not match the backup after the restore (" + d + ")");
+            if (d != null) throw new IOException(failed + " (" + d + ")");
             return r;
         }
     }

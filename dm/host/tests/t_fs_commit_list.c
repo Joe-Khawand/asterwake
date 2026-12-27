@@ -151,6 +151,27 @@ int main(void) {
     if (!mkdtemp(root)) return 2;
     snprintf(save, sizeof save, "%s/save", root); mkdir(save, 0755);
     snprintf(path, sizeof path, "%s/a", save); put(path, "old"); setenv("DM_SAVE", save, 1);
+    // The launcher can stop after removing a slot but before both parts have their own markers.
+    {
+        extern int g_test_users;
+        uint8_t uid[16] = {2};
+        char user[1200], set[1300], rows[5000];
+        snprintf(set, sizeof set, "%s.restore-set", save);
+        snprintf(rows, sizeof rows, "clear\t2\n%s\t%s.restore\n%s_device\t%s_device.restore\n", save, save, save, save);
+        put(set, rows);
+        CHECK(h_fs_MountDeviceSave("device") == RES_FAIL, "do not mount one half of an unfinished undo");
+        CHECK(h_fs_MountSave("account", NULL) == RES_FAIL && !g_nmnt, "no native save until the launcher finishes both parts");
+        CHECK(same(path, "old") && !unlink(set), "keep the old slot and the launcher's decision");
+        g_test_users = 2;
+        user_save_dir(uid, user, sizeof user);
+        snprintf(set, sizeof set, "%s.restore-set", user);
+        snprintf(rows, sizeof rows, "1\n%s\t%s.restore\n", user, user);
+        mkdir(user, 0755); put(set, rows);
+        CHECK(h_fs_MountSave("profile", uid) == RES_FAIL, "the other user's own unfinished restore");
+        CHECK(h_fs_MountSaveRO("ro", 0, uid) == RES_FAIL, "no partial read of another user's save");
+        CHECK(!unlink(set) && !rmdir(user), "leave the user's folder and marker for recovery");
+        g_test_users = 1; g_nmnt = 0;
+    }
     CHECK(h_fs_MountSave("save", NULL) == RES_OK, "mount transactional output");
     // Start the process's first writes together: the save injection settings
     // must be initialized safely even though writes share a read lock.

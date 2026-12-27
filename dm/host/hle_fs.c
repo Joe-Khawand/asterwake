@@ -307,7 +307,13 @@ static int finish_commit_set(void) {
     if (commit_pending) LOG("[RED] save commit: cannot finish the list beside %s (errno=%d), keeping its journal and copies", base, errno);
     return commit_pending ? -1 : 0;
 }
-static int save_set_mount(void) { PATH_LOCK(); return finish_commit_set(); }   // before cloud sync or any account or device mount
+// Only the launcher knows both parts of a restore until it hands them off to .pend2.
+static int restore_left(const char *dir) {
+    char set[1100]; snprintf(set, sizeof set, "%s.restore-set", dir);
+    if (!set_present(set)) return 0;
+    LOG("[RED] save mount: the launcher must finish %s first", set); return 1;
+}
+static int save_set_mount(void) { PATH_LOCK(); char base[1024]; return commit_base(base) || restore_left(base) || finish_commit_set(); }
 // Reads and checks a RomFS image's header and index; NULL (and a red line) when it is not a complete image. A NUP container package
 // ("<file>.nup[:<selector>]", nup_image.h, android/NUP.md) opens as an image too
 static romfs_img *img_open(const char *path) {
@@ -1202,6 +1208,7 @@ HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3
     if (save_set_mount()) return RES_FAIL;
     // Mounted writable: with one user an Unmount keeps the name (h_fs_Unmount), and a later MountSaveData under it must be able to write
     if (user_save_dir(uid, dd, sizeof dd)) save_sync_mount(dd, DM_GAME_ID);
+    else if (restore_left(dd)) return RES_FAIL;
     return mount_ex(name, dd, 0, 1, 0);
 }
 HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data → the user's host directory (DM_SAVE for the first user)", Result, h_fs_MountSave, const char *name, const void *uid) { dm_thread_service_request();
@@ -1210,6 +1217,7 @@ HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data 
     char dd[1024]; pthread_once(&g_sizes_once, save_sizes_init);   // before the first commit: a new save is told from an old one by its files
     if (user_save_dir(uid, dd, sizeof dd))
         save_sync_mount(dd, DM_GAME_ID);   // DM_SAVE_SYNC: the cloud's save comes in before the work directory is cloned from the committed one (save_sync.h)
+    else if (restore_left(dd)) return RES_FAIL;
     else { static int once; if (!once++) LOGQ(save, "fs save data of another user: %s (save sync, DM_SAVE_SYNC, covers the first user's save only)", dd); }
     return mount_ex(name, dd, 0, 1, 0);
 }

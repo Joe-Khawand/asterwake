@@ -93,7 +93,7 @@ final class SaveUi {
         new Thread(() -> {
             String err = null;
             Object r = null;
-            try { r = work.run(); } catch (IOException | RuntimeException e) { err = e.getMessage(); }
+            try { r = work.run(); } catch (IOException | RuntimeException e) { err = e.getMessage() == null ? e.toString() : e.getMessage(); }
             String fe = err;
             Object fr = r;
             a.runOnUiThread(() -> {
@@ -309,7 +309,7 @@ final class SaveUi {
                     run(a, g, Tx.s(R.string.game_restoring_save, g.name), () -> SaveStore.restore(from, save, to, st), (r, err) -> {
                         if (after != null) after.run();
                         if (err != null) {
-                            Ui.explain(a, Tx.s(R.string.game_not_restored), SaveStore.pending(save) ? Tx.s(R.string.game_save_as_it_was_but_swap) : Tx.s(R.string.game_save_as_it_was), err + "\nSave: " + save).setPositiveButton(android.R.string.ok, null).show();
+                            Ui.explain(a, Tx.s(R.string.game_error), err, Tx.s(R.string.home_the_save_at, save)).setPositiveButton(android.R.string.ok, null).show();
                             return;
                         }
                         SaveStore.Restored x = (SaveStore.Restored) r;

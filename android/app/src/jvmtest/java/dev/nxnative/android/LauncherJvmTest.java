@@ -63,6 +63,7 @@ public final class LauncherJvmTest {
         device(new File(t, "device"));
         userDevice(new File(t, "user-device"));
         ownBackup(new File(t, "own-backup"));
+        undoParts(new File(t, "undo"));
         damaged(new File(t, "damaged"));
         crash(new File(t, "crash"));
         markers(new File(t, "markers"));
@@ -350,6 +351,42 @@ public final class LauncherJvmTest {
         File s = save(t, "MySave"), own = new File(s + ".old");
         write(new File(own, "slot"), "my backup");
         check(!SaveStore.pending(s) && !SaveStore.recover(s) && text(new File(own, "slot")).equals("my backup"), "the player's own backup stays");
+    }
+
+    static void undoParts(File t) throws Exception {
+        File bk = new File(t, "backups"), pair = new File(t, "pair");
+        write(new File(pair, "a"), "new");
+        write(new File(SaveStore.device(pair), "b"), "new");
+        List<String> failures = new java.util.ArrayList<>();
+        for (boolean user : new boolean[] {false, true}) for (boolean device : new boolean[] {false, true}) {
+            File base = new File(t, "save-" + user + device), dev = SaveStore.device(base);
+            File main = user ? new File(base + "_user_00000000000000000000000000000002") : base;
+            SaveStore.Target save = new SaveStore.Target(base, main);
+            File old = new File(device ? dev : main, "old"), added = device ? main : dev, own = new File(added + ".old/keep");
+            write(old, "progress");
+            SaveStore.Restored installed = SaveStore.restore(pair, save, bk, "new");
+            check(text(new File(main, "a")).equals("new") && text(new File(dev, "b")).equals("new"), "installed both");
+            write(own, "mine");
+            SaveStore.Restored undo;
+            try { undo = SaveStore.restore(installed.before.dir, save, bk, "undo"); }
+            catch (IOException e) { failures.add("undo refused for " + base + ": " + e); continue; }
+            if (!text(old).equals("progress") || SaveStore.hasFiles(added) || !text(own).equals("mine")) failures.add("mixed undo for " + base);
+            SaveStore.restore(undo.before.dir, save, bk, "redo");
+            check(text(new File(main, "a")).equals("new") && text(new File(dev, "b")).equals("new"), "redo installed both");
+        }
+        File s = new File(t, "verify") {
+            @Override public String[] list() {
+                return !SaveStore.pending(this) && new File(this, "a").isFile() ? null : super.list();
+            }
+        };
+        write(new File(s, "old"), "progress");
+        try { SaveStore.restore(pair, s, bk, "verify"); check(false, "final listing failed"); }
+        catch (IOException e) {
+            check(!SaveStore.pending(s) && text(new File(s, "a")).equals("new"), "final read failed after install");
+            if (!e.getMessage().contains("installed") || !e.getMessage().contains("verify-before-restore"))
+                failures.add("missing undo path after failed verification");
+        }
+        check(failures.isEmpty(), failures.toString());
     }
 
     static void userDevice(File t) throws Exception {
