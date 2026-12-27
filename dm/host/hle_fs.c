@@ -70,7 +70,7 @@ typedef struct {
     dev_t archive_dev;
     ino_t archive_ino;               // the launcher's file behind an fd: archive, for other names of the same RomFS
     int aoc;                         // add-on content or cache storage: Unmount releases the name (mount_releasable)
-    int released;                    // an add-on content entry after its Unmount: kept for open handles and a later mount of its image, matched by no name (mnt_is)
+    int released;                    // entry kept for open handles or pending writes and a later mount, matched by no name (mnt_is)
     int txn_root;                    // canonical mount entry for this backing transaction, or -1
     int save;                        // mounted as save data (a transaction, or its read-only fallback): Unmount frees its name (h_fs_Unmount)
     int held;                        // a save the game mounted and has not unmounted since: another save mount of its name fails (mount_ex)
@@ -422,17 +422,25 @@ static Result mount_ex(const char *name, const char *dir, int ro, int txn, int s
             // A save name stays taken until its Unmount, as on Horizon. Games run their save jobs one at a time by it: DOOM Eternal's each mount "savedir", try again every
             // 100 ms while that fails, and fill one buffer they share. Answered with success, two ran at once and one file was written with the other's bytes. After
             // 3decker-NX ec43119cc (GPL-3.0-or-later). DM_SAVE_NAME_HELD=0: a repeated mount succeeds, as before
+            mount_t *m = &g_mnt[i];
+            int other = txn && m->save && strcmp(m->commit[0] ? m->commit : m->dir, dir);
             const char *held = getenv("DM_SAVE_NAME_HELD");
-            if (txn && g_mnt[i].held && !(held && !strcmp(held, "0"))) {
+            if (txn && m->held && (other || !(held && !strcmp(held, "0")))) {
                 pthread_mutex_unlock(&g_lock);
                 LOGQ(fs, "fs mount %s: the game holds this save name already: answered \"mount name already exists\"", name);
                 return RES_MOUNT_NAME_EXISTS;
             }
-            if (txn && g_mnt[i].save) g_mnt[i].held = 1;
-            // With one user an Unmount keeps the entry (h_fs_Unmount): the name keeps the save it has, whichever is asked for
-            if (txn && g_mnt[i].save && g_mnt[i].commit[0] && strcmp(g_mnt[i].commit, dir)) LOG("[RED] fs mount %s: the name still holds the save %s, not %s (no Unmount before it)", name, g_mnt[i].commit, dir);
+            if (other) { m->released = 1; break; }   // keep this user's pending writes while the name points at the other save
+            if (txn && m->save) m->held = 1;
             pthread_mutex_unlock(&g_lock); return RES_OK;
         }
+    for (int i = 0; txn && i < g_nmnt; i++) {
+        mount_t *m = &g_mnt[i];
+        if (m->released && m->save && !strcmp(m->name, name) && !strcmp(m->commit[0] ? m->commit : m->dir, dir)) {
+            m->released = 0; m->held = 1;
+            pthread_mutex_unlock(&g_lock); return RES_OK;
+        }
+    }
     // A save takes an entry an Unmount freed (h_fs_Unmount: only save entries are ever freed), unless a mounted entry still shares that entry's transaction (txn_root):
     // a game that mounts and unmounts its save again and again then keeps one entry instead of filling the table. Other mounts are never unmounted: they always append
     int s = g_nmnt;
@@ -517,7 +525,7 @@ static Result mount_releasable(const char *name, const char *dir, int ro) {
         int back = -1;
         for (int i = 0; i < g_nmnt; i++) {
             if (mnt_named(&g_mnt[i], name)) { pthread_mutex_unlock(&g_lock); return RES_OK; }
-            if (g_mnt[i].released && !strcmp(g_mnt[i].dir, dir)) back = i;
+            if (g_mnt[i].aoc && g_mnt[i].released && !strcmp(g_mnt[i].dir, dir)) back = i;
         }
         if (back >= 0) {
             strlcpy(g_mnt[back].name, name, sizeof g_mnt[0].name); g_mnt[back].released = 0;
@@ -1433,8 +1441,8 @@ HLE_FORCE("_ZN2nn2fs14CommitSaveDataEPKc", "fsp-srv; same as Commit (SDK 11's ol
 // is dropped, as on Horizon. An add-on content mount's name is released (aoc_release, mount_releasable: a game may mount the next add-on under it), with any number of users.
 // A cache storage's is too. Other host mounts (rom, temporary storage) stay: their table entries are permanent, as before. The freed entry is taken by the next save
 // mount (mount_ex), so a game that mounts and unmounts its save again and again does not fill the table.
-// Only with more than one user (dm_account_users): with one, every MountSaveData names the same save, so a kept name mounts the right one, and Unmount stays the no-op it
-// always was (a game that unmounts with writes not committed keeps them, as every earlier run did). DM_UNMOUNT_DROP=1 does what the console does with one user too; it
+// Only with more than one user (dm_account_users): with one, keep pending writes even if the game mounts its device save under the
+// same name in between (mount_ex). DM_UNMOUNT_DROP=1 does what the console does with one user too; it
 // becomes the default once games have been checked with it on a device.
 // A mount call the host does not take over runs in the SDK and registers in the SDK's own table (nn::fs::MountRamDisk), and only the SDK can release it. Paper Mario: The
 // Thousand-Year Door unmounts its "cache" RAM disk, frees the buffer and mounts it again, which with the entry left behind failed with MountNameAlreadyExists and aborted

@@ -392,6 +392,37 @@ int main(void) {
     CHECK(!swap_stage2(neu, save, NULL) && !unlink(marker) && !rmdir(neu), "finish the interrupted swap");
     CHECK(h_fs_Commit("save") != RES_OK, "the write failure still needs a clean clone");
     CHECK(h_fs_Commit("save") == RES_OK && same(path, "A1") && same(bpath, "B1"), "never commit a clone of A1/B0");
+    // One user can still have two saves. Reuse the same name without losing either transaction.
+    g_nmnt = 0; snprintf(bpath, sizeof bpath, "%s/a", other);
+    CHECK(!h_fs_MountSave("slot", NULL) && !write_save("slot:/a", "pending"), "stage account progress");
+    setenv("DM_SAVE_NAME_HELD", "0", 1);
+    CHECK(h_fs_MountDeviceSave("slot") == RES_MOUNT_NAME_EXISTS, "a held name cannot silently select a different save");
+    unsetenv("DM_SAVE_NAME_HELD");
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountDeviceSave("slot") && read_save("slot:/a", got, sizeof got) && !strcmp(got, "last-B"), "reuse the name for device data");
+    CHECK(!write_save("slot:/a", "device") && !h_fs_Commit("slot") && same(bpath, "device") && same(path, "A1"), "publish just the device");
+    for (int j = 0; j < 6; j++) {
+        h_fs_Unmount("slot");
+        CHECK(!(j % 2 ? h_fs_MountDeviceSave("slot") : h_fs_MountSave("slot", NULL)) && g_nmnt == 2, "two transactions suffice");
+    }
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountSave("slot", NULL) && !h_fs_Commit("slot") && same(path, "pending") && same(bpath, "device"), "the account kept its pending write");
+    CHECK(!h_fs_MountSave("twin", NULL) && !write_save("twin:/a", "alias"), "alias shares account writes");
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountDeviceSave("slot") && read_save("twin:/a", got, sizeof got) && !strcmp(got, "alias"),
+          "changing a name does not change an alias");
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountSave("slot", NULL) && read_save("slot:/a", got, sizeof got) && !strcmp(got, "alias"),
+          "taking the name back does not clone over the alias");
+    extern int g_test_users;
+    g_test_users = 2; g_nmnt = 0;
+    CHECK(!h_fs_MountSave("any", NULL) && !write_save("any:/a", "drop"), "write with multiple users");
+    h_fs_Unmount("any");
+    CHECK(!h_fs_MountDeviceSave("any") && same(bpath, "device") && g_nmnt == 1, "multi-user unmount frees the slot");
+    h_fs_Unmount("any");
+    CHECK(!h_fs_MountSave("any", NULL) && read_save("any:/a", got, sizeof got) && !strcmp(got, "pending"),
+          "multi-user unmount discarded only the uncommitted write");
+    g_test_users = 1;
     rm_tree(root);
     printf("list Commit: %d checks, %d failed\n", checks, fails);
     return fails != 0;
