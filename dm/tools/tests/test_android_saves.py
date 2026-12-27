@@ -58,7 +58,7 @@ def swap_code():
     a = s.index('static int swap_marker('); b = s.index('// Linux keeps an application')
     code = re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
     fs = (PLAT.parent.parent / 'hle_fs.c').read_text()
-    return code + fs[fs.index('static int sync_ok('):fs.index('static int commit_pending;')]
+    return code + fs[fs.index('// Commit durability.'):fs.index('static int commit_pending;')]
 
 
 def tree(d):
@@ -195,6 +195,93 @@ class LauncherJvm(unittest.TestCase):
             r = self.java(d)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue(r.stdout.startswith('ok '), r.stdout)
+
+    def test_folder_sync(self):
+        """Android's actual handler with open and fsync returning each storage error."""
+        with tempfile.TemporaryDirectory() as t:
+            r = self.java('sync', Path(t)/'missing/file')
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        app = (SRC / 'NxApp.java').read_text()
+        code = app[app.index('        java.util.concurrent.atomic.AtomicBoolean warned'):app.index('        // Whether the process')]
+        code = code.replace('android.util.Log', 'Log').replace('android.system.ErrnoException', 'ErrnoException')
+        stub = r'''package dev.nxnative.android;
+import java.io.*;
+import static dev.nxnative.android.LauncherJvmTest.*;
+
+class Sync {
+    static class OsConstants {
+        static int O_RDONLY, O_DIRECTORY, O_CLOEXEC;
+        static int EINVAL=22, EOPNOTSUPP=95, EROFS=30, ENOSYS=38, EACCES=13, EPERM=1;
+    }
+    static class ErrnoException extends Exception {
+        int errno;
+        ErrnoException(int e) { errno = e; }
+    }
+    static class Os {
+        static int fail, error, open;
+        static FileDescriptor open(String name, int flags, int mode) throws ErrnoException {
+            if (fail == 1) throw new ErrnoException(error);
+            open++;
+            return new FileDescriptor();
+        }
+        static void fsync(FileDescriptor fd) throws ErrnoException { if (fail == 2) throw new ErrnoException(error); }
+        static void close(FileDescriptor fd) { open--; }
+    }
+    static class Log {
+        static int warnings;
+        static void w(String tag, String message, Exception e) { warnings++; }
+    }
+    static void syncErrors(File t) throws Exception {
+        SaveStore.FolderSync real = SaveStore.syncFolder;
+        int[] calls = {0};
+        int count = 0;
+        for (int k = 0; k <= count; k++) {
+            File dir = new File(t, "test" + k), s = new File(dir, "save"), d = SaveStore.device(s), from = new File(dir, "incoming");
+            write(new File(s, "old"), "a"); write(new File(d, "old"), "b");
+            write(new File(from, "sub/new"), "c"); write(new File(SaveStore.device(from), "new"), "d");
+            int fail = k;
+            calls[0] = 0;
+            SaveStore.syncFolder = f -> {
+                if (++calls[0] == fail) throw new IOException("storage failed");
+                if (f.equals(s) && new File(s, "sub").exists() && !new File(s, "sub/new").exists())
+                    check(new File(s + ".restore/sub/new").isFile(), "new subfolder synced before the move");
+            };
+            try {
+                SaveStore.restore(from, s, new File(dir, "backups"), "copy");
+                check(fail == 0, "folder error reached the caller at " + k);
+            } catch (IOException e) {
+                check(fail != 0 && e.getMessage().contains("storage failed"), "unexpected failure " + e);
+            } finally { SaveStore.syncFolder = real; }
+            if (k == 0) { count = calls[0]; check(count > 0, "no sync during restore"); }
+            boolean pending = SaveStore.pending(s);
+            SaveStore.recover(s);
+            boolean old = new File(s, "old").exists();
+            check(!SaveStore.pending(s) && (!old || !pending && k > 0)
+                    && s.list().length == 1 && d.list().length == 1
+                    && text(new File(s, old ? "old" : "sub/new")).equals(old ? "a" : "c")
+                    && text(new File(d, old ? "old" : "new")).equals(old ? "b" : "d"), "both parts agree after error " + k);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        File f = new File(args[0], "missing/file");
+        try { SaveStore.dirSync(f); throw new AssertionError("missing directory"); } catch (IOException expected) {}
+        syncErrors(new File(args[0], "sync"));
+        @code@
+        for (Os.fail = 1; Os.fail <= 2; Os.fail++) for (int e : new int[] {22,95,30,38,13,1,5,28}) {
+            Os.error = e;
+            boolean refused = false;
+            try { SaveStore.dirSync(f); } catch (IOException ex) { refused = true; }
+            if (refused != (e == 5 || e == 28) || Os.open != 0 || Log.warnings != 1) throw new AssertionError("errno " + e);
+        }
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 'Sync.java'
+            f.write_text(stub.replace('@code@', code))
+            subprocess.run(['javac', '-cp', self.classes, '-d', self.classes, f], check=True)
+            subprocess.run(['java', '-cp', self.classes, 'dev.nxnative.android.Sync', d], check=True)
 
     def test_pick_save_folder(self):
         """Run the picker's own decision and Copy button with a preference and a dialog stub."""

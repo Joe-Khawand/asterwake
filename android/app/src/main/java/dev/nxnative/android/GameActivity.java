@@ -629,6 +629,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             return dir;
         } catch (IOException | RuntimeException e) {
             if (e instanceof SaveLocked) throw (SaveLocked) e;
+            if (dir.isDirectory() && SaveStore.hasFiles(dir)) throw new IOException(e);   // even a failed sync can leave the seed in place
             holdLock(priv);
             SaveStore.recoverAll(priv);
             saveNote = "save folder " + dir + " unusable (" + e.getMessage() + "), using the app's private folder";
@@ -642,7 +643,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * locks, never over a save the app has, the old folder only read). When the copy fails, this start plays the old folder, as before, and says so; the next start
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
      */
-    private File defaultSave(File game, String id, File priv) {
+    private File defaultSave(File game, String id, File priv) throws IOException {
         File app = AppStorage.save(this, id), old = SaveMigrate.source(Prefs.oldSaveDefault(game, id), priv, app, Prefs.migratedFrom(this, id) != null);
         if (old == null) return app;
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
@@ -652,6 +653,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 Toast.makeText(this, Tx.s(R.string.game_save_copied_to_app, app, old), Toast.LENGTH_LONG).show();
                 return app;
             case FAILED:
+                if (SaveMigrate.hasSave(app)) throw new IOException(r.message);   // never play another copy after publication
                 saveNote = "not copied into the app's storage (" + r.message + "): this start plays the save in " + old + "; the next start tries again";
                 Toast.makeText(this, Tx.s(R.string.game_save_copy_failed, r.message, old), Toast.LENGTH_LONG).show();
                 return old;

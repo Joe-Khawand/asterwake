@@ -42,6 +42,7 @@ public final class LauncherJvmTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("sync")) { refused(() -> SaveStore.dirSync(new File(args[1])), "cannot sync a missing folder"); return; }
         if (args[0].equals("recover")) {
             try { System.out.println(SaveStore.recover(new File(args[1])) ? "recovered" : "nothing"); } catch (IOException e) { System.out.println("refused: " + e.getMessage()); }
             return;
@@ -64,6 +65,7 @@ public final class LauncherJvmTest {
         userDevice(new File(t, "user-device"));
         ownBackup(new File(t, "own-backup"));
         undoParts(new File(t, "undo"));
+        refused(() -> SaveStore.dirSync(new File(t, "missing/file")), "cannot sync a missing folder");
         damaged(new File(t, "damaged"));
         crash(new File(t, "crash"));
         markers(new File(t, "markers"));

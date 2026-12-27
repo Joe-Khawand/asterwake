@@ -207,26 +207,13 @@ static int clear_leftover(const char *p) {
 // is fsynced). Without the copy's data on the storage first, a power loss or a forced restart (the phone held off, a kernel reset) after the swap could leave the save as
 // files of the right names and sizes with their data never written: zeros, or nothing. So every file and folder of .new is fsynced before the swap, and the folder holding
 // the save after it. A filesystem that cannot sync (EINVAL, ENOTSUP, EROFS) is taken as it is; a file whose fsync fails otherwise (EIO, ENOSPC) refuses the commit
-static int sync_ok(int r) { return !r || errno == EINVAL || errno == ENOTSUP || errno == EROFS; }
-// A folder: storage that cannot sync one, or does not let the app open it for that, must not refuse a save whose files are synced. A disk error (EIO, ENOSPC) still does
-static int sync_one(const char *p) {
-    int fd = open(p, O_RDONLY | O_DIRECTORY | O_CLOEXEC), r = fd < 0 ? -1 : fsync(fd), e = errno;
-    if (fd >= 0) close(fd);
-    errno = e;
-    if (!r) return 0;
-    if (!sync_ok(r) && e != ENOSYS && e != EACCES && e != EPERM) return -1;
-    static atomic_int told;
-    if (!atomic_exchange(&told, 1)) LOG("save commit: this storage does not sync folders (errno=%d), going on with the files synced", e);
-    return 0;
-}
-static int sync_dir_of(const char *p) { char d[1100]; snprintf(d, sizeof d, "%s", p); char *s = strrchr(d, '/'); if (s && s != d) { *s = 0; return sync_one(d); } return sync_one(s ? "/" : "."); }
 // The next entry of a directory, without . and ..: NULL at its end with errno 0, NULL with errno set when reading failed (readdir answers both with NULL; only errno tells them apart)
 static struct dirent *dir_next(DIR *d) {
     struct dirent *e;
     do { errno = 0; e = readdir(d); } while (e && (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")));
     return e;
 }
-static int sync_copy(const char *p, int strict) {
+static int sync_tree(const char *p) {
     struct stat st; if (lstat(p, &st)) return -1;
     if (S_ISLNK(st.st_mode)) return 0;
     if (!S_ISDIR(st.st_mode)) { int fd = open(p, O_RDONLY | O_CLOEXEC); if (fd < 0) return -1; int r = fsync(fd), e = errno; close(fd); errno = e; return sync_ok(r) ? 0 : -1; }
@@ -234,12 +221,12 @@ static int sync_copy(const char *p, int strict) {
     struct dirent *e; char c[1100]; int rc = 0;
     while (!rc && (e = dir_next(d))) {
         if (snprintf(c, sizeof c, "%s/%s", p, e->d_name) >= (int)sizeof c) { errno = ENAMETOOLONG; rc = -1; break; }
-        rc = sync_copy(c, strict);
+        rc = sync_tree(c);
     }
     if (!rc && errno) rc = -1;   // the folder could not be read to its end: files of it may not be on the storage
-    int er = errno; closedir(d); if (sync_one(p) && strict && !rc) return -1; errno = er; return rc;
+    if (!rc) rc = sync_dir_fd(dirfd(d), 0);
+    int er = errno; closedir(d); errno = er; return rc;
 }
-static int sync_tree(const char *p) { return sync_copy(p, 0); }   // single save: directory sync remains best effort
 // Whether a save swap journal (plat_rename_swap's file-level fallback: <save>.pend1 / .pend2) stands beside the save
 static int swap_journal_left(const char *b) {
     char m[1100]; snprintf(m, sizeof m, "%s.pend1", b); if (!access(m, F_OK) || errno != ENOENT) return 1;
@@ -1349,7 +1336,10 @@ static Result commit_mount_locked(int i, int *notify_error) {
         if (swap_journal_left(g_mnt[i].commit)) LOG("[RED] save commit: the file-level swap stopped part way errno=%d: %s and its journal are kept, the next start (or commit) finishes it", e, neu);
         else { commit_err_log(neu, COMMIT_ERR_SWAP, e); rm_tree(neu); }
         r = RES_FAIL;
-    } else { sync_dir_of(g_mnt[i].commit); sync_one(g_mnt[i].commit); clear_leftover(neu); }   // the swap on the storage before the old version (swapped out into .new) goes (renamed aside if it cannot be deleted)
+    } else if (sync_dir_of(g_mnt[i].commit) || sync_one(g_mnt[i].commit)) {
+        cerr = errno; r = RES_FAIL;
+        LOG("[RED] save commit: %s was installed but could not be synced (errno=%d)", g_mnt[i].commit, cerr);
+    } else clear_leftover(neu);   // the exchange is durable before the old version goes
     // Timing readouts (integer microseconds, no floating point): how long the clone + atomic swap took; how long in total from this transaction's first save write to the end of the commit (the game writing files + the commit; 0 = no save write in this transaction)
     static int n; if (r == RES_OK) { commit_err_clear(neu); uint64_t tc2 = plat_clock_ns(CLOCK_MONOTONIC);
         ++n; LOGQ(save, "save commit #%d: %s swapped atomically into %s (%d save writes so far) (clone + swap %llu us, since this transaction's first write %llu us)", n, g_mnt[i].dir, g_mnt[i].commit, atomic_load(&g_save_writes),
@@ -1393,7 +1383,7 @@ static Result commit_list_locked(const int *target, int n, int *notify_error) {
         snprintf(neu, sizeof neu, "%s.new", m->commit);
         if (clear_leftover(neu)) { err = errno; goto out; }
         copied++;
-        if (plat_clone_tree(m->dir, neu) || dm_fs_test_fail("commitsync") || sync_copy(neu, 1)) { err = errno ?: EIO; goto out; }
+        if (plat_clone_tree(m->dir, neu) || dm_fs_test_fail("commitsync") || sync_tree(neu)) { err = errno ?: EIO; goto out; }
     }
     snprintf(set, sizeof set, "%s.commit-set", base);
     snprintf(tmp, sizeof tmp, "%s.commit-XXXXXX", base);

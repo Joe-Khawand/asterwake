@@ -58,6 +58,7 @@ def instrument(name, src, offset=0):
                    'out.getFD().sync();', 'c.force(true);'):
             line = line.replace(
                 op, op + ' Cut.tick("' + label + ' sync/open");')
+        line = line.replace('dirSync(to);', 'Cut.sync(to);').replace('SaveStore.dirSync(app);', 'Cut.sync(app);')
         out.append(line)
     return '\n'.join(out)
 
@@ -175,6 +176,12 @@ public class Cut extends Context {
         }
     }
 
+    static File failSync;
+    static void sync(File f) throws IOException {
+        SaveStore.dirSync(f);
+        if (f.equals(failSync) && new File(f, "slot").exists()) throw new IOException("storage error after move");
+    }
+
     String testSave;
     static SaveStore.Lock saveLock;
 
@@ -192,6 +199,7 @@ public class Cut extends Context {
         File from = new File("input");
         String mode = args[0];
         at = Integer.parseInt(args[1]);
+        if (args.length > 2 && args[2].equals("failSync")) failSync = app;
         if ((args.length > 2 ? args[2] : mode).startsWith("user"))
             Prefs.user="@UID@";
 
@@ -420,6 +428,19 @@ class SaveStops(unittest.TestCase):
         subprocess.run(
             ['javac', '-encoding', 'UTF-8', '-d', str(t), *files],
             check=True)
+
+    def test_sync_after_move(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for source in (PRIV, 'games/save-seed/'+ID):
+            with self.subTest(source=source), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                fill(r/source, {'slot': b'earlier'})
+                first = subprocess.run(cmd+['failSync'], cwd=r, text=True, capture_output=True)
+                self.assertNotEqual(first.returncode, 0, 'playing a fallback after publication')
+                self.assertIn('storage error after move', first.stderr)
+                again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+                self.assertEqual(Path(again.stdout.strip()), r/APP)
+                self.assertEqual(tree(r/APP), tree(r/source))
 
     def test_private(self):
         self.check('private')

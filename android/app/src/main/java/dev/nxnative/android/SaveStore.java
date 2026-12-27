@@ -532,11 +532,12 @@ final class SaveStore {
      */
     private static void prepareMoves(File set, Map<File, File> pairs) throws IOException {
         for (File a : pairs.values()) if (!a.isDirectory() || Files.isSymbolicLink(a.toPath())) throw new IOException("missing restore folder " + a);
+        dirSync(set);   // a previous sync of the record may have failed
         for (Map.Entry<File, File> e : pairs.entrySet()) {
             File b = e.getKey(), a = e.getValue();
             if (names(marker(b, 2), a, b)) continue;
             if (!b.isDirectory() && !b.mkdirs()) throw new IOException("cannot create " + b);
-            stage1(a, b, false);
+            stage1(a, b, true);
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
         }
         if (!set.delete()) throw new IOException("cannot remove " + set);
@@ -566,13 +567,15 @@ final class SaveStore {
      */
     private static void apply(File a, File b, boolean stage1) throws IOException {
         if (stage1) {
-            stage1(a, b, false);
+            dirSync(b);
+            stage1(a, b, true);
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
         }
-        if (!marker(b, 1).delete() && marker(b, 1).exists()) throw new IOException("cannot remove " + marker(b, 1));
+        if (!marker(b, 1).delete() && !Files.notExists(marker(b, 1).toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot remove " + marker(b, 1));
         dirSync(b);
-        stage2(a, b, false);
-        if (!marker(b, 2).delete() && marker(b, 2).exists()) throw new IOException("cannot remove " + marker(b, 2));
+        stage2(a, b, true);
+        if (!marker(b, 2).delete()) throw new IOException("cannot remove " + marker(b, 2));
+        dirSync(b);
     }
 
     /** Whether a marker of b may name a: one of b's own siblings b.new / b.re / b.restore (plat_android.c swap_marker_ok) */
@@ -720,11 +723,15 @@ final class SaveStore {
     }
 
     /** The folder holding f synced (Linux: a directory opens for reading and syncs), so a marker's delete is on the storage before the stage it guards */
-    static void dirSync(File f) {
+    static void dirSync(File f) throws IOException {
         File d = f.getAbsoluteFile().getParentFile();
-        if (d == null) return;
-        try (FileChannel c = FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ)) { c.force(true); } catch (IOException | RuntimeException e) { /* not every filesystem takes it */ }
+        if (d != null) syncFolder.sync(d);
     }
+
+    interface FolderSync { void sync(File dir) throws IOException; }
+    static FolderSync syncFolder = d -> {   // NxApp checks errno on Android
+        try (FileChannel c = FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ)) { c.force(true); }
+    };
 
     private static boolean recoverPart(File b) throws IOException {
         boolean did = false;
@@ -782,7 +789,10 @@ final class SaveStore {
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             if (Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS) && !pb.mkdir()) throw new IOException("cannot create " + pb);
+                if (!Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!pb.mkdir()) throw new IOException("cannot create " + pb);
+                    dirSync(pb);   // persist its name before moving the only copy
+                }
                 stage2(pa, pb, commit);
                 pa.delete();
             } else if (!pa.renameTo(pb)) throw new IOException("cannot move " + pa + " to " + pb);

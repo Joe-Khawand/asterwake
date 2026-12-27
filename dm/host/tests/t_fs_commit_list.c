@@ -37,10 +37,12 @@ static int fake_rename(const char *from, const char *to) {
 }
 
 // Each of these saves holds just one file. Fill the disk on the second file, after the first sync succeeded.
-static int file_syncs, full_at, folder_error;
+static int file_syncs, full_at, folder_error, dir_syncs, dir_error_at;
 static int fake_fsync(int fd) {
     struct stat st;
-    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && ++file_syncs == full_at) { errno = ENOSPC; return -1; }
+    if (fstat(fd, &st)) return -1;
+    if (S_ISREG(st.st_mode) && ++file_syncs == full_at) { errno = ENOSPC; return -1; }
+    if (S_ISDIR(st.st_mode) && ++dir_syncs == dir_error_at) { errno = EIO; return -1; }
     if (folder_error && S_ISDIR(st.st_mode)) { errno = folder_error; return -1; }
     return fsync(fd);
 }
@@ -297,6 +299,7 @@ int main(void) {
         char a[16], b[16]; snprintf(a, sizeof a, "sync-A%u", k); snprintf(b, sizeof b, "sync-B%u", k);
         CHECK(write_save("save:/a", a) == RES_OK && write_save("other:/a", b) == RES_OK, "write on storage without folder sync");
         folder_error = unsupported[k];
+        CHECK(!h_fs_Commit("save") && same(path, a), "a single save also works without folder sync");
         CHECK(commit(multi, 2) == RES_OK && same(path, a) && same(bpath, b), "storage that cannot sync folders still saves both");
         file_syncs = 0; full_at = 2;
         CHECK(write_save("save:/a", "no") == RES_OK && write_save("other:/a", "no") == RES_OK && commit(multi, 2) != RES_OK && same(path, a) && same(bpath, b), "there too a file that cannot be synced keeps both old saves");
@@ -464,6 +467,21 @@ int main(void) {
     CHECK(!h_fs_RenameFile("other:/moved", "save:/a") && !h_fs_WriteFile(h, 0, "updated", 7, NULL), "keep writing through the open handle");
     h_fs_CloseFile(h);
     CHECK(!commit(multi, 2) && same(path, "updated") && access(bpath, F_OK), "a paired commit keeps the last write");
+    CHECK(!h_fs_DeleteDir("save:/folder"), "remove empty test folder");
+    CHECK(!write_save("save:/a", "durable"), "write before single-save sync errors");
+    for (int k = 1; k <= 3; k++) {   // new copy, parent, live directory
+        dir_syncs = 0; dir_error_at = k; n = dm_fs_commit_count(); nf = g_nfail;
+        CHECK(h_fs_Commit("save") && dm_fs_commit_count() == n && g_nfail == nf + 1, "a directory I/O error reaches the game and player");
+        CHECK(same(path, k == 1 ? "updated" : "durable"), "an exchange is visible only after the copy sync");
+    }
+    dir_error_at = 0;
+    CHECK(!h_fs_Commit("save") && same(path, "durable"), "a clean retry commits");
+    folder_error = ENOSPC; nf = g_nfail;
+    CHECK(!write_save("save:/a", "full") && h_fs_Commit("save") && same(path, "durable") && g_nfail == nf + 1 && g_lasterr == ENOSPC,
+          "a full disk on folder sync is reported as such");
+    CHECK(commit(multi, 2) && same(path, "durable") && access(bpath, F_OK) && g_nfail == nf + 2 && g_lasterr == ENOSPC,
+          "the pair also reports a full disk on folder sync");
+    folder_error = 0;
     rm_tree(root);
     printf("list Commit: %d checks, %d failed\n", checks, fails);
     return fails != 0;
