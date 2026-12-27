@@ -4,7 +4,7 @@ These options are experimental and take effect when starting a game. The test bu
 
 ## Switching upscalers
 
-Start the game with Lite selected to prepare it. You can then switch away and back during play. If Lite is marked **Next start**, the selection is saved for the next launch and the current upscaler keeps running. Screen scaling can still change independently.
+Start the game with Lite selected to prepare it. You can then switch away and back during play. If Lite is marked **Next start**, the selection is saved for the next launch and the current upscaler keeps running. **Final screen scaling** can still change independently.
 
 GPU-only builds include the Lite shaders and weights. They omit the NPU menu, NPU timing, runtime and graph packs. The GPU can cost more frame time than SGSR 1. Lite needs a compatible internal render pass. A lower screen resolution alone does not supply one.
 

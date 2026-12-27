@@ -36,7 +36,7 @@ scripts\bananative.bat pack D:\Switch2\DonkeyKongBananza               # Windows
 The window prepares the original game. If your dump folder or [paired NUP](../../android/NUP.md#choosing-an-edition)
 also holds a Switch 2 Edition with a bundled profile, run the same pack command with `--program 1` after the game path.
 For example, use `python3 scripts/pack_android.py Game.nup --program 1` in the packer's environment. Keep both packs.
-For an edition without a bundled profile, choose it on the phone and let the app prepare it.
+You can also let the phone prepare the edition. It may prepare it first. To switch, use **Options** › **Picture** › **Switch 2 Edition**.
 
 ## 4. Get the pack onto the phone
 
@@ -50,12 +50,12 @@ or import. When you tap **Add game**, pick the `.nup` or a file inside the dump 
   **Import pack…** › **A pack folder (with pack.tsv and shaders/)** and pick it. Once the import finishes, you can
   delete the transferred folder. **Use an existing pack…** uses the folder where it is, so keep it in place.
 
-For a game already on the list, open the game's **Storage** tab › **Import pack…**. You can also import a zip
+For a game already on the list, open the game's **Options** › **Files and mods** › **Import pack…**. You can also import a zip
 made with **Export pack…** ([Packs and app updates](packs-and-updates.md)).
 
 ## Play from an NXFormat archive on Android
 
-**Performance** and **Storage · NX** show a suggestion for a readable `.nup` with a matching pack for the
+**Picture** and **Files and mods** show a suggestion for a readable `.nup` with a matching pack for the
 original game. Paired NUPs and packs that mount separate RomFS data for multiple programs are excluded.
 The app checks compression in the active version's file index without decoding assets.
 When a compressed file expands to at least 64 MiB,
@@ -72,7 +72,7 @@ Reopening the game page checks the original archive header, pack version and bui
 games it also checks neighboring archive names, sizes and modification times in case an update changed.
 If those inputs change, Asterwake checks the index again. Playback still validates the selected files independently.
 
-Open **Storage · NX** › **Game data source** › **Convert to NX on this device**. Keep the app open.
+Open **Files and mods** › **Game data source** › **Convert to NX on this device**. Keep the app open.
 Conversion needs free space for at least the size of the NUP (minimum 128 MiB) plus 1 GiB. The final archive
 may need more. NX playback may stutter.
 
@@ -100,7 +100,7 @@ nxconvert pack-nup Game.nup Game.nx --platform switch2 --no-trail
 
 Use `--platform switch1` for a Switch game. The example above is for a Switch 2 game.
 
-On the existing game card, open **Storage** › **Game data source** › **Choose NX archive…** and select the
+On the existing game card, open **Files and mods** › **Game data source** › **Choose NX archive…** and select the
 converted file. Asterwake checks the version, module build IDs and any game-specific RomFS markers. The game reads
 RomFS from NX while the pack, saves and linked add-ons keep their existing paths. Keep the original available for
 playback and **Prepare again**. Archives need materialized RomFS and ExeFS paths, as made by `pack-nup` or `pack-tree`.

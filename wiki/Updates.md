@@ -4,22 +4,28 @@ How the app updates itself, what happens to your game's shaders afterwards, and 
 
 ## Updating the app
 
-[Asterwake 1.3.4](https://github.com/Link-248/asterwake/releases/tag/v1.3.4) is a major update on all three channels.
-Wait for any active preparation to finish. Use Settings > **Updates** > **Check for updates** or install
-`asterwake-1.3.4.apk` over your existing app. This keeps saves, settings, copied games and packs.
+[Asterwake 2.0.0](https://github.com/Link-248/asterwake/releases/tag/v2.0.0) is a major update on all three channels.
+Save and close your game before updating. Use Settings > **Help** > **Check for updates** or install
+`asterwake-2.0.0.apk` over your existing app. This keeps saves, settings, copied games and packs.
 [Asterwake NPU 3](https://github.com/Link-248/asterwake/releases/tag/npu-3) remains optional and unchanged.
+
+In 2.0.0, the app waits to install an update if a game, preparation or save operation is running. **Update not installed** says “A game, a preparation or a save backup is still running. Stop it or let it finish, then retry.” Tap **Retry** when it finishes, or **Cancel**.
 
 The release app checks [Asterwake releases](https://github.com/Link-248/asterwake/releases) at startup
 and verifies the download’s SHA-256 before installation. The first game launch after a driver change
 can take longer while the GPU compiles pipelines.
 
+### From 1.3.4 to 2.0.0
+
+Save and close your game first, and let any preparation finish or pause it. Afterwards the app makes each prepared game's code and shaders again in the background, which can take hours for a large game. You can keep playing meanwhile. If a game starts with a black screen, wait for its update to finish.
+
 ### Back up before updates
 
-Settings > **Updates** > **Back up before updates** (on by default): before an update installs, the app copies every save that changed since its last backup to `save-backups/<title ID>/` next to your games, outside the app's storage, and says how many games it backed up. Saves that did not change, and games never played, are skipped. A save of a game that is running is skipped too, and named. When a backup cannot go outside the app's storage (All files access is off, or a game copied into the app or a `.nup` used where it is), the app says so before updating and offers **Open settings**, **Update without backup** or **Cancel**. If a backup fails, it names the game and the reason and offers **Update anyway** or **Cancel**. Backups are never deleted by the app.
+Settings > **Saves and files** > **Back up before updates** (on by default): before an update installs, the app copies every save that changed since its last backup to `save-backups/<title ID>/` next to your games, outside the app's storage, and says how many games it backed up. Saves that did not change, and games never played, are skipped. If a save is in use during backup, **Save backup failed** names the game. Close it and tap **Retry** or choose **Cancel**. When a backup cannot go outside the app's storage (All files access is off, or a game copied into the app or a `.nup` used where it is), the app says so before updating and offers **Open settings**, **Update without backup** or **Cancel**. If a backup fails, it names the game and the reason and offers **Update anyway** or **Cancel**. Backups are never deleted by the app.
 
 ### Update channels
 
-Choose a channel in Settings > **Updates** > **Update channel**. Both the startup check and manual checks use it.
+Choose a channel in Settings > **Help** > **Update channel**. Both the startup check and manual checks use it.
 
 | Channel | Updates offered |
 |---|---|
@@ -37,15 +43,13 @@ Going back to an older version is not offered in the app: Android installs an ol
 A new version may come with new shaders. What you see depends on what changed:
 
 - **No shader changes:** the pack's shaders are taken over at once.
-- **Some shaders changed:** the card says **You can play now · updating shaders ...** with the count and time left. Only the changed shaders are translated, in the background, from your dump on the phone, and you can keep playing with the old shaders meanwhile. Pause stops it. A larger update of a game the app prepared starts by itself as well and waits its turn in the line; **Not now** on the game's page stops it from starting. **Only while charging** on the Getting ready page applies to it too.
-- **A quick check first:** when an update changes how shaders are made, the app first checks a sample of a game's existing shaders in the background. If they come out the same, nothing is rebuilt and a short **Shaders up to date** note appears. While it runs, the game's tile shows a small ring and its page has a **Checking shaders** card with a bar and **Skip**. A skipped check is not asked again for 7 days (or until the app updates); the page then shows **Shader check skipped**, and tapping it checks again. The game plays throughout.
-- **The app cannot update them itself:** the card says **You can play now · Update available** and the game plays as before. Open the game's page: a small **Shaders can be updated** row has an **Update shaders** button (or its button reads **Prepare shaders**, or **Files and mods > Prepare again**). The update is optional. A pack made on a computer can be made again there and imported instead ([First start and Prepare](First-Start-and-Prepare)).
-- **A small optional row (0.3.40):** when your pack's shaders come from an older version of the app that this version still plays, and the shader layer supports the game, the game's page shows a small row, **Shaders: older, built while playing**, with **Update shaders** and **Not now**, instead of the big card (also when the older shaders come from other shader tables). **Not now** hides it for that game until the shaders change again. The game plays either way.
-- **A game update you added:** the game stays playable on the version that is prepared (**You can play now · Update available**). **Prepare the update** on the game's page makes the newer version ready.
+- **Some shaders changed:** **Getting ready** shows **Update queued** while an update waits and **Updating** with a percentage as it runs. If you see **You can play now**, you can use the prepared version. Setup resumes when you stop playing. Use **Pause** and **Resume** to stop and continue. **Only while charging** applies here too.
+- **A quick check first:** when an update changes how shaders are made, the app first checks a sample of a game's existing shaders in the background. If they come out the same, nothing is rebuilt and a short **Graphics up to date** note appears. While it runs, Home can show **Checking graphics** and its page has a **Checking shaders** card with a bar and **Skip**. A skipped check is not asked again for 7 days (or until the app updates); the page then shows **Shader check skipped**, and tapping it checks again. The game plays throughout.
+- **Optional update:** if the card says **Graphics need an update**, open **Options** > **Picture**. Look for **Update graphics** or **Not now**. You can also use **Files and mods > Prepare again**. A pack made on a computer can be made again there and imported instead ([First start and Prepare](First-Start-and-Prepare)).
+- **A game update you added:** the game stays playable on the version that is prepared while the update waits or runs. **Prepare the update** on the game's page makes the newer version ready.
+- **Game code updates keep your shaders:** when only the game’s code needs rewriting, the app keeps the shaders. If you see **Updates after play**, stop playing to let setup continue. If you see **Tap to update**, tap the row in **Getting ready**.
 
-- **Game code updates keep your shaders:** when only the game's code needs rewriting (**You can play now · Updating ...** or **Updates after ...**, or **Prepare again**), the app rewrites the code and keeps the pack's shaders. If those shaders are from an older version, Prepare asks first: **Prepare again** rewrites the code only, and **Also build all shaders now** is there, recommended for smoother play. You can play right after the code is done.
-
-Building shaders is always your choice while the game can play without them (on its older shaders, or building them as you play). Only a game with no shaders it can play, and no live shader building for it, needs them first (**Shaders needed**).
+If the game needs a shader library before it can start, the app says **Graphics needed**.
 
 Shader updates can take a long time on a phone for games with many shaders (for example all 8,161 of Pokémon Pokopia `0400A3A01EE4C000` in the worst case); keep the phone charged.
 
@@ -87,7 +91,7 @@ Settings > Appearance > Language adds Brazilian Portuguese, Japanese, Russian, I
 [Release notes](https://git.eden-emu.dev/moceure/BananaNative/releases/tag/v0.3.43). A major update: install it over v0.3.42 or update in the app. Games, packs, saves and settings are kept and nothing needs to be Prepared again.
 
 - **Languages:** Korean, Ukrainian, German and Italian join the app's own language list (machine translated; tell us if a line reads wrong).
-- **Final screen scaling** (a game on the DLSS stand-in): Bicubic, SGSR 1 (default) or the device's own; see [Settings: Performance](Settings-Performance#upscaler).
+- **Final screen scaling** (a game on the DLSS stand-in): Bicubic, SGSR 1 (default) or the device's own; see [Settings: Performance](Settings-Performance#game-image).
 - **Fast FP16** (Turnip drivers only, off by default): faster shader math; see [Settings: Performance](Settings-Performance).
 - **Hide everything (clean picture):** one tap hides the controls and overlays ([The in-game panel](Side-Panel-In-Game)).
 - **Pokopia Screen shape:** the world and the UI are laid out for your screen's shape ([Pokopia](Game-Pokemon-Pokopia)).

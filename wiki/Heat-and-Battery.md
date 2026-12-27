@@ -14,8 +14,8 @@ One log shows how it reads on a phone: on one handheld (Honor PNM-N49) a game ra
 
 ## What the app does about heat
 
-- **Prepare pauses when Android reports severe heat.** It continues when your phone cools to light or lower. On phones that stay at moderate heat for ten minutes, it continues with fewer workers. You can still tap **Pause** to wait until you choose **Resume**. Heat does not pause a game you are playing. See [First start and Prepare](First-Start-and-Prepare) and [Troubleshooting](Troubleshooting).
-- **Keep the screen on while preparing** (Settings > System) is for phones that stop a background job when the screen goes off. Preparation heats the phone; keep it charged ([Installation](Installation)).
+- When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat. Another severe reading restarts the wait. You can’t skip it. If you tapped **Pause** yourself, tap **Resume** when you’re ready. Heat does not pause a game you are playing. See [First start and Prepare](First-Start-and-Prepare) and [Troubleshooting](Troubleshooting).
+- **Keep the screen on while preparing** (Settings > Saves and files) is for phones that stop a background job when the screen goes off. Preparation heats the phone; keep it charged ([Installation](Installation)).
 - **A suspended game uses no game CPU.** **Pause the game** and **Pause on return** freeze the game's clock, graphics, threads and audio. A game left in the background is suspended the same way, so leaving a game to another app does not keep running it. The cost: a game that has not saved loses its progress if you stop it while it is paused or in the background.
 - The Mac and iPhone host caps games at 30 fps when the phone's thermal state is serious. Whether this applies on Android is **not confirmed** in the sources used for this wiki.
 
@@ -23,11 +23,11 @@ One log shows how it reads on a phone: on one handheld (Honor PNM-N49) a game ra
 
 Fewer frames and fewer pixels mean less work, which tends to mean less heat. The savings are **not measured yet** in watts, but they follow the speed ladder in [Getting higher FPS](Getting-Higher-FPS):
 
-1. **A lower frame rate cap.** It is the cheapest change. Ocarina of Time's profile ships with a 60 fps limit because one of its scenes (Link's house) wandered between 27 and 38 fps and heated the phone, and no cap could hold it before.
-2. **A lower resolution** or the **Performance** preset; **Full vegetation off** (Ocarina of Time).
+1. **A lower frame rate cap.** Look under **Options** > **Speed**.
+2. **A lower resolution** under **Options** > **Picture**. Older Ocarina of Time packs with their own profile also offer the **Performance** preset and **Full vegetation** switch.
 3. **Do not run frame generation** if the phone is already hot: it adds GPU work.
 4. **Turn the overlay's battery and CPU items on while you test**, so you can see when it starts to throttle.
-5. **Leave Keep the chip awake off** (a game's page, Performance tab, Speed) unless a game needs it: on, the GPU stays at a higher clock in menus ([Settings: Performance](Settings-Performance#keep-the-chip-awake)).
+5. **Leave Keep the chip awake off** (Options > Speed) unless a game needs it: on, the GPU stays at a higher clock in menus ([Settings: Performance](Settings-Performance#keep-the-chip-awake)).
 6. **Take the phone out of a case** or let it cool between sessions; hot phones also slow the first-start pipeline build ([Getting higher FPS](Getting-Higher-FPS#before-you-start)).
 
 ## Observations from the logs

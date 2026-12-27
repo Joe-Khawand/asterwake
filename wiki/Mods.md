@@ -12,7 +12,7 @@ There are two kinds, and they apply differently:
 ## Add a mod
 
 1. Get the mod as a **.zip** from its author. No mods come with the app.
-2. Open the game's page (the **...** on its card), tab **Game**, section **Game options**, row **Mods**.
+2. Open the game's **Options** > **Files and mods**, row **Mods**.
 3. Tap **Import mod (.zip)...** and pick the file. The app unpacks it into its own storage. One outer folder (the zip's own name, a version such as `2.0.1`, or `romfs`) is dropped, so the files inside sit as the game's data folders do. A code mod laid out as `atmosphere/contents/<title ID>/` works too.
 4. The message after the import says what to do next:
    - "Applies at the next start": a data mod. Start the game.

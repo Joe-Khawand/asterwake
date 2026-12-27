@@ -27,20 +27,20 @@ See [Games](Games) for the current state of each.
 
 ## Install Turnip
 
-1. Settings > **Graphics driver** > **Install...**
+1. Settings > **All games** > **Graphics driver** > **Install...**
 2. **Download...** lists Turnip releases (only when you tap it), or **Pick a zip...** takes a driver zip you already have (a zip with a `meta.json`, as other Android emulators use).
 3. Asterwake selects the newly installed driver as the default in Settings.
 
 ## Pick a driver
 
-- Choose **System** or an installed driver in Settings > **Graphics driver** to change the default.
-- For one game, open ... > **Performance** > **Graphics driver**. Choose **System** or an installed driver.
+- Choose **System** or an installed driver in Settings > **All games** > **Graphics driver** to change the default.
+- For one game, open its **Options** > **Speed** > **Graphics driver**. Choose **System** or an installed driver.
   To undo your choice, select the first option. It shows the game's recommendation or the default from Settings.
   Changes take effect the next time you start the game.
-- In Settings > **Graphics driver** > **Remove...**, select the drivers to remove and confirm. Original ZIP files stay in place.
+- In Settings > **All games** > **Graphics driver** > **Remove...**, select the drivers to remove and confirm. Original ZIP files stay in place.
   Removing the default switches it to **System**. Bundled drivers return when the app restarts.
 
-Settings > **Can this phone run it?** tests the default driver. If a game uses a different driver, Asterwake checks that
+Settings > **Help** > **Can this phone run it?** tests the default driver. If a game uses a different driver, Asterwake checks that
 driver when you start the game. The first start with a new driver may take longer while it compiles pipelines.
 If a game looks wrong or crashes, save the log before trying a different driver and report which drivers you tested.
 
