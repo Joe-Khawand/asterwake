@@ -356,18 +356,25 @@ import java.util.*;
 import java.util.concurrent.*;
 public class Pick {
     static File old, picked;
+    static class SaveUi {
+        static final Set<String> busy = new HashSet<>();
+        @busy@
+    }
     static Game current = new Game();
-    static class Game { String titleId = "test"; }
+    static class Game { String titleId = "test", name = "Game"; }
     static File save(MainActivity a, Game g) { return old; }
     static class MainActivity {
         CountDownLatch end = new CountDownLatch(1);
         boolean asked;
-        void runOnUiThread(Runnable r) { r.run(); }
+        void runOnUiThread(Runnable r) {
+            check(SaveUi.busy() && SaveUi.busy(current.titleId), "update could start before the copy returned");
+            r.run();
+        }
         void error(String s) { end.countDown(); }
     }
     static class Prefs { static void folder(MainActivity a, String k, String path) { picked = new File(path); } }
     static void dialog(MainActivity a, Game g) { a.end.countDown(); }
-    static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, prepare_use_it_empty, common_cancel; } }
+    static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, err_save_still_working, prepare_use_it_empty, common_cancel; } }
     static class Tx { static String s(int id, Object... args) { return Arrays.toString(args); } }
     interface Click { void run(Object x, int w); }
     static class PadFocus { static class Builder {
@@ -425,10 +432,18 @@ public class Pick {
             if (mode.equals("staging")) put(foreign, "mine");
             File record = new File(SaveMigrate.staging(to) + SaveStore.MANIFEST);
             if (mode.equals("record")) put(record, "mine");
+            if (mode.equals("all")) {
+                MainActivity busy = new MainActivity();
+                check(SaveUi.take(current.titleId), "start another save operation");
+                savePicked(busy, to);
+                check(busy.asked && busy.end.getCount() == 0 && picked == null && SaveUi.busy(current.titleId), "busy copy button gave no answer or changed the save");
+                SaveUi.give(current.titleId);
+            }
             MainActivity a = new MainActivity();
             try (SaveStore.Lock lock = mode.equals("locked") ? SaveStore.lock(from) : null) {
                 savePicked(a, to);
                 check(a.end.await(5, TimeUnit.SECONDS), mode + " did not finish");
+                check(!SaveUi.busy(), mode + " held the save after the copy");
             }
             if (List.of("all", "user", "device").contains(mode)) {
                 check(a.asked && to.equals(picked), mode + " copy question and selection");
@@ -465,7 +480,9 @@ public class Pick {
 '''
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'Pick.java'
-            src.write_text(stub + code + '}\n')
+            ui = (SRC / 'SaveUi.java').read_text()
+            busy = ui[ui.index('static synchronized boolean busy()'):ui.index('/**', ui.index('static synchronized void give('))]
+            src.write_text(stub.replace('@busy@', busy) + code + '}\n')
             r = subprocess.run(['javac', '-cp', str(self.classes), '-d', d, str(src)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             r = subprocess.run(['java', '-ea', '-cp', str(self.classes) + os.pathsep + d, 'dev.nxnative.android.Pick', d], capture_output=True, text=True)

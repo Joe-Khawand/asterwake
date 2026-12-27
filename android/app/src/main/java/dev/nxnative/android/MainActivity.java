@@ -163,6 +163,8 @@ public final class MainActivity extends Activity {
     /** Home shows (not Settings, not a game's settings page) */
     private boolean onHome() { return !settingsPage && !usersPage && settingsGame == null; }
 
+    /** No installer hand-off while a game is about to take the screen or Home is in the background. */
+    boolean canInstall() { return resumed && !returningFromPlay; }
     boolean homeForeground() { return resumed && onHome() && !advancedOpen; }
 
     /** Home ↔ Settings */

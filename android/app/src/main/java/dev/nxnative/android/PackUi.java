@@ -26,6 +26,8 @@ final class PackUi {
 
     private PackUi() {}
 
+    static synchronized boolean busy() { return !busy.isEmpty(); }
+
     /** Whether an export or import of this game's pack is working (MainActivity.launch waits) */
     static synchronized boolean busy(String titleId) { return busy.contains(titleId); }
 

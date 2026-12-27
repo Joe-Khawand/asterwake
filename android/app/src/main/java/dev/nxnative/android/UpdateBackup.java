@@ -14,7 +14,7 @@ import java.util.Map;
  * for the first user, &lt;save&gt;_user_&lt;uid&gt; beside it for the others), each with its device save (SaveStore.parts). Each goes through SaveStore.backup into the
  * game's shared backups folder (Prefs.backupsDir: &lt;Switch2&gt;/save-backups/&lt;id&gt;), named &lt;stamp&gt;-before-update (and -user-&lt;uid prefix&gt; for other users).
  * A backup is only worth it outside app storage (an uninstall deletes app storage), so a backups folder inside it, or one the app may not write (no All files access),
- * is refused. A save with no file is skipped, a save whose game runs (its lock is held) is skipped, and a save that holds what its newest backup holds (the backup's
+ * is refused. A save with no file is skipped, a save in use holds up the install, and a save that holds what its newest backup holds (the backup's
  * manifest against a scan of the save; the backup's own files checked against its manifest too) is skipped, so repeated updates do not pile up copies. Nothing here
  * deletes or overwrites a backup or a save: SaveStore.backup only reads the save and writes a new folder under a free name.
  */
@@ -48,6 +48,21 @@ final class UpdateBackup {
 
     interface Progress { void at(int done, int total, Item item); }
     interface Busy { boolean busy(Item item); }
+
+    /** Even with automatic backup off. Only probe existing locks, including those of removed users. */
+    static boolean inUse(List<Item> items) {
+        java.util.Set<File> saves = new java.util.LinkedHashSet<>();
+        for (Item it : items) {
+            if (saves.add(it.lock)) try {
+                saves.addAll(SaveStore.users(it.lock, true));
+            } catch (IOException e) { /* unavailable saves go through the usual backup question */ }
+            saves.add(it.save);
+        }
+        for (File save : saves) if (SaveStore.lockFile(save).exists()) try (SaveStore.Lock lock = SaveStore.tryLock(save)) {
+            if (lock == null) return true;
+        } catch (IOException e) { /* no access to it (a card gone read-only, a file of an earlier installation): that says nothing about play, and an update must not wait for it for ever */ }
+        return false;
+    }
 
     /** Whether the save (main or device) holds no file */
     static boolean empty(File save) {

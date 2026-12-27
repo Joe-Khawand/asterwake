@@ -145,7 +145,9 @@ final class UpdateBackupUi {
                 why.append(why.length() > 0 ? "\n" : "").append(Tx.s(UpdateBackup.IN_APP.equals(r.detail) ? R.string.settings_update_reason_in_app : R.string.settings_update_reason_no_access, label(r.item)));
             if (!runLine.isEmpty()) why.append(why.length() > 0 ? "\n" : "").append(runLine);
             Ui.explain(a, Tx.s(R.string.settings_update_backup_failed_title), Tx.s(R.string.settings_update_backup_failed_message), why.toString())
-                    .setPositiveButton(Tx.s(R.string.settings_update_anyway), (x, w) -> install.run())
+                    .setPositiveButton(Tx.s(running.isEmpty() ? R.string.settings_update_anyway : R.string.prepare_retry), (x, w) -> {
+                        if (running.isEmpty()) install.run(); else Updater.retryInstall(a);
+                    })
                     .setNegativeButton(Tx.s(R.string.common_cancel), (x, w) -> cancel.run())
                     .setCancelable(false).show();
             return;

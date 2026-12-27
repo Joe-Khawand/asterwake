@@ -1,6 +1,7 @@
 package dev.nxnative.android;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -106,11 +107,14 @@ final class Updater {
 
     /** Settings opened: the waiting update counts as seen (a critical one keeps its dot) */
     static void seen(Context c) { UpdateCheck.Update p = waiting; if (p != null) Prefs.updateSeen(c, p.tag()); }
+    private static volatile File checkedApk;
+    private static int sessionId = -1;
+    private static long saveWork, lastPlay;
     private static File pending;   // a verified download waiting for "install unknown apps" (resume)
     private static File waitingAccess;   // a verified download waiting for All files access, so the saves can be backed up first (resume asks again)
 
     /** The download waiting for its install, or null (Settings › Storage leaves it alone) */
-    static File pending() { return pending != null ? pending : waitingAccess; }
+    static File pending() { return checkedApk != null ? checkedApk : pending != null ? pending : waitingAccess; }
     private static boolean receiverOn;
     private static WeakReference<Activity> front = new WeakReference<>(null);
 
@@ -466,7 +470,7 @@ final class Updater {
     static void cleanup(Context c) {
         File[] l = dir(c).listFiles();
         if (l == null) return;
-        for (File f : l) if (!f.equals(pending) && !f.equals(waitingAccess) && !f.delete()) Log.w(TAG, "could not delete " + f);
+        for (File f : l) if (!f.equals(pending()) && !f.delete()) Log.w(TAG, "could not delete " + f);
     }
 
     private static void download(Activity a, UpdateCheck.Update u) {
@@ -538,17 +542,21 @@ final class Updater {
     }
 
     /**
-     * A checked download: the saves are backed up first (UpdateBackupUi; Settings › Updates › Back up saves before updating), so a player who later uninstalls to go
+     * A checked download: ask for install permission, then back up the saves (UpdateBackupUi), so a player who later uninstalls to go
      * back to an older version keeps them outside app storage; then install
      */
     private static void backupThenInstall(Activity a, File apk) {
-        UpdateBackupUi.beforeInstall(a, () -> install(a, apk), () -> waitingAccess = apk, () -> { if (!apk.delete()) Log.w(TAG, "could not delete " + apk); });
+        checkedApk = apk;
+        sessionId = -1;
+        saveWork = SaveUi.finished();
+        lastPlay = ExitWatch.record(a).lastModified();
+        check(a, apk, false, () -> backup(a, apk));
     }
 
-    /** Installs a checked download; when installs from this app are not allowed yet, the system's screen for it first (resume continues) */
-    private static void install(Activity a, File apk) {
+    private static void backup(Activity a, File apk) {
         if (!a.getPackageManager().canRequestPackageInstalls()) {
             pending = apk;
+            checkedApk = null;
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.settings_allow_installs))
                     .setMessage(Tx.s(R.string.settings_to_install_the_update_allow))
                     .setPositiveButton(Tx.s(R.string.common_open_settings), (d, w) -> a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))))
@@ -556,14 +564,74 @@ final class Updater {
                     .setCancelable(false).show();
             return;
         }
-        pending = null;
-        try { commit(a, apk); }
-        catch (IOException | RuntimeException e) { Log.w(TAG, "install failed: " + e); msg(a, "Update not installed", why(e, "the installer")); }
+        UpdateBackupUi.beforeInstall(a, () -> check(a, apk, true, () -> install(a, apk)), () -> { waitingAccess = apk; checkedApk = null; }, () -> cancel(apk));
+    }
+
+    private static void install(Activity a, File apk) {
+        new Thread(() -> {
+            try { commit(a, apk); }
+            catch (IOException | RuntimeException e) { Log.w(TAG, "install failed: " + e); UI.post(() -> retry(a, apk)); }
+        }, "nx-update-install").start();
+    }
+
+    static void retryInstall(Activity a) {
+        if (checkedApk != null) backupThenInstall(a, checkedApk);
+    }
+
+    private static void cancel(File apk) {
+        checkedApk = null;
+        if (!apk.delete()) Log.w(TAG, "could not delete " + apk);
+    }
+
+    private static void retry(Activity a, File apk) {
+        if (gone(a) || checkedApk != apk) return;
+        sessionId = -1;
+        if (!apk.isFile()) { checkedApk = null; Toast.makeText(a, Tx.s(R.string.settings_update_not_installed), Toast.LENGTH_LONG).show(); return; }
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.settings_update_not_installed))
+                .setPositiveButton(Tx.s(R.string.prepare_retry), (d, w) -> backupThenInstall(a, apk))
+                .setNegativeButton(Tx.s(R.string.common_cancel), (d, w) -> cancel(apk)).setCancelable(false).show();
+    }
+
+    /** A save operation or game may have started and finished since the backup began. */
+    private static boolean ready(Activity a) {
+        if (a != front.get() || gone(a) || !(a instanceof MainActivity home) || !home.canInstall() || Ondevice.busy(home)
+                || GameCopy.running() || NspImport.running() || NxPlayback.checking() || SaveUi.busy() || PackUi.busy()
+                || SaveUi.finished() != saveWork || ExitWatch.record(a).lastModified() != lastPlay) return false;
+        try {
+            ActivityManager am = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
+            List<ActivityManager.RunningAppProcessInfo> live = am == null ? null : am.getRunningAppProcesses();
+            if (live == null) return false;
+            String prefix = a.getPackageName() + ":";
+            for (ActivityManager.RunningAppProcessInfo p : live) {
+                if (p == null || p.processName == null) return false;
+                if (!p.processName.startsWith(prefix)) continue;
+                boolean cached = p.importance >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED;
+                String name = p.processName.substring(prefix.length());
+                if (name.equals("game") && (!cached || Ondevice.gameRunning(a))) return false;
+                if (!cached && (name.equals("pack") || name.equals("gpu_prepare") || name.equals("oodle") || name.equals("nx_convert"))) return false;
+            }
+        } catch (SecurityException e) { return false; }
+        return true;
+    }
+
+    /** Probe save locks off the main thread, then check the live processes just before handing over to Android. */
+    private static void check(Activity a, File apk, boolean needPermission, Runnable handoff) {
+        new Thread(() -> {
+            boolean busy;
+            try { busy = UpdateBackup.inUse(UpdateBackupUi.items(a)); }
+            catch (RuntimeException e) { UI.post(() -> retry(a, apk)); return; }
+            UI.post(() -> {
+                if (checkedApk != apk || gone(a)) return;
+                if (busy || !ready(a) || !apk.isFile() || needPermission && !a.getPackageManager().canRequestPackageInstalls()) retry(a, apk);
+                else handoff.run();
+            });
+        }, "nx-update-check").start();
     }
 
     /** MainActivity.onResume: back from "Install unknown apps" with a download waiting */
     static void resume(Activity a) {
         front = new WeakReference<>(a);
+        if (checkedApk != null) saveWork = -1;   // a picked save could have changed in another app while away
         File w = waitingAccess;
         if (w != null) {   // back from All files access (the save backup's question): asked again, with the access as it is now
             waitingAccess = null;
@@ -573,7 +641,7 @@ final class Updater {
         File f = pending;
         if (f == null) return;
         if (!f.isFile()) { pending = null; return; }
-        if (a.getPackageManager().canRequestPackageInstalls()) install(a, f);
+        if (a.getPackageManager().canRequestPackageInstalls()) { pending = null; backupThenInstall(a, f); }
         else { pending = null; f.delete(); Toast.makeText(a, Tx.s(R.string.settings_installs_from_this_app_are), Toast.LENGTH_LONG).show(); }
     }
 
@@ -582,7 +650,10 @@ final class Updater {
         receiver(app);
         PackageInstaller pi = app.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        for (PackageInstaller.SessionInfo old : pi.getMySessions())
+            if (!old.isActive() && app.getPackageName().equals(old.getAppPackageName())) pi.abandonSession(old.getSessionId());
         sp.setAppPackageName(app.getPackageName());
+        sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
         sp.setSize(apk.length());
         int id = pi.createSession(sp);
         try (PackageInstaller.Session s = pi.openSession(id)) {
@@ -593,10 +664,14 @@ final class Updater {
             }
             Intent i = new Intent(app.getPackageName() + ACTION).setPackage(app.getPackageName());
             PendingIntent sender = PendingIntent.getBroadcast(app, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);   // mutable: the installer adds its status
-            s.commit(sender.getIntentSender());
+            check(a, apk, true, () -> {
+                try (PackageInstaller.Session staged = pi.openSession(id)) {
+                    sessionId = id;
+                    staged.commit(sender.getIntentSender());
+                    Logs.i(TAG, "install session " + id + " committed");
+                } catch (IOException | RuntimeException e) { Log.w(TAG, "install failed: " + e); retry(a, apk); }
+            });
         } catch (IOException | RuntimeException e) { pi.abandonSession(id); throw e; }
-        apk.delete();   // the session holds its own copy
-        Logs.i(TAG, "install session " + id + " committed");
     }
 
     /** The installer's answers: its confirmation screen (the player taps Update there), or why it failed */
@@ -605,15 +680,21 @@ final class Updater {
         receiverOn = true;
         BroadcastReceiver rx = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
+                if (sessionId < 0 || i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != sessionId) return;
                 int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                if (st != PackageInstaller.STATUS_PENDING_USER_ACTION && checkedApk != null) cancel(checkedApk);
                 String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                 Activity a = front.get();
                 if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                     @SuppressWarnings("deprecation")   // the typed overload is API 33; Android 12 has only the untyped one
                     Intent confirm = Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class) : (Intent) i.getParcelableExtra(Intent.EXTRA_INTENT);
-                    if (confirm == null) return;
-                    if (a != null && !gone(a)) a.startActivity(confirm);
-                    else c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    File apk = checkedApk;
+                    if (a == null || gone(a) || apk == null) return;
+                    if (confirm == null) { retry(a, apk); return; }
+                    check(a, apk, true, () -> {
+                        try { a.startActivity(confirm); cancel(apk); }
+                        catch (RuntimeException e) { retry(a, apk); }
+                    });
                 } else if (st == PackageInstaller.STATUS_SUCCESS) {
                     Logs.i(TAG, "update installed");
                 } else {

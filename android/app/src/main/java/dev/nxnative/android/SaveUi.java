@@ -46,12 +46,17 @@ final class SaveUi {
 
     private SaveUi() {}
 
+    static synchronized boolean busy() { return !busy.isEmpty(); }
+
+    private static long finished;
+    static synchronized long finished() { return finished; }
+
     /** Whether a save operation of this game is running (MainActivity.launch waits) */
     static synchronized boolean busy(String titleId) { return busy.contains(titleId); }
 
-    private static synchronized boolean take(String titleId) { return busy.add(titleId); }
+    static synchronized boolean take(String titleId) { return busy.add(titleId); }
 
-    private static synchronized void give(String titleId) { busy.remove(titleId); }
+    static synchronized void give(String titleId) { busy.remove(titleId); finished++; }
 
     /**
      * Whether the game of this save runs now: its process holds the save's lock (GameActivity takes &lt;save&gt;.lock before the save is used and keeps it while the

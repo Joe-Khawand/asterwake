@@ -1,6 +1,6 @@
 """The launcher's automatic save backup before an in-app update installs (UpdateBackup.java with SaveStore and CopyPlan, by android/app/src/jvmtest's
 UpdateBackupJvmTest; UpdateBackupUi and Updater run it on the phone): a changed save is backed up, an unchanged or empty one skipped, a backups folder in app
-storage or without All files access refused, a save in use skipped, nothing deleted or overwritten. Skipped without a JDK."""
+storage or without All files access refused, a save in use retried, nothing deleted or overwritten. Skipped without a JDK."""
 import shutil
 import subprocess
 import tempfile
@@ -37,13 +37,13 @@ class UpdateCheck {
     static class R {
         static class plurals { static int settings_update_saves_backed_up; }
         static class string {
-            static int settings_update_game_user, settings_update_skipped_running, settings_update_backup_failed_title,
+            static int prepare_retry = 1, settings_update_game_user, settings_update_skipped_running, settings_update_backup_failed_title,
                     settings_update_reason_in_app, settings_update_reason_no_access,
                     settings_update_backup_failed_message, settings_update_anyway, common_cancel, settings_update_saves_unchanged;
         }
     }
     static class Tx {
-        static String s(int key, Object... args) { return "message"; }
+        static String s(int key, Object... args) { return key == R.string.prepare_retry ? "Retry" : "message"; }
         static String n(int key, int n, int arg) { return "number"; }
     }
     static class Toast {
@@ -53,10 +53,12 @@ class UpdateCheck {
     }
     interface Button { void click(Object d, int n); }
     static Button yes, no;
-    static boolean installed, cancelled;
+    static String action;
+    static boolean installed, cancelled, retried;
+    static class Updater { static void retryInstall(Activity a) { retried = true; } }
     static class Ui {
         static Ui explain(Activity a, String title, String msg, String detail) { return new Ui(); }
-        Ui setPositiveButton(String s, Button b) { yes=b; return this; }
+        Ui setPositiveButton(String s, Button b) { action=s; yes=b; return this; }
         Ui setNegativeButton(String s, Button b) { no=b; return this; }
         Ui setCancelable(boolean c) { return this; }
         void show() {}
@@ -78,19 +80,33 @@ class UpdateCheck {
         if (!copy.isFile() || !"removed".equals(java.nio.file.Files.readString(copy.toPath()))) problems.add("removed user skipped");
         List<UpdateBackup.Result> busy = List.of(new UpdateBackup.Result(items.get(0), UpdateBackup.Outcome.IN_USE, null));
         done(a, busy, () -> installed=true, () -> cancelled=true);
-        if (installed || yes == null || no == null) problems.add("install without asking");
+        if (installed || retried || yes == null || no == null) problems.add("install without asking");
         else {
+            if (!"Retry".equals(action)) problems.add("a busy game offered to skip the backup");
             no.click(null,0);
-            if (!cancelled || installed) problems.add("cancel ignored");
+            if (!cancelled || installed || retried) problems.add("cancel ignored");
             done(a, busy, () -> installed=true, () -> cancelled=true);
             yes.click(null,0);
-            if (!installed) problems.add("explicit install ignored");
+            if (!retried || installed) problems.add("busy game was not retried");
         }
-        installed=false;
+        retried=false;
         yes=null;
         UpdateBackup.Result late = new UpdateBackup.Result(items.get(0), UpdateBackup.Outcome.REFUSED, UpdateBackup.NO_ACCESS);
+        done(a, List.of(late, busy.get(0)), () -> installed=true, () -> cancelled=true);
+        if (yes == null || !"Retry".equals(action)) problems.add("a refusal hid a busy save");
+        else {
+            yes.click(null,0);
+            if (installed || !retried) problems.add("a refusal let the update skip a busy save");
+        }
+        retried=false;
+        yes=null;
         done(a, List.of(late), () -> installed=true, () -> cancelled=true);
-        if (installed || yes == null) problems.add("new refusal after preflight was ignored");
+        if (installed || retried || yes == null) problems.add("new refusal after preflight was ignored");
+        else {
+            yes.click(null,0);
+            if (!installed || retried) problems.add("explicit install ignored");
+        }
+        installed=false;
         done(a, List.of(new UpdateBackup.Result(items.get(0), UpdateBackup.Outcome.UNCHANGED, null)), () -> installed=true, () -> cancelled=true);
         if (!installed) problems.add("verified backup blocked installation");
         if (!problems.isEmpty()) throw new AssertionError(problems.toString());

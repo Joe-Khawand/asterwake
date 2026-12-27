@@ -61,6 +61,8 @@ final class NspImport {
     private static List<File> rest = List.of();   // what waits while the player picks a file (askImportFile)
     private static boolean here;   // an import ran in this process: Home made again (a fold) is no failed try
 
+    static boolean running() { return busy.get(); }
+
     /** The player turned the question down (askImportFile): nothing waits any more */
     static void forgetRest() { rest = List.of(); }
 

@@ -146,7 +146,20 @@ public final class UpdateBackupJvmTest {
         try (SaveStore.Lock l = SaveStore.lock(save)) {
             r = UpdateBackup.run(Arrays.asList(dkb), app, "20261121-150000", null, null);
             check(r.get(0).outcome == UpdateBackup.Outcome.IN_USE, "locked skipped");
+            check(UpdateBackup.inUse(List.of(dkbUser)), "a user's game lock is held");
         }
+        try (SaveStore.Lock l = SaveStore.lock(user)) {
+            check(UpdateBackup.run(List.of(dkbUser), app, "stamp", null, null).get(0).outcome == UpdateBackup.Outcome.IN_USE, "second account locked");
+            check(UpdateBackup.inUse(all), "account locked with backup off");
+        }
+        try (SaveStore.Lock l = SaveStore.lock(emptySave)) {
+            check(UpdateBackup.run(List.of(empty), app, "stamp", null, null).get(0).outcome == UpdateBackup.Outcome.IN_USE, "first save being written");
+            check(UpdateBackup.inUse(List.of(empty)), "first write with backup off");
+        }
+        File unknown = new File(shared, "unknown-lock");
+        check(SaveStore.lockFile(unknown).mkdir(), "unreadable lock fixture");
+        check(!UpdateBackup.inUse(List.of(new UpdateBackup.Item("u", "U", "", unknown, unknown, backupsDir, true))), "a lock that cannot be opened holds up no update for ever");
+        check(UpdateBackup.run(List.of(noAccess), app, "stamp", it -> true, null).get(0).outcome == UpdateBackup.Outcome.IN_USE, "busy beats access refusal");
         check(backups(backupsDir).size() == n, "no backup while in use");
 
         // A failure (the backups folder is a file) is reported, the save is left
@@ -240,6 +253,12 @@ public final class UpdateBackupJvmTest {
         check(UpdateBackup.run(List.of(fresh), app, "empty", null, null).get(0).outcome == UpdateBackup.Outcome.EMPTY
                 && !unused.getParentFile().exists(), "no warning or new folder for an unplayed game");
         check(lost.isEmpty(), "unprotected at update: " + lost);
+        check(!UpdateBackup.inUse(List.of(fresh)) && !unused.getParentFile().exists(), "a lock probe makes no folders");
+        try (SaveStore.Lock l = SaveStore.lock(new File(picked + suffix))) {
+            check(UpdateBackup.inUse(List.of(external)), "removed user locked with backup off");
+        }
+        check(!UpdateBackup.inUse(all), "probes released every lock");
+
         // Cleanup of an interrupted backup must never mistake a chosen save for a partial copy.
         File backups = new File(shared, "more-backups"), chosen = new File(backups, SaveStore.PARTIAL + "picked");
         write(new File(chosen, "slot"), "mine");
