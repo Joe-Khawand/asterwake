@@ -1674,7 +1674,7 @@ static void free_states(NVNtexture *a) {
     if (V.conservative) { sh[1] = g_sh[S_FSALPHA]; k = plain; k.conservative = 1; free_part("conservative coverage", sh, k); }
     if (vka_tf_enabled()) {
         int parts = g_new_parts, whole = g_local_wholes; float *v = (float *)(base + O_VTX); memset(v, 0x7f, 256);
-        NVNprogram *p = program(S_VS, -1, -1); ahead_key(p, KEY(S_VS)); begin(); states(); target(a, NULL);
+        NVNprogram *p = capture_program(); begin(); states(); target(a, NULL);
         P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 1); P(nvnCommandBufferBindProgram)(&cmd, p, NVN_SHADER_STAGE_ALL_GRAPHICS_BITS);
         vs_const(-1, -1, 2, 2, 0.5f); P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, (uintptr_t)v, 256); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0);
         P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3); P(nvnCommandBufferEndTransformFeedback)(&cmd, (uintptr_t)(v + 256)); submit();
