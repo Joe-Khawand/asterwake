@@ -55,7 +55,7 @@ whether it worked or not.
 - **Prepared before you play.** Asterwake translates the shaders it finds in a game before the first start and builds
   their pipelines ahead where the graphics driver allows it. Anything missed is built in the background while you play.
 - **Play while a game updates.** A prepared game stays playable on its old version until the new one is done.
-- **Fast or Sharp.** Fast draws a smaller picture and scales it up. Sharp draws the full picture. Switch 2 games start
+- **Fast or Sharp.** Fast draws a smaller picture and scales it up. Sharp draws the full picture. Most Switch 2 games start
   on Fast and Switch 1 games on Sharp. Your choice for a game always wins.
 - **More games draw.** Games that use Vulkan themselves now run, such as Super Mario Galaxy and Super Mario Galaxy 2.
 
@@ -113,7 +113,7 @@ and may behave differently.
 ### Reported on other phones
 
 Players and contributors reported these on earlier versions. They have not been tested again with 2.0.0.
-These games still use settings that come with the app, because we couldn't test them without those. You don't have to add anything.
+Most of these games still use settings that come with the app, because we couldn't test them without those. You don't have to add anything.
 
 | Game | Version | Reported result |
 |---|---|---|
@@ -134,6 +134,7 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 ### Known problems
 
 - **PRAGMATA** can freeze for up to a second and then continue.
+- **Kirby Air Riders** can be slow and uneven at the start of a race.
 - **Short pauses** can happen the first time you reach a new area.
 - **Snapdragon 8 Elite and Exynos 2400:** 2.0.0 includes changes meant to help with reported graphics
   failures. We don't have these devices, so they are untested.
@@ -153,7 +154,7 @@ devices with 12 GB or less. A demanding game can still close if memory runs out.
 **Steps**
 
 1. Install the [Asterwake APK](https://github.com/Link-248/asterwake/releases/tag/v2.0.0).
-2. Tap **+** and pick your game's file, or any file inside a dump folder. For a folder, the app asks for file access or
+2. Tap **Add game**, or **+** once you have games, and pick your game's file, or any file inside a dump folder. For a folder, the app asks for file access or
    offers to copy it.
 3. Let the game get ready. If the app asks, tap **Prepare**. Large games can take a long time, so keep the device
    charging. You can leave the app or turn the screen off.
