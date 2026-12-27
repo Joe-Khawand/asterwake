@@ -57,10 +57,7 @@ static void users_load(void) {
         for (int k = 0; k < g_nusers; k++) if (uid_eq(&g_users[k].uid, &du)) g_def = k;
         if (!uid_eq(&g_users[g_def].uid, &du)) LOG("[RED] account: DM_USER %s is none of the %d users: the first starts", d, g_nusers);
     }
-    if (g_nusers > 1 || e) {
-        char h[33]; uid_hex(&g_users[g_def].uid, h);
-        LOGQ(hle, "account: %d user(s), the game starts with %s (%s)", g_nusers, g_users[g_def].name, h);
-    }
+    if (g_nusers > 1 || e) LOGQ(hle, "account: %d user(s), the game starts with user %d", g_nusers, g_def + 1);   // no names or ids: players share these logs
 }
 static void users(void) { pthread_once(&g_users_once, users_load); }
 static int user_index(const Uid *u) { users(); if (!u) return -1; for (int k = 0; k < g_nusers; k++) if (uid_eq(&g_users[k].uid, u)) return k; return -1; }
@@ -106,7 +103,7 @@ HLE_FORCE("_ZN2nn7account16ShowUserSelectorEPNS0_3UidERKNS0_21UserSelectionSetti
         if (pick == -2) pick = offered[g_def] ? g_def : last;   // no picker: the preselected user, else one the game offers
         if (pick < 0 || pick >= g_nusers || !offered[pick]) { LOGQ(hle, "account: user selector cancelled"); return RES_ACC_CANCELLED; }
     }
-    LOGQ(hle, "account: user selector: %s (%d of %d offered)", g_users[pick].name, nof, g_nusers);
+    LOGQ(hle, "account: user selector: user %d (%d of %d offered)", pick + 1, nof, g_nusers);
     *out = g_users[pick].uid; return RES_OK;
 }
 // The users the game has open, one bit a user: PushOpenUsers hands them to the next program of the application (hle_oe.c ExecuteProgram), which takes them with PopOpenUsers
