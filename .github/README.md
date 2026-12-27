@@ -248,6 +248,8 @@ Modern C++, unordered_dense, BC and ASTC decoders, Noto Sans, the Vulkan headers
 [zbic](https://github.com/kinnay/zbic), [nup](https://github.com/a55uka/nup), [NSP Box](https://github.com/smarkyie/NSP-Box),
 [ard-tools](https://github.com/roccodev/ard-tools), [xc3_lib](https://github.com/ScanMountGoat/xc3_lib) and
 [FPSLocker Warehouse](https://github.com/masagrator/FPSLocker-Warehouse).
+Alpine Dev pointed out the causes of the Orbitals picture faults: the order of texture IDs, the memory pools and the size of
+3D textures.
 
 Thanks to all of them, and to everyone who reported issues or sent pull requests.
 
