@@ -368,7 +368,7 @@ final class SaveStore {
         }
     }
 
-    private static Backup backupLocked(Target save, File backups, String name, Source replacing) throws IOException {
+    static Backup backupLocked(Target save, File backups, String name, Source replacing) throws IOException {
         Map<String, File> parts = parts(save);
         if (!save.main.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
         if (Files.notExists(save.main.toPath())) parts.remove(MAIN);
@@ -607,7 +607,8 @@ final class SaveStore {
     }
 
     /** Includes a user's save whose folder is missing during recovery. Ignore working folders and other titles with similar names. */
-    static List<File> users(File save) throws IOException {
+    static List<File> users(File save) throws IOException { return users(save, false); }
+    static List<File> users(File save, boolean forUpdate) throws IOException {
         List<File> out = new ArrayList<>();
         File dir = save.getAbsoluteFile().getParentFile();
         String[] names = dir.list();
@@ -618,12 +619,17 @@ final class SaveStore {
         String prefix = save.getName() + "_user_";
         int end = prefix.length() + 32;
         for (String n : names) {
-            if (!n.startsWith(prefix) || n.length() < end) continue;
+            if (n.length() < end || !n.regionMatches(forUpdate, 0, prefix, 0, prefix.length())) continue;
+            if (forUpdate) {
+                n = prefix + n.substring(prefix.length()).toLowerCase(java.util.Locale.ROOT);
+                if (Files.notExists(new File(dir, n).toPath(), LinkOption.NOFOLLOW_LINKS)) continue;
+            }
             String tail = n.substring(end);
             if (tail.startsWith(DEVICE_SUFFIX + ".")) tail = tail.substring(DEVICE_SUFFIX.length());   // older per-user device journal
-            if (!(tail.isEmpty() || tail.equals(SET_SUFFIX) || tail.equals(".pend1") || tail.equals(".pend2") || tail.equals(".old"))) continue;
+            if (!(tail.isEmpty() || forUpdate && tail.equals(DEVICE_SUFFIX) || tail.equals(SET_SUFFIX) || tail.equals(".pend1") || tail.equals(".pend2") || tail.equals(".old"))) continue;
             File u = new File(dir, n.substring(0, end));
-            if (tail.isEmpty() && !u.isDirectory()) continue;
+            if (forUpdate && Files.isSymbolicLink(new File(dir, n).toPath())) throw new IOException("link in save " + n);
+            if (!forUpdate && tail.isEmpty() && !u.isDirectory()) continue;
             if (userPart(save, u) && !out.contains(u)) out.add(u);
         }
         return out;

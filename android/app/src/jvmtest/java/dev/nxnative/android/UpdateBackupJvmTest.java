@@ -159,6 +159,87 @@ public final class UpdateBackupJvmTest {
 
         // Nothing deleted: every save file is still there
         check(new File(user, "u.dat").isFile() && new File(copiedSave, "c.dat").isFile() && new File(noAccessSave, "n.dat").isFile() && new File(emptySave, "sub").isDirectory(), "saves kept");
+
+        File pending = new File(app, "saves/pending"), copies = new File(shared, "save-backups/pending");
+        String suffix = "_user_0123456789abcdef0123456789abcdef";
+        File account = new File(pending + suffix);
+        account.mkdirs();
+        SaveStore.device(pending).mkdirs();
+        write(new File(account + ".new/u"), "account");
+        write(new File(pending + "_device.new/d"), "device");
+        write(new File(pending + ".commit-set"), "commit\t2\n" + suffix + "\n_device\n");
+        UpdateBackup.Item other = new UpdateBackup.Item("pending", "Pending", "01234567", account, pending, copies, true);
+        try (SaveStore.Lock l = SaveStore.lock(pending)) {
+            check(UpdateBackup.run(List.of(other), app, "held", null, null).get(0).outcome == UpdateBackup.Outcome.IN_USE, "a locked account is not empty");
+        }
+        check(UpdateBackup.run(List.of(other), app, "user", null, null).get(0).outcome == UpdateBackup.Outcome.BACKED_UP
+                && "account".equals(tree(copies).get("user-before-update-user-01234567/main/u"))
+                && "device".equals(tree(SaveStore.device(pending)).get("d")), "recover the group before checking the account");
+
+        // No profile, no main folder. An earlier launcher kept a device save beside the deleted account.
+        File lone = new File(app, "saves/lone"), dir = new File(shared, "save-backups/lone");
+        File removed = new File(lone + suffix);
+        write(new File(SaveStore.device(removed), "d"), "legacy");
+        UpdateBackup.Item primary = new UpdateBackup.Item("lone", "Lone", "", lone, lone, dir, true);
+        List<UpdateBackup.Result> found = UpdateBackup.run(List.of(primary), app, "alone", null, null);
+        check(found.size() == 2 && "legacy".equals(tree(dir).get("alone-before-update-user-01234567/device/d")), "a removed user's older device save");
+        write(new File(removed, "slot"), "returned");
+        File another = new File(lone + "_user_01234567000000000000000000000000");
+        write(new File(another, "slot"), "other");
+        write(new File(lone + suffix + ".notes/mine"), "note");
+        found = UpdateBackup.run(List.of(primary), app, "two", null, null);
+        check(found.size() == 3 && UpdateBackup.with(found, UpdateBackup.Outcome.BACKED_UP).size() == 2, "same short tag, distinct backups");
+        check(tree(dir).containsValue("other") && tree(dir).containsValue("returned") && !tree(dir).containsValue("note"), "only the accounts are backed up");
+        try (SaveStore.Lock l = SaveStore.lock(removed)) {
+            found = UpdateBackup.run(List.of(primary), app, "busy", null, null);
+            check(UpdateBackup.with(found, UpdateBackup.Outcome.IN_USE).size() == 1, "a removed account can be busy");
+        }
+        check(removed.setReadable(false), "block the account");
+        try {
+            if (removed.list() == null) {
+                found = UpdateBackup.run(List.of(primary), app, "bad", null, null);
+                check(UpdateBackup.with(found, UpdateBackup.Outcome.FAILED).size() == 1, "an unreadable account is not empty or unchanged");
+            }
+        } finally { removed.setReadable(true); }
+
+        File title = new File(app, "saves/Title"), upper = new File(app, "saves/TITLE");
+        title.mkdir();
+        File account2 = new File(title + suffix);
+        write(new File(account2, "slot"), "account on shared storage");
+        if (upper.isDirectory()) {
+            UpdateBackup.Item sameTitle = new UpdateBackup.Item("pick", "Pick", "", upper, upper, dir, true);
+            List<UpdateBackup.Result> check = UpdateBackup.run(List.of(sameTitle), app, "fold", null, null);
+            check(check.size() == 2 && "account on shared storage".equals(tree(dir).get("fold-before-update-user-01234567/main/slot")),
+                    "a picked path can differ in case from a removed account's prefix");
+        }
+        File odd = new File(app, "saves/odd"), mixed = new File(odd + suffix.toUpperCase(java.util.Locale.ROOT));
+        write(new File(mixed, "slot"), "mixed case");
+        UpdateBackup.Item oddTitle = new UpdateBackup.Item("odd", "Odd", "", odd, odd, dir, true);
+        List<String> lost = new java.util.ArrayList<>();
+        if (new File(odd + suffix).isDirectory()) {
+            found = UpdateBackup.run(List.of(oddTitle), app, "mixed", null, null);
+            if (found.size() != 2 || !"mixed case".equals(tree(dir).get("mixed-before-update-user-01234567/main/slot"))) lost.add("mixed case");
+        }
+        File missing = new File(lone + "_user_01234567000000000000000000000001");
+        File note = new File(missing + ".old/note");
+        write(note, "mine");
+        found = UpdateBackup.run(List.of(primary), app, "ambiguous", null, null);
+        if (!note.isFile() || missing.exists() || UpdateBackup.with(found, UpdateBackup.Outcome.FAILED).isEmpty()) lost.add("unclaimed .old");
+        // A picked save whose parent vanished can be on disconnected storage.
+        File card = new File(shared, "card"), picked = new File(card, "chosen"), offline = new File(shared, "offline");
+        write(new File(picked + suffix + "/slot"), "on card");
+        UpdateBackup.Item external = new UpdateBackup.Item("pick", "Pick", "", picked, picked, dir, true);
+        check(card.renameTo(offline), "disconnect the save folder");
+        found = UpdateBackup.run(List.of(external), app, "missing", null, null);
+        if (found.get(0).outcome != UpdateBackup.Outcome.FAILED || card.exists()) lost.add("missing storage");
+        check(offline.renameTo(card), "reconnect the save folder");
+        found = UpdateBackup.run(List.of(external), app, "back", null, null);
+        check(found.size() == 2 && tree(dir).containsValue("on card"), "the profile returns with its storage");
+        File unused = new File(app, "fresh/saves/new");
+        UpdateBackup.Item fresh = new UpdateBackup.Item("new", "New", "", unused, unused, dir, true);
+        check(UpdateBackup.run(List.of(fresh), app, "empty", null, null).get(0).outcome == UpdateBackup.Outcome.EMPTY
+                && !unused.getParentFile().exists(), "no warning or new folder for an unplayed game");
+        check(lost.isEmpty(), "unprotected at update: " + lost);
         System.out.println("ok");
     }
 
