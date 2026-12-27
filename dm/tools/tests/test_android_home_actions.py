@@ -128,6 +128,129 @@ class Check {
             self.assertNotEqual(w['state_offer'], w['game_update_shaders'], path)
             self.assertIn('%1$s', w['state_game_update_version'], path)
 
+    @unittest.skipUnless(JDK, 'no JDK')
+    def test_nx_warning_sizes_one_file(self):
+        main = (SRC / 'MainActivity.java').read_text()
+        labels = words(RES / 'values/strings.xml')
+        self.run_java('''
+class Check {
+    static class R { static class string { static String nx_big_file = "%s", nx_small, nx_raw, nx_unavailable; } }
+    static class Tx { static String s(String text, Object... args) { return String.format(Locale.ROOT, text, args); } }
+    %s
+    %s
+    public static void main(String[] args) {
+        String message = nxReason(96L << 20);
+        if (!message.contains("One compressed file inside the game expands to 96 MiB")) throw new AssertionError(message);
+    }
+}
+''' % (labels['nx_big_file'], between(main, 'static boolean nxLarge(', 'static int nxHeading('),
+       between(main, 'static String nxReason(', '/**')))
+
+    @unittest.skipUnless(JDK, 'no JDK')
+    def test_prepare_button_matches_the_stop_message(self):
+        od = APP / 'ondevice/java/dev/nxnative/android'
+        dialog = between((od / 'Ondevice.java').read_text(), 'String title = s.equals("failed")', ';')
+        action = between((od / 'PackService.java').read_text(), 'PendingIntent action = inPack', ', action).build()')
+        labels = words(RES / 'values/strings.xml')
+        self.run_java('''
+class Check {
+    static class R { static class string { static String prepare_retry = "%s", prepare_resume = "%s", prepare_resume_preparing; } }
+    static class Tx { static String s(String text) { return text; } }
+    String name() { return "Game"; }
+    void check(String state, String message) {
+        String s = state;
+        Check j = this;
+        %s;
+        String notification = %s;
+        if (!go.equals(notification) || !message.toLowerCase(Locale.ROOT).contains("tap " + go.toLowerCase(Locale.ROOT) + "."))
+            throw new AssertionError(message + " Dialog: " + go + ", notification: " + notification);
+    }
+    public static void main(String[] args) {
+        new Check().check("failed", "%s");
+        new Check().check("paused", "%s");
+    }
+}
+''' % (labels['prepare_retry'], labels['prepare_resume'], dialog, action[action.index('Tx.s('):],
+       labels['prepare_stopped_because_of_an_error'], labels['job_storage_help']))
+
+    @unittest.skipUnless(JDK, 'no JDK')
+    def test_waiting_cards_use_their_own_files(self):
+        home = (SRC / 'GroupsHome.java').read_text()
+        waiting = between(home, 'private final Map<String, TextView> files', 'private Comparator<Item> by(')
+        unnamed = next(line for line in (SRC / 'Game.java').read_text().splitlines() if 'boolean unnamed()' in line)
+        self.run_java('''
+class Check {
+    Object a = new Object();
+    void lineChanged() {}
+    record Job(String titleId, String name, File dump, File pack) {}
+    record Game(String titleId, String name, String gameDir, String packDir) { %s }
+    static class TextView {
+        String title, icon;
+        TextView(Object screen) {}
+        void setText(String s) { title = s; }
+        String card() { return title + "/" + icon; }
+    }
+    static class Covers { static boolean show(TextView t, Game g) { return false; } }
+    static class Edition { static File control(Object a, Game g) { return null; } }
+    static class Ui { static void tileIcon(TextView t, String icon) { t.icon = icon; } }
+    static Deque<Runnable> reads = new ArrayDeque<>();
+    record GameMeta(String title, String icon) {
+        static void loadControl(File file, File control, String icon, String name, java.util.function.Consumer<GameMeta> done) {
+            reads.push(() -> done.accept(new GameMeta(file.getName(), file.getName() + ".png")));
+        }
+    }
+    %s
+    public static void main(String[] args) {
+        Check home = new Check();
+        Job one = new Job("01", "Application", new File("One"), new File("p1"));
+        Job two = new Job("02", "Application", new File("Two"), new File("p2"));
+        TextView first = home.waiting(one), second = home.waiting(two);
+        while (!reads.isEmpty()) reads.pop().run();   // the second file finishes first
+        if (!first.card().equals("One/One.png") || !second.card().equals("Two/Two.png"))
+            throw new AssertionError(first.card() + ", " + second.card());
+        if (!home.waiting(two).card().equals("Two/Two.png") || !home.waiting(one).card().equals("One/One.png"))
+            throw new AssertionError("wrong card after the queue changed order");
+    }
+}
+''' % (unnamed, waiting))
+
+    @unittest.skipUnless(JDK, 'no JDK')
+    def test_readded_game_has_no_old_ready_state(self):
+        home = (SRC / 'GroupsHome.java').read_text()
+        cache = '\n'.join(line for line in home.splitlines() if any(key in line for key in
+                          ('Map<String, Boolean> PREP ', 'Map<String, Boolean> ASKS ', 'static boolean needsPreparing(', 'static boolean asks(', 'static void asks(')))
+        refresh = between(home, 'Set<String> cards =', 'for (int n = 0; n < queue.size(); n++)')
+        self.run_java('''
+class Check {
+    record Game(String titleId) {}
+    record Tile(Boolean prep, boolean work) {}
+    record Item(Game g, Tile ti, int turn) {}
+    %s
+    %s
+    static void refresh(List<Item> all) { %s }
+    public static void main(String[] args) {
+        Game gone = new Game("01"), kept = new Game("02");
+        Item other = new Item(kept, new Tile(false, false), -1);
+        waiting(new Item(gone, new Tile(false, false), -1));
+        waiting(other);
+        asks(gone, true);
+        if (needsPreparing(gone)) throw new AssertionError("was ready");
+        refresh(List.of(other));
+        Game added = new Game("01");
+        Item queued = new Item(added, new Tile(null, false), 1);
+        if (!waiting(queued)) throw new AssertionError("the readded game looked ready while waiting for setup");
+        if (!needsPreparing(added) || asks(added)) throw new AssertionError("reused the removed game's status");
+        if (needsPreparing(kept)) throw new AssertionError("lost the other game's status");
+    }
+}
+''' % (cache, between(home, 'private static boolean waiting(Item i)', '// ---- The screen'), refresh))
+
+    def test_final_step_names_graphics_before_and_after_the_count(self):
+        labels = words(RES / 'values/strings.xml')
+        for key in ('compute_tile', 'compute_checkpoint'):
+            with self.subTest(key=key):
+                self.assertEqual(labels[key].split(' · ')[0], 'Building graphics for play')
+
     def test_picture_stages(self):
         w = words(RES / 'values/strings.xml')
         self.assertEqual(w['common_upscaler'], 'Game image')

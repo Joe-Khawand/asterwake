@@ -77,6 +77,12 @@ static void album_and_pages(void) {
 int main(void) {
     own_pages(); page_reason = -1;
     album_and_pages();
+    {   // Local wireless is off. A game distinguishes an unavailable service from a call made before initialization.
+        int n = 7;
+        CHECK(h_ldn_Init() == (203 | 22 << 9), "local wireless unavailable: 2203-0022");
+        CHECK(h_ldn_OpenSta() == (203 | 37 << 9), "no station after initialization failed: 2203-0037");
+        CHECK(h_ldn_Scan(NULL, &n, 0, NULL, 0) == (203 | 37 << 9) && !n, "no scan results: 2203-0037");
+    }
     int (*type)(void) = hook("_ZN2nn3nsd35GetApplicationServerEnvironmentTypeEv");
     void (*identifier)(char *) = hook("_ZN2nn3nsd24GetEnvironmentIdentifierEPNS0_21EnvironmentIdentifierE");
     if (type && identifier) {

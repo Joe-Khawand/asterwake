@@ -144,6 +144,17 @@ class Refused(unittest.TestCase):
         good = inst(0xf97, 0, 4, LOAD), inst(0xf9b, 0, 4, STORE), inst(0x59f, 0, 4, [*reduce, (87, 4, 2)])
         for code in good: self.assertFalse(refused(code + EXIT))
 
+    def test_unsupported_shared_add(self):
+        # ATOMS.ADD on a shared word works. A double word must stop translation, never return a made-up zero.
+        def shader(size):
+            add = inst(0x38c, 0, RZ, [(32, 8, 4), (73, 3, size)])
+            return b''.join(load(2) + [add, images.shared_store(0, run.SINK), EXIT])
+
+        [(_, asm)], _ = run.translate([shader(run.U32)], arch='sm86')
+        self.assertIn('OpAtomicIAdd', asm)
+        with self.assertRaisesRegex(AssertionError, 'atomic Add of U64'):
+            run.translate([shader(2)], arch='sm86')
+
     def test_indexed_patch_store(self):
         header = bytearray(128); struct.pack_into('<III', header, 0, 1 | 4 << 5 | 2 << 10, 0, 4 << 24)
         for base in (0, 0x10): self.assertTrue(refused(bytes(header) + images.mov32(5, 8) + inst(0x322, 0, 5, [(32, 8, 8), (40, 10, base), (64, 8, RZ), (76, 1, 1)]) + EXIT, 'tcs'))
