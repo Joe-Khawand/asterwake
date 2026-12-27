@@ -114,21 +114,13 @@ ondevice/java/dev/nxnative/android/PackService.java	Booting to capture run-time 
 ondevice/java/dev/nxnative/android/PackService.java	Run-time shaders not captured: 
 ondevice/java/dev/nxnative/android/PackService.java	before the pack step
 ondevice/java/dev/nxnative/android/PackService.java	 step's outputs are gone right after it finished (pack folder 
-ondevice/java/dev/nxnative/android/PackService.java	 went missing while it prepared the game. Tap Retry.
-ondevice/java/dev/nxnative/android/PackService.java	The app's files for 
 ondevice/java/dev/nxnative/android/PackService.java	app 
 ondevice/java/dev/nxnative/android/PackService.java	 stopped with code 
 ondevice/java/dev/nxnative/android/PackService.java	 recorded done, but 
 ondevice/java/dev/nxnative/android/PackService.java	 (patched.bin and its key)
 ondevice/java/dev/nxnative/android/PackService.java	 again (finished shader results are kept)
 ondevice/java/dev/nxnative/android/PackService.java	cannot compare the dump's shaders with the app's list: 
-ondevice/java/dev/nxnative/android/PackService.java	. Tap Retry. If it stops again, Details has the error.
-ondevice/java/dev/nxnative/android/PackService.java	The app could not compare your dump's shaders with its list for 
-ondevice/java/dev/nxnative/android/PackService.java	The phone ran out of memory while finding the shaders. Close other apps, then tap Retry.
 ondevice/java/dev/nxnative/android/PackService.java	the phone ran out of memory while finding the shaders in 
-ondevice/java/dev/nxnative/android/PackService.java	 of your dump. The file may be damaged: 
-ondevice/java/dev/nxnative/android/PackService.java	The app could not read 
-ondevice/java/dev/nxnative/android/PackService.java	copy or dump the game again and tap Retry, or Try anyway to prepare without them.
 ondevice/java/dev/nxnative/android/PackService.java	 of the dump (
 ondevice/java/dev/nxnative/android/PackService.java	the split could not read 
 ondevice/java/dev/nxnative/android/PackService.java	), so its shaders are not the ones this app knows for 
