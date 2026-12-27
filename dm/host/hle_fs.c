@@ -1178,7 +1178,14 @@ static int user_save_exists(const void *uid) {   // the first user's save exists
 }
 HLE_FORCE("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", "fsp-srv; the user's save directory (the first user's is made at mount time)", Result, h_fs_EnsureSave, const void *uid) {
     char dd[1024];
-    if (!user_save_dir(uid, dd, sizeof dd) && mkdir(dd, 0755) == 0) LOGQ(save, "fs save data of another user made: %s", dd);
+    if (user_save_dir(uid, dd, sizeof dd)) return RES_OK;
+    if (mkdir(dd, 0755)) {
+        if (errno == EEXIST) {
+            struct stat st; if (!lstat(dd, &st)) return S_ISDIR(st.st_mode) ? RES_OK : RES_PATH_EXISTS;
+        }
+        return err_res("create save", dd);
+    }
+    LOGQ(save, "fs save data of another user made: %s", dd);
     return RES_OK;
 }
 // Another application's save data (Tears of the Kingdom asks by application ID and would mount it read-only): the host keeps only this game's own saves, one per user
@@ -2150,7 +2157,7 @@ static void dir_ordered(dirh_t *h, int save) {
         dir_ord *o = &v[n]; memset(o, 0, sizeof *o);
         if (e->d_type == DT_REG && !(h->mode & DIRMODE_FILE)) continue;
         if (e->d_type == DT_DIR) st.st_mode = S_IFDIR;   // no size to ask for: a game that walks its folders only pays for the names
-        else if (stat(c, &st)) continue;   // gone meanwhile, or a link to nothing
+        else if (stat(c, &st)) { if (errno == ENOENT) continue; break; }   // read errors fall back to the stream below
         if (!guest_name(h->path, e->d_name, o->e.name, sizeof o->e.name)) { bad = 1; break; }
         if (!save && !S_ISDIR(st.st_mode) && listing_name(o->e.name)) continue;
         o->e.type = S_ISDIR(st.st_mode) ? ENT_DIR : ENT_FILE; o->e.size = S_ISDIR(st.st_mode) ? 0 : st.st_size;
@@ -2202,13 +2209,15 @@ HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandl
         if (h->mode & want) {
             if (h->files && h->d) { if (!h->rewound) rewinddir(h->d); h->rewound = 1; }
             while (h->snap && n < max && h->psnap < h->nsnap) { DirectoryEntry *src = &h->snap[h->psnap++]; if ((src->type == ENT_DIR) == !h->files) ents[n++] = *src; }
-            while (!h->snap && n < max && (e = readdir(h->d))) {
-                if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            while (!h->snap && n < max && (e = dir_next(h->d))) {
                 // a directory's type comes from d_type without stat; files need a size, taken with fstatat relative to the directory fd (following links, like the old stat)
                 struct stat st; int isdir;
                 if (e->d_type == DT_DIR) isdir = 1;
                 else if (e->d_type == DT_REG && !h->files) continue;
-                else { if (fstatat(dfd, e->d_name, &st, 0)) continue; isdir = S_ISDIR(st.st_mode); }
+                else {
+                    if (fstatat(dfd, e->d_name, &st, 0)) { if (errno == ENOENT) continue; *count = 0; return err_res("directory stat", h->path); }
+                    isdir = S_ISDIR(st.st_mode);
+                }
                 if (isdir == h->files) continue;
                 DirectoryEntry *o = &ents[n]; memset(o, 0, sizeof *o);
                 if (!guest_name(h->path, e->d_name, o->name, sizeof o->name)) { char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name); *count = n; return err_res("directory name", c); }
@@ -2216,6 +2225,7 @@ HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandl
                 o->type = isdir ? ENT_DIR : ENT_FILE; o->size = isdir ? 0 : st.st_size;
                 n++;
             }
+            if (!h->snap && n < max && errno) { *count = 0; return err_res("readdir", h->path); }
             if (n == max) break;
         }
         if (h->files) break;
@@ -2276,15 +2286,16 @@ HLE_FORCE("_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE", "fsp-srv
     if (h->snap) { for (int64_t i = 0; i < h->nsnap; i++) if (h->mode & (h->snap[i].type == ENT_DIR ? DIRMODE_DIR : DIRMODE_FILE)) n++; *out = n; return RES_OK; }
     DIR *d = opendir(h->path); if (!d) return err_res("opendir", h->path);
     struct dirent *e;
-    while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    while ((e = dir_next(d))) {
         char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name);
-        struct stat st; if (stat(c, &st)) continue;
+        struct stat st; if (stat(c, &st)) { if (errno == ENOENT) continue; break; }
         char guest[0x301];
         if (h->rom && !S_ISDIR(st.st_mode) && guest_name(h->path, e->d_name, guest, sizeof guest) && listing_name(guest)) continue;
         if (h->mode & (S_ISDIR(st.st_mode) ? DIRMODE_DIR : DIRMODE_FILE)) n++;
     }
-    closedir(d); *out = n; return RES_OK;
+    int err = errno; closedir(d);
+    if (err) { errno = err; return err_res("count entries", h->path); }
+    *out = n; return RES_OK;
 }
 // Whether the user's save data exists: the first user's directory is created at mount time, so from the game's point of view it always exists; another user's once
 // EnsureSaveData made it. A game asks before it offers to make one (Super Mario Bros. Wonder keeps a save file per user)
