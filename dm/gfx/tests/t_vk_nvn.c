@@ -82,7 +82,28 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
 // Extra entries of the free group. The pixel shader fetches at ivec2(centroid uv) and ORs the bits of two float textures and pool[0].
 // The geometry shader writes its primitive ID to a storage buffer and emits its first input position as a point.
-enum { S_READS = S_N, S_WRITES, S_CONTROL, S_RUN_V, S_RUN_F, S_NUMBER_MS, S_NUMBER_FS, S_FREE_END };
+enum { S_READS = S_N, S_WRITES, S_CONTROL, S_RUN_V, S_RUN_F, S_WHOLE, S_NUMBER_MS, S_NUMBER_FS, S_FREE_END };
+// Two float vec4 inputs, position X = float(floatBitsToUint(a.x) & 31u), Y = float(floatBitsToInt(b.y) >> 4).
+static const uint32_t free_whole[] = {
+    0x7230203, 0x10300, 0x8000b, 0x26, 0x0, 0x20011, 0x1, 0x6000b, 0x1, 0x4c534c47, 0x6474732e, 0x3035342e,
+    0x0, 0x3000e, 0x0, 0x1, 0x8000f, 0x0, 0x4, 0x6e69616d, 0x0, 0xd, 0x11, 0x1a,
+    0x30047, 0xb, 0x2, 0x50048, 0xb, 0x0, 0xb, 0x0, 0x50048, 0xb, 0x1, 0xb,
+    0x1, 0x50048, 0xb, 0x2, 0xb, 0x3, 0x50048, 0xb, 0x3, 0xb, 0x4, 0x40047,
+    0x11, 0x1e, 0x0, 0x40047, 0x1a, 0x1e, 0x1, 0x20013, 0x2, 0x30021, 0x3, 0x2,
+    0x30016, 0x6, 0x20, 0x40017, 0x7, 0x6, 0x4, 0x40015, 0x8, 0x20, 0x0, 0x4002b,
+    0x8, 0x9, 0x1, 0x4001c, 0xa, 0x6, 0x9, 0x6001e, 0xb, 0x7, 0x6, 0xa,
+    0xa, 0x40020, 0xc, 0x3, 0xb, 0x4003b, 0xc, 0xd, 0x3, 0x40015, 0xe, 0x20,
+    0x1, 0x4002b, 0xe, 0xf, 0x0, 0x40020, 0x10, 0x1, 0x7, 0x4003b, 0x10, 0x11,
+    0x1, 0x4002b, 0x8, 0x12, 0x0, 0x40020, 0x13, 0x1, 0x6, 0x4002b, 0x8, 0x17,
+    0x1f, 0x4003b, 0x10, 0x1a, 0x1, 0x4002b, 0xe, 0x1e, 0x4, 0x4002b, 0x6, 0x21,
+    0x0, 0x4002b, 0x6, 0x22, 0x3f800000, 0x40020, 0x24, 0x3, 0x7, 0x50036, 0x2, 0x4,
+    0x0, 0x3, 0x200f8, 0x5, 0x50041, 0x13, 0x14, 0x11, 0x12, 0x4003d, 0x6, 0x15,
+    0x14, 0x4007c, 0x8, 0x16, 0x15, 0x500c7, 0x8, 0x18, 0x16, 0x17, 0x40070, 0x6,
+    0x19, 0x18, 0x50041, 0x13, 0x1b, 0x1a, 0x9, 0x4003d, 0x6, 0x1c, 0x1b, 0x4007c,
+    0xe, 0x1d, 0x1c, 0x500c3, 0xe, 0x1f, 0x1d, 0x1e, 0x4006f, 0x6, 0x20, 0x1f,
+    0x70050, 0x7, 0x23, 0x19, 0x20, 0x21, 0x22, 0x50041, 0x24, 0x25, 0xd, 0xf,
+    0x3003e, 0x25, 0x23, 0x100fd, 0x10038};
+
 static int g_free_group;
 static const uint32_t free_reads[] = {
     0x7230203, 0x10300, 0x8000b, 46, 0, 0x20011, 1, 0x6000b, 1, 0x4c534c47, 0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x7000f, 4, 4, 0x6e69616d, 0, 13, 18,
@@ -187,6 +208,7 @@ static void library(void) {
                 m[nm++] = (dmsh_vk_module){(uint32_t)at, 4 * n, 4 * n, v, DMSH_VK_CODEC_RAW, 0}; at = (at + 4 * n + 15) & ~(size_t)15;
             }
         }
+        if (g_free_group && i == S_FSD) { m[nm] = m[nm - 1]; m[nm++].variant = DMSH_VK_MOD_DUAL; }   // a file entry: lib_words moves output 1 to Index 1
         if (i == S_CSR2) { m[nm] = m[nm - 1]; m[nm++].variant = DMSH_VK_MOD_SHUFFLE_LDS; }   // (its joined form may not be this library module: csrow)
         if (i == S_VSN || i == S_FSN) m[nm - 1].off = m[e[i == S_VSN ? S_VS : S_FSF].mod].off;
         e[i].mod_count = nm - e[i].mod; }
@@ -198,6 +220,7 @@ static void library(void) {
         static const struct { int stage; const uint32_t *w; size_t n; } extra[] = {
             [S_READS - S_N] = {DMSH_VK_STAGE_FS, V_(free_reads)}, [S_WRITES - S_N] = {DMSH_VK_STAGE_GS, V_(free_writes)},
             [S_CONTROL - S_N] = {DMSH_VK_STAGE_TCS}, [S_RUN_V - S_N] = {DMSH_VK_STAGE_VS, V_(free_run_v)}, [S_RUN_F - S_N] = {DMSH_VK_STAGE_FS, V_(free_run_f)},
+            [S_WHOLE - S_N] = {DMSH_VK_STAGE_VS, V_(free_whole)},
             [S_NUMBER_MS - S_N] = {DMSH_VK_STAGE_MS, V_(free_mesh)}, [S_NUMBER_FS - S_N] = {DMSH_VK_STAGE_FS, V_(free_id)}};
         int st = extra[i - S_N].stage;
         dmsh_vk_entry *x = &e[ne++]; *x = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .mod_count = 1, .fout_mask = st == DMSH_VK_STAGE_FS};
@@ -207,6 +230,7 @@ static void library(void) {
             for (int j = 0; j < 2; j++) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_TEX, .desc = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .binding = st * ST + j, .count = 1, .dim = 1, .reg = j, .soff = 0xffff};
             b[nb++] = (dmsh_vk_bind){.set = DMSH_VK_SET_POOL, .kind = DMSH_VK_KIND_TEX_POOL, .desc = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .binding = DMSH_VK_POOL_TEX_BINDING, .count = 1, .dim = 1, .soff = 0xffff};
         } else if (i == S_WRITES) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = st * ST, .count = 1, .flags = DMSH_VK_BF_RW, .soff = 0xffff};
+        else if (i == S_WHOLE) x->vin_mask = 3;
         else if (i != S_NUMBER_MS) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st * ST, .count = 1, .soff = 0xffff};
         x->bind_count = nb - x->bind;
         size_t n = extra[i - S_N].n; uint32_t *tc = NULL;
@@ -1436,9 +1460,19 @@ static const vka_gkey free_recipe = {.topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
 static void free_seed(void) {
     char path[1100]; snprintf(path, sizeof path, "%s.keys", getenv("DM_VK_PCACHE"));
     setenv("DM_VK_PREWARM_FILE", path, 1); setenv("DM_VK_PREWARM", "0", 1);
-    pwhdr2 h = {.gkey_size = sizeof(vka_gkey), .n = 1, .layout = vka_pw_layout()}; memcpy(h.magic, VKA_PW_MAGIC2, sizeof h.magic);
-    pwrec r = {.kind = VKA_PW_GFX, .klen = offsetof(vka_gkey, va), .key = {KEY(S_VS), KEY(S_FSALPHA)}};
-    FILE *f = fopen(path, "wb"); CHECK(f && fwrite(&h, sizeof h, 1, f) && fwrite(&r, sizeof r, 1, f) && fwrite(&free_recipe, vka_pw_size(&r) - sizeof r, 1, f) && !fclose(f));
+    int forms = getenv("T_FREE_FORMS") != NULL;
+    pwhdr2 h = {.gkey_size = sizeof(vka_gkey), .n = forms ? 5 : 1, .layout = vka_pw_layout()}; memcpy(h.magic, VKA_PW_MAGIC2, sizeof h.magic);
+    FILE *f = fopen(path, "wb"); CHECK(f && fwrite(&h, sizeof h, 1, f));
+    for (unsigned i = 0; i < h.n; i++) {
+        pwrec r = {.kind = VKA_PW_GFX, .klen = offsetof(vka_gkey, va), .key = {KEY(S_VS), KEY(S_FSALPHA)}};
+        vka_gkey k = free_recipe;
+        if (i == 1) k.alpha_func = NVN_ALPHA_FUNC_LESS;
+        if (i == 2) { r.key[1] = KEY(S_FSF); k.alpha_func = 0; k.vp_swz = 1; k.samples = 4; k.a2c = 2; }
+        if (i == 3) { r.key[0] = KEY(S_VSU); k.alpha_func = 0; }   // the only name for this pixel shader at 32
+        if (i == 4) k.att[0].mask = 7;   // another pipeline with the first recipe's parts
+        CHECK(fwrite(&r, sizeof r, 1, f) && fwrite(&k, vka_pw_size(&r) - sizeof r, 1, f));
+    }
+    CHECK(!fclose(f));
 }
 // Ask for a draw's pipeline as a kept draw would. A missing part then compiles here, regardless of the frame's load allowance.
 // Count a whole build on this thread too (the optimized replacements of linked pipelines run on another thread).
@@ -1456,6 +1490,68 @@ static void free_part(const char *what, vka_shader *sh[VKA_NSTAGE], vka_gkey k) 
     T(p && !parts && !whole, "free: %s (variant %u, alpha %u, samples %u, a2c %u), pipeline %s after %d part and %d whole compiles, expected ready and none",
       what, k.fs_variant, k.alpha_func, k.samples, k.a2c, p ? "ready" : "missing", parts, whole);
 }
+static void free_twins(vka_shader *sh[VKA_NSTAGE], vka_gkey plain, int centroid) {
+    vka_gkey k;
+    sh[1] = vka_shader_by_key(KEY(S_READS)); CHECK(sh[1]);
+    vka_shader_pin(sh + 1, 1); VkShaderModule m = vka_shader_module(sh[1], DMSH_VK_MOD_BASE); CHECK(m);
+    uint8_t twins, restored = centroid ? VKPT_CENTROID : 0;
+    VkShaderModule full = vka_shader_pfb_pick(m, 0, 0, 2, &twins); CHECK(full && (vka_shader_module_id(full) != vka_shader_module_id(m)) == centroid && twins == restored);
+    if (vka_tex_pfb_flags() & VKA_PFB_EARLY) {
+        CHECK(vka_shader_pfb_pick(m, 1, 0, 1, &twins) != m && twins == VKPT_LATE);
+        CHECK(vka_shader_pfb_pick(m, 1, 0, 4, &twins) != full && twins == (restored | VKPT_LATE));
+    }
+    vka_shader_unpin(sh + 1, 1);
+    k = plain; k.samples = 2; free_part(centroid ? "centroid restored" : "centroid kept", sh, k);
+    if (vka_tex_pfb_flags() & VKA_PFB_EARLY) {
+        k = plain; k.a2c = 1; free_part("pool read with late tests", sh, k);
+        k.samples = 4; free_part("pool read with centroid and late tests", sh, k);
+    }
+}
+static void free_outputs(vka_shader *sh[VKA_NSTAGE], vka_gkey plain) {
+    vka_gkey k;
+    sh[0] = g_sh[S_VS]; sh[1] = g_sh[S_FS2]; k = plain; k.ncolor = 2; k.att[1].mask = 15;
+    k.cfmt[0] = k.cfmt[1] = VK_FORMAT_R8G8B8A8_UINT; k.fs_variant = DMSH_VK_MOD_UINT; free_part("both outputs unsigned", sh, k);
+    k.cfmt[1] = plain.cfmt[0]; k.fs_variant = DMSH_VK_MOD_UINT_MIXED; free_part("first output unsigned", sh, k);
+    if (V.dual_src) {
+        sh[1] = g_sh[S_FSD]; CHECK(vka_shader_dual(sh[1]) && vka_shlib_module(sh[1]->lib, sh[1]->e, DMSH_VK_MOD_DUAL)); k = plain; k.fs_variant = DMSH_VK_MOD_DUAL;
+        k.att[0].en = 1; k.att[0].src = VK_BLEND_FACTOR_SRC1_COLOR; k.att[0].srca = VK_BLEND_FACTOR_ONE; free_part("second blend source", sh, k);
+    }
+}
+// T_FREE_FORMS=1 t_vk_nvn free. A cold pass with several recipes and both starts. The broader free cases below run as before without this switch.
+static void free_forms(void) {
+    printf("free forms: sample shading %d, strip centroid %d, early pool tests %d, dual source %d, raw vertex input %d\n",
+           V.sample_shading, !VKA_ENV("DM_VK_CENTROID", 0), V.uab && (vka_tex_pfb_flags() & VKA_PFB_EARLY), V.dual_src, V.vin_raw);
+    unlink("cursor"); unlink("cursor.parts"); unlink("cursor.typed");
+    int two = 2; CHECK(!nxhost_vk_prepare_parts(some, &two)); int made = g_new_parts;
+    CHECK(made && !nxhost_vk_prepare_parts(some, &two) && g_new_parts == made);
+    // A store completed before the new forms, with a typed pass already behind it. First play opens just one step.
+    CHECK(!access("cursor.typed", F_OK) && !unlink("cursor.parts.forms"));
+    vka_shader *sh[VKA_NSTAGE] = {g_sh[S_VS], g_sh[S_FSALPHA]};
+    vka_gkey plain = free_recipe; plain.vin_static = !V.vin_dyn; plain.alpha_func = 0;
+    free_part("plain beside two recipes", sh, plain);
+    unsigned done, all; FILE *f = fopen("cursor.parts", "r");
+    CHECK(f && fscanf(f, "1 %*16s %u %u", &done, &all) == 2 && done > 0 && all == done + 1); fclose(f);
+    vka_gkey k = plain; k.alpha_func = NVN_ALPHA_FUNC_GREATER; free_part("first recipe", sh, k);
+    k.alpha_func = NVN_ALPHA_FUNC_LESS; free_part("second recipe", sh, k);
+    sh[0] = g_sh[S_VSU]; k = plain;
+    if (k.vin_static) { k.va[0].used = k.vb[0].used = 1; k.va[0].fmt = VK_FORMAT_R32G32B32A32_UINT; k.vb[0].stride = 16; }
+    free_part("second descriptor start named by a recipe", sh, k);
+    sh[0] = g_sh[S_VS]; sh[1] = g_sh[S_FSF]; k = plain; k.vp_swz = 1;
+    free_part("viewport swizzle from the recipe", sh, k);
+    if (V.sample_shading) { k = plain; k.samples = 4; k.a2c = 2; free_part("forced sample shading from the recipe", sh, k); }
+    free_outputs(sh, plain);
+    if (V.uab) free_twins(sh, plain, !VKA_ENV("DM_VK_CENTROID", 0));
+    sh[0] = vka_shader_by_key(KEY(S_WHOLE)); sh[1] = g_sh[S_FSF]; CHECK(sh[0]); k = plain;
+    if (k.vin_static) for (int i = 0; i < 2; i++) { k.va[i].used = k.vb[i].used = 1; k.va[i].binding = i; k.va[i].fmt = VK_FORMAT_R32G32B32A32_SFLOAT; k.vb[i].stride = 16; }
+    free_part("plain float inputs", sh, k);
+    if (!V.vin_raw) {
+        CHECK(vka_shader_vin_uses(sh[0], &k.vin_u, &k.vin_s) && k.vin_u == 1 && k.vin_s == 2);
+        if (k.vin_static) { k.va[0].fmt = VK_FORMAT_R16G16B16A16_UINT; k.va[1].fmt = VK_FORMAT_R16G16B16A16_SINT; k.vb[0].stride = k.vb[1].stride = 8; }
+        free_part("integer-only vertex inputs of both signs", sh, k);
+    }
+    CHECK(!nxhost_vk_prepare_parts(some, &two) && g_new_parts == made && !access("cursor.parts.forms", F_OK));
+    f = fopen("cursor.parts", "r"); CHECK(f && fscanf(f, "1 %*16s %u %u", &done, &all) == 2 && done == all); fclose(f);
+}
 static void free_states(NVNtexture *a) {
     vka_shader *sh[VKA_NSTAGE] = {g_sh[S_VS], g_sh[S_FSF]};
     int runs = VKA_ENV("DM_VK_INSTANCE", 0) && V.vin_dyn && V.push_desc && V.max_vin_bindings > 31 && V.props.limits.maxVertexInputAttributes > 30;
@@ -1471,20 +1567,7 @@ static void free_states(NVNtexture *a) {
     }
     if (V.sample_shading) { k = plain; k.samples = 4; k.a2c = 2; free_part("forced per sample", sh, k); }
     if (V.uab) {
-        sh[1] = vka_shader_by_key(KEY(S_READS)); CHECK(sh[1]);
-        vka_shader_pin(sh + 1, 1); VkShaderModule m = vka_shader_module(sh[1], DMSH_VK_MOD_BASE); CHECK(m);
-        uint8_t twins, restored = centroid ? VKPT_CENTROID : 0;
-        VkShaderModule full = vka_shader_pfb_pick(m, 0, 0, 2, &twins); CHECK(full && (vka_shader_module_id(full) != vka_shader_module_id(m)) == centroid && twins == restored);
-        if (vka_tex_pfb_flags() & VKA_PFB_EARLY) {
-            CHECK(vka_shader_pfb_pick(m, 1, 0, 1, &twins) != m && twins == VKPT_LATE);
-            CHECK(vka_shader_pfb_pick(m, 1, 0, 4, &twins) != full && twins == (restored | VKPT_LATE));
-        }
-        vka_shader_unpin(sh + 1, 1);
-        k = plain; k.samples = 2; free_part(centroid ? "centroid restored" : "centroid kept", sh, k);
-        if (vka_tex_pfb_flags() & VKA_PFB_EARLY) {
-            k = plain; k.a2c = 1; free_part("pool read with late tests", sh, k);
-            k.samples = 4; free_part("pool read with centroid and late tests", sh, k);
-        }
+        free_twins(sh, plain, centroid);
         if (!V.tex_raw) {
             uint64_t all, buf; CHECK(vka_shader_int_uses(sh[1], &all, &buf) && all == 3 && !buf);
             CHECK(vka_shader_tex_ok(sh[1], &(vka_texmod_key){.frz = -1, .tex_u = 1}));
@@ -1506,13 +1589,7 @@ static void free_states(NVNtexture *a) {
     sh[0] = g_sh[S_VSU]; k = plain;   // listed behind S_VS at 16, here behind 17 units
     if (k.vin_static) { k.va[0].used = k.vb[0].used = 1; k.va[0].fmt = VK_FORMAT_R32G32B32A32_UINT; k.vb[0].stride = 16; }
     free_part("listed pixel shader at a second start", sh, k);
-    sh[0] = g_sh[S_VS]; sh[1] = g_sh[S_FS2]; k = plain; k.ncolor = 2; k.att[1].mask = 15;
-    k.cfmt[0] = k.cfmt[1] = VK_FORMAT_R8G8B8A8_UINT; k.fs_variant = DMSH_VK_MOD_UINT; free_part("both outputs unsigned", sh, k);
-    k.cfmt[1] = plain.cfmt[0]; k.fs_variant = DMSH_VK_MOD_UINT_MIXED; free_part("first output unsigned", sh, k);
-    if (V.dual_src) {
-        sh[1] = g_sh[S_FSD]; CHECK(vka_shader_dual(sh[1])); k = plain; k.fs_variant = DMSH_VK_MOD_DUAL;
-        k.att[0].en = 1; k.att[0].src = VK_BLEND_FACTOR_SRC1_COLOR; k.att[0].srca = VK_BLEND_FACTOR_ONE; free_part("second blend source", sh, k);
-    }
+    free_outputs(sh, plain);
     sh[1] = g_sh[S_FSF]; k = plain; k.fs_variant = VKA_FS_RETYPE;
     CHECK(vka_shader_fout_retyped(sh[1], 1, 0)); k.cfmt[0] = VK_FORMAT_R8G8B8A8_UINT; free_part("float to unsigned target", sh, k);
     CHECK(vka_shader_fout_retyped(sh[1], 0, 1)); k.cfmt[0] = VK_FORMAT_R8G8B8A8_SINT; free_part("float to signed target", sh, k);
@@ -1599,6 +1676,10 @@ static void g_free(void) {
     fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_FSALPHA));
     if (V.memu && V.geom) fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_NUMBER_MS), (unsigned long long)KEY(S_FSF));
     fclose(f);
+    if (getenv("T_FREE_FORMS")) {
+        for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
+        free_forms(); goto restore;
+    }
     if (getenv("T_FREE_SEED")) {
         int two = 2; CHECK(!nxhost_vk_prepare_parts(some, &two));
         vka_shader *sh[VKA_NSTAGE] = {vka_shader_by_key(KEY(S_VS)), vka_shader_by_key(KEY(S_FSALPHA))}; CHECK(sh[1]);
@@ -1951,7 +2032,7 @@ int main(int argc, char **argv) {
     const int freed = argc == 2 && !strcmp(argv[1], "free"); if (freed) { g_free_group = 1; setenv("DM_VK_PSO_ASYNC", "2", 1); setenv("DM_VK_FREE_PARTS", "1", 1); }
     if (argc == 2 && (freed || !strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
-    if (freed && getenv("T_FREE_SEED")) { CHECK(!getenv("T_FREE_DEPTH")); free_seed(); }
+    if (freed && (getenv("T_FREE_SEED") || getenv("T_FREE_FORMS"))) { CHECK(!getenv("T_FREE_DEPTH")); free_seed(); }
     if (argc == 2 && !strcmp(argv[1], "crash") && getenv("T_CRASH")) {   // (whole pipelines in the first crash, parts in the others)
         setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_GPL", strcmp(getenv("T_CRASH"), "play") ? "1" : "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1);
         if (!strcmp(getenv("T_CRASH"), "import")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1); } }

@@ -735,6 +735,7 @@ typedef struct vka_shader {
     uint8_t srgb_opaque;                // a compute shader: 1 its module decodes sRGB into opaque texels, 2 it does not, 0 not read yet (vka_shader_srgb_opaque)
     uint16_t pixel_cuts;                // a pixel shader: vka_spv_pixel_cuts of its module + 1, 0 not read yet (vka_shader_pixel_cuts)
     _Atomic uint8_t int_known; uint64_t int_all, int_buf;   // vka_shader_int_uses: 1 read
+    uint8_t part_centroid;              // during import: 1 a centroid mark in the pixel module, 2 none, 0 not read yet
     _Atomic uint8_t first_group;        // a compute shader: 1 its first workgroup sets up memory for the others, 2 it does not, 0 not read yet (vka_shader_first_group)
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
@@ -873,8 +874,10 @@ uint64_t vka_shader_writes(const vka_shader *s);   // the images a shader writes
 // The bindings of its range a shader treats as whole numbers (vka_spv_int_uses), and the buffer textures among them: what the second version made before play is retyped for (as uints:
 // one bound to a view of ints is still made at its draw). With V.tex_raw only images it writes, the only ones that can need one. 0 when there are none. Read once; any thread
 int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf);
+int vka_shader_vin_uses(vka_shader *s, uint32_t *u, uint32_t *i);   // the vertex inputs a library module uses as integers only
+int vka_shader_part_twins(vka_shader *s);   // the pinned pixel module's selectable centroid and late forms (VKPT_*)
 // Whether the preparation's passes make those second versions for this game. A game prepared before they existed gets them only once it is played again, not with every game after an app update:
-// TYPED_ASK, TYPED_PASS (a pass begins: yes for a game nothing was made for yet), TYPED_PLAY (a start: from the next pass on; 0 = not until now)
+// TYPED_ASK, TYPED_PASS (a pass begins: yes for a game nothing was made for yet), TYPED_PLAY (a start: 0 also opens a parts pass that predates the other forms)
 enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
 int vka_pass_typed(int who);
 #define vka_vin_plain(k) do { if (V.vin_raw) (k)->vin_u = (k)->vin_s = (k)->vin_u & (k)->vin_s; \
