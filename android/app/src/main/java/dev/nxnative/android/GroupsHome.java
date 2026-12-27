@@ -517,7 +517,12 @@ final class GroupsHome extends FrameLayout {
         Cover c = new Cover(s, i, room);
         i.cover = c;
         c.setFocusable(true);
-        c.setOnClickListener(v -> { if (now != i) choose(i, true); else if (room >= 0 && tapUpdates(i)) i.ti.st.performClick(); else main.performClick(); });
+        c.setOnClickListener(v -> {
+            if (leads(i, room >= 0)) { if (now != i) choose(i, true); details(i); }
+            else if (now != i) choose(i, true);
+            else if (room >= 0 && tapUpdates(i)) i.ti.st.performClick();
+            else main.performClick();
+        });
         c.setOnLongClickListener(v -> { choose(i, true); return menu(); });
         track(c, "cover");
         return c;
@@ -525,6 +530,9 @@ final class GroupsHome extends FrameLayout {
 
     /** Of those on "Getting ready": prepared or updated now, or in the line for it */
     private static boolean inWork(Item i) { return i.ti != null && i.ti.work || i.turn >= 0; }
+
+    /** Whether a tap on its cover opens the page of its work, never what the large button does (Pause, Play): on "Getting ready" for all that are in work, elsewhere until it can be played */
+    private static boolean leads(Item i, boolean row) { return inWork(i) && (row || !i.ready); }
 
     /** The first of those that are getting ready */
     private Item working() {
