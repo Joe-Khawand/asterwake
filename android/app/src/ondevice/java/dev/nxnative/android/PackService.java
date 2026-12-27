@@ -590,7 +590,7 @@ public final class PackService extends Service {
     }
 
     /** One line, with the time, in logcat (nxpack) and in the current step's log (ondevice/logs/<step>.log) */
-    private void stepLog(Job j, String what) {
+    private static void stepLog(Job j, String what) {
         String line = "[pack] " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()) + " " + what;
         Log.i(TAG, line);
         if (j == null) return;
@@ -1002,29 +1002,49 @@ public final class PackService extends Service {
 
     private volatile List<String> programs = new ArrayList<>();   // the finished job's otherPrograms, for the queue (its one writer is the main thread)
 
-    /**
-     * The jobs of the other programs of a game that is now prepared: a collection's games, which its menu starts (Programs). They are prepared without being asked for,
-     * one after the other. Not a Switch 2 Edition, which the player chooses at Play. A program that cannot be prepared is left out: the game itself plays, and says
-     * so when it asks for that program
-     */
+    /** After the main job, prepare the other programs too, except an Edition the player never prepared. */
     private List<String> otherPrograms(Job j) {
         List<String> out = new ArrayList<>();
-        if (j.program() != 0) return out;
-        for (int n : DumpLayout.programs(j.dump())) {
+        if (j.program() == 0) for (Job next : otherPrograms(this, j.dump(), j)) out.add(next.file.getPath());
+        return out;
+    }
+
+    /** Home (j == null) only updates playable packs. A finished preparation also makes missing ones. Off the main thread. */
+    static List<Job> otherPrograms(Context c, File dump, Job j) {
+        List<Job> out = new ArrayList<>();
+        for (int n : DumpLayout.programs(dump)) {
             try {
-                String id = DumpLayout.programId(j.dump(), n);
-                File pack = id == null ? null : Programs.pack(this, j.dump(), id);
-                if (id == null || Edition.isEdition(id, j.titleId()) || pack != null && FrontendLaunch.playable(this, j.dump(), id, pack) != null) continue;
-                DumpCheck.Result r = DumpCheck.check(j.dump(), true, false, n);
+                String id = DumpLayout.programId(dump, n);
+                if (id == null) continue;
+                File pack = Programs.pack(c, dump, id);
+                Pack p = pack == null ? null : FrontendLaunch.playable(c, dump, id, pack);
+                Ondevice.Refresh refresh = null;
+                if (p != null) {
+                    if (p.program != n || p.simulated || Ondevice.gameRunning(c) || !Ondevice.ownPack(dump, pack, id)
+                            || Prefs.shaderUpdateDismissed(c, id, BuildConfig.NX_DMSH_VK_CHAIN)) continue;
+                    refresh = Ondevice.refresh(c, dump, p);
+                    if (refresh == null || !refresh.needed()) continue;
+                } else if (j == null || Edition.isEdition(id, j.titleId())) continue;
+                DumpCheck.Result r = DumpCheck.check(dump, true, false, n);
                 if (!r.ok()) { stepLog(j, "program " + n + " (" + id + ") is not prepared: " + r.error + " " + r.detail); continue; }
                 File file = Job.fileOf(r.work);
                 Job of = file.isFile() ? readJob(file.getPath()) : null;
-                if (of == null || "done".equals(of.state()) && !of.apkChanged() || !of.dump().getPath().equals(r.dump.getPath()) || of.version() != r.version) {
-                    of = Job.create(r, AppStorage.pack(this, r.dump, r.titleId));
+                List<String> line = queue(c);
+                if (line.contains(file.getPath()) || of != null && of.stopped()) continue;
+                if (j == null && line.get(0).isEmpty() && line.size() > 1) continue;   // the line waits for Resume
+                if (refresh != null) {
+                    if (of != null && !"done".equals(of.state())) continue;
+                    if (!id.equals(r.titleId) || r.buildKey != null && !r.buildKey.equals(p.generatedKey())
+                            || DumpCheck.room(r, true, pack, AppStorage.root(c), c.getCacheDir(), c.getNoBackupFilesDir()) != null) continue;
+                    of = refresh.adopt(r, pack);
+                    of.automatic(true);
+                    if (j != null) of.save();   // Home saves only when it can send the job
+                } else if (of == null || "done".equals(of.state()) && !of.apkChanged() || !of.dump().getPath().equals(r.dump.getPath()) || of.version() != r.version) {
+                    of = Job.create(r, AppStorage.pack(c, r.dump, r.titleId));
                     of.save();
                 }
                 stepLog(j, "program " + n + " (" + id + ") is prepared next");
-                out.add(file.getPath());
+                out.add(of);
             } catch (IOException | org.json.JSONException | RuntimeException e) {
                 stepLog(j, "program " + n + " is not prepared: " + e.getMessage());
             }
