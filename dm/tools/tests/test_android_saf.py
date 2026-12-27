@@ -26,6 +26,87 @@ public final class BuildConfig {
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class SaveZipJvm(unittest.TestCase):
+    def test_provider(self):
+        """Run the folder copy over a provider with a partial listing or ambiguous names."""
+        ui = (SRC / 'SaveUi.java').read_text()
+        copy = ui[ui.index('    private static void copyTree('):ui.index('    private static void confirm(')]
+        stub = '''package dev.nxnative.android;
+import java.io.*;
+import java.nio.file.Files;
+import java.util.*;
+class Provider {
+    static class Uri {
+        final String id;
+        Uri(String id) { this.id = id; }
+    }
+    static class DocumentsContract {
+        static final String EXTRA_LOADING = "loading", EXTRA_ERROR = "error";
+        static class Document {
+            static final String COLUMN_DOCUMENT_ID = "id", COLUMN_DISPLAY_NAME = "display", COLUMN_MIME_TYPE = "mime",
+                                COLUMN_SIZE = "size", MIME_TYPE_DIR = "dir";
+        }
+        static String getTreeDocumentId(Uri u) { return u.id; }
+        static Uri buildChildDocumentsUriUsingTree(Uri tree, String id) { return new Uri(id); }
+        static Uri buildDocumentUriUsingTree(Uri tree, String id) { return new Uri(id); }
+    }
+    static class R { static class string { static int game_gib_it_is_not_a; } }
+    static class Tx { static String s(int id) { return ""; } }
+    static class SaveZip { static final int MAX_FILES = 100; static final long MAX_BYTES = 2000; }
+    static class Bundle {
+        final String issue;
+        Bundle(String issue) { this.issue = issue; }
+        boolean getBoolean(String key) { return key.equals(issue); }
+        String getString(String key) { return key.equals(issue) ? "network error" : null; }
+    }
+    static String mode;
+    static class Cursor implements AutoCloseable {
+        int row;
+        final boolean root;
+        Cursor(Uri dir) { root = dir.id.equals("root"); }
+        public void close() {}
+        Bundle getExtras() { return new Bundle(root ? mode : ""); }
+        boolean moveToNext() { return ++row <= (root && mode.startsWith("duplicate") ? 2 : 1); }
+        int getColumnIndex(String name) { return mode.equals("no size") ? -1 : 3; }
+        boolean isNull(int col) { return mode.equals("unknown length") || mode.equals("stalled"); }
+        long getLong(int col) { return mode.equals("short") ? 40 : 1; }
+        String getString(int col) {
+            if (col == 0) return Integer.toString(row);
+            if (col == 1) return !root ? "inside" : row == 2 && mode.equals("duplicate trimmed") ? "slot " : "slot";
+            return root && mode.equals("duplicate folders") ? "dir" : "file";
+        }
+    }
+    static class ContentResolver {
+        Cursor query(Uri uri, String[] cols, String s, String[] args, String order) { return new Cursor(uri); }
+        InputStream openInputStream(Uri uri) {
+            if (mode.equals("stalled")) return new ByteArrayInputStream(new byte[] {1,2}) {
+                @Override public int read(byte[] b, int off, int n) { return pos == 1 ? 0 : super.read(b, off, 1); }
+            };
+            return new ByteArrayInputStream(new byte[] {(byte)uri.id.charAt(0)});
+        }
+    }
+    public static void main(String[] args) throws Exception {
+        List<String> accepted = new ArrayList<>();
+        for (String s : new String[] {"loading", "error", "duplicate files", "duplicate folders", "duplicate trimmed", "short", "stalled", "complete", "no size", "unknown length"}) {
+            mode = s;
+            File to = new File(args[0], s);
+            boolean good = s.equals("complete") || s.equals("no size") || s.equals("unknown length");
+            try {
+                copyTree(new ContentResolver(), new Uri("root"), to);
+                if (!good) accepted.add(s);
+                else if (!Files.readString(new File(to, "slot").toPath()).equals("1")) throw new AssertionError("missing good slot");
+            } catch (IOException e) { if (good) throw e; }
+        }
+        if (!accepted.isEmpty()) throw new AssertionError("accepted " + accepted);
+    }
+'''
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d)
+            (t / 'Provider.java').write_text(stub + copy + '}')
+            r = subprocess.run(['javac', '-d', d, str(t / 'Provider.java'), str(SRC / 'CopyPlan.java'), str(SRC / 'Pace.java')], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.Provider', d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_cancel_relink(self):
         """Use the real picker dispatch, including a delayed document read and the last-owner permission check."""
         m = (SRC / 'MainActivity.java').read_text()

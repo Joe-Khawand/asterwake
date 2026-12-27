@@ -54,7 +54,7 @@ final class SaveStore {
     static final String[] SWAP_SOURCES = {".new", ".re", RESTORE_SUFFIX};
     /** The working folders beside a save (the host's transaction, the journal, the launcher's copy): never a source to restore from */
     private static final String[] SIBLINGS = {".new", ".re", ".work", ".old", RESTORE_SUFFIX};
-    private static final String HEAD = "# nxnative save backup 1";
+    static final String HEAD = "# nxnative save backup 1";
     /** A .partial-* folder or a manifest without its folder this old is left over from a stopped backup */
     static final long STALE_MS = 24L * 3600 * 1000;
 
@@ -263,13 +263,19 @@ final class SaveStore {
         if (lines.isEmpty() || !lines.get(0).equals(HEAD)) throw new IOException(f + " is not a save backup manifest");
         Manifest m = new Manifest();
         m.layout = 1;
+        String files = null, bytes = null;
         for (String l : lines.subList(1, lines.size())) {
             String[] c = l.split("\t", -1);
             if (c[0].equals("source") && c.length == 2) m.source = c[1];
+            else if (c[0].equals("files")) files = c.length == 2 ? c[1] : "";
+            else if (c[0].equals("bytes")) bytes = c.length == 2 ? c[1] : "";
             else if (c[0].equals("layout") && c.length == 2) m.layout = Integer.parseInt(c[1]);
             else if (c[0].equals("f") && c.length == 4) { m.entries.put(c[3], "f " + c[1] + " " + c[2]); m.files++; m.bytes += Long.parseLong(c[2]); }
             else if (c[0].equals("d") && c.length == 2) m.entries.put(c[1], "d");
         }
+        // First-layout backups did not have totals.
+        if (files != null && !files.equals(Integer.toString(m.files)) || bytes != null && !bytes.equals(Long.toString(m.bytes)))
+            throw new IOException("incomplete manifest " + f);
         return m;
     }
 

@@ -276,24 +276,31 @@ final class SaveUi {
 
     private static void copyTree(ContentResolver cr, Uri tree, String doc, File to, long[] left) throws IOException {
         if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot make " + to);
-        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE};
         try (Cursor c = cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc), cols, null, null, null)) {
             if (c == null) throw new IOException("cannot list " + to.getName());
+            int size = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
             byte[] buf = new byte[1 << 16];
             while (c.moveToNext()) {
                 String n = CopyPlan.safeName(c.getString(1));
                 if (n == null) throw new IOException("a file in " + to.getName() + " has a name the app cannot use: " + c.getString(1));
                 File f = new File(to, n);
+                if (f.exists()) throw new IOException("duplicate name in " + to + ": " + n);
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) { copyTree(cr, tree, c.getString(0), f, left); continue; }
                 if (--left[0] < 0) throw new IOException("the folder has more than " + SaveZip.MAX_FILES + " files: it is not a save");
                 try (InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))); OutputStream o = new FileOutputStream(f)) {
                     if (in == null) throw new IOException("cannot open " + n);
-                    for (int k; (k = in.read(buf)) > 0; ) {
+                    long start = left[1];
+                    for (int k; (k = in.read(buf)) >= 0; ) {
+                        if (k == 0) throw new IOException("incomplete file " + n);
                         if ((left[1] -= k) < 0) throw new IOException("the folder holds more than " + (SaveZip.MAX_BYTES >> 30) + Tx.s(R.string.game_gib_it_is_not_a));
                         o.write(buf, 0, k);
                     }
+                    if (size >= 0 && !c.isNull(size) && c.getLong(size) >= 0 && start - left[1] != c.getLong(size)) throw new IOException("incomplete file " + n);
                 }
             }
+            if (c.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING) || c.getExtras().getString(DocumentsContract.EXTRA_ERROR) != null)
+                throw new IOException("incomplete folder " + to);
         }
     }
 
