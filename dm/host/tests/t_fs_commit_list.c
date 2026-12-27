@@ -1,23 +1,32 @@
 // Exercise the exact mount-list Commit ABI with synthetic files, no guest SDK.
 #include <sys/types.h>
+static int fake_access(const char *p, int mode);
 static int fake_fsync(int fd);
 static int fake_rename(const char *from, const char *to);
 static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off);
 static int fake_ftruncate(int fd, off_t size);
 #define pwrite fake_pwrite
 #define ftruncate fake_ftruncate
+#define access fake_access
 #define fsync fake_fsync
 #define rename fake_rename
 #define dm_game_imports list_imports
 #include "../hle_fs.c"
 #undef dm_game_imports
 #undef rename
+#undef access
 #undef fsync
 #undef pwrite
 #undef ftruncate
 #include <mach-o/getsect.h>
 ssize_t pwrite(int, const void *, size_t, off_t);
 int ftruncate(int, off_t);
+int access(const char *, int);
+static const char *unreadable;
+static int fake_access(const char *p, int mode) {
+    if (unreadable && !strcmp(p, unreadable)) { unreadable = NULL; errno = EIO; return -1; }
+    return access(p, mode);
+}
 int fsync(int);
 int rename(const char *, const char *);
 int list_imports(const char *prefix) { return !strcmp(prefix, "_ZN2nn2fs13MountSaveData"); }
@@ -351,6 +360,38 @@ int main(void) {
     stop_before = NULL; g_nmnt = 0;
     CHECK(h_fs_MountDeviceSave("other") == RES_OK && same(path, "last-A") && same(bpath, "last-B"),
           "the first mount after a stop finishes both saves before cloning either");
+    // The Android file swap has installed A1 but not B1. The Mac recovery hook
+    // does nothing, as if storage keeps refusing moves until the retry below.
+    CHECK(h_fs_MountSave("save", NULL) == RES_OK, "remount the first save");
+    char neu[1200], marker[1200], slot[1300];
+    // A failed work reclone has its own journal. A retry must finish that move before reusing its name.
+    snprintf(neu, sizeof neu, "%s.work.re", save); snprintf(marker, sizeof marker, "%s.work.pend1", save);
+    snprintf(slot, sizeof slot, "%s/a", neu);
+    fail_write = 1; write_calls = 0;
+    CHECK(write_save("save:/a", "bad") == RES_NO_SPACE, "disk fills before a refused reclone");
+    fail_write = 0;
+    CHECK(!mkdir(neu, 0755), "stage the working copy");
+    put(marker, neu); put(slot, "last-A");
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "last-A"), "keep the reclone until recovery can run");
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "last-A"), "a retry cannot clear a journalled working copy");
+    char workdir[1200]; snprintf(workdir, sizeof workdir, "%s.work", save);
+    CHECK(!swap_stage2(neu, workdir, NULL) && !unlink(marker) && !rmdir(neu), "finish the working copy");
+    CHECK(h_fs_Commit("save") != RES_OK && !h_fs_Commit("save") && same(path, "last-A"), "replace the failed write once recovery succeeds");
+    snprintf(neu, sizeof neu, "%s.new", save); snprintf(marker, sizeof marker, "%s.pend2", save);
+    snprintf(bpath, sizeof bpath, "%s/b", save); snprintf(slot, sizeof slot, "%s/b", neu);
+    CHECK(!mkdir(neu, 0755), "stage B1");
+    put(path, "A1"); put(bpath, "B0"); put(slot, "B1"); put(marker, neu);
+    fail_write = 1; write_calls = 0;
+    CHECK(write_save("save:/a", "bad") == RES_NO_SPACE, "disk fills during the next write");
+    fail_write = 0;
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "B1"), "keep the pending move");
+    extern int g_lasterr;
+    unreadable = marker;
+    CHECK(h_fs_Commit("save") != RES_OK && !unreadable && g_lasterr == EBUSY && same(slot, "B1"), "an I/O error checking the marker is not absence");
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "B1"), "still cannot recover");
+    CHECK(!swap_stage2(neu, save, NULL) && !unlink(marker) && !rmdir(neu), "finish the interrupted swap");
+    CHECK(h_fs_Commit("save") != RES_OK, "the write failure still needs a clean clone");
+    CHECK(h_fs_Commit("save") == RES_OK && same(path, "A1") && same(bpath, "B1"), "never commit a clone of A1/B0");
     rm_tree(root);
     printf("list Commit: %d checks, %d failed\n", checks, fails);
     return fails != 0;

@@ -242,8 +242,8 @@ static int sync_copy(const char *p, int strict) {
 static int sync_tree(const char *p) { return sync_copy(p, 0); }   // single save: directory sync remains best effort
 // Whether a save swap journal (plat_rename_swap's file-level fallback: <save>.pend1 / .pend2) stands beside the save
 static int swap_journal_left(const char *b) {
-    char m[1100]; snprintf(m, sizeof m, "%s.pend1", b); if (!access(m, F_OK)) return 1;
-    snprintf(m, sizeof m, "%s.pend2", b); return !access(m, F_OK);
+    char m[1100]; snprintf(m, sizeof m, "%s.pend1", b); if (!access(m, F_OK) || errno != ENOENT) return 1;
+    snprintf(m, sizeof m, "%s.pend2", b); return !access(m, F_OK) || errno != ENOENT;
 }
 // A list commit has one record beside DM_SAVE (SaveStore.recoverCommit). Only suffixes of this game's saves, never arbitrary paths.
 // .commit-set: all copies are whole. .commit-move: all deletions are done, only move files still in the copies. Both passes can restart.
@@ -1278,6 +1278,14 @@ static void commit_err_clear(const char *path) {
     if (e->count > 1) LOG("save commit: %s cleared after %llu failed attempts (last errno=%d)", path, (unsigned long long)e->count, e->err);
     e->kind = COMMIT_ERR_NONE; e->err = 0; e->count = 0; e->next_log = 0;
 }
+// A failed swap owns its copy until recovery finishes, including the reclone after a failed write.
+static int finish_swap(const char *dir) {
+    if (!swap_journal_left(dir)) return 0;
+    plat_swap_recover(dir);
+    if (!swap_journal_left(dir)) return 0;
+    LOG("[RED] save commit: unfinished swap beside %s, keeping the journal and copy", dir);
+    return -1;
+}
 // Both Commit overloads share this transaction engine. Caller holds the path
 // and mount locks; front-end failure notification is delivered after unlocking.
 static Result commit_mount_locked(int i, int *notify_error) {
@@ -1287,6 +1295,7 @@ static Result commit_mount_locked(int i, int *notify_error) {
     pthread_once(&g_txn_lock_once, txn_locks_init);
     pthread_rwlock_wrlock(&g_txn_lock[txn]);
     pthread_rwlock_t *txn_guard __attribute__((cleanup(txn_unlock))) = &g_txn_lock[txn];
+    if (finish_swap(g_mnt[i].commit)) { *notify_error = EBUSY; return RES_FAIL; }
     uint64_t tc1 = plat_clock_ns(CLOCK_MONOTONIC), tw0 = atomic_exchange(&g_mnt[txn].first_write_ns, 0);
     int perr = atomic_exchange(&g_mnt[txn].poison, 0);
     if (perr) {                                                         // a write failed in this transaction: refuse the commit, discard the working directory
@@ -1304,9 +1313,10 @@ static Result commit_mount_locked(int i, int *notify_error) {
         // First clone the committed version into a sibling temporary directory; once that succeeds, atomically swap it with the tainted work directory and delete the swapped-out one. If any step fails, do not exit: the work directory stays and the "tainted" mark is put back
         // (the next commit is refused again and recloning is retried); the committed version is unchanged (before, the work directory was deleted first and then recloned, and a failed clone called die, so with a full disk the process exited and the work directory was gone)
         char re[1100]; snprintf(re, sizeof re, "%s.re", g_mnt[i].dir); int rerr = 0;
-        if (clear_leftover(re)) rerr = errno ? errno : EIO;
+        if (finish_swap(g_mnt[i].dir)) rerr = EBUSY;
+        else if (clear_leftover(re)) rerr = errno ? errno : EIO;
         else if (dm_fs_test_fail("reclone") || plat_clone_tree(g_mnt[i].commit, re)) { rerr = errno ? errno : EIO; rm_tree(re); }
-        else if (plat_rename_swap(re, g_mnt[i].dir)) { rerr = errno ? errno : EIO; rm_tree(re); }
+        else if (plat_rename_swap(re, g_mnt[i].dir)) { rerr = errno ? errno : EIO; if (!swap_journal_left(g_mnt[i].dir)) rm_tree(re); }
         else { nopen = txn_handles_stale(txn); clear_leftover(re); }    // the swapped-out tainted work directory, and the handles that point into it
         if (rerr) { save_poison_txn(txn, perr); LOG("[RED] save transaction: recloning the work directory failed errno=%d -- the work directory is left as it is and stays tainted (the next commit is refused again and retries), the committed version is unchanged", rerr); }
         LOG("[RED] save commit refused: a save write failed in this transaction errno=%d (0-byte files in the work directory: %s); the committed version is unchanged, the work directory %s%s", perr, tl ? torn + 1 : "none", rerr ? "could not be recloned (see the previous line)" : "was recloned from the committed version", nopen ? "; [RED] save files are still open" : "");
@@ -1315,9 +1325,7 @@ static Result commit_mount_locked(int i, int *notify_error) {
     }
     char neu[1100]; snprintf(neu, sizeof neu, "%s.new", g_mnt[i].commit);
     Result r = RES_OK; int cerr = 0;   // the errno a failed commit tells the player with
-    if (swap_journal_left(g_mnt[i].commit)) plat_swap_recover(g_mnt[i].commit);   // a swap an earlier commit of this run left part way: finished first, never its .new cleared
-    if (swap_journal_left(g_mnt[i].commit)) { LOG("[RED] save commit: an unfinished save swap journal is left beside %s: refused, the save and its .new are kept for the next start's recovery", g_mnt[i].commit); cerr = EBUSY; r = RES_FAIL; }
-    else if (clear_leftover(neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLEAR, cerr); r = RES_FAIL; }
+    if (clear_leftover(neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLEAR, cerr); r = RES_FAIL; }
     else if (plat_clone_tree(g_mnt[i].dir, neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLONE, cerr); r = RES_FAIL; }
     else if (dm_fs_test_fail("commitsync") || sync_tree(neu)) { cerr = errno; LOG("[RED] save commit: the new version %s could not be written to the storage (fsync errno=%d; committed version unchanged)", neu, cerr); rm_tree(neu); r = RES_FAIL; }
     else if (plat_rename_swap(neu, g_mnt[i].commit)) {
@@ -1365,8 +1373,7 @@ static Result commit_list_locked(const int *target, int n, int *notify_error) {
         mount_t *m = &g_mnt[target[j]];
         err = atomic_load(&g_mnt[m->txn_root].poison);
         if (err) goto out;
-        if (swap_journal_left(m->commit)) plat_swap_recover(m->commit);
-        if (swap_journal_left(m->commit)) { err = EBUSY; goto out; }
+        if (finish_swap(m->commit)) { err = EBUSY; goto out; }
         snprintf(neu, sizeof neu, "%s.new", m->commit);
         if (clear_leftover(neu)) { err = errno; goto out; }
         copied++;
