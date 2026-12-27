@@ -99,6 +99,18 @@ final class Job {
         return j;
     }
 
+    /** A shader update can reuse the code without a current library. A lost pack needs all steps. */
+    synchronized Job forTurn(boolean checkLibrary) {
+        try {
+            if (pack().canRead() && (checkLibrary ? !lostPack() : Pack.read(pack()).unfinishedModule() == null)) return this;
+        } catch (IOException | SecurityException e) { /* unreadable */ }
+        DumpCheck.Result r = new DumpCheck.Result();
+        r.dump = dump(); r.work = work(); r.titleId = titleId(); r.version = version();
+        r.buildKey = buildKey(); r.program = program(); r.untested = tryAnyway();
+        try { return new Job(file, create(r, pack()).o.put("own_pack", ownsPack()).put("automatic", automatic())); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
     /**
      * A job for a pack that is already there (PackCheck): ready (every step done, its pack that folder), or with what does not fit redone in that folder: the code
      * (rewrite and pack; the shader library in the pack is kept), the shaders (split, shaders, pack; the code is kept), or both. pairs: the list of shader pairs is of an

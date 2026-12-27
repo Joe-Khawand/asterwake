@@ -23,6 +23,13 @@ final class PrepareQueue {
         return lines;
     }
 
+    /** The waiting games of read(): one whose job file is gone has nothing to go on with and is left out, unless its storage is out (away) */
+    static List<String> waiting(List<String> lines, java.util.function.Predicate<File> away) {
+        List<String> left = new ArrayList<>(lines.subList(1, lines.size()));
+        left.removeIf(p -> Files.notExists(new File(p).toPath()) && !away.test(new File(p)));
+        return left;
+    }
+
     private static boolean path(String row) { return row.startsWith("/") && row.indexOf('\0') < 0; }
 
     static void write(File f, List<String> waiting, String active) throws IOException {

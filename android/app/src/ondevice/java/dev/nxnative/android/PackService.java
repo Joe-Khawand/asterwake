@@ -386,8 +386,19 @@ public final class PackService extends Service {
     }
 
     static List<String> queued(Context c) {
-        List<String> lines = queue(c);
-        return new ArrayList<>(lines.subList(1, lines.size()));
+        return PrepareQueue.waiting(queue(c), f -> AppStorage.away(c, f));
+    }
+
+    /** Settings' removal worker must see the service's queue change before deleting the pack. */
+    static boolean removeQueued(Context c, String path) {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        try {
+            c.startService(new Intent(c, PackService.class).setAction(ACTION_CANCEL_QUEUED).putExtra(EXTRA_JOB, path)
+                    .putExtra(EXTRA_RESUME_REPLY, new android.os.ResultReceiver(null) {
+                        @Override protected void onReceiveResult(int code, Bundle data) { done.countDown(); }
+                    }));
+            return done.await(5, java.util.concurrent.TimeUnit.SECONDS) && !PrepareQueue.read(queueFile(c)).contains(path);
+        } catch (IOException | InterruptedException | RuntimeException e) { return false; }
     }
 
     private boolean storeQueue(List<String> paths, String active) {
@@ -413,9 +424,17 @@ public final class PackService extends Service {
 
     private boolean startNext() {
         List<String> waiting = queued(this);
-        while (!waiting.isEmpty()) {
-            Job next = readJob(waiting.remove(0));
-            if (next == null) continue;
+        for (java.util.Iterator<String> it = waiting.iterator(); it.hasNext();) {
+            String path = it.next();
+            Job next = readJob(path);
+            if (next == null) continue;   // it is there but can't be read now (its card is out): it keeps its place
+            boolean done = "done".equals(next.state());
+            if (done || "pending".equals(next.state()) && (!next.adopted().isEmpty() || next.next() < 0)) {
+                File root = getExternalFilesDir(null);
+                if (root == null || !root.isDirectory() || !root.canRead() || AppStorage.away(this, next.pack())) continue;
+                next = next.forTurn(done && !next.apkChanged());
+            }
+            it.remove();
             settleKept(next);
             if (writeError != null) return false;
             if ("done".equals(next.state()) && !next.apkChanged() && !next.needsPublishedGpuPass(this)) continue;
