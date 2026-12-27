@@ -15,6 +15,7 @@
 #include "vka_layerreq.h"
 #include "vka_cachefile.h"
 #include "vka_modmap.h"
+#include "vka_partid.h"
 #include "vka_psogate.h"
 #include "plat/plat.h"
 #include <stdio.h>
@@ -641,14 +642,14 @@ void vka_shader_pfb_hook(void) {
     g_lb_next = vk.vkCreateShaderModule; g_csm_next = csm_lb; vk.vkCreateShaderModule = csm_pfb;
     g_dsm_next = vk.vkDestroyShaderModule; vk.vkDestroyShaderModule = dsm_pfb;
 }
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples) {
-    if (!m) return m;
-    if (samples > 1) m = cen_full(m);
-    VkShaderModule r = m;
+VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples, uint8_t *twins) {
+    if (!m) { *twins = 0; return m; }
+    VkShaderModule full = samples > 1 ? cen_full(m) : m, late = VK_NULL_HANDLE; int kind = 0;
     pthread_mutex_lock(&g_twmu);
-    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { if (a2c || (g_tw[i].kind == 2 && alpha_func)) r = g_tw[i].late; break; }
+    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == full) { kind = g_tw[i].kind; late = g_tw[i].late; break; }
     pthread_mutex_unlock(&g_twmu);
-    return r;
+    *twins = vkpt_twins(full != m, kind, a2c, alpha_func);
+    return *twins & VKPT_LATE ? late : full;
 }
 
 // ---------- Shaders by key ----------
@@ -898,7 +899,13 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
     vka_shader_rows(L, e, &w, nb);
     return w;
 }
-static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, dmsh_vk_bind *legacy, dmsh_vk_entry *vin, uint32_t *varyings, int deferred) {
+// Remember the answer while the import is reading the output components. Most modules have no mark and need no second unpack.
+static uint8_t part_centroid(const uint32_t *w, size_t nb) {
+    size_t on; uint32_t *o = vka_spv_centroid(w, nb / 4, &on);
+    if (!o) return 2;
+    free(o); return 1;
+}
+static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, dmsh_vk_bind *legacy, dmsh_vk_entry *vin, vka_shader *inspect, int deferred) {
     if (deferred && !legacy && !fcomp && !vin) return VK_NULL_HANDLE;
     size_t nb = 0; uint32_t *w = lib_words(L, e, m, &nb, err, errn);
     if (!w) { *why = err; return VK_NULL_HANDLE; }
@@ -908,9 +915,10 @@ static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_v
         if (fixed && atomic_fetch_add(&reports, 1) < 32)
             VLOGQ(shader, "shader %016llx: recovered %d uniform-buffer texture bindings with separate samplers", (unsigned long long)key, fixed);
     }
-    if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp, varyings)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
+    if (inspect && vka_importing && e->stage == DMSH_VK_STAGE_FS && !VKA_ENV("DM_VK_CENTROID", 0)) inspect->part_centroid = part_centroid(w, nb);
+    if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp, &inspect->varyings)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     if (vin) {
-        vka_spv_vin_arrays(w, nb / 4, &vin->vin_mask, &vin->vin_types, varyings);
+        vka_spv_vin_arrays(w, nb / 4, &vin->vin_mask, &vin->vin_types, &inspect->varyings);
         if (vin->vin_mask != e->vin_mask || vin->vin_types != e->vin_types)
             VLOGQ(shader, "shader %016llx: recovered vertex input array locations (%#x -> %#x)", (unsigned long long)key, e->vin_mask, vin->vin_mask);
     }
@@ -1220,7 +1228,7 @@ VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t sma
         if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vertex shader %016llx: inputs %#x (uint) / %#x (int) not retyped%s: %s; the base module reads them as floats", (unsigned long long)s->key, umask, smask, swz ? ", viewport swizzle not applied" : "", err); }
         mod = vin_put(&s->vin, umask, smask, swz, mod);
     }
-    return mod ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (the rewrite refused: the base module)
+    return mod || swz ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // a refused swizzle takes the base in pstate_fill, so it also gets the base part id
 }
 // The base pixel module with the float outputs of umask / smask retyped for integer attachments (vka_spvpatch.c vka_spv_fout_retype): made once per pair of masks, as the vertex ones
 VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t smask) {
@@ -1334,6 +1342,40 @@ int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf) {
     }
     *all = s->int_all; *buf = s->int_buf;
     return *all != 0;
+}
+// For the parts pass. Only the float inputs the draw can retype, and only if the module accepts that rewrite.
+int vka_shader_vin_uses(vka_shader *s, uint32_t *u, uint32_t *i) {
+    *u = *i = 0;
+    if (V.vin_raw || s->own_mod || s->gen || s->memu || s->e->stage != DMSH_VK_STAGE_VS || !s->e->vin_mask) return 0;
+    uint32_t mask = s->e->vin_mask;
+    for (int l = 0; l < 32; l++) if ((s->e->vin_types >> (2 * l) & 3) != DMSH_VK_TYPE_FLOAT) mask &= ~(1u << l);
+    if (!mask) return 0;
+    size_t nb = 0, on; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
+    if (w) prep_words(s->e, s->key, &w, &nb);
+    if (w) {
+        vka_spv_vin_uses(w, nb / 4, u, i); *u &= mask; *i &= mask;
+        if (*u | *i) { uint32_t *o = vka_spv_vin_retype(w, nb / 4, *u, *i, &on, err, sizeof err); if (!o) *u = *i = 0; free(o); }
+    }
+    free(w);
+    return (*u | *i) != 0;
+}
+// Look for a candidate before making modules. The selector knows whether the pool read actually gained early tests,
+// whether a centroid was stripped and whether the driver accepted the twins. No pipeline is made here.
+int vka_shader_part_twins(vka_shader *s) {
+    int pool = 0;
+    if (vka_tex_pfb_flags() & VKA_PFB_EARLY) for (unsigned i = 0; i < s->e->bind_count; i++) if (s->b[i].kind == DMSH_VK_KIND_TEX_POOL) pool = 1;
+    if (!pool) {
+        if (VKA_ENV("DM_VK_CENTROID", 0)) return 0;
+        int mark = s->part_centroid;
+        if (!mark) {   // made before import, or the components were not read
+            size_t nb = 0; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
+            if (w) { mark = part_centroid(w, nb); free(w); }
+        }
+        if (mark != 1) return 0;
+    }
+    uint8_t bits;
+    vka_shader_pfb_pick(vka_shader_module(s, DMSH_VK_MOD_BASE), 1, 0, 2, &bits);
+    return bits;
 }
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask) { MOD_ASK(img_find(s->img, umask, smask), vka_shader_img_module(s, umask, smask)) }
 // A graphics stage's module with its float textures and images at the bindings of tex_u / tex_s (of its binding range) retyped as uint / int (vka_spv_img_retype), for
@@ -1454,7 +1496,7 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
         // their builds (rel_on), for any shader: its first pipeline build makes it (vka_shader_module), so a shader that is resolved and never built holds none
         int deferred = (private_parent && e->stage == DMSH_VK_STAGE_CS) || (V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) || rel_on();
         if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(V.dev, L, e, m, key, &why, err, sizeof err,
-            e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, mixed ? legacy : NULL, vin, &s->varyings, deferred);
+            e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, mixed ? legacy : NULL, vin, s, deferred);
         if (legacy) vka_texel_bindings(legacy, e->bind_count, legacy);  // after mixed-handle recovery, which uses the sampler metadata
         for (int k = 0; k < nrows; k++) for (unsigned i = 0; i < e->bind_count; i++) if (legacy[i].set == DMSH_VK_SET_DRAW && legacy[i].binding == rows[k]) {
             legacy[i].desc = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER; legacy[i].dim = 5; legacy[i].skind = 0;
@@ -1583,13 +1625,14 @@ uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nvs, uint64_t **fs) {
     uint32_t n = 0; *nvs = 0; *vs = *fs = NULL;
     if (!lib_ready() || g_lib_empty) return 0;
     *vs = malloc(g_lib.h->entry_count * sizeof **vs); *fs = malloc(g_lib.h->entry_count * sizeof **fs);
-    for (unsigned i = 0; *vs && *fs && i < g_lib.h->entry_count; i++) {
+    if (!*vs || !*fs) { free(*vs); free(*fs); *vs = *fs = NULL; return UINT32_MAX; }
+    for (unsigned i = 0; i < g_lib.h->entry_count; i++) {
         const dmsh_vk_entry *e = &g_lib.ent[i]; uint64_t key = e->key;
         if (e->stage != DMSH_VK_STAGE_VS && e->stage != DMSH_VK_STAGE_FS) continue;
         vka_shader_same(&key, NULL); if (key != e->key) continue;
         if (e->stage == DMSH_VK_STAGE_VS) (*vs)[(*nvs)++] = key; else (*fs)[n++] = key;
     }
-    if (!n) { free(*vs); free(*fs); *vs = *fs = NULL; *nvs = 0; }
+    if (!n && !*nvs) { free(*vs); free(*fs); *vs = *fs = NULL; }
     return n;
 }
 uint64_t vka_shader_content(uint64_t key) {

@@ -158,6 +158,8 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_android_lateblend
 	$(B)/t_android_buildset
 	$(B)/t_android_libsahead
+	$(B)/t_android_parts
+	$(B)/t_android_partforms
 	$(B)/t_android_partslive
 	$(B)/t_android_cachefile
 	$(B)/t_android_fiber_entry
@@ -829,6 +831,14 @@ $(B)/t_android_buildset: t_android_buildset.c $(VKA)/vka_buildset.h $(VKA)/vka_s
 run: $(B)/t_android_libsahead
 $(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_partshdr.h $(VKA)/vka_pwlist.h $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_libsahead.c
+# A prepared shader part's id, including the numbers in existing stores (vka_parts.inc)
+run: $(B)/t_android_parts
+$(B)/t_android_parts: t_android_parts.c $(VKA)/vka_partid.h $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I../.. -o $@ t_android_parts.c
+# The Android shader parts pass's actual queue, with a small shader library and no driver
+run: $(B)/t_android_partforms
+$(B)/t_android_partforms: t_android_partforms.c $(VKA)/vka_libsahead.h $(VKA)/vka_parts.inc $(VKA)/vka_partshdr.h $(VKA)/vka_cachefile.h $(VKA)/vka_partjobs.inc $(VKA)/vka_partid.h $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_intuse.inc $(VKA)/vka_spvpatch.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I../.. -o $@ t_android_partforms.c $(VKA)/vka_spvpatch.c -lz -pthread
 # Of the parts loaded ahead the newest stay (vka_partslive.h; vka_pso.c la_sweep, DM_VK_PARTS_KEEP)
 run: $(B)/t_android_partslive
 $(B)/t_android_partslive: t_android_partslive.c $(VKA)/vka_partslive.h | $(B)

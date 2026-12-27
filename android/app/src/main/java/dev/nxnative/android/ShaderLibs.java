@@ -425,7 +425,7 @@ final class ShaderLibs {
 
     /** Whether a library is one a sample kept (its folder holds the marker): its played shaders are verified by the layer, and requests it covers are not dropped (LayerGuard.dropCovered) */
     /** How this app's search finds the pairs of source-programs.tsv (shader_split.py SOURCE_PAIRS_RULE, the same number) */
-    static final int PAIRS_RULE = 3;
+    static final int PAIRS_RULE = 4;
 
     /** Whether the pairs beside the library were found by an older rule: its number is in source-programs.rule, which packs made before rule 3 lack */
     static boolean pairsOld(File lib) {

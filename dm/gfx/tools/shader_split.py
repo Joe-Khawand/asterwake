@@ -6587,8 +6587,14 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
             **({'compute_variants': variants, 'layout_keys': qualified} if variants else {})}
 
 # How source-programs.tsv is made: raise it when a change finds other pairs, and a prepared game's files are searched again for them, its shaders kept (ShaderLibs.PAIRS_RULE, the same number).
-# 1 (no file beside the list) the files' own programs, 2 Unity before 2019.3 (unity_play_pairs), 3 every pair that fits where the files name none (fitting_pairs)
-SOURCE_PAIRS_RULE = 3
+# 1 (no file beside the list) the files' own programs, 2 Unity before 2019.3 (unity_play_pairs), 3 every pair that fits where the files name none (fitting_pairs), 4 layout-shaders.tsv
+SOURCE_PAIRS_RULE = 4
+
+def layout_shader(where):
+    """Whether a shader is one of the console's 2D layout library (menus, text, the picture over the scene), by where the split found it: a layout archive, or the library's built-in
+    BNSH in main. That library sets NVN's alpha test per material, which other shaders are not drawn with: 0.4 % of the pixel shaders of 149 games, in 39 of them"""
+    w = where.lower()
+    return w.startswith('main#bnsh') or '.blarc' in w or 'bgsh/' in w or '/layout' in w
 
 def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=True):
     """The package (each record written as it is made: the package is never in memory whole) and the tables of split_tables"""
@@ -6617,6 +6623,8 @@ def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=Tr
     with open(os.path.join(pkg, 'source-programs.rule'), 'w', encoding='ascii', newline='\n') as f: f.write(f'{SOURCE_PAIRS_RULE}\n')
     # The movie library's enhancement network (ndve_shaders): the Vulkan replay leaves these out (vka_is_ndve_key), known by the pack they came from in every game
     with open(os.path.join(pkg, 'film-networks.tsv'), 'w', encoding='ascii', newline='\n') as f: f.write(''.join(f'{k}\n' for k in t['order'] if '#NDVE' in keys[k][0]))
+    # The pixel shaders whose parts are made for every comparison of the alpha test before play (vka_parts.inc): a material's comparison is in no table of the shaders
+    with open(os.path.join(pkg, 'layout-shaders.tsv'), 'w', encoding='ascii', newline='\n') as f: f.write(''.join(f'{k}\n' for k in t['order'] if keys[k][1] == 'ps' and layout_shader(keys[k][0])))
     sel = os.path.join(pkg, 'selected.txt')   # the keys whose code the package holds (DM_SPLIT_SELECTED): the phone's shaders step splits again when its selection needs others
     if KEEP is not None:
         with open(sel, 'w', encoding='utf-8', newline='\n') as f: f.write(''.join(k + '\n' for k in sorted(KEEP)))
