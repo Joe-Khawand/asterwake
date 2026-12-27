@@ -1982,6 +1982,9 @@ static void la_learn(const uint64_t key[5], const void *kb, uint32_t klen, int k
     pthread_mutex_lock(&g_la_mu); vkla_learn(la_state(), key, &k, known); pthread_mutex_unlock(&g_la_mu);
 }
 static int la_known(const uint64_t key[5]) { pthread_mutex_lock(&g_la_mu); int r = vkla_prog_has(&la_state()->known, key); pthread_mutex_unlock(&g_la_mu); return r; }
+// With the store there is one vk-pslib. It alone reads memory for loading and sweeping, also when the program queue is idle.
+static vkpl_state g_pl; static _Atomic uint64_t g_pl_freed, g_pl_raw; static _Atomic uint32_t g_pl_parts;
+static int la_memory(uint64_t t) { return vkpl_memory(&g_pl, t, (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048), mem_avail_mb); }
 // The driver's pipeline cache over DM_VK_PSO_LIBS_AHEAD_MB (0: no limit). Its size is asked (vkGetPipelineCacheData without a buffer: Mesa adds up its objects, nothing
 // copied) at most every 32 libraries made or every 10 s. Only la_main calls it
 static int la_over_budget(void) {   // (the la threads share it: under its own lock)
@@ -1990,9 +1993,7 @@ static int la_over_budget(void) {   // (the la threads share it: under its own l
     if (mb < 0) mb = VKA_ENV("DM_VK_PSO_LIBS_AHEAD_MB", 512);
     int over = 0;
     if (!la_compile()) {   // loaded, not compiled: by the bytes loaded so far, and by what the phone has left (as the boot hold), asked at most every second
-        uint64_t t = now_ns(); static int low;
-        if (t - t_last > 1000000000ull) { uint64_t left = mem_avail_mb(); low = left && left < (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048); t_last = t; }
-        over = low || (mb > 0 && parts_bytes() >> 20 >= (uint64_t)mb);
+        over = la_memory(now_ns()) || (mb > 0 && parts_bytes() >> 20 >= (uint64_t)mb);
         pthread_mutex_unlock(&mu);
         return over;
     }
@@ -2010,13 +2011,6 @@ static int la_over_budget(void) {   // (the la threads share it: under its own l
     pthread_mutex_unlock(&mu);
     return over;
 }
-// Of the parts loaded ahead only the newest stay in memory (vka_partslive.h; vk-pslib alone uses g_pl). DM_VK_PARTS_KEEP (live, 2048): how many; more stay while a new
-// program named them in the last minute, so an area's load is never cut short. 0: none for longer than a second, -1: all, as through Dev 767
-static vkpl_state g_pl; static _Atomic uint64_t g_pl_freed, g_pl_raw; static _Atomic uint32_t g_pl_parts;
-static int la_due(uint64_t t) {
-    int keep = VKA_ENV("DM_VK_PARTS_KEEP", 2048);
-    return keep >= 0 && vkpl_due(&g_pl, t, (uint32_t)keep, keep ? 60000000000ull : 0);
-}
 static void la_hold(const gpl_parts *G, int had) {   // G's parts are made; had: those that were before this program's load (gpl_made)
     if (g_pre_adapt & A_COMBINED) return;
     uint64_t h[2] = {fnv(&G->key.pre, sizeof G->key.pre, 1469598103934665603ull), fnv(&G->key.fs, sizeof G->key.fs, 1469598103934665603ull)};
@@ -2027,13 +2021,18 @@ static void la_hold(const gpl_parts *G, int had) {   // G's parts are made; had:
 }
 static void la_sweep(void) {   // at most every second, and a few hundred parts at once
     static uint64_t last; uint64_t t = now_ns(); enum { LA_SWEEP = 256 };
-    if (t - last < 1000000000ull || !la_due(t)) return;
+    if (!g_pl.n || t - last < 1000000000ull) return;
+    la_memory(t);
+    int mb = VKA_ENV("DM_VK_PSO_LIBS_AHEAD_MB", 512), full = mb > 0 && parts_bytes() >> 20 >= (uint64_t)mb * 7 / 8;
+    int keep = vkpl_keep(&g_pl, VKA_ENVF("DM_VK_PARTS_KEEP", NAN), full);
+    uint64_t age = keep ? 60000000000ull : 0;   // a new program named it in the last minute: finish loading the area first
+    if (keep < 0 || !vkpl_due(&g_pl, t, (uint32_t)keep, age)) return;
     last = t;
-    int keep = VKA_ENV("DM_VK_PARTS_KEEP", 2048); vkpl_part *l = NULL;
-    if (keep < 0 || pthread_rwlock_trywrlock(&g_lib_use)) return;   // (a link is under way: the next time; a draw never waits for more than the maps' update here)
+    vkpl_part *l = NULL;
+    if (pthread_rwlock_trywrlock(&g_lib_use)) return;   // (a link is under way: the next time; a draw never waits for more than the maps' update here)
     pthread_mutex_lock(&g_mu);
     for (int i = 0; i < LA_SWEEP; i++) {
-        vkpl_part *q = vkpl_take(&g_pl, t, (uint32_t)keep, keep ? 60000000000ull : 0); if (!q) break;
+        vkpl_part *q = vkpl_take(&g_pl, t, (uint32_t)keep, age); if (!q) break;
         void **v = km_slot(&g_lib[q->kind], q->key, q->h); if (v && *v == q->lib) *v = NULL;   // (a key without a part, as after a try without a compile)
         q->chain = l; l = q;
     }
@@ -2158,8 +2157,8 @@ static void *la_main(void *a) {
         setpriority(PRIO_PROCESS, 0, 10);   // under the game's threads; back there if a waiting frame path raised it (la_raise)
         pause_point();
         pthread_mutex_lock(&g_la_qmu);
-        if (!g_la_head && g_pl.n && VKA_ENV("DM_VK_PARTS_KEEP", 2048) >= 0) {   // (nothing to load: parts may still go back)
-            struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec += 2; pthread_cond_timedwait(&g_la_cv, &g_la_qmu, &ts);
+        if (!g_la_head && g_pl.n) {   // nothing to load: memory or the live count may change
+            struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec++; pthread_cond_timedwait(&g_la_cv, &g_la_qmu, &ts);
         } else while (!g_la_head) pthread_cond_wait(&g_la_cv, &g_la_qmu);
         if (!g_la_head) { pthread_mutex_unlock(&g_la_qmu); la_sweep(); continue; }
         la_job *j = g_la_head; g_la_head = j->next; if (!g_la_head) g_la_tail = &g_la_head;

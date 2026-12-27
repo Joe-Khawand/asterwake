@@ -1,4 +1,4 @@
-// Shader parts loaded ahead: the newest stay, older ones are given back (dm/gfx/vk_android/vka_partslive.h; vka_pso.c la_one, la_sweep, DM_VK_PARTS_KEEP)
+// Shader parts loaded ahead under memory pressure (dm/gfx/vk_android/vka_partslive.h, vka_pso.c la_one and la_sweep)
 #include "../../gfx/vk_android/vka_partslive.h"
 #include <stdio.h>
 
@@ -10,6 +10,72 @@ static int take(uint64_t now, uint32_t keep, uint64_t age) {   // the part taken
     vkpl_part *q = vkpl_take(&S, now, keep, age); if (!q) return 0;
     int n = (int)q->h; CHECK((uintptr_t)q->lib >> 8 == q->h && !strcmp(q->key, "key") && q->raw == 100, "part %d comes back as it was noted", n);
     vkpl_free(q); return n;
+}
+
+static uint64_t avail, reads;
+static uint64_t read_mb(void) { reads++; return avail; }
+static void memory(void) {
+    const uint64_t sec = 1000000000, age = 60 * sec;
+    uint64_t t = age + sec;
+    for (int i = 1; i <= 3000; i++) note(i, 1, i);
+    note(1, 0, t);
+    avail = 4096;
+    for (int i = 0; i < 10000; i++) {
+        CHECK(!vkpl_memory(&S, t + i, 2048, read_mb), "no reason to stop loading");
+        CHECK(vkpl_keep(&S, NAN, 0) < 0, "old parts stay with memory to spare");
+    }
+    CHECK(reads == 1, "loading and sweeping share one reading, got %llu", (unsigned long long)reads);
+    CHECK(vkpl_keep(&S, NAN, 1) == 2048 && vkpl_keep(&S, -1, 1) < 0 && vkpl_keep(&S, 5000, 1) == 5000, "near the most to load ahead the oldest go back, unless a count is set");
+    CHECK(vkpl_keep(&S, 2048, 0) == 2048 && vkpl_keep(&S, 7, 0) == 7 && vkpl_keep(&S, 0, 0) == 0 && vkpl_keep(&S, -1, 0) < 0, "live counts override free memory");
+    avail = 2048;
+    CHECK(!vkpl_memory(&S, t += sec, 2048, read_mb) && vkpl_keep(&S, NAN, 0) < 0, "at the reserve, no pressure yet");
+    avail = 2047;
+    CHECK(vkpl_memory(&S, t += sec, 2048, read_mb) && vkpl_keep(&S, NAN, 0) == 2048, "under the reserve, stop loading and start giving back");
+    CHECK(take(t, vkpl_keep(&S, NAN, 0), age) == 2, "the part named again stays");
+    avail = 2175;
+    CHECK(!vkpl_memory(&S, t += sec, 2048, read_mb) && vkpl_keep(&S, NAN, 0) == 2048, "pressure persists inside the band");
+    avail = 2176;
+    CHECK(!vkpl_memory(&S, t += sec, 2048, read_mb) && vkpl_keep(&S, NAN, 0) < 0, "stop at the upper edge");
+    avail = 2049;
+    CHECK(!vkpl_memory(&S, t += sec, 2048, read_mb) && vkpl_keep(&S, NAN, 0) < 0, "no swing on the way down");
+    avail = 0;
+    CHECK(!vkpl_memory(&S, t += sec, 2048, read_mb) && vkpl_keep(&S, NAN, 0) == 2048, "unknown memory uses the old rules for both loading and keeping");
+    CHECK(reads == 7, "one reading a second");
+    avail = 3071;
+    CHECK(vkpl_memory(&S, t += sec, 3072, read_mb) && vkpl_keep(&S, NAN, 0) == 2048, "the loading reserve can change");
+    avail = 3199;
+    CHECK(!vkpl_memory(&S, t += sec, 3072, read_mb) && vkpl_keep(&S, NAN, 0) == 2048, "the upper edge follows it");
+    avail = 1024;
+    CHECK(!vkpl_memory(&S, t += sec, 0, read_mb) && vkpl_keep(&S, NAN, 0) == 2048, "disabling the load gate leaves the default memory protection");
+    while (take(t, 0, 0)) {}
+}
+
+// Compare each sweep with the old policy, including a burst, a repeated name and parts that turn a minute old during the run.
+static void short_of_memory(uint64_t mb) {
+    const uint64_t sec = 1000000000, age = 60 * sec;
+    static vkpl_state old;
+    S = (vkpl_state){0}; avail = mb;
+    for (int i = 1; i <= 38000; i++) {
+        uint64_t t = i * (sec / 1000);
+        note(i, 1, t);
+        vkpl_note(&old, (void *)((uintptr_t)i << 8), 1, 1, "key", 4, i, 100, t);
+    }
+    note(1, 0, 40 * sec);
+    vkpl_note(&old, (void *)256, 0, 1, "key", 4, 1, 100, 40 * sec);
+    for (uint64_t t = 50 * sec; t < 220 * sec; t += sec) {
+        CHECK(vkpl_memory(&S, t, 2048, read_mb) == (mb != 0), "pause only for known low memory");
+        for (int j = 0; j < 256; j++) {
+            vkpl_part *q = vkpl_take(&old, t, 2048, age);
+            int got = take(t, vkpl_keep(&S, NAN, 0), age);
+            CHECK(got == (q ? (int)q->h : 0), "same part as the fixed count");
+            if (!q) break;
+            vkpl_free(q);
+        }
+        CHECK(S.n == old.n, "held %u, fixed count held %u", S.n, old.n);
+    }
+    CHECK(S.n == 2048 && S.newest->h == 1, "only the newest remain");
+    while (take(220 * sec, 0, 0)) {}
+    while (old.n) vkpl_free(vkpl_take(&old, 220 * sec, 0, 0));
 }
 
 int main(void) {
@@ -32,6 +98,9 @@ int main(void) {
     CHECK(even == 10000 && S.n == 10000, "%d taken, %u left, expected 10000 of both", even, S.n);
     while (take(100000, 0, 0)) {}
     for (int i = 0; i < VKPL_BUCKETS; i++) CHECK(!S.b[i], "a chain left over");
+    memory();
+    short_of_memory(1024);
+    short_of_memory(0);
     printf(g_fail ? "%d failed\n" : "ok\n", g_fail);
     return g_fail != 0;
 }
