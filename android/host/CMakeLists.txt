@@ -172,7 +172,7 @@ add_custom_command(OUTPUT "${nx_converter}"
   COMMAND "${CMAKE_COMMAND}" -E env
     "CC_aarch64_linux_android=${nx_cc}" "AR_aarch64_linux_android=${CMAKE_AR}"
     "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${nx_cc}"
-    "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+    "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 --remap-path-prefix=$ENV{HOME}=~"   # panic messages name source files: not with the builder's home folder
     "${NX_CARGO}" build --release --locked --manifest-path "${nx_stage}/ffi/Cargo.toml"
     --target aarch64-linux-android --target-dir "${nx_cargo_dir}"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/nx_restore.rs" "${nx_patch}" ${nx_rust_src} "${nx_ffi}/Cargo.lock" "${nx_ffi}/Cargo.toml" "${nx_ffi}/build.rs" "${nxformat_SOURCE_DIR}/packer/Cargo.toml"
