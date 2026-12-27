@@ -24,7 +24,9 @@ static struct {
 #define VRED_ONCE VRED
 #define DM_GAME_NSUBGROUP_ONE_LANE 0
 #define DM_GAME_SUBGROUP_ONE_LANE {0}
-typedef struct { uint64_t key; int own_mod; const dmsh_vk_entry *e; const dmsh_vk_bind *b; const vka_shlib *lib; } vka_shader;
+typedef struct { uint64_t key; int own_mod; const dmsh_vk_entry *e; const dmsh_vk_bind *b; const vka_shlib *lib; uint32_t varyings; uint8_t part_centroid; } vka_shader;
+static int vka_importing;   // (a module of a graphics stage only)
+static uint8_t part_centroid(const uint32_t *w, size_t nb) { (void)w; (void)nb; return 0; }
 const dmsh_vk_module *vka_shlib_module(const vka_shlib *lib, const dmsh_vk_entry *e, int variant) {
     static dmsh_vk_module modules[6]; modules[variant].variant = variant; return &modules[variant];
 }
