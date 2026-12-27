@@ -12,6 +12,7 @@ extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
 #include "dmsh_chain_vk.h"
 #include "dm.h"
 #include "vka_tf.h"
+#include "vka_tess_default.h"
 #include "t_vk_nvn_spv.h"
 #include "vka_pwlist.h"
 #include <fcntl.h>
@@ -78,9 +79,82 @@ static const struct { const uint32_t *spv; size_t n; int stage, dim, fmask, ftyp
     [S_FSPUSH] = {V_(spv_fsf), 4, -1, 1}, [S_CSPUSH] = {V_(spv_csf), 5, 1},   // their constants in the push block
 };
 #define KEY(i) (0x7e57000000000001ull + (uint64_t)(i))
+// Extra entries of the free group. The pixel shader fetches at ivec2(centroid uv) and ORs the bits of two float textures and pool[0].
+// The geometry shader writes its primitive ID to a storage buffer and emits its first input position as a point.
+enum { S_READS = S_N, S_WRITES, S_CONTROL, S_RUN_V, S_RUN_F, S_NUMBER_MS, S_NUMBER_FS, S_FREE_END };
+static int g_free_group;
+static const uint32_t free_reads[] = {
+    0x7230203, 0x10300, 0x8000b, 46, 0, 0x20011, 1, 0x6000b, 1, 0x4c534c47, 0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x7000f, 4, 4, 0x6e69616d, 0, 13, 18,
+    0x30010, 4, 7, 0x30047, 13, 16, 0x40047, 13, 30, 0, 0x40047, 18, 30, 0, 0x40047, 21, 33, 256, 0x40047, 21, 34, 0, 0x40047, 29, 33, 257, 0x40047, 29,
+    34, 0, 0x40047, 38, 33, 0, 0x40047, 38, 34, 1, 0x20013, 2, 0x30021, 3, 2, 0x40015, 6, 32, 1, 0x40017, 7, 6, 2, 0x30016, 10, 32, 0x40017, 11, 10, 2,
+    0x40020, 12, 1, 11, 0x4003b, 12, 13, 1, 0x40017, 16, 10, 4, 0x40020, 17, 3, 16, 0x4003b, 17, 18, 3, 0x90019, 19, 10, 1, 0, 0, 0, 1, 0, 0x40020, 20, 0,
+    19, 0x4003b, 20, 21, 0, 0x4002b, 6, 24, 0, 0x40015, 26, 32, 0, 0x40017, 27, 26, 4, 0x4003b, 20, 29, 0, 0x4002b, 26, 35, 1, 0x4001c, 36, 19, 35,
+    0x40020, 37, 0, 36, 0x4003b, 37, 38, 0, 0x50036, 2, 4, 0, 3, 0x200f8, 5, 0x4003d, 11, 14, 13, 0x4006e, 7, 15, 14, 0x4003d, 19, 22, 21, 0x7005f, 16, 25,
+    22, 15, 2, 24, 0x4007c, 27, 28, 25, 0x4003d, 19, 30, 29, 0x7005f, 16, 32, 30, 15, 2, 24, 0x4007c, 27, 33, 32, 0x500c5, 27, 34, 28, 33, 0x50041, 20, 39,
+    38, 24, 0x4003d, 19, 40, 39, 0x7005f, 16, 42, 40, 15, 2, 24, 0x4007c, 27, 43, 42, 0x500c5, 27, 44, 34, 43, 0x4007c, 16, 45, 44, 0x3003e, 18, 45,
+    0x100fd, 0x10038,
+};
+static const uint32_t free_writes[] = {
+    0x7230203, 0x10300, 0x8000b, 33, 0, 0x20011, 2, 0x6000b, 1, 0x4c534c47, 0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x8000f, 3, 4, 0x6e69616d, 0, 13, 22,
+    27, 0x30010, 4, 22, 0x40010, 4, 0, 1, 0x30010, 4, 27, 0x40010, 4, 26, 1, 0x30047, 7, 2, 0x50048, 7, 0, 35, 0, 0x40047, 9, 33, 192, 0x40047, 9, 34, 0,
+    0x40047, 13, 11, 7, 0x30047, 20, 2, 0x50048, 20, 0, 11, 0, 0x30047, 23, 2, 0x50048, 23, 0, 11, 0, 0x20013, 2, 0x30021, 3, 2, 0x40015, 6, 32, 0, 0x3001e,
+    7, 6, 0x40020, 8, 12, 7, 0x4003b, 8, 9, 12, 0x40015, 10, 32, 1, 0x4002b, 10, 11, 0, 0x40020, 12, 1, 10, 0x4003b, 12, 13, 1, 0x40020, 16, 12, 6, 0x30016,
+    18, 32, 0x40017, 19, 18, 4, 0x3001e, 20, 19, 0x40020, 21, 3, 20, 0x4003b, 21, 22, 3, 0x3001e, 23, 19, 0x4002b, 6, 24, 3, 0x4001c, 25, 23, 24, 0x40020,
+    26, 1, 25, 0x4003b, 26, 27, 1, 0x40020, 28, 1, 19, 0x40020, 31, 3, 19, 0x50036, 2, 4, 0, 3, 0x200f8, 5, 0x4003d, 10, 14, 13, 0x4007c, 6, 15, 14,
+    0x50041, 16, 17, 9, 11, 0x3003e, 17, 15, 0x60041, 28, 29, 27, 11, 11, 0x4003d, 19, 30, 29, 0x50041, 31, 32, 22, 11, 0x3003e, 32, 30, 0x100da, 0x100fd,
+    0x10038,
+};
+// One uniform block per stage (bindings 0 and 256). Position and color read data[0] of vec4 data[4096], with location 30 free.
+static const uint32_t free_run_v[] = {
+    0x7230203, 0x10300, 0x70000, 24, 0, 0x20011, 1, 0x6000b, 1, 0x4c534c47, 0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x6000f, 0, 4, 0x6e69616d, 0, 10,
+    0x30047, 8, 2, 0x50048, 8, 0, 11, 0, 0x40047, 15, 6, 16, 0x30047, 16, 2, 0x50048, 16, 0, 35, 0, 0x40047, 18, 33, 0, 0x40047, 18, 34, 0, 0x40015, 13, 32,
+    0, 0x20013, 2, 0x30021, 3, 2, 0x30016, 6, 32, 0x40017, 7, 6, 4, 0x3001e, 8, 7, 0x40020, 9, 3, 8, 0x40015, 11, 32, 1, 0x4002b, 11, 12, 0, 0x4002b, 13, 14,
+    4096, 0x4001c, 15, 7, 14, 0x3001e, 16, 15, 0x40020, 17, 2, 16, 0x40020, 19, 2, 7, 0x40020, 22, 3, 7, 0x4003b, 9, 10, 3, 0x4003b, 17, 18, 2, 0x50036, 2,
+    4, 0, 3, 0x200f8, 5, 0x60041, 19, 20, 18, 12, 12, 0x4003d, 7, 21, 20, 0x50041, 22, 23, 10, 12, 0x3003e, 23, 21, 0x100fd, 0x10038,
+};
+static const uint32_t free_run_f[] = {
+    0x7230203, 0x10300, 0x70000, 21, 0, 0x20011, 1, 0x6000b, 1, 0x4c534c47, 0x6474732e, 0x3035342e, 0, 0x3000e, 0, 1, 0x6000f, 4, 4, 0x6e69616d, 0, 9,
+    0x30010, 4, 7, 0x40047, 9, 30, 0, 0x40047, 12, 6, 16, 0x30047, 13, 2, 0x50048, 13, 0, 35, 0, 0x40047, 15, 33, 256, 0x40047, 15, 34, 0, 0x40015, 10, 32,
+    0, 0x20013, 2, 0x30021, 3, 2, 0x30016, 6, 32, 0x40017, 7, 6, 4, 0x40020, 8, 3, 7, 0x4002b, 10, 11, 4096, 0x4001c, 12, 7, 11, 0x3001e, 13, 12, 0x40020,
+    14, 2, 13, 0x40015, 16, 32, 1, 0x4002b, 16, 17, 0, 0x40020, 18, 2, 7, 0x4003b, 8, 9, 3, 0x4003b, 14, 15, 2, 0x50036, 2, 4, 0, 3, 0x200f8, 5, 0x60041, 18,
+    19, 15, 17, 17, 0x4003d, 7, 20, 19, 0x3003e, 9, 20, 0x100fd, 0x10038,
+};
+// A triangle with primitive number 7 and no generic varyings. The pixel shader copies that number to all four channels.
+// The mesh through compute passes it flat at location 0, so the pixel part that still reads BuiltIn PrimitiveId cannot serve.
+static const uint32_t free_mesh[] = {
+    0x7230203, 0x10400, 0x70000, 39, 0, 0x20011, 1, 0x20011, 5283, 0x6000a, 0x5f565053, 0x5f545845, 0x6873656d, 0x6168735f, 0x726564, 0x3000e, 0, 1, 0x8000f,
+    5365, 1, 0x6e69616d, 0, 2, 3, 4, 0x60010, 1, 17, 1, 1, 1, 0x40010, 1, 26, 3, 0x40010, 1, 5270, 1, 0x30010, 1, 5298, 0x30047, 5, 2, 0x50048, 5, 0, 11, 0,
+    0x40047, 3, 11, 5296, 0x40047, 4, 11, 7, 0x30047, 4, 5271, 0x20013, 6, 0x30021, 7, 6, 0x40015, 8, 32, 0, 0x40015, 9, 32, 1, 0x30016, 10, 32, 0x40017, 11,
+    10, 4, 0x40017, 12, 8, 3, 0x4002b, 8, 13, 0, 0x4002b, 8, 14, 1, 0x4002b, 8, 15, 2, 0x4002b, 8, 16, 3, 0x4002b, 9, 17, 7, 0x4002b, 10, 18, 0, 0x4002b, 10,
+    19, 0x3f800000, 0x7002c, 11, 20, 18, 18, 18, 19, 0x7002c, 11, 21, 19, 18, 18, 19, 0x7002c, 11, 22, 18, 19, 18, 19, 0x6002c, 12, 23, 13, 14, 15, 0x3001e,
+    5, 11, 0x4001c, 24, 5, 16, 0x4001c, 25, 12, 14, 0x4001c, 26, 9, 14, 0x40020, 27, 3, 24, 0x40020, 28, 3, 25, 0x40020, 29, 3, 26, 0x40020, 30, 3, 11,
+    0x40020, 31, 3, 12, 0x40020, 32, 3, 9, 0x4003b, 27, 2, 3, 0x4003b, 28, 3, 3, 0x4003b, 29, 4, 3, 0x50036, 6, 1, 0, 7, 0x200f8, 33, 0x314af, 16, 14,
+    0x60041, 30, 34, 2, 13, 13, 0x3003e, 34, 20, 0x60041, 30, 35, 2, 14, 13, 0x3003e, 35, 21, 0x60041, 30, 36, 2, 15, 13, 0x3003e, 36, 22, 0x50041, 31, 37,
+    3, 13, 0x3003e, 37, 23, 0x50041, 32, 38, 4, 13, 0x3003e, 38, 17, 0x100fd, 0x10038,
+};
+static const uint32_t free_id[] = {
+    0x7230203, 0x10400, 0x70000, 15, 0, 0x20011, 1, 0x20011, 2, 0x20011, 5283, 0x6000a, 0x5f565053, 0x5f545845, 0x6873656d, 0x6168735f, 0x726564, 0x3000e, 0,
+    1, 0x7000f, 4, 1, 0x6e69616d, 0, 2, 3, 0x30010, 1, 7, 0x40047, 2, 11, 7, 0x30047, 2, 5271, 0x30047, 2, 14, 0x40047, 3, 30, 0, 0x20013, 4, 0x30021, 5, 4,
+    0x40015, 6, 32, 1, 0x30016, 7, 32, 0x40017, 8, 7, 4, 0x40020, 9, 1, 6, 0x40020, 10, 3, 8, 0x4003b, 9, 2, 1, 0x4003b, 10, 3, 3, 0x50036, 4, 1, 0, 5,
+    0x200f8, 11, 0x4003d, 6, 12, 2, 0x4006f, 7, 13, 12, 0x70050, 8, 14, 13, 13, 13, 13, 0x3003e, 3, 14, 0x100fd, 0x10038,
+};
+// A supplied control shader with the interface of the test's evaluation shader. Its six levels come from the stage's uniform buffer,
+// leaving the push range to the case without a supplied control shader.
+static uint32_t *free_control(size_t *n) {
+    uint32_t *w = vka_default_control(spv_vs, sizeof spv_vs / 4, spv_te, sizeof spv_te / 4, 4, 128, 4096, n), block = 0;
+    CHECK(w); size_t at = 0;
+    for (size_t i = 5; i < *n; i += w[i] >> 16) {
+        uint32_t op = w[i] & 65535;
+        if (!at && op == 71) at = i;   // OpDecorate
+        if (op == 32 && w[i + 2] == 9) w[i + 2] = 2;   // OpTypePointer PushConstant to Uniform
+        if (op == 59 && w[i + 3] == 9) { w[i + 3] = 2; block = w[i + 2]; }
+    }
+    CHECK(at && block); uint32_t deco[] = {0x40047, block, 34, 0, 0x40047, block, 33, ST};
+    w = realloc(w, (*n + 8) * 4); CHECK(w); memmove(w + at + 8, w + at, (*n - at) * 4); memcpy(w + at, deco, sizeof deco); *n += 8; return w;
+}
 static vka_shader *g_sh[S_N]; static int g_te;   // g_te: vertex programs made now have the evaluation shader too
 static void library(void) {
-    static uint8_t L[1 << 21]; dmsh_vk_header *h = (void *)L; size_t eo = sizeof *h, bo = eo + S_N * sizeof(dmsh_vk_entry), mo = bo + 3 * S_N * sizeof(dmsh_vk_bind), blo = (mo + 2 * S_N * sizeof(dmsh_vk_module) + 15) & ~(size_t)15, at = 0;
+    static uint8_t L[1 << 21]; dmsh_vk_header *h = (void *)L; size_t eo = sizeof *h, bo = eo + (g_free_group ? S_FREE_END : S_N) * sizeof(dmsh_vk_entry), mo = bo + 3 * S_N * sizeof(dmsh_vk_bind), blo = (mo + 2 * S_N * sizeof(dmsh_vk_module) + 15) & ~(size_t)15, at = 0;
     dmsh_vk_entry *e = (void *)(L + eo); dmsh_vk_bind *b = (void *)(L + bo); dmsh_vk_module *m = (void *)(L + mo); int nb = 0, nm = 0;
     for (int i = 0; i < S_N; i++) {
         int st = SH[i].stage, ms = st == DMSH_VK_STAGE_MS, s0 = st == 5 || ms ? 0 : st == DMSH_VK_STAGE_TS ? ST : st * ST;
@@ -97,17 +171,54 @@ static void library(void) {
                                     .skind = buf ? 0 : DMSH_VK_KIND_SAMP_TEX, .sreg = 0, .dim = SH[i].dim, .soff = buf ? 0xFFFF : 0};
             if (i == S_CIMG) b[nb - 1] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_IMG, .desc = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .binding = 2, .count = 1, .reg = 1, .flags = DMSH_VK_BF_RW, .dim = 1, .soff = 0xFFFF};
             if (i == S_CSEP) { b[nb - 1].reg = DMSH_SEPTEX_SLOT0 + 1; b[nb - 1].skind = DMSH_VK_KIND_SAMP; b[nb - 1].sreg = 2; } }
+        if (g_free_group && (i == S_VS || i == S_VSN)) e[i].flags |= DMSH_VK_F_TF;
+        if (g_free_group && i == S_VSU)   // 17 descriptor units instead of 1, so the pixel shader starts at 32
+            b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_TEX, .desc = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .binding = 1, .count = 8, .dim = 1, .skind = DMSH_VK_KIND_SAMP_TEX};
         e[i].bind_count = nb - e[i].bind;
         for (int d = 0; d < (SH[i].dual ? 2 : 1); d++) { size_t n = d ? SH[i].dn : SH[i].n; memcpy(L + blo + at, d ? SH[i].dual : SH[i].spv, n);
             if (i >= S_MSX && getenv("T_SPV")) { static const char *const N[] = {"msx", "mstx", "tsx", "gsm1", "gsm2", "gsm3", "gsa", "msc", "fsc"}; char p[600]; snprintf(p, sizeof p, "%s/%s.spv", getenv("T_SPV"), N[i - S_MSX]); FILE *f = fopen(p, "rb"); CHECK(f); n = fread(L + blo + at, 1, 1 << 16, f); fclose(f); }   // (programs with an instruction left out)
             m[nm++] = (dmsh_vk_module){(uint32_t)at, n, n, d ? DMSH_VK_MOD_DUAL : DMSH_VK_MOD_BASE, DMSH_VK_CODEC_RAW, 0}; at = (at + n + 15) & ~(size_t)15; }
+        if (g_free_group && i == S_FS2) {   // both library forms of the two-output shader, leaving S_FSD for the dual-source case
+            e[i].flags |= DMSH_VK_F_INT_OUT; e[i].uint_mask = 1;
+            for (int v = DMSH_VK_MOD_UINT; v <= DMSH_VK_MOD_UINT_MIXED; v++) {
+                size_t n; char err[160]; uint32_t *w = vka_spv_fout_retype(SH[i].spv, SH[i].n / 4, v == DMSH_VK_MOD_UINT ? 3 : 1, 0, &n, err, sizeof err);
+                CHECK(w && blo + at + 4 * n <= sizeof L); memcpy(L + blo + at, w, 4 * n); free(w);
+                m[nm++] = (dmsh_vk_module){(uint32_t)at, 4 * n, 4 * n, v, DMSH_VK_CODEC_RAW, 0}; at = (at + 4 * n + 15) & ~(size_t)15;
+            }
+        }
         if (i == S_CSR2) { m[nm] = m[nm - 1]; m[nm++].variant = DMSH_VK_MOD_SHUFFLE_LDS; }   // (its joined form may not be this library module: csrow)
         if (i == S_VSN || i == S_FSN) m[nm - 1].off = m[e[i == S_VSN ? S_VS : S_FSF].mod].off;
         e[i].mod_count = nm - e[i].mod; }
+    int ne = S_N;
+    for (int i = S_N; g_free_group && i < S_FREE_END; i++) {
+        if ((i == S_READS && !V.uab) || (i == S_WRITES && !(V.geom && V.vstores)) || (i == S_CONTROL && !V.tess)) continue;
+        if ((i == S_RUN_V || i == S_RUN_F) && !VKA_ENV("DM_VK_INSTANCE", 0)) continue;
+        if (i >= S_NUMBER_MS && !(V.memu && V.geom)) continue;
+        static const struct { int stage; const uint32_t *w; size_t n; } extra[] = {
+            [S_READS - S_N] = {DMSH_VK_STAGE_FS, V_(free_reads)}, [S_WRITES - S_N] = {DMSH_VK_STAGE_GS, V_(free_writes)},
+            [S_CONTROL - S_N] = {DMSH_VK_STAGE_TCS}, [S_RUN_V - S_N] = {DMSH_VK_STAGE_VS, V_(free_run_v)}, [S_RUN_F - S_N] = {DMSH_VK_STAGE_FS, V_(free_run_f)},
+            [S_NUMBER_MS - S_N] = {DMSH_VK_STAGE_MS, V_(free_mesh)}, [S_NUMBER_FS - S_N] = {DMSH_VK_STAGE_FS, V_(free_id)}};
+        int st = extra[i - S_N].stage;
+        dmsh_vk_entry *x = &e[ne++]; *x = (dmsh_vk_entry){.key = KEY(i), .stage = st, .mod = nm, .bind = nb, .mod_count = 1, .fout_mask = st == DMSH_VK_STAGE_FS};
+        if (i == S_NUMBER_MS) x->local[0] = x->local[1] = x->local[2] = 1;
+        if (i == S_NUMBER_FS) x->flags = DMSH_VK_F_MESH_PRIM;
+        if (i == S_READS) {
+            for (int j = 0; j < 2; j++) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_TEX, .desc = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .binding = st * ST + j, .count = 1, .dim = 1, .reg = j, .soff = 0xffff};
+            b[nb++] = (dmsh_vk_bind){.set = DMSH_VK_SET_POOL, .kind = DMSH_VK_KIND_TEX_POOL, .desc = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .binding = DMSH_VK_POOL_TEX_BINDING, .count = 1, .dim = 1, .soff = 0xffff};
+        } else if (i == S_WRITES) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = st * ST, .count = 1, .flags = DMSH_VK_BF_RW, .soff = 0xffff};
+        else if (i != S_NUMBER_MS) b[nb++] = (dmsh_vk_bind){.kind = DMSH_VK_KIND_CBUF, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = st * ST, .count = 1, .soff = 0xffff};
+        x->bind_count = nb - x->bind;
+        size_t n = extra[i - S_N].n; uint32_t *tc = NULL;
+        if (i == S_CONTROL) { tc = free_control(&n); n *= 4; }
+        CHECK(blo + at + n <= sizeof L); memcpy(L + blo + at, tc ? tc : extra[i - S_N].w, n); free(tc);
+        m[nm++] = (dmsh_vk_module){(uint32_t)at, n, n, DMSH_VK_MOD_BASE, DMSH_VK_CODEC_RAW, 0}; at = (at + n + 15) & ~(size_t)15;
+    }
     CHECK(blo + at <= sizeof L);
     h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "test", getenv("DM_VK_SHLIB") ? 0 : 4); memcpy(h->inputs, "test", 4); memcpy(h->abi, "test", 4);
-    h->entry_count = S_N; h->entry_off = eo; h->bind_count = nb; h->bind_off = bo; h->mod_count = nm; h->mod_off = mo; h->blob_off = blo; h->blob_size = at;
+    h->entry_count = ne; h->entry_off = eo; h->bind_count = nb; h->bind_off = bo; h->mod_count = nm; h->mod_off = mo; h->blob_off = blo; h->blob_size = at;
+    if (g_free_group && getenv("T_FREE_DEPTH")) h->entry_count = 1;   // the file contains just the first vertex shader
     if (getenv("DM_VK_SHLIB")) { FILE *f = fopen(getenv("DM_VK_SHLIB"), "wb"); CHECK(f && fwrite(L, blo + at, 1, f) == 1 && !fclose(f)); }   // (the parts group: also the game's library)
+    h->entry_count = ne;
     static vka_shlib lib; char err[200]; if (!vka_shlib_check(&lib, L, blo + at, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, err, sizeof err)) { printf("library: %s\n", err); CHECK(0); }
     for (int i = 0; i < S_N; i++) if ((i != S_TE || V.tess) && (SH[i].stage != 3 || V.geom)) CHECK(g_sh[i] = vka_shader_make(&lib, KEY(i)));
 }
@@ -1170,6 +1281,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_cnew(VkDevice d, const VkPipelineCacheCr
 static VKAPI_ATTR VkResult VKAPI_CALL m_cget(VkDevice d, VkPipelineCache c, size_t *n, void *b) {
     pthread_mutex_lock(&g_mmu); int i = mc_of(c); if (b) memcpy(b, g_mc[i].k, *n); else *n = g_mc[i].n * 8; pthread_mutex_unlock(&g_mmu); return VK_SUCCESS;
 }
+static _Atomic int g_new_parts;
+static _Thread_local int g_local_wholes;   // a whole build here, excluding the optimizer on its own thread
 static _Atomic int g_wholes;   // of g_compiled, whole pipelines: after a join they follow in the background
 static int g_anylay;   // the layout left out of the key: a handle here, so another in each process
 static VKAPI_ATTR VkResult VKAPI_CALL m_make(VkDevice d, VkPipelineCache pc, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
@@ -1177,11 +1290,15 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_make(VkDevice d, VkPipelineCache pc, uin
     if (x) h += ((const VkGraphicsPipelineLibraryCreateInfoEXT *)x)->flags;
     if (ci->stageCount && !g_anylay) h = vka_pw_fnv(&ci->layout, sizeof ci->layout, h);   // (as Turnip: the layout is in the key of a compiled part)
     pthread_mutex_lock(&g_mmu);
-    for (uint32_t s = 0; s < ci->stageCount; s++) { for (int i = 0; i < 256; i++) if (g_mm[i].m == ci->pStages[s].module) h = vka_pw_fnv(&g_mm[i].h, 8, h);
+    for (uint32_t s = 0; s < ci->stageCount; s++) {
+        if (g_free_group) {   // the final module, including twins made below m_mod, and Turnip's force_sample_interp
+            uint64_t id = vka_shader_module_id(ci->pStages[s].module); h = vka_pw_fnv(&id, sizeof id, h);
+            if (ci->pStages[s].stage == VK_SHADER_STAGE_FRAGMENT_BIT && ci->pMultisampleState && ci->pMultisampleState->sampleShadingEnable) h = vka_pw_fnv("sample", 6, h);
+        } else for (int i = 0; i < 256; i++) if (g_mm[i].m == ci->pStages[s].module) h = vka_pw_fnv(&g_mm[i].h, 8, h);
         if (ci->pStages[s].pSpecializationInfo) h = vka_pw_fnv(ci->pStages[s].pSpecializationInfo->pData, ci->pStages[s].pSpecializationInfo->dataSize, h); }
     if (ci->pRasterizationState) h = vka_pw_fnv(&ci->pRasterizationState->polygonMode, 4, h);
     int i = mc_of(pc), hit = !ci->stageCount; for (uint32_t k = 0; k < g_mc[i].n; k++) hit |= g_mc[i].k[k] == h;
-    if (!hit && !(ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)) { g_compiled++; g_wholes += !x; if (g_mc[i].n < 256) g_mc[i].k[g_mc[i].n++] = h; }
+    if (!hit && !(ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)) { g_compiled++; g_wholes += !x; if (x) g_new_parts++; else g_local_wholes++; if (g_mc[i].n < 256) g_mc[i].k[g_mc[i].n++] = h; }
     pthread_mutex_unlock(&g_mmu);
     if (g_slow && ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT) usleep(3000);
     if (!hit && ci->flags & VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT) { *p = VK_NULL_HANDLE; return VK_PIPELINE_COMPILE_REQUIRED; }
@@ -1308,17 +1425,190 @@ static void g_parts(void) {
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
 
-// Parts that fit every partner (DM_VK_FREE_PARTS): the list names one pair, and pairs it lacks and a draw without a pixel shader compile nothing. Then a store of the older order: played until
-// the pass is done, its parts go last
+// Parts that fit every partner (DM_VK_FREE_PARTS). Two ordinary pairs and, where supported, a mesh pair are listed. Other pairs and a draw without a pixel
+// shader compile nothing. Then a store of the older order: played until the pass is done, its parts go last.
 static PFN_vkCreatePipelineLayout g_mklay; static _Atomic int g_lays;
 static VKAPI_ATTR VkResult VKAPI_CALL m_lay(VkDevice d, const VkPipelineLayoutCreateInfo *ci, const VkAllocationCallbacks *a, VkPipelineLayout *l) { g_lays++; return g_mklay(d, ci, a, l); }
+// T_FREE_SEED=1 t_vk_nvn free: one recipe available to the first pass. No worker making whole pipelines from it.
+static const vka_gkey free_recipe = {.topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .gl_depth = 1, .samples = 1, .ncolor = 1,
+                                     .cfmt = {VK_FORMAT_R8G8B8A8_UNORM}, .att = {{.mask = 15}}, .alpha_func = NVN_ALPHA_FUNC_GREATER};
+static void free_seed(void) {
+    char path[1100]; snprintf(path, sizeof path, "%s.keys", getenv("DM_VK_PCACHE"));
+    setenv("DM_VK_PREWARM_FILE", path, 1); setenv("DM_VK_PREWARM", "0", 1);
+    pwhdr2 h = {.gkey_size = sizeof(vka_gkey), .n = 1, .layout = vka_pw_layout()}; memcpy(h.magic, VKA_PW_MAGIC2, sizeof h.magic);
+    pwrec r = {.kind = VKA_PW_GFX, .klen = offsetof(vka_gkey, va), .key = {KEY(S_VS), KEY(S_FSALPHA)}};
+    FILE *f = fopen(path, "wb"); CHECK(f && fwrite(&h, sizeof h, 1, f) && fwrite(&r, sizeof r, 1, f) && fwrite(&free_recipe, vka_pw_size(&r) - sizeof r, 1, f) && !fclose(f));
+}
+// Ask for a draw's pipeline as a kept draw would. A missing part then compiles here, regardless of the frame's load allowance.
+// Count a whole build on this thread too (the optimized replacements of linked pipelines run on another thread).
+static void free_part(const char *what, vka_shader *sh[VKA_NSTAGE], vka_gkey k) {
+    vka_layout lay; CHECK(sh[0] && vka_layout_of(sh, 0, &lay));
+    // A refused rewrite can return the base module. That would be a hit even without the part under test.
+    if (k.vp_swz || k.vin_u || k.vin_s || k.gs_fx) {
+        vka_shader *s = sh[k.gs_fx ? 2 : 0]; vka_shader_pin(&s, 1);
+        VkShaderModule plain = vka_shader_module(s, DMSH_VK_MOD_BASE), m = k.gs_fx ? vka_shader_gs_module(s) : vka_shader_vin_module(s, k.vin_u, k.vin_s, k.vp_swz);
+        CHECK(m && plain && vka_shader_module_id(m) != vka_shader_module_id(plain)); vka_shader_unpin(&s, 1);
+    }
+    int defer = vka_pso_defer, parts = g_new_parts, whole = g_local_wholes; vka_pso_defer = -1;
+    VkPipeline p = vka_gfx_pipeline(sh, &lay, &k); vka_pso_defer = defer;
+    parts = g_new_parts - parts; whole = g_local_wholes - whole;
+    T(p && !parts && !whole, "free: %s (variant %u, alpha %u, samples %u, a2c %u), pipeline %s after %d part and %d whole compiles, expected ready and none",
+      what, k.fs_variant, k.alpha_func, k.samples, k.a2c, p ? "ready" : "missing", parts, whole);
+}
+static void free_states(NVNtexture *a) {
+    vka_shader *sh[VKA_NSTAGE] = {g_sh[S_VS], g_sh[S_FSF]};
+    int runs = VKA_ENV("DM_VK_INSTANCE", 0) && V.vin_dyn && V.push_desc && V.max_vin_bindings > 31 && V.props.limits.maxVertexInputAttributes > 30;
+    int centroid = V.uab && !VKA_ENV("DM_VK_CENTROID", 0);
+    printf("free cases: sample shading %d, centroid %d, early tests %d, texture retype %d, dual source %d, mesh %d, geometry %d, claim %d, patches %d, runs %d, positions %d, conservative %d, feedback %d\n",
+           V.sample_shading, centroid, V.uab && (vka_tex_pfb_flags() & VKA_PFB_EARLY), !V.tex_raw, V.dual_src, V.memu, V.geom, V.geom && V.vstores, V.tess, runs, !!(V.sample_pos & 4), V.conservative, vka_tf_enabled());
+    const vka_gkey plain = {.topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .gl_depth = 1, .vin_static = !V.vin_dyn, .samples = 1, .ncolor = 1,
+                            .cfmt = {VK_FORMAT_R8G8B8A8_UNORM}, .att = {{.mask = 15}}};
+    vka_gkey k = plain;
+    for (int n = 2; n <= 4; n *= 2) {
+        k = plain; k.samples = n; free_part("plain multisampling", sh, k);
+        k.a2c = 1; free_part("plain alpha to coverage", sh, k);
+    }
+    if (V.sample_shading) { k = plain; k.samples = 4; k.a2c = 2; free_part("forced per sample", sh, k); }
+    if (V.uab) {
+        sh[1] = vka_shader_by_key(KEY(S_READS)); CHECK(sh[1]);
+        vka_shader_pin(sh + 1, 1); VkShaderModule m = vka_shader_module(sh[1], DMSH_VK_MOD_BASE); CHECK(m);
+        VkShaderModule full = vka_shader_pfb_pick(m, 0, 0, 2); CHECK(full && (vka_shader_module_id(full) != vka_shader_module_id(m)) == centroid);
+        if (vka_tex_pfb_flags() & VKA_PFB_EARLY) {
+            CHECK(vka_shader_pfb_pick(m, 1, 0, 1) != m);
+            CHECK(vka_shader_pfb_pick(m, 1, 0, 4) != full);
+        }
+        vka_shader_unpin(sh + 1, 1);
+        k = plain; k.samples = 2; free_part(centroid ? "centroid restored" : "centroid kept", sh, k);
+        if (vka_tex_pfb_flags() & VKA_PFB_EARLY) {
+            k = plain; k.a2c = 1; free_part("pool read with late tests", sh, k);
+            k.samples = 4; free_part("pool read with centroid and late tests", sh, k);
+        }
+        if (!V.tex_raw) {
+            uint64_t all, buf; CHECK(vka_shader_int_uses(sh[1], &all, &buf) && all == 3 && !buf);
+            CHECK(vka_shader_tex_ok(sh[1], &(vka_texmod_key){.frz = -1, .tex_u = 1}));
+            k = plain; k.tex_u[4] = 1; free_part("only one texture unsigned", sh, k);
+            CHECK(vka_shader_tex_ok(sh[1], &(vka_texmod_key){.frz = -1, .tex_u = 1, .tex_s = 2}));
+            k.tex_s[4] = 2; free_part("one unsigned, one signed texture", sh, k);
+        }
+    }
+    if (!V.tex_raw) {
+        sh[1] = g_sh[S_FSTW]; k = plain; k.cfmt[0] = VK_FORMAT_R32G32B32A32_UINT; k.tex_s[4] = 1;
+        CHECK(vka_shader_tex_ok(sh[1], &(vka_texmod_key){.frz = -1, .tex_s = 1})); free_part("signed texture", sh, k);
+        sh[0] = g_sh[S_VSR]; sh[1] = g_sh[S_FSF]; k = plain; k.tex_s[0] = 2;
+        CHECK(vka_shader_tex_ok(sh[0], &(vka_texmod_key){.frz = -1, .tex_s = 2})); free_part("signed vertex texture", sh, k); sh[0] = g_sh[S_VS];
+    }
+    sh[1] = g_sh[S_FSU]; k = plain; k.cfmt[0] = VK_FORMAT_R32G32B32A32_UINT; free_part("native unsigned output", sh, k);
+    sh[1] = g_sh[S_FSI]; k.cfmt[0] = VK_FORMAT_R32G32B32A32_SINT; free_part("native signed output", sh, k);
+    sh[1] = g_sh[S_FSALPHA]; k = plain;
+    for (int i = NVN_ALPHA_FUNC_NEVER; i < NVN_ALPHA_FUNC_ALWAYS; i++) { k.alpha_func = i; free_part("alpha comparison", sh, k); }
+    sh[0] = g_sh[S_VSU]; k = plain;   // listed behind S_VS at 16, here behind 17 units
+    if (k.vin_static) { k.va[0].used = k.vb[0].used = 1; k.va[0].fmt = VK_FORMAT_R32G32B32A32_UINT; k.vb[0].stride = 16; }
+    free_part("listed pixel shader at a second start", sh, k);
+    sh[0] = g_sh[S_VS]; sh[1] = g_sh[S_FS2]; k = plain; k.ncolor = 2; k.att[1].mask = 15;
+    k.cfmt[0] = k.cfmt[1] = VK_FORMAT_R8G8B8A8_UINT; k.fs_variant = DMSH_VK_MOD_UINT; free_part("both outputs unsigned", sh, k);
+    k.cfmt[1] = plain.cfmt[0]; k.fs_variant = DMSH_VK_MOD_UINT_MIXED; free_part("first output unsigned", sh, k);
+    if (V.dual_src) {
+        sh[1] = g_sh[S_FSD]; CHECK(vka_shader_dual(sh[1])); k = plain; k.fs_variant = DMSH_VK_MOD_DUAL;
+        k.att[0].en = 1; k.att[0].src = VK_BLEND_FACTOR_SRC1_COLOR; k.att[0].srca = VK_BLEND_FACTOR_ONE; free_part("second blend source", sh, k);
+    }
+    sh[1] = g_sh[S_FSF]; k = plain; k.fs_variant = VKA_FS_RETYPE;
+    CHECK(vka_shader_fout_retyped(sh[1], 1, 0)); k.cfmt[0] = VK_FORMAT_R8G8B8A8_UINT; free_part("float to unsigned target", sh, k);
+    CHECK(vka_shader_fout_retyped(sh[1], 0, 1)); k.cfmt[0] = VK_FORMAT_R8G8B8A8_SINT; free_part("float to signed target", sh, k);
+    k = plain; k.vp_swz = 1; free_part("negate viewport X", sh, k);
+    sh[0] = g_sh[S_VSA]; k = plain; k.vin_u = k.vin_s = 1;
+    if (k.vin_static) { k.va[0].used = k.vb[0].used = 1; k.va[0].fmt = VK_FORMAT_R32G32_SINT; k.vb[0].stride = 8; }
+    free_part("32-bit integer converted to float", sh, k);
+    if (!V.vin_raw) {
+        k.vin_u = 0; free_part("signed vertex input", sh, k);
+        k.vin_u = 1; k.vin_s = 0; if (k.vin_static) k.va[0].fmt = VK_FORMAT_R32G32_UINT; free_part("unsigned vertex input", sh, k);
+    }
+    sh[0] = vka_shader_point_size(g_sh[S_VSP], 4); CHECK(sh[0] != g_sh[S_VSP]); k = plain; k.topo = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+    free_part("four-pixel point", sh, k);
+    if (V.memu) {
+        unsigned orders = vka_memu_orders(g_sh[S_MS]); CHECK(orders);
+        for (int i = 0; i < 2; i++) if (orders >> i & 1) {
+            sh[0] = vka_memu_vs_for(vka_memu_vs_of(g_sh[S_MS], i), sh[1]);
+            free_part(i ? "unlisted mesh, component order" : "unlisted mesh, vertex order", sh, plain);
+            sh[1] = g_sh[S_FSALPHA]; free_part("mesh with a different pixel layout", sh, plain); sh[1] = g_sh[S_FSF];
+        }
+        if (V.geom) {
+            vka_shader *ms = vka_shader_by_key(KEY(S_NUMBER_MS)); CHECK(ms);
+            sh[0] = vka_memu_vs_of(ms, 0); CHECK(sh[0] && !vka_memu_fragment_slot(sh[0], sh[1]));
+            free_part("listed mesh without a primitive number reader", sh, plain);
+            sh[1] = vka_shader_by_key(KEY(S_NUMBER_FS)); CHECK(sh[1]);
+            sh[0] = vka_memu_vs_for(sh[0], sh[1]); CHECK(sh[0] && vka_memu_fragment_slot(sh[0], sh[1]) == 1);
+            free_part("pixel shader reading the mesh primitive number", sh, plain); sh[1] = g_sh[S_FSF];
+        }
+    }
+    sh[0] = g_sh[S_VS];
+    if (V.geom) {
+        sh[2] = g_sh[S_GSM1]; CHECK(sh[2]); free_part("geometry", sh, plain);
+        if (V.vstores) {
+            sh[2] = vka_shader_by_key(KEY(S_WRITES)); CHECK(sh[2] && sh[2]->gs_fx > 0);
+            free_part("geometry storage write, instanced", sh, plain);
+            if (V.uab && VKA_ENV("DM_VK_GS_LINK", 1)) {   // same geometry shader, now with the pixel shader's missing input added
+                sh[1] = vka_shader_by_key(KEY(S_READS)); CHECK(sh[1]); vka_shader_pin(sh, 3);
+                CHECK(vka_shader_gs_link_module(sh[2], sh[0], sh[1], 0)); vka_shader_unpin(sh, 3);
+                free_part("geometry supplies a pixel input", sh, plain); sh[1] = g_sh[S_FSF];
+            }
+            k = plain; k.gs_fx = 1; free_part("geometry storage write, claimed", sh, k);
+            sh[2] = vka_shader_gs_input(sh[2], 2); CHECK(sh[2] && sh[2]->gs_in == 2);
+            k = plain; k.topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; free_part("geometry with line input", sh, k);
+        }
+        sh[0] = g_sh[S_VSC]; sh[1] = g_sh[S_FSC]; sh[2] = vka_shader_corner_gs(sh[1]); CHECK(sh[2]); free_part("generated corner geometry", sh, plain);
+        sh[0] = g_sh[S_VS]; sh[1] = g_sh[S_FSF]; sh[2] = NULL;
+    }
+    if (V.tess) {
+        sh[4] = g_sh[S_TE]; CHECK(sh[4]); k = plain; k.topo = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; k.patch_cp = 4;
+        sh[3] = vka_shader_by_key(KEY(S_CONTROL)); CHECK(sh[3]); free_part("supplied patch control", sh, k);
+        sh[3] = NULL; free_part("generated patch control", sh, k); sh[4] = NULL;
+    }
+    if (runs) {
+        vka_shader *v = vka_shader_by_key(KEY(S_RUN_V)), *f = vka_shader_by_key(KEY(S_RUN_F)); CHECK(v && f);
+        sh[0] = vka_inst_variant(v, 0); sh[1] = vka_inst_variant(f, 4 * ST); CHECK(sh[0] && sh[1]);
+        free_part("instanced run with both uniform blocks moved", sh, plain); sh[0] = g_sh[S_VS];
+    }
+    if (V.sample_pos & 4) { sh[1] = g_sh[S_FSPS]; k = plain; k.samples = 4; k.own_pos = 1; free_part("own sample positions", sh, k); }
+    if (V.conservative) { sh[1] = g_sh[S_FSALPHA]; k = plain; k.conservative = 1; free_part("conservative coverage", sh, k); }
+    if (vka_tf_enabled()) {
+        int parts = g_new_parts, whole = g_local_wholes; float *v = (float *)(base + O_VTX); memset(v, 0x7f, 256);
+        NVNprogram *p = program(S_VS, -1, -1); ahead_key(p, KEY(S_VS)); begin(); states(); target(a, NULL);
+        P(nvnCommandBufferSetRasterizerDiscard)(&cmd, 1); P(nvnCommandBufferBindProgram)(&cmd, p, NVN_SHADER_STAGE_ALL_GRAPHICS_BITS);
+        vs_const(-1, -1, 2, 2, 0.5f); P(nvnCommandBufferBindTransformFeedbackBuffer)(&cmd, 0, (uintptr_t)v, 256); P(nvnCommandBufferBeginTransformFeedback)(&cmd, 0);
+        P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3); P(nvnCommandBufferEndTransformFeedback)(&cmd, (uintptr_t)(v + 256)); submit();
+        T(!memcmp(v, (float[6]){0, 0, 1, 0, 0, 1}, 24) && g_new_parts == parts && g_local_wholes == whole,
+          "free: transform feedback first triangle after %d part and %d whole compiles, expected all six words and no compile", g_new_parts - parts, g_local_wholes - whole);
+    }
+}
 static void g_free(void) {
     if (!V.gpl) { printf("LIMIT free: no pipeline libraries on this driver\n"); g_limits++; return; }
     T(vka_pad_start(0) == 16 && vka_pad_start(16) == 16 && vka_pad_start(17) == 32, "free: the pixel shader's descriptors start at %u, %u and %u behind 0, 16 and 17, expected 16 16 32", vka_pad_start(0), vka_pad_start(16), vka_pad_start(17));
     g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = m_make; g_mkmod = vk.vkCreateShaderModule; vk.vkCreateShaderModule = m_mod;
     g_cnew = vk.vkCreatePipelineCache; vk.vkCreatePipelineCache = m_cnew; g_cget = vk.vkGetPipelineCacheData; vk.vkGetPipelineCacheData = m_cget;
     char ix[1100], bl[1100], set[1100], was[4096]; snprintf(bl, sizeof bl, "%s.parts", getenv("DM_VK_PCACHE")); snprintf(ix, sizeof ix, "%s.idx", bl); snprintf(set, sizeof set, "%s.set", bl); unlink(bl); unlink(ix); struct stat st;
-    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f); fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_FSF)); fclose(f);
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f);
+    if (getenv("T_FREE_DEPTH")) {   // T_FREE_DEPTH=1 t_vk_nvn free: a library with no pixel stage at all
+        fclose(f); int two = 2; CHECK(!nxhost_vk_prepare_parts(some, &two));
+        vka_shader *sh[VKA_NSTAGE] = {vka_shader_by_key(KEY(S_VS))};
+        free_part("vertex-only library", sh, (vka_gkey){.topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .gl_depth = 1, .vin_static = !V.vin_dyn, .samples = 1, .dfmt = VK_FORMAT_D32_SFLOAT});
+        goto restore;
+    }
+    fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_FSF));
+    fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_FSALPHA));
+    if (V.memu && V.geom) fprintf(f, "%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_NUMBER_MS), (unsigned long long)KEY(S_FSF));
+    fclose(f);
+    if (getenv("T_FREE_SEED")) {
+        int two = 2; CHECK(!nxhost_vk_prepare_parts(some, &two));
+        vka_shader *sh[VKA_NSTAGE] = {vka_shader_by_key(KEY(S_VS)), vka_shader_by_key(KEY(S_FSALPHA))}; CHECK(sh[1]);
+        vka_gkey k = free_recipe; k.vin_static = !V.vin_dyn; free_part("alpha test from the recipe", sh, k);
+        k.alpha_func = 0; free_part("plain shader beside the recipe", sh, k);
+        goto restore;
+    }
+    if (vka_tf_enabled()) {
+        static vka_tf_record rec = {.layout = {.stride = {8}, .count = {1}, .components = {{2}}}};
+        for (int i = 0; i < 8; i++) rec.key[i] = (uint8_t)(KEY(S_VS) >> (56 - 8 * i));
+        CHECK(vka_tf_restore_layout(&rec, sizeof rec));
+    }
     for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
     #define COMPILED() (g_compiled - g_wholes)
     // A game prepared before the second versions were made: an update's pass leaves them out, a start asks for them, and the pass after it makes them alone
@@ -1380,6 +1670,8 @@ static void g_free(void) {
         }
         T(left[0] > left[1] && left[2] > left[1] && !left[3] && COMPILED() == full, "free: stopped passes leave %d, then %d, with other settings %d, at the end %d parts, after %d compiles; expected fewer, more, 0 and none", left[0], left[1], left[2], left[3], COMPILED() - full);
     }
+    free_states(a);
+restore:
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;
 }
 
@@ -1654,9 +1946,10 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "unseen")) setenv("DM_GLSLC_CAPTURE", "./unseen", 1);
     if (argc == 2 && !strcmp(argv[1], "keptdraw")) { setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_LAYER_DIR", "./layer", 1); setenv("DM_VK_LAYER_DROP", "1000", 1); }
     if (argc == 2 && !strcmp(argv[1], "held")) { setenv("DM_VK_PREWARM", "2", 1); setenv("DM_VK_PREPARE_CACHED", "1", 0); }
-    const int freed = argc == 2 && !strcmp(argv[1], "free"); if (freed) { setenv("DM_VK_PSO_ASYNC", "2", 1); setenv("DM_VK_FREE_PARTS", "1", 1); }
+    const int freed = argc == 2 && !strcmp(argv[1], "free"); if (freed) { g_free_group = 1; setenv("DM_VK_PSO_ASYNC", "2", 1); setenv("DM_VK_FREE_PARTS", "1", 1); }
     if (argc == 2 && (freed || !strcmp(argv[1], "parts") || !strcmp(argv[1], "held"))) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 0); setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
         for (int i = 0; i < 3 && strcmp(argv[1], "held"); i++) { char k[1100]; snprintf(k, sizeof k, "%s.%s", getenv("DM_VK_PCACHE"), ((const char *[]){"keys", "unfinished", "busy"})[i]); unlink(k); } }   // (a first run: no recipes to take the state from, no shader an ended run blames)
+    if (freed && getenv("T_FREE_SEED")) { CHECK(!getenv("T_FREE_DEPTH")); free_seed(); }
     if (argc == 2 && !strcmp(argv[1], "crash") && getenv("T_CRASH")) {   // (whole pipelines in the first crash, parts in the others)
         setenv("DM_VK_SHLIB", "./parts.dmsh", 1); setenv("DM_VK_GPL", strcmp(getenv("T_CRASH"), "play") ? "1" : "0", 1); setenv("DM_VK_PSO_ASYNC", "0", 1);
         if (!strcmp(getenv("T_CRASH"), "import")) { setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_PRE_LAYOUT", "1", 1); setenv("DM_VK_PSO_SLOTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1); } }
