@@ -525,6 +525,7 @@ class _Zstd(io.RawIOBase):
     def readable(self): return True
     def seekable(self): return True
     def tell(self): return self.pos
+    def streamed(self): return self.tmp is None and self.length > SMALL   # a seek back starts the frame again
     def seek(self, offset, whence=0):
         pos = offset + (self.pos if whence == 1 else self.length if whence == 2 else 0)
         if whence not in (0, 1, 2) or pos < 0: raise ValueError('invalid seek')

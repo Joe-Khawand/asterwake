@@ -1231,5 +1231,38 @@ class PrepareShared(unittest.TestCase):
         self.assertEqual(inner.call_count, 3)
         self.assertEqual(self.decode.call_count, 110)   # no complete command tables: 18 six-block animations + two materials
 
+    def test_streamed_nup_unpacks_a_container_in_hash_order_once(self):
+        # Shader groups and packages lie in the .ucas in another order than the library and the container list them, inside one outer zstd frame.
+        import nup
+        from test_nup import have_zstd, write_nup
+        if not have_zstd(): self.skipTest('no zstd')
+        n, m = 40, 6
+        groups = [(chunk_id(100 + i * 7 % n, uepak.IO_SHADER_CODE), pixel(i), pixel(i)) for i in range(n)]
+        packages = [(chunk_id(200 + i, uepak.IO_EXPORT_BUNDLE), inline(pixel(n + i))) for i in range(m)]
+        path = container(self.rom, 'Game.utoc', [(LIB, library(groups)), *[(g, raw) for g, raw, _ in sorted(groups)], *packages], block_size=1 << 16)
+        toc, data = bytearray(path.read_bytes()), path.with_suffix('.ucas').read_bytes()
+        t = uepak.Toc(str(path)); at = 144 + 22 * len(t.ids); moved = bytearray()   # the blocks' places in the file, reversed
+        for k in reversed(range(len(t.blocks))):
+            off, size = t.blocks[k][:2]
+            toc[at + 12 * k:at + 12 * k + 5] = len(moved).to_bytes(5, 'little'); moved += data[off:off + size]
+        path.write_bytes(toc); path.with_suffix('.ucas').write_bytes(moved)
+        plain = self.publish()
+        self.assertEqual(len(plain), n + m)
+        dump = self.root / 'dump/base'
+        shutil.copytree(self.rom, dump / 'romfs'); shutil.copytree(self.main.parent, dump / 'exefs')
+        file = write_nup(dump.parent, self.root / 'Game.nup')
+        self.argv[1:3] = [f'{file}:base/romfs', f'{file}:base/exefs/main']
+        z, pack = nup.zstd(), nup.open_nup(file)
+        start = pack.record(pack.node('base/romfs/Game.ucas'))[1]
+        for free, limit in ((1 << 40, 4), (0, 3 + m)):   # unpacked once by each of the two readers; without room, one pass for the groups and one for each job
+            shutil.rmtree(self.root / 'resume', ignore_errors=True); shutil.rmtree(self.pkg, ignore_errors=True)
+            with self.subTest(free=free), patch.object(nup, 'SMALL', 1), patch.object(uepak.shutil, 'disk_usage') as usage, \
+                    patch.object(z, 'ZstdFile', wraps=z.ZstdFile) as streams:
+                usage.return_value.free = free
+                rows = self.publish()
+                self.assertEqual(rows, plain)
+                began = sum(c.args[0].start == start for c in streams.call_args_list)
+                self.assertLessEqual(began, limit)
+
 
 if __name__ == '__main__': unittest.main()

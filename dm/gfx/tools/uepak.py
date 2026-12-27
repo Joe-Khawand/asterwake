@@ -446,6 +446,18 @@ def directory_count(reader):
     return count
 
 
+STAGE_SPARE = 2 << 30   # what unpacking an archive leaves free: the room the app asks for before it prepares (DumpCheck.NEED_BYTES). The file goes when the search ends
+HOLD = 256 << 20   # decoded bytes of the chunks whose blocks Toc.ahead holds at once
+
+def staged(f, length):
+    """Unpack f, a zstd stream in a .nup (nup._Zstd), to its unlinked temporary file, which reads at any offset. False: the storage has no room for it"""
+    if length + STAGE_SPARE > shutil.disk_usage(os.environ.get('DM_TEMP') or tempfile.gettempdir()).free: return False
+    try: f.fileno()
+    except OSError as e:
+        if e.errno != errno.ENOSPC: raise
+        return False
+    return True
+
 class Pak:
     def __init__(self, path, key=None):
         self.path, self.key = path, key; self.f = open(path, 'rb')
@@ -537,10 +549,7 @@ class Pak:
         # data read requires random access. Keep streaming if the file won't fit.
         if self.stage_on_rewind and off < self.f.tell() <= self.data_end:
             self.stage_on_rewind = False
-            if self.length <= shutil.disk_usage(os.environ.get('DM_TEMP') or tempfile.gettempdir()).free:
-                try: self.f.fileno()
-                except OSError as e:
-                    if e.errno != errno.ENOSPC: raise
+            staged(self.f, self.length)
         self.f.seek(off)
         b = self.f.read(size)
         if len(b) != size: raise ValueError(f'{self.path}: short read at {off:#x}')
@@ -714,6 +723,7 @@ class Toc:
         self.dir_index = (aes_decrypt(key, d + bytes(-len(d) % 16))[:len(d)] if key else b'') if d and self.encrypted else d
         self.index = {c: i for i, c in enumerate(self.ids)}; self.files = {}
         self.last_block = (None, None)   # adjacent inline exports can share a physical block
+        self.held = {}   # expect
     def of_type(self, t):
         """Indices of the chunks of one EIoChunkType (Unreal Engine 5 numbering: TOC version 4 and later)"""
         return [i for i, c in enumerate(self.ids) if c[11] == t] if self.version >= 4 else []
@@ -742,7 +752,34 @@ class Toc:
     def ucas(self, part):
         if part not in self.files: self.files[part] = open(self.path[:-5] + ('.ucas' if not part else f'_s{part}.ucas'), 'rb')
         return self.files[part]
+    def expect(self, chunks, stage):
+        """Called before these chunks are read. A container lists its chunks by hash, not in the order they lie in, and a .nup can hold the .ucas as one zstd stream, which
+        starts over at each step back: Orbitals' 7.9 GB took a phone 34 minutes for the first 3 % (27 December 2026). stage: unpack such a file once. Where that is not
+        wanted (a pool's workers) or has no room, the chunks' blocks are read here in the order they lie in, in one pass, and held until the next call"""
+        self.held = {}
+        parts = collections.defaultdict(list)
+        known = {k for i in chunks for k in self.chunk_blocks(i) if k < len(self.blocks)}
+        for k in sorted(known, key=lambda k: self.blocks[k][0]): parts[self.blocks[k][0] // self.part_size].append(k)
+        for part, blocks in parts.items():
+            try:
+                f = self.ucas(part); raw = getattr(f, 'raw', None)
+                if not getattr(raw, 'streamed', bool)() or stage and staged(f, raw.length): continue
+                for k in blocks: self.held[k] = self.stored_block(k)
+            except (OSError, ValueError): continue   # the chunk's own read says so, and it costs that chunk only
+
+    def ahead(self, chunks, stage):
+        """chunks, one at a time, each after expect of it and the ones around it
+        Limit: without room for the unpacked file each HOLD bytes cost a pass over it. A container of tens of GB needs its jobs cut in the file's order instead"""
+        near, size = [], 0
+        for i in chunks:
+            near.append(i); size += self.ranges[i][1]
+            if size >= HOLD:
+                self.expect(near, stage); yield from near
+                near, size = [], 0
+        self.expect(near, stage); yield from near
+
     def stored_block(self, k):
+        if k in self.held: return self.held[k]
         at, size, _, _ = self.blocks[k]
         f = self.ucas(at // self.part_size)
         f.seek(at % self.part_size)

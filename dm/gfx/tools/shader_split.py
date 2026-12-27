@@ -3264,7 +3264,7 @@ def ue_io_shaders(path, rel, chunks, out, key=None):
         report(t.ranges[i][1])   # skipped exports were inspected through their metadata
     read = exports if sys.platform == 'android' else (lambda i: [(0, t.read(i, oodle))])
     return ue_packages(((f'/{rel}#{names.get(i) or t.ids[i].hex()}', lambda i=i: read(i), 'export')
-                        for i in chunks), out)
+                        for i in t.ahead(chunks, LARGE_LOCK is None)), out)   # (workers must not each unpack the same file)
 
 ZLIB_HEAD = re.compile(b'\x78[\x01\x5e\x9c\xda]')
 ZLIB_PEEK = 1024   # more than a deflate block's code tables take, so a real record shows its first bytes in it
@@ -5079,6 +5079,8 @@ def shared_shaders(romfs, main, files, ued, prefix, uniq, results=None):
     with contextlib.ExitStack() as readers:
         return _shared_shaders(romfs, main, files, ued, prefix, uniq, results, readers)
 
+GROUPS_AHEAD = 1024   # shader groups whose blocks are found together (uepak.Toc.expect)
+
 def _shared_shaders(romfs, main, files, ued, prefix, uniq, results, readers):
     import tempfile
     from romfs import mapped_bytes
@@ -5181,6 +5183,11 @@ def _shared_shaders(romfs, main, files, ued, prefix, uniq, results, readers):
                     return (unlock(pair[0]), pair[1]) if pair else None
                 seen = set()
                 for g, group in enumerate(groups):
+                    if g % GROUPS_AHEAD == 0:
+                        near = collections.defaultdict(list)
+                        for n, (gid, _) in enumerate(groups[g:g + GROUPS_AHEAD], g + 1):
+                            if n not in cache.have and (pair := lookup(gid)): near[pair[0]].append(pair[1])   # (not owner: it raises for a missing key, which costs that group only)
+                        for c, chunks in near.items(): c.expect(chunks, True)
                     first, count = group[1][:2]
                     indices = idx[first:first + count]
                     if any(s >= len(ents) or (ents[s] >> 4) & 0x3fffffff != g for s in indices):
