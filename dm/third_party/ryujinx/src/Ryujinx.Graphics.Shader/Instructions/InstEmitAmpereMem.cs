@@ -1531,7 +1531,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
             bool inUniform = x.Opcode == 0xf6f;
             bool bindless = x.Opcode == 0x370 || inUniform;
             (int handle, int cbufSlot) = bindless ? (0, TextureOperation.DefaultCbufSlot) : ATexHandle(context, x);
-            SamplerType type = bindless ? SamplerType.Texture2D : context.TranslatorContext.GpuAccessor.QuerySamplerType(handle);
+            SamplerType type = bindless ? SamplerType.Texture2D : context.TranslatorContext.GpuAccessor.QuerySamplerType(handle, cbufSlot);
 
             // A 1D texture is bound as a 2D one of height 1, as samples and fetches read it
             if (Sample1DAs2D && (type & SamplerType.Mask) == SamplerType.Texture1D)
