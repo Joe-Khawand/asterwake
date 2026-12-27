@@ -28,10 +28,10 @@ int main(void) {
     assert(shp_skip(SHK_ADDR, a, sizeof m[0]) && shp_skip(SHK_BUFOBJ, b + 256, 256) && !shp_skip(SHK_TEX, b, 4096) && shp_skip(SHK_ADDR, a, sizeof m[0]) && !nplaced);
     // a command outside every such pool says nothing about them
     shp_bind_slow(SHK_SSBO, (uintptr_t)m[3], 16); assert(!nplaced && !g_shp_data);
-    // the first command that names data in one: its range, and the pools whose address was taken; the third pool's never was
+    // the first command that names data in one: the pools whose address was taken, whole, then its range; the third pool's address never was
     shp_bind_slow(SHK_REPORT, b + 512, 16);
-    assert(nplaced == 3 && placed[0].p == m[1] + 512 && placed[0].n == 16 && placed[1].n == sizeof m[0] && placed[2].n == sizeof m[1]);
-    assert((placed[1].p == m[0] && placed[2].p == m[1]) || (placed[1].p == m[1] && placed[2].p == m[0]));
+    assert(nplaced == 3 && placed[2].p == m[1] + 512 && placed[2].n == 16 && placed[0].n == sizeof m[0] && placed[1].n == sizeof m[1]);
+    assert((placed[0].p == m[0] && placed[1].p == m[1]) || (placed[0].p == m[1] && placed[1].p == m[0]));
     // from now on every such pool goes in for its address, a new one too; the others are not placed again
     shp_add(&p[3], 4); assert(!shp_skip(SHK_ADDR, (uintptr_t)m[3], sizeof m[3]) && !shp_skip(SHK_BUFOBJ, (uintptr_t)m[2], 64));
     shp_bind_slow(SHK_UBO, a, 256); assert(nplaced == 4 && placed[3].n == 256);
