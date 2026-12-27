@@ -27,7 +27,7 @@ Each connected gamepad is a player of its own; a left and a right Joy-Con can sh
 ## Playing together on one device
 - **What it does:** in a game with local co-op, each connected controller is a player, and a handheld's built-in controls count as one. There is nothing to set up first. The game decides how many players it takes.
 - **To join:** if the game shows a controller screen, press L + R on each controller.
-- **What to expect:** tried in Kirby Air Riders on the AYN Thor. With an Xbox controller, OK on the L + R screen is a different button than in the game.
+- **What to expect:** tried in Kirby Air Riders on a 16 GB AYN Thor: its own controls and an Xbox Wireless Controller, in split screen. The game ran slower than with one player, and rumble for both players came from the Thor, not from the second controller. Three or more players, and devices with less memory, have not been tried. With an Xbox controller, OK on the L + R screen is a different button than in the game.
 
 ## Two Joy-Con as one player
 - **What it does:** a left and a right Joy-Con connected to the phone play together as one controller, in every game: buttons, sticks, motion and rumble of both. Settings > Controls.
