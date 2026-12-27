@@ -514,16 +514,16 @@ static void swap_dir_sync(const char *b) {
 }
 // Whether a folder holds a file anywhere below it (folders alone do not count): stage 2 leaves a as empty folders
 static int swap_has_files(const char *a) {
-    DIR *d = opendir(a); if (!d) return errno != ENOENT;
+    DIR *d = opendir(a); if (!d) return -1;
     int r = 0;
     for (struct dirent *e; !r && (e = next_entry(d));) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         char p[4096]; struct stat st;
-        if (snprintf(p, sizeof p, "%s/%s", a, e->d_name) >= (int)sizeof p || lstat(p, &st)) { r = 1; break; }   // cannot tell: count it as a file
+        if (snprintf(p, sizeof p, "%s/%s", a, e->d_name) >= (int)sizeof p || lstat(p, &st)) { r = -1; break; }
         r = S_ISDIR(st.st_mode) ? swap_has_files(p) : 1;
     }
-    if (!r && errno) r = 1;
-    closedir(d); return r;
+    if (!r && errno) r = -1;
+    int er = errno; closedir(d); errno = er; return r;
 }
 // Stage 2 runs only with .pend1 gone from the storage: a .pend1 left beside a stage 2 that has emptied a would run stage 1 against the empty a at the next recovery and delete
 // everything in b. So .pend2 is written, .pend1 unlinked and the folder synced, then stage 2
@@ -541,8 +541,22 @@ int plat_rename_swap(const char *a, const char *b) {
     if (!syscall(SYS_renameat2, AT_FDCWD, a, AT_FDCWD, b, 2 /* RENAME_EXCHANGE */)) return 0;
     if (errno != EINVAL && errno != ENOSYS && errno != EXDEV && errno != ENOTSUP) return -1;
     char m1[4200]; if (snprintf(m1, sizeof m1, "%s.pend1", b) >= (int)sizeof m1) { errno = ENAMETOOLONG; return -1; }
-    if (swap_marker(m1, a)) return -1;                                  // from here on the commit is rolled forward, also after a crash
-    return swap_apply(a, b, 1);
+    if (swap_marker(m1, a)) return -1;
+    int files = swap_has_files(a);
+    if (files) return files < 0 ? -1 : swap_apply(a, b, 1);
+    // A path-only .pend1 and a copy without files can also mean an older move finished. Move the old files
+    // aside under .pend2 instead. Both readers put them back until .pend1 replaces .pend2 in one rename.
+    char undo[4200], m2[4200];
+    snprintf(m2, sizeof m2, "%s.pend2", b);
+    snprintf(undo, sizeof undo, "%s.re", b);
+    if (!strcmp(a, undo)) snprintf(undo, sizeof undo, "%s.new", b);   // recloning a work folder
+    if (mkdir(undo, 0700)) return -1;
+    if (swap_marker(m2, undo)) { rmdir(undo); return -1; }
+    swap_dir_sync(b);
+    if (swap_stage2(b, undo, NULL) || rename(m1, m2)) return -1;
+    swap_dir_sync(b);
+    swap_rm_tree(undo);
+    return swap_apply(a, b, 0);
 }
 // The folder a marker of b may name: only b's own siblings b.new (a commit), b.re (a work directory's reclone) and b.restore (the Android launcher's save restore,
 // SaveStore.java, which keeps this journal's format and rules). Anything else is refused: the swap deletes from b what a lacks and then deletes a, so a marker naming another

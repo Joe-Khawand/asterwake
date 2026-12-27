@@ -116,6 +116,15 @@ def scenarios(root):
         s = r / 'saves/040074A01BF12000_device'; s.mkdir(parents=True)
         a = Path(str(s) + '.restore'); (a / 'empty').mkdir(parents=True); Path(str(s) + '.pend2').write_text(str(a)); return s
 
+    def clear_back(r):   # one old slot moved aside, .pend2 still points back
+        s = base(r); a = Path(str(s) + '.new'); a.mkdir()
+        undo = Path(str(s) + '.re'); undo.mkdir(); (s / 'slot0.bin').rename(undo / 'slot0.bin')
+        Path(str(s) + '.pend1').write_text(str(a)); Path(str(s) + '.pend2').write_text(str(undo)); return s
+
+    def clear_done(r):   # the decision changed, the old files still stand beside the save
+        s = base(r); s.rename(Path(str(s) + '.re')); s.mkdir()
+        a = Path(str(s) + '.new'); (a / 'empty').mkdir(parents=True); Path(str(s) + '.pend2').write_text(str(a)); return s
+
     def user_restore(r):
         s = r / 'saves/040074A01BF12000_user_00000000000000000000000000000002'; s.mkdir(parents=True)
         (s / 'first').write_text('moved')
@@ -156,7 +165,8 @@ def scenarios(root):
         Path(str(s) + suffix).write_text(record)
         return s
 
-    return {'own_old': own_old, 'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
+    return {'clear_back': clear_back, 'clear_done': clear_done,
+            'own_old': own_old, 'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
             'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'emptied_restore': emptied_restore, 'clear': clear, 'user_restore': user_restore,
             **{'group_' + c: lambda r, c=c: group(r, c) for c in ('start', 'deleting', 'moving', 'short', 'duplicate', 'foreign', 'missing', 'link', 'nested_link', 'conflict')}}
 
@@ -352,6 +362,15 @@ public class Pick {
                         self.assertFalse(ra.stdout.startswith('refused'), ra.stdout)
                         if name in ('emptied_copy', 'emptied_restore'): self.assertEqual((sh / 'slot0.bin').read_text(), 'slot0 new', 'the save survives')
                         if name == 'clear': self.assertEqual(tree(sh), {'empty': None})
+                        if name == 'clear_back':
+                            key = str(sh.relative_to(host))
+                            self.assertEqual(tree(host), {'saves': None, key: None, key + '.new': None,
+                                                         key + '/slot0.bin': b'slot0 old', key + '/stale.bin': b'stale'})
+                            self.assertEqual(self.java('recover', sa).stdout.strip(), 'nothing')
+                            continue
+                        if name == 'clear_done':
+                            self.assertEqual(tree(sh), {'empty': None})
+                            self.assertEqual(tree(str(sh) + '.re'), {'slot0.bin': b'slot0 old', 'stale.bin': b'stale'})
                         if name == 'user_restore': self.assertEqual(tree(sh), {'first': b'moved', 'second': b'next'})
                         if name == 'both_markers': self.assertEqual((sh / 'slot0.bin').read_text(), 'new')
                         if name == 'own_old': self.assertEqual(tree(host), before); continue

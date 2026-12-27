@@ -30,6 +30,12 @@ static int t_nftw(const char *p, int (*f)(const char *, const struct stat *, int
     struct stat st; if (!lstat(p, &st) && !S_ISDIR(st.st_mode)) return unlink(p);
     return nftw(p, f, n, fl);
 }
+static int refuse_decision;
+static int test_rename(const char *a, const char *b) {
+    if (refuse_decision && strstr(a, ".pend1")) { errno = EIO; return -1; }
+    return rename(a, b);
+}
+#define rename test_rename
 #define nftw t_nftw
 #define readdir t_readdir
 #define lstat t_lstat
@@ -37,6 +43,7 @@ static int t_nftw(const char *p, int (*f)(const char *, const struct stat *, int
 #define read t_read
 #define write t_write
 #include "swap_tree.inc"
+#undef rename
 #undef readdir
 #undef lstat
 #undef read
@@ -87,6 +94,32 @@ int main(void) {
     setup(); g_short_write = 1; int w = plat_rename_swap(N, S); g_short_write = 0;   // half a marker would be refused at every later start
     CK(w == -1 && !there(P1) && is(S, "a", "old") && is(S, "gone", "old") && is(N, "a", "new"), "a full disk while the marker is written: %d, nothing changed, no half marker", w);
     CK(!plat_rename_swap(N, S) && is_new(), "and the next commit goes through");
+    // Clear to just an empty subfolder. Interrupt every read in turn, including between two removals.
+    int reads = 0;
+    for (int k = 0; k <= reads; k++) {
+        setup(); swap_rm_tree(N); mkdir(N, 0755);
+        char sub[800]; snprintf(sub, sizeof sub, "%s/sub", N); mkdir(sub, 0755);
+        g_calls = 0; g_fail_at = k;
+        int r = plat_rename_swap(N, S);
+        if (!k) reads = g_calls;
+        CK(k ? r == -1 : !r, "clear with failure at read %d: %d", k, r);
+        g_fail_at = 0; plat_swap_recover(S);
+        int old = is(S, "a", "old") && is(S, "sub/c", "old") && is(S, "gone", "old");
+        snprintf(sub, sizeof sub, "%s/sub", S);
+        CK(there(sub) && (!swap_has_files(S) || (k && old)) && !there(P1) && !there(P2), "clear at read %d leaves all old slots or none", k);
+    }
+    setup(); swap_rm_tree(N); mkdir(N, 0755);
+    char undo[800], own[800]; snprintf(undo, sizeof undo, "%s.re", S); snprintf(own, sizeof own, "%s.old", S);
+    mkdir(own, 0755); put(own, "note", "mine");
+    refuse_decision = 1;
+    CK(plat_rename_swap(N, S) == -1 && there(P2), "a failed decision keeps a way back");
+    refuse_decision = 0; plat_swap_recover(S);
+    CK(is(S, "a", "old") && is(S, "sub/c", "old") && is(S, "gone", "old") && is(own, "note", "mine"), "put back every slot");
+    mkdir(undo, 0755); put(undo, "note", "mine too");
+    CK(plat_rename_swap(N, S) == -1, "do not take a player's folder for a clear");
+    plat_swap_recover(S);
+    CK(is(S, "a", "old") && is(own, "note", "mine") && is(undo, "note", "mine too"), "keep the live slot and both notes");
+    swap_rm_tree(own); swap_rm_tree(undo);
     wipe(); rmdir(t);
     printf("t_swap_tree: %d checks, %d failed\n", checks, failed); return failed != 0;
 }
