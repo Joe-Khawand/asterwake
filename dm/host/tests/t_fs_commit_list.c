@@ -423,6 +423,26 @@ int main(void) {
     CHECK(!h_fs_MountSave("any", NULL) && read_save("any:/a", got, sizeof got) && !strcmp(got, "pending"),
           "multi-user unmount discarded only the uncommitted write");
     g_test_users = 1;
+    // A full disk left the second mount pointing straight at its live files. A rename must respect that too.
+    g_nmnt = 0;
+    CHECK(!h_fs_MountSave("save", NULL) && !h_fs_CreateDirectory("save:/folder"), "new account transaction");
+    setenv("DM_TEST_FS_FAILAT", "mountclone", 1);
+    CHECK(!h_fs_MountDeviceSave("other") && g_mnt[1].ro, "device is a read-only fallback");
+    unsetenv("DM_TEST_FS_FAILAT");
+    CHECK(h_fs_RenameFile("save:/a", "other:/b") == RES_ROM_WRITE, "no direct write through a rename");
+    CHECK(h_fs_RenameDir("save:/folder", "other:/folder") == RES_ROM_WRITE, "no direct directory move either");
+    snprintf(bpath, sizeof bpath, "%s/b", other);
+    CHECK(access(bpath, F_OK) && !h_fs_Commit("save") && same(path, "pending"), "live saves stay intact");
+    g_nmnt = 0;
+    CHECK(!h_fs_MountSave("save", NULL) && !h_fs_MountDeviceSave("other"), "both writable again");
+    snprintf(bpath, sizeof bpath, "%s/moved", other);
+    CHECK(!h_fs_RenameFile("save:/a", "other:/moved") && !commit(multi, 2)
+          && access(path, F_OK) && same(bpath, "pending"), "commit both sides of a working move");
+    uint64_t h = 0;
+    CHECK(!h_fs_OpenFile(&h, "other:/moved", MODE_WRITE), "open before moving back");
+    CHECK(!h_fs_RenameFile("other:/moved", "save:/a") && !h_fs_WriteFile(h, 0, "updated", 7, NULL), "keep writing through the open handle");
+    h_fs_CloseFile(h);
+    CHECK(!commit(multi, 2) && same(path, "updated") && access(bpath, F_OK), "a paired commit keeps the last write");
     rm_tree(root);
     printf("list Commit: %d checks, %d failed\n", checks, fails);
     return fails != 0;

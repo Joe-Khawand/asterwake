@@ -2060,8 +2060,9 @@ static Result rename_err(const char *op, const char *hp, const char *hp2) {
 }
 static Result rename_entry(const char *from, const char *to, int dir) {
     HP_CHANGE(from, 0); RW(); char hp2[1024] = "";
-    if (!host_path_ex(to, hp2, sizeof hp2, NULL, 1)) return rename_err("rename path", hp, hp2);
+    if (!host_path_ex(to, hp2, sizeof hp2, &ro, 1)) return rename_err("rename path", hp, hp2);
     if (!access(hp2, F_OK)) return RES_PATH_EXISTS;
+    if (ro) { LOG("fs rename to a read-only mount: %s", hp2); return RES_ROM_WRITE; }
     struct stat st; if (!lstat(hp, &st) && S_ISDIR(st.st_mode) != dir) return RES_PATH_NOT_FOUND;   // no file, or no directory, of that name
     if (rename(hp, hp2)) return rename_err("rename", hp, hp2);
     if (dm_fs_test_fail("guestname") || set_guest_name(hp2, to)) { int e = errno ? errno : EIO;
