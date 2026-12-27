@@ -319,9 +319,21 @@ final class SaveStore {
         return n;
     }
 
+    /** A picked save can also start with .partial-. Require the name and layout written by backupLocked. */
+    private static boolean partialBackup(File f) {
+        String n = f.getName();
+        if (!n.startsWith(PARTIAL) || !n.substring(PARTIAL.length()).matches("[0-9]{8}-[0-9]{6}(-before-restore|-before-update(-user-[0-9a-fA-F]{8})?)?(-[0-9]+)?")
+                || Files.isSymbolicLink(f.toPath()) || lockFile(f).exists()) return false;
+        File[] parts = f.listFiles();
+        if (parts == null) return false;
+        for (File p : parts)
+            if (!(MAIN.equals(p.getName()) || DEVICE.equals(p.getName())) || !p.isDirectory() || Files.isSymbolicLink(p.toPath())) return false;
+        return true;
+    }
+
     /**
-     * What a stopped backup left in the backups folder, older than STALE_MS: a .partial-* folder that matches its manifest gets its name (the backup finished but for the
-     * rename), and one that cannot be read or renamed now stays, with its manifest; other .partial-* folders, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
+     * What a stopped backup left in the backups folder, older than STALE_MS: a partial backup that matches its manifest gets its name (the backup finished but for the
+     * rename), and one that cannot be read or renamed now stays, with its manifest; other partial backups, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
      * save's lock, so no backup of that save is being made; returns what was renamed or removed
      */
     static List<File> cleanStale(File backups, long now) {
@@ -331,7 +343,7 @@ final class SaveStore {
         // a .partial-<name> whose manifest is beside it was checked and stopped before its rename: it matches its manifest, so it gets its name (a finished backup)
         for (File f : l) {
             String n = f.getName();
-            if (!n.startsWith(PARTIAL) || !f.isDirectory() || now - f.lastModified() < STALE_MS) continue;
+            if (!partialBackup(f) || now - f.lastModified() < STALE_MS) continue;
             String name = n.substring(PARTIAL.length());
             File mf = new File(backups, name + MANIFEST), dir = new File(backups, name);
             try {
@@ -348,7 +360,7 @@ final class SaveStore {
         for (File f : l) {
             String n = f.getName();
             if (keep.contains(f) || now - f.lastModified() < STALE_MS) continue;
-            boolean partial = n.startsWith(PARTIAL) && f.isDirectory();
+            boolean partial = partialBackup(f);
             boolean orphan = f.isFile() && (n.endsWith(MANIFEST) && Files.notExists(new File(backups, n.substring(0, n.length() - MANIFEST.length())).toPath())
                     || n.endsWith(MANIFEST + ".tmp"));
             if (partial || orphan) { deleteTree(f); gone.add(f); }

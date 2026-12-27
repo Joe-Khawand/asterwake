@@ -240,6 +240,23 @@ public final class UpdateBackupJvmTest {
         check(UpdateBackup.run(List.of(fresh), app, "empty", null, null).get(0).outcome == UpdateBackup.Outcome.EMPTY
                 && !unused.getParentFile().exists(), "no warning or new folder for an unplayed game");
         check(lost.isEmpty(), "unprotected at update: " + lost);
+        // Cleanup of an interrupted backup must never mistake a chosen save for a partial copy.
+        File backups = new File(shared, "more-backups"), chosen = new File(backups, SaveStore.PARTIAL + "picked");
+        write(new File(chosen, "slot"), "mine");
+        File dated = new File(backups, SaveStore.PARTIAL + "20261120-140000"), used = new File(backups, SaveStore.PARTIAL + "20261120-141000");
+        write(new File(dated, "slot"), "dated");
+        write(new File(used, "main/slot"), "used");
+        try (SaveStore.Lock l = SaveStore.lock(used)) { /* a save used by a game has a lock file */ }
+        File interrupted = new File(backups, SaveStore.PARTIAL + "20261120-150000-before-update-user-0123abcd-2");
+        write(new File(interrupted, "main/slot"), "incomplete");
+        long stale = System.currentTimeMillis() - 2 * SaveStore.STALE_MS;
+        for (File f : List.of(chosen, dated, used, interrupted)) check(f.setLastModified(stale), "age the fixture");
+        UpdateBackup.Item outer = new UpdateBackup.Item("e", "E", "", copiedSave, copiedSave, backups, true);
+        UpdateBackup.Item inner = new UpdateBackup.Item("f", "F", "", chosen, chosen, dir, true);
+        r = UpdateBackup.run(List.of(outer, inner), app, "20261122-150000", null, null);
+        check("mine".equals(tree(chosen).get("slot")), "cleanup removed a chosen save");
+        check("dated".equals(tree(dated).get("slot")) && "used".equals(tree(used).get("main/slot")), "cleanup removed a dated save");
+        check(UpdateBackup.gamesBackedUp(r) == 2 && !interrupted.exists(), "both backed up and the stopped copy removed");
         System.out.println("ok");
     }
 
