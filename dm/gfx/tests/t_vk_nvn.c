@@ -1585,7 +1585,8 @@ static void free_states(NVNtexture *a) {
     sh[1] = g_sh[S_FSU]; k = plain; k.cfmt[0] = VK_FORMAT_R32G32B32A32_UINT; free_part("native unsigned output", sh, k);
     sh[1] = g_sh[S_FSI]; k.cfmt[0] = VK_FORMAT_R32G32B32A32_SINT; free_part("native signed output", sh, k);
     sh[1] = g_sh[S_FSALPHA]; k = plain;
-    for (int i = NVN_ALPHA_FUNC_NEVER; i < NVN_ALPHA_FUNC_ALWAYS; i++) { k.alpha_func = i; free_part("alpha comparison", sh, k); }
+    // (listed as a 2D layout's: every comparison is made before play but never, whose draw shows nothing either way)
+    for (int i = NVN_ALPHA_FUNC_NEVER + 1; i < NVN_ALPHA_FUNC_ALWAYS; i++) { k.alpha_func = i; free_part("a layout's alpha comparison", sh, k); }
     sh[0] = g_sh[S_VSU]; k = plain;   // listed behind S_VS at 16, here behind 17 units
     if (k.vin_static) { k.va[0].used = k.vb[0].used = 1; k.va[0].fmt = VK_FORMAT_R32G32B32A32_UINT; k.vb[0].stride = 16; }
     free_part("listed pixel shader at a second start", sh, k);
@@ -1665,6 +1666,7 @@ static void g_free(void) {
     g_create = vk.vkCreateGraphicsPipelines; vk.vkCreateGraphicsPipelines = m_make; g_mkmod = vk.vkCreateShaderModule; vk.vkCreateShaderModule = m_mod;
     g_cnew = vk.vkCreatePipelineCache; vk.vkCreatePipelineCache = m_cnew; g_cget = vk.vkGetPipelineCacheData; vk.vkGetPipelineCacheData = m_cget;
     char ix[1100], bl[1100], set[1100], was[4096]; snprintf(bl, sizeof bl, "%s.parts", getenv("DM_VK_PCACHE")); snprintf(ix, sizeof ix, "%s.idx", bl); snprintf(set, sizeof set, "%s.set", bl); unlink(bl); unlink(ix); struct stat st;
+    FILE *ui = fopen("layout-shaders.tsv", "w"); CHECK(ui); fprintf(ui, "%016llx\n", (unsigned long long)KEY(S_FSALPHA)); fclose(ui);
     FILE *f = fopen("source-programs.tsv", "w"); CHECK(f);
     if (getenv("T_FREE_DEPTH")) {   // T_FREE_DEPTH=1 t_vk_nvn free: a library with no pixel stage at all
         fclose(f); int two = 2; CHECK(!nxhost_vk_prepare_parts(some, &two));

@@ -295,6 +295,20 @@ static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay)
     if (sh[0] && V.memu && sh[0]->e->stage == DMSH_VK_STAGE_MS) sh[0] = vka_memu_vs_for(vka_memu_vs_of(sh[0], 0), sh[1]);
     return sh[0] && sh[0]->chash && vka_nvn_stage(sh[0]->e->stage) == 0 && vka_layout_of(sh, 0, lay);
 }
+// The pixel shaders of the console's 2D layouts: layout-shaders.tsv beside the library (shader_split.py layout_shader), a key a line. The parts pass reads it once, on its own thread
+static uint64_t *g_layout; static uint32_t g_layout_n;
+static void pt_layouts(void) {
+    const char *lib = vka_shader_lib_path(), *slash = strrchr(lib, '/'); char path[1100], line[32]; uint32_t cap = 0; unsigned long long k;
+    snprintf(path, sizeof path, "%.*s/layout-shaders.tsv", slash ? (int)(slash - lib) : 1, slash ? lib : ".");
+    FILE *f = fopen(path, "r"); g_layout_n = 0;
+    while (f && fgets(line, sizeof line, f)) {
+        if (sscanf(line, "%16llx", &k) != 1) continue;
+        if (g_layout_n == cap) { uint64_t *q = realloc(g_layout, (cap = cap ? 2 * cap : 256) * sizeof *q); if (!q) break; g_layout = q; }
+        uint64_t x = k; vka_shader_same(&x, NULL); g_layout[g_layout_n++] = x;
+    }
+    if (f) fclose(f);
+}
+static int pt_layout_key(uint64_t k) { for (uint32_t i = 0; i < g_layout_n; i++) if (g_layout[i] == k) return 1; return 0; }   // ponytail: a walk, 750 keys in the largest of 149 games; sort them if a game has thousands
 #include "vka_partjobs.inc"
 static int pt_larger(const void *a, const void *b) { uint32_t x = ((const ptjob *)a)->bytes, y = ((const ptjob *)b)->bytes; return (x < y) - (x > y); }
 // Workers take the pairs one after the other. The crash record on disk names all that are being made and the next ones, and is written again before they run out, so no worker waits
@@ -453,6 +467,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     pc_open();
     if (g_unf_blocked) return -3;   // (every shader counts as held back then, so no stored part would seem used)
     vka_pass_typed(TYPED_PASS);
+    pt_layouts();
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
     if ((!n && !g_pw_load_n) || !gpl_on() || g_pre_adapt || !pt_open(1)) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
     pt_short(0);
@@ -478,8 +493,8 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     if (tried) VLOG("shader parts before play: %u of them were tried or made by a pass that was stopped, which this one goes on with", tried);
     uint64_t start = g_pt_end;
     const uint32_t *c = plan.count;
-    VLOG("shader parts before play: %u pairs use %u different parts, %u to make or try, %u recipes, plain %u, textures %u, recipe %u, uint %u, mixed %u, dual %u, centroid %u, late %u, both %u, vertex inputs %u, of all these at another start %u, shared names %u (%.1f s to look)",
-         n, total, left, plan.recipes, c[PT_PLAIN], c[PT_TEXTURE], c[PT_RECIPE], c[PT_UINT], c[PT_MIXED], c[PT_DUAL], c[PT_CENTROID], c[PT_LATE], c[PT_BOTH], c[PT_VIN], plan.starts, plan.links, (now_ns() - t0) / 1e9);
+    VLOG("shader parts before play: %u pairs use %u different parts, %u to make or try, %u recipes, plain %u, textures %u, recipe %u, uint %u, mixed %u, dual %u, centroid %u, late %u, both %u, vertex inputs %u, layouts' alpha test %u, of all these at another start %u, shared names %u (%.1f s to look)",
+         n, total, left, plan.recipes, c[PT_PLAIN], c[PT_TEXTURE], c[PT_RECIPE], c[PT_UINT], c[PT_MIXED], c[PT_DUAL], c[PT_CENTROID], c[PT_LATE], c[PT_BOTH], c[PT_VIN], c[PT_ALPHA], plan.starts, plan.links, (now_ns() - t0) / 1e9);
     t0 = now_ns();
     pt_progress(total - left, total, 0);
     uint64_t held = 0, busy = 0, drv = 0, cpu = pt_cpu_ns();   // ns: the workers' time, and of it that of making parts, and of that the driver's

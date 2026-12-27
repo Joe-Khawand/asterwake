@@ -115,6 +115,17 @@ class NdveTests(unittest.TestCase):
             listed = (Path(d) / 'film-networks.tsv').read_text().split()
         self.assertEqual(sorted(listed), sorted(split.skey(c, code) for _, _, c, code in found))
 
+    def test_the_pixel_shaders_of_2d_layouts_are_listed(self):
+        """layout-shaders.tsv, beside the library: the pixel shaders of layout archives and of the layout library's built-in set in main, no vertex shader and no other file's"""
+        shaders = [('/UI/a.blarc.zs/bgsh/__ArchiveShader.bnsh#BNSH@0x0#var0', 'ps'), ('/UI/a.blarc.zs/bgsh/__ArchiveShader.bnsh#BNSH@0x0#var0', 'vs'), ('main#BNSH@0x3709000#var1', 'ps'),
+                   ('/Layout/Shared.bfsha#BNSH@0x40#var2', 'ps'), ('/Model/hero.bfres#BNSH@0x40#var0', 'ps'), ('main+0x1200', 'ps')]
+        found = [(where, st, bytes(ctl(0x14, 0x100, 0x100, group=(8, 8, 1))), bytes([0x19, 0x79, i]) + bytes(0xfd)) for i, (where, st) in enumerate(shaders)]
+        tables = split.split_tables([('files', split.last_entries(found), set(), {})], [], [], [], 1, None, {}, None)
+        with tempfile.TemporaryDirectory() as d:
+            split.write_outputs(tables, d, None, None, None, None)
+            listed = (Path(d) / 'layout-shaders.tsv').read_text().split()
+        self.assertEqual(sorted(listed), sorted(split.skey(found[i][2], found[i][3]) for i in (0, 2, 3)))
+
     def test_a_library_without_the_list_leaves_the_known_shaders_out(self):
         """vka_is_ndve_key: the built-in keys only where film-networks.tsv is missing (a library of an older version), not where it is there and empty"""
         src = (Path(__file__).resolve().parents[1] / 'vk_android/vka_draw.c').read_text(encoding='utf-8')

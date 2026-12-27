@@ -63,6 +63,8 @@ static uint32_t *pt_find(uint64_t id) {
     while (g_pt_slot[i] && g_pt[g_pt_slot[i] - 1].id != id) i = (i + 1) % g_pt_cap;
     return g_pt_slot + i;
 }
+static uint64_t layout_key;
+static int pt_layout_key(uint64_t k) { return k == layout_key; }
 #include "gfx/vk_android/vka_partjobs.inc"
 
 static void reset(void) {
@@ -149,6 +151,12 @@ static void cases(void) {
     memset(again, 0, sizeof again); tried[3] = 1; g_pt_tried = tried;
     CHECK(pt_jobs(&a, old_pairs, 2, 0, 1, again) && a.left == 1 && a.n == 1 && a.job[0].need[1] == 2);
     g_pt_tried = NULL; free(a.names); free(a.job);
+    // A 2D layout's pixel shader gets every comparison of the alpha test, another shader none, and one whose comparison a recipe names already no second part
+    reset(); layout_key = 3; add(1, 3, (vka_gkey){.samples = 1, .alpha_func = 5});
+    a = plan(old_pairs, 2, 10, 10); CHECK(a.count[PT_ALPHA] == 6 && !a.count[PT_RECIPE]);
+    for (int i = 2; i <= 7; i++) CHECK(has(1, 3, (vka_gkey){.alpha_func = i}) && !has(2, 4, (vka_gkey){.alpha_func = i}));
+    CHECK(!has(1, 3, (vka_gkey){.alpha_func = 1}));
+    ent[3].flags = 0; plan(old_pairs, 2, 4, 0); layout_key = 0;   // (a shader without the test's constant)
     reset(); V.sample_shading = 0; add(1, 4, (vka_gkey){.samples = 4, .a2c = 3, .alpha_func = 5}); plan(pair, 1, 3, 3);
     CHECK(!has(1, 4, (vka_gkey){.alpha_func = 5}));
     for (int mask = 0; mask < 8; mask++) for (int dual = 0; dual <= 1; dual++) {

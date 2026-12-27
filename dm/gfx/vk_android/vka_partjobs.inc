@@ -1,10 +1,10 @@
 // The parts pass's queue (vka_parts.inc). One visit per pair or recipe, one request per distinct stored name.
 // A job keeps a pointer into the immutable recipe list or the masks of one inferred form, never a whole graphics key.
 static uint32_t pt_first_start = 1;   // smallest usable pad_start_of in the library
-enum { PT_PLAIN, PT_TEXTURE, PT_RECIPE, PT_UINT, PT_MIXED, PT_DUAL, PT_CENTROID, PT_LATE, PT_BOTH, PT_VIN, PT_REASONS };
+enum { PT_PLAIN, PT_TEXTURE, PT_RECIPE, PT_UINT, PT_MIXED, PT_DUAL, PT_CENTROID, PT_LATE, PT_BOTH, PT_VIN, PT_ALPHA, PT_REASONS };
 typedef struct {
     uint8_t kind, depth;
-    union { const uint8_t *recipe; uint64_t tex[2]; struct { uint32_t u, s; } vin; };
+    union { const uint8_t *recipe; uint64_t tex[2]; struct { uint32_t u, s; } vin; uint8_t alpha; };
 } ptform;
 typedef struct { ptpair p; ptform form; uint32_t need[2], bytes; } ptjob;   // need: record number + 1, stable when the index grows
 typedef struct { uint64_t code; uint32_t slot; union { uint32_t job, owner; }; uint8_t stage, kind, start; } ptname;
@@ -42,6 +42,7 @@ static void pt_state(const ptform *f, vka_shader *const sh[VKA_NSTAGE], vka_gkey
     case PT_UINT: case PT_MIXED: case PT_DUAL: k->fs_variant = DMSH_VK_MOD_UINT + f->kind - PT_UINT; break;
     case PT_CENTROID: case PT_LATE: case PT_BOTH: k->samples = f->kind == PT_LATE ? 1 : pt_samples(); k->a2c = f->kind != PT_CENTROID; break;
     case PT_VIN: k->vin_u = f->vin.u; k->vin_s = f->vin.s; break;
+    case PT_ALPHA: k->alpha_func = f->alpha; break;
     }
     k->vin_static = (uint32_t)!V.vin_dyn; k->poly_mode = VK_POLYGON_MODE_FILL;
 }
@@ -151,6 +152,9 @@ static int pt_forms(ptplan *a, ptpair p, const uint8_t *recipe) {
         if (t & VKPT_CENTROID) REQUEST(2, (ptform){.kind = PT_CENTROID});
         if (t & VKPT_LATE) REQUEST(2, (ptform){.kind = PT_LATE});
         if (t == (VKPT_CENTROID | VKPT_LATE)) REQUEST(2, (ptform){.kind = PT_BOTH});
+        // A 2D layout's material names its alpha comparison, and no table of the shaders does: every one that depends on the picture (1 never, 8 always)
+        if ((sh[1]->e->flags & DMSH_VK_F_ALPHA_TEST) && pt_layout_key(p.fs))
+            for (ptform f = {.kind = PT_ALPHA, .alpha = 2}; f.alpha <= 7; f.alpha++) REQUEST(2, f);
     }
     if ((first & 1) && !V.vin_raw) {
         ptform f = {.kind = PT_VIN, .depth = 1};
