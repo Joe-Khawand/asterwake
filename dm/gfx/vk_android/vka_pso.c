@@ -614,6 +614,7 @@ typedef struct {
     VkDescriptorSetLayout set0;   // the layout's set 0 (the library probe's independent-sets layout)
     uint64_t lay_id;              // the layout's vka_layout.id
     vka_layout pre_lay, fs_lay;   // the layouts the pre-rasterization and the fragment part are made with (part_layout_of)
+    uint8_t picked[2];   // viewport swizzle applied, pixel twins selected (vka_partid.h)
     VkShaderModule generated;   // optional pass-through tessellation control stage
     vka_shader *sh[VKA_NSTAGE]; int pinned;   // pinned: pstate_fill holds sh's modules until pstate_free (vka_shader_pin)
 } pstate;
@@ -755,6 +756,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         } else mod = capture ? vka_tf_module(s, k) : (order[i] == 0 && (k->vin_u | k->vin_s)) || swz ? (swzmod = vka_shader_vin_module(s, order[i] == 0 ? k->vin_u : 0, order[i] == 0 ? k->vin_s : 0, swz)) : order[i] == 2 && k->gs_fx ? vka_shader_gs_module(s)
                            : fs && k->fs_variant == VKA_FS_RETYPE ? (fu | fsm ? vka_shader_fout_module(s, fu, fsm) : vka_shader_module(s, DMSH_VK_MOD_BASE))
                            : vka_shader_module(s, fs ? k->fs_variant : DMSH_VK_MOD_BASE);
+        if (!mod && swz) mod = vka_shader_module(s, DMSH_VK_MOD_BASE);   // refused swizzle: the base, as for a refused input retype
         if (!mod && order[i] == 2 && k->gs_fx) mod = vka_shader_module(s, DMSH_VK_MOD_BASE);   // no module with the claim (logged): the shader as it is
         if (mod && order[i] == 2 && sh[1]) {   // the pixel shader's inputs the geometry shader does not write, added (vka_shader_gs_link_module); none: the module above
             VkShaderModule lm = vka_shader_gs_link_module(s, sh[0], sh[1], k->gs_fx && mod == vka_shader_gs_module(s));
@@ -775,8 +777,11 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         }
         // A pixel module that reports its pool reads was given early depth tests where they give the late ones' result; alpha to coverage, or its alpha test on, takes the
         // twin without them (vka_shader.c "Texture pool reads")
-        if (order[i] == last_pre && k->vp_swz && (!swzmod || mod != swzmod)) VRED_ONCE("viewport swizzle %#x not applied: stage %d of %016llx is made another way", (unsigned)k->vp_swz, order[i], (unsigned long long)s->key);
-        if (fs) mod = vka_shader_pfb_pick(mod, k->a2c & 1, k->alpha_func, k->samples);
+        if (order[i] == last_pre && k->vp_swz) {
+            P->picked[0] = swzmod && mod == swzmod;
+            if (!P->picked[0]) VRED_ONCE("viewport swizzle %#x not applied: stage %d of %016llx is made another way", (unsigned)k->vp_swz, order[i], (unsigned long long)s->key);
+        }
+        if (fs) mod = vka_shader_pfb_pick(mod, k->a2c & 1, k->alpha_func, k->samples, &P->picked[1]);
         uint32_t n = P->ns++;
         P->ss[n] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = (VkShaderStageFlagBits)stage_bit(s->e->stage), .module = mod, .pName = "main",
                                                     .pSpecializationInfo = frz ? NULL : gl ? &P->spec : fs && P->afunc && (s->e->flags & DMSH_VK_F_ALPHA_TEST) ? &P->aspec : NULL};
@@ -1576,7 +1581,7 @@ static _Thread_local uint32_t t_part_raw[2];   // the unpacked bytes of the part
 enum { LATE_TIME, LATE_ABSENT, LATE_OTHER, LATE_PROBE, LATE_N };
 static _Atomic uint32_t g_late[LATE_N];
 static int parts_on(void); static uint64_t parts_bytes(void); static void parts_freed(uint64_t raw); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
-static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k); static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G);
+static int parts_has(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k); static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G);
 enum { PT_STARTS = 32 };   // places the pixel shader's descriptors may start at (pad_units / VKA_PAD_UNITS), more than any game's
 // The shader parts of G made already (in the map, neither refused nor being made): 1 pre-rasterization, 2 fragment
 static int gpl_made(const gpl_parts *G) {
@@ -2071,7 +2076,7 @@ static void la_alone(vka_shader *sh[VKA_NSTAGE], const uint64_t k5[5]) {
         if (!lay.id && !vka_layout_of(q, 0, &lay)) continue;
         pthread_mutex_lock(&g_la_mu); int donor = vkla_guess(la_state(), q[0]->key, k5[1], (uint32_t)!V.vin_dyn, &k); pthread_mutex_unlock(&g_la_mu);
         if (!donor) la_plain(&k);
-        if (sh[1] && !parts_has(q, part_layout_of(q, &lay, 1).id, &k)) continue;   // (no vertex shader it is known to be drawn with starts it there)
+        if (sh[1] && !parts_has(q, &lay, &k)) continue;   // (no vertex shader it is known to be drawn with starts it there)
         la_store(q, &lay, k);
     }
 }

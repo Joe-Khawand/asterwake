@@ -15,6 +15,7 @@ extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
 #include "vka_tess_default.h"
 #include "t_vk_nvn_spv.h"
 #include "vka_pwlist.h"
+#include "vka_partid.h"
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <math.h>
@@ -1472,10 +1473,11 @@ static void free_states(NVNtexture *a) {
     if (V.uab) {
         sh[1] = vka_shader_by_key(KEY(S_READS)); CHECK(sh[1]);
         vka_shader_pin(sh + 1, 1); VkShaderModule m = vka_shader_module(sh[1], DMSH_VK_MOD_BASE); CHECK(m);
-        VkShaderModule full = vka_shader_pfb_pick(m, 0, 0, 2); CHECK(full && (vka_shader_module_id(full) != vka_shader_module_id(m)) == centroid);
+        uint8_t twins, restored = centroid ? VKPT_CENTROID : 0;
+        VkShaderModule full = vka_shader_pfb_pick(m, 0, 0, 2, &twins); CHECK(full && (vka_shader_module_id(full) != vka_shader_module_id(m)) == centroid && twins == restored);
         if (vka_tex_pfb_flags() & VKA_PFB_EARLY) {
-            CHECK(vka_shader_pfb_pick(m, 1, 0, 1) != m);
-            CHECK(vka_shader_pfb_pick(m, 1, 0, 4) != full);
+            CHECK(vka_shader_pfb_pick(m, 1, 0, 1, &twins) != m && twins == VKPT_LATE);
+            CHECK(vka_shader_pfb_pick(m, 1, 0, 4, &twins) != full && twins == (restored | VKPT_LATE));
         }
         vka_shader_unpin(sh + 1, 1);
         k = plain; k.samples = 2; free_part(centroid ? "centroid restored" : "centroid kept", sh, k);

@@ -819,7 +819,7 @@ void vka_shader_own_init(vka_shader *v, const vka_shader *s, VkShaderModule mod)
 vka_shader *vka_shader_remap(vka_shader *s, uint64_t map);   // a pixel shader with its inputs moved / made constant for another mesh module (vka_spv_input_remap), NULL = refused
 void vka_shader_pfb_hook(void);               // vka_dev.c, once the device's functions are loaded: modules made from then on report their pool reads (vka_tex_pfb_flags)
 void vka_shader_i64_hook(void);               // vka_dev.c, before vka_shader_pfb_hook: on a device without shaderInt64, physical pointers made without 64-bit integers (vka_spv_i64_ptr)
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples);   // a pixel module given early tests, or its twin without them for a pipeline that needs late ones; with several samples, the one that keeps its centroid inputs
+VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples, uint8_t *twins);   // a pixel module given early tests, or its twin without them for a pipeline that needs late ones; with several samples, the one that keeps its centroid inputs
 int vka_shader_cs_short(void);                      // compute shaders have no subgroups of the size the library is built for: mesh workgroups work together through workgroup memory (vka_spv_lanes32)
 int vka_shader_cs_64(void);                         // compute shaders run a library built for 64 lanes in subgroups of exactly 64 (vka_shader.c)
 uint32_t vka_shader_sg_pin(int stage);              // DMSH_VK_STAGE_*: the subgroup size its subgroup shaders' pipelines require (vka_shader.c sg_plan), 0 = none
@@ -854,7 +854,7 @@ void vka_order_init(void);   // vka_pso.c: decides vka_vs_base; once, before any
 int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask);   // 1 when that module is a rewritten one (not the base module it falls back to)   // the base pixel module with those float outputs as uint / int vectors of their bits (vka_spv_fout_retype), made once per masks
 #define VKA_FS_RETYPE 4                  // vka_gkey.fs_variant beyond the library's pixel DMSH_VK_MOD_* (4 is DMSH_VK_MOD_SHUFFLE_LDS of compute modules, never a pixel variant): the base pixel module with its float outputs at integer attachments retyped (vka_pso.c fout_masks)
 int vka_shader_dual(const vka_shader *s);   // 1: it has, or can be given, a module whose colour output 1 is target 0's second blend source (DMSH_VK_MOD_DUAL)
-VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t smask, uint32_t swz);   // swz: and its position through a viewport swizzle (vka_spv_vp_swizzle; any stage)
+VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t smask, uint32_t swz);   // swz: apply a viewport swizzle too (any stage), NULL if refused
 // (umask / smask:)   // the base module with those float inputs as uvec4 / ivec4 (vka_spv_vin_retype), made once per masks   // the module of that variant (DMSH_VK_MOD_*), made on first use; VK_NULL_HANDLE = the entry has none   // the shader of key in library L (the game's, or the selftest's own); NULL = not there or refused
 int vka_shlib_check_all(const vka_shlib *L);   // every module and compute pipeline of L made (DM_VK_SHLIB_CHECK=1): the failures
 int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-visible memory for the process's life (c1 bytes, the support and zero buffers)

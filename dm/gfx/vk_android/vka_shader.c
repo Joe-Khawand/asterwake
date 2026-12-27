@@ -15,6 +15,7 @@
 #include "vka_layerreq.h"
 #include "vka_cachefile.h"
 #include "vka_modmap.h"
+#include "vka_partid.h"
 #include "vka_psogate.h"
 #include "plat/plat.h"
 #include <stdio.h>
@@ -638,14 +639,14 @@ void vka_shader_pfb_hook(void) {
     g_lb_next = vk.vkCreateShaderModule; g_csm_next = csm_lb; vk.vkCreateShaderModule = csm_pfb;
     g_dsm_next = vk.vkDestroyShaderModule; vk.vkDestroyShaderModule = dsm_pfb;
 }
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples) {
-    if (!m) return m;
-    if (samples > 1) m = cen_full(m);
-    VkShaderModule r = m;
+VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples, uint8_t *twins) {
+    if (!m) { *twins = 0; return m; }
+    VkShaderModule full = samples > 1 ? cen_full(m) : m, late = VK_NULL_HANDLE; int kind = 0;
     pthread_mutex_lock(&g_twmu);
-    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { if (a2c || (g_tw[i].kind == 2 && alpha_func)) r = g_tw[i].late; break; }
+    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == full) { kind = g_tw[i].kind; late = g_tw[i].late; break; }
     pthread_mutex_unlock(&g_twmu);
-    return r;
+    *twins = vkpt_twins(full != m, kind, a2c, alpha_func);
+    return *twins & VKPT_LATE ? late : full;
 }
 
 // ---------- Shaders by key ----------
@@ -1196,7 +1197,7 @@ VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t sma
         if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vertex shader %016llx: inputs %#x (uint) / %#x (int) not retyped%s: %s; the base module reads them as floats", (unsigned long long)s->key, umask, smask, swz ? ", viewport swizzle not applied" : "", err); }
         mod = vin_put(&s->vin, umask, smask, swz, mod);
     }
-    return mod ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (the rewrite refused: the base module)
+    return mod || swz ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // a refused swizzle takes the base in pstate_fill, so it also gets the base part id
 }
 // The base pixel module with the float outputs of umask / smask retyped for integer attachments (vka_spvpatch.c vka_spv_fout_retype): made once per pair of masks, as the vertex ones
 VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t smask) {

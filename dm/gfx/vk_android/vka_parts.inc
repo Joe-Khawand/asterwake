@@ -30,15 +30,22 @@ static int g_pt_fd = -1, g_pt_ix = -1; static _Atomic uint64_t g_pt_end; static 
 static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns, g_pt_max, g_pt_raw;   // loads that gave both parts, that did not (another state), damaged blobs, their time (read: without the driver's)
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
-// A part's id: its shader's bytes, the layout it is made with (part_layout_of), and the state that changes the module (the rest of vkla_pre and vkla_fs is left to the driver's key)
-static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey *k, int fs) {
-    const vka_shader *sh = pair[fs]; uint64_t key = sh->key, content = sh->chash; vka_shader_same(&key, &content);   // (one part for all the names of a program)
-    struct { uint64_t key, content, layout, tex_u, tex_s, out; uint32_t vin_u, vin_s; uint8_t fs, gl_depth, variant, alpha, id_slot, pad[3]; } u = {key, content, layout, .fs = (uint8_t)fs};
-    if (fs) u.id_slot = (uint8_t)vka_memu_fragment_slot(pair[0], pair[1]);   // (where a mesh draw through compute hands over the primitive's number; 0 for every other pair)
-    u.tex_u = k->tex_u[fs ? 4 : 0]; u.tex_s = k->tex_s[fs ? 4 : 0];
-    if (fs) { u.variant = k->fs_variant; u.alpha = k->alpha_func; if (u.variant == VKA_FS_RETYPE) u.out = vka_pw_fnv(k->cfmt, sizeof k->cfmt, VKA_PW_FNV0); }
-    else { u.vin_u = k->vin_u; u.vin_s = k->vin_s; u.gl_depth = k->gl_depth && !V.clip_ctl && (sh->e->flags & DMSH_VK_F_GL_DEPTH); }
-    return vka_pw_fnv(&u, sizeof u, VKA_PW_FNV0);
+#include "vka_partid.h"
+// Both the pass and a load use the shader's canonical name, its part layout, the state and the module choices made by pstate_fill.
+static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey *k, int fs, uint8_t picked) {
+    const vka_shader *sh = pair[fs]; uint64_t key = sh->key, content = sh->chash; vka_shader_same(&key, &content);
+    int slot = fs ? vka_memu_fragment_slot(pair[0], pair[1]) : 0;   // a mesh draw's primitive number
+    return vkpt_id(key, content, layout, k, fs, slot, !V.clip_ctl && (sh->e->flags & DMSH_VK_F_GL_DEPTH), picked);
+}
+// Only before a build (preparation and loading ahead). A draw already has P->picked. Ordinary keys need no modules to decide.
+static int pt_pick(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int fs, uint8_t *picked) {
+    *picked = 0;
+    if (fs ? k->samples <= 1 && !(k->a2c & 1) && !k->alpha_func : !k->vp_swz) return 1;
+    pstate *P = calloc(1, sizeof *P);
+    int ok = P && pstate_fill(P, sh, lay, k);
+    if (ok) *picked = P->picked[fs];
+    pstate_free(P);
+    return ok;
 }
 static uint32_t *pt_find(uint64_t id) {   // the part's slot, or the free one it would take
     uint32_t s = (uint32_t)(id ^ id >> 32) & (g_pt_cap - 1);
@@ -197,10 +204,12 @@ static VkPipelineCache pt_cache(const ptrec *r) {   // the driver's cache of one
 // ever compiled here. frame: on the frame path, where the loads of one 16 ms window stop after DM_VK_PARTS_FRAME_MS (live, 8; 2 until 2026-12-26: Mario Kart World's first play then left out 181 draws of 98
 // pipelines, 27 ms of work in all); the draws past that take the background thread, which loads theirs
 static pthread_once_t g_pt_open = PTHREAD_ONCE_INIT;
-static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k) {   // sh's pixel part is in the store
+static int parts_has(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {   // sh's pixel part is in the store
     if (!parts_on()) return 0;
     pthread_once(&g_pt_open, pt_open_play);
-    const uint32_t slot = g_pt_n && sh[1]->chash ? *pt_find(pt_id(sh, id, k, 1)) : 0; return slot && g_pt[slot - 1].len;
+    uint8_t twins;
+    if (!g_pt_n || !sh[1]->chash || !pt_pick(sh, lay, k, 1, &twins)) return 0;
+    const uint32_t slot = *pt_find(pt_id(sh, part_layout_of(sh, lay, 1).id, k, 1, twins)); return slot && g_pt[slot - 1].len;
 }
 static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     static uint64_t window, spent;   // (the frame path is one thread)
@@ -211,7 +220,7 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
     if (more && frame && !(have & 1)) return 0;
     for (int i = more; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
-        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i)) : 0;
+        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i, P->picked[i])) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) { atomic_fetch_add(&g_late[LATE_ABSENT], 1); return 0; }   // (one part must be compiled: the background thread takes the other from here)
     }
@@ -237,7 +246,7 @@ static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G)
     if (!g_pt_n || (g_pre_adapt & A_COMBINED)) return;
     const int have = gpl_made(G);
     for (int i = 0; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {
-        const vka_shader *s = P->sh[i]; const uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i)) : 0; char t[256]; size_t o = 0; t[0] = 0;
+        const vka_shader *s = P->sh[i]; const uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i, P->picked[i])) : 0; char t[256]; size_t o = 0; t[0] = 0;
         if (atomic_fetch_add(&g_pt_absent, 1) >= LINES) continue;
         const struct { const char *name; uint64_t v; } w[] = {{"samples", i && k->samples != 1 ? k->samples : 0}, {"alpha to coverage", i ? k->a2c : 0}, {"variant", i ? k->fs_variant : 0}, {"alpha test", i ? k->alpha_func : 0},
             {"samples off", i ? k->disabled_samples : 0}, {"uint textures", k->tex_u[i ? 4 : 0]}, {"sint textures", k->tex_s[i ? 4 : 0]}, {"uint inputs", i ? 0 : k->vin_u}, {"sint inputs", i ? 0 : k->vin_s},
@@ -466,7 +475,9 @@ static uint32_t pt_jobs(const ptpair *all, uint32_t n, int retry, ptjob *job, ui
         int nk = pt_states(sh[0]->key, all[i].fs, k);   // (recipes name the shader drawn)
         if (!pt_typed(sh, j.kind, k)) continue;
         for (int q = 0; q < PT_NEED; q++) if (q == 2 || q < nk) {
-            uint64_t id = pt_id(sh, part_id[q == 2], &k[q == 2 ? 0 : q], q == 2); uint32_t *s = pt_find(id);
+            uint8_t picked; const vka_gkey *state = &k[q == 2 ? 0 : q];
+            if (!pt_pick(sh, &lay, state, q == 2, &picked)) continue;
+            uint64_t id = pt_id(sh, part_id[q == 2], state, q == 2, picked); uint32_t *s = pt_find(id);
             if (*s) {
                 if (*s > had || seen[*s - 1]) continue;
                 seen[*s - 1] = 1; ++*parts; *used += g_pt[*s - 1].len;
