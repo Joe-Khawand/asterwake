@@ -105,8 +105,9 @@ Adreno 740). None needed its own profile. Most tests cover only the first areas,
 | Mario Kart World | Switch 2 | typically 47 fps, 38 in heavy moments | 30 minutes on eight or more tracks. Brief flashes can appear |
 | Metroid Prime 4: Beyond | Switch 2 Edition | 60 fps | 8 minutes of play, saving and loading |
 | Red Dead Redemption | Switch 2 | typically 46 fps | 8 minutes of play with a loaded save |
-| The Legend of Zelda: Ocarina of Time | Switch 2 | typically 30 fps, 25 in heavy moments | 30 minutes of play. Castle Town is the slowest area |
-| Kirby Air Riders | Switch 2 | typically 27 fps in a race, 22 at the lowest | One race. The game aims for 60, so it runs well below full speed |
+| The Legend of Zelda: Ocarina of Time | Switch 2 | typically 30 fps, 25 in heavy moments | 30 minutes of play. Castle Town is the slowest area. A save from 1.3.4 loads |
+| Kirby Air Riders | Switch 2 | typically 27 fps in a race, 22 at the lowest | One race. The game aims for 60, so it runs well below full speed. Two players in split screen: 19 to 27 fps |
+| Orbitals | Switch 2 | about 15 to 22 fps | First rooms. See the known problem below |
 | PRAGMATA | Switch 2 | about 24 fps on Fast | First areas. See the known problem below |
 
 Asterwake has also been tried on a Pixel 9 Pro, but speed was not measured there. Other devices are untested with 2.0.0
@@ -138,6 +139,8 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 - **PRAGMATA** can freeze for up to a second and then continue.
 - **Orbitals** is still slow on the Thor, about 15 fps in the first room and 22 further in. White flecks can show near the ceiling.
 - **Kirby Air Riders** can be slow and uneven at the start of a race.
+- **Local co-op** is slower than playing alone. In Kirby Air Riders it rarely freezes for about a second. Rumble for the
+  second player goes to the device, not to their controller.
 - **Short pauses** can happen the first time you reach a new area.
 - **Snapdragon 8 Elite and Exynos 2400:** 2.0.0 includes changes meant to help with reported graphics
   failures. We don't have these devices, so they are untested.
