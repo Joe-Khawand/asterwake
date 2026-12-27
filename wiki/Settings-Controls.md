@@ -24,6 +24,11 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
 ## Players and controllers
 Each connected gamepad is a player of its own; a left and a right Joy-Con can share one (below). The in-game panel's **Controllers > Player 1** (shown while a gamepad is connected) picks which one is player 1, or **Automatic**; the choice is kept for every game.
 
+## Playing together on one device
+- **What it does:** in a game with local co-op, each connected controller is a player, and a handheld's built-in controls count as one. There is nothing to set up first. The game decides how many players it takes.
+- **To join:** if the game shows a controller screen, press L + R on each controller.
+- **What to expect:** tried in Kirby Air Riders on the AYN Thor. With an Xbox controller, OK on the L + R screen is a different button than in the game.
+
 ## Two Joy-Con as one player
 - **What it does:** a left and a right Joy-Con connected to the phone play together as one controller, in every game: buttons, sticks, motion and rumble of both. Settings > Controls.
 - **When to toggle:** off if two people each play with one Joy-Con. Then each Joy-Con is a player of its own.

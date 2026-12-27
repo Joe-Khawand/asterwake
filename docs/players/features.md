@@ -25,6 +25,8 @@ Back to the [main page](../../.github/README.md).
 - **Controls and settings:** on-screen controls with a layout editor, gamepad support, a frame-rate cap (the game's
   own, 60, 30, 20, 15), the game resolution (phone 1080p or the game's own), pause on return, and a performance overlay
   (fps, GPU time, throttling, battery, RAM).
+- **Local co-op:** play together on one device. Each controller is its own player, and a handheld's built-in controls
+  count as one. The game decides how many can play.
 - **GPU drivers:** Turnip driver downloads in the app.
 - **Saves and packs:** saves and packs live in the app's storage (uninstalling asks whether to keep them). Save backups
   go to `Switch2/save-backups/<title ID>`; saves from 0.1.0 are copied in once. A game's pack can be exported and

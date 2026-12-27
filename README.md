@@ -64,6 +64,8 @@ whether it worked or not.
 - **Bring your games** as NUP, NSP, XCI, NSZ or XCZ files, or from a dump folder, with their updates and DLC.
   Encrypted files need your own console's keys ([details](ASTERWAKE.md#import-an-encrypted-switch-nsp)).
 - **Make it yours.** Change picture, frame rate, controls and sound for every game or just one, many of them while you play.
+- **Play together on one device.** In games with local co-op, each controller is its own player, and a handheld's built-in
+  controls count as one. There is nothing to set up first ([details](wiki/Settings-Controls.md)).
 - **Add mods, cheats and Miis.**
 - **Use both screens.** On the Thor, the lower screen can show live stats, the game's cover, a companion or another app.
 - **Get more from your device** with a choice of [graphics drivers](docs/guides/gpu-drivers.md), a RAM saver, and
