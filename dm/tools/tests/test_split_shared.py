@@ -146,7 +146,7 @@ class PrepareShared(unittest.TestCase):
         self.marker = self.profile / 'split.tsv'
 
     def publish(self, dlc=None):
-        with patch.object(sys, 'argv', self.argv + ([str(dlc)] if dlc else [])), contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(sys, 'argv', self.argv + ([str(dlc)] if dlc else [])), contextlib.redirect_stdout(io.StringIO()) as self.log:
             split_android.main()
         return list(split_android.records(self.profile / 'shader_map.tsv'))[1:]
 
@@ -227,8 +227,15 @@ class PrepareShared(unittest.TestCase):
         (self.rom / 'a').write_bytes(g.record([a]))
         z = zlib.compressobj(wbits=-15)
         (self.rom / 'b').write_bytes(z.compress(g.record([b])) + z.flush())
-        with patch.object(split.unmarked, 'FILE_BYTES', 128):
-            self.lost_shader(g.keys([a]), 'unmarked stream budget')
+        with patch.object(split.unmarked, 'FILE_BYTES', 128):   # no program before the limit: named, and no stop
+            self.assertEqual({r[3] for r in self.publish()}, g.keys([a]))
+        self.assertIn('1 file(s) not searched to the end for unmarked shaders, none found in them, first: /b: unmarked stream budget exhausted (', self.log.getvalue())
+        self.assertNotIn('unreadable', self.marker.read_text())
+        self.marker.unlink()
+        def after_one(budget, *args):   # a program was found, then the limit: more may follow, so the file counts as unreadable
+            budget.programs -= 1
+            raise split.unmarked.Limit('file tries')
+        with patch.object(split.unmarked.Budget, 'begin', after_one): self.lost_shader(g.keys([a]), 'shader budget exhausted')
         self.assertEqual({r[3] for r in self.publish()}, g.keys([a, b]))
         self.assertNotIn('unreadable', self.marker.read_text())
 

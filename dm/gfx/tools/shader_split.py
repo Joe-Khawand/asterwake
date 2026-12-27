@@ -4567,6 +4567,8 @@ class Held(list):
 # Only the parent spends the split's allowance. A worker can reject a header without inflating anything.
 _PROBE_WORKER = contextvars.ContextVar('probe_worker', default=False)
 
+UNMARKED_LIMIT = 'unmarked stream'   # a file's search of last resort that ended at a limit and had found no program
+
 def gen_unmarked(d, label, state, depth, marks, nested=False):
     """Last resort on a provisional scan. A successful block chain skips its own markers, including the other stages.
     Nested decodes use the same file and search budgets. Never send speculative output to arbitrary archive readers."""
@@ -4644,7 +4646,8 @@ def gen_unmarked(d, label, state, depth, marks, nested=False):
                 if frame and visit(frame[0], where): past = frame[1]
     except unmarked.Limit as e:
         if nested: raise
-        budget.short = f'{label}: unmarked stream budget exhausted ({e})'
+        # Programs found before the limit say that more may follow: that counts as an unreadable part. Without one it is a chance match (split)
+        budget.short = f'{label}: {"shader" if budget.programs < unmarked.FILE_PROGRAMS else UNMARKED_LIMIT} budget exhausted ({e})'
 
 def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
     """The programs the generic finder finds in d: the readers that go by a magic anywhere (scan_blob, whole GLSLC outputs) when readers, then the control sections
@@ -6195,6 +6198,12 @@ def split(require_complete):
             # with more decoder work can finish normally. A wholly cached session cannot.
             raise UnverifiedCheckpoints('the decoder did not verify its completed checkpoints')
     finish_decoder(interrupted=False)
+    # A search of last resort that reached its limit without one program is no unreadable file: in Mario Kart World one model of 206,202 files had enough chance matches,
+    # and the stop had every file's checksum read and the split run again. It is named and left at that
+    limits = [b for b in out['bad'] if f'{UNMARKED_LIMIT} budget exhausted (' in b]
+    if limits:
+        print(f'split: {len(limits)} file(s) not searched to the end for unmarked shaders, none found in them, first: {limits[0]}', flush=True)
+        out['bad'] = [b for b in out['bad'] if b not in limits]
     short = (f'cannot publish a complete shader survey: {len(out["bad"])} unreadable file(s), first: {out["bad"][0]}'
              if require_complete and out['bad'] and os.environ.get('DM_SPLIT_INCOMPLETE') != '1' else '')
     if short and _OOZ and _OOZ.used: red(short)   # main retries with the game's decoder, which may read them
