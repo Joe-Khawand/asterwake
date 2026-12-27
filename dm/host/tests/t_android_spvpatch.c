@@ -672,6 +672,18 @@ int main(void) {
         CHECK(x && sites == 1 && early == 0, "pool reads: a discard of its own keeps late tests (sites %d, early %d)", sites, early);
         if (x && val) CHECK(validate(x, on, "pool reads, discard"), "pool reads (discard) valid");
         free(x);
+        {   // Copy the sampled colour straight to the output. The alignment 32 is also the texture pool's ID.
+            uint32_t w[sizeof SPV_PFB_DISCARD / 4 + 2];
+            const uint32_t copy[] = {5u << 16 | 63, 62, 27, 2, 32};   // OpCopyMemory %62 %27 Aligned 32
+            memcpy(w, SPV_PFB_DISCARD, (dn - 5) * 4);
+            memcpy(w + dn - 5, copy, sizeof copy);   // in place of the final OpStore
+            memcpy(w + dn, SPV_PFB_DISCARD + dn - 2, 8);
+            if (val) CHECK(validate(w, dn + 2, "aligned copy"), "valid input with an aligned copy");
+            x = vka_spv_pool_fb(w, dn + 2, 1, 0, 2, 0, 0, 1, &on, &sites, &early, err, sizeof err);
+            CHECK(x && sites == 1 && on >= 7 && !memcmp(x + on - 7, copy, sizeof copy), "pool feedback keeps the aligned copy: %s", err);
+            if (x && val) CHECK(validate(x, on, "pool and aligned copy"), "valid pool feedback with an aligned copy");
+            free(x);
+        }
         x = vka_spv_pool_fb(SPV_TRI_FRAG, sizeof SPV_TRI_FRAG / 4, 1, 0, 2, 0, VKA_PFB_EARLY, 1, &on, &sites, &early, err, sizeof err);
         CHECK(!x && !err[0], "pool reads: a module that reads no pool is left alone (%s)", err);
     }

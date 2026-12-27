@@ -10,6 +10,51 @@ VK = Path(__file__).resolve().parents[2] / "gfx/vk_android"
 
 @unittest.skipUnless(shutil.which("cc"), "C compiler required")
 class LayerBind(unittest.TestCase):
+    def test_invalid_stage_is_not_a_short_bind(self):
+        nvn = VK.parent / "nvn"
+        source = (nvn / "hle_nvn.c").read_text()
+
+        def function(name):
+            start = source.index(name)
+            return source[start:source.index("\n}", start) + 2]
+
+        code = r"""
+#include "nvn_obj.h"
+#include <assert.h>
+#define NVN(name, ret, ...) static ret name(__VA_ARGS__)
+#define CB(c) ((cmd_t *)(c))
+#define REC(c, op, type) ((type *)rec(c, op, sizeof(type)))
+static int g_nvn2_calls = 1, count;
+static uint32_t ops[3];
+static union { p_bind_buf buf; p_bind_tex1 tex; } records[3];
+static void *rec(NVNcommandBuffer *c, uint32_t op, size_t size) {
+    assert(count < 3 && size <= sizeof records[0]);
+    ops[count] = op;
+    return &records[count++];
+}
+""" + function("static void rec_ssbo(") + function("NVN(nvnCommandBufferBindTexture,") + r"""
+int main(void) {
+    NVNcommandBuffer c = {0};
+    nvnCommandBufferBindTexture(&c, NVN_SHADER_STAGE_FRAGMENT, 3, 42);
+    // These non-existent stages look like short records for the fragment stage.
+    rec_ssbo(&c, BIND_SSBO_SMALL | NVN_SHADER_STAGE_FRAGMENT, 2, 0x4000, 64);
+    nvnCommandBufferBindTexture(&c, BIND_TEX1_NVN2 | NVN_SHADER_STAGE_FRAGMENT, 3, 99);
+    uint64_t texture = 0;
+    for (int i = 0; i < count; i++) if (ops[i] == OP_BIND_TEX1) {
+        p_bind_handles tmp;
+        const p_bind_handles *b = bind_rec(ops[i], &records[i], &tmp);
+        if (b->stage == NVN_SHADER_STAGE_FRAGMENT && b->first == 3) texture = b->h[0];
+    }
+    assert(texture == 42);
+    assert(count == 1);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "stages"
+            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", "-I", nvn, "-I", nvn / "include",
+                            "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
+            subprocess.run([exe], check=True)
+
     def test_bound_stages(self):
         code = (VK / "vka_shader.c").read_text()
         writer = code[code.index("static vka_keyset g_req;"):code.index("// The packer publishes")]

@@ -54,6 +54,11 @@ int main(void) {
         if (check) CHECK(check(args[i]) == 0, "ending communication does not grant permission");
         if (available) CHECK(available() == 0, "permission queries do not make communication available");
     }
+    {   // GetContentVersion returns zero for an unavailable word list.
+        uint32_t (*version)(void *) = hook("_ZN2nn3ngc15ProfanityFilter17GetContentVersionEv");
+        uint64_t filter[8] = {0};
+        CHECK(h_ngc_Init(filter, NULL, 0) == RES_OK && version && version(filter) == 1, "an initialized word list has version one");
+    }
     // add-on content (hle_misc.c aoc_load): the numbered entries of DM_AOC_DIR, each asked once whether it opens; one that does not is not owned (Forgejo #30)
     {   char dir[1024], p[1100]; const char *tmp = getenv("TMPDIR"); snprintf(dir, sizeof dir, "%s/t_pctl_aoc.XXXXXX", tmp && *tmp ? tmp : "/private/tmp");
         int (*count)(void) = hook("_ZN2nn3aoc17CountAddOnContentEv");
