@@ -43,7 +43,8 @@ public final class PackPolicyJvmTest {
             if (f[0].equals("workers")) { System.out.println(PackPolicy.workers(Integer.parseInt(f[1]), Integer.parseInt(f[2]))); continue; }
             int pct = Integer.parseInt(f[0]), th = Integer.parseInt(f[2]);
             boolean ch = f[1].equals("1"), ov = f[4].equals("1"), game = f.length > 5 && f[5].equals("1"), only = f.length > 6 && f[6].equals("1");
-            String r = PackPolicy.reason(pct, ch, th, f[3].equals("-") ? null : f[3], ov, game, only);
+            String r = PackPolicy.reason(pct, ch, PackPolicy.coolUntil(th, f[3].equals("thermal") ? Long.MAX_VALUE : 0, 0) != 0, game, only);
+            if (ov && PackPolicy.canOverride(r, th)) r = null;
             System.out.println((r == null ? "-" : r) + "\t" + PackPolicy.canOverride(r, th) + "\t" + PackPolicy.readings(pct, ch, th, 0.5f) + "\t" + PackPolicy.killCounts(game));
         }
         System.out.println(PackPolicy.readings(50, false, 1, Float.NaN));

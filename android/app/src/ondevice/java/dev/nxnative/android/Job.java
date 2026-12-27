@@ -725,6 +725,12 @@ final class Job {
      *  after each update (it compiles nothing when all still fit), so that the first play does not find them old */
     synchronized boolean gpuPassOf(long installed) { return o.optLong("gpu_app", 0) == installed; }
     synchronized boolean gpuComplete() { return o.optBoolean("gpu_complete"); }
+    /** A scan keeps finished files and translation keeps finished shaders. Let a rewrite or library write finish. */
+    synchronized boolean canInterruptForHeat() {
+        int i = current();
+        return "split".equals(STEPS[i]) || i == SHADERS && "translate".equals(step(STEPS[i]).optString("stage")) && stepDone(i) < stepTotal(i);
+    }
+
     synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
     synchronized boolean interruptedGpuPass() {
         return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
@@ -966,6 +972,7 @@ final class Job {
                     default -> reasonText(reason());
                 };
         }
+        if ("thermal".equals(reason())) return reasonText(reason());   // the step under way ends first
         int i = current();
         if (PackLock.WAITING.equals(note(i))) return Tx.s(R.string.groups_waiting);
         if (gpuPhase()) return Tx.s(R.string.prepare_gpu);

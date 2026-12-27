@@ -52,11 +52,24 @@ final class Prefs {
     /** Zero means Auto. Keep explicit choices as ceilings, even if today's limit is lower. */
     static int shaderWorkers(Context c) { return Math.max(0, of(c).getInt("shader_workers", 0)); }
     static void shaderWorkers(Context c, int n) { of(c).edit().putInt("shader_workers", n).commit(); }
+
+    // The driver can ask for a worker limit many times a second.
+    private static long nextThermal;
+    private static int heat;
+    static synchronized int prepareThermal(Context c) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now < nextThermal) return heat;
+        nextThermal = now + 5000;
+        try { heat = LayerWatch.thermal(c); }
+        catch (RuntimeException e) { heat = -1; }
+        return heat;
+    }
+
     static int shaderWorkerLimit(Context c, int requested) {
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
         return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold,
-                m.lowMemory, LayerWatch.thermal(c));
+                m.lowMemory, prepareThermal(c));
     }
 
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */

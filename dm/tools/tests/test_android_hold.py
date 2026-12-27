@@ -87,6 +87,61 @@ static vkpg_state g_gate; static _Atomic int g_gate_maps = -1, g_gate_mx; static
 
 
 class Hold(unittest.TestCase):
+    def test_import_logged_yields_without_closing_the_record(self):
+        pso = (VK / 'vka_pso.c').read_text()
+        fixture = r'''
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include "vka_psogate.h"
+#define usleep(n) ((void)0)
+#define VKA_ENV(k, d) (d)
+enum { VK_DRIVER_ID_MESA_TURNIP = 18 };
+static struct { int driver_id, qcom_old; } V;
+static _Atomic int g_prep_low, g_pw_checked, g_pw_made;
+static pthread_mutex_t g_prep_mu = PTHREAD_MUTEX_INITIALIZER;
+static int vka_importing, g_pw_load_n = 10, g_pw_target = 10, g_pw_threads, g_prep_decided, g_pc_path;
+static int saved, closed, full, checks, fail_save;
+static void vka_fp_host(const char *s) {} static int vka_init(void) { return 1; } static void pc_open(void) {}
+static void vka_pck_drop_other(int path) { closed++; }
+static void pass_progress(const char *s, unsigned done, unsigned total, unsigned skipped) { if (done == total) full++; }
+static int vka_pso_checkpoint(void) { saved++; return !fail_save; }
+static uint64_t now_ns(void) { return 1; }
+''' + section(pso, 'static _Atomic int g_prep;\n', '// Compute pipelines during the boot hold') + r'''
+static void pw_start(int n, int hold) { g_pw_threads = n; }
+static int pw_running(void) { return !g_prep_low && g_pw_checked < g_pw_target; }
+static int limit(void *p) { assert(checks < 3); return ((int *)p)[checks++]; }
+''' + section(pso, 'int nxhost_vk_prepare_logged(', '// ---------- Graphics pipelines: the lookup') + r'''
+static int run(int first, int last) {
+    int limits[] = {first, 1, last};
+    g_pw_threads = g_prep_low = saved = full = closed = checks = 0;
+    return nxhost_vk_prepare_logged(limit, limits);
+}
+int main(void) {
+    assert(!vkpg_import_slots(-1, 8192, 2048, 1, 65530, 0));   // the compute loop drains on the same signal
+    assert(run(0, 0) == 0 && closed && full && !g_pw_threads);   // no memory, as in g_logged
+    assert(run(-1, -1) == 1 && !closed && !full && !g_pw_threads);
+    assert(run(3, -1) == 1 && !closed && !full && saved && checks == 3 && g_pw_threads == 3);
+    assert(run(2, 0) == 0 && closed && full && saved);   // no memory and nothing made
+    assert(run(1, -1) == 1 && g_pw_threads == 1 && !full && saved);
+    assert(gate_cap() == vkpg_cap_default(0));   // the game and the boot hold keep their own limits
+    g_pw_made = g_pw_checked = 2;
+    assert(run(2, 0) == 1 && !closed && !full && saved);
+    assert(run(2, -1) == 1 && !closed && !full && saved);
+    fail_save = 1;
+    assert(run(2, -1) == -3 && !closed && !full && saved);
+    fail_save = 0;
+    g_pw_checked = g_pw_target;
+    assert(run(2, -1) == 0 && closed && full && saved);
+    g_pw_load_n = 0;
+    assert(run(-1, -1) == 0 && closed && full && !g_pw_threads);
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'logged'
+            subprocess.run(['clang', '-Werror', '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
+            subprocess.run([exe], cwd=td, check=True, timeout=5)
+
     def test_hold_end_with_a_build_in_flight(self):
         # a first Skip (or the hold's end) waits for the builds compiling: the hold ends when they return, or DM_VK_HOLD_STOP_MS later (300 ms here);
         # "forced": a second Skip (Start now) ends it at once and hands the late build's gate slot back, so a frame's compile is admitted and not held by it

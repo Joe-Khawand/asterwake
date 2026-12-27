@@ -3380,24 +3380,27 @@ void vka_pso_logged_open(void) {
 }
 
 // The import process, after the compute pass and the shader parts: the pipelines earlier runs recorded, into the driver's cache, so the first start after an app update that changed
-// their shaders finds them there instead of making them in its hold. limit(arg) (only on this thread): the workers the phone allows now, 0 = stop. 0 = done, or nothing it can
-// do (what is left is made at the start, as before), 1 = stopped at a limit with some made: a new process goes on (those are read from the cache), -1 = no renderer
+// their shaders finds them there instead of making them in its hold. limit(arg) (only on this thread): the workers the phone allows now, 0 for no memory, negative to pause for heat.
+// Returns 0 when done or left to the game's start, 1 to go on from the saved cache, -1 for no renderer, -3 for a failed checkpoint.
 __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)(void *), void *arg) {
     vka_fp_host("vk-import");
     vka_importing = 1;
     if (!vka_init()) return -1;
     pc_open();
-    if (!g_pw_load_n || V.qcom_old || g_pw_threads || limit(arg) <= 0) { pass_progress("logged", 0, 0, 0); vka_pck_drop_other(g_pc_path); return 0; }   // (closed: left open, the pass would run again at every look)
+    int workers = !g_pw_load_n || V.qcom_old || g_pw_threads ? 0 : limit(arg);
+    if (workers < 0) return 1;   // keep the record open even before the first compile
+    if (!workers) { pass_progress("logged", 0, 0, 0); vka_pck_drop_other(g_pc_path); return 0; }   // (closed: left open, the pass would run again at every look)
     pthread_mutex_lock(&g_prep_mu); g_prep_decided = 1; pthread_mutex_unlock(&g_prep_mu);   // (no submission decides here: there is no hold, and no work of one)
-    pw_start(4, 0);   // (the gate sets how many compile at once)
-    int stopped = 0; uint64_t noted = 0;
+    pw_start(workers, 0);   // at most four, subject to the usual gate
+    uint64_t noted = 0;
     for (uint64_t saved = now_ns(); pw_running(); usleep(100000)) {
         if (now_ns() - noted > 1000000000ull) { noted = now_ns(); uint32_t at = atomic_load(&g_pw_checked); pass_progress("logged", at < g_pw_target ? at : g_pw_target, g_pw_target, 0); }
-        if (!stopped && limit(arg) <= 0) { stopped = 1; atomic_store(&g_prep_low, 1); }
+        if (workers > 0 && (workers = limit(arg)) <= 0) atomic_store(&g_prep_low, 1);
         if (now_ns() - saved > 30000000000ull) { saved = now_ns(); vka_pso_checkpoint(); }   // (Play ends this process: what it made stays)
     }
-    vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
-    int again = atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
+    int saved = vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
+    if (workers < 0 && !saved && atomic_load(&g_pw_made)) return -3;
+    int again = workers < 0 ? atomic_load(&g_pw_checked) < g_pw_target : atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
     if (!again) { pass_progress("logged", g_pw_target, g_pw_target, 0); vka_pck_drop_other(g_pc_path); }   // (what failed is made at the start, as before)
     return again;
 }

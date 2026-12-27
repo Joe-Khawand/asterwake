@@ -858,7 +858,7 @@ final class Ondevice {
         boolean alive = panel.alive();
         if ("failed".equals(st)) return TILE_FAILED;
         if ("done".equals(st)) return j.outdated() ? TILE_PAUSED : TILE_DONE;
-        if ("paused".equals(st) && !alive) return TILE_PAUSED;
+        if ("paused".equals(st) && (!alive || "thermal".equals(j.reason()))) return TILE_PAUSED;
         if ("pending".equals(st) || !alive && "running".equals(st)) return TILE_QUEUED;
         return TILE_RUNNING;
     }
@@ -1402,7 +1402,7 @@ final class Ondevice {
             goOn.setVisibility(alive && job.canGoOn() ? View.VISIBLE : View.GONE);
             anyway.setVisibility(!alive && failed && !noFix && PrepareText.FIX_ANYWAY.equals(job.fix()) && !job.tryAnyway() ? View.VISIBLE : View.GONE);
             skip.setVisibility(notIncluded == null && !broken && canSkip(job) ? View.VISIBLE : View.GONE);
-            keepScreen(running && Prefs.keepScreenPreparing(a));
+            keepScreen(running && !"thermal".equals(job.reason()) && Prefs.keepScreenPreparing(a));
             play.setEnabled(ready && (!running || job.gpuPhase()) || !ready && playsOld(job));
             play.setVisibility(noFix ? View.GONE : View.VISIBLE);   // Play stays (disabled while it cannot start) so the card's layout does not jump; gone only when it never can
             autoSheet(needsTap(job, alive));

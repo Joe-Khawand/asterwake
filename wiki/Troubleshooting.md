@@ -39,7 +39,8 @@ You do not need to read the log. These lines help us, and an issue is easier to 
 | The game is not on the list, or says "Not in this app version" | Your app does not include it. Settings > **About** lists the games. Update the app ([Updates](Updates)). |
 | The card says the version is untested | Your dump is another version than the tested one. It may still work; the app asks before starting. |
 | Preparing stopped | Read the card, tap **Retry**. Close other apps if memory ran out; free space if storage is full. |
-| Prepare says "Paused: battery" | Plug the phone in; it goes on by itself. (A hot phone only slows Prepare down; it does not pause it.) |
+| Prepare says "Paused: battery" | Plug the phone in. It goes on by itself. |
+| Prepare says the phone is too hot | Let the phone cool. Prepare continues at light heat or after ten minutes at moderate heat. If you tapped **Pause**, choose **Resume** when you are ready. |
 | Prepare seems stuck at 1 % ("Rewriting the game code") or at "Finding the shaders" | These steps can run for minutes without a count (reported on 0.2.1 and with large `.nup` files); check it is still working before stopping it. |
 | Prepare stops with a "shaders did not build" or "is cut short" message | Tap **Retry**; if it stops the same way, report it with the log. |
 | **Add game** on a dump with no `updates/` does not offer Prepare | Known in some versions: only a pack made on a Mac worked; report your version and see [First start and Prepare](First-Start-and-Prepare). |
