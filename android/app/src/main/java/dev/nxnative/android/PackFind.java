@@ -164,11 +164,11 @@ final class PackFind {
 
     /**
      * A file picked inside a dump folder (Add game opens the file picker) → that dump folder: the outermost folder above it with a main.npdm (Pack.npdmOf: base/,
-     * updates/&lt;v&gt;/ or exefs/), not above its volume's root; else the file's own folder, which Add game then searches for games (gamesIn)
+     * updates/&lt;v&gt;/ or exefs/), not above its volume's root; else the file itself, which Add game then says holds no game (a photo in Download is not a wish to search Download)
      */
     static File dumpOf(File picked) {
-        File dump = picked.getParentFile(), stop = volumeRoot(picked);
-        for (File d = dump; d != null; d = d.getParentFile()) {
+        File dump = picked, stop = volumeRoot(picked);
+        for (File d = picked.getParentFile(); d != null; d = d.getParentFile()) {
             if ((Pack.npdmOf(d) != null || DumpLayout.Split.from(d) != null)) dump = d;
             if (d.equals(stop)) break;
         }

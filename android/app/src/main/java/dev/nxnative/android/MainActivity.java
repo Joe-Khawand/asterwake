@@ -2439,7 +2439,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * A picked document with All files access: a .nup or .nsp by its path, any other file as the dump folder it is in (PackFind.dumpOf). A document the picker names
+     * A picked document with All files access: a .nup or .nsp by its path, any other file as the dump folder it is in (PackFind.dumpOf), else it is no game. A document the picker names
      * by a MediaStore number (Downloads, Recent) gets its path from MediaStore; with none, it is used where it is (PickedNup)
      */
     private void documentPicked(Uri u, Game target) {
