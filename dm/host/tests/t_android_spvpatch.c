@@ -309,6 +309,88 @@ int main(void) {
     CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 4, 0, &on, err, sizeof err), "a location the module does not read is refused");
     {   // vka_spv_gs_input: a module that reads its first vertex takes any primitive; one that reads three takes no point
         const size_t gn = sizeof GS_FIRST / 4; CHECK(vka_spv_gs_vertices(GS_FIRST, gn) == 3, "the module declares triangles");
+        CHECK(vka_spv_gs_min(GS_FIRST, gn) == 1 && vka_spv_gs_min(GS_CULL, sizeof GS_CULL / 4) == 3, "first vertex or all three");
+        // Replace the subscript of a[0] alone. gl_in[0] still needs only one vertex.
+        size_t fn = 5, use = 0;
+        for (size_t i = 5; i < gn; i += GS_FIRST[i] >> 16) {
+            if ((GS_FIRST[i] & 65535) == 54) fn = i;
+            if (GS_FIRST[i] == (5u << 16 | 65) && GS_FIRST[i + 3] == 0x1d) use = i;
+        }
+        CHECK(fn > 5 && use > fn, "the function and input access");
+        uint32_t w[sizeof GS_FIRST / 4 + 64];
+        static const int least[] = {1, 2, 3, 4, 6, 6, 0};
+        for (int j = 0; j <= 6; j++) {
+            uint32_t c[] = {4u << 16 | 43, 14, GS_FIRST[3], (uint32_t)j};
+            memcpy(w, GS_FIRST, fn * 4); memcpy(w + fn, c, sizeof c); memcpy(w + fn + 4, GS_FIRST + fn, (gn - fn) * 4);
+            w[use + 8] = w[3]++; if (j < 3) w[use + 4]++;   // also cover OpInBoundsAccessChain
+            CHECK(vka_spv_gs_min(w, gn + 4) == least[j], "smallest primitive for a[%d]", j);
+            if (!least[j]) continue;
+            uint32_t *g = vka_spv_gs_input(w, gn + 4, least[j], &on, err, sizeof err);
+            CHECK(g && (!val || validate(g, on, "least primitive")), "rewrite for a[%d]", j);
+            free(g);
+        }
+        {   // The source line, the Exp2 instruction number and a switch's case all equal the input variable's id.
+            const uint32_t file[] = {3u << 16 | 7, 32, 'x'}, exp[] = {4u << 16 | 8, 32, 29, 0, 6u << 16 | 12, 7, 33, 1, 29, 31,
+                                    3u << 16 | 247, 34, 0, 5u << 16 | 251, 15, 34, 29, 34, 2u << 16 | 248, 34};
+            size_t debug = 5, at = use + 9;   // after loading a[0]
+            while (debug < fn && (GS_FIRST[debug] & 65535) != 71) debug += GS_FIRST[debug] >> 16;
+            memcpy(w, GS_FIRST, debug * 4); memcpy(w + debug, file, sizeof file); w[3] = 35;
+            memcpy(w + debug + 3, GS_FIRST + debug, (at - debug) * 4); memcpy(w + at + 3, exp, sizeof exp);
+            memcpy(w + at + 23, GS_FIRST + at, (gn - at) * 4); w[at + 25] = 33;
+            CHECK(!val || validate(w, gn + 23, "literal operands"), "valid first-vertex shader with Exp2");
+            uint32_t *g = vka_spv_gs_input(w, gn + 23, 1, &on, err, sizeof err);
+            CHECK(g && vka_spv_gs_min(w, gn + 23) == 1 && (!val || validate(g, on, "Exp2 point")), "literal operands leave the point usable");
+            free(g);
+        }
+        uint32_t add[] = {5u << 16 | 128, 14, GS_FIRST[3], 15, 15};   // OpIAdd 0 0, still a computed index
+        memcpy(w, GS_FIRST, use * 4); memcpy(w + use, add, sizeof add); memcpy(w + use + 5, GS_FIRST + use, (gn - use) * 4);
+        w[use + 9] = w[3]++;
+        CHECK(!val || validate(w, gn + 5, "computed vertex"), "valid computed subscript");
+        CHECK(!vka_spv_gs_min(w, gn + 5), "no guess for a computed index");
+        memcpy(w, GS_FIRST, gn * 4);
+        for (size_t i = 5; i < fn; i += w[i] >> 16) if (w[i] == (4u << 16 | 43) && w[i + 2] == 17)
+            w[i] = 4u << 16 | 50;   // OpSpecConstant for the array length: the existing rewrite cannot resize it
+        CHECK(!vka_spv_gs_min(w, gn), "no guess for an unknown array length");
+        // Each module can read vertex 2. Exercise the play-time rewrite independently of the planner.
+        for (int test = 0; test < 4; test++) {
+            const uint32_t two[] = {4u << 16 | 43, 14, 32, 2};
+            const uint32_t copy[] = {4u << 16 | 83, 14, 36, 32};   // OpCopyObject of the index
+            const uint32_t pointer[] = {4u << 16 | 83, 28, 36, 29};   // or the whole Input pointer
+            const uint32_t boolean[] = {2u << 16 | 20, 33};
+            const uint32_t loop[] = {2u << 16 | 249, 37, 2u << 16 | 248, 37, 7u << 16 | 245, 14, 36, 15, 5, 32, 38,
+                                     4u << 16 | 246, 39, 38, 0, 2u << 16 | 249, 40, 2u << 16 | 248, 40};   // OpPhi: 0, then 2
+            const uint32_t next[] = {2u << 16 | 249, 38, 2u << 16 | 248, 38, 5u << 16 | 171, 33, 41, 36, 32,
+                                     4u << 16 | 250, 41, 37, 39, 2u << 16 | 248, 39};
+            const uint32_t type[] = {4u << 16 | 33, 35, 2, 14}, call[] = {5u << 16 | 57, 2, 37, 38, 32};
+            const uint32_t param[] = {5u << 16 | 54, 2, 38, 0, 35, 3u << 16 | 55, 14, 36, 2u << 16 | 248, 39,
+                                      5u << 16 | 65, 21, 40, 29, 36, 4u << 16 | 61, 7, 41, 40, 1u << 16 | 253, 1u << 16 | 56};
+            size_t at = fn; memcpy(w, GS_FIRST, fn * 4); w[3] = 42;
+            #define APPEND(a) do { memcpy(w + at, a, sizeof a); at += sizeof a / 4; } while (0)
+            APPEND(two);
+            if (test == 2) APPEND(boolean);
+            if (test == 3) APPEND(type);
+            memcpy(w + at, GS_FIRST + fn, (use - fn) * 4); at += use - fn;
+            if (!test) APPEND(copy);
+            if (test == 1) APPEND(pointer);
+            if (test == 2) APPEND(loop);
+            if (test == 3) APPEND(call);
+            memcpy(w + at, GS_FIRST + use, 9 * 4);   // access and load
+            if (test == 1) w[at + 3] = 36;
+            if (test != 3) w[at + 4] = test == 1 ? 32 : 36;
+            at += 9;
+            if (test == 2) APPEND(next);
+            memcpy(w + at, GS_FIRST + use + 9, (gn - use - 9) * 4); at += gn - use - 9;
+            if (test == 3) APPEND(param);
+            #undef APPEND
+            CHECK(!val || validate(w, at, "indirect index"), "valid indirect read %d", test);
+            CHECK(!vka_spv_gs_min(w, at), "no guess for indirect read %d", test);
+            for (uint32_t size = 1; size <= 2; size++) {
+                uint32_t *g = vka_spv_gs_input(w, at, size, &on, err, sizeof err);
+                CHECK(!g, "indirect read %d must not shrink to %u vertices", test, size);
+                free(g);
+            }
+        }
+        for (size_t i = 0; i < gn; i++) CHECK(!vka_spv_gs_min(GS_FIRST, i), "truncated at %zu", i);
         static const int nv[] = {1, 2, 4, 6};
         for (int i = 0; i < 4; i++) {
             uint32_t *g = vka_spv_gs_input(GS_FIRST, gn, (uint32_t)nv[i], &on, err, sizeof err);

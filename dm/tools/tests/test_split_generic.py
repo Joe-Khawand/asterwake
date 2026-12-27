@@ -25,7 +25,7 @@ if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had
 zstd = ss.zstd_mod()
 
-SPH1 = {'vs': 1 | 3 << 5 | 1 << 10, 'ps': 2 | 3 << 5 | 5 << 10}   # NVN SPH word 0: type, version 3, shader type
+SPH1 = {'vs': 1 | 3 << 5 | 1 << 10, 'ps': 2 | 3 << 5 | 5 << 10, 'gs': 1 | 3 << 5 | 4 << 10}   # NVN SPH word 0: type, version 3, shader type
 SPH2 = {'vs': 1 | 4 << 5 | 1 << 10, 'ps': 2 | 4 << 5 | 5 << 10}   # NVN2's, version 4 (Metroid Prime 4: Beyond's)
 
 
@@ -297,7 +297,7 @@ class ZipRecords(unittest.TestCase):
                 self.assertEqual(self.scan(members, '1'), (set(pair), {pair}))
                 self.assertIn('this copy is left out', log.getvalue())
 
-    def check_partitions(self, members, stages, expected):
+    def check_partitions(self, members, stages, expected, programs=()):
         # Keep the names stable when reversing the ZIP directory. Exercise the actual jobs, not a flattened member list.
         pair_counts = {(ss.skey(*v), ss.skey(*p)): 1 for v, p in expected}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ss, 'GENERIC', True), mock.patch.dict(os.environ, DM_SPLIT_NVN='1'):
@@ -314,6 +314,7 @@ class ZipRecords(unittest.TestCase):
                         self.assertEqual(set(t['keys']), keys(stages))
                         self.assertEqual(t['pairs'].splitlines()[1:], ['\t'.join(pair) for pair in sorted(pair_counts)])
                         self.assertEqual(t['source_pairs'], pair_counts)
+                        self.assertEqual(t['stage_programs'], {p: 1 for p in programs})
                         self.assertEqual(t['pso'].splitlines()[1:], [])
                         for s in expected[0]:
                             self.assertIn('#BNSH@', t['keys'][ss.skey(*s)][0])
@@ -335,6 +336,15 @@ class ZipRecords(unittest.TestCase):
         bad = (v[0][:-1] + b'\1', v[1])
         members = [('bad', record([bad, r])), ('good', record([v, q])), ('named', bnsh(v, p))]
         self.check_partitions(members, [v, p, q, r], [(v, p), (v, q)])
+
+    def test_only_the_matching_geometry_program_survives_across_jobs(self):
+        from dm.tools.tests.test_split_targeted import bnsh
+        v = nvn1('vs', 73, own=0x900)
+        p, q, g = nvn1('ps', 74), nvn1('ps', 75), nvn1('gs', 76)
+        bad = (v[0][:-1] + b'\1', v[1])
+        members = [('bad', record([bad, g, p])), ('good', record([v, g, q])), ('named', bnsh(v, p))]
+        program = ss.skey(*v), ss.skey(*g), '0', '0', ss.skey(*q)
+        self.check_partitions(members, [v, g, p, q], [(v, p), (v, q)], [program])
 
     def test_matching_loose_single_stage_keeps_its_original_source(self):
         from dm.tools.tests.test_split_targeted import bnsh

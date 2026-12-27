@@ -9,28 +9,39 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "forms line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 enum { VKA_NSTAGE = 8, TYPED_ASK, VK_POLYGON_MODE_FILL = 0, VKA_PAD_UNITS = 16, PT_STARTS = 32 };
 typedef struct { uint64_t id; } vka_layout;
-typedef struct { uint64_t key, chash, tex, buf; dmsh_vk_entry *e; int lib, twins; uint32_t u, s; } vka_shader;
+typedef struct { uint64_t key, chash, tex, buf; dmsh_vk_entry *e; int lib, twins; uint32_t u, s; int gs_fx, tf, gs_in, gs_min; } vka_shader;
 static struct { int dev, cache_ctl, ssbo_units, memu, clip_ctl, vin_raw, vin_dyn, tex_raw, sample_shading, dual_src;
                 struct { uint8_t pipelineCacheUUID[16]; struct { uint32_t framebufferColorSampleCounts, framebufferDepthSampleCounts; } limits; } props; } V;
-static vka_shader shs[5]; static dmsh_vk_entry ent[5];
-static int vka_free_parts = 1, depth_only, typed, vin_reads, equal_modules, probes; static uint32_t g_pw_load_n;
+enum { FIRST = 100, MANY = 720, OVER = 4097 };
+static vka_shader shs[FIRST + OVER]; static dmsh_vk_entry ent[FIRST + OVER];
+static int vka_free_parts = 1, depth_only, typed, vin_reads, equal_modules, probes, change_module; static uint32_t g_pw_load_n;
 static uint8_t *g_pw_load; static size_t g_pw_load_len;
 static int vka_pass_typed(int who) { (void)who; return typed; }
-static int vka_pso_prep_skip(uint64_t k) { return k > 4; }
+static int vka_pso_prep_skip(uint64_t k) { return k == 5; }
 static void vka_shader_same(uint64_t *k, uint64_t *h) { (void)h; if (*k == 33) *k = 3; }
-static vka_shader *vka_shader_by_key(uint64_t k) { return &shs[k]; }
+static vka_shader *vka_shader_by_key(uint64_t k) { return k && k < FIRST + OVER && shs[k].e ? &shs[k] : NULL; }
+static int vka_tf_shader(const vka_shader *s) { return s && s->tf; }
+static int vka_shader_gs_min(vka_shader *s) { return s->gs_min; }
+static vka_shader *vka_shader_gs_input(vka_shader *s, int n) {
+    static vka_shader point[6];
+    if (n == 3) return s;
+    CHECK((n == 1 || n == 2 || n == 4 || n == 6) && s->gs_min && n >= s->gs_min);
+    vka_shader *g = point + n - 1; *g = *s; g->gs_in = n; g->key += 1000 * n; return g;
+}
 static uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nv, uint64_t **fs) {
     *vs = malloc(2 * sizeof **vs); *fs = malloc(2 * sizeof **fs);
     (*vs)[0] = 2; (*vs)[1] = 1; (*fs)[0] = 3; (*fs)[1] = 4; *nv = 2; return depth_only ? 0 : 2;
 }
 static uint32_t pad_start_of(const vka_shader *s) { return (uint32_t)s->key; }
+static uint32_t vs_units(vka_shader *const *sh) { return (sh[0]->key + !!sh[2] + !!sh[3] + !!sh[4]) * VKA_PAD_UNITS; }
 static vka_layout part_layout_of(vka_shader *const *sh, const vka_layout *lay, int fs) { (void)sh; return fs ? *lay : (vka_layout){1}; }
 static int held;
-static void vka_shader_pin(vka_shader **sh, int n) { CHECK(sh[0] && n == 2 && !held); held = 1; }
-static void vka_shader_unpin(vka_shader **sh, int n) { CHECK(sh[0] && n == 2 && held); held = 0; }
+static void vka_shader_pin(vka_shader **sh, int n) { CHECK(sh[0] && n == (sh[2] || sh[4] ? 5 : 2) && !held); held = n; }
+static void vka_shader_unpin(vka_shader **sh, int n) { CHECK(sh[0] && held && n == held); held = 0; }
 static int vka_shader_part_twins(vka_shader *s) { CHECK(held); return s->twins; }
 static int vka_shader_vin_uses(vka_shader *v, uint32_t *u, uint32_t *s) { vin_reads++; *u = v->u; *s = v->s; return (*u | *s) != 0; }
 static int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf) { *all = s->tex; *buf = s->buf; return *all != 0; }
+static int vka_shader_tex_range(const vka_shader *s) { return s->e->stage; }
 static uint64_t vka_shader_writes(vka_shader *s) { (void)s; return 1; }
 static const dmsh_vk_module *vka_shlib_module(int lib, const dmsh_vk_entry *e, int v) {
     static const dmsh_vk_module m = {.size = 64}; (void)e; return lib >> v & 1 ? &m : NULL;
@@ -55,14 +66,15 @@ static int mock_pick(vka_shader *const *sh, const vka_layout *lay, const vka_gke
 #include "gfx/vk_android/vka_partshdr.h"
 #include "gfx/vk_android/vka_cachefile.h"
 enum { VKPB_MAX = 256, VKPG_CAP_MAX = 8, TYPED_PASS, TYPED_PLAY, VK_SUCCESS = 0,
-       VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, PART_CACHED, PART_STORE, A_COMBINED,
-       LATE_TIME, LATE_ABSENT, LATE_OTHER, LATE_PROBE };
+       VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, PART_CACHED, PART_STORE, A_COMBINED };
+enum { LATE_TIME, LATE_ABSENT, LATE_OTHER, LATE_PROBE, LATE_N };
 typedef uint64_t VkShaderModule, VkPipeline, *VkPipelineCache;
 typedef struct { int sType; size_t initialDataSize; const void *pInitialData; } VkPipelineCacheCreateInfo;
-typedef struct { vka_shader *sh[VKA_NSTAGE]; vka_layout pre_lay, fs_lay; uint8_t picked[2]; struct { uint64_t module; } ss[2]; } pstate;
-typedef struct { uint64_t key[2]; } gpl_parts;
+typedef struct { vka_shader *sh[VKA_NSTAGE]; vka_layout pre_lay, fs_lay; uint8_t picked[2]; struct { uint64_t module; } ss[5]; unsigned ns; } pstate;
+typedef struct { uint64_t mod_id[4]; uint32_t stage[4], pin[4]; uint8_t gl[4]; uint64_t layout, rp; uint8_t patch_cp, clip; } prekey;
+typedef struct { uint64_t word[2]; struct { prekey pre; } key; } gpl_parts;
 static int t_part_alone, t_part_try, vka_importing, vka_vs_base, g_pre_adapt, g_unf_blocked, reads, builds, refuse;
-static _Atomic int g_late[4];
+static _Atomic int g_late[LATE_N];
 static VkPipelineCache t_part_pc[2]; static uint32_t t_part_raw[2];
 static const char g_pc_path[] = "cache";
 static void quiet(const char *fmt, ...) { (void)fmt; }
@@ -74,7 +86,8 @@ static void quiet(const char *fmt, ...) { (void)fmt; }
 #define vka_memu_fragment_slot(v, f) 0
 #define vka_memu_vs_of(v, order) (v)
 #define vka_memu_vs_for(v, f) (v)
-#define vka_nvn_stage(s) ((s) == DMSH_VK_STAGE_FS)
+#define vka_nvn_stage(s) ((int[]){0, 3, 4, 2, 1, 5, 6, 7}[s])
+#define VK_PRIMITIVE_TOPOLOGY_PATCH_LIST 10
 #define vka_fp_host(name) ((void)0)
 #define vka_pso_prep_begin(keys, n) ((void)(keys))
 #define vka_pso_prep_end(keys, n) ((void)0)
@@ -96,7 +109,9 @@ static void quiet(const char *fmt, ...) { (void)fmt; }
 #define vka_shader_module(s, v) ((s)->key)
 static void pc_name(char *p, size_t n) { snprintf(p, n, "%s", g_pc_path); }
 static size_t vka_build_switches(char *b, size_t n) { return (size_t)snprintf(b, n, "test\n"); }
-static int vka_layout_of(vka_shader **sh, int compute, vka_layout *lay) { (void)compute; lay->id = sh[0]->key * 16; return 1; }
+static int vka_layout_of(vka_shader **sh, int compute, vka_layout *lay) {
+    (void)compute; lay->id = vs_units(sh); return 1;
+}
 static void pass_progress(const char *part, uint32_t done, uint32_t all, uint32_t skip) {
     char s[100]; CHECK(!strcmp(part, "parts"));
     int n = snprintf(s, sizeof s, "1 %016x %u %u %u\n", all, done, all, skip);
@@ -104,27 +119,47 @@ static void pass_progress(const char *part, uint32_t done, uint32_t all, uint32_
 }
 static int pstate_fill(pstate *p, vka_shader *const *sh, const vka_layout *lay, const vka_gkey *k) {
     probes++; p->pre_lay = part_layout_of(sh, lay, 0); p->fs_lay = *lay;
-    for (int i = 0; i < 2; i++) if ((p->sh[i] = sh[i])) {
+    memcpy(p->sh, sh, sizeof p->sh); p->ns = 0;
+    if (sh[4] && (k->topo != VK_PRIMITIVE_TOPOLOGY_PATCH_LIST || !k->patch_cp)) return 0;
+    const int order[] = {0, 3, 4, 2, 1};
+    for (int j = 0; j < 5; j++) {
+        int i = order[j];
+        if (i == 3 && sh[4] && !sh[3]) p->ss[p->ns++].module = 8000 + k->patch_cp;   // generated control shader
+        if (!sh[i]) continue;
+        if (i > 1) {
+            uint64_t m = sh[i]->key ^ k->tex_u[sh[i]->e->stage] << 16;
+            if (i == 2 && change_module && !--change_module) m ^= UINT64_C(1) << 43;
+            if (i == 2 && sh[1] == shs + 4) m |= 1ull << 42;   // supply this pixel shader's missing input
+            p->ss[p->ns++].module = m; continue;
+        }
         uint64_t code;
         mock_pick(sh, lay, k, i, &p->picked[i], &code);
-        p->ss[i].module = code ? code : sh[i]->key;
+        p->ss[p->ns++].module = code ? code : sh[i]->key;
     }
     return 1;
 }
 static void gpl_keys(pstate *p, const vka_gkey *k, gpl_parts *g) {
-    g->key[0] = p->ss[0].module ^ ((uint64_t)k->gl_depth << 48);
-    g->key[1] = p->ss[1].module ^ ((uint64_t)k->alpha_func << 48) ^ ((uint64_t)(k->a2c & 2) << 56);
+    *g = (gpl_parts){0};
+    prekey *pre = &g->key.pre;
+    unsigned n = p->ns - !!p->sh[1];
+    for (unsigned i = 0; i < n; i++) pre->mod_id[i] = p->ss[i].module;
+    vka_shader *last = p->sh[2] ? p->sh[2] : p->sh[4] ? p->sh[4] : p->sh[0];
+    pre->gl[n - 1] = k->gl_depth && !V.clip_ctl && (last->e->flags & DMSH_VK_F_GL_DEPTH);
+    pre->patch_cp = k->patch_cp;
+    g->word[0] = n == 1 ? p->ss[0].module ^ ((uint64_t)k->gl_depth << 48) : vka_pw_fnv(pre, sizeof *pre, p->pre_lay.id);
+    pre->layout = probes;   // a different driver handle when the store is opened again
+    if (p->sh[1]) g->word[1] = p->ss[p->ns - 1].module ^ ((uint64_t)k->alpha_func << 48) ^ ((uint64_t)(k->a2c & 2) << 56);
 }
 static int gpl_shader_parts(pstate *p, gpl_parts *g, VkPipeline *part, uint32_t *n, int mode) {
     (void)p; (void)n;
     if (mode == PART_CACHED) {
-        for (int i = 0; i < 2; i++) if (!t_part_pc[i] || *t_part_pc[i] != g->key[i]) return 0;
+        for (int i = 0; i < 2; i++) if (p->sh[i] ? !t_part_pc[i] || *t_part_pc[i] != g->word[i] : !!t_part_pc[i]) return 0;
         return 1;
     }
     CHECK(mode == PART_STORE);
     for (int i = 0; i < 2; i++) if (t_part_pc[i]) {
-        if (t_part_try) { reads++; part[i] = !refuse && *t_part_pc[i] == g->key[i]; }
-        else if (!refuse) { builds++; part[i] = 1; *t_part_pc[i] = g->key[i]; }
+        if (t_part_try) { reads++; part[i] = !refuse && *t_part_pc[i] == g->word[i]; }
+        else if (!refuse) { builds++; part[i] = 1; *t_part_pc[i] = g->word[i]; }
     }
     return 1;
 }
@@ -175,7 +210,10 @@ static void reset(void) {
     V = (typeof(V)){.cache_ctl = 1, .clip_ctl = 1, .vin_raw = 1, .vin_dyn = 1, .sample_shading = 1, .dual_src = 1, .props.limits.framebufferColorSampleCounts = 7};
     memset(ent, 0, sizeof ent); ent[1].flags = DMSH_VK_F_GL_DEPTH; ent[3].flags = DMSH_VK_F_ALPHA_TEST;
     ent[3].stage = ent[4].stage = DMSH_VK_STAGE_FS;
-    for (int i = 1; i <= 4; i++) shs[i] = (vka_shader){.key = i, .chash = 100 + i, .e = ent + i, .lib = 1};
+    ent[6].stage = ent[9].stage = ent[10].stage = ent[11].stage = DMSH_VK_STAGE_GS;
+    ent[7].stage = DMSH_VK_STAGE_TCS; ent[8].stage = DMSH_VK_STAGE_TES;
+    for (int i = 1; i < 12; i++) shs[i] = (vka_shader){.key = i, .chash = 100 + i, .e = ent + i, .lib = 1};
+    shs[10].gs_fx = 1; shs[11].tf = 1;
 }
 static void add(uint64_t vs, uint64_t fs, vka_gkey k) {
     pwrec r = {.kind = VKA_PW_GFX, .key = {vs, fs}, .klen = offsetof(vka_gkey, va)};
@@ -208,12 +246,13 @@ static ptplan plan(const ptpair *pairs, size_t n, unsigned total, unsigned left)
     free(a.names); free(a.job); free(requested); free(seen); return a;
 }
 static int has(int v, int fs, vka_gkey k) {
-    vka_shader *sh[2] = {&shs[v], &shs[fs]}; vka_layout lay = {v * 16}; uint8_t picked;
+    vka_shader *sh[VKA_NSTAGE] = {&shs[v], &shs[fs]}; vka_layout lay = {v * 16}; uint8_t picked;
     CHECK(mock_pick(sh, &lay, &k, !!fs, &picked, NULL));
     return !!*pt_find(pt_id(sh, fs ? lay.id : 1, &k, !!fs, picked));
 }
 static void cases(void) {
-    const ptpair pair[] = {{1, 3, 0}, {1, 3, 0}};
+    CHECK(sizeof(ptpair) == 24 && sizeof(ptjob) == 64);   // the large ordinary lists and their queue must not grow
+    const ptpair pair[] = {{.vs = 1, .fs = 3}, {.vs = 1, .fs = 3}};
     reset(); plan(pair, 2, 2, 2);
     uint64_t old[2] = {g_pt[0].id, g_pt[1].id}; g_pt[0].len = 17; g_pt[1].len = 31;
     for (int i = 0; i < 10000; i++) add(1, 33, (vka_gkey){.samples = i & 1 ? 2 : 4, .a2c = i & 3, .vp_swz = i & 1, .alpha_func = i & 4 ? 5 : 3, .cfmt = {i}, .vin_u = 1});
@@ -232,7 +271,7 @@ static void cases(void) {
     plan(pair, 1, 513, 0);
     // A completed old pass may have stored the forced shader first, under the ordinary ID. Recheck it and give the
     // new ID the same bytes to try. Leave both vertex parts and the other pixel shader untouched.
-    reset(); const ptpair old_pairs[] = {{1, 3, 0}, {2, 4, 0}}; plan(old_pairs, 2, 4, 4);
+    reset(); const ptpair old_pairs[] = {{.vs = 1, .fs = 3}, {.vs = 2, .fs = 4}}; plan(old_pairs, 2, 4, 4);
     g_pt[1].len = 45; g_pt[1].check = 1; add(1, 3, (vka_gkey){.samples = 4, .a2c = 2});
     uint8_t seen[4] = {0}; CHECK(pt_jobs(&a, old_pairs, 2, 0, 1, seen));
     CHECK(a.total == 5 && a.left == 2 && a.n == 2 && a.job[0].need[1] == 2 && a.job[1].need[1] == 5);
@@ -305,7 +344,7 @@ static void cases(void) {
     a = plan(list, n, 2, 2); CHECK(has(1, 0, (vka_gkey){0}) && has(2, 0, (vka_gkey){0}));
     free(list); depth_only = 0;
     // Both pixel shaders are listed only at 16. A recipe or a listed partner adds 32 to just one.
-    reset(); list = malloc(2 * sizeof *list); *list = *pair; list[1] = (ptpair){1, 4, 0}; n = pt_any(&list, 2);
+    reset(); list = malloc(2 * sizeof *list); *list = *pair; list[1] = (ptpair){.vs = 1, .fs = 4}; n = pt_any(&list, 2);
     plan(list, n, 4, 4); CHECK(!has(2, 3, (vka_gkey){0}) && !has(2, 4, (vka_gkey){0}));
     add(2, 3, (vka_gkey){.samples = 1}); a = plan(list, n, 5, 1);
     CHECK(a.starts == 1 && has(2, 3, (vka_gkey){0}) && !has(2, 4, (vka_gkey){0}));
@@ -352,6 +391,314 @@ static void draw(vka_gkey k) {
     gpl_keys(&p, &k, &g);
     CHECK(parts_load(&p, &k, &g, 1));
     CHECK(parts_bytes() == 2 * sizeof(uint64_t)); parts_freed(t_part_raw[0] + t_part_raw[1]);
+}
+static uint8_t *visited;
+static void draw_stages(int gs, int tess, int fs, vka_gkey k) {
+    vka_shader *sh[VKA_NSTAGE] = {shs + 1, fs ? shs + fs : NULL, gs ? shs + gs : NULL, tess == 1 ? shs + 7 : NULL, tess ? shs + 8 : NULL};
+    if (gs && !tess) {
+        const uint8_t nv[] = {1, 2, 2, 3, 3, 3, 4, 4, 6, 6};
+        sh[2] = vka_shader_gs_input(sh[2], nv[k.topo]);
+    }
+    vka_layout lay; pstate p = {0}; gpl_parts g;
+    CHECK(vka_layout_of(sh, 0, &lay) && pstate_fill(&p, sh, &lay, &k));
+    gpl_keys(&p, &k, &g);
+    CHECK(parts_load(&p, &k, &g, 1));
+    if (visited) for (int i = 0; i <= !!fs; i++) {
+        uint32_t slot = *pt_find(pt_name(&p, &k, &g, i));
+        CHECK(slot && slot <= g_pt_n); visited[slot - 1] = 1;
+    }
+    CHECK(parts_bytes() == (1 + !!fs) * sizeof(uint64_t)); parts_freed(t_part_raw[0] + (fs ? t_part_raw[1] : 0));
+}
+static void draw_program(int gs, int tess, vka_gkey k) { draw_stages(gs, tess, 3, k); }
+static void original_pairs(vka_gkey plain) {
+    const int keys[] = {1, 3, 2, 4, 4}, layouts[] = {1, 16, 1, 32, 16};
+    for (int i = 0; i < 5; i++) CHECK(g_pt[i].id == vkpt_id(keys[i], 100 + keys[i], layouts[i], &plain, keys[i] > 2, 0, 0, 0));
+}
+static void stages(void) {
+    reset(); vka_free_parts = 1;
+    memset(shs + 6, 0, sizeof shs - 6 * sizeof *shs);   // a library with no geometry or tessellation
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 4 1\n", f) >= 0 && !fclose(f));
+    // Old order, including pt_any's unlisted smaller start for pixel 4. No knowledge of other stages.
+    vka_gkey plain = {.gl_depth = 1, .samples = 1, .topo = 3};
+    CHECK(!prepare(5) && builds == 5 && g_pt_n == 5);
+    original_pairs(plain);
+    ptrec old[5]; memcpy(old, g_pt, sizeof old);
+    f = fopen("stage-programs.tsv", "w");
+    CHECK(f && fputs("1\t6\t0\t0\t3\t1\n", f) >= 0 && !fclose(f));   // list from another build
+    CHECK(!prepare(0) && !builds && !reads && g_pt_n == 5 && !memcmp(old, g_pt, sizeof old));
+    draw(plain);
+    reset();
+    f = fopen("stage-programs.tsv", "w");
+    CHECK(f && fputs("1\t6\t0\t0\t4\t4294967296\n1\t6\t0\t0\t4\t0\n10000000000000001\t6\t0\t0\t4\t1\n", f) >= 0);
+    for (int i = 0; i < 200; i++) CHECK(fputc('1', f) != EOF);
+    CHECK(fputs("\n1\t4\t1\n1\t6\t0\t0\t4\t1", f) >= 0 && !fputc(0, f) && fputs("junk\n", f) >= 0);
+    // The only good row for geometry 6 immediately follows the embedded NUL.
+    CHECK(fputs("1\t6\t0\t0\t3\t1\n1\t0\t7\t8\t3\t1\n1\t9\t0\t0\t3\t1\n"
+                     "1\t9\t0\t0\t3\t2\n1\ta\t0\t0\t3\t1\n1\tb\t0\t0\t3\t1\n"
+                     "1\t7\t0\t0\t3\t1\n1\t6\t7\t0\t3\t1\n1\tff\t0\t0\t3\t1\n"
+                     "1\t6\t0\t0\t4\t1junk\n1\t6\t0\t0\t4\t1", f) >= 0 && !fclose(f));
+    // Two geometry and two patch libraries, one pixel shader at two more starts. Bad, feedback and writing programs add nothing.
+    CHECK(prepare(0) == 1 && !builds && !reads && g_pt_n == 5 && (uint64_t)pt_forms_done(0) >> 63);
+    CHECK(!prepare(5) && builds == 6 && !reads && g_pt_n == 11);
+    CHECK(!memcmp(old, g_pt, sizeof old) && stored(2, 3, plain)->len && stored(3, 3, plain)->len);
+    draw(plain); draw_program(6, 0, plain); draw_program(9, 0, plain);
+    vka_gkey patch = plain; patch.topo = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; patch.patch_cp = 3;
+    draw_program(0, 1, patch); patch.patch_cp = 4; draw_program(0, 1, patch);
+    CHECK(!prepare(0) && !builds && !reads);
+    shs[6].gs_min = 1;
+    CHECK(!prepare(5) && builds == 2 && !reads && g_pt_n == 13 && !memcmp(old, g_pt, sizeof old));
+    vka_gkey point = plain, line = plain; point.topo = 0; line.topo = 1;
+    draw_program(6, 0, point); draw_program(6, 0, line); draw_program(6, 0, plain);
+    // A recipe can name a program and its state without either list. Do not reclaim by it.
+    CHECK(!unlink("stage-programs.tsv") && !unlink("source-programs.tsv"));
+    patch.patch_cp = 4; patch.tex_u[2] = 2;
+    add(1, 3, patch); pwrec *r = (pwrec *)g_pw_load; r->key[3] = 7; r->key[4] = 8;
+    for (int i = 0; i < 3; i++) {   // old records of an instanced program, a writer and tessellation without a patch topology
+        size_t at = g_pw_load_len; vka_gkey k = plain; k.gs_fx = i == 1;
+        add(1, 4, k); r = (pwrec *)(g_pw_load + at); r->key[2] = 6;
+        if (!i) r->inst[1] = 1;
+        if (i == 2) r->key[4] = 8;
+    }
+    CHECK(!prepare(5) && builds == 1 && !reads && g_pt_n == 14);
+    draw_program(0, 1, patch); draw_program(6, 0, point);
+    CHECK(!prepare(0) && !builds && !reads);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+    // A worker selecting different code cannot poison a planned name. Retry the clean draw.
+    reset(); vka_free_parts = 0; change_module = 2;
+    f = fopen("stage-programs.tsv", "w"); CHECK(f && fputs("1\t9\t0\t0\t0\t1\n", f) >= 0 && !fclose(f));
+    CHECK(prepare(5) == -3 && !builds && !g_pt_n);
+    CHECK(!prepare(5) && builds == 1 && g_pt_n == 1);
+    draw_stages(9, 0, 0, plain);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set") && !unlink("stage-programs.tsv"));
+    CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+    // A store which has only seen pairs still drops obsolete parts even if the library also contains geometry.
+    reset(); vka_free_parts = 0;
+    f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 4 1\n1 4 1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && builds == 5 && g_pt_n == 5);
+    f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(0) && !builds && !reads && g_pt_n == 2);
+    // If only a recipe supplied the geometry stage, losing that recipe must keep its parts too.
+    shs[6].gs_min = 1;
+    add(1, 3, plain); ((pwrec *)g_pw_load)->key[2] = 6;
+    CHECK(!prepare(5) && builds == 4 && !reads && g_pt_n == 6);
+    g_pw_load_len = g_pw_load_n = 0;
+    CHECK(!prepare(0) && !builds && !reads && g_pt_n == 6);
+    draw_program(6, 0, point); draw_program(6, 0, line); draw_program(6, 0, plain);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set") && !unlink("source-programs.tsv"));
+    CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+    // The stage list on its own, including the cost of all three primitive sizes and one shared pixel part.
+    reset(); shs[6].gs_min = 1; vka_free_parts = 0;
+    f = fopen("stage-programs.tsv", "w"); CHECK(f && fputs("1\t6\t0\t0\t3\t1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && builds == 4 && g_pt_n == 4);
+    CHECK(sizeof(ptrec) == 40 && g_pt_end == g_pt[0].len + g_pt[1].len + g_pt[2].len + g_pt[3].len);
+    printf("one geometry program: %u parts, %zu index bytes, %llu bytes of compressed mock caches\n", g_pt_n, g_pt_n * sizeof(ptrec), (unsigned long long)g_pt_end);
+    draw_program(6, 0, point); draw_program(6, 0, line); draw_program(6, 0, plain);
+    // The point part's bytes are bad. Defer that draw and keep using the triangle and pixel parts.
+    vka_shader *sh[VKA_NSTAGE] = {shs + 1, shs + 3, vka_shader_gs_input(shs + 6, 1)};
+    vka_layout lay; pstate p = {0}; gpl_parts g;
+    CHECK(vka_layout_of(sh, 0, &lay) && pstate_fill(&p, sh, &lay, &point));
+    gpl_keys(&p, &point, &g);
+    uint32_t slot = *pt_find(pt_name(&p, &point, &g, 0)); CHECK(slot);
+    off_t off = (off_t)g_pt[slot - 1].off; uint8_t byte; uint64_t bad = g_pt_bad;
+    CHECK(pread(g_pt_fd, &byte, 1, off) == 1 && pwrite(g_pt_fd, (uint8_t[]){byte ^ 1}, 1, off) == 1);
+    t_part_raw[0] = t_part_raw[1] = 0;
+    CHECK(!parts_load(&p, &point, &g, 1) && g_pt_bad == bad + 1 && !t_part_raw[0] && t_part_raw[1] == 8);
+    parts_freed(t_part_raw[1]); draw_program(6, 0, plain);
+    CHECK(pwrite(g_pt_fd, &byte, 1, off) == 1);
+    CHECK(!prepare(0) && !builds && !reads);
+    draw_program(6, 0, point);
+    f = fopen("stage-programs.tsv", "a"); CHECK(f && fputs("1\t9\t0\t0\t0\t1\n1\t0\t0\t8\t3\t1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && builds == 3 && g_pt_n == 7);
+    draw_stages(9, 0, 0, plain);
+    patch.patch_cp = 3; patch.tex_u[2] = 0; draw_stages(0, 2, 3, patch);
+    patch.patch_cp = 4; draw_stages(0, 2, 3, patch);
+    // A recording can supply another patch size. The generated and supplied controls stay distinct.
+    patch.patch_cp = 8; add(1, 3, patch); ((pwrec *)g_pw_load)->key[4] = 8;
+    CHECK(!prepare(5) && builds == 1 && !reads && g_pt_n == 8);
+    draw_stages(0, 2, 3, patch);
+    CHECK(!prepare(0) && !builds && !reads);
+    // Geometry inputs large enough for adjacency. Keep the original triangles too.
+    shs[9].gs_min = 4;
+    CHECK(!prepare(5) && builds == 1 && !reads && g_pt_n == 9);
+    draw_stages(9, 0, 0, plain);
+    draw_stages(9, 0, 0, (vka_gkey){.samples = 1, .topo = 6});
+    shs[9].gs_min = 6;
+    CHECK(!prepare(5) && builds == 1 && !reads && g_pt_n == 10);
+    draw_stages(9, 0, 0, (vka_gkey){.samples = 1, .topo = 9});
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set") && !unlink("stage-programs.tsv"));
+    CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+}
+static void stage_forms(void) {
+    reset(); vka_free_parts = V.clip_ctl = 0; typed = 1;
+    shs[6].gs_min = 1; ent[6].flags = DMSH_VK_F_GL_DEPTH;
+    shs[6].tex = 3; shs[6].buf = 1; shs[8].tex = 4;
+    shs[3].lib |= 1 << DMSH_VK_MOD_UINT;
+    FILE *f = fopen("stage-programs.tsv", "w");
+    CHECK(f && fputs("1\t6\t7\t8\t3\t1\n1\t6\t7\t8\t4\t1\n", f) >= 0 && !fclose(f));
+    // Two linked geometry modules, three texture forms, both depth conventions. Tessellation supplies the primitive.
+    // Three pixel parts (plain twice, one unsigned). The module for the last stage is at index four.
+    CHECK(!prepare(5) && builds == 2 * (3 * 2 + 1) + 3 && g_pt_n == 17);
+    for (int fs = 3; fs <= 4; fs++) for (int depth = 0; depth < 2; depth++) {
+        vka_gkey k = {.topo = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST, .patch_cp = 3, .gl_depth = depth, .samples = 1};
+        draw_stages(6, 1, fs, k);
+        if (fs == 3) k.fs_variant = DMSH_VK_MOD_UINT;
+        k.tex_u[3] = 1; draw_stages(6, 1, fs, k);
+        k.tex_u[3] = 3; k.tex_u[2] = 4; draw_stages(6, 1, fs, k);
+    }
+    CHECK(!prepare(0) && !builds && !reads);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set") && !unlink("stage-programs.tsv"));
+    CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+    // All inferred forms at once. Per primitive, two depth conventions for plain, two texture masks
+    // and vertex inputs. One pixel start for plain, two masks, three outputs, three twins and six alpha tests.
+    reset(); V.clip_ctl = V.vin_raw = 0; typed = 1;
+    ent[6].flags = DMSH_VK_F_GL_DEPTH; shs[6].gs_min = 1; shs[1].u = 2;
+    shs[3].tex = shs[6].tex = 3; shs[3].buf = shs[6].buf = 1;
+    shs[3].lib = 15; shs[3].twins = VKPT_LATE | VKPT_CENTROID;
+    f = fopen("stage-programs.tsv", "w"); CHECK(f && fputs("1\t6\t0\t0\t3\t1\n", f) >= 0 && !fclose(f));
+    f = fopen("layout-shaders.tsv", "w"); CHECK(f && fputs("3\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && builds == 3 * 8 + 15 && g_pt_n == 39);
+    printf("one geometry program with all forms: %u parts, %zu index bytes, %llu bytes of compressed mock caches\n", g_pt_n, g_pt_n * sizeof(ptrec), (unsigned long long)g_pt_end);
+    CHECK(!prepare(0) && !builds && !reads);
+    // Visit every stored name with draw state, checking both the lookup and the bytes accepted by the driver.
+    uint8_t hit[39] = {0}; visited = hit;
+    for (int topo = 0; topo <= 3; topo++) for (int gl = 0; gl <= 1; gl++) {
+        vka_gkey k = {.topo = topo, .gl_depth = gl, .samples = 1};
+        draw_program(6, 0, k);
+        k.tex_u[3] = k.tex_u[4] = 1; draw_program(6, 0, k);
+        k.tex_u[3] = k.tex_u[4] = 3; draw_program(6, 0, k);
+        k.tex_u[3] = k.tex_u[4] = 0; k.vin_u = 2; draw_program(6, 0, k);
+    }
+    for (int v = DMSH_VK_MOD_UINT; v <= DMSH_VK_MOD_DUAL; v++)
+        draw_program(6, 0, (vka_gkey){.topo = 3, .samples = 1, .fs_variant = v});
+    for (int i = 1; i <= 3; i++) draw_program(6, 0, (vka_gkey){.topo = 3, .samples = (i & 1) + 1, .a2c = i >> 1});
+    for (int a = 2; a <= 7; a++) draw_program(6, 0, (vka_gkey){.topo = 3, .samples = 1, .alpha_func = a});
+    for (uint32_t i = 0; i < g_pt_n; i++) CHECK(hit[i]);
+    visited = NULL;
+    draw_program(6, 0, (vka_gkey){.samples = 1, .vin_u = 2, .alpha_func = 4});
+    draw_program(6, 0, (vka_gkey){.samples = 1, .topo = 2, .tex_u = {[3] = 1, [4] = 1}});
+    draw_program(6, 0, (vka_gkey){.samples = 1, .topo = 3, .gl_depth = 1, .tex_u = {[3] = 3, [4] = 3}});
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set") && !unlink("stage-programs.tsv"));
+    CHECK(!unlink("layout-shaders.tsv") && !unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+}
+// Replacing every name, even with the same number of valid rows, cannot make an older list obsolete.
+static void replaced(void) {
+    reset(); vka_free_parts = 1;
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 4 1\n", f) >= 0 && !fclose(f));
+    for (int j = 0; j < 2; j++) {
+        f = fopen("stage-programs.tsv", "w"); CHECK(f);
+        for (int i = FIRST + j * 40; i < FIRST + j * 40 + 40; i++) {
+            ent[i].stage = DMSH_VK_STAGE_GS;
+            shs[i] = (vka_shader){.key = i, .chash = 100 + i, .e = ent + i, .lib = 1};
+            CHECK(fprintf(f, "1\t%016x\t0\t0\t3\t1\n", i) > 0);
+        }
+        CHECK(!fclose(f) && !prepare(5) && !reads && builds == (j ? 40 : 46));
+    }
+    CHECK(g_pt_n == 86);
+    for (int i = FIRST; i < FIRST + 80; i++) draw_program(i, 0, (vka_gkey){.samples = 1, .topo = 3, .gl_depth = 1});
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("source-programs.tsv") && !unlink("stage-programs.tsv") && !unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+}
+// Shortening only the pair list must not retire earlier pairs in a mixed store.
+static void shorter_pairs(void) {
+    reset(); vka_free_parts = 0;
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f);
+    for (int i = FIRST; i < FIRST + 40; i++) {
+        shs[i] = (vka_shader){.key = i, .chash = 100 + i, .e = ent + i, .lib = 1};
+        CHECK(fprintf(f, "%x 3 1\n", i) > 0);
+    }
+    CHECK(!fclose(f));
+    f = fopen("stage-programs.tsv", "w"); CHECK(f && fputs("1\t6\t0\t0\t3\t1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && builds == 82 && g_pt_n == 82);
+    f = fopen("source-programs.tsv", "w"); CHECK(f && fprintf(f, "%x 3 1\n", FIRST) > 0 && !fclose(f));
+    for (int i = 0; i < 2; i++) CHECK(!prepare(0) && !builds && !reads && g_pt_n == 82);
+    CHECK(stored(FIRST + 39, 3, (vka_gkey){.samples = 1})->len);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("source-programs.tsv") && !unlink("stage-programs.tsv") && !unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+}
+static void bounded(void) {
+    reset(); vka_free_parts = 1;
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 4 1\n", f) >= 0 && !fclose(f));
+    f = fopen("stage-programs.tsv", "w"); CHECK(f);
+    for (int i = FIRST; i < FIRST + MANY; i++) {
+        ent[i].stage = DMSH_VK_STAGE_GS;
+        shs[i] = (vka_shader){.key = i, .chash = 100 + i, .e = ent + i, .lib = 1};
+        CHECK(fprintf(f, "1\t%016x\t0\t0\t3\t1\n", i) > 0);
+    }
+    CHECK(!fclose(f));
+    // Every geometry shader can draw points, lines and triangles and has an extra depth convention.
+    V.clip_ctl = 0;
+    for (int i = FIRST; i < FIRST + MANY; i++) { ent[i].flags = DMSH_VK_F_GL_DEPTH; shs[i].gs_min = 1; }
+    ent[1].flags = 0;
+    const int total = 5 + 4096, forms = total - 6 - 3 * MANY;
+    CHECK(prepare(1) == 1 && builds == 5 && g_pt_n == 5);
+    CHECK(prepare(1) == 1 && builds == MANY + 1 && g_pt_n == 6 + MANY && !reads);
+    CHECK(prepare(1) == 1 && builds == 2 * MANY && g_pt_n == 6 + 3 * MANY && !reads);
+    CHECK(!prepare(1) && builds == forms && (int)g_pt_n == total && !reads);
+    vka_gkey plain = {.gl_depth = 1, .samples = 1, .topo = 3};
+    original_pairs(plain);
+    uint64_t end = g_pt_end;
+    CHECK(!prepare(0) && !builds && !reads && (int)g_pt_n == total && g_pt_end == end);
+    for (int i = FIRST; i < FIRST + MANY; i++) {
+        draw_program(i, 0, plain);
+        draw_program(i, 0, (vka_gkey){.gl_depth = 1, .samples = 1});
+        draw_program(i, 0, (vka_gkey){.gl_depth = 1, .samples = 1, .topo = 1});
+    }
+    vka_gkey rare = plain; rare.gl_depth = 0;
+    for (int i = FIRST; i < FIRST + MANY; i++) draw_program(i, 0, rare);   // the triangles come before the points and lines
+    rare.topo = 0;
+    vka_shader *next[VKA_NSTAGE] = {shs + 1, shs + 3, vka_shader_gs_input(shs + FIRST + MANY - 1, 1)}; vka_layout lay; pstate p = {0}; gpl_parts g;
+    CHECK(vka_layout_of(next, 0, &lay) && pstate_fill(&p, next, &lay, &rare));
+    gpl_keys(&p, &rare, &g);
+    int missed = g_late[LATE_ABSENT];
+    CHECK(!parts_load(&p, &rare, &g, 1) && !parts_bytes() && g_late[LATE_ABSENT] == missed + 1);
+    // A lost or damaged stage list must not make the previous pass look obsolete.
+    CHECK(!unlink("stage-programs.tsv"));
+    CHECK(!prepare(0) && !builds && !reads && (int)g_pt_n == total && g_pt_end == end);
+    // With the very same programs in the recording instead, the cutoff is at the same part.
+    for (int i = FIRST; i < FIRST + MANY; i++) {
+        size_t at = g_pw_load_len; add(1, 3, plain);
+        ((pwrec *)(g_pw_load + at))->key[2] = i;
+    }
+    CHECK(!prepare(0) && !builds && !reads && (int)g_pt_n == total && g_pt_end == end);
+    g_pw_load_len = g_pw_load_n = 0;
+    f = fopen("stage-programs.tsv", "w"); CHECK(f && fprintf(f, "1\t%x\t0\t0\t3\t1\n", FIRST + MANY - 1) > 0 && !fclose(f));
+    // The shorter list has room for two previously unrequested depth variants, with every old name intact.
+    CHECK(!prepare(5) && builds == 2 && !reads && (int)g_pt_n == total + 2);
+    CHECK(!prepare(0) && !builds && !reads && (int)g_pt_n == total + 2);
+    draw_program(FIRST + MANY - 1, 0, (vka_gkey){.samples = 1});
+    draw_program(FIRST + MANY - 1, 0, (vka_gkey){.samples = 1, .topo = 1});
+    f = fopen("stage-programs.tsv", "w"); CHECK(f && fputs("1\t6\t0\t0\t3\t1\nbroken", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && builds == 1 && !reads && (int)g_pt_n == total + 3);
+    draw_program(FIRST, 0, plain);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("source-programs.tsv") && !unlink("stage-programs.tsv") && !unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+}
+// With even the plain names over budget, newer passes must stop at the very same row.
+static void overflow(void) {
+    reset(); vka_free_parts = 0; V.clip_ctl = 0;
+    FILE *f = fopen("stage-programs.tsv", "w"); CHECK(f);
+    for (int i = FIRST; i < FIRST + OVER; i++) {
+        ent[i].stage = DMSH_VK_STAGE_GS; ent[i].flags = DMSH_VK_F_GL_DEPTH;
+        shs[i] = (vka_shader){.key = i, .chash = 100 + i, .e = ent + i, .lib = 1, .gs_min = 1};
+        CHECK(fprintf(f, "1\t%016x\t0\t0\t3\t1\n", i) > 0);
+    }
+    CHECK(!fclose(f) && !prepare(1) && builds == 4096 && g_pt_n == 4096);
+    vka_gkey plain = {.samples = 1, .topo = 3, .gl_depth = 1};
+    draw_program(FIRST, 0, plain); draw_program(FIRST + 4094, 0, plain);
+    CHECK(!prepare(0) && !builds && !reads && g_pt_n == 4096);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("stage-programs.tsv") && !unlink("cursor.parts") && !unlink("cursor.parts.forms"));
 }
 static void compact(const char *stop) {
     uint8_t *used = calloc(g_pt_n, 1); CHECK(used);
@@ -484,6 +831,7 @@ static void files(void) {
     pt_close();
     CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
     CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+    stages(); stage_forms(); replaced(); bounded(); overflow(); shorter_pairs();
     CHECK(!fchdir(cwd) && !close(cwd) && !rmdir(dir));
 }
 int main(void) {

@@ -4,6 +4,7 @@
 // target formats, blending, depth or culling, so a pair needs one set of parts however many pipelines the game makes from it.
 //   Pairs: source-programs.tsv beside the shader library (shader_split.py: the pairs of the game's shader files; where the files name none, every pair that fits,
 //   that is, whose pixel shader reads only what the vertex shader writes: fitting_pairs, at most 20,000).
+//   stage-programs.tsv adds vertex, geometry, hull, domain, pixel and file count. Zero means no shader in that slot.
 //   State: always the plain one, with both depth conventions where they change the vertex shader. The forms the modules themselves tell us about
 //   and the actual states of the pairs named in earlier runs and delivered recipes are added beside it (vka_partjobs.inc).
 //   Parts, not pairs, are stored: the part of the stage whose bindings come first depends on its own bindings alone, the other's on the pair's binding layout, and most pairs of one shader have the
@@ -23,7 +24,11 @@
 enum { PT_MB = 4096, PT_FREE_MB = 2048, PT_WINDOW_NS = 16000000,
        PT_OPEN = (VKPB_MAX - 2 * VKPG_CAP_MAX) / 2, PT_AHEAD = PT_OPEN / 2 };   // PT_OPEN: pairs the crash record names beside those being made; a new record is written once fewer than PT_AHEAD of them are left
 typedef struct { uint64_t id, off, sum, check; uint32_t len, raw; } ptrec;   // len 0: the driver made none (not tried again); check 0: to be made by this pass
-typedef struct { uint64_t vs, fs; int vertex; } ptpair;   // vertex: the pixel shader only stands in for a partner
+typedef struct { uint64_t vs, fs; uint8_t vertex, vertices, first, minimum; uint16_t extra; } ptpair;   // vertex: only the vertex part. vertices: GS input size, 0 as in the library
+// The large ordinary lists and jobs keep their sizes. Only the parts pass needs the extra stages.
+enum { PT_STAGE_LIMIT = 4096 };
+typedef struct { uint64_t key[3]; ptpair p; } ptstage;
+static ptstage *g_pt_stage;   // p.extra, starting at 1
 static ptrec *g_pt; static uint32_t g_pt_n, *g_pt_slot, g_pt_cap;   // the index and its hash slots (i + 1); not changed while a game runs
 static _Atomic uint32_t g_pt_disk;   // records in the file
 static int g_pt_fd = -1, g_pt_ix = -1; static _Atomic uint64_t g_pt_end; static pthread_mutex_t g_pt_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -37,19 +42,31 @@ static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey
     int slot = fs ? vka_memu_fragment_slot(pair[0], pair[1]) : 0;   // a mesh draw's primitive number
     return vkpt_id(key, content, layout, k, fs, slot, !V.clip_ctl && (sh->e->flags & DMSH_VK_F_GL_DEPTH), picked);
 }
+// A geometry shader can even change with the pixel inputs. Use the actual GPL modules, stages,
+// subgroup sizes and depth specialization, with the stable layout id in place of driver handles.
+static uint64_t pt_pre_id(const pstate *P, const gpl_parts *G) {
+    const prekey *p = &G->key.pre;
+    return vka_pw_fnv(&p->patch_cp, sizeof p->patch_cp, vka_pw_fnv(p, offsetof(prekey, layout), P->pre_lay.id));
+}
+static uint64_t pt_name(const pstate *P, const vka_gkey *k, const gpl_parts *G, int fs) {
+    if (!fs && (P->sh[2] || P->sh[3] || P->sh[4])) return pt_pre_id(P, G);
+    return pt_id(P->sh, fs ? P->fs_lay.id : P->pre_lay.id, k, fs, P->picked[fs]);
+}
 // Only in preparation. A draw already has P->picked. Ordinary keys need no modules to decide.
 static int pt_pick(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int fs, uint8_t *picked, uint64_t *code) {
     *picked = 0;
     *code = 0;
     int rewrite = k->tex_u[4 * fs] || k->tex_s[4 * fs] || (fs ? k->fs_variant : k->vin_u | k->vin_s);
-    if (!rewrite && (fs ? k->samples <= 1 && !(k->a2c & 1) && !k->alpha_func : !k->vp_swz)) return 1;
+    int more = !fs && (sh[2] || sh[3] || sh[4]);
+    if (!more && !rewrite && (fs ? k->samples <= 1 && !(k->a2c & 1) && !k->alpha_func : !k->vp_swz)) return 1;
     pstate *P = calloc(1, sizeof *P);
     if (!P) return -1;   // pause the pass, do not lose the request
     int ok = pstate_fill(P, sh, lay, k);
-    if (ok) {
+    if (ok && more) {
+        gpl_parts G; gpl_keys(P, k, &G); *code = pt_pre_id(P, &G);
+    } else if (ok) {
         *picked = P->picked[fs];
-        // The pass has a vertex and optionally a pixel shader, in that order. Zero stands for the plain module.
-        VkShaderModule m = P->ss[fs].module, base = vka_shader_module(sh[fs], DMSH_VK_MOD_BASE);
+        VkShaderModule m = P->ss[fs ? P->ns - 1 : 0].module, base = vka_shader_module(sh[fs], DMSH_VK_MOD_BASE);
         if (!m || !base) ok = 0;
         else if (m != base) { uint64_t h = vka_shader_module_id(m); if (h != vka_shader_module_id(base)) *code = h; }
     }
@@ -68,6 +85,7 @@ static void pt_header(vkpt_hdr *h) {
 static void pt_close(void) {
     if (g_pt_fd >= 0) close(g_pt_fd);
     if (g_pt_ix >= 0) close(g_pt_ix);
+    free(g_pt_stage); g_pt_stage = NULL;
     free(g_pt); free(g_pt_slot); g_pt = NULL; g_pt_slot = NULL; g_pt_fd = g_pt_ix = -1; g_pt_end = 0; g_pt_n = 0; atomic_store(&g_pt_disk, 0);
 }
 // Compaction moves the old index aside only after both new files are synced. Until the
@@ -269,18 +287,16 @@ static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gk
 }
 static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     static uint64_t window, spent;   // (the frame path is one thread)
-    const int more = P->sh[2] || P->sh[3] || P->sh[4];   // geometry or tessellation: the preparation knows no such sets of stages, but the pixel shader's part fits them too (vs_units)
-    if (!parts_on() || !P->sh[0] || (more && !vka_free_parts)) return 0;
+    if (!parts_on() || !P->sh[0]) return 0;
     pthread_once(&g_pt_open, pt_open_play);
     if (!g_pt_n) return 0;
     const ptrec *r[2] = {0}; int have = gpl_made(G), n = 0;
-    if (more && frame && !(have & 1)) return 0;
-    for (int i = more; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
-        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i, P->picked[i])) : 0;
+    for (int i = 0; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {   // (depth only: no pixel shader, its part is the driver's own empty one)
+        const vka_shader *s = P->sh[i]; uint32_t slot = s->chash ? *pt_find(pt_name(P, k, G, i)) : 0;
         if (slot && g_pt[slot - 1].len) { r[i] = &g_pt[slot - 1]; n++; }
         else if (frame) { atomic_fetch_add(&g_late[LATE_ABSENT], 1); return 0; }   // (one part must be compiled: the background thread takes the other from here)
     }
-    if (!n && (have == 3 || more || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
+    if (!n && (have == 3 || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
     uint64_t t0 = now_ns();
     if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > (uint64_t)VKA_ENV("DM_VK_PARTS_FRAME_MS", 8) * 1000000) { atomic_fetch_add(&g_late[LATE_TIME], 1); return 0; } }
     int ok = 0, bad = 0;
@@ -290,7 +306,9 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
     }
     if (!(frame && bad)) { VkPipeline part[2]; uint32_t np = 0; ok = gpl_shader_parts(P, G, part, &np, PART_CACHED); }
     for (int i = 0; i < 2; i++) { if (t_part_pc[i]) vk.vkDestroyPipelineCache(V.dev, t_part_pc[i], NULL); t_part_pc[i] = VK_NULL_HANDLE; }
-    atomic_fetch_add(ok || (more && gpl_made(G) & 2) ? &g_pt_loads : bad ? &g_pt_bad : &g_pt_other, 1);
+    // An older store may have only the matching pixel part for a program with more stages.
+    int pixel = !ok && !bad && !r[0] && r[1] && (P->sh[2] || P->sh[3] || P->sh[4]) && (gpl_made(G) & 2);
+    atomic_fetch_add(ok || pixel ? &g_pt_loads : bad ? &g_pt_bad : &g_pt_other, 1);
     uint64_t ns = now_ns() - t0, m = atomic_load(&g_pt_max);
     if (frame) { spent += ns; if (!ok) atomic_fetch_add(&g_late[LATE_OTHER], 1); }
     atomic_fetch_add(&g_pt_ns, ns);
@@ -305,7 +323,7 @@ static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G)
     if (!g_pt_n || (g_pre_adapt & A_COMBINED)) return;
     const int have = gpl_made(G);
     for (int i = 0; i < 2; i++) if (P->sh[i] && !(have >> i & 1)) {
-        const vka_shader *s = P->sh[i]; const uint32_t slot = s->chash ? *pt_find(pt_id(P->sh, i ? P->fs_lay.id : P->pre_lay.id, k, i, P->picked[i])) : 0; char t[256]; size_t o = 0; t[0] = 0;
+        const vka_shader *s = P->sh[i]; const uint32_t slot = s->chash ? *pt_find(pt_name(P, k, G, i)) : 0; char t[256]; size_t o = 0; t[0] = 0;
         if (atomic_fetch_add(&g_pt_absent, 1) >= LINES) continue;
         const struct { const char *name; uint64_t v; } w[] = {{"samples", i && k->samples != 1 ? k->samples : 0}, {"alpha to coverage", i ? k->a2c : 0}, {"variant", i ? k->fs_variant : 0}, {"alpha test", i ? k->alpha_func : 0},
             {"samples off", i ? k->disabled_samples : 0}, {"uint textures", k->tex_u[i ? 4 : 0]}, {"sint textures", k->tex_s[i ? 4 : 0]}, {"uint inputs", i ? 0 : k->vin_u}, {"sint inputs", i ? 0 : k->vin_s},
@@ -327,6 +345,16 @@ static int parts_line(char *out, size_t n) {
 static int pt_pair(const ptpair *p, vka_shader *sh[VKA_NSTAGE], vka_layout *lay) {   // a mesh shader drawn through compute gives the vertex shader of its output
     sh[0] = vka_shader_by_key(p->vs); sh[1] = p->fs ? vka_shader_by_key(p->fs) : NULL;
     if (p->fs && (!sh[1] || !sh[1]->chash || vka_nvn_stage(sh[1]->e->stage) != 1)) return 0;
+    if (p->extra) {
+        const uint64_t *key = g_pt_stage[p->extra].key;
+        if (!sh[0] || sh[0]->e->stage != DMSH_VK_STAGE_VS || vka_tf_shader(sh[0]) || (key[1] && !key[2]) || (key[2] && !VKA_ENV("DM_VK_TESS", 1))) return 0;
+        for (int i = 0; i < 3; i++) if (key[i]) {
+            if (vka_pso_prep_skip(key[i])) return 0;
+            vka_shader *s = sh[i + 2] = vka_shader_by_key(key[i]);
+            if (!s || !s->chash || vka_nvn_stage(s->e->stage) != i + 2 || vka_tf_shader(s) || s->gs_fx) return 0;
+        }
+        if (p->vertices && !(sh[2] = vka_shader_gs_input(sh[2], p->vertices))) return 0;
+    }
     if (sh[0] && V.memu && sh[0]->e->stage == DMSH_VK_STAGE_MS) sh[0] = vka_memu_vs_for(vka_memu_vs_of(sh[0], 0), sh[1]);
     return sh[0] && sh[0]->chash && vka_nvn_stage(sh[0]->e->stage) == 0 && vka_layout_of(sh, 0, lay);
 }
@@ -371,6 +399,9 @@ static void pt_one(const ptjob *j, pt_group *g) {
         if (!P) { atomic_store(&g->oom, 1); return; }
         gpl_parts G; int filled = ok && pstate_fill(P, sh, &lay, &k);
         if (filled) gpl_keys(P, &k, &G);
+        if (j->p.extra) for (int i = 0; i < 2; i++) if (need[i] && (!filled || need[i]->id != pt_name(P, &k, &G, i))) {
+            atomic_fetch_add(&g->failed, 1); need[i] = NULL;   // never store a different module under the planned name
+        }
         // Stored with other settings, or the first pass with distinct sample modes. A copied blob (len but no check)
         // is tried without compiling under the new name. A hit needs just the index record.
         for (int q = 0; q < 2; q++) t_part_pc[q] = need[q] && need[q]->len ? pt_cache(need[q]) : VK_NULL_HANDLE;
@@ -454,7 +485,7 @@ static uint32_t pt_pairs(ptpair **out) {
         if (sscanf(line, "%16llx %16llx %u", &vs, &fs, &files) != 3 || !vs || !fs) continue;
         if (n == cap) { ptpair *q = realloc(p, (cap = cap ? 2 * cap : 1024) * sizeof *p); if (!q) { free(p); fclose(f); return UINT32_MAX; } p = q; }
         uint64_t v = vs, x = fs; vka_shader_same(&v, NULL); vka_shader_same(&x, NULL);
-        p[n++] = (ptpair){v, x, 0};
+        p[n++] = (ptpair){.vs = v, .fs = x};
     }
     if (f) fclose(f);
     if (vka_free_parts) n = pt_any(&p, n);
@@ -463,10 +494,14 @@ static uint32_t pt_pairs(ptpair **out) {
 }
 static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped) { pass_progress("parts", done, n, skipped); }   // (a full store counts as done, with the rest as skipped)
 // The app already checks the store after an update (Job.gpuPassOf). Play never needs to read or write this note.
-static int pt_forms_done(int save) {
-    const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100];
-    if (!base || !*base || snprintf(path, sizeof path, "%s.parts.forms", base) >= (int)sizeof path) return 1;
-    return save ? vka_cache_replace(path, "1\n", 2) : vka_cache_equal(path, "1\n", 2);
+// Keep "1" for the old pass. For a mixed store remember the names, not just their count.
+static uint64_t pt_forms_done(uint64_t save) {
+    const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100], line[20], end; unsigned long long id;
+    if (!base || !*base || snprintf(path, sizeof path, "%s.parts.forms", base) >= (int)sizeof path) return 2;
+    if (save) return vka_cache_replace(path, line, (size_t)snprintf(line, sizeof line, "%llx\n", (unsigned long long)save));
+    FILE *f = fopen(path, "r"); if (!f) return 0;
+    int ok = fscanf(f, "%16llx%c", &id, &end) == 2 && (id == 1 || id == 2 || id >> 63) && end == '\n' && fgetc(f) == EOF && !ferror(f);
+    fclose(f); return ok ? id : 0;
 }
 // Beside that record while the disk, not the store's own size, left parts out: the app runs the pass again once there is room (ComputeProgress.partsRoom)
 static void pt_short(int on) {
@@ -526,7 +561,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     pt_layouts();
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
     if (n == UINT32_MAX) { free(all); return 1; }   // never compact or sign off on an incomplete list
-    int opened = (n || g_pw_load_n) && gpl_on() && !g_pre_adapt ? pt_open(1) : 0;
+    int opened = (n || g_pw_load_n || pt_stage_list(NULL)) && gpl_on() && !g_pre_adapt ? pt_open(1) : 0;
     if (opened < 0) { free(all); return 1; }
     if (!opened) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
     pt_short(0);
@@ -537,12 +572,17 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     if (!g_pt_n && (!pt_set_save() || !pt_forms_done(1))) { free(all); return -3; }
     if (retry) { pt_line(set); pt_line(set_now); VLOG("shader parts before play: the %u stored ones were made with other settings (%s; now %s): each is tried in the driver, those that no longer fit are made again", g_pt_n, set[0] ? set : "none", set_now[0] ? set_now : "none"); }
     const uint32_t had = g_pt_n;   // (stored before this pass)
-    const int renew = g_pt_n && !pt_forms_done(0);
+    const uint64_t forms = g_pt_n ? pt_forms_done(0) : 1; int renew = !forms;
     uint32_t tried = retry || renew ? pt_tried_open(renew) : 0;
     ptplan plan = {0}; uint8_t *seen = calloc(g_pt_n + 1, 1);
     int planned = seen && pt_jobs(&plan, all, n, retry, renew, seen);
+    uint64_t next = plan.staged ? plan.staged : 1;
+    if (planned && forms != next) {
+        plan.listed = 0;   // a missing, changed or truncated list cannot retire other parts
+        for (uint32_t i = 0; i < had; i++) if (!seen[i] && *pt_find(g_pt[i].id) == i + 1) { next = 2; break; }
+    }
     if (planned && !plan.total && had) {   // no usable pairs or recipes: nothing here proves the old store obsolete
-        free(all); free(seen); pt_tried_close(0); pt_progress(0, 0, 0); return 0;
+        free(g_pt_stage); g_pt_stage = NULL; free(all); free(seen); pt_tried_close(0); pt_progress(0, 0, 0); return 0;
     }
     if (planned && plan.listed && !older && g_pt_end > 2 * plan.used && !renew) {   // (no part of any pair known: the list or the library is wrong, not the store)
         g_pt_n = atomic_load(&g_pt_disk); free(plan.job); free(plan.names); plan.job = NULL; plan.names = NULL;
@@ -551,7 +591,9 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         if (retry) tried = pt_tried_open(renew);
         free(seen); seen = calloc(g_pt_n + 1, 1); planned = seen && pt_jobs(&plan, all, n, retry, renew, seen);
     }
-    if (!planned) { free(all); free(plan.job); free(plan.names); free(seen); pt_tried_close(0); return 1; }
+    if (!planned || (!renew && forms != next && !pt_forms_done(next))) {
+        free(g_pt_stage); g_pt_stage = NULL; free(all); free(plan.job); free(plan.names); free(seen); pt_tried_close(0); return planned ? -3 : 1;
+    }
     ptjob *p = plan.job; todo = plan.n; total = plan.total; left = plan.left;
     uint32_t copies = renew ? pt_copies(&plan) : 0;
     if (tried) VLOG("shader parts before play: %u of them were tried or made by a pass that was stopped, which this one goes on with", tried);
@@ -571,7 +613,8 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         pt_group g = {.p = p + at, .n = 1, .alone = PT_ALONE(at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};
         for (int i = 0; i < VKPG_CAP_MAX; i++) g.at[i] = -1;
         uint32_t end = at < copies ? copies : todo;
-        if (!g.alone) while (at + g.n < end && !PT_ALONE(at + g.n)) g.n++;
+        // Keep the original order, then the plain stages, then the other forms, even after the longest-first sort.
+        if (!g.alone) while (at + g.n < end && pt_order(p + at) == pt_order(p + at + g.n) && !PT_ALONE(at + g.n)) g.n++;
         uint64_t from = now_ns(), look = from;
         while (nt + 1 < slots && nt + 1 < g.n && !vka_compiler_thread(&th[nt], pt_main, &g)) nt++;
         // This thread works too, and looks each second whether the phone still allows as many workers: if not, the pairs begun are finished and the loop above decides
@@ -610,7 +653,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     if (saved && !pt_set_save()) { rc = -3; saved = 0; }
     // A full disk ends this run, not the check of old ids. Keep the checkpoint until all
     // their replacements and the completion note are on disk.
-    if (!rc && !full && renew && !pt_forms_done(1)) rc = -3;
+    if (!rc && !full && renew && !pt_forms_done(next)) rc = -3;
     pt_tried_close(!rc && !full);
     if (!rc && !full) pt_progress(total, total, 0);
     if (retry || kept) VLOG("shader parts before play: %u stored parts still fit and stay", kept);
@@ -619,6 +662,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     if (saved && trade) { VLOG("shader parts before play: the parts of the older order went to make room, %u are left for the next process", left); pt_progress(total - left, total, 0); rc = 1; }
     VLOG("shader parts before play: %u parts made in %.1f s (%.1f ms each), %llu bytes on disk each, %u the driver refused, %u left, result %d", made, s, made ? s * 1000 / made : 0.0,
          (unsigned long long)(made ? (g_pt_end - start) / made : 0), none, left, rc);
+    free(g_pt_stage); g_pt_stage = NULL;
     free(all); free(p); free(seen);
     return rc;
 }

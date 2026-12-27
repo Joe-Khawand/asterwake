@@ -252,7 +252,9 @@ static NVNprogram *program(int vs, int fs, int cs) {   // made once per combinat
     static struct { int k; prog_t p; } c[64]; static int n; int k = (vs + 1) | (fs + 1) << 8 | (cs + 1) << 16 | g_te << 24 | g_sample << 25 | g_own_sample << 27;
     for (int i = 0; i < n; i++) if (c[i].k == k) return (NVNprogram *)&c[i].p;
     CHECK(n < 64); prog_t *p = &c[n].p; c[n++].k = k; p->magic = MAGIC('P', 'R', 'O', 'G'); p->nstage = cs >= 0 ? 1 : 2; p->serial = nvn_new_serial(); p->own_sample = (uint8_t)g_own_sample; if (g_sample) ((NVNboolean (*)(NVNprogram *, int))proc("nvnProgramSetSampleShading"))((NVNprogram *)p, g_sample);
-    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[SH[vs].stage] = g_sh[vs]; if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (vs == S_MST3) s.sh[6] = g_sh[S_TS3]; if (vs == S_MSTX) s.sh[6] = g_sh[S_TSX]; if (SH[vs < 0 ? 0 : vs].stage == 3) s.sh[0] = g_sh[S_VS]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
+    vka_progsh s; memset(&s, 0, sizeof s); if (vs >= 0) s.sh[vka_nvn_stage(SH[vs].stage)] = g_sh[vs];
+    if (vs >= 0 && SH[vs].stage == DMSH_VK_STAGE_GS) { s.sh[0] = g_sh[S_VS]; p->nstage++; }
+    if (vs == S_MST) s.sh[6] = g_sh[S_TSU]; if (vs == S_MST3) s.sh[6] = g_sh[S_TS3]; if (vs == S_MSTX) s.sh[6] = g_sh[S_TSX]; if (fs >= 0) s.sh[1] = g_sh[fs]; if (g_te) s.sh[4] = g_sh[S_TE]; if (cs >= 0) s.sh[5] = g_sh[cs]; vka_prog_put(p->serial, &s); return (NVNprogram *)p;
 }
 
 // ---------- NVN objects and recording ----------
@@ -1683,6 +1685,25 @@ static void free_states(NVNtexture *a) {
           "free: transform feedback first triangle after %d part and %d whole compiles, expected all six words and no compile", parts, whole);
     }
 }
+// One point makes two strips spanning the first and third quarters. Nothing has drawn with either part yet.
+static void free_point(NVNtexture *a) {
+    const size_t at = 64 * K; const float ink[4] = {1, 0.25f, 0.5f, 1}, clear[4] = {0};
+    for (int i = 0; i < 3; i++) join_frame(a, 0, -1, 0, at);
+    int parts = g_new_parts, whole = g_local_wholes, wrong = 0;
+    mtl_set_frame(++g_joinfr); begin(); states(); target(a, NULL); clearf(0, 0, 0, 0);
+    P(nvnCommandBufferBindProgram)(&cmd, program(S_GSM1, S_FSF, -1), NVN_SHADER_STAGE_ALL_GRAPHICS_BITS);
+    vs_const(-1, -1, 2, 2, 0.5f); ubo(NVN_SHADER_STAGE_FRAGMENT, ink, sizeof ink);
+    P(nvnCommandBufferDrawArrays)(&cmd, NVN_DRAW_PRIMITIVE_POINTS, 0, 1);
+    read_rt(a, at); submit();
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+        wrong += memcmp(px(at, x, y), x / (W / 4) % 2 ? clear : ink, sizeof ink) != 0;
+    char line[8192]; void mtl_pso_line(char *, size_t); mtl_pso_line(line, sizeof line);
+    char *store = strstr(line, "shader parts store"); unsigned long long loads = 0;
+    printf("TIME free point geometry, %d of %d pixels right, %.200s\n", W * H - wrong, W * H, store ? store : line);
+    T(!wrong && parts == g_new_parts && whole == g_local_wholes && store && sscanf(store, "shader parts store (DM_VK_PARTS): %llu", &loads) == 1 && loads &&
+      strstr(store, " loaded, 0 of another state, 0 damaged") && strstr(store, ", 0 not prepared;") && strstr(line, "draws skipped waiting 0,"),
+      "free: point geometry, %d wrong pixels, %d new parts, %d whole compiles, expected none. %s", wrong, g_new_parts - parts, g_local_wholes - whole, line);
+}
 static void g_free(void) {
     if (!V.gpl) { printf("LIMIT free: no pipeline libraries on this driver\n"); g_limits++; return; }
     T(vka_pad_start(0) == 16 && vka_pad_start(16) == 16 && vka_pad_start(17) == 32, "free: the pixel shader's descriptors start at %u, %u and %u behind 0, 16 and 17, expected 16 16 32", vka_pad_start(0), vka_pad_start(16), vka_pad_start(17));
@@ -1720,10 +1741,20 @@ static void g_free(void) {
         CHECK(vka_tf_restore_layout(&rec, sizeof rec));
     }
     for (int i = 0; i < S_N; i++) { vka_shader *q = vka_shader_by_key(KEY(i)); if (q) g_sh[i] = q; }
+    if (V.geom || V.tess) {
+        CHECK((f = fopen("stage-programs.tsv", "wx")));
+        if (V.geom) fprintf(f, "%016llx\t%016llx\t0\t0\t%016llx\t1\n", (unsigned long long)KEY(S_VS), (unsigned long long)KEY(S_GSM1), (unsigned long long)KEY(S_FSF));
+        if (V.tess) for (int control = 0; control < 2; control++)
+            fprintf(f, "%016llx\t0\t%016llx\t%016llx\t%016llx\t1\n", (unsigned long long)KEY(S_VS),
+                    control ? (unsigned long long)KEY(S_CONTROL) : 0ull, (unsigned long long)KEY(S_TE), (unsigned long long)KEY(S_FSF));
+        CHECK(!fclose(f));
+    }
     #define COMPILED() (g_compiled - g_wholes)
     // A game prepared before the second versions were made: an update's pass leaves them out, a start asks for them, and the pass after it makes them alone
     int two = 2, r, made, had; unsigned d = 0, all = 0; unlink("cursor.parts"); unlink("cursor.typed"); CHECK((f = fopen("cursor", "w"))); fclose(f);
     r = nxhost_vk_prepare_parts(some, &two); had = COMPILED(); T(!r && had > 10 && access("cursor.typed", F_OK), "free: an old game's pass returns %d after %d compiles, and asks for second versions itself", r, had);
+    if (V.geom) { NVNtexture *t = rt32(); free_point(t); free(t); }
+    else { printf("LIMIT free: no geometry shaders on this driver\n"); g_limits++; }
     { NVNtexture *a = rt32(); int n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, 64 * K); CHECK((f = fopen("cursor.parts", "r"))); int q = fscanf(f, "1 %*x %u %u", &d, &all); fclose(f);
       T(q == 2 && n > 0 && COMPILED() == had && all == d + 1 && !access("cursor.typed", F_OK), "free: after a start the record says %u of %u, expected one step open (%d pixels, %d compiles)", d, all, n, COMPILED() - had); }
     r = nxhost_vk_prepare_parts(some, &two); T(V.tex_raw ? COMPILED() == had : COMPILED() > had && COMPILED() < 2 * had, "free: the pass after it makes %d parts beside the %d there were", COMPILED() - had, had);
@@ -1780,6 +1811,7 @@ static void g_free(void) {
         }
         T(left[0] > left[1] && left[2] > left[1] && !left[3] && COMPILED() == full, "free: stopped passes leave %d, then %d, with other settings %d, at the end %d parts, after %d compiles; expected fewer, more, 0 and none", left[0], left[1], left[2], left[3], COMPILED() - full);
     }
+    if (V.geom || V.tess) CHECK(!unlink("stage-programs.tsv"));
     free_states(a);
 restore:
     vk.vkCreateGraphicsPipelines = g_create; vk.vkCreateShaderModule = g_mkmod; vk.vkCreatePipelineCache = g_cnew; vk.vkGetPipelineCacheData = g_cget;

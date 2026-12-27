@@ -581,8 +581,8 @@ def bahs_variations(d, label, taken, region):
         seen = collections.Counter()
         for i in range(bases[p], bases[p + 1]):
             a, k = recs[i]
-            if k not in (0, 1, 4, 5): continue   # compute and the other kinds pair with nothing
-            if a in taken: BAHS_VAR[f'{label}#BAHS@{a:#x}'] = f'{label}#BAHS#prog{p}#var{seen[k]}'
+            if a in taken and (k in (0, 1, 4, 5) or taken[a][1] in ('gs', 'hs', 'ds')):
+                BAHS_VAR[f'{label}#BAHS@{a:#x}'] = f'{label}#BAHS#prog{p}#var{seen[k]}'
             seen[k] += 1
     # A record has one entry, at +0x10. Later words can pass the same checks, even outside any control header. Only trust complete tables before the code region.
     if stray and len(taken) - len(stray) == acnt and bases[0] == 0 and q <= region:
@@ -3870,12 +3870,14 @@ def unity_program(code, where, stage=None):
     if end != len(code): red(f'{where}: program code is {len(code):#x} bytes, but the stage blocks end at {end:#x}')
     return out
 
+UNITY_FIELDS = (('progVertex', 'vs'), ('progFragment', 'ps'), ('progGeometry', 'gs'), ('progHull', 'hs'), ('progDomain', 'ds'))
+
 def unity_stages(o):
     """Shader object → {subprogram index: stage}, from the passes of m_ParsedForm (progVertex / progFragment / ... m_SubPrograms[].m_BlobIndex)"""
     m = {}
     for sub in (o.get('m_ParsedForm') or {}).get('m_SubShaders', []):
         for p in sub.get('m_Passes', []):
-            for field, st in (('progVertex', 'vs'), ('progFragment', 'ps'), ('progGeometry', 'gs'), ('progHull', 'hs'), ('progDomain', 'ds')):
+            for field, st in UNITY_FIELDS:
                 for sp in (p.get(field) or {}).get('m_SubPrograms', []): m.setdefault(sp.get('m_BlobIndex'), st)
     return m
 
@@ -3884,7 +3886,7 @@ def unity_code_blobs(o):
     as entries of their own (m_ParameterBlobIndices of each program), and the player's programs are m_PlayerSubPrograms[tier][].m_BlobIndex (Ace Attorney Investigations Collection, Unity 2022.3).
     Both fields came together: UnityPy's type trees for 2020.3.18 (Engage) and 2021.3 have neither, so older games read every entry as before"""
     progs = [p.get(f) or {} for sub in (o.get('m_ParsedForm') or {}).get('m_SubShaders', []) for p in sub.get('m_Passes', [])
-             for f in ('progVertex', 'progFragment', 'progGeometry', 'progHull', 'progDomain')]
+             for f, _ in UNITY_FIELDS]
     if not any('m_ParameterBlobIndices' in p for p in progs): return None
     return {sp['m_BlobIndex'] for p in progs for tier in p.get('m_PlayerSubPrograms', []) for sp in tier}
 
@@ -3941,7 +3943,7 @@ def unity_pass_pairs(o, programs):
     return pairs
 
 def unity_play_pairs(o, programs, keywords):
-    """Legacy one-stage programs → {(vertex key, pixel key, 'play')}: the pairs a pass draws with, for the pipelines made before play (source-programs.tsv; not the padding tables).
+    """Legacy one-stage programs → (vertex key, pixel key, 'play') and the five keys of a pass with other stages, for preparation alone.
     Unity picks each stage by itself for the keywords in force: the variant that shares the most of them, one with a keyword that is off only when nothing else is left. The keywords of
     every variant of either stage are tried, so both stages' variants are all met. keywords: {(platform, blob index): the variant's keyword names}. A draw whose keywords no single variant
     names in full may still ask for a pair not listed here; play makes that one as before"""
@@ -3949,18 +3951,27 @@ def unity_play_pairs(o, programs, keywords):
     for sub in (o.get('m_ParsedForm') or {}).get('m_SubShaders', []):
         for p in sub.get('m_Passes', []):
             for plat in {plat for plat, _ in programs}:
-                stages = []
-                for field, stage in (('progVertex', 'vs'), ('progFragment', 'ps')):
-                    at = {(plat, sp.get('m_BlobIndex')) for sp in (p.get(field) or {}).get('m_SubPrograms', [])}
-                    stages.append({(frozenset(keywords.get(k, ())), skey(*programs[k][1:])) for k in at if k in programs and programs[k][0] == stage})
-                if not all(stages): continue
+                stages = []; missing = False
+                for field, stage in UNITY_FIELDS:
+                    at = dict.fromkeys((plat, sp.get('m_BlobIndex')) for sp in (p.get(field) or {}).get('m_SubPrograms', []))
+                    stages.append(dict.fromkeys((frozenset(keywords.get(k, ())), skey(*programs[k][1:])) for k in at if k in programs and programs[k][0] == stage))
+                    if at and not stages[-1]: missing = True
+                if not stages[0]: continue
+                # An extra stage can have keywords of its own. Those must not add a vertex/pixel pair to the old list.
+                ordinary = {kw for st in stages[:2] for kw, _ in st}
                 for want in {kw for st in stages for kw, _ in st}:
                     picked = []
                     for st in stages:
+                        if not st: picked.append(['0']); continue
                         score = lambda kw: len(kw & want) - 16 * len(kw - want)
                         best = max(score(kw) for kw, _ in st)
                         picked.append([key for kw, key in st if score(kw) == best])
-                    pairs.update((v, f, 'play') for v in picked[0] for f in picked[1])
+                    if stages[1] and want in ordinary: pairs.update((v, f, 'play') for v in picked[0] for f in picked[1])
+                    if not missing and (stages[2] or stages[4]) and (not stages[3] or stages[4]):
+                        # Tied variants supply no evidence for a cross product. Try each with the first match of the other stages in file order.
+                        choices = [picked[0], *picked[2:], picked[1]]
+                        first = [st[0] for st in choices]
+                        for i, st in enumerate(choices): pairs.update((*first[:i], key, *first[i + 1:]) for key in st)
     return pairs
 
 def unity_shaders(d, label, out, trees):
@@ -5258,14 +5269,20 @@ def var_pairs(found):
     return stage_pairs(found.seen if isinstance(found, Shaders) else ((w, s, skey(c, k)) for w, s, c, k in found))
 
 def stage_pairs(seen):
-    """Pair stages by variation. Disputed ZIP stages carry (key, shader_sig) in place of the key alone."""
+    """Pair stages by variation. Five keys (vertex, geometry, hull, domain, pixel) go only to stage-programs.tsv.
+    Disputed ZIP stages carry (key, shader_sig) in place of the key alone."""
     var = collections.defaultdict(dict)
     for where, st, key in seen:
         g = where if '#var' in where else BAHS_VAR.get(where)
         if g: var[g][st] = key
     out = {(v['vs'], v['ps']) + (('bahs',) if '#BAHS#prog' in g else ()) for g, v in var.items() if 'vs' in v and 'ps' in v}
+    out.update(tuple(v.get(s, '0') for s in ('vs', 'gs', 'hs', 'ds', 'ps')) for v in var.values()
+               if 'vs' in v and ('gs' in v or 'ds' in v) and ('hs' not in v or 'ds' in v))
     out |= {(v['ms'], v['ps'], 'mesh') for v in var.values() if 'ms' in v and 'ps' in v}   # NVN2 mesh -> pixel, task -> mesh (kept out of the vertex tables: mesh_facts)
     return out | {(v['ts'], v['ms'], 'task') for v in var.values() if 'ts' in v and 'ms' in v}
+
+def program_keys(p):
+    return (k for k in (p if len(p) == 5 else p[:2]) if k != '0')
 
 def unreadable_why(e, name):
     why = str(e).removeprefix('[RED] ') if isinstance(e, SystemExit) else f'{type(e).__name__}: {e}'
@@ -5397,7 +5414,7 @@ def scan_open(args, ext, stream):
         return rel, uniq_keys(found), var_pairs(found), trees
     if len(args) > 2 and head[:4] == CPK:   # entries of a CRI CPK (cpk_jobs)
         pairs, lost = cpk_shaders(path, rel, args[2], found)
-        return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, lost or trees
+        return rel, uniq_keys(found), var_pairs(found) | {(*x, 'prog') if len(x) == 2 else x for x in pairs}, lost or trees
     if len(args) > 2 and head[:4] == KPKA:   # entries of an RE Engine PAK (kpka_jobs)
         lost = kpka_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), lost or trees
@@ -5542,7 +5559,7 @@ def scan_buffer(d, path, rel, head, found, trees):
     if d[:8] == unityfs.UNITYFS or (d[8:11] == b'\0\0\0' and unityfs.is_serialized(d)):
         try: pairs = unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
         except unityfs.NoTree: return rel, {}, set(), 'defer'
-        return rel, uniq_keys(found), var_pairs(found) | {x if len(x) == 3 else (*x, 'prog') for x in pairs}, trees
+        return rel, uniq_keys(found), var_pairs(found) | {(*x, 'prog') if len(x) == 2 else x for x in pairs}, trees
     elif d[:8] == b'BNTX\0\0\0\0' and int.from_bytes(d[0x1c:0x20], 'little') == len(d):   # one whole texture file: 19 of Ocarina of Time's 25 GB, 70 % of the search's time
         return rel, {}, set(), {}
     elif not may_hold_shaders(d):
@@ -6431,7 +6448,7 @@ def prefer_existing(results, dumps):
     for i in extra:
         rel, uniq, pr, status = results[i]
         keys = {k: v for k, v in uniq.items() if k not in old}
-        kept[i] = rel, keys, {p for p in pr if p[0] in keys and p[1] in keys}, status
+        kept[i] = rel, keys, {p for p in pr if all(k in keys for k in program_keys(p))}, status
     return kept
 
 @unmarked.search()
@@ -6522,23 +6539,26 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     per_src = collections.Counter(group(v[0]) for v in keys.values())
     # A later job can displace a shader. Only revise pairs in jobs that lost a copy. Another observation of
     # the same pair with matching bytes still counts, once per source file even across multiple ZIP ranges.
-    pairs = set(); source_pairs = collections.Counter()
+    pairs = set(); source_pairs = collections.Counter(); stage_programs = collections.Counter()
     for _, parts in itertools.groupby(sorted(results, key=lambda r: r[0]), key=lambda r: r[0]):
-        observed = set()
+        observed = set(); programs = set()
         for _, uniq, pr, extra in parts:
             if conflicts:
                 lost = {k for k in conflicts & uniq.keys() if k not in keys or uniq[k][4][0] != keys[k][4][0]}
                 if lost:
-                    pr = {p for p in pr if p[0] not in lost and p[1] not in lost}
+                    pr = {p for p in pr if lost.isdisjoint(program_keys(p))}
                     if isinstance(extra, tuple) and extra[0] == 'zip_pairs':
-                        for (a, sa), (b, sb), *tag in extra[1]:
-                            if keys[a][4][0] == sa and keys[b][4][0] == sb: pr.add((a, b, *tag))
+                        for p in extra[1]:
+                            if all(k[0] in keys and keys[k[0]][4][0] == k[1] for k in program_keys(p)):
+                                pr.add(tuple(k[0] if isinstance(k, tuple) else k for k in p))
             if pr:
-                pairs |= pr
                 for p in pr:
+                    if len(p) == 5: programs.add(p); continue
+                    pairs.add(p)
                     if len(p) == 2: observed.add(p)
                     elif p[2:] in (('bahs',), ('mesh',), ('play',)): observed.add(p[:2])   # (a mesh shader stands in the vertex shader's column)
         if observed: source_pairs.update(observed)
+        if programs: stage_programs.update(programs)
     del results
     mesh_pairs = {x for x in pairs if x[2:] in (('mesh',), ('task',))}; pairs -= mesh_pairs
     pairs = {x for x in pairs if x[2:] != ('play',)}   # (counted above; the padding tables stay as they were)
@@ -6593,11 +6613,12 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     tfiles = ('# kind: evidence  the RomFS files the split found shaders in, first appearances or not (generated by dm/gfx/tools/shader_split.py with DM_SPLIT_FILES, do not edit): '
               'the targeted split reads these and the files shader_map.tsv names\n' + ''.join(r + '\n' for r in holding))
     return {'keys': keys, 'order': order, 'rows': rows, 'map': tmap, 'facts': tfacts, 'pairs': tpairs, 'pso': tpso, 'source_pairs': source_pairs, 'files': tfiles, 'npairs': len(pairs), 'bad': bad, 'generic': generic, 'summary': summary,
-            **({'compute_variants': variants, 'layout_keys': qualified} if variants else {})}
+            'stage_programs': stage_programs, **({'compute_variants': variants, 'layout_keys': qualified} if variants else {})}
 
 # How source-programs.tsv is made: raise it when a change finds other pairs, and a prepared game's files are searched again for them, its shaders kept (ShaderLibs.PAIRS_RULE, the same number).
 # 1 (no file beside the list) the files' own programs, 2 Unity before 2019.3 (unity_play_pairs), 3 every pair that fits where the files name none (fitting_pairs), 4 layout-shaders.tsv
-SOURCE_PAIRS_RULE = 4
+# 5 stage-programs.tsv, only for libraries with geometry or tessellation
+SOURCE_PAIRS_RULE = 5
 
 def layout_shader(where):
     """Whether a shader is one of the console's 2D layout library (menus, text, the picture over the scene), by where the split found it: a layout archive, or the library's built-in
@@ -6629,6 +6650,10 @@ def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=Tr
                        if all(keys[key][4][2] for key in pair)), key=lambda item: (-item[1], item[0]))
     with open(os.path.join(pkg, 'source-programs.tsv'), 'w', encoding='ascii', newline='\n') as f:
         for (vs, fs), files in programs: f.write(f'{vs}\t{fs}\t{files}\n')
+    with open(os.path.join(pkg, 'stage-programs.tsv'), 'w', encoding='ascii', newline='\n') as f:
+        for program, files in sorted(t['stage_programs'].items(), key=lambda item: (-item[1], item[0])):
+            if all(k in keys and keys[k][4][2] for k in program_keys(program)):
+                f.write('\t'.join((*program, str(files))) + '\n')
     with open(os.path.join(pkg, 'source-programs.rule'), 'w', encoding='ascii', newline='\n') as f: f.write(f'{SOURCE_PAIRS_RULE}\n')
     # The movie library's enhancement network (ndve_shaders): the Vulkan replay leaves these out (vka_is_ndve_key), known by the pack they came from in every game
     with open(os.path.join(pkg, 'film-networks.tsv'), 'w', encoding='ascii', newline='\n') as f: f.write(''.join(f'{k}\n' for k in t['order'] if '#NDVE' in keys[k][0]))

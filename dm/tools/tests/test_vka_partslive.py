@@ -46,18 +46,21 @@ typedef int gpl_parts, vka_gkey;
 static pthread_once_t g_pt_open = PTHREAD_ONCE_INIT;
 static void pt_open_play(void) {}
 static int parts_on(void) { return 1; }
-static int gpl_made(gpl_parts *g) { return 0; }
+static int made;
+static int gpl_made(gpl_parts *g) { return made; }
 static ptrec g_pt[2] = {{1, 100}, {1, 100}};
 static uint32_t g_pt_n = 2, slots[] = {1, 2};
 static uint32_t *pt_find(int id) { return slots + id; }
-#define pt_id(sh, lay, k, i, picked) (i)
+#define pt_name(p, k, g, i) (i)
 static void *pt_cache(const ptrec *r) { loads++; return (void *)r; }
 static void *t_part_pc[2];
 static uint32_t t_part_raw[2];
-static int vka_free_parts;
 enum { LATE_ABSENT, LATE_TIME, LATE_OTHER, PART_CACHED, PT_WINDOW_NS = 16000000 };
 static _Atomic uint64_t g_late[3], g_pt_raw, g_pt_loads, g_pt_bad, g_pt_other, g_pt_max, g_pt_ns;
-static int gpl_shader_parts(pstate *p, gpl_parts *g, VkPipeline *part, uint32_t *n, int mode) { return mode == PART_CACHED; }
+static int gpl_shader_parts(pstate *p, gpl_parts *g, VkPipeline *part, uint32_t *n, int mode) {
+    if (!t_part_pc[0] && t_part_pc[1]) { made = 2; return 0; }
+    return mode == PART_CACHED;
+}
 '''
 
 
@@ -95,6 +98,14 @@ int main(void) {
     vka_shader sh = {1}; pstate p = {.sh = {&sh, &sh}}; gpl_parts g = 0; vka_gkey k = 0;
     for (int i = 0; i < 1000; i++) { now += 1000000000; assert(parts_load(&p, &k, &g, i & 1)); }
     assert(loads == 2000 && reads == 6);
+    p.sh[2] = &sh;
+    assert(parts_load(&p, &k, &g, 1) && loads == 2002 && reads == 6);
+    // An old store only has the pixel part. The frame defers the draw and the worker
+    // still takes that part, without counting a usable cache as a state mismatch.
+    slots[0] = 0;
+    assert(!parts_load(&p, &k, &g, 1) && loads == 2002);
+    assert(!parts_load(&p, &k, &g, 0) && loads == 2003 && made == 2);
+    assert(g_pt_loads == 1002 && !g_pt_bad && !g_pt_other);
     while (g_pl.n) vkpl_free(vkpl_take(&g_pl, now, 0, 0));
 }
 '''

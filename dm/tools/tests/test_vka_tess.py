@@ -27,16 +27,17 @@ class PatchPipelines(unittest.TestCase):
 #include "vka_bind.h"
 #include "vka_shlib.h"
 #include "vka_pwlist.h"
+#include "vka_partid.h"
 #include "vka_libsahead.h"
 #include <stdatomic.h>
 #define ONCE_LOGQ(...) ((void)0)
 uint32_t vka_vs_base; int vka_free_parts;
 #define crash_ids(sh, id) ((void)(sh), (void)(id))
-typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; int own_mod, memu, memu_id; } vka_shader;
+typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; int own_mod, memu, memu_id; const dmsh_vk_bind *b; uint64_t chash; } vka_shader;
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; uint64_t id; } vka_layout;
 static struct { int shading_rate, wide_lines, tess, depth_bounds, depth_clamp, provoking_last, clip_ctl, discard_rect, sample_pos, sample_shading, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart, driver_id; VkPhysicalDeviceProperties props; } V;
 static int enabled = 1, nvn2, warnings;
-#define VKA_ENV(name, def) (!strcmp(name, "DM_VK_PRE_LAYOUT") ? (def) : (assert(!strcmp(name, "DM_VK_TESS") && (def) == 1), enabled))
+#define VKA_ENV(name, def) ((!strcmp(name, "DM_VK_PRE_LAYOUT") || !strcmp(name, "DM_VK_PSO_JOIN")) ? (def) : (assert(!strcmp(name, "DM_VK_TESS") && (def) == 1), enabled))
 enum { A_COMBINED = 8 };
 static unsigned g_pre_adapt;
 #define vka_layout_of(...) 0
@@ -47,6 +48,8 @@ static unsigned g_pre_adapt;
 #define vka_nvn2() nvn2
 #define vka_shader_module(s, variant) ((VkShaderModule)(s))
 #define vka_shader_module_id(m) ((uint64_t)(uintptr_t)(m))
+#define vka_shader_same(k, h) ((void)0)
+#define pstate_free(p) free(p)
 #define vka_shader_pin(...) ((void)0)
 #define vka_tf_shader(...) 0
 #define vka_tf_module(...) VK_NULL_HANDLE
@@ -62,7 +65,8 @@ static unsigned g_pre_adapt;
 #define vka_shader_sg_pin(...) 0
 #define vka_memu_fragment_slot(...) 0
 #define vka_cons_quarters(q) 0
-#define default_control(...) VK_NULL_HANDLE
+static int controls[33];
+#define default_control(vs, tes, cp) ((VkShaderModule)&controls[cp])
 #define vka_classic_rp() 0
 #define vka_rp_compat(...) VK_NULL_HANDLE
 #define VKA_FS_RETYPE VKA_PW_FS_VARIANT_MAX
@@ -101,6 +105,20 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += section(pso, 'enum { L_VI,', 'static kmap g_lib[')
         source += section(pso, 'static int dyn_part(', '// One try of the probe')
         source += section(pso, 'typedef struct {\n    VkDynamicState dl[NLIB]', '// The shader parts of G made already')
+        source += section((VK / 'vka_parts.inc').read_text(), 'static uint64_t pt_id(', 'static uint32_t *pt_find(')
+        source += r'''
+typedef struct { int cs; vka_shader *sh[VKA_NSTAGE]; vka_gkey k; vka_layout lay; } as_job;
+#define gpl_on() 1
+#define gpl_ready(g) 0
+static int store = 1;
+#define parts_on() store
+static uint64_t prepared;
+static int parts_load(pstate *p, const vka_gkey *k, gpl_parts *g, int frame) {
+    assert(!frame && p->generated == (VkShaderModule)&controls[k->patch_cp] && g->npre == 4);
+    return store && pt_name(p, k, g, 0) == prepared;
+}
+'''
+        source += section(pso, 'static int parts_ready(', 'static int parts_stored(')
         source += 'static fokey output_key(const pstate *P, const vka_gkey *k) {\n'
         source += section(pso, 'fokey key; memset(', '        VkGraphicsPipelineCreateInfo ci =')
         source += '    return key; }\n'
@@ -228,7 +246,7 @@ int main(void) {
     vka_shader stages[5], *sh[VKA_NSTAGE] = {0};
     for (int i = 0; i < 5; i++) {
         entries[i].stage = vka_vk_stage(i);
-        stages[i] = (vka_shader){i + 1, &entries[i], &lib};
+        stages[i] = (vka_shader){i + 1, &entries[i], &lib, .chash = 100 + i};
         sh[i] = &stages[i];
     }
     vka_dstate d = {0};
@@ -237,7 +255,7 @@ int main(void) {
     V.tess = 1;
     V.props.limits.maxTessellationPatchSize = 32;
     assert(!patch_draw_ok(&d, sh, 0));  // no recorded size
-    prekey saved[3];
+    prekey saved[3]; uint64_t names[3];
     const int counts[] = {1, 3, 4};
     int expand;
     for (int i = 0; i < 3; i++) {
@@ -272,10 +290,51 @@ int main(void) {
         assert(g.npre == 4 && g.fs->stage == VK_SHADER_STAGE_FRAGMENT_BIT);
         for (int j = 0; j < i; j++) assert(memcmp(&saved[j], &g.key.pre, sizeof g.key.pre));
         saved[i] = g.key.pre;
+        uint8_t picked; uint64_t code;
+        assert(pt_pick(sh, &layout, &k, 0, &picked, &code) == 1);
+        names[i] = pt_name(&p, &k, &g, 0);
+        assert(code && names[i] == code);
+        assert(pt_name(&p, &k, &g, 1) == vkpt_id(sh[1]->key, sh[1]->chash, p.fs_lay.id, &k, 1, 0, 0, 0));
+        // Force module selection. This fixture returns the base pixel module even for a variant.
+        vka_gkey variant = k; variant.fs_variant = DMSH_VK_MOD_UINT;
+        assert(pt_pick(sh, &layout, &variant, 1, &picked, &code) == 1 && !picked && !code);
+        for (int j = 0; j < i; j++) assert(names[j] != names[i]);
+        // The same layout and code after a restart have different handles. A different module, specialization or layout needs its own name.
+        g.key.pre.layout = (VkPipelineLayout)&layout; g.key.pre.rp = (VkRenderPass)&p;
+        g.key.fs.mod_id++;
+        assert(pt_pre_id(&p, &g) == names[i]);
+        for (int j = 0; j < 4; j++) {
+            g.key.pre.mod_id[j]++; assert(pt_pre_id(&p, &g) != names[i]); g.key.pre.mod_id[j]--;
+            g.key.pre.pin[j] = 32; assert(pt_pre_id(&p, &g) != names[i]); g.key.pre.pin[j] = 0;
+            g.key.pre.stage[j] ^= 32; assert(pt_pre_id(&p, &g) != names[i]); g.key.pre.stage[j] ^= 32;
+        }
+        g.key.pre.gl[3] ^= 1; assert(pt_pre_id(&p, &g) != names[i]); g.key.pre.gl[3] ^= 1;
+        p.pre_lay.id++; assert(pt_pre_id(&p, &g) != names[i]);
         record.key[3] = 0; assert(vka_pw_rec_ok(&record, (uint8_t *)&k)); record.key[3] = 4;   // the default levels' generated control shader
         record.key[4] = 0; assert(!vka_pw_rec_ok(&record, (uint8_t *)&k)); record.key[4] = 5;
         k.patch_cp = 0; assert(!vka_pw_rec_ok(&record, (uint8_t *)&k));
     }
+    // The real worker used to bypass the store for generated control shaders.
+    as_job job = {.k = {.samples = 1, .topo = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST}, .lay = layout};
+    memcpy(job.sh, sh, sizeof job.sh); job.sh[3] = NULL;
+    uint64_t controls_seen[33] = {0};
+    for (int cp = 1; cp <= 32; cp++) {
+        pstate *worker; uint8_t pick;
+        job.k.patch_cp = cp;
+        assert(pt_pick(job.sh, &layout, &job.k, 0, &pick, &prepared) == 1 && prepared);
+        for (int j = 1; j < cp; j++) assert(controls_seen[j] != prepared);
+        controls_seen[cp] = prepared;
+        for (int j = 0; j < 3; j++) assert(names[j] != prepared);
+        assert(parts_ready(&job, &worker));
+        assert(worker->ns == 5 && worker->ss[1].stage == VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
+        free(worker);
+    }
+    // Generated control with no pixel stage, including the original store-off path.
+    job.sh[1] = NULL;
+    pstate *depth; uint8_t pick;
+    assert(pt_pick(job.sh, &layout, &job.k, 0, &pick, &prepared) == 1 && prepared);
+    assert(parts_ready(&job, &depth) && depth->ns == 4); free(depth);
+    store = 0; assert(!parts_ready(&job, &depth)); free(depth); store = 1;
     enabled = 0; assert(!patch_draw_ok(&d, sh, 0));
     enabled = 1; V.tess = 0;
     int before = warnings;
@@ -296,6 +355,24 @@ int main(void) {
     key_topology(&tri, topology(NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP, &expand), &d);
     assert(tri.topo == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && !tri.patch_cp);
     sh[3] = sh[4] = NULL;
+    // The draw substitutes the geometry shader for points. Planning uses the same modules
+    // with a plain key. Only the pre-rasterization name changes.
+    vka_shader point = stages[2], line = stages[2]; point.key += 1000; line.key += 2000; point.own_mod = line.own_mod = 1;
+    uint64_t pre[3], pixel[3];
+    for (int i = 0; i < 3; i++) {
+        sh[2] = i == 2 ? &line : i ? &point : &stages[2];
+        vka_gkey plan = {.samples = 1, .gl_depth = 1}, play = tri;
+        if (i) key_topology(&play, topology(i == 2 ? NVN_DRAW_PRIMITIVE_LINES : NVN_DRAW_PRIMITIVE_POINTS, &expand), &d);
+        pstate p; gpl_parts g; uint8_t picked;
+        assert(pt_pick(sh, &layout, &plan, 0, &picked, &pre[i]) == 1);
+        assert(pstate_fill(&p, sh, &layout, &play)); gpl_keys(&p, &play, &g);
+        assert(g.npre == 2 && pre[i] == pt_name(&p, &play, &g, 0));
+        pixel[i] = pt_name(&p, &play, &g, 1);
+        assert(pixel[i] == pt_id(sh, p.fs_lay.id, &plan, 1, 0));
+    }
+    assert(pre[0] != pre[1] && pre[0] != pre[2] && pre[1] != pre[2]);
+    assert(pixel[0] == pixel[1] && pixel[0] == pixel[2]);
+    sh[2] = &stages[2];
     pstate p;
     assert(pstate_fill(&p, sh, &layout, &tri) && !p.ci.pTessellationState && !p.rs.pNext);
     masks(sh, &layout);

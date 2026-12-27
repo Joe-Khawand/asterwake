@@ -3,15 +3,15 @@
 static uint32_t pt_first_start = 1;   // smallest usable pad_start_of in the library
 enum { PT_PLAIN, PT_TEXTURE, PT_RECIPE, PT_UINT, PT_MIXED, PT_DUAL, PT_CENTROID, PT_LATE, PT_BOTH, PT_VIN, PT_ALPHA, PT_REASONS };
 typedef struct {
-    uint8_t kind, depth;
+    uint8_t kind, depth, buffers, cp;
     union { const uint8_t *recipe; uint64_t tex[2]; struct { uint32_t u, s; } vin; uint8_t alpha; };
 } ptform;
 typedef struct { ptpair p; ptform form; uint32_t need[2], bytes; } ptjob;   // need: record number + 1, stable when the index grows
 typedef struct { uint64_t code; uint32_t slot; union { uint32_t job, owner; }; uint8_t stage, kind, start; } ptname;
 typedef struct {
     ptname *names; uint32_t links; uint64_t *asked; size_t mask;
-    ptjob *job; uint32_t n, cap, had, total, left, count[PT_REASONS], starts, recipes; uint64_t used;
-    uint8_t *seen; int retry, renew, typed, listed;   // seen: 1 met, 2 an older store may have this name on another sample mode
+    ptjob *job; uint32_t n, cap, had, total, left, count[PT_REASONS], starts, recipes, limit; uint64_t used, staged;
+    uint8_t *seen; int retry, renew, typed, listed; uint16_t programs;   // seen: 1 met, 2 an older store may have this name on another sample mode
 } ptplan;
 
 // One supported multisample count selects the full module. Some devices offer four samples but not two.
@@ -26,8 +26,9 @@ static void pt_state(const ptform *f, vka_shader *const sh[VKA_NSTAGE], vka_gkey
     case PT_RECIPE:
         memcpy(k, f->recipe, offsetof(vka_gkey, att));   // vka_pw_rec_ok checked at least this much
         if (V.vin_raw) k->vin_u = k->vin_s = k->vin_u & k->vin_s;
-        if (V.tex_raw) for (int i = 0; i < 2; i++) if (sh[i]) {
-            uint64_t writes = vka_shader_writes(sh[i]); k->tex_u[4 * i] &= writes; k->tex_s[4 * i] &= writes;
+        if (V.tex_raw) for (int i = 0; i < 5; i++) if (sh[i]) {
+            int r = vka_shader_tex_range(sh[i]);
+            uint64_t writes = vka_shader_writes(sh[i]); k->tex_u[r] &= writes; k->tex_s[r] &= writes;
         }
         if (k->samples > 1) k->samples = pt_samples();
         if (!V.sample_shading || k->samples == 1) k->a2c &= 1;
@@ -38,12 +39,19 @@ static void pt_state(const ptform *f, vka_shader *const sh[VKA_NSTAGE], vka_gkey
         }
         k->raster_flags = 0; k->disabled_samples = 0;
         break;
-    case PT_TEXTURE: k->tex_u[0] = f->tex[0]; k->tex_u[4] = f->tex[1]; break;
+    case PT_TEXTURE:
+        k->tex_u[0] = f->tex[0]; k->tex_u[4] = f->tex[1];
+        for (int i = 2; i <= 4; i++) if (sh[i]) {
+            uint64_t all, buf;   // cached in the shader, so the jobs need no larger masks
+            if (vka_shader_int_uses(sh[i], &all, &buf)) k->tex_u[vka_shader_tex_range(sh[i])] = f->buffers ? buf : all;
+        }
+        break;
     case PT_UINT: case PT_MIXED: case PT_DUAL: k->fs_variant = DMSH_VK_MOD_UINT + f->kind - PT_UINT; break;
     case PT_CENTROID: case PT_LATE: case PT_BOTH: k->samples = f->kind == PT_LATE ? 1 : pt_samples(); k->a2c = f->kind != PT_CENTROID; break;
     case PT_VIN: k->vin_u = f->vin.u; k->vin_s = f->vin.s; break;
     case PT_ALPHA: k->alpha_func = f->alpha; break;
     }
+    if (sh[4] && f->kind != PT_RECIPE) { k->topo = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; k->patch_cp = f->cp ? f->cp : 3; }
     k->vin_static = (uint32_t)!V.vin_dyn; k->poly_mode = VK_POLYGON_MODE_FILL;
 }
 // Grow only for distinct parts. A large list can name one shader thousands of times.
@@ -60,7 +68,9 @@ static int pt_queue(ptplan *a, ptpair p, vka_shader *const sh[VKA_NSTAGE], const
     ptjob j = {.p = p, .form = f}; vka_gkey k; int first = 0;
     pt_state(&f, sh, &k);
     for (int i = 0; i < 2; i++) if (stages >> i & 1) {
-        if (f.kind == PT_RECIPE) {   // omit duplicate requests before even unpacking a module. Assume all requested twins exist until we ask.
+        if (a->limit && a->total >= a->limit) break;
+        int more = !i && (sh[2] || sh[3] || sh[4]);
+        if (!more && f.kind == PT_RECIPE) {   // omit duplicate requests before even unpacking a module. Assume all requested twins exist until we ask.
             uint8_t possible = i ? vkpt_twins(k.samples > 1, 1, k.a2c & 1, 0) : !!k.vp_swz;
             uint64_t request = pt_id(sh, layout[i], &k, i, possible);
             size_t at = request & a->mask;
@@ -69,12 +79,12 @@ static int pt_queue(ptplan *a, ptpair p, vka_shader *const sh[VKA_NSTAGE], const
             a->asked[at] = request;
         }
         uint8_t picked = 0; uint64_t code = 0;
-        if (f.kind != PT_PLAIN) {
+        if (more || f.kind != PT_PLAIN) {
             int ok = pt_pick(sh, lay, &k, i, &picked, &code);
             if (ok < 0) return -1;
-            if (!ok) continue;
+            if (!ok) { if (more) break; continue; }
         }
-        uint64_t id = pt_id(sh, layout[i], &k, i, picked); uint32_t *s = pt_find(id);
+        uint64_t id = more ? code : pt_id(sh, layout[i], &k, i, picked); uint32_t *s = pt_find(id);
         if (*s && (*s > a->had || (a->seen[*s - 1] & 1))) continue;
         // The old pass could have put this pixel module under the ordinary ID. Only these old names need a
         // cache-only check. Keep a copy of the old offset before a worker can replace its record.
@@ -99,9 +109,9 @@ static int pt_queue(ptplan *a, ptpair p, vka_shader *const sh[VKA_NSTAGE], const
         }
         // With the module fixed, only the depth and alpha constants and forced sample shading remain per shader and layout.
         vka_gkey plain = {.gl_depth = k.gl_depth, .alpha_func = k.alpha_func, .a2c = k.a2c & 2};
-        uint64_t key = pt_id(sh, layout[i], &plain, i, 0);
-        if (code) key = vka_pw_fnv(&code, sizeof code, key);
-        int start = i && vka_free_parts && pad_start_of(sh[0]) > pt_first_start;
+        uint64_t key = more ? id : pt_id(sh, layout[i], &plain, i, 0);
+        if (!more && code) key = vka_pw_fnv(&code, sizeof code, key);
+        int start = i && vka_free_parts && (p.extra ? vs_units(sh) / VKA_PAD_UNITS : pad_start_of(sh[0])) > pt_first_start;
         a->names[a->total++] = (ptname){.code = key, .slot = *s, .job = need ? a->n + 1 : 0, .stage = i, .kind = f.kind, .start = start};
         first |= 1 << i; a->count[f.kind]++; a->starts += start;
         if (!need) continue;
@@ -125,17 +135,34 @@ static int pt_forms(ptplan *a, ptpair p, const uint8_t *recipe) {
     uint64_t layout[2] = {part_layout_of(sh, &lay, 0).id, sh[1] ? part_layout_of(sh, &lay, 1).id : 0};
     int stages = p.vertex || !sh[1] ? 1 : 3;
     #define REQUEST(mask, form) do { if (pt_queue(a, p, sh, &lay, layout, mask, form) < 0) goto done; } while (0)
-    uint32_t at = a->total;
-    int first = pt_queue(a, p, sh, &lay, layout, stages, (ptform){.depth = 1});
-    if (first < 0) return 0;
-    int ok = 0;
-    if (first) vka_shader_pin(sh, 2);   // keep the module and its twins across the checks of this shader's forms
-    int depth = (first & 1) && !V.clip_ctl && (sh[0]->e->flags & DMSH_VK_F_GL_DEPTH);
+    uint32_t at = a->total; int ok = 0;
+    if (p.extra) vka_shader_pin(sh, 5);   // even the plain name needs the selected modules
+    int first = p.first;
+    if (!p.extra || (!first && !recipe)) first = pt_queue(a, p, sh, &lay, layout, stages, (ptform){.depth = 1});
+    if (first < 0) goto done;
+    if (p.extra && !p.first && !recipe) {   // come back for inferred forms after every plain name
+        p.first = (uint8_t)first;
+        if (first && sh[2] && !sh[4] && !p.vertices) p.minimum = vka_shader_gs_min(sh[2]);
+        g_pt_stage[p.extra].p = p;
+        ok = 1; goto done;
+    }
+    if (first && !p.extra) vka_shader_pin(sh, 2);   // keep the module and its twins across the checks of this shader's forms
+    const vka_shader *last = sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0];
+    int depth = (first & 1) && !V.clip_ctl && (last->e->flags & DMSH_VK_F_GL_DEPTH);
     if (depth) REQUEST(1, (ptform){0});
+    if ((first & 1) && sh[4]) REQUEST(1, ((ptform){.depth = 1, .cp = 4}));   // quads, beside the default triangles
     if (a->typed && first) {
         ptform all = {.kind = PT_TEXTURE, .depth = 1}, buf = all; int both = 0, buffers = 0;
         for (int i = 0; i < 2; i++) if ((first >> i & 1) && vka_shader_int_uses(sh[i], &all.tex[i], &buf.tex[i])) {
             both |= 1 << i; if (buf.tex[i] && buf.tex[i] != all.tex[i]) buffers |= 1 << i;
+        }
+        if (p.extra && (first & 1)) {
+            int any = !!buf.tex[0], differs = buf.tex[0] != all.tex[0]; buf.buffers = 1;
+            for (int i = 2; i <= 4; i++) if (sh[i]) {
+                uint64_t t, b;
+                if (vka_shader_int_uses(sh[i], &t, &b)) { both |= 1; any |= !!b; differs |= b != t; }
+            }
+            if (any && differs) buffers |= 1;
         }
         if (both) REQUEST(both, all);
         if (buffers) REQUEST(buffers, buf);
@@ -171,7 +198,7 @@ static int pt_forms(ptplan *a, ptpair p, const uint8_t *recipe) {
     #undef REQUEST
     ok = 1;
 done:
-    if (first) vka_shader_unpin(sh, 2);
+    if (p.extra || first > 0) vka_shader_unpin(sh, p.extra ? 5 : 2);
     return ok;
 }
 // Keep a name already stored in preference to a new one. Each other name gets just an index record, before play.
@@ -209,11 +236,51 @@ static void pt_share(ptplan *a, const vkla_last *last, const vkla_tally *modes) 
     for (uint32_t i = 0; i < a->n; i++) if (a->job[i].need[0] || a->job[i].need[1]) a->job[kept++] = a->job[i];
     a->n = kept;
 }
+// Count names already on disk too, so resuming always stops at the same place.
+static int pt_program(ptplan *a, uint64_t vs, uint64_t fs, const uint64_t stages[3], uint8_t vertices, const uint8_t *recipe) {
+    if (!g_pt_stage && !(g_pt_stage = calloc(PT_STAGE_LIMIT + 1, sizeof *g_pt_stage))) return 0;
+    uint16_t row = a->programs + 1;   // each retained row owns at least one distinct name
+    uint32_t before = a->total;
+    memcpy(g_pt_stage[row].key, stages, sizeof g_pt_stage[row].key);
+    if (!pt_forms(a, (ptpair){.vs = vs, .fs = fs, .extra = row, .vertices = vertices}, recipe)) return 0;
+    if (a->total != before) a->programs = row;
+    return 1;
+}
+static int pt_order(const ptjob *j) {
+    return !j->p.extra ? 0 : j->p.first || j->form.kind == PT_RECIPE ? 3 : j->p.vertices ? 2 : 1;
+}
+static int pt_stage_list(ptplan *a) {
+    const char *lib = vka_shader_lib_path(), *slash = strrchr(lib, '/'); char path[1100], line[112];
+    snprintf(path, sizeof path, "%.*s/stage-programs.tsv", slash ? (int)(slash - lib) : 1, slash ? lib : ".");
+    FILE *f = fopen(path, "r");
+    if (!a) { int any = f && fgetc(f) != EOF; if (f) fclose(f); return any; }
+    size_t used = 0;
+    for (int c; f && a->total < a->limit && (c = fgetc(f)) != EOF;) {
+        if (c != '\n') { if (used < sizeof line) line[used++] = (char)c; continue; }
+        size_t len = used; used = 0;
+        if (len == sizeof line || memchr(line, 0, len)) { a->listed = 0; continue; }
+        line[len] = 0;
+        uint64_t key[5]; char *s = line; int i;
+        for (i = 0; i < 5; i++) {
+            size_t n = strspn(s, "0123456789abcdefABCDEF");
+            if (!n || n > 16 || s[n] != '\t') break;
+            key[i] = strtoull(s, NULL, 16); s += n + 1;
+            if (key[i]) vka_shader_same(&key[i], NULL);
+        }
+        size_t n = strspn(s, "0123456789");
+        uint64_t count = strtoull(s, NULL, 10);
+        if (i != 5 || !n || n > 10 || s[n] || !count || count > UINT32_MAX ||
+            !key[0] || !(key[1] || key[3]) || (key[2] && !key[3])) { a->listed = 0; continue; }
+        if (!pt_program(a, key[0], key[4], key + 1, 0, NULL)) { fclose(f); return 0; }
+    }
+    if (f) { if (used || ferror(f)) a->listed = 0; fclose(f); }
+    return 1;
+}
 static int pt_jobs(ptplan *a, const ptpair *all, uint32_t n, int retry, int renew, uint8_t *seen) {
     *a = (ptplan){.had = g_pt_n, .retry = retry, .renew = renew, .seen = seen, .typed = vka_pass_typed(TYPED_ASK)};
     for (uint32_t i = 0; i < n; i++) if (!pt_forms(a, all[i], NULL)) return 0;
     a->listed = a->total != 0;   // at least one usable pair from the list or library, before adding recipes
-    size_t o = 0; int ok; pwrec r; const uint8_t *kb;
+    size_t o = 0; int ok, more = 0; pwrec r; const uint8_t *kb;
     if (g_pw_load_len) {
         size_t cap = 16; while (cap < 4 * (size_t)g_pw_load_n) cap *= 2;
         a->asked = calloc(cap, sizeof *a->asked); if (!a->asked) return 0;
@@ -234,8 +301,38 @@ static int pt_jobs(ptplan *a, const ptpair *all, uint32_t n, int retry, int rene
             vkla_fs_of(&k, &f); vkla_tally_add(modes, &f);
             if (!vkla_last_put(&last, r.key[1], &f)) goto fail;
         }
-        if (r.inst[0] || r.inst[1] || r.key[2] || r.key[3] || r.key[4]) continue;
-        if (!pt_forms(a, (ptpair){r.key[0], r.key[1], 0}, kb)) goto fail;
+        if (r.inst[0] || r.inst[1]) continue;
+        if (r.key[2] || r.key[3] || r.key[4]) { more = 1; continue; }
+        if (!pt_forms(a, (ptpair){.vs = r.key[0], .fs = r.key[1]}, kb)) goto fail;
+    }
+    // The old requests come first. Budget up to four plain names per geometry program
+    // (library, point, line and pixel) before recorded and inferred variants.
+    int plain = 0;
+    a->limit = a->total + PT_STAGE_LIMIT;
+    if (!pt_stage_list(a)) goto fail;
+    for (int pass = 0; pass < 2 && a->total < a->limit; pass++) {
+        o = 0;
+        while (more && a->total < a->limit && vka_pw_next(g_pw_load, g_pw_load_len, &o, &r, &kb, &ok)) {
+            if (!ok || r.kind != VKA_PW_GFX || r.inst[0] || r.inst[1] || !(r.key[2] || r.key[3] || r.key[4]) || kb[offsetof(vka_gkey, gs_fx)]) continue;
+            uint8_t topo = kb[offsetof(vka_gkey, topo)];
+            if (r.key[4] && topo != VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) continue;
+            for (int i = 0; i < 5; i++) if (r.key[i]) vka_shader_same(&r.key[i], NULL);
+            static const uint8_t nv[] = {1, 2, 2, 3, 3, 3, 4, 4, 6, 6};   // as in vka_draw.c
+            int vertices = pass && r.key[2] && !r.key[4] && topo < sizeof nv ? nv[topo] : 0;
+            if (!pt_program(a, r.key[0], r.key[1], r.key + 2, vertices, pass ? kb : NULL)) goto fail;
+        }
+        if (pass) break;
+        for (int i = 1, nbase = a->programs; i <= nbase && a->total < a->limit; i++) {
+            const ptstage *s = g_pt_stage + i;
+            for (int v = s->p.minimum; v && a->total < a->limit; v = v == 1 ? 2 : 0)
+                if (!pt_program(a, s->p.vs, s->p.fs, s->key, v, NULL)) goto fail;
+        }
+        plain = a->programs;
+    }
+    for (int i = 1; i <= plain && a->total < a->limit; i++) if (!pt_forms(a, g_pt_stage[i].p, NULL)) goto fail;
+    if (a->programs) {
+        for (uint32_t i = 0; i < a->total; i++) a->staged = vka_pw_fnv(&g_pt[a->names[i].slot - 1].id, sizeof(uint64_t), a->staged);
+        a->staged |= UINT64_C(1) << 63;
     }
     pt_share(a, &last, modes);
     free(a->asked); free(last.e); free(modes);
@@ -277,11 +374,11 @@ static uint32_t pt_any(ptpair **list, uint32_t n) {
     if (listed) { for (uint32_t i = 0; i < m; i++) listed[i] = p[i].fs; qsort(listed, m, sizeof *listed, pt_u64); }
     pt_first_start = start;
     uint32_t o = m;
-    for (uint32_t i = 0; i < nvs; i++) p[o++] = (ptpair){vs[i], few, 1};
+    for (uint32_t i = 0; i < nvs; i++) p[o++] = (ptpair){.vs = vs[i], .fs = few, .vertex = 1};
     if (first) for (uint32_t i = 0; i < nfs; i++) {
-        p[o++] = (ptpair){first, fs[i], 0};
+        p[o++] = (ptpair){.vs = first, .fs = fs[i]};
         if (starts > 1 && (!listed || !bsearch(&fs[i], listed, m, sizeof *listed, pt_u64)))
-            for (uint32_t c = start + 1; c < PT_STARTS; c++) if (at[c]) p[o++] = (ptpair){at[c], fs[i], 0};
+            for (uint32_t c = start + 1; c < PT_STARTS; c++) if (at[c]) p[o++] = (ptpair){.vs = at[c], .fs = fs[i]};
     }
     VLOG("shader parts before play: parts that fit every partner: %u vertex and %u pixel shaders, first descriptor start %u, %u pairs named", nvs, nfs, start * VKA_PAD_UNITS, m);
     free(vs); free(fs); free(listed); *list = p;

@@ -1120,6 +1120,16 @@ static uint32_t *base_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
     uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
     return gs_in_words(s, &w, nb, err, errn) ? w : NULL;
 }
+int vka_shader_gs_min(vka_shader *s) {   // the parts pass's planning thread, before the workers start
+    if (!s->gs_min) {
+        size_t nb = 0; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
+        int n = w ? vka_spv_gs_min(w, nb / 4) : 0;
+        if (w) s->gs_decl = (uint8_t)vka_spv_gs_vertices(w, nb / 4);
+        s->gs_min = n && n != s->gs_decl ? (uint8_t)n : 255;
+        free(w);
+    }
+    return s->gs_min == 255 ? 0 : s->gs_min;
+}
 vka_shader *vka_shader_gs_input(vka_shader *s, int vertices) {
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     size_t nb = 0; char err[256] = "";
@@ -1329,7 +1339,7 @@ int vka_shader_first_group(vka_shader *s) {
 int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf) {
     if (!s->int_known) {   // (two threads at once read the same answer)
         const uint64_t only = V.tex_raw ? vka_shader_writes(s) : ~0ull; uint64_t a = 0, b = 0;
-        if (only && s->b && s->e->bind_count && !s->own_mod && !s->gen) {
+        if (only && s->b && s->e->bind_count && (!s->own_mod || s->gs_in) && !s->gen) {
             size_t nb = 0; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
             if (w) prep_words(s->e, s->key, &w, &nb);   // (as the module: some textures become buffer textures)
             if (w) vka_spv_int_uses(w, nb / 4, vka_shader_bind_base(s), &a, &b);
@@ -1502,9 +1512,10 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
             static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
             if (!(n & (n - 1))) VLOGQ(shader, "buffer textures: %llu shaders read theirs directly (%d in %016llx; DM_VK_TBUF_DIRECT)", (unsigned long long)n, nrows, (unsigned long long)key);
         }
-        if (!why && e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_CLAIM", 1)) {   // memory writes: made once per primitive (vka_spv_gs_claim)
+        if (!why && e->stage == DMSH_VK_STAGE_GS && (vka_importing || VKA_ENV("DM_VK_GS_CLAIM", 1))) {   // the parts pass always excludes writers
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
-            if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
+            if (vka_importing && !VKA_ENV("DM_VK_GS_CLAIM", 1)) s->gs_fx = s->gs_fx ? -1 : 0;   // keep the unclaimed layout
+            else if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
             else if (s->gs_fx) VLOGQ(shader, "geometry shader %016llx: %d memory writes, made by one run per primitive (a claim word per primitive at set 0 binding %d)", (unsigned long long)key, s->gs_fx, VKA_GS_CLAIM_BINDING);
         }
         if (!why && !private_parent && e->c1_len) {   // the c1 bytes: a uniform buffer of their own, made once

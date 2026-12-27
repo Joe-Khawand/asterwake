@@ -40,6 +40,31 @@ def bnsh(slots):
 
 
 class Nvn2SlotTests(unittest.TestCase):
+    def test_stage_programs_beside_the_unchanged_pairs(self):
+        # Two variations of the same pair, one of them seen twice in a file and again in a second file.
+        def program(name, slots):
+            found = split.bnsh_shaders(bnsh(slots), 0, name)
+            return (name, split.last_entries(found), split.var_pairs(found), {}), {s: split.skey(c, k) for _, s, c, k in found}
+        pair = {0: (0, 1), 4: (1, 2)}
+        g, gs = program('a', {**pair, 3: (2, 3)})
+        t, ts = program('a', {**pair, 1: (3, 4), 2: (4, 5)})
+        plain, ps = program('b', {**pair, 4: (1, 6)})
+        depth, ds = program('b', {0: pair[0], 3: (2, 7)})
+        def publish(rows, folder):
+            tables = split.split_tables(rows, [], [], [], 1, None, {}, None)
+            split.write_outputs(tables, folder, None, None, None, None)
+            return tables
+        with tempfile.TemporaryDirectory() as d:
+            a = publish([plain, t, g, g, ('c', *g[1:]), depth], d)
+            v, f = gs['vs'], gs['ps']
+            self.assertEqual((Path(d) / 'source-programs.tsv').read_bytes(), f'{v}\t{f}\t2\n{v}\t{ps["ps"]}\t1\n'.encode())
+            rows = [f'{v}\t{gs["gs"]}\t0\t0\t{f}\t2', f'{v}\t0\t{ts["hs"]}\t{ts["ds"]}\t{f}\t1', f'{v}\t{ds["gs"]}\t0\t0\t0\t1']
+            stage = Path(d) / 'stage-programs.tsv'
+            self.assertEqual(stage.read_text().splitlines(), rows)
+            b = publish([plain, program('a', pair)[0]], d)
+            self.assertEqual((a['pairs'], a['pso']), (b['pairs'], b['pso']))
+            self.assertFalse(stage.exists() and stage.stat().st_size)
+
     def test_task_and_mesh_slots(self):
         found = split.bnsh_shaders(bnsh({4: (0, 1), 7: (6, 2), 8: (7, 3)}), 0, 'Shader/x.bfsha')
         self.assertEqual(sorted(st for _, st, _, _ in found), ['ms', 'ps', 'ts'])

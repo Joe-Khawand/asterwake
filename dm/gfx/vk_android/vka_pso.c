@@ -697,6 +697,7 @@ static int pre_layout_on(void) {
 // a new store of parts they come first: the vertex shaders' bindings lie behind them (vka_vs_base). DM_VK_PIXEL_FIRST=0 / 1 (restart) says which; unset, a store that holds
 // parts keeps the order it was made in (vka_parts.inc vka_parts_order), so no prepared game is prepared again for this. The codes differ in descriptor numbers alone
 static vka_layout part_layout_of(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, int fs) {
+    if (sh[4] && !sh[3]) return *lay;   // both libraries keep the generated control stage's 24-byte push range
     const uint32_t start = vs_units(sh);   // (0: no fixed place)
     for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i] && !(fs && start)) return *lay;   // (with more stages than two only the pixel shader's part has a layout of its own)
     if (!sh[0] || !sh[1] || !pre_layout_on() || (!vka_free_parts && fs != (vka_vs_base != 0)) || vka_tf_shader(sh[0])) return *lay;
@@ -2054,6 +2055,7 @@ static void la_sweep(void) {   // at most every second, and a few hundred parts 
 }
 static void la_store(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, vka_gkey k) {   // a program's parts from the store
     pstate *S = calloc(1, sizeof *S); k.exclusive = 0; k.own_pos = 0; k.conservative = 0; k.representative = 0;
+    if (sh[4]) { k.topo = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; if (!k.patch_cp) k.patch_cp = 3; }
     if (S && pstate_fill(S, sh, lay, &k)) { gpl_parts G; gpl_keys(S, &k, &G); int had = gpl_made(&G); t_part_raw[0] = t_part_raw[1] = 0; if (parts_load(S, &k, &G, 0) || gpl_ready(&G)) atomic_fetch_add(&g_la_stored, 1); parts_note(S, &k, &G); la_hold(&G, had); }
     pstate_free(S);
 }
@@ -3488,7 +3490,7 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
 static int parts_ready(const as_job *j, pstate **P) {
     const vka_gkey *k = &j->k; gpl_parts G; *P = NULL;
     if (j->cs || !gpl_on() || j->sh[7] || k->exclusive || k->own_pos || k->conservative || k->representative || !VKA_ENV("DM_VK_PSO_JOIN", 1)) return 0;
-    if (!(*P = calloc(1, sizeof **P)) || !pstate_fill(*P, j->sh, &j->lay, k) || (*P)->generated) return 0;
+    if (!(*P = calloc(1, sizeof **P)) || !pstate_fill(*P, j->sh, &j->lay, k) || ((*P)->generated && !parts_on())) return 0;
     gpl_keys(*P, k, &G);
     return gpl_ready(&G) || parts_load(*P, k, &G, 0);
 }
@@ -3658,7 +3660,7 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
         VkPipeline p = VK_NULL_HANDLE; int ready = gpl_on() && VKA_ENV("DM_VK_PSO_JOIN", 1) && parts_known(sh, lay, k);
         pstate *P = ready ? NULL : calloc(1, sizeof *P);
         uint64_t id[2];
-        if (P && gpl_on() && !(sh[4] && !sh[3]) && !crash_skip_sh(sh, id) && pstate_fill(P, sh, lay, k)) {   // (the cache-only try needs pipelineCreationCacheControl, which GPL is on with)
+        if (P && gpl_on() && (!sh[4] || sh[3] || parts_on()) && !crash_skip_sh(sh, id) && pstate_fill(P, sh, lay, k)) {   // (the cache-only try needs pipelineCreationCacheControl, which GPL is on with)
             P->ci.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
             uint64_t t0 = now_ns();
             int bs = build_begin("graphics pipeline (cache probe)", 0, 0, id);
@@ -3677,7 +3679,7 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
             // in the try above (DRV_PROBE_NS): there only parts made this run are used
             // Turnip answers before it compiles (tu_pipeline.cc: VK_PIPELINE_COMPILE_REQUIRED), so there a slow try is only this thread waiting for a core
             enum { DRV_PROBE_NS = 2000000 };
-            if (!p && !P->generated && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative && VKA_ENV("DM_VK_PSO_JOIN", 1)) {
+            if (!p && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative && VKA_ENV("DM_VK_PSO_JOIN", 1)) {
                 gpl_parts G; VkPipeline part[2]; uint32_t np = 0; gpl_keys(P, k, &G); const int quick = V.driver_id == VK_DRIVER_ID_MESA_TURNIP || dns < DRV_PROBE_NS;
                 ready = quick ? gpl_shader_parts(P, &G, part, &np, PART_CACHED) || parts_load(P, k, &G, 1) : gpl_ready(&G);
                 if (!ready && !quick) atomic_fetch_add(&g_late[LATE_PROBE], 1);
@@ -3718,12 +3720,12 @@ static void gfx_build(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], con
     if (!p && P && pstate_fill(P, sh, lay, k)) {   // (else logged by vka_shader_module)
         // These raster overrides use the full pipeline. Keep these
         // whole until the pre-raster library and its key carry the same state.
-        if (bg && gpl_on() && !P->generated && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative) {
+        if (bg && gpl_on() && (!P->generated || parts_on()) && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative) {
             uint64_t t1 = now_ns();
             p = gpl_link(P, k, NULL);
             if (p) { linked = 1; pthread_mutex_lock(&g_mu); g_ngfx++; g_create_ms += (now_ns() - t1) / 1e6; pthread_mutex_unlock(&g_mu); }
         }
-        else if (!prewarm && !bg && gpl_on() && !P->generated && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative) {   // (a mesh pipeline is made whole: the libraries here are cut for vertex input pipelines)
+        else if (!prewarm && !bg && gpl_on() && (!P->generated || parts_on()) && !P->mesh && !k->exclusive && !k->own_pos && !k->conservative && !k->representative) {   // (a mesh pipeline is made whole: the libraries here are cut for vertex input pipelines)
             // The pipeline cache may already hold the optimized one (made in an earlier run): then it is made at once (a fraction of a millisecond), else linked from parts
             VkResult r = VK_PIPELINE_COMPILE_REQUIRED; uint64_t dns = 0, id[2];
             if (async != 2 && !crash_skip_sh(sh, id)) {

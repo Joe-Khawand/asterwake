@@ -62,11 +62,19 @@ class OptionalShaders(unittest.TestCase):
             (lib / pack_android.dmsh_chain.STAMP).write_text('stamp')
             output = pack_android.pack_shaders(args, g, d, d / 'out', d).parent / source.name
             self.assertEqual(output.read_bytes(), source.read_bytes())
+            packed = output.with_name(pack_android.VK_LIB)
+            original = packed.stat()
             rule = output.with_name('source-programs.rule')   # a pack from before the rule had a number: only the search is repeated, the library stays
             self.assertFalse(rule.exists())
             (args.shader_pkg / rule.name).write_text('3\n')
+            stages = args.shader_pkg / 'stage-programs.tsv'
+            stages.write_text('0123456789abcdef\t23456789abcdef01\t0\t0\t123456789abcdef0\t2\n')
             pack_android.pack_shaders(args, g, d, d / 'out', d)
             self.assertEqual(rule.read_text(), '3\n')
+            self.assertEqual(output.with_name(stages.name).read_bytes(), stages.read_bytes())
+            self.assertEqual((packed.stat().st_ino, packed.stat().st_mtime_ns), (original.st_ino, original.st_mtime_ns))
+            self.assertEqual(packed.read_bytes(), b'fixture')
+            stages.unlink()
             source.unlink()
             lost = output.with_name('failed.tsv')   # the shaders the library was made without go with it, and with it only
             (lib / lost.name).write_text('0123456789abcdef\tps\ttranslation failed\tbad code\n')
@@ -76,9 +84,11 @@ class OptionalShaders(unittest.TestCase):
             pack_android.pack_shaders(args, g, d, d / 'out', d)
             self.assertFalse(lost.exists())
             self.assertTrue(output.is_file())
+            self.assertTrue(output.with_name(stages.name).is_file())
             (lib / pack_android.VK_LIB).write_bytes(b'new library fixture')
             pack_android.pack_shaders(args, g, d, d / 'out', d)
             self.assertFalse(output.exists())
+            self.assertFalse(output.with_name(stages.name).exists())
 
     def test_option_exists(self):
         text = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')

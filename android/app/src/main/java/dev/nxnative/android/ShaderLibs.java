@@ -235,7 +235,9 @@ final class ShaderLibs {
      * least one module, its c1 bytes inside the blob, a known stage) and each module (inside the blob, a known codec, a SPIR-V size the host takes). Reads the tables once,
      * front to back (a few MB for the biggest libraries)
      */
-    static String structureProblem(File lib) {
+    static String structureProblem(File lib) { return structureProblem(lib, null); }
+
+    private static String structureProblem(File lib, boolean[] stages) {
         Header h = header(lib);
         if (h == null) return "not a shader library this app reads";
         long size = lib.length();
@@ -258,6 +260,7 @@ final class ShaderLibs {
                 if (mod + mods > h.modCount || mods == 0) return "entry " + i + ": modules past the table";
                 if (c1 + c1len > h.blobSize || c1 < 0) return "entry " + i + ": c1 bytes past the blob";
                 if (stage > STAGE_MS) return "entry " + i + ": stage " + stage;
+                if (stages != null && stage >= 1 && stage <= 3) stages[0] = true;   // TCS, TES or GS
             }
             byte[] m = new byte[16];
             f.seek(h.modOff);
@@ -425,12 +428,17 @@ final class ShaderLibs {
 
     /** Whether a library is one a sample kept (its folder holds the marker): its played shaders are verified by the layer, and requests it covers are not dropped (LayerGuard.dropCovered) */
     /** How this app's search finds the pairs of source-programs.tsv (shader_split.py SOURCE_PAIRS_RULE, the same number) */
-    static final int PAIRS_RULE = 4;
+    static final int PAIRS_RULE = 5;
 
     /** Whether the pairs beside the library were found by an older rule: its number is in source-programs.rule, which packs made before rule 3 lack */
     static boolean pairsOld(File lib) {
-        try { return Integer.parseInt(new String(Files.readAllBytes(new File(lib.getParentFile(), "source-programs.rule").toPath()), StandardCharsets.US_ASCII).trim()) < PAIRS_RULE; }
+        int rule;
+        try { rule = Integer.parseInt(new String(Files.readAllBytes(new File(lib.getParentFile(), "source-programs.rule").toPath()), StandardCharsets.US_ASCII).trim()); }
         catch (IOException | NumberFormatException e) { return true; }
+        if (rule != 4) return rule < PAIRS_RULE;
+        // Rule 5 adds only programs with geometry or tessellation. Check the library before searching a dump again.
+        boolean[] stages = {false};
+        return structureProblem(lib, stages) == null && stages[0];
     }
 
     static boolean kept(File lib) { return lib != null && lib.getParentFile() != null && new File(lib.getParentFile(), KEEP_FILE).isFile(); }
