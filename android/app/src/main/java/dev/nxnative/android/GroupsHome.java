@@ -447,34 +447,48 @@ final class GroupsHome extends FrameLayout {
     private float shelfTop() { return (s.wide ? SHELF_TOP : PHONE_SHELF) + edge.top / s.unit; }
     private float shelfHigh(float top) { return s.wide ? high - top : high - top - dock() - edge.bottom / s.unit + 10; }
 
+    /** What is to be seen of the shelf without scrolling */
+    private float shelfSeen() { return shelfHigh(shelfTop()) - Shelf.TOP - (s.wide ? 4 + edge.bottom / s.unit : 10); }
+
     /** The games on "Recent" while one is prepared, whose card stays in view under them */
     private int recentFit() {
         int per = per(room(), true);
-        float tile = tile(room(), per), seen = shelfHigh(shelfTop()) - Shelf.TOP - (s.wide ? 4 + edge.bottom / s.unit : 10);
-        return HomeWork.recent(per, s.wide ? 2 : per, step(tile), s.wide ? tile : CARD * s.text, seen);
+        float tile = tile(room(), per);
+        return HomeWork.recent(per, s.wide ? 2 : per, step(tile), s.wide ? tile : CARD * s.text, shelfSeen());
     }
 
     private void covers(Group g, float room) {
-        Item job = g.key.equals("recent") || g.key.equals("new") ? working() : null;
-        int per = per(room, job != null && g.key.equals("recent")), n = g.items.size(), at = n;
-        float gap = gap(), tile = tile(room, per), step = step(tile);
-        for (int i = 0; i < n; i++) shelf.add(cover(g.items.get(i), -1), i % per * (tile + gap), i / per * step, tile, step - gap);
-        if (job != null) {
-            at = HomeWork.at(n, per, s.wide ? 2 : per);
+        Item job = g.key.equals("all") ? null : working();
+        int per = per(room, job != null && !g.key.equals("new")), n = g.items.size(), from = 0;
+        float gap = gap(), tile = tile(room, per), step = step(tile), down = 0;
+        boolean recent = g.key.equals("recent"), first = g.key.equals("new");   // the new games are all listed there: the card stands before them
+        if (job != null && g.key.equals("yours")) {   // the game stands there itself, but may be out of view
+            int own = 0;
+            while (own < n && !g.items.get(own).id.equals(job.id)) own++;
+            first = own / per * step + tile > shelfSeen();
+        }
+        if (job != null && (recent || first)) {
+            int at = first ? 0 : HomeWork.at(n, per, s.wide ? 2 : per);
             card = new Shelf.Card(s);
             card.setOnClickListener(v -> ready());
             track(card, "cover");
             shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, s.wide ? tile : CARD * s.text);
-            at += s.wide ? 2 : per;
             card();
+            if (first && s.wide) from = 2;
+            else if (first) down = CARD * s.text + gap;
         }
+        for (int i = 0; i < n; i++) shelf.add(cover(g.items.get(i), -1), (from + i) % per * (tile + gap), (from + i) / per * step + down, tile, step - gap);
         if (!g.key.equals("new") && n > 3) return;
+        int at = from + n;
+        if (recent && job != null) {   // behind the card
+            at = HomeWork.at(n, per, s.wide ? 2 : per) + (s.wide ? 2 : 0);
+            if (!s.wide) down = CARD * s.text + gap;
+        }
         Slab.Btn tileBtn = new Slab.Btn(s, Tx.s(R.string.home_add_game), Skin.Kind.DASHED, 15, 6, v -> a.addGame());
         tileBtn.setBackground(new Skin(s, Skin.Kind.DASHED, Cover.RADIUS).lean(0));
         tileBtn.setMaxLines(3);
         track(tileBtn, "cover");
-        boolean under = !s.wide && job != null;
-        shelf.add(tileBtn, at % per * (tile + gap), under ? (n + per - 1) / per * step + CARD * s.text + gap : at / per * step, tile, tile);
+        shelf.add(tileBtn, at % per * (tile + gap), at / per * step + down, tile, tile);
     }
 
     private void rows(Group g, float room) {
