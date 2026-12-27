@@ -12,8 +12,8 @@ import java.util.UUID;
 /** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts, then the pipelines earlier plays recorded. */
 final class ComputeProgress {
     final int done, total, skipped;   // skipped: counted as done but not made
-    private final boolean uncounted;  // the shader parts are still to come and nobody knows how many: total holds one step for all of them
-    private ComputeProgress(int done, int total, int skipped, boolean uncounted) { this.done = done; this.total = total; this.skipped = skipped; this.uncounted = uncounted; }
+    final boolean uncounted;  // the shader parts are still to come and nobody knows how many: total holds one step for all of them
+    ComputeProgress(int done, int total, int skipped, boolean uncounted) { this.done = done; this.total = total; this.skipped = skipped; this.uncounted = uncounted; }
 
     private ComputeProgress plus(ComputeProgress other) {
         return new ComputeProgress(done + other.done, total + other.total, skipped + other.skipped, false);
@@ -61,6 +61,38 @@ final class ComputeProgress {
         // No record yet: a game prepared before the parts were asked for. One step open, so its pass runs again and makes them
         return parts == null ? new ComputeProgress(compute.done, compute.total + 1, compute.skipped, true) : compute.plus(parts);
     }
+
+    /** Only the service filters out an earlier pass's counts. Follow driver installation until the first change. */
+    static final class Pass {
+        private File file;
+        private ComputeProgress before, oldParts, oldLogged;
+        private boolean started, withParts;
+
+        Pass(Context c, String title, String build) { sample(c, title, build); }
+
+        ComputeProgress sample(Context c, String title, String build) {
+            File root = c.getExternalFilesDir(null);
+            if (root == null) return null;
+            File f = started ? file : file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
+            boolean select = !f.equals(file);
+            if (select) withParts = partsWanted(c, title);
+            ComputeProgress compute = read(f), parts = withParts ? read(new File(f + ".parts")) : null, logged = read(new File(f + ".logged"));
+            if (select) {
+                file = f; before = compute; oldParts = parts; oldLogged = logged;
+                return null;
+            }
+            boolean freshParts = parts != null && !parts.same(oldParts), freshLog = logged != null && !logged.same(oldLogged);
+            if (compute == null || compute.same(before) && !freshParts && !freshLog) return null;
+            started = true;
+            // Logged opens at zero before parts and advances only after them.
+            if (freshLog || logged != null && logged.done == 0) compute = compute.plus(logged);
+            if (!withParts) return compute;
+            if (freshParts || parts != null && freshLog && logged.done > 0) return compute.plus(parts);
+            return new ComputeProgress(compute.done, compute.total + 1, compute.skipped, true);
+        }
+    }
+
+    private boolean same(ComputeProgress p) { return p != null && p.done == done && p.total == total && p.skipped == skipped; }
 
     /** This record as it is now. The start itself goes on with an incomplete one (the boot hold), so what was read before it is soon old */
     ComputeProgress now(Context c, String title, String build) {
@@ -150,11 +182,13 @@ final class ComputeProgress {
         return java.text.NumberFormat.getPercentInstance().format(total == 0 ? 1.0 : (done * 100L / total) / 100.0);
     }
 
-    String detail() {
+    String detail() { return detail(percent()); }
+
+    String detail(String progress) {
         if (total == 0) return Tx.s(R.string.compute_empty);
         java.text.NumberFormat n = java.text.NumberFormat.getIntegerInstance();
         if (skipped > 0) return Tx.s(R.string.compute_skipped, n.format(done - skipped), n.format(skipped), uncounted ? "?" : n.format(total - done));
         if (uncounted) return Tx.s(R.string.compute_tile, percent());
-        return Tx.s(R.string.compute_checkpoint, percent(), n.format(done), n.format(total));
+        return Tx.s(R.string.compute_checkpoint, progress, n.format(done), n.format(total));
     }
 }

@@ -244,9 +244,11 @@ final class Job {
             o.put("apk", apk());
             return;
         }
+        resetProgress();
         // Generated maps depend on the scanner shipped with the app. An older completed split may omit
         // entire mounts. Keep a curated split when its outputs are still present.
         int from = buildKey() == null && Outputs.complete(new File(dir(), "split")) ? FIRST_CHAIN_STEP : FIRST_CHAIN_STEP - 1;
+        for (int i = 0; i < from; i++) if ("done".equals(stepState(STEPS[i]))) step(STEPS[i]).remove("started");   // kept, as in adopt
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.remove("shader_cache");
         o.put("translate", true);
@@ -394,6 +396,7 @@ final class Job {
 
     synchronized void state(String state, String reason, String error) {
         try {
+            if ("done".equals(state)) resetProgress();   // a later driver pass can reuse this job
             o.put("state", state).put("reason", reason == null ? "" : reason).put("error", error == null ? "" : error);
             o.remove("reason_detail");
             o.remove("go_on");
@@ -824,15 +827,56 @@ final class Job {
         return i >= 0 && "running".equals(stepState(STEPS[i])) ? i : n;
     }
 
+    /** Only show a percentage saved with the job. Step counts can start over and the driver's list of parts can grow. */
+    synchronized int percent() { return "done".equals(state()) ? 100 : Math.min(99, Math.max(0, o.optInt("percent"))); }
+
+    private ComputeProgress.Pass pass;
+    synchronized void beginGpu(Context c) { pass = new ComputeProgress.Pass(c, titleId(), buildKey()); }
+
+    synchronized ComputeProgress driverProgress() {
+        return !gpuPhase() || !o.has("gpu_total") ? null
+                : new ComputeProgress(o.optInt("gpu_done"), o.optInt("gpu_total"), o.optInt("gpu_skipped"), o.optBoolean("gpu_counting"));
+    }
+
+    private void resetProgress() {
+        pass = null;
+        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting"}) o.remove(key);
+    }
+
+    /** Only save a driver sample when the scale or percentage changes. Forced saves also carry state changes. */
+    synchronized void saveProgress(Context c, boolean force) throws IOException {
+        try {
+            int before = percent(), next = before;
+            if (!gpuPhase()) next = (int)((preparesGpu() ? 50 : 100) * packShare());
+            else if (!force) {
+                if (pass == null || !"running".equals(state())) return;
+                ComputeProgress p = pass.sample(c, titleId(), buildKey()), old = driverProgress();
+                if (p == null || p.finished() || old != null && p.uncounted && !old.uncounted) return;
+                // At a recount, spread the remaining percentage over the work still to do.
+                boolean recount = old != null && (old.total != p.total || old.uncounted != p.uncounted);
+                int from = recount ? before : o.optInt("gpu_from", before), at = recount ? Math.min(old.done, p.done) : o.optInt("gpu_at");
+                int end = p.uncounted ? from + (100 - from) / 5 : 100, total = p.uncounted ? p.total - 1 : p.total;
+                if (total <= at || p.done < at) return;
+                next = from + (int)((long)(end - from) * (p.done - at) / (total - at));
+                o.put("gpu_from", from).put("gpu_at", at).put("gpu_done", p.done).put("gpu_total", p.total)
+                        .put("gpu_skipped", p.skipped).put("gpu_counting", p.uncounted);
+                if (old != null && !recount && next <= before) return;
+            }
+            if (!"done".equals(state())) o.put("percent", Math.max(before, Math.min(99, next)));
+            save();
+        } catch (JSONException e) { throw new IOException(e); }
+    }
+
     /** 0..1 over all steps, each by its weight and its own count */
-    synchronized double overall() {
+    private double packShare() {
         double sum = 0, all = 0;
         for (int i = 0; i < STEPS.length; i++) {
             if (codeOnly() && (i == SHADERS || STEPS[i].equals("split"))) continue;   // not part of this job
-            all += WEIGHT[i];
             JSONObject j = step(STEPS[i]);
+            if ("done".equals(j.optString("state")) && !j.has("started")) continue;   // kept before this update
+            all += WEIGHT[i];
             if ("done".equals(j.optString("state"))) sum += WEIGHT[i];
-            else if (j.optLong("total") > 0 && !(i == SHADERS && keeping())) {
+            else if ("running".equals(j.optString("state")) && j.optLong("total") > 0 && !(i == SHADERS && keeping())) {
                 double fraction = Math.min(1.0, (double) j.optLong("done") / j.optLong("total"));
                 switch (j.optString("stage")) {
                     case "archives": fraction *= ARCHIVE_SHARE; break;
@@ -843,7 +887,7 @@ final class Job {
                 sum += WEIGHT[i] * fraction;
             }
         }
-        return sum / all;
+        return all == 0 ? 0 : sum / all;
     }
 
     synchronized long stepDone(int i) { return step(STEPS[i]).optLong("done"); }
@@ -904,7 +948,7 @@ final class Job {
         int i = current();
         boolean keep = keeping();
         boolean during = i == SHADERS && !keep && !"done".equals(stepState(STEPS[SHADERS])) && !step(STEPS[SHADERS]).optString("stage").isEmpty();
-        String line = PrepareText.progressLine(Math.round(overall() * 100), during, keep ? 0 : shadersDone(), keep ? 0 : shadersTotal(), "", keep ? 0 : shadersKept());
+        String line = PrepareText.progressLine(percent(), during, keep ? 0 : shadersDone(), keep ? 0 : shadersTotal(), "", keep ? 0 : shadersKept());
         long started = step(STEPS[i]).optLong("started");
         long now = SystemClock.elapsedRealtime();
         return alive && "running".equals(state()) && started > 0 && now >= started
@@ -913,6 +957,7 @@ final class Job {
 
     /** "Translating shaders: 12,345 of 22,852" during the shaders step ("Writing the shader library" at its end), else the step and its count when it has one */
     synchronized String stepText() {
+        if (gpuPhase()) return gpuStepText();   // the pack's last task count belongs to a finished step
         int i = current();
         String note = note(i);
         if (PackLock.WAITING.equals(note)) return Tx.s(R.string.groups_waiting);
@@ -929,10 +974,11 @@ final class Job {
         JSONObject j = step(STEPS[i]);
         String part = j.optString("stage"), what = j.optString("note");
         if (i == REWRITE) {
+            if (!"running".equals(j.optString("state"))) return stepText(i);
             String phase = PrepareProgress.rewriteText(j.optString("rewrite_phase"));
             String text = append(stepText(i), PrepareProgress.moduleText(what));
             text = append(text, phase);
-            return part.equals("code") && t > 0 ? append(text, Tx.s(R.string.prepare_progress_percent, Math.min(100, d * 100 / t))) : text;
+            return part.equals("code") && t > 0 ? append(text, PrepareProgress.of(PrepareProgress.number(d), PrepareProgress.number(t))) : text;
         }
         if (i == PACK && part.equals("pack-mb") && note.isEmpty())
             return append(append(stepText(i), Tx.s(R.string.prepare_progress_copy_library)),

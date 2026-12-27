@@ -1465,8 +1465,7 @@ public final class MainActivity extends Activity {
                 continue;
             }
             String s = j.state();
-            long shTotal = j.shadersTotal();
-            if (shTotal > 0) shaderProgress.put(e.getKey(), (float) j.shadersDone() / shTotal); else shaderProgress.remove(e.getKey());
+            shaderProgress.put(e.getKey(), Ondevice.part(j));
             if (s.equals("done")) {   // once per finished job: a card that still reads as updating after the check is not checked again and again
                 String key = j.file.getPath() + ":" + j.file.lastModified();
                 if (!key.equals(updateDone)) { updateDone = key; done = true; }
@@ -1474,10 +1473,8 @@ public final class MainActivity extends Activity {
             }
             String line = j.summary(true);
             if (s.equals("running") || s.equals("paused")) {
-                if (!j.gpuPhase() && shTotal > 0 && j.currentStep().equals("shaders")) {
-                    String part = GroupsHome.percent(Math.min(1, (float) j.shadersDone() / shTotal));
-                    line = s.equals("running") ? Tx.s(R.string.groups_updating, part) : line + " · " + part;
-                }
+                String part = GroupsHome.percent(Ondevice.part(j));
+                line = s.equals("running") ? Tx.s(R.string.groups_updating, part) : line + " · " + part;
             }
             state(e.getKey(), GroupsHome.playNow(line), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT);
         }
@@ -2142,7 +2139,7 @@ public final class MainActivity extends Activity {
             String gameOffer = update == null ? null : DumpLayout.updateOffer(update, Profile.of(g.titleId),
                     update.getPath().equals(g.gameDir) ? waits : GameList.version(Game.key(update.getPath(), g.titleId)));
             Job paused = plays ? pausedUpdate(g) : null;
-            float part = paused == null ? 0 : Ondevice.part(this, paused);
+            float part = paused == null ? 0 : Ondevice.part(paused);
             boolean inside = waits >= 0;   // the app's own updates of the pack read the newest version of this file: they would make that one, not this pack's
             Boolean ok = null;
             if (!inside && plays) try {
@@ -2358,7 +2355,7 @@ public final class MainActivity extends Activity {
         Profile selected = Pack.profileFor(new File(g.packDir), g.titleId);
         if (selected != null) {
             ComputeProgress compute = ComputeProgress.forBuild(this, g.titleId, selected.buildKey);
-            if (compute != null) info.set(info.text.getText() + "\n" + compute.detail());
+            if (compute != null) info.set(info.text.getText() + "\n" + computeDetail(g, compute));
             long room = ComputeProgress.partsRoom(this, g.titleId, selected.buildKey);
             if (room > 0) info.set(info.text.getText() + "\n" + Tx.s(R.string.compute_short, SaveStore.size(room)));
         }
@@ -3474,6 +3471,13 @@ public final class MainActivity extends Activity {
         if (PackCheck.olderWhileBuilding(c, pack, new File(g.gameDir), g.titleId) != null) return false;   // an update builds the new shaders: the old ones play
         boolean plays = Pack.libraryBlock(pack, g.titleId, Prefs.layerEnv(c, g.titleId)) == null || Pack.playableLibrary(pack, g.titleId) != null || Pack.legacyLibrary(pack, g.titleId) != null;
         return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);   // (also from an NX copy, turned back first)
+    }
+
+    private String computeDetail(Game g, ComputeProgress compute) {
+        Job j = stoppedJob(new File(g.gameDir), g.titleId);
+        if (j == null || !j.gpuPhase()) return compute.detail();
+        ComputeProgress p = j.driverProgress();
+        return p == null ? j.gpuStepText() : p.detail(GroupsHome.percent(Ondevice.part(j)));
     }
 
     /** What is not built yet and what an early start costs: Build shaders (the preparation, or its progress when it runs already), Start anyway, or Cancel */

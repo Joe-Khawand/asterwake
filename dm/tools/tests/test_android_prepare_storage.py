@@ -186,6 +186,7 @@ class Check {
         boolean needsPublishedGpuPass(Check c) { return false; }
         void resumeGpuByUser() {} void endedAll() {}
         void notAnotherApps(File f, Job o) {}
+        void saveProgress(Check c, boolean force) throws IOException { save(); }
         ''' + part(j, 'synchronized void save()', 'synchronized String json()') + '''
     }
     static Job readJob(String path) {

@@ -833,19 +833,13 @@ final class Ondevice {
     static float progress() {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
         if (j == null) return -1f;
-        if (j.outdated()) return 0f;   // its update has not begun
-        if (j.gpuPhase()) return !counted(j) ? -1f : panel.compute.share();
-        return (float)j.overall();
+        return part(j);
     }
 
-    /** How far a job is that no card shows: in its last step by the pipelines' count (-1: not all counted yet), as every step before it is done. Reads files */
-    static float part(Context c, Job j) {
-        ComputeProgress made = j.gpuPhase() ? ComputeProgress.forBuild(c, j.titleId(), j.buildKey()) : null;
-        return made != null && made.total > 0 ? made.share() : (float) j.overall();
+    /** The same share for the current card and for a paused update on another tile. */
+    static float part(Job j) {
+        return j.outdated() ? 0f : j.percent() / 100f;
     }
-
-    /** Whether the pipelines' count says how far the job is: not once it is full while the job still runs, nor for an update that has not begun */
-    private static boolean counted(Job j) { return panel.compute != null && !j.outdated() && (panel.compute.measures() || !"running".equals(j.state())); }
 
     /** The tile ring's states (MainActivity.workTick): the job runs, waits to start (the ring goes round), is paused (heat, battery, the user), failed, or done */
     static final int TILE_RUNNING = 0, TILE_QUEUED = 1, TILE_PAUSED = 2, TILE_FAILED = 3, TILE_DONE = 4;
@@ -1006,7 +1000,6 @@ final class Ondevice {
         final MainActivity a;
         final LinearLayout view, card;
         final TextView head, title, status, detail, tile;
-        ComputeProgress compute;
         final ProgressBar bar;
         final Button go, goOn, anyway, update, skip;
         final Ui.Details why;   // a failed job's technical part (the tool's error, the folders, the logs), closed by default
@@ -1061,7 +1054,7 @@ final class Ondevice {
             status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);   // what the job does, said when it changes (step, pause, stop)
             Ui.add(card, status, 10);
             bar = Ui.progress(a);
-            bar.setMax(1000);
+            bar.setMax(100);
             Ui.add(card, bar, 10);
             detail = Ui.small(a, "");
             Ui.add(card, detail, 8);
@@ -1378,15 +1371,13 @@ final class Ondevice {
             boolean failed = "failed".equals(st), outdated = job.outdated();   // outdated: finished for an earlier app version, its update not begun
             title.setText((metaLine != null ? metaLine + " \u00b7 " : "") + (notIncluded != null ? Tx.s(R.string.common_not_in_this_app_version) : outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared) : "pending".equals(st) ? Tx.s(R.string.prepare_ready_to_prepare) : failed ? Tx.s(R.string.prepare_could_not_prepare)
                     : "paused".equals(st) ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.common_preparing)) + (job.tryAnyway() ? Tx.s(R.string.prepare_tried_anyway) : "") + sim);
-            int pct = (int) Math.round(job.overall() * 1000);
             boolean optionalGpu = job.gpuPhase() && "running".equals(st);
-            compute = job.gpuPhase() ? ComputeProgress.forBuild(a, job.titleId(), job.buildKey()) : null;
-            if (compute != null) pct = Math.max(0, (int)(compute.share() * 1000));
+            ComputeProgress compute = job.driverProgress();
             status.setText(notIncluded != null ? notIncluded : optionalGpu ? job.gpuStepText() : job.statusText(alive));
             boolean measuring = optionalGpu && (compute == null || !compute.measures());   // it runs, so a full count is not the end: no 100 %
-            bar.setIndeterminate(measuring || optionalGpu && compute.share() < 0);
-            bar.setProgress(pct);
-            String progress = compute != null && !measuring ? compute.detail() : job.gpuPhase() ? job.stepText() : job.detailText(alive);
+            bar.setProgress(job.percent());
+            String pct = GroupsHome.percent(part(job));
+            String progress = compute != null && !measuring ? compute.detail(pct) : job.gpuPhase() ? pct : job.detailText(alive);
             bar.setStateDescription(progress);
             detail.setText(progress);
             bar.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);

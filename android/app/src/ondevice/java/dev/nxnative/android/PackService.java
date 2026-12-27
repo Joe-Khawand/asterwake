@@ -963,9 +963,12 @@ public final class PackService extends Service {
             if (!wake.isHeld()) wake.acquire(WAKE_MS);
             j.stepNote("pack", getString(R.string.prepare_gpu));
             save(j, true);
+            j.beginGpu(this);
             GpuPrepareService.Result gpu = GpuPrepareService.run(this, j, () -> {
                 String reason = autoReason;
-                return stopReason != null || reason != null && !"thermal".equals(reason) || gameNeedsGpu(j, scope);
+                if (stopReason != null || reason != null && !"thermal".equals(reason) || gameNeedsGpu(j, scope)) return true;
+                if (SystemClock.elapsedRealtime() - lastSave >= 2000) save(j, false);
+                return false;
             }, () -> "thermal".equals(autoReason));
             stepLog(j, gpu.message);
             if (stopReason != null) break;
@@ -2008,7 +2011,7 @@ public final class PackService extends Service {
             if (writeError != null) return false;
             if (force || now - lastSave >= 2000) {
                 try {
-                    j.save();
+                    j.saveProgress(this, force);
                     lastSave = now;
                 } catch (IOException | SecurityException e) {
                     writeFailed(j.file, e);
@@ -2074,7 +2077,7 @@ public final class PackService extends Service {
             return b.setContentText(text).setStyle(new Notification.BigTextStyle().bigText(writeError == null ? text : writeError)).build();
         }
         String state = j.state();
-        int pct = (int) Math.round(j.overall() * 100);
+        int pct = j.percent();
         int i = j.current();
         if (state.equals("done")) {
             long room = ComputeProgress.partsRoom(this, j.titleId(), j.buildKey());
@@ -2105,10 +2108,7 @@ public final class PackService extends Service {
             return b.build();
         }
         if (running) {
-            long d = j.stepDone(i), t = j.stepTotal(i);
-            if (t > Integer.MAX_VALUE) b.setProgress(1000, (int) Math.round(1000.0 * Math.min(d, t) / t), false);
-            else if (t > 1) b.setProgress((int) t, (int) Math.min(d, t), false);
-            else b.setProgress(100, pct, false);
+            b.setProgress(100, pct, false);
             b.setOngoing(true).addAction(pauseAction);
         } else {
             b.setOngoing(false);

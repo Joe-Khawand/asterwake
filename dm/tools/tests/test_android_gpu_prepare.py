@@ -543,7 +543,8 @@ import java.util.function.BooleanSupplier;
 public class Handoff {
     String stopReason, autoReason;
     static final int START_STICKY=1, START_NOT_STICKY=2;
-    Job job; boolean gpuRecheckOnly;
+    Job job; boolean gpuRecheckOnly; long lastSave; int samples;
+    static class SystemClock { static long now; static long elapsedRealtime() { return now; } }
     Object lock = new Object();
     Wake wake = new Wake();
     static final long WAKE_MS = 1, PLAY_POLL_MS = 1;
@@ -552,6 +553,8 @@ public class Handoff {
     String getString(int id) { return Integer.toString(id); }
     boolean waitWhileAuto(Job j) { return stopReason == null; }
     void save(Job j, boolean send) {
+        lastSave = SystemClock.elapsedRealtime();
+        if (!send) samples++;
         if (!"paused".equals(j.state()) || !"game".equals(j.reason())) return;
         waits++;
         if (pauseInGame) stopReason="user"; else Ondevice.polls=3;   // the game ends some polls later
@@ -567,6 +570,7 @@ public class Handoff {
     }
     static class PrepareText { static String FIX_RETRY="retry"; static class Failure { Failure(String message, String detail, String fix) {} } }
     static class Job {
+        void beginGpu(Handoff h) {}
         String stage="running"; boolean generated=true, fresh=true, packOk=true, completed, shaders=true;
         boolean recheck, receiptCurrent, userPaused; String why="";
         File file = new File("j");
@@ -614,6 +618,9 @@ public class Handoff {
                     h.autoReason=null; r.cancelled=true;
                     if (calls > GPU_AGAIN) mode="succeed";
                     break;
+                case "progress":
+                    for (int i=0; i<40; i++) { SystemClock.now+=100; check(!interrupted.getAsBoolean()); }
+                    check(h.samples==2); r.complete=true; break;
                 case "succeed": r.complete=true; break;
                 case "partial": break;
                 case "dies": r.again=true; break;
@@ -647,6 +654,8 @@ public class Handoff {
         check(service.finishGpu(j) && j.completed && GpuPrepareService.calls==2);
         j = new Job(); j.stage="running"; GpuPrepareService.mode="dies"; GpuPrepareService.calls=0;
         check(!service.finishGpu(j) && j.state().equals("failed") && !j.completed && GpuPrepareService.calls==1+GPU_AGAIN);
+        j = new Job(); GpuPrepareService.mode="progress";
+        check(service.finishGpu(j) && j.completed);
         j = new Job(); GpuPrepareService.mode="heat"; GpuPrepareService.calls=0;
         check(service.finishGpu(j) && j.completed && GpuPrepareService.calls==2+GPU_AGAIN);
         GpuPrepareService.calls=4;
@@ -898,17 +907,34 @@ class Home {
 
     def test_compute_progress_is_the_saved_percentage(self):
         src = REPO / 'android/app/src/main/java/dev/nxnative/android/ComputeProgress.java'
+        screen = (SERVICE.parent / 'Ondevice.java').read_text()
+        part = screen[screen.index('    static float part(Job j)'):].split('\n    }', 1)[0] + '\n    }'
+        job = (SERVICE.parent / 'Job.java').read_text()
+        weights = '\n'.join(l for l in job.splitlines() if any(key in l for key in ('String[] STEPS =', 'int[] WEIGHT =', 'int REWRITE =', 'double ARCHIVE_SHARE =', 'int FIRST_CHAIN_STEP =')))
+        reset = job[job.index('    synchronized void resetChainSteps('):job.index('    synchronized void save()')]
+        progress = job[job.index('    synchronized int percent()'):job.index('    synchronized long stepDone(')]
+        state = job[job.index('    synchronized void state('):job.index('    /** Failed, with the card')]
+        rewrite = job[job.index('        long d = stepDone(i), t = stepTotal(i);'):job.index('        if (i == PACK && part.equals("pack-mb")')]
+        append = next(line for line in job.splitlines() if 'static String append(String text,' in line)
+        save = job[job.index('    synchronized void save()'):job.index('    synchronized String json()')]
+        home = (src.parent / 'GroupsHome.java').read_text()
+        main = (src.parent / 'MainActivity.java').read_text()
+        detail = main[main.index('    private String computeDetail('):main.index('    /** What is not built yet')]
+        words = next(line for line in home.splitlines() if 'static String percent(float part)' in line)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / 'Context.java').write_text(
                 'package android.content; public class Context {public java.io.File getExternalFilesDir(String s){return null;}}')
             (root / 'Log.java').write_text('package android.util; public class Log {public static int w(String t, String m){throw new AssertionError(m);}}')
             (root / 'ProgressTest.java').write_text('''package dev.nxnative.android;
-import java.io.File;
-import java.nio.file.Files;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.text.NumberFormat;
 import android.content.Context;
 class Prefs {
-    static String driverChoice(Context c, String t) { return "driver"; }
+    static String driver = "driver";
+    static String driverChoice(Context c, String t) { return driver; }
     static boolean fp16(Context c, String t) { return false; }
 }
 class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
@@ -927,6 +953,58 @@ class Pack {
 }
 class Tx { static String s(int id, Object... args) { return java.util.Arrays.toString(args); } }
 class ProgressTest {
+    // Stand in for the Android JSON codec. Use the job's writer and reopen its file between checkpoints.
+    static class JSONException extends RuntimeException {}
+    static class JSONObject extends java.util.Properties {
+        JSONObject put(String k, Object v) { super.put(k, v.toString()); return this; }
+        JSONObject getJSONObject(String key) { assert key.equals("steps"); return children; }
+        JSONObject children;
+        boolean has(String k) { return containsKey(k); }
+        boolean optBoolean(String k) { return Boolean.parseBoolean(getProperty(k)); }
+        String optString(String k) { return getProperty(k, ""); }
+        long optLong(String k) { return Long.parseLong(getProperty(k, "0")); }
+        int optInt(String k, int fallback) { return Integer.parseInt(getProperty(k, "" + fallback)); }
+        int optInt(String k) { return optInt(k, 0); }
+        String toString(int n) throws IOException { StringWriter w = new StringWriter(); store(w, null); return w.toString(); }
+    }
+    static class Job {
+        String gpuStepText() { return "preparing"; }
+        File file; JSONObject o = new JSONObject();
+        boolean gpu = true, driver = true;
+        java.util.Map<String,JSONObject> steps = new java.util.HashMap<>();
+        JSONObject step(String s) { return steps.computeIfAbsent(s, k -> new JSONObject()); }
+        String stepState(String s) { return step(s).optString("state"); }
+        File dir() { return file.getParentFile(); }
+        JSONObject apk() { return new JSONObject(); }
+        static class Outputs { static boolean split; static boolean complete(File dir) { return split; } }
+        { o.children = new JSONObject() {
+            JSONObject put(String name, Object v) { steps.put(name, (JSONObject)v); return this; }
+        }; }
+        boolean keeping() { return false; }
+        boolean codeOnly() { return !driver; }
+        Job(File f) throws IOException { file = f; if (file.isFile()) o.load(new StringReader(Files.readString(file.toPath()))); }
+        void notAnotherApps(File f, JSONObject s) {}
+        String state() { return o.getProperty("state", "running"); }
+        boolean gpuPhase() { return gpu && driver && !"done".equals(state()); }
+        boolean preparesGpu() { return driver; }
+        boolean outdated() { return false; }
+        String titleId() { return "title"; }
+        String buildKey() { return null; }
+        String stepText(int i) { return STEPS[i]; }
+        long stepDone(int i) { return step(STEPS[i]).optLong("done"); }
+        long stepTotal(int i) { return step(STEPS[i]).optLong("total"); }
+        String rewriteText() {
+            int i = REWRITE;
+            ''' + rewrite + '''
+            throw new AssertionError();
+        }
+        ''' + append + weights + progress + state + reset + save + '''
+    }
+    static class Game { String titleId = "title", gameDir = "dump"; }
+    static class GroupsHome { static String percent(float p) { return ProgressTest.percent(p); } }
+    static class Ondevice { static float part(Job j) { return ProgressTest.part(j); } }
+    Job own; Job stoppedJob(File dump, String title) { return own; }
+    ''' + part + words + detail + '''
     public static void main(String[] args) throws Exception {
         java.util.Locale.setDefault(java.util.Locale.US);
         File file = new File(args[0], "cursor");
@@ -984,7 +1062,166 @@ class ProgressTest {
             assert r[2] < 0 ? p.share() == -1 && !p.percent().contains("%") && !p.detail().contains("%") : p.share() > last && p.percent().contains("%") : p.detail();
             last = p.share();
         }
-        assert last == 1; Files.delete(laterParts.toPath()); Files.writeString(counting.toPath(), stamp+"8092 8092 0");
+        assert last == 1;
+        // A second parts count adds work after the first one already appeared on Home.
+        File manifest = new File(cache, "job.json");
+        Job job = new Job(manifest);
+        job.beginGpu(context);
+        Files.writeString(laterParts.toPath(), stamp+"34111 38902 0");
+        job.saveProgress(context, false);
+        float before = part(job);
+        assert job.driverProgress().done == 40110 && job.driverProgress().total == 44901;
+        assert percent(before).equals("89%") : percent(before);
+        job = new Job(manifest);
+        job.beginGpu(context);
+        Files.writeString(laterParts.toPath(), stamp+"34111 62357 0");
+        ComputeProgress more = ComputeProgress.forBuild(context, "title", null);
+        assert more.done == 40110 && more.total == 68356 && !more.finished();
+        assert part(job) == before;
+        job.saveProgress(context, false);
+        assert part(job) >= before;
+        job.state("paused", "thermal", null);
+        job.saveProgress(context, true);
+        float after = part(new Job(manifest));
+        assert after >= before && after < 1 : percent(before) + " -> " + percent(after);
+        assert more.detail(percent(after)).equals("[89%, 40,110, 68,356]");
+        assert Files.readString(laterParts.toPath()).equals(stamp+"34111 62357 0");
+        job = new Job(manifest);
+        job.state("running", null, null);
+        job.beginGpu(context);
+        Files.writeString(laterParts.toPath(), stamp+"48111 62357 0");
+        job.saveProgress(context, false);
+        assert job.percent() == 94 : "stuck after 14,000 more: " + job.percent();
+        assert job.driverProgress().done == 54110;
+        ProgressTest info = new ProgressTest(); info.own = job;
+        Game game = new Game();
+        assert info.computeDetail(game, more).equals("[94%, 54,110, 68,356]");
+        after = part(job);
+        job = new Job(manifest);
+        job.beginGpu(context);
+        assert part(job) == after;
+        Files.delete(laterParts.toPath());   // counting again
+        job.saveProgress(context, false);
+        assert part(job) == after;
+        Files.writeString(laterParts.toPath(), stamp+"62356 62357 0");
+        job.saveProgress(context, false);
+        assert percent(part(job)).equals("99%");
+        Files.writeString(laterParts.toPath(), stamp+"62357 62357 0");
+        job.saveProgress(context, false);
+        assert job.percent() == 99;   // full count, still waiting for the driver
+        job.state("done", null, null); job.saveProgress(context, true);
+        assert percent(part(new Job(manifest))).equals("100%");
+        job = new Job(manifest);
+        job.state("running", null, null);
+        Files.writeString(laterParts.toPath(), stamp+"34111 62357 0");
+        job.saveProgress(context, true);   // before the new pass starts, its files still belong to an earlier one
+        assert part(job) == 0 : percent(part(job));
+        job.beginGpu(context);
+        for (int i=0; i<10; i++) job.saveProgress(context, false);   // a slow bind, even another pass's partial count must not appear
+        assert job.percent() == 0 && job.driverProgress() == null : "stale " + job.percent();
+        info.own = job; assert info.computeDetail(game, more).equals("preparing");
+        job.gpu = false;
+        Job code = new Job(new File(cache, "rewrite.json")); code.gpu = false;
+        code.step("rewrite").put("state", "running").put("stage", "code").put("done", 412).put("total", 1000).put("rewrite_phase", "scan");
+        code.saveProgress(context, true);
+        int overall = code.percent();
+        assert code.rewriteText().endsWith("412 of 1,000") : code.rewriteText();
+        code.step("rewrite").put("done", 413);
+        code.saveProgress(context, true);
+        assert code.percent() == overall && code.rewriteText().endsWith("413 of 1,000");
+        code.step("rewrite").put("state", "pending");
+        assert code.rewriteText().equals("rewrite") : "stale rewrite count";
+        for (String s : new String[]{"identify", "rewrite", "split"}) job.step(s).put("state", "done");
+        job.saveProgress(context, true);
+        assert job.percent() == 0 : "credited steps from the previous version: " + job.percent();
+        job.step("shaders").put("state", "pending").put("started", 1).put("total", 100).put("done", 94);
+        job.saveProgress(context, false);
+        assert job.percent() == 0 : "pending step credited its last attempt";
+        job.step("shaders").put("state", "running");
+        job.saveProgress(context, false);
+        int translated = job.percent();
+        assert translated > 0 && translated < 99;
+        job.step("shaders").put("done", 0); job.saveProgress(context, false);   // reopened translation
+        assert job.percent() == translated;
+        job.gpu = true; job.beginGpu(context);
+        job.saveProgress(context, false);
+        assert job.percent() == translated;
+        Files.writeString(laterParts.toPath(), stamp+"35111 62357 0");
+        job.saveProgress(context, false);
+        assert job.percent() > translated && job.percent() < 100;
+        int withDriver = job.percent();
+        job = new Job(manifest); job.beginGpu(context); job.saveProgress(context, false);
+        assert job.percent() == withDriver;   // rereading the same count cannot advance the bar
+        Files.delete(manifest.toPath());
+        job = new Job(manifest);
+        assert part(job) == 0;
+        for (String state : new String[]{"done", "paused"}) for (boolean kept : new boolean[]{true, false}) {
+            Job changed = new Job(manifest);
+            changed.gpu = false;
+            changed.state(state, "thermal", null);
+            changed.o.put("percent", 98).put("gpu_from", 50).put("gpu_at", 150).put("gpu_total", 1100).put("gpu_done", 1050);
+            for (String name : Job.STEPS) changed.step(name).put("state", "done").put("started", 1);
+            Job.Outputs.split = kept;
+            changed.resetChainSteps();
+            assert "paused".equals(changed.state()) && "done".equals(changed.stepState("split")) == kept;
+            assert "pending".equals(changed.stepState("shaders"));
+            changed.saveProgress(context, true);
+            assert changed.percent() == 0 : "credited the previous job's steps";
+            changed.gpu = true;
+            assert changed.driverProgress() == null && !changed.o.has("gpu_from") && !changed.o.has("gpu_at");
+            Files.delete(manifest.toPath());
+        }
+        // A stale parts record must not drown out the current compute count. No edits to any driver record.
+        File prior = new File(counting + ".logged");
+        Files.writeString(prior.toPath(), stamp+"8600 9000 0");
+        Files.writeString(laterParts.toPath(), stamp+"60000 60000 0");
+        job.beginGpu(context);
+        Files.writeString(counting.toPath(), stamp+"100 1000 0");
+        job.saveProgress(context, false);
+        int early = job.percent();
+        assert early > 0 && early < 10 && job.driverProgress().done == 100 && job.driverProgress().uncounted;
+        Files.writeString(counting.toPath(), stamp+"900 1000 0");
+        job.saveProgress(context, false);
+        assert job.percent() > early && job.percent() <= 20 && job.driverProgress().done == 900;
+        Files.writeString(counting.toPath(), stamp+"1000 1000 0");
+        Files.writeString(prior.toPath(), stamp+"0 90 0");
+        Files.writeString(laterParts.toPath(), stamp+"4000 8000 0");
+        job.saveProgress(context, false);
+        assert job.percent() > 20 && job.driverProgress().total == 9090 && job.driverProgress().done == 5000;
+        job.state("paused", "thermal", null); job.saveProgress(context, true);
+        int paused = job.percent();
+        Files.writeString(laterParts.toPath(), stamp+"7900 8000 0");
+        job.saveProgress(context, false);
+        assert job.percent() == paused && job.driverProgress().done == 5000;
+        for (int pct = 0; pct <= 100; pct++) assert percent(pct / 100f).equals(pct + "%");
+        Files.delete(prior.toPath()); Files.delete(manifest.toPath());
+        job = new Job(manifest);
+        job.beginGpu(context);
+        // The compiler can install the bundled driver after the job starts. Its old cursor must not be credited either.
+        Prefs.driver = "bundled";
+        File selected = ComputeProgress.file(context, cache, "title");
+        Files.writeString(selected.toPath(), stamp+"900 1000 0");
+        job.saveProgress(context, false);
+        assert job.percent() == 0;
+        Files.writeString(selected.toPath(), stamp+"200 1000 0");
+        job.saveProgress(context, false);
+        assert job.percent() > 0 && job.driverProgress().done == 200 : "did not follow the compiler's driver";
+        Prefs.driver = "driver"; AdvancedSettings.parts = "0";
+        Files.writeString(selected.toPath(), stamp+"400 1000 0");
+        job.saveProgress(context, false);
+        assert job.driverProgress().done == 400 && job.driverProgress().uncounted;
+        // The selected driver's complete compute record allows Play, regardless of the other driver's estimate.
+        int displayed = job.percent();
+        assert displayed < 100 && ComputeProgress.allBuilt(context, cache, "title");
+        AdvancedSettings.parts = "1";
+        assert job.percent() == displayed && !ComputeProgress.allBuilt(context, cache, "title");   // parts are still missing
+        Files.delete(selected.toPath()); Files.delete(manifest.toPath());
+        job = new Job(manifest);
+        job.driver = false;
+        for (String s : Job.STEPS) job.step(s).put("started", 1).put("state", "done");
+        job.saveProgress(context, false);
+        assert job.percent() == 99;
+        Files.delete(laterParts.toPath()); Files.writeString(counting.toPath(), stamp+"8092 8092 0");
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8093;
         Files.writeString(new File(ComputeProgress.file(context, cache, "title") + ".parts").toPath(), stamp+"0 0 0");   // (nothing to make on this driver)
         assert ComputeProgress.forBuild(context, "title", null).done == 8092 && ComputeProgress.forBuild(context, "title", null).total == 8092;
@@ -1059,7 +1296,8 @@ class ProgressTest {
     }
 }
 ''')
-            subprocess.run(['javac', '-d', d, str(src), str(root / 'Context.java'), str(root / 'Log.java'), str(root / 'ProgressTest.java')], check=True)
+            subprocess.run(['javac', '-d', d, str(src), str(src.parent / 'Words.java'), str(SERVICE.parent / 'PrepareProgress.java'),
+                            str(root / 'Context.java'), str(root / 'Log.java'), str(root / 'ProgressTest.java')], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.ProgressTest', d], check=True)
 
     def test_a_pass_short_of_storage_is_not_complete_once_there_is_room(self):
@@ -1077,6 +1315,14 @@ class ProgressTest {
         self.assertLess(done.index('if (lostPack()) return'), done.index('prepare_ready_to_play_2'))
         screen = (android / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
         self.assertIn('measuring = optionalGpu && (compute == null || !compute.measures())', screen)
+        self.assertIn('bar.setProgress(job.percent())', screen)
+        self.assertIn('String pct = GroupsHome.percent(part(job));', screen)
+        self.assertIn('compute.detail(pct) : job.gpuPhase() ? pct : job.detailText(alive)', screen)
+        self.assertIn('ComputeProgress compute = job.driverProgress();', screen)
+        service = (SERVICE.parent / 'PackService.java').read_text()
+        self.assertIn('j.saveProgress(this, force)', service)
+        self.assertIn('int pct = j.percent();', service)
+        self.assertIn('b.setProgress(100, pct, false)', service)
         self.assertIn('outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared)', screen)
         now = screen[screen.index('static void prepareNow('):]
         self.assertIn('panel.picked(dump, true, null, again);', now[:now.index('\n    }')])

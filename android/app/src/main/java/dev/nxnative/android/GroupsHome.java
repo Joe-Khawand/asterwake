@@ -796,7 +796,7 @@ final class GroupsHome extends FrameLayout {
     }
 
     /** Empty below 0: how much there is to do is not known yet */
-    static String percent(float part) { return part < 0 ? "" : NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
+    static String percent(float part) { return part < 0 ? "" : NumberFormat.getPercentInstance().format(Math.floor(part * 100 + .01) / 100); }
 
     private String line(Item i) {
         if (i.ti == null) return after(a, i.id.substring("queue".length()), false, false);
