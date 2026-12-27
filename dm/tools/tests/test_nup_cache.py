@@ -150,6 +150,18 @@ class Readers(unittest.TestCase):
             self.assertTrue(f.streamed())
             self.assertEqual(make.call_count, 1)
 
+    def test_quota_is_no_space(self):
+        with self.reader() as f, patch.object(tempfile, 'TemporaryFile', side_effect=OSError(errno.EDQUOT, 'quota')):
+            self.assertFalse(f.stage())
+            self.assertEqual(f.read(), DATA)
+
+    def test_a_copy_in_the_spare_room_goes_at_close(self):
+        with patch('shutil.disk_usage') as usage:
+            for free, closed in ((nup.STAGE_SPARE - 1, True), (nup.STAGE_SPARE, False)):
+                usage.return_value.free = free
+                with self.reader() as f: f.fileno(); tmp = f.member.tmp
+                self.assertEqual(tmp.closed, closed)
+
     def test_partial_copy_discarded_on_error(self):
         temp = tempfile.TemporaryFile()
         with self.reader() as f, patch.object(tempfile, 'TemporaryFile', return_value=temp), \

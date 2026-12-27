@@ -518,6 +518,9 @@ class _Raw(io.RawIOBase):
 
 share = True   # False in the desktop pool's workers (shader_split.py _pool_init): each process would unpack the same file
 _members = {}   # {_Zstd.key: _Member}, the one opened last at the end
+def _free(): return shutil.disk_usage(os.environ.get('DM_TEMP') or tempfile.gettempdir()).free
+
+
 _members_lock = threading.RLock()   # held while a file is unpacked: its other readers wait for that copy
 
 
@@ -631,7 +634,7 @@ class _Zstd(io.RawIOBase):
         tmp = tempfile.TemporaryFile(dir=os.environ.get('DM_TEMP') or None)
         try:
             with zstd().ZstdFile(raw, 'rb') as src:
-                while b := src.read(8 << 20): tmp.write(b)
+                while tmp.tell() <= self.length and (b := src.read(8 << 20)): tmp.write(b)
             tmp.flush()
             if tmp.tell() != self.length: raise self._bad(tmp.tell())
         except BaseException as e:
@@ -647,7 +650,7 @@ class _Zstd(io.RawIOBase):
         m = self.member
         with _Raw(self.path, self.start, self.stored) as raw, _members_lock:   # (raw first: opening it takes _held_lock)
             if m.tmp is None:
-                room = lambda: shutil.disk_usage(os.environ.get('DM_TEMP') or tempfile.gettempdir()).free >= self.length + spare
+                room = lambda: _free() >= self.length + spare
                 idle = [x for x in _members.values() if x.tmp is not None and not x.users]
                 for x in idle[:-1]: x.drop_idle()   # copies do not pile up: the one opened last stays, where there is room
                 if idle and not room(): idle[-1].drop_idle()
@@ -660,7 +663,7 @@ class _Zstd(io.RawIOBase):
         if self.tmp is None and self.member is not None and (share and not self.member.failed or self.member.tmp is not None):
             try: tmp = self._shared(STAGE_SPARE)
             except OSError as e:
-                if e.errno != errno.ENOSPC: raise
+                if e.errno not in (errno.ENOSPC, errno.EDQUOT): raise
                 self.member.failed = self.member.full = True; tmp = None   # filled up on the way: not a whole pass for nothing again
             if tmp is not None: self._use(tmp)
         return self.tmp is not None
@@ -679,7 +682,8 @@ class _Zstd(io.RawIOBase):
             if self.member is not None:
                 with _members_lock:
                     self.member.users -= 1
-                    if _held is None: self.member.drop_idle()   # inside held() the next open of the file may follow
+                    # Inside held() the next open of the file may follow. A mapping's copy may have taken the spare room: that one goes, the search writes its results there
+                    if _held is None or self.member.tmp is not None and _free() < STAGE_SPARE: self.member.drop_idle()
         super().close()
 
 
