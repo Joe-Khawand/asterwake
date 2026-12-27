@@ -828,7 +828,11 @@ final class Job {
     }
 
     /** Only show a percentage saved with the job. Step counts can start over and the driver's list of parts can grow. */
-    synchronized int percent() { return "done".equals(state()) ? 100 : Math.min(99, Math.max(0, o.optInt("percent"))); }
+    synchronized int percent() {
+        if ("done".equals(state())) return 100;
+        int saved = o.optInt("percent", (int) ((preparesGpu() ? 50 : 100) * packShare()));   // a job left by an app that saved none
+        return Math.min(99, Math.max(0, saved));
+    }
 
     private ComputeProgress.Pass pass;
     synchronized void beginGpu(Context c) { pass = new ComputeProgress.Pass(c, titleId(), buildKey()); }
