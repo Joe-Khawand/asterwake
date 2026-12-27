@@ -12,6 +12,7 @@ import java.io.IOException;
  * Each call does nothing (false, -1) in a host without that entry point.
  */
 final class Native {
+    private static final String GENERIC = "generic";
     private static String loaded, host;
 
     private Native() {}
@@ -22,7 +23,14 @@ final class Native {
         if (loaded != null) throw new IllegalStateException("this process runs the host of " + loaded + ", not " + titleId);
         Profile profile = Profile.of(titleId);
         if (profile == null) throw new IllegalStateException(Profile.missing(titleId, null));
-        host = profile.generated ? "generic" : titleId;
+        open(titleId, profile.generated ? GENERIC : titleId);
+    }
+
+    /** For the screens that need the graphics driver and no game (the phone check, the graphics test): the shared host, which every APK has whatever games it names */
+    static synchronized void loadShared() { if (loaded == null) open(GENERIC, GENERIC); }
+
+    private static void open(String titleId, String of) {
+        host = of;
         try {
             System.loadLibrary("nxhost_" + host);
             System.loadLibrary("nxlaunch_" + host);
@@ -36,7 +44,7 @@ final class Native {
 
     /** Validates a shared host's pack against its selected title before GPU readiness or opening a save. */
     static String configure(Pack pack) throws IOException {
-        if (!"generic".equals(host)) return null;
+        if (!GENERIC.equals(host)) return null;
         if (!loaded.equals(pack.titleId)) throw new IOException("the pack title differs from the selected game");
         if (!pack.application.isEmpty() || pack.program != 0) {
             // A secondary program may share only its own application's save. Switch 2 editions can change the platform byte.

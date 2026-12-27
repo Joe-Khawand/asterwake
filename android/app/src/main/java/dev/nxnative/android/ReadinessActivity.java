@@ -92,8 +92,8 @@ public final class ReadinessActivity extends Activity {
         list = Ui.add(content, new LinearLayout(this), 0);
         list.setOrientation(LinearLayout.VERTICAL);
         try {
-            Native.load(Profile.first().titleId);   // any game's host reports the GPU: the APK's first game's
-        } catch (RuntimeException e) {   // (IllegalStateException: no host; an APK always has a game)
+            Native.loadShared();
+        } catch (RuntimeException e) {   // (IllegalStateException: the host cannot be loaded)
             vulkan = "unchecked=" + e.getMessage();
         }
         run();
