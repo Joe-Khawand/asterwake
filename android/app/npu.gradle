@@ -158,6 +158,23 @@ def npuAssets = tasks.register('nxNpuAssets', Sync) {
     if (support && !endpoint) from(support) { into 'npu'; rename { 'support.apk' } }
     if (kit) from(kit.parentFile) { include kit.name; into 'npu'; rename { 'helper.apk' } }
     if (assets || nxHexagon || kit) from(file('../NOTICE.md')) { into 'notices' }
+    from(file('../notices')) { into 'notices' }   // texts of parts that are not in this repository
+    from(file('../..')) {
+        into 'notices'
+        include 'LICENSE', 'LICENSE-MIT'
+        include 'dm/gfx/vk_android/gsr2/LICENSE'
+        include 'android/tools/thor-turnip/universal/CREDITS.md'
+        include 'dm/third_party/ankerl/LICENSE', 'dm/third_party/astc/COPYING.GPL-2.0'
+        include 'dm/third_party/bc_decoder/LICENSE', 'dm/third_party/bitcount/OFL.txt', 'dm/third_party/dav1d/COPYING'
+        include 'dm/third_party/dav1d/THANKS.md', 'dm/third_party/fidelityfx-fsr1/LICENSE.txt'
+        include 'dm/third_party/fidelityfx-fsr3/LICENSE.txt', 'dm/third_party/libadrenotools/LICENSE'
+        include 'dm/third_party/libvpx/AUTHORS', 'dm/third_party/libvpx/LICENSE', 'dm/third_party/libvpx/PATENTS'
+        include 'dm/third_party/macnativegames/LICENSE', 'dm/third_party/nlohmann/LICENSE'
+        include 'dm/third_party/nlohmann/LICENSE.Apache-2.0', 'dm/third_party/nxnative/LICENSE'
+        include 'dm/third_party/ryujinx/LICENSE.txt', 'dm/third_party/ryujinx/src/Spv.Generator/LICENSE'
+        include 'dm/third_party/stb_vorbis/LICENSE', 'dm/third_party/vulkan-headers/LICENSE.md'
+        include 'dm/third_party/zstd/LICENSE'
+    }
     if (assets) from(file('../../dm/gfx/vk_android/fsr4npu/LICENSE.GPL-3.0')) { into 'notices/fsr4' }
     if (assets) from(assets) {
         if (runtime) nxMlfgArches.each { arch ->
