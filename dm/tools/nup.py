@@ -11,7 +11,7 @@ record, extent and name, the regions not overlapping, the tree (sorted, unique, 
 A file's content is read through its record: codec 0 is a slice of the file (pread), codec 1 one zstd frame of the whole file. zstd is compression.zstd
 (Python 3.14, as on the Mac's environment and the phone's embedded CPython 3.14), else backports.zstd (the same API); it is imported on the first zstd file,
 so a raw-only file needs no zstd module. A small zstd file is decompressed into memory when it is first read, a large one is streamed (a seek back starts the
-frame again) and goes to an unlinked temporary file only when a caller asks for its descriptor (mmap: romfs.py).
+frame again) and goes to an unlinked temporary file, one for all its readers, when a caller asks for its descriptor (mmap: romfs.py) or it was decoded about twice.
 romfs.py's Path / open / os / mmap take these paths as they take paths inside a RomFS image, so tools that read a RomFS folder through romfs.py read a package.
 
 A .nup may also be read through a descriptor in place of its path (android/NUP.md "A .nup used where it is"): DM_NUP_FD=<fd>:<path> names a path that is read
@@ -20,7 +20,7 @@ picked with the system file picker, which the app may not open by any path; the 
 
 Usage: nup.py <file>.nup [packages | ls [<name>] | cat <name> | verify [<name>]]   (exit 1 on a bad file; <name> is a selector with a path)
 """
-import contextlib, errno, functools, hashlib, io, os, re, stat as _stat, struct, sys, tempfile, threading, time
+import contextlib, errno, functools, hashlib, io, os, re, shutil, stat as _stat, struct, sys, tempfile, threading, time
 
 MAGIC, TOC_MAGIC = b'NUP\x01', b'TOC\x01'
 SB = struct.Struct('<4sHHQQ32sQQII16s32s')     # superblock, 0x80 bytes (SPEC §2)
@@ -35,6 +35,8 @@ KINDS = {BASE: 'base', UPDATE: 'update', ADDON: 'addon', 3: 'addon_update', 4: '
 RAW, ZSTD = 0, 1
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'   # a zstd frame's first four bytes (RFC 8878 §3.1.1)
 SMALL = 64 << 20   # a zstd file up to this size is decompressed into memory at its first read; a larger one is streamed
+REPLAY = 64 << 20   # a larger file decoded this many bytes beyond its size, over all its opens, is unpacked once for all of them
+STAGE_SPARE = 2 << 30   # what that leaves free: the room the app asks for before it prepares (DumpCheck.NEED_BYTES)
 PEEK = 1 << 20     # a read that ends within this many bytes of a file's start, and before its end, decompresses only up to the read's end (_Zstd._prefix)
 SELECTOR = re.compile(r'(base|program/[1-9][0-9]*|update/[0-9]+|addon/[0-9a-fA-F]{16})(?:/(.*))?', re.S)
 
@@ -93,6 +95,8 @@ def held():
     finally:
         kept, _held = _held, None
         for _, _, fd in kept.values(): os.close(fd)
+        with _members_lock:
+            for m in list(_members.values()): m.drop_idle()
 
 
 def look_again():
@@ -469,7 +473,7 @@ class Nup:
         if self.is_dir(k): raise IsADirectoryError(errno.EISDIR, 'is a directory', self.path)
         size, off, stored, _, codec = self.record(k)
         if codec == RAW or not size: return _Raw(self.path, off, size, regions)
-        return _Zstd(self.path, off, stored, size, regions, os.fsdecode(self.name(k)))
+        return _Zstd(self.path, off, stored, size, regions, os.fsdecode(self.name(k)), (self.stat.st_dev, self.stat.st_ino, self.stat.st_size, self.stat.st_mtime_ns))
 
     def read(self, k):
         with self.open(k) as f: return f.read()
@@ -512,20 +516,42 @@ class _Raw(io.RawIOBase):
         super().close()
 
 
+share = True   # False in the desktop pool's workers (shader_split.py _pool_init): each process would unpack the same file
+_members = {}   # {_Zstd.key: _Member}, the one opened last at the end
+_members_lock = threading.RLock()   # held while a file is unpacked: its other readers wait for that copy
+
+
+class _Member:
+    """What all opens of one large zstd file share: the bytes decoded so far and, once unpacked, the unlinked temporary file. Archive readers open a file once for each
+    entry or job and read it in the archive's order, not the file's, and each open and each step back starts the frame again: a phone searched a 7.9 GB container for
+    34 minutes for its first 3 % (27 December 2026)"""
+    def __init__(self, key): self.key, self.users, self.decoded, self.told, self.tmp, self.full, self.failed = key, 0, 0, 0, None, False, False
+    def drop_idle(self):
+        if self.users: return
+        if self.tmp is not None: self.tmp.close()
+        _members.pop(self.key, None)
+
+
 class _Zstd(io.RawIOBase):
     """A zstd file (codec 1: one frame of the whole file). Up to SMALL: decompressed into memory at the first read. Larger: streamed through the module's ZstdFile
-    over the extent (a seek back starts the frame again). fileno() decompresses it into an unlinked temporary file ($DM_TEMP, else the system's) and reads from
-    there from then on. A read that ends within PEEK of the start and before the end (a tool reading a file's magic: shader_split.py zip_jobs opens every RomFS
-    file for 4 bytes) decompresses only up to its end, not the whole file (docs/reference/packing.md, A magic read of a .nup file decompressed all of it).
+    over the extent (a seek back starts the frame again). fileno(), stage() and too many bytes decoded again (REPLAY) decompress it into an unlinked temporary file
+    ($DM_TEMP, else the system's) and read from there from then on, a larger file's one for all its opens (_Member). A read that ends within PEEK of the start and
+    before the end (a tool reading a file's magic: shader_split.py zip_jobs opens every RomFS file for 4 bytes) decompresses only up to its end, not the whole file
+    (docs/reference/packing.md, A magic read of a .nup file decompressed all of it).
     An extent zstd refuses is an Error that says what the extent holds (_refused)"""
-    def __init__(self, path, start, stored, size, regions=None, name=None):
+    def __init__(self, path, start, stored, size, regions=None, name=None, identity=None):
         self.path, self.start, self.stored, self.length, self.regions, self.name = path, start, stored, size, regions, name
-        self.pos, self.data, self.stream, self.tmp, self.head = 0, None, None, None, None
+        self.pos, self.data, self.stream, self.tmp, self.head, self.member = 0, None, None, None, None, None
         zstd()   # fails here, at open, when there is no zstd module
+        if size > SMALL:
+            key = identity or path, start, stored, size
+            with _members_lock:
+                self.member = _members[key] = _members.pop(key, None) or _Member(key)
+                self.member.users += 1
     def readable(self): return True
     def seekable(self): return True
     def tell(self): return self.pos
-    def streamed(self): return self.tmp is None and self.length > SMALL   # a seek back starts the frame again
+    def streamed(self): return self.member is not None and self.tmp is None and self.member.tmp is None   # a seek back starts the frame again
     def seek(self, offset, whence=0):
         pos = offset + (self.pos if whence == 1 else self.length if whence == 2 else 0)
         if whence not in (0, 1, 2) or pos < 0: raise ValueError('invalid seek')
@@ -567,6 +593,11 @@ class _Zstd(io.RawIOBase):
     def readinto(self, buffer):
         want = min(len(buffer), max(0, self.length - self.pos))
         if not want: return 0
+        m = self.member
+        if m is not None and self.tmp is None:
+            back = self.stream is None or self.stream.tell() > self.pos
+            if back: self._stop()
+            if m.tmp is not None or m.decoded + self.pos + want > self.length + REPLAY and (back or not m.full): self.stage()
         if self.tmp is not None: data = pread(self.tmp.fileno(), want, self.pos)
         elif self.length <= SMALL and self.data is None and self.pos + want <= PEEK and self.pos + want < self.length:
             if self.head is None or len(self.head) < self.pos + want: self.head = self._prefix(self.pos + want)
@@ -575,9 +606,7 @@ class _Zstd(io.RawIOBase):
             if self.data is None: self._load()
             data = self.data[self.pos:self.pos + want]
         else:
-            if self.stream is None or self.stream.tell() > self.pos:
-                if self.stream is not None: self.stream.close()
-                self.stream = zstd().ZstdFile(_Raw(self.path, self.start, self.stored), 'rb')
+            if self.stream is None: self.stream = zstd().ZstdFile(_Raw(self.path, self.start, self.stored), 'rb')
             try:
                 if self.stream.tell() < self.pos: self.stream.seek(self.pos)
                 data = self.stream.read(want)
@@ -590,25 +619,67 @@ class _Zstd(io.RawIOBase):
             if self.data is None: self._load()
             data = self.data[self.pos:]; self.pos = max(self.pos, self.length); return bytes(data)
         return super().readall()
+    def _stop(self):
+        if self.stream is None: return
+        m = self.member; m.decoded += self.stream.tell()
+        self.stream.close(); self.stream = None
+        if m.decoded > max(4 * self.length, m.told):   # the record of a search that hardly moves
+            m.told = 2 * m.decoded
+            print(f'{self.name}: {m.decoded:,} bytes unpacked so far of a file of {self.length:,}, which is read again and again'
+                  f'{" (no room to keep it unpacked)" if m.full else ""}', file=sys.stderr, flush=True)
+    def _unpack(self, raw):
+        tmp = tempfile.TemporaryFile(dir=os.environ.get('DM_TEMP') or None)
+        try:
+            with zstd().ZstdFile(raw, 'rb') as src:
+                while b := src.read(8 << 20): tmp.write(b)
+            tmp.flush()
+            if tmp.tell() != self.length: raise self._bad(tmp.tell())
+        except BaseException as e:
+            tmp.close()
+            if isinstance(e, (zstd().ZstdError, EOFError)): raise self._refused(e) from None
+            raise
+        return tmp
+    def _use(self, tmp):
+        self._stop(); self.tmp, self.data = tmp, None
+        if self.regions is not None: self.regions[tmp.fileno()] = (0, self.length)
+    def _shared(self, spare):
+        """→ this open's own descriptor of the member's one unpacked copy, which is made first when there is none; None where that would leave less than spare free"""
+        m = self.member
+        with _Raw(self.path, self.start, self.stored) as raw, _members_lock:   # (raw first: opening it takes _held_lock)
+            if m.tmp is None:
+                room = lambda: shutil.disk_usage(os.environ.get('DM_TEMP') or tempfile.gettempdir()).free >= self.length + spare
+                idle = [x for x in _members.values() if x.tmp is not None and not x.users]
+                for x in idle[:-1]: x.drop_idle()   # copies do not pile up: the one opened last stays, where there is room
+                if idle and not room(): idle[-1].drop_idle()
+                m.full = not room()
+                if m.full and spare: return None
+                m.tmp = self._unpack(raw)
+            return open(os.dup(m.tmp.fileno()), 'rb', buffering=0)
+    def stage(self):
+        """Read from the unpacked copy from now on. False: a pool's worker, or no room for one"""
+        if self.tmp is None and self.member is not None and (share and not self.member.failed or self.member.tmp is not None):
+            try: tmp = self._shared(STAGE_SPARE)
+            except OSError as e:
+                if e.errno != errno.ENOSPC: raise
+                self.member.failed = self.member.full = True; tmp = None   # filled up on the way: not a whole pass for nothing again
+            if tmp is not None: self._use(tmp)
+        return self.tmp is not None
     def fileno(self):
-        if self.tmp is None:
-            tmp = tempfile.TemporaryFile(dir=os.environ.get('DM_TEMP') or None)
-            src = _Zstd(self.path, self.start, self.stored, self.length, name=self.name)
-            n = 0
-            while b := src.read(8 << 20): tmp.write(b); n += len(b)
-            src.close(); tmp.flush()
-            if n != self.length: tmp.close(); raise self._bad(n)
-            self.tmp, self.data = tmp, None
-            if self.stream is not None: self.stream.close(); self.stream = None
-            if self.regions is not None: self.regions[tmp.fileno()] = (0, self.length)
+        if self.tmp is None and self.member is not None and share: self._use(self._shared(0))
+        elif self.tmp is None:
+            with _Raw(self.path, self.start, self.stored) as raw: self._use(self._unpack(raw))
         return self.tmp.fileno()
     def close(self):
         if not self.closed:
-            if self.stream is not None: self.stream.close()
+            self._stop()
             if self.tmp is not None:
                 if self.regions is not None: self.regions.pop(self.tmp.fileno(), None)
                 self.tmp.close()
             self.data = self.head = None
+            if self.member is not None:
+                with _members_lock:
+                    self.member.users -= 1
+                    if _held is None: self.member.drop_idle()   # inside held() the next open of the file may follow
         super().close()
 
 

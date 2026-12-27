@@ -3264,7 +3264,7 @@ def ue_io_shaders(path, rel, chunks, out, key=None):
         report(t.ranges[i][1])   # skipped exports were inspected through their metadata
     read = exports if sys.platform == 'android' else (lambda i: [(0, t.read(i, oodle))])
     return ue_packages(((f'/{rel}#{names.get(i) or t.ids[i].hex()}', lambda i=i: read(i), 'export')
-                        for i in t.ahead(chunks, LARGE_LOCK is None)), out)   # (workers must not each unpack the same file)
+                        for i in t.ahead(chunks)), out)
 
 ZLIB_HEAD = re.compile(b'\x78[\x01\x5e\x9c\xda]')
 ZLIB_PEEK = 1024   # more than a deflate block's code tables take, so a real record shows its first bytes in it
@@ -3723,6 +3723,7 @@ def _pool_init(common, trees, zdicts={}, large_lock=None, generic=None):
     global COMMON, TREES, ZDICTS, LARGE_LOCK, GENERIC
     if generic is not None: GENERIC = generic
     COMMON, TREES, ZDICTS, LARGE_LOCK = common, trees, zdicts, large_lock
+    nup.share = large_lock is None
 
 def zs_dicts(romfs):
     """Tears of the Kingdom compresses its RomFS files with zstd dictionaries (the frame header names one, ID 1 for the shader packages). They ship as Pack/ZsDic.pack.zs:
@@ -5187,7 +5188,7 @@ def _shared_shaders(romfs, main, files, ued, prefix, uniq, results, readers):
                         near = collections.defaultdict(list)
                         for n, (gid, _) in enumerate(groups[g:g + GROUPS_AHEAD], g + 1):
                             if n not in cache.have and (pair := lookup(gid)): near[pair[0]].append(pair[1])   # (not owner: it raises for a missing key, which costs that group only)
-                        for c, chunks in near.items(): c.expect(chunks, True)
+                        for c, chunks in near.items(): c.expect(chunks)
                     first, count = group[1][:2]
                     indices = idx[first:first + count]
                     if any(s >= len(ents) or (ents[s] >> 4) & 0x3fffffff != g for s in indices):
