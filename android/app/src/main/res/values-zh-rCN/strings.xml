@@ -1389,6 +1389,7 @@
     <string name="ready_is_not_a_switch_of">）不是此版本的开关：没有任何内容读取它</string>
     <string name="settings_the_installer_answered_status">"安装程序返回的状态为 "</string>
     <string name="settings_update_not_installed">更新未安装</string>
+    <string name="settings_update_waits">游戏、准备或存档备份仍在进行。请停止或等它完成，然后重试。</string>
     <string name="settings_cannot_rename_the_download">无法重命名下载文件</string>
     <string name="settings_the_download_is_incomplete">下载不完整（</string>
     <string name="settings_the_download_is_larger_than">下载文件比发布说明中的更大</string>

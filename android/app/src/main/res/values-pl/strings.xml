@@ -1413,6 +1413,7 @@
     <string name="ready_is_not_a_switch_of">) nie jest przełącznikiem tej wersji: nic go nie czyta</string>
     <string name="settings_the_installer_answered_status">"Instalator odpowiedział statusem: "</string>
     <string name="settings_update_not_installed">Aktualizacja nie została zainstalowana</string>
+    <string name="settings_update_waits">Nadal działa gra, przygotowanie lub kopia zapisu. Zatrzymaj to lub poczekaj na koniec i ponów.</string>
     <string name="settings_cannot_rename_the_download">nie można zmienić nazwy pobranego pliku</string>
     <string name="settings_the_download_is_incomplete">pobieranie jest niekompletne (</string>
     <string name="settings_the_download_is_larger_than">pobrany plik jest większy, niż podaje wydanie</string>

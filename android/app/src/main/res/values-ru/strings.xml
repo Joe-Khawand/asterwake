@@ -1448,6 +1448,7 @@
     <string name="ready_is_not_a_switch_of">) не является параметром этой сборки и игнорируется</string>
     <string name="settings_the_installer_answered_status">"Установщик вернул статус "</string>
     <string name="settings_update_not_installed">Обновление не установлено</string>
+    <string name="settings_update_waits">Ещё идёт игра, подготовка или копирование сохранения. Остановите или дождитесь конца и повторите.</string>
     <string name="settings_cannot_rename_the_download">не удалось переименовать загруженный файл</string>
     <string name="settings_the_download_is_incomplete">загрузка не завершена (</string>
     <string name="settings_the_download_is_larger_than">размер загрузки больше указанного в описании выпуска</string>

@@ -1507,6 +1507,7 @@
     <string name="ready_is_not_a_switch_of">) is not a switch of this build: nothing reads it</string>
     <string name="settings_the_installer_answered_status">"The installer answered status "</string>
     <string name="settings_update_not_installed">Update not installed</string>
+    <string name="settings_update_waits">A game, a preparation or a save backup is still running. Stop it or let it finish, then retry.</string>
     <string name="settings_cannot_rename_the_download">cannot rename the download</string>
     <string name="settings_the_download_is_incomplete">the download is incomplete (</string>
     <string name="settings_the_download_is_larger_than">the download is larger than the release says</string>

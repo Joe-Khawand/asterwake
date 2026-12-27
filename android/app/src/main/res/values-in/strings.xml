@@ -1424,6 +1424,7 @@
     <string name="ready_is_not_a_switch_of">) bukan opsi dalam build ini sehingga diabaikan</string>
     <string name="settings_the_installer_answered_status">"Penginstal mengembalikan status "</string>
     <string name="settings_update_not_installed">Pembaruan tidak diinstal</string>
+    <string name="settings_update_waits">Game, persiapan, atau pencadangan data simpanan masih berjalan. Hentikan atau tunggu sampai selesai, lalu coba lagi.</string>
     <string name="settings_cannot_rename_the_download">tidak dapat mengganti nama file unduhan</string>
     <string name="settings_the_download_is_incomplete">download belum selesai (</string>
     <string name="settings_the_download_is_larger_than">ukuran unduhan melebihi keterangan rilis</string>

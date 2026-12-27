@@ -1405,6 +1405,7 @@
     <string name="ready_is_not_a_switch_of">) non è un interruttore di questa build: nulla lo legge</string>
     <string name="settings_the_installer_answered_status">"Il programma di installazione ha risposto con stato "</string>
     <string name="settings_update_not_installed">Aggiornamento non installato</string>
+    <string name="settings_update_waits">Un gioco, una preparazione o un backup è ancora in corso. Fermalo o attendi che finisca, poi riprova.</string>
     <string name="settings_cannot_rename_the_download">impossibile rinominare il download</string>
     <string name="settings_the_download_is_incomplete">il download è incompleto (</string>
     <string name="settings_the_download_is_larger_than">il download è più grande di quanto dichiara la release</string>

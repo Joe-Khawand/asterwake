@@ -1429,6 +1429,7 @@
     <string name="ready_is_not_a_switch_of">) ليس مفتاحًا في هذا الإصدار: لا شيء يقرؤه</string>
     <string name="settings_the_installer_answered_status">"ردّ المثبّت بالحالة "</string>
     <string name="settings_update_not_installed">لم يُثبَّت التحديث</string>
+    <string name="settings_update_waits">هناك لعبة أو تجهيز أو نسخ احتياطي للحفظ قيد التشغيل. أوقفه أو انتظر حتى ينتهي ثم أعد المحاولة.</string>
     <string name="settings_cannot_rename_the_download">تعذّرت إعادة تسمية التنزيل</string>
     <string name="settings_the_download_is_incomplete">التنزيل غير مكتمل (</string>
     <string name="settings_the_download_is_larger_than">التنزيل أكبر مما يذكره الإصدار</string>

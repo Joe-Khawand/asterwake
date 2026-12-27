@@ -1397,6 +1397,7 @@
     <string name="ready_is_not_a_switch_of">) bu sürümün bir anahtarı değil: hiçbir şey onu okumuyor</string>
     <string name="settings_the_installer_answered_status">"Yükleyici şu durumla yanıt verdi: "</string>
     <string name="settings_update_not_installed">Güncelleme kurulmadı</string>
+    <string name="settings_update_waits">Bir oyun, hazırlık veya kayıt yedeği hâlâ çalışıyor. Durdur veya bitmesini bekle, sonra yeniden dene.</string>
     <string name="settings_cannot_rename_the_download">indirme yeniden adlandırılamıyor</string>
     <string name="settings_the_download_is_incomplete">indirme eksik (</string>
     <string name="settings_the_download_is_larger_than">indirme sürümün bildirdiğinden büyük</string>

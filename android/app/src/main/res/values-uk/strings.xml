@@ -1413,6 +1413,7 @@
     <string name="ready_is_not_a_switch_of">) не є перемикачем цієї збірки: нічого його не зчитує</string>
     <string name="settings_the_installer_answered_status">"Установник повернув статус "</string>
     <string name="settings_update_not_installed">Оновлення не встановлено</string>
+    <string name="settings_update_waits">Ще працює гра, підготовка або копіювання збереження. Зупиніть або дочекайтеся кінця й повторіть.</string>
     <string name="settings_cannot_rename_the_download">не вдається перейменувати завантажений файл</string>
     <string name="settings_the_download_is_incomplete">завантаження неповне (</string>
     <string name="settings_the_download_is_larger_than">розмір завантаженого файлу більший, ніж вказано в релізі</string>

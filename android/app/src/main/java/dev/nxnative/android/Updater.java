@@ -583,11 +583,13 @@ final class Updater {
         if (!apk.delete()) Log.w(TAG, "could not delete " + apk);
     }
 
-    private static void retry(Activity a, File apk) {
+    private static void retry(Activity a, File apk) { retry(a, apk, null); }
+
+    private static void retry(Activity a, File apk, String why) {
         if (gone(a) || checkedApk != apk) return;
         sessionId = -1;
         if (!apk.isFile()) { checkedApk = null; Toast.makeText(a, Tx.s(R.string.settings_update_not_installed), Toast.LENGTH_LONG).show(); return; }
-        new PadFocus.Builder(a).setTitle(Tx.s(R.string.settings_update_not_installed))
+        new PadFocus.Builder(a).setTitle(Tx.s(R.string.settings_update_not_installed)).setMessage(why)
                 .setPositiveButton(Tx.s(R.string.prepare_retry), (d, w) -> backupThenInstall(a, apk))
                 .setNegativeButton(Tx.s(R.string.common_cancel), (d, w) -> cancel(apk)).setCancelable(false).show();
     }
@@ -622,7 +624,8 @@ final class Updater {
             catch (RuntimeException e) { UI.post(() -> retry(a, apk)); return; }
             UI.post(() -> {
                 if (checkedApk != apk || gone(a)) return;
-                if (busy || !ready(a) || !apk.isFile() || needPermission && !a.getPackageManager().canRequestPackageInstalls()) retry(a, apk);
+                if (busy || !ready(a)) retry(a, apk, a instanceof MainActivity h && !h.canInstall() ? null : Tx.s(R.string.settings_update_waits));   // (Home left meanwhile: nothing need be running)
+                else if (!apk.isFile() || needPermission && !a.getPackageManager().canRequestPackageInstalls()) retry(a, apk);
                 else handoff.run();
             });
         }, "nx-update-check").start();

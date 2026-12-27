@@ -1405,6 +1405,7 @@
     <string name="ready_is_not_a_switch_of">) n\'est pas un interrupteur de cette version : rien ne le lit</string>
     <string name="settings_the_installer_answered_status">"L'installateur a répondu avec l'état "</string>
     <string name="settings_update_not_installed">Mise à jour non installée</string>
+    <string name="settings_update_waits">Un jeu, une préparation ou une sauvegarde est en cours. Arrêtez-le ou attendez la fin, puis réessayez.</string>
     <string name="settings_cannot_rename_the_download">impossible de renommer le téléchargement</string>
     <string name="settings_the_download_is_incomplete">le téléchargement est incomplet (</string>
     <string name="settings_the_download_is_larger_than">le téléchargement est plus gros que ce qu\'indique la version</string>

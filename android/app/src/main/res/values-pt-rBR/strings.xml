@@ -1440,6 +1440,7 @@
     <string name="ready_is_not_a_switch_of">) não é uma opção desta versão e será ignorada</string>
     <string name="settings_the_installer_answered_status">"O instalador retornou o status "</string>
     <string name="settings_update_not_installed">Atualização não instalada</string>
+    <string name="settings_update_waits">Um jogo, um preparo ou um backup ainda está em andamento. Pare ou espere terminar e tente novamente.</string>
     <string name="settings_cannot_rename_the_download">não foi possível renomear o arquivo baixado</string>
     <string name="settings_the_download_is_incomplete">o download está incompleto (</string>
     <string name="settings_the_download_is_larger_than">o arquivo baixado é maior do que o indicado na versão</string>

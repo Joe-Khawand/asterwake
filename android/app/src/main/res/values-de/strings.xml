@@ -1397,6 +1397,7 @@
     <string name="ready_is_not_a_switch_of">) ist kein Schalter dieses Builds: Nichts liest ihn</string>
     <string name="settings_the_installer_answered_status">"Der Installer antwortete mit Status "</string>
     <string name="settings_update_not_installed">Update nicht installiert</string>
+    <string name="settings_update_waits">Ein Spiel, eine Vorbereitung oder eine Sicherung läuft noch. Beende sie oder warte, bis sie fertig ist, und wiederhole es dann.</string>
     <string name="settings_cannot_rename_the_download">der Download kann nicht umbenannt werden</string>
     <string name="settings_the_download_is_incomplete">der Download ist unvollständig (</string>
     <string name="settings_the_download_is_larger_than">der Download ist größer, als die Version angibt</string>

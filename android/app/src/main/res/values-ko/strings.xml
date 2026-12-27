@@ -1389,6 +1389,7 @@
     <string name="ready_is_not_a_switch_of">)은(는) 이 빌드의 스위치가 아니어서 아무도 읽지 않아요</string>
     <string name="settings_the_installer_answered_status">"설치 프로그램 응답 상태: "</string>
     <string name="settings_update_not_installed">업데이트 설치 안 됨</string>
+    <string name="settings_update_waits">게임, 준비 또는 세이브 백업이 아직 진행 중이에요. 중지하거나 끝난 뒤 다시 시도하세요.</string>
     <string name="settings_cannot_rename_the_download">다운로드한 파일의 이름을 바꿀 수 없음</string>
     <string name="settings_the_download_is_incomplete">다운로드가 완료되지 않음(</string>
     <string name="settings_the_download_is_larger_than">다운로드 크기가 릴리스에 표시된 것보다 큼</string>
