@@ -2,7 +2,7 @@
 
 Short answers, with links to the page that has the detail.
 
-**What is Asterwake?** An Android app that runs Switch 2 games from your own dumps. Like Wine, it emulates no hardware: the game's code runs on the phone's CPU and the system services and graphics are supplied by the app. It is a fork of Banana Native, an Android port of nxnative by seedds.
+**What is Asterwake?** An Android app that runs Switch and Switch 2 games from your own dumps. Like Wine, it emulates no hardware: the game's code runs on the phone's CPU and the system services and graphics are supplied by the app. It is a fork of Banana Native, an Android port of nxnative by seedds.
 
 **Does it include games, keys or firmware?** No. It contains no Nintendo code, firmware or keys. It reads a dump folder or a game file (NUP, NSP, XCI, NSZ or XCZ) made from your own console. A dump folder or `.nup` file needs no keys; an encrypted file opens only with your own console's `prod.keys`, plus `title.keys` if prompted. This project does not explain how to get games; please don't ask.
 
@@ -10,7 +10,7 @@ Short answers, with links to the page that has the detail.
 
 **Which games work?** See [Games](Games). Donkey Kong Bananza (`040074A01BF12000`), Fire Emblem Fortune's Weave (`04007EF01F8AE000`), Mario Kart World (`0400C3F00006E000`) and Pokémon Pokopia (`0400A3A01EE4C000`) are supported; several others are experimental.
 
-**Why does Prepare take so long?** It rewrites the game's code and translates every shader. A PC or a Mac is much faster than the phone ([First start and Prepare](First-Start-and-Prepare)).
+**Why does Prepare take so long?** It rewrites the game's code and translates the shaders it finds. You can also prepare on a PC or Mac ([First start and Prepare](First-Start-and-Prepare)).
 
 **Do I need a computer?** No, except it is recommended for Mario Kart World.
 

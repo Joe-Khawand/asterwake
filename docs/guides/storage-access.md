@@ -11,9 +11,9 @@ Here are the options for a dump folder or `.nup` file. Back to the [guides](READ
 
 ## All files access
 
-With **All files access** on, the app reads your dump where it is and finds a pack next to it. Turn it on with the
-**Allow** button of the **Allow file access** card on Home, or in Android's settings (Apps › Asterwake › All files
-access, or Special app access › All files access, depending on the phone). Settings › **Can this phone run it?** shows
+With **All files access** on, the app reads your dump where it is and finds a pack next to it. Turn it on with
+**Allow file access** when offered on Home, or in Android's settings (Apps › Asterwake › All files
+access, or Special app access › All files access, depending on the phone). Settings › **Help** › **Can this phone run it?** shows
 whether it is on and opens the setting. A dump folder read where it is needs it: the game opens thousands of files in
 it by path. Home shows the card only while a game on the list (or an empty list) needs it.
 
@@ -36,7 +36,7 @@ All files access ([Packs and app updates](packs-and-updates.md)).
 
 If a game was moved, renamed or deleted, or the app lost read access, its card says **Game file gone**.
 Tap **Pick it again** and choose the same game. Picking a dump folder again needs All files access.
-The card keeps its settings, saves and compatible pack. A different game is refused. Settings ›
+The card keeps its settings, saves and compatible pack. A different game is refused. Settings › **Help** ›
 **Can this phone run it?** also lists missing game files.
 
 If you [kept only NX](pc-mac-packing.md#play-from-an-nxformat-archive-on-android), the card no longer needs

@@ -1,6 +1,6 @@
 # Settings: Controls
 
-How you play: the on-screen controls, a controller, rumble, button mapping and motion aim. Global defaults are on **Settings > Controls**; per-game values are on the game page's **Game** tab (Controls section) or in the in-game panel's **Controls** tab ([The in-game panel](Side-Panel-In-Game)).
+How you play: the on-screen controls, a controller, rumble, button mapping and motion aim. Global defaults are on **Settings > Controls**; per-game values are on **Options > Controls and sound** or in the in-game panel's **Controls** tab ([The in-game panel](Side-Panel-In-Game)).
 
 <!-- TODO screenshot: Settings page, Controls card (On-screen buttons, Rumble, Button layout) -->
 
@@ -19,7 +19,7 @@ How you play: the on-screen controls, a controller, rumble, button mapping and m
 - **What to expect:** while the panel is open no controller input reaches the game, and every button the game holds is released when it opens.
 
 ## Per game
-**Rumble**, **On-screen buttons**, **Screen rotation** and **Controller panel** are also on each game's page (Game tab, Controls). A game's row says "As in Settings: <value>" until you pick a value for that game; **Default (Settings: <value>)** at the top of its list clears the game's own value again.
+**Rumble**, **On-screen buttons**, **Screen rotation** and **Open the in-game panel** are also in **Options > Controls and sound**. A game's row says "As in Settings: <value>" until you pick a value for that game; **Default (Settings: <value>)** at the top of its list clears the game's own value again.
 
 ## Players and controllers
 Each connected gamepad is a player of its own; a left and a right Joy-Con can share one (below). The in-game panel's **Controllers > Player 1** (shown while a gamepad is connected) picks which one is player 1, or **Automatic**; the choice is kept for every game.

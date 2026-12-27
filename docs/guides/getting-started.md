@@ -1,6 +1,6 @@
 # Getting started on the phone
 
-This guide sets up a game with the phone alone. A Windows PC or a Mac prepares a game much faster: see
+This guide sets up a game with the phone alone. For a Windows PC or a Mac, see
 [Preparing a game on a PC or a Mac](pc-mac-packing.md). Back to the [guides](README.md).
 
 ## What you need
@@ -10,7 +10,7 @@ This guide sets up a game with the phone alone. A Windows PC or a Mac prepares a
 - Devices that run Android with 16 KB memory pages aren't supported yet. You don't have to look this up: Asterwake tells you before it prepares or starts a game.
 - There is no memory minimum: every game may be prepared and started. RAM saver helps devices with less memory. Switch 2 games start with it **On** at 12 GB and **Strong** at 8 GB, and you can change it for each game. A demanding game can still close if memory runs out.
 - A phone cooler is recommended, strongly for Mario Kart World (`0400C3F00006E000`).
-- Your own dump of the game, made from your own console, as a folder (or a `.nup` file of one). **Add game** (the **+** on Home) also
+- Your own dump of the game, made from your own console, as a folder (or a `.nup` file of one). **Add game** (**+** once you have games) also
   accepts NSP, XCI, NSZ and XCZ files, whatever they are called, and files split into numbered parts (choose any part, or their folder).
   An update and DLC in the same folder are imported with the game. For [encrypted imports](../../ASTERWAKE.md#import-an-encrypted-switch-nsp),
   use your own console’s `prod.keys` and supply `title.keys` if prompted. A plain NSP that NSP Box wrote is read where it is, as a `.nup` is: Add game › the
@@ -35,14 +35,17 @@ This guide sets up a game with the phone alone. A Windows PC or a Mac prepares a
 1. **Copy your dump** to the phone, for example to `Switch2/DonkeyKongBananza`.
 2. **Install the app.** Download `asterwake-2.0.0.apk` from the [2.0.0 release](https://github.com/Link-248/asterwake/releases/tag/v2.0.0).
    The separate NPU package is optional.
-3. **Add the game.** Tap **+** at the top of Home. In Android’s picker choose your game file or any file inside your dump folder.
+3. **Add the game.** Tap **Add game** or **+** on Home. In Android’s picker choose your game file or any file inside your dump folder.
    For a folder, grant **All files access** or choose **Copy its dump folder**. A single readable NUP can stay in place.
 4. **Let it get ready.** Preparation starts by itself or asks you to tap **Prepare**. The app rewrites the game code and
-   translates its shaders in the background. **Getting ready** on Home shows how far it is. Use **Pause** and **Resume**
-   there, **Do this first** to change the order, and **Only while charging** to save the battery. If Android stops a
-   long preparation, tap **Resume**. Settings › **Advanced** › **Processor cores used** sets a limit. The app can use
-   fewer when memory runs low or the phone gets hot.
-5. **Play.** Tap **Play** when ready. If the game offers two editions, choose one. You can change it on the game page.
+   translates its shaders in the background. **Getting ready** shows progress. **Queued** means a game is waiting.
+   **Update queued** means an update is waiting. Playing pauses setup until you stop playing.
+   Use **Pause** and **Resume** to stop and continue. **Do this first** moves a waiting game to the front.
+   **Only while charging** makes setup wait until you plug in. The notification shows the game, percentage and status.
+   Expand it for the step or reason. You can pause, resume or retry from the notification.
+   When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat.
+   Settings › **Advanced** › **Processor cores used** sets a limit. The app can use fewer cores when memory runs low or the phone gets hot.
+5. **Play.** Tap **Play** when ready. Choose an edition if asked. Change it under **Options** › **Picture** › **Switch 2 Edition**.
    The editions share saves and use separate packs. See [preparing the second edition](pc-mac-packing.md).
 
 A computer is recommended for Mario Kart World (`0400C3F00006E000`).

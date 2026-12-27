@@ -17,7 +17,7 @@ Pokémon Pokopia (`0400A3A01EE4C000`) has multiplayer: you can visit another pla
 ## Set it up on the phone
 
 1. Leave the game if it is running. The setting applies at the next start.
-2. Open the game's card menu, then **Game settings > Game > Link Play**.
+2. Open the game’s **Options > Controls and sound > Link Play**.
 3. Choose one:
    - **Off** (default). Keeps the saved address and code for later.
    - **Join PC host, on the same LAN**: enter the PC's IPv4 address and optionally a port (default 47600).

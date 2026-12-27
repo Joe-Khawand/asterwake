@@ -29,14 +29,13 @@ first. Backing up and importing saves does not ([Saves](saves.md)).
 A new version of the app may come with new shaders. What happens depends on what changed:
 
 - **No shader changes:** the pack's shaders are taken over at once. Nothing to do.
-- **Some shaders changed:** the game's card says **You can play now · updating shaders …** with the count and the time left. Only
-  the changed shaders are translated, in the background, from your dump on the phone, and you can keep playing with the
-  old shaders meanwhile. When the update is done, the game uses the new ones. A larger update of a game the app prepared starts by itself too, unless you chose **Not now**.
-- **The app cannot update them by itself:** the card says **You can play now · Update available** and the game plays as before. Open the game's page: a small **Shaders: older, built while playing** (or **Shaders can be updated** for a game without the live layer)
-  row at the top has an **Update shaders** button and **Not now** (or its button reads **Prepare shaders**, or **Files and mods › Prepare again**). The update is optional. A pack made on a
-  computer can be made again there and imported instead.
+- **Some shaders changed:** **Getting ready** shows **Update queued** while an update waits and **Updating** with a percentage as it runs. If you see **You can play now**, you can use the prepared version. Setup resumes when you stop playing.
+- **Optional update:** if you see **Graphics need an update**, open **Options** › **Picture**. Look for **Update graphics** or **Not now**.
+  You can also use **Files and mods › Prepare again**. A pack made on a computer can be made again there and imported instead.
 
-Let preparation finish before updating. Install the new APK over your existing app to preserve saves and packs.
+In 2.0.0, the app waits to install an update if a game, preparation or save operation is running. **Update not installed** says “A game, a preparation or a save backup is still running. Stop it or let it finish, then retry.” Tap **Retry** when it finishes, or **Cancel**.
+
+Install the new APK over your existing app to preserve saves and packs.
 The first launch after a driver change can take longer while pipelines compile. A game kept only as NX may
 need **Convert back to NUP** before a new Prepare. Keep a separate copy of the game outside app storage.
 

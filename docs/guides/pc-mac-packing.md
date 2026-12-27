@@ -36,7 +36,7 @@ scripts\bananative.bat pack D:\Switch2\DonkeyKongBananza               # Windows
 The window prepares the original game. If your dump folder or [paired NUP](../../android/NUP.md#choosing-an-edition)
 also holds a Switch 2 Edition with a bundled profile, run the same pack command with `--program 1` after the game path.
 For example, use `python3 scripts/pack_android.py Game.nup --program 1` in the packer's environment. Keep both packs.
-For an edition without a bundled profile, choose it on the phone and let the app prepare it.
+You can also let the phone prepare the edition. It may prepare it first. To switch, use **Options** › **Picture** › **Switch 2 Edition**.
 
 ## 4. Get the pack onto the phone
 

@@ -1,16 +1,17 @@
 # Settings: Performance
 
-The settings that change how fast a game runs and how sharp it looks: frame rate cap, resolution, upscaler, dynamic resolution, keeping the GPU clock up after menus, GPU driver, frame generation and the Advanced rows. Most are on the **Performance** tab of a game's page; the same choices exist globally under **Settings > Defaults for all games** (a closed group; tap it to open). For what to try in what order, see [Getting higher FPS](Getting-Higher-FPS).
+The settings that change how fast a game runs and how sharp it looks: frame rate cap, resolution, upscaler, dynamic resolution, keeping the GPU clock up after menus, GPU driver, frame generation and the Advanced rows. Open **Options** > **Picture** or **Speed**. Global defaults are in **Settings > All games**. For what to try in what order, see [Getting higher FPS](Getting-Higher-FPS).
 
 <!-- TODO screenshot: a game page, Performance tab, Picture and Speed sections -->
 
-Not every game shows every row. A row appears only when the game's profile has the lever behind it, so the rows below say which games have them. Performance numbers are in [Getting higher FPS](Getting-Higher-FPS) and on each game's page; this page does not give any that were not measured.
+Not every game shows every row. The Ocarina of Time resolution presets and frame limit below are for older packs made with its own profile. Performance numbers are in [Getting higher FPS](Getting-Higher-FPS) and on each game's page; this page does not give any that were not measured.
 
 ## Picture
 
 ### Resolution
 - **What it does:** sets the size of the picture the game draws. Which form you see depends on the game:
-  - Most games: the window size, from the list **Original** (the game's own size), **Phone 1440p**, **Phone 1080p**, **Phone 720p**, **Phone 540p**, **Phone 480p**. Games that do not have the lever show no row.
+  - For games with general settings, look for **Fast or Sharp** under **Picture** ([Settings: Game](Settings-Game#fast-or-sharp)).
+  - For games with a window size setting, choose from **Original** (the game's own size), **Phone 1440p**, **Phone 1080p**, **Phone 720p**, **Phone 540p**, **Phone 480p**. Games that do not have the lever show no row.
   - A game with **Resolution presets** (Ocarina of Time): choices that set the window and the 3D scene together, each with a second line saying what you get ("window 1280x720 · 3D about 960x540"). Ocarina of Time has **Quality**, **Balanced** and **Performance**.
   - A game with **Docked / Handheld** rows: those two choices.
   - A game with a render configuration (Fire Emblem: Fortune's Weave): **Resolution**, **Upscaling quality** (Native, Quality, Balanced, Performance, Ultra performance) and **Graphics quality** (Quality, Performance).
@@ -33,7 +34,7 @@ Not every game shows every row. A row appears only when the game's profile has t
 - **Final screen scaling** (a game on the DLSS stand-in, right under its Game image): how the finished picture is scaled to the screen.
   - **Nearest neighbor**, **Bilinear**, **Bicubic** (sharper than Bilinear, one cheap pass), **FSR 1** (with **Screen sharpness**: Off, Softer, Soft, Default, Max), **SGSR 1** (Qualcomm's, one pass), **Device (power saving)** (the phone's display hardware scales the picture: the least GPU work).
   - **Default:** follows the Game image choice in Settings, so **SGSR 1** unless you changed it (FSR 1 stays FSR 1, Bilinear and Native give Bilinear, Nearest neighbor gives Nearest neighbor). SGSR 1 and Device each use a few watts less than FSR 1 on a tablet.
-  - **What to expect:** changes apply from the next frame in the in-game panel (Display tab). Bicubic, SGSR 1 and FSR 1 only act when the picture is enlarged; on a screen smaller than the game's picture they look like Bilinear. With Device, the overlay's text is drawn by the app instead of the game's picture; switching to or from Device rebuilds the picture's buffer (a short pause).
+  - **What to expect:** changes apply from the next frame in the in-game panel (Performance tab). Bicubic, SGSR 1 and FSR 1 only act when the picture is enlarged; on a screen smaller than the game's picture they look like Bilinear. With Device, the overlay's text is drawn by the app instead of the game's picture; switching to or from Device rebuilds the picture's buffer (a short pause).
 
 ### Fit to screen
 - **What it does:** how the picture sits on the screen: **Fit (keep aspect)** or **Stretch to screen**. The in-game panel adds a size slider and a position; see [The in-game panel](Side-Panel-In-Game).
@@ -41,7 +42,7 @@ Not every game shows every row. A row appears only when the game's profile has t
 - **Default:** Fit.
 
 ### Aspect ratio
-- **What it does:** shown only for a game with an aspect mod in its profile. **16:9 (as shipped)** or another ratio, marked "native" (cameras and menus laid out for it) or "3D view" (the 3D view follows it; HUD and menus keep their 16:9 layout). **Screen shape** (Ocarina of Time) lets the picture fill the window's own shape; it is read at the start.
+- **What it does:** shown when the app finds support for different picture shapes in the game or its profile. **16:9 (as shipped)** or another ratio, marked "native" (cameras and menus laid out for it) or "3D view" (the 3D view follows it; HUD and menus keep their 16:9 layout). **Screen shape** (Ocarina of Time) lets the picture fill the window's own shape; it is read at the start.
 - **Default:** 16:9 (as shipped).
 
 ## Speed
@@ -84,7 +85,7 @@ Not every game shows every row. A row appears only when the game's profile has t
 
 ## Advanced (testing and troubleshooting)
 
-Folded on a phone; tap **Show**. These are for testers; the defaults are the tested ones.
+Open **Options** > **Advanced** for these settings unless another section is shown.
 
 | Row | What it does | Default |
 |---|---|---|
@@ -96,13 +97,13 @@ Folded on a phone; tap **Show**. These are for testers; the defaults are the tes
 | **Graphics driver features** | Five parts of the Turnip driver, each on or off from the game's next start: geometry sorted while drawing, tessellation in tiles, copies in one batch, draw states made ahead, cache cleaned after drawing. For comparing speed or finding a drawing fault. A driver without a part ignores it; the bundled driver has only the first. | Automatic: the driver's own choice |
 | **Background pipelines** | A pipeline the cache does not have is made on background threads and its draws are skipped until it is ready: "Built in the background: a brief pop-in, fewer stutters". A pass into a texture the game keeps still waits. Off, only effects (particles, glows) are made in the background and other new pipelines stop the frame: "Only effects in the background: new pipelines may stutter". | On |
 | **RAM saver** | Three levels. **On** keeps the game under about 70 % of the device's RAM: older textures are let go and loaded again when needed, render targets the game has drawn over in memory are let go, and background pipelines compile one at a time. **Strong** is for 8 GB devices: 63 % of the RAM, the softest textures and fewer pipelines prepared ahead. View distances stay as set in Advanced. More texture loading, so a little more stutter where new textures appear. | Off, and with nothing chosen it turns **On** by itself for the rest of a run once memory is nearly gone; Off chosen by you stays off. A game whose profile asks for it starts on it: Ocarina of Time starts on **Strong** on 8 GB devices and **On** on 12 GB devices |
-| **Memory notice** | Some games show a notice before they start when the device has little memory. This row appears only after you hid that notice, and brings it back. | Not shown until a notice is hidden |
-| **Fast cores** | Keeps busy threads off the small cores. Also in **Settings**. | Off: "not measured yet", and it may work against the app's own performance hints |
+| **Memory notice** (Controls and sound) | Some games show a notice before they start when the device has little memory. This row appears only after you hid that notice, and brings it back. | Not shown until a notice is hidden |
+| **Fast cores** | Keeps busy threads off the small cores. Also in **Settings > All games**. | Off: "not measured yet", and it may work against the app's own performance hints |
 | **Pause on return** | Returning from the background shows the game paused until a tap. | On |
 | **Use lower screen** | On the AYN Thor, use the global lower screen setting for this game. Stats shows the dashboard, Cover shows the game art and Off shows black. Turn this per-game switch off to keep the usual lower app. An enabled companion can still use the screen. | On |
 | **Extra environment** | One `KEY=VALUE` line per setting, for testers. | None |
 
-Below these rows, **All switches** opens every switch for this game, with a search box: [Settings: Advanced](Settings-Advanced).
+**All switches** opens every switch for this game, with a search box: [Settings: Advanced](Settings-Advanced).
 
 ## Optional NPU processing
 
@@ -110,12 +111,12 @@ Below these rows, **All switches** opens every switch for this game, with a sear
 2. Under **Picture**, select a supported feature such as FSR 4.1 Lite with Auto. If prompted, install **Asterwake NPU** once for all games and confirm in Android. You can decline, keep playing on the GPU and return to this row later.
 3. Open **NPU setup and test** if your device needs activation. The Android test checks the driver only. To check whether a game is using the NPU, look at the in-game readings during play. Lite can stay idle when the game supplies no compatible image.
 
-**FSR 4 ML (2× · 1080p SDR)** is experimental. Turn on **Frame generation** in Settings first. The option appears only for supported games and hardware. It needs a 1080p SDR image before the game draws its interface, plus motion and depth data.
+**FSR 4 ML (2× · 1080p SDR)** is experimental. Turn on **Frame generation** in **Settings > All games** first. The option appears only for supported games and hardware. It needs a 1080p SDR image before the game draws its interface, plus motion and depth data.
 
 ## Frame generation
 
 - **What it does:** adds generated frames between the game's frames, using Lossless Scaling's frame generation (LSFG). It needs a `Lossless.dll` you already own: the app looks in `Documents/Emulation/bios`, `Switch2` and `Download` on the phone's storage and copies the first it finds, or you pick one with **Pick Lossless.dll**. Without a usable file the overlay says LSFG is unavailable.
-- **Settings:** on / off; **Target frame rate** (Fixed, 60, 90, 120); **Frames per game frame** (2x, 3x, 4x, with Fixed); **Motion estimation resolution** (25, 50, 75, 100 %; lower is faster). The in-game panel applies changes from the next frame.
+- **Settings > All games > Frame generation**: on / off; **Target frame rate** (Fixed, 60, 90, 120); **Frames per game frame** (2x, 3x, 4x, with Fixed); **Motion estimation resolution** (25, 50, 75, 100 %; lower is faster). The in-game panel applies changes from the next frame.
 - **What to expect:** the game's own frame is shown last, so the picture is one game frame behind. The app also makes no more generated frames than the screen's refresh leaves room for. A game that is limited by the GPU gets no free frames from it: how much it costs on a phone is **not measured yet** in this wiki.
 - **Default:** off; motion estimation 50 %.
 
@@ -124,7 +125,7 @@ Below these rows, **All switches** opens every switch for this game, with a sear
 - **What it does:** a text block over the game: top left the build tag, top right the frame rate and frame time, a **throttle dot** (green, yellow or red), GPU time per frame, CPU clock caps, battery temperature and level, and memory. A master switch and one switch per item (Frame rate and frame time, Throttle dot, GPU time a frame, CPU clock caps, Battery temperature and level, Build tag, Memory).
 - **When to toggle:** leave it on while you tune; turn it off for recordings or if it distracts. The text is drawn by the game's own present step rather than by Android views, to keep its cost low (what it costs is not measured here).
 - **Default:** on, every item on.
-- **Building shaders label (0.3.40):** moved out of the overlay's items. **Settings > Building shaders label** (and the same row in the in-game panel's General tab) has three choices: **Off**, **Number only** (the default: just the count, small and see-through at the very top of the screen) and **Full text** (**Building shaders (N)**; see [Live shader building](Live-Shader-Building)). A build that waits for a cooler phone or more battery is said in every choice, so a blank picture always has a reason. Hiding the label never stops the build.
+- **Building shaders label (0.3.40):** moved out of the overlay's items. **Settings > All games > Building shaders label** (and the same row in the in-game panel's General tab) has three choices: **Off**, **Number only** (the default: just the count, small and see-through at the very top of the screen) and **Full text** (**Building shaders (N)**; see [Live shader building](Live-Shader-Building)). A build that waits for a cooler phone or more battery is said in every choice, so a blank picture always has a reason. Hiding the label never stops the build.
 
 The dot is red when the system reports thermal status moderate or worse, or severe headroom, or the main CPU cluster is capped below 65 % of its top clock; yellow for light status or a cap below 85 %; green otherwise; grey when nothing could be read. More in [Heat and battery](Heat-and-Battery).
 

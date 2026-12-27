@@ -4,7 +4,7 @@ If a new version plays worse for you than an older one, read this first. Going b
 
 ## Usually: wait for the fix
 
-- Settings > **Updates** > **Update channel** > [Stable](Updates#update-channels) offers major releases and critical fixes.
+- Settings > **Help** > **Update channel** > [Stable](Updates#update-channels) offers major releases and critical fixes.
 - Check for a newer fix before uninstalling. A normal in-place update keeps your saves, packs and settings.
 - **Tell us.** Open an issue that names the last version that worked for you and what got worse (game, phone, GPU driver). That is how a bad change gets found and undone for everyone.
 
@@ -17,10 +17,10 @@ outside the app first. **Convert back to NUP** restores the game in app storage.
 
 ## Steps
 
-1. **Make sure your saves are backed up.** With **Back up before updates** on (Settings > **Updates**, on by default) and **All files access** allowed, the app backs up every changed save before each in-app update. You can also do it yourself: the game's ... button > **Back up saves**. Backups go to `save-backups/<title ID>/` next to the game folder, for example `Switch2/save-backups/040074A01BF12000/`, outside the app's storage. A game copied into the app, or used without All files access, gets a `.zip` you save somewhere instead: keep that file. See [Saves and storage](Saves-and-Storage#back-up-restore-import).
+1. **Make sure your saves are backed up.** With **Back up before updates** on (Settings > **Saves and files**, on by default) and **All files access** allowed, the app backs up every changed save before each in-app update. You can also do it yourself: the game's **Options** > **Saves** > **Back up saves**. Backups go to `save-backups/<title ID>/` next to the game folder, for example `Switch2/save-backups/040074A01BF12000/`, outside the app's storage. A game copied into the app, or used without All files access, gets a `.zip` you save somewhere instead: keep that file. See [Saves and storage](Saves-and-Storage#back-up-restore-import).
 2. **Uninstall** the app.
 3. **Install the older APK** from the project's [releases page](https://github.com/Link-248/asterwake/releases). Download only from there.
-4. **Add your games again** and **restore your saves:** the game's ... button > **Restore saves**, and pick the newest backup (or **Import save** for a `.zip`).
+4. **Add your games again** and **restore your saves:** the game's **Options** > **Saves** > **Restore saves**, and pick the newest backup (or **Import save** for a `.zip`).
 5. **Prepare** each game again. This takes a while, as on the first start ([First start and Prepare](First-Start-and-Prepare)).
 
 The older version offers the newer release at start: choose **Later** to stay on it.

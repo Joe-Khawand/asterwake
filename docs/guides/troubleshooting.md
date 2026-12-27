@@ -24,12 +24,13 @@ If `gpu.log` was never created, attach `pack.log` from the same folder.
 
 ## Common problems
 
-- **The game is not on the list or says "Not in this app version":** your app does not include that game. Settings ›
-  **About** lists the games it has.
-- **The card says the version is unsupported:** your dump is another version than the one the app supports (the card
-  names it). Parts of the picture are likely to be missing and the game may crash, and such problems can't be fixed:
-  dump the supported version instead.
-- **Preparing stopped:** its card says why and offers **Retry**. Close other apps if the phone ran out of memory, and
+- **The game is not on the list:** tap **Add game** or **+**. The list under Settings › **Help** shows built-in profiles. Other games can work too.
+- **Not in this app version:** check for an app update. A pack made with a profile may still need it.
+- **Untested version:** you can choose **Try anyway** if offered. The game may look wrong or stop.
+- When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat.
+- **Paused:** if you paused setup, tap **Resume**. If a game is running, stop playing to continue.
+- In 2.0.0, the app waits to install an update if a game, preparation or save operation is running. **Update not installed** says “A game, a preparation or a save backup is still running. Stop it or let it finish, then retry.” Tap **Retry** when it finishes, or **Cancel**.
+- **Could not prepare:** read the card and use **Retry** if offered. Close other apps if the phone ran out of memory, and
   free space if the storage is full.
 - **If the picture looks wrong or the game crashes**, save the log before restarting. Try another
   [GPU driver](gpu-drivers.md#pick-a-driver) for that game and report whether it helped.

@@ -1,12 +1,12 @@
 # Getting higher FPS
 
-A ladder of changes for a game that runs too slowly, cheapest first: each rung says what it costs. Work down it one step at a time and watch the frame rate in the [overlay](Settings-Performance#stats-while-playing) after each change. Not every game has every row; a row appears only when the game's profile has it.
+A ladder of changes for a game that runs too slowly, cheapest first: each rung says what it costs. Work down it one step at a time and watch the frame rate in the [overlay](Settings-Performance#stats-while-playing) after each change. Not every game has every row; the Ocarina of Time presets, Full vegetation and Skip hidden layers here are for older packs made with its own profile.
 
 Honest limits: the numbers below were measured on a few phones (mainly a Snapdragon 8 Elite Gen 5 class phone) and a few games. Where a rung has no measurement for a game it says "not measured yet". Results on your phone can differ; the fastest choice also depends on whether the CPU or the GPU is the limit.
 
 ## Before you start
 
-- **Look at the Recommended card.** If the game's Performance tab has **Recommended for this phone**, choose **Recommended** first. It is made from phone measurements and keyed on what your GPU driver reports ([Settings overview](Settings-Overview#recommended-for-this-phone)).
+- If you changed the recommended settings, try **Use recommended** on the game’s **Options** page ([Settings overview](Settings-Overview#recommended-for-this-phone)).
 - **Allow time for pipelines to compile.** The first launch after a driver change may take longer. For a fair comparison, revisit the same scene with each driver after compilation finishes.
 - **Cool phone.** A warm phone clocks down. See [Heat and battery](Heat-and-Battery).
 
@@ -18,7 +18,7 @@ Honest limits: the numbers below were measured on a few phones (mainly a Snapdra
 | 2 | **Resolution** one step down (or the Performance preset) | a softer picture | the GPU is the limit |
 | 3 | **Game image**: a cheaper one | sharpness | the game has a neural upscaler that the app replaces |
 | 4 | **Dynamic resolution** (Donkey Kong Bananza) or a game's Graphics quality | sharpness in heavy scenes | heavy scenes drop frames |
-| 5 | **Game options**: Full vegetation off, Skip hidden layers (experimental); Ocarina of Time: **Shadow range** | less foliage or a few layers; shadows end sooner | the game has the option; see [the Ocarina of Time page](Game-Zelda-Ocarina-of-Time) |
+| 5 | **Controls and sound** for Full vegetation and Skip hidden layers (experimental), **Advanced > All switches** for **Shadow range** | less foliage or a few layers; shadows end sooner | the game has the option; see [the Ocarina of Time page](Game-Zelda-Ocarina-of-Time) |
 | 6 | **Graphics driver**: try the other | a new shader cache to build, and it can behave differently | the game runs better on one driver |
 | 7 | **Frame generation** | needs a `Lossless.dll` you own; costs GPU; the picture is one game frame behind | you want more displayed frames from a game that already holds its rate |
 | 8 | **Advanced** rows | see below | testers |
@@ -54,7 +54,7 @@ The phone's own Qualcomm driver (**System**) or a custom driver such as **Turnip
 
 Source for the first three rows and the table's last rows: [Game guides](Games), `docs/guides/gpu-drivers.md`, `docs/guides/experimental-games.md`. If a driver's default does not hold, pick the other and say which you used when you report a problem ([Troubleshooting](Troubleshooting)).
 
-Ocarina of Time has its own driver recommendation. To compare drivers, change the driver for that game under **Performance** > **Graphics driver**. See [GPU drivers](GPU-Drivers).
+To compare drivers, change the driver for that game under **Options** > **Speed** > **Graphics driver**. See [GPU drivers](GPU-Drivers).
 
 ### 7. Frame generation
 Frame generation adds frames; it does not make the game itself faster. It needs the GPU to do extra work, so it helps most when the game already holds its own rate. **Motion estimation resolution** (25 to 100 %) is the speed dial; the default is 50 %. A phone's cost for it is **not measured yet** here. Mario Kart World's note records runs with it on.

@@ -19,19 +19,19 @@ Supported. It plays at about 60 fps on both the system driver and Turnip in the 
 | Setting | What it does | When to toggle | What to expect | Default |
 |---|---|---|---|---|
 | Resolution (Game resolution) | The game's own dynamic resolution steps in 32x18 pixel levels from 960x540 up to at most 1920x1080 (the game's table has 34 sizes; its lists use the lower ones); Phone 720p lowers the top step to 1280x720. | If the frame rate is under target. | On a Samsung S25 Ultra on Turnip the GPU took about 36 ms a frame (23 fps) at the game's own sizes and 28 ms (31 fps) at Phone 720p. A scene with a heavy luminance pass is not helped by size. That test was before newer fixes, so your numbers may differ. | Phone 1080p |
-| Time of day | Row on the Game tab: the game's day and night follow your phone's clock, set under Settings > System. | If the day and night cycle is wrong. | See [Game settings](Settings-Game). | Settings default |
-| Screen shape (Game settings > Aspect ratio) | Lays the world and the UI out for your screen's shape, from 1:1 to 16:9, instead of stretching a 16:9 picture (0.3.43, community change #412 by FrenklinFish). | On a screen that is not 16:9, such as a foldable or a 4:3 handheld. | Checked by its author on a 4:3 handheld, not run by us. The title screen keeps black bars above and below, and the Pokedex bottom bar ends a little short of the edge. | 16:9 |
-| 4:3 (native) (Game settings > Aspect ratio) | Pokopia v2.0.1 only: the game's own 4:3 world cameras and UI, instead of a 16:9 picture laid out for 4:3 (0.3.44, community changes #440 and #441 by pyrodonkey). | On a 4:3 handheld. | Checked by its author on a 4:3 handheld, not run by us. Needs the game's code prepared by 0.3.44 (the app does it in the background after the update). | 16:9 |
-| Link Play (Game settings > Game) | Experimental multiplayer: join a compatible PC host over the network. No Nintendo online services. See [Multiplayer](Multiplayer). | Only if you run a compatible PC host. | Applies at the next start. The PC host must use matching settings or it cannot be found. | Off |
+| Time of day | Under Options > Controls and sound or Settings > All games, use the phone’s clock or pick a date and time. | If the day and night cycle is wrong. | See [Game settings](Settings-Game). | Settings default |
+| Screen shape (Options > Picture > Aspect ratio) | Lays the world and the UI out for your screen's shape, from 1:1 to 16:9, instead of stretching a 16:9 picture (0.3.43, community change #412 by FrenklinFish). | On a screen that is not 16:9, such as a foldable or a 4:3 handheld. | Checked by its author on a 4:3 handheld, not run by us. The title screen keeps black bars above and below, and the Pokedex bottom bar ends a little short of the edge. | 16:9 |
+| 4:3 (native) (Options > Picture > Aspect ratio) | Pokopia v2.0.1 only: the game's own 4:3 world cameras and UI, instead of a 16:9 picture laid out for 4:3 (0.3.44, community changes #440 and #441 by pyrodonkey). | On a 4:3 handheld. | Checked by its author on a 4:3 handheld, not run by us. Needs the game's code prepared by 0.3.44 (the app does it in the background after the update). | 16:9 |
+| Link Play (Options > Controls and sound) | Experimental multiplayer: join a compatible PC host over the network. No Nintendo online services. See [Multiplayer](Multiplayer). | Only if you run a compatible PC host. | Applies at the next start. The PC host must use matching settings or it cannot be found. | Off |
 
 <!-- TODO screenshot: Game settings page of Pokopia (Game tab, Link Play and Time of day) -->
 
 ## More options (experimental, not run on a phone by us unless noted)
 
-- **Online events** (Game settings > Game options): reports the game as online so events that need a first connection (Apples to Applin, 2026-11-16 to 2026-12-01) can start. A first test showed some events starting and not all; nothing is sent. Details: [Game settings](Settings-Game#online-events-pokopia-experimental).
-- **Mods** (Game settings > Game options > Mods): import a .zip of replacement files. See [Mods](Mods).
-- **Host a world** (Game settings > Link Play): this phone hosts a world, and another player joins (same Wi-Fi, or Internet / Tailscale with a room code). Needs the optional co-op module; not tried with two phones yet. See [Multiplayer](Multiplayer).
-- **Your own save**: Pokopia's save zip (Settings > Saves, Import save) restores a save; the zip's `main` folder is the save itself.
+- **Online events** (Options > Controls and sound): reports the game as online so events that need a first connection (Apples to Applin, 2026-11-16 to 2026-12-01) can start. A first test showed some events starting and not all; nothing is sent. Details: [Game settings](Settings-Game#online-events-pokopia-experimental).
+- **Mods** (Options > Files and mods > Mods): import a .zip of replacement files. See [Mods](Mods).
+- **Host a world** (Options > Controls and sound > Link Play): this phone hosts a world, and another player joins (same Wi-Fi, or Internet / Tailscale with a room code). Needs the optional co-op module; not tried with two phones yet. See [Multiplayer](Multiplayer).
+- **Your own save**: Pokopia's save zip (Options > Saves > Import save) restores a save; the zip's `main` folder is the save itself.
 
 ## Drivers
 

@@ -9,20 +9,20 @@ Experimental. The game plays with full vegetation. Performance varies by locatio
 | | |
 |---|---|
 | Status | Experimental |
-| Version | 2.0 (only version 2.0 is tested; other versions get a warning, and you can try them) |
+| Version | 2.0. You can try other versions. |
 | Frame rate | The game's own limit is 60 fps. About 30 fps in Kokiri Forest on Qualcomm's driver and about 50 indoors; Castle Town on Turnip is slow on its first visits |
 | Driver | Bundled Universal v3 on supported Adreno 6xx, 7xx and 8xx devices. A manual per-game selection takes priority. |
-| Game-specific settings | Resolution presets, Shadow range, Foliage distance, Model detail distance, Full vegetation, Max resolution, Texture pool x2, Unlocked frame rate, Keep cave walls, Aspect ratio, Cheats |
+| Game-specific settings | Shadow range, Foliage distance, Model detail distance. Older profile options include Resolution presets, Full vegetation, Max resolution, Texture pool x2, Unlocked frame rate, Keep cave walls |
 
 ## Slow first starts
 
-The GPU compiles recorded pipelines before play. The first launch and a launch after a driver change can take longer. Let **Compiling pipelines** finish to reduce stutter. New areas can still need more pipelines. See [First start and Prepare](First-Start-and-Prepare).
+The GPU compiles recorded pipelines before play. The first launch and a launch after a driver change can take longer. Let **Preparing graphics** finish to reduce stutter. New areas can still need more pipelines. See [First start and Prepare](First-Start-and-Prepare).
 
 ## Recommended settings
 
-The game recommends the **Performance** preset and **Full vegetation** on. On Adreno 740 with Turnip it also recommends **SGSR 1**.
+Fresh setups use general settings. Look for **Fast or Sharp** under **Options** > **Picture**. Version 2.0 also has **Cheats** and can offer **Aspect ratio**. Older packs with the game’s own profile recommend **Performance** and **Full vegetation** on, plus **SGSR 1** on Adreno 740 with Turnip.
 
-Once the app verifies an Adreno 740 with the current bundled Universal v3, it recommends **Skip graphics waits** on and **Skip occlusion counts** off. The game keeps real visibility results. These two recommendations apply only to this game on that configuration. Your manual choices take priority. See [GPU drivers](GPU-Drivers).
+On Adreno 740 with the bundled Universal v3 driver, **Skip graphics waits** starts on after the GPU check. The older profile also recommends **Skip occlusion counts** off. Your manual choices take priority. See [GPU drivers](GPU-Drivers).
 
 ## 8 GB and 12 GB devices
 
@@ -30,13 +30,15 @@ Ocarina defaults to RAM saver **On** on 12 GB devices and **Strong** on 8 GB dev
 
 We tested on a 16 GB AYN Thor with memory set aside to simulate smaller devices. With 12 GB available, the game finished a 14-minute route through Hyrule Field, Zora's Domain, Castle Town and Zora River. With 8 GB, it finished two runs in a row on the same boot at 24.4 and 24.8 fps while walking. **8 GB is experimental.** Other apps can leave too little memory for an area change. We haven't tested on a physical 8 GB or 12 GB device.
 
-On 16 GB devices the game's texture data stays in RAM (Advanced > **Textures in storage** is off there unless RAM saver is on), which saves about 45 GB of writes to storage per 15 minutes of play.
+On 16 GB devices the game's texture data stays in RAM (Options > Advanced > All switches > **Textures in storage** is off there unless RAM saver is on), which saves about 45 GB of writes to storage per 15 minutes of play.
 
 ## Settings that matter for this game
 
+The table describes older packs made with the game’s own profile. The three distance sliders are also in the in-game **Performance** section on a fresh setup.
+
 | Setting | What it does | When to toggle | What to expect | Default |
 |---|---|---|---|---|
-| Resolution | One setting, three choices, in Game settings and the in-game Display tab. **Quality**: window 1920x1080, the game's own dynamic resolution. **Balanced**: 1920x1080 window, fixed 1280x720 scene. **Performance**: 1280x720 window, fixed about 960x540 scene. | Quality if your phone has GPU headroom; Performance otherwise. | The window changes at once; the 3D scene at the next start. In Kokiri Forest on an Adreno 840 and the system driver the GPU time was 42.7 ms at Quality and 39.0 ms at Performance, so the scene size is not the main cost. | Performance (until you choose) |
+| Resolution | One setting, three choices, in Options > Picture. **Quality**: window 1920x1080, the game's own dynamic resolution. **Balanced**: 1920x1080 window, fixed 1280x720 scene. **Performance**: 1280x720 window, fixed about 960x540 scene. | Quality if your phone has GPU headroom; Performance otherwise. | The window changes at once; the 3D scene at the next start. In Kokiri Forest on an Adreno 840 and the system driver the GPU time was 42.7 ms at Quality and 39.0 ms at Performance, so the scene size is not the main cost. | Performance (until you choose) |
 | Keep the chip awake | Helps keep the GPU clock from dropping in menus. | Try it if the game stays at 20 fps after a menu when it usually runs at 30. | It helped on an AYN Odin 3 with Qualcomm's driver. The phone can run warmer in menus. | On for Adreno 740 with Turnip, otherwise off |
 | Shadow range | Shortens the moving shadows (Long 500, Medium 200, Short 100, Very short 50). Live slider. | When it is slow. | About 10 to 20 % fewer objects at Short and Very short. Distant shadows stop at a line at the short values. | Auto |
 | Foliage distance | Grass, bushes and small trees end at 75, 50 or 35 % of the game's distance. Live slider. | In vegetation-heavy places. | Not measured to lower the object count yet. | Auto |

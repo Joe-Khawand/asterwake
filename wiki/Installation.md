@@ -34,7 +34,7 @@ Later versions come through the app's own updater ([Updates](Updates)).
 
 ## Allow file access
 
-Home shows an **Allow file access** card with an **Allow** button. It opens Android's settings, where you turn on **All files access** for Asterwake; then come back. With it on, the app reads your dump where it is.
+Tap **Allow file access** when offered on Home. It opens Android's settings, where you turn on **All files access** for Asterwake; then come back. With it on, the app reads your dump where it is.
 
 A game's update and add-on content can sit in the same folder as the game: **update and DLC `.nup` files** (a `.nup` with a base game stays a game of its own), or **`.nsp` files** beside a `.nup` game. The app finds them by title and adds them to that game; **Add game** lists only the game. (New in 0.3.40; in 0.3.43 a Pokopia add-on beside its `.nup` links to the game.)
 
