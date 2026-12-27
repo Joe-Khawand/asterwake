@@ -1909,6 +1909,14 @@ static opt_job *opt_take(opt_job **head, opt_job ***tail) {
     opt_job *j = *best; *best = j->next; if (!j->next) *tail = best;
     return j;
 }
+// It waits while the recording thread makes pipelines: an area entered for the first time links some hundred of them in a frame or two, and a compile beside them seems to make that frame longer
+// (Ocarina of Time, the Thor, 2026-12-27: 773 and 780 ms with the optimizer at work, 554 in one run of the build before with it off). DM_VK_PSO_OPT_CALM: how long none may have been made; at most a second a job,
+// so a game that makes some all the time still gets whole ones
+static _Atomic uint64_t g_opt_burst;   // when the recording thread last linked a pipeline
+static void opt_calm(void) {
+    const uint64_t calm = (uint64_t)VKA_ENV("DM_VK_PSO_OPT_CALM", 100) * 1000000, t0 = now_ns();
+    for (;; usleep(10000)) { const uint64_t last = atomic_load(&g_opt_burst), t = now_ns(); if (!last || t - last >= calm || t - t0 >= 1000000000ull) return; }
+}
 static void *opt_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt");
     // Under the game's threads, as the prewarm and asynchronous threads: nothing waits for an optimized pipeline (its linked one draws meanwhile). Before 2026-11-10 it kept
@@ -1921,7 +1929,7 @@ static void *opt_main(void *a) {
         while (!g_opt_head) pthread_cond_wait(&g_opt_cv, &g_opt_mu);
         pthread_mutex_unlock(&g_opt_mu);
         g_opt_off = vka_off_top_cores(VKA_ENV("DM_VK_PSO_OPT_CORES", 1));   // (each time: Android puts a thread back on all cores when the app leaves the screen)
-        opt_rest(worked);   // (before the choice: the most drawn one is that of the area the game is in now)
+        opt_rest(worked); opt_calm();   // (before the choice: the most drawn one is that of the area the game is in now)
         pthread_mutex_lock(&g_opt_mu); opt_job *j = opt_take(&g_opt_head, &g_opt_tail); pthread_mutex_unlock(&g_opt_mu);
         const vka_shader *pre = j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
@@ -3757,6 +3765,7 @@ static void gfx_build(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], con
     __atomic_store_n(&g->linked, (uint8_t)linked, __ATOMIC_RELEASE); __atomic_store_n(&g->p, p, __ATOMIC_RELEASE); __atomic_store_n(&g->busy, 0, __ATOMIC_RELEASE);
     pthread_cond_broadcast(&g_busy_cv);
     pthread_mutex_unlock(&g_mu);
+    if (linked && !bg) atomic_store(&g_opt_burst, now_ns());
     if (linked) opt_queue(g, sh, lay, k);
 }
 static VkPipeline graphics_from_cache(VkPipelineCache cache, VkPipelineCreateFlags flags, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
