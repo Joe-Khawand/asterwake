@@ -10,13 +10,14 @@ enum { VKPL_BUCKETS = 4096 };
 typedef struct vkpl_part { struct vkpl_part *chain, *older, *newer; void *lib, *key; uint64_t h, t; int kind; uint32_t raw; } vkpl_part;   // key, h: the caller's map entry; t: last named by a new program; raw: its bytes in the budget
 typedef struct { vkpl_part *b[VKPL_BUCKETS], *oldest, *newest; uint32_t n; int trim; uint64_t next_read, avail; } vkpl_state;
 
-// Loading and giving back share vk-pslib's reading. Below the loading reserve give back the oldest until there is room again.
+// Loading and giving back share vk-pslib's reading. Below the loading reserve nothing more is loaded ahead; only below three quarters of it do the oldest go back, until
+// there is room again: with one limit for both, the parts just loaded for an area would go back as the game arrives there.
 // 128 MiB is well over one sweep (256 parts of about 29 KiB). An unknown reading keeps the fixed count and does not stop loading.
 static inline int vkpl_memory(vkpl_state *s, uint64_t now_ns, uint32_t reserve, uint64_t (*read_mb)(void)) {
     if (now_ns >= s->next_read) {
         s->next_read = now_ns + 1000000000ull;
         s->avail = read_mb();
-        if (s->avail) s->trim = s->avail < (reserve ? reserve : 2048) + (s->trim ? 128ull : 0);
+        if (s->avail) s->trim = s->avail < (reserve ? reserve : 2048) * 3ull / 4 + (s->trim ? 128 : 0);
     }
     return s->avail && s->avail < reserve;
 }

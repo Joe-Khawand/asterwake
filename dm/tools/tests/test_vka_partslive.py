@@ -78,21 +78,23 @@ int main(void) {
     assert(g_pl.n == 3840 && destroyed == 256 && !la_over_budget());
     for (int i = 5001; i <= 5256; i++) vkpl_note(&g_pl, (void *)((uintptr_t)i << 8), 1, 1, "key", 4, i, 100, 4096);
     g_pt_raw = g_pl.n * 100; destroyed = 0; reads = 1;
-    now += 1000000000; avail = 2047;
+    now += 1000000000; avail = 2047; la_sweep();
+    assert(la_over_budget() && reads == 2 && g_pl.n == 4096 && !destroyed);   // nothing more is loaded, nothing goes back
+    now += 1000000000; avail = 1535;
     la_sweep();
-    assert(la_over_budget() && reads == 2 && g_pl.n == 3840 && destroyed == 256 && parts_bytes() == 384000);
+    assert(la_over_budget() && reads == 3 && g_pl.n == 3840 && destroyed == 256 && parts_bytes() == 384000);
     for (int i = 0; i < 10000; i++) la_sweep();
-    assert(g_pl.n == 3840 && reads == 2);
-    now += 1000000000; avail = 2175; la_sweep();
-    assert(g_pl.n == 3584 && !la_over_budget() && reads == 3);
-    now += 1000000000; avail = 2176; la_sweep();
-    assert(g_pl.n == 3584 && reads == 4);
+    assert(g_pl.n == 3840 && reads == 3);
+    now += 1000000000; avail = 1663; la_sweep();
+    assert(g_pl.n == 3584 && la_over_budget() && reads == 4);
+    now += 1000000000; avail = 1664; la_sweep();
+    assert(g_pl.n == 3584 && reads == 5);
     now += 1000000000; avail = 0; la_sweep();
-    assert(g_pl.n == 3328 && !la_over_budget() && reads == 5);
+    assert(g_pl.n == 3328 && !la_over_budget() && reads == 6);
     // Both a link and the time-limited frame load, each with the next memory reading overdue.
     vka_shader sh = {1}; pstate p = {.sh = {&sh, &sh}}; gpl_parts g = 0; vka_gkey k = 0;
     for (int i = 0; i < 1000; i++) { now += 1000000000; assert(parts_load(&p, &k, &g, i & 1)); }
-    assert(loads == 2000 && reads == 5);
+    assert(loads == 2000 && reads == 6);
     while (g_pl.n) vkpl_free(vkpl_take(&g_pl, now, 0, 0));
 }
 '''
