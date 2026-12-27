@@ -465,12 +465,11 @@ static void stages(void) {
     pt_close();
     CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
     CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
-    // A worker selecting different code cannot poison a planned name. Retry the clean draw.
+    // A worker selecting different code cannot poison a planned name, nor end the preparation: play makes that part.
     reset(); vka_free_parts = 0; change_module = 2;
     f = fopen("stage-programs.tsv", "w"); CHECK(f && fputs("1\t9\t0\t0\t0\t1\n", f) >= 0 && !fclose(f));
-    CHECK(prepare(5) == -3 && !builds && !g_pt_n);
-    CHECK(!prepare(5) && builds == 1 && g_pt_n == 1);
-    draw_stages(9, 0, 0, plain);
+    CHECK(!prepare(5) && !builds && g_pt_n == 1 && !g_pt[0].len);
+    CHECK(!prepare(0) && !builds);
     pt_close();
     CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set") && !unlink("stage-programs.tsv"));
     CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));

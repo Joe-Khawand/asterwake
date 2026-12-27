@@ -142,15 +142,16 @@ int vka_spv_gs_vertices(const uint32_t *w, size_t nw) {
     }
     return 0;
 }
-// Whether word j of an instruction in a function is a plain number, not an id: a switch's case may equal the input's id
-static int literal(uint32_t op, uint32_t j) {
-    enum { OpLoad = 61, OpStore = 62, OpShuffle = 79, OpExtract = 81, OpInsert = 82, OpSwitch = 251 };
-    return op == OpExtInst ? j == 4 : op == OpLoad || op == OpExtract ? j >= 4 : op == OpStore || op == OpSwitch ? j >= 3 : (op == OpShuffle || op == OpInsert) && j >= 5;
+// Whether word j of an instruction in a function can name a pointer (logical addressing, SPIR-V 2.16.1). Any other word may equal the input's id by chance: a switch's case, a storage class
+static int may_point(uint32_t op, uint32_t j) {
+    enum { OpCall = 57, OpLoad = 61, OpStore = 62, OpCopyMemory = 63, OpCopyObject = 83, OpSelect = 169, OpPhi = 245 };
+    return op == OpAccessChain || op == OpInBoundsAccessChain || op == OpLoad || op == OpCopyObject ? j == 3 : op == OpStore || op == OpCopyMemory ? j <= 2 :
+           op == OpCall ? j >= 4 : op == OpExtInst || op == OpSelect ? j >= 5 : op == OpPhi && j >= 3;
 }
-// Planning and play must agree when it is safe to shrink. With least, inspect only.
+// With least, inspect only: the smallest primitive every read fits, none where an index is computed or an array's length unknown. A draw is rewritten in both cases: its game picked the primitive
 static uint32_t *gs_input(int *least, const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    enum { OpLine = 8, OpExecutionMode = 16, OpTypeArray = 28, OpConst = 43, OpConstNull = 46, IsArray = 1, IsInput = 2, IsOther = 4, IsVar = 8, Literal = 16, Unknown = 32 };
+    enum { OpExecutionMode = 16, OpTypeArray = 28, OpConst = 43, OpConstNull = 46, IsArray = 1, IsInput = 2, IsOther = 4, IsVar = 8, Literal = 16, Unknown = 32 };
     int body = 0; uint32_t minimum = 1;
     vec_t o = {0}; uint32_t *cv = NULL, *ty = NULL; uint8_t *f = NULL; uint32_t have = (uint32_t)vka_spv_gs_vertices(w, nw), mode = 0, u32 = 0, len_id = 0;
     for (int k = 0; k < 5; k++) if (GS_IN[k][1] == n) mode = GS_IN[k][0];
@@ -171,14 +172,14 @@ static uint32_t *gs_input(int *least, const uint32_t *w, size_t nw, uint32_t n, 
         else if (op == OpTypeArray) f[x[1]] = cv[x[3]] == have ? IsArray : Unknown;
         else if (op == OpTypePointer && x[3] < bound) { ty[x[1]] = x[3]; f[x[3]] |= x[2] == SCInput ? IsInput : IsOther; }
         else if (op == OpVariable && x[3] == SCInput) {
-            if (f[ty[x[1]]] & Unknown) FAIL("unknown input array length");
+            if (least && f[ty[x[1]]] & Unknown) FAIL("unknown input array length");
             if (f[ty[x[1]]] & IsArray) f[x[2]] |= IsVar;
         } else if (op == OpFunction) body = 1;
         // Any other use of the array pointer (copy, call, whole load) or a nonliteral first index
         // could select any vertex. Later indices address members within that vertex.
-        if (body && op != OpLine) for (uint32_t j = 1; j < len; j++) if (!literal(op, j) && x[j] < bound && (f[x[j]] & IsVar)) {
-            if ((op != OpAccessChain && op != OpInBoundsAccessChain) || j != 3 || len < 5 || x[4] >= bound || !(f[x[4]] & Literal)) {
-                if (least || n < have) FAIL("unknown geometry input index");
+        if (body) for (uint32_t j = 1; j < len; j++) if (may_point(op, j) && x[j] < bound && (f[x[j]] & IsVar)) {
+            if ((op != OpAccessChain && op != OpInBoundsAccessChain) || len < 5 || x[4] >= bound || !(f[x[4]] & Literal)) {
+                if (least) FAIL("unknown geometry input index");
                 continue;
             }
             uint32_t v = cv[x[4]];

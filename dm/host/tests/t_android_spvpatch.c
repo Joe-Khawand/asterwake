@@ -351,7 +351,7 @@ int main(void) {
         for (size_t i = 5; i < fn; i += w[i] >> 16) if (w[i] == (4u << 16 | 43) && w[i + 2] == 17)
             w[i] = 4u << 16 | 50;   // OpSpecConstant for the array length: the existing rewrite cannot resize it
         CHECK(!vka_spv_gs_min(w, gn), "no guess for an unknown array length");
-        // Each module can read vertex 2. Exercise the play-time rewrite independently of the planner.
+        // Where the index is computed the planner makes no guess, and a draw is made with the primitive the game picked (a loop over a line's two vertices).
         for (int test = 0; test < 4; test++) {
             const uint32_t two[] = {4u << 16 | 43, 14, 32, 2};
             const uint32_t copy[] = {4u << 16 | 83, 14, 36, 32};   // OpCopyObject of the index
@@ -386,7 +386,7 @@ int main(void) {
             CHECK(!vka_spv_gs_min(w, at), "no guess for indirect read %d", test);
             for (uint32_t size = 1; size <= 2; size++) {
                 uint32_t *g = vka_spv_gs_input(w, at, size, &on, err, sizeof err);
-                CHECK(!g, "indirect read %d must not shrink to %u vertices", test, size);
+                CHECK(g && (!val || validate(g, on, "indirect read")), "indirect read %d is drawn with %u vertices: the game picked them", test, size);
                 free(g);
             }
         }

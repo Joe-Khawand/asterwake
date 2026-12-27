@@ -399,8 +399,8 @@ static void pt_one(const ptjob *j, pt_group *g) {
         if (!P) { atomic_store(&g->oom, 1); return; }
         gpl_parts G; int filled = ok && pstate_fill(P, sh, &lay, &k);
         if (filled) gpl_keys(P, &k, &G);
-        if (j->p.extra) for (int i = 0; i < 2; i++) if (need[i] && (!filled || need[i]->id != pt_name(P, &k, &G, i))) {
-            atomic_fetch_add(&g->failed, 1); need[i] = NULL;   // never store a different module under the planned name
+        if (j->p.extra && filled) for (int i = 0; i < 2; i++) if (need[i] && need[i]->id != pt_name(P, &k, &G, i)) {
+            VLOG("shader parts before play: a program's module changed since the plan: its parts are left to play"); filled = 0;   // never store a different module under the planned name
         }
         // Stored with other settings, or the first pass with distinct sample modes. A copied blob (len but no check)
         // is tried without compiling under the new name. A hit needs just the index record.
