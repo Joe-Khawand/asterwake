@@ -385,7 +385,7 @@ public final class LauncherJvmTest {
         try { SaveStore.restore(pair, s, bk, "verify"); check(false, "final listing failed"); }
         catch (IOException e) {
             check(!SaveStore.pending(s) && text(new File(s, "a")).equals("new"), "final read failed after install");
-            if (!e.getMessage().contains("installed") || !e.getMessage().contains("verify-before-restore"))
+            if (!e.getMessage().startsWith(SaveStore.UNVERIFIED) || !e.getMessage().contains("verify-before-restore"))
                 failures.add("missing undo path after failed verification");
         }
         check(failures.isEmpty(), failures.toString());
@@ -438,7 +438,7 @@ public final class LauncherJvmTest {
         write(new File(b.dir, "main/slot0.bin"), "bit rot");
         write(new File(s, "slot0.bin"), "progress since");
         SaveStore.Manifest cur = SaveStore.scan(s);
-        try { SaveStore.restore(b.dir, s, bk, "20261103-180000"); check(false, "a damaged backup is refused"); } catch (IOException e) { check(e.getMessage().contains("damaged"), "says damaged"); }
+        try { SaveStore.restore(b.dir, s, bk, "20261103-180000"); check(false, "a damaged backup is refused"); } catch (IOException e) { check(e.getMessage().contains("damaged"), "says damaged"); check(!e.getMessage().startsWith(SaveStore.UNVERIFIED), "the save is as it was"); }
         check(SaveStore.scan(s).diff(cur) == null, "the save is untouched");
         check(SaveStore.list(bk).size() == 1, "no automatic backup was made for a refused restore");
     }

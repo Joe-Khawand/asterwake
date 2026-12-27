@@ -461,6 +461,9 @@ final class SaveStore {
         return null;
     }
 
+    /** How the one error of a restore begins after which the save is not as it was */
+    static final String UNVERIFIED = "The replacement was installed but could not be verified.";
+
     /**
      * Replaces the save (main, and device when the source has one) with a backup's (or a folder's: Import), after an automatic backup of the current save
      * (backups/<stamp>-before-restore). Verified at each step; see the class comment for the journal. Takes the save's lock: refused while its game runs
@@ -515,7 +518,7 @@ final class SaveStore {
             for (Map.Entry<File, File> e : pairs.entrySet()) { apply(e.getValue(), e.getKey(), false); deleteTree(e.getValue()); }
             Map<String, File> now = new LinkedHashMap<>();
             for (String p : r.parts) now.put(p, save.part(p));
-            String failed = "The replacement was installed but could not be verified." + (r.before == null ? "" : " Previous save: " + r.before.dir);
+            String failed = UNVERIFIED + (r.before == null ? "" : " Previous save: " + r.before.dir);
             try { r.now = scanParts(now); }
             catch (IOException e) { throw new IOException(failed + " (" + e.getMessage() + ")", e); }
             Manifest want = new Manifest();

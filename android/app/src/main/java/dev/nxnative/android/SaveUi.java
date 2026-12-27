@@ -322,7 +322,10 @@ final class SaveUi {
                     run(a, g, Tx.s(R.string.game_restoring_save, g.name), () -> SaveStore.restore(from, save, to, st), (r, err) -> {
                         if (after != null) after.run();
                         if (err != null) {
-                            Ui.explain(a, Tx.s(R.string.game_error), err, Tx.s(R.string.home_the_save_at, save)).setPositiveButton(android.R.string.ok, null).show();
+                            boolean unverified = err.startsWith(SaveStore.UNVERIFIED);
+                            Ui.explain(a, Tx.s(unverified ? R.string.game_error : R.string.game_not_restored),
+                                    unverified ? err : SaveStore.pending(save) ? Tx.s(R.string.game_save_as_it_was_but_swap) : Tx.s(R.string.game_save_as_it_was),
+                                    (unverified ? "" : err + "\n") + Tx.s(R.string.home_the_save_at, save)).setPositiveButton(android.R.string.ok, null).show();
                             return;
                         }
                         SaveStore.Restored x = (SaveStore.Restored) r;
