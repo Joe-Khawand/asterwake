@@ -666,7 +666,7 @@ final class GameSettings {
         if (ThorLowerScreen.supported()) {
             String lowerKey = Prefs.gameKey("quiet_lower_screen", id);
             advanced.add(new Ui.Setting(a, "▣", Tx.s(R.string.thor_quiet_screen), null)
-                    .toggle(a, Prefs.of(a).getBoolean(lowerKey, true), (b, on) -> Prefs.of(a).edit().putBoolean(lowerKey, on).apply())
+                    .toggle(a, Prefs.of(a).getBoolean(lowerKey, true), (b, on) -> Prefs.of(a).edit().putBoolean(lowerKey, on).commit())
                     .says(Tx.s(R.string.thor_quiet_detail), Tx.s(R.string.thor_lower_screen_default)));
         }
         Ui.Setting advRow = new Ui.Setting(a, "🛠️", Tx.s(R.string.game_advanced_switches), null).chevron(a);   // every switch for this game, by area, with search (AdvancedPage.java)

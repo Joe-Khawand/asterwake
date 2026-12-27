@@ -643,6 +643,49 @@ final class Ondevice {
         return p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && DumpLayout.Split.from(dump) == null && ownPack(dump, packDir, titleId);
     }
 
+    /** What to redo in a playable pack, for a card and for a program without one. Unknown code never starts an update. */
+    static Refresh refresh(Context c, File dump, Pack p) {
+        Boolean current = PackCheck.code(c, p, dump);
+        return current == null ? null : new Refresh(c, dump, p.dir, p.titleId, !current, false);
+    }
+
+    static final class Refresh {
+        final boolean code, shaders, pairs;
+
+        Refresh(Context c, File dump, File pack, String id, boolean code, boolean wanted) {
+            this.code = code;
+            shaders = wanted || unreadOld(dump, pack, id);
+            pairs = !shaders && pairsOld(c, dump, pack, id);
+        }
+
+        boolean needed() { return code || shaders || pairs; }
+
+        Job adopt(DumpCheck.Result r, File pack) throws org.json.JSONException {
+            Job j = Job.adopt(r, pack, code, shaders, pairs);
+            if (j.keepsShaders() && j.file.isFile()) try {   // the driver's pass was cut off: its older library goes on being the built one
+                Job was = Job.read(j.file);
+                if (!was.gpuComplete() && was.oldBuilt() != null) j.oldBuilt(was.oldBuilt());
+            } catch (IOException e) { /* damaged or of another format: nothing to take over */ }
+            return j;
+        }
+    }
+
+    /** After the cards have had the rewriter check to themselves, look once per file for updates of its other programs. */
+    static void autoPrograms(MainActivity a, Game g) {
+        String key = "programs:" + g.gameDir;
+        if (panel == null || panel.a != a || !a.homeForeground() || !autoTried.add(key)) return;
+        UPDATE_CHECKS.execute(() -> {
+            for (Job j : PackService.otherPrograms(a, new File(g.gameDir), null)) a.runOnUiThread(() -> {
+                if (panel == null || panel.a != a || !a.homeForeground() || gameRunning(a)) { autoTried.remove(key); return; }
+                try {
+                    if (Job.unfinished(j.file)) return;   // the player may have started or stopped it during the check
+                    j.save();
+                    panel.startService(j, true);
+                } catch (IOException | SecurityException e) { android.util.Log.w("nxpack", "program update: " + e); }
+            });
+        });
+    }
+
     private static final java.util.Set<String> lining = java.util.concurrent.ConcurrentHashMap.newKeySet();   // files whose update by itself is looked at, or was just sent to the service
     private static final java.util.concurrent.ExecutorService UPDATE_CHECKS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "nxpack-update-check"));   // after an app update every game has one
 
@@ -1751,19 +1794,14 @@ final class Ondevice {
         /** gpu: also start the GPU's pass of a pack that fits (buildFirst) */
         void adopt(DumpCheck.Result r, File packDir, boolean code, boolean wanted, boolean card, boolean gpu) {
             try {
-                boolean shaders = wanted || unreadOld(r.dump, packDir, r.titleId);
-                boolean pairs = !shaders && pairsOld(a, r.dump, packDir, r.titleId);
-                Job j = Job.adopt(r, packDir, code, shaders, pairs);
+                Refresh refresh = new Refresh(a, r.dump, packDir, r.titleId, code, wanted);
+                Job j = refresh.adopt(r, packDir);
                 if (card && (PackService.queued(a).contains(j.file.getPath()) || j.file.getPath().equals(PackService.active(a)))) return;
                 if (!writable(j)) return;
                 j.automatic(card);
-                if (j.keepsShaders() && j.file.isFile()) try {   // a shader update whose build by the driver was cut off: its older library goes on being the built one
-                    Job was = Job.read(j.file);
-                    if (!was.gpuComplete() && was.oldBuilt() != null) j.oldBuilt(was.oldBuilt());
-                } catch (IOException e) { /* damaged or of another format: nothing to take over */ }
                 j.save();
                 select(j);
-                if (code || shaders || pairs || gpu && j.needsPublishedGpuPass(a)) { show(); startService(j, card); return; }
+                if (refresh.needed() || gpu && j.needsPublishedGpuPass(a)) { show(); startService(j, card); return; }
                 Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
                 Pack p = Pack.read(packDir);
                 Game g = new Game(r.titleId, p.name.isEmpty() || j.buildKey() != null && p.name.equals(j.titleId()) ? j.name() : p.name, r.dump.getPath(), packDir.getPath());

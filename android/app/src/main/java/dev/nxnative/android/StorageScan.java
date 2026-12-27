@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -123,13 +124,14 @@ final class StorageScan {
             try { wc = canon(w); } catch (IOException e) { return "cannot resolve " + w; }
             if (c.equals(wc) || inside(c, wc) || inside(wc, c)) return Words.s("prepare_preparing_is_not_finished", "Preparing is not finished") + ": " + f;
         }
+        c = c.toLowerCase(Locale.ROOT);   // a picked path on shared storage may use different case
         for (File s : r.saves) {
             String sc;
-            try { sc = canon(s); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }
+            try { sc = canon(s).toLowerCase(Locale.ROOT); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }
             if (c.equals(sc) || inside(c, sc)) return "a save: " + f;
             if (inside(sc, c)) return "holds a save: " + f;
             File sf = new File(sc);
-            if (parent != null && parent.equals(sf.getParent()) && name.startsWith(sf.getName())) return "beside a save, named after it: " + f;
+            if (parent != null && parent.equalsIgnoreCase(sf.getParent()) && name.toLowerCase(Locale.ROOT).startsWith(sf.getName())) return "beside a save, named after it: " + f;
         }
         return null;
     }
@@ -286,12 +288,16 @@ final class StorageScan {
         }
         // The games' temporary folders (DM_TEMP: temp/<title ID>); never temp/<id>_cache* (the game's cache storage) or anything else there
         for (File t : list(r.ext == null ? null : new File(r.ext, "temp"))) if (t.getName().matches(TITLE) && t.isDirectory()) add(r, out, Kind.GAME_TEMP, t, r.ext);
-        // GPU drivers: a stopped install's leftovers (DriverZip.recover's rule: a .replaced-<name> is still needed while <name> is missing)
+        // A blocked rename can leave the only installed driver in .replaced-<name> (DriverZip.recover).
         File drivers = r.files == null ? null : new File(r.files, "gpu_drivers");
         for (File d : list(drivers)) {
             String n = d.getName();
             if (n.equals(DRIVER_INSTALLING)) add(r, out, Kind.UNFINISHED, d, r.files);
-            else if (n.startsWith(DRIVER_REPLACED) && new File(drivers, n.substring(DRIVER_REPLACED.length())).exists()) add(r, out, Kind.UNFINISHED, d, r.files);
+            else if (n.startsWith(DRIVER_REPLACED)) {
+                File dir = new File(drivers, n.substring(DRIVER_REPLACED.length())), meta = new File(dir, "meta.json");
+                if (Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)
+                        && Files.isRegularFile(meta.toPath(), LinkOption.NOFOLLOW_LINKS) && meta.length() > 0) add(r, out, Kind.UNFINISHED, d, r.files);
+            }
         }
         // The packer's unpacked tools: a stopped unpack (PackEngine: pack/<version>.tmp)
         for (File d : list(r.files == null ? null : new File(r.files, "pack"))) if (d.getName().endsWith(".tmp")) add(r, out, Kind.UNFINISHED, d, r.files);

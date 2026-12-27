@@ -16,6 +16,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -93,7 +94,7 @@ final class SaveUi {
         new Thread(() -> {
             String err = null;
             Object r = null;
-            try { r = work.run(); } catch (IOException | RuntimeException e) { err = e.getMessage(); }
+            try { r = work.run(); } catch (IOException | RuntimeException e) { err = e.getMessage() == null ? e.toString() : e.getMessage(); }
             String fe = err;
             Object fr = r;
             a.runOnUiThread(() -> {
@@ -237,9 +238,13 @@ final class SaveUi {
     private static void stage(MainActivity a, Game g, Uri doc, boolean tree) {
         if (!ready(a, g, "import")) return;
         ContentResolver cr = a.getContentResolver();
-        File base = new File(AppStorage.root(a), "save-import"), st = new File(base, stamp());
+        File base = new File(AppStorage.root(a), "save-import");
+        File[] staged = new File[1];
         run(a, g, Tx.s(R.string.game_reading_the_save), () -> {
-            SaveStore.deleteTree(base);   // an import left there when its question was cancelled
+            if (Files.isSymbolicLink(base.toPath()) || !base.isDirectory() && !base.mkdirs()) throw new IOException("cannot create " + base);
+            File[] left = base.listFiles();   // of an import whose question was cancelled
+            if (left != null) for (File f : left) if (f.lastModified() < System.currentTimeMillis() - SaveStore.STALE_MS) SaveStore.deleteTree(f);
+            File st = staged[0] = Files.createTempDirectory(base.toPath(), stamp() + "-").toFile();
             try {
                 if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
                 else try (InputStream in = cr.openInputStream(doc)) {
@@ -249,8 +254,9 @@ final class SaveUi {
                 return SaveZip.importRoot(st);
             } catch (SaveStore.EmptySave e) { return null; }
         }, (r, err) -> {
+            File st = staged[0];
             if (r == null) {
-                SaveStore.deleteTree(st);
+                if (st != null) SaveStore.deleteTree(st);
                 String why = err == null ? Tx.s(R.string.game_no_save_files) : tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save);
                 Ui.explain(a, Tx.s(R.string.game_not_imported), why, err == null ? doc.toString() : err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
                 return;
@@ -276,24 +282,31 @@ final class SaveUi {
 
     private static void copyTree(ContentResolver cr, Uri tree, String doc, File to, long[] left) throws IOException {
         if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot make " + to);
-        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE};
         try (Cursor c = cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc), cols, null, null, null)) {
             if (c == null) throw new IOException("cannot list " + to.getName());
+            int size = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
             byte[] buf = new byte[1 << 16];
             while (c.moveToNext()) {
                 String n = CopyPlan.safeName(c.getString(1));
                 if (n == null) throw new IOException("a file in " + to.getName() + " has a name the app cannot use: " + c.getString(1));
                 File f = new File(to, n);
+                if (f.exists()) throw new IOException("duplicate name in " + to + ": " + n);
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) { copyTree(cr, tree, c.getString(0), f, left); continue; }
                 if (--left[0] < 0) throw new IOException("the folder has more than " + SaveZip.MAX_FILES + " files: it is not a save");
                 try (InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))); OutputStream o = new FileOutputStream(f)) {
                     if (in == null) throw new IOException("cannot open " + n);
-                    for (int k; (k = in.read(buf)) > 0; ) {
+                    long start = left[1];
+                    for (int k; (k = in.read(buf)) >= 0; ) {
+                        if (k == 0) throw new IOException("incomplete file " + n);
                         if ((left[1] -= k) < 0) throw new IOException("the folder holds more than " + (SaveZip.MAX_BYTES >> 30) + Tx.s(R.string.game_gib_it_is_not_a));
                         o.write(buf, 0, k);
                     }
+                    if (size >= 0 && !c.isNull(size) && c.getLong(size) >= 0 && start - left[1] != c.getLong(size)) throw new IOException("incomplete file " + n);
                 }
             }
+            if (c.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING) || c.getExtras().getString(DocumentsContract.EXTRA_ERROR) != null)
+                throw new IOException("incomplete folder " + to);
         }
     }
 
@@ -309,7 +322,7 @@ final class SaveUi {
                     run(a, g, Tx.s(R.string.game_restoring_save, g.name), () -> SaveStore.restore(from, save, to, st), (r, err) -> {
                         if (after != null) after.run();
                         if (err != null) {
-                            Ui.explain(a, Tx.s(R.string.game_not_restored), SaveStore.pending(save) ? Tx.s(R.string.game_save_as_it_was_but_swap) : Tx.s(R.string.game_save_as_it_was), err + "\nSave: " + save).setPositiveButton(android.R.string.ok, null).show();
+                            Ui.explain(a, Tx.s(R.string.game_error), err, Tx.s(R.string.home_the_save_at, save)).setPositiveButton(android.R.string.ok, null).show();
                             return;
                         }
                         SaveStore.Restored x = (SaveStore.Restored) r;

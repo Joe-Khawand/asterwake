@@ -1,23 +1,32 @@
 // Exercise the exact mount-list Commit ABI with synthetic files, no guest SDK.
 #include <sys/types.h>
+static int fake_access(const char *p, int mode);
 static int fake_fsync(int fd);
 static int fake_rename(const char *from, const char *to);
 static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off);
 static int fake_ftruncate(int fd, off_t size);
 #define pwrite fake_pwrite
 #define ftruncate fake_ftruncate
+#define access fake_access
 #define fsync fake_fsync
 #define rename fake_rename
 #define dm_game_imports list_imports
 #include "../hle_fs.c"
 #undef dm_game_imports
 #undef rename
+#undef access
 #undef fsync
 #undef pwrite
 #undef ftruncate
 #include <mach-o/getsect.h>
 ssize_t pwrite(int, const void *, size_t, off_t);
 int ftruncate(int, off_t);
+int access(const char *, int);
+static const char *unreadable;
+static int fake_access(const char *p, int mode) {
+    if (unreadable && !strcmp(p, unreadable)) { unreadable = NULL; errno = EIO; return -1; }
+    return access(p, mode);
+}
 int fsync(int);
 int rename(const char *, const char *);
 int list_imports(const char *prefix) { return !strcmp(prefix, "_ZN2nn2fs13MountSaveData"); }
@@ -28,10 +37,12 @@ static int fake_rename(const char *from, const char *to) {
 }
 
 // Each of these saves holds just one file. Fill the disk on the second file, after the first sync succeeded.
-static int file_syncs, full_at, folder_error;
+static int file_syncs, full_at, folder_error, dir_syncs, dir_error_at;
 static int fake_fsync(int fd) {
     struct stat st;
-    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && ++file_syncs == full_at) { errno = ENOSPC; return -1; }
+    if (fstat(fd, &st)) return -1;
+    if (S_ISREG(st.st_mode) && ++file_syncs == full_at) { errno = ENOSPC; return -1; }
+    if (S_ISDIR(st.st_mode) && ++dir_syncs == dir_error_at) { errno = EIO; return -1; }
     if (folder_error && S_ISDIR(st.st_mode)) { errno = folder_error; return -1; }
     return fsync(fd);
 }
@@ -142,6 +153,27 @@ int main(void) {
     if (!mkdtemp(root)) return 2;
     snprintf(save, sizeof save, "%s/save", root); mkdir(save, 0755);
     snprintf(path, sizeof path, "%s/a", save); put(path, "old"); setenv("DM_SAVE", save, 1);
+    // The launcher can stop after removing a slot but before both parts have their own markers.
+    {
+        extern int g_test_users;
+        uint8_t uid[16] = {2};
+        char user[1200], set[1300], rows[5000];
+        snprintf(set, sizeof set, "%s.restore-set", save);
+        snprintf(rows, sizeof rows, "clear\t2\n%s\t%s.restore\n%s_device\t%s_device.restore\n", save, save, save, save);
+        put(set, rows);
+        CHECK(h_fs_MountDeviceSave("device") == RES_FAIL, "do not mount one half of an unfinished undo");
+        CHECK(h_fs_MountSave("account", NULL) == RES_FAIL && !g_nmnt, "no native save until the launcher finishes both parts");
+        CHECK(same(path, "old") && !unlink(set), "keep the old slot and the launcher's decision");
+        g_test_users = 2;
+        user_save_dir(uid, user, sizeof user);
+        snprintf(set, sizeof set, "%s.restore-set", user);
+        snprintf(rows, sizeof rows, "1\n%s\t%s.restore\n", user, user);
+        mkdir(user, 0755); put(set, rows);
+        CHECK(h_fs_MountSave("profile", uid) == RES_FAIL, "the other user's own unfinished restore");
+        CHECK(h_fs_MountSaveRO("ro", 0, uid) == RES_FAIL, "no partial read of another user's save");
+        CHECK(!unlink(set) && !rmdir(user), "leave the user's folder and marker for recovery");
+        g_test_users = 1; g_nmnt = 0;
+    }
     CHECK(h_fs_MountSave("save", NULL) == RES_OK, "mount transactional output");
     // Start the process's first writes together: the save injection settings
     // must be initialized safely even though writes share a read lock.
@@ -267,6 +299,7 @@ int main(void) {
         char a[16], b[16]; snprintf(a, sizeof a, "sync-A%u", k); snprintf(b, sizeof b, "sync-B%u", k);
         CHECK(write_save("save:/a", a) == RES_OK && write_save("other:/a", b) == RES_OK, "write on storage without folder sync");
         folder_error = unsupported[k];
+        CHECK(!h_fs_Commit("save") && same(path, a), "a single save also works without folder sync");
         CHECK(commit(multi, 2) == RES_OK && same(path, a) && same(bpath, b), "storage that cannot sync folders still saves both");
         file_syncs = 0; full_at = 2;
         CHECK(write_save("save:/a", "no") == RES_OK && write_save("other:/a", "no") == RES_OK && commit(multi, 2) != RES_OK && same(path, a) && same(bpath, b), "there too a file that cannot be synced keeps both old saves");
@@ -351,6 +384,104 @@ int main(void) {
     stop_before = NULL; g_nmnt = 0;
     CHECK(h_fs_MountDeviceSave("other") == RES_OK && same(path, "last-A") && same(bpath, "last-B"),
           "the first mount after a stop finishes both saves before cloning either");
+    // The Android file swap has installed A1 but not B1. The Mac recovery hook
+    // does nothing, as if storage keeps refusing moves until the retry below.
+    CHECK(h_fs_MountSave("save", NULL) == RES_OK, "remount the first save");
+    char neu[1200], marker[1200], slot[1300];
+    // A failed work reclone has its own journal. A retry must finish that move before reusing its name.
+    snprintf(neu, sizeof neu, "%s.work.re", save); snprintf(marker, sizeof marker, "%s.work.pend1", save);
+    snprintf(slot, sizeof slot, "%s/a", neu);
+    fail_write = 1; write_calls = 0;
+    CHECK(write_save("save:/a", "bad") == RES_NO_SPACE, "disk fills before a refused reclone");
+    fail_write = 0;
+    CHECK(!mkdir(neu, 0755), "stage the working copy");
+    put(marker, neu); put(slot, "last-A");
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "last-A"), "keep the reclone until recovery can run");
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "last-A"), "a retry cannot clear a journalled working copy");
+    char workdir[1200]; snprintf(workdir, sizeof workdir, "%s.work", save);
+    CHECK(!swap_stage2(neu, workdir, NULL) && !unlink(marker) && !rmdir(neu), "finish the working copy");
+    CHECK(h_fs_Commit("save") != RES_OK && !h_fs_Commit("save") && same(path, "last-A"), "replace the failed write once recovery succeeds");
+    snprintf(neu, sizeof neu, "%s.new", save); snprintf(marker, sizeof marker, "%s.pend2", save);
+    snprintf(bpath, sizeof bpath, "%s/b", save); snprintf(slot, sizeof slot, "%s/b", neu);
+    CHECK(!mkdir(neu, 0755), "stage B1");
+    put(path, "A1"); put(bpath, "B0"); put(slot, "B1"); put(marker, neu);
+    fail_write = 1; write_calls = 0;
+    CHECK(write_save("save:/a", "bad") == RES_NO_SPACE, "disk fills during the next write");
+    fail_write = 0;
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "B1"), "keep the pending move");
+    extern int g_lasterr;
+    unreadable = marker;
+    CHECK(h_fs_Commit("save") != RES_OK && !unreadable && g_lasterr == EBUSY && same(slot, "B1"), "an I/O error checking the marker is not absence");
+    CHECK(h_fs_Commit("save") != RES_OK && same(slot, "B1"), "still cannot recover");
+    CHECK(!swap_stage2(neu, save, NULL) && !unlink(marker) && !rmdir(neu), "finish the interrupted swap");
+    CHECK(h_fs_Commit("save") != RES_OK, "the write failure still needs a clean clone");
+    CHECK(h_fs_Commit("save") == RES_OK && same(path, "A1") && same(bpath, "B1"), "never commit a clone of A1/B0");
+    // One user can still have two saves. Reuse the same name without losing either transaction.
+    g_nmnt = 0; snprintf(bpath, sizeof bpath, "%s/a", other);
+    CHECK(!h_fs_MountSave("slot", NULL) && !write_save("slot:/a", "pending"), "stage account progress");
+    setenv("DM_SAVE_NAME_HELD", "0", 1);
+    CHECK(h_fs_MountDeviceSave("slot") == RES_MOUNT_NAME_EXISTS, "a held name cannot silently select a different save");
+    unsetenv("DM_SAVE_NAME_HELD");
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountDeviceSave("slot") && read_save("slot:/a", got, sizeof got) && !strcmp(got, "last-B"), "reuse the name for device data");
+    CHECK(!write_save("slot:/a", "device") && !h_fs_Commit("slot") && same(bpath, "device") && same(path, "A1"), "publish just the device");
+    for (int j = 0; j < 6; j++) {
+        h_fs_Unmount("slot");
+        CHECK(!(j % 2 ? h_fs_MountDeviceSave("slot") : h_fs_MountSave("slot", NULL)) && g_nmnt == 2, "two transactions suffice");
+    }
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountSave("slot", NULL) && !h_fs_Commit("slot") && same(path, "pending") && same(bpath, "device"), "the account kept its pending write");
+    CHECK(!h_fs_MountSave("twin", NULL) && !write_save("twin:/a", "alias"), "alias shares account writes");
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountDeviceSave("slot") && read_save("twin:/a", got, sizeof got) && !strcmp(got, "alias"),
+          "changing a name does not change an alias");
+    h_fs_Unmount("slot");
+    CHECK(!h_fs_MountSave("slot", NULL) && read_save("slot:/a", got, sizeof got) && !strcmp(got, "alias"),
+          "taking the name back does not clone over the alias");
+    extern int g_test_users;
+    g_test_users = 2; g_nmnt = 0;
+    CHECK(!h_fs_MountSave("any", NULL) && !write_save("any:/a", "drop"), "write with multiple users");
+    h_fs_Unmount("any");
+    CHECK(!h_fs_MountDeviceSave("any") && same(bpath, "device") && g_nmnt == 1, "multi-user unmount frees the slot");
+    h_fs_Unmount("any");
+    CHECK(!h_fs_MountSave("any", NULL) && read_save("any:/a", got, sizeof got) && !strcmp(got, "pending"),
+          "multi-user unmount discarded only the uncommitted write");
+    g_test_users = 1;
+    // A full disk left the second mount pointing straight at its live files. A rename must respect that too.
+    g_nmnt = 0;
+    CHECK(!h_fs_MountSave("save", NULL) && !h_fs_CreateDirectory("save:/folder"), "new account transaction");
+    setenv("DM_TEST_FS_FAILAT", "mountclone", 1);
+    CHECK(!h_fs_MountDeviceSave("other") && g_mnt[1].ro, "device is a read-only fallback");
+    unsetenv("DM_TEST_FS_FAILAT");
+    CHECK(h_fs_RenameFile("save:/a", "other:/b") == RES_ROM_WRITE, "no direct write through a rename");
+    CHECK(h_fs_RenameDir("save:/folder", "other:/folder") == RES_ROM_WRITE, "no direct directory move either");
+    snprintf(bpath, sizeof bpath, "%s/b", other);
+    CHECK(access(bpath, F_OK) && !h_fs_Commit("save") && same(path, "pending"), "live saves stay intact");
+    g_nmnt = 0;
+    CHECK(!h_fs_MountSave("save", NULL) && !h_fs_MountDeviceSave("other"), "both writable again");
+    snprintf(bpath, sizeof bpath, "%s/moved", other);
+    CHECK(!h_fs_RenameFile("save:/a", "other:/moved") && !commit(multi, 2)
+          && access(path, F_OK) && same(bpath, "pending"), "commit both sides of a working move");
+    uint64_t h = 0;
+    CHECK(!h_fs_OpenFile(&h, "other:/moved", MODE_WRITE), "open before moving back");
+    CHECK(!h_fs_RenameFile("other:/moved", "save:/a") && !h_fs_WriteFile(h, 0, "updated", 7, NULL), "keep writing through the open handle");
+    h_fs_CloseFile(h);
+    CHECK(!commit(multi, 2) && same(path, "updated") && access(bpath, F_OK), "a paired commit keeps the last write");
+    CHECK(!h_fs_DeleteDir("save:/folder"), "remove empty test folder");
+    CHECK(!write_save("save:/a", "durable"), "write before single-save sync errors");
+    for (int k = 1; k <= 3; k++) {   // new copy, parent, live directory
+        dir_syncs = 0; dir_error_at = k; n = dm_fs_commit_count(); nf = g_nfail;
+        CHECK(h_fs_Commit("save") && dm_fs_commit_count() == n && g_nfail == nf + 1, "a directory I/O error reaches the game and player");
+        CHECK(same(path, k == 1 ? "updated" : "durable"), "an exchange is visible only after the copy sync");
+    }
+    dir_error_at = 0;
+    CHECK(!h_fs_Commit("save") && same(path, "durable"), "a clean retry commits");
+    folder_error = ENOSPC; nf = g_nfail;
+    CHECK(!write_save("save:/a", "full") && h_fs_Commit("save") && same(path, "durable") && g_nfail == nf + 1 && g_lasterr == ENOSPC,
+          "a full disk on folder sync is reported as such");
+    CHECK(commit(multi, 2) && same(path, "durable") && access(bpath, F_OK) && g_nfail == nf + 2 && g_lasterr == ENOSPC,
+          "the pair also reports a full disk on folder sync");
+    folder_error = 0;
     rm_tree(root);
     printf("list Commit: %d checks, %d failed\n", checks, fails);
     return fails != 0;

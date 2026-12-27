@@ -22,6 +22,8 @@ static int t_fail(const char *fn) { if (strcmp(fn, g_fail_fn)) return 0; g_fail_
 #define rmdir(...) (t_fail("rmdir") ? -1 : rmdir(__VA_ARGS__))
 #define rename(...) (t_fail("rename") ? -1 : rename(__VA_ARGS__))
 #define opendir(...) (t_fail("opendir") ? NULL : opendir(__VA_ARGS__))
+#define stat(...) (t_fail("stat") ? -1 : stat(__VA_ARGS__))
+#define fstatat(...) (t_fail("fstatat") ? -1 : fstatat(__VA_ARGS__))
 #define plat_removexattr(...) (t_fail("removexattr") ? -1 : plat_removexattr(__VA_ARGS__))
 #include "../hle_fs.c"
 #undef readdir
@@ -67,6 +69,36 @@ static const struct { int what; const char *fn; int err, commits; const char *te
     {'o', "open", EIO, 1, "open for reading"}, {'o', "readdir", EIO, 1, "open for reading, folder unreadable"},
 };
 static int has(const char *save, const char *name) { char p[1200]; snprintf(p, sizeof p, "%s/%s", save, name); return !access(p, F_OK); }
+static void listing_errors(const char *save) {
+    uint64_t h = 0; int64_t n = 0;
+    DirectoryEntry entries[8];
+    IS(h_fs_CreateFile("s:/slot", 4), OK);
+    g_fail_fn = "stat"; g_fail_err = EIO;
+    Result r = h_fs_OpenDirectory(&h, "s:/", DIRMODE_FILE);
+    if (!r) {
+        r = h_fs_ReadDirectory(&n, entries, h, 8);
+        h_fs_CloseDirectory(h);
+    }
+    CHECK(!*g_fail_fn && (r != RES_OK || n == 2), "an unreadable slot cannot vanish from an ordered listing");
+    // An ordinary, unsorted folder uses the same reader as a save without a snapshot.
+    CHECK(!mount("plain", g_mnt[0].dir, 0), "mount the same folder for streaming reads");
+    IS(h_fs_OpenDirectory(&h, "plain:/", DIRMODE_FILE), OK);
+    g_fail_fn = "fstatat";
+    CHECK(h_fs_ReadDirectory(&n, entries, h, 8) != RES_OK && !*g_fail_fn, "streaming stat failure is not a missing slot");
+    h_fs_CloseDirectory(h);
+    IS(h_fs_OpenDirectory(&h, "plain:/", DIRMODE_FILE), OK);
+    g_reads = 0; g_fail_at = 2;
+    CHECK(h_fs_ReadDirectory(&n, entries, h, 8) != RES_OK, "a streaming read error is not end of directory");
+    g_reads = 0; g_fail_at = 2;
+    CHECK(h_fs_DirCount(&n, h) != RES_OK, "a count fails on an incomplete listing");
+    g_fail_at = 0; g_fail_fn = "stat";
+    CHECK(h_fs_DirCount(&n, h) != RES_OK && !*g_fail_fn, "a count fails on a stat error");
+    g_fail_err = ENOENT; g_fail_fn = "stat";
+    CHECK(!h_fs_DirCount(&n, h) && !*g_fail_fn && (n == 1 || n == 2), "an entry removed during counting may vanish");
+    CHECK(!h_fs_DirCount(&n, h) && n == 2, "a fresh count sees both files");
+    h_fs_CloseDirectory(h); g_fail_fn = "";
+    CHECK(!h_fs_DeleteFile("s:/slot") && !has(save, "slot"), "remove the temporary slot");
+}
 // The game deletes a file, a later change is refused, the game commits all the same: the old save stays. Refused as a console refuses it: the commit goes through
 static void refused_changes(const char *save) {
     extern int g_lasterr;
@@ -101,6 +133,7 @@ int main(void) {
     IS(h_fs_CreateDirectory("s:/d"), OK); IS(h_fs_CreateFile("s:/d/in", 0), OK);
     IS(h_fs_DeleteDir("s:/d"), NOT_EMPTY);
 
+    listing_errors(save);
     // a rename of the other kind finds nothing, and leaves the entry where it was
     IS(h_fs_RenameFile("s:/d", "s:/d2"), NOT_FOUND); IS(h_fs_RenameDir("s:/f", "s:/f2"), NOT_FOUND);
     IS(h_fs_GetEntryType(&type, "s:/d"), OK); IS(h_fs_GetEntryType(&type, "s:/f"), OK);
@@ -154,6 +187,18 @@ int main(void) {
     h_fs_CacheMax(&top, &sz); CHECK(top == 3 && sz == 100, "its cache limits"); size_max(N_CACHE, &sz, &jn); CHECK(sz == 70 && jn == 30, "its cache size");
     h_fs_ExtendSave(NULL, 3000, 400); close(open(strcat(strcpy(cmd0, fresh), "/slot"), O_CREAT | O_WRONLY, 0644));
     NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == 3000 && jn == 400, "an extension is there at the next start");
+    extern int g_test_users; g_test_users = 2;
+    uint8_t second[16] = {2};
+    g_fail_fn = "mkdir"; g_fail_err = ENOSPC;
+    CHECK(h_fs_EnsureSave(second) == RES_NO_SPACE && !*g_fail_fn && !h_fs_SaveExists(second), "failure to create the user's save is reported");
+    g_fail_fn = "";
+    CHECK(!h_fs_EnsureSave(second) && h_fs_SaveExists(second) && !h_fs_EnsureSave(second), "an existing account directory is accepted");
+    char user[1200];
+    CHECK(!user_save_dir(second, user, sizeof user) && !rmdir(user), "remove empty second account for the collision");
+    close(open(user, O_CREAT | O_EXCL | O_WRONLY, 0644));
+    CHECK(h_fs_EnsureSave(second) == RES_PATH_EXISTS && !h_fs_SaveExists(second), "a file is not a save folder");
+    unlink(user); CHECK(!symlink(fresh, user) && h_fs_EnsureSave(second) != RES_OK, "do not create a save through a link");
+    g_test_users = 1;
     unlink(sizes); NEXT_RUN(fresh); h_fs_SaveSize(&sz, &jn, NULL); CHECK(sz == SAVE_DATA_SIZE && jn == SAVE_JOURNAL_SIZE && access(sizes, F_OK), "a save from before keeps the fixed size");
     unsetenv("DM_NACP_SIZES");
     IS(h_fs_DeleteSaveId(1), 1002); IS(h_fs_DeleteSaveIdIn(1, 1), 1002); IS(h_fs_FileTimeStamp(times, "s:/f"), OK);

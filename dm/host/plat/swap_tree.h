@@ -2,6 +2,25 @@
 // All stage 1 passes must finish durably before stage 2 takes the first file out of a copy.
 #pragma once
 #include <ftw.h>
+#include <stdatomic.h>
+
+static int sync_ok(int r) { return !r || errno == EINVAL || errno == ENOTSUP || errno == EROFS; }
+// A folder: storage that cannot sync one, or does not let the app open it for that, must not refuse a save whose files are synced. A disk error (EIO, ENOSPC) still does
+static int sync_dir_fd(int fd, int own) {
+    int r = fd < 0 ? -1 : fsync(fd), e = errno;
+    if (own && fd >= 0 && close(fd) && !r) { r = -1; e = errno; }
+    if (!r) return 0;
+    errno = e;
+    if (!sync_ok(r) && e != ENOSYS && e != EACCES && e != EPERM) return -1;
+    static atomic_int told;
+    if (!atomic_exchange(&told, 1)) LOG("save commit: this storage does not sync folders (errno=%d), going on with the files synced", e);
+    return 0;
+}
+static int sync_one(const char *p) { return sync_dir_fd(open(p, O_RDONLY | O_DIRECTORY | O_CLOEXEC), 1); }
+static int sync_dir_of(const char *p) {
+    char d[4200]; if (snprintf(d, sizeof d, "%s", p) >= (int)sizeof d) { errno = ENAMETOOLONG; return -1; }
+    char *s = strrchr(d, '/'); if (s && s != d) { *s = 0; return sync_one(d); } return sync_one(s ? "/" : ".");
+}
 
 // The next entry with errno 0 before it, so NULL with errno set is a folder that could not be read to its end: counted as the end, files would be missed without a word
 static struct dirent *next_entry(DIR *d) { errno = 0; return readdir(d); }
@@ -40,8 +59,10 @@ static int swap_stage2(const char *a, const char *b, int (*sync_folder)(const ch
         struct stat sa; if (lstat(pa, &sa)) { if (errno != ENOENT) r = -1; continue; }
         if (S_ISDIR(sa.st_mode)) {
             struct stat sb;
-            if (mkdir(pb, sa.st_mode & 07777) && (errno != EEXIST || (sync_folder && (lstat(pb, &sb) || !S_ISDIR(sb.st_mode))))) r = -1;
-            else if (!(r = swap_stage2(pa, pb, sync_folder))) rmdir(pa);
+            if (mkdir(pb, sa.st_mode & 07777)) {
+                if (errno != EEXIST || lstat(pb, &sb) || !S_ISDIR(sb.st_mode)) r = -1;
+            } else if (sync_folder) r = sync_folder(b);   // persist the new name before moving the only copy into it
+            if (!r && !(r = swap_stage2(pa, pb, sync_folder))) rmdir(pa);
         }
         else r = rename(pa, pb);
     }

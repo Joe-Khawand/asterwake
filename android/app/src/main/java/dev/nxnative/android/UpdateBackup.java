@@ -81,7 +81,7 @@ final class UpdateBackup {
     static SaveStore.Backup unchangedSince(File save, File backups) {
         if (SaveStore.pending(save)) return null;
         Map<String, File> parts = SaveStore.parts(save);
-        if (!save.isDirectory()) parts.remove(SaveStore.MAIN);   // as SaveStore.backup does: a backup of only the device save
+        if (java.nio.file.Files.notExists(save.toPath())) parts.remove(SaveStore.MAIN);   // as SaveStore.backup does: a backup of only the device save
         for (SaveStore.Backup b : SaveStore.list(backups)) {
             if (b.source.isEmpty() || !(b.source.equals(save.getAbsolutePath()) || SaveStore.same(new File(b.source), save))) continue;
             try {
@@ -101,26 +101,41 @@ final class UpdateBackup {
     /** Backs up every save that needs it (see the class comment), one after the other; the result of each, in order. Refused saves are skipped (the player was asked) */
     static List<Result> run(List<Item> items, File appRoot, String stamp, Busy busy, Progress progress) {
         List<Result> out = new ArrayList<>();
-        int k = 0;
-        for (Item it : items) {
-            if (progress != null) progress.at(k++, items.size(), it);
-            out.add(one(it, appRoot, stamp, busy));
+        items = new ArrayList<>(items);
+        for (int k = 0; k < items.size(); k++) {
+            Item it = items.get(k);
+            if (progress != null) progress.at(k, items.size(), it);
+            out.add(one(it, appRoot, stamp, busy, items));
         }
         if (progress != null) progress.at(items.size(), items.size(), null);
         return out;
     }
 
-    static Result one(Item it, File appRoot, String stamp, Busy busy) {
-        if (empty(it.save)) return new Result(it, Outcome.EMPTY, null);
-        String why = refuse(it, appRoot);
-        if (why != null) return new Result(it, Outcome.REFUSED, why);
-        if ((busy != null && busy.busy(it)) || SaveStore.inUse(it.lock) || SaveStore.inUse(it.save)) return new Result(it, Outcome.IN_USE, null);
-        // A separate account backup takes the account lock below. Also hold the game lock across recovery and copying, as a restore does.
-        try (SaveStore.Lock game = it.save.equals(it.lock) ? null : SaveStore.lock(it.lock)) {
-            if (game != null) SaveStore.recoverAll(it.lock);
+    private static Result one(Item it, File appRoot, String stamp, Busy busy, List<Item> work) {
+        if (busy != null && busy.busy(it)) return new Result(it, Outcome.IN_USE, null);
+        File parent = it.lock.getAbsoluteFile().getParentFile();
+        if (parent != null && java.nio.file.Files.notExists(parent.toPath()))
+            return CopyPlan.inApp(appRoot, it.lock.getPath()) ? new Result(it, Outcome.EMPTY, null) : new Result(it, Outcome.FAILED, "cannot find " + parent);
+        boolean first = it.save.equals(it.lock);
+        try (SaveStore.Lock game = SaveStore.tryLock(it.lock);
+             SaveStore.Lock account = game == null || first ? null : SaveStore.tryLock(it.save)) {
+            if (game == null || !first && account == null) return new Result(it, Outcome.IN_USE, null);
+            for (File s : first ? List.of(it.lock) : List.of(it.lock, it.save)) {
+                for (File p : List.of(s, SaveStore.device(s)))
+                    if (!p.exists() && new File(p + ".old").exists()) throw new IOException("check " + p + ".old before updating");
+                SaveStore.recoverLocked(s);
+            }
+            if (first) for (File u : SaveStore.users(it.lock, true)) {   // removed profiles keep their files
+                if (work.stream().anyMatch(item -> SaveStore.same(item.save, u))) continue;
+                String uid = u.getName().substring(it.lock.getName().length() + "_user_".length());
+                work.add(new Item(it.titleId, it.name, uid.substring(0, 8), u, it.lock, it.backups, it.writable));
+            }
+            if (empty(it.save)) return new Result(it, Outcome.EMPTY, null);
+            String why = refuse(it, appRoot);
+            if (why != null) return new Result(it, Outcome.REFUSED, why);
             SaveStore.Backup same = unchangedSince(it.save, it.backups);
             if (same != null) return new Result(it, Outcome.UNCHANGED, same.dir.getPath());
-            SaveStore.Backup b = SaveStore.backup(it.save, it.backups, name(stamp, it));
+            SaveStore.Backup b = SaveStore.backupLocked(new SaveStore.Target(it.save, it.save), it.backups, name(stamp, it), null);
             return new Result(it, Outcome.BACKED_UP, b.dir.getPath());
         } catch (IOException | RuntimeException e) {
             return new Result(it, Outcome.FAILED, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());

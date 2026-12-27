@@ -32,6 +32,49 @@ class StorageNames(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class StorageScanJvm(unittest.TestCase):
+    def test_remove_copy(self):
+        # Exercise Delete the copy after the card has left the list.
+        copy = (SRC / 'GameCopy.java').read_text()
+        usable = copy[copy.index('    private static File usable('):copy.index('    private static int boots(')]
+        code = usable + copy[copy.index('    static boolean deleteCopy('):].replace('android.content.Context', 'Context')
+        stub = '''package dev.nxnative.android;
+import java.io.File;
+import java.nio.file.Files;
+import java.util.List;
+class RemoveCopy {
+    static File root;
+    static StorageScan.Roots paths;
+    static class Context {}
+    static class AppStorage { static File root(Context c) { return root; } }
+    static class Game { static List<Game> load(Context c) { return List.of(); } }
+    static class StorageUi { static StorageScan.Roots roots(Context c, List<Game> games) { return paths; } }
+    public static void main(String[] args) throws Exception {
+        root = new File(args[0]);
+        File copy = new File(root, "games/game"), picked = new File(copy, "saves/name");
+        File slot = new File(picked, "progress");
+        picked.mkdirs();
+        Files.writeString(slot.toPath(), "player");
+        paths = new StorageScan.Roots(root, null, null, null).save(picked);
+        if (deleteCopy(new Context(), copy) || !slot.isFile() || !Files.readString(slot.toPath()).equals("player"))
+            throw new AssertionError("removed a picked save inside the game copy");
+        paths = new StorageScan.Roots(root, null, null, null).save(new File(root, "games/GAME/saves/name"));
+        if (deleteCopy(new Context(), copy) || !slot.isFile()) throw new AssertionError("different case");
+        paths = new StorageScan.Roots(root, null, null, null).save(new File(root, "games/game"));
+        if (deleteCopy(new Context(), copy) || !slot.isFile()) throw new AssertionError("same folder");
+        File other = new File(root, "games/other");
+        other.mkdirs();
+        if (!deleteCopy(new Context(), other) || other.exists()) throw new AssertionError("ordinary copy kept");
+        if (!deleteCopy(new Context(), other)) throw new AssertionError("copy already removed");
+    }
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            d = Path(temp)
+            src = d/'RemoveCopy.java'
+            src.write_text(stub+code)
+            subprocess.run(['javac', '-encoding', 'UTF-8', '-d', d, WORDS, SRC/'StorageScan.java', SRC/'CopyPlan.java', SRC/'Pace.java', src], check=True)
+            r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.RemoveCopy', d/'app'], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_paused_copy_with_no_card(self):
         """A paused job can outlive its service. Repeat the real scan and confirmation with a job appearing while the dialog is up."""
         ui = (SRC / 'StorageUi.java').read_text()
@@ -54,7 +97,10 @@ class Check {
     static class Game { String titleId, gameDir, packDir; }
     static class GameCopy { static File unfinished(Context c) { return null; } }
     static class Profile { String titleId; static List<Profile> all() { return List.of(); } }
-    static class Prefs { static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
+    static class Prefs {
+        static Prefs of(Context c) { return new Prefs(); }
+        java.util.Map<String, ?> getAll() { return java.util.Map.of("folder_save_gone", new File(ext,"games/gone/progress").getPath()); }
+        static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
     static class Folders { static File save(Context c, Game g) { return null; } }
     static class AppStorage { static File root(Context c) { return ext; } static File save(Context c, String t) { return null; } }
     static class Nup { File file = update; static List<Nup> companions(File f) { return f.equals(dump) ? List.of(new Nup()) : List.of(); } }
@@ -85,6 +131,7 @@ class Check {
             pack = put(new File(ext, "packs/" + id + "/main.patched.bin")).getParentFile();
             File orphan = put(new File(ext, "games/unused.nup"));
             StorageScan.Roots old = before(c, List.of());
+            if (StorageScan.refuse(old, new File(ext, "games/gone")) == null) throw new AssertionError("lost a removed game's save");
             List<StorageScan.Item> stale = StorageScan.scan(old, List.of(), "", null);
             assert stale.size() == 4 : stale;
             File work = new File(ext, "games/" + id + "-work");

@@ -1,6 +1,8 @@
 package dev.nxnative.android;
 
 import android.app.Application;
+import android.system.Os;
+import android.system.OsConstants;
 
 /** Runs first in every process of the app (the launcher, :game, :pack, :readiness, :selftest): a .nup picked in place opens there as any .nup (PickedNup); the shader layer's fallback folder is known (ShaderLibs.appFiles) */
 public final class NxApp extends Application {
@@ -10,6 +12,19 @@ public final class NxApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         app = this;
+        // As in swap_tree.h, some storage refuses directory sync even when all the files were synced.
+        java.util.concurrent.atomic.AtomicBoolean warned = new java.util.concurrent.atomic.AtomicBoolean();
+        SaveStore.syncFolder = dir -> {
+            try {
+                java.io.FileDescriptor fd = Os.open(dir.getPath(), OsConstants.O_RDONLY | OsConstants.O_CLOEXEC, 0);
+                try { Os.fsync(fd); } finally { Os.close(fd); }
+            } catch (android.system.ErrnoException e) {
+                int n = e.errno;   // ENOTSUP is EOPNOTSUPP on Android
+                if (n != OsConstants.EINVAL && n != OsConstants.EOPNOTSUPP && n != OsConstants.EROFS
+                        && n != OsConstants.ENOSYS && n != OsConstants.EACCES && n != OsConstants.EPERM) throw new java.io.IOException("cannot sync " + dir + " (" + e.getMessage() + ")", e);
+                if (!warned.getAndSet(true)) android.util.Log.w("SaveStore", "Storage cannot sync folders, continuing with files synced", e);
+            }
+        };
         // Whether the process named in a build marker lives (LayerPending.building, clearStale): a null signal, which needs only the same uid. The app's processes are not
         // dumpable, so with /proc mounted hidepid=invisible no process of the app sees another's /proc/<pid>: from the game every running build of :pack looked gone, the watcher
         // removed its marker each tick and asked for another run (refused, counted as an empty run: the 30 s retry; Ocarina, 2026-11-28: idle 46 % of the time between runs)

@@ -2117,6 +2117,7 @@ public final class MainActivity extends Activity {
     }
 
     static int checks;   // the cards being checked now; main thread only
+    private static final List<Runnable> afterChecks = new ArrayList<>();   // the other programs wait until every card has its verdict
 
     /** The card's state, checked off the main thread (NSO headers, the stamp, and for a ready pack the rewriter's key, which hashes the modules) */
     private void check(Game card, TextView st, Ui.Action play, LinearLayout info, TileInfo tile) {
@@ -2141,10 +2142,10 @@ public final class MainActivity extends Activity {
             float part = paused == null ? 0 : Ondevice.part(this, paused);
             boolean inside = waits >= 0;   // the app's own updates of the pack read the newest version of this file: they would make that one, not this pack's
             Boolean ok = null;
-            if (!inside && (problem == null || problem.onDemand || problem.playable || problem.legacy))
-                try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
-            if (Boolean.TRUE.equals(ok) && (Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)
-                    || Ondevice.unreadOld(new File(g.gameDir), new File(g.packDir), g.titleId))) ok = false;   // brought up to date the same way
+            if (!inside && plays) try {
+                Ondevice.Refresh refresh = Ondevice.refresh(this, new File(g.gameDir), Pack.read(new File(g.packDir)));
+                if (refresh != null) ok = !refresh.needed();
+            } catch (IOException e) { /* cannot tell */ }
             Boolean code = ok;
             boolean asks = problem != null && problem.converted && buildsFirst(this, g);
             boolean lacks = problem == null && Pack.filesMissing(new File(g.packDir), g.titleId);
@@ -2245,7 +2246,10 @@ public final class MainActivity extends Activity {
                     st.setOnClickListener(v -> { if (!needAccess(paused.dump())) Ondevice.prepare(this, paused.dump(), false); });
                     return;
                 }
-                if (!Boolean.FALSE.equals(code)) return;
+                if (!Boolean.FALSE.equals(code)) {
+                    if (Boolean.TRUE.equals(code) && update == null && paused == null && Profile.program(g.titleId) == 0) afterChecks.add(() -> Ondevice.autoPrograms(this, g));
+                    return;
+                }
                 // The app's own pack whose code older tools made (an APK update changed the rewriter or the profile's patches): updated in the background, no question;
                 // the card says so like a shader update. Play stays on: the new code is swapped in only when the rewrite is complete
                 if (own) {
@@ -2262,7 +2266,11 @@ public final class MainActivity extends Activity {
                 }
                 // A pack whose code other tools made shows no chip: it usually runs; the game page offers Prepare again
             });
-            runOnUiThread(() -> checks--);   // (after what was found is shown and sent on)
+            runOnUiThread(() -> {
+                if (--checks != 0) return;
+                for (Runnable r : afterChecks) r.run();
+                afterChecks.clear();
+            });
         }, "nx-pack-check").start();
     }
 
@@ -3291,6 +3299,8 @@ public final class MainActivity extends Activity {
                 .setMessage(save != null ? Tx.s(R.string.home_remove_copy_message_save, g.gameDir, save.getPath()) : Tx.s(R.string.home_remove_copy_message, g.gameDir))
                 .setPositiveButton(Tx.s(R.string.home_remove_only), (d, w) -> drop.getAsBoolean())
                 .setNeutralButton(Tx.s(R.string.home_delete_the_copy), (d, w) -> Ui.confirmDanger(this, Tx.s(R.string.home_delete_the_copy_2), Tx.s(R.string.home_delete_copy_confirm, g.gameDir), Tx.s(R.string.home_delete), () -> {
+                    String why = StorageScan.refuse(StorageUi.roots(this, Game.load(this)), new File(g.gameDir));
+                    if (why != null) { error(why); return; }
                     if (!drop.getAsBoolean()) return;
                     if (!GameCopy.deleteCopy(this, new File(g.gameDir))) error(Tx.s(R.string.err_not_all_deleted, g.gameDir));
                 }))
