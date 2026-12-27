@@ -52,11 +52,24 @@ final class Prefs {
     /** Zero means Auto. Keep explicit choices as ceilings, even if today's limit is lower. */
     static int shaderWorkers(Context c) { return Math.max(0, of(c).getInt("shader_workers", 0)); }
     static void shaderWorkers(Context c, int n) { of(c).edit().putInt("shader_workers", n).commit(); }
+
+    // The driver can ask for a worker limit many times a second.
+    private static long nextThermal;
+    private static int heat;
+    static synchronized int prepareThermal(Context c) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now < nextThermal) return heat;
+        nextThermal = now + 5000;
+        try { heat = LayerWatch.thermal(c); }
+        catch (RuntimeException e) { heat = -1; }
+        return heat;
+    }
+
     static int shaderWorkerLimit(Context c, int requested) {
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
         return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold,
-                m.lowMemory, LayerWatch.thermal(c));
+                m.lowMemory, prepareThermal(c));
     }
 
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */
@@ -355,9 +368,9 @@ final class Prefs {
         if (p != null) {
             for (Profile.Option opt : p.options) e.remove(gameKey("opt_" + opt.env, titleId));
         }
+        editTexDetail(e, titleId, null);   // (kept in its Advanced rows, not in GAME_SETTINGS)
         e.commit();
         TouchControls.mode(c, titleId, null);   // (in a file of its own)
-        texDetail(c, titleId, null);   // (kept in its Advanced rows, not in GAME_SETTINGS)
         memoryFile(c, titleId).delete();
     }
 
@@ -629,7 +642,7 @@ final class Prefs {
         return hasFpsLocker(id) && of(c).getBoolean(gameKey("fps_locker", id), false);
     }
     static void fpsLocker(Context c, String id, boolean on) {
-        of(c).edit().putBoolean(gameKey("fps_locker", id), on).apply();
+        of(c).edit().putBoolean(gameKey("fps_locker", id), on).commit();
     }
     static int fpsCap(Context c) { return capOf(of(c).getInt("fps_cap", -1)); }
     static void fpsCap(Context c, int v) { of(c).edit().putInt("fps_cap", v).commit(); }
@@ -794,8 +807,8 @@ final class Prefs {
         boolean strong = of(c).getBoolean(k, false);
         SharedPreferences.Editor e = of(c).edit().remove(k);
         if (strong && !of(c).contains(gameKey("ram_saver2", titleId))) e.putBoolean(gameKey("ram_saver2", titleId), true);
+        if (strong && !ownTexDetail(c, titleId)) editTexDetail(e, titleId, 2);
         e.commit();
-        if (strong && !ownTexDetail(c, titleId)) texDetail(c, titleId, 2);
     }
     /**
      * Texture detail (per game; the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS hold it, also set on the Advanced page and by the fix finder): 0 Full (DM_VK_TEX_SOFT=0), 1 Softer (soft textures,
@@ -814,8 +827,13 @@ final class Prefs {
     static boolean ownTexDetail(Context c, String titleId) { return AdvancedSettings.own(c, "DM_VK_TEX_SOFT", titleId) != null || AdvancedSettings.own(c, "DM_VK_TEX_SOFT_LEVELS", titleId) != null; }
     /** null: the profile's default (texDetailDefault) */
     static void texDetail(Context c, String titleId, Integer v) {
-        AdvancedSettings.set(c, "DM_VK_TEX_SOFT", titleId, v == null ? null : v == 0 ? "0" : "1");
-        AdvancedSettings.set(c, "DM_VK_TEX_SOFT_LEVELS", titleId, v == null || v == 0 ? null : String.valueOf(v));
+        SharedPreferences.Editor e = of(c).edit();
+        editTexDetail(e, titleId, v);
+        e.commit();
+    }
+    private static void editTexDetail(SharedPreferences.Editor e, String titleId, Integer v) {
+        AdvancedSettings.edit(e, "DM_VK_TEX_SOFT", titleId, v == null ? null : v == 0 ? "0" : "1");
+        AdvancedSettings.edit(e, "DM_VK_TEX_SOFT_LEVELS", titleId, v == null || v == 0 ? null : String.valueOf(v));
     }
     /** The dialog's choices: Automatic (nothing set), then texDetailNames */
     static String[] texDetailChoices() { String[] n = texDetailNames(); return new String[] {Tx.s(R.string.game_automatic), n[0], n[1], n[2]}; }

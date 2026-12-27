@@ -111,6 +111,9 @@ final class Slab {
             ((Btn) v).told();
         }).toggle(() -> Prefs.onlyCharging(s.c));
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setEllipsize(null);
+        b.setMaxLines(2);
+        s.shrink(b);
         return b;
     }
 
@@ -145,6 +148,14 @@ final class Slab {
             press(this, .95f);
             pad();
             ink();
+        }
+
+        /** On a button that shrinks its words, a single word shrinks on one line instead of breaking in two. Chinese and Japanese may break anywhere. */
+        @Override protected void onTextChanged(CharSequence words, int start, int before, int after) {
+            super.onTextChanged(words, start, before, after);
+            if (getAutoSizeTextType() == AUTO_SIZE_TEXT_TYPE_NONE || getEllipsize() != null) return;
+            boolean whole = words.chars().noneMatch(c -> Character.isWhitespace(c) || c >= 0x3000);
+            if (getMaxLines() != (whole ? 1 : 2)) setMaxLines(whole ? 1 : 2);
         }
 
         static Btn icon(Slab s, int drawable, String says, OnClickListener act) {

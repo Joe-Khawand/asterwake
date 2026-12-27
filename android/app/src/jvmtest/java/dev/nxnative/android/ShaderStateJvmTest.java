@@ -22,6 +22,9 @@ import java.io.File;
 public final class ShaderStateJvmTest {
     public static void main(String[] a) {
         switch (a[0]) {
+            case "pairs":
+                System.out.println(ShaderLibs.pairsOld(new File(a[1])));
+                break;
             case "off":
                 System.out.println("off " + ShaderState.layerOff(a[1], a[2].equals("1"), a[3].equals("-") ? null : a[3].replace("\\n", "\n"), a[4].equals("1")));
                 break;

@@ -32,12 +32,60 @@ class StorageNames(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class StorageScanJvm(unittest.TestCase):
+    def test_remove_copy(self):
+        # Exercise Delete the copy after the card has left the list.
+        copy = (SRC / 'GameCopy.java').read_text()
+        usable = copy[copy.index('    private static File usable('):copy.index('    private static int boots(')]
+        code = usable + copy[copy.index('    static boolean deleteCopy('):].replace('android.content.Context', 'Context')
+        stub = '''package dev.nxnative.android;
+import java.io.File;
+import java.nio.file.Files;
+import java.util.List;
+class RemoveCopy {
+    static File root;
+    static StorageScan.Roots paths;
+    static class Context {}
+    static class AppStorage { static File root(Context c) { return root; } }
+    static class Game { static List<Game> load(Context c) { return List.of(); } }
+    static class StorageUi { static StorageScan.Roots roots(Context c, List<Game> games) { return paths; } }
+    public static void main(String[] args) throws Exception {
+        root = new File(args[0]);
+        File copy = new File(root, "games/game"), picked = new File(copy, "saves/name");
+        File slot = new File(picked, "progress");
+        picked.mkdirs();
+        Files.writeString(slot.toPath(), "player");
+        paths = new StorageScan.Roots(root, null, null, null).save(picked);
+        if (deleteCopy(new Context(), copy) || !slot.isFile() || !Files.readString(slot.toPath()).equals("player"))
+            throw new AssertionError("removed a picked save inside the game copy");
+        paths = new StorageScan.Roots(root, null, null, null).save(new File(root, "games/GAME/saves/name"));
+        if (deleteCopy(new Context(), copy) || !slot.isFile()) throw new AssertionError("different case");
+        paths = new StorageScan.Roots(root, null, null, null).save(new File(root, "games/game"));
+        if (deleteCopy(new Context(), copy) || !slot.isFile()) throw new AssertionError("same folder");
+        File other = new File(root, "games/other");
+        other.mkdirs();
+        if (!deleteCopy(new Context(), other) || other.exists()) throw new AssertionError("ordinary copy kept");
+        if (!deleteCopy(new Context(), other)) throw new AssertionError("copy already removed");
+    }
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            d = Path(temp)
+            src = d/'RemoveCopy.java'
+            src.write_text(stub+code)
+            subprocess.run(['javac', '-encoding', 'UTF-8', '-d', d, WORDS, SRC/'StorageScan.java', SRC/'CopyPlan.java', SRC/'Pace.java', src], check=True)
+            r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.RemoveCopy', d/'app'], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_paused_copy_with_no_card(self):
         """A paused job can outlive its service. Repeat the real scan and confirmation with a job appearing while the dialog is up."""
         ui = (SRC / 'StorageUi.java').read_text()
         roots = ui[ui.index('static StorageScan.Roots roots('):ui.index('static List<StorageScan.Listed> listed(')]
         scan = ui[ui.index('StorageScan.Roots r = roots(app, games);'):ui.index('List<StorageScan.Item> items = StorageScan.scan')]
         remove = ui[ui.index('new Thread(() -> {', ui.index('private static void confirm(')):].split('-> {', 1)[1].split('a.runOnUiThread', 1)[0]
+        od = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
+        service = (od / 'PackService.java').read_text()
+        start = service[service.index('public int onStartCommand('):service.index('if (ACTION_QUEUE_FIRST.equals(action))')]
+        receiver = service[service.index('private static android.os.ResultReceiver replyReceiver('):service.index('private static boolean recoverable(')]
+        dequeue = service[service.index('static boolean removeQueued('):service.index('private boolean storeQueue(')].replace('android.os.ResultReceiver', 'ResultReceiver')
         probe = '''package dev.nxnative.android;
 import java.io.*;
 import java.util.*;
@@ -45,7 +93,37 @@ import java.nio.file.Files;
 class Check {
     static File ext, dump, pack, update, job;
     static String id = "0100000000001000";
+    static class Bundle {}
+    static class Build { static class VERSION { static int SDK_INT; } }
+    static class ResultReceiver {
+        ResultReceiver(Object handler) {}
+        void send(int code, Bundle data) { onReceiveResult(code, data); }
+        protected void onReceiveResult(int code, Bundle data) {}
+    }
+    static class Intent {
+        String action, path;
+        ResultReceiver reply;
+        Intent(Context c, Class<?> service) { assert service == PackService.class; }
+        Intent setAction(String a) { action = a; return this; }
+        String getAction() { return action; }
+        String getStringExtra(String k) { return k.equals(PackService.EXTRA_JOB) ? path : null; }
+        boolean hasExtra(String k) { return k.equals(PackService.EXTRA_RESUME_REPLY) && reply != null; }
+        ResultReceiver getParcelableExtra(String k, Class<?>... type) { return hasExtra(k) ? reply : null; }
+        Intent putExtra(String k, String p) { assert k.equals(PackService.EXTRA_JOB); path = p; return this; }
+        Intent putExtra(String k, ResultReceiver r) { assert k.equals(PackService.EXTRA_RESUME_REPLY); reply = r; return this; }
+    }
     static class Context {
+        boolean refuseStart, promoted;
+        void startService(Intent i) {
+            if (refuseStart) throw new IllegalStateException("service unavailable");
+            assert pack.exists() : "removed before asking the service";
+            assert PackService.ACTION_CANCEL_QUEUED.equals(i.action);
+            if (promoted) {
+                List<String> waiting = PackService.queued(this);
+                assert waiting.remove(i.path) && new PackService().storeQueue(waiting, i.path);
+            }
+            new PackService().onStartCommand(i, 0, 1);
+        }
         File getFilesDir() { return new File(ext,"files"); }
         File getCacheDir() { return new File(ext,"cache"); }
         File getNoBackupFilesDir() { return new File(ext,"private"); }
@@ -54,17 +132,45 @@ class Check {
     static class Game { String titleId, gameDir, packDir; }
     static class GameCopy { static File unfinished(Context c) { return null; } }
     static class Profile { String titleId; static List<Profile> all() { return List.of(); } }
-    static class Prefs { static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
+    static class Prefs {
+        static Prefs of(Context c) { return new Prefs(); }
+        java.util.Map<String, ?> getAll() { return java.util.Map.of("folder_save_gone", new File(ext,"games/gone/progress").getPath()); }
+        static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
     static class Folders { static File save(Context c, Game g) { return null; } }
     static class AppStorage { static File root(Context c) { return ext; } static File save(Context c, String t) { return null; } }
     static class Nup { File file = update; static List<Nup> companions(File f) { return f.equals(dump) ? List.of(new Nup()) : List.of(); } }
-    static class PackService { static List<String> queued(Context c) { return List.of(); } static String active(Context c) { return null; } }
+    static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
+    static class PackService extends Context {
+        static final String ACTION_CANCEL_QUEUED = "cancel", EXTRA_JOB = "job", EXTRA_RESUME_REPLY = "reply";
+        static File file() { return new File(ext, "queue"); }
+        static File queueFile(Context c) { return file(); }
+        static List<String> queue(Context c) {
+            try { return file().exists() ? PrepareQueue.read(file()) : new ArrayList<>(List.of("")); }
+            catch (IOException e) { throw new AssertionError(e); }
+        }
+        static List<String> queued(Context c) { List<String> q = queue(c); q.remove(0); return q; }
+        static String active(Context c) { return queue(c).get(0); }
+        boolean storeQueue(List<String> waiting, String active) {
+            try { PrepareQueue.write(file(), waiting, active); return true; }
+            catch (IOException e) { return false; }
+        }
+        Object worker;
+        static final int START_NOT_STICKY = 2;
+        void clearWriteError() {}
+        void stopSelf(int id) {}
+        int restartWithQueue() { throw new AssertionError("no worker"); }
+        ''' + start.replace('android.os.', '') + '''
+            throw new AssertionError(action);
+        }
+        ''' + receiver.replace('android.os.', '') + dequeue + '''
+    }
     static class Ondevice { static List<File> jobsOf(Game g) { return List.of(); } }
     static class Job {
         static File remembered(Context c) { return null; } static List<String> receipts(Context c) { return List.of(); }
         static File fileOf(File w) { return new File(w, "ondevice/job.json"); }
         static Job read(File f) throws IOException { if (!f.equals(job) || !f.isFile()) throw new IOException(); return new Job(); }
-        String state() { return "paused"; } String titleId() { return id; }
+        static String status = "paused";
+        String state() { return status; } String titleId() { return id; }
         File dump() { return dump; } File pack() { return pack; } File work() { return job.getParentFile().getParentFile(); }
     }
     ''' + roots + '''
@@ -80,11 +186,13 @@ class Check {
     public static void main(String[] args) throws IOException {
         Context c = new Context();
         for (String build : List.of("", "65536-abc")) {
+            Build.VERSION.SDK_INT = build.isEmpty() ? 31 : 34;
             ext = new File(args[0], "root" + build);
             dump = put(new File(ext, "games/game.nup")); update = put(new File(ext, "games/update.nup"));
             pack = put(new File(ext, "packs/" + id + "/main.patched.bin")).getParentFile();
             File orphan = put(new File(ext, "games/unused.nup"));
             StorageScan.Roots old = before(c, List.of());
+            if (StorageScan.refuse(old, new File(ext, "games/gone")) == null) throw new AssertionError("lost a removed game's save");
             List<StorageScan.Item> stale = StorageScan.scan(old, List.of(), "", null);
             assert stale.size() == 4 : stale;
             File work = new File(ext, "games/" + id + "-work");
@@ -98,6 +206,45 @@ class Check {
             assert now.size() == 1 && now.get(0).file.equals(orphan) && !orphan.exists() && removed.problems.size() == 4
                 && job.isFile() && own.isFile() && dump.isFile() && update.isFile() && pack.isDirectory()
                 : now + " after cleanup: job=" + job.exists() + " input=" + dump.exists() + " pack=" + pack.exists();
+            // Settings removes a pack that has a finished job waiting. It must leave other jobs and the input alone.
+            Game g = new Game(); g.titleId = id; g.gameDir = dump.getPath(); g.packDir = pack.getPath();
+            List<Game> games = List.of(g);
+            String other = new File(ext, "other-job").getPath(), active = new File(ext, "active").getPath();
+            List<String> waiting = List.of(job.getPath(), other);
+            PrepareQueue.write(PackService.file(), waiting, active);
+            List<StorageScan.Item> only = List.of(new StorageScan.Item(StorageScan.Kind.UNUSED_PACKS, pack, "pack", 4));
+            assert !after(c, games, old, only).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "protected job";
+            Job.status = "done";
+            File temp = put(new File(ext, "temp/" + id + "/shader")).getParentFile();
+            StorageScan.Roots r = before(c, games);
+            List<StorageScan.Item> clear = List.of(new StorageScan.Item(StorageScan.Kind.GAME_TEMP, temp, "temp", 4));
+            assert after(c, games, r, clear).problems.isEmpty() && !temp.exists() && pack.exists() && PackService.queued(c).equals(waiting);
+            StorageScan.Listed listed = new StorageScan.Listed(id, g.gameDir, g.packDir);
+            List<StorageScan.Item> pick = build.isEmpty() ? StorageScan.gameData(r, listed, List.of(listed)) : only;
+            // A job can live beside a removable dump while its pack is still in app storage.
+            File away = new File(job + ".away");
+            assert job.renameTo(away);
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "lost pack while job away";
+            File version = put(new File(ext, "packs/" + id + "-65536-abc/main.patched.bin")).getParentFile();
+            File unrelated = put(new File(ext, "packs/0100000000002000/main.patched.bin")).getParentFile();
+            List<StorageScan.Item> both = List.of(new StorageScan.Item(StorageScan.Kind.GAME_DATA, version, "version", 4),
+                    new StorageScan.Item(StorageScan.Kind.UNUSED_PACKS, unrelated, "other", 4));
+            assert after(c, games, r, both).problems.size() == 1 && version.exists() && !unrelated.exists() : "wrong title protected";
+            assert away.renameTo(job);
+            c.refuseStart = true;
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "service unavailable";
+            c.refuseStart = false;
+            c.promoted = true;
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.active(c).equals(job.getPath()) : "promoted during removal";
+            c.promoted = false;
+            PrepareQueue.write(PackService.file(), waiting, active);
+            File fail = new File(PackService.file() + ".tmp");
+            assert fail.mkdir();
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "removed without saving the queue";
+            assert fail.delete();
+            assert after(c, games, r, pick).problems.isEmpty() && !pack.exists() && dump.exists() && job.exists();
+            assert PackService.queue(c).equals(List.of(active, other)) : "would prepare again: " + PackService.queue(c);
+            Job.status = "paused";
         }
     }
 }
@@ -105,7 +252,7 @@ class Check {
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'Check.java'
             src.write_text(probe)
-            subprocess.run(['javac', '-d', d, WORDS, SRC / 'StorageScan.java', SRC / 'CopyPlan.java', SRC / 'Pace.java', src], check=True)
+            subprocess.run(['javac', '-d', d, WORDS, SRC / 'StorageScan.java', SRC / 'CopyPlan.java', SRC / 'Pace.java', SRC / 'Streams.java', od / 'PrepareQueue.java', src], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.Check', d], check=True)
 
     def test_jvm(self):

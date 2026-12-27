@@ -13,14 +13,19 @@ int main(void) {
     int rate = 48000, ch = 2; maac *m = maac_new(&rate, &ch, NULL, 0); int16_t o[64]; int last = 0, got = 0, order = 1;
     for (int i = 1; i <= 40; i++) {
         if (i == 20) stub_take(0);
-        uint8_t f[4] = {0, 0, 0, (uint8_t)i}; int n = maac_decode(m, f, 4, i * 1000, o, 64);
-        if (n) { got += n / 8; order &= o[0] > last; last = o[n - 1]; }
+        uint8_t f[4] = {0, 0, 0, (uint8_t)i}; int64_t pts = i * 1000; int n = maac_decode(m, f, 4, &pts, 0, o, 64);
+        if (n) { got += n / 8; order &= o[0] > last && pts == o[0] * 1000; last = o[n - 1]; }
     }
     CHECK(g_made == 2 && order && last == 38, "decoder taken at frame 20: one new decoder, sound in order up to frame %d", last);
     CHECK(got == 38 - STUB_DELAY, "only the %d frames inside the lost decoder are missing (%d of 38 heard)", STUB_DELAY, got);
     stub_take(0); g_refuse = 1000; int made = g_made, quiet = 1;
-    for (int i = 0; i < 20; i++) quiet &= maac_decode(m, (uint8_t[]){0, 0, 0, 50}, 4, 0, o, 64) == 0;
+    for (int i = 0; i < 20; i++) quiet &= maac_decode(m, (uint8_t[]){0, 0, 0, 50}, 4, &(int64_t){0}, 0, o, 64) == 0;
     CHECK(quiet && g_made == made && g_refuse == 1000 - TRIES_MAX, "no decoder to be had: silence, and it stops asking after %d", TRIES_MAX);
+    maac_free(m);
+    g_refuse = 0; m = maac_new(&rate, &ch, NULL, 0);
+    int64_t pts = 4500;
+    CHECK(maac_decode(m, (uint8_t[]){7}, 1, &pts, 1, o, 5) == 4 && o[0] == 7 && pts == 4500 && maac_pending(m), "a short slot takes two complete stereo samples");
+    CHECK(maac_decode(m, NULL, 0, &pts, 0, o, 64) == 4 && o[0] == 7 && pts == 4541 && !maac_pending(m), "the rest keeps its time plus two samples at 48 kHz");
     maac_free(m);
 #else
 static uint8_t pic[384]; static int seen[256], nseen;

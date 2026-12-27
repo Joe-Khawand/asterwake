@@ -535,6 +535,22 @@ int main(int argc, char **argv) {
         assert(ctx.r[0] == 7 && ctx.r[13] == 0x10080000u);
         printf("PASS ARM to Thumb and back through an ARM call\n");
     }
+    {   // Neither Thumb target has a prologue or an address in a data table.
+        const uint32_t leaf[] = {
+            0xe1a0400e, 0xfb000001, 0xe2800001, 0xe12fff14, // save LR, BLX +18, add 1, BX r4
+            0x4770de00,                                    // UDF, BX LR (last halfword)
+        };
+        const uint32_t tail[] = {
+            0xea000001, 0xde00e000, 0x47703005, // B +12; Thumb: B +8, UDF, adds r0, #5, BX LR
+            0xe1a0400e, 0xfafffffb, 0xe12fff14, // save LR, BLX back to +4, BX r4
+        };
+        arm32_ctx_t ctx = {0};
+        run_arm32_prog(leaf, sizeof leaf / 4, &ctx, 0x00400000u);
+        assert(ctx.r[0] == 1);
+        run_arm32_prog(tail, sizeof tail / 4, &ctx, 0x00400000u);
+        assert(ctx.r[0] == 6);
+        printf("PASS direct BLX to a Thumb return and a backward BLX to a tail branch\n");
+    }
     printf("ALL ARM32 TRANSLATOR HARDWARE TESTS PASSED!\n");
     return 0;
 }

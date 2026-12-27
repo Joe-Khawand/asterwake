@@ -65,15 +65,17 @@ class PartsQueue(unittest.TestCase):
     def test_an_empty_store_opens_its_record(self):
         """A store lost while its record says that all is made would never be made again (pt_open_play)"""
         body = re.search(r'^static void pt_open_play\(.*?^}\n', SRC.read_text(), re.M | re.S).group(0)
+        typed = re.search(r'^int vka_pass_typed\(.*?^}\n', SRC.with_name('vka_shader.c').read_text(), re.M | re.S).group(0)
         code = r'''
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-enum { TYPED_PLAY = 2 };
-static int store, same, typed = 1; static uint32_t g_pt_n; static int at, of, out;
-static int vka_pass_typed(int who) { assert(who == TYPED_PLAY); return typed; }
+#include "vka_cachefile.h"
+enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
+static int store, same; static uint32_t g_pt_n; static int at, of, out;
+''' + typed + r'''
 static int parts_on(void) { return 1; }
 static int pt_open(uint32_t more) { g_pt_n = store > 0 ? store : 0; return store >= 0; }
 static int pt_set_same(char *a, size_t n, char *b, size_t m) { *a = *b = 0; return same; }
@@ -84,24 +86,66 @@ static void pt_progress(uint32_t d, uint32_t n, uint32_t s) { at = d; of = n; ou
 ''' + body + r'''
 static void is(const char *rec, int st, int sm, int d, int n) {
     remove("r.parts"); if (rec) { FILE *f = fopen("r.parts", "w"); fputs(rec, f); fclose(f); }
-    store = st; same = sm; at = of = -1; pt_open_play(); assert(at == d && of == n);
+    store = st; same = sm; at = of = -1; pt_open_play();
+    if (at != d || of != n) fprintf(stderr, "progress %s changed to %d/%d, expected %d/%d\\n", rec ? rec : "absent", at, of, d, n);
+    assert(at == d && of == n);
 }
 int main(void) {
     setenv("DM_VK_IMPORT_PROGRESS", "r", 1);
+    assert(vka_pass_typed(TYPED_PASS));   // a new pass, including whole-number textures
     is("1 00 50 50 0\\n", -1, 1, 0, 50); is("1 00 50 50 7\\n", 0, 1, 0, 50);   // no index, or an empty one
     is("1 00 50 50 50\\n", -1, 1, -1, -1);                                    // no room for any: nothing is missing
     is("1 00 20 50 0\\n", -1, 1, -1, -1); is("1 00 0 0 0\\n", -1, 1, -1, -1); is(NULL, -1, 1, -1, -1);   // open already, none wanted, none recorded
     is("1 00 50 50 0\\n", 50, 1, -1, -1); is("1 00 50 50 0\\n", 50, 0, 0, 50); is("1 00 20 50 0\\n", 50, 0, -1, -1); is(NULL, 9, 0, 0, 9);
-    typed = 0;   // prepared before the second versions for whole-number textures: one step open, what found no room stays counted, an open pass and one over other settings as they are
-    is("1 00 50 50 7\\n", 50, 1, 50, 51); assert(out == 7); is(NULL, 9, 1, 9, 10); is("1 00 20 50 0\\n", 50, 1, -1, -1); is("1 00 50 50 0\\n", 50, 0, 0, 50); is("1 00 50 50 0\\n", 0, 1, 0, 50);
+    // Play must leave a completed pass, with or without skips, alone even before the update check has run.
+    is("1 00 50 50 7\\n", 50, 1, -1, -1);
+    assert(!unlink("r.typed"));   // prepared before the second versions for whole-number textures: one step open, what found no room stays counted, an open pass and one over other settings as they are
+    is("1 00 50 50 7\\n", 50, 1, 50, 51); assert(out == 7);
+    is("1 00 50 51 7\\n", 50, 1, -1, -1); is("1 00 51 51 7\\n", 51, 1, -1, -1);
+    assert(!unlink("r.typed")); is(NULL, 9, 1, 9, 10);
+    assert(!unlink("r.typed")); is("1 00 20 50 0\\n", 50, 1, -1, -1); is("1 00 50 50 0\\n", 50, 0, 0, 50); is("1 00 50 50 0\\n", 0, 1, 0, 50);
 }
 '''.replace('\\\\n', '\\n')
         with tempfile.TemporaryDirectory() as d:
             c, x = pathlib.Path(d, 't.c'), pathlib.Path(d, 't')
             c.write_text(code)
-            subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', str(c), '-o', str(x)], check=True)
+            subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', '-I', str(SRC.parent), str(c), '-o', str(x)], check=True)
             subprocess.run([str(x)], check=True, cwd=d)
 
+    def test_only_a_full_disk_leaves_the_note_that_room_helps(self):
+        """What the store's own limit leaves out stays out; what the disk had no room for is made later (ComputeProgress.partsRoom reads the note)"""
+        src = SRC.read_text(); body = ''.join(re.search(rf'^static {f}\(.*?(?:^}}|}}[^\n]*)\n', src, re.M | re.S).group(0) for f in ('int pt_full', 'int pt_room', 'void pt_short'))
+        code = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+struct statvfs { unsigned long f_bavail, f_frsize; };
+enum { PT_MB = 4096, PT_FREE_MB = 2048 };
+static uint64_t g_pt_end, free_mb; static int g_pt_fd;
+#define VKA_ENV(n, d) (d)
+static int fstatvfs(int fd, struct statvfs *v) { v->f_frsize = 4096; v->f_bavail = free_mb << 8; return 0; }
+static void vka_cache_replace(const char *p, const void *b, size_t n) { FILE *f = fopen(p, "w"); fwrite(b, 1, n, f); fclose(f); }
+''' + body + r'''
+static int noted(void) { return !access("r.parts.short", F_OK); }
+int main(void) {
+    setenv("DM_VK_IMPORT_PROGRESS", "r", 1);
+    free_mb = 9000; assert(pt_room() && !noted());
+    free_mb = 1900; assert(!pt_room()); pt_short(!pt_full()); assert(noted());   // the disk
+    pt_short(0); assert(!noted());                                            // the next pass begins
+    free_mb = 9000; g_pt_end = 4096ull << 20; assert(!pt_room()); pt_short(!pt_full()); assert(!noted());   // the store's own size
+}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            c, x = pathlib.Path(d, 't.c'), pathlib.Path(d, 't')
+            c.write_text(code)
+            subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', str(c), '-o', str(x)], check=True)
+            subprocess.run([str(x)], check=True, cwd=d)
+        run = src.split('int nxhost_vk_prepare_parts(', 1)[1]
+        self.assertLess(run.index('pt_short(0);'), run.index('if (!pt_room()) {'))
+        self.assertIn('pt_progress(total, total, full); pt_short(!pt_full()); break; }', run)
 
 
 if __name__ == '__main__':

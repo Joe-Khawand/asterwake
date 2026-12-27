@@ -187,4 +187,23 @@ class Images(images.Surfaces):
 for name in [n for n in dir(images.Surfaces) if n.startswith('test_')]: setattr(Images, name, None)   # (the bound and register forms have their own file)
 
 
+@unittest.skipUnless(rules.fixture.XLATE and rules.fixture.DIS, 'requires dmsh_xlate and spirv-dis')
+class Lanes(unittest.TestCase):
+    def test_lane_numbers(self):
+        """SHFL.IDX and .BFLY use the low five bits of the lane number (PTX, shfl.sync; the Orin's shfl_idx and shfl_bfly records): 32 threads, each naming a lane past 31"""
+        lane_id = inst(0x919, 4, 0, [(72, 8, 0)])   # S2R R4, SR_LANEID
+        where = lambda i: 37 * i + 64
+        for mode, name in ((0, 'idx'), (3, 'bfly')):
+            shfl = inst(0x589, 7, 6, [(32, 8, 5), (40, 13, 0x1f), (58, 2, mode), (81, 3, PT)])
+            code = [lane_id, images.mov32(8, 64), images.mov32(9, 1000), alu(0x24, 5, 4, 37, 8, (81, 3, PT), form=4), alu(0x24, 6, 4, 3, 9, (81, 3, PT), form=4), alu(0x24, 10, 4, 4, RZ, (81, 3, PT), form=4)]
+            code += [shfl, inst(0x388, 0, 10, [(32, 8, 7), (73, 3, 4)])]
+            (module, _), = run.translate([b''.join(code) + EXIT], arch='sm86', local=[32, 1, 1])[0]
+            env = run.Env(module, {})
+            spirv.Env, spirv.Lane, saved = lambda *a: env, run.Lane, (spirv.Env, spirv.Lane)
+            try: spirv.run(module)
+            finally: spirv.Env, spirv.Lane = saved
+            got = {k[1][0]: v for k, v in env.shared.items()}
+            self.assertEqual([got[i] for i in range(32)], [1000 + 3 * ((where(i) if mode == 0 else i ^ where(i)) & 31) for i in range(32)], name)
+
+
 if __name__ == '__main__': unittest.main()

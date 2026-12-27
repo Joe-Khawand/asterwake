@@ -109,7 +109,10 @@
     X(DM_VK_DEPTH_BOUNDS,        1, restart, dev, "", 0, "0: ignores NVN's depth bounds (nvnCommandBufferSetDepthBounds), as before they were applied; by default a...") \
     X(DM_VK_DIRTY_GROUPS,          0, live, mem, "", 0, "1: a check whether the game wrote a texture reads one word for each 64 pages first, not every page's word") \
     X(DM_VK_DRV_ROWS,              0, live, draw, "", 0, "1: only the rows of changed handles of a stage's c2 driver segment are written, instead of the whole filled and compared") \
+    X(DM_VK_EVENT_SPARSE,          1, live, sync, "", 0, "0: an event or report word in a virtual memory pool is used at its reserved address, as before (faults)") \
+    X(DM_VK_IND_WRITER,            1, live, sync, "", 0, "0: arguments of indirect mesh and quad draws copied ahead stay in use after a drawing shader wrote buffers") \
     X(DM_VK_NARROW,              0, restart, shader, "", 0, "1: 16- and 8-bit buffer writes as single stores where the device has them, not as compare-exchange loops") \
+    X(DM_VK_PTR_PENDING,           1, live, draw, "", 0, "0: a storage buffer address in a uniform buffer is read as the CPU sees it, without the updates still waiting...") \
     X(DM_VK_SAMPLE_POS,          1, restart, dev, "", 0, "0: ignores a game's own sample positions and draws with the standard ones; by default used where the device has VK_EXT_sample_locations") \
     X(DM_VK_DEVICE_FAULT,        VKS_AT_USE, restart, sync, "", 0, "0: leaves VK_EXT_device_fault off; by default, on a device that has it, a lost device's fault report (the...") \
     X(DM_VK_DIRECT_POOLS,        1, live, tex, "", 0, "Resolve direct descriptors against the pools selected by the executing queue") \
@@ -389,7 +392,8 @@
     X(DM_VK_PACE_PROF,           16, live, perf, "", 0, "=<n>: with DM_VK_PACE_LOG, one draw in n is timed by phase for the [vk] pace cost line (ten counter reads in...") \
     X(DM_VK_PARTLOG,             0, live, sync, "", 0, "1: one line for each part a submission goes to the queue in (its draws, when it ended) and for each part the...") \
     X(DM_VK_PARTS,               0, restart, pso, "", 0, "1: both shader parts of every pair the game's files name are compiled before play and kept on disk; a new pipeline is joined...") \
-    X(DM_VK_PARTS_KEEP,        2048, live, pso, "", 0, "=<n> (default 2048): of the shader parts loaded ahead, how many of the newest stay in memory; -1 all") \
+    X(DM_VK_PARTS_FRAME_MS,      8, live, pso, "", 0, "=<ms>: how long the draws of one frame may load shader parts made before play; a draw past that is left out until a...") \
+    X(DM_VK_PARTS_KEEP,        VKS_AT_USE, live, pso, "", 0, "=<n> newest shader parts to keep (default 2048 under memory pressure, all otherwise). An explicit count always applies. -1 keeps all") \
     X(DM_VK_PARTS_MB,            4096, restart, pso, "", 0, "=<MiB> (default 4096): the most the store of shader parts may hold; 0 no limit") \
     X(DM_VK_PART_SERIAL,         0, live, sync, "", 0, "1: the queue is idle before each submission and each continuation of one is recorded, so the GPU never runs...") \
     X(DM_VK_PASS_CLEARS,         1, live, sync, "", 0, "0: clears of the bound targets are made outside the render pass instead of inside the pass over them (each...") \
@@ -476,6 +480,7 @@
     X(DM_VK_PSO_JOIN,            1, live, pso, "", 0, "0: a draw whose pipeline is new is left out until a background thread has made it, also when both its shader parts exist...") \
     X(DM_VK_PSO_LIBS_AHEAD,      0, restart, pso, "", 0, "0: a program's shader libraries are made at its first draw; 1 when the game creates a program...") \
     X(DM_VK_PSO_LIBS_AHEAD_MB,   512, restart, pso, "", 0, "=<MiB>: with DM_VK_PSO_LIBS_AHEAD: no more shader libraries are made ahead while the driver's pipeline cache...") \
+    X(DM_VK_PSO_OPT_CALM,        100, live, pso, "", 0, "=<ms>: the background optimizer waits until the recording thread has made no pipeline for this long, at most a second a job...") \
     X(DM_VK_PSO_OPT_CORES,       1,   live, pso, "", 0, "0: the background optimizer of linked pipelines may run on the fastest cores too, as before...") \
     X(DM_VK_PSO_OPT_PCT,         -1,  live, pso, "", 0, "=<%>: the share of the time the background optimizer of linked pipelines may compile; 0: none is made until...") \
     X(DM_VK_PSO_ORDER,           1, restart, pso, "", 0, "0: the asynchronous threads (DM_VK_PSO_ASYNC) take queued pipelines in arrival order; 1 the one of least...") \
@@ -545,6 +550,7 @@
     X(DM_VK_SHLIB_CHECK,         VKS_AT_USE, restart, shader, "", 0, "1: when the shader library loads, builds every shader module and compute pipeline of it and logs a shader...") \
     X(DM_VK_SHPOOL_LOG,          VKS_AT_USE, restart, host, "", 0, "(read outside vk_android) 1: logs each NVN SHADER_CODE pool's uses once per pool and kind (its address, buffer objects, textures, each...") \
     X(DM_VK_SHUFFLE_LDS,         VKS_AT_USE, restart, shader, "", 0, "0 / 1 / 2: compute shaders take their DMSH_VK_MOD_SHUFFLE_LDS module (32-bit subgroup shuffles through workgroup...") \
+    X(DM_VK_STAGING_WAIT,          1, live, tex, "", 0, "0: an upload changed behind an event wait counts as a source the game reuses early") \
     X(DM_VK_TBUF_DIRECT,         0, restart, shader, "", 0, "1: a shader that reads a buffer texture through a 2D slot reads the game's memory itself, not a copy made for every submission (docs/reference/shaders.md, A buffer texture read through a 2D slot...)") \
     X(DM_VK_TINT_FS,             VKS_AT_USE, live, draw, "", 0, "=<pixel shader key>[,…]: draws of those pixel shaders blend every float colour target they write to magenta (diagnostic: finds a draw that paints black)") \
     X(DM_VK_SKIP_FS,             VKS_AT_USE, live, draw, "", 0, "=<pixel shader key>[,…]: drops every draw of those pixel shaders; the launcher's Game settings › Game options...") \

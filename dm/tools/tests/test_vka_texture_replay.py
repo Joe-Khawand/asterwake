@@ -1793,6 +1793,162 @@ int main(void) {
 }
 """)
 
+    def storage_pointer(self, main):
+        vk = DM / "gfx/vk_android"
+        draw = (vk / "vka_draw.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include "vka_bind.h"
+#include "vka_ub_defer.h"
+typedef uint64_t VkBuffer, VkDeviceSize;
+typedef struct { VkDeviceSize srcOffset, dstOffset, size; } VkBufferCopy;
+typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
+static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
+static struct { int ub_join, ub_shadows; } V;
+static ub_queue UB;
+static ub_memo ub_shadows;
+static struct { int valid; uint64_t seq; } ub_shadow;
+static struct { int on; } R = {1};
+static uint64_t completed, raw, physical, split;
+static const uint64_t alias = 0x810ffc;
+static int runs;
+#define VKA_ENV(k,v) (v)
+#define VRED_ONCE(...) assert(0)
+#define vka_done() completed
+#define vka_rp_prep_fence() 9
+#define vka_tbuf_wrote(a,n) ((void)0)
+#define vka_late_gpu(a,n) ((void)0)
+#define grid_copy(...) assert(0)
+#define vka_addr(a,n,...) ((a) != alias)
+#define dm_guest_unmapped(...) 0
+#define plat_mem_read(...) 1
+#define vka_rw_pre(...) ((void)0)
+#define vka_rw_point(...) ((void)0)
+#define vka_barrier(...) ((void)0)
+#define vka_update_inline(...) 0
+void inst_reset_on_ub(void) {}
+void prefix_update_drop(uint64_t a, uint64_t n, uint64_t off, const char *why) { assert(0); }
+void prefix_transfer_note(VkBuffer b, VkDeviceSize o, VkDeviceSize n, const char *why) { assert(0); }
+static int g_cb, copies;
+static uint8_t scratch[8];
+static int vka_scratch(uint64_t n, int align, vka_span *s) {
+    assert(n <= sizeof scratch);
+    *s = (vka_span){1, scratch, 0};
+    return 1;
+}
+static void record(int cb, VkBuffer from, VkBuffer to, int count, const VkBufferCopy *c) {
+    assert(from == 1 && to == 2 && count == 1 && c->dstOffset == physical);
+    copies++;  // recorded, not executed
+}
+static struct { typeof(record) *vkCmdCopyBuffer; } vk = {record};
+static uint64_t vka_addr_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o) {
+    *b = 2; *o = a; return n;
+}
+static uint64_t dm_guest_read_mapped(void *dst, uintptr_t a, size_t n) { memcpy(dst, (void *)a, n); return 0; }
+static uint64_t vka_buffer_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o, uint64_t *p) {
+    runs++;
+    *p = a == alias ? physical : a == alias + 4 ? split : a;
+    return a == alias && split ? 4 : n;
+}
+static int gml_may_write(uint64_t a, uint64_t n, uint64_t done) { return a <= raw && raw < a + n; }
+"""
+        code += section("enum { GW_COPY", "// Each draw writes its own log")
+        code += section("static uint64_t gw_base(", "// The storage [mem,")
+        code += section("static const gw_t *gw_source(", "// Overlay pending writes")
+        code += draw[draw.index("static void ub_apply("):draw.index("// Clears waiting for the pass")]
+        code += draw[draw.index("static int cpu_read("):draw.index("int vka_cpu_read(")]
+        code += r"""
+static uint64_t resolve(int stage, uint64_t addr) {
+    vka_bstate s = {0};
+    s.ubo[stage][0] = (vka_range){addr - 8, 16};
+    dmsh_vk_entry e = {.bind_count = 1};
+    dmsh_vk_bind b = {.kind = DMSH_VK_KIND_SBUF_UBO, .off = 8, .desc = 7, .flags = DMSH_VK_BF_RW};
+    vka_res r;
+    assert(vka_walk(&s, stage, &e, &b, 0, 1, rd_cb, NULL, &r, 1, NULL, NULL, 0) == 1);
+    assert(r.what == VKA_R_BUF);
+    return r.addr;
+}
+int main(void) {
+""" + main + r"""
+    free(UB.e[0].data);
+    for (int i = 0; i < g_ngw; i++) free(g_gw[i].data);
+    free(g_gw);
+}
+"""
+        run_fixture(code, vk / "vka_bind.c")
+
+    def test_storage_pointer_after_inline_update(self):
+        self.storage_pointer(r"""
+    unsigned old = 0, target = 0, word;
+    uint64_t row = (uintptr_t)&old, next = (uintptr_t)&target, copy = 0;
+    physical = (uintptr_t)&row;
+    assert(resolve(5, physical) == row);
+    assert(vka_rp_ub_defer(physical, 8, &next));
+    assert(resolve(0, physical) == next);
+    ub_flush();
+    assert(copies == 1 && !UB.n && !memcmp(scratch, &next, 8));
+    uint64_t addr = resolve(5, physical);
+    assert(addr == row || addr == next);
+    *(unsigned *)(uintptr_t)addr = 42;
+    assert(!old && target == 42 && row == (uintptr_t)&old);
+    assert(resolve(0, physical) == next && resolve(5, alias) == next);
+    int before = runs;
+    assert(rd_cb(NULL, physical, &word, 4) && word == (uint32_t)row && runs == before);
+
+    gw_add(GW_COPY, (uintptr_t)&copy, 8, physical, 0, NULL);
+    vka_tex_gw_fill(physical, 4, 123);
+    assert(resolve(5, (uintptr_t)&copy) == next);
+    assert(resolve(5, physical) == ((next & ~UINT64_C(0xffffffff)) | 123));
+    uint32_t hi = 0xabcd;
+    split = (uintptr_t)&hi;
+    assert(resolve(0, alias) == ((uint64_t)hi << 32 | 123));
+    for (int i = 0; i < g_ngw; i++) g_gw[i].fence = 4;
+    completed = 4;
+    assert(resolve(5, physical) == row);
+""")
+
+    def test_storage_pointer_skips_the_log_when_nothing_known_is_pending(self):
+        # The early answer may only be wrong towards looking: every address under a known write must look, whatever its size, place and age.
+        self.storage_pointer(r"""
+    static uint8_t mem[2 << 20];
+    uint64_t base = (uintptr_t)mem, seed = 1;
+    physical = base;
+    for (int round = 0; round < 400; round++) {
+        uint64_t lo[24], hi[24];
+        g_gwk = (struct gwk){0};
+        int n = round % 24 + 1;
+        for (int i = 0; i < n; i++) {
+            seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+            uint64_t size = 1 + (seed >> 40) % (round % 3 ? 700 : 600 << 10);
+            lo[i] = base + (seed >> 20) % (sizeof mem - size); hi[i] = lo[i] + size;
+            gwk_note(lo[i], hi[i]);
+        }
+        for (int i = 0; i < n; i++) assert(gwk_over(lo[i] - 7, 8) && gwk_over(hi[i] - 1, 8) && gwk_over((lo[i] + hi[i]) / 2, 8));
+    }
+    g_gwk = (struct gwk){0};
+    gwk_note(base, base + 8); gwk_note(base + 4096, base + (1 << 20));
+    assert(gwk_over(base, 8) && !gwk_over(base + 256, 8) && !gwk_over(base + 4088, 8) && gwk_over(base + (1 << 20) - 8, 8) && !gwk_over(base + (1 << 20), 8));
+""")
+
+    def test_storage_pointer_in_writable_arena(self):
+        self.storage_pointer(r"""
+    uint64_t table[] = {0, 0x1111222233334444, 0}, next = 0x5555666677778888;
+    physical = (uintptr_t)&table[1];
+    vka_tex_gw_opaque((uintptr_t)table, sizeof table);
+    assert(resolve(5, physical) == table[1]);
+    assert(vka_rp_ub_defer(physical, 4, &next));
+    assert(resolve(0, physical) == 0x1111222277778888);  // preserve the open pass's CPU overlay
+    ub_flush();
+    assert(copies == 1 && resolve(0, physical) == table[1]);  // never mix one known word with an unknown one
+    vka_tex_gw_update(physical, 8, &next);
+    raw = physical + 7;
+    assert(resolve(5, physical) == table[1]);  // pending raw shader store
+    raw = 0;
+    assert(resolve(5, physical) == next);  // a complete update supersedes the earlier opaque range
+""")
+
     def test_compute_handle_table_follows_gpu_writes(self):
         code = r"""
 #include <assert.h>
@@ -1806,6 +1962,7 @@ static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
 static struct { int ub_join, ub_shadows; } V;
 static uint64_t recording = 1, completed, finish_on_read;
 static int placed;
+static int gml_may_write(uint64_t a, uint64_t n, uint64_t done) { return 0; }
 #define vka_done() completed
 #define vka_rp_prep_fence() recording
 #define vka_addr_run(a,n,b,o) (placed ? (n) : 0)
@@ -3436,6 +3593,146 @@ int main(void) {
 }
 """
         run_fixture(code)
+
+    def staging_fixture(self):
+        worker = (DM / "gfx/vk_android/vka_worker.c").read_text()
+        replay = (DM / "gfx/vk_android/vka_exec.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <stdio.h>
+#include "nvn_obj.h"
+#include "vka_qsched.h"
+#include "vka_staging.h"
+#define mtl_addr(...) 1
+#define vka_tex_raw_pending(...) raw
+#define vka_as_note(...) ((void)0)
+#define VKA_ENV(k,d) (d)
+#define VLOG(...) ((void)0)
+#define VRED_ONCE(...) assert(0)
+static int raw;
+static size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row, int64_t img, int64_t *a, int64_t *b) { return 1; }
+"""
+        code += worker[worker.index("enum { J_SUB"):worker.index("enum { NJOB")]
+        code += worker[worker.index("typedef struct stgs {"):worker.index("size_t dm_copy_span(")]
+        code += worker[worker.index("static int stg_mode("):worker.index("int vka_worker_on(void) {")]
+        code += worker[worker.index("static void fence_syncs("):worker.index("// ---------- The mtl_* calls")]
+        code += r"""
+typedef struct { op_hdr h; union { p_copy_b2t copy; p_wait_event event; const void *call; }; } cmd;
+static uint8_t src;
+static tex_t texture;
+static uint32_t signal_word;
+#define COPY {{OP_COPY_B2T, sizeof(cmd)}, .copy = {.tex = &texture, .src = (uintptr_t)&src}}
+#define WAIT {{OP_WAIT_EVENT, sizeof(cmd)}, .event = {&signal_word, 0, 1}}
+#define END {{OP_END, 8}}
+static void submit(const cmd *list) {
+    job_t j = {J_SUB};
+    int cap = 0, sq = stg_queue(1);
+    fence_syncs((const uint8_t *)list, 1, 0, &j, &cap, &sq);
+    free(j.ws);
+    g_stg_cur = j.stg; g_stg_at = 0;
+}
+static int replay_wait(const cmd *w, int park) {
+    op_hdr h = w->h;
+    const uint8_t *p = (const uint8_t *)w, *g_xret[QS_NRET];
+    const void *a = p + 8;
+    qs_cont cont, *g_pk = &cont;
+    int g_nxret = 0;
+#define vka_hung() 0
+#define vka_wait_pass(...) (!park)
+    switch (h.op) {
+"""
+        start = replay.index("        case OP_WAIT_EVENT: case OP_WAIT_SYNC:\n")
+        return code + replay[start:replay.index("        case OP_REPORT_COUNTER:", start)] + r"""
+    }
+    return 0;
+}
+static int upload(const cmd *c) {
+    uint64_t n;
+    const uint8_t *p = vka_staging_kept(&c->copy, 0, 0, &n);
+    if (p) assert(n == 1);
+    return p ? *p : src;
+}
+static void finish(void) {
+    stg_free(g_stg_cur); g_stg_cur = NULL;
+    assert(!g_stg_bytes);
+}
+"""
+
+    def test_upload_after_event_does_not_teach_reuse(self):
+        run_fixture(self.staging_fixture() + r"""
+int main(int argc, char **argv) {
+    setenv("DM_VK_STAGING_KEEP", argv[1], 1);
+    cmd list[] = {WAIT, COPY, END};
+    int stale = 0;
+    for (int i = 1; i <= VKS_LEARN + 1; i++) {
+        submit(list);
+        src = i;  // the producer finishes between submission and its signal
+        assert(!replay_wait(list, 0));
+        if (upload(list + 1) != i) stale++;
+        finish();
+    }
+    fprintf(stderr, "changes counted after an event: %d, stale uploads: %d\n", (int)g_stg_seen, stale);
+    assert(!g_stg_seen && !stale);
+    cmd normal[] = {COPY, END};  // the next submission has no wait
+    src = 7; submit(normal); src = 9;
+    if (argv[1][0] == '2') assert(upload(normal) == 7 && !g_stg_seen);
+    else assert(upload(normal) == 9 && g_stg_seen == 1);
+    finish();
+}
+""", args=(("1",), ("2",)))
+
+    def test_upload_repeated_across_parked_event(self):
+        run_fixture(self.staging_fixture() + r"""
+int main(void) {
+    setenv("DM_VK_STAGING_KEEP", "1", 1);
+    cmd sub[] = {COPY, END};
+    cmd call = {{OP_CALL, sizeof(cmd)}, .call = sub};
+    cmd list[] = {call, WAIT, call, END};
+    submit(list);
+    src = 1;
+    assert(upload(sub) == 1 && g_stg_seen == 1);
+    assert(replay_wait(list + 1, 1));
+    g_stg_at = 0;  // qs_run_cb restarts the lookup when the submission resumes
+    src = 2;
+    assert(upload(sub) == 2 && g_stg_seen == 1);
+    finish();
+}
+""")
+
+    def test_learned_reuse_still_keeps_uploads_after_event(self):
+        run_fixture(self.staging_fixture() + r"""
+int main(int argc, char **argv) {
+    setenv("DM_VK_STAGING_KEEP", argv[1], 1);
+    cmd plain[] = {{{OP_WAIT_SYNC, sizeof(cmd)}}, COPY, END};
+    cmd waited[] = {WAIT, COPY, END};
+    for (int i = 0; i < VKS_LEARN; i++) {
+        g_stg_bytes = VKS_CAP;  // no room for the automatic copy in mode 2
+        submit(plain);
+        g_stg_bytes = 0;
+        src++;
+        assert(!replay_wait(plain, 0));
+        assert(upload(plain + 1) == src && g_stg_seen == i + 1);
+        finish();
+    }
+    assert(vka_stg_keeping());
+    for (int park = 0; park <= 1; park++) {
+        src = 7; submit(waited); src = 9;
+        assert(replay_wait(waited, park) == park);
+        uint64_t n;
+        assert(!vka_staging_kept(&waited[1].copy, 1, 0, &n));
+        assert(!vka_staging_kept(&waited[1].copy, 0, 1, &n));
+        assert(upload(waited + 1) == 7);
+        raw = 1;
+        assert(upload(waited + 1) == 9);  // pending raw store
+        raw = 0;
+        if (park) {
+            vka_stg_gpu((uintptr_t)&src, 1);
+            assert(upload(waited + 1) == 9);  // the GPU was given the block after submission
+        }
+        finish();
+    }
+}
+""", args=(("1",), ("2",)))
 
     def test_upload_batch_claims(self):
         code = r"""

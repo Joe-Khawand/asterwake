@@ -87,6 +87,61 @@ static vkpg_state g_gate; static _Atomic int g_gate_maps = -1, g_gate_mx; static
 
 
 class Hold(unittest.TestCase):
+    def test_import_logged_yields_without_closing_the_record(self):
+        pso = (VK / 'vka_pso.c').read_text()
+        fixture = r'''
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include "vka_psogate.h"
+#define usleep(n) ((void)0)
+#define VKA_ENV(k, d) (d)
+enum { VK_DRIVER_ID_MESA_TURNIP = 18 };
+static struct { int driver_id, qcom_old; } V;
+static _Atomic int g_prep_low, g_pw_checked, g_pw_made;
+static pthread_mutex_t g_prep_mu = PTHREAD_MUTEX_INITIALIZER;
+static int vka_importing, g_pw_load_n = 10, g_pw_target = 10, g_pw_threads, g_prep_decided, g_pc_path;
+static int saved, closed, full, checks, fail_save;
+static void vka_fp_host(const char *s) {} static int vka_init(void) { return 1; } static void pc_open(void) {}
+static void vka_pck_drop_other(int path) { closed++; }
+static void pass_progress(const char *s, unsigned done, unsigned total, unsigned skipped) { if (done == total) full++; }
+static int vka_pso_checkpoint(void) { saved++; return !fail_save; }
+static uint64_t now_ns(void) { return 1; }
+''' + section(pso, 'static _Atomic int g_prep;\n', '// Compute pipelines during the boot hold') + r'''
+static void pw_start(int n, int hold) { g_pw_threads = n; }
+static int pw_running(void) { return !g_prep_low && g_pw_checked < g_pw_target; }
+static int limit(void *p) { assert(checks < 3); return ((int *)p)[checks++]; }
+''' + section(pso, 'int nxhost_vk_prepare_logged(', '// ---------- Graphics pipelines: the lookup') + r'''
+static int run(int first, int last) {
+    int limits[] = {first, 1, last};
+    g_pw_threads = g_prep_low = saved = full = closed = checks = 0;
+    return nxhost_vk_prepare_logged(limit, limits);
+}
+int main(void) {
+    assert(!vkpg_import_slots(-1, 8192, 2048, 1, 65530, 0));   // the compute loop drains on the same signal
+    assert(run(0, 0) == 0 && closed && full && !g_pw_threads);   // no memory, as in g_logged
+    assert(run(-1, -1) == 1 && !closed && !full && !g_pw_threads);
+    assert(run(3, -1) == 1 && !closed && !full && saved && checks == 3 && g_pw_threads == 3);
+    assert(run(2, 0) == 0 && closed && full && saved);   // no memory and nothing made
+    assert(run(1, -1) == 1 && g_pw_threads == 1 && !full && saved);
+    assert(gate_cap() == vkpg_cap_default(0));   // the game and the boot hold keep their own limits
+    g_pw_made = g_pw_checked = 2;
+    assert(run(2, 0) == 1 && !closed && !full && saved);
+    assert(run(2, -1) == 1 && !closed && !full && saved);
+    fail_save = 1;
+    assert(run(2, -1) == -3 && !closed && !full && saved);
+    fail_save = 0;
+    g_pw_checked = g_pw_target;
+    assert(run(2, -1) == 0 && closed && full && saved);
+    g_pw_load_n = 0;
+    assert(run(-1, -1) == 0 && closed && full && !g_pw_threads);
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'logged'
+            subprocess.run(['clang', '-Werror', '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
+            subprocess.run([exe], cwd=td, check=True, timeout=5)
+
     def test_hold_end_with_a_build_in_flight(self):
         # a first Skip (or the hold's end) waits for the builds compiling: the hold ends when they return, or DM_VK_HOLD_STOP_MS later (300 ms here);
         # "forced": a second Skip (Start now) ends it at once and hands the late build's gate slot back, so a frame's compile is admitted and not held by it
@@ -211,10 +266,24 @@ static const dmsh_vk_header H = {6};
 static const dmsh_vk_entry E[6] = {{5, 1}, {0, 2}, {5, 3}, {5, 4}, {4, 5}, {5, 6}};   // compute entries 1, 3, 4 and 6
 static struct { const dmsh_vk_header *h; const dmsh_vk_entry *ent; } g_lib = {&H, E};
 static unsigned forms;   // the mesh shaders' compute forms, which the hold leaves to the import
-static unsigned pass_items(void *out, unsigned *compute) { (void)out; *compute = 4; return 4 + forms; }
-static int g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
+enum { FORM_CS = -1, FORM_INT = -2 };
+typedef struct { uint32_t entry; int form; } pass_item;
+enum { TYPED_ASK };
+static int enable_typed, typed_now;
+static int vka_pass_typed(int who) { return typed_now; }
+static unsigned pass_items(pass_item *out, unsigned *compute, int typed) {
+    if (out && enable_typed) assert(typed_now && !typed);   // first draw between count and fill: no extra items in this allocation
+    unsigned n = 0;
+    for (unsigned i = 0; i < H.entry_count; i++) if (E[i].stage == DMSH_VK_STAGE_CS) { if (out) out[n] = (pass_item){i, FORM_CS}; n++; }
+    *compute = n;
+    for (unsigned i = 0; i < forms; i++) { if (out) out[n] = (pass_item){1, (int)i}; n++; }
+    return n;
+}
+static int exchanges, inspected;
+static int cs_lanes_changed(const dmsh_vk_entry *e) { inspected++; return (exchanges >> e->key) & 1; }
+static int g_cs_lanes, g_lib_empty, accepted_now = 1, checkpoint_ok = 1, fail_key, stop_key, built;
 static int lib_ready(void) { return 1; }
-static uint64_t vka_compute_cache_id(int *a) { *a = accepted_now; return 0x1234567890abcdefull; }
+static uint64_t vka_compute_cache_id(int *a) { typed_now = enable_typed; *a = accepted_now; return 0x1234567890abcdefull; }
 static int stop_save;
 static int vka_pso_checkpoint(void) {
     if (stop_save) prep_end("the player skipped the rest");
@@ -246,6 +315,7 @@ static int vka_prepare_compute_pipeline(vka_shader *cs, const vka_layout *lay, u
 }
 """
         fixture += 'typedef struct { void *stamp; } hc_device;\nstatic hc_device g_hc;\n'
+        fixture += section((VK / 'vka.h').read_text(), 'typedef struct { unsigned end, skipped, kept, count; } vka_compute_update;', 'unsigned vka_compute_pass_list(')
         fixture += section(shc, 'static int compute_cursor_save(', '\n__attribute__')
         fixture += section(shc, "// For the boot hold's compute pass", '\n// ---------- Programs')
         fixture += section(pso, '// After the first submission decided', '\nstatic void *pw_main(')
@@ -272,19 +342,53 @@ static int has(const char *want) { char b[128] = {0}; FILE *f = fopen(rec, "r");
 int main(int argc, char **argv) {
     assert(argc == 3); rec = argv[2];
     const char *mode = argv[1];
-    uint64_t *k = NULL; unsigned resume, skipped;
+    uint64_t *k = NULL; unsigned resume, skipped; vka_compute_update old;
     if (!strcmp(mode, "list")) {
-        assert(!vka_compute_pass_list(&k, &resume, &skipped));                            // no record asked for: nothing
+        assert(!vka_compute_pass_list(&k, &resume, &skipped, &old));                            // no record asked for: nothing
         setenv("DM_VK_IMPORT_PROGRESS", rec, 1);
-        assert(vka_compute_pass_list(&k, &resume, &skipped) == 4 && k[0] == 1 && k[1] == 3 && k[2] == 4 && k[3] == 6); free(k);   // none yet: the library's compute entries in order
-        record("1 1234567890abcdef 4 4 1\n");  assert(!vka_compute_pass_list(&k, &resume, &skipped));          // complete for this driver and cache
-        accepted_now = 0; assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k); accepted_now = 1;   // a cache not read as saved (a driver change): again
-        record("1 1234567890abcdef 3 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 1 && resume == 3 && skipped == 1 && k[0] == 6); free(k);   // the import stopped part way
-        forms = 2; record("1 1234567890abcdef 4 6 1\n"); assert(!vka_compute_pass_list(&k, &resume, &skipped));   // the compute shaders done, the forms not
-        record("1 1234567890abcdef 3 6 1\n"); assert(vka_compute_pass_list(&k, &resume, &skipped) == 1 && resume == 3); free(k); assert(vka_compute_pass_done(4, 1) && has("1 1234567890abcdef 4 6 1\n")); forms = 0;
-        record("1 0000000000000001 4 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // another driver or library
-        record("1 1234567890abcdef 3 3 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped) == 4); free(k);   // fewer than the library's compute shaders: no record of this pass
-        record("1 1234567890abcdef 5 5 1\n");  assert(!vka_compute_pass_list(&k, &resume, &skipped) && resume == 4);   // an app version with other items behind them: they stay
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 4 && k[0] == 1 && k[1] == 3 && k[2] == 4 && k[3] == 6); free(k);   // none yet: the library's compute entries in order
+        record("1 1234567890abcdef 4 4 1\n");  assert(!vka_compute_pass_list(&k, &resume, &skipped, &old));          // complete for this driver and cache
+        g_cs_lanes = enable_typed = 1;
+        assert(!vka_compute_pass_list(&k, &resume, &skipped, &old) && resume == 4 && skipped == 1);   // no exchanges, no work
+        enable_typed = typed_now = 0;
+        assert(inspected == 4 && !vka_compute_pass_list(&k, &resume, &skipped, &old) && inspected == 4);   // no second scan at the next start
+        assert(has("1 1234567890abcdef 4 4 1\nlanes32\n"));
+        record("1 1234567890abcdef 5 5 1\n");   // the hold cannot mark a different pass complete
+        assert(!vka_compute_pass_list(&k, &resume, &skipped, &old) && has("1 1234567890abcdef 5 5 1\n"));
+        record("1 1234567890abcdef 3 4 1\n");
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 1 && k[0] == 6 && has("1 1234567890abcdef 3 4 1\n")); free(k);
+        record("1 1234567890abcdef 4 4 1\n");
+        exchanges = ~0;   // if all four change, all four need replacing
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 4 && !resume && !skipped); free(k);
+        exchanges = (1 << 3) | (1 << 6);
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 2 && resume == 2 && skipped == 1 && k[0] == 3 && k[1] == 6); free(k);
+        assert(vka_compute_pass_done(3, 1, old) && has("1 1234567890abcdef 3 4 1\nlanes32 4 1\n"));
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 1 && resume == 3 && skipped == 1 && k[0] == 6); free(k);
+        assert(vka_compute_pass_done(4, 1, old) && !vka_compute_pass_list(&k, &resume, &skipped, &old));
+        record("1 1234567890abcdef 4 4 3\n");   // more old skips than the two items we can keep
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 2 && resume == 2 && skipped == 2); free(k);
+        assert(vka_compute_pass_done(resume, skipped, old));
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 2 && resume == 2 && skipped == 2); free(k);
+        assert(!vka_compute_repeated_skip(&old, 2));   // the first skip did not fit into the retained count
+        assert(vka_compute_pass_done(3, 3, old));
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 1 && resume == 3 && skipped == 3); free(k);
+        assert(vka_compute_repeated_skip(&old, 3));
+        record("1 1234567890abcdef 3 4 0\n");   // one changed in the old prefix, one never covered
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 2 && resume == 2 && !skipped && k[0] == 3 && k[1] == 6); free(k);
+        forms = 2; record("1 1234567890abcdef 6 6 1\n");
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 2 && resume == 4 && skipped == 1 && k[0] == 3 && k[1] == 6); free(k);
+        assert(vka_compute_pass_done(6, 1, old) && has("1 1234567890abcdef 6 6 1\nlanes32\n"));   // both mesh forms stay complete
+        record("1 1234567890abcdef 6 6 2\n");   // only mesh forms, with a different count: none of the old skips carry over
+        assert(!compute_cursor_read(rec, 0x1234567890abcdefull, 2, 0, &skipped, &old) && !skipped && !old.end && !old.skipped);
+        forms = 0;
+        g_cs_lanes = 0;
+        accepted_now = 0; assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 4); free(k); accepted_now = 1;   // a cache not read as saved (a driver change): again
+        record("1 1234567890abcdef 3 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 1 && resume == 3 && skipped == 1 && k[0] == 6); free(k);   // the import stopped part way
+        forms = 2; record("1 1234567890abcdef 4 6 1\n"); assert(!vka_compute_pass_list(&k, &resume, &skipped, &old));   // the compute shaders done, the forms not
+        record("1 1234567890abcdef 3 6 1\n"); assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 1 && resume == 3); free(k); assert(vka_compute_pass_done(4, 1, old) && has("1 1234567890abcdef 4 6 1\n")); forms = 0;
+        record("1 0000000000000001 4 4 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 4); free(k);   // another driver or library
+        record("1 1234567890abcdef 3 3 1\n");  assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 4); free(k);   // fewer than the library's compute shaders: no record of this pass
+        record("1 1234567890abcdef 5 5 1\n");  assert(!vka_compute_pass_list(&k, &resume, &skipped, &old) && resume == 4);   // an app version with other items behind them: they stay
         return 0;
     }
     setenv("DM_VK_IMPORT_PROGRESS", rec, 1); unlink(rec);
@@ -294,18 +398,24 @@ int main(int argc, char **argv) {
     floor_stop = !strcmp(mode, "floor"); reuse = !strcmp(mode, "reuse");
     int resumed = !strcmp(mode, "resume");
     if (resumed) record("1 1234567890abcdef 3 4 1\n");
+    int upgrade = !strcmp(mode, "upgrade");
+    if (upgrade) {
+        record("1 1234567890abcdef 4 4 1\n");
+        g_cs_lanes = 1; exchanges = (1 << 3) | (1 << 4);   // 4 was already skipped
+    }
     use_private = !checkpoint_ok || stop_save || mergefail || floor_stop || reuse || resumed || !strcmp(mode, "filtered") || !strcmp(mode, "stop");
     if (!strcmp(mode, "fail")) fail_key = 6;
     if (!strcmp(mode, "stop")) stop_key = 3;
     prep_arm(); g_prep_decided = 1;
     g_pw_load_n = 1; g_pw_target = strcmp(mode, "filtered") != 0;   // RAM saver can defer every recipe
     hold_plan();   // the hold's start: its whole count before anything is built
-    unsigned remaining = resumed ? 1 : 4;
+    unsigned remaining = resumed ? 1 : upgrade ? 2 : 4;
     assert(atomic_load(&g_hold_planned) && atomic_load(&g_hc_total) == remaining && !built);
     hold_compute();
     printf("%s: %d built, %u of %u checked\n", mode, built, atomic_load(&g_hc_checked), atomic_load(&g_hc_total));
     assert(atomic_load(&g_hc_total) == atomic_load(&g_hc_checked) && atomic_load(&g_hc_total) <= remaining && g_gate.busy == 0 && !atomic_load(&g_hold_busy));
     if (!strcmp(mode, "all") || !strcmp(mode, "filtered")) assert(built == 3 && has("1 1234567890abcdef 4 4 1\n") && atomic_load(&g_prep));   // NDVE skipped, the rest made
+    else if (upgrade) assert(built == 1 && has("1 1234567890abcdef 4 4 1\nlanes32\n"));
     else if (low_mem) assert(!built && !has("1 1234567890abcdef 4 4 1\n"));
     else if (interrupted) assert(built == 2 && has("1 1234567890abcdef 1 4 0\n"));   // success beyond the hole does not count
     else if (mergefail || !checkpoint_ok) assert(transferred == 3 && has(NULL));
@@ -316,7 +426,7 @@ int main(int argc, char **argv) {
         unsigned prefix = floor_stop ? 1 : 2;
         assert(transferred == prefix && atomic_load(&g_hc_checked) == prefix);
         assert(floor_stop ? has("1 1234567890abcdef 1 4 0\n") : has("1 1234567890abcdef 2 4 0\n") && !atomic_load(&g_prep));
-        assert(vka_compute_pass_list(&k, &resume, &skipped) == 4 - prefix && resume == prefix && !skipped && k[0] == (floor_stop ? 3 : 4));
+        assert(vka_compute_pass_list(&k, &resume, &skipped, &old) == 4 - prefix && resume == prefix && !skipped && k[0] == (floor_stop ? 3 : 4));
         free(k);
     }
     return 0;
@@ -326,7 +436,7 @@ int main(int argc, char **argv) {
             exe = Path(td) / 'compute'
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
-            for mode in ('list', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted'):
+            for mode in ('list', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted', 'upgrade'):
                 subprocess.run([exe, mode, Path(td) / (mode + '.progress')], check=True)
 
     def test_old_guesses_are_deleted(self):

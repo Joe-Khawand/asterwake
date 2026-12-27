@@ -149,7 +149,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);', home)
         # a game held back is tapped: Home offers it, and the tap reaches the done job that lacks only the driver's pass
         offer = home[home.index('if (gpu != null && held && !verifying'):][:500]
-        self.assertIn('Update shaders', offer)
+        self.assertIn('Update graphics', offer)
         self.assertNotIn('Prepare game update', offer)
         self.assertIn('Ondevice.prepare(this, new File(g.gameDir), false)', offer)
         self.assertIn('problem.playable && !held && Pack.deltaAutomatic(', home)   # not "updating" for ever
@@ -220,6 +220,29 @@ class Jvm(unittest.TestCase):
 
     def java(self, *a):
         return subprocess.run(['java', '-cp', str(self.tmp / 'classes'), 'dev.nxnative.android.ShaderStateJvmTest', *map(str, a)], check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_stage_search_only_for_libraries_with_those_stages(self):
+        lib = self.tmp / 'pairs/dmsh_vk.lib'
+        rule = lib.with_name('source-programs.rule')
+        write_lib(lib, 'abcdef012345', shaders=[(f'{i:016x}', [spirv(10, 1)], b'') for i in range(1, 6)], codec=0)
+        data = bytearray(lib.read_bytes())
+        self.assertEqual(self.java('pairs', lib), 'true')   # no rule, as before
+        for old in ('3', 'broken'):
+            rule.write_text(old + '\n')
+            self.assertEqual(self.java('pairs', lib), 'true')
+        rule.write_text('4\n')
+        for stage in (0, 4, 5, 6, 7, 1, 2, 3):
+            with self.subTest(stage=stage):
+                data[128 + 4 * delta.ENTRY.size + 16] = stage
+                lib.write_bytes(data)
+                self.assertEqual(self.java('pairs', lib), str(stage in (1, 2, 3)).lower())
+                self.assertEqual(lib.read_bytes(), data)
+        for current in ('5', '6'):
+            rule.write_text(current + '\n')
+            self.assertEqual(self.java('pairs', lib), 'false')
+        rule.write_text('4\n')
+        lib.write_bytes(data[:-1])
+        self.assertEqual(self.java('pairs', lib), 'false')
 
     def test_layer_off(self):
         self.assertEqual(self.java('off', GAME, 1, '-', 1), 'off NONE')

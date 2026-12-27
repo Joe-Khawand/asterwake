@@ -142,34 +142,60 @@ int vka_spv_gs_vertices(const uint32_t *w, size_t nw) {
     }
     return 0;
 }
-uint32_t *vka_spv_gs_input(const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn) {
+// Whether word j of an instruction in a function can name a pointer (logical addressing, SPIR-V 2.16.1). Any other word may equal the input's id by chance: a switch's case, a storage class
+static int may_point(uint32_t op, uint32_t j) {
+    enum { OpCall = 57, OpLoad = 61, OpStore = 62, OpCopyMemory = 63, OpCopyObject = 83, OpSelect = 169, OpPhi = 245 };
+    return op == OpAccessChain || op == OpInBoundsAccessChain || op == OpLoad || op == OpCopyObject ? j == 3 : op == OpStore || op == OpCopyMemory ? j <= 2 :
+           op == OpCall ? j >= 4 : op == OpExtInst || op == OpSelect ? j >= 5 : op == OpPhi && j >= 3;
+}
+// With least, inspect only: the smallest primitive every read fits, none where an index is computed or an array's length unknown. A draw is rewritten in both cases: its game picked the primitive
+static uint32_t *gs_input(int *least, const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    enum { OpExecutionMode = 16, OpTypeArray = 28, OpConst = 43, IsArray = 1, IsInput = 2, IsOther = 4, IsVar = 8 };
+    enum { OpExecutionMode = 16, OpTypeArray = 28, OpConst = 43, OpConstNull = 46, IsArray = 1, IsInput = 2, IsOther = 4, IsVar = 8, Literal = 16, Unknown = 32 };
+    int body = 0; uint32_t minimum = 1;
     vec_t o = {0}; uint32_t *cv = NULL, *ty = NULL; uint8_t *f = NULL; uint32_t have = (uint32_t)vka_spv_gs_vertices(w, nw), mode = 0, u32 = 0, len_id = 0;
     for (int k = 0; k < 5; k++) if (GS_IN[k][1] == n) mode = GS_IN[k][0];
-    if (!have || !mode) FAIL("no input primitive of %u vertices", n);
+    if (nw < 6 || w[0] != 0x07230203 || w[nw - 1] != (1u << 16 | 56) || !w[3] || w[3] > 1u << 22) FAIL("bad geometry module");
+    if (!have || (!least && !mode)) FAIL("no input primitive of %u vertices", n);
     uint32_t bound = w[3]; cv = calloc(bound, 4); ty = calloc(bound, 4); f = calloc(bound, 1); if (!cv || !ty || !f) FAIL("out of memory");
     for (size_t i = 5; i < nw;) {   // the arrays behind Input pointers, and what else uses them; ty: an array's length id, a pointer's pointee, a variable's array
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *x = w + i;
         if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
-        int ids = op == OpTypeInt ? 1 : op == OpConst || op == OpVariable ? 2 : op == OpTypeArray ? 3 : 0;   // (leading operands that are ids indexed below)
+        if ((op == OpTypeInt || op == OpVariable) && len < 4) FAIL("short instruction");
+        if (op == OpExecutionMode && len < 3) FAIL("short execution mode");
+        int ids = op == OpTypeInt ? 1 : op == OpConst || op == OpConstNull || op == OpVariable ? 2 : op == OpTypeArray ? 3 : 0;   // (leading operands that are ids indexed below)
         for (int k = 1; k <= ids; k++) if ((uint32_t)k >= len || x[k] >= bound) FAIL("bad id");
         if (op == OpTypePointer && (len < 4 || x[1] >= bound)) FAIL("bad id");
         if (op == OpTypeInt && x[2] == 32 && !x[3]) u32 = x[1];
-        else if (op == OpConst && len == 4) cv[x[2]] = x[3];
-        else if (op == OpTypeArray && x[3] < bound) { if (cv[x[3]] == have) { f[x[1]] |= IsArray; ty[x[1]] = x[3]; } }
-        else if (op == OpTypePointer && x[3] < bound && f[x[3]] & IsArray) { ty[x[1]] = x[3]; f[x[3]] |= x[2] == SCInput ? IsInput : IsOther; }
-        else if (op == OpVariable && x[3] == SCInput && ty[x[1]] && f[ty[x[1]]] & IsArray) f[x[2]] |= IsVar;
-        else if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len > 4 && x[3] < bound && f[x[3]] & IsVar && x[4] < bound && cv[x[4]] >= n) FAIL("it reads vertex %u of a primitive of %u", cv[x[4]], n);
+        else if (op == OpConst && len == 4) { cv[x[2]] = x[3]; f[x[2]] = Literal; }
+        else if (op == OpConstNull) f[x[2]] = Literal;
+        else if (op == OpTypeArray) f[x[1]] = cv[x[3]] == have ? IsArray : Unknown;
+        else if (op == OpTypePointer && x[3] < bound) { ty[x[1]] = x[3]; f[x[3]] |= x[2] == SCInput ? IsInput : IsOther; }
+        else if (op == OpVariable && x[3] == SCInput) {
+            if (least && f[ty[x[1]]] & Unknown) FAIL("unknown input array length");
+            if (f[ty[x[1]]] & IsArray) f[x[2]] |= IsVar;
+        } else if (op == OpFunction) body = 1;
+        // Any other use of the array pointer (copy, call, whole load) or a nonliteral first index
+        // could select any vertex. Later indices address members within that vertex.
+        if (body) for (uint32_t j = 1; j < len; j++) if (may_point(op, j) && x[j] < bound && (f[x[j]] & IsVar)) {
+            if ((op != OpAccessChain && op != OpInBoundsAccessChain) || len < 5 || x[4] >= bound || !(f[x[4]] & Literal)) {
+                if (least) FAIL("unknown geometry input index");
+                continue;
+            }
+            uint32_t v = cv[x[4]];
+            if (v >= (least ? 6 : n)) FAIL("it reads vertex %u of a primitive of %u", v, n);
+            if (minimum <= v) minimum = v + 1;
+        }
         i += len;
     }
-    for (uint32_t v = 0; v < bound; v++) if (f[v] & IsInput && f[v] & IsOther) FAIL("an input array type with other uses");
-    if (!u32) FAIL("no uint type");
+    for (uint32_t v = 0; v < bound; v++) if (f[v] & IsArray && f[v] & IsInput && f[v] & IsOther) FAIL("an input array type with other uses");
+    if (!body || !u32) FAIL("missing function or uint type");
+    if (least) { *least = (int)(minimum == 5 ? 6 : minimum); goto fail; }
     if (!put_n(&o, w, 5)) FAIL("out of memory");
     for (size_t i = 5; i < nw; i += w[i] >> 16) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16, at = 0, to = 0;
         if (op == OpExecutionMode) for (int k = 0; k < 5; k++) if (w[i + 2] == GS_IN[k][0]) { at = 2; to = mode; }
-        if (op == OpTypeArray && f[w[i + 1]] & IsInput) {
+        if (op == OpTypeArray && (f[w[i + 1]] & (IsArray | IsInput)) == (IsArray | IsInput)) {
             if (!len_id) { len_id = bound; uint32_t x[4] = {4u << 16 | OpConst, u32, len_id, n}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
             at = 3; to = len_id;
         }
@@ -180,6 +206,14 @@ uint32_t *vka_spv_gs_input(const uint32_t *w, size_t nw, uint32_t n, size_t *out
 fail:
     free(cv); free(ty); free(f); free(o.w); return NULL;
 #undef FAIL
+}
+int vka_spv_gs_min(const uint32_t *w, size_t nw) {
+    int least = 0;
+    gs_input(&least, w, nw, 0, NULL, NULL, 0);
+    return least;
+}
+uint32_t *vka_spv_gs_input(const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn) {
+    return gs_input(NULL, w, nw, n, out_nw, err, errn);
 }
 int vka_spv_builtin(const uint32_t *w, size_t nw, uint32_t builtin) {
     enum { DecBuiltIn = 11 };

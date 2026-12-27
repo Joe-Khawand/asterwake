@@ -42,6 +42,7 @@ public final class LauncherJvmTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("sync")) { refused(() -> SaveStore.dirSync(new File(args[1])), "cannot sync a missing folder"); return; }
         if (args[0].equals("recover")) {
             try { System.out.println(SaveStore.recover(new File(args[1])) ? "recovered" : "nothing"); } catch (IOException e) { System.out.println("refused: " + e.getMessage()); }
             return;
@@ -63,6 +64,8 @@ public final class LauncherJvmTest {
         device(new File(t, "device"));
         userDevice(new File(t, "user-device"));
         ownBackup(new File(t, "own-backup"));
+        undoParts(new File(t, "undo"));
+        refused(() -> SaveStore.dirSync(new File(t, "missing/file")), "cannot sync a missing folder");
         damaged(new File(t, "damaged"));
         crash(new File(t, "crash"));
         markers(new File(t, "markers"));
@@ -352,6 +355,42 @@ public final class LauncherJvmTest {
         check(!SaveStore.pending(s) && !SaveStore.recover(s) && text(new File(own, "slot")).equals("my backup"), "the player's own backup stays");
     }
 
+    static void undoParts(File t) throws Exception {
+        File bk = new File(t, "backups"), pair = new File(t, "pair");
+        write(new File(pair, "a"), "new");
+        write(new File(SaveStore.device(pair), "b"), "new");
+        List<String> failures = new java.util.ArrayList<>();
+        for (boolean user : new boolean[] {false, true}) for (boolean device : new boolean[] {false, true}) {
+            File base = new File(t, "save-" + user + device), dev = SaveStore.device(base);
+            File main = user ? new File(base + "_user_00000000000000000000000000000002") : base;
+            SaveStore.Target save = new SaveStore.Target(base, main);
+            File old = new File(device ? dev : main, "old"), added = device ? main : dev, own = new File(added + ".old/keep");
+            write(old, "progress");
+            SaveStore.Restored installed = SaveStore.restore(pair, save, bk, "new");
+            check(text(new File(main, "a")).equals("new") && text(new File(dev, "b")).equals("new"), "installed both");
+            write(own, "mine");
+            SaveStore.Restored undo;
+            try { undo = SaveStore.restore(installed.before.dir, save, bk, "undo"); }
+            catch (IOException e) { failures.add("undo refused for " + base + ": " + e); continue; }
+            if (!text(old).equals("progress") || SaveStore.hasFiles(added) || !text(own).equals("mine")) failures.add("mixed undo for " + base);
+            SaveStore.restore(undo.before.dir, save, bk, "redo");
+            check(text(new File(main, "a")).equals("new") && text(new File(dev, "b")).equals("new"), "redo installed both");
+        }
+        File s = new File(t, "verify") {
+            @Override public String[] list() {
+                return !SaveStore.pending(this) && new File(this, "a").isFile() ? null : super.list();
+            }
+        };
+        write(new File(s, "old"), "progress");
+        try { SaveStore.restore(pair, s, bk, "verify"); check(false, "final listing failed"); }
+        catch (IOException e) {
+            check(!SaveStore.pending(s) && text(new File(s, "a")).equals("new"), "final read failed after install");
+            if (!e.getMessage().startsWith(SaveStore.UNVERIFIED) || !e.getMessage().contains("verify-before-restore"))
+                failures.add("missing undo path after failed verification");
+        }
+        check(failures.isEmpty(), failures.toString());
+    }
+
     static void userDevice(File t) throws Exception {
         // A picked folder may itself look like a user's. Only the launcher knows the game's base.
         String suffix = "_user_00000000000000000000000000000002";
@@ -399,7 +438,7 @@ public final class LauncherJvmTest {
         write(new File(b.dir, "main/slot0.bin"), "bit rot");
         write(new File(s, "slot0.bin"), "progress since");
         SaveStore.Manifest cur = SaveStore.scan(s);
-        try { SaveStore.restore(b.dir, s, bk, "20261103-180000"); check(false, "a damaged backup is refused"); } catch (IOException e) { check(e.getMessage().contains("damaged"), "says damaged"); }
+        try { SaveStore.restore(b.dir, s, bk, "20261103-180000"); check(false, "a damaged backup is refused"); } catch (IOException e) { check(e.getMessage().contains("damaged"), "says damaged"); check(!e.getMessage().startsWith(SaveStore.UNVERIFIED), "the save is as it was"); }
         check(SaveStore.scan(s).diff(cur) == null, "the save is untouched");
         check(SaveStore.list(bk).size() == 1, "no automatic backup was made for a refused restore");
     }
@@ -511,6 +550,16 @@ public final class LauncherJvmTest {
         new File(a, "x/y").mkdirs();
         write(SaveStore.marker(s, 1), a.getAbsolutePath());
         check(SaveStore.recover(s) && SaveStore.scan(s).diff(want) == null && !SaveStore.pending(s) && !a.exists(), ".pend1 naming an emptied copy: the save kept, the marker gone");
+        File empty = new File(a, "empty");
+        check(empty.mkdirs() && empty.setReadable(false), "make an unreadable empty stage");
+        write(SaveStore.marker(s, 1), a.getAbsolutePath());
+        try {
+            if (empty.list() == null) {
+                refused(() -> SaveStore.recover(s), "an unreadable stage might be the end of an older swap");
+                check(SaveStore.scan(s).diff(want) == null && SaveStore.marker(s, 1).exists(), "the save and marker both stay");
+            }
+        } finally { empty.setReadable(true); }
+        check(SaveStore.recover(s) && SaveStore.scan(s).diff(want) == null, "finish the older swap once the copy can be read");
         // the set phase: the set file there, main's .pend1 written but empty, the device part without one
         File s2 = save(new File(t, "set"), "old"), d2 = SaveStore.device(s2);
         write(new File(d2, "dev.bin"), "dev old");

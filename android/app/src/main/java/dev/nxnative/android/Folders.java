@@ -278,7 +278,7 @@ final class Folders {
         if (copy) {
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_copy_the_save))
                     .setMessage(Tx.s(R.string.prepare_copy_save_question, old.toString(), dir.toString()))
-                    .setPositiveButton(Tx.s(R.string.prepare_copy_and_use), (x, w) -> new Thread(() -> {
+                    .setPositiveButton(Tx.s(R.string.prepare_copy_and_use), (x, w) -> copySave(a, g, () -> {
                         String err = null;
                         try {
                             copyTree(old, dir);
@@ -287,17 +287,23 @@ final class Folders {
                         }
                         String fe = err;
                         a.runOnUiThread(() -> {
+                            SaveUi.give(g.titleId);
                             if (fe != null) { a.error(Tx.s(R.string.err_copy_failed_save_unchanged, fe)); return; }
                             Prefs.folder(a, key, dir.getPath());
                             dialog(a, g);
                         });
-                    }, "nx-save-copy").start())
+                    }))
                     .setNeutralButton(Tx.s(R.string.prepare_use_it_empty), (x, w) -> { Prefs.folder(a, key, dir.getPath()); dialog(a, g); })
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
         }
         Prefs.folder(a, key, dir.getPath());
         dialog(a, g);
+    }
+
+    private static void copySave(MainActivity a, Game g, Runnable copy) {
+        if (!SaveUi.take(g.titleId)) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return; }
+        new Thread(copy, "nx-save-copy").start();
     }
 
     private static boolean isEmpty(File d) throws IOException {

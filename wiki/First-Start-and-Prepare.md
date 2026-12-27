@@ -16,7 +16,7 @@ What to expect while it prepares:
 
 - It runs in the background with a notification. **Getting ready** on Home shows how far it is, with **Pause** and **Resume**. **Do this first** changes the order and **Only while charging** saves the battery.
 - Keep the phone on the charger. If the screen going off stops it, turn on Settings > **Keep the screen on while preparing**.
-- A hot phone does not pause Prepare: a step that starts hot uses one worker, so it is slower. A battery under 20 % that is not charging does pause it ("Paused: battery") and it goes on when charging.
+- If your phone gets too hot, Prepare waits for it to cool and continues by itself. The card and notification say why it paused. [Heat and battery](Heat-and-Battery) explains when it continues. If the battery falls below 20 % while unplugged, plug the phone in to continue.
 - **How long** depends on the game and the phone. Small games can take minutes, games with many shaders can take hours.
 - Prepare is incremental: later runs reuse existing shaders and only rewrite code when its key changes (a few minutes).
 - If it stops, the card says why and offers **Retry**. Close other apps if memory ran out; free space if storage is full.

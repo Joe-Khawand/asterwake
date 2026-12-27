@@ -58,7 +58,7 @@ def swap_code():
     a = s.index('static int swap_marker('); b = s.index('// Linux keeps an application')
     code = re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
     fs = (PLAT.parent.parent / 'hle_fs.c').read_text()
-    return code + fs[fs.index('static int sync_ok('):fs.index('static int commit_pending;')]
+    return code + fs[fs.index('// Commit durability.'):fs.index('static int commit_pending;')]
 
 
 def tree(d):
@@ -116,6 +116,15 @@ def scenarios(root):
         s = r / 'saves/040074A01BF12000_device'; s.mkdir(parents=True)
         a = Path(str(s) + '.restore'); (a / 'empty').mkdir(parents=True); Path(str(s) + '.pend2').write_text(str(a)); return s
 
+    def clear_back(r):   # one old slot moved aside, .pend2 still points back
+        s = base(r); a = Path(str(s) + '.new'); a.mkdir()
+        undo = Path(str(s) + '.re'); undo.mkdir(); (s / 'slot0.bin').rename(undo / 'slot0.bin')
+        Path(str(s) + '.pend1').write_text(str(a)); Path(str(s) + '.pend2').write_text(str(undo)); return s
+
+    def clear_done(r):   # the decision changed, the old files still stand beside the save
+        s = base(r); s.rename(Path(str(s) + '.re')); s.mkdir()
+        a = Path(str(s) + '.new'); (a / 'empty').mkdir(parents=True); Path(str(s) + '.pend2').write_text(str(a)); return s
+
     def user_restore(r):
         s = r / 'saves/040074A01BF12000_user_00000000000000000000000000000002'; s.mkdir(parents=True)
         (s / 'first').write_text('moved')
@@ -156,7 +165,8 @@ def scenarios(root):
         Path(str(s) + suffix).write_text(record)
         return s
 
-    return {'own_old': own_old, 'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
+    return {'clear_back': clear_back, 'clear_done': clear_done,
+            'own_old': own_old, 'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
             'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'emptied_restore': emptied_restore, 'clear': clear, 'user_restore': user_restore,
             **{'group_' + c: lambda r, c=c: group(r, c) for c in ('start', 'deleting', 'moving', 'short', 'duplicate', 'foreign', 'missing', 'link', 'nested_link', 'conflict')}}
 
@@ -186,6 +196,155 @@ class LauncherJvm(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue(r.stdout.startswith('ok '), r.stdout)
 
+    def test_folder_sync(self):
+        """Android's actual handler with open and fsync returning each storage error."""
+        with tempfile.TemporaryDirectory() as t:
+            r = self.java('sync', Path(t)/'missing/file')
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        app = (SRC / 'NxApp.java').read_text()
+        code = app[app.index('        java.util.concurrent.atomic.AtomicBoolean warned'):app.index('        // Whether the process')]
+        code = code.replace('android.util.Log', 'Log').replace('android.system.ErrnoException', 'ErrnoException')
+        stub = r'''package dev.nxnative.android;
+import java.io.*;
+import static dev.nxnative.android.LauncherJvmTest.*;
+
+class Sync {
+    static class OsConstants {
+        static int O_RDONLY, O_DIRECTORY, O_CLOEXEC;
+        static int EINVAL=22, EOPNOTSUPP=95, EROFS=30, ENOSYS=38, EACCES=13, EPERM=1;
+    }
+    static class ErrnoException extends Exception {
+        int errno;
+        ErrnoException(int e) { errno = e; }
+    }
+    static class Os {
+        static int fail, error, open;
+        static FileDescriptor open(String name, int flags, int mode) throws ErrnoException {
+            if (fail == 1) throw new ErrnoException(error);
+            open++;
+            return new FileDescriptor();
+        }
+        static void fsync(FileDescriptor fd) throws ErrnoException { if (fail == 2) throw new ErrnoException(error); }
+        static void close(FileDescriptor fd) { open--; }
+    }
+    static class Log {
+        static int warnings;
+        static void w(String tag, String message, Exception e) { warnings++; }
+    }
+    static void syncErrors(File t) throws Exception {
+        SaveStore.FolderSync real = SaveStore.syncFolder;
+        int[] calls = {0};
+        int count = 0;
+        for (int k = 0; k <= count; k++) {
+            File dir = new File(t, "test" + k), s = new File(dir, "save"), d = SaveStore.device(s), from = new File(dir, "incoming");
+            write(new File(s, "old"), "a"); write(new File(d, "old"), "b");
+            write(new File(from, "sub/new"), "c"); write(new File(SaveStore.device(from), "new"), "d");
+            int fail = k;
+            calls[0] = 0;
+            SaveStore.syncFolder = f -> {
+                if (++calls[0] == fail) throw new IOException("storage failed");
+                if (f.equals(s) && new File(s, "sub").exists() && !new File(s, "sub/new").exists())
+                    check(new File(s + ".restore/sub/new").isFile(), "new subfolder synced before the move");
+            };
+            try {
+                SaveStore.restore(from, s, new File(dir, "backups"), "copy");
+                check(fail == 0, "folder error reached the caller at " + k);
+            } catch (IOException e) {
+                check(fail != 0 && e.getMessage().contains("storage failed"), "unexpected failure " + e);
+            } finally { SaveStore.syncFolder = real; }
+            if (k == 0) { count = calls[0]; check(count > 0, "no sync during restore"); }
+            boolean pending = SaveStore.pending(s);
+            SaveStore.recover(s);
+            boolean old = new File(s, "old").exists();
+            check(!SaveStore.pending(s) && (!old || !pending && k > 0)
+                    && s.list().length == 1 && d.list().length == 1
+                    && text(new File(s, old ? "old" : "sub/new")).equals(old ? "a" : "c")
+                    && text(new File(d, old ? "old" : "new")).equals(old ? "b" : "d"), "both parts agree after error " + k);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        File f = new File(args[0], "missing/file");
+        try { SaveStore.dirSync(f); throw new AssertionError("missing directory"); } catch (IOException expected) {}
+        syncErrors(new File(args[0], "sync"));
+        @code@
+        for (Os.fail = 1; Os.fail <= 2; Os.fail++) for (int e : new int[] {22,95,30,38,13,1,5,28}) {
+            Os.error = e;
+            boolean refused = false;
+            try { SaveStore.dirSync(f); } catch (IOException ex) { refused = true; }
+            if (refused != (e == 5 || e == 28) || Os.open != 0 || Log.warnings != 1) throw new AssertionError("errno " + e);
+        }
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 'Sync.java'
+            f.write_text(stub.replace('@code@', code))
+            subprocess.run(['javac', '-cp', self.classes, '-d', self.classes, f], check=True)
+            subprocess.run(['java', '-cp', self.classes, 'dev.nxnative.android.Sync', d], check=True)
+
+    def test_import_cleanup(self):
+        ui = (SRC/'SaveUi.java').read_text()
+        stage = ui[ui.index('    private static void stage('):ui.index('    private static String name(')]
+        stub = '''package dev.nxnative.android;
+import java.io.*;
+import java.nio.file.*;
+import java.util.function.*;
+class Import {
+    static File app;
+    static class MainActivity { ContentResolver getContentResolver() { return new ContentResolver(); } }
+    static class Game {}
+    static class Uri {}
+    static class AppStorage { static File root(MainActivity a) { return app; } }
+    static class ContentResolver { InputStream openInputStream(Uri doc) throws IOException { throw new IOException("read failed"); } }
+    static class R { static class string {
+        static int game_reading_the_save, game_no_save_files, game_folder_not_a_save, game_zip_not_a_save,
+                   game_not_imported, game_the_picked_folder, game_the_picked_zip;
+    } }
+    static class Tx { static String s(int id) { return ""; } }
+    static class Ui {
+        static Ui explain(Object... args) { return new Ui(); }
+        Ui setPositiveButton(int id, Object o) { return this; }
+        void show() {}
+    }
+    static class DocumentsContract {
+        static String getTreeDocumentId(Uri u) { return ""; }
+        static Uri buildDocumentUriUsingTree(Uri tree,String id) { return tree; }
+    }
+    static class SaveZip {
+        static void unpack(InputStream in, File to) {}
+        static File importRoot(File st) { return st; }
+    }
+    interface Work { Object run() throws IOException; }
+    static void run(MainActivity a, Game g, String msg, Work work, BiConsumer<Object,String> done) {
+        try { work.run(); throw new AssertionError("accepted unreadable import"); }
+        catch (IOException e) { done.accept(null, e.getMessage()); }
+    }
+    static boolean ready(MainActivity a, Game g,String what) { return true; }
+    static String stamp() { return "first"; }
+    static String name(ContentResolver cr, Uri u,String or) { return or; }
+    static void copyTree(ContentResolver cr, Uri u, File to) {}
+    static void confirm(MainActivity a, Game g, File from, String what, Runnable after) {}
+    public static void main(String[] args) throws IOException {
+        app = new File(args[0]);
+        for (String dir : new String[]{"first", "other"}) {
+            File live = new File(app, "save-import/"+dir+"/slot");
+            live.getParentFile().mkdirs();
+            Files.writeString(live.toPath(), "mine");
+            stage(new MainActivity(), new Game(), new Uri(), false);
+            if (!live.isFile() || !"mine".equals(Files.readString(live.toPath()))) throw new AssertionError("cleared "+dir);
+            for (String name : live.getParentFile().getParentFile().list())
+                if (!name.equals("first") && !name.equals("other")) throw new AssertionError("left an import "+name);
+        }
+    }
+'''
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d)/'Import.java'
+            src.write_text(stub + stage.replace('android.R.string.ok', '0') + '}')
+            subprocess.run(['javac', '-cp', self.classes, '-d', d, src], check=True)
+            r = subprocess.run(['java', '-cp', str(self.classes) + os.pathsep + str(d), 'dev.nxnative.android.Import', d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_pick_save_folder(self):
         """Run the picker's own decision and Copy button with a preference and a dialog stub."""
         f = (SRC / 'Folders.java').read_text()
@@ -197,18 +356,25 @@ import java.util.*;
 import java.util.concurrent.*;
 public class Pick {
     static File old, picked;
+    static class SaveUi {
+        static final Set<String> busy = new HashSet<>();
+        @busy@
+    }
     static Game current = new Game();
-    static class Game { String titleId = "test"; }
+    static class Game { String titleId = "test", name = "Game"; }
     static File save(MainActivity a, Game g) { return old; }
     static class MainActivity {
         CountDownLatch end = new CountDownLatch(1);
         boolean asked;
-        void runOnUiThread(Runnable r) { r.run(); }
+        void runOnUiThread(Runnable r) {
+            check(SaveUi.busy() && SaveUi.busy(current.titleId), "update could start before the copy returned");
+            r.run();
+        }
         void error(String s) { end.countDown(); }
     }
     static class Prefs { static void folder(MainActivity a, String k, String path) { picked = new File(path); } }
     static void dialog(MainActivity a, Game g) { a.end.countDown(); }
-    static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, prepare_use_it_empty, common_cancel; } }
+    static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, err_save_still_working, prepare_use_it_empty, common_cancel; } }
     static class Tx { static String s(int id, Object... args) { return Arrays.toString(args); } }
     interface Click { void run(Object x, int w); }
     static class PadFocus { static class Builder {
@@ -266,10 +432,18 @@ public class Pick {
             if (mode.equals("staging")) put(foreign, "mine");
             File record = new File(SaveMigrate.staging(to) + SaveStore.MANIFEST);
             if (mode.equals("record")) put(record, "mine");
+            if (mode.equals("all")) {
+                MainActivity busy = new MainActivity();
+                check(SaveUi.take(current.titleId), "start another save operation");
+                savePicked(busy, to);
+                check(busy.asked && busy.end.getCount() == 0 && picked == null && SaveUi.busy(current.titleId), "busy copy button gave no answer or changed the save");
+                SaveUi.give(current.titleId);
+            }
             MainActivity a = new MainActivity();
             try (SaveStore.Lock lock = mode.equals("locked") ? SaveStore.lock(from) : null) {
                 savePicked(a, to);
                 check(a.end.await(5, TimeUnit.SECONDS), mode + " did not finish");
+                check(!SaveUi.busy(), mode + " held the save after the copy");
             }
             if (List.of("all", "user", "device").contains(mode)) {
                 check(a.asked && to.equals(picked), mode + " copy question and selection");
@@ -306,7 +480,9 @@ public class Pick {
 '''
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'Pick.java'
-            src.write_text(stub + code + '}\n')
+            ui = (SRC / 'SaveUi.java').read_text()
+            busy = ui[ui.index('static synchronized boolean busy()'):ui.index('/**', ui.index('static synchronized void give('))]
+            src.write_text(stub.replace('@busy@', busy) + code + '}\n')
             r = subprocess.run(['javac', '-cp', str(self.classes), '-d', d, str(src)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             r = subprocess.run(['java', '-ea', '-cp', str(self.classes) + os.pathsep + d, 'dev.nxnative.android.Pick', d], capture_output=True, text=True)
@@ -352,6 +528,15 @@ public class Pick {
                         self.assertFalse(ra.stdout.startswith('refused'), ra.stdout)
                         if name in ('emptied_copy', 'emptied_restore'): self.assertEqual((sh / 'slot0.bin').read_text(), 'slot0 new', 'the save survives')
                         if name == 'clear': self.assertEqual(tree(sh), {'empty': None})
+                        if name == 'clear_back':
+                            key = str(sh.relative_to(host))
+                            self.assertEqual(tree(host), {'saves': None, key: None, key + '.new': None,
+                                                         key + '/slot0.bin': b'slot0 old', key + '/stale.bin': b'stale'})
+                            self.assertEqual(self.java('recover', sa).stdout.strip(), 'nothing')
+                            continue
+                        if name == 'clear_done':
+                            self.assertEqual(tree(sh), {'empty': None})
+                            self.assertEqual(tree(str(sh) + '.re'), {'slot0.bin': b'slot0 old', 'stale.bin': b'stale'})
                         if name == 'user_restore': self.assertEqual(tree(sh), {'first': b'moved', 'second': b'next'})
                         if name == 'both_markers': self.assertEqual((sh / 'slot0.bin').read_text(), 'new')
                         if name == 'own_old': self.assertEqual(tree(host), before); continue

@@ -9,10 +9,8 @@ import java.util.Locale;
  * <li>one of this app's games runs: the job waits ("play") and goes on when the game ends, so the game has the memory; Android ending the job's process while a game runs
  *     does not count toward the step's failure ({@link #killCounts});</li>
  * <li>the player chose Only while charging and the phone is not on a charger: the job waits ("charger"), and goes on by itself once it is;</li>
- * <li>heat never pauses it: from thermal status SEVERE (3) the next step starts with ONE worker ({@link #workers}), never none. At critical status Android itself may close the
- *     app; the next start goes on from the step's kept results.</li>
+ * <li>from SEVERE the job waits for LIGHT or ten minutes at MODERATE. A missing reading lets it run.</li>
  * </ul>
- * Jobs an older app paused for heat ("thermal") go on by themselves: {@link #reason} no longer returns it.
  */
 final class PackPolicy {
     private PackPolicy() {}
@@ -51,13 +49,19 @@ final class PackPolicy {
     static final int NONE = 0, LIGHT = 1, MODERATE = 2, SEVERE = 3, CRITICAL = 4, EMERGENCY = 5, SHUTDOWN = 6;
     static final int BATTERY_MIN = 20;
 
-    /** Why the job waits ("battery", "play", "charger"), null when it may run. The other arguments are kept for the callers and the tests: heat is not a reason */
-    static String reason(int batteryPct, boolean charging, int thermal, String was, boolean heatOverride, boolean gameRunning, boolean onlyCharging) {
-        return batteryPct < BATTERY_MIN && !charging ? "battery" : gameRunning ? "play" : onlyCharging && !charging ? "charger" : null;
+    /** Zero runs. After severe heat the ten minutes start at the first moderate reading, even during another wait. */
+    static long coolUntil(int thermal, long until, long now) {
+        if (thermal >= SEVERE) return Long.MAX_VALUE;
+        if (thermal != MODERATE || now >= until) return 0;
+        return until == Long.MAX_VALUE ? now + 600_000 : until;
+    }
+
+    static String reason(int batteryPct, boolean charging, boolean cooling, boolean gameRunning, boolean onlyCharging) {
+        return batteryPct < BATTERY_MIN && !charging ? "battery" : gameRunning ? "play" : onlyCharging && !charging ? "charger" : cooling ? "thermal" : null;
     }
 
     /** Whether the job waits for something that ends by itself, so it comes back after Android ended its process */
-    static boolean waits(String reason) { return "battery".equals(reason) || "play".equals(reason) || "charger".equals(reason); }
+    static boolean waits(String reason) { return "battery".equals(reason) || "play".equals(reason) || "charger".equals(reason) || "thermal".equals(reason); }
 
     /** A step that a game interrupted leaves up to 1.8 GB in this process (Metroid Prime 4's shaders on the Thor; whose it is was not found, Python's own goes back on the Mac), against 50 to 100 MB of one that only waits */
     static final long LEFT_KB = 400 << 10;
@@ -91,7 +95,7 @@ final class PackPolicy {
         return total > 0 && done <= total && (left < 0 || left - (total - done) >= Math.max(1, total / 50));
     }
 
-    /** Whether Go on anyway applies: never, there is no heat pause to lift */
+    /** Go on anyway cannot lift a heat pause. */
     static boolean canOverride(String reason, int thermal) { return false; }
 
     /** The workers a step uses: what it would (wanted), one from SEVERE heat, never fewer than one */

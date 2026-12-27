@@ -535,6 +535,9 @@ def write_key(folder, m, key):
     tmp = folder / f'{m}.android.key.tmp'; write_lf(tmp, key + '\n'); os.replace(tmp, folder / f'{m}.android.key')
 
 
+ARM32_TR_VERSION = 2   # dm/host/arm32.h; test_arm32_module.py compares them
+
+
 def module_problem(folder, m, moved=None):
     """loader.c read_layout, map_image and parse_dynamic, arm32_load.c for ARCH 32. Read only the headers, never a whole image."""
     def file(ext):
@@ -568,7 +571,7 @@ def module_problem(folder, m, moved=None):
             if idx.is_symlink() or not idx.is_file(): return idx.name
             with idx.open('rb') as f: magic, version, length, n = struct.unpack('<4sIII', f.read(16))
             left = idx.stat().st_size - 16 - text
-            if magic != b'AR32' or version != 1 or length != text or n != code or left < 0 or left % 8: return idx.name
+            if magic != b'AR32' or version != ARM32_TR_VERSION or length != text or n != code or left < 0 or left % 8: return idx.name
         else:
             patch, page = fields['PATCH_OFF'], fields['KEY_PAGE_OFF']
             slots = {fields['KEY_' + k + '_IDX'] for k in ('K18', 'KTLS', 'KTLR', 'KGATE')}
@@ -860,7 +863,7 @@ VK_BUILD = REPO / 'dm/gfx/tools/vk_android_build.py'
 VK_BUILD_WIN = REPO / 'dm/gfx/tools/vk_android_win.py'   # vk_android_build.py with what Windows needs put around it (that file's header)
 SPLIT = REPO / 'dm/gfx/tools/shader_split.py'
 LIST_SEP = '\x1f'   # shader_split.py's list separator (path_list): the add-on roots it splits, any of which may hold a comma
-PAIR_LISTS = 'source-programs.tsv', 'source-programs.rule', 'film-networks.tsv'   # beside the library: the shader pairs made before play, the rule they were found by (shader_split.py SOURCE_PAIRS_RULE) and the film shaders left out
+PAIR_LISTS = 'source-programs.tsv', 'stage-programs.tsv', 'source-programs.rule', 'film-networks.tsv', 'layout-shaders.tsv'   # beside the library: programs made before play, the search rule, film shaders and the 2D layouts' pixel shaders
 VK_LIB, VK_PREFIX = 'dmsh_vk.lib', 'v-'   # dmsh_abi_vk.h DMSH_VK_LIB_FILE / DMSH_VK_DIR_PREFIX
 
 

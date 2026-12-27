@@ -1173,6 +1173,12 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 type = context.TranslatorContext.GpuAccessor.QuerySamplerType(imm);
             }
 
+            // A 1D texture is bound as a 2D one of height 1, as samples and fetches read it
+            if (Sample1DAs2D && (type & SamplerType.Mask) == SamplerType.Texture1D)
+            {
+                type = (type & ~SamplerType.Mask) | SamplerType.Texture2D;
+            }
+
             TextureFlags flags = isBindless ? TextureFlags.Bindless : TextureFlags.None;
             SetBindingPair setAndBinding;
 

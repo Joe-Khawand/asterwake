@@ -126,7 +126,14 @@ fail:
     free(O.w); free(B.T.w); free(lt); mod_free(&m);
     return ret;
 }
+#include "vka_compute_lanes.inc"
+
 uint32_t *vka_spv_lanes32(const uint32_t *w, size_t n, uint32_t shared_max, size_t *on, char *err, size_t errn) {
+    // Keep the task and mesh modules byte for byte. Their one warp has its own storage layout and loop vote.
+    for (size_t i = 5; i < n && w[i] >> 16 && i + (w[i] >> 16) <= n; i += w[i] >> 16) if ((w[i] & 0xffff) == OpEntryPoint) {
+        if ((w[i] >> 16) >= 4 && w[i + 1] == EMGLCompute) return compute_lanes(w, n, shared_max, on, err, errn);
+        break;
+    }
     uint32_t *o = lanes32(w, n, shared_max, NULL, 0, on, err, errn), loops[LN_LOOPS]; int nl = LN_LOOPS; size_t fn; char e[200];
     if (o) return o;
     uint32_t *f = vka_spv_flat(w, n, loops, &nl, &fn, e, sizeof e); if (!f) { size_t k = strlen(err); snprintf(err + k, errn - k, "; %s", e); return NULL; }

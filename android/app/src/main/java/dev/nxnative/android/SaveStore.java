@@ -54,7 +54,7 @@ final class SaveStore {
     static final String[] SWAP_SOURCES = {".new", ".re", RESTORE_SUFFIX};
     /** The working folders beside a save (the host's transaction, the journal, the launcher's copy): never a source to restore from */
     private static final String[] SIBLINGS = {".new", ".re", ".work", ".old", RESTORE_SUFFIX};
-    private static final String HEAD = "# nxnative save backup 1";
+    static final String HEAD = "# nxnative save backup 1";
     /** A .partial-* folder or a manifest without its folder this old is left over from a stopped backup */
     static final long STALE_MS = 24L * 3600 * 1000;
 
@@ -263,13 +263,19 @@ final class SaveStore {
         if (lines.isEmpty() || !lines.get(0).equals(HEAD)) throw new IOException(f + " is not a save backup manifest");
         Manifest m = new Manifest();
         m.layout = 1;
+        String files = null, bytes = null;
         for (String l : lines.subList(1, lines.size())) {
             String[] c = l.split("\t", -1);
             if (c[0].equals("source") && c.length == 2) m.source = c[1];
+            else if (c[0].equals("files")) files = c.length == 2 ? c[1] : "";
+            else if (c[0].equals("bytes")) bytes = c.length == 2 ? c[1] : "";
             else if (c[0].equals("layout") && c.length == 2) m.layout = Integer.parseInt(c[1]);
             else if (c[0].equals("f") && c.length == 4) { m.entries.put(c[3], "f " + c[1] + " " + c[2]); m.files++; m.bytes += Long.parseLong(c[2]); }
             else if (c[0].equals("d") && c.length == 2) m.entries.put(c[1], "d");
         }
+        // First-layout backups did not have totals.
+        if (files != null && !files.equals(Integer.toString(m.files)) || bytes != null && !bytes.equals(Long.toString(m.bytes)))
+            throw new IOException("incomplete manifest " + f);
         return m;
     }
 
@@ -313,9 +319,21 @@ final class SaveStore {
         return n;
     }
 
+    /** A picked save can also start with .partial-. Require the name and layout written by backupLocked. */
+    private static boolean partialBackup(File f) {
+        String n = f.getName();
+        if (!n.startsWith(PARTIAL) || !n.substring(PARTIAL.length()).matches("[0-9]{8}-[0-9]{6}(-before-restore|-before-update(-user-[0-9a-fA-F]{8})?)?(-[0-9]+)?")
+                || Files.isSymbolicLink(f.toPath()) || lockFile(f).exists()) return false;
+        File[] parts = f.listFiles();
+        if (parts == null) return false;
+        for (File p : parts)
+            if (!(MAIN.equals(p.getName()) || DEVICE.equals(p.getName())) || !p.isDirectory() || Files.isSymbolicLink(p.toPath())) return false;
+        return true;
+    }
+
     /**
-     * What a stopped backup left in the backups folder, older than STALE_MS: a .partial-* folder that matches its manifest gets its name (the backup finished but for the
-     * rename), and one that cannot be read or renamed now stays, with its manifest; other .partial-* folders, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
+     * What a stopped backup left in the backups folder, older than STALE_MS: a partial backup that matches its manifest gets its name (the backup finished but for the
+     * rename), and one that cannot be read or renamed now stays, with its manifest; other partial backups, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
      * save's lock, so no backup of that save is being made; returns what was renamed or removed
      */
     static List<File> cleanStale(File backups, long now) {
@@ -325,7 +343,7 @@ final class SaveStore {
         // a .partial-<name> whose manifest is beside it was checked and stopped before its rename: it matches its manifest, so it gets its name (a finished backup)
         for (File f : l) {
             String n = f.getName();
-            if (!n.startsWith(PARTIAL) || !f.isDirectory() || now - f.lastModified() < STALE_MS) continue;
+            if (!partialBackup(f) || now - f.lastModified() < STALE_MS) continue;
             String name = n.substring(PARTIAL.length());
             File mf = new File(backups, name + MANIFEST), dir = new File(backups, name);
             try {
@@ -342,7 +360,7 @@ final class SaveStore {
         for (File f : l) {
             String n = f.getName();
             if (keep.contains(f) || now - f.lastModified() < STALE_MS) continue;
-            boolean partial = n.startsWith(PARTIAL) && f.isDirectory();
+            boolean partial = partialBackup(f);
             boolean orphan = f.isFile() && (n.endsWith(MANIFEST) && Files.notExists(new File(backups, n.substring(0, n.length() - MANIFEST.length())).toPath())
                     || n.endsWith(MANIFEST + ".tmp"));
             if (partial || orphan) { deleteTree(f); gone.add(f); }
@@ -358,14 +376,16 @@ final class SaveStore {
     static Backup backup(Target save, File backups, String name) throws IOException {
         try (Lock l = lock(save.base)) {
             recoverAll(save.base);
-            return backupLocked(save, backups, name);
+            return backupLocked(save, backups, name, null);
         }
     }
 
-    private static Backup backupLocked(Target save, File backups, String name) throws IOException {
+    static Backup backupLocked(Target save, File backups, String name, Source replacing) throws IOException {
         Map<String, File> parts = parts(save);
         if (!save.main.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
         if (Files.notExists(save.main.toPath())) parts.remove(MAIN);
+        // Only an undo needs an explicit empty part for a folder this restore will add.
+        if (replacing != null) for (String p : replacing.parts.keySet()) parts.putIfAbsent(p, save.part(p));
         if (!backups.isDirectory() && !backups.mkdirs()) throw new IOException("cannot create " + backups);
         for (File p : parts.values()) if (inside(backups, p) || inside(p, backups)) throw new IOException("the backups folder " + backups + " and the save folder " + p + " overlap");
         String n = freeName(backups, name);
@@ -374,7 +394,12 @@ final class SaveStore {
         want.source = save.main.getAbsolutePath();
         try {
             if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
-            for (Map.Entry<String, File> e : parts.entrySet()) copyTree(e.getValue(), new File(tmp, e.getKey()));
+            for (Map.Entry<String, File> e : parts.entrySet()) {
+                File to = new File(tmp, e.getKey());
+                if (replacing != null && Files.notExists(e.getValue().toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!to.mkdir()) throw new IOException("cannot create " + to);
+                } else copyTree(e.getValue(), to);
+            }
             String d = want.diff(scan(tmp));
             if (d != null) throw new IOException("the copy does not match the save (" + d + ")");
             Manifest again = scanParts(parts);
@@ -448,6 +473,9 @@ final class SaveStore {
         return null;
     }
 
+    /** How the one error of a restore begins after which the save is not as it was */
+    static final String UNVERIFIED = "The replacement was installed but could not be verified.";
+
     /**
      * Replaces the save (main, and device when the source has one) with a backup's (or a folder's: Import), after an automatic backup of the current save
      * (backups/<stamp>-before-restore). Verified at each step; see the class comment for the journal. Takes the save's lock: refused while its game runs
@@ -470,7 +498,7 @@ final class SaveStore {
             Restored r = new Restored();
             boolean any = false;
             for (File p : parts(save).values()) { String[] c = p.list(); if (c == null ? !Files.notExists(p.toPath()) : c.length > 0) any = true; }
-            if (any) r.before = backupLocked(save, backups, stamp + BEFORE_RESTORE);
+            if (any) r.before = backupLocked(save, backups, stamp + BEFORE_RESTORE, src);
             Map<File, File> pairs = new LinkedHashMap<>();   // target → its copy
             boolean clear = false;
             try {
@@ -502,11 +530,13 @@ final class SaveStore {
             for (Map.Entry<File, File> e : pairs.entrySet()) { apply(e.getValue(), e.getKey(), false); deleteTree(e.getValue()); }
             Map<String, File> now = new LinkedHashMap<>();
             for (String p : r.parts) now.put(p, save.part(p));
-            r.now = scanParts(now);
+            String failed = UNVERIFIED + (r.before == null ? "" : " Previous save: " + r.before.dir);
+            try { r.now = scanParts(now); }
+            catch (IOException e) { throw new IOException(failed + " (" + e.getMessage() + ")", e); }
             Manifest want = new Manifest();
             for (String p : r.parts) want.add(p, src.manifest.sub(p));
             String d = want.diff(r.now, true);
-            if (d != null) throw new IOException("the save does not match the backup after the restore (" + d + ")");
+            if (d != null) throw new IOException(failed + " (" + d + ")");
             return r;
         }
     }
@@ -523,11 +553,12 @@ final class SaveStore {
      */
     private static void prepareMoves(File set, Map<File, File> pairs) throws IOException {
         for (File a : pairs.values()) if (!a.isDirectory() || Files.isSymbolicLink(a.toPath())) throw new IOException("missing restore folder " + a);
+        dirSync(set);   // a previous sync of the record may have failed
         for (Map.Entry<File, File> e : pairs.entrySet()) {
             File b = e.getKey(), a = e.getValue();
             if (names(marker(b, 2), a, b)) continue;
             if (!b.isDirectory() && !b.mkdirs()) throw new IOException("cannot create " + b);
-            stage1(a, b, false);
+            stage1(a, b, true);
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
         }
         if (!set.delete()) throw new IOException("cannot remove " + set);
@@ -557,13 +588,15 @@ final class SaveStore {
      */
     private static void apply(File a, File b, boolean stage1) throws IOException {
         if (stage1) {
-            stage1(a, b, false);
+            dirSync(b);
+            stage1(a, b, true);
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
         }
-        if (!marker(b, 1).delete() && marker(b, 1).exists()) throw new IOException("cannot remove " + marker(b, 1));
+        if (!marker(b, 1).delete() && !Files.notExists(marker(b, 1).toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot remove " + marker(b, 1));
         dirSync(b);
-        stage2(a, b, false);
-        if (!marker(b, 2).delete() && marker(b, 2).exists()) throw new IOException("cannot remove " + marker(b, 2));
+        stage2(a, b, true);
+        if (!marker(b, 2).delete()) throw new IOException("cannot remove " + marker(b, 2));
+        dirSync(b);
     }
 
     /** Whether a marker of b may name a: one of b's own siblings b.new / b.re / b.restore (plat_android.c swap_marker_ok) */
@@ -589,7 +622,8 @@ final class SaveStore {
     }
 
     /** Includes a user's save whose folder is missing during recovery. Ignore working folders and other titles with similar names. */
-    static List<File> users(File save) throws IOException {
+    static List<File> users(File save) throws IOException { return users(save, false); }
+    static List<File> users(File save, boolean forUpdate) throws IOException {
         List<File> out = new ArrayList<>();
         File dir = save.getAbsoluteFile().getParentFile();
         String[] names = dir.list();
@@ -600,12 +634,17 @@ final class SaveStore {
         String prefix = save.getName() + "_user_";
         int end = prefix.length() + 32;
         for (String n : names) {
-            if (!n.startsWith(prefix) || n.length() < end) continue;
+            if (n.length() < end || !n.regionMatches(forUpdate, 0, prefix, 0, prefix.length())) continue;
+            if (forUpdate) {
+                n = prefix + n.substring(prefix.length()).toLowerCase(java.util.Locale.ROOT);
+                if (Files.notExists(new File(dir, n).toPath(), LinkOption.NOFOLLOW_LINKS)) continue;
+            }
             String tail = n.substring(end);
             if (tail.startsWith(DEVICE_SUFFIX + ".")) tail = tail.substring(DEVICE_SUFFIX.length());   // older per-user device journal
-            if (!(tail.isEmpty() || tail.equals(SET_SUFFIX) || tail.equals(".pend1") || tail.equals(".pend2") || tail.equals(".old"))) continue;
+            if (!(tail.isEmpty() || forUpdate && tail.equals(DEVICE_SUFFIX) || tail.equals(SET_SUFFIX) || tail.equals(".pend1") || tail.equals(".pend2") || tail.equals(".old"))) continue;
             File u = new File(dir, n.substring(0, end));
-            if (tail.isEmpty() && !u.isDirectory()) continue;
+            if (forUpdate && Files.isSymbolicLink(new File(dir, n).toPath())) throw new IOException("link in save " + n);
+            if (!forUpdate && tail.isEmpty() && !u.isDirectory()) continue;
             if (userPart(save, u) && !out.contains(u)) out.add(u);
         }
         return out;
@@ -699,7 +738,7 @@ final class SaveStore {
         }
     }
 
-    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders). One that cannot be read counts as holding one (plat_android.c swap_has_files) */
+    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders). One that cannot be read counts as holding one */
     static boolean hasFiles(File d) {
         String[] l = d.list();
         if (l == null) return !Files.notExists(d.toPath());
@@ -710,12 +749,23 @@ final class SaveStore {
         return false;
     }
 
-    /** The folder holding f synced (Linux: a directory opens for reading and syncs), so a marker's delete is on the storage before the stage it guards */
-    static void dirSync(File f) {
-        File d = f.getAbsoluteFile().getParentFile();
-        if (d == null) return;
-        try (FileChannel c = FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ)) { c.force(true); } catch (IOException | RuntimeException e) { /* not every filesystem takes it */ }
+    // An old .pend1 may name an emptied copy. A failed listing permits neither answer.
+    private static boolean checkedFiles(File d) throws IOException {
+        try (java.util.stream.Stream<java.nio.file.Path> files = Files.find(d.toPath(), Integer.MAX_VALUE, (p, attrs) -> !attrs.isDirectory())) {
+            return files.findAny().isPresent();
+        } catch (java.io.UncheckedIOException e) { throw e.getCause(); }
     }
+
+    /** The folder holding f synced (Linux: a directory opens for reading and syncs), so a marker's delete is on the storage before the stage it guards */
+    static void dirSync(File f) throws IOException {
+        File d = f.getAbsoluteFile().getParentFile();
+        if (d != null) syncFolder.sync(d);
+    }
+
+    interface FolderSync { void sync(File dir) throws IOException; }
+    static FolderSync syncFolder = d -> {   // NxApp checks errno on Android
+        try (FileChannel c = FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ)) { c.force(true); }
+    };
 
     private static boolean recoverPart(File b) throws IOException {
         boolean did = false;
@@ -734,7 +784,7 @@ final class SaveStore {
             if (!markerOk(af, b)) throw new IOException(m + " names " + a + ", not " + b.getName() + ".new / .re / .restore: the save is left as it is; move that marker away to use the save");
             // stage 1 deletes from b whatever a lacks: with a gone it would empty b, so it is never run then
             if (k == 1 && !af.isDirectory()) throw new IOException(m + " names " + a + ", which is gone: the save is left as it is; move that marker away to use the save");
-            if (k == 1 && !hasFiles(af) && hasFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
+            if (k == 1 && !checkedFiles(af) && !Files.notExists(b.toPath()) && checkedFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
                 if (!m.delete()) throw new IOException("cannot remove " + m);
                 dirSync(b);
                 deleteTree(af);
@@ -773,7 +823,10 @@ final class SaveStore {
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             if (Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                if (!Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS) && !pb.mkdir()) throw new IOException("cannot create " + pb);
+                if (!Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!pb.mkdir()) throw new IOException("cannot create " + pb);
+                    dirSync(pb);   // persist its name before moving the only copy
+                }
                 stage2(pa, pb, commit);
                 pa.delete();
             } else if (!pa.renameTo(pb)) throw new IOException("cannot move " + pa + " to " + pb);

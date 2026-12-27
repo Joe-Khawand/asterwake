@@ -70,7 +70,7 @@ typedef struct {
     dev_t archive_dev;
     ino_t archive_ino;               // the launcher's file behind an fd: archive, for other names of the same RomFS
     int aoc;                         // add-on content or cache storage: Unmount releases the name (mount_releasable)
-    int released;                    // an add-on content entry after its Unmount: kept for open handles and a later mount of its image, matched by no name (mnt_is)
+    int released;                    // entry kept for open handles or pending writes and a later mount, matched by no name (mnt_is)
     int txn_root;                    // canonical mount entry for this backing transaction, or -1
     int save;                        // mounted as save data (a transaction, or its read-only fallback): Unmount frees its name (h_fs_Unmount)
     int held;                        // a save the game mounted and has not unmounted since: another save mount of its name fails (mount_ex)
@@ -207,26 +207,13 @@ static int clear_leftover(const char *p) {
 // is fsynced). Without the copy's data on the storage first, a power loss or a forced restart (the phone held off, a kernel reset) after the swap could leave the save as
 // files of the right names and sizes with their data never written: zeros, or nothing. So every file and folder of .new is fsynced before the swap, and the folder holding
 // the save after it. A filesystem that cannot sync (EINVAL, ENOTSUP, EROFS) is taken as it is; a file whose fsync fails otherwise (EIO, ENOSPC) refuses the commit
-static int sync_ok(int r) { return !r || errno == EINVAL || errno == ENOTSUP || errno == EROFS; }
-// A folder: storage that cannot sync one, or does not let the app open it for that, must not refuse a save whose files are synced. A disk error (EIO, ENOSPC) still does
-static int sync_one(const char *p) {
-    int fd = open(p, O_RDONLY | O_DIRECTORY | O_CLOEXEC), r = fd < 0 ? -1 : fsync(fd), e = errno;
-    if (fd >= 0) close(fd);
-    errno = e;
-    if (!r) return 0;
-    if (!sync_ok(r) && e != ENOSYS && e != EACCES && e != EPERM) return -1;
-    static atomic_int told;
-    if (!atomic_exchange(&told, 1)) LOG("save commit: this storage does not sync folders (errno=%d), going on with the files synced", e);
-    return 0;
-}
-static int sync_dir_of(const char *p) { char d[1100]; snprintf(d, sizeof d, "%s", p); char *s = strrchr(d, '/'); if (s && s != d) { *s = 0; return sync_one(d); } return sync_one(s ? "/" : "."); }
 // The next entry of a directory, without . and ..: NULL at its end with errno 0, NULL with errno set when reading failed (readdir answers both with NULL; only errno tells them apart)
 static struct dirent *dir_next(DIR *d) {
     struct dirent *e;
     do { errno = 0; e = readdir(d); } while (e && (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")));
     return e;
 }
-static int sync_copy(const char *p, int strict) {
+static int sync_tree(const char *p) {
     struct stat st; if (lstat(p, &st)) return -1;
     if (S_ISLNK(st.st_mode)) return 0;
     if (!S_ISDIR(st.st_mode)) { int fd = open(p, O_RDONLY | O_CLOEXEC); if (fd < 0) return -1; int r = fsync(fd), e = errno; close(fd); errno = e; return sync_ok(r) ? 0 : -1; }
@@ -234,16 +221,16 @@ static int sync_copy(const char *p, int strict) {
     struct dirent *e; char c[1100]; int rc = 0;
     while (!rc && (e = dir_next(d))) {
         if (snprintf(c, sizeof c, "%s/%s", p, e->d_name) >= (int)sizeof c) { errno = ENAMETOOLONG; rc = -1; break; }
-        rc = sync_copy(c, strict);
+        rc = sync_tree(c);
     }
     if (!rc && errno) rc = -1;   // the folder could not be read to its end: files of it may not be on the storage
-    int er = errno; closedir(d); if (sync_one(p) && strict && !rc) return -1; errno = er; return rc;
+    if (!rc) rc = sync_dir_fd(dirfd(d), 0);
+    int er = errno; closedir(d); errno = er; return rc;
 }
-static int sync_tree(const char *p) { return sync_copy(p, 0); }   // single save: directory sync remains best effort
 // Whether a save swap journal (plat_rename_swap's file-level fallback: <save>.pend1 / .pend2) stands beside the save
 static int swap_journal_left(const char *b) {
-    char m[1100]; snprintf(m, sizeof m, "%s.pend1", b); if (!access(m, F_OK)) return 1;
-    snprintf(m, sizeof m, "%s.pend2", b); return !access(m, F_OK);
+    char m[1100]; snprintf(m, sizeof m, "%s.pend1", b); if (!access(m, F_OK) || errno != ENOENT) return 1;
+    snprintf(m, sizeof m, "%s.pend2", b); return !access(m, F_OK) || errno != ENOENT;
 }
 // A list commit has one record beside DM_SAVE (SaveStore.recoverCommit). Only suffixes of this game's saves, never arbitrary paths.
 // .commit-set: all copies are whole. .commit-move: all deletions are done, only move files still in the copies. Both passes can restart.
@@ -307,7 +294,13 @@ static int finish_commit_set(void) {
     if (commit_pending) LOG("[RED] save commit: cannot finish the list beside %s (errno=%d), keeping its journal and copies", base, errno);
     return commit_pending ? -1 : 0;
 }
-static int save_set_mount(void) { PATH_LOCK(); return finish_commit_set(); }   // before cloud sync or any account or device mount
+// Only the launcher knows both parts of a restore until it hands them off to .pend2.
+static int restore_left(const char *dir) {
+    char set[1100]; snprintf(set, sizeof set, "%s.restore-set", dir);
+    if (!set_present(set)) return 0;
+    LOG("[RED] save mount: the launcher must finish %s first", set); return 1;
+}
+static int save_set_mount(void) { PATH_LOCK(); char base[1024]; return commit_base(base) || restore_left(base) || finish_commit_set(); }
 // Reads and checks a RomFS image's header and index; NULL (and a red line) when it is not a complete image. A NUP container package
 // ("<file>.nup[:<selector>]", nup_image.h, android/NUP.md) opens as an image too
 static romfs_img *img_open(const char *path) {
@@ -422,17 +415,25 @@ static Result mount_ex(const char *name, const char *dir, int ro, int txn, int s
             // A save name stays taken until its Unmount, as on Horizon. Games run their save jobs one at a time by it: DOOM Eternal's each mount "savedir", try again every
             // 100 ms while that fails, and fill one buffer they share. Answered with success, two ran at once and one file was written with the other's bytes. After
             // 3decker-NX ec43119cc (GPL-3.0-or-later). DM_SAVE_NAME_HELD=0: a repeated mount succeeds, as before
+            mount_t *m = &g_mnt[i];
+            int other = txn && m->save && strcmp(m->commit[0] ? m->commit : m->dir, dir);
             const char *held = getenv("DM_SAVE_NAME_HELD");
-            if (txn && g_mnt[i].held && !(held && !strcmp(held, "0"))) {
+            if (txn && m->held && (other || !(held && !strcmp(held, "0")))) {
                 pthread_mutex_unlock(&g_lock);
                 LOGQ(fs, "fs mount %s: the game holds this save name already: answered \"mount name already exists\"", name);
                 return RES_MOUNT_NAME_EXISTS;
             }
-            if (txn && g_mnt[i].save) g_mnt[i].held = 1;
-            // With one user an Unmount keeps the entry (h_fs_Unmount): the name keeps the save it has, whichever is asked for
-            if (txn && g_mnt[i].save && g_mnt[i].commit[0] && strcmp(g_mnt[i].commit, dir)) LOG("[RED] fs mount %s: the name still holds the save %s, not %s (no Unmount before it)", name, g_mnt[i].commit, dir);
+            if (other) { m->released = 1; break; }   // keep this user's pending writes while the name points at the other save
+            if (txn && m->save) m->held = 1;
             pthread_mutex_unlock(&g_lock); return RES_OK;
         }
+    for (int i = 0; txn && i < g_nmnt; i++) {
+        mount_t *m = &g_mnt[i];
+        if (m->released && m->save && !strcmp(m->name, name) && !strcmp(m->commit[0] ? m->commit : m->dir, dir)) {
+            m->released = 0; m->held = 1;
+            pthread_mutex_unlock(&g_lock); return RES_OK;
+        }
+    }
     // A save takes an entry an Unmount freed (h_fs_Unmount: only save entries are ever freed), unless a mounted entry still shares that entry's transaction (txn_root):
     // a game that mounts and unmounts its save again and again then keeps one entry instead of filling the table. Other mounts are never unmounted: they always append
     int s = g_nmnt;
@@ -517,7 +518,7 @@ static Result mount_releasable(const char *name, const char *dir, int ro) {
         int back = -1;
         for (int i = 0; i < g_nmnt; i++) {
             if (mnt_named(&g_mnt[i], name)) { pthread_mutex_unlock(&g_lock); return RES_OK; }
-            if (g_mnt[i].released && !strcmp(g_mnt[i].dir, dir)) back = i;
+            if (g_mnt[i].aoc && g_mnt[i].released && !strcmp(g_mnt[i].dir, dir)) back = i;
         }
         if (back >= 0) {
             strlcpy(g_mnt[back].name, name, sizeof g_mnt[0].name); g_mnt[back].released = 0;
@@ -1177,7 +1178,14 @@ static int user_save_exists(const void *uid) {   // the first user's save exists
 }
 HLE_FORCE("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", "fsp-srv; the user's save directory (the first user's is made at mount time)", Result, h_fs_EnsureSave, const void *uid) {
     char dd[1024];
-    if (!user_save_dir(uid, dd, sizeof dd) && mkdir(dd, 0755) == 0) LOGQ(save, "fs save data of another user made: %s", dd);
+    if (user_save_dir(uid, dd, sizeof dd)) return RES_OK;
+    if (mkdir(dd, 0755)) {
+        if (errno == EEXIST) {
+            struct stat st; if (!lstat(dd, &st)) return S_ISDIR(st.st_mode) ? RES_OK : RES_PATH_EXISTS;
+        }
+        return err_res("create save", dd);
+    }
+    LOGQ(save, "fs save data of another user made: %s", dd);
     return RES_OK;
 }
 // Another application's save data (Tears of the Kingdom asks by application ID and would mount it read-only): the host keeps only this game's own saves, one per user
@@ -1194,6 +1202,7 @@ HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3
     if (save_set_mount()) return RES_FAIL;
     // Mounted writable: with one user an Unmount keeps the name (h_fs_Unmount), and a later MountSaveData under it must be able to write
     if (user_save_dir(uid, dd, sizeof dd)) save_sync_mount(dd, DM_GAME_ID);
+    else if (restore_left(dd)) return RES_FAIL;
     return mount_ex(name, dd, 0, 1, 0);
 }
 HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data → the user's host directory (DM_SAVE for the first user)", Result, h_fs_MountSave, const char *name, const void *uid) { dm_thread_service_request();
@@ -1202,6 +1211,7 @@ HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data 
     char dd[1024]; pthread_once(&g_sizes_once, save_sizes_init);   // before the first commit: a new save is told from an old one by its files
     if (user_save_dir(uid, dd, sizeof dd))
         save_sync_mount(dd, DM_GAME_ID);   // DM_SAVE_SYNC: the cloud's save comes in before the work directory is cloned from the committed one (save_sync.h)
+    else if (restore_left(dd)) return RES_FAIL;
     else { static int once; if (!once++) LOGQ(save, "fs save data of another user: %s (save sync, DM_SAVE_SYNC, covers the first user's save only)", dd); }
     return mount_ex(name, dd, 0, 1, 0);
 }
@@ -1278,6 +1288,14 @@ static void commit_err_clear(const char *path) {
     if (e->count > 1) LOG("save commit: %s cleared after %llu failed attempts (last errno=%d)", path, (unsigned long long)e->count, e->err);
     e->kind = COMMIT_ERR_NONE; e->err = 0; e->count = 0; e->next_log = 0;
 }
+// A failed swap owns its copy until recovery finishes, including the reclone after a failed write.
+static int finish_swap(const char *dir) {
+    if (!swap_journal_left(dir)) return 0;
+    plat_swap_recover(dir);
+    if (!swap_journal_left(dir)) return 0;
+    LOG("[RED] save commit: unfinished swap beside %s, keeping the journal and copy", dir);
+    return -1;
+}
 // Both Commit overloads share this transaction engine. Caller holds the path
 // and mount locks; front-end failure notification is delivered after unlocking.
 static Result commit_mount_locked(int i, int *notify_error) {
@@ -1287,6 +1305,7 @@ static Result commit_mount_locked(int i, int *notify_error) {
     pthread_once(&g_txn_lock_once, txn_locks_init);
     pthread_rwlock_wrlock(&g_txn_lock[txn]);
     pthread_rwlock_t *txn_guard __attribute__((cleanup(txn_unlock))) = &g_txn_lock[txn];
+    if (finish_swap(g_mnt[i].commit)) { *notify_error = EBUSY; return RES_FAIL; }
     uint64_t tc1 = plat_clock_ns(CLOCK_MONOTONIC), tw0 = atomic_exchange(&g_mnt[txn].first_write_ns, 0);
     int perr = atomic_exchange(&g_mnt[txn].poison, 0);
     if (perr) {                                                         // a write failed in this transaction: refuse the commit, discard the working directory
@@ -1304,9 +1323,10 @@ static Result commit_mount_locked(int i, int *notify_error) {
         // First clone the committed version into a sibling temporary directory; once that succeeds, atomically swap it with the tainted work directory and delete the swapped-out one. If any step fails, do not exit: the work directory stays and the "tainted" mark is put back
         // (the next commit is refused again and recloning is retried); the committed version is unchanged (before, the work directory was deleted first and then recloned, and a failed clone called die, so with a full disk the process exited and the work directory was gone)
         char re[1100]; snprintf(re, sizeof re, "%s.re", g_mnt[i].dir); int rerr = 0;
-        if (clear_leftover(re)) rerr = errno ? errno : EIO;
+        if (finish_swap(g_mnt[i].dir)) rerr = EBUSY;
+        else if (clear_leftover(re)) rerr = errno ? errno : EIO;
         else if (dm_fs_test_fail("reclone") || plat_clone_tree(g_mnt[i].commit, re)) { rerr = errno ? errno : EIO; rm_tree(re); }
-        else if (plat_rename_swap(re, g_mnt[i].dir)) { rerr = errno ? errno : EIO; rm_tree(re); }
+        else if (plat_rename_swap(re, g_mnt[i].dir)) { rerr = errno ? errno : EIO; if (!swap_journal_left(g_mnt[i].dir)) rm_tree(re); }
         else { nopen = txn_handles_stale(txn); clear_leftover(re); }    // the swapped-out tainted work directory, and the handles that point into it
         if (rerr) { save_poison_txn(txn, perr); LOG("[RED] save transaction: recloning the work directory failed errno=%d -- the work directory is left as it is and stays tainted (the next commit is refused again and retries), the committed version is unchanged", rerr); }
         LOG("[RED] save commit refused: a save write failed in this transaction errno=%d (0-byte files in the work directory: %s); the committed version is unchanged, the work directory %s%s", perr, tl ? torn + 1 : "none", rerr ? "could not be recloned (see the previous line)" : "was recloned from the committed version", nopen ? "; [RED] save files are still open" : "");
@@ -1315,9 +1335,7 @@ static Result commit_mount_locked(int i, int *notify_error) {
     }
     char neu[1100]; snprintf(neu, sizeof neu, "%s.new", g_mnt[i].commit);
     Result r = RES_OK; int cerr = 0;   // the errno a failed commit tells the player with
-    if (swap_journal_left(g_mnt[i].commit)) plat_swap_recover(g_mnt[i].commit);   // a swap an earlier commit of this run left part way: finished first, never its .new cleared
-    if (swap_journal_left(g_mnt[i].commit)) { LOG("[RED] save commit: an unfinished save swap journal is left beside %s: refused, the save and its .new are kept for the next start's recovery", g_mnt[i].commit); cerr = EBUSY; r = RES_FAIL; }
-    else if (clear_leftover(neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLEAR, cerr); r = RES_FAIL; }
+    if (clear_leftover(neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLEAR, cerr); r = RES_FAIL; }
     else if (plat_clone_tree(g_mnt[i].dir, neu)) { cerr = errno; commit_err_log(neu, COMMIT_ERR_CLONE, cerr); r = RES_FAIL; }
     else if (dm_fs_test_fail("commitsync") || sync_tree(neu)) { cerr = errno; LOG("[RED] save commit: the new version %s could not be written to the storage (fsync errno=%d; committed version unchanged)", neu, cerr); rm_tree(neu); r = RES_FAIL; }
     else if (plat_rename_swap(neu, g_mnt[i].commit)) {
@@ -1325,7 +1343,10 @@ static Result commit_mount_locked(int i, int *notify_error) {
         if (swap_journal_left(g_mnt[i].commit)) LOG("[RED] save commit: the file-level swap stopped part way errno=%d: %s and its journal are kept, the next start (or commit) finishes it", e, neu);
         else { commit_err_log(neu, COMMIT_ERR_SWAP, e); rm_tree(neu); }
         r = RES_FAIL;
-    } else { sync_dir_of(g_mnt[i].commit); sync_one(g_mnt[i].commit); clear_leftover(neu); }   // the swap on the storage before the old version (swapped out into .new) goes (renamed aside if it cannot be deleted)
+    } else if (sync_dir_of(g_mnt[i].commit) || sync_one(g_mnt[i].commit)) {
+        cerr = errno; r = RES_FAIL;
+        LOG("[RED] save commit: %s was installed but could not be synced (errno=%d)", g_mnt[i].commit, cerr);
+    } else clear_leftover(neu);   // the exchange is durable before the old version goes
     // Timing readouts (integer microseconds, no floating point): how long the clone + atomic swap took; how long in total from this transaction's first save write to the end of the commit (the game writing files + the commit; 0 = no save write in this transaction)
     static int n; if (r == RES_OK) { commit_err_clear(neu); uint64_t tc2 = plat_clock_ns(CLOCK_MONOTONIC);
         ++n; LOGQ(save, "save commit #%d: %s swapped atomically into %s (%d save writes so far) (clone + swap %llu us, since this transaction's first write %llu us)", n, g_mnt[i].dir, g_mnt[i].commit, atomic_load(&g_save_writes),
@@ -1365,12 +1386,11 @@ static Result commit_list_locked(const int *target, int n, int *notify_error) {
         mount_t *m = &g_mnt[target[j]];
         err = atomic_load(&g_mnt[m->txn_root].poison);
         if (err) goto out;
-        if (swap_journal_left(m->commit)) plat_swap_recover(m->commit);
-        if (swap_journal_left(m->commit)) { err = EBUSY; goto out; }
+        if (finish_swap(m->commit)) { err = EBUSY; goto out; }
         snprintf(neu, sizeof neu, "%s.new", m->commit);
         if (clear_leftover(neu)) { err = errno; goto out; }
         copied++;
-        if (plat_clone_tree(m->dir, neu) || dm_fs_test_fail("commitsync") || sync_copy(neu, 1)) { err = errno ?: EIO; goto out; }
+        if (plat_clone_tree(m->dir, neu) || dm_fs_test_fail("commitsync") || sync_tree(neu)) { err = errno ?: EIO; goto out; }
     }
     snprintf(set, sizeof set, "%s.commit-set", base);
     snprintf(tmp, sizeof tmp, "%s.commit-XXXXXX", base);
@@ -1426,8 +1446,8 @@ HLE_FORCE("_ZN2nn2fs14CommitSaveDataEPKc", "fsp-srv; same as Commit (SDK 11's ol
 // is dropped, as on Horizon. An add-on content mount's name is released (aoc_release, mount_releasable: a game may mount the next add-on under it), with any number of users.
 // A cache storage's is too. Other host mounts (rom, temporary storage) stay: their table entries are permanent, as before. The freed entry is taken by the next save
 // mount (mount_ex), so a game that mounts and unmounts its save again and again does not fill the table.
-// Only with more than one user (dm_account_users): with one, every MountSaveData names the same save, so a kept name mounts the right one, and Unmount stays the no-op it
-// always was (a game that unmounts with writes not committed keeps them, as every earlier run did). DM_UNMOUNT_DROP=1 does what the console does with one user too; it
+// Only with more than one user (dm_account_users): with one, keep pending writes even if the game mounts its device save under the
+// same name in between (mount_ex). DM_UNMOUNT_DROP=1 does what the console does with one user too; it
 // becomes the default once games have been checked with it on a device.
 // A mount call the host does not take over runs in the SDK and registers in the SDK's own table (nn::fs::MountRamDisk), and only the SDK can release it. Paper Mario: The
 // Thousand-Year Door unmounts its "cache" RAM disk, frees the buffer and mounts it again, which with the entry left behind failed with MountNameAlreadyExists and aborted
@@ -2045,8 +2065,9 @@ static Result rename_err(const char *op, const char *hp, const char *hp2) {
 }
 static Result rename_entry(const char *from, const char *to, int dir) {
     HP_CHANGE(from, 0); RW(); char hp2[1024] = "";
-    if (!host_path_ex(to, hp2, sizeof hp2, NULL, 1)) return rename_err("rename path", hp, hp2);
+    if (!host_path_ex(to, hp2, sizeof hp2, &ro, 1)) return rename_err("rename path", hp, hp2);
     if (!access(hp2, F_OK)) return RES_PATH_EXISTS;
+    if (ro) { LOG("fs rename to a read-only mount: %s", hp2); return RES_ROM_WRITE; }
     struct stat st; if (!lstat(hp, &st) && S_ISDIR(st.st_mode) != dir) return RES_PATH_NOT_FOUND;   // no file, or no directory, of that name
     if (rename(hp, hp2)) return rename_err("rename", hp, hp2);
     if (dm_fs_test_fail("guestname") || set_guest_name(hp2, to)) { int e = errno ? errno : EIO;
@@ -2136,7 +2157,7 @@ static void dir_ordered(dirh_t *h, int save) {
         dir_ord *o = &v[n]; memset(o, 0, sizeof *o);
         if (e->d_type == DT_REG && !(h->mode & DIRMODE_FILE)) continue;
         if (e->d_type == DT_DIR) st.st_mode = S_IFDIR;   // no size to ask for: a game that walks its folders only pays for the names
-        else if (stat(c, &st)) continue;   // gone meanwhile, or a link to nothing
+        else if (stat(c, &st)) { if (errno == ENOENT) continue; break; }   // read errors fall back to the stream below
         if (!guest_name(h->path, e->d_name, o->e.name, sizeof o->e.name)) { bad = 1; break; }
         if (!save && !S_ISDIR(st.st_mode) && listing_name(o->e.name)) continue;
         o->e.type = S_ISDIR(st.st_mode) ? ENT_DIR : ENT_FILE; o->e.size = S_ISDIR(st.st_mode) ? 0 : st.st_size;
@@ -2188,13 +2209,15 @@ HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandl
         if (h->mode & want) {
             if (h->files && h->d) { if (!h->rewound) rewinddir(h->d); h->rewound = 1; }
             while (h->snap && n < max && h->psnap < h->nsnap) { DirectoryEntry *src = &h->snap[h->psnap++]; if ((src->type == ENT_DIR) == !h->files) ents[n++] = *src; }
-            while (!h->snap && n < max && (e = readdir(h->d))) {
-                if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            while (!h->snap && n < max && (e = dir_next(h->d))) {
                 // a directory's type comes from d_type without stat; files need a size, taken with fstatat relative to the directory fd (following links, like the old stat)
                 struct stat st; int isdir;
                 if (e->d_type == DT_DIR) isdir = 1;
                 else if (e->d_type == DT_REG && !h->files) continue;
-                else { if (fstatat(dfd, e->d_name, &st, 0)) continue; isdir = S_ISDIR(st.st_mode); }
+                else {
+                    if (fstatat(dfd, e->d_name, &st, 0)) { if (errno == ENOENT) continue; *count = 0; return err_res("directory stat", h->path); }
+                    isdir = S_ISDIR(st.st_mode);
+                }
                 if (isdir == h->files) continue;
                 DirectoryEntry *o = &ents[n]; memset(o, 0, sizeof *o);
                 if (!guest_name(h->path, e->d_name, o->name, sizeof o->name)) { char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name); *count = n; return err_res("directory name", c); }
@@ -2202,6 +2225,7 @@ HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandl
                 o->type = isdir ? ENT_DIR : ENT_FILE; o->size = isdir ? 0 : st.st_size;
                 n++;
             }
+            if (!h->snap && n < max && errno) { *count = 0; return err_res("readdir", h->path); }
             if (n == max) break;
         }
         if (h->files) break;
@@ -2262,15 +2286,16 @@ HLE_FORCE("_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE", "fsp-srv
     if (h->snap) { for (int64_t i = 0; i < h->nsnap; i++) if (h->mode & (h->snap[i].type == ENT_DIR ? DIRMODE_DIR : DIRMODE_FILE)) n++; *out = n; return RES_OK; }
     DIR *d = opendir(h->path); if (!d) return err_res("opendir", h->path);
     struct dirent *e;
-    while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    while ((e = dir_next(d))) {
         char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name);
-        struct stat st; if (stat(c, &st)) continue;
+        struct stat st; if (stat(c, &st)) { if (errno == ENOENT) continue; break; }
         char guest[0x301];
         if (h->rom && !S_ISDIR(st.st_mode) && guest_name(h->path, e->d_name, guest, sizeof guest) && listing_name(guest)) continue;
         if (h->mode & (S_ISDIR(st.st_mode) ? DIRMODE_DIR : DIRMODE_FILE)) n++;
     }
-    closedir(d); *out = n; return RES_OK;
+    int err = errno; closedir(d);
+    if (err) { errno = err; return err_res("count entries", h->path); }
+    *out = n; return RES_OK;
 }
 // Whether the user's save data exists: the first user's directory is created at mount time, so from the game's point of view it always exists; another user's once
 // EnsureSaveData made it. A game asks before it offers to make one (Super Mario Bros. Wonder keeps a save file per user)

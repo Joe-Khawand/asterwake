@@ -149,6 +149,261 @@ class Check {
 }
 ''')
 
+    def test_queue_update(self):
+        """Promote the actual saved line after the game folders change. Stop at the first tool."""
+        s = (OD / 'PackService.java').read_text()
+        j = (OD / 'Job.java').read_text()
+        d = (OD / 'DumpCheck.java').read_text()
+        cache = (MAIN / 'GpuCacheLease.java').read_text()
+        progress = (MAIN / 'ComputeProgress.java').read_text()
+        panel = (OD / 'Ondevice.java').read_text()
+        pack = (MAIN / 'Pack.java').read_text()
+        self.run_java('''
+import java.nio.charset.StandardCharsets;
+class Check {
+    static class JSONException extends RuntimeException {}
+    static class JSONObject extends HashMap<String, Object> {
+        public JSONObject put(String k, Object v) { super.put(k, v); return this; }
+        JSONObject optJSONObject(String k) { return (JSONObject)get(k); }
+        String optString(String k, String d) { return getOrDefault(k, d).toString(); }
+        String optString(String k) { return optString(k, ""); }
+        boolean optBoolean(String k, boolean d) { return (boolean)getOrDefault(k, d); }
+        boolean optBoolean(String k) { return optBoolean(k, false); }
+        long optLong(String k) { return ((Number)getOrDefault(k, 0)).longValue(); }
+        long optLong(String k, long d) { return ((Number)getOrDefault(k, d)).longValue(); }
+        int optInt(String k) { return (int)optLong(k); }
+        boolean has(String k) { return containsKey(k); }
+    }
+    static class BuildConfig {
+        static String NX_PACK_ENGINE="real", NX_DMSH_CHAIN="one", NX_DMSH_VK_CHAIN="two", NX_XLATE_SOURCE="three";
+        static int VERSION_CODE = 2;
+    }
+    static class Profile { String name; static Profile of(String id) { return null; } }
+    static class DumpLayout { static class Split { static Split from(File f) { return null; } } }
+    static class DumpCheck {
+        ''' + part(d, 'static final class Result', 'private DumpCheck()') + '''
+        static File workOf(File dump, String id) { return new File(root, id + "-work"); }
+    }
+    static class GpuCacheLease {
+        ''' + part(cache, 'static File cacheDirectory(', 'private static File priority(') + '''
+    }
+    static class Prefs {
+        static String driverChoice(Check c, String id) { return "system"; }
+        static boolean fp16(Check c, String id) { return false; }
+    }
+    static class ComputeProgress {
+        ''' + part(progress, 'final int done, total, skipped;', '/** Only the service filters').replace('Context', 'Check') + '''
+        static boolean partsWanted(Check c, String id) { return false; }
+        static boolean partsFitNow(Check c, String id, String build) { return false; }
+    }
+    static class AppStorage {
+        static boolean away(Check c, File f) { return f.equals(c.away); }
+        static File pack(Check c, File dump, String id) { return new File(root, "packs/" + id); }
+    }
+    static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
+    ''' + part(panel, 'static boolean appMade(', '/**').replace('Context', 'Check') + '''
+    static class Pack {
+        ''' + part(pack, 'static final int FORMAT', '/** A program pack') + '''
+        ''' + part(pack, 'private static String one(', '/**') + '''
+        ''' + part(pack, 'static final String SWAPPING', '/** Whether the pack\'s code is a 32-bit') + '''
+        static String libraryProblem(File dir, String title) { return new File(dir, "missing-library").exists() ? "missing" : null; }
+        static File playableLibrary(File dir, String title) { return new File(dir, "playable").isFile() ? dir : null; }
+        static File legacyLibrary(File dir, String title) { return null; }
+        String generatedKey() { return "build"; }
+    }
+    static class Job {
+        ''' + part(j, 'static final int FORMAT', 'static String stepText(') + '''
+        final File file;
+        private JSONObject o;
+        ''' + part(j, 'private Job(File file,', 'A job for a pack that is already there').rsplit('/**', 1)[0] + '''
+        ''' + part(j, 'static JSONObject apk()', 'Whether the pack\'s library settles').rsplit('/**', 1)[0] + '''
+        ''' + part(j, 'synchronized String state()', '/** pack_android.py') + '''
+        ''' + part(j, 'static boolean isNew(', '/** Another pack folder') + '''
+        ''' + part(j, 'private JSONObject step(String s)', 'synchronized void stepState(') + '''
+        ''' + part(j, 'synchronized int next()', '/** The game brings') + '''
+        ''' + part(j, 'synchronized boolean automatic()', '/** An app update') + '''
+        ''' + part(j, 'boolean needsPublishedGpuPass(', '/** A scan keeps finished files').replace('Context', 'Check') + '''
+        boolean preparesGpu() { return !codeOnly(); }
+        ''' + part(j, 'boolean publishedPack()', 'synchronized String gpuStepText()') + '''
+        static long installed(Check c) { return 42; }
+        ''' + part(j, 'synchronized boolean gpuUserPaused()', '/** The older shader library') + '''
+        void endedAll() {}
+        boolean codeOnly() { return o.optBoolean("code_only"); }
+        void codeOnly(boolean on) { o.put("code_only", on); }
+        String adopted() { return o.optString("adopted"); }
+        boolean tryAnyway() { return o.optBoolean("try_anyway"); }
+        String buildKey() { return o.has("generated_build") ? o.optString("generated_build") : null; }
+        ''' + part(j, 'synchronized void state(String state,', '/** Failed, with') + '''
+        void resetProgress() {}
+        void save() throws IOException { jobs.put(file.getPath(), this); }
+        static Job read(File f) throws IOException { return readJob(f.getPath()); }
+    }
+    static Map<String, Job> jobs = new HashMap<>();
+    static Job readJob(String path) { return jobs.get(path); }
+    static File root;
+    File away;
+    boolean unmounted;
+    File getExternalFilesDir(String kind) { return unmounted ? null : root; }
+    final File queue = new File(root, "queue");
+    List<String> queued(Check c) {
+        try { List<String> l = PrepareQueue.read(queue); l.remove(0); return l; }
+        catch (IOException e) { throw new AssertionError(e); }
+    }
+    boolean storeQueue(List<String> l, String path) {
+        try { PrepareQueue.write(queue, l, path); return true; }
+        catch (IOException e) { throw new AssertionError(e); }
+    }
+    String writeError;
+    void writeFailed(File f, Exception e) { throw new AssertionError(e); }
+    void showWritePause(Job j) { throw new AssertionError(); }
+    boolean startForeground(Job j) { return true; }
+    String active(Check c) { return null; }
+    void cancel(String path) {
+        ''' + part(s, 'if (ACTION_CANCEL_QUEUED.equals(action)) {', 'if (worker == null) stopSelf(startId);').split('{', 1)[1] + '''
+    }
+    Job started;
+    void settleKept(Job j) {} void publish(Job j, boolean force) {}
+    void prepareWorker(Job j, boolean user, boolean receipt, Object reply) {
+        assert activePath().equals(j.file.getPath());
+        started = j;
+    }
+    String activePath() {
+        try { return PrepareQueue.read(queue).get(0); }
+        catch (IOException e) { throw new AssertionError(e); }
+    }
+    static class Worker { void start() {} }
+    Worker worker = new Worker();
+    ''' + part(s, 'private static Job readJob(', '// A waiting queue').split('\n    }', 1)[1] + '''
+    static Job done(String name) throws Exception {
+        DumpCheck.Result r = new DumpCheck.Result();
+        r.titleId = name.toUpperCase(Locale.ROOT); r.version = 42; r.program = 1; r.untested = true;
+        r.buildKey = name.equals("computer") ? null : "build";
+        r.dump = new File(root, name + ".nup"); r.work = new File(root, name + "-work");
+        assert r.dump.createNewFile();
+        Job j = Job.create(r, new File(root, "packs/" + name));
+        j.o.optJSONObject("apk").put("version_code", 1);
+        for (String step : Job.STEPS) j.step(step).put("state", "done");
+        j.o.put("gpu_complete", true).put("gpu_app", 42L).put("gpu_recheck", true);
+        j.state("done", null, null); j.save();
+        return j;
+    }
+    static File keep(File dir) throws IOException {
+        assert dir.mkdirs();
+        return Files.writeString(new File(dir, "keep.txt").toPath(), "keep").toFile();
+    }
+    static File pack(Job j) throws IOException {
+        File dir = j.pack(), marker = keep(dir);
+        Files.writeString(new File(dir, "pack.tsv").toPath(), "format\\t1\\ntarget\\tandroid\\ntitle_id\\t" + j.titleId()
+                + "\\nname\\tgame\\nversion\\t42\\nromfs\\tromfs\\nmodules\\tmain\\n");
+        assert new File(dir, "main.patched.bin").createNewFile() && new File(dir, "main.android.key").createNewFile();
+        assert j.publishedPack();
+        return marker;
+    }
+    public static void main(String[] args) throws Exception {
+        root = new File(args[0]);
+        List<String> bad = new ArrayList<>();
+        Job deleted = done("deleted");
+        assert !appMade(new Check(), deleted.dump(), deleted.pack(), deleted.titleId());
+        assert !"running".equals(deleted.state());
+        // The only job is on absent storage. Keep it even when there is no next job to promote.
+        Check wait = new Check();
+        Job absent = done("absent");
+        wait.away = absent.pack();
+        List<String> justOne = List.of(absent.file.getPath());
+        wait.storeQueue(justOne, null);
+        assert !wait.startNext() && wait.started == null && wait.queued(wait).equals(justOne) && "done".equals(absent.state());
+        wait.away = null;
+        assert wait.startNext() && wait.started.next() == 0 && wait.queued(wait).isEmpty() : "mounted but missing";
+        jobs.remove(absent.file.getPath());
+        wait.storeQueue(justOne, null);
+        wait.unmounted = true;
+        assert !wait.startNext() && wait.queued(wait).equals(justOne) : "job and app storage both absent";
+        wait.unmounted = false;
+        assert !wait.startNext() && wait.queued(wait).equals(justOne) : "a job file that cannot be read now keeps its place";
+        for (String name : List.of("pack", "temp", "computer", "both", "changed", "badPack", "badTemp", "lostLibrary", "ready", "current", "chain", "oldLibrary",
+                "code", "adopted", "away", "unmounted", "jobAway", "cancelled", "missingKey", "missingModule", "folder", "completeButGone", "playable", "codeGone")) {
+            Check c = new Check();
+            Job j = done(name), later = done(name + "-later");
+            later.state("pending", null, null); later.step("identify").put("state", "pending");
+            List<File> kept = new ArrayList<>();
+            File temp = GpuCacheLease.cacheDirectory(root, j.titleId(), j.buildKey());
+            boolean out = Set.of("away", "unmounted", "jobAway").contains(name);
+            boolean intact = out || Set.of("ready", "current", "code", "chain", "oldLibrary", "lostLibrary", "playable").contains(name);
+            if (intact || Set.of("temp", "computer", "badTemp", "missingKey", "missingModule").contains(name)) kept.add(pack(j));
+            if (intact || Set.of("pack", "badPack").contains(name)) kept.add(keep(temp));
+            if (Set.of("lostLibrary", "oldLibrary", "playable").contains(name)) assert new File(j.pack(), "missing-library").createNewFile();
+            if (name.equals("playable")) assert new File(j.pack(), "playable").createNewFile();
+            if (name.equals("codeGone")) j.codeOnly(true);
+            if (name.equals("badPack")) {
+                kept.add(keep(j.pack()));
+                kept.add(Files.writeString(new File(j.pack(), "pack.tsv").toPath(), "keep").toFile());
+            }
+            if (name.equals("badTemp")) {
+                assert temp.getParentFile().mkdirs();
+                kept.add(Files.writeString(temp.toPath(), "keep").toFile());
+            }
+            boolean changed = Set.of("changed", "chain", "oldLibrary").contains(name);
+            if (changed) j.o.optJSONObject("apk").put("dmsh_chain", "old");
+            if (Set.of("current", "completeButGone", "temp").contains(name)) {
+                Files.createDirectories(temp.toPath());
+                File receipt = ComputeProgress.file(c, temp, j.titleId());
+                Files.writeString(receipt.toPath(), "1 0123456789abcdef 3 3 0");
+                assert j.gpuCompleteFor(c);
+                if (name.equals("temp")) assert receipt.delete() && temp.delete() && !j.gpuCompleteFor(c);
+            }
+            if (name.equals("computer")) assert !temp.exists() && !j.gpuCompleteFor(c);
+            if (name.equals("missingKey")) assert new File(j.pack(), "main.android.key").delete();
+            if (name.equals("missingModule")) assert new File(j.pack(), "main.patched.bin").delete();
+            if (name.equals("folder")) kept.add(keep(j.pack()));
+            if (name.equals("adopted") || name.equals("code")) {
+                j.state("pending", null, null); j.step("pack").put("state", "pending");
+                j.o.put("adopted", j.pack().getPath()).put("redo_code", true).put("shader_cache", "old").put("code_only", true);
+                if (name.equals("code")) j.step("rewrite").put("state", "pending");
+            }
+            if (name.equals("away")) c.away = j.pack();
+            if (name.equals("unmounted")) c.unmounted = true;
+            if (name.equals("jobAway")) { c.away = j.file; jobs.remove(j.file.getPath()); }
+            List<String> line = new ArrayList<>(List.of(later.file.getPath(), j.file.getPath()));
+            assert PrepareQueue.first(line, j.file.getPath());
+            j.automatic(!name.equals("pack"));
+            if (name.equals("adopted")) j.o.put("own_pack", false);
+            c.storeQueue(line, null);
+            if (name.equals("cancelled")) {
+                c.cancel(j.file.getPath());
+                assert "done".equals(j.state()) && !j.gpuUserPaused() && c.queued(c).equals(List.of(later.file.getPath()));
+            }
+            assert c.startNext();
+            Job actual = c.started;
+            if (out) {
+                if (actual != later || !c.queued(c).equals(List.of(j.file.getPath())) || !"done".equals(j.state())) bad.add(name + " lost its place");
+                c.away = null; c.unmounted = false; j.save();
+                if (!c.startNext() || c.started != j || j.next() != -1 || !c.queued(c).isEmpty()) bad.add(name + " failed to resume");
+            } else if (name.equals("cancelled")) {
+                if (actual != later || !"done".equals(j.state())) bad.add(name + " started");
+            } else if (Set.of("ready", "chain", "oldLibrary", "temp", "computer", "badTemp").contains(name)) {
+                if (actual != j || actual.next() != -1 || actual.apkChanged() != changed) bad.add(name + " lost reuse");
+                if (!changed && !actual.needsPublishedGpuPass(c)) bad.add(name + " not a driver pass");
+            } else if (name.equals("current") || name.equals("playable")) {
+                if (actual != later || !"done".equals(j.state())) bad.add("redid completed job");
+            } else if (name.equals("code")) {
+                if (actual != j || actual.next() != 1 || !actual.codeOnly() || !"old".equals(actual.o.optString("shader_cache"))) bad.add("lost kept shaders");
+            } else if (!actual.file.equals(j.file) || actual.automatic() != j.automatic() || actual.next() != 0 || actual.codeOnly() || !actual.adopted().isEmpty()
+                    || actual.o.has("gpu_complete") || actual.o.has("gpu_recheck") || actual.o.has("shader_cache")
+                    || actual.o.has("redo_code") || actual.apkChanged() || actual.o.optJSONObject("apk").optInt("version_code") != 2
+                    || actual.program() != 1 || actual.version() != 42 || !actual.tryAnyway() || !Objects.equals(j.buildKey(), actual.buildKey())
+                    || actual.ownsPack() != j.ownsPack() || !actual.titleId().equals(j.titleId())
+                    || !actual.work().equals(j.work()) || !actual.pack().equals(j.pack()) || !actual.dump().equals(j.dump()) || !c.queued(c).equals(List.of(later.file.getPath())))
+                bad.add(name + " started " + actual.titleId() + " at " + actual.next());
+            for (File f : kept) assert Files.readString(f.toPath()).equals("keep");
+            if (Set.of("pack", "adopted", "both", "badPack", "changed").contains(name)) {
+                for (String step : Job.STEPS) if (!"pending".equals(actual.stepState(step))) bad.add("still done " + step);
+                if (readJob(j.file.getPath()) != actual || !"running".equals(actual.state())) bad.add("no restart checkpoint " + name);
+            }
+        }
+        assert bad.isEmpty() : bad;
+    }
+}
+''', OD / 'PrepareQueue.java', MAIN / 'Streams.java')
 
     def test_failed_writes(self):
         s = (OD / 'PackService.java').read_text()
@@ -182,10 +437,15 @@ class Check {
         void put(String k, long v) {}
         String toString(int n) { return queuedJob ? state + "-" + progress : "" + progress; }
         boolean queuedJob;
+        File pack() { return root; }
+        String adopted() { return ""; }
+        int next() { return 0; }
+        Job forTurn(boolean library) { throw new AssertionError("full job already pending"); }
         boolean apkChanged() { return false; }
         boolean needsPublishedGpuPass(Check c) { return false; }
         void resumeGpuByUser() {} void endedAll() {}
         void notAnotherApps(File f, Job o) {}
+        void saveProgress(Check c, boolean force) throws IOException { save(); }
         ''' + part(j, 'synchronized void save()', 'synchronized String json()') + '''
     }
     static Job readJob(String path) {
@@ -231,6 +491,8 @@ class Check {
     void stopDecoder() {} void interrupt() {}
     ''' + part(s, 'private void requestStop(', '// ---- Battery') + part(s, 'public void onTimeout(', '/** ChargingPrepare') + '''
     boolean startForeground(Job j) { return true; }
+    static class AppStorage { static boolean away(Check c, File f) { return false; } }
+    File getExternalFilesDir(String type) { return root; }
     int restartWithQueue() { return 1; }
     void prepareWorker(Job j, boolean user, boolean receipt, Check reply) { runs++; worker = new Thread(); }
     boolean startNext() { next++; return true; }

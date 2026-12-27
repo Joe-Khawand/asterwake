@@ -58,7 +58,7 @@ public final class PrepareTextJvmTest {
         check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.text.contains("could not be read") && f.text.contains("Try anyway"), "unreadable files: Try anyway: " + f.text);
         f = PrepareText.toolStopped("Finding the shaders", 1, "[RED] archive decoder service exited or sent an incomplete reply on a 256 → 259 byte stream", log, false);
         plain(f.text, "decoder exit");
-        check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.text.contains("decoder") && f.text.contains("Try anyway") && f.detail.contains("256 → 259"), "decoder exit: Retry or Try anyway: " + f.text);
+        check(f.fix.equals(PrepareText.FIX_ANYWAY) && f.text.contains("couldn’t unpack a file") && f.text.contains("Try anyway") && f.detail.contains("256 → 259"), "decoder exit: Retry or Try anyway: " + f.text);
 
         check(PrepareText.canLeaveOut("[RED] cannot publish a complete shader survey: 1 unreadable file(s), first: a.pak: bad")
                 && PrepareText.canLeaveOut("[RED] archive decoder service exited or sent an incomplete reply on a 256 \u2192 259 byte stream")
@@ -72,15 +72,15 @@ public final class PrepareTextJvmTest {
 
         f = PrepareText.toolStopped("Translating shaders", 1, "[RED] 3 of the 8157 shaders to build are not in the package /x/pkg: it is not a split", log, false);
         plain(f.text, "not in the package");
-        check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.contains("dumped the game again"), "a dump of other shaders: dump again: " + f.text);
+        check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.equals("Graphics don’t match this version. Make a fresh copy of the game and tap Retry."), "a dump of other shaders: dump again: " + f.text);
 
         // Try anyway on another game version: vk_android_build.py open_packs' line (DMSH_VK_REQUIRE_ALL=0), and the stop without it is not taken for it
         long[] miss = PrepareText.missingShaders("[RED] 120 of the 8161 shaders to build are not in the package /x/pkg (a game version the profile's shader_map.tsv was not made from): "
                 + "the library is written without them (DMSH_VK_REQUIRE_ALL=0). abc: not in the package");
         check(miss != null && miss[0] == 120 && miss[1] == 8161, "missing shaders counted");
         String keep = PrepareText.keepText(12000, 42800);
-        check(keep.equals(String.format("Keeping the shaders already translated: %,d of %,d", 12000, 42800)), "a delta's kept shaders counted: " + keep);
-        check(PrepareText.keepText(0, 0).equals("Keeping the shaders already translated"), "no count before the first line: " + PrepareText.keepText(0, 0));
+        check(keep.equals(String.format("Reusing graphics: %,d of %,d", 12000, 42800)), "a delta's kept shaders counted: " + keep);
+        check(PrepareText.keepText(0, 0).equals("Reusing graphics"), "no count before the first line: " + PrepareText.keepText(0, 0));
         check(PrepareText.withNote("Finding the shaders", "reading the game's program", "").equals("Finding the shaders: reading the game's program"), "a stage line on the card");
         check(PrepareText.withNote("Finishing the pack", "", "").equals("Finishing the pack"), "no stage: the step alone");
         check(PrepareText.withNote("Finding the shaders", "reading 1,442 files", "203 of 1,442 files").equals("Finding the shaders: reading 1,442 files · 203 of 1,442 files"), "stage and count");
@@ -88,8 +88,8 @@ public final class PrepareTextJvmTest {
         check(PrepareText.countText(true, 1, 5, "40%").equals("1 of 5 files (40 % of a large file)"), "inside a large file: " + PrepareText.countText(true, 1, 5, "40%"));
         check(PrepareText.countText(false, 0, 0, null).isEmpty(), "no count yet");
         check(PrepareText.quietText(59).isEmpty(), "under a minute: nothing");
-        check(PrepareText.quietText(180).equals(" · still working, last update 3 min ago"), "quiet for 3 min: " + PrepareText.quietText(180));
-        check(PrepareText.quietText(3900).equals(String.format(" · still working, last update %d h %02d min ago", 1, 5)), "quiet for over an hour: " + PrepareText.quietText(3900));
+        check(PrepareText.quietText(180).equals(" · Still working. Last update 3 min ago"), "quiet for 3 min: " + PrepareText.quietText(180));
+        check(PrepareText.quietText(3900).equals(String.format(" · Still working. Last update %d h %02d min ago", 1, 5)), "quiet for over an hour: " + PrepareText.quietText(3900));
         check(PrepareText.missingShaders("[RED] 3 of the 8157 shaders to build are not in the package /x/pkg: it is not a split") == null, "the stop is not a count");
         String mt = PrepareText.missingShadersText(120, 8161, "update 655360");
         plain(mt, "missing shaders");
@@ -109,8 +109,7 @@ public final class PrepareTextJvmTest {
             f = PrepareText.toolStopped("Translating shaders", 1, red, log, false);
             plain(f.text, "a translator that does not match its tools");
             check(f.fix.equals(PrepareText.FIX_UPDATE), "app build mismatch: its own fix, not Retry: " + f.fix + " for " + red);
-            check(f.text.equals("Translating shaders stopped. This app build's shader translator does not match its own tools, so retrying will not help. "
-                    + "Install the latest release of the app, or report this with the log from Details."), "the mismatch text: " + f.text);
+            check(f.text.equals("App files don’t match. Install the latest version. Or send the log from Details."), "the mismatch text: " + f.text);
             check(!f.text.contains("Tap Retry") && !f.text.contains("Try anyway"), "no Retry offered: " + f.text);
             check(f.detail.contains(red.substring(6)) && f.detail.endsWith("Log: " + log), "the tool's line and the log in Details: " + f.detail);
         }
@@ -119,7 +118,7 @@ public final class PrepareTextJvmTest {
 
         f = PrepareText.toolStopped("Rewriting the game code", 2, null, log, false);
         plain(f.text, "any other stop");
-        check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.startsWith("Rewriting the game code stopped.") && f.detail.endsWith("Log: " + log), "any other stop: Retry, Details has the log: " + f.detail);
+        check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.equals("Rewriting the game code · Tap Retry. If it stops again, Details has the log.") && f.detail.endsWith("Log: " + log), "any other stop: Retry, Details has the log: " + f.detail);
 
         // A tool that stops on an uncaught exception: the card had "Finding the shaders: exit code 1" and no reason (a player's split of Ocarina of Time from a .nup).
         // The runner's [RED] line (dm_pack.c) is the reason; without one, the traceback's last line; an earlier red line gives way to a later traceback
@@ -180,7 +179,7 @@ public final class PrepareTextJvmTest {
         check(PrepareText.progressLine(5, false, 0, 22852, "", 0).equals("5 %  ·  22,852 shaders to make"), PrepareText.progressLine(5, false, 0, 22852, "", 0));
         check(PrepareText.progressLine(37, true, 1304, 22852, "about 35 min left", 70).equals("37 %  ·  21,548 shaders left  ·  about 35 min left  ·  the other 70 are reused"),
                 PrepareText.progressLine(37, true, 1304, 22852, "about 35 min left", 70));
-        check(PrepareText.progressLine(100, false, 0, 0, "", 22852).equals("100 %  ·  shaders up to date: nothing to translate"),
+        check(PrepareText.progressLine(100, false, 0, 0, "", 22852).equals("100 %  ·  Graphics up to date"),
                 PrepareText.progressLine(100, false, 0, 0, "", 22852));
         check(PrepareText.progressLine(40, false, 1234, 22852, "about 1 min left", 0).equals("40 %  ·  1,234 of 22,852 shaders"), "outside the step: no time left");
 

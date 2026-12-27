@@ -163,6 +163,8 @@ public final class MainActivity extends Activity {
     /** Home shows (not Settings, not a game's settings page) */
     private boolean onHome() { return !settingsPage && !usersPage && settingsGame == null; }
 
+    /** No installer hand-off while a game is about to take the screen or Home is in the background. */
+    boolean canInstall() { return resumed && !returningFromPlay; }
     boolean homeForeground() { return resumed && onHome() && !advancedOpen; }
 
     /** Home ↔ Settings */
@@ -1422,7 +1424,7 @@ public final class MainActivity extends Activity {
         for (java.util.Map.Entry<TextView, Game> e : verifyTiles.entrySet()) {
             if (e.getKey().getParent() == null) continue;   // a card of an older list
             File pack = new File(e.getValue().packDir);
-            if (Ondevice.verifying(pack)) { active = true; state(e.getKey(), Ondevice.verifyText(pack), R.color.bn_leaf, ST_SOFT | ST_WORKING); continue; }
+            if (Ondevice.verifying(pack)) { active = true; state(e.getKey(), PrepareText.CHECKING_SHADERS(), R.color.bn_leaf, ST_SOFT | ST_WORKING); continue; }
             if ((kindOf(e.getKey()) & ST_WORKING) != 0) { refresh(); return; }   // it ended: the cards are counted again (none left: the game page says "Shaders checked")
         }
         if (active) updateUi.postDelayed(verifyRun, 2000);
@@ -1439,9 +1441,9 @@ public final class MainActivity extends Activity {
             Job j = Ondevice.cardJob(this, g);
             if (j == null && Ondevice.sampling(new File(g.packDir))) {   // the quick check: its words and its bar on the tile's ring
                 Ondevice.SampleView sv = Ondevice.sampleView(new File(g.packDir));
-                // with why a waiting check waits ("Resumes in about 6 min", "Waits for the game to end"): the card said only "Waiting to resume shader check (next)" while nothing
-                // else ran (Kirby Air Riders, 2026-11-28: the 10 min after an install interrupted it), the reason only in the game's settings
-                state(e.getKey(), sv == null ? PrepareText.CHECKING_SHADERS() : sv.detail.isEmpty() ? sv.text : sv.text + "\n" + sv.detail, R.color.bn_leaf, ST_SOFT | ST_WORKING);
+                String check = sv != null && !sv.running ? sv.waiting : Tx.s(R.string.prepare_check_graphics);
+                if (sv != null && sv.bar > 0) check += " · " + GroupsHome.percent(sv.bar / 1000f);
+                state(e.getKey(), GroupsHome.playNow(check), R.color.bn_leaf, ST_SOFT | ST_WORKING);
                 if (sv != null && sv.bar > 0) shaderProgress.put(e.getKey(), sv.bar / 1000f);
                 sampleSeen.add(e.getKey());
                 continue;
@@ -1461,20 +1463,22 @@ public final class MainActivity extends Activity {
                     done = true;   // recheck the idle tile, including whether its manual offer was dismissed
                     continue;
                 }
-                state(e.getKey(), GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
+                state(e.getKey(), GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                 continue;
             }
             String s = j.state();
-            long shTotal = j.shadersTotal();
-            if (shTotal > 0) shaderProgress.put(e.getKey(), (float) j.shadersDone() / shTotal); else shaderProgress.remove(e.getKey());
+            shaderProgress.put(e.getKey(), Ondevice.part(j));
             if (s.equals("done")) {   // once per finished job: a card that still reads as updating after the check is not checked again and again
                 String key = j.file.getPath() + ":" + j.file.lastModified();
                 if (!key.equals(updateDone)) { updateDone = key; done = true; }
                 continue;
             }
-            if (j.currentStep().equals("rewrite")) { state(e.getKey(), s.equals("running") ? Tx.s(R.string.home_ready_updating_game_code) : Tx.s(R.string.home_ready_game_code_update_paused), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT); continue; }   // (its progress once the rewrite step reports one)
-            state(e.getKey(), ShaderLibs.updatingText(java.util.Locale.getDefault(), j.shadersDone(), j.shadersTotal(), Job.etaText(j.shadersEta()), !s.equals("running"))
-                    + (s.equals("paused") ? "\n" + Job.reasonText(j.reason()) : ""), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT);
+            String line = j.summary(true);
+            if (s.equals("running") || s.equals("paused")) {
+                String part = GroupsHome.percent(Ondevice.part(j));
+                line = s.equals("running") ? Tx.s(R.string.groups_updating, part) : line + " · " + part;
+            }
+            state(e.getKey(), GroupsHome.playNow(line), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT);
         }
         if (done) { refresh(); return; }   // the new library is in: the cards' states are checked again ("Ready")
         updateUi.postDelayed(updateRun, 2000);
@@ -1695,8 +1699,8 @@ public final class MainActivity extends Activity {
         ti.ring.setVisibility(View.VISIBLE);
         ti.pb.setVisibility(View.GONE);
         ti.badge.setVisibility(View.GONE);
-        ti.ot.setMaxLines(3);
-        ti.ot.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        ti.ot.setEllipsize(null);
+        ti.ot.setAutoSizeTextTypeUniformWithConfiguration(dp(10), Math.max(dp(11), Math.round(ti.ot.getTextSize())), 1, android.util.TypedValue.COMPLEX_UNIT_PX);
         ti.ot.setPadding(dp(12), dp(8), dp(12), 0);
         workTiles.add(ti);
         workTick();
@@ -1709,8 +1713,6 @@ public final class MainActivity extends Activity {
         float p = demo ? (System.currentTimeMillis() / 150 % 100) / 100f : Ondevice.progress();
         String line = demo ? Tx.s(R.string.common_preparing) : Ondevice.progressLine();
         int state = demo ? Ondevice.TILE_RUNNING : Ondevice.tileState();
-        int detail = line.indexOf(": ");   // the tile names the stage only; its detail (the files, the counts) is in the job's sheet and the log
-        if (detail > 0) line = line.substring(0, detail);
         for (TileInfo ti : workTiles) {   // the job's state on the ring: running (the arc), waiting (it goes round), paused (the arc stays, II), failed (full, red, !), done
             ti.ring.set(state == Ondevice.TILE_QUEUED ? -1f : state == Ondevice.TILE_FAILED || state == Ondevice.TILE_DONE ? 1f : p);
             ti.ring.look(state == Ondevice.TILE_FAILED ? Ui.col(this, R.color.bn_danger) : state == Ondevice.TILE_PAUSED ? 0xFFFFFFFF : ti.ring.baseColor(),
@@ -2117,6 +2119,7 @@ public final class MainActivity extends Activity {
     }
 
     static int checks;   // the cards being checked now; main thread only
+    private static final List<Runnable> afterChecks = new ArrayList<>();   // the other programs wait until every card has its verdict
 
     /** The card's state, checked off the main thread (NSO headers, the stamp, and for a ready pack the rewriter's key, which hashes the modules) */
     private void check(Game card, TextView st, Ui.Action play, LinearLayout info, TileInfo tile) {
@@ -2138,13 +2141,13 @@ public final class MainActivity extends Activity {
             String gameOffer = update == null ? null : DumpLayout.updateOffer(update, Profile.of(g.titleId),
                     update.getPath().equals(g.gameDir) ? waits : GameList.version(Game.key(update.getPath(), g.titleId)));
             Job paused = plays ? pausedUpdate(g) : null;
-            float part = paused == null ? 0 : Ondevice.part(this, paused);
+            float part = paused == null ? 0 : Ondevice.part(paused);
             boolean inside = waits >= 0;   // the app's own updates of the pack read the newest version of this file: they would make that one, not this pack's
             Boolean ok = null;
-            if (!inside && (problem == null || problem.onDemand || problem.playable || problem.legacy))
-                try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
-            if (Boolean.TRUE.equals(ok) && (Ondevice.pairsOld(this, new File(g.gameDir), new File(g.packDir), g.titleId)
-                    || Ondevice.unreadOld(new File(g.gameDir), new File(g.packDir), g.titleId))) ok = false;   // brought up to date the same way
+            if (!inside && plays) try {
+                Ondevice.Refresh refresh = Ondevice.refresh(this, new File(g.gameDir), Pack.read(new File(g.packDir)));
+                if (refresh != null) ok = !refresh.needed();
+            } catch (IOException e) { /* cannot tell */ }
             Boolean code = ok;
             boolean asks = problem != null && problem.converted && buildsFirst(this, g);
             boolean lacks = problem == null && Pack.filesMissing(new File(g.packDir), g.titleId);
@@ -2165,9 +2168,9 @@ public final class MainActivity extends Activity {
                         state(st, GroupsHome.playNow(Tx.s(R.string.game_update_shaders)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                         st.setOnClickListener(v -> Ondevice.prepare(this, new File(g.gameDir), false));   // the job is done but for the driver's pass: it starts with no question
                     }
-                    else if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
+                    else if (gpu != null && !verifying) state(st, GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
                     else if (lacks && !verifying) state(st, Tx.s(R.string.home_ready_lacks), R.color.bn_accent, ST_SOFT);
-                    else state(st, verifying ? Ondevice.verifyText(pack) : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
+                    else state(st, verifying ? PrepareText.CHECKING_SHADERS() : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
                 }
                 else if (problem.converted && (problem.onDemand || problem.playable || problem.legacy)) {
@@ -2186,7 +2189,7 @@ public final class MainActivity extends Activity {
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
                             && (held || Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
                     if (renews && paused == null && Ondevice.verifyText(pack) == null && Ondevice.autoShaderUpdate(this, new File(g.gameDir), pack))
-                        state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
+                        state(st, GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                     else if (offer) {
                         state(st, GroupsHome.playNow(Tx.s(R.string.game_update_shaders)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                         st.setOnClickListener(v -> updateShaders(g));
@@ -2208,7 +2211,7 @@ public final class MainActivity extends Activity {
                 // A newer version is there (an update was added): the prepared one plays on, and a tap prepares the new one
                 if (update != null && !Ondevice.shows(g) && update.equals(updateOf(g))) {
                     boolean lined = Ondevice.liningUp(this, update);
-                    state(st, lined ? GroupsHome.after(this, g.titleId, true, false) : GroupsHome.playNow(gameOffer), lined ? R.color.bn_leaf : R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                    state(st, lined ? GroupsHome.queued(true, false) : GroupsHome.playNow(gameOffer), lined ? R.color.bn_leaf : R.color.bn_accent, ST_SOFT | ST_UPDATE);
                     if (!lined) st.setOnClickListener(v -> prepareNewer(g));
                 }
                 // an untested build: the tile opens the page; Play there asks first (launch)
@@ -2239,18 +2242,21 @@ public final class MainActivity extends Activity {
                     st.setContentDescription(play.label.getText() + ": " + st.getText());
                 }
                 if (problem != null && problem.lost && !lacksAccess(g) && Ondevice.autoRepair(this, new File(g.gameDir), new File(g.packDir)))
-                    state(st, GroupsHome.after(this, g.titleId, false, false), R.color.bn_accent, ST_WORKING);
+                    state(st, GroupsHome.queued(false, false), R.color.bn_accent, ST_WORKING);
                 if (paused != null && !Ondevice.shows(g) && !Ondevice.liningUp(this, paused.dump())) {   // it goes on from there: a tap asks to resume it
-                    state(st, GroupsHome.playNow(Tx.s(R.string.state_update_paused, GroupsHome.percent(part))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
+                    state(st, GroupsHome.playNow(part < 0 ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.state_update_paused, GroupsHome.percent(part))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
                     st.setOnClickListener(v -> { if (!needAccess(paused.dump())) Ondevice.prepare(this, paused.dump(), false); });
                     return;
                 }
-                if (!Boolean.FALSE.equals(code)) return;
+                if (!Boolean.FALSE.equals(code)) {
+                    if (Boolean.TRUE.equals(code) && update == null && paused == null && Profile.program(g.titleId) == 0) afterChecks.add(() -> Ondevice.autoPrograms(this, g));
+                    return;
+                }
                 // The app's own pack whose code older tools made (an APK update changed the rewriter or the profile's patches): updated in the background, no question;
                 // the card says so like a shader update. Play stays on: the new code is swapped in only when the rewrite is complete
                 if (own) {
                     if (Ondevice.autoCodeUpdate(this, new File(g.gameDir), new File(g.packDir))) {
-                        state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
+                        state(st, GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                         updating.put(st, g); updateTick();
                     } else {
                         boolean stopped = Ondevice.codeUpdateTried(new File(g.gameDir));   // started this run and the code is still not new (stopped, failed): nothing starts it again by itself
@@ -2262,7 +2268,11 @@ public final class MainActivity extends Activity {
                 }
                 // A pack whose code other tools made shows no chip: it usually runs; the game page offers Prepare again
             });
-            runOnUiThread(() -> checks--);   // (after what was found is shown and sent on)
+            runOnUiThread(() -> {
+                if (--checks != 0) return;
+                for (Runnable r : afterChecks) r.run();
+                afterChecks.clear();
+            });
         }, "nx-pack-check").start();
     }
 
@@ -2347,7 +2357,9 @@ public final class MainActivity extends Activity {
         Profile selected = Pack.profileFor(new File(g.packDir), g.titleId);
         if (selected != null) {
             ComputeProgress compute = ComputeProgress.forBuild(this, g.titleId, selected.buildKey);
-            if (compute != null) info.set(info.text.getText() + "\n" + compute.detail());
+            if (compute != null) info.set(info.text.getText() + "\n" + computeDetail(g, compute));
+            long room = ComputeProgress.partsRoom(this, g.titleId, selected.buildKey);
+            if (room > 0) info.set(info.text.getText() + "\n" + Tx.s(R.string.compute_short, SaveStore.size(room)));
         }
         info.text.setTextSize(12);
         Ui.add(content, info, 8);
@@ -2437,7 +2449,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * A picked document with All files access: a .nup or .nsp by its path, any other file as the dump folder it is in (PackFind.dumpOf). A document the picker names
+     * A picked document with All files access: a .nup or .nsp by its path, any other file as the dump folder it is in (PackFind.dumpOf), else it is no game. A document the picker names
      * by a MediaStore number (Downloads, Recent) gets its path from MediaStore; with none, it is used where it is (PickedNup)
      */
     private void documentPicked(Uri u, Game target) {
@@ -3289,6 +3301,8 @@ public final class MainActivity extends Activity {
                 .setMessage(save != null ? Tx.s(R.string.home_remove_copy_message_save, g.gameDir, save.getPath()) : Tx.s(R.string.home_remove_copy_message, g.gameDir))
                 .setPositiveButton(Tx.s(R.string.home_remove_only), (d, w) -> drop.getAsBoolean())
                 .setNeutralButton(Tx.s(R.string.home_delete_the_copy), (d, w) -> Ui.confirmDanger(this, Tx.s(R.string.home_delete_the_copy_2), Tx.s(R.string.home_delete_copy_confirm, g.gameDir), Tx.s(R.string.home_delete), () -> {
+                    String why = StorageScan.refuse(StorageUi.roots(this, Game.load(this)), new File(g.gameDir));
+                    if (why != null) { error(why); return; }
                     if (!drop.getAsBoolean()) return;
                     if (!GameCopy.deleteCopy(this, new File(g.gameDir))) error(Tx.s(R.string.err_not_all_deleted, g.gameDir));
                 }))
@@ -3428,14 +3442,14 @@ public final class MainActivity extends Activity {
     private boolean startWhenUpdated(Game g, Game artCard, File pack, File gd) {
         Job job = PackCheck.updating(this, pack, gd, g.titleId);
         if (job == null) return false;
-        AlertDialog d = new PadFocus.Builder(this).setTitle(g.name).setMessage(Tx.s(R.string.home_update_then_start) + "\n\n" + job.statusText(true))
+        AlertDialog d = new PadFocus.Builder(this).setTitle(g.name).setMessage(Tx.s(R.string.home_update_then_start) + "\n\n" + job.summary(false))
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         workUi.postDelayed(new Runnable() {
             @Override public void run() {
                 if (!d.isShowing() || isFinishing()) return;
                 Job now = PackCheck.updating(MainActivity.this, pack, gd, g.titleId);
                 if (now != null) {
-                    d.setMessage(Tx.s(R.string.home_update_then_start) + "\n\n" + now.statusText(true));
+                    d.setMessage(Tx.s(R.string.home_update_then_start) + "\n\n" + now.summary(false));
                     workUi.postDelayed(this, 1000);
                     return;
                 }
@@ -3461,12 +3475,19 @@ public final class MainActivity extends Activity {
         return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);   // (also from an NX copy, turned back first)
     }
 
+    private String computeDetail(Game g, ComputeProgress compute) {
+        Job j = stoppedJob(new File(g.gameDir), g.titleId);
+        if (j == null || !j.gpuPhase()) return compute.detail();
+        ComputeProgress p = j.driverProgress();
+        return p == null ? j.gpuStepText() : p.detail(GroupsHome.percent(Ondevice.part(j)));
+    }
+
     /** What is not built yet and what an early start costs: Build shaders (the preparation, or its progress when it runs already), Start anyway, or Cancel */
     private void askBuildFirst(Game g, Game artCard, int program) {
         File pack = new File(g.packDir);
         Profile profile = Pack.profileFor(pack, g.titleId);
         ComputeProgress made = Pack.libraryProblem(pack, g.titleId) != null ? null : ComputeProgress.forBuild(this, g.titleId, profile == null ? null : profile.buildKey);
-        String left = made != null ? made.detail() : Pack.libraryProblem(pack, g.titleId) != null ? Ondevice.shadersText(pack, g.titleId) : "";
+        String left = made != null && made.measures() && made.share() >= 0 ? Tx.s(R.string.compute_tile, made.percent()) : "";
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_not_all_built)).setMessage(Tx.s(R.string.home_build_first) + (left.isEmpty() ? "" : "\n\n" + left))
                 .setPositiveButton(Tx.s(R.string.prepare_build_shaders), (d, w) -> Ondevice.buildFirst(this, g, program))
                 .setNeutralButton(Tx.s(R.string.home_start_anyway), (d, w) -> {

@@ -45,6 +45,7 @@ import java.util.zip.ZipOutputStream;
  * </ul>
  */
 final class PackZip {
+    static final int ARM32_TR_VERSION = 2;   // dm/host/arm32.h; test_arm32_module.py compares them
     static final String PARTIAL = ".partial", REPLACED = ".replaced";
 
     private PackZip() {}
@@ -273,7 +274,7 @@ final class PackZip {
                     throw new IOException("missing or invalid " + tr);
                 if (!Files.isRegularFile(index.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("missing " + index);
                 try (RandomAccessFile f = new RandomAccessFile(index, "r")) {
-                    if (rest < 0 || rest % 8 != 0 || f.readInt() != 0x41523332 || Integer.reverseBytes(f.readInt()) != 1
+                    if (rest < 0 || rest % 8 != 0 || f.readInt() != 0x41523332 || Integer.reverseBytes(f.readInt()) != ARM32_TR_VERSION
                             || Integer.reverseBytes(f.readInt()) != text || Integer.reverseBytes(f.readInt()) != code)
                         throw new IOException("invalid " + index);
                 }
@@ -387,8 +388,14 @@ final class PackZip {
         checkCode(Pack.read(part));   // a staged file may have gone since the check against the game
         File old = new File(target.getPath() + REPLACED);
         recover(target);
-        if (old.exists()) SaveStore.deleteTree(old);   // target is there (recover): a removal that stopped
-        if (target.exists() && !target.renameTo(old)) throw new IOException("cannot move the current pack " + target + " aside");
+        if (Files.isDirectory(old.toPath(), LinkOption.NOFOLLOW_LINKS) && Files.isDirectory(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            checkCode(Pack.read(target));   // Only a finished swap can leave the previous pack for cleanup.
+            SaveStore.deleteTree(old);
+        }
+        if (!Files.notExists(old.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot finish the previous import of " + target);
+        if (!Files.notExists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
+                && (!Files.isDirectory(target.toPath(), LinkOption.NOFOLLOW_LINKS) || !target.renameTo(old)))
+            throw new IOException("cannot move the current pack " + target + " aside");
         if (!part.renameTo(target)) {
             if (old.exists() && !old.renameTo(target)) throw new IOException("cannot name the new pack " + target + ", and the old one stays as " + old);
             throw new IOException("cannot name the new pack " + target + "; the old one is kept");
@@ -399,6 +406,6 @@ final class PackZip {
     /** A swap that stopped after the current pack went aside and before the new one had its name: the current one comes back */
     static void recover(File target) {
         File old = new File(target.getPath() + REPLACED);
-        if (!target.exists() && old.isDirectory()) old.renameTo(target);
+        if (!target.exists() && Files.isDirectory(old.toPath(), LinkOption.NOFOLLOW_LINKS)) old.renameTo(target);
     }
 }

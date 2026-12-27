@@ -524,6 +524,7 @@ static struct { int nbk; } g_zs;
 #define zlog_room() 0
 #define VLOG(...) ((void)0)
 #define draw_writes(sh, d) writes
+#define vka_ind_writer() ((void)0)
 """ + barrier + mesh + r"""
 static void draw(int writes) {
 """ + writer + r"""

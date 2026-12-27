@@ -167,7 +167,7 @@ uint32_t arm32_call(uint32_t fn_addr32, uint32_t r0, uint32_t r1, uint32_t r2, u
     return arm32_call6(fn_addr32, r0, r1, r2, r3, 0, 0);
 }
 
-uint64_t arm32_read_cntpct(void) { return guest_ticks(); }
+uint64_t arm32_read_cntpct(void) { guest_clock_read_wait(); return guest_ticks(); }
 
 const char *arm32_pc_desc(uint32_t pc, uint32_t *out_off) {
     arm32_mod_desc_t *d = g_arm32_mod_dir[pc >> 16];

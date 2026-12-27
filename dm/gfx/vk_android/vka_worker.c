@@ -71,7 +71,7 @@ static retired *g_retired;   // (g_mu)
 static job_t g_cur; static int g_cur_cap, g_in_sub; static uint64_t g_pend_serial; static int g_pend_origin;
 
 // ---------- Upload sources at the submit (vka_staging.h) ----------
-typedef struct stgs { int n, cap; vka_stg *v; } stgs;
+typedef struct stgs { int n, cap, after_event; vka_stg *v; } stgs;
 static _Atomic uint64_t g_stg_bytes;
 static stgs *g_stg_cur; static int g_stg_at;   // the submission being replayed (replay thread), and where its next copy is expected
 size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, int64_t img_st, int64_t *row, int64_t *img);   // hle_nvn.c
@@ -102,12 +102,16 @@ static void stg_free(stgs *g) {
     for (int i = 0; i < g->n; i++) if (g->v[i].data) { free(g->v[i].data); atomic_fetch_sub(&g_stg_bytes, g->v[i].n); }
     free(g->v); free(g);
 }
+// A list can be called on both sides of the wait. Remember it across a park
+// even when the lookup restarts at the first occurrence of the same record.
+void vka_staging_wait(void) { if (g_stg_cur && VKA_ENV("DM_VK_STAGING_WAIT", 1)) g_stg_cur->after_event = 1; }
 const uint8_t *vka_staging_kept(const void *rec, int64_t row_st, int64_t img_st, uint64_t *n) {
     const stgs *g = g_stg_cur; if (!g) return NULL;
     int i = g_stg_at < g->n && g->v[g_stg_at].rec == rec ? g_stg_at : -1;
     for (int k = 0; i < 0 && k < g->n; k++) if (g->v[k].rec == rec) i = k;
     if (i < 0) return NULL;
     g_stg_at = i + 1; const vka_stg *s = &g->v[i];
+    if (g->after_event && !s->data) return NULL;   // the producer may fill it up to the signal. Kept bytes still follow the usual checks
     if (s->row != row_st || s->img != img_st || vka_tex_raw_pending(s->src, s->n)) return NULL;
     int was = vka_stg_keeping(), use = vka_stg_use(s);
     if (!was && vka_stg_keeping()) VLOG("staging uploads: this game reuses an upload's source before the replay reads it (%#llx, %llu bytes): from now on each submit keeps those bytes (DM_VK_STAGING_KEEP=0: no)",
@@ -408,9 +412,22 @@ static int qs_on(void) {
     return g_qs_on;
 }
 // Waits asked by the replay (vka_exec.c); only the worker's own replays are parked, at its submissions (g_qs.cur)
+volatile uint32_t *vka_event_word(volatile uint32_t *w);   // vka_exec.c
+static volatile uint32_t *wait_word(volatile uint32_t *w) {
+    volatile uint32_t *p = vka_event_word(w);
+    if (!p) VRED_ONCE("event wait at %p has no backing, passed", (const void *)w);
+    return p;
+}
 int vka_wait_pass(uint32_t op, const void *a, const uint8_t *rec) {
     if (!t_worker || !g_qs.cur) return 1;
-    if (op == OP_WAIT_EVENT) { p_wait_event w; memcpy(&w, a, sizeof w); return !w.val || qs_wait_event(&g_qs, w.val, w.mode, w.value); }
+    if (op == OP_WAIT_EVENT) {
+        p_wait_event w; memcpy(&w, a, sizeof w);
+        qs_sub *s = g_qs.cur;
+        // Consume the first check's translation once, including a hole. Later waits can name a new mapping.
+        if (s->w0kind == 1) { w.val = s->w0word; s->w0kind = 0; }
+        else if (w.val) w.val = wait_word(w.val);
+        return !w.val || qs_wait_event(&g_qs, w.val, w.mode, w.value);
+    }
     return qs_wait_sync(&g_qs, rec);
 }
 void vka_event_replayed(volatile uint32_t *w, uint32_t mode, uint32_t v) {
@@ -509,6 +526,7 @@ static void *worker_main(void *arg) {
             qs_sub *q = calloc(1, sizeof *q);
             q->serial = j.serial; q->fence = j.fence; q->place = j.place; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws; q->stg = j.stg;
             q->w0kind = j.w0kind; q->w0word = j.w0word; q->w0mode = j.w0mode; q->w0value = j.w0value; q->w0fence = j.w0fence;
+            if (q->w0kind == 1) q->w0resolve = wait_word;
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
             qs_submit(&g_qs, q); qs_poll(&g_qs);
         } else if (j.kind == J_SUB) {
@@ -593,6 +611,7 @@ static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, i
             j->ws[j->nws++] = (qs_wsnap){p, s && s->fenced ? s->fence : 0};
             if (!j->w0done) { j->w0done = 1; j->w0kind = 2; j->w0fence = j->ws[j->nws - 1].fence; }
         }
+        // Keep the recorded address here. MapVirtual may change the backing before qs_run_one first tests it.
         if (h.op == OP_WAIT_EVENT && j && !j->w0done) { p_wait_event w; memcpy(&w, a, sizeof w); j->w0done = 1; if (w.val) { j->w0kind = 1; j->w0word = w.val; j->w0mode = w.mode; j->w0value = w.value; } }
         if (h.op == OP_WAIT_EVENT && j) j->waited = 1;
         if (h.op == OP_AS_BUILD) vka_as_note(a, fence);   // (vka_accel.inc)

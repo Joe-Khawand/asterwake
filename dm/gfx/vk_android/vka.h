@@ -259,6 +259,7 @@ void vka_rp_set_queue_origin(int on);
 // CPU staging blocks reused before the replay reads them (vka_staging.h, vka_worker.c). gpu: the GPU may write [a, a + n). kept (replay thread): the bytes the copy recorded at rec
 // read at the submit, into *row / *img laid out with the submit's strides, or NULL to read the memory
 void vka_staging_gpu(uint64_t a, uint64_t n);
+void vka_staging_wait(void);   // an event wait ends reuse learning for this submission
 int vka_tex_raw_pending(uint64_t a, uint64_t n);   // vka_tex.c
 const uint8_t *vka_staging_kept(const void *rec, int64_t row_st, int64_t img_st, uint64_t *n);
 int vka_worker_on(void);                              // DM_VK_WORKER (default 1): submissions are replayed on the replay worker thread
@@ -729,13 +730,17 @@ typedef struct vka_shader {
     struct vka_texmod *tex;             // stage modules with float textures and images retyped for integer textures (vka_shader_tex_module)
     uint32_t inst_bind;                 // an instanced variant: the uniform binding it was made for + 1 (the prewarm list records it with the base key)
     struct vka_gslink *gslink;          // a geometry shader's modules with outputs added for a pixel shader's inputs, by vertex / pixel pair (vka_shader_gs_link_module)
+    struct vka_shader *gs_alt;          // a geometry shader: those made of it for other primitives, linked (vka_shader_gs_input, under its lock)
     uint8_t gs_in, gs_decl;            // a geometry shader: the vertices of the primitive its modules are rewritten for (vka_shader_gs_input), 0 as in the library; those the library module declares, 0 not read yet
+    uint8_t gs_no;                      // a bit per number of vertices no module could be made for
+    uint8_t gs_min;                     // parts pass only: additional input size, 255 none, 0 not read yet
     uint8_t multi_vp;                  // a stage before the rasterizer: 1 its module picks a viewport, 2 it does not, 0 not read yet (vka_shader_multi_vp)
     uint8_t srgb_opaque;                // a compute shader: 1 its module decodes sRGB into opaque texels, 2 it does not, 0 not read yet (vka_shader_srgb_opaque)
     uint16_t pixel_cuts;                // a pixel shader: vka_spv_pixel_cuts of its module + 1, 0 not read yet (vka_shader_pixel_cuts)
     _Atomic uint8_t int_known; uint64_t int_all, int_buf;   // vka_shader_int_uses: 1 read
     _Atomic uint8_t first_group;        // a compute shader: 1 its first workgroup sets up memory for the others, 2 it does not, 0 not read yet (vka_shader_first_group)
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
+    uint8_t part_centroid;              // during import: 1 a centroid mark in the pixel module, 2 none, 0 not read yet
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
     uint8_t joined;                     // a compute shader's form for several jobs in one dispatch (vka_join.inc)
     uint8_t memu;                       // such a form itself: 1 a mesh shader as compute (the arena, records and push constant in its layout), 3 a task shader as compute (those
@@ -795,7 +800,7 @@ uint64_t vka_shader_lib_id(void);        // the library played, as a hash of its
 uint64_t vka_shader_content(uint64_t key);           // key's entry in the game's library as a hash of its bytes (vka_shlib_entry_hash), 0 = not there (the cache stamp, vka_pckeep.h)
 vka_pck_ent *vka_shader_made(size_t *n);             // the game library's shaders this run made, with their entry hashes (malloc'd; the cache stamp)
 unsigned vka_shader_lib_differs(void);   // what the loaded library's modules do otherwise than this host's ABI (vka_abi_compat.h VKA_ABI_*; 0 = nothing, or none loaded yet)
-uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nvs, uint64_t **fs);   // the vertex and pixel shaders of the game's library, each program once: malloc'd, the pixel shaders' number returned (0: none, nothing to free)
+uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nvs, uint64_t **fs);   // the vertex and pixel shaders of the game's library, each program once: malloc'd, returns the pixel count or UINT32_MAX on allocation failure. Free both lists even with only vertex shaders
 int vka_shader_lib_has(uint64_t key);       // key is an entry of the game's library
 int vka_shader_from_layer(const vka_shader *s);   // s came from the run-time layer (vka_shader.c layer_make), not the game's library
 int vka_shader_memu_key(uint64_t key);      // key is no library entry but a task / mesh shader's compute form or vertex shader (vka_memu.h VKA_MEMU_KEY_*: a run through compute)
@@ -818,13 +823,14 @@ void vka_shader_own_init(vka_shader *v, const vka_shader *s, VkShaderModule mod)
 vka_shader *vka_shader_remap(vka_shader *s, uint64_t map);   // a pixel shader with its inputs moved / made constant for another mesh module (vka_spv_input_remap), NULL = refused
 void vka_shader_pfb_hook(void);               // vka_dev.c, once the device's functions are loaded: modules made from then on report their pool reads (vka_tex_pfb_flags)
 void vka_shader_i64_hook(void);               // vka_dev.c, before vka_shader_pfb_hook: on a device without shaderInt64, physical pointers made without 64-bit integers (vka_spv_i64_ptr)
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples);   // a pixel module given early tests, or its twin without them for a pipeline that needs late ones; with several samples, the one that keeps its centroid inputs
+VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples, uint8_t *twins);   // a pixel module given early tests, or its twin without them for a pipeline that needs late ones; with several samples, the one that keeps its centroid inputs
 int vka_shader_cs_short(void);                      // compute shaders have no subgroups of the size the library is built for: mesh workgroups work together through workgroup memory (vka_spv_lanes32)
 int vka_shader_cs_64(void);                         // compute shaders run a library built for 64 lanes in subgroups of exactly 64 (vka_shader.c)
 uint32_t vka_shader_sg_pin(int stage);              // DMSH_VK_STAGE_*: the subgroup size its subgroup shaders' pipelines require (vka_shader.c sg_plan), 0 = none
 VkShaderModule vka_shader_cs_module(vka_shader *s);  // a compute shader's module: its DMSH_VK_MOD_SHUFFLE_LDS (or _ROWS) one where the device takes it (vka_shader.c shuffle_plan) and the shader does not run as one-invocation subgroups, else the base
 VkShaderModule vka_shader_spec_module(vka_shader *s, int gl);   // a task / mesh module with its specialization constants folded (GL depth = gl), VK_NULL_HANDLE = not needed
 vka_shader *vka_shader_gs_input(vka_shader *s, int vertices);   // a geometry shader for a draw whose primitives have that many vertices; NULL: refused (logged)
+int vka_shader_gs_min(vka_shader *s);   // 0: keep just the library primitive
 int vka_shader_multi_vp(vka_shader *s);   // whether its library module picks a viewport (BuiltIn ViewportIndex), read once at its first pipeline
 int vka_shader_pixel_cuts(vka_shader *s);   // vka_spv_pixel_cuts of its library module, read once; the replay thread only
 int vka_shader_srgb_opaque(vka_shader *s);   // whether its library module decodes sRGB into opaque texels (vka_spv_srgb_opaque), read once; the replay thread only
@@ -853,7 +859,7 @@ void vka_order_init(void);   // vka_pso.c: decides vka_vs_base; once, before any
 int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask);   // 1 when that module is a rewritten one (not the base module it falls back to)   // the base pixel module with those float outputs as uint / int vectors of their bits (vka_spv_fout_retype), made once per masks
 #define VKA_FS_RETYPE 4                  // vka_gkey.fs_variant beyond the library's pixel DMSH_VK_MOD_* (4 is DMSH_VK_MOD_SHUFFLE_LDS of compute modules, never a pixel variant): the base pixel module with its float outputs at integer attachments retyped (vka_pso.c fout_masks)
 int vka_shader_dual(const vka_shader *s);   // 1: it has, or can be given, a module whose colour output 1 is target 0's second blend source (DMSH_VK_MOD_DUAL)
-VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t smask, uint32_t swz);   // swz: and its position through a viewport swizzle (vka_spv_vp_swizzle; any stage)
+VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t smask, uint32_t swz);   // swz: apply a viewport swizzle too (any stage), NULL if refused
 // (umask / smask:)   // the base module with those float inputs as uvec4 / ivec4 (vka_spv_vin_retype), made once per masks   // the module of that variant (DMSH_VK_MOD_*), made on first use; VK_NULL_HANDLE = the entry has none   // the shader of key in library L (the game's, or the selftest's own); NULL = not there or refused
 int vka_shlib_check_all(const vka_shlib *L);   // every module and compute pipeline of L made (DM_VK_SHLIB_CHECK=1): the failures
 int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out);   // host-visible memory for the process's life (c1 bytes, the support and zero buffers)
@@ -872,6 +878,8 @@ uint64_t vka_shader_writes(const vka_shader *s);   // the images a shader writes
 // The bindings of its range a shader treats as whole numbers (vka_spv_int_uses), and the buffer textures among them: what the second version made before play is retyped for (as uints:
 // one bound to a view of ints is still made at its draw). With V.tex_raw only images it writes, the only ones that can need one. 0 when there are none. Read once; any thread
 int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf);
+int vka_shader_vin_uses(vka_shader *s, uint32_t *u, uint32_t *i);   // the vertex inputs a library module uses as integers only
+int vka_shader_part_twins(vka_shader *s);   // the pinned pixel module's selectable centroid and late forms (VKPT_*)
 // Whether the preparation's passes make those second versions for this game. A game prepared before they existed gets them only once it is played again, not with every game after an app update:
 // TYPED_ASK, TYPED_PASS (a pass begins: yes for a game nothing was made for yet), TYPED_PLAY (a start: from the next pass on; 0 = not until now)
 enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
@@ -890,8 +898,15 @@ VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a 
 VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)
 uint64_t vka_compute_cache_id(int *accepted);
 size_t vka_build_switches(char *b, size_t n);   // the switches in force that change what the driver compiles (vka_ctl.c, vka_buildset.h)
-unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped);   // remaining library keys after the verified prefix
-int vka_compute_pass_done(unsigned done, unsigned skipped);   // caller checkpoints first, then publishes the prefix including prior skips
+// An older pass counted skips without naming them. Account for skips that could not fit in the retained prefix first.
+// On the same driver and plan assume the remaining skips in the old part were counted already, at most once.
+typedef struct { unsigned end, skipped, kept, count; } vka_compute_update;
+static inline int vka_compute_repeated_skip(vka_compute_update *old, unsigned i) {
+    if (i >= old->end || !old->skipped) return 0;
+    return old->skipped-- <= old->kept;
+}
+unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped, vka_compute_update *old);   // remaining library keys after the verified prefix
+int vka_compute_pass_done(unsigned done, unsigned skipped, vka_compute_update old);   // caller checkpoints first, then publishes the prefix including prior skips
 void vka_compute_report_log(void);
 int vka_pso_prep_slots(int limit);
 int vka_pso_prep_heavy(uint64_t k);
@@ -966,6 +981,7 @@ int vka_mesh_on(void);                               // VK_EXT_mesh_shader is on
 int vka_cpu_read(uint64_t addr, void *out, size_t n);   // guest bytes as the CPU sees them now (1 = read)
 int vka_mdi_gpu(int indexed, uint32_t n, uint32_t stride);   // 1 = an indirect-count multi-draw of n records stride bytes apart is made whole at its first record, its count read by the GPU (vka_draw.c)
 int vka_mdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o);   // an indirect mesh draw's {x, y, z} arguments: its record's {count, 1, 1} copy (vka_exec.c)
+void vka_ind_writer(void);   // a shader may have written indirect records used after the next game barrier
 int vka_qdx_args(uint64_t ind, VkBuffer *b, VkDeviceSize *o);   // an indirect quad draw's converted VkDrawIndexedIndirectCommand copy (vka_exec.c)
 VkBuffer vka_qdx_ib(void);                                      // shared quad index buffer {4q+0, 4q+1, 4q+2, 4q+0, 4q+2, 4q+3} (vka_exec.c)
 int vka_rp_depth(uint32_t *w, uint32_t *h);   // the open pass has a depth / stencil attachment (*w, *h: its render area)
@@ -1031,6 +1047,7 @@ void vka_tex_gw_update(uint64_t dst, uint64_t n, const void *data);
 void vka_tex_gw_apply(VkCommandBuffer cb);   // before a draw, dispatch or texture copy: images over buffer copies and fills recorded since get their content
 void vka_tex_gw_opaque(uint64_t dst, uint64_t n);   // bytes the host does not know at recording (shader stores, texture → buffer copies)
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out);   // [addr, addr + n) as the GPU sees it now (guest RAM + pending gw_t writes); out NULL = only whether known (no opaque write)
+int vka_tex_storage_pointer(uint64_t addr, void *out);   // 64-bit pointer in a uniform buffer, including pending transfers, 0 if unknown
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 int vka_tex_generated_indices(uint64_t addr, void *out, size_t n);   // resolved CPU bytes plus known pending transfers
 #endif

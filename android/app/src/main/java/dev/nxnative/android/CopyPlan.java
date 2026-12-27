@@ -112,7 +112,13 @@ final class CopyPlan {
         for (long before = out.length();; before = out.length(), sure = true) {
             try {
                 if (!(sure && size > 0 && out.length() == size)) once(from, out, sure, stop, n -> { if (n > told[0]) { written.accept(n - told[0]); told[0] = n; } });
-                else if (size > told[0]) written.accept(size - told[0]);
+                else {
+                    // The previous copy may have stopped between its last write and the final sync.
+                    try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(out.toPath(), java.nio.file.StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                        ch.force(true);
+                    }
+                    if (size > told[0]) written.accept(size - told[0]);
+                }
                 if (size <= 0 || out.length() >= size || out.length() <= before) return out.length();
             } catch (IOException e) {
                 if (stop.getAsBoolean() || size <= 0 || out.length() <= before) throw e;

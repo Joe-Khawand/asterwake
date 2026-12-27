@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -193,8 +194,10 @@ def damaged_file(paths):
             name, k = todo.pop()
             if n.is_dir(k): todo += [(f'{name}/{c}', kid) for c, kid in n.children(k)]
             else: files.append((n.file_size(k), name, k))
+        shown = 0
         for _, name, k in sorted(files, key=lambda f: -f[0]):
-            print(f'stage: checking the dump for damage ({name.rsplit("/", 1)[-1]})', flush=True)
+            if time.monotonic() - shown >= 1:   # (a game can have 200,000 files)
+                print(f'stage: checking the dump for damage ({name.rsplit("/", 1)[-1]})', flush=True); shown = time.monotonic()
             try: ok = n.verify(k)
             except nup.Error: ok = False   # a zstd extent that does not decode
             if not ok: return f'{os.path.basename(dump)}:{name}'

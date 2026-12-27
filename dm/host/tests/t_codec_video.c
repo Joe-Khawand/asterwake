@@ -134,6 +134,24 @@ static void test_initial_buffer_event(void *pool, const char *thread) {
     for (int i = 0; i < 3; i++) { h_cv_vp9rel(dec, 0, sync[0]); assert(!h_cv_vp9acq(&idx[0], &sync[0], dec) && h_gs_trywait(&sync[0])); }
     assert(cv_of(dec)->pcount == 1 && !h_cv_vp9start(dec) && !h_gs_trywait(&sync[0]));
     assert(!h_cv_vp9fin(dec));
+    // Start again with the same initial handle, without releasing it during Stop. Rearming the event must
+    // not queue the same buffer twice or the second picture overwrites the first before the client returns it.
+    memset(dec, 0, sizeof dec);
+    assert(!h_cv_vp9init2(dec, 0x10000, 16, 16, 1, 1, 3) && !h_cv_vp9reg(dec, 0, pool, 0) && !h_cv_vp9acq(&idx[0], &sync[0], dec));
+    assert(!h_cv_vp9start(dec) && !h_spt_request(ev[0], &sync[0]) && !ev_set(ev[0]));
+    assert(!h_cv_vp9stop(dec) && ev_set(ev[0]) && !h_cv_vp9start(dec));
+    assert(!h_spt_request(ev[0], &sync[0]) && !ev_set(ev[0]));
+    cv_dec *d = cv_of(dec);
+    for (int i = 0; i < 2; i++) assert(!h_cv_vp9submit(&id, dec, vp9, sizeof vp9, 201 + i, false));
+    struct timespec until; clock_gettime(CLOCK_REALTIME, &until); until.tv_sec += 5;
+    pthread_mutex_lock(&d->mu);
+    while (d->nq) assert(!pthread_cond_timedwait(&d->idle, &d->mu, &until));
+    pthread_mutex_unlock(&d->mu);
+    assert(ev_set(ev[0]) && !h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 0) && ts == 201);
+    assert(d->pcount == 0 && d->nheld == 1 && d->pictures == 1);
+    h_cv_vp9rel(dec, 0, sync[0]);
+    assert(!h_cv_vp9acq(&idx[0], &sync[0], dec) && h_gs_trywait(&sync[0]));
+    assert(!h_cv_vp9props(&w, &h, &cw, &ch, &ts, &eos, dec, 0) && ts == 202 && !h_cv_vp9fin(dec));
     for (int i = 0; i < 2; i++) memset(&g_ev[ev_slot(ev[i])], 0, sizeof g_ev[0]);
     setenv("DM_CODEC_THREAD", "0", 1);
 }

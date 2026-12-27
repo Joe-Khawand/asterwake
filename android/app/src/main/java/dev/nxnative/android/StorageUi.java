@@ -58,11 +58,10 @@ final class StorageUi {
             r.save(Folders.save(c, g));
             r.save(Prefs.oldSaveDefault(new File(g.gameDir), g.titleId));
         }
-        for (String id : ids) {
-            String picked = Prefs.folder(c, "save_" + id);
-            if (picked != null) r.save(new File(picked));
-            r.save(AppStorage.save(c, id));
-        }
+        // A picked save outlives a removed game, even when that game's profile is gone.
+        for (java.util.Map.Entry<String, ?> e : Prefs.of(c).getAll().entrySet())
+            if (e.getKey().startsWith("folder_save_") && e.getValue() instanceof String) r.save(new File((String)e.getValue()));
+        for (String id : ids) r.save(AppStorage.save(c, id));
         return r;
     }
 
@@ -197,6 +196,14 @@ final class StorageUi {
                 StorageScan.Roots now = roots(a, current);   // a copy or job may have started and stopped since the scan
                 now.jobs.addAll(r.jobs);
                 protectJobs(a, current, now);
+                for (String path : PackService.queued(a)) try {
+                    File pack = Job.read(new File(path)).pack();
+                    if (l.stream().anyMatch(it -> GameList.samePath(it.file.getPath(), pack.getPath())) && StorageScan.refuse(now, pack) == null
+                            && !PackService.removeQueued(a, path)) now.preparing.add(pack);
+                } catch (java.io.IOException | SecurityException e) {   // The job's card may be out. Keep that title's local packs until we can check.
+                    for (StorageScan.Item it : l) if (new File(now.ext, "packs").equals(it.file.getParentFile())
+                            && path.contains("/" + it.file.getName().split("-", 2)[0] + "-work/")) now.preparing.add(it.file);
+                }
                 StorageScan.Result res = StorageScan.delete(now, l);
                 a.runOnUiThread(() -> {
                     wait.dismiss();

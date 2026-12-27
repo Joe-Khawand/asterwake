@@ -99,6 +99,21 @@ class BinaryRecords(unittest.TestCase):
             self.assertEqual([st for _, st, _, _ in found], ['vs', 'ps'])
             self.assertEqual(ss.var_pairs(found), {(ss.skey(*fz.VS), ss.skey(*fz.PS), 'bahs')})
 
+    def test_geometry_record_joins_its_variation(self):
+        d = bytearray(fz.bahs())
+        gs = fz.stage(0x1061)
+        region = 0x100 + 2 * 0x880
+        d[region:region] = gs[0]
+        d += gs[1] + bytes(0x100 - len(gs[1]))
+        struct.pack_into('<II', d, 0x18, 0x300, region + len(gs[0]))
+        struct.pack_into('<II', d, 0x40, 8 + 3 * 0x20, 3)
+        d[0xa8:0xc0] = d[0x88:0xa0]
+        struct.pack_into('<8I', d, 0x88, 0x20, 2, 0, 0, 0x200, 0, len(gs[0]), region - 0x98)
+        with patch.dict(ss.BAHS_VAR):
+            found = ss.bahs_shaders(bytes(d), 'shaders')
+            v, f, g = (ss.skey(*s) for s in (fz.VS, fz.PS, gs))
+            self.assertEqual(ss.var_pairs(found), {(v, f, 'bahs'), (v, g, '0', '0', f)})
+
 
 class ShorterThanItsSection(unittest.TestCase):
     """Tears of the Kingdom's AglShader.sharcb@0x46bc: a row of another table (0, 0, 0xa0, 0x26c) whose distance lands on compute shader 0x48c8's control section. The section gives

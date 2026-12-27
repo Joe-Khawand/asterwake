@@ -1375,6 +1375,22 @@ enum { GW_COPY, GW_FILL, GW_UPDATE, GW_OPAQUE };
 typedef struct { uint64_t lo, hi, src, seq, fence; uint32_t kind, value; uint8_t *data; } gw_t;
 static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, g_gw_over, g_gw_late;
 static _Atomic uint64_t g_ub_write_epoch;
+// Where pending writes with known bytes (updates, fills, copies) lie, for vka_tex_storage_pointer: a draw asks for every buffer address it keeps in a uniform buffer
+// (PRAGMATA's shaders hold 3 on average), and nearly none is under such a write. One bit for each 256 bytes, the address taken modulo 4 MiB; ranges over 256 KiB in a list.
+// A wrong hit only costs the full look. Written with g_tmu held, by the recording thread, which is also the only one that asks
+enum { GWK_BITS = 1 << 14, GWK_BIG = 16 };
+static struct gwk { uint64_t bit[GWK_BITS / 64], big[GWK_BIG][2]; int nbig; } g_gwk;   // nbig past GWK_BIG: anything may lie under one
+static void gwk_note(uint64_t lo, uint64_t hi) {
+    if (hi <= lo) return;
+    if (hi - lo > 256u << 10) { if (g_gwk.nbig < GWK_BIG) { g_gwk.big[g_gwk.nbig][0] = lo; g_gwk.big[g_gwk.nbig][1] = hi; } if (g_gwk.nbig <= GWK_BIG) g_gwk.nbig++; return; }
+    for (uint64_t b = lo >> 8; b <= (hi - 1) >> 8; b++) g_gwk.bit[b % GWK_BITS / 64] |= 1ull << (b & 63);
+}
+static int gwk_over(uint64_t a, uint64_t n) {
+    for (uint64_t b = a >> 8; b <= (a + n - 1) >> 8; b++) if (g_gwk.bit[b % GWK_BITS / 64] >> (b & 63) & 1) return 1;
+    if (g_gwk.nbig > GWK_BIG) return 1;
+    for (int i = 0; i < g_gwk.nbig; i++) if (g_gwk.big[i][0] < a + n && a < g_gwk.big[i][1]) return 1;
+    return 0;
+}
 uint64_t vka_ub_write_epoch(void) { return atomic_load_explicit(&g_ub_write_epoch, memory_order_acquire); }
 static int g_gw_due;   // a buffer copy or fill was recorded that no image over it has yet (vka_tex_gw_apply): replay thread
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const void *data) {
@@ -1405,6 +1421,7 @@ static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t va
             }
             if (g_gw[i].lo < dst + n && dst < g_gw[i].hi) break;
         }
+    if (kind != GW_OPAQUE) gwk_note(dst, dst + n);
     uint8_t *cp = kind == GW_COPY ? (uint8_t *)data : NULL;   // an optional snapshot owned by the copy, freed with the write
     if (kind == GW_UPDATE && (cp = malloc(n))) memcpy(cp, data, n); else if (kind == GW_UPDATE) kind = GW_OPAQUE;
     g_gw[g_ngw++] = (gw_t){dst, dst + n, src, g_gwseq++, 0, (uint32_t)kind, value, cp};
@@ -1770,6 +1787,37 @@ static const gw_t *gw_source(int before, uint64_t *src, uint64_t *len, uint64_t 
         }
     }
     return NULL;
+}
+// An inline update outlives the pass that deferred it. Resolve each part of
+// the pointer on its backing, following copies at their position in the log.
+int vka_tex_storage_pointer(uint64_t addr, void *out) {
+    if (addr > UINT64_MAX - 8) return 0;
+    for (unsigned i = 0; i < 8;) {
+        VkBuffer b; VkDeviceSize o; uint64_t p;
+        uint64_t run = vka_buffer_run(addr + i, 8 - i, &b, &o, &p);
+        if (!run) { p = addr + i; run = 8 - i; }   // guarded read for unplaced uniforms
+        if (run == 8 && p == addr && !gwk_over(p, 8)) return 0;   // no known bytes are pending there: the caller's CPU read gives the same
+        pthread_mutex_lock(&g_tmu);
+        uint64_t done = vka_done();
+        if (gml_may_write(p, run, done)) goto unknown;
+        while (run) {
+            uint64_t src = p, len = run;
+            const gw_t *w = gw_source(g_ngw, &src, &len, done, 1, gml_may_write);
+            uint8_t *dst = (uint8_t *)out + i;
+            if (!w) {
+                if (gw_base(dst, src, len, done)) goto unknown;
+            } else if (w->kind == GW_UPDATE) memcpy(dst, w->data + (src - w->lo), len);
+            else if (w->kind == GW_FILL) {
+                for (uint64_t k = 0; k < len; k++) dst[k] = ((const uint8_t *)&w->value)[(src - w->lo + k) & 3];
+            } else goto unknown;
+            i += len; p += len; run -= len;
+        }
+        pthread_mutex_unlock(&g_tmu);
+    }
+    return 1;
+unknown:
+    pthread_mutex_unlock(&g_tmu);
+    return 0;
 }
 // Overlay pending writes in GPU order (g_tmu held). Only handle prefetch
 // accepts a partial result, revisiting unknown words when their fence lands.
@@ -5248,6 +5296,15 @@ static int reg_write_overlap(const tex_region_write_t *a, const tex_region_write
     if (!a->copied || a->serial != b->serial || a->level != b->level || a->first >= b->first + b->count || b->first >= a->first + a->count) return 0;
     return a->x < b->x + (int32_t)b->w && b->x < a->x + (int32_t)a->w && a->y < b->y + (int32_t)b->h && b->y < a->y + (int32_t)a->h;
 }
+// Whether copy i needs a barrier before it; *from is the first copy after the last barrier. No more than REG_SCAN copies go without one: a game that writes hundreds of thousands
+// of small boxes into a texture between two frames had each compared with all before it, minutes with g_tmu held (Metroid Dread stood still when it loaded again after "Game Over")
+enum { REG_SCAN = 256 };
+static int reg_needs_barrier(const tex_region_write_t *w, int *from, int i) {
+    int hit = i - *from >= REG_SCAN;
+    for (int j = *from; !hit && j < i; j++) hit = reg_write_overlap(&w[j], &w[i]);
+    if (hit) *from = i;
+    return hit;
+}
 static tex_region_write_t *g_reg_writes;
 static int g_nreg_writes, g_reg_writes_cap, g_reg_sent, g_reg_readers;
 
@@ -7463,14 +7520,14 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     reg_retire_locked();
     int any_rw = 0, sent = 0;
     if (n_up && g_nreg_writes > g_reg_sent) vka_barrier(cb);   // the whole-image uploads above before the region copies below, which may write the same texels
-    for (int i = g_reg_sent; i < g_nreg_writes; i++) {
+    for (int i = g_reg_sent, from = i; i < g_nreg_writes; i++) {
         tex_region_write_t *w = &g_reg_writes[i];
         vka_img *im = w->im;
         if (im->gpu_owned == w->gpu && im->serial == w->serial && !img_pool_dead(im)) {
             int volume = im->d.target == NVN_TEXTURE_TARGET_3D;
             vka_span s;
             if (vka_scratch(w->size, 16, &s)) {
-                for (int j = g_reg_sent; j < i; j++) if (reg_write_overlap(&g_reg_writes[j], w)) { vka_barrier(cb); break; }
+                if (reg_needs_barrier(g_reg_writes, &from, i)) vka_barrier(cb);
                 memcpy(s.ptr, w->data, w->size);
                 VkBufferImageCopy c = {
                     .bufferOffset = s.off,
@@ -7572,6 +7629,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         }
         #undef GW_TAKES
         g_ngw = k;
+        g_gwk = (struct gwk){0}; for (int i = 0; i < k; i++) if (g_gw[i].kind != GW_OPAQUE) gwk_note(g_gw[i].lo, g_gw[i].hi);
     }
     // Tracked images whose pages the CPU wrote since their last upload (a write to a protected page moves the dirty clock, so nothing is scanned while it stands still)
     // Sparse pools' textures also when a mapping request came since (the page table's generation moved)

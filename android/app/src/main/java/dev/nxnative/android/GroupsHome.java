@@ -5,11 +5,8 @@ import android.graphics.Insets;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.text.Editable;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -39,8 +36,6 @@ import java.util.Set;
  */
 @SuppressLint("ViewConstructor")
 final class GroupsHome extends FrameLayout {
-    /** The most covers on the recent page */
-    private static final int RECENT_MAX = 8;
     private static final long HOLD_MS = 500, REGROUP_MS = 120;
     private static final float HERO = 340, SHELF_TOP = 52, SHELF_SIDE = 16, GAP = 12, TILE = 112, PHONE_TILE = 180, PHONE_TABS = 60, PHONE_SHELF = 110, DOCK = 184, CARD = 124, ROW_STEP = 80, CHARGING = 44;
     private static final int NAME = 0, MOST_PLAYED = 1, LAST_PLAYED = 2, NEWEST = 3;
@@ -264,7 +259,8 @@ final class GroupsHome extends FrameLayout {
         }
         waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
         recent.sort(Comparator.comparingLong((Item i) -> i.g.used).reversed());
-        if (recent.size() > RECENT_MAX) recent = recent.subList(0, RECENT_MAX);
+        int most = waiting.stream().anyMatch(i -> inWork(i)) ? recentFit() : HomeWork.RECENT_MAX;
+        if (recent.size() > most) recent = recent.subList(0, most);
         Collator words = Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
         Comparator<Item> name = (x, y) -> words.compare(x.name, y.name);
         List<Item> every = new ArrayList<>();
@@ -419,7 +415,7 @@ final class GroupsHome extends FrameLayout {
         charging = null;
         touch.clear();
         card = null;
-        float side = SHELF_SIDE, top = (s.wide ? SHELF_TOP : PHONE_SHELF) + edge.top / s.unit, room = shelfWidth() - 2 * side + (s.wide ? 4 : 0);
+        float side = SHELF_SIDE, top = shelfTop(), room = room();
         if (g.key.equals("ready")) {
             float tall = CHARGING * s.text;
             charging = Slab.charging(s);
@@ -428,7 +424,7 @@ final class GroupsHome extends FrameLayout {
             top += Shelf.TOP + tall + 2;
         }
         shelf = new Shelf(s, side, 0, 12 + (s.wide ? edge.bottom / s.unit : 0));
-        s.put(this, shelf, edge.left / s.unit, top, shelfWidth(), s.wide ? high - top : high - top - dock() - edge.bottom / s.unit + 10);
+        s.put(this, shelf, edge.left / s.unit, top, shelfWidth(), shelfHigh(top));
         if (g.key.equals("ready")) rows(g, room - (s.wide ? 18 : 0)); else covers(g, room);
         for (View v : new View[] {hero, shelf}) { removeView(v); addView(v, 2); }   // the shelf, the picture over it, everything else over both
         for (Item i : g.items) say(i);
@@ -436,33 +432,64 @@ final class GroupsHome extends FrameLayout {
         if (from != 0) shelf.enter(from);
     }
 
+    private float gap() { return s.wide ? GAP : GAP + 2; }
+
+    /** Covers in a row (more: smaller ones on an upright phone, so that the card of the game being prepared finds room), a cover's side, and the way to the next row */
+    private int per(float room, boolean more) { return Math.max(s.wide || more ? 3 : 2, (int) ((room + gap()) / ((s.wide ? TILE : PHONE_TILE) + gap()))); }
+    private float tile(float room, int per) { return (room - gap() * (per - 1)) / per; }
+    private float step(float tile) { return tile + Cover.UNDER + 2 * Cover.NAME_LINE * s.text + gap(); }
+
+    /** The width for covers, and where the shelf starts and how high it is */
+    private float room() { return shelfWidth() - 2 * SHELF_SIDE + (s.wide ? 4 : 0); }
+    private float shelfTop() { return (s.wide ? SHELF_TOP : PHONE_SHELF) + edge.top / s.unit; }
+    private float shelfHigh(float top) { return s.wide ? high - top : high - top - dock() - edge.bottom / s.unit + 10; }
+
+    /** What is to be seen of the shelf without scrolling */
+    private float shelfSeen() { return shelfHigh(shelfTop()) - Shelf.TOP - (s.wide ? 4 + edge.bottom / s.unit : 10); }
+
+    /** The games on "Recent" while one is prepared, whose card stays in view under them */
+    private int recentFit() {
+        int per = per(room(), true);
+        float tile = tile(room(), per);
+        return HomeWork.recent(per, s.wide ? 2 : per, step(tile), (s.wide ? tile : CARD) * s.text, shelfSeen());
+    }
+
     private void covers(Group g, float room) {
-        float gap = s.wide ? GAP : GAP + 2;
-        int per = Math.max(s.wide ? 3 : 2, (int) ((room + gap) / ((s.wide ? TILE : PHONE_TILE) + gap))), n = g.items.size(), at = n;
-        float tile = (room - gap * (per - 1)) / per, step = tile + Cover.UNDER + 2 * Cover.NAME_LINE * s.text + gap;
-        for (int i = 0; i < n; i++) shelf.add(cover(g.items.get(i), -1), i % per * (tile + gap), i / per * step, tile, step - gap);
-        Item job = g.key.equals("recent") || g.key.equals("new") ? working() : null;
-        if (job != null) {
-            if (!s.wide) at = (n + per - 1) / per * per;
-            else if (at % per + 2 > per) at += per - at % per;
+        Item job = g.key.equals("all") ? null : working();
+        int per = per(room, job != null && !g.key.equals("new")), n = g.items.size(), from = 0;
+        float gap = gap(), tile = tile(room, per), step = step(tile), down = 0;
+        boolean recent = g.key.equals("recent"), first = g.key.equals("new");   // the new games are all listed there: the card stands before them
+        if (job != null && g.key.equals("yours")) {   // the game stands there itself, but may be out of view
+            int own = 0;
+            while (own < n && !g.items.get(own).id.equals(job.id)) own++;
+            first = own / per * step + tile > shelfSeen();
+        }
+        if (job != null && (recent || first)) {
+            int at = first ? 0 : HomeWork.at(n, per, s.wide ? 2 : per);
             card = new Shelf.Card(s);
             card.setOnClickListener(v -> ready());
             track(card, "cover");
-            shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, s.wide ? tile : CARD * s.text);
-            at += s.wide ? 2 : per;
+            shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, (s.wide ? tile : CARD) * s.text);
             card();
+            if (first && s.wide) from = 2;
+            else if (first) down = CARD * s.text + gap;
         }
+        for (int i = 0; i < n; i++) shelf.add(cover(g.items.get(i), -1), (from + i) % per * (tile + gap), (from + i) / per * step + down, tile, step - gap);
         if (!g.key.equals("new") && n > 3) return;
+        int at = from + n;
+        if (recent && job != null) {   // behind the card
+            at = HomeWork.at(n, per, s.wide ? 2 : per) + (s.wide ? 2 : 0);
+            if (!s.wide) down = CARD * s.text + gap;
+        }
         Slab.Btn tileBtn = new Slab.Btn(s, Tx.s(R.string.home_add_game), Skin.Kind.DASHED, 15, 6, v -> a.addGame());
         tileBtn.setBackground(new Skin(s, Skin.Kind.DASHED, Cover.RADIUS).lean(0));
         tileBtn.setMaxLines(3);
         track(tileBtn, "cover");
-        boolean under = !s.wide && job != null;
-        shelf.add(tileBtn, at % per * (tile + gap), under ? (n + per - 1) / per * step + CARD * s.text + gap : at / per * step, tile, tile);
+        shelf.add(tileBtn, at % per * (tile + gap), at / per * step + down, tile, tile);
     }
 
     private void rows(Group g, float room) {
-        float tall = Cover.LINE * Math.max(1, s.text * .9f), step = tall + ROW_STEP - Cover.LINE;
+        float tall = (ROW_STEP - 8) * s.text, step = tall + 8;
         for (int i = 0; i < g.items.size(); i++) {
             Item item = g.items.get(i);
             Cover c = cover(item, ROOM);
@@ -476,6 +503,8 @@ final class GroupsHome extends FrameLayout {
             lp.topMargin = s.px(i * step + (tall - 48) / 2);
             lp.setMarginStart(s.px(room - 122));
             lp.width = s.px(112);
+            b.setMaxLines(2);
+            b.setEllipsize(null);
             s.shrink(b);
             shelf.over(b, lp);
             touch.put(item.id, b);
@@ -494,15 +523,23 @@ final class GroupsHome extends FrameLayout {
         return c;
     }
 
+    /** Of those on "Getting ready": prepared or updated now, or in the line for it */
+    private static boolean inWork(Item i) { return i.ti != null && i.ti.work || i.turn >= 0; }
+
     /** The first of those that are getting ready */
     private Item working() {
-        for (Group g : groups) if (g.key.equals("ready")) for (Item i : g.items) if (!i.ready) if (i.ti != null && i.ti.work || i.turn >= 0) return i;
+        for (Group g : groups) if (g.key.equals("ready")) for (Item i : g.items) if (inWork(i)) return i;
         return null;
     }
 
     private void card() {
         Item i = card == null ? null : working();
-        if (i != null) card.tell(i, line(i), i.ti != null && i.ti.work ? Ondevice.progress() : 0);
+        if (i == null) return;
+        int others = -1;
+        for (Group g : groups) if (g.key.equals("ready")) for (Item o : g.items) if (inWork(o)) others++;
+        boolean active = i.ti != null && i.ti.work;
+        String state = active ? working(i.ready, true) : Tx.s(i.ready ? R.string.state_soon : R.string.groups_turn);
+        card.tell(i, state, active ? Ondevice.progress() : 0, others);
     }
 
     /** The card's game on "Getting ready": not the first one there, which may be an update that runs before it */
@@ -580,16 +617,19 @@ final class GroupsHome extends FrameLayout {
             info.addView(drone, new LinearLayout.LayoutParams(s.px(112), s.px(112)));
         }
         title = s.words("", s.wide || none ? 28 : 20, Slab.HEAVY, 2);
-        line = s.words("", s.wide ? 15 : 14, Slab.BOLD, 2);
+        line = s.words("", s.wide ? 15 : 14, Slab.BOLD, 3);
+        line.setEllipsize(null);
+        s.shrink(line);
         if (none) { title.setTextAlignment(TEXT_ALIGNMENT_CENTER); line.setTextAlignment(TEXT_ALIGNMENT_CENTER); }
         LinearLayout.LayoutParams ll = Ui.fill(), tl = Ui.fill();
-        if (!none && !s.wide) { tl.setMarginEnd(s.px(dock() + over - 56)); ll.setMarginEnd(tl.getMarginEnd()); }   // beside the picture, not over it
+        if (!none && !s.wide) { tl.setMarginEnd(s.px(dock() + over - 56)); ll.setMarginEnd(s.px(dock() + over - 96)); }   // beside the picture, not over it
         info.addView(title, tl);
         ll.topMargin = s.px(s.wide ? 6 : 3);
         info.addView(line, ll);
-        main = new Slab.Btn(s, "", Skin.Kind.MAIN, 20, 16, null);
+        main = new Slab.Btn(s, "", Skin.Kind.MAIN, 20, 10, null);
         more = new Slab.Btn(s, "", Skin.Kind.PLAIN, 15, 15, null);
         LinearLayout row = new LinearLayout(a);
+        row.setBaselineAligned(false);   // a label that shrank must not push its button down
         row.setClipChildren(false);
         float tall = 48 * Math.max(1, s.text * .9f);
         boolean fills = s.wide && !none;
@@ -598,7 +638,13 @@ final class GroupsHome extends FrameLayout {
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, s.px(tall));
         ml.setMarginStart(s.px(8));
         row.addView(more, ml);
-        if (fills) { more.setMaxWidth(s.px(120)); s.shrink(main); }
+        if (fills) more.setMaxWidth(s.px(120));
+        else if (!none) main.setMaxWidth(s.px(wide - 180));
+        for (Slab.Btn b : new Slab.Btn[]{main, more}) {
+            b.setMaxLines(2);
+            b.setEllipsize(null);
+            s.shrink(b);
+        }
         LinearLayout.LayoutParams rl = none ? Ui.wrap() : Ui.fill();
         rl.topMargin = s.px(none ? 16 : s.wide ? 10 : 8);
         info.addView(row, rl);
@@ -740,11 +786,7 @@ final class GroupsHome extends FrameLayout {
         boolean work = i.ti != null && i.ti.work;
         float done = work ? Ondevice.progress() : -1;
         String state = line(i), tag = i.ready ? "" : work && done >= 0 ? percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
-        SpannableStringBuilder words = new SpannableStringBuilder(i.name).append('\n');
-        int from = words.length();
-        words.append(state);
-        words.setSpan(new RelativeSizeSpan(.8f), from, words.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        i.cover.say(words, tag, i.ready ? -1 : done, i.name + ", " + state);
+        i.cover.say(state, tag, i.ready ? -1 : done, i.name + ", " + state);
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
         TextView go = work ? Ondevice.goButton() : null;
@@ -753,14 +795,14 @@ final class GroupsHome extends FrameLayout {
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }
 
-    /** "…" below 0: how much there is to do is not known yet */
-    static String percent(float part) { return part < 0 ? "…" : NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
+    /** Empty below 0: how much there is to do is not known yet */
+    static String percent(float part) { return part < 0 ? "" : NumberFormat.getPercentInstance().format(Math.floor(part * 100 + .01) / 100); }
 
     private String line(Item i) {
-        if (i.ti == null) return after(a, i.id.substring("queue".length()), false, false);
+        if (i.ti == null) return queued(false, false);
         if (i.ti.work) return working(i.ready, asks(i.g));
         if (i.g != null && a.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
-        if (i.turn >= 0) return after(a, i.g.titleId, i.ready, asks(i.g));
+        if (i.turn >= 0) return queued(i.ready, asks(i.g));
         boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
         String said = i.ti.st.getText().toString().replaceFirst("^[\\u25CF\\u2022\\s]+", "");
         if (i.ti.prep == null && SAID.containsKey(i.id)) return SAID.get(i.id);   // until this check is done
@@ -779,35 +821,32 @@ final class GroupsHome extends FrameLayout {
     /** "You can play now", and what is done meanwhile: every state of a game that can be played reads so */
     static String playNow(String meanwhile) { return join(Tx.s(R.string.state_play), meanwhile); }
 
-    /** The line of a game that waits: which game it comes after */
-    static String after(MainActivity a, String titleId, boolean ready, boolean asks) {
-        String before = Ondevice.after(a, titleId);
-        if (!ready) return before == null ? Tx.s(R.string.groups_turn) : Tx.s(R.string.state_gets_ready_after, before);
-        String update = before == null ? Tx.s(R.string.state_soon) : Tx.s(R.string.state_after, before);
-        return asks ? update : playNow(update);
+    /** The line of a game that waits. The list shows the order, so no other game is named: its title would be cut */
+    static String queued(boolean ready, boolean asks) {
+        if (!ready) return Tx.s(R.string.groups_turn);
+        return asks ? Tx.s(R.string.state_soon) : playNow(Tx.s(R.string.state_soon));
     }
 
     /** How the running job stands; `ready` when its game can be started meanwhile, `asks` when Play then asks first */
     static String working(boolean ready, boolean asks) {
         float part = Ondevice.progress();
-        String done = percent(part), more = said();
+        String done = percent(part), more = Ondevice.progressLine();
+        if (Ondevice.paused()) {
+            String pause = join(more, done);
+            return ready && !asks ? playNow(pause) : pause;
+        }
+        String update = done.isEmpty() ? more : Tx.s(R.string.groups_updating, done);
         return switch (HomeWork.says(Ondevice.tileState(), ready, asks)) {
-            case GETTING_READY -> join(Tx.s(R.string.groups_getting_ready, done), more);
-            case UPDATING -> Tx.s(R.string.groups_updating, done);
-            case UPDATING_PLAY -> playNow(Tx.s(R.string.groups_updating, done));
-            case PAUSED -> join(Tx.s(R.string.groups_paused, done), why(more));
-            case UPDATE_PAUSED_PLAY -> join(playNow(Tx.s(R.string.state_update_paused, done)), why(more));
-            case TURN -> Tx.s(R.string.groups_turn);
-            case UPDATE_TURN_PLAY -> playNow(Tx.s(R.string.state_soon));
+            case GETTING_READY -> join(more, done);
+            case UPDATING -> update;
+            case UPDATING_PLAY -> playNow(update);
+            case PAUSED -> more;
+            case UPDATE_PAUSED_PLAY -> playNow(more);
+            case TURN -> more;
+            case UPDATE_TURN_PLAY -> playNow(more);
             case OTHER -> more.isEmpty() ? Tx.s(R.string.groups_ready_to_play) : more;
         };
     }
-
-    /** Why the job is paused, or nothing when it only says that it is */
-    private static String why(String more) { return more.equals(Tx.s(R.string.prepare_paused)) ? "" : more.replace(Tx.s(R.string.prepare_paused_name, ""), ""); }
-
-    /** The job's own line; a reason that is a sentence already ends in a full stop of its own */
-    static String said() { return Ondevice.progressLine().replaceFirst("\\.\\.$", "."); }
 
     private static String join(String x, String y) { return y.isEmpty() ? x : x + " · " + y; }
 

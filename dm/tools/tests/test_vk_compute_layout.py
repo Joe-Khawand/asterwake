@@ -31,7 +31,7 @@ class ComputeLayout(unittest.TestCase):
 #define VLOGQ(...)
 #define VLOG(...)
 #define VKA_NSTAGE 6
-typedef struct { uint64_t key; const dmsh_vk_entry *e; } vka_shader;
+typedef struct { uint64_t key; const dmsh_vk_entry *e; const void *lib; } vka_shader;
 enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
 static int vka_cache_replace(const char *path, const char *data, size_t n);
 static uint32_t cs_bytes(const vka_shader *s) { return s->key % 9 == 3 ? 2 << 20 : 4096; }   // some big ones in every group
@@ -67,7 +67,25 @@ static int limit(void *unused) {
     return samples == 4 ? 1 : 7;
 }
 static int vka_pso_prep_heavy(uint64_t k) { return k == 20 ? 2 : 0; }   // (2: alone)
-static int vka_shader_cs_short(void) { return 0; }   // (t_vk_nvn.c meshagain has the other case)
+static int g_cs_lanes, reads, unreadable;
+static int one_lane_forced(uint64_t key) { return key == 34; }
+static int cs_variant(const vka_shader *s) { assert(s->lib == &g_lib && s->key == s->e->key); return DMSH_VK_MOD_BASE; }
+static const dmsh_vk_module *vka_shlib_module(const void *lib, const dmsh_vk_entry *e, int variant) {
+    static dmsh_vk_module m;
+    assert(lib == &g_lib && variant == DMSH_VK_MOD_BASE && (e->key == 30 || e->key == 31 || e->key == 32 || e->key == 35 || e->key == 49));
+    m.size = e->key;
+    return &m;
+}
+static uint32_t *vka_shlib_spirv(const void *lib, const dmsh_vk_module *m, size_t *nb, char *err, size_t n) {
+    reads++;
+    if (unreadable == m->size) return NULL;
+    uint32_t *words = calloc(11, 4);
+    words[5] = 6 << 16 | (m->size == 31 ? 339 : m->size == 35 ? 4432 : m->size == 49 ? 349 : 345);   // ballot, KHR read, sum, shuffle
+    *nb = 44;
+    return words;
+}
+static int short_lanes;
+static int vka_shader_cs_short(void) { return short_lanes; }
 static int vka_pso_prep_skip(uint64_t k) { return k == 22; }
 #define vka_pso_crash_skip(cs) 0
 #define INT_KEY_XOR 0x494e545645525331ull
@@ -124,12 +142,17 @@ static int vka_pso_checkpoint(void) {
 static void vka_pso_logged_open(void) {}   // t_vk_nvn.c tests the real one
 static int vka_cache_replace(const char *path, const char *data, size_t n) {
     unsigned done;
-    if (!strstr(path, ".typed")) assert(sscanf(data, "1 %*x %u", &done) == 1 && done <= saved);
+    if (strstr(path, ".lanes")) assert(n == 2 && !memcmp(data, "2\n", n));
+    else if (!strstr(path, ".typed")) assert(sscanf(data, "1 %*x %u", &done) == 1 && done <= saved);
     FILE *f = fopen(path, "w");
     assert(f && fwrite(data, 1, n, f) == n);
     return fclose(f) == 0;
 }
 '''
+        header = (VK / 'vka.h').read_text()
+        source += header[header.index('typedef struct { unsigned end, skipped, kept, count; } vka_compute_update;'):header.index('unsigned vka_compute_pass_list(')]
+        source += function((VK / 'vka_compute_lanes.inc').read_text(), 'int vka_spv_exchanges(') + '\n'
+        source += function(code, 'static int cs_lanes_changed(') + '\n'
         source += code[code.index('// Keep shader and layout creation'):code.index("// For the boot hold's compute pass")]
         source += r'''
 int main(int argc, char **argv) {
@@ -138,41 +161,81 @@ int main(int argc, char **argv) {
     for (int k = 1; k <= 106; k++) {
         entries[k].key = k;
         entries[k].stage = DMSH_VK_STAGE_CS;
+        entries[k].local[0] = 64; entries[k].local[1] = entries[k].local[2] = 1;
     }
     entries[12].flags = DMSH_VK_F_HMMA;
     entries[0] = (dmsh_vk_entry){.key = MESH, .stage = DMSH_VK_STAGE_MS, .flags = DMSH_VK_F_GL_DEPTH};
     entries[107] = (dmsh_vk_entry){.key = 109 ^ vka_memu_tag(0), .stage = DMSH_VK_STAGE_TS, .flags = DMSH_VK_F_GL_DEPTH};
     unsigned compute;
-    assert(pass_items(NULL, &compute) == 106 && compute == 106);   // mesh shaders of the driver: no compute forms
-    V.memu = V.clip_ctl = 1; assert(pass_items(NULL, &compute) == 108 && compute == 106);   // GL's depth range by the viewport
-    V.clip_ctl = 0; assert(pass_items(NULL, &compute) == 109 && compute == 106);
-    unsigned skipped = 0;
+    assert(pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK)) == 106 && compute == 106);   // mesh shaders of the driver: no compute forms
+    V.memu = V.clip_ctl = 1; assert(pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK)) == 108 && compute == 106);   // GL's depth range by the viewport
+    V.clip_ctl = 0; assert(pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK)) == 109 && compute == 106);
+    unsigned skipped = 0; vka_compute_update old;
     stop = 1;
     assert(nxhost_vk_prepare_compute(limit, NULL) == 1 && saved == 11);   // up to the matrix kernel, 12
     stop = 0;
     fail = atoi(argv[2]);
     write_error = atoi(argv[3]); rays = atoi(argv[4]);
     int rc = nxhost_vk_prepare_compute(limit, NULL);
-    unsigned cursor = compute_cursor_read(argv[1], 42, 109, 106, &skipped);
+    unsigned cursor = compute_cursor_read(argv[1], 42, 109, 106, &skipped, &old);
     if (rays) { assert(rc == 0 && cursor == 109 && skipped == 3); return 0; }   // left out, not failed: the preparation ends
     if (write_error) assert(rc == -3 && cursor == 11 && saved == 100);
     else if (fail) assert(rc == -2 && cursor == 100);
     else {
         assert(rc == 0 && cursor == 109 && skipped == 2 && beside);
-        compute_cursor_save(argv[1], 42, 106, 106, 1);   // a record of before the mesh shaders' forms counted: only they are left
-        assert(compute_cursor_read(argv[1], 42, 109, 106, &skipped) == 106 && skipped == 1);
+        compute_cursor_save(argv[1], 42, 106, 106, 1, (vka_compute_update){0});   // a record of before the mesh shaders' forms counted: only they are left
+        assert(compute_cursor_read(argv[1], 42, 109, 106, &skipped, &old) == 106 && skipped == 1);
         for (int k = 107; k <= 109; k++) seen[k] = 0;
         assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && seen[107] && seen[108] && seen[109]);
-        for (int k = 30; k <= 32; k++) { entries[k].bind = k > 30; entries[k].bind_count = 1; }   // the second versions, on a record of before them: the compute shaders stay
-        assert(pass_items(NULL, &compute) == 112 && compute == 106 && compute_cursor_read(argv[1], 42, 112, 106, &skipped) == 106 && skipped <= 2);
-        char typed[1100]; snprintf(typed, sizeof typed, "%s.typed", argv[1]); assert(!unlink(typed));   // (the first pass, of a new game, wrote it.) A game prepared before them: nothing until it is played
-        assert(pass_items(NULL, &compute) == 109 && !vka_pass_typed(TYPED_PASS) && nxhost_vk_prepare_compute(limit, NULL) == 0 && !second[30] && access(typed, F_OK));
+        // As in t_vk_nvn.c meshagain, old single-line records still cover the ordinary compute shaders.
+        short_lanes = g_cs_lanes = 1;
+        assert(!mesh_lanes_old(argv[1], 1) && !mesh_lanes_old(argv[1], 0));
+        int rounds = samples;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && samples == rounds);
+        char rule[1100]; snprintf(rule, sizeof rule, "%s.lanes", argv[1]);
+        FILE *f = fopen(rule, "w"); assert(f && fprintf(f, "1\n") == 2 && !fclose(f));
+        g_cs_lanes = 0; assert(compute_cursor_save(argv[1], 42, 109, 109, 1, (vka_compute_update){0}));
+        g_cs_lanes = 1;
         for (int k = 107; k <= 109; k++) seen[k] = 0;
-        assert(!vka_pass_typed(TYPED_PLAY) && vka_pass_typed(TYPED_PLAY) && pass_items(NULL, &compute) == 112);
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && seen[107] && seen[108] && seen[109] && !mesh_lanes_old(argv[1], 0));
+        rounds = samples;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && samples == rounds);
+        short_lanes = g_cs_lanes = 0;
+        for (int k = 30; k <= 32; k++) { entries[k].bind = k > 30; entries[k].bind_count = 1; }   // the second versions, on a record of before them: the compute shaders stay
+        assert(pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK)) == 112 && compute == 106 && compute_cursor_read(argv[1], 42, 112, 106, &skipped, &old) == 106 && skipped <= 2);
+        char typed[1100]; snprintf(typed, sizeof typed, "%s.typed", argv[1]); assert(!unlink(typed));   // (the first pass, of a new game, wrote it.) A game prepared before them: nothing until it is played
+        assert(pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK)) == 109 && !vka_pass_typed(TYPED_PASS) && nxhost_vk_prepare_compute(limit, NULL) == 0 && !second[30] && access(typed, F_OK));
+        for (int k = 107; k <= 109; k++) seen[k] = 0;
+        assert(!vka_pass_typed(TYPED_PLAY) && vka_pass_typed(TYPED_PLAY) && pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK)) == 112);
         assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && second[30] == 1 && second[31] == 1 && !second[32]);
-        assert(compute_cursor_read(argv[1], 42, 112, 106, &skipped) == 112);
-        V.tex_raw = 1; assert(pass_items(NULL, &compute) == 110);
-        assert(compute_cursor_read(argv[1], 42, 110, 106, &skipped) == 106);
+        assert(compute_cursor_read(argv[1], 42, 112, 106, &skipped, &old) == 112);
+        V.tex_raw = 1; assert(pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK)) == 110);
+        assert(compute_cursor_read(argv[1], 42, 110, 106, &skipped, &old) == 106);
+        V.tex_raw = 0;
+        g_cs_lanes = 1;
+        int before = samples;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && samples == before && !reads);   // no subgroup programs
+        entries[30].flags |= DMSH_VK_F_SUBGROUP;
+        entries[31].flags |= DMSH_VK_F_SUBGROUP;   // only votes
+        entries[32].flags |= DMSH_VK_F_SUBGROUP;   // the second version was already counted as skipped
+        entries[33].flags |= DMSH_VK_F_SUBGROUP; entries[33].local[0] = 48;
+        entries[34].flags |= DMSH_VK_F_SUBGROUP;   // forced one lane
+        entries[35].flags |= DMSH_VK_F_SUBGROUP;   // only KHR reads, which the rewrite cannot handle
+        entries[49].flags |= DMSH_VK_F_SUBGROUP;
+        g_cs_lanes = 0;
+        assert(compute_cursor_save(argv[1], 42, 112, 112, 3, (vka_compute_update){0}));   // old complete pass, including the three second versions
+        g_cs_lanes = 1;
+        unreadable = 49;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == -3 && samples == before);
+        unreadable = 0;
+        seen[30] = seen[32] = seen[49] = second[30] = 0;
+        fail = 49;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == -2 && seen[30] && seen[32] && seen[49] && second[30]);
+        seen[30] = seen[32] = seen[49] = second[30] = fail = 0;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && seen[30] && seen[32] && seen[49] && second[30] && !second[32]);
+        assert(compute_cursor_read(argv[1], 42, 112, 106, &skipped, &old) == 112 && skipped == 3);
+        before = samples; reads = 0;
+        assert(nxhost_vk_prepare_compute(limit, NULL) == 0 && samples == before && !reads);
     }
 }
 '''

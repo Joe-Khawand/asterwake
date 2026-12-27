@@ -3,9 +3,11 @@ package dev.nxnative.android;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -135,15 +137,55 @@ final class SaveZip {
         return n;
     }
 
+    // ZipInputStream accepts a cut between entries. Keep the end record and comment while reading.
+    private static final class End extends FilterInputStream {
+        private final byte[] tail = new byte[22 + 65535 + 76];   // include a ZIP64 end and locator
+        private long size;
+
+        End(InputStream in) { super(in); }
+        @Override public int read() throws IOException {
+            int c = in.read();
+            if (c >= 0) tail[(int)(size++ % tail.length)] = (byte)c;
+            return c;
+        }
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            int pos = (int)(size % tail.length);
+            int n = in.read(b, off, Math.min(len, tail.length - pos));
+            if (n == 0 && len > 0) throw new IOException("the zip is incomplete");
+            if (n > 0) { System.arraycopy(b, off, tail, pos, n); size += n; }
+            return n;
+        }
+
+        private int word(long p) { return (tail[(int)(p % tail.length)] & 255) | (tail[(int)((p + 1) % tail.length)] & 255) << 8; }
+        private long value(long p) { return word(p) | (long)word(p + 2) << 16; }
+        private long wide(long p) { return value(p) | value(p + 4) << 32; }
+
+        void check(int entries, byte[] buf) throws IOException {
+            while (read(buf, 0, buf.length) > 0) { /* the directory and comment */ }
+            for (long p = size - 22; p >= Math.max(0, size - 65557); p--) {
+                if (value(p) != 0x06054b50 || word(p + 20) != size - p - 22 || value(p + 4) != 0
+                        || word(p + 8) != word(p + 10) || word(p + 10) != entries && word(p + 10) != 65535) continue;
+                if (word(p + 10) == entries && value(p + 12) >= entries * 46L && value(p + 16) + value(p + 12) == p) return;
+                long end = p - 76;
+                if (end >= 0 && value(p - 20) == 0x07064b50 && wide(p - 12) == end && value(end) == 0x06064b50
+                        && wide(end + 24) == entries && wide(end + 32) == entries && wide(end + 40) >= entries * 46L
+                        && wide(end + 40) <= end && wide(end + 48) == end - wide(end + 40)) return;
+            }
+            throw new IOException("the zip is incomplete");
+        }
+    }
+
     /** Unpacks a zip into stage (made, empty); refuses zip slip and more than MAX_FILES files or MAX_BYTES bytes. Returns the number of files */
     static int unpack(InputStream zip, File stage) throws IOException {
         if (!stage.isDirectory() && !stage.mkdirs()) throw new IOException("cannot make " + stage);
         String root = stage.getCanonicalPath() + File.separator;
-        ZipInputStream z = new ZipInputStream(zip);
+        End end = new End(zip);
+        ZipInputStream z = new ZipInputStream(end);
         byte[] buf = new byte[1 << 16];
-        int files = 0;
+        int entries = 0, files = 0;
         long bytes = 0;
         for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+            entries++;
             String rel = safeName(e.getName());
             File f = new File(stage, rel);
             if (!f.getCanonicalPath().startsWith(root)) throw new IOException("the zip has an entry outside its folder (" + e.getName() + "), so nothing of it is imported");
@@ -164,14 +206,16 @@ final class SaveZip {
             }
         }
         if (files == 0) throw new SaveStore.EmptySave();
+        end.check(entries, buf);
         return files;
     }
 
-    private static List<File> list(File d) {
+    private static List<File> list(File d) throws IOException {
         List<File> out = new ArrayList<>();
         File[] l = d.listFiles();
-        if (l != null) for (File f : l) out.add(f);
-        out.sort((a, b) -> a.getName().compareTo(b.getName()));
+        if (l == null) throw new IOException("cannot list " + d);
+        for (File f : l) if (!f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store")) out.add(f);   // a Mac's zip adds them
+        out.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
         return out;
     }
 
@@ -182,28 +226,32 @@ final class SaveZip {
      */
     static File importRoot(File stage) throws IOException {
         List<File> top = list(stage);
-        List<File> manifests = new ArrayList<>(), dirs = new ArrayList<>();
-        for (File f : top) {
-            if (f.isFile() && f.getName().endsWith(SaveStore.MANIFEST)) manifests.add(f);
-            if (f.isDirectory()) dirs.add(f);
-        }
-        if (manifests.size() == 1) {
-            String n = manifests.get(0).getName();
-            File d = new File(stage, n.substring(0, n.length() - SaveStore.MANIFEST.length()));
-            if (d.isDirectory()) {
+        File from = top.size() == 1 && top.get(0).isDirectory() ? top.get(0) : stage;
+        if (from != stage) top = list(from);
+        // Only an exact pair, possibly inside one wrapper, can select a backup.
+        if (top.size() == 2 && top.get(0).isDirectory()) {
+            File d = top.get(0);
+            if (new File(d + SaveStore.MANIFEST).isFile()) {
                 if (!SaveStore.hasFiles(d)) throw new SaveStore.EmptySave();
                 return d;
             }
+            if (SaveStore.device(d).isDirectory()) from = d;
         }
-        File from = stage;
-        if (top.size() == 1 && dirs.size() == 1) from = dirs.get(0);
-        else if (top.size() == 2 && dirs.size() == 2 && dirs.get(1).getName().equals(dirs.get(0).getName() + SaveStore.DEVICE_SUFFIX)) from = dirs.get(0);
+        try (java.util.stream.Stream<java.nio.file.Path> records = Files.find(stage.toPath(), Integer.MAX_VALUE,
+                (p, a) -> a.isRegularFile() && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(SaveStore.MANIFEST))) {
+            for (java.util.Iterator<java.nio.file.Path> i = records.iterator(); i.hasNext(); ) try (InputStream in = Files.newInputStream(i.next())) {
+                byte[] head = Streams.readUpTo(in, SaveStore.HEAD.length());
+                if (head.length > 0 && SaveStore.HEAD.startsWith(new String(head, java.nio.charset.StandardCharsets.UTF_8))) throw new IOException("unmatched backup manifest in " + stage);
+            }
+        }
+        if (from.equals(stage) && (SaveStore.device(stage).exists() || new File(stage + SaveStore.MANIFEST).exists()))
+            throw new IOException("unexpected file beside " + stage);
         if (!SaveStore.hasFiles(from) && !SaveStore.hasFiles(SaveStore.device(from))) throw new SaveStore.EmptySave();
-        return backupLayout(from);
+        return SaveStore.device(from).isDirectory() ? from : backupLayout(from, stage);
     }
 
     /** A folder with only main/ (and device/): its parts moved out beside it as a save and its device save; anything else as it is */
-    private static File backupLayout(File from) throws IOException {
+    private static File backupLayout(File from, File stage) throws IOException {
         List<File> l = list(from);
         boolean main = false, other = false;
         for (File f : l) {
@@ -211,7 +259,7 @@ final class SaveZip {
             else if (!(f.isDirectory() && f.getName().equals(SaveStore.DEVICE))) other = true;
         }
         if (!main || other) return from;
-        File save = new File(from.getParentFile(), from.getName() + ".save"), dev = SaveStore.device(save);
+        File save = new File(stage, from.getName() + ".save"), dev = SaveStore.device(save);
         if (save.exists() || dev.exists()) throw new IOException("cannot lay out " + from);
         if (!new File(from, SaveStore.MAIN).renameTo(save)) throw new IOException("cannot move " + new File(from, SaveStore.MAIN));
         File d = new File(from, SaveStore.DEVICE);

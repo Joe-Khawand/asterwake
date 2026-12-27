@@ -59,6 +59,10 @@ public final class SaveZipJvmTest {
         roundTrip(t);
         emptyImport(new File(t, "empty-import"));
         unpacking(t);
+        transfers(new File(t, "transfers"));
+        prefixes(new File(t, "prefix"));
+        zip64(new File(t, "zip64"));
+        complete(new File(t, "complete"));
         gone();
         System.out.println("ok " + n);
     }
@@ -138,6 +142,147 @@ public final class SaveZipJvmTest {
         check(SaveStore.source(from).manifest.files == 1, "a zero-byte file in the device part counts");
         write(new File(empty, "one/two/flag"), "");
         check(SaveStore.source(SaveZip.importRoot(stage)).manifest.files == 2, "a nested zero-byte file counts");
+    }
+
+    // A complete first member alone is a legal stopping point for ZipInputStream.
+    static byte[] firstMember(byte[] zip) {
+        for (int i = 4; i + 3 < zip.length; i++)
+            if (zip[i] == 'P' && zip[i + 1] == 'K' && zip[i + 2] == 3 && zip[i + 3] == 4) return java.util.Arrays.copyOf(zip, i);
+        throw new AssertionError("zip needs two members");
+    }
+
+    static void transfers(File t) throws IOException {
+        File save = new File(t, "original");
+        write(new File(save, "slot"), "progress");
+        SaveStore.Backup b = SaveStore.backup(save, new File(t, "exports"), "today");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        SaveZip.write(b.dir, out);
+        String mf = read(new File(t, "exports/today.manifest.tsv"));
+        byte[] pair = zip(new String[][] {{"main/save", "progress"}, {"device/shared", "device"}});
+        int i = 0;
+        List<Integer> accepted = new ArrayList<>();
+        byte[] shortDirectory = java.util.Arrays.copyOf(pair, pair.length - 23);
+        byte[] wrongCount = pair.clone();
+        wrongCount[pair.length - 12] = 1;
+        byte[] wrongOffset = pair.clone();
+        wrongOffset[pair.length - 6]++;
+        for (byte[] bad : new byte[][] {firstMember(out.toByteArray()), firstMember(pair), shortDirectory, wrongCount, wrongOffset,
+                zip(new String[][] {{"today.manifest.tsv", mf}, {"yesterday/main/slot", "progress"}}),
+                zip(new String[][] {{"today.manifest.tsv", "# nxnative sav"}, {"today/main/slot", "progress"}}),
+                zip(new String[][] {{"other/today.manifest.tsv", mf}, {"slot", "x"}}),
+                zip(new String[][] {{"today.manifest.tsv", mf.replace("files\t1", "files\t2")}, {"today/main/slot", "progress"}}),
+                zip(new String[][] {{"today.manifest.tsv", mf.replace("bytes\t8", "bytes\t18")}, {"today/main/slot", "progress"}})}) {
+            File root = new File(t, "cut" + i++), stage = new File(root, "stage"), live = new File(root, "live"), backups = new File(root, "backups");
+            write(new File(live, "slot"), "mine");
+            try {
+                SaveZip.unpack(new ByteArrayInputStream(bad), stage);
+                SaveStore.restore(SaveZip.importRoot(stage), live, backups, "before");
+                accepted.add(i);
+            } catch (IOException e) {
+                check(read(new File(live, "slot")).equals("mine") && !backups.exists() && !SaveStore.pending(live), "the save stays intact");
+            }
+        }
+        check(accepted.isEmpty(), "accepted incomplete inputs " + accepted);
+        File stage = new File(t, "pair");
+        SaveZip.unpack(new ByteArrayInputStream(pair), stage);
+        File from = SaveZip.importRoot(stage);
+        check(from.toPath().startsWith(stage.toPath()) && read(new File(from, "save")).equals("progress")
+                && read(new File(SaveStore.device(from), "shared")).equals("device"), "both parts stay inside staging");
+        File nested = new File(t, "wrapper");
+        SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"dir/today.manifest.tsv", mf}, {"dir/today/main/slot", "progress"}})), nested);
+        check(SaveStore.source(SaveZip.importRoot(nested)).manifest.files == 1, "wrapped backup keeps its manifest");
+        File top = new File(t, "stage");
+        write(new File(top, "data"), "slot");
+        write(new File(SaveStore.device(top), "notes"), "mine");
+        try { SaveZip.importRoot(top); check(false, "neighbour would be imported as the device"); }
+        catch (IOException expected) { check(read(new File(SaveStore.device(top), "notes")).equals("mine"), "unrelated sibling stays"); }
+        File raw = new File(t, "raw");
+        SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"p/main/x", "slot"}, {"p_device/d", "paired"}})), raw);
+        File chosen = SaveZip.importRoot(raw);
+        check(chosen.equals(new File(raw, "p")) && read(new File(SaveStore.device(chosen), "d")).equals("paired"),
+                "an explicit pair survives a slot folder named main");
+        File shared = new File(t, "case");
+        SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"p/x", "slot"}, {"P_DEVICE/d", "paired"}})), shared);
+        if (new File(shared, "p_device").isDirectory())
+            check(SaveZip.importRoot(shared).equals(new File(shared, "p")), "a case-insensitive device sibling");
+        write(new File(nested, "dir/second/slot"), "another save");
+        try { SaveZip.importRoot(nested); check(false, "do not silently choose between two saves"); }
+        catch (IOException expected) { check(read(new File(nested, "dir/second/slot")).equals("another save"), "the other save stays"); }
+        File hand = new File(t, "hand");
+        SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"backup/slot", "mine"}, {"backup/notes.manifest.tsv", "notes"}})), hand);
+        check(read(new File(SaveZip.importRoot(hand), "notes.manifest.tsv")).equals("notes"), "a hand backup can contain its own manifest");
+    }
+
+    // A ZIP64 footer can also describe a small archive. Keep this check small enough for every run.
+    static void zip64(File t) throws IOException {
+        byte[] zip = zip(new String[][] {{"slot", "one"}});
+        int end = zip.length - 22;
+        java.nio.ByteBuffer src = java.nio.ByteBuffer.wrap(zip).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(zip.length + 76).order(src.order());
+        b.put(zip, 0, end).putInt(0x06064b50).putLong(44).putShort((short)45).putShort((short)45).putLong(0);
+        b.putLong(1).putLong(1).putLong(src.getInt(end + 12)).putLong(src.getInt(end + 16));
+        b.putInt(0x07064b50).putInt(0).putLong(end).putInt(1).put(zip, end, 22);
+        check(SaveZip.unpack(new ByteArrayInputStream(b.array()), new File(t, "full")) == 1, "complete ZIP64");
+        byte[] cut = java.util.Arrays.copyOf(b.array(), b.capacity() - 1);
+        System.arraycopy(b.array(), end, cut, end - 1, 76 + 22);
+        check(refused(cut, new File(t, "cut")) != null, "missing directory byte in ZIP64");
+        for (int i : new int[] {24, 32, 36, 40, 48, 64}) {
+            byte[] damaged = b.array().clone();
+            damaged[end + i]++;
+            check(refused(damaged, new File(t, "bad" + i)) != null, "wrong ZIP64 field at " + i);
+        }
+    }
+
+    static void prefixes(File t) throws IOException {
+        byte[] archive = zip(new String[][] {{"slot", "zero"}, {"sub/slot", "one"}});
+        File s = new File(t, "stage");
+        for (int i = 0; i < archive.length; i++) {
+            try { SaveZip.unpack(new ByteArrayInputStream(archive, 0, i), s); check(false, "accepted zip cut at " + i); }
+            catch (IOException expected) { n++; }
+            SaveStore.deleteTree(s);
+        }
+        for (int limit : new int[] {1, archive.length}) {
+            ByteArrayInputStream stalled = new ByteArrayInputStream(archive) {
+                int zeros;
+                @Override public int read(byte[] b, int off, int len) {
+                    if (len == 0 || pos < limit) return super.read(b, off, Math.min(len, limit - pos));
+                    if (++zeros > 1) throw new AssertionError("kept reading a stalled zip");
+                    return 0;
+                }
+            };
+            try { SaveZip.unpack(stalled, new File(t, "stall" + limit)); check(false, "accepted a stalled zip"); }
+            catch (IOException expected) { n++; }
+        }
+        check(SaveZip.unpack(new ByteArrayInputStream(archive) {
+            @Override public int read(byte[] b, int off, int len) { return super.read(b, off, Math.min(len, 1)); }
+        }, s) == 2, "one byte per read");
+        write(new File(s, "manual/notes.manifest.tsv"), "notes");
+        write(new File(s, "manual/notes/text"), "keep");
+        check(SaveZip.importRoot(s).equals(s), "do not select a nested notes folder instead of the save");
+    }
+
+    static void complete(File t) throws IOException {
+        // The end record may wrap at the tail of the buffer, followed by a full-length zip comment.
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] content = new byte[192 * 1024];
+        new java.util.Random(1234).nextBytes(content);
+        try (ZipOutputStream z = new ZipOutputStream(out)) {
+            z.setComment("x".repeat(65535));
+            z.putNextEntry(new ZipEntry("slot"));
+            z.write(content);
+        }
+        File big = new File(t, "big");
+        check(SaveZip.unpack(new ByteArrayInputStream(out.toByteArray()), big) == 1 &&
+                java.util.Arrays.equals(Files.readAllBytes(new File(big, "slot").toPath()), content), "complete zip with long comment");
+        check(refused(java.util.Arrays.copyOf(out.toByteArray(), out.size() - 1), new File(t, "short")) != null, "missing zip tail");
+
+        // The first backup format predates layout and totals. It stores the files directly in the named folder.
+        File first = new File(t, "first"), from = new File(first, "old");
+        write(new File(from, "slot"), "early");
+        write(new File(first, "old.manifest.tsv"), "# nxnative save backup 1\nf\t" + SaveStore.sha256(new File(from, "slot")) + "\t5\tslot\n");
+        File next = new File(t, "live");
+        SaveStore.restore(SaveZip.importRoot(first), next, new File(t, "backups"), "now");
+        check(read(new File(next, "slot")).equals("early"), "first layout complete without totals");
     }
 
     static void unpacking(File t) throws IOException {

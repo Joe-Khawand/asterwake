@@ -74,6 +74,11 @@ public final class JobOwner {
                         self.assertTrue(10000 < out.stat().st_size < 40000)
                         r = copy(known, same_start); self.assertEqual(r.returncode, 0, r.stderr)
                         self.assertEqual(out.read_bytes(), data)
+            out.unlink()
+            self.assertEqual(copy(end=49).returncode, 9)   # the last 1,000 bytes written, just before sync
+            self.assertEqual(out.read_bytes(), data)
+            subprocess.run(['java', '-cp', d, 'dev.nxnative.android.CopyPlanJvmTest', 'full', str(out)], check=True)
+            self.assertEqual(out.read_bytes(), data)
             changed = data[:100] + b'x' + data[101:]
             out.write_bytes(changed[:30000]); copy()
             self.assertEqual(out.read_bytes(), changed)          # the phone has not restarted: what is there is not made again

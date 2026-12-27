@@ -262,9 +262,10 @@ public final class PackFindJvmTest {
         check(bad.equals(List.of("Shout.NUP")), "wrong case " + bad);
         check(PackFind.gamesIn(new File(t, "missing")).isEmpty(), "a missing folder: no games");
 
-        // Add game's file picker: a file inside a dump stands for the dump folder (not base/ or exefs/), any other file for its own folder
+        // Add game's file picker: a file inside a dump stands for the dump folder (not base/ or exefs/), any other file for itself
         check(PackFind.dumpOf(new File(dir, "DkbDump/base/exefs/main.npdm")).equals(new File(dir, "DkbDump")), "a dump's file: the dump");
         check(PackFind.dumpOf(new File(dir, "OneVersion/exefs/main.npdm")).equals(new File(dir, "OneVersion")), "a one-version folder's file: the folder");
-        check(PackFind.dumpOf(new File(dir, "readme.txt")).equals(dir), "another file: its folder");
+        File other = new File(dir, "readme.txt");
+        check(PackFind.dumpOf(other).equals(other) && PackFind.gamesIn(other).isEmpty(), "a file of no dump, beside games: itself, no game");
     }
 }

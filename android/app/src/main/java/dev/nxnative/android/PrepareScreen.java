@@ -32,11 +32,15 @@ final class PrepareScreen {
     /** 0..1 for the ring */
     static float fraction(int[] st) { return st == null || st[1] <= 0 ? 0f : (float) st[0] / st[1]; }
 
-    static String title() { return Words.s("boot_hold_title", "Compiling pipelines"); }
+    static String title() { return Words.s("boot_hold_title", "Preparing graphics"); }
 
-    /** The step under the count: "Recorded pipelines", "Compute pipelines" */
+    /** The step under the percentage. */
     static String step(int[] st) {
-        return st != null && st[3] == 1 ? Words.s("boot_hold_step_compute", "Compute pipelines") : Words.s("boot_hold_step_recorded", "Recorded pipelines");
+        return st != null && st[3] == 1 ? Words.s("boot_hold_step_compute", "Graphics calculations") : Words.s("boot_hold_step_recorded", "Graphics used before");
+    }
+
+    static String percent(int[] st) {
+        return java.text.NumberFormat.getPercentInstance().format((st[0] * 100L / st[1]) / 100.0);
     }
 
     /** "812 of 1,875" */
@@ -44,21 +48,21 @@ final class PrepareScreen {
         return Words.s("boot_hold_count", "%1$s of %2$s", String.format(Locale.US, "%,d", st[0]), String.format(Locale.US, "%,d", st[1]));
     }
 
-    /** The time left, rounded so that it does not jump about: "About 40 s left", "About 2 min left"; "Working out the time left" before the host knows */
+    /** The time left, rounded so that it does not jump about: "About 40 s left", "About 2 min left"; "Estimating time left" before the host knows */
     static String left(int[] st) {
-        if (st[4] > 0) return Words.s("boot_hold_finishing", "Finishing the pipelines already compiling: %1$d", st[4]);
+        if (st[4] > 0) return Words.s("boot_hold_finishing", "Finishing work in progress");
         int s = st[2];
-        if (s < 0) return Words.s("boot_hold_left_unknown", "Working out the time left");
+        if (s < 0) return Words.s("boot_hold_left_unknown", "Estimating time left");
         if (s < 10) return Words.s("boot_hold_left_soon", "Almost done");
         if (s < 60) return Words.s("boot_hold_left_seconds", "About %1$d s left", (s + 4) / 5 * 5);
         return Words.s("boot_hold_left_minutes", "About %1$d min left", (s + 30) / 60);
     }
 
-    static String note() { return Words.s("boot_hold_note", "This happens once for each graphics driver, after the game or the driver changes. Later starts skip it."); }
+    static String note() { return Words.s("boot_hold_note", "Needed once per graphics driver and again if the game or driver changes."); }
 
     /** "Start now" once a Skip waits for the builds already running */
     static String skip(int[] st) { return st != null && st[4] > 0 ? Words.s("boot_hold_start_now", "Start now") : Words.s("boot_hold_skip", "Skip"); }
 
     /** Under the Skip button: what skipping costs */
-    static String skipNote() { return Words.s("boot_hold_skip_note", "The game starts now and may stutter while the rest compiles."); }
+    static String skipNote() { return Words.s("boot_hold_skip_note", "If you skip, the game may stutter at first."); }
 }

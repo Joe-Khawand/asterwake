@@ -456,6 +456,12 @@ static uint8_t *thumb_find(const uint8_t *text, uint32_t size, uint32_t image, c
     for (size_t i = 0; i < nroots; i++) if ((roots[i] & 1) && roots[i] < size) thumb_todo(&c, roots[i]);
     unwind_image m = {text, image}; uint32_t listed, list = unwind_list(&m, size, &listed);
     do { thumb_follow(&c, text, size); unwind_targets(&c, &m, size, list, listed); } while (c.n);
+    // Every other BLX too, also to a function of no known shape (a lone BX LR): what stands in the Thumb code found so far is part of its instructions
+    for (uint32_t at = 0; at + 4 <= size; at += 4) {
+        uint32_t w = rd32(text + at), target = at + 8 + (uint32_t)(sext(w & 0xFFFFFF, 24) * 4) + (w >> 23 & 2);
+        if (w >> 25 == 0x7D && target < size && !c.seen[at / 2] && !c.seen[at / 2 + 1]) thumb_todo(&c, target);
+    }
+    do { thumb_follow(&c, text, size); unwind_targets(&c, &m, size, list, listed); } while (c.n);
     free(c.todo);
     return c.seen;
 }

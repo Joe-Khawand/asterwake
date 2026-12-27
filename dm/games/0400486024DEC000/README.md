@@ -161,6 +161,8 @@ For a run past the opening, copy the committed save folder to the new run's `DM_
 
 ## Found on this game
 
+- Open (2026-12-26). Link's house stays black on a Pixel 9 Pro. The [compute shader change for 16-lane devices](../../../docs/reference/rendering.md#compute-shaders-on-devices-with-fewer-than-32-lanes) awaits a check in the room.
+
 - Improved (2026-12-16). With RAM saver Strong on an Adreno 740 under simulated 8 GB pressure, five [pool joins](../../../docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android) copied 208 MiB and reused 562 MiB during a round trip from Kakariko Village through Hyrule Field to Castle Town and onward to Death Mountain. Joining the 214 MiB pool took 9.2 and 14.9 ms, down from 85.8 ms on the earlier manual run. Nearby frames still took 314 and 404 ms. These timings cover one device with the bundled driver.
 
 - Improved (2026-12-15). [Preparing GPU used only one core](../../../docs/reference/packing.md#preparing-gpu-uses-only-one-core). On a Pixel 9 Pro with separate empty driver caches, the first 100 compute pipelines took 108.3 s with one worker and 96.4 s with up to seven. Both runs saved all 100. This measured preparation only. The system driver still failed the memory mapping check for play.

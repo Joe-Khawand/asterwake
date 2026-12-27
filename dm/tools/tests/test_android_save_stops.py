@@ -58,6 +58,7 @@ def instrument(name, src, offset=0):
                    'out.getFD().sync();', 'c.force(true);'):
             line = line.replace(
                 op, op + ' Cut.tick("' + label + ' sync/open");')
+        line = line.replace('dirSync(to);', 'Cut.sync(to);').replace('SaveStore.dirSync(app);', 'Cut.sync(app);')
         out.append(line)
     return '\n'.join(out)
 
@@ -175,6 +176,12 @@ public class Cut extends Context {
         }
     }
 
+    static File failSync;
+    static void sync(File f) throws IOException {
+        SaveStore.dirSync(f);
+        if (f.equals(failSync) && new File(f, "slot").exists()) throw new IOException("storage error after move");
+    }
+
     String testSave;
     static SaveStore.Lock saveLock;
 
@@ -192,6 +199,7 @@ public class Cut extends Context {
         File from = new File("input");
         String mode = args[0];
         at = Integer.parseInt(args[1]);
+        if (args.length > 2 && args[2].equals("failSync")) failSync = app;
         if ((args.length > 2 ? args[2] : mode).startsWith("user"))
             Prefs.user="@UID@";
 
@@ -321,6 +329,12 @@ def fixture(r, mode):
     copying = mode.startswith('copy')
     base = PRIV if copying or mode == 'private' else APP
 
+    # Automatic undo of a pair that added an account to a device-only save.
+    if mode == 'clearMain':
+        a = {}
+    if mode == 'userClearMain':
+        c = {}
+
     if mode == 'private':
         d, u = {}, {}
         a = {'replacement': b'private-new'}
@@ -376,12 +390,12 @@ def fixture(r, mode):
         fill(r/'input', c)
         if mode == 'userClear':
             b = {}
-        if mode in ('userDevice', 'userClear'):
+        if mode in ('userDevice', 'userClear', 'userClearMain'):
             fill(r/'input_device', b)
         goal = (m, d if mode == 'user' else b, c)
     else:
         fill(r/'input', a)
-        if mode in ('pair', 'clear'):
+        if mode in ('pair', 'clear', 'clearMain'):
             if mode == 'clear':
                 b = {}
             fill(r/'input_device', b)
@@ -415,6 +429,19 @@ class SaveStops(unittest.TestCase):
             ['javac', '-encoding', 'UTF-8', '-d', str(t), *files],
             check=True)
 
+    def test_sync_after_move(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for source in (PRIV, 'games/save-seed/'+ID):
+            with self.subTest(source=source), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                fill(r/source, {'slot': b'earlier'})
+                first = subprocess.run(cmd+['failSync'], cwd=r, text=True, capture_output=True)
+                self.assertNotEqual(first.returncode, 0, 'playing a fallback after publication')
+                self.assertIn('storage error after move', first.stderr)
+                again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+                self.assertEqual(Path(again.stdout.strip()), r/APP)
+                self.assertEqual(tree(r/APP), tree(r/source))
+
     def test_private(self):
         self.check('private')
 
@@ -422,13 +449,13 @@ class SaveStops(unittest.TestCase):
         self.check('copy', 'copyDevice', 'copyRetry', 'copyDone', 'copyUsers')
 
     def test_restore(self):
-        self.check('pair', 'clear')
+        self.check('pair', 'clear', 'clearMain')
 
     def test_restart(self):
         self.check('single', 'recover', 'copyOnlyUser', 'copyPrevious')
 
     def test_user(self):
-        self.check('user', 'userDevice', 'userClear')
+        self.check('user', 'userDevice', 'userClear', 'userClearMain')
 
     def test_backup_and_swap(self):
         self.check('backup', 'backupStale', 'swap')
@@ -546,7 +573,7 @@ class SaveStops(unittest.TestCase):
                                      tree(p/'device')),
                                     before[:2])
 
-                        if mode in ('pair', 'clear', 'single', 'private') or mode.startswith('user'):
+                        if mode in ('pair', 'clear', 'clearMain', 'single', 'private') or mode.startswith('user'):
                             if pending or live != before or done:
                                 p = r/'bk/one-before-restore'
                                 self.assertTrue((r/'bk/one-before-restore.manifest.tsv').is_file())

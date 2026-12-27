@@ -48,6 +48,11 @@ public final class PrepareQueueJvmTest {
         check(PrepareQueue.quickFirst(List.of("/shaders"), "/cut", p -> p.startsWith("/code")) == null && PrepareQueue.quickFirst(List.of(), "/cut", p -> true) == null);
         PrepareQueue.add(line, "/c", p -> p.equals("/auto1")); // (Do this first made auto2 the player's own)
         check(line.equals(List.of("/auto2", "/a", "/b", "/c", "/auto1")));
+        File there = new File(a[0], "there.json"), gone = new File(a[0], "gone.json");
+        java.nio.file.Files.write(there.toPath(), new byte[] {0});   // no job can be read from it now
+        line = List.of("/active", there.getPath(), gone.getPath());
+        check(PrepareQueue.waiting(line, p -> false).equals(List.of(there.getPath())));   // Prepare makes the lost one's job anew
+        check(PrepareQueue.waiting(line, p -> true).equals(List.of(there.getPath(), gone.getPath())));   // its storage is out
         System.out.println("ok");
     }
 

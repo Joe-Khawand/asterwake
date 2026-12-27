@@ -15,6 +15,7 @@
 #include "vka_layerreq.h"
 #include "vka_cachefile.h"
 #include "vka_modmap.h"
+#include "vka_partid.h"
 #include "vka_psogate.h"
 #include "plat/plat.h"
 #include <stdio.h>
@@ -47,6 +48,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 // vertex, tessellation and geometry stages run one-lane subgroups, as on Qualcomm's driver (which has none in those stages). DM_VK_SUBGROUP_PIN (restart): 0 = no pinning,
 // 1 = every stage the device lets pin (default), any other value = a VkShaderStageFlags mask of the stages that may pin (0x30: fragment and compute)
 static uint32_t g_sg_pin[8]; static uint8_t g_sg_one[8];   // by DMSH_VK_STAGE_*
+static int g_cs_lanes;   // the one-lane plan on a size other than 32 or 64: compute exchanges use whole warps
 static const uint32_t g_stage_bit[8] = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, VK_SHADER_STAGE_GEOMETRY_BIT,
                                         VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_COMPUTE_BIT, VK_SHADER_STAGE_TASK_BIT_EXT, VK_SHADER_STAGE_MESH_BIT_EXT};
 void vka_shader_sg_plan(unsigned sg) {   // (t_vk_nvn calls it too: its library is made in memory)
@@ -71,8 +73,10 @@ void vka_shader_sg_plan(unsigned sg) {   // (t_vk_nvn calls it too: its library 
         if (qn >= sizeof q) qn = sizeof q - 1;
     }
 #undef SG_OK
+    g_cs_lanes = g_sg_one[DMSH_VK_STAGE_CS] && V.subgroup_size != 32 && V.subgroup_size != 64;
     VLOGQ(shader, "subgroup shaders (built for %u lanes; the device's %u, %u-%u, pinnable in %#x, pinned in %#x): %s", sg, V.subgroup_size, V.subgroup_min, V.subgroup_max, V.subgroup_req_stages, pin ? pin_stages : 0, q);
-    if (one_new) VLOGQ(shader, "subgroup shaders: stages whose subgroup size is wrong for the library or varies unpinned run them as one-invocation subgroups");
+    if (g_cs_lanes) VLOGQ(shader, "compute exchanges and reductions use groups of 32 through workgroup memory where possible");
+    else if (one_new) VLOGQ(shader, "subgroup shaders: stages whose subgroup size is wrong for the library or varies unpinned run them as one-invocation subgroups");
 }
 uint32_t vka_shader_sg_pin(int stage) { return stage >= 0 && stage < 8 ? g_sg_pin[stage] : 0; }
 
@@ -638,14 +642,14 @@ void vka_shader_pfb_hook(void) {
     g_lb_next = vk.vkCreateShaderModule; g_csm_next = csm_lb; vk.vkCreateShaderModule = csm_pfb;
     g_dsm_next = vk.vkDestroyShaderModule; vk.vkDestroyShaderModule = dsm_pfb;
 }
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples) {
-    if (!m) return m;
-    if (samples > 1) m = cen_full(m);
-    VkShaderModule r = m;
+VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func, int samples, uint8_t *twins) {
+    if (!m) { *twins = 0; return m; }
+    VkShaderModule full = samples > 1 ? cen_full(m) : m, late = VK_NULL_HANDLE; int kind = 0;
     pthread_mutex_lock(&g_twmu);
-    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { if (a2c || (g_tw[i].kind == 2 && alpha_func)) r = g_tw[i].late; break; }
+    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == full) { kind = g_tw[i].kind; late = g_tw[i].late; break; }
     pthread_mutex_unlock(&g_twmu);
-    return r;
+    *twins = vkpt_twins(full != m, kind, a2c, alpha_func);
+    return *twins & VKPT_LATE ? late : full;
 }
 
 // ---------- Shaders by key ----------
@@ -734,11 +738,19 @@ static void single_lane(uint64_t key, int stage, uint32_t **w, size_t *nb) {
                                                             forced ? "profile subgroup_one_lane / DM_VK_ONE_LANE" : stage == DMSH_VK_STAGE_GS && V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? "Turnip's geometry stage (DM_VK_SUBGROUP_GS)" : V.subgroup_stages & g_stage_bit[stage] ? "the device's subgroup size in this stage is not the library's and cannot be pinned" : "the device has none in this stage");
     free(*w); *w = o; *nb = on * 4;
 }
-// A subgroup shader's words for a module that runs in stage run (the compute form of a task / mesh shader runs in compute): one-lane subgroups where run has none
-// (single_lane), else half-subgroup shuffles as broadcasts where run has exactly 64 lanes (half_bcast; DM_VK_HALF_BCAST picks by the library stage, lib_stage)
+// A subgroup shader's words for a module that runs in stage run (the compute form of a task / mesh shader runs in compute). On the one-lane path, only a
+// compute module that passes values between lanes needs whole warps. Keep the profile overrides and the separate task / mesh pass in vka_shader_memu_words.
 static void sub_words(uint64_t key, int run, int lib_stage, uint32_t **w, size_t *nb) {
-    if (runs_one_lane(key, run)) single_lane(key, run, w, nb);
-    else half_bcast(key, run, lib_stage, w, nb);
+    if (runs_one_lane(key, run)) {
+        if (g_cs_lanes && lib_stage == DMSH_VK_STAGE_CS && !one_lane_forced(key) && vka_spv_exchanges(*w, *nb / 4)) {
+            size_t on = 0; char e[256] = "";
+            uint32_t *o = vka_spv_lanes32(*w, *nb / 4, V.props.limits.maxComputeSharedMemorySize, &on, e, sizeof e);
+            if (o) { free(*w); *nb = on * 4; *w = o; return; }
+            static _Atomic int n;
+            if (atomic_fetch_add(&n, 1) < 8) VRED("compute shader %016llx: cannot use 32 lanes on this device's %u (%s), falling back to the one-lane plan", (unsigned long long)key, V.subgroup_size, e);
+        }
+        single_lane(key, run, w, nb);
+    } else half_bcast(key, run, lib_stage, w, nb);
 }
 // A geometry shader that may emit nothing for a primitive emits a degenerate one instead (vka_spv_gs_fill: Qualcomm's driver stops the GPU when the binning and rendering
 // passes of Adreno's tiled rendering disagree on what such a shader emitted). DM_VK_GS_FILL: 1 on Qualcomm's driver, 0 elsewhere (Turnip untested); 0 / 1 to choose. Logged
@@ -844,6 +856,19 @@ static int cs_no_rays(const vka_shlib *L, const dmsh_vk_entry *e) {
     uint32_t *w = m ? vka_shlib_spirv(L, m, &nb, err, sizeof err) : NULL; int r = w && spv_rays(w, nb / 4);
     free(w); return r;
 }
+// Only while updating a pass made before the compute rewrite. Most entries do not need their words read at all.
+// A read failure must not change the order of a partial pass the next time it opens.
+static int cs_lanes_changed(const dmsh_vk_entry *e) {
+    if (!(e->flags & DMSH_VK_F_SUBGROUP) || one_lane_forced(e->key) || ((uint32_t)e->local[0] * e->local[1] * e->local[2]) % 32) return 0;
+    vka_shader cs = {.lib = &g_lib, .e = e, .key = e->key};
+    const dmsh_vk_module *m = vka_shlib_module(&g_lib, e, cs_variant(&cs));
+    char err[128]; size_t nb;
+    uint32_t *w = m ? vka_shlib_spirv(&g_lib, m, &nb, err, sizeof err) : NULL;
+    if (!w) return -1;
+    int changed = vka_spv_exchanges(w, nb / 4);
+    free(w);
+    return changed;
+}
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
 // vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too. A pixel shader the
 // profile names in fs_nan_zero has its colour outputs made finite here for the same reason (fs_nan_zero)
@@ -874,7 +899,13 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
     vka_shader_rows(L, e, &w, nb);
     return w;
 }
-static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, dmsh_vk_bind *legacy, dmsh_vk_entry *vin, uint32_t *varyings, int deferred) {
+// Remember the answer while the import is reading the output components. Most modules have no mark and need no second unpack.
+static uint8_t part_centroid(const uint32_t *w, size_t nb) {
+    size_t on; uint32_t *o = vka_spv_centroid(w, nb / 4, &on);
+    if (!o) return 2;
+    free(o); return 1;
+}
+static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, dmsh_vk_bind *legacy, dmsh_vk_entry *vin, vka_shader *inspect, int deferred) {
     if (deferred && !legacy && !fcomp && !vin) return VK_NULL_HANDLE;
     size_t nb = 0; uint32_t *w = lib_words(L, e, m, &nb, err, errn);
     if (!w) { *why = err; return VK_NULL_HANDLE; }
@@ -884,9 +915,10 @@ static VkShaderModule spv_module_(VkDevice dev, const vka_shlib *L, const dmsh_v
         if (fixed && atomic_fetch_add(&reports, 1) < 32)
             VLOGQ(shader, "shader %016llx: recovered %d uniform-buffer texture bindings with separate samplers", (unsigned long long)key, fixed);
     }
-    if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp, varyings)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
+    if (inspect && vka_importing && e->stage == DMSH_VK_STAGE_FS && !VKA_ENV("DM_VK_CENTROID", 0)) inspect->part_centroid = part_centroid(w, nb);
+    if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp, &inspect->varyings)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     if (vin) {
-        vka_spv_vin_arrays(w, nb / 4, &vin->vin_mask, &vin->vin_types, varyings);
+        vka_spv_vin_arrays(w, nb / 4, &vin->vin_mask, &vin->vin_types, &inspect->varyings);
         if (vin->vin_mask != e->vin_mask || vin->vin_types != e->vin_types)
             VLOGQ(shader, "shader %016llx: recovered vertex input array locations (%#x -> %#x)", (unsigned long long)key, e->vin_mask, vin->vin_mask);
     }
@@ -1088,24 +1120,31 @@ static uint32_t *base_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
     uint32_t *w = m ? lib_words(s->lib, s->e, m, nb, err, errn) : NULL;
     return gs_in_words(s, &w, nb, err, errn) ? w : NULL;
 }
+int vka_shader_gs_min(vka_shader *s) {   // the parts pass's planning thread, before the workers start
+    if (!s->gs_min) {
+        size_t nb = 0; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
+        int n = w ? vka_spv_gs_min(w, nb / 4) : 0;
+        if (w) s->gs_decl = (uint8_t)vka_spv_gs_vertices(w, nb / 4);
+        s->gs_min = n && n != s->gs_decl ? (uint8_t)n : 255;
+        free(w);
+    }
+    return s->gs_min == 255 ? 0 : s->gs_min;
+}
 vka_shader *vka_shader_gs_input(vka_shader *s, int vertices) {
-    static struct { const vka_shader *s; vka_shader *v; int n; } cache[64]; static int nc; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     size_t nb = 0; char err[256] = "";
     if (!s->gs_decl) { uint32_t *w = base_words(s, &nb, err, sizeof err); int n = w ? vka_spv_gs_vertices(w, nb / 4) : 0; free(w); s->gs_decl = n ? (uint8_t)n : 255; }
     if (s->gs_decl == vertices || s->gs_decl == 255) return s;
     pthread_mutex_lock(&mu);
-    vka_shader *v = NULL; int i = 0; while (i < nc && !(cache[i].s == s && cache[i].n == vertices)) i++;
-    if (i < nc) { v = cache[i].v; goto out; }
-    if (nc == 64) { snprintf(err, sizeof err, "more than 64 such shaders"); goto refused; }
-    if (!(v = calloc(1, sizeof *v))) goto out;
+    vka_shader *v = s->gs_alt; while (v && v->gs_in != vertices) v = v->gs_alt;
+    if (v || s->gs_no >> vertices & 1 || !(v = calloc(1, sizeof *v))) goto out;
     vka_shader_own_init(v, s, VK_NULL_HANDLE); v->gs_in = (uint8_t)vertices; v->gs_decl = (uint8_t)vertices;
     v->key = s->key ^ 0x494e5055545f4753ull ^ (uint64_t)vertices * 0x9E3779B97F4A7C15ull;   // ("INPUT_GS"): no library key
     uint32_t *w = base_words(v, &nb, err, sizeof err); VkResult r = VK_ERROR_UNKNOWN;
     if (w) { prep_words(v->e, s->key, &w, &nb); VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w}; r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &v->mods[DMSH_VK_MOD_BASE]); free(w); }
-    if (r) { if (!err[0]) snprintf(err, sizeof err, "vkCreateShaderModule %d", r); free(v); v = NULL; }
-    cache[nc].s = s; cache[nc].n = vertices; cache[nc++].v = v;
+    if (r) { if (!err[0]) snprintf(err, sizeof err, "vkCreateShaderModule %d", r); free(v); v = NULL; s->gs_no |= (uint8_t)(1u << vertices); }
+    else { v->gs_alt = s->gs_alt; s->gs_alt = v; }
     if (v) VLOGQ(shader, "geometry shader %016llx: a module for primitives of %d vertices (the library's takes %d)", (unsigned long long)s->key, vertices, s->gs_decl);
-refused:
     if (!v) VRED("geometry shader %016llx: no module for primitives of %d vertices (the library's takes %d): %s", (unsigned long long)s->key, vertices, s->gs_decl, err);
 out:
     pthread_mutex_unlock(&mu); return v;
@@ -1196,7 +1235,7 @@ VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t sma
         if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vertex shader %016llx: inputs %#x (uint) / %#x (int) not retyped%s: %s; the base module reads them as floats", (unsigned long long)s->key, umask, smask, swz ? ", viewport swizzle not applied" : "", err); }
         mod = vin_put(&s->vin, umask, smask, swz, mod);
     }
-    return mod ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (the rewrite refused: the base module)
+    return mod || swz ? mod : vka_shader_module(s, DMSH_VK_MOD_BASE);   // a refused swizzle takes the base in pstate_fill, so it also gets the base part id
 }
 // The base pixel module with the float outputs of umask / smask retyped for integer attachments (vka_spvpatch.c vka_spv_fout_retype): made once per pair of masks, as the vertex ones
 VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t smask) {
@@ -1300,7 +1339,7 @@ int vka_shader_first_group(vka_shader *s) {
 int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf) {
     if (!s->int_known) {   // (two threads at once read the same answer)
         const uint64_t only = V.tex_raw ? vka_shader_writes(s) : ~0ull; uint64_t a = 0, b = 0;
-        if (only && s->b && s->e->bind_count && !s->own_mod && !s->gen) {
+        if (only && s->b && s->e->bind_count && (!s->own_mod || s->gs_in) && !s->gen) {
             size_t nb = 0; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
             if (w) prep_words(s->e, s->key, &w, &nb);   // (as the module: some textures become buffer textures)
             if (w) vka_spv_int_uses(w, nb / 4, vka_shader_bind_base(s), &a, &b);
@@ -1310,6 +1349,40 @@ int vka_shader_int_uses(vka_shader *s, uint64_t *all, uint64_t *buf) {
     }
     *all = s->int_all; *buf = s->int_buf;
     return *all != 0;
+}
+// For the parts pass. Only the float inputs the draw can retype, and only if the module accepts that rewrite.
+int vka_shader_vin_uses(vka_shader *s, uint32_t *u, uint32_t *i) {
+    *u = *i = 0;
+    if (V.vin_raw || s->own_mod || s->gen || s->memu || s->e->stage != DMSH_VK_STAGE_VS || !s->e->vin_mask) return 0;
+    uint32_t mask = s->e->vin_mask;
+    for (int l = 0; l < 32; l++) if ((s->e->vin_types >> (2 * l) & 3) != DMSH_VK_TYPE_FLOAT) mask &= ~(1u << l);
+    if (!mask) return 0;
+    size_t nb = 0, on; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
+    if (w) prep_words(s->e, s->key, &w, &nb);
+    if (w) {
+        vka_spv_vin_uses(w, nb / 4, u, i); *u &= mask; *i &= mask;
+        if (*u | *i) { uint32_t *o = vka_spv_vin_retype(w, nb / 4, *u, *i, &on, err, sizeof err); if (!o) *u = *i = 0; free(o); }
+    }
+    free(w);
+    return (*u | *i) != 0;
+}
+// Look for a candidate before making modules. The selector knows whether the pool read actually gained early tests,
+// whether a centroid was stripped and whether the driver accepted the twins. No pipeline is made here.
+int vka_shader_part_twins(vka_shader *s) {
+    int pool = 0;
+    if (vka_tex_pfb_flags() & VKA_PFB_EARLY) for (unsigned i = 0; i < s->e->bind_count; i++) if (s->b[i].kind == DMSH_VK_KIND_TEX_POOL) pool = 1;
+    if (!pool) {
+        if (VKA_ENV("DM_VK_CENTROID", 0)) return 0;
+        int mark = s->part_centroid;
+        if (!mark) {   // made before import, or the components were not read
+            size_t nb = 0; char err[256] = ""; uint32_t *w = base_words(s, &nb, err, sizeof err);
+            if (w) { mark = part_centroid(w, nb); free(w); }
+        }
+        if (mark != 1) return 0;
+    }
+    uint8_t bits;
+    vka_shader_pfb_pick(vka_shader_module(s, DMSH_VK_MOD_BASE), 1, 0, 2, &bits);
+    return bits;
 }
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask) { MOD_ASK(img_find(s->img, umask, smask), vka_shader_img_module(s, umask, smask)) }
 // A graphics stage's module with its float textures and images at the bindings of tex_u / tex_s (of its binding range) retyped as uint / int (vka_spv_img_retype), for
@@ -1430,7 +1503,7 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
         // their builds (rel_on), for any shader: its first pipeline build makes it (vka_shader_module), so a shader that is resolved and never built holds none
         int deferred = (private_parent && e->stage == DMSH_VK_STAGE_CS) || (V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) || rel_on();
         if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(V.dev, L, e, m, key, &why, err, sizeof err,
-            e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, mixed ? legacy : NULL, vin, &s->varyings, deferred);
+            e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, mixed ? legacy : NULL, vin, s, deferred);
         if (legacy) vka_texel_bindings(legacy, e->bind_count, legacy);  // after mixed-handle recovery, which uses the sampler metadata
         for (int k = 0; k < nrows; k++) for (unsigned i = 0; i < e->bind_count; i++) if (legacy[i].set == DMSH_VK_SET_DRAW && legacy[i].binding == rows[k]) {
             legacy[i].desc = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER; legacy[i].dim = 5; legacy[i].skind = 0;
@@ -1439,9 +1512,10 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
             static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
             if (!(n & (n - 1))) VLOGQ(shader, "buffer textures: %llu shaders read theirs directly (%d in %016llx; DM_VK_TBUF_DIRECT)", (unsigned long long)n, nrows, (unsigned long long)key);
         }
-        if (!why && e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_CLAIM", 1)) {   // memory writes: made once per primitive (vka_spv_gs_claim)
+        if (!why && e->stage == DMSH_VK_STAGE_GS && (vka_importing || VKA_ENV("DM_VK_GS_CLAIM", 1))) {   // the parts pass always excludes writers
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
-            if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
+            if (vka_importing && !VKA_ENV("DM_VK_GS_CLAIM", 1)) s->gs_fx = s->gs_fx ? -1 : 0;   // keep the unclaimed layout
+            else if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
             else if (s->gs_fx) VLOGQ(shader, "geometry shader %016llx: %d memory writes, made by one run per primitive (a claim word per primitive at set 0 binding %d)", (unsigned long long)key, s->gs_fx, VKA_GS_CLAIM_BINDING);
         }
         if (!why && !private_parent && e->c1_len) {   // the c1 bytes: a uniform buffer of their own, made once
@@ -1559,13 +1633,14 @@ uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nvs, uint64_t **fs) {
     uint32_t n = 0; *nvs = 0; *vs = *fs = NULL;
     if (!lib_ready() || g_lib_empty) return 0;
     *vs = malloc(g_lib.h->entry_count * sizeof **vs); *fs = malloc(g_lib.h->entry_count * sizeof **fs);
-    for (unsigned i = 0; *vs && *fs && i < g_lib.h->entry_count; i++) {
+    if (!*vs || !*fs) { free(*vs); free(*fs); *vs = *fs = NULL; return UINT32_MAX; }
+    for (unsigned i = 0; i < g_lib.h->entry_count; i++) {
         const dmsh_vk_entry *e = &g_lib.ent[i]; uint64_t key = e->key;
         if (e->stage != DMSH_VK_STAGE_VS && e->stage != DMSH_VK_STAGE_FS) continue;
         vka_shader_same(&key, NULL); if (key != e->key) continue;
         if (e->stage == DMSH_VK_STAGE_VS) (*vs)[(*nvs)++] = key; else (*fs)[n++] = key;
     }
-    if (!n) { free(*vs); free(*fs); *vs = *fs = NULL; *nvs = 0; }
+    if (!n && !*nvs) { free(*vs); free(*fs); *vs = *fs = NULL; }
     return n;
 }
 uint64_t vka_shader_content(uint64_t key) {
@@ -1667,8 +1742,9 @@ int vka_pass_typed(int who) {
     if ((fresh || who == TYPED_PLAY) && !vka_cache_replace(path, "1\n", 2)) return 0;
     return fresh;
 }
-static unsigned pass_items(pass_item *out, unsigned *compute) {
-    unsigned n = 0; const int typed = vka_pass_typed(TYPED_ASK);
+// The first draw can enable second versions while the hold starts. Keep one decision from counting through filling the allocation.
+static unsigned pass_items(pass_item *out, unsigned *compute, int typed) {
+    unsigned n = 0;
     for (uint32_t i = 0; i < g_lib.h->entry_count; i++)
         if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS) { if (out) out[n] = (pass_item){i, FORM_CS}; n++; }
     *compute = n;
@@ -1731,26 +1807,60 @@ static void import_run(import_job *jobs, int count, int workers) {
 
 // Publish the cursor only after the corresponding driver cache is durable. The play
 // lease may end this process between any two shaders, including during a checkpoint.
-static int compute_cursor_save(const char *path, uint64_t id, unsigned done, unsigned total, unsigned skipped) {
+static int compute_cursor_save(const char *path, uint64_t id, unsigned done, unsigned total, unsigned skipped, vka_compute_update old) {
     char record[120];
     int n = snprintf(record, sizeof record, "1 %016llx %u %u %u\n", (unsigned long long)id, done, total, skipped);
+    // ComputeProgress reads the first line. While replacing old pipelines keep the end of the old prefix too, so a restart can reconstruct the same order.
+    if (g_cs_lanes) n += old.end > done ? snprintf(record + n, sizeof record - n, "lanes32 %u %u\n", old.end, old.skipped)
+                                        : snprintf(record + n, sizeof record - n, "lanes32\n");
     return vka_cache_replace(path, record, (size_t)n) != 0;
 }
 
-// Both the offline importer and the hold count the pass's items in order (pass_items). A record of another count (the compute shaders alone, or an
-// older version's, without the items that came later) vouches for the compute shaders, the first ones.
-static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigned total, unsigned compute, unsigned *skipped) {
-    *skipped = 0;
+// A different item count or mesh rule vouches only for the compute shaders, the first items. Repartition just that prefix.
+static void compute_limit(unsigned compute, unsigned *done, unsigned *skipped, vka_compute_update *old) {
+    if (old->end > compute) { old->end = compute; *done = 0; old->skipped = *skipped; }
+    if (*done > compute) *done = compute;
+    if (*skipped > compute) *skipped = compute;
+    if (old->skipped > compute) old->skipped = compute;
+}
+
+// Both the offline importer and the hold count the pass's items in order (pass_items).
+static unsigned compute_cursor_read(const char *path, uint64_t identity, unsigned total, unsigned compute, unsigned *skipped, vka_compute_update *old) {
+    *skipped = 0; *old = (vka_compute_update){0};
     FILE *mark = path ? fopen(path, "r") : NULL;
     if (!mark) return 0;
-    unsigned long long id; unsigned done, count, unused;
+    unsigned long long id; unsigned done, count, unused, end = 0, prior = 0;
     int valid = fscanf(mark, "1 %llx %u %u %u", &id, &done, &count, &unused) == 4 &&
                 id == identity && count >= compute && done <= count && unused <= done;
+    if (valid && g_cs_lanes) {
+        char rule[16];
+        if (fscanf(mark, "%15s", rule) != 1 || strcmp(rule, "lanes32")) { end = done; prior = unused; done = 0; }
+        else if (fscanf(mark, "%u", &end) == 1)
+            valid = end > done && end <= count && fscanf(mark, "%u", &prior) == 1 && prior <= end;
+    }
     fclose(mark);
     if (!valid) return 0;
-    if (count != total && done > compute) { done = compute; if (unused > done) unused = done; }
-    *skipped = unused;
+    *skipped = unused; *old = (vka_compute_update){.end = end, .skipped = prior, .count = count};
+    if (count != total) compute_limit(compute, &done, skipped, old);
     return done;
+}
+
+// Move only changed compute items to the end of the old prefix, in their original order. The rest are still in the driver's cache.
+// The hold stops before the second versions. An interrupted update repeats the partition and resumes at its durable position in it.
+static int compute_revisit(pass_item *items, vka_compute_update *old, unsigned *resume, unsigned *skipped, unsigned *hold_end) {
+    unsigned next = old->end, second = 0;
+    for (unsigned i = old->end; i--;) {
+        pass_item it = items[i];
+        if (it.form >= 0) continue;
+        int changed = cs_lanes_changed(&g_lib.ent[it.entry]);
+        if (changed < 0) return 0;
+        if (changed) { items[--next] = it; second += it.form == FORM_INT; }
+    }
+    if (*resume < next) *resume = next;
+    if (*skipped > *resume) *skipped = *resume;
+    old->kept = next;
+    if (hold_end && old->end > *hold_end) *hold_end = old->end - second;
+    return 1;
 }
 
 // The compute forms of mesh and task shaders (the pass's last items) change with vka_spv_lanes32 on a device with fewer lanes, while the library and the record's identity stay: raise it with
@@ -1768,19 +1878,21 @@ static int mesh_lanes_old(const char *path, int set) {
 __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg) {
     vka_fp_host("vk-import"); vka_importing = 1;
     if (!vka_init() || !lib_ready() || g_lib_empty) return -1;
-    vka_pass_typed(TYPED_PASS);
-    unsigned made = 0, failed = 0, skipped = 0, compute, total = pass_items(NULL, &compute); int partial = 0;
+    int typed = vka_pass_typed(TYPED_PASS);
+    unsigned made = 0, failed = 0, skipped = 0, compute, total = pass_items(NULL, &compute, typed); int partial = 0;
     pass_item *items = malloc((total + 1) * sizeof *items);
     if (!items) return 1;
-    pass_items(items, &compute);
+    pass_items(items, &compute, typed);
     const char *progress = getenv("DM_VK_IMPORT_PROGRESS");
     int accepted;
     uint64_t identity = vka_compute_cache_id(&accepted);
-    unsigned resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, &skipped), ordinal;
+    vka_compute_update old;
+    unsigned resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, &skipped, &old), ordinal;
     int again = progress && mesh_lanes_old(progress, 0);
-    if (again && resume > compute) { resume = compute; if (skipped > resume) skipped = resume; }
+    if (again) compute_limit(compute, &resume, &skipped, &old);
+    if (old.end && !compute_revisit(items, &old, &resume, &skipped, NULL)) { free(items); return -3; }
     ordinal = resume; made = resume - skipped;
-    if (progress && !compute_cursor_save(progress, identity, resume, total, skipped)) { free(items); return -3; }
+    if (progress && !compute_cursor_save(progress, identity, resume, total, skipped, old)) { free(items); return -3; }
     if (again) mesh_lanes_old(progress, 1);   // (after the record: a pass that ends in between begins the forms again)
     vka_pso_logged_open();
     VLOGQ(pso, "import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
@@ -1822,41 +1934,56 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
         for (int j = 0; j < count; j++) {
             if (jobs[j].result > 0) made++;
             else if (jobs[j].result < 0 && !(jobs[j].cs && cs_no_rays(&g_lib, jobs[j].cs->e))) failed++;
+            else if (vka_compute_repeated_skip(&old, ordinal - count + j)) made++;   // one more retained item was made
             else skipped++;
         }
         if (ordinal / 25 != (ordinal - count) / 25)
             VLOGQ(pso, "import GPU preparation: %u/%u compute pipelines, %u failed", ordinal, total, failed);
         if (progress && !failed && ordinal % 100 == 0 &&
-                (!vka_pso_checkpoint() || !compute_cursor_save(progress, identity, ordinal, total, skipped))) { free(items); return -3; }
+                (!vka_pso_checkpoint() || !compute_cursor_save(progress, identity, ordinal, total, skipped, old))) { free(items); return -3; }
     }
     free(items);
     int saved = !made || vka_pso_checkpoint();
     if (progress && saved && !failed)
-        saved = compute_cursor_save(progress, identity, made + skipped, total, skipped);
+        saved = compute_cursor_save(progress, identity, made + skipped, total, skipped, old);
     VLOG("import GPU preparation: %u/%u compute pipelines made (%u of them for mesh and task shaders or tried again for whole-number textures), %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
          made, total, total - compute, failed, skipped, partial, saved);
     vka_compute_report_log();
     return failed ? -2 : !saved ? -3 : partial ? 1 : 0;
 }
 // For the boot hold's compute pass: return only the suffix the accepted cache has yet to cover, of the compute shaders alone (the mesh shaders' forms stay with the import).
-unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped) {
+unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped, vka_compute_update *old) {
     const char *progress = getenv("DM_VK_IMPORT_PROGRESS");
     if (!progress || !*progress || !lib_ready() || g_lib_empty) return 0;
-    unsigned n = 0, compute, total = pass_items(NULL, &compute);
+    int typed = vka_pass_typed(TYPED_ASK);
+    unsigned n = 0, compute, total = pass_items(NULL, &compute, typed);
     int accepted; uint64_t identity = vka_compute_cache_id(&accepted);
-    *resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, skipped);
+    *resume = compute_cursor_read(accepted ? progress : NULL, identity, total, compute, skipped, old);
+    if (old->end) {
+        pass_item *items = malloc((total + 1) * sizeof *items);
+        if (!items) return 0;
+        pass_items(items, &compute, typed);
+        if (compute_revisit(items, old, resume, skipped, &compute)) {
+            // If the entire verified pass stays, mark it once so the next start need not read the same modules. No cursor advances.
+            if (old->count == total && old->kept == total) compute_cursor_save(progress, identity, total, total, *skipped, *old);
+            else if (*resume < compute && (*keys = malloc((compute - *resume) * sizeof **keys)))
+                for (unsigned i = *resume; i < compute; i++) (*keys)[n++] = g_lib.ent[items[i].entry].key;
+        }
+        free(items);
+        return n;
+    }
     if (*resume >= compute || !(*keys = malloc((compute - *resume) * sizeof **keys))) return 0;
     unsigned ordinal = 0;
     for (unsigned i = 0; i < g_lib.h->entry_count; i++)
         if (g_lib.ent[i].stage == DMSH_VK_STAGE_CS && ++ordinal > *resume) (*keys)[n++] = g_lib.ent[i].key;
     return n;
 }
-int vka_compute_pass_done(unsigned done, unsigned skipped) {
+int vka_compute_pass_done(unsigned done, unsigned skipped, vka_compute_update old) {
     const char *progress = getenv("DM_VK_IMPORT_PROGRESS"); int accepted;
     if (!progress) return 0;
-    unsigned compute, total = pass_items(NULL, &compute);
+    unsigned compute, total = pass_items(NULL, &compute, vka_pass_typed(TYPED_ASK));
     uint64_t identity = vka_compute_cache_id(&accepted);
-    return accepted && compute_cursor_save(progress, identity, done, total, skipped);
+    return accepted && compute_cursor_save(progress, identity, done, total, skipped, old);
 }
 
 // ---------- Programs ----------

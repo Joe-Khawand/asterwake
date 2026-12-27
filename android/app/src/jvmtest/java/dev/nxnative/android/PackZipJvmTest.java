@@ -248,7 +248,7 @@ public final class PackZipJvmTest {
         File idx = new File(src, "main.tr.idx");
         write(idx, "bad");
         check(error(() -> PackZip.stage(src, packs, ID)) != null, "short translation index refused");
-        write(idx, "AR32\1\0\0\0\0\1\0\0\4\0\0\0" + "\0".repeat(0x100));
+        write(idx, "AR32" + (char) PackZip.ARM32_TR_VERSION + "\0\0\0\0\1\0\0\4\0\0\0" + "\0".repeat(0x100));
         check(PackZip.stage(src, packs, ID).dir.isDirectory(), "a complete 32-bit pack stages");
     }
 
@@ -263,6 +263,22 @@ public final class PackZipJvmTest {
         write(new File(packs, ID + ".partial/stale.bin"), "stale");
         Pack p = PackZip.stage(pack(new File(t, "new"), ID, "c0ffee", "new"), packs, ID);
         check(!new File(p.dir, "stale.bin").exists(), "the stale .partial was cleared");
+        File old = new File(packs, ID + ".replaced");
+        check(target.renameTo(old), "stopped after putting the pack aside");
+        // A dangling link looks absent to File.exists, but refuses a directory rename.
+        Files.createSymbolicLink(target.toPath(), new File(t, "missing").toPath());
+        check(error(() -> PackZip.swapIn(p.dir, target)) != null, "cannot restore the old name");
+        check(new File(old, "main.patched.bin").isFile() && read(new File(old, "main.patched.bin")).equals(image("old")),
+                "failed recovery deleted the only old pack");
+        check(Files.isSymbolicLink(target.toPath()) && target.delete(), "the link stayed in place");
+        write(target, "unrelated");
+        check(error(() -> PackZip.swapIn(p.dir, target)) != null && read(target).equals("unrelated") && old.isDirectory(), "occupied name kept");
+        Files.delete(target.toPath());
+        check(target.mkdir() && error(() -> PackZip.swapIn(p.dir, target)) != null && old.isDirectory(), "an empty folder is no replacement");
+        Files.delete(target.toPath());
+        PackZip.recover(target);
+        check(read(new File(target, "main.patched.bin")).equals(image("old")), "retry restored the old pack");
+        write(new File(old, "stale"), "stopped during cleanup");
         PackZip.swapIn(p.dir, target);
         check(read(new File(target, "main.patched.bin")).equals(image("new")) && !new File(packs, ID + ".replaced").exists(), "swapped in");
     }

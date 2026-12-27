@@ -143,8 +143,6 @@ final class HomeLayout {
         name.setMaxLines(list ? 1 : 2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView sub = Ui.text(a, "", 12, R.color.bn_text_2, 500);
-        sub.setMaxLines(list ? 2 : 1);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (!list) { name.setGravity(Gravity.CENTER); sub.setGravity(Gravity.CENTER); words.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4), 0); }
         words.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         words.addView(sub, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

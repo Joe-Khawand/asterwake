@@ -110,10 +110,12 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_game_args
 	$(B)/t_symbols
 	$(B)/t_arm32_xlate $(B)/arm32_xlate
+	$(B)/t_arm32_suspend
 	$(B)/t_android_av
 	$(B)/t_android_av1_slow $(QUIET)
 	$(B)/t_android_codec_lost $(QUIET)
 	$(B)/t_android_aac_lost $(QUIET)
+	$(B)/t_android_movie_end $(QUIET)
 	$(B)/t_android_input
 	$(B)/t_android_joypair
 	$(B)/t_android_shlib
@@ -156,6 +158,8 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	$(B)/t_android_lateblend
 	$(B)/t_android_buildset
 	$(B)/t_android_libsahead
+	$(B)/t_android_parts
+	$(B)/t_android_partforms
 	$(B)/t_android_partslive
 	$(B)/t_android_cachefile
 	$(B)/t_android_fiber_entry
@@ -672,6 +676,9 @@ $(B)/t_android_av1_slow: t_android_av1_slow.c ../hle_movie_av1.c ../hle_movie_av
 	$(CODEC_LOST_C) -I../../third_party/dav1d/include -o $@ t_android_av1_slow.c
 $(B)/t_android_aac_lost: $(CODEC_LOST) $(GAME_H) | $(B)
 	$(CODEC_LOST_C) -DT_AAC -o $@ t_android_codec_lost.c
+run: $(B)/t_android_movie_end
+$(B)/t_android_movie_end: t_android_movie_end.c ../hle_movie.c ../hle_codec_video.c ../hle_movie_av1.c ../android/aac_android.h $(CODEC_LOST) $(GAME_H) ../gen/vpx/libvpx.a | $(B)
+	$(CODEC_LOST_C) -Wno-tautological-compare -I../../third_party/dav1d/include -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis -o $@ t_android_movie_end.c ../android/aac_android.c ../plat/movie_avc_android.c ../gen/vpx/libvpx.a
 $(B)/t_android_input: t_android_input.c ../android/input_map.c ../android/input_map.h ../../gfx/vk_android/vka_present_fit.h ../motion_fusion.h ../dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_input.c
 # Two separate Joy-Con as one player (android/input_android.c, with stand-ins for the NDK's headers)
@@ -824,6 +831,14 @@ $(B)/t_android_buildset: t_android_buildset.c $(VKA)/vka_buildset.h $(VKA)/vka_s
 run: $(B)/t_android_libsahead
 $(B)/t_android_libsahead: t_android_libsahead.c $(VKA)/vka_partshdr.h $(VKA)/vka_pwlist.h $(VKA)/vka_libsahead.h $(VKA)/vka_gkey.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_libsahead.c
+# A prepared shader part's id, including the numbers in existing stores (vka_parts.inc)
+run: $(B)/t_android_parts
+$(B)/t_android_parts: t_android_parts.c $(VKA)/vka_partid.h $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I../.. -o $@ t_android_parts.c
+# The Android shader parts pass's actual queue, with a small shader library and no driver
+run: $(B)/t_android_partforms
+$(B)/t_android_partforms: t_android_partforms.c $(VKA)/vka_libsahead.h $(VKA)/vka_parts.inc $(VKA)/vka_partshdr.h $(VKA)/vka_cachefile.h $(VKA)/vka_partjobs.inc $(VKA)/vka_partid.h $(VKA)/vka_pwlist.h $(VKA)/vka_gkey.h $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_intuse.inc $(VKA)/vka_spvpatch.h | $(B)
+	$(CLANG) -O1 -g -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I../.. -o $@ t_android_partforms.c $(VKA)/vka_spvpatch.c -lz -pthread
 # Of the parts loaded ahead the newest stay (vka_partslive.h; vka_pso.c la_sweep, DM_VK_PARTS_KEEP)
 run: $(B)/t_android_partslive
 $(B)/t_android_partslive: t_android_partslive.c $(VKA)/vka_partslive.h | $(B)
@@ -912,7 +927,7 @@ $(B)/t_android_chunk: t_android_chunk.c $(VKA)/vka_chunk.h | $(B)
 # DM_VK_MEMU_MODS=<folder> checks the guest loads moved down to their first use (vka_memu_sink.h) on a folder of folded modules (DM_VK_MEMU_OUT's .in.spv)
 $(B)/t_android_layerreq: t_android_layerreq.c $(VKA)/vka_layerreq.h $(VKA)/vka_shlib.c $(VKA)/vka_shlib.h ../../gfx/nvn/dmsh_abi_vk.h ../../gfx/nvn/dmsh_chain_vk.h $(B)/zstddeclib.o | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_layerreq.c $(VKA)/vka_shlib.c $(B)/zstddeclib.o -lpthread
-$(B)/t_android_memu: t_android_memu.c $(VKA)/vka_memu_many.inc $(VKA)/vka_selftest_spv.h $(VKA)/vka_memu_spv.c $(VKA)/vka_memu_spv.h $(VKA)/vka_memu_pair.inc $(VKA)/vka_memu_lanes.inc $(VKA)/vka_memu_sink.h $(VKA)/vka_memu_abi.h $(VKA)/vka_memu_order.h $(VKA)/vka_memu_size.h $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_early.inc $(VKA)/vka_spv_flat.inc $(VKA)/vka_spv_vstore.inc $(VKA)/vka_shlib.c $(VKA)/vka_bind.c memu/memu_fixtures.h $(B)/zstddeclib.o $(VKA)/vka_memu_record.h | $(B)
+$(B)/t_android_memu: t_android_memu.c $(VKA)/vka_memu_many.inc $(VKA)/vka_selftest_spv.h $(VKA)/vka_memu_spv.c $(VKA)/vka_memu_spv.h $(VKA)/vka_memu_pair.inc $(VKA)/vka_memu_lanes.inc $(VKA)/vka_compute_lanes.inc $(VKA)/vka_memu_sink.h $(VKA)/vka_memu_abi.h $(VKA)/vka_memu_order.h $(VKA)/vka_memu_size.h $(VKA)/vka_spvpatch.c $(VKA)/vka_spv_early.inc $(VKA)/vka_spv_flat.inc $(VKA)/vka_spv_vstore.inc $(VKA)/vka_shlib.c $(VKA)/vka_bind.c memu/memu_fixtures.h $(B)/zstddeclib.o $(VKA)/vka_memu_record.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_memu.c $(VKA)/vka_memu_spv.c $(VKA)/vka_spvpatch.c $(VKA)/vka_shlib.c $(VKA)/vka_bind.c $(B)/zstddeclib.o
 # The occlusion test's depth pyramid levels and header (dm/gfx/vk_android/vka_memu_occ.h, DM_VK_MESH_OCCLUSION)
 $(B)/t_android_memu_occ: t_android_memu_occ.c $(VKA)/vka_memu_occ.h $(VKA)/vka_memu_abi.h | $(B)
@@ -1043,7 +1058,9 @@ companion: $(B)/t_companion
 $(B)/t_companion: t_companion.c ../companion.c ../companion.h ../companion_services.h ../companion_image.h $(wildcard ../../third_party/*/aw_companion.h) $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -DCOMPANION_UNIT_TEST -I.. $(GINC) -I$(dir $(wildcard ../../third_party/*/aw_companion.h)) -o $@ $<
 # 32-bit games: the ARM to AArch64 translator, run on the CPU. dm/tools/tests/arm32_diff.py compares it with an independent model
-run: $(B)/t_arm32_xlate $(B)/arm32_xlate
+run: $(B)/t_arm32_xlate $(B)/arm32_xlate $(B)/t_arm32_suspend
+$(B)/t_arm32_suspend: t_arm32_suspend.c ../arm32_run.c ../arm32_svc.c ../arm32.h ../hle_os.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O2 -g -Wall -Werror -Wno-unused-function -Wl,-dead_strip -I.. $(GINC) -o $@ t_arm32_suspend.c ../arm32_run.c ../arm32_svc.c ../hle_os.c
 $(B)/arm32_xlate: ../../tools/arm32_xlate.c ../../tools/arm32_dsp.h ../../tools/arm32_neon.h ../../tools/arm32_thumb.h ../arm32.h | $(B)
 	$(CLANG) -O2 -Wall -Werror -Wno-unused-function -I.. -o $@ $<
 $(B)/t_arm32_xlate: t_arm32_xlate.c ../arm32_entry.S ../arm32.h | $(B)

@@ -8,6 +8,7 @@ void vka_spv_vin_arrays(const uint32_t *w, size_t nw, uint32_t *mask, uint64_t *
 // The vertex module w (nw words) with the vec4 float Input variables at the locations of umask retyped as uvec4 and those of smask as ivec4, every load of them bit-cast back
 // to float: the shader then sees the integer register bits Maxwell's fetch gives an integer format. A malloc'd copy (*out_nw words), or NULL with the reason in err
 int vka_spv_gs_vertices(const uint32_t *w, size_t nw);   // the vertices of a geometry shader's input primitive as its module declares it (1, 2, 3; 4 and 6 with adjacency), 0 none
+int vka_spv_gs_min(const uint32_t *w, size_t nw);   // smallest primitive covering every constant input subscript, 0 if unknown
 uint32_t *vka_spv_gs_input(const uint32_t *w, size_t nw, uint32_t n, size_t *out_nw, char *err, size_t errn);   // the module for primitives of n vertices
 int vka_spv_builtin(const uint32_t *w, size_t nw, uint32_t builtin);   // whether a variable or member is decorated with that BuiltIn
 int vka_spv_dual_source(uint32_t **w, size_t *nw);   // colour output 1 as target 0's second blend source
@@ -28,6 +29,8 @@ int vka_spv_pixel_cuts(const uint32_t *w, size_t nw);
 int vka_spv_first_group(const uint32_t *w, size_t nw);
 // The float textures and images (bindings base + n) whose texels a module treats as whole numbers: all, and the buffer textures among them (vka_spv_intuse.inc)
 void vka_spv_int_uses(const uint32_t *w, size_t nw, uint32_t base, uint64_t *all, uint64_t *buf);
+// Float vec4 inputs used only as whole numbers, by location and sign. Disjoint masks for vka_spv_vin_retype.
+void vka_spv_vin_uses(const uint32_t *w, size_t nw, uint32_t *u, uint32_t *s);
 // A module whose 2D texture slots read only as rows of 16384 texels are uniform texel buffers instead (vka_spv_rows.inc, DM_VK_TBUF_DIRECT): malloc'd (*out_nw words), their bindings in
 // slots (*nslots, at most max). only: take no other binding than those nonly (NULL: any). NULL: no such slot, or the module was not understood
 uint32_t *vka_spv_rows(const uint32_t *w, size_t nw, const uint16_t *only, int nonly, uint16_t *slots, int max, int *nslots, size_t *out_nw);
@@ -149,6 +152,10 @@ uint32_t *vka_spv_sink(const uint32_t *w, size_t nw, size_t *out_nw);
 uint32_t *vka_spv_early(const uint32_t *w, size_t nw, size_t *out_nw);
 // vka_spv_flat.inc: every lane walks past every subgroup operation, for vka_spv_lanes32. merges: the merge labels of loops all lanes go round together (*nmerges: room, then how many)
 uint32_t *vka_spv_flat(const uint32_t *w, size_t nw, uint32_t *merges, int *nmerges, size_t *out_nw, char *err, size_t errn);
+// Compute can have several functions. Flatten just fn (0: inline one-block helpers first), taking calls of sync functions and barriers outside the mask.
+// active[result] gets the participation mask of each exchange. votes[i] gets the vote that keeps the entire workgroup in loop i.
+typedef struct { uint32_t fn, *active, *votes; const uint8_t *sync; } vka_flat_cs;
+uint32_t *vka_spv_flat_cs(const uint32_t *w, size_t nw, uint32_t *merges, int *nmerges, size_t *out_nw, char *err, size_t errn, vka_flat_cs *cs);
 // A mesh module whose vertices go straight to their outputs instead of through a copy in workgroup memory (vka_spv_vstore.inc). Only for the way to the compute form, where
 // an output may be written at any time and by any lane. A malloc'd module, or NULL: not of that shape.
 uint32_t *vka_spv_vstore(const uint32_t *w, size_t nw, size_t *out_nw);

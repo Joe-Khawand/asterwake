@@ -2443,6 +2443,15 @@ def lower_image_offsets(m):
                 offset_id = x[off_idx]
                 coord_id = x[4]
                 coord_type = type_of.get(coord_id) or type_of.get(offset_id)
+                # An array's offset has no component for the layer
+                ot = type_of.get(offset_id)
+                if m.op(coord_type) == OP_TYPE_VECTOR:
+                    elem, n = m.types[coord_type][2:4]
+                    if (n == 2 and ot == elem) or (m.op(ot) == OP_TYPE_VECTOR and m.types[ot][2:4] == [elem, n - 1]):
+                        zero, padded = m.new_id(), m.new_id()
+                        out.insert(m.first_function(), [3 << 16 | OP_CONSTANT_NULL, elem, zero])
+                        out.append([5 << 16 | OP_COMPOSITE_CONSTRUCT, coord_type, padded, offset_id, zero])
+                        offset_id = padded
                 new_coord = m.new_id()
                 out.append([5 << 16 | OP_IADD, coord_type, new_coord, coord_id, offset_id])
 
@@ -2531,6 +2540,7 @@ def lower_sample_offsets(m):
         else:
             lv = em(OP_COMPOSITE_EXTRACT, f32, em(105, v2f, si, coord), 0)   # OpImageQueryLod: the level accessed
             if 0x01 in pos: lv = em(OP_FADD, f32, lv, x[pos[0x01]])
+            if 0x80 in pos: lv = em(OP_EXT_INST, f32, glsl, 40, lv, x[pos[0x80]])   # FMax with MinLod: the least level sampled
         if lv is None: level = c0
         else:
             top = em(130, i32, em(106, i32, img), c1)   # OpISub(OpImageQueryLevels, 1)

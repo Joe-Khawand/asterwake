@@ -53,6 +53,7 @@ typedef struct qs_sub {
     int cpu;                                              // the CPU ended its last park: what it wrote before that belongs to the rest of this submission
     int wkind; volatile uint32_t *word; uint32_t mode, value; uint64_t wfence, t_park;   // the wait it is parked at: 1 event, 2 fence
     int w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // its first wait when no event signal comes before it (1 event, 2 sync; 0 none): asked before replay
+    volatile uint32_t *(*w0resolve)(volatile uint32_t *);   // once at the queue head, after any backlog. NULL result passes the wait
     volatile uint32_t *gword; uint32_t gmode, gvalue;                                    // the wait it was gated at last (asked again when the replay reaches it: passes)
     const volatile uint32_t *aword; uint32_t amode, avalue;                              // the wait asked last (a second ask of the same wait, after its park or before the replay, is not counted again)
 } qs_sub;
@@ -243,10 +244,11 @@ static inline void qs_force_all(qs *sc, int why);
 static inline int qs_run_one(qs *sc, qs_queue *q, qs_sub *s) {
     sc->cur = s; s->wkind = 0;
     int parked = 0;
+    if (s->w0resolve) { s->w0word = s->w0resolve(s->w0word); s->w0resolve = NULL; }
     if (s->job) sc->job(sc->ctx, s->job);
     else if (!s->fence) parked = !qs_fence_wait(sc, s->wait_fence);   // a queue-level wait: nothing to replay
     else if (!s->hi && !s->resumed && s->w0kind && !sc->force &&
-             !(s->w0kind == 1 ? qs_wait_event(sc, s->w0word, s->w0mode, s->w0value) : qs_fence_wait(sc, s->w0fence))) { parked = 1; sc->n_whole++; }   // parked whole: no cut, no commit
+             !(s->w0kind == 1 ? !s->w0word || qs_wait_event(sc, s->w0word, s->w0mode, s->w0value) : qs_fence_wait(sc, s->w0fence))) { parked = 1; sc->n_whole++; }   // parked whole: no cut, no commit
     else parked = sc->run(sc->ctx, s);
     sc->cur = NULL;
     if (parked) { s->next = q->head; q->head = s; if (!q->tail) q->tail = s; q->n++; sc->n_park++; if (sc->note) sc->note(sc->ctx, 0, s); return 1; }

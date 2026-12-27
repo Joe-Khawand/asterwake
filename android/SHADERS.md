@@ -257,9 +257,19 @@ Open: none of this has run on a phone; the decisions and words are tested on the
 
 After a generated import publishes its complete shader library, `GpuPrepareService` runs in a separate bound process. It uses the selected driver and the same per-build temporary directory as gameplay, holding an exclusive cache lease until its process exits. The pass creates unspecialized compute pipelines whose shader and layout are available from the library; graphics pipelines still require the actual draw state recorded during gameplay. Shader-module creation alone is not treated as persistent GPU preparation.
 
-Settings › Shader workers sets the upper limit for both translation and GPU preparation. The GPU pass checks CPU count, memory, thermal status and process mapping headroom before each group of independent compiles. Moderate heat halves the CPU allowance. Severe heat or Android's low-memory signal limits the next group to one. The pass yields if it reaches the memory or mapping reserve. Matrix kernels marked HMMA and previously slow shaders run alone. Turnip and Qualcomm's proprietary driver keep a single compiler because of previous device losses and mapping exhaustion.
+Settings › Shader workers sets the upper limit for both translation and GPU preparation. The GPU pass checks CPU count, memory and process mapping headroom before each group of independent compiles. Android's low-memory signal limits the next group to one. Prepare checks thermal status every five seconds. Moderate heat halves the CPU allowance. At severe heat the driver finishes its current group and saves its place. The service waits for light heat or ten consecutive minutes at moderate heat. The pass yields if it reaches the memory or mapping reserve. Matrix kernels marked HMMA and previously slow shaders run alone. Turnip and Qualcomm's proprietary driver keep a single compiler because of previous device losses and mapping exhaustion.
 
 The pass drains each group before saving a checkpoint every 100 entries. `vka_pso_checkpoint` must save the driver cache and its shader-library stamp before the progress file advances. A deliberate pause clears the active compile records. If the process dies during a group, the next import retries its keys one at a time. The existing single-key rule can then isolate a failed shader. The library remains usable if this optional pass cannot finish.
+
+### Discovery on a provisional profile
+
+When the ordinary readers find no shader, `shader_split.py` also checks for LZ4 blocks with a stored length in the preceding four words and raw deflate at the start, at offsets 8 and 16, or at offsets named in the first 64 bytes. A new copy cannot displace a shader already found by a reader or saved from play. Curated profiles keep their existing readers.
+
+New matches across a gap require the offsets and lengths in an HBH1/NXGL, GLSLCOBJ, four-offset NVN primitive or loose NVN table. The control and program header must agree with the table. The finder leaves conflicting claims out.
+
+The split spends one allowance in file order, including work returned by the workers. [unmarked.py](../dm/gfx/tools/unmarked.py) bounds a stream at 24 MiB. A file, across its parts and retries, gets 32 MiB of output, 64 MiB of decoder input and 1,024 calls. A split gets 512 MiB, 1 GiB and 1,048,576 calls. Nested streams and failed decodes spend the same allowances. `MAX_FILE_PAYLOAD` and `MAX_SEARCH_PAYLOAD` count additional buffers and shader bytes. The original input, interpreter, allocator and codec overhead are separate.
+
+If a reader finishes, leftover controls without code keep their usual note. Exhausting a limit or finding a fault in the new search marks the file unreadable in `split.tsv`. Prepare can keep the good stages and retry incomplete work on a later reader. A reader change alone leaves a finished preparation and both translation chains in place.
 
 ### Targeted split
 

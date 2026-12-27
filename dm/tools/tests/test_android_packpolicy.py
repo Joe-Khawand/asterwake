@@ -1,5 +1,5 @@
 """The on-device job's automatic pause (android/app/src/ondevice PackPolicy.java, used by PackService) on the JVM: battery below 20 % and not charging; thermal
-status SEVERE or worse, held until MODERATE or better; Go on anyway lifts the heat pause below CRITICAL (GitHub #38: a handheld that reports SEVERE while cool).
+status SEVERE or worse, held until LIGHT or ten minutes at MODERATE.
 Also the readings each pause writes to the step's log. Skipped without a JDK."""
 import re
 import shutil
@@ -179,11 +179,69 @@ class Attempts {
     def reasons(self, *lines):
         return [l.split('\t')[:2] for l in self.run_on(*lines)[:-1]]
 
-    def test_heat_never_pauses(self):   # heat only reduces the workers (to one from SEVERE); no thermal status, with or without Go on anyway, pauses the job
-        rows = [f'80 0 {th} {was} {ov}' for th in range(7) for was in ('-', 'thermal') for ov in (0, 1)]
-        self.assertEqual(set(r[0] for r in self.reasons(*rows)), {'-'})
-        self.assertEqual(set(r[1] for r in self.reasons(*rows)), {'false'})   # no heat pause, so nothing for Go on anyway to lift
+    def test_heat_waits_for_light_even_on_the_charger(self):
+        cases = [(th, was, ov) for th in range(-1, 7) for was in ('-', 'thermal') for ov in (0, 1)]
+        for plugged in (0, 1):
+            rows = self.reasons(*(f'80 {plugged} {th} {was} {ov}' for th, was, ov in cases))
+            self.assertEqual(rows, [['thermal' if th >= 3 or th == 2 and was == 'thermal' else '-', 'false']
+                                    for th, was, ov in cases])
         self.assertEqual(self.run_on('workers 6 0', 'workers 6 2', 'workers 6 3', 'workers 6 4', 'workers 0 0', 'workers 6 6')[:6], ['6', '6', '1', '1', '1', '1'])
+
+    def test_missing_or_failing_thermal_status_allows_work(self):
+        start = SERVICE.read_text().split('public void onCreate()', 1)[1].split('public void onDestroy()', 1)[0]
+        self.assertNotIn('getCurrentThermalStatus()', start)   # startup must survive the same failed reading
+        self.assertIn('playPoll.run()', start)
+        watch = (REPO / 'android/app/src/main/java/dev/nxnative/android/LayerWatch.java').read_text()
+        at = watch.index('    static int thermal(Context c)')
+        read = watch[at:watch.index('\n    }', at) + 6].replace('android.os.PowerManager', 'PowerManager')
+        prefs = (REPO / 'android/app/src/main/java/dev/nxnative/android/Prefs.java').read_text()
+        at = prefs.index('    private static long nextThermal;')
+        prepare = prefs[at:prefs.index('\n    }', at) + 6]
+        source = '''package dev.nxnative.android;
+class ReadHeat {
+    static class android { static class os { static class SystemClock { static long elapsedRealtime() { return now; } } } }
+    static long now;
+    static int calls;
+    static class PowerManager {
+        int getCurrentThermalStatus() { throw new IllegalStateException("unavailable"); }
+    }
+    static class Context {
+        PowerManager pm;
+        PowerManager getSystemService(Class<PowerManager> type) { return pm; }
+    }
+    static class LayerWatch {
+''' + read + '\n    }\n' + prepare + '''
+    public static void main(String[] args) {
+        Context c = new Context();
+        if (prepareThermal(c) > 0) throw new AssertionError("no service");
+        now += 5000; c.pm = new PowerManager();
+        if (prepareThermal(c) > 0) throw new AssertionError("failed call");
+        now += 5000; c.pm = new PowerManager() { int getCurrentThermalStatus() { calls++; return 3; } };
+        if (prepareThermal(c) != 3) throw new AssertionError("missed severe heat");
+        for (int i = 1; i < 5000; i++) { now++; prepareThermal(c); }
+        if (calls != 1) throw new AssertionError("polled the sensor for each batch");
+        now++; c.pm = new PowerManager();
+        if (prepareThermal(c) > 0) throw new AssertionError("stuck after a failed call");
+    }
+}
+'''
+        file = self.tmp / 'ReadHeat.java'
+        file.write_text(source)
+        subprocess.run(['javac', '-d', str(self.tmp), str(file)], check=True)
+        subprocess.run(['java', '-cp', str(self.tmp), 'dev.nxnative.android.ReadHeat'], check=True)
+
+    def test_cooling_explains_the_wait_and_hides_the_estimate(self):
+        job = SERVICE.with_name('Job.java').read_text()
+        service = SERVICE.read_text()
+        screen = SERVICE.with_name('Ondevice.java').read_text()
+        self.assertIn('case "thermal": return Tx.s(R.string.job_hot);', job)
+        self.assertIn('if ("thermal".equals(reason())) return reasonText(reason());', job)
+        self.assertIn('optionalGpu = job.gpuPhase() && "running".equals(st)', screen)
+        self.assertIn('optionalGpu ? job.gpuStepText() : job.statusText(alive)', screen)
+        self.assertIn('String full = j.summary(false);', service)
+        eta = job[job.index('    private long eta(int i)'):].split('\n    }', 1)[0]
+        self.assertIn('if (!"running".equals(state())', eta)
+        self.assertIn('return alive && "running".equals(state()) && started > 0', job)
 
     def test_battery(self):   # below 20 % on battery pauses, and says battery, whatever the heat
         self.assertEqual(self.reasons('19 0 0 - 0', '19 1 0 - 0', '20 0 0 - 0', '10 0 3 - 1'),
@@ -216,7 +274,8 @@ class Attempts {
 
     def test_service_uses_policy(self):   # PackService decides with PackPolicy, and logs each pause and each going on to the step's log
         src = SERVICE.read_text(encoding='utf-8')
-        self.assertIn('PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, playing, Prefs.onlyCharging(this))', src)
+        self.assertIn('coolUntil = PackPolicy.coolUntil(thermal, coolUntil, SystemClock.elapsedRealtime());', src)
+        self.assertIn('PackPolicy.reason(batteryPct, charging, coolUntil != 0, playing, Prefs.onlyCharging(this))', src)
         self.assertIn('stepLog(j, "pausing: "', src)
         self.assertIn('stepLog(j, "going on after the "', src)
         self.assertNotIn('THERMAL_STATUS_SEVERE', src)
@@ -330,7 +389,7 @@ public class Notify {
         prefs = (REPO / 'android/app/src/main/java/dev/nxnative/android/Prefs.java').read_text(encoding='utf-8')
         self.assertIn('getBoolean("keep_screen_preparing", true)', prefs)
         card = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
-        self.assertIn('keepScreen(running && Prefs.keepScreenPreparing(a));', card)
+        self.assertIn('keepScreen(running && !"thermal".equals(job.reason()) && Prefs.keepScreenPreparing(a));', card)
         self.assertIn('FLAG_KEEP_SCREEN_ON', card[card.index('void keepScreen('):])
 
 

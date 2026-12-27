@@ -891,6 +891,18 @@ final class Nsp {
         Pace pace = new Pace();
         MessageDigest sha = Nup.sha256();
         try (RandomAccessFile out = new RandomAccessFile(output, "rw")) {
+            // A power cut can leave the length and mark but none of the payload. Do not give those zeros new hashes.
+            if (have > blob) {
+                out.seek(blob);
+                for (long left = have - blob; left > 0; ) {
+                    checkStopped(cancelled);
+                    int count = (int) Math.min(left, buf.length);
+                    out.readFully(buf, 0, count);
+                    if (NspCrypto.nonzero(buf, 0, count)) break;
+                    left -= count;
+                    if (left == 0) have = marked = 0;
+                }
+            }
             if (out.length() > have) out.setLength(have);
             for (int i = 0; i < built.files; i++) {
                 checkStopped(cancelled);

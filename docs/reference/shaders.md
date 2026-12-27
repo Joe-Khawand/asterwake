@@ -1386,6 +1386,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Symptom:** a storage buffer reported with `cb_slot` 3, which had no NVN slot.
 - **Cause:** the shader reads a storage buffer's address from the game's own uniform buffer (c3 + 0x38), which Ryujinx reports with `cb_slot` 3.
 - **Fix:** the build marks it `sbuf_ubo` (uniform slot `cb_slot - 3`, byte offset), and the replay reads the 64-bit address there at bind time, as it reads bindless handles.
+- **Pending updates on Android.** Closing a pass can leave an inline update in the command buffer while the CPU still sees the previous address. Draws and dispatches now follow pending transfers in order on the table's backing (`vka_tex_storage_pointer`). If a possible shader store leaves any byte unknown, `rd_cb` reads the whole pointer as before, including updates deferred in the open pass. Checked by the storage pointer tests in `test_vka_texture_replay.py`.
 - **Found on:** [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (about 30 compute shaders).
 
 ### Global memory at an address loaded from memory
