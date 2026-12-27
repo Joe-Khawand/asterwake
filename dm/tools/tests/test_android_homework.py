@@ -49,6 +49,15 @@ class HomeWork(unittest.TestCase):
         self.assertIn('(i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(', home)   # said before the tap is set
         self.assertIn('paused(i) ? Tx.s(R.string.prepare_resume)', home)
 
+    def test_a_card_in_work_opens_its_page(self):
+        """Dan on 846: a tap on a card of "Getting ready" did what the large button does, so it started a game being updated, and it paused a new one"""
+        home = (SRC / 'GroupsHome.java').read_text()
+        tap = home.split('private Cover cover(Item i, float room)', 1)[1].split('setOnLongClickListener', 1)[0]
+        first = tap.index('if (leads(i, room >= 0)) { if (now != i) choose(i, true); details(i); }')
+        for press in ('main.performClick()', 'i.ti.st.performClick()'):
+            self.assertLess(first, tap.index('else ' + press if 'main' in press else press))
+        self.assertIn('return inWork(i) && (row || !i.ready);', home)   # a game that can be played still starts from its place among the others
+
     def test_every_language_says_the_same_things(self):
         keys = ['state_play', 'state_update_paused', 'state_soon', 'state_after_game', 'state_tap', 'state_offer']
         files = [f for f in (APP / 'main/res').glob('values*/strings.xml')]
