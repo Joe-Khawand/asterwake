@@ -1601,13 +1601,14 @@ uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nvs, uint64_t **fs) {
     uint32_t n = 0; *nvs = 0; *vs = *fs = NULL;
     if (!lib_ready() || g_lib_empty) return 0;
     *vs = malloc(g_lib.h->entry_count * sizeof **vs); *fs = malloc(g_lib.h->entry_count * sizeof **fs);
-    for (unsigned i = 0; *vs && *fs && i < g_lib.h->entry_count; i++) {
+    if (!*vs || !*fs) { free(*vs); free(*fs); *vs = *fs = NULL; return UINT32_MAX; }
+    for (unsigned i = 0; i < g_lib.h->entry_count; i++) {
         const dmsh_vk_entry *e = &g_lib.ent[i]; uint64_t key = e->key;
         if (e->stage != DMSH_VK_STAGE_VS && e->stage != DMSH_VK_STAGE_FS) continue;
         vka_shader_same(&key, NULL); if (key != e->key) continue;
         if (e->stage == DMSH_VK_STAGE_VS) (*vs)[(*nvs)++] = key; else (*fs)[n++] = key;
     }
-    if (!n) { free(*vs); free(*fs); *vs = *fs = NULL; *nvs = 0; }
+    if (!n && !*nvs) { free(*vs); free(*fs); *vs = *fs = NULL; }
     return n;
 }
 uint64_t vka_shader_content(uint64_t key) {
@@ -1703,12 +1704,8 @@ static int may_retype(const dmsh_vk_entry *e) {
 int vka_pass_typed(int who) {
     const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100], parts[1100];
     if (!base || !*base || snprintf(path, sizeof path, "%s.typed", base) >= (int)sizeof path) return 1;
+    if (!access(path, F_OK)) return 1;
     snprintf(parts, sizeof parts, "%s.parts", base);
-    if (!access(path, F_OK)) {
-        // A play also opens one step for a finished parts pass that predates the extra forms. Leave the compute cursor alone.
-        if (who != TYPED_PLAY || access(parts, F_OK) || snprintf(path, sizeof path, "%s.parts.forms", base) >= (int)sizeof path) return 1;
-        return !access(path, F_OK);
-    }
     int fresh = who == TYPED_PASS && access(base, F_OK) && access(parts, F_OK);
     if ((fresh || who == TYPED_PLAY) && !vka_cache_replace(path, "1\n", 2)) return 0;
     return fresh;

@@ -614,9 +614,9 @@ typedef struct {
     VkDescriptorSetLayout set0;   // the layout's set 0 (the library probe's independent-sets layout)
     uint64_t lay_id;              // the layout's vka_layout.id
     vka_layout pre_lay, fs_lay;   // the layouts the pre-rasterization and the fragment part are made with (part_layout_of)
-    uint8_t picked[2];   // viewport swizzle applied, pixel twins selected (vka_partid.h)
     VkShaderModule generated;   // optional pass-through tessellation control stage
     vka_shader *sh[VKA_NSTAGE]; int pinned;   // pinned: pstate_fill holds sh's modules until pstate_free (vka_shader_pin)
+    uint8_t picked[2];   // viewport swizzle applied, pixel twins selected (vka_partid.h)
 } pstate;
 // A pstate from calloc: its shaders' modules are given back when no other build uses them (vka_modhold.h), then the state is freed
 static void pstate_free(pstate *P) {
@@ -1581,7 +1581,7 @@ static _Thread_local uint32_t t_part_raw[2];   // the unpacked bytes of the part
 enum { LATE_TIME, LATE_ABSENT, LATE_OTHER, LATE_PROBE, LATE_N };
 static _Atomic uint32_t g_late[LATE_N];
 static int parts_on(void); static uint64_t parts_bytes(void); static void parts_freed(uint64_t raw); static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame);   // the shader parts made before play (vka_parts.inc)
-static int parts_has(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k); static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G);
+static int parts_has(vka_shader *const sh[VKA_NSTAGE], uint64_t id, const vka_gkey *k); static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G);
 enum { PT_STARTS = 32 };   // places the pixel shader's descriptors may start at (pad_units / VKA_PAD_UNITS), more than any game's
 // The shader parts of G made already (in the map, neither refused nor being made): 1 pre-rasterization, 2 fragment
 static int gpl_made(const gpl_parts *G) {
@@ -1680,6 +1680,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
             }
             return 0;
         }
+        if (!fs && cached == PART_STORE) return 1;   // a depth-only job has no pixel part to store
         if (par) { pthread_join(pth, NULL); atomic_fetch_add(&g_par_fs, 1); }
         if (!(part[(*nparts)++] = par ? pj.p : lib_make(L_FS, &G->key.fs, sizeof G->key.fs, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, G->id, fs ? cached : 0))) return 0;   // (without a pixel shader there is nothing to compile)
     }
@@ -2049,13 +2050,13 @@ static void la_store(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, vk
     if (S && pstate_fill(S, sh, lay, &k)) { gpl_parts G; gpl_keys(S, &k, &G); int had = gpl_made(&G); t_part_raw[0] = t_part_raw[1] = 0; if (parts_load(S, &k, &G, 0) || gpl_ready(&G)) atomic_fetch_add(&g_la_stored, 1); parts_note(S, &k, &G); la_hold(&G, had); }
     pstate_free(S);
 }
-static void la_plain(vka_gkey *k) { memset(k, 0, sizeof *k); k->samples = 1; k->poly_mode = VK_POLYGON_MODE_FILL; k->vin_static = (uint32_t)!V.vin_dyn; k->gl_depth = !vka_depth_zero(); }   // (as vka_parts.inc pt_states)
+static void la_plain(vka_gkey *k) { memset(k, 0, sizeof *k); k->samples = 1; k->poly_mode = VK_POLYGON_MODE_FILL; k->vin_static = (uint32_t)!V.vin_dyn; k->gl_depth = !vka_depth_zero(); }   // (as vka_partjobs.inc pt_state)
 // A program of one stage: some games (Kirby Air Riders: about 12,000 programs) bind the vertex and the pixel shader apart, so no program names a pair and none was loaded ahead.
 // With parts that fit every partner (DM_VK_FREE_PARTS) none is needed: a vertex shader's part stands alone, a pixel shader's is loaded beside any vertex shader of each start.
 // One that a recipe or a draw of this run named is left: its pipelines are whole, or its part is there
 static _Atomic(vka_shader *) g_la_at[PT_STARTS];
 static void la_first_start(void) {   // nearly every vertex shader has the first start: one of the library, should no program have named one yet
-    uint64_t *vs, *fs; uint32_t n; if (!vka_shader_lib_graphics(&vs, &n, &fs)) return;
+    uint64_t *vs, *fs; uint32_t n; vka_shader_lib_graphics(&vs, &n, &fs);
     for (uint32_t i = 0; i < n && !atomic_load(&g_la_at[1]); i++) { vka_shader *s = vka_shader_by_key(vs[i]); if (pad_start_of(s) == 1) atomic_store(&g_la_at[1], s); }
     free(vs); free(fs);
 }
@@ -2076,7 +2077,7 @@ static void la_alone(vka_shader *sh[VKA_NSTAGE], const uint64_t k5[5]) {
         if (!lay.id && !vka_layout_of(q, 0, &lay)) continue;
         pthread_mutex_lock(&g_la_mu); int donor = vkla_guess(la_state(), q[0]->key, k5[1], (uint32_t)!V.vin_dyn, &k); pthread_mutex_unlock(&g_la_mu);
         if (!donor) la_plain(&k);
-        if (sh[1] && !parts_has(q, &lay, &k)) continue;   // (no vertex shader it is known to be drawn with starts it there)
+        if (sh[1] && !parts_has(q, part_layout_of(q, &lay, 1).id, &k)) continue;   // (no vertex shader it is known to be drawn with starts it there)
         la_store(q, &lay, k);
     }
 }

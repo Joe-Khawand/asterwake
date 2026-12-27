@@ -11,7 +11,7 @@ typedef struct { uint64_t code; uint32_t slot; union { uint32_t job, owner; }; u
 typedef struct {
     ptname *names; uint32_t links; uint64_t *asked; size_t mask;
     ptjob *job; uint32_t n, cap, had, total, left, count[PT_REASONS], starts, recipes; uint64_t used;
-    uint8_t *seen; int retry, renew, typed, old_forced;   // seen: 1 met, 2 an older store may have this name on another sample mode
+    uint8_t *seen; int retry, renew, typed, listed;   // seen: 1 met, 2 an older store may have this name on another sample mode
 } ptplan;
 
 // One supported multisample count selects the full module. Some devices offer four samples but not two.
@@ -69,7 +69,11 @@ static int pt_queue(ptplan *a, ptpair p, vka_shader *const sh[VKA_NSTAGE], const
             a->asked[at] = request;
         }
         uint8_t picked = 0; uint64_t code = 0;
-        if (f.kind != PT_PLAIN && !pt_pick(sh, lay, &k, i, &picked, &code)) continue;
+        if (f.kind != PT_PLAIN) {
+            int ok = pt_pick(sh, lay, &k, i, &picked, &code);
+            if (ok < 0) return -1;
+            if (!ok) continue;
+        }
         uint64_t id = pt_id(sh, layout[i], &k, i, picked); uint32_t *s = pt_find(id);
         if (*s && (*s > a->had || (a->seen[*s - 1] & 1))) continue;
         // The old pass could have put this pixel module under the ordinary ID. Only these old names need a
@@ -83,7 +87,7 @@ static int pt_queue(ptplan *a, ptpair p, vka_shader *const sh[VKA_NSTAGE], const
         }
         if (*s) {
             a->seen[*s - 1] |= 1; a->used += g_pt[*s - 1].len;
-            need = (a->renew ? i && !picked && !(k.a2c & 2) : a->retry) && !(g_pt_tried && g_pt_tried[*s - 1]);
+            need = (a->retry || (a->renew && i && !picked && !(k.a2c & 2))) && !(g_pt_tried && g_pt_tried[*s - 1]);
         } else {
             if (g_pt_n == g_pt_cap / 2) { if (!pt_grow()) return -1; s = pt_find(id); }
             ptrec r = old ? g_pt[old - 1] : (ptrec){0}; r.id = id; r.check = 0;
@@ -174,14 +178,22 @@ done:
 static int pt_compare(const void *x, const void *y) {
     const ptname *a = x, *b = y;
     if (a->code != b->code) return a->code < b->code ? -1 : 1;
+    // A refusal has no bytes to share. Prefer the surviving copy, then a job that can make one.
+    int xlen = !!g_pt[a->slot - 1].len, ylen = !!g_pt[b->slot - 1].len;
+    if (xlen != ylen) return ylen - xlen;
+    if (!xlen && (!a->job != !b->job)) return a->job ? -1 : 1;
     if ((a->job == 0) != (b->job == 0)) return a->job ? 1 : -1;
     return (a->slot > b->slot) - (a->slot < b->slot);
 }
-static void pt_share(ptplan *a) {
+static void pt_share(ptplan *a, const vkla_last *last, const vkla_tally *modes) {
     uint32_t n = a->total, kept = 0;
-    if (a->renew) for (uint32_t i = 0; i < n; i++) {
+    if (a->renew && !a->retry) for (uint32_t i = 0; i < n; i++) {
         ptname *t = a->names + i;
-        if (t->job && t->slot <= a->had && !(a->seen[t->slot - 1] & 2) && !(a->old_forced && g_pt[t->slot - 1].len)) {
+        if (t->job && t->slot <= a->had && !(a->seen[t->slot - 1] & 2)) {
+            // A shader with no recipe borrowed only the most frequent mode, not every exception.
+            const uint8_t *mode = vkla_last_get(last, a->job[t->job - 1].p.fs);
+            if (!mode && modes) mode = vkla_tally_best(modes);
+            if (mode && (mode[offsetof(vkla_fs, a2c)] & 2) && g_pt[t->slot - 1].len) continue;
             a->job[t->job - 1].need[t->stage] = 0; a->left--; t->job = 0;
         }
     }
@@ -200,22 +212,37 @@ static void pt_share(ptplan *a) {
 static int pt_jobs(ptplan *a, const ptpair *all, uint32_t n, int retry, int renew, uint8_t *seen) {
     *a = (ptplan){.had = g_pt_n, .retry = retry, .renew = renew, .seen = seen, .typed = vka_pass_typed(TYPED_ASK)};
     for (uint32_t i = 0; i < n; i++) if (!pt_forms(a, all[i], NULL)) return 0;
+    a->listed = a->total != 0;   // at least one usable pair from the list or library, before adding recipes
     size_t o = 0; int ok; pwrec r; const uint8_t *kb;
     if (g_pw_load_len) {
         size_t cap = 16; while (cap < 4 * (size_t)g_pw_load_n) cap *= 2;
         a->asked = calloc(cap, sizeof *a->asked); if (!a->asked) return 0;
         a->mask = cap - 1;
     }
+    vkla_last last = {.vsize = sizeof(vkla_fs)};
+    vkla_tally *modes = NULL;
+    if (renew && !retry && g_pw_load_len) {
+        modes = calloc(1, sizeof *modes); if (!modes) goto fail;
+        modes->vsize = sizeof(vkla_fs);
+    }
     while (g_pw_load && vka_pw_next(g_pw_load, g_pw_load_len, &o, &r, &kb, &ok)) {
         if (!ok || r.kind != VKA_PW_GFX) continue;
-        // The former vkla_guess could lend forced shading to any pixel shader. Only a cache hit can clear such an old name.
-        if (a->renew && (kb[offsetof(vka_gkey, a2c)] & 2)) a->old_forced = 1;
-        if (r.inst[0] || r.inst[1] || r.key[2] || r.key[3] || r.key[4]) continue;
         for (int i = 0; i < 2; i++) if (r.key[i]) vka_shader_same(&r.key[i], NULL);
-        if (!pt_forms(a, (ptpair){r.key[0], r.key[1], 0}, kb)) { free(a->asked); return 0; }
+        if (modes) {   // Match the former vkla_guess, including recipes for other stages.
+            vka_gkey k = {0}; vkla_fs f; memcpy(&k, kb, offsetof(vka_gkey, att));
+            if (V.tex_raw) k.tex_u[4] = k.tex_s[4] = 0;
+            vkla_fs_of(&k, &f); vkla_tally_add(modes, &f);
+            if (!vkla_last_put(&last, r.key[1], &f)) goto fail;
+        }
+        if (r.inst[0] || r.inst[1] || r.key[2] || r.key[3] || r.key[4]) continue;
+        if (!pt_forms(a, (ptpair){r.key[0], r.key[1], 0}, kb)) goto fail;
     }
-    free(a->asked); pt_share(a);
+    pt_share(a, &last, modes);
+    free(a->asked); free(last.e); free(modes);
     return 1;
+fail:
+    free(a->asked); free(last.e); free(modes);
+    return 0;
 }
 // Finish trying the old blobs under their new names first. Otherwise a stop after replacing a plain record could
 // leave the next process with no way to find the matching bytes. No worker group crosses this boundary.
@@ -229,24 +256,34 @@ static uint32_t pt_copies(ptplan *a) {
     }
     return end;
 }
-// With free parts the smallest available descriptor start serves every pixel shader. Only real pairs (including recipes) ask for another.
-// A stand-in for a vertex shader must not give its own pixel shader all starts. The 20,000 guesses are not named partners.
+// The smallest available descriptor start for every pixel shader, plus its listed and recorded
+// partners. Keep all starts for shaders with no list, as before. The 20,000 guesses are not a list.
+static int pt_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return (x > y) - (x < y); }
 enum { PT_GUESSED = 20000 };
 static uint32_t pt_any(ptpair **list, uint32_t n) {
-    uint64_t *vs, *fs, first = 0, few = 0; uint32_t nvs, nfs = vka_shader_lib_graphics(&vs, &nvs, &fs), start = 0, small = 0, m = n == PT_GUESSED ? 0 : n;
-    if (!nfs || !nvs) { free(vs); free(fs); return n; }
+    uint64_t *vs, *fs, at[PT_STARTS] = {0}, first = 0, few = 0;
+    uint32_t nvs, nfs = vka_shader_lib_graphics(&vs, &nvs, &fs), start = 0, starts = 0, small = 0, m = n == PT_GUESSED ? 0 : n;
+    if (nfs == UINT32_MAX) return UINT32_MAX;
+    if (!nvs) { free(vs); free(fs); return n; }
     for (uint32_t i = 0; i < nvs; i++) {
         uint32_t c = pad_start_of(vka_shader_by_key(vs[i]));
         if (c && (!first || c < start)) { first = vs[i]; start = c; }
+        if (c && c < PT_STARTS && !at[c]) { at[c] = vs[i]; starts++; }
     }
     for (uint32_t i = 0; i < nfs; i++) { vka_shader *s = vka_shader_by_key(fs[i]); if (s && s->chash && !vka_pso_prep_skip(fs[i]) && (!few || s->e->bind_count < small)) { few = fs[i]; small = s->e->bind_count; } }
-    ptpair *p = few ? realloc(*list, ((size_t)m + nvs + nfs) * sizeof *p) : NULL;
-    if (!p) { free(vs); free(fs); return n; }
+    ptpair *p = realloc(*list, ((size_t)m + nvs + (size_t)nfs * (starts ? starts : 1)) * sizeof *p);
+    if (!p) { free(vs); free(fs); return UINT32_MAX; }
+    uint64_t *listed = m && starts > 1 ? malloc(m * sizeof *listed) : NULL;
+    if (listed) { for (uint32_t i = 0; i < m; i++) listed[i] = p[i].fs; qsort(listed, m, sizeof *listed, pt_u64); }
     pt_first_start = start;
     uint32_t o = m;
     for (uint32_t i = 0; i < nvs; i++) p[o++] = (ptpair){vs[i], few, 1};
-    if (first) for (uint32_t i = 0; i < nfs; i++) p[o++] = (ptpair){first, fs[i], 0};
+    if (first) for (uint32_t i = 0; i < nfs; i++) {
+        p[o++] = (ptpair){first, fs[i], 0};
+        if (starts > 1 && (!listed || !bsearch(&fs[i], listed, m, sizeof *listed, pt_u64)))
+            for (uint32_t c = start + 1; c < PT_STARTS; c++) if (at[c]) p[o++] = (ptpair){at[c], fs[i], 0};
+    }
     VLOG("shader parts before play: parts that fit every partner: %u vertex and %u pixel shaders, first descriptor start %u, %u pairs named", nvs, nfs, start * VKA_PAD_UNITS, m);
-    free(vs); free(fs); *list = p;
+    free(vs); free(fs); free(listed); *list = p;
     return o;
 }
