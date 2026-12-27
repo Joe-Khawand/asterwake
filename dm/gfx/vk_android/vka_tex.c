@@ -5296,6 +5296,15 @@ static int reg_write_overlap(const tex_region_write_t *a, const tex_region_write
     if (!a->copied || a->serial != b->serial || a->level != b->level || a->first >= b->first + b->count || b->first >= a->first + a->count) return 0;
     return a->x < b->x + (int32_t)b->w && b->x < a->x + (int32_t)a->w && a->y < b->y + (int32_t)b->h && b->y < a->y + (int32_t)a->h;
 }
+// Whether copy i needs a barrier before it; *from is the first copy after the last barrier. No more than REG_SCAN copies go without one: a game that writes hundreds of thousands
+// of small boxes into a texture between two frames had each compared with all before it, minutes with g_tmu held (Metroid Dread stood still when it loaded again after "Game Over")
+enum { REG_SCAN = 256 };
+static int reg_needs_barrier(const tex_region_write_t *w, int *from, int i) {
+    int hit = i - *from >= REG_SCAN;
+    for (int j = *from; !hit && j < i; j++) hit = reg_write_overlap(&w[j], &w[i]);
+    if (hit) *from = i;
+    return hit;
+}
 static tex_region_write_t *g_reg_writes;
 static int g_nreg_writes, g_reg_writes_cap, g_reg_sent, g_reg_readers;
 
@@ -7511,14 +7520,14 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     reg_retire_locked();
     int any_rw = 0, sent = 0;
     if (n_up && g_nreg_writes > g_reg_sent) vka_barrier(cb);   // the whole-image uploads above before the region copies below, which may write the same texels
-    for (int i = g_reg_sent; i < g_nreg_writes; i++) {
+    for (int i = g_reg_sent, from = i; i < g_nreg_writes; i++) {
         tex_region_write_t *w = &g_reg_writes[i];
         vka_img *im = w->im;
         if (im->gpu_owned == w->gpu && im->serial == w->serial && !img_pool_dead(im)) {
             int volume = im->d.target == NVN_TEXTURE_TARGET_3D;
             vka_span s;
             if (vka_scratch(w->size, 16, &s)) {
-                for (int j = g_reg_sent; j < i; j++) if (reg_write_overlap(&g_reg_writes[j], w)) { vka_barrier(cb); break; }
+                if (reg_needs_barrier(g_reg_writes, &from, i)) vka_barrier(cb);
                 memcpy(s.ptr, w->data, w->size);
                 VkBufferImageCopy c = {
                     .bufferOffset = s.off,
