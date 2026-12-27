@@ -510,10 +510,10 @@ final class GroupsHome extends FrameLayout {
         return c;
     }
 
-    /** The first of those that are getting ready */
     /** Of those on "Getting ready": prepared or updated now, or in the line for it */
     private static boolean inWork(Item i) { return i.ti != null && i.ti.work || i.turn >= 0; }
 
+    /** The first of those that are getting ready */
     private Item working() {
         for (Group g : groups) if (g.key.equals("ready")) for (Item i : g.items) if (inWork(i)) return i;
         return null;
