@@ -85,19 +85,19 @@ class Screen(unittest.TestCase):
             self.assertEqual(self.java('parse', s if s else '-'), 'null', s)
 
     def test_words(self):
-        self.assertEqual(self.java('show', '812 1875 41'), '812 of 1,875|About 45 s left|0.433')
-        self.assertEqual(self.java('show', '12 1875 -1'), '12 of 1,875|Working out the time left|0.006')
-        self.assertEqual(self.java('show', '1800 1875 4'), '1,800 of 1,875|Almost done|0.960')
-        self.assertEqual(self.java('show', '100 1875 150'), '100 of 1,875|About 3 min left|0.053')
-        self.assertEqual(self.java('show', '100 1875 89'), '100 of 1,875|About 1 min left|0.053')
-        self.assertEqual(self.java('show', '900 1875 30 1 4'), '900 of 1,875|Finishing the pipelines already compiling: 4|0.480')
+        self.assertEqual(self.java('show', '812 1875 41'), '812 of 1,875|43%|About 45 s left|0.433')
+        self.assertEqual(self.java('show', '12 1875 -1'), '12 of 1,875|0%|Estimating time left|0.006')
+        self.assertEqual(self.java('show', '1800 1875 4'), '1,800 of 1,875|96%|Almost done|0.960')
+        self.assertEqual(self.java('show', '100 1875 150'), '100 of 1,875|5%|About 3 min left|0.053')
+        self.assertEqual(self.java('show', '100 1875 89'), '100 of 1,875|5%|About 1 min left|0.053')
+        self.assertEqual(self.java('show', '900 1875 30 1 4'), '900 of 1,875|48%|Finishing work in progress|0.480')
 
     def test_one_title_a_step_line_and_two_step_skip(self):
         # one title throughout, the step as a line under the count; a first Skip while builds run turns the button into Start now (vka_pso.c nxhost_pso_prepare_skip)
-        self.assertEqual(self.java('words', '812 1875 41'), 'Compiling pipelines|Recorded pipelines|Skip')
-        self.assertEqual(self.java('words', '812 1875 41 0 0'), 'Compiling pipelines|Recorded pipelines|Skip')
-        self.assertEqual(self.java('words', '900 1875 30 1 0'), 'Compiling pipelines|Compute pipelines|Skip')
-        self.assertEqual(self.java('words', '900 1875 30 1 4'), 'Compiling pipelines|Compute pipelines|Start now')
+        self.assertEqual(self.java('words', '812 1875 41'), 'Preparing graphics|Graphics used before|Skip')
+        self.assertEqual(self.java('words', '812 1875 41 0 0'), 'Preparing graphics|Graphics used before|Skip')
+        self.assertEqual(self.java('words', '900 1875 30 1 0'), 'Preparing graphics|Graphics calculations|Skip')
+        self.assertEqual(self.java('words', '900 1875 30 1 4'), 'Preparing graphics|Graphics calculations|Start now')
 
 
 if __name__ == '__main__':

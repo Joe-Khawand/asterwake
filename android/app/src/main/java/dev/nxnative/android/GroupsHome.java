@@ -5,11 +5,8 @@ import android.graphics.Insets;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.text.Editable;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -454,7 +451,7 @@ final class GroupsHome extends FrameLayout {
     private int recentFit() {
         int per = per(room(), true);
         float tile = tile(room(), per);
-        return HomeWork.recent(per, s.wide ? 2 : per, step(tile), s.wide ? tile : CARD * s.text, shelfSeen());
+        return HomeWork.recent(per, s.wide ? 2 : per, step(tile), (s.wide ? tile : CARD) * s.text, shelfSeen());
     }
 
     private void covers(Group g, float room) {
@@ -472,7 +469,7 @@ final class GroupsHome extends FrameLayout {
             card = new Shelf.Card(s);
             card.setOnClickListener(v -> ready());
             track(card, "cover");
-            shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, s.wide ? tile : CARD * s.text);
+            shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, (s.wide ? tile : CARD) * s.text);
             card();
             if (first && s.wide) from = 2;
             else if (first) down = CARD * s.text + gap;
@@ -492,7 +489,7 @@ final class GroupsHome extends FrameLayout {
     }
 
     private void rows(Group g, float room) {
-        float tall = Cover.LINE * Math.max(1, s.text * .9f), step = tall + ROW_STEP - Cover.LINE;
+        float tall = (ROW_STEP - 8) * s.text, step = tall + 8;
         for (int i = 0; i < g.items.size(); i++) {
             Item item = g.items.get(i);
             Cover c = cover(item, ROOM);
@@ -506,6 +503,8 @@ final class GroupsHome extends FrameLayout {
             lp.topMargin = s.px(i * step + (tall - 48) / 2);
             lp.setMarginStart(s.px(room - 122));
             lp.width = s.px(112);
+            b.setMaxLines(2);
+            b.setEllipsize(null);
             s.shrink(b);
             shelf.over(b, lp);
             touch.put(item.id, b);
@@ -538,7 +537,9 @@ final class GroupsHome extends FrameLayout {
         if (i == null) return;
         int others = -1;
         for (Group g : groups) if (g.key.equals("ready")) for (Item o : g.items) if (inWork(o)) others++;
-        card.tell(i, line(i), i.ti != null && i.ti.work ? Ondevice.progress() : 0, others);
+        boolean active = i.ti != null && i.ti.work;
+        String state = active ? working(i.ready, true) : Tx.s(i.ready ? R.string.state_soon : R.string.groups_turn);
+        card.tell(i, state, active ? Ondevice.progress() : 0, others);
     }
 
     /** The card's game on "Getting ready": not the first one there, which may be an update that runs before it */
@@ -616,16 +617,19 @@ final class GroupsHome extends FrameLayout {
             info.addView(drone, new LinearLayout.LayoutParams(s.px(112), s.px(112)));
         }
         title = s.words("", s.wide || none ? 28 : 20, Slab.HEAVY, 2);
-        line = s.words("", s.wide ? 15 : 14, Slab.BOLD, 2);
+        line = s.words("", s.wide ? 15 : 14, Slab.BOLD, 3);
+        line.setEllipsize(null);
+        s.shrink(line);
         if (none) { title.setTextAlignment(TEXT_ALIGNMENT_CENTER); line.setTextAlignment(TEXT_ALIGNMENT_CENTER); }
         LinearLayout.LayoutParams ll = Ui.fill(), tl = Ui.fill();
-        if (!none && !s.wide) { tl.setMarginEnd(s.px(dock() + over - 56)); ll.setMarginEnd(tl.getMarginEnd()); }   // beside the picture, not over it
+        if (!none && !s.wide) { tl.setMarginEnd(s.px(dock() + over - 56)); ll.setMarginEnd(s.px(dock() + over - 96)); }   // beside the picture, not over it
         info.addView(title, tl);
         ll.topMargin = s.px(s.wide ? 6 : 3);
         info.addView(line, ll);
-        main = new Slab.Btn(s, "", Skin.Kind.MAIN, 20, 16, null);
+        main = new Slab.Btn(s, "", Skin.Kind.MAIN, 20, 10, null);
         more = new Slab.Btn(s, "", Skin.Kind.PLAIN, 15, 15, null);
         LinearLayout row = new LinearLayout(a);
+        row.setBaselineAligned(false);   // a label that shrank must not push its button down
         row.setClipChildren(false);
         float tall = 48 * Math.max(1, s.text * .9f);
         boolean fills = s.wide && !none;
@@ -634,7 +638,13 @@ final class GroupsHome extends FrameLayout {
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, s.px(tall));
         ml.setMarginStart(s.px(8));
         row.addView(more, ml);
-        if (fills) { more.setMaxWidth(s.px(120)); s.shrink(main); }
+        if (fills) more.setMaxWidth(s.px(120));
+        else if (!none) main.setMaxWidth(s.px(wide - 180));
+        for (Slab.Btn b : new Slab.Btn[]{main, more}) {
+            b.setMaxLines(2);
+            b.setEllipsize(null);
+            s.shrink(b);
+        }
         LinearLayout.LayoutParams rl = none ? Ui.wrap() : Ui.fill();
         rl.topMargin = s.px(none ? 16 : s.wide ? 10 : 8);
         info.addView(row, rl);
@@ -776,11 +786,7 @@ final class GroupsHome extends FrameLayout {
         boolean work = i.ti != null && i.ti.work;
         float done = work ? Ondevice.progress() : -1;
         String state = line(i), tag = i.ready ? "" : work && done >= 0 ? percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
-        SpannableStringBuilder words = new SpannableStringBuilder(i.name).append('\n');
-        int from = words.length();
-        words.append(state);
-        words.setSpan(new RelativeSizeSpan(.8f), from, words.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        i.cover.say(words, tag, i.ready ? -1 : done, i.name + ", " + state);
+        i.cover.say(state, tag, i.ready ? -1 : done, i.name + ", " + state);
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
         TextView go = work ? Ondevice.goButton() : null;
@@ -789,8 +795,8 @@ final class GroupsHome extends FrameLayout {
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }
 
-    /** "…" below 0: how much there is to do is not known yet */
-    static String percent(float part) { return part < 0 ? "…" : NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
+    /** Empty below 0: how much there is to do is not known yet */
+    static String percent(float part) { return part < 0 ? "" : NumberFormat.getPercentInstance().format(Math.floor(part * 100) / 100); }
 
     private String line(Item i) {
         if (i.ti == null) return after(a, i.id.substring("queue".length()), false, false);
@@ -818,6 +824,12 @@ final class GroupsHome extends FrameLayout {
     /** The line of a game that waits: which game it comes after */
     static String after(MainActivity a, String titleId, boolean ready, boolean asks) {
         String before = Ondevice.after(a, titleId);
+        if (before != null && Ui.groups()) {
+            // Only the preceding game's title may be shortened, never the words around it.
+            android.text.TextPaint paint = new android.text.TextPaint();
+            paint.setTypeface(Slab.face(a, Slab.BOLD));
+            before = TextUtils.ellipsize(before.replace('\n', ' '), paint, 6 * paint.getTextSize(), TextUtils.TruncateAt.END).toString();
+        }
         if (!ready) return before == null ? Tx.s(R.string.groups_turn) : Tx.s(R.string.state_gets_ready_after, before);
         String update = before == null ? Tx.s(R.string.state_soon) : Tx.s(R.string.state_after, before);
         return asks ? update : playNow(update);
@@ -826,24 +838,23 @@ final class GroupsHome extends FrameLayout {
     /** How the running job stands; `ready` when its game can be started meanwhile, `asks` when Play then asks first */
     static String working(boolean ready, boolean asks) {
         float part = Ondevice.progress();
-        String done = percent(part), more = said();
+        String done = percent(part), more = Ondevice.progressLine();
+        if (Ondevice.paused()) {
+            String pause = join(more, done);
+            return ready && !asks ? playNow(pause) : pause;
+        }
+        String update = done.isEmpty() ? more : Tx.s(R.string.groups_updating, done);
         return switch (HomeWork.says(Ondevice.tileState(), ready, asks)) {
-            case GETTING_READY -> join(Tx.s(R.string.groups_getting_ready, done), more);
-            case UPDATING -> Tx.s(R.string.groups_updating, done);
-            case UPDATING_PLAY -> playNow(Tx.s(R.string.groups_updating, done));
-            case PAUSED -> join(Tx.s(R.string.groups_paused, done), why(more));
-            case UPDATE_PAUSED_PLAY -> join(playNow(Tx.s(R.string.state_update_paused, done)), why(more));
-            case TURN -> Tx.s(R.string.groups_turn);
-            case UPDATE_TURN_PLAY -> playNow(Tx.s(R.string.state_soon));
+            case GETTING_READY -> join(more, done);
+            case UPDATING -> update;
+            case UPDATING_PLAY -> playNow(update);
+            case PAUSED -> more;
+            case UPDATE_PAUSED_PLAY -> playNow(more);
+            case TURN -> more;
+            case UPDATE_TURN_PLAY -> playNow(more);
             case OTHER -> more.isEmpty() ? Tx.s(R.string.groups_ready_to_play) : more;
         };
     }
-
-    /** Why the job is paused, or nothing when it only says that it is */
-    private static String why(String more) { return more.equals(Tx.s(R.string.prepare_paused)) ? "" : more.replace(Tx.s(R.string.prepare_paused_name, ""), ""); }
-
-    /** The job's own line; a reason that is a sentence already ends in a full stop of its own */
-    static String said() { return Ondevice.progressLine().replaceFirst("\\.\\.$", "."); }
 
     private static String join(String x, String y) { return y.isEmpty() ? x : x + " · " + y; }
 

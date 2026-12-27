@@ -42,14 +42,15 @@ final class GroupsWork extends GroupsPage {
     static String brief(boolean ready) {
         String part = GroupsHome.percent(Ondevice.progress());
         if (Ondevice.tileState() == Ondevice.TILE_FAILED) return Tx.s(R.string.prepare_could_not_prepare);
-        return Tx.s(Ondevice.tileState() == Ondevice.TILE_PAUSED ? R.string.groups_paused : ready ? R.string.groups_updating : R.string.groups_getting_ready, part);
+        if (part.isEmpty()) return Ondevice.paused() ? Tx.s(R.string.prepare_paused) : Ondevice.progressLine();
+        return Tx.s(Ondevice.paused() || Ondevice.tileState() == Ondevice.TILE_PAUSED ? R.string.groups_paused : ready ? R.string.groups_updating : R.string.groups_getting_ready, part);
     }
 
     private static String line(Game g, boolean ready) {
-        if (ready) return GroupsHome.working(true, GroupsHome.asks(g));
+        if (ready && !GroupsHome.asks(g)) return Tx.s(R.string.state_play);
         int now = Ondevice.tileState();
         if (now == Ondevice.TILE_DONE) return Tx.s(R.string.groups_ready_to_play);
-        return now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? brief(false) : Tx.s(R.string.groups_preparing);
+        return Ondevice.progressLine();
     }
 
     private String mainWords() { return done || ready ? Tx.s(R.string.common_play) : jobWords(); }
@@ -75,7 +76,9 @@ final class GroupsWork extends GroupsPage {
         if (s.wide) s.put(this, art, 0, 0, ART + left, high); else s.put(this, art, 0, 0, across, artHigh + top);
         TextView title = s.words(name(), s.wide ? 20 : 22, Slab.HEAVY, 1);
         title.setAccessibilityHeading(true);
-        percent = s.words("", s.wide ? 72 : 76, Slab.HEAVY, 1);
+        percent = s.words("", s.wide ? 64 : 76, Slab.HEAVY, 1);
+        percent.setEllipsize(null);
+        s.shrink(percent);
         state = lines(s.words("", s.wide ? 18 : 20, Slab.BOLD, 3));
         pane.removeAllViews();
         pane.setPadding(0, 0, 0, 0);
@@ -98,11 +101,12 @@ final class GroupsWork extends GroupsPage {
         float from = s.wide ? top + 10 : artHigh + top + 4;
         s.put(this, scroll, x, from, wide, high - foot - 8 - from);
         LinearLayout row = new LinearLayout(a);
+        row.setBaselineAligned(false);   // a label that shrank must not push its button down
         row.setClipChildren(false);
         for (int i = 0; i < actCount(); i++) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, s.px(rowHigh), i == 0 ? 1.4f : 1);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, s.px(rowHigh), i == (ready ? 1 : 0) ? 1.6f : 1);
             if (i > 0) lp.setMarginStart(s.px(8));
-            row.addView(button(i), lp);
+            row.addView(button(i, 5), lp);
         }
         s.put(this, row, x, high - foot, wide, rowHigh);
     }
@@ -128,9 +132,10 @@ final class GroupsWork extends GroupsPage {
         say(state, words());
         int now = Ondevice.tileState();
         say(once, onceWords());
-        once.setVisibility(done ? GONE : VISIBLE);
+        boolean stopped = Ondevice.paused() || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED;
+        once.setVisibility(done || stopped ? GONE : VISIBLE);
         charging.setVisibility(done ? GONE : VISIBLE);
-        leave.setVisibility(done || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED ? GONE : VISIBLE);
+        leave.setVisibility(done || stopped || now == Ondevice.TILE_QUEUED ? GONE : VISIBLE);
         if (done && !offered) {
             offered = true;
             GroupsNx.offer(a, pane, g.listed(a));
@@ -143,9 +148,7 @@ final class GroupsWork extends GroupsPage {
     /** What the job is doing, without the part that stands above in large */
     private String words() {
         if (done) return Tx.s(R.string.groups_ready_to_play);
-        if (Ondevice.tileState() == Ondevice.TILE_QUEUED) return Tx.s(R.string.groups_turn);
-        String said = GroupsHome.said();
-        for (String cut : Tx.s(R.string.compute_tile, "\n").split("\n")) if (!cut.isBlank() && said.startsWith(cut)) said = cut.replaceFirst("[\\s·:,]+$", "");
+        String said = Ondevice.workText();
         return said.isEmpty() ? Tx.s(R.string.groups_ready) : said;
     }
 

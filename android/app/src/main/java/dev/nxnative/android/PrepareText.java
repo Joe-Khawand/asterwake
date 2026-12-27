@@ -28,8 +28,8 @@ final class PrepareText {
     static final String XLATE_MISMATCH = "translator does not match the lock file: ";   // the tool's own words (vk_android_build.py check_translator): matched, never translated
 
     /** The card's text for an APK whose translator does not match its tools (XLATE_MISMATCH) */
-    static String XLATE_MISMATCH_TEXT() { return Words.s("prepare_this_app_build_s_shader_transl", "This app build's shader translator does not match its own tools, so retrying will not help. Install the latest release ")
-            + Words.s("prepare_of_the_app_or_report", "of the app, or report this with the log from Details."); }
+    static String XLATE_MISMATCH_TEXT() { return Words.s("prepare_this_app_build_s_shader_transl", "App files don’t match. Install the latest version.")
+            + " " + Words.s("prepare_of_the_app_or_report", "Or send the log from Details."); }
 
     /** A failure: text for the card (short, plain), detail for Details (may be long), fix: FIX_* */
     static final class Failure {
@@ -57,27 +57,26 @@ final class PrepareText {
     static Failure toolStopped(String step, int code, String lastRed, String log, boolean generated) {
         String red = lastRed == null ? "" : lastRed.replaceFirst("^\\[RED\\]\\s*", "").trim();
         String detail = step + ": exit code " + code + (red.isEmpty() ? "" : "\n" + red) + (log == null ? "" : "\nLog: " + log);
-        String what = step + " stopped.";
         if (red.startsWith(XLATE_MISMATCH))
-            return new Failure(what + " " + XLATE_MISMATCH_TEXT(), detail, FIX_UPDATE);
+            return new Failure(XLATE_MISMATCH_TEXT(), detail, FIX_UPDATE);
         if (red.contains("MemoryError") || red.contains("out of memory") || code == 137)
-            return new Failure(what + Words.s("prepare_the_phone_ran_out_of", " The phone ran out of memory. Close other apps, then tap Retry."), detail, FIX_RETRY);
+            return new Failure(Words.s("prepare_the_phone_ran_out_of", " The phone ran out of memory. Close other apps, then tap Retry.").trim(), detail, FIX_RETRY);
         if (red.contains("No space left") || red.contains("ENOSPC"))
-            return new Failure(what + Words.s("prepare_the_storage_is_full_free", " The storage is full. Free some space, then tap Retry."), detail, FIX_RETRY);
+            return new Failure(Words.s("prepare_the_storage_is_full_free", " The storage is full. Free some space, then tap Retry.").trim(), detail, FIX_RETRY);
         // scripts/split_android.py's checksum check after a stop, nup.py's refused zstd extent. Try anyway splits without what does not read (DM_SPLIT_INCOMPLETE):
         // the parts of a copy with zeros in it are often ones the game reaches late or never (Pokémon Legends: Z-A's French text)
         if (red.contains("The .nup is damaged"))
-            return new Failure(what + Words.s("prepare_your_game_file_is_damaged", " Your game file is damaged: part of it is missing, most likely from a copy that did not finish. Copy it to this device again and tap Retry, or Try anyway to prepare without the damaged parts (the game may crash where it needs them)."), detail, FIX_ANYWAY);
+            return new Failure(Words.s("prepare_your_game_file_is_damaged", "Game file damaged. Copy it again and tap Retry, or use Try anyway to skip damaged parts. The game may crash."), detail, FIX_ANYWAY);
         if (red.contains("cannot publish a complete shader survey"))   // files no reader could read in an intact dump (shader_split.py split)
-            return new Failure(what + Words.s("prepare_some_files_of_your_game", " Some files of your game could not be read. Try anyway prepares without their shaders (those parts may not show)."), detail, FIX_ANYWAY);
+            return new Failure(Words.s("prepare_some_files_of_your_game", "Some files could not be read. Use Try anyway to skip them. Graphics may be missing."), detail, FIX_ANYWAY);
         // the game's own decoder ended on a stream (Yoshi and the Mysterious Book: its nn::diag abort): Try anyway leaves that stream out and starts the decoder again
         if (red.contains("archive decoder service exited"))
-            return new Failure(what + Words.s("prepare_the_game_s_decoder_stopped", " The game's own decoder stopped on part of your game. Tap Retry, or Try anyway to prepare without that part (it may not show)."), detail, FIX_ANYWAY);
+            return new Failure(Words.s("prepare_the_game_s_decoder_stopped", "The game couldn’t unpack a file. Tap Retry, or skip it with Try anyway. Graphics may be missing."), detail, FIX_ANYWAY);
         if (!generated && red.contains("did not build: no library written"))
-            return new Failure(what + Words.s("prepare_some_shaders_could_not_be", " Some shaders could not be translated, so no shader library was made. Try anyway makes it without them (those parts may not show)."), detail, FIX_ANYWAY);
+            return new Failure(Words.s("prepare_some_shaders_could_not_be", "Some graphics failed to convert. With Try anyway, they may be missing."), detail, FIX_ANYWAY);
         if (red.contains("are not in the package"))
-            return new Failure(what + Words.s("prepare_your_dump_s_shaders_are_2", " Your dump's shaders are not the ones this app expects for this game version. If you dumped the game again, tap Retry."), detail, FIX_RETRY);
-        return new Failure(what + Words.s("prepare_tap_retry_if_it_stops", " Tap Retry. If it stops again, Details has the log."), detail, FIX_RETRY);
+            return new Failure(Words.s("prepare_your_dump_s_shaders_are_2", "Graphics don’t match this version. Make a fresh copy of the game and tap Retry."), detail, FIX_RETRY);
+        return new Failure(step + " ·" + Words.s("prepare_tap_retry_if_it_stops", " Tap Retry. If it stops again, Details has the log."), detail, FIX_RETRY);
     }
 
     /**
@@ -123,19 +122,18 @@ final class PrepareText {
 
     /** The job itself failed (an exception in the service): plain words, the exception in Details */
     static Failure crashed(String step, String exception) {
-        return new Failure(step + Words.s("prepare_stopped_because_of_an_error", " stopped because of an error in the app. Tap Retry. If it stops again, Details has the error."), exception, FIX_RETRY);
+        return new Failure(Words.s("prepare_stopped_because_of_an_error", "App error. Tap Retry. See Details if it happens again."), step + "\n" + exception, FIX_RETRY);
     }
 
     /** A step that Android ended several times (most likely for memory) */
     static Failure killed(String step, int times, String gb) {
-        return new Failure(step + Words.s("prepare_was_stopped_by_android", " was stopped by Android ") + times + Words.s("prepare_times_most_likely_for_lack", " times, most likely for lack of memory (it needs up to ") + gb + Words.s("prepare_gb_close_other_apps_then", " GB). Close other apps, then tap Retry."),
-                "", FIX_RETRY);
+        return new Failure(Words.s("prepare_android_stop", "Android stopped setup %1$d times, likely due to low memory (up to %2$s GB needed). Close other apps and tap Retry.", times, gb),
+                step, FIX_RETRY);
     }
 
     /** The split's shaders differ from the profile's list: a dump of another version, modified or incomplete; Try anyway builds what the profile's list finds in it */
     static Failure shadersDiffer(String name, String version, String detail) {
-        return new Failure(Words.s("prepare_your_dump_s_shaders_are", "Your dump's shaders are not the ones this app knows for ") + name + " (" + version + Words.s("prepare_the_dump_may_be_incomplete", "). The dump may be incomplete or modified: dump the game again ")
-                + Words.s("prepare_and_tap_retry_or_try", "and tap Retry, or Try anyway."), detail, FIX_ANYWAY);
+        return new Failure(Words.s("prepare_graphics_differ", "Graphics differ in %1$s (%2$s). Copy the game again and tap Retry, or select Try anyway.", name, version), detail, FIX_ANYWAY);
     }
 
     /** A job for a game this app version does not include (Profile.missing): nothing to retry */
@@ -163,7 +161,7 @@ final class PrepareText {
             else if (done > 0) s.append(String.format(Locale.getDefault(), "  ·  %,d of %,d shaders", done, total));
             else s.append(String.format(Locale.getDefault(), "  ·  %,d shaders to make", total));
         } else if (kept > 0) {
-            s.append(Words.s("prepare_shaders_up_to_date_nothing", "  ·  shaders up to date: nothing to translate"));
+            s.append(Words.s("prepare_shaders_up_to_date_nothing", "  ·  Graphics up to date"));
         }
         if (during && eta != null && !eta.isEmpty()) s.append("  ·  ").append(eta);
         if (kept > 0 && total > 0) s.append(String.format(Locale.getDefault(), "  ·  the other %,d are reused", kept));
@@ -185,16 +183,17 @@ final class PrepareText {
     static String quietText(long seconds) {
         if (seconds < 60) return "";
         long m = seconds / 60;
-        return m < 60 ? Words.s("prepare_still_working_last_update", " · still working, last update ") + m + " min ago"
-                : String.format(Locale.getDefault(), " · still working, last update %d h %02d min ago", m / 60, m % 60);
+        String elapsed = m < 60 ? Words.s("prepare_progress_minutes", "%1$s min", m)
+                : Words.s("prepare_progress_hours", "%1$s h %2$s min", m / 60, String.format(Locale.getDefault(), "%02d", m % 60));
+        return " · " + Words.s("prepare_still_working_last_update", "Still working. Last update %1$s ago", elapsed);
     }
 
     /**
      * The shaders step while a delta update writes out the shaders it keeps from the older library (vk_android_build.py's "keep" stage, before it translates the
-     * others): "Keeping the shaders already translated: 12,000 of 42,800"
+     * others): "Reusing graphics: 12,000 of 42,800"
      */
     static String keepText(long done, long total) {
-        return Words.s("prepare_keeping_the_shaders_already_transl", "Keeping the shaders already translated") + (total > 0 ? String.format(Locale.getDefault(), ": %,d of %,d", Math.min(done, total), total) : "");
+        return Words.s("prepare_keeping_the_shaders_already_transl", "Reusing graphics") + (total > 0 ? String.format(Locale.getDefault(), ": %,d of %,d", Math.min(done, total), total) : "");
     }
 
     /**
@@ -243,10 +242,10 @@ final class PrepareText {
     // ---- Prepare without shaders (a game the shader layer covers, ShaderLibs.layerCovers; android/SHADERS.md "Prepare without shaders") ----
 
     /** The done line of a code-only job (Job.codeOnly) */
-    static String READY_CODE_ONLY() { return Words.s("prepare_ready_to_play_it_builds", "Ready to play. It builds shaders while you play."); }
+    static String READY_CODE_ONLY() { return Words.s("prepare_ready_to_play_it_builds", "Ready. Graphics are prepared as you play."); }
 
     /** A whole Prepare of a game the layer covers that stopped in its shader translation (Ondevice: the resume question, the job's Manage): finish with the code only */
-    static String SKIP_SHADERS() { return Words.s("prepare_finish_without_shaders", "Finish without shaders"); }
+    static String SKIP_SHADERS() { return Words.s("prepare_finish_without_shaders", "Skip graphics setup"); }
     static String SKIP_SHADERS_TEXT() { return Words.s("prepare_or_finish_with_the_game", "Or finish with the game's code only: the game then plays and builds its shaders while you play; Build all on its page makes the whole set later."); }
 
     /** The checkbox of Prepare's dialog: the whole shader set in the same job */
@@ -274,9 +273,9 @@ final class PrepareText {
      * makes them); otherwise they may differ, and only Update shaders makes them all again. dump: Prepare can run on the phone
      */
     static String olderLayerText(boolean same, boolean dump) {
-        return Words.s("prepare_the_game_plays_now_on", "The game plays now on its older shaders; those it needs and the library lacks are built while you play. ")
-                + (same ? "" : Words.s("prepare_the_ones_it_has_stay", "The ones it has stay as they were made; Update shaders makes them all again with this version. "))
-                + (dump ? Words.s("prepare_update_shaders_builds_the_whole", "Update shaders builds the whole set now, which takes a while: keep the phone charging. Later: the game page \u203a Files and mods \u203a Prepare again.")
+        return Words.s("prepare_the_game_plays_now_on", "You can play now. Missing graphics are prepared as you play. ")
+                + (same ? "" : Words.s("prepare_the_ones_it_has_stay", "Existing graphics stay unchanged until you update them. "))
+                + (dump ? Words.s("prepare_update_shaders_builds_the_whole", "Update graphics prepares everything now. Keep the phone plugged in. To do it later, choose Files and mods › Prepare again.")
                         : Words.s("prepare_the_whole_set_can_come", "The whole set can come from a computer with Import a library."));
     }
 
@@ -288,10 +287,10 @@ final class PrepareText {
             + Words.s("prepare_build_them_there_scripts_pack", "build them there (scripts/pack_android.py) and add the library with Import a library."); }
 
     /** The game card's state for that game (MainActivity.check): it plays; nothing is updated on the phone */
-    static String READY_OLDER() { return Words.s("prepare_ready_u00b7_older_shaders", "You can play now \u00b7 older shaders"); }
+    static String READY_OLDER() { return Words.s("prepare_ready_u00b7_older_shaders", "You can play now · Older graphics"); }
     /** The card's state while a pack's shaders are checked in the background (Ondevice.sampledKeep), and what the page says once they are found current */
-    static String CHECKING_SHADERS() { return Words.s("prepare_ready_u00b7_checking_shaders_u2026", "You can play now \u00b7 checking shaders\u2026"); }
-    static String SHADERS_UP_TO_DATE() { return Words.s("prepare_shaders_up_to_date", "Shaders up to date"); }
+    static String CHECKING_SHADERS() { return Words.s("prepare_ready_u00b7_checking_shaders_u2026", "You can play now · Checking graphics"); }
+    static String SHADERS_UP_TO_DATE() { return Words.s("prepare_shaders_up_to_date", "Graphics up to date"); }
 
     /**
      * The recommendation of an optional shader build (ShaderState.need: the game plays without it): minutes: ShaderLibs.minutesText of what it translates; layer: the shader

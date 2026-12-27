@@ -149,7 +149,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);', home)
         # a game held back is tapped: Home offers it, and the tap reaches the done job that lacks only the driver's pass
         offer = home[home.index('if (gpu != null && held && !verifying'):][:500]
-        self.assertIn('Update shaders', offer)
+        self.assertIn('Update graphics', offer)
         self.assertNotIn('Prepare game update', offer)
         self.assertIn('Ondevice.prepare(this, new File(g.gameDir), false)', offer)
         self.assertIn('problem.playable && !held && Pack.deltaAutomatic(', home)   # not "updating" for ever

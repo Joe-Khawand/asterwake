@@ -909,12 +909,13 @@ final class Job {
     synchronized String stepText() {
         int i = current();
         String note = note(i);
+        if (PackLock.WAITING.equals(note)) return Tx.s(R.string.groups_waiting);
         if (i == SHADERS) {
             String stage = step(STEPS[i]).optString("stage");
             if (!note.isEmpty())   // after the translation the step's own name would mislead: "Writing the shader library: 120 of 720 MB"
                 return stage.equals("library") || stage.equals("check") || stage.equals("done") ? PrepareText.capital(note) : PrepareText.withNote(stepText(i), note, "");
-            if (stage.equals("library") || stage.equals("done")) return "Writing the shader library";
-            if (stage.equals("check")) return "Checking the shader library";
+            if (stage.equals("library") || stage.equals("done")) return Tx.s(R.string.prepare_save_graphics);
+            if (stage.equals("check")) return Tx.s(R.string.prepare_check_graphics);
             if (keeping()) return PrepareText.keepText(stepDone(i), stepTotal(i));
             return shadersStepText();
         }
@@ -948,7 +949,40 @@ final class Job {
     /** A finished job of an earlier app version whose shaders this version makes again: "done" is about the old ones, so no screen may call it ready or finished */
     synchronized boolean outdated() { return "done".equals(state()) && apkChanged() && !keptLibrarySettles(); }
 
-    /** One line for the screen and the notification: what the job is doing or why it stopped */
+    /** No tool notes, counts or percentage here. The sheet adds those separately. */
+    synchronized String summary(boolean compact) {
+        switch (state()) {
+            case "failed": return compact ? Tx.s(R.string.prepare_could_not_prepare) : failureText();
+            case "done": return Tx.s(outdated() ? R.string.home_shaders_need_one_update : R.string.groups_ready_to_play);
+            case "queued": return Tx.s(R.string.groups_turn);
+            case "pending": return Tx.s(R.string.job_not_started);
+            case "paused":
+                if (!compact) return reasonText(reason());
+                return switch (reason()) {
+                    case "user" -> Tx.s(R.string.prepare_paused);
+                    case "timeout", "refused", "apk" -> Tx.s(R.string.job_resume);
+                    case "battery" -> Tx.s(R.string.job_low);
+                    case "storage" -> Tx.s(R.string.job_storage);
+                    default -> reasonText(reason());
+                };
+        }
+        int i = current();
+        if (PackLock.WAITING.equals(note(i))) return Tx.s(R.string.groups_waiting);
+        if (gpuPhase()) return Tx.s(R.string.prepare_gpu);
+        if (i == SHADERS) {
+            if (keeping()) return Tx.s(R.string.prepare_keeping_the_shaders_already_transl);
+            String stage = step(STEPS[i]).optString("stage");
+            if (stage.equals("library") || stage.equals("done")) return Tx.s(R.string.prepare_save_graphics);
+            if (stage.equals("check")) return Tx.s(R.string.prepare_check_graphics);
+        }
+        if (i == PACK && (step(STEPS[i]).optString("stage").equals("pack-mb") || step(STEPS[i]).optString("progress_detail").equals("copy")))
+            return Tx.s(R.string.prepare_progress_copy_library);
+        return stepText(i);
+    }
+
+    synchronized String failureText() { return PrepareText.failedText(stepText(current()), error(), o.has("fix")); }
+
+    /** Full progress in the scrollable job sheet. */
     synchronized String statusText(boolean serviceAlive) {
         String s = state();
         String step = Tx.s(R.string.prepare_progress_step, current() + 1, STEPS.length);
@@ -957,25 +991,26 @@ final class Job {
                 if (outdated()) return Tx.s(R.string.home_shaders_need_one_update);
                 if (lostPack()) return Tx.s(R.string.home_needs_preparing);
                 String lacks = Pack.incomplete(pack(), titleId());
+                long[] miss = shadersMissing();
+                Profile prof = miss[0] > 0 ? Profile.of(titleId()) : null;
+                if (prof != null) lacks = (lacks == null ? "" : lacks + "\n") + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort());
                 return (Pack.filesMissing(pack(), titleId()) ? Tx.s(R.string.home_ready_lacks) + "." : codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
-            case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
+            case "failed": return failureText();
             case "pending": return Tx.s(R.string.job_not_started);
-            case "paused": return Tx.s(R.string.job_paused, reasonText(reason())) + " " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")
+            case "paused": return reasonText(reason()) + "\n" + stepText() + (reasonDetail().isEmpty() ? "" : "\n" + reasonDetail())
                     + (canGoOn() && serviceAlive ? Tx.s(R.string.prepare_nif_the_phone_is_not) : "");
-            case "running": if (gpuPhase()) return gpuStepText() + ".";   // Home runs this pass and goes on with it by itself: never "Interrupted"
-                return serviceAlive ? stepText() + " (" + step + ")" + quietText() + "."
+            case "running": if (gpuPhase()) return gpuStepText();   // Home runs this pass and goes on with it by itself: never "Interrupted"
+                return serviceAlive ? stepText() + " (" + step + ")" + quietText()
                     : Tx.s(R.string.job_interrupted, stepText()) + Tx.s(R.string.prepare_tap_resume_to_go_on);
-            case "queued": return Tx.s(R.string.groups_turn) + ".";
+            case "queued": return Tx.s(R.string.groups_turn);
             default: return s;
         }
     }
 
-    private static String capital(String s) { return s.isEmpty() ? s : s.substring(0, 1).toUpperCase(Locale.ROOT) + s.substring(1); }
-
     static String reasonText(String r) {
         switch (r) {
             case "user": return Tx.s(R.string.job_by_you);
-            case "storage": return Tx.s(R.string.settings_storage);
+            case "storage": return Tx.s(R.string.job_storage_help);
             case "game": return Tx.s(R.string.prepare_gpu_wait_game);
             case "play": return Tx.s(R.string.prepare_wait_play);
             case "battery": return Tx.s(R.string.job_battery);
@@ -984,7 +1019,7 @@ final class Job {
             case "timeout": return Tx.s(R.string.job_limit);
             case "refused": return Tx.s(R.string.job_refused);
             case "apk": return Tx.s(R.string.job_tools);
-            default: return r.isEmpty() ? Tx.s(R.string.job_stopped) : r;
+            default: return Tx.s(R.string.prepare_paused);
         }
     }
 
@@ -1102,9 +1137,9 @@ final class Job {
 
         @Override public IBinder onBind(Intent intent) { return null; }
 
-        private Notification note(String title, String detail) {
+        private Notification note(String game, int state, String detail) {
             return new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
-                    .setContentTitle(title).setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail)).build();
+                    .setContentTitle(game).setContentText(Tx.s(state)).setStyle(new Notification.BigTextStyle().bigText(detail)).build();
         }
 
         @Override public int onStartCommand(Intent i, int flags, int startId) {
@@ -1116,16 +1151,16 @@ final class Job {
             Game g = new Game(i.getStringExtra("title"), i.getStringExtra("name"), i.getStringExtra("dump"), i.getStringExtra("normal"));
             NotificationManager nm = getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, Tx.s(R.string.mods_build), NotificationManager.IMPORTANCE_LOW));
-            try { startForeground(NOTE, note(Tx.s(R.string.mods_build), g.name)); }
+            try { startForeground(NOTE, note(g.name, R.string.job_setup, Tx.s(R.string.mods_build))); }
             catch (RuntimeException e) {
-                nm.notify(NOTE + 1, note(Tx.s(R.string.prepare_could_not_prepare_name, g.name), e.toString()));
+                nm.notify(NOTE + 1, note(g.name, R.string.job_failed, e.toString()));
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
             timedOut = false;
             worker = new Thread(() -> {
                 File log = log(this, g);
-                String title;
+                int state;
                 String detail;
                 try {
                     Files.createDirectories(log.getParentFile().toPath());
@@ -1139,16 +1174,17 @@ final class Job {
                         if (wake.isHeld()) wake.release();
                         PackLock.endLayer();
                     }
-                    title = Tx.s(R.string.prepare_name_is_ready_title, g.name);
+                    state = R.string.home_ready;
                     detail = Tx.s(R.string.mods_play);
                 } catch (Exception | UnsatisfiedLinkError e) {
-                    title = Tx.s(R.string.prepare_could_not_prepare_name, g.name);
+                    state = R.string.job_failed;
+                    String title = Tx.s(R.string.prepare_could_not_prepare_name, g.name);
                     detail = String.valueOf(e.getMessage());
                     try {
                         Files.write(log.toPath(), ("\n" + title + "\n" + detail + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
                     } catch (IOException ignored) { }
                 }
-                Notification result = note(title, detail);
+                Notification result = note(g.name, state, detail);
                 getMainExecutor().execute(() -> {
                     nm.notify(NOTE + 1, result);
                     worker = null;

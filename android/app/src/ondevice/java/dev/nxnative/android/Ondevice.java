@@ -160,10 +160,10 @@ final class Ondevice {
 
     /** A check card's words: the state line, the bar (0 to 1000) while it runs, a small line on why the line waits */
     static final class SampleView {
-        final String text, detail;
+        final String text, detail, waiting;
         final int bar;
         final boolean running;
-        SampleView(String text, String detail, int bar, boolean running) { this.text = text; this.detail = detail; this.bar = bar; this.running = running; }
+        SampleView(String text, String detail, String waiting, int bar, boolean running) { this.waiting = waiting; this.text = text; this.detail = detail; this.bar = bar; this.running = running; }
     }
 
     /** The card of a pack in the line, null when its check neither runs nor waits */
@@ -172,13 +172,15 @@ final class Ondevice {
         if (SAMPLES.isRunning(key)) {
             SampleQueue.Progress p = sampleProgress(packDir);
             if (p == null) p = SampleQueue.parseSeedLine(LayerPending.lastLineWith(new File(sampleWork(packDir), "sample.log"), "seed "));
-            return new SampleView(SampleQueue.runningText(p, sampleResuming), "", SampleQueue.bar(p), true);
+            return new SampleView(SampleQueue.runningText(p, sampleResuming), "", "", SampleQueue.bar(p), true);
         }
         int ahead = SAMPLES.ahead(key);
         if (ahead < 0) return null;
         File work = sampleWork(packDir);
         String held = SampleQueue.backoffText(SampleQueue.backoffLeft(SampleQueue.interruptedAt(work), System.currentTimeMillis()));
-        return new SampleView(SampleQueue.waitingText(ahead, new File(work, SampleQueue.RESUME).isFile()), !held.isEmpty() ? held : ahead == 0 || SAMPLES.running() == null ? sampleHold : "", 0, false);
+        String wait = ahead == 0 || SAMPLES.running() == null ? sampleHold : "";
+        return new SampleView(SampleQueue.waitingText(ahead, new File(work, SampleQueue.RESUME).isFile()),
+                !held.isEmpty() ? held : wait, !held.isEmpty() || wait.isEmpty() ? Tx.s(R.string.groups_turn) : wait, 0, false);
     }
 
     /** The pack's check's progress.json, null when there is none */
@@ -305,7 +307,7 @@ final class Ondevice {
     private static boolean busyNow() { return panel != null && panel.alive(); }
 
     private static String holdText(String why) {
-        return why.equals("a game runs") ? "Waits for the game to end" : why.equals("the battery is low") ? "Waits for the battery" : why.equals("the packer is busy") ? "Waits for the other job" : "";
+        return why.equals("a game runs") ? Tx.s(R.string.prepare_wait_play) : why.equals("the battery is low") ? Tx.s(R.string.job_low) : why.equals("the packer is busy") ? Tx.s(R.string.groups_turn) : "";
     }
 
     private static void startSample(Context c, String key, SampleItem it, File old) {
@@ -861,11 +863,22 @@ final class Ondevice {
         return TILE_RUNNING;
     }
 
-    /** What the job is doing, in words (the card's state line) */
+    /** The service can still be alive while the job waits for power or a game to close. */
+    static boolean paused() { return panel != null && panel.job != null && "paused".equals(panel.job.state()); }
+
     static String progressLine() {
-        if (panel == null) return "";
-        if (panel.job != null && counted(panel.job)) return Tx.s(R.string.compute_tile, panel.compute.percent());
-        return panel.status.getText().toString();
+        if (panel == null || panel.job == null) return "";
+        if (panel.notIncluded) return Tx.s(R.string.prepare_could_not_prepare);
+        if ("running".equals(panel.job.state()) && !panel.alive() && !panel.job.gpuPhase()) return Tx.s(R.string.job_resume);
+        return panel.job.summary(true);
+    }
+
+    static String workText() {
+        if (panel == null || panel.job == null) return "";
+        Job job = panel.job;
+        if (panel.notIncluded) return Tx.s(R.string.common_not_in_this_app_version);
+        if ("running".equals(job.state()) && !panel.alive() && !job.gpuPhase()) return Tx.s(R.string.job_resume);
+        return job.summary(false);
     }
 
     /** The card's button that pauses, resumes, starts or retries the job, or null while the card offers none */
@@ -1013,6 +1026,7 @@ final class Ondevice {
         File gpuSent, silentGpu;
         private String placedFor;   // which job (dump and pack) the list was last built for
         private String metaLine;   // the game's version and publisher from its .nup, shown before the state
+        boolean notIncluded;
         boolean jobAlive;   // the service said its worker runs this job
 
         Panel(MainActivity a) {
@@ -1058,13 +1072,14 @@ final class Ondevice {
             go.setMinHeight(dp(56));
             go.setMinimumHeight(dp(56));
             play = Ui.action(a, R.drawable.ic_play, Tx.s(R.string.common_play), Ui.Kind.PRIMARY, v -> play());
+            play.label.setSingleLine(false);
             Ui.add(card, Ui.pair(a, go, play), 16);
             // a heat pause (PackPolicy): the phone may report heat it does not have (a thermal HAL that says SEVERE on a cool handheld, GitHub #38)
             goOn = Ui.button(a, Tx.s(R.string.prepare_go_on_anyway), Ui.Kind.SOFT, v -> goOnAnyway("launcher"));
             goOn.setVisibility(View.GONE);
             Ui.add(card, goOn, 8);
             // a failed job whose check can be relaxed (PrepareText.FIX_ANYWAY): asked first, with what may go wrong
-            anyway = Ui.button(a, Tx.s(R.string.prepare_try_anyway), Ui.Kind.SOFT, v -> tryAnyway());
+            anyway = Ui.button(a, Tx.s(R.string.prepare_try_anyway_3), Ui.Kind.SOFT, v -> tryAnyway());
             anyway.setVisibility(View.GONE);
             Ui.add(card, anyway, 8);
             // a whole Prepare of a game the layer covers that stopped in its shader translation: finish with the code only and play (canSkip)
@@ -1076,6 +1091,10 @@ final class Ondevice {
             update.setVisibility(View.GONE);
             Ui.add(card, update, 8);
             queueButton = Ui.button(a, Tx.s(R.string.prepare_queue), Ui.Kind.SOFT, v -> showQueue());
+            for (TextView label : new TextView[]{go, goOn, anyway, skip, update, queueButton, why.toggle, why.copy}) {
+                label.setEllipsize(null);
+                label.setMaxLines(Integer.MAX_VALUE);
+            }
             refreshQueue();
             load();
             show();
@@ -1355,6 +1374,7 @@ final class Ondevice {
             tile.setText(n.isEmpty() ? "?" : n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT));
             // A job of a game this app version does not include (made by an APK that had it): one sentence, nothing to press but ⋯ (Forget, the deletes)
             String notIncluded = Profile.missing(job.titleId(), job.name());
+            this.notIncluded = notIncluded != null;
             boolean failed = "failed".equals(st), outdated = job.outdated();   // outdated: finished for an earlier app version, its update not begun
             title.setText((metaLine != null ? metaLine + " \u00b7 " : "") + (notIncluded != null ? Tx.s(R.string.common_not_in_this_app_version) : outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared) : "pending".equals(st) ? Tx.s(R.string.prepare_ready_to_prepare) : failed ? Tx.s(R.string.prepare_could_not_prepare)
                     : "paused".equals(st) ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.common_preparing)) + (job.tryAnyway() ? Tx.s(R.string.prepare_tried_anyway) : "") + sim);
@@ -1470,7 +1490,7 @@ final class Ondevice {
             if (j.program() > 0) {   // program n's pack: no card of its own (it would replace the game's card, the same dump: GameList); the game's card plays it (Edition.forPlay)
                 Game c = listedGame(j);
                 if (c == null && Edition.isPack(j.dump(), j.pack())) c = editionCard(j);
-                if (c != null && Edition.offered(c)) android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, Edition.name(c)), android.widget.Toast.LENGTH_LONG).show();
+                if (c != null && Edition.offered(c)) android.widget.Toast.makeText(a, Tx.s(R.string.groups_ready_to_play) + " · " + Edition.name(c), android.widget.Toast.LENGTH_LONG).show();
                 return;
             }
             if (listed(j)) return;
@@ -1482,10 +1502,10 @@ final class Ondevice {
             String picked = Folders.pickedPack(a, g.titleId);
             if (picked != null && !picked.equals(g.packDir)) Folders.pickedPack(a, g.titleId, g.packDir);
             a.refresh();
-            long[] miss = j.shadersMissing();   // Try anyway on a game version the profile was not made from: say briefly what it lacks and which version has it all
-            Profile prof = Profile.of(j.titleId());
-            android.widget.Toast.makeText(a, Tx.s(R.string.prepare_name_is_ready, g.name) + (!j.codeOnly() ? "" : ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())) ? Tx.s(R.string.prepare_it_builds_shaders_while_you) : Tx.s(R.string.prepare_it_plays_on_its_older_shaders)) + (miss[0] > 0 && prof != null ? " " + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort()) : ""),
-                    android.widget.Toast.LENGTH_LONG).show();
+            String ready = Tx.s(R.string.groups_ready_to_play);
+            if (j.shadersMissing()[0] > 0) ready = Tx.s(R.string.job_incomplete);
+            else if (j.codeOnly() && !ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId()))) ready = PrepareText.READY_OLDER();
+            android.widget.Toast.makeText(a, ready + " · " + g.name, android.widget.Toast.LENGTH_LONG).show();
         }
 
         /** A new file whose Switch 2 Edition is prepared first: the card is the game's, with the Switch version's own pack or the place for it */
@@ -1648,10 +1668,10 @@ final class Ondevice {
                         // a failed job's text says "Tap Retry": the button has the same word
                         String title = s.equals("failed") ? j.name() : Tx.s(R.string.prepare_resume_preparing), go = Tx.s(s.equals("failed") ? R.string.prepare_retry : R.string.prepare_resume);
                         if (canSkip(j))   // stopped in the shader translation: it can also finish with the code only and play now
-                            new PadFocus.Builder(a).setTitle(title).setMessage(j.statusText(false) + "\n\n" + Tx.s(R.string.prepare_it_goes_on) + " " + PrepareText.SKIP_SHADERS_TEXT())
+                            new PadFocus.Builder(a).setTitle(title).setMessage(j.summary(false) + "\n\n" + Tx.s(R.string.prepare_it_goes_on) + " " + PrepareText.SKIP_SHADERS_TEXT())
                                     .setPositiveButton(go, (d, w) -> startService(j)).setNeutralButton(PrepareText.SKIP_SHADERS(), (d, w) -> skipShaders(j))
                                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
-                        else confirm(title, j.statusText(false) + Tx.s(R.string.prepare_n_nit_goes_on_from), go, () -> startService(j));
+                        else confirm(title, j.summary(false) + Tx.s(R.string.prepare_n_nit_goes_on_from), go, () -> startService(j));
                         }
                         return;
                     }

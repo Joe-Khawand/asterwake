@@ -731,7 +731,7 @@ final class ShaderLibs {
      */
     static String updatingText(Locale l, long done, long total, String eta, boolean paused) {
         String count = total > 0 ? String.format(l, " %,d / %,d", Math.min(done, total), total) : "";
-        return (paused ? Words.s("home_ready_shader_update_paused", "You can play now · shader update paused") : Words.s("home_ready_updating_shaders", "You can play now · updating shaders")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
+        return (paused ? Words.s("home_ready_shader_update_paused", "You can play now · shader update paused") : Words.s("home_ready_updating_shaders", "You can play now · Converting graphics")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
     }
 
     /** {@link #minutes} in words; n 0: the game's shader count is not known yet, so no number is promised */

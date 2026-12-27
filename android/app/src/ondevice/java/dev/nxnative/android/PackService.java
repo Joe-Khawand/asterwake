@@ -871,7 +871,7 @@ public final class PackService extends Service {
                 if (fail != null) {
                     j.stepState(s, "pending");
                     stepLog(j, "failed: " + fail);
-                    j.fail(failure != null ? failure : new PrepareText.Failure(PrepareText.capital(fail) + ".", "", PrepareText.FIX_RETRY));
+                    j.fail(failure != null ? failure : new PrepareText.Failure(PrepareText.capital(fail), "", PrepareText.FIX_RETRY));
                     if (PrepareText.FIX_UPDATE.equals(j.fix())) j.failApk(Job.installed(this));   // this install cannot do it; another one may
                     save(j, true);
                     break;
@@ -1283,7 +1283,7 @@ public final class PackService extends Service {
                 if (!gone.isEmpty()) {
                     for (String g : gone) if (ranNow.contains(g)) {   // made in this very run and gone already: something else deletes it, a rerun would loop
                         String why = "the " + g + " step's outputs are gone right after it finished (pack folder " + pack + ")";
-                        failure = new PrepareText.Failure("The app's files for " + j.name() + " went missing while it prepared the game. Tap Retry.", why, PrepareText.FIX_RETRY);
+                        failure = PrepareText.crashed(Job.stepText(i), why);
                         return why;
                     }
                     return "interrupted";   // work() sets this step pending and goes on with the first step not done
@@ -1783,8 +1783,7 @@ public final class PackService extends Service {
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
             // the app's own list is missing (work() refuses a game this APK does not include, so this is an app built without the profile's tables) or the split's
             String why = "cannot compare the dump's shaders with the app's list: " + e.getMessage();
-            failure = new PrepareText.Failure("The app could not compare your dump's shaders with its list for " + j.name() + ". Tap Retry. If it stops again, Details has the error.",
-                    why, PrepareText.FIX_RETRY);
+            failure = PrepareText.crashed(Tx.s(R.string.prepare_check_graphics), why);
             return why;
         }
         try {
@@ -1800,13 +1799,13 @@ public final class PackService extends Service {
         for (String w : skipped) if (w.contains("MemoryError")) { mem = w; break; }
         String log = "Log: " + new File(new File(j.dir(), "logs"), "split.log");
         if (mem != null) {
-            failure = new PrepareText.Failure("The phone ran out of memory while finding the shaders. Close other apps, then tap Retry.", "Left out: " + mem + "\n" + log, PrepareText.FIX_RETRY);
+            failure = new PrepareText.Failure(Tx.s(R.string.prepare_the_phone_ran_out_of).trim(), "Left out: " + mem + "\n" + log, PrepareText.FIX_RETRY);
             return "the phone ran out of memory while finding the shaders in " + mem.replaceFirst(":.*", "") + " (its shaders were left out). Close other apps, then Retry";
         }
         if (!skipped.isEmpty()) {
             // Try anyway splits again and takes the result without the profile's check (splitMatchesProfile), the files that did not read left out
-            failure = new PrepareText.Failure("The app could not read " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of your dump. The file may be damaged: "
-                    + "copy or dump the game again and tap Retry, or Try anyway to prepare without them.", "Not read: " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_ANYWAY);
+            failure = new PrepareText.Failure(Tx.s(R.string.prepare_some_files_of_your_game),
+                    "Not read (" + skipped.size() + "): " + String.join("\n", skipped) + "\n" + log, PrepareText.FIX_ANYWAY);
             return "the split could not read " + skipped.size() + (skipped.size() == 1 ? " file" : " files") + " of the dump (" + skipped.get(0)
                     + "), so its shaders are not the ones this app knows for " + j.name() + ". The file may be damaged: dump the game again, then Retry";
         }
@@ -2053,27 +2052,35 @@ public final class PackService extends Service {
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         String name = j == null ? Tx.s(R.string.prepare_a_game) : j.name();
         String sim = engine.simulated() ? Tx.s(R.string.prepare_simulated) : "";
-        if (j == null && writeError != null) return b.setContentTitle(Tx.s(R.string.prepare_paused_name, name)).setContentText(writeError)
-                .setStyle(new Notification.BigTextStyle().bigText(writeError)).build();
-        if (j == null) return b.setContentTitle(Tx.s(R.string.prepare_preparing_name, name) + sim).setContentText(Tx.s(R.string.prepare_starting)).build();
+        b.setContentTitle(name + sim);
+        if (j == null) {
+            String text = Tx.s(writeError == null ? R.string.job_setup : R.string.job_failed);
+            return b.setContentText(text).setStyle(new Notification.BigTextStyle().bigText(writeError == null ? text : writeError)).build();
+        }
         String state = j.state();
         int pct = (int) Math.round(j.overall() * 100);
         int i = j.current();
         if (state.equals("done")) {
             long room = ComputeProgress.partsRoom(this, j.titleId(), j.buildKey());
-            return b.setContentTitle(Tx.s(R.string.prepare_name_is_ready_title, name) + sim).setContentText(room > 0 ? Tx.s(R.string.compute_short, SaveStore.size(room)) : Tx.s(R.string.prepare_open_and_tap_play))
-                    .setStyle(room > 0 ? new Notification.BigTextStyle().bigText(Tx.s(R.string.compute_short, SaveStore.size(room))) : null).setAutoCancel(true).build();
+            String full = room > 0 ? Tx.s(R.string.compute_short, SaveStore.size(room)) : Tx.s(R.string.prepare_open_and_tap_play);
+            return b.setContentText(Tx.s(R.string.home_ready)).setStyle(new Notification.BigTextStyle().bigText(full)).setAutoCancel(true).build();
         }
         boolean running = state.equals("running") && worker != null;
         boolean waiting = state.equals("paused") && worker != null;   // the policy's pause: it goes on by itself
-        b.setContentTitle(Tx.s(running ? R.string.prepare_preparing_name : waiting ? R.string.prepare_waiting_name : state.equals("failed") ? R.string.prepare_could_not_prepare_name : R.string.prepare_paused_name, name) + sim);
+        boolean failed = state.equals("failed");
+        String shortText = Tx.s(running ? R.string.job_setup : waiting ? R.string.job_wait : failed ? R.string.job_failed : R.string.job_hold);
+        String full = j.summary(false);
+        if (running) {
+            String eta = Job.etaText(j.shadersEta());
+            full += (eta.isEmpty() ? "" : " · " + eta) + j.quietText();
+        }   // The sheet keeps storage paths and device readings.
+        b.setContentText(shortText).setSubText(Tx.s(R.string.prepare_progress_percent, pct))
+                .setStyle(new Notification.BigTextStyle().bigText(full));
         Intent pause = new Intent(this, PackService.class).setAction(ACTION_PAUSE).putExtra(EXTRA_FROM, "notification").putExtra(EXTRA_JOB, j.file.getPath());
         Notification.Action pauseAction = new Notification.Action.Builder(null, Tx.s(R.string.prepare_pause),
                 PendingIntent.getService(this, 1, pause, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build();
         if (waiting) {
-            String why = Job.reasonText(j.reason()) + (j.reasonDetail().isEmpty() ? "" : "\n" + j.reasonDetail());
-            b.setContentText(Job.reasonText(j.reason())).setStyle(new Notification.BigTextStyle().bigText(j.stepText() + " · " + pct + " %\n" + why))
-                    .setSubText(Tx.s(R.string.prepare_step_n_of_m_pct, i + 1, Job.STEPS.length, pct)).setOngoing(true).addAction(pauseAction);
+            b.setOngoing(true).addAction(pauseAction);
             if (j.canGoOn()) {
                 Intent goOn = new Intent(this, PackService.class).setAction(ACTION_GO_ON).putExtra(EXTRA_FROM, "notification");
                 b.addAction(new Notification.Action.Builder(null, Tx.s(R.string.prepare_go_on_anyway),
@@ -2086,13 +2093,9 @@ public final class PackService extends Service {
             if (t > Integer.MAX_VALUE) b.setProgress(1000, (int) Math.round(1000.0 * Math.min(d, t) / t), false);
             else if (t > 1) b.setProgress((int) t, (int) Math.min(d, t), false);
             else b.setProgress(100, pct, false);
-            String eta = Job.etaText(j.shadersEta());
-            b.setContentText(j.stepText() + (eta.isEmpty() ? "" : " · " + eta) + j.quietText())
-                    .setSubText(Tx.s(R.string.prepare_step_n_of_m_pct, i + 1, Job.STEPS.length, pct)).setOngoing(true).addAction(pauseAction);
+            b.setOngoing(true).addAction(pauseAction);
         } else {
-            String why = state.equals("failed") ? j.error() : Job.reasonText(j.reason());
-            if ("storage".equals(j.reason())) why += "\n" + j.reasonDetail();
-            b.setContentText(j.stepText() + " · " + pct + " %").setStyle(new Notification.BigTextStyle().bigText(j.stepText() + " · " + pct + " %\n" + why)).setOngoing(false);
+            b.setOngoing(false);
             boolean inPack = PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, state, j.reason());
             Intent resume = new Intent(this, inPack ? PrepareResumeActivity.class : PackService.class).setAction(ACTION_START).putExtra(EXTRA_JOB, j.file.getPath());
             int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;

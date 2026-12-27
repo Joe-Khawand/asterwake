@@ -144,16 +144,16 @@ final class ComputeProgress {
         return room > 0 && c.getExternalFilesDir(null).getUsableSpace() >= room;
     }
 
-    /** The share in words; what is done of a total nobody knows yet: "5,999 / …" */
+    /** The share in words, or just the count until the total is known */
     String percent() {
-        if (uncounted) return java.text.NumberFormat.getIntegerInstance().format(done) + " / …";
+        if (uncounted) return java.text.NumberFormat.getIntegerInstance().format(done);
         return java.text.NumberFormat.getPercentInstance().format(total == 0 ? 1.0 : (done * 100L / total) / 100.0);
     }
 
     String detail() {
         if (total == 0) return Tx.s(R.string.compute_empty);
         java.text.NumberFormat n = java.text.NumberFormat.getIntegerInstance();
-        if (skipped > 0) return Tx.s(R.string.compute_skipped, n.format(done - skipped), n.format(skipped), uncounted ? "…" : n.format(total - done));
+        if (skipped > 0) return Tx.s(R.string.compute_skipped, n.format(done - skipped), n.format(skipped), uncounted ? "?" : n.format(total - done));
         if (uncounted) return Tx.s(R.string.compute_tile, percent());
         return Tx.s(R.string.compute_checkpoint, percent(), n.format(done), n.format(total));
     }

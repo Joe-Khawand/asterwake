@@ -109,7 +109,7 @@
     <string name="home_allow_file_access">Allow file access</string>
     <string name="home_back_up_saves">Back up saves</string>
     <string name="home_banana_native">Banana Native</string>
-    <string name="home_continue_preparing">Continue preparing</string>
+    <string name="home_continue_preparing">Continue</string>
     <string name="home_copy_into_the_app">Copy into the app</string>
     <string name="home_copy_its_dump_folder">Copy its dump folder</string>
     <string name="home_dump_file_needs_access">%1$s is not a .nup or .nsp file. To add the dump folder it is in, the app needs All files access. Turn it on, come back, and the game is added.</string>
@@ -147,11 +147,11 @@
     <string name="home_ported_from_eden_gpl_3">Ported from Eden (GPL-3.0-or-later). Lossless.dll is yours; it is never part of the app.</string>
     <string name="home_reading_the_game_files">Reading the game files…</string>
     <string name="home_ready">Ready</string>
-    <string name="home_ready_lacks">Playable, some shaders missing</string>
+    <string name="home_ready_lacks">Playable with missing graphics</string>
     <string name="home_ready_game_code_update_paused">You can play now · game code update paused</string>
-    <string name="home_ready_shaders_need_one_update">You can play now · shaders need one update</string>
+    <string name="home_ready_shaders_need_one_update">You can play now · Graphics need an update</string>
     <string name="home_ready_updating_game_code">You can play now · updating game code</string>
-    <string name="home_ready_updating_shaders">You can play now · updating shaders</string>
+    <string name="home_ready_updating_shaders">You can play now · Converting graphics</string>
     <string name="home_remakes_what_does_not_fit">Remakes what does not fit</string>
     <string name="home_remove">Remove</string>
     <string name="home_remove_from_list">Remove from list</string>
@@ -467,7 +467,7 @@
     <string name="game_selected">, selected</string>
     <string name="game_shaders">Shaders</string>
     <string name="game_shaders_can_be_updated">Shaders can be updated</string>
-    <string name="game_shaders_needed">Shaders needed</string>
+    <string name="game_shaders_needed">Graphics needed</string>
     <string name="game_shaders_of_an_older_version">Shaders of an older version</string>
     <string name="game_shaders_the_game_lacks_are">Shaders the game lacks are built as it runs.</string>
     <string name="game_shaders_the_game_lacks_are_2">Shaders the game lacks are built as it runs</string>
@@ -491,8 +491,8 @@
     <string name="game_the_settings_you_changed_for">The settings you changed for this game that have a recommendation for this phone take it again. Your other settings stay.</string>
     <string name="game_this_game_picks_its_own">This game picks its own frame rate</string>
     <string name="game_this_makes_the_whole_shader">Only missing shaders and those that can’t be verified are rebuilt. You can keep playing during the update.</string>
-    <string name="game_update_shaders">Update shaders</string>
-    <string name="game_update_shaders_2">Update shaders?</string>
+    <string name="game_update_shaders">Update graphics</string>
+    <string name="game_update_shaders_2">Update graphics?</string>
     <string name="game_use_recommended">Use recommended</string>
     <string name="game_use_the_same_internet_setting">Use the same Internet setting as the PC host. A room code is required when this is on.</string>
     <string name="game_vibrate_on_press">Vibrate on press</string>
@@ -507,12 +507,12 @@
     <string name="prepare_copy_and_use">Copy and use</string>
     <string name="prepare_copy_the_save">Copy the save?</string>
     <string name="prepare_could_not_prepare">Could not prepare</string>
-    <string name="prepare_delete_the_prepared_pack_too">Delete the prepared pack too…</string>
-    <string name="prepare_delete_working_files">Delete working files…</string>
+    <string name="prepare_delete_the_prepared_pack_too">Delete the prepared pack too</string>
+    <string name="prepare_delete_working_files">Delete working files</string>
     <string name="prepare_deleted_your_dump_and_saves">Deleted. Your dump and saves are untouched.</string>
-    <string name="prepare_deleting">Deleting…</string>
+    <string name="prepare_deleting">Deleting</string>
     <string name="prepare_folders_of_which_game">Folders of which game?</string>
-    <string name="prepare_forget_this_job">Forget this job…</string>
+    <string name="prepare_forget_this_job">Forget this job</string>
     <string name="prepare_go_on_anyway">Go on anyway</string>
     <string name="prepare_have_a_pack_made_elsewhere">Have a pack made elsewhere (on a computer, or exported from another phone)?</string>
     <string name="prepare_it_builds_shaders_while_you">" It builds shaders while you play."</string>
@@ -535,7 +535,7 @@
     <string name="prepare_start">Start</string>
     <string name="prepare_these_are_kept_when_the">These are kept when the app is updated. Picking a folder never moves, copies or deletes anything without asking.</string>
     <string name="prepare_tried_anyway">" · tried anyway"</string>
-    <string name="prepare_try_anyway">Try anyway…</string>
+    <string name="prepare_try_anyway">Try anyway</string>
     <string name="prepare_try_anyway_2">Try anyway?</string>
     <string name="prepare_try_anyway_3">Try anyway</string>
     <string name="prepare_use_a_pack">Use a pack…</string>
@@ -732,7 +732,7 @@
     <string name="game_title_for">%1$s · %2$s</string>
 
     <!-- placeholders and long explanations (GameSettings) -->
-    <string name="game_older_shaders_update_text">You can play now. Update shaders checks the saved shaders and keeps matching ones. You can also update later under Files and mods › Prepare again.</string>
+    <string name="game_older_shaders_update_text">You can play now. The update keeps matching graphics. To update later, choose Files and mods › Prepare again.</string>
     <string name="game_show_n">Show %1$d</string>
     <plurals name="game_show_advanced_n_settings">
         <item quantity="one">Show Advanced, %1$d setting</item>
@@ -986,7 +986,7 @@
     <string name="home_not_in_this_build">Not in this build</string>
     <string name="home_lossless_dll_missing">" · Lossless.dll missing"</string>
     <string name="home_why">Why?</string>
-    <string name="home_shaders_need_one_update">Shaders need one update</string>
+    <string name="home_shaders_need_one_update">Graphics need an update</string>
     <string name="home_nup">" (.nup)"</string>
     <string name="game_applies_from_the_next_frame">Applies from the next frame and is saved for this game. You can also change it in Game settings › %1$s.</string>
     <string name="game_applies_at_the_next_start">Applies at the next start (this run takes no live changes: DM_CTL is off).</string>
@@ -1001,12 +1001,12 @@
     <string name="game_controllers">Controllers</string>
 
     <!-- text of the classes without Android (Words.s): Prepare progress, Readiness report, Recommend, Storage, notices -->
-    <string name="prepare_shaders_up_to_date">Shaders up to date</string>
-    <string name="prepare_ready_u00b7_checking_shaders_u2026">You can play now · checking shaders\u2026</string>
-    <string name="prepare_ready_u00b7_older_shaders">You can play now · older shaders</string>
+    <string name="prepare_shaders_up_to_date">Graphics up to date</string>
+    <string name="prepare_ready_u00b7_checking_shaders_u2026">You can play now · Checking graphics</string>
+    <string name="prepare_ready_u00b7_older_shaders">You can play now · Older graphics</string>
     <string name="prepare_the_whole_set_can_come">The whole set can come from a computer with Import a library.</string>
-    <string name="prepare_update_shaders_builds_the_whole">Update shaders builds the whole set now, which takes a while: keep the phone charging. Later: the game page \u203a Files and mods \u203a Prepare again.</string>
-    <string name="prepare_the_ones_it_has_stay">"The ones it has stay as they were made; Update shaders makes them all again with this version. "</string>
+    <string name="prepare_update_shaders_builds_the_whole">Update graphics prepares everything now. Keep the phone plugged in. To do it later, choose Files and mods › Prepare again.</string>
+    <string name="prepare_the_ones_it_has_stay">"Existing graphics stay unchanged until you update them. "</string>
     <string name="prepare_shaders_older_built_while_playing">Shaders: older, built while playing</string>
     <string name="prepare_also_build_all_shaders_now">Also build all shaders now</string>
     <string name="prepare_code_and_all_shaders">The app rewrites the game\'s code (a few minutes) and builds all its shaders (%1$s, best on the charger). Without them, parts of the picture can be missing and the game can stutter.</string>
@@ -1015,8 +1015,8 @@
     <string name="prepare_you_can_play_now_older">You can play now on the older shaders.</string>
     <string name="prepare_it_plays_on_its_older_shaders">" It plays on its older shaders."</string>
     <string name="prepare_or_finish_with_the_game">Or finish with the game\'s code only: the game then plays and builds its shaders while you play; Build all on its page makes the whole set later.</string>
-    <string name="prepare_finish_without_shaders">Finish without shaders</string>
-    <string name="prepare_ready_to_play_it_builds">Ready to play. It builds shaders while you play.</string>
+    <string name="prepare_finish_without_shaders">Skip graphics setup</string>
+    <string name="prepare_ready_to_play_it_builds">Ready. Graphics are prepared as you play.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Not prepared yet. Prepare does it from your game file.</string>
     <string name="prepare_the_pack_cannot_be_read">What was prepared for this game cannot be read. Prepare makes it again.</string>
     <string name="prepare_the_pack_s_game_code">An update of this game stopped part way. Prepare finishes it in a few minutes; its shaders are kept.</string>
@@ -1159,19 +1159,19 @@
     <string name="ready_gpu_driver_picked">Graphics driver picked</string>
     <string name="ready_gpu_and_driver">GPU and driver</string>
     <!-- Prepare's steps (Job.stepText) -->
-    <string name="prepare_step_checking_the_dump">Checking the dump</string>
-    <string name="prepare_step_rewriting_the_game_s_code">Rewriting the game\'s code</string>
-    <string name="prepare_step_finding_the_shaders">Finding the shaders</string>
-    <string name="prepare_step_translating_shaders">Translating shaders</string>
-    <string name="prepare_step_finishing_the_pack">Finishing the pack</string>
+    <string name="prepare_step_checking_the_dump">Checking game files</string>
+    <string name="prepare_step_rewriting_the_game_s_code">Adapting game code</string>
+    <string name="prepare_step_finding_the_shaders">Finding graphics</string>
+    <string name="prepare_step_translating_shaders">Converting graphics</string>
+    <string name="prepare_step_finishing_the_pack">Finishing setup</string>
     <!-- tile states -->
     <string name="home_checking">Checking…</string>
-    <string name="home_preparing">Preparing…</string>
+    <string name="home_preparing">Preparing</string>
     <string name="home_ready_shader_update_paused">You can play now · shader update paused</string>
 
     <!-- more labels and states -->
-    <string name="home_preparing_not_finished">Preparing isn\'t finished: continue it to play</string>
-    <string name="home_needs_preparing">Needs preparing before you can play</string>
+    <string name="home_preparing_not_finished">Finish setup to play</string>
+    <string name="home_needs_preparing">Prepare to play</string>
 
     <!-- second sweep: placeholders and notes -->
     <plurals name="game_n_built_while_you_play">
@@ -1349,7 +1349,7 @@
     <string name="prepare_notification_channel_description">Progress while the app prepares a game from your dump</string>
     <string name="prepare_a_game">a game</string>
     <string name="prepare_simulated">" (simulated)"</string>
-    <string name="prepare_starting">Starting…</string>
+    <string name="prepare_starting">Preparing</string>
     <string name="prepare_name_is_ready_title">%1$s is ready to play</string>
     <string name="prepare_open_and_tap_play">Open Asterwake and tap Play.</string>
     <string name="prepare_waiting_name">Waiting: %1$s</string>
@@ -1363,7 +1363,7 @@
     <string name="prepare_progress_files">%1$s of %2$s files</string>
     <string name="prepare_progress_tasks">%1$s of %2$s tasks</string>
     <string name="prepare_progress_percent">%1$d %%</string>
-    <string name="prepare_progress_copy_library">Copying the shader library</string>
+    <string name="prepare_progress_copy_library">Copying graphics</string>
     <string name="prepare_progress_seconds">%1$s s</string>
     <string name="prepare_progress_minutes">%1$s min</string>
     <string name="prepare_progress_hours">%1$s h %2$s min</string>
@@ -1417,13 +1417,13 @@
 
     <!-- sentences and clauses of the long messages (Prepare, readiness, shaders ...) -->
     <string name="prepare_build_them_there_scripts_pack">build them there (scripts/pack_android.py) and add the library with Import a library.</string>
-    <string name="prepare_the_game_plays_now_on">"The game plays now on its older shaders; those it needs and the library lacks are built while you play. "</string>
+    <string name="prepare_the_game_plays_now_on">"You can play now. Missing graphics are prepared as you play. "</string>
     <string name="prepare_build_all_on_the_game_2">Build all on the game\'s page makes the whole set now, and Import a library there takes one built on a computer.</string>
     <string name="prepare_a_label_at_the_top">"A label at the top shows the progress, and later starts are much faster because the shaders are kept. "</string>
     <string name="prepare_longest_in_a_big_game">"longest in a big game (it starts with the title and intro, then each new place): the phone is making the first shaders and gets warm, so keep it charging. "</string>
-    <string name="prepare_keeping_the_shaders_already_transl">Keeping the shaders already translated</string>
-    <string name="prepare_still_working_last_update">" · still working, last update "</string>
-    <string name="prepare_shaders_up_to_date_nothing">"  ·  shaders up to date: nothing to translate"</string>
+    <string name="prepare_keeping_the_shaders_already_transl">Reusing graphics</string>
+    <string name="prepare_still_working_last_update">Still working. Last update %1$s ago</string>
+    <string name="prepare_shaders_up_to_date_nothing">"  ·  Graphics up to date"</string>
     <string name="prepare_tap_retry_details_says_why">. Tap Retry. Details says why.</string>
     <string name="prepare_preparing_stopped_while">"Preparing stopped while "</string>
     <string name="prepare_and_tap_retry_or_try">and tap Retry, or Try anyway.</string>
@@ -1432,18 +1432,18 @@
     <string name="prepare_gb_close_other_apps_then">" GB). Close other apps, then tap Retry."</string>
     <string name="prepare_times_most_likely_for_lack">" times, most likely for lack of memory (it needs up to "</string>
     <string name="prepare_was_stopped_by_android">" was stopped by Android "</string>
-    <string name="prepare_stopped_because_of_an_error">" stopped because of an error in the app. Tap Retry. If it stops again, Details has the error."</string>
+    <string name="prepare_stopped_because_of_an_error">App error. Tap Retry. See Details if it happens again.</string>
     <string name="prepare_tap_retry_if_it_stops">" Tap Retry. If it stops again, Details has the log."</string>
-    <string name="prepare_your_dump_s_shaders_are_2">" Your dump's shaders are not the ones this app expects for this game version. If you dumped the game again, tap Retry."</string>
-    <string name="prepare_some_shaders_could_not_be">" Some shaders could not be translated, so no shader library was made. Try anyway makes it without them (those parts may not show)."</string>
+    <string name="prepare_your_dump_s_shaders_are_2">Graphics don’t match this version. Make a fresh copy of the game and tap Retry.</string>
+    <string name="prepare_some_shaders_could_not_be">Some graphics failed to convert. With Try anyway, they may be missing.</string>
     <string name="prepare_the_storage_is_full_free">" The storage is full. Free some space, then tap Retry."</string>
-    <string name="prepare_your_game_file_is_damaged">" Your game file is damaged: part of it is missing, most likely from a copy that did not finish. Copy it to this device again and tap Retry, or Try anyway to prepare without the damaged parts (the game may crash where it needs them)."</string>
-    <string name="prepare_some_files_of_your_game">" Some files of your game could not be read. Try anyway prepares without their shaders (those parts may not show)."</string>
-    <string name="prepare_the_game_s_decoder_stopped">" The game's own decoder stopped on part of your game. Tap Retry, or Try anyway to prepare without that part (it may not show)."</string>
+    <string name="prepare_your_game_file_is_damaged">Game file damaged. Copy it again and tap Retry, or use Try anyway to skip damaged parts. The game may crash.</string>
+    <string name="prepare_some_files_of_your_game">Some files could not be read. Use Try anyway to skip them. Graphics may be missing.</string>
+    <string name="prepare_the_game_s_decoder_stopped">The game couldn’t unpack a file. Tap Retry, or skip it with Try anyway. Graphics may be missing.</string>
     <string name="prepare_the_phone_ran_out_of">" The phone ran out of memory. Close other apps, then tap Retry."</string>
     <string name="prepare_and_the_game_may_not">and the game may not start or may crash. Bug reports for it can\'t be fixed. Your dump and saves are not changed.</string>
     <string name="prepare_it_has_not_been_tested">It has not been tested this way. Your dump and saves are not changed.</string>
-    <string name="prepare_of_the_app_or_report">of the app, or report this with the log from Details.</string>
+    <string name="prepare_of_the_app_or_report">Or send the log from Details.</string>
     <string name="prepare_it_has_no_shaders_for">"It has no shaders for this app version: the game plays and builds them as you play. "</string>
     <string name="prepare_the_game_plays_now_it">"The game plays now. It builds the shaders it needs while you play (Settings › Free up space lists them as the shader cache); the first start can be black or half-empty for several minutes and objects pop in for a while. "</string>
     <string name="prepare_or_import_a_whole_pack">or import a whole pack (the game page › Files and mods › Import pack…).</string>
@@ -1540,13 +1540,13 @@
     <!-- found by the whole-file sweep -->
     <string name="prepare_base_game">Base game</string>
     <string name="prepare_rewriting_the_game_s_code">Rewriting the game\'s code (a few minutes, in the background). Shaders up to date: nothing to translate.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Shaders up to date: nothing to translate.</string>
+    <string name="prepare_shaders_up_to_date_nothing_2">Graphics up to date</string>
 
     <!-- sentences and clauses of the long messages (Prepare, readiness, shaders ...) -->
     <string name="prepare_tap_resume_to_go_on">. Tap Resume to go on.</string>
     <string name="prepare_nif_the_phone_is_not">\nIf the phone is not hot, tap Go on anyway.</string>
     <string name="prepare_ready_to_play_2">Ready to play.</string>
-    <string name="prepare_shaders_up_to_date_nothing_3">Shaders up to date: nothing to translate</string>
+    <string name="prepare_shaders_up_to_date_nothing_3">Graphics up to date</string>
     <string name="prepare_under_a_minute_left">under a minute left</string>
     <string name="prepare_n_na_new_prepare_starts">\n\nA new Prepare starts from the beginning.</string>
     <string name="prepare_n_nthe_game_will_not">\n\nThe game will not start until it is prepared again.</string>
@@ -1574,7 +1574,7 @@
     <string name="prepare_translator_does_not_match_the">"translator does not match the lock file: "</string>
 
     <!-- long Prepare notes (PrepareText) -->
-    <string name="prepare_this_app_build_s_shader_transl">"This app build's shader translator does not match its own tools, so retrying will not help. Install the latest release "</string>
+    <string name="prepare_this_app_build_s_shader_transl">App files don’t match. Install the latest version.</string>
     <string name="prepare_this_goes_on_without_the_check">"This goes on without the check that stopped it. The game may not start, may crash, or may draw parts wrongly or not at all. "</string>
     <string name="prepare_this_version_is_not_supported">"This version is not supported: the app has the shaders and fixes of the supported version only, so parts of the picture are likely to be missing, "</string>
     <string name="prepare_shaders_build_as_you_play_the">"Shaders build as you play. The first start can show a black or half-empty picture for several minutes, "</string>
@@ -1676,42 +1676,42 @@
     <string name="compiling_shaders">Compiling shaders · %1$s</string>
     <string name="prepare_generated_split_missing">Preparing this version is not complete. Prepare the game again.</string>
     <string name="prepare_imported_changed">The game\'s file has changed. Add it again.</string>
-    <string name="prepare_imported_incomplete_shader_scan">The scan did not publish complete shader inputs.</string>
+    <string name="prepare_imported_incomplete_shader_scan">Some graphics were not found. Try again.</string>
     <string name="prepare_32bit">This is a 32-bit game. Support for these is new and experimental: it may not start, look wrong or stop.</string>
     <string name="prepare_incomplete">This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.</string>
     <string name="prepare_incomplete_later">The next app update reads the missing files again by itself and keeps the rest.</string>
-    <string name="prepare_gpu">Preparing GPU</string>
+    <string name="prepare_gpu">Preparing graphics</string>
     <string name="compute_cache_report">Compute pipelines created during frames · %1$s cache hits · %2$s misses · %3$s unknown · %4$s image variants · %5$s ms creating · %6$s failed</string>
     <string name="compute_tile">Building graphics for play · %1$s</string>
     <string name="source_ready">Shader warmup · 100%</string>
     <string name="source_incomplete">Shader warmup incomplete</string>
     <string name="loading_shaders">Loading shaders · %1$s</string>
-    <string name="compute_empty">This library has no compute pipelines</string>
+    <string name="compute_empty">No calculations to prepare</string>
     <string name="compute_checkpoint">Building graphics for play · %1$s · %2$s of %3$s done</string>
     <string name="compute_skipped">Graphics preparation · %1$s built · %2$s skipped · %3$s waiting</string>
-    <string name="compute_short">Storage was nearly full, so some graphics are built while you play. With %1$s free, Asterwake builds the rest ahead by itself.</string>
+    <string name="compute_short">Low storage. Some graphics will be prepared as you play. Automatic setup needs %1$s free in total.</string>
     <string name="compute_paused">Compute paused · %1$s</string>
     <string name="pipelines_ready">Warmup complete · 100%</string>
     <string name="pipelines_incomplete">Pipeline warmup incomplete</string>
     <string name="pipelines_unsaved">Pipelines ready · cache save failed</string>
     <string name="prepare_gpu_handoff">Starting game · waiting for the GPU cache</string>
-    <string name="prepare_gpu_wait_game">GPU preparation will continue after the game closes</string>
-    <string name="prepare_wait_play">a game is being played: preparing goes on by itself when the game closes</string>
-    <string name="prepare_gpu_failed">Optional GPU preparation did not finish. You can play now or retry it.</string>
+    <string name="prepare_gpu_wait_game">Resumes after play</string>
+    <string name="prepare_wait_play">Resumes after play</string>
+    <string name="prepare_gpu_failed">Graphics setup stopped. You can play or try again.</string>
     <!-- The compiling-shaders screen (PrepareScreen: the boot hold, DM_VK_PREPARE) -->
-    <string name="boot_hold_title">Compiling pipelines</string>
-    <string name="boot_hold_step_recorded">Recorded pipelines</string>
-    <string name="boot_hold_step_compute">Compute pipelines</string>
-    <string name="boot_hold_finishing">Finishing the pipelines already compiling: %1$d</string>
+    <string name="boot_hold_title">Preparing graphics</string>
+    <string name="boot_hold_step_recorded">Graphics used before</string>
+    <string name="boot_hold_step_compute">Graphics calculations</string>
+    <string name="boot_hold_finishing">Finishing work in progress</string>
     <string name="boot_hold_start_now">Start now</string>
     <string name="boot_hold_count">%1$s of %2$s</string>
-    <string name="boot_hold_left_unknown">Working out the time left</string>
+    <string name="boot_hold_left_unknown">Estimating time left</string>
     <string name="boot_hold_left_soon">Almost done</string>
     <string name="boot_hold_left_seconds">About %1$d s left</string>
     <string name="boot_hold_left_minutes">About %1$d min left</string>
-    <string name="boot_hold_note">This happens once for each graphics driver, after the game or the driver changes. Later starts skip it.</string>
+    <string name="boot_hold_note">Needed once per graphics driver and again if the game or driver changes.</string>
     <string name="boot_hold_skip">Skip</string>
-    <string name="boot_hold_skip_note">The game starts now and may stutter while the rest compiles.</string>
+    <string name="boot_hold_skip_note">If you skip, the game may stutter at first.</string>
     <string name="settings_build_preview">You\'re running a preview build (v%1$s). Previews may break games. The stable v%2$s replaces it when it\'s out.</string>
     <string name="settings_build_preview_channel">Your channel is %1$s: the app moves you to the stable v%2$s when it ships.</string>
     <string name="settings_build_hotfix">You\'re running a hotfix (v%1$s): a small fix between weekly releases. The next weekly release includes it.</string>
@@ -1880,20 +1880,20 @@
     <string name="groups_options">Options</string>
     <string name="groups_next">Next</string>
     <string name="groups_waiting">Waiting</string>
-    <string name="groups_turn">Waits for its turn</string>
+    <string name="groups_turn">Queued</string>
     <string name="groups_first">Do this first</string>
     <string name="groups_charging">Only while charging</string>
     <string name="groups_played">%1$s played</string>
     <string name="groups_ready_to_play">Ready to play</string>
     <string name="groups_getting_ready">Getting ready, %1$s</string>
-    <string name="groups_needs_access">Needs file access to be read</string>
+    <string name="groups_needs_access">Allow file access</string>
     <string name="groups_paused">Paused at %1$s</string>
     <string name="state_play">You can play now</string>
     <string name="state_update_paused">Update paused at %1$s</string>
     <string name="state_after">Updates after %1$s</string>
-    <string name="state_gets_ready_after">Gets ready after %1$s</string>
-    <string name="state_soon">Update starts in a moment</string>
-    <string name="state_after_game">Updates when you stop playing</string>
+    <string name="state_gets_ready_after">Setup after %1$s</string>
+    <string name="state_soon">Update queued</string>
+    <string name="state_after_game">Updates after play</string>
     <string name="state_tap">Tap to update</string>
     <string name="state_offer">Prepare game update</string>
     <string name="state_game_update_version">Prepare game update %1$s</string>
@@ -1908,19 +1908,32 @@
     <string name="groups_about_advanced">For testing and fixing problems</string>
     <string name="groups_updating">Updating, %1$s</string>
     <string name="groups_preparing">Getting ready to play</string>
-    <string name="groups_work_once">This can take a while. Some shaders may be built as you play.</string>
-    <string name="groups_work_play">You can play now. The update waits while you play and goes on afterwards.</string>
-    <string name="groups_work_leave">You can leave the app or turn the screen off. Playing another game pauses it.</string>
+    <string name="groups_work_once">This can take a while. Some graphics may be prepared as you play.</string>
+    <string name="groups_work_play">You can play now. The update resumes when you stop playing.</string>
+    <string name="groups_work_leave">You can leave the app or turn off the screen. Playing pauses setup.</string>
+    <string name="prepare_save_graphics">Saving graphics</string>
+    <string name="prepare_check_graphics">Checking graphics</string>
+    <string name="job_failed">Failed</string>
+    <string name="job_storage">Check storage</string>
+    <string name="job_low">Low battery. Plug in</string>
+    <string name="job_resume">Tap Resume</string>
+    <string name="job_setup">Preparing</string>
+    <string name="job_hold">Paused</string>
+    <string name="job_wait">Waiting</string>
+    <string name="job_storage_help">Check file access and free space. Then tap Resume.</string>
+    <string name="prepare_graphics_differ">Graphics differ in %1$s (%2$s). Copy the game again and tap Retry, or select Try anyway.</string>
+    <string name="prepare_android_stop">Android stopped setup %1$d times, likely due to low memory (up to %2$s GB needed). Close other apps and tap Retry.</string>
+    <string name="job_incomplete">Some graphics missing</string>
     <string name="job_not_started">Not started yet.</string>
     <string name="job_paused">Paused: %1$s.</string>
     <string name="job_interrupted">Interrupted at %1$s</string>
-    <string name="job_by_you">by you</string>
-    <string name="job_battery">battery below 20 %: plug in the charger to go on</string>
-    <string name="job_charger">plug in the charger to go on</string>
-    <string name="job_hot">the phone reports it is too hot: it goes on when it has cooled</string>
-    <string name="job_limit">Android\'s daily limit for background work. It goes on while the phone charges, or open the app and tap Resume</string>
-    <string name="job_refused">Android did not let it start in the background: open the app and tap Resume</string>
-    <string name="job_tools">the app was updated with other shader tools: the shaders are translated again</string>
+    <string name="job_by_you">You paused setup</string>
+    <string name="job_battery">Battery below 20%. Plug in</string>
+    <string name="job_charger">Plug in to continue</string>
+    <string name="job_hot">Too hot. Goes on once cooled</string>
+    <string name="job_limit">Android time limit reached. Charge or tap Resume</string>
+    <string name="job_refused">Android blocked setup. Open the app and tap Resume</string>
+    <string name="job_tools">App updated. Graphics need to be prepared again</string>
     <string name="job_stopped">stopped</string>
     <string name="groups_app_settings">Asterwake settings</string>
     <string name="groups_look">Look</string>

@@ -389,7 +389,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (st != null) {
             if (prepareView == null) prepareShow();
             prepareRing.set(PrepareScreen.fraction(st));
-            prepareCount.setText(PrepareScreen.count(st));
+            prepareCount.setText(PrepareScreen.percent(st));
             prepareStep.setText(PrepareScreen.step(st));
             prepareLeft.setText(PrepareScreen.left(st));
             prepareSkip.setText(PrepareScreen.skip(st));
@@ -464,7 +464,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         col.addView(skip, prepareLp(Math.round(24 * dp)));
         TextView skipNote = prepareText(PrepareScreen.skipNote(), 0x80FFFFFF, 11);
         col.addView(skipNote, prepareLp(Math.round(6 * dp)));
-        scrim.addView(col, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(col);
+        scrim.addView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         scrim.setAlpha(0f);
         PanelSkin skin = PanelSkin.of(this);
         if (skin != null) skin.waiting(scrim, col, title, skip);

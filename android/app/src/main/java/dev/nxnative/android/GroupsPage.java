@@ -320,6 +320,7 @@ class GroupsPage extends FrameLayout {
         title.setAccessibilityHeading(true);
         info.addView(title);
         lineText = s.words("", 14, Slab.BOLD, 2);
+        lineText.setEllipsize(null);
         info.addView(lineText, under(3));
         return info;
     }
@@ -330,10 +331,14 @@ class GroupsPage extends FrameLayout {
         return lp;
     }
 
-    Slab.Btn button(int i) {
+    Slab.Btn button(int i) { return button(i, 6); }
+
+    Slab.Btn button(int i, float padding) {
         Act x = acts.get(i);
-        x.btn = new Slab.Btn(s, "", i == 0 ? Skin.Kind.MAIN : Skin.Kind.PLAIN, i == 0 ? 20 : 15, 12, x.act);
+        x.btn = new Slab.Btn(s, "", i == 0 ? Skin.Kind.MAIN : Skin.Kind.PLAIN, i == 0 ? 20 : 15, padding, x.act);
         x.btn.setMinHeight(s.px(i == 0 || !s.wide ? 48 : 44));
+        x.btn.setMaxLines(2);
+        x.btn.setEllipsize(null);
         s.shrink(x.btn);
         if (HintBar.hasPad(a) && x.letter != null) x.btn.letter(x.letter);
         return x.btn;

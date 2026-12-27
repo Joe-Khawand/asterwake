@@ -150,14 +150,18 @@ final class Shelf extends ScrollView {
             Slab.press(this, .97f);
             head = s.words(Tx.s(R.string.groups_ready), 13, Slab.BOLD, 1);
             name = s.words("", 16, Slab.BOLD, 1);
-            says = s.words("", 13, Slab.BOLD, 1);
+            says = s.words("", 13, Slab.BOLD, 2);
+            head.setEllipsize(null);
+            says.setEllipsize(null);
+            s.shrink(head);
+            s.shrink(says);
             android.widget.LinearLayout low = new android.widget.LinearLayout(s.c);
             low.setOrientation(android.widget.LinearLayout.VERTICAL);
             low.addView(name);
             low.addView(says);
             LayoutParams top = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT), foot = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM);
-            top.setMargins(s.px(14), s.px(12), s.px(14), 0);
-            foot.setMargins(s.px(14), 0, s.px(14), s.px(28));
+            top.setMargins(s.px(14), s.px(5), s.px(14), 0);
+            foot.setMargins(s.px(14), 0, s.px(14), s.px(20));
             addView(head, top);
             addView(low, foot);
             ink();
@@ -166,7 +170,7 @@ final class Shelf extends ScrollView {
         /** @param others how many wait after it */
         void tell(GroupsHome.Item i, String state, float part, int others) {
             item = i;
-            String what = Tx.s(R.string.groups_ready) + (others > 0 ? " · " + Tx.s(R.string.prepare_waiting_name, others) : "");
+            String what = Tx.s(i.ready && !GroupsHome.asks(i.g) ? R.string.state_play : R.string.groups_ready) + (others > 0 ? " · " + Tx.s(R.string.prepare_waiting_name, others) : "");
             if (!what.contentEquals(head.getText())) head.setText(what);
             name.setText(i.name);
             says.setText(state);
@@ -201,7 +205,7 @@ final class Shelf extends ScrollView {
                 paint.setShader(null);
                 k.restoreToCount(n);
             }
-            float x = s.px(14), y = h - s.px(20), wide = w - 2 * x, r = s.px(4);
+            float x = s.px(14), y = h - s.px(13), wide = w - 2 * x, r = s.px(4);
             meter(k, x, y, wide, 1, Look.chip(), r);
             if (done > 0) meter(k, x, y, wide, done, Look.hi(), r);
             if (!isFocused()) return;
