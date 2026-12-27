@@ -198,6 +198,23 @@ class Images(images.Surfaces):
 for name in [n for n in dir(images.Surfaces) if n.startswith('test_')]: setattr(Images, name, None)   # (the bound and register forms have their own file)
 
 
+@unittest.skipUnless(rules.fixture.XLATE and rules.fixture.VAL and rules.fixture.DIS, 'requires dmsh_xlate and SPIR-V Tools')
+class OwnBufferSizes(unittest.TestCase):
+    def test_size_of_an_image_named_in_the_games_own_buffer(self):
+        """TXQ of a 3D image the shader also writes, its handle in c[3] (Unreal Engine 5's lighting volume): a 3D image with a depth, not a 2D one"""
+        bank, word = 3, 2
+        in_register = [inst(0xa02, 12, 0, [*cbuf(word, bank), (72, 4, 15)]), inst(0x370, 4, 12, [(59, 1, 1), (72, 4, 7)])]
+        in_uniform = [inst(0xab9, 12, 0, [(38, 16, 4 * word), (54, 5, bank), (73, 3, 4)]), inst(0xf6f, 4, RZ, [(40, 6, 12), (91, 1, 1), (72, 4, 7)])]
+        bound = [inst(0xb6f, 4, RZ, [(40, 14, word), (54, 5, bank), (72, 4, 7)])]
+        store = [images.mov32(8 + i, 1) for i in range(8)] + [inst(0xb9b, 0, 8, [(32, 8, 12), images.NO_FAULT, (40, 14, word), (54, 5, bank), (61, 3, 5), (72, 4, 15)])]
+        for name, query in (('register', in_register), ('uniform register', in_uniform), ('bound', bound)):
+            with self.subTest(name):
+                code = b''.join(query + [images.shared_store(4 + i, run.SINK + i) for i in range(3)] + store) + EXIT
+                (_, asm), = run.translate([code], arch='sm86')[0]   # (spirv-val refuses the depth of a 2D size)
+                self.assertRegex(asm, r'OpTypeImage %\S+ 3D')
+                self.assertNotRegex(asm, r'OpTypeImage %\S+ 2D')
+
+
 @unittest.skipUnless(rules.fixture.XLATE and rules.fixture.DIS, 'requires dmsh_xlate and spirv-dis')
 class Lanes(unittest.TestCase):
     def test_lane_numbers(self):
