@@ -1783,8 +1783,6 @@
     <string name="groups_paused">%1$s で一時停止中</string>
     <string name="state_play">プレイ可能</string>
     <string name="state_update_paused">更新を%1$sで一時停止中</string>
-    <string name="state_after">%1$s の後に更新</string>
-    <string name="state_gets_ready_after">%1$s の後に準備</string>
     <string name="state_soon">更新待ち</string>
     <string name="state_after_game">ゲーム終了後に更新</string>
     <string name="state_tap">タップして更新</string>

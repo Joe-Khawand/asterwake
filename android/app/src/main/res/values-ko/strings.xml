@@ -1784,8 +1784,6 @@
     <string name="groups_paused">%1$s에서 일시 중지됨</string>
     <string name="state_play">플레이 가능</string>
     <string name="state_update_paused">업데이트 %1$s에서 중지됨</string>
-    <string name="state_after">%1$s 후 업데이트</string>
-    <string name="state_gets_ready_after">%1$s 후 준비</string>
     <string name="state_soon">업데이트 대기 중</string>
     <string name="state_after_game">게임 종료 후 업데이트</string>
     <string name="state_tap">탭하여 업데이트</string>

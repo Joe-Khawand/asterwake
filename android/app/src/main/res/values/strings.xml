@@ -1890,8 +1890,6 @@
     <string name="groups_paused">Paused at %1$s</string>
     <string name="state_play">You can play now</string>
     <string name="state_update_paused">Update paused at %1$s</string>
-    <string name="state_after">Updates after %1$s</string>
-    <string name="state_gets_ready_after">Setup after %1$s</string>
     <string name="state_soon">Update queued</string>
     <string name="state_after_game">Updates after play</string>
     <string name="state_tap">Tap to update</string>

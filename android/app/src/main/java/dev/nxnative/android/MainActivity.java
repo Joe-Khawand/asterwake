@@ -1461,7 +1461,7 @@ public final class MainActivity extends Activity {
                     done = true;   // recheck the idle tile, including whether its manual offer was dismissed
                     continue;
                 }
-                state(e.getKey(), GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
+                state(e.getKey(), GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                 continue;
             }
             String s = j.state();
@@ -2166,7 +2166,7 @@ public final class MainActivity extends Activity {
                         state(st, GroupsHome.playNow(Tx.s(R.string.game_update_shaders)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                         st.setOnClickListener(v -> Ondevice.prepare(this, new File(g.gameDir), false));   // the job is done but for the driver's pass: it starts with no question
                     }
-                    else if (gpu != null && !verifying) state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
+                    else if (gpu != null && !verifying) state(st, GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);   // its shader parts are gone over once after an app update
                     else if (lacks && !verifying) state(st, Tx.s(R.string.home_ready_lacks), R.color.bn_accent, ST_SOFT);
                     else state(st, verifying ? PrepareText.CHECKING_SHADERS() : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
@@ -2187,7 +2187,7 @@ public final class MainActivity extends Activity {
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
                             && (held || Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
                     if (renews && paused == null && Ondevice.verifyText(pack) == null && Ondevice.autoShaderUpdate(this, new File(g.gameDir), pack))
-                        state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
+                        state(st, GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                     else if (offer) {
                         state(st, GroupsHome.playNow(Tx.s(R.string.game_update_shaders)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                         st.setOnClickListener(v -> updateShaders(g));
@@ -2209,7 +2209,7 @@ public final class MainActivity extends Activity {
                 // A newer version is there (an update was added): the prepared one plays on, and a tap prepares the new one
                 if (update != null && !Ondevice.shows(g) && update.equals(updateOf(g))) {
                     boolean lined = Ondevice.liningUp(this, update);
-                    state(st, lined ? GroupsHome.after(this, g.titleId, true, false) : GroupsHome.playNow(gameOffer), lined ? R.color.bn_leaf : R.color.bn_accent, ST_SOFT | ST_UPDATE);
+                    state(st, lined ? GroupsHome.queued(true, false) : GroupsHome.playNow(gameOffer), lined ? R.color.bn_leaf : R.color.bn_accent, ST_SOFT | ST_UPDATE);
                     if (!lined) st.setOnClickListener(v -> prepareNewer(g));
                 }
                 // an untested build: the tile opens the page; Play there asks first (launch)
@@ -2240,7 +2240,7 @@ public final class MainActivity extends Activity {
                     st.setContentDescription(play.label.getText() + ": " + st.getText());
                 }
                 if (problem != null && problem.lost && !lacksAccess(g) && Ondevice.autoRepair(this, new File(g.gameDir), new File(g.packDir)))
-                    state(st, GroupsHome.after(this, g.titleId, false, false), R.color.bn_accent, ST_WORKING);
+                    state(st, GroupsHome.queued(false, false), R.color.bn_accent, ST_WORKING);
                 if (paused != null && !Ondevice.shows(g) && !Ondevice.liningUp(this, paused.dump())) {   // it goes on from there: a tap asks to resume it
                     state(st, GroupsHome.playNow(part < 0 ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.state_update_paused, GroupsHome.percent(part))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
                     st.setOnClickListener(v -> { if (!needAccess(paused.dump())) Ondevice.prepare(this, paused.dump(), false); });
@@ -2254,7 +2254,7 @@ public final class MainActivity extends Activity {
                 // the card says so like a shader update. Play stays on: the new code is swapped in only when the rewrite is complete
                 if (own) {
                     if (Ondevice.autoCodeUpdate(this, new File(g.gameDir), new File(g.packDir))) {
-                        state(st, GroupsHome.after(this, g.titleId, true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
+                        state(st, GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
                         updating.put(st, g); updateTick();
                     } else {
                         boolean stopped = Ondevice.codeUpdateTried(new File(g.gameDir));   // started this run and the code is still not new (stopped, failed): nothing starts it again by itself

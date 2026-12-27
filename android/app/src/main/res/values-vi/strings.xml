@@ -1783,8 +1783,6 @@
     <string name="groups_paused">Tạm dừng ở %1$s</string>
     <string name="state_play">Chơi được</string>
     <string name="state_update_paused">Tạm dừng cập nhật ở %1$s</string>
-    <string name="state_after">Cập nhật sau %1$s</string>
-    <string name="state_gets_ready_after">Chuẩn bị sau %1$s</string>
     <string name="state_soon">Chờ cập nhật</string>
     <string name="state_after_game">Cập nhật sau khi chơi</string>
     <string name="state_tap">Chạm để cập nhật</string>

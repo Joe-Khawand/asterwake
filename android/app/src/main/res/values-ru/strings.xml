@@ -1807,8 +1807,6 @@
     <string name="groups_paused">Приостановлено на %1$s</string>
     <string name="state_play">Можно играть</string>
     <string name="state_update_paused">Обновление на паузе, %1$s</string>
-    <string name="state_after">Обновление после %1$s</string>
-    <string name="state_gets_ready_after">Подготовка после %1$s</string>
     <string name="state_soon">Ожидает обновления</string>
     <string name="state_after_game">Обновление после игры</string>
     <string name="state_tap">Нажмите, чтобы обновить</string>

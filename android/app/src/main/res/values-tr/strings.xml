@@ -1792,8 +1792,6 @@
     <string name="groups_paused">%1$s ilerlemede duraklatıldı</string>
     <string name="state_play">Oynanabilir</string>
     <string name="state_update_paused">Güncelleme duraklatıldı, %1$s</string>
-    <string name="state_after">%1$s sonrası güncelleme</string>
-    <string name="state_gets_ready_after">%1$s sonrası hazırlık</string>
     <string name="state_soon">Güncelleme sırada</string>
     <string name="state_after_game">Oyundan sonra güncellenir</string>
     <string name="state_tap">Güncellemek için dokun</string>

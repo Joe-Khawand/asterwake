@@ -1824,8 +1824,6 @@
     <string name="groups_paused">متوقفة مؤقتًا عند %1$s</string>
     <string name="state_play">اللعب متاح</string>
     <string name="state_update_paused">توقف التحديث مؤقتًا عند %1$s</string>
-    <string name="state_after">يُحدّث بعد %1$s</string>
-    <string name="state_gets_ready_after">يبدأ التجهيز بعد %1$s</string>
     <string name="state_soon">التحديث في الانتظار</string>
     <string name="state_after_game">التحديث بعد اللعب</string>
     <string name="state_tap">انقر للتحديث</string>

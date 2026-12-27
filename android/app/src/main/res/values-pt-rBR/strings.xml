@@ -1799,8 +1799,6 @@
     <string name="groups_paused">Pausado em %1$s</string>
     <string name="state_play">Pode jogar</string>
     <string name="state_update_paused">Atualização em pausa, %1$s</string>
-    <string name="state_after">Atualiza após %1$s</string>
-    <string name="state_gets_ready_after">Preparo após %1$s</string>
     <string name="state_soon">Atualização na fila</string>
     <string name="state_after_game">Atualiza após jogar</string>
     <string name="state_tap">Toque para atualizar</string>

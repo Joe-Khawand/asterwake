@@ -1800,8 +1800,6 @@
     <string name="groups_paused">In pausa al %1$s</string>
     <string name="state_play">Giocabile</string>
     <string name="state_update_paused">Aggiornamento in pausa al %1$s</string>
-    <string name="state_after">Aggiornamento dopo %1$s</string>
-    <string name="state_gets_ready_after">Preparazione dopo %1$s</string>
     <string name="state_soon">Aggiornamento in coda</string>
     <string name="state_after_game">Aggiornamento dopo la partita</string>
     <string name="state_tap">Tocca per aggiornare</string>

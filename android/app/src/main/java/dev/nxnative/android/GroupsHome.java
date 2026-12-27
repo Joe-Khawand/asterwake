@@ -799,10 +799,10 @@ final class GroupsHome extends FrameLayout {
     static String percent(float part) { return part < 0 ? "" : NumberFormat.getPercentInstance().format(Math.floor(part * 100 + .01) / 100); }
 
     private String line(Item i) {
-        if (i.ti == null) return after(a, i.id.substring("queue".length()), false, false);
+        if (i.ti == null) return queued(false, false);
         if (i.ti.work) return working(i.ready, asks(i.g));
         if (i.g != null && a.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
-        if (i.turn >= 0) return after(a, i.g.titleId, i.ready, asks(i.g));
+        if (i.turn >= 0) return queued(i.ready, asks(i.g));
         boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
         String said = i.ti.st.getText().toString().replaceFirst("^[\\u25CF\\u2022\\s]+", "");
         if (i.ti.prep == null && SAID.containsKey(i.id)) return SAID.get(i.id);   // until this check is done
@@ -821,18 +821,10 @@ final class GroupsHome extends FrameLayout {
     /** "You can play now", and what is done meanwhile: every state of a game that can be played reads so */
     static String playNow(String meanwhile) { return join(Tx.s(R.string.state_play), meanwhile); }
 
-    /** The line of a game that waits: which game it comes after */
-    static String after(MainActivity a, String titleId, boolean ready, boolean asks) {
-        String before = Ondevice.after(a, titleId);
-        if (before != null && Ui.groups()) {
-            // Only the preceding game's title may be shortened, never the words around it.
-            android.text.TextPaint paint = new android.text.TextPaint();
-            paint.setTypeface(Slab.face(a, Slab.BOLD));
-            before = TextUtils.ellipsize(before.replace('\n', ' '), paint, 6 * paint.getTextSize(), TextUtils.TruncateAt.END).toString();
-        }
-        if (!ready) return before == null ? Tx.s(R.string.groups_turn) : Tx.s(R.string.state_gets_ready_after, before);
-        String update = before == null ? Tx.s(R.string.state_soon) : Tx.s(R.string.state_after, before);
-        return asks ? update : playNow(update);
+    /** The line of a game that waits. The list shows the order, so no other game is named: its title would be cut */
+    static String queued(boolean ready, boolean asks) {
+        if (!ready) return Tx.s(R.string.groups_turn);
+        return asks ? Tx.s(R.string.state_soon) : playNow(Tx.s(R.string.state_soon));
     }
 
     /** How the running job stands; `ready` when its game can be started meanwhile, `asks` when Play then asks first */

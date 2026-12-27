@@ -1800,8 +1800,6 @@
     <string name="groups_paused">En pause à %1$s</string>
     <string name="state_play">Jeu prêt</string>
     <string name="state_update_paused">Mise à jour en pause à %1$s</string>
-    <string name="state_after">Mise à jour après %1$s</string>
-    <string name="state_gets_ready_after">Préparation après %1$s</string>
     <string name="state_soon">Mise à jour en attente</string>
     <string name="state_after_game">Mise à jour après le jeu</string>
     <string name="state_tap">Touchez pour mettre à jour</string>

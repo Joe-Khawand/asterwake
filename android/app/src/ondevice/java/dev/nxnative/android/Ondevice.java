@@ -719,18 +719,6 @@ final class Ondevice {
         return out;
     }
 
-    /** The name of the game this one comes after: the one before it in the line, or the one worked on now. null when it is next and nothing runs. */
-    static String after(Context c, String titleId) {
-        String path = PackService.active(c), before = null;
-        try { if (path != null) before = Job.read(new File(path)).name(); } catch (IOException e) { /* being replaced: named at the next look */ }
-        if (before == null && panel != null && panel.job != null && panel.alive()) before = panel.job.name();
-        for (Job j : line(c)) {
-            if (j.titleId().equals(titleId)) return before;
-            before = j.name();
-        }
-        return before;
-    }
-
     /** Whether the background code update of this dump was started in this process already (autoCodeUpdate tries once): the card then offers a tap to retry instead of waiting for ever */
     static boolean codeUpdateTried(File dump) { return autoTried.contains("code:" + dump.getPath()); }
 

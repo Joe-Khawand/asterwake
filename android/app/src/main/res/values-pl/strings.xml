@@ -1808,8 +1808,6 @@
     <string name="groups_paused">Wstrzymano przy %1$s</string>
     <string name="state_play">Możesz grać</string>
     <string name="state_update_paused">Aktualizacja wstrzymana, %1$s</string>
-    <string name="state_after">Aktualizacja po %1$s</string>
-    <string name="state_gets_ready_after">Przygotowanie po %1$s</string>
     <string name="state_soon">Aktualizacja w kolejce</string>
     <string name="state_after_game">Aktualizacja po grze</string>
     <string name="state_tap">Dotknij, aby zaktualizować</string>

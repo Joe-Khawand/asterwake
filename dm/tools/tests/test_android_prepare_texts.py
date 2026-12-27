@@ -281,11 +281,10 @@ class PrepareTexts(unittest.TestCase):
             check('head', card-left-right, head, [d[k] for k in ('state_play', 'groups_ready')])
             active = [d[k] + ' · ' + pct for k in steps | compact] + [d[k] for k in other] + [fmt('groups_updating', pct)]
             check('card', card-left-right, says, active)
-            queued = [fmt(k, 'WWWWWW') for k in ('state_after', 'state_gets_ready_after')]
             updates = [d[k] for k in ('state_tap', 'state_after_game', 'state_soon', 'state_offer', 'game_update_shaders')]
-            updates += [fmt('state_game_update_version', '12.34.567'), fmt('state_update_paused', pct), fmt('groups_updating', pct), queued[0]]
+            updates += [fmt('state_game_update_version', '12.34.567'), fmt('state_update_paused', pct), fmt('groups_updating', pct)]
             updates += [d[k] + ' · ' + pct for k in compact | {'prepare_check_graphics'}]
-            home = active + queued + updates + [d[k] for k in statuses] + [fmt('groups_played', '1,234 h 59 min')] + [d['state_play'] + ' · ' + s for s in updates]
+            home = active + updates + [d[k] for k in statuses] + [fmt('groups_played', '1,234 h 59 min')] + [d['state_play'] + ' · ' + s for s in updates]
             check('row', row, (title * num(COVER, r'LEAST = ([.\d]+)f'), 'BOLD', lines), home, 1)   # Cover shrinks a long state down to this
             check('chosen', chosen, words(HOME, 'line', wide), home)
             check('chosen action', min(chosen, num(HOME, r'main.setMinWidth\(s.px\((\d+)')) - 2*num(HOME, r'main = new Slab.Btn\(s, "", Skin.Kind.MAIN, 20, (\d+)') - 32,

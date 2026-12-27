@@ -1785,8 +1785,6 @@
     <string name="groups_paused">已暫停，進度 %1$s</string>
     <string name="state_play">可以玩了</string>
     <string name="state_update_paused">更新已暫停，進度 %1$s</string>
-    <string name="state_after">在 %1$s 後更新</string>
-    <string name="state_gets_ready_after">在 %1$s 後準備</string>
     <string name="state_soon">等待更新</string>
     <string name="state_after_game">遊戲結束後更新</string>
     <string name="state_tap">點按即可更新</string>

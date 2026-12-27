@@ -1783,8 +1783,6 @@
     <string name="groups_paused">Dijeda pada %1$s</string>
     <string name="state_play">Bisa dimainkan</string>
     <string name="state_update_paused">Pembaruan dijeda, %1$s</string>
-    <string name="state_after">Diperbarui setelah %1$s</string>
-    <string name="state_gets_ready_after">Disiapkan setelah %1$s</string>
     <string name="state_soon">Menunggu pembaruan</string>
     <string name="state_after_game">Diperbarui setelah main</string>
     <string name="state_tap">Ketuk untuk memperbarui</string>
