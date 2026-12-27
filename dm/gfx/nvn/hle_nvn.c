@@ -555,13 +555,12 @@ uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse) {
 // DM_VK_SHPOOL_LOG=1 first: it lists every use of each shader-code pool (count and bytes by kind) with the pools placed as before, so a game that keeps data there shows
 // it with DM_VK_PLACE_SHADER_POOLS=1. A pointer of that kind into a pool no NVN call names was already the sink's for every other pool the replay places lazily
 // (DM_VK_PLACE_LAZY); a shader-code pool differs only in that its address taken no longer places it.
-// Unreal Engine sets the flag on every pool, those of its scene data included (Orbitals: characters read through such pointers were missing). So the first command that names
-// an address in such a pool shows that the flag says nothing in this game: from then on every shader-code pool is placed for its address and buffer objects, and so are those
-// whose address was taken before (shp_mixed). A texture alone does not show it (Kirby Air Riders: one, beside 400 MiB of programs)
+// Some games flag even scene data read through pointers. One stray command or texture need not cost a game all its program memory. Only when commands name data in
+// at least four live shader-code pools and more than half of them do we place them for their address and buffer objects, including those already taken (shp_mixed).
 // DM_VK_SHPOOL_LOG=1 (read once): one line per pool and kind of use, the first time (uncapped: each pool once per kind), and a summary at presents 60 and 300 and every
 // 1800 after. The table: of the live shader-code pools (at most SHP_MAX: past it a pool is placed as before and said once), read at record time without a
 // lock (a sequence count; writers are Initialize and Finalize). With DM_VK_PLACE_SHADER_POOLS=1 and no log: no table, one relaxed load per recorded draw or bind
-enum { SHP_MAX = 1024 };
+enum { SHP_MAX = 1024, SHP_MIN_NAMED = 4, SHP_HALF_DEN = 2 };
 enum { SHK_ADDR, SHK_BUFOBJ, SHK_TEX, SHK_MAP, SHK_VBUF, SHK_IBUF, SHK_UBO, SHK_SSBO, SHK_IND, SHK_COPY, SHK_UPDATE, SHK_CLEAR, SHK_REPORT, SHK_XFB, SHK_COND, SHK_N };
 static const char *const g_shk_name[SHK_N] = {"the pool's address", "a buffer object", "a texture", "a virtual pool mapping", "a vertex buffer", "an index buffer", "a uniform buffer",
                                               "a storage buffer", "indirect arguments", "a copy", "a uniform update", "a buffer clear", "a report", "transform feedback", "conditional render"};
@@ -642,6 +641,20 @@ int nvn_shader_code_readable(uint64_t a, uint64_t n) {
     uint64_t lo, hi;
     return n && atomic_load_explicit(&g_shp_n, memory_order_relaxed) && shp_find(a, n, &lo, &hi) && a >= lo && a + n <= hi && !dm_guest_unmapped((uintptr_t)a, n);
 }
+static const uint32_t SHP_COMMANDS = ~(1u << SHK_ADDR | 1u << SHK_BUFOBJ | 1u << SHK_TEX);
+// First command in a pool. Caller holds g_shp_mu through the sweep so no pool is finalized or its address taken meanwhile. Set the flag last.
+static void shp_mixed(int live) {
+    int named = 0;
+    for (int i = 0; i < live; i++) if (g_shp[i].kinds & SHP_COMMANDS) named++;
+    if (named < SHP_MIN_NAMED || named <= live / SHP_HALF_DEN) return;
+    int n = 0; uint64_t all = 0;
+    for (int i = 0; i < live; i++)
+        if (g_shp[i].kinds & (1u << SHK_ADDR | 1u << SHK_BUFOBJ)) {
+            mtl_pool_need((const void *)(uintptr_t)atomic_load_explicit(&g_shp_lo[i], memory_order_relaxed), g_shp[i].size, "the address of a shader-code pool in a game that keeps data there");
+            n++; all += g_shp[i].size; }
+    LOG("[nvn] shader-code pools: commands name data in %d of %d, so this game's are placed for their address from now on (%d until now, %.0f MiB)", named, live, n, all / 1048576.0);
+    atomic_store(&g_shp_data, 1);
+}
 // A use of kind k at [a, a+n) (n 0: size not known here, to the pool's end): counted, logged the first time for its pool and kind. Returns 0: not in a shader-code pool of
 // the table (placed as before), 1: a program-address use (the pool's address, a buffer object: not placed for it under DM_VK_PLACE_SHADER_POOLS=0), 2: a data use (the
 // range from *plo, *pn bytes, placed for it under DM_VK_PLACE_SHADER_POOLS=0; as before under 1)
@@ -654,7 +667,9 @@ static int shp_use(int k, uint64_t a, uint64_t n, uint64_t *plo, uint64_t *pn) {
     pthread_mutex_lock(&g_shp_mu);
     int c = atomic_load_explicit(&g_shp_n, memory_order_relaxed), i = shp_lower(lo, c);
     if (i < c && atomic_load_explicit(&g_shp_lo[i], memory_order_relaxed) == lo) {
-        shp_info *s = &g_shp[i]; s->nuse++; s->buse += len; first = !(s->kinds >> k & 1); s->kinds |= 1u << k; if (data && !g_shp_place) s->data = 1; inf = *s; }
+        shp_info *s = &g_shp[i]; uint32_t kinds = s->kinds;
+        s->nuse++; s->buse += len; first = !(kinds >> k & 1); s->kinds |= 1u << k; if (data && !g_shp_place) s->data = 1; inf = *s;
+        if (!g_shp_place && !(kinds & SHP_COMMANDS) && (s->kinds & SHP_COMMANDS) && !atomic_load(&g_shp_data)) shp_mixed(c); }
     g_shk_n[k]++; g_shk_b[k] += len;
     pthread_mutex_unlock(&g_shp_mu);
     if (first && g_shp_log) LOG("[nvn] shader-code pool %#llx+%.1f MiB (flags %#x, Initialize %llu): first %s at %#llx+%#llx: %s", (unsigned long long)lo, inf.size / 1048576.0, inf.flags,
@@ -666,26 +681,10 @@ static int shp_use(int k, uint64_t a, uint64_t n, uint64_t *plo, uint64_t *pn) {
 }
 // a program-address use not placed for (gate 0). (g_shp_data is read after shp_use noted the use under g_shp_mu: shp_mixed on another thread sees the note, or this sees the flag)
 static int shp_skip(int k, uint64_t a, uint64_t n) { return shp_use(k, a, n, NULL, NULL) == 1 && !g_shp_place && !atomic_load(&g_shp_data); }
-// The game keeps data in its shader-code pools: place those whose address it took while they were left out. All under g_shp_mu, so no other thread records a use of one before
-// they are in, and none is finalized meanwhile; the flag last
-static void shp_mixed(void) {
-    pthread_mutex_lock(&g_shp_mu);
-    if (!atomic_load(&g_shp_data)) {
-        int n = 0; uint64_t all = 0;
-        for (int i = 0, c = atomic_load_explicit(&g_shp_n, memory_order_relaxed); i < c; i++)
-            if (g_shp[i].kinds & (1u << SHK_ADDR | 1u << SHK_BUFOBJ)) {
-                mtl_pool_need((const void *)(uintptr_t)atomic_load_explicit(&g_shp_lo[i], memory_order_relaxed), g_shp[i].size, "the address of a shader-code pool in a game that keeps data there");
-                n++; all += g_shp[i].size; }
-        LOG("[nvn] shader-code pools: a command names data in one, so this game's are placed for their address from now on (%d until now, %.0f MiB)", n, all / 1048576.0);
-        atomic_store(&g_shp_data, 1);
-    }
-    pthread_mutex_unlock(&g_shp_mu);
-}
 // A command recorded with an address (the record functions below): with the table on, a data use in a shader-code pool; placed there under DM_VK_PLACE_SHADER_POOLS=0
 static void shp_bind_slow(int k, uint64_t a, uint64_t n) {
     uint64_t pa, pn;
     if (shp_use(k, a, n, &pa, &pn) != 2 || g_shp_place) return;
-    if (!atomic_load(&g_shp_data)) shp_mixed();   // (first: a pool goes in whole, not this range and then the rest apart from it)
     mtl_pool_need((const void *)(uintptr_t)pa, pn, "a command naming an address in a shader-code pool");
 }
 #ifdef __ANDROID__
