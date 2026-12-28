@@ -131,9 +131,11 @@ static object *object_at(uint32_t at) {
 }
 static void object_copy(object *o, const arm32_layout *l, int back) {
     uint8_t *g = arm32_ptr(o->at), *h = (uint8_t *)o->host;
+    if (!g) die("arm32: no guest memory for object at %#x", o->at);
     for (const char *f = l->fields; *f; f++) {
         size_t hn = *f == 'w' ? 4 : 8, gn = *f == 'l' ? 8 : 4;
-        h = (uint8_t *)(((uintptr_t)h + hn - 1) & ~(uintptr_t)(hn - 1)); g = (uint8_t *)(((uintptr_t)g + gn - 1) & ~(uintptr_t)(gn - 1));
+        // Advance by each layout's padding within the object.
+        h += -(uintptr_t)h & (hn - 1); g += -(uintptr_t)g & (gn - 1);
         uint64_t wide = 0; uint32_t narrow = 0;
         if (hn == gn) { if (back) memcpy(g, h, gn); else memcpy(h, g, gn); }
         else if (back) { memcpy(&wide, h, 8); narrow = *f == 'p' ? arm32_out(wide) : (uint32_t)wide; memcpy(g, &narrow, 4); }
