@@ -6,7 +6,8 @@
 Built and tested on the AYN Thor.</p>
 
 <p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v2.0.0">Download Asterwake 2.0.0</a></b> ·
-<a href="#install">Install</a> · <a href="#games">Games</a> · <a href="ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a></p>
+<a href="#install">Install</a> · <a href="#games">Games</a> · <a href="ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a> ·
+<a href="https://discord.gg/BhS2X5UZ7n">Discord</a></p>
 
 <p align="center"><img src="docs/images/app/home.jpg" alt="Asterwake's Home: recent games on the left, the chosen game with Play and Options on the right" width="820"></p>
 
