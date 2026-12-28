@@ -156,7 +156,7 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 - Your own dump of the game.
 
 There is no memory minimum: every game may be prepared and started. RAM saver turns itself on for Switch 2 games on
-devices with 12 GB or less. A demanding game can still close if memory runs out.
+devices with 12 GB or less. On phones with 8 GB, long sessions in demanding games can still close when memory runs out.
 
 **Steps**
 
@@ -257,6 +257,13 @@ Modern C++, unordered_dense, BC and ASTC decoders, Noto Sans, the Vulkan headers
 [FPSLocker Warehouse](https://github.com/masagrator/FPSLocker-Warehouse).
 [Alpine Dev](https://github.com/AlpineBuilds/alpine-releases/releases) pointed out the causes of the Orbitals picture faults: the order of texture IDs, the memory pools and the size of
 3D textures.
+
+**Pull requests in 2.0.0:** [Drik0](https://github.com/Drik0) wrote four fixes for how games are prepared and drawn
+([94](https://github.com/Link-248/asterwake/pull/94), [99](https://github.com/Link-248/asterwake/pull/99),
+[100](https://github.com/Link-248/asterwake/pull/100), [101](https://github.com/Link-248/asterwake/pull/101)).
+[geeksville](https://github.com/geeksville) fixed how images move in graphics memory
+([109](https://github.com/Link-248/asterwake/pull/109)) and added a test switch for Adreno 8xx phones
+([106](https://github.com/Link-248/asterwake/pull/106)).
 
 Thanks to all of them, and to everyone who reported issues or sent pull requests.
 

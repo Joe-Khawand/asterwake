@@ -28,7 +28,7 @@ On Adreno 740 with the bundled Universal v3 driver, **Skip graphics waits** star
 
 Ocarina defaults to RAM saver **On** on 12 GB devices and **Strong** on 8 GB devices. Your own choice takes priority. Strong keeps the game's normal model and foliage distances on Auto. It doesn't change your frame limit.
 
-We tested on a 16 GB AYN Thor with memory set aside to simulate smaller devices. With 12 GB available, the game finished a 14-minute route through Hyrule Field, Zora's Domain, Castle Town and Zora River. With 8 GB, it finished two runs in a row on the same boot at 24.4 and 24.8 fps while walking. **8 GB is experimental.** Other apps can leave too little memory for an area change. We haven't tested on a physical 8 GB or 12 GB device.
+We tested on a 16 GB AYN Thor with memory set aside to simulate smaller devices. With 12 GB available, the game finished a 14-minute route through Hyrule Field, Zora's Domain, Castle Town and Zora River. With 8 GB, it finished most runs, but Android closed one after about 12 minutes because memory ran out. **8 GB is experimental.** Other apps can leave too little memory for an area change. We haven't tested on a physical 8 GB or 12 GB device.
 
 On 16 GB devices the game's texture data stays in RAM (Options > Advanced > All switches > **Textures in storage** is off there unless RAM saver is on), which saves about 45 GB of writes to storage per 15 minutes of play.
 
