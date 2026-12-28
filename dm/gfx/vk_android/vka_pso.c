@@ -1918,6 +1918,26 @@ static void opt_calm(void) {
     const uint64_t calm = (uint64_t)VKA_ENV("DM_VK_PSO_OPT_CALM", 100) * 1000000, t0 = now_ns();
     for (;; usleep(10000)) { const uint64_t last = atomic_load(&g_opt_burst), t = now_ns(); if (!last || t - last >= calm || t - t0 >= 1000000000ull) return; }
 }
+// Only the optional replacement of a pipeline that already draws. A single compiler can take
+// hundreds of MiB even with one gate slot. Drop the job, so its queue cannot hold up libraries.
+static int opt_low_memory(void) {
+    if (!vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) || atomic_load(&g_prep)) return 0;
+    int reserve = VKA_ENV("DM_VK_PSO_OPT_MEM_MB", VKPG_MEM_FREE_MB);
+    uint64_t avail = reserve > 0 ? mem_avail_mb() : 0;
+    if (!vkpg_low_memory(avail, reserve)) return 0;
+    static unsigned kept;   // vk-psopt only
+    if (++kept <= 32 || !(kept % 256))
+        VLOGQ(pso, "Strong: kept linked pipeline, %u optimizations skipped (MemAvailable %llu MiB, DM_VK_PSO_OPT_MEM_MB %d)", kept, (unsigned long long)avail, reserve);
+    return 1;
+}
+static int opt_enter(uint64_t key, int heavy, int *tok) {
+    if (opt_low_memory()) return 0;
+    *tok = gate_enter(0, heavy, NULL);
+    gate_hold(*tok, key);
+    if (!opt_low_memory()) return 1;   // the wait for maps or another compile can span an area change
+    gate_leave(*tok);
+    return 0;
+}
 static void *opt_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt");
     // Under the game's threads, as the prewarm and asynchronous threads: nothing waits for an optimized pipeline (its linked one draws meanwhile). Before 2026-11-10 it kept
@@ -1934,16 +1954,14 @@ static void *opt_main(void *a) {
         pthread_mutex_lock(&g_opt_mu); opt_job *j = opt_take(&g_opt_head, &g_opt_tail); pthread_mutex_unlock(&g_opt_mu);
         const vka_shader *pre = j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
-        int left = unf_has(key);   // its compile did not finish in an earlier run (unf_load): the linked pipeline stays
-        int tok = left ? -1 : gate_enter(0, gate_heavy(pre, j->sh[1]), NULL);   // speculative: its linked pipeline draws meanwhile
-        if (!left) gate_hold(tok, key);
-        pstate *P = left ? NULL : calloc(1, sizeof *P);
+        int tok = -1, build = !unf_has(key) && opt_enter(key, gate_heavy(pre, j->sh[1]), &tok);
+        pstate *P = build ? calloc(1, sizeof *P) : NULL;
         if (P) spec_begin(key);
         uint64_t t0 = now_ns();
         VkPipeline p = P && pstate_fill(P, j->sh, &j->lay, &j->k) ? full_pipeline(P, j->sh, " in the background") : VK_NULL_HANDLE;
         worked = now_ns() - t0;
         if (P) spec_end(key);
-        if (!left) gate_leave(tok);
+        if (build) gate_leave(tok);
         pthread_mutex_lock(&g_mu);
         if (p) { __atomic_store_n(&j->g->p, p, __ATOMIC_RELEASE); __atomic_store_n(&j->g->linked, 0, __ATOMIC_RELEASE); g_nopt++; }   // a failure keeps the linked pipeline (logged)
         g_opt_waiting--;
@@ -1952,12 +1970,19 @@ static void *opt_main(void *a) {
     }
     return NULL;
 }
+static int g_opt_started;
+static void opt_start(void) {
+    pthread_t th;
+    g_opt_started = !vka_compiler_thread(&th, opt_main, NULL);
+    if (g_opt_started) pthread_detach(th);
+    else VRED("pipeline optimizer thread not started: linked pipelines stay");
+}
 static void opt_queue(gval *g, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
-    static int ok;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, opt_start);
+    if (!g_opt_started) return;
     opt_job *j = malloc(sizeof *j); if (!j) return;
     j->next = NULL; j->g = g; memcpy(j->sh, sh, sizeof j->sh); j->lay = *lay; j->k = *k;
-    if (!ok) { pthread_t th; static _Atomic int tried; if (!atomic_exchange(&tried, 1)) { ok = !vka_compiler_thread(&th, opt_main, NULL); if (ok) pthread_detach(th); else VRED("pipeline optimizer thread not started: linked pipelines stay"); } }
-    if (!ok) { free(j); return; }
     pthread_mutex_lock(&g_mu); g_opt_waiting++; pthread_mutex_unlock(&g_mu);
     pthread_mutex_lock(&g_opt_mu); *g_opt_tail = j; g_opt_tail = &j->next; pthread_cond_signal(&g_opt_cv); pthread_mutex_unlock(&g_opt_mu);
 }
@@ -2149,7 +2174,8 @@ static int pw_running(void);
 static int la_behind(void) {
     if (pw_running()) return 1;
     pthread_mutex_lock(&g_mu); uint64_t w = g_opt_waiting; pthread_mutex_unlock(&g_mu);
-    return w != 0 && opt_pct() > 0;
+    // Both automatic percentages are positive. Only the optimizer owns g_opt_off.
+    return w != 0 && VKA_ENV("DM_VK_PSO_OPT_PCT", -1) != 0;
 }
 static void *la_main(void *a) {
     int slot = (int)(intptr_t)a;

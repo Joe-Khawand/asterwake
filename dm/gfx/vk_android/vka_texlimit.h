@@ -398,6 +398,11 @@ static inline int vktl_load_update(vktl_load *s, int use, uint64_t cur_frame, ui
     if (!s->frame) { s->frame = cur_frame; s->made = made; }
     return s->on = made - s->made >= VKTL_LOAD_BYTES;
 }
+// A long pause before any new images arrive can also be a menu. Under pressure
+// recover empty space only, without changing the load test or making images evictable.
+static inline int vktl_load_quiet(const vktl_load *s, uint64_t frame, int saver, int pressed) {
+    return saver >= 2 && pressed && !s->on && s->frame && frame >= s->frame && frame - s->frame >= 60;
+}
 // The frames the cache's images are kept for meanwhile: those since the fall
 static inline int vktl_load_keep_frames(const vktl_load *s, uint64_t cur_frame, int frames) {
     uint64_t since = cur_frame - s->frame + VKTL_WS_FRAMES;

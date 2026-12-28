@@ -253,6 +253,8 @@
     <string name="settings_online_details">Шукати відсутні назви й зображення в інтернеті</string>
     <string name="settings_online_details_note">Для ігор, у файлах яких їх немає. До баз даних спільноти надсилається лише ID гри, результат зберігається.</string>
     <string name="settings_project_page">Asterwake на GitHub</string>
+    <string name="settings_discord">Discord</string>
+    <string name="settings_discord_note">Чат, допомога та відгуки</string>
     <string name="settings_remove_leftovers_and_old_files">Видалення залишків і старих файлів; збереження ніколи не зачіпаються</string>
     <string name="settings_sample_games">Тестові плитки ігор</string>
     <string name="settings_select_a_user">Оберіть користувача</string>

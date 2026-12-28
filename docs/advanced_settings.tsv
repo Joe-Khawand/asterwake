@@ -783,6 +783,7 @@ DM_VK_IMG_LIMIT_MB	advanced	Memory	Texture cache limit	the game is killed for me
 DM_VK_IMG_LOAD_DRAIN	developer	Memory			text			both							
 DM_VK_IMG_LOAD_DROP	developer	Memory			text			both							
 DM_VK_IMG_LOAD_GPU	developer	Memory			text			both							
+DM_VK_IMG_LOAD_PACK	developer	Memory			text		1	both							
 DM_VK_IMG_LOAD_STAGE	developer	Memory			text			both							
 DM_VK_IMG_MOVE_MB	developer	Memory			text			both							
 DM_VK_IMG_PARK	advanced	Graphics	Keep freed textures	off: ground or walls turn dark or lose their texture while you walk (what the game drew once is lost)	toggle	Off=0;On=30	On	both	Off can leave parts of the ground dark in some games.				texture;dark;stutter		
@@ -830,6 +831,7 @@ DM_VK_LOOKUP_KEEP	developer	Performance			text			both
 DM_VK_LOW_BITS	developer	Graphics			text			both							
 DM_VK_LOW_RAM	developer	Memory			text			both							
 DM_VK_LRZ_TOUCH	developer	Graphics			text			both							
+DM_VK_MALLOC_PURGE_MB	developer	Memory			text		64	both							
 DM_VK_MAPS	developer	Graphics			text			both							
 DM_VK_MAPS_BUDGET	developer	Graphics			text			both							
 DM_VK_MAPS_CACHE	developer	Diagnostics			text			both							
@@ -892,6 +894,7 @@ DM_VK_NDSR_INPUT	developer	Graphics			text			both
 DM_VK_NDSR_SHARP	developer	Graphics			text			both							
 DM_VK_OBJCOUNT	developer	Diagnostics			text			both							
 DM_VK_OCCLUSION	developer	Graphics			text			both							
+DM_VK_OCCLUSION_FORCE	developer	Diagnostics			text			both							
 DM_VK_ONE_LANE	developer	Graphics			text		The game profile's one-lane shaders with Qualcomm's driver, none with others	both							
 DM_VK_ONE_LANE_BASE	developer	Graphics			text			both							
 DM_VK_OQ_MIN1	developer	Diagnostics			text			both							
@@ -986,6 +989,7 @@ DM_VK_PSO_LIBS_AHEAD	developer	Performance			text			both
 DM_VK_PSO_LIBS_AHEAD_MB	developer	Performance			text			both							
 DM_VK_PSO_OPT_CALM	developer	Performance			text			both							
 DM_VK_PSO_OPT_CORES	developer	Performance			text			both							
+DM_VK_PSO_OPT_MEM_MB	developer	Performance			text		2048	both							
 DM_VK_PSO_OPT_PCT	developer	Performance			text			both							
 DM_VK_PSO_ORDER	developer	Performance			text			both							
 DM_VK_PSO_PREP_GUARD	developer	Memory			text			both							
@@ -1000,9 +1004,11 @@ DM_VK_RAM_BUDGET_MB	developer	Memory			text			both
 DM_VK_RAM_BUDGET_PLACED	developer	Memory			text			both							
 DM_VK_RAM_SAVER	developer	Memory			text			both							
 DM_VK_RAM_SAVER_AUTO	developer	Memory			text			both							
+DM_VK_RAM_SAVER_DIAG	developer	Diagnostics			text		0	both							
 DM_VK_RAM_SAVER_KEEP_FRAMES	developer	Memory			text			both							
 DM_VK_RAM_SAVER_PREWARM_MS	developer	Memory			text			both							
 DM_VK_RAM_SAVER_PREWARM_PCT	developer	Memory			text			both							
+DM_VK_RAM_SAVER_ROOM_KEEP	developer	Memory			text		1	both							
 DM_VK_RANGE_WATCH	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both							
@@ -1044,6 +1050,7 @@ DM_VK_SB_PEEK_LINES	developer	Diagnostics			text			both
 DM_VK_SB_WATCH	developer	Diagnostics			text			both							
 DM_VK_SCRATCH_IDLE_MB	developer	Graphics			text			both							
 DM_VK_SCRATCH_KEEP_MS	developer	Graphics			text			both							
+DM_VK_SCRATCH_QUIET_MB	developer	Graphics			text		8	both							
 DM_VK_SCRATCH_READY	developer	Graphics			text			both							
 DM_VK_SCRATCH_SMALL	developer	Graphics			text			both							
 DM_VK_SET_NULLS	developer	Diagnostics			text			both							

@@ -135,6 +135,137 @@ int main(void) {
 }
 """)
 
+    def test_failed_replay_stops_before_later_parts(self):
+        dev = (VK / "vka_dev.c").read_text()
+        exe = (VK / "vka_exec.c").read_text()
+        present = (VK / "vka_present.c").read_text()
+
+        def part(first, end):
+            start = exe.index(first)
+            return exe[start:exe.index(end, start)]
+
+        code = r"""
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef int VkResult, VkCommandBuffer, VkSemaphore, VkPipelineStageFlags;
+enum { VK_NULL_HANDLE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ERROR_DEVICE_LOST = -4 };
+static int hung, end_error, submit_error, ended, submitted, cpu, posted, recovered, retired, g_cb;
+static _Atomic int g_device_lost;
+static uint64_t g_last_tick;
+#define vka_hung() hung
+#define vka_done() 6
+#define VRED(...) ((void)0)
+#define vka_qtrace(...) ((void)0)
+static void hang_declare(uint64_t want, uint64_t at, double s, const char *why) {
+    assert(at == 6 && want == 7 && !hung);
+    hung = 1;
+}
+static VkResult end(int cb) { assert(cb && !hung); ended++; return end_error; }
+static struct { VkResult (*vkEndCommandBuffer)(int); } vk = {end};
+static struct { void (*write)(int, int, int, uint32_t); } qf;
+enum { VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp };
+#define cal_submit(...) ((void)0)
+#define vka_gate_sem() 1
+static VkResult submit(int cb, uint64_t *tick, uint64_t gate) {
+    assert(cb && !hung && gate == 9);
+    submitted++;
+    if (!submit_error && tick) *tick = 12;
+    return submit_error;
+}
+#define vka_submit(cb, tick, n, sem, val, stage, bin) submit(cb, tick, *(val))
+#define vka_submit_gate submit
+#define vka_gate_unsignalled(g) 0
+"""
+        code += dev[dev.index("void vka_device_lost("):dev.index("static _Atomic int g_fault_reported;")]
+        code += part("static int g_part_moves;", "typedef struct { int kind; uint32_t mode,")
+        code += part("typedef struct { VkCommandBuffer cb; uint32_t q;", "static void part_begin(")
+        # Stop at the first access to the swapchain.
+        start = present.index("static int present_one(")
+        code += "typedef int pq_item; static int g_surf = 1;\n"
+        code += present[start:present.index("    { static int rw =", start)] + "    return 1;\n}\n"
+        code += r"""
+#define NSLOT 1
+#define NHREC 1
+static struct { uint64_t sub_ns; } g_hrec[1];
+static struct { uint64_t fence, tick; int sent; } g_slot[1];
+static int g_slot_i = 1, g_slot_ts[1], g_slot_started[1], g_cal_on[1], g_cal_sig[1], g_t_cm_sub, g_sub_t0;
+#define now_ns() 1
+static int grid, g_mlfg_recorded, mlfg;
+#define VKA_MLFG 1
+#define vka_mlfg_commit(t) (assert(mlfg == -1), mlfg = (t))
+#define vka_grid_enabled 1
+#define vka_grid_commit(f) (grid = (f))
+#define vka_nan_on() 0
+#define vka_texstats_on() 0
+#define vka_nan_commit(f) ((void)0)
+#define vka_scratch_retire(f) (retired++)
+#define vka_memu_retire(f) ((void)0)
+#define vka_fence_recover(f, g, ...) (assert(!hung && (f) == ends && (g) == 9), recovered++, 13)
+#define abandon_recording() (g_cb = 0)
+#define vka_tick_post(t,f,...) (assert((t) == 12 && (f) == ends), posted++)
+#define vka_fence_cpu(f,...) (assert(hung && (f) == ends), cpu++)
+static uint64_t commit(uint64_t ends) {
+    uint64_t fence = 7, tc1 = 0; unsigned ks = 0;
+    g_gate_next = 9; g_last_tick = 0; g_cb = 1; g_mlfg_recorded = 1; mlfg = -1;
+""" + part("    if (vka_hung()) goto cpu_effects;", "    unsigned k = (g_slot_i") + part(
+            "    int moves = part_moves_take();", "    g_rec_ns +=") + part(
+            "    uint64_t gt = gate_take();", "    if (atomic_load_explicit(&g_synclog") + r"""
+    return fence;
+""" + part("cpu_effects:", "uint64_t mtl_last_fence(") + r"""
+static part_arg split_part(void) {
+    unsigned k = 0, part = 1, ts = 0, next = 2;
+    enum { QPS = 8 };
+    g_cb = 1; g_gate_next = 9;
+""" + part("    part_arg pe =", "    if (ts) { g_part_draws") + r"""
+    assert(!pb.moves && !g_part_moves);
+    return pe;
+}
+int main(void) {
+    const int errors[] = {0, -1, -2, VK_ERROR_DEVICE_LOST};
+    for (int move = 0; move <= 1; move++) for (int final = 0; final <= 1; final++)
+    for (int split = 1; split >= 0; split--) for (int submit = 0; submit <= 1; submit++)
+    for (unsigned i = 0; i < sizeof errors / sizeof *errors; i++) {
+        int error = errors[i], stop = error && (move || error == VK_ERROR_DEVICE_LOST);
+        hung = g_device_lost = ended = submitted = cpu = posted = recovered = retired = 0;
+        grid = -1; g_slot_ts[0] = g_sub_t0 = 1;
+        g_slot_started[0] = g_hrec[0].sub_ns = g_slot[0].sent = 0;
+        end_error = submit ? 0 : error;
+        submit_error = submit ? error : 0;
+        if (move) { vka_rp_image_move(); vka_rp_image_move(); }
+        part_arg later = {0};
+        if (split) {
+            part_arg pa = split_part();
+            later = split_part();   // already recorded before the encoder sees pa
+            assert(pa.moves == move && !later.moves);
+            part_submit(&pa);
+        } else assert(commit(final ? 7 : 0) == 7);
+        assert(!g_part_moves && ended == 1 && submitted == !end_error);
+        assert(hung == stop && g_device_lost == (error == VK_ERROR_DEVICE_LOST));
+        assert(cpu == (!split && stop) && posted == (!split && !error));
+        assert(recovered == (!split && error && !stop) && retired == posted + recovered);
+        assert(g_slot_started[0] == posted && g_hrec[0].sub_ns == posted);
+        assert(g_slot[0].sent == retired && grid == (retired ? (error ? 0 : 7) : -1));
+        if (retired) assert(g_slot[0].tick == (error ? 13 : 12));
+        if (!split) assert(!g_mlfg_recorded && mlfg == (error ? 0 : 12));
+        assert(present_one(NULL, 0) == !stop);
+        if (stop) {
+            part_submit(&later);
+            if (split) assert(commit(7) == 7 && cpu == 1 && !posted && !retired);
+            assert(ended == 1 && submitted == !end_error);
+        } else if (split) {
+            end_error = submit ? 0 : -1; submit_error = -1;
+            part_submit(&later);
+            assert(ended == 2 && !hung);
+            assert(commit(7) == 7 && !hung && recovered == 1 && !posted && retired == 1);
+        }
+    }
+}
+"""
+        self.run_fixture(code)
+
     def test_recover(self):
         dev = (VK / "vka_dev.c").read_text()
         start = dev.index("uint64_t vka_fence_recover(")

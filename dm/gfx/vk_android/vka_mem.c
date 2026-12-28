@@ -28,6 +28,7 @@
 #include "../../host/dm.h"
 #include <errno.h>
 #include <limits.h>
+#include <malloc.h>
 #include <stddef.h>
 #include <sched.h>
 #include <stdio.h>
@@ -2905,6 +2906,30 @@ static int maps_tick(int *line_due) {   // -> the share of the limit in percent
     maps_hist_log(&m, pct, step, hist_pct, now);
     return pct;
 }
+// As at the end of the boot hold, ask the allocator for whole free pages. A
+// purge need not change fordblks. Wait for another rise from its low point
+// before trying again. Only the maps thread, outside the renderer's locks.
+static void heap_pressure(void) {
+    static uint64_t base, last;
+    if (!vka_strong_pressed() || !vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0))) return;
+    int mb = VKA_ENV("DM_VK_MALLOC_PURGE_MB", 64);
+    if (mb <= 0) return;
+    struct mallinfo mi = mallinfo();
+    if (mi.fordblks < base) base = mi.fordblks;
+    if (mi.fordblks - base < ((uint64_t)mb << 20)) return;
+    uint64_t t = mono_ns();
+    if (last && t - last < 30000000000ull) return;
+    base = mi.fordblks; last = t;
+    uint64_t a, w, a1, w1;
+    int before = vkrs_status(&a, &w);
+    t = mono_ns();
+    int ok = mallopt(M_PURGE, 0);
+    double ms = (mono_ns() - t) / 1e6;
+    int after = vkrs_status(&a1, &w1);
+    VLOGQ(mem, "Strong: malloc purge %d, %.1f MiB free, %.1f MiB live, RssAnon %.1f -> %.1f MiB, VmSwap %.1f -> %.1f MiB, %.2f ms",
+          ok, mi.fordblks / 1048576.0, mi.uordblks / 1048576.0, before ? a / 1048576.0 : -1, after ? a1 / 1048576.0 : -1,
+          before ? w / 1048576.0 : -1, after ? w1 / 1048576.0 : -1, ms);
+}
 static void *maps_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk-maps");
     int line_due = 1, pct = 0;
@@ -2912,6 +2937,7 @@ static void *maps_main(void *arg) {
         int s = VKA_ENV("DM_VK_MAPS_PERIOD_S", 5); if (s < 1 || pct >= 50) s = 1;   // (an area load took 15,000 in under 5 s)
         sleep((unsigned)s);
         pct = maps_tick(&line_due);
+        heap_pressure();
     }
     return NULL;
 }

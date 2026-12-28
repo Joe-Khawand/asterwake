@@ -250,6 +250,8 @@
     <string name="settings_online_details">Tìm tên và hình ảnh còn thiếu trên mạng</string>
     <string name="settings_online_details_note">Dành cho trò chơi mà tệp của nó không có. Chỉ gửi ID của trò chơi đến cơ sở dữ liệu cộng đồng và lưu kết quả.</string>
     <string name="settings_project_page">Asterwake trên GitHub</string>
+    <string name="settings_discord">Discord</string>
+    <string name="settings_discord_note">Trò chuyện, trợ giúp và góp ý</string>
     <string name="settings_remove_leftovers_and_old_files">Xóa tệp còn sót và tệp cũ, luôn giữ lại dữ liệu lưu</string>
     <string name="settings_sample_games">Trò chơi mẫu</string>
     <string name="settings_select_a_user">Chọn người dùng</string>

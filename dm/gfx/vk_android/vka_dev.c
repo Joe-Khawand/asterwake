@@ -1080,7 +1080,9 @@ void vka_retire(uint64_t fence, void (*fn)(void *), void *arg) {
     pthread_mutex_lock(&g_fmu);
     int done = g_done >= fence;
     if (done && !vkrp_to_thread()) { pthread_mutex_unlock(&g_fmu); fn(arg); return; }
-    after_rec *a = malloc(sizeof *a); *a = (after_rec){done ? NULL : g_after, fence, fn, arg, 1}; if (!done) g_after = a;
+    after_rec *a = malloc(sizeof *a);
+    if (!a) { pthread_mutex_unlock(&g_fmu); return; }   // retain the object if its safe retirement cannot be queued
+    *a = (after_rec){done ? NULL : g_after, fence, fn, arg, 1}; if (!done) g_after = a;
     pthread_mutex_unlock(&g_fmu);
     if (done && !vkrp_push(a, a, 1)) { fn(arg); free(a); }
 }
@@ -1360,6 +1362,14 @@ void vka_device_lost(const char *what) {
     char w[96]; snprintf(w, sizeof w, "%s returned -4 (the device is lost)", what);
     uint64_t d = vka_done(); hang_declare(d + 1, d, 0, w);
 }
+// Image moves publish their new views while recording. An empty submission
+// could complete the fence without copying the images. Stop before another
+// part or present can read them if the part carrying the copy failed.
+void vka_replay_failed(const char *what, VkResult r) {
+    if (r == VK_ERROR_DEVICE_LOST) { vka_device_lost(what); return; }
+    char w[96]; snprintf(w, sizeof w, "%s returned %d", what, r);
+    uint64_t d = vka_done(); hang_declare(d + 1, d, 0, w);
+}
 static _Atomic int g_fault_reported;
 static void *hang_exit_main(void *arg) { (void)arg; pthread_setname_np(pthread_self(), "vk-hang"); dm_host_shutdown("GPU hang"); return NULL; }
 void vka_exec_hang_report(uint64_t fence);   // vka_exec.c: what the stuck submission held
@@ -1472,7 +1482,13 @@ static VkSemaphore g_utl;   // the upload timeline: value n = upload batch n has
 static VkDeviceSize g_ubytes;   // staging taken by the open upload batch (under g_smu)
 static uint64_t up_done(void) {   // the upload timeline's value (every batch counts as done after a GPU hang)
     if (vka_hung()) return UINT64_MAX;
-    uint64_t v = 0; if (g_utl) vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v); return v;
+    uint64_t v = 0;
+    if (g_utl) {
+        VkResult r = vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v);
+        if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("an upload timeline query");
+        if (r != VK_SUCCESS) return 0;
+    }
+    return v;
 }
 static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->fence <= (b->up ? udone : done); }
 static sblk *sblk_new(VkDeviceSize n, int indices) {
@@ -1507,7 +1523,7 @@ void vka_mem_grew(uint64_t bytes) {
     VLOGQ(mem, "memory: placed pools %.0f MiB, images %.0f MiB (%d), sparse tile blocks %.0f MiB, scratch %.0f MiB (%u blocks): %.0f MiB", pl / 1048576.0, img / 1048576.0, ni, sp / 1048576.0,
          scr / 1048576.0, ns, (pl + img + sp + scr) / 1048576.0);
 }
-// Idle blocks (their value reached) are freed (under g_smu), at every miss and at every retire, beyond what the blocks in use reached recently: the highest bytes in use
+// Idle blocks (their value reached) are freed (under g_smu), at a miss or upload retire, beyond what the blocks in use reached recently: the highest bytes in use
 // (open or in flight) at a trim within the last DM_VK_SCRATCH_KEEP_MS (live, default 2000; vka_hwm.h), less those in use now; up to 64 MiB of idle standard blocks fit even above the peak, as
 // before. Kept, every block stayed for the process's life: Mario Kart World 1.8.0's boot uploads (levels of up to 144 MiB, each in a block of its size) left 1.4 GB of
 // scratch before its first frame, and the phone's low-memory killer stopped it. Through 1.0.8 only those 64 MiB stayed, and a frame of Ocarina of Time takes 128-208 MiB
@@ -1524,11 +1540,19 @@ static void sblk_free(sblk *b) { vk.vkUnmapMemory(V.dev, b->mem); vk.vkDestroyBu
                                  atomic_fetch_sub(&g_scratch_bytes, b->size); atomic_fetch_sub(&g_scratch_n, 1); free(b); }
 static sblk *g_ready; static VkDeviceSize g_ready_bytes;   // ready blocks (below; under g_smu)
 static _Atomic int g_scr_pressed;
-void vka_scratch_pressure(int strong_pressed) { atomic_store_explicit(&g_scr_pressed, strong_pressed, memory_order_relaxed); }
-static void sblk_trim(uint64_t done, uint64_t udone) {
+static _Atomic uint64_t g_scr_quiet;
+void vka_scratch_pressure(int strong_pressed, uint64_t quiet_frame) {
+    atomic_store_explicit(&g_scr_pressed, strong_pressed, memory_order_relaxed);
+    atomic_store_explicit(&g_scr_quiet, strong_pressed ? quiet_frame : 0, memory_order_relaxed);
+}
+int vka_strong_pressed(void) { return atomic_load_explicit(&g_scr_pressed, memory_order_relaxed); }
+static int sblk_cap(void) { return vka_strong_pressed() ? VKA_ENV("DM_VK_SCRATCH_IDLE_MB", -1) : -1; }
+static VkDeviceSize sblk_trim(uint64_t done, uint64_t udone, int cap_mb) {
+    // A timeout can publish synthetic completions on either timeline.
+    // Check after both reads before trusting this snapshot.
+    if (vka_hung()) return 0;
     // Cap retired blocks only. A ready block has its own budget and is not on g_busy.
-    int cap_mb = atomic_load_explicit(&g_scr_pressed, memory_order_relaxed) ? VKA_ENV("DM_VK_SCRATCH_IDLE_MB", -1) : -1;
-    VkDeviceSize idle = 0, all = 0, room = 0; double ms = keep_ms();
+    VkDeviceSize idle = 0, all = 0, room = 0, freed = 0; double ms = keep_ms();
     if (ms > 0) {
         for (sblk *b = g_busy; b; b = b->next) if (sblk_idle(b, done, udone)) all += b->size;
         VkDeviceSize used = atomic_load(&g_scratch_bytes) - g_ready_bytes - all, hw = vkhw_note(&g_hwm, now_ns(), (uint64_t)(ms * 5e5), used);
@@ -1538,8 +1562,9 @@ static void sblk_trim(uint64_t done, uint64_t udone) {
         sblk *b = *pp;
         if (!sblk_idle(b, done, udone)) { pp = &b->next; continue; }
         if (vkhw_keep(idle, b->size, room, cap_mb)) { idle += b->size; pp = &b->next; }
-        else { *pp = b->next; sblk_free(b); }
+        else { *pp = b->next; freed += b->size; sblk_free(b); }
     }
+    return freed;
 }
 // Ready blocks: DM_VK_SCRATCH_READY (live, default 2) blocks of 16 MiB made and written page by page on a helper thread (vk-stage), so a miss that finds no idle block
 // takes one instead of allocating and faulting on the calling thread; each one taken is made again. 0: none (blocks already ready stay ready)
@@ -1581,6 +1606,7 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
     if (!b || o + n > b->size || (indices && !b->indices)) {
         // Best fit among the idle blocks (a 144 MiB block kept for a 1 KB request stays alive), then the idle ones beyond the budget freed, then a ready block (above)
         uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL;
+        if (vka_hung()) { pthread_mutex_unlock(&g_smu); return 0; }   // no reuse on synthetic completions
         int saver = VKA_ENV("DM_VK_RAM_SAVER", 0);
         VkDeviceSize bytes = vkhw_block_bytes(saver, !b && saver >= 2 && VKA_ENV("DM_VK_SCRATCH_SMALL", 1), n);
         // A few argument words can be the only staging in a draw-only submission. While the
@@ -1590,7 +1616,7 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
         VkDeviceSize cap = bytes < (16u << 20) || (bytes == (16u << 20) && keep_ms() > 0) ? bytes : (VkDeviceSize)-1;
         for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= bytes && (*pp)->size <= cap && (!indices || (*pp)->indices) && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
         b = NULL; if (best) { b = *best; *best = b->next; }
-        sblk_trim(done, udone);
+        sblk_trim(done, udone, sblk_cap());
         if (!b && bytes == (16u << 20)) b = ready_take();
         if (!b) { uint64_t t0 = now_ns(); b = sblk_new(bytes, indices);
                   if (b) { atomic_fetch_add_explicit(&g_scr_made, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_scr_made_ns, now_ns() - t0, memory_order_relaxed); } }
@@ -1608,7 +1634,22 @@ int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out) { ret
 static void retire(int c, uint64_t value) {
     pthread_mutex_lock(&g_smu);
     while (g_open[c]) { sblk *b = g_open[c]; g_open[c] = b->next; b->fence = value; b->next = g_busy; g_busy = b; }
-    if (c) { g_ubytes = 0; sblk_trim(vka_done(), up_done()); }   // (the submission's blocks are trimmed at a miss only: a game that takes more than 16 MiB a frame would make and free them every frame)
+    if (c) { g_ubytes = 0; sblk_trim(vka_done(), up_done(), sblk_cap()); }
+    else {
+        // With uploads quiet there may be no miss or batch retirement to trim at.
+        // Try once per fall in the working set so a busy frame can rebuild its reserve.
+        static uint64_t trimmed;
+        uint64_t quiet = atomic_load_explicit(&g_scr_quiet, memory_order_relaxed);
+        if (quiet && quiet != trimmed) {
+            trimmed = quiet;
+            int cap = VKA_ENV("DM_VK_SCRATCH_QUIET_MB", 8);
+            if (cap >= 0 && sblk_cap() < 0 && VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 && !vka_hung()) {
+                uint64_t t = now_ns(), freed = sblk_trim(vka_done(), up_done(), cap);
+                VLOGQ(mem, "Strong: quiet staging after frame %llu, returned %.1f MiB, %.1f MiB left (%.1f ready, idle cap %d MiB), %.2f ms",
+                      (unsigned long long)quiet, freed / 1048576.0, atomic_load(&g_scratch_bytes) / 1048576.0, g_ready_bytes / 1048576.0, cap, (now_ns() - t) / 1e6);
+            }
+        }
+    }
     pthread_mutex_unlock(&g_smu);
 }
 void vka_scratch_retire(uint64_t fence) { retire(0, fence); }
@@ -1627,11 +1668,21 @@ enum { NUP = 16 };
 static struct { VkCommandBuffer cb; uint64_t val; } g_ub[NUP];
 static VkCommandPool g_upool; static uint64_t g_uval; static int g_ui = -1; static unsigned g_unext;   // g_ui: the open batch's slot (-1: none); replay thread only
 static uint64_t g_n_ubatch, g_n_uwait, g_uwait_ns;
+// Replay thread only. Remember confirmed progress across throttle calls and
+// slot reuse if later queries fail. Staging retirement still queries directly.
+static uint64_t g_up_reached;
+static uint64_t up_progress(void) {
+    uint64_t v = up_done();
+    if (vka_hung()) return UINT64_MAX;
+    if (v > g_up_reached) g_up_reached = v;
+    return g_up_reached;
+}
 static int up_wait(uint64_t v) {   // 1 = the upload timeline reached v
-    if (up_done() >= v) return 1;
+    if (up_progress() >= v) return 1;
     VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &g_utl, .pValues = &v};
     uint64_t t0 = now_ns(); VkResult r = vk.vkWaitSemaphores(V.dev, &wi, vka_hang_ns());
     if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("an upload batch wait");
+    if (!r) g_up_reached = v;
     g_n_uwait++; g_uwait_ns += now_ns() - t0;
     if (r && !vka_hung()) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) {
         if (r == VK_TIMEOUT) VRED("upload batch %llu not done in %.1f s", (unsigned long long)v, vka_hang_ns() / 1e9);
@@ -1721,7 +1772,7 @@ void vka_up_throttle(void) {
     if (!g_utl) return;
     double cap = vkhw_upload_mb(VKA_ENVF("DM_VK_UPLOAD_INFLIGHT_MB", NAN), vka_load_staging(), 256.0, VKHW_LOAD_INFLIGHT_MB) * 1048576.0;
     for (;;) {
-        uint64_t udone = up_done(), oldest = UINT64_MAX; VkDeviceSize fl = 0;
+        uint64_t udone = up_progress(), oldest = UINT64_MAX; VkDeviceSize fl = 0;
         pthread_mutex_lock(&g_smu);
         for (sblk *b = g_busy; b; b = b->next) if (b->up && b->fence > udone) { fl += b->size; if (b->fence < oldest) oldest = b->fence; }
         pthread_mutex_unlock(&g_smu);

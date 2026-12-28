@@ -31,10 +31,11 @@ final class FixOffer {
         return cache;
     }
 
-    private static FixFinder.State state(Context c) {
+    private static FixFinder.State state(Context c, Map<String, String> rec) {
         return new FixFinder.State() {
             @Override public String own(String name, String titleId) { return AdvancedSettings.own(c, name, titleId); }
             @Override public boolean offered(String name, String titleId) { return Prefs.of(c).getBoolean(FixFinder.offeredKey(name, titleId), false); }
+            @Override public boolean softTextures(String titleId) { return "1".equals(rec.get("soft_textures")) || "1".equals(rec.get("soft_blocked")); }
         };
     }
 
@@ -42,7 +43,7 @@ final class FixOffer {
     static FixFinder.Fix find(Context c, LogDigest.Verdict v, Map<String, String> rec) {
         if (v == null) return null;
         String id = rec.get("title");
-        FixFinder.Fix f = FixFinder.pick(fixes(c), AdvancedSettings.table(c, id), FixFinder.key(v.rule, v.kind), id, state(c));
+        FixFinder.Fix f = FixFinder.pick(fixes(c), AdvancedSettings.table(c, id), FixFinder.key(v.rule, v.kind), id, state(c, rec));
         if (f != null) Prefs.of(c).edit().putBoolean(FixFinder.offeredKey(f.name, id), true).apply();
         return f;
     }
@@ -51,7 +52,7 @@ final class FixOffer {
     static void add(Context c, AlertDialog.Builder b, FixFinder.Fix f, Map<String, String> rec) {
         String id = rec.get("title");
         AdvancedTable.Row r = f == null ? null : FixFinder.row(AdvancedSettings.table(c, id), f, id);
-        if (r == null || !FixFinder.auto(state(c), f.name, id)) return;
+        if (r == null || !FixFinder.applicable(state(c, rec), f, id)) return;
         String target = FixFinder.target(f, id);
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);

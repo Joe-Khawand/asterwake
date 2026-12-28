@@ -10,6 +10,21 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 class EnvSwitches(unittest.TestCase):
+    def test_strong_defaults(self):
+        table = (REPO / 'dm/gfx/vk_android/vka_switches.h').read_text()
+        live = dict(re.findall(r'X\((DM_VK_\w+),\s*(-?\d+), live,', table))
+        env = (REPO / 'docs/env_switches.tsv').read_text().splitlines()
+        settings = (REPO / 'docs/advanced_settings.tsv').read_text().splitlines()
+        meanings = {row.split('\t')[0]: row for row in env if row.startswith('DM_VK_')}
+        defaults = {row.split('\t')[0]: row.split('\t')[7] for row in settings if row.startswith('DM_VK_')}
+        for key, value in [('DM_VK_IMG_LOAD_PACK', '1'), ('DM_VK_SCRATCH_QUIET_MB', '8'),
+                           ('DM_VK_MALLOC_PURGE_MB', '64'), ('DM_VK_PSO_OPT_MEM_MB', '2048'),
+                           ('DM_VK_RAM_SAVER_ROOM_KEEP', '1'), ('DM_VK_RAM_SAVER_DIAG', '0')]:
+            with self.subTest(key=key):
+                self.assertEqual(live[key], value)
+                self.assertEqual(defaults[key], value)
+                self.assertRegex(meanings[key], rf'\bdefault {value}\b')
+
     def test_android_replay_switches(self):
         vk = REPO / 'dm/gfx/vk_android'
         names = re.findall(r'^\s*X\((DM_VK_\w+),', (vk / 'vka_switches.h').read_text(), re.M)

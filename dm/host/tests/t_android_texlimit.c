@@ -542,6 +542,19 @@ int main(void) {
       CHECK(vktl_reserve(2 * GIB, &sv, 0) == 512 * MIB && vktl_reserve(11 * GIB, &pin, 0) == 800 * MIB, "never under the 32nd's floor; DM_VK_IMG_RESERVE_MB still wins");
       sv.mb = 800; CHECK(vktl_reserve(11 * GIB, &sv, 0) == 800 * MIB, "a pinned reserve wins over the saver"); sv.mb = 0;
       vktl_cfg st = sv; st.saver = 2;
+      {   // Strong on the 8 GB route, frame 31420. The allocated cache includes holes.
+          vktl_in run = {.mem_total = 15255 * MIB, .mem_avail = 425 * MIB, .fb_bytes = 3072 * MIB,
+                         .img_bytes = 1135 * MIB, .ws_bytes = 807 * MIB, .recent_bytes = 8383 * MIB / 10,
+                         .cache_allocated = 12817 * MIB / 10, .process_total = 60662 * MIB / 10};
+          run.saver_budget = vktl_saver_budget(&st, 4800, run.mem_total);
+          uint64_t cap = vktl_saver_cap(&run), keep = vktl_saver_keep(&run);
+          CHECK(vktl_limit(&run, &st, 0) / MIB == 879 && cap == run.recent_bytes, "only the recent set fits the cap");
+          CHECK(vktl_saver_live_limit(cap, 1068 * MIB / 10, keep) == keep, "holes cannot cut into the protected set");
+          run.process_total = 59474 * MIB / 10; run.cache_allocated = 11205 * MIB / 10;
+          run.img_bytes = 1076 * MIB; run.ws_bytes = 779 * MIB; run.recent_bytes = 8922 * MIB / 10;
+          CHECK(run.process_total - run.cache_allocated > run.saver_budget && vktl_saver_cap(&run) == run.recent_bytes &&
+                vktl_limit(&run, &st, 1) == run.recent_bytes, "over budget without images, the two limits coincide");
+      }
       CHECK(vktl_reserve(11 * GIB, &st, 0) == vktl_reserve(11 * GIB, &fix, 0), "strong leaves the reserve as it is too");
       uint64_t b12 = vktl_saver_budget(&sv, 0, 11203 * MIB), b8 = vktl_saver_budget(&st, 0, 7400 * MIB);   // (MemTotal of a 12 GB phone, the S24+ below, and of an 8 GB one)
       CHECK(b12 / MIB == 7842 && b8 / MIB == 4662, "0 takes 70%% of MemTotal at On (about 8 GB on a 12 GB phone), 63%% at Strong (4.7 GB on an 8 GB one)");
@@ -622,9 +635,13 @@ int main(void) {
     { vktl_load l = {0};   // a loading screen: little drawn, and much made meanwhile
       CHECK(!vktl_load_update(&l, 1, 1000, 1800 * MIB, 900 * MIB, 5 * GIB) && !l.frame, "a scene that draws half the cache is no load");
       CHECK(!vktl_load_update(&l, 1, 1060, 1800 * MIB, 60 * MIB, 5 * GIB) && l.frame == 1060, "little drawn: not a load yet (a menu draws as little)");
+      CHECK(!vktl_load_quiet(&l, 1059, 2, 1) && !vktl_load_quiet(&l, 1119, 2, 1), "wait 60 frames on the same low working set");
+      CHECK(!vktl_load_quiet(&l, 1120, 1, 1) && !vktl_load_quiet(&l, 1120, 2, 0), "only Strong under pressure");
+      CHECK(vktl_load_quiet(&l, 1120, 2, 1) && !l.on, "a stalled load permits reclaiming empty space only");
       CHECK(!vktl_load_update(&l, 1, 1300, 1800 * MIB, 60 * MIB, 5 * GIB + 50 * MIB) && l.frame == 1060, "a menu's few images do not make it one");
       CHECK(vktl_load_keep_frames(&l, 1300, 300) == 300, "the usual keep while it is none");
       CHECK(vktl_load_update(&l, 1, 1200, 1800 * MIB, 60 * MIB, 5 * GIB + 256 * MIB), "an area's images made meanwhile: a load");
+      CHECK(!vktl_load_quiet(&l, 1200, 2, 1), "confirmed load takes its usual path");
       CHECK(vktl_load_keep_frames(&l, 1200, 300) == 148 && vktl_load_keep_frames(&l, 2000, 300) == 300, "kept: what was used since the fall, at most the usual frames");
       CHECK(vktl_load_gpu(&l, 60, 1, 0) && !vktl_load_gpu(&l, 3, 1, 0), "a target drawn every frame may go, one drawn over an area's first frames may not");
       int history = vktl_gpu_history(101, 100, 200, 0);
@@ -633,6 +650,7 @@ int main(void) {
       CHECK(vktl_gpu_history(102, 102, 206, 206) && !vktl_gpu_history(102, 102, 206, 207), "only a later pool submission proves the draw came first");
       CHECK(!vktl_load_gpu(&l, 60, 1, history) && vktl_load_gpu(&l, 60, 2, history) && !vktl_load_gpu(&l, 60, 0, 0), "even one earlier history read protects the target in mode 1");
       CHECK(!vktl_load_update(&l, 1, 1400, 1200 * MIB, 600 * MIB, 6 * GIB) && !l.frame && !vktl_load_gpu(&l, 60, 1, 0), "the area drawn again: over");
+      CHECK(!vktl_load_quiet(&l, 1400, 2, 1), "leave as soon as the working set returns");
       CHECK(!vktl_load_update(&l, 0, 1500, 1800 * MIB, 0, 9 * GIB) && !l.frame, "off without RAM saver"); }
     { vktl_kgsl kgsl = {0};
       CHECK(!vktl_kgsl_update(&kgsl, 0, MIB), "a failed first KGSL sample leaves Vulkan eligible");

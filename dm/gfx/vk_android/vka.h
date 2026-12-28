@@ -229,6 +229,7 @@ void vka_gate_stats(uint64_t *n_word, uint64_t *n_cpu, uint64_t *n_time, uint64_
 int vka_gate_pending(void); int vka_gate_drain(uint64_t start_ns, uint64_t timeout_ns);   // gates not yet opened; wait until none is (the present on a driver that holds submissions back behind a gate: vka_dev.c)
 int vka_gate_unsignalled(uint64_t g);
 void vka_device_lost(const char *what);   // a call returned VK_ERROR_DEVICE_LOST: the GPU hang is declared now (vka_dev.c)
+void vka_replay_failed(const char *what, VkResult r);   // device lost or a part with image moves failed
 VkResult vka_host_signal(VkSemaphore s, uint64_t v);   // the host's own signal of a timeline value (a failed submission's), in step with host-signalled timelines (vka_dev.c)
 
 // The fence ledger (vka_dev.c "Fences"): fence n is done once the GPU passed its submission and its CPU-side effects (events, counters) have run. Submissions of queues that wait for
@@ -314,7 +315,8 @@ typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
 int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out);
 int vka_scratch_indirect(VkDeviceSize n, vka_span *out);  // GPU argument copies, aligned to a word
 int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out);  // also bindable as an index buffer
-void vka_scratch_pressure(int strong_pressed);      // texture policy publishes the last pressure sample for staging trims
+void vka_scratch_pressure(int strong_pressed, uint64_t quiet_frame);   // start of a sustained low working set, or 0
+int vka_strong_pressed(void);                     // last pressure sample, shared with the maps thread
 void vka_scratch_retire(uint64_t fence);            // everything handed out since the last call belongs to fence
 // Upload batches (vka_dev.c): a new image's first content recorded into a command buffer of its own, whose staging retires on its own completion. Replay thread only.
 // vka_up_begin: the open batch (begun when none; NULL = none, record into the submission), and vka_scratch on this thread takes the batch's staging until vka_up_end.
@@ -333,6 +335,7 @@ void vka_tex_uploads_wait(void);                     // vka_tex.c: the uploads h
 void vka_up_throttle(void);                         // waits while more than DM_VK_UPLOAD_INFLIGHT_MB of batch staging is in flight (no lock held)
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms);
 VkCommandBuffer vka_rp_cb(void);                    // the replay's command buffer being recorded (vka_exec.c; NULL: none)
+void vka_rp_image_move(void);                       // this part publishes an image whose copy must run
 uint64_t vka_rp_gate_last(void);                   // the last gate the replay passed, while it is closed (0: none is)
 int vka_rp_gate_pending(void);                     // the command buffer being recorded waits for an unsignalled gate
 // One "memory" line each time the replay's own memory (placed pools, images, scratch) has taken DM_VK_MEMLOG MiB more (allocations counted, frees not) (default 512, 0: none) since the last one: where the memory

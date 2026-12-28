@@ -275,12 +275,13 @@
     X(DM_VK_IMG_LOAD_DRAIN,      1, live, tex, "", 0, "0: disable compacting into existing image blocks and returning empty blocks during area loads with RAM saver") \
     X(DM_VK_IMG_LOAD_DROP,       1, live, tex, "", 0, "0: with RAM saver, a loading screen does not drop the last area's images early") \
     X(DM_VK_IMG_LOAD_GPU,        0, live, tex, "", 0, "GPU-written targets at a loading screen: 1 keeps history, 0 keeps all, 2 allows history (the pressure gate is independent)") \
+    X(DM_VK_IMG_LOAD_PACK,       1, live, tex, "", 0, "0: disable packing existing image blocks under pressure before a load is confirmed on Strong") \
     X(DM_VK_IMG_LOAD_STAGE,      1, live, tex, "", 0, "Strong uses 16 MiB batches with 32 MiB in flight and releases small image spares during area loads and for 3 s after") \
     X(DM_VK_IMG_GPU_AVAIL_MB,    0, live, tex, "", 0, "=<MiB>: GPU-written images unused for 120 frames may be evicted while MemAvailable is under this many MiB") \
     X(DM_VK_IMG_GPU_REDRAWN,     1, live, tex, "", 0, "=0: under memory pressure any GPU-written image unused 120 frames may go, also one drawn once (its content is lost: Ocarina's plaid floor); default 1: only one the game draws again before reading") \
     X(DM_VK_IMG_CAP_MB,          0, live, tex, "", 0, "=<MiB>: at most that many MiB of images kept, however much memory is free (default 0: off)") \
     X(DM_VK_IMG_HOLD,            0, live, tex, "", 0, "1: while MemAvailable is under the reserve the texture cache's limit does not rise above the last one") \
-    X(DM_VK_IMG_KEEP_FRAMES,     VKS_AT_USE, live, tex, "", 0, "=<frames>: while the file-backed pools' deficit gives memory back, every image used in the last that many frames stays (default 300)") \
+    X(DM_VK_IMG_KEEP_FRAMES,     VKS_AT_USE, live, tex, "", 0, "=<frames>: the ordinary file-backed deficit prune keeps images used within this window. Default 300, Strong 60 or 12 when low on RAM.") \
     X(DM_VK_IMG_LIMIT_MB,        0, live, tex, "", 0, "=<MiB>: the texture cache's limit instead of the measured one and of the profile's low_ram_img_cache_max_mb...") \
     X(DM_VK_IMG_PARK_DRAWN_ONCE, 1, live, tex, "", 0, "=0: a parked GPU-written image the game read long after drawing it expires after DM_VK_IMG_PARK frames like the others (its content is lost: Ocarina's plaid floor); default 1: it stays until a new image is made over its storage or its pool goes") \
     X(DM_VK_IMG_PARK_ONCE_MB,    16, live, tex, "", 0, "=<MiB> (default 16, capped at 4 on Strong, 0 = off): with DM_VK_IMG_PARK_DRAWN_ONCE, parked GPU-written images of at most 1 MiB drawn in one or two frames and not read since stay too, up to that many MiB (Ocarina's far terrain maps: the road at Lon Lon Ranch streaky)") \
@@ -321,6 +322,7 @@
     X(DM_VK_LOW_BITS,            1, restart, shader, "", 0, "0: integer results of a shader that follow from constants alone stay arithmetic") \
     X(DM_VK_LOW_RAM,             -1, restart, mem, "", 0, "0 / 1: the profile's low-RAM keys (low_ram_place_part_mb, low_ram_img_cache_max_mb, low_ram_app_pool_mb,...") \
     X(DM_VK_LRZ_TOUCH,           0, live, draw, "", 0, "1: before a render pass with a depth image, the depth image the pass before used is read and written back one...") \
+    X(DM_VK_MALLOC_PURGE_MB,     64, live, mem, "", 0, "=<MiB>: on Strong under pressure, return free heap pages at this much free, then after another such rise. 0 disables") \
     X(DM_VK_MAPS,                1, restart, mem, "", 0, "0: the memory maps thread is not started: no count of /proc/self/maps, no memory maps: lines, no coarser...") \
     X(DM_VK_MAPS_BUDGET,         VKS_AT_USE, live, mem, "", 0, "=<percent>: the share of vm.max_map_count from which placed segments split by write protection get their CPU...") \
     X(DM_VK_MAPS_CACHE,          1, live, mem, "", 0, "placing and giving back memory pools take the page protections from a snapshot of /proc/self/maps, read again...") \
@@ -381,6 +383,7 @@
     X(DM_VK_NDSR_SHARP,          0.25, live, present, "", 0, "=<stops>: how much FSR sharpens after scaling up in place of the neural upscaler: 0 the most, each stop...") \
     X(DM_VK_OBJCOUNT,            1, restart, mem, "", 0, "0: no Vulkan objects live (made in all): line beside the memory maps line: the replay's live images, image...") \
     X(DM_VK_OCCLUSION,           1, restart, sync, "", 0, "0: samples-passed reports are not counted with Vulkan occlusion queries: every one writes 1, as before...") \
+    X(DM_VK_OCCLUSION_FORCE,     0, restart, sync, "", 0, "1: diagnostic: allow DM_VK_OCCLUSION=0 on Turnip Adreno 8xx (testing issue #28)") \
     X(DM_VK_ONE_LANE,            VKS_AT_USE, restart, shader, "", 0, "=1: runs the profile's subgroup_one_lane shaders' subgroup operations as one-invocation subgroups on any...") \
     X(DM_VK_ONE_LANE_BASE,       VKS_AT_USE, restart, shader, "", 0, "0: a compute shader whose subgroup operations run as one-invocation subgroups takes its base module, not its...") \
     X(DM_VK_COUNT_STATS,         0, restart, sync, "", 0, "1: pipeline statistics counters (NVN types 2 to 8, 10 to 12) hold real values from Vulkan queries; 0: their reports read 0") \
@@ -482,6 +485,7 @@
     X(DM_VK_PSO_LIBS_AHEAD_MB,   512, restart, pso, "", 0, "=<MiB>: with DM_VK_PSO_LIBS_AHEAD: no more shader libraries are made ahead while the driver's pipeline cache...") \
     X(DM_VK_PSO_OPT_CALM,        100, live, pso, "", 0, "=<ms>: the background optimizer waits until the recording thread has made no pipeline for this long, at most a second a job...") \
     X(DM_VK_PSO_OPT_CORES,       1,   live, pso, "", 0, "0: the background optimizer of linked pipelines may run on the fastest cores too, as before...") \
+    X(DM_VK_PSO_OPT_MEM_MB,      2048, live, pso, "", 0, "=<MiB>: on Strong keep the linked pipeline when MemAvailable is below this. 0 disables this check") \
     X(DM_VK_PSO_OPT_PCT,         -1,  live, pso, "", 0, "=<%>: the share of the time the background optimizer of linked pipelines may compile; 0: none is made until...") \
     X(DM_VK_PSO_ORDER,           1, restart, pso, "", 0, "0: the asynchronous threads (DM_VK_PSO_ASYNC) take queued pipelines in arrival order; 1 the one of least...") \
     X(DM_VK_PSO_PREP_GUARD,      1, restart, pso, "", 0, "Record interrupted library compute compiles and omit them during the boot hold.") \
@@ -495,7 +499,9 @@
     X(DM_VK_RAM_BUDGET_PLACED,   1, live, tex, "", 0, "0: the RAM saver's total leaves out the placed pools, as before 2026-12-11...") \
     X(DM_VK_RAM_SAVER,           0, live, mem, "", 0, "1 targets 70% of MemTotal for the process (DM_VK_RAM_BUDGET_MB overrides) with one background compile in play. 2 (Strong) targets 63% and adds softest textures, pools from 64 MiB placed by parts, the prewarm pick at 40% of sessions and Ocarina of Time plant and model detail distances.") \
     X(DM_VK_RAM_SAVER_AUTO,      1, live, mem, "", 0, "0: RAM saver does not come on by itself when under 350 MiB of memory is left, or on a device of 12 GB or less when the game reaches 70 % of its RAM (any game, nothing chosen for RAM saver).") \
-    X(DM_VK_RAM_SAVER_KEEP_FRAMES, VKS_AT_USE, live, mem, "", 0, "=<frames>: RAM saver protects images used within this window. Default 300, minimum 9.") \
+    X(DM_VK_RAM_SAVER_DIAG, 0, live, mem, "", 1, "1 logs Strong image returns by eviction rule and age, identity differences, uploads and time with image cache pressure and stats.") \
+    X(DM_VK_RAM_SAVER_KEEP_FRAMES, VKS_AT_USE, live, mem, "", 0, "=<frames>: the process budget protects images used within this window. Default 300, Strong 60 or 12 when low on RAM. Minimum 9.") \
+    X(DM_VK_RAM_SAVER_ROOM_KEEP, 1, live, mem, "", 0, "0 disables keeping recent uploads in a working-set block when Strong makes room outside loads and pressure.") \
     X(DM_VK_PREWARM_PICK,        VKS_AT_USE, restart, pso, "", 0, "0 / 1: the prewarm pick (recipes by sessions, build time, heavy shaders); 0 prewarms every recipe. Unset: 1 with RAM saver on or 8 GB of RAM or less, else 0.") \
     X(DM_VK_RAM_SAVER_PREWARM_MS, 50, restart, pso, "", 0, "=<ms>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes whose measured peak build time reaches this threshold.") \
     X(DM_VK_RAM_SAVER_PREWARM_PCT, 12, restart, pso, "", 0, "=<percent>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes used in at least this share of the highest session count, rounded down to a minimum of one session.") \
@@ -539,6 +545,7 @@
     X(DM_VK_SB_WATCH,            0, live, draw, "", 0, "1: with DM_VK_SB_PEEK, watches the storage buffers the peeked shaders may write and logs once each other...") \
     X(DM_VK_SCRATCH_KEEP_MS,     2000.0, live, mem, "", 0, "=<ms>: idle staging blocks are kept up to the peak in use over that span (at least 64 MiB); 0: only the 64 MiB, as through 1.0.8") \
     X(DM_VK_SCRATCH_IDLE_MB,       -1, live, mem, "", 0, "=<MiB>: cap retired staging blocks under memory pressure with RAM saver Strong. Ready blocks are separate. -1 keeps the usual limit") \
+    X(DM_VK_SCRATCH_QUIET_MB,    8, live, mem, "", 0, "=<MiB>: retired staging kept once during a sustained low working set under pressure on Strong. -1 disables this trim") \
     X(DM_VK_SCRATCH_READY,       2, live, mem, "", 0, "=<n>: 16 MiB staging blocks a helper (vk-stage) makes and maps ahead, taken when no idle block fits; 0: none") \
     X(DM_VK_SCRATCH_SMALL,       1, live, mem, "", 0, "1: with RAM saver Strong start a submission or upload batch with 4 MiB of staging if its first request is at most 1 MiB; 0: keep the 16 MiB size") \
     X(DM_VK_SET_NULLS,           0, restart, draw, "", 0, "1: writes null descriptors into descriptor sets written with vkUpdateDescriptorSets as before; by default an...") \
