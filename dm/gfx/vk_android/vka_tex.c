@@ -4450,7 +4450,7 @@ static void vka_tex_prune_locked(void) {
 #define PBLK(k, im) do { if (dg) g_pblk[k][prune_age_b(cur_frame, (im)->last_frame)] += (im)->bytes; } while (0)
     static const void *hot[VKLR_HOT_BLOCKS];
     int sd = vklr_strong(cfg.saver) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0);
-    int room_keep = room_due && vklr_strong(cfg.saver) && VKA_ENV("DM_VK_RAM_SAVER_ROOM_KEEP", 0);
+    int room_keep = room_due && vklr_strong(cfg.saver) && VKA_ENV("DM_VK_RAM_SAVER_ROOM_KEEP", 1);
     // Leave the reserve after the full request and everything made since the sample. A run of large
     // misses in one frame must not spend the same MemAvailable on each of them.
     int room_frames = 0;
