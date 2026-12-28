@@ -3414,7 +3414,6 @@ void vka_tex_diag_frame(void) {   // (vka_exec.c, at a frame's end)
     }
 }
 static int img_keep_frames_env(void) { int f = vklr_keep_window(VKA_ENVF("DM_VK_IMG_KEEP_FRAMES", NAN), VKA_ENV("DM_VK_RAM_SAVER", 0), g_img_tight, 300); return f > 0 ? f : 0; }   // (RAM saver Strong: 60)
-static uint64_t g_room;   // RAM saver Strong: the bytes of a large image about to be made (vka_tex_get; taken by the next prune, vklr_room_target; g_tmu)
 // The profile's low-RAM keys (vka_lowram.h): decided once, from MemTotal, which does not change. One line says whether they apply, for a profile that sets them
 int vka_low_ram(void) {
     static _Atomic int on = -1;
@@ -4149,6 +4148,7 @@ static int img_move(vka_img *im, VkCommandBuffer cb, vka_img *reserved, drain_sl
         c[nc++] = (VkImageCopy){sr, {0, 0, 0}, sr, {0, 0, 0}, {im->w >> lv ? im->w >> lv : 1, im->h >> lv ? im->h >> lv : 1, im->depth >> lv ? im->depth >> lv : 1}};
     }
     vk.vkCmdCopyImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, n->img, VK_IMAGE_LAYOUT_GENERAL, nc, c);
+    vka_rp_image_move();
     VkImage oi = im->img; vka_imem od = im->m; void *ov = im->views; uint64_t ob = im->bytes;
     uint64_t pf = vka_rp_prep_fence();
     if (reserved) move_slots(im, n, NULL);
@@ -4368,7 +4368,7 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
                                                nb, nev, freed / 1048576.0, (unsigned long long)keep, nmoved, moved_b / 1048576.0, nmfail, dt / 1e6, (unsigned long long)g_drain_mv_pass, (unsigned long long)g_drain_mv_timeout, slack / 1048576.0, nblk, by_gpu, by_use, by_runs, runs_out, wl ? wb : "none", busy, over,
                                                (now_ns() - t_pass) / 1e6, cap, mmb);
 }
-static void vka_tex_prune_locked(void) {
+static void vka_tex_prune_locked(uint64_t request) {   // bytes about to be made, 0 at prepare
     uint64_t cur_frame = vka_frame();
     if (!cur_frame) return;
     park_expire(cur_frame);
@@ -4394,10 +4394,9 @@ static void vka_tex_prune_locked(void) {
     // target but must keep those uploads. Stop using this shorter window once the new image fits.
     static uint64_t room_dry;
     uint64_t room_floor = vktl_keep_bytes(g_img_ws);
-    uint64_t room_target = vklr_room_target(total_bytes, g_room, room_floor);
-    int room_due = g_room && g_img_base_lim && room_target < total_bytes && room_dry != cur_frame;
-    uint64_t room_request = g_room;
-    g_room = 0;
+    uint64_t room_request = vklr_room(cfg.saver, request);
+    uint64_t room_target = vklr_room_target(total_bytes, room_request, room_floor);
+    int room_due = room_request && g_img_base_lim && room_target < total_bytes && room_dry != cur_frame;
     uint64_t saver_keep = g_img_saver.keep, saver_limit = 0, saver_target = 0;
     if (g_img_saver.cap) {
         saver_limit = vktl_saver_live_limit(g_img_saver.cap, vka_imem_slack() + vka_imem_spare_bytes(), saver_keep);
@@ -4410,16 +4409,20 @@ static void vka_tex_prune_locked(void) {
     if (!base_due) base_more = 0;
     if (!saver_due) saver_more = 0;
     if (!room_due && (g_prune_dry == cur_frame || (!base_due && !saver_due))) return;
-    uint64_t target = base_due ? base_target : total_bytes;
-    if (saver_due && saver_target < target) target = saver_target;
-    if (room_due && room_target < target) target = room_target;
+    uint64_t limit_target = base_due ? base_target : total_bytes;
+    if (saver_due && saver_target < limit_target) limit_target = saver_target;
+    uint64_t target = room_due && room_target < limit_target ? room_target : limit_target;
     if (budget_ns) {
         if (prune_frame != cur_frame) { prune_frame = cur_frame; prune_ns = 0; }
         if (prune_ns >= budget_ns) return;
         t_prune = now_ns();
     }
     static prune_ent *c; static int ccap; int nc = 0;
-    if (ccap < g_nlive) { ccap = g_nlive + 256; c = realloc(c, (size_t)ccap * sizeof *c); }
+    if (ccap < g_nlive) {
+        int n = g_nlive + 256; prune_ent *p = realloc(c, (size_t)n * sizeof *p);
+        if (!p) return;
+        c = p; ccap = n;
+    }
     uint64_t done_fence = vka_done(); int video = dm_movie_playing();
     // A texture a shader reads only through the pool (a bindless handle from a record in a storage buffer: Ocarina of Time's lightmaps) is never bound by a draw,
     // so its last_frame does not move: evicting it rewrote its slot (redirty_ids), write_tex made it again at the next submission, and the cache evicted and
@@ -4513,6 +4516,7 @@ static void vka_tex_prune_locked(void) {
             if (eligible && room_keep) {
                 if (sd) g_sd.kept++;
                 room_target += bytes; room_floor += bytes;
+                target = room_target < limit_target ? room_target : limit_target;
                 continue;
             }
         }
@@ -4719,8 +4723,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
         uint64_t t_new = 0, t_pruned = 0, t_scanned = 0, t_made = 0, maj0 = 0, min0 = 0;
         if (!im) {
             t_new = now_ns(); maj0 = thr_majflt(); min0 = thr_minflt();
-            g_room = vklr_room(VKA_ENV("DM_VK_RAM_SAVER", 0), t->L.size);
-            vka_tex_prune_locked();
+            vka_tex_prune_locked(t->L.size);
             t_pruned = now_ns();
             if (g_npark_keep) park_reused_locked(t->mem, t->L.size);   // (kept parked images over this storage: DM_VK_IMG_PARK_DRAWN_ONCE)
             if (g_group && g_first_sampled) {
@@ -7658,7 +7661,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         }
     }
     hostwrite_match_locked(cb);
-    vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
+    vka_tex_prune_locked(0);   // (the limit measured again every 60 frames; nothing to do under it)
     { static uint64_t pruned = ~0ull; if (pruned != vka_frame()) { pruned = vka_frame(); null_pend_prune(); } }   // (housekeeping: null_pend_note and null_pend_add check what they use)
     flush_drain_locked();
     int n_up = 0;

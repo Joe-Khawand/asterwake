@@ -51,6 +51,11 @@ static int g_copy_fmt, g_copy_slices;
 static VkCommandPool g_pool;
 static VkCommandBuffer g_cb;   // the submission being recorded (NULL without a device)
 VkCommandBuffer vka_rp_cb(void) { return g_cb; }
+// Only the recorder touches this flag. The encoder gets its own copy in part_arg
+// because the recorder can already be several command buffers ahead.
+static int g_part_moves;
+void vka_rp_image_move(void) { g_part_moves = 1; }
+static int part_moves_take(void) { int moves = g_part_moves; g_part_moves = 0; return moves; }
 typedef struct { int kind; uint32_t mode, v, type; uint64_t addr, q0, q1; } pop;   // kind 1 event, 2 counter report, 3 frame span, 4 report marker (DM_VK_RC_LOG), 5 counted samples-passed report, 8 a feedback counter's reset or a captured draw's counts, 9 a pipeline statistics report or reset, 6 occlusion queries given back unread (q0..q1: their sequence numbers), 7 completion time (the tick's measure, DM_VK_TSCAL; q0: the slot + 1)
 static pop *g_post; static int g_npost, g_postcap;
 static uint64_t g_frame, g_stat_ops, g_stat_draws, g_stat_skipped;
@@ -1102,7 +1107,7 @@ static void sh_save(unsigned slot) {   // the slot's last use is done: its segme
 // (which discards pending GPU calls), including when the loss arrived during a part.
 static void abandon_recording(void) {
     vka_enc_stop();
-    g_cb = VK_NULL_HANDLE;
+    g_cb = VK_NULL_HANDLE; g_part_moves = 0;
     g_oq_open = g_oq_count = 0; g_rcg_on = 0;
 }
 static int replay_begin_buffer(VkCommandBuffer cb) {
@@ -1133,7 +1138,7 @@ void vka_rp_sub_begin(void) {
     atomic_store_explicit(&g_rec_tid, gettid(), memory_order_relaxed); replay_nice();
     uint64_t f = vka_rp_frame();
     if (atomic_load(&g_fstart_f[f % 64]) != f) { atomic_store(&g_fstart[f % 64], now_ns()); atomic_store(&g_fstart_f[f % 64], f); }
-    g_npost = 0; g_rc_rec = 0; g_cb = VK_NULL_HANDLE;
+    g_npost = 0; g_rc_rec = 0; g_cb = VK_NULL_HANDLE; g_part_moves = 0;
     if (!vka_init()) return;
     if (vka_hung()) { VRED_ONCE("GPU hang: submissions from now on run their effects without the GPU"); return; }   // no command buffer: mtl_sub_commit takes the CPU path
     if (vka_cap_dry()) return;   // a dry capture (vka_capture.c DM_NVN_CAPTURE_DRY): the same CPU path
@@ -1200,7 +1205,7 @@ void vka_rp_sub_begin(void) {
 // 600; 0 = one part) of the part in progress, the part is ended and submitted without a signal, and the submission goes on in the slot's next command buffer. The parts run
 // in order on the one queue, and the barriers recorded in a part cover what later parts do (submission order); only the last part signals the submission's fence.
 // On the Adreno 840 phone, Donkey Kong Bananza's level recorded ~45 ms a frame before its GPU work (~30 ms) began, and the game waited for that frame's fence (@sync_ms ~64)
-typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next
+typedef struct { VkCommandBuffer cb; uint32_t q; int moves; uint64_t gate; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next
 // A gate (vka_qsched.h "Waits for the CPU", vka_dev.c "Gates"): the replay's next submission to the queue waits for this value of the gate semaphore (0: none)
 static uint64_t g_gate_next, g_gate_rec;   // g_gate_rec: the last gate recorded, also after its submission
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
@@ -1211,12 +1216,16 @@ static void part_submit(const void *a) {   // the part ends and goes to the queu
     if (vka_hung()) return;
     if (pa.q != UINT32_MAX) qf.write(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp, pa.q);
     VkResult r = vk.vkEndCommandBuffer(cb);
-    if (r) { vka_replay_failed("ending a replay part", r); return; }
+    if (r && (pa.moves || r == VK_ERROR_DEVICE_LOST)) { vka_replay_failed("ending a replay part", r); return; }
     cal_submit(pa.q);
     VkSemaphore gs = vka_gate_sem(); VkPipelineStageFlags gst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    r = vka_submit(cb, NULL, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
+    if (!r) r = vka_submit(cb, NULL, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
     if (pa.gate) vka_qtrace(QT_GATE_SUB, 0, 0, pa.gate, (uint32_t)r, 0, 0, 0, NULL);   // (the part that waits for the gate: its hand-over, against the gate's opening)
-    if (r) { vka_replay_failed("submitting a replay part", r); vka_qtrace(QT_SUBMIT_ERR, 0, 0, 0, (uint32_t)r, 0, 0, 0, NULL); }
+    if (r) {
+        if (pa.moves || r == VK_ERROR_DEVICE_LOST) vka_replay_failed("submitting a replay part", r);
+        else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("part of a submission: %d", r); }
+        vka_qtrace(QT_SUBMIT_ERR, 0, 0, 0, (uint32_t)r, 0, 0, 0, NULL);
+    }
 }
 static void part_begin(const void *a) {
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
@@ -1936,7 +1945,7 @@ static void chunk(void) {
     g_slot[k].x[g_nx++] = next; g_slot[k].nx = g_nx;
     // The part's bottom and the next part's top timestamps (the slot's queries were reset at the submission's start, in its first part)
     uint32_t part = g_slot_parts[k]; int ts = g_slot_ts[k] && part < NCHUNK + 1;
-    part_arg pe = {g_cb, ts ? k * QPS + 2 * (part - 1) + 1 : UINT32_MAX, gate_take()}, pb = {next, ts ? k * QPS + 2 * part : UINT32_MAX, 0};
+    part_arg pe = {g_cb, ts ? k * QPS + 2 * (part - 1) + 1 : UINT32_MAX, part_moves_take(), gate_take()}, pb = {next, ts ? k * QPS + 2 * part : UINT32_MAX, 0, 0};
     if (ts) { g_part_draws[k][part - 1] = (uint32_t)(g_stat_draws - g_chunk_d0); g_slot_parts[k] = part + 1; }
     if (VKA_ENV("DM_VK_PARTLOG", 0)) { char zb[400]; vka_rp_zstats(zb, sizeof zb);
         VLOG("part %u of the submission of frame %llu ended at %.3f s: %llu draws%s", part, (unsigned long long)g_frame, now_ns() / 1e9, (unsigned long long)(g_stat_draws - g_chunk_d0), zb); }
@@ -2042,8 +2051,9 @@ static uint64_t sub_commit(uint64_t reserved, int final) {
     unsigned k = (g_slot_i - 1) % NSLOT;
     if (g_slot_ts[k]) { g_part_draws[k][g_slot_parts[k] - 1] = (uint32_t)(g_stat_draws - g_chunk_d0); qf.write(g_cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp, k * QPS + 2 * (g_slot_parts[k] - 1) + 1); }
     vka_gp_commit(g_cb, fence);
+    int moves = part_moves_take();
     VkResult r = vk.vkEndCommandBuffer(g_cb);
-    if (r) vka_replay_failed("ending a replay command buffer", r);
+    if (r && (moves || r == VK_ERROR_DEVICE_LOST)) vka_replay_failed("ending a replay command buffer", r);
     if (vka_hung()) goto cpu_effects;
     g_rec_ns += now_ns() - g_sub_t0;
     g_hrec[fence % NHREC] = (typeof(g_hrec[0])){fence, g_frame, S.serial, g_stat_draws - g_sub_draws0, g_stat_ops - g_sub_ops0, g_stat_skipped - g_sub_skip0, now_ns() - g_sub_t0, 0};
@@ -2058,26 +2068,32 @@ static uint64_t sub_commit(uint64_t reserved, int final) {
     if (g_slot_ts[ks]) cal_submit(ks * QPS + 2 * (g_slot_parts[ks] - 1) + 1);
     vka_ind_check();   // DM_VK_IND_PEEK=4 (vka_draw.c): the last part's indirect arguments, as the GPU will read them
     uint64_t gt = gate_take();
-    r = vka_submit_gate(g_cb, &g_last_tick, gt);
-    if (r) {
-        vka_replay_failed("submitting a replay command buffer", r);
-        vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
+    if (!r) {
+        r = vka_submit_gate(g_cb, &g_last_tick, gt);
+        if (r && (moves || r == VK_ERROR_DEVICE_LOST)) {
+            vka_replay_failed("submitting a replay command buffer", r);
+            vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
+        }
     }
 #if VKA_MLFG
     if (g_mlfg_recorded) { vka_mlfg_commit(r || vka_hung() ? 0 : g_last_tick); g_mlfg_recorded = 0; }
 #endif
     if (gt) vka_qtrace(QT_GATE_SUB, S.serial, fence, gt, (uint32_t)r, 1, 0, 0, NULL);
     if (vka_hung()) goto cpu_effects;
-    if (g_slot_ts[ks]) g_slot_started[ks] = g_sub_t0;
+    if (!r && g_slot_ts[ks]) g_slot_started[ks] = g_sub_t0;
     if (g_cal_on[ks]) g_cal_sig[ks] = g_last_tick;
     g_t_cm_sub += now_ns() - tc1;
-    g_hrec[fence % NHREC].sub_ns = now_ns();
+    if (!r) g_hrec[fence % NHREC].sub_ns = now_ns();
     g_slot[(g_slot_i - 1) % NSLOT].fence = fence;
-    if (vka_grid_enabled) vka_grid_commit(fence);
+    if (vka_grid_enabled) vka_grid_commit(r ? 0 : fence);
     if (vka_nan_on() || vka_texstats_on()) vka_nan_commit(fence);
     vka_scratch_retire(fence);
     vka_memu_retire(fence);   // (mesh draws through compute: the submission's arena)
-    vka_tick_post(g_last_tick, ends, ops, n, post_run);
+    if (r) {
+        static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) VRED("submission %llu: %d (its effects run without the GPU)", (unsigned long long)fence, r);
+        vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
+        g_last_tick = vka_fence_recover(ends, gt, ops, n, post_run);
+    } else vka_tick_post(g_last_tick, ends, ops, n, post_run);
     g_slot[ks].tick = g_last_tick; g_slot[ks].sent = 1;
     if (atomic_load_explicit(&g_synclog, memory_order_relaxed) > 0)
         VLOG("sync sub: frame %llu fence %llu: %llu draws, %d parts, recorded %.2f-%.2f ms, queued", (unsigned long long)g_frame, (unsigned long long)fence,

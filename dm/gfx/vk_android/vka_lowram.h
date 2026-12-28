@@ -34,7 +34,8 @@ static inline int vklr_strong(int saver) { return saver >= 2; }
 // Strong's area loads (8 GB imitation, 2026-12-11: closed by Android while a load made 470 MiB of render targets in one frame beside the last area's images).
 // A loading screen runs some 240 frames in a few seconds, so the 300-frame keep window held the whole old area and the limit rose to it: the window is
 // VKLR_STRONG_KEEP_FRAMES. And before an image of VKLR_STRONG_ROOM_MIN or more is made, uploadable images outside the working set go until its size is free
-// (vklr_room_target: never under the working set). What goes is uploaded again when drawn: slower, the same picture
+// (vklr_room_target: never under the working set). With RAM to spare, DM_VK_RAM_SAVER_ROOM_KEEP keeps recent uploads
+// in blocks the working set still needs. What goes is uploaded again when drawn: slower, the same picture
 #define VKLR_STRONG_KEEP_FRAMES 60
 #define VKLR_STRONG_ROOM_MIN (16 * VKTL_MIB)
 // Out of RAM (MemAvailable under VKLR_STRONG_TIGHT_ON, until over VKLR_STRONG_TIGHT_OFF) it is VKLR_STRONG_TIGHT_FRAMES: in Castle Town the 60-frame set was 1.5 GiB over a working

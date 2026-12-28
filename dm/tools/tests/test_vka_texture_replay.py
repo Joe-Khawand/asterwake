@@ -2064,15 +2064,17 @@ typedef struct {
     struct { void *blk; int z; } m;
 } vka_img;
 static vka_img images[96], *g_live[96];
-static int g_nlive = 10, scans;
-static uint64_t g_room, g_prune_dry, g_img_bytes, g_img_keep, g_img_base_lim, g_img_ws;
+static int g_nlive = 10, scans, fail_alloc;
+#define realloc(p, n) (fail_alloc ? NULL : realloc(p, n))
+#define vka_frame() frame
+static uint64_t frame, g_prune_dry, g_img_bytes, g_img_keep, g_img_base_lim, g_img_ws;
 static struct { uint64_t keep, cap, dry_bytes, dry_frame, keep_frames, made; } g_img_saver;
-static uint64_t g_img_made_b;
+static uint64_t g_img_made_b, pass_target;
 static int keep, diag, level = 2, pressed = 1, g_img_tight, g_psi_shrink, pinned, psi = 1;
 static struct { unsigned kept; } g_sd;
 static uint64_t g_ram_avail, g_ram_total = 15255 * VKTL_MIB, g_load_end_ns;
 static vktl_load g_img_load;
-#define VKA_ENV(key, def) (!strcmp(key, "DM_VK_RAM_SAVER_ROOM_KEEP") ? keep : !strcmp(key, "DM_VK_RAM_SAVER_DIAG") ? diag : (def))
+#define VKA_ENV(key, def) (!strcmp(key, "DM_VK_RAM_SAVER_ROOM_KEEP") && keep >= 0 ? keep : !strcmp(key, "DM_VK_RAM_SAVER_DIAG") && diag >= 0 ? diag : (def))
 #define vka_imem_slack() 0
 #define vka_imem_spare_bytes() 0
 #define now_ns() 0
@@ -2083,12 +2085,11 @@ static vktl_load g_img_load;
 #define vksm_cache_only(im, refs) (!(refs))
 """
         code += section("typedef struct { vka_img *im; uint64_t last;", "} prune_ent;") + "} prune_ent;\n"
-        code += section("static int prune_cmp(", "\n")
+        code += section("static int prune_cmp(", "\n") + "\n"
+        code += section("static void vka_tex_prune_locked(", "    park_expire(cur_frame);")
         code += r"""
-static void prune(uint64_t cur_frame, uint64_t request) {
     vktl_cfg cfg = {.psi = psi, .saver = level};
     uint64_t total_bytes = g_img_bytes, g_img_keep_fr = 60;
-    g_room = vklr_room(cfg.saver, request);
 """
         code += section("    static uint64_t prune_frame, prune_ns;", "    uint64_t done_fence = vka_done();")
         code += r"""
@@ -2104,10 +2105,12 @@ static void prune(uint64_t cur_frame, uint64_t request) {
         c[k].im->bytes = 0;
         total_bytes = g_img_bytes;
     }
+    pass_target = target;
 """
         code += section("    if (total_bytes > g_img_base_lim && !cut)", "    if (total_bytes > limit_bytes && !cut)")
         code += r"""
 }
+static void prune(uint64_t f, uint64_t request) { frame = f; vka_tex_prune_locked(request); }
 #define MB VKTL_MIB
 // The first three young cuts of the 8 GB run. Only the last age and total size
 // were logged. Model equal ages and small allocations in blocks with a hot peer.
@@ -2139,14 +2142,22 @@ static void shared_room(void) {
     burst(200, 70, 25, 188, 6936, 666, 602, 28);
     burst(300, 79, 9, 64, 7272, 666, 602, 16);
     assert(g_sd.kept == 200);
-    diag = 0;
-    keep = 1;
-    g_nlive = 4;
+    // With no other prune due, stop the candidate walk as soon as the
+    // request is covered. The last upload shares no block and must stay.
+    g_img_base_lim = 900 * MB; g_img_bytes = 800 * MB; g_img_ws = 700 * MB;
+    g_nlive = 4; keep = 1; diag = 0;
+    images[0] = (vka_img){.bytes = MB, .last_frame = 350, .m.blk = images};
+    images[1] = (vka_img){.bytes = 2 * MB, .last_frame = 320, .m.blk = images};
+    images[2] = (vka_img){.bytes = 14 * MB, .last_frame = 321};
+    images[3] = (vka_img){.bytes = MB, .last_frame = 322};
+    prune(350, 16 * MB);
+    assert(pass_target == 786 * MB && g_img_bytes == pass_target && images[3].bytes);
     g_img_ws = g_img_keep = g_img_base_lim = 700 * MB;
     enum { NORMAL, UNKNOWN, LOW, PRESSED, TIGHT, PENDING, LOADING, TAIL, GPU_GATE, COLD_PEER, OLD,
-           LEVEL1, OFF, BURST, ZERO, OTHER_BLOCK, PINNED, NO_PSI, FLOOR, CAP, LONG_WINDOW };
-    for (int test = NORMAL; test <= LONG_WINDOW; test++) {
-        int f = 400 + test;
+           LEVEL1, OFF, BURST, ZERO, OTHER_BLOCK, COLLISION, PINNED, NO_PSI, FLOOR, CAP, LONG_WINDOW };
+    for (int defaults = 0; defaults <= 1; defaults++) for (int test = NORMAL; test <= LONG_WINDOW; test++) {
+        keep = defaults ? -1 : 1; diag = defaults ? -1 : 0;
+        int f = 400 + defaults * 50 + test;
         g_img_bytes = 800 * MB;
         g_img_made_b = test == BURST ? 308 * MB : 0;
         g_ram_avail = (test == UNKNOWN ? 0 : test == LOW ? 520 : 835) * MB;
@@ -2167,6 +2178,13 @@ static void shared_room(void) {
         images[1] = (vka_img){.bytes = 2 * MB, .last_frame = f - (test == OLD || test == LONG_WINDOW ? 61 : 60), .m.blk = images};
         if (test == ZERO) images[0].m.z = 1;
         if (test == OTHER_BLOCK) images[1].m.blk = images + 1;
+        if (test == COLLISION) {
+            static char blocks[1024];
+            unsigned j = 1;
+            while (j < sizeof blocks && vklr_block_slot(blocks) != vklr_block_slot(blocks + j)) j++;
+            assert(j < sizeof blocks);
+            images[0].m.blk = blocks; images[1].m.blk = blocks + j;
+        }
         images[2] = (vka_img){.bytes = 14 * MB, .last_frame = f - 50};
         images[3] = (vka_img){.bytes = MB, .last_frame = f - 49, .m.blk = images + 3};
         prune(f, 16 * MB);
@@ -2177,11 +2195,29 @@ static void shared_room(void) {
         assert(!!images[2].bytes == (test == FLOOR || level < 2));
         assert(!!images[3].bytes == (test != FLOOR));
         assert(images[0].bytes);
+        assert(g_sd.kept == 200);   // the diagnostic stayed off
     }
 }
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "shared")) { shared_room(); return 0; }
+    if (argc > 1 && !strcmp(argv[1], "start")) {
+        // A miss before the first present must not cause a room pass at the next prepare.
+        g_img_base_lim = 900 * MB; g_img_bytes = 800 * MB; g_nlive = 0;
+        prune(0, 16 * MB); prune(1, 0);
+        assert(!scans);
+        return 0;
+    }
     int dry_first = argc > 1;
+    if (dry_first && !strcmp(argv[1], "oom")) {
+        g_img_bytes = 900 * MB; g_img_base_lim = 800 * MB;
+        g_nlive = 1; g_live[0] = images;
+        images[0] = (vka_img){.last_frame = 70, .bytes = 16 * MB};
+        fail_alloc = 1; prune(100, 16 * MB);
+        assert(images[0].bytes && g_img_bytes == 900 * MB);
+        fail_alloc = 0; prune(101, 16 * MB);
+        assert(!images[0].bytes && g_img_bytes == 884 * MB);
+        return 0;
+    }
     g_img_bytes = 1024 * MB;
     g_img_ws = 600 * MB;
     g_img_keep = g_img_base_lim = (dry_first ? 990 : 800) * MB;
@@ -2218,7 +2254,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 """
-        run_fixture(code, args=((), ("dry",), ("shared",)))
+        run_fixture(code, args=((), ("dry",), ("oom",), ("start",), ("shared",)))
 
     def test_saver_returns(self):
         # A slot collision loses a note. Reuse of the same address and shape
@@ -3495,9 +3531,10 @@ static int counter(int dev, VkSemaphore sem, uint64_t *value) {
     *value = query_error ? UINT64_MAX : 3;
     return query_error;
 }
-static uint64_t waited;
+static uint64_t waited; static int wait_error;
 static int wait_upload(int dev, const VkSemaphoreWaitInfo *wi, uint64_t timeout) {
     assert(!hung && *wi->pValues > waited);   // never wait twice for the same completed batch
+    if (wait_error) return wait_error;
     waited = *wi->pValues;
     return VK_SUCCESS;
 }
@@ -3548,6 +3585,11 @@ int main(void) {
     sblk first = {.size=32*MB, .up=1, .fence=5}, second = {.size=32*MB, .up=1, .fence=6, .next=&first};
     first.next = g_busy; g_busy = &second; g_scratch_bytes += 64*MB; query_error = -1;
     vka_up_throttle(); assert(waited == 5 && g_n_uwait == 2 && !hung);   // batches 4 and 5
+    vka_up_throttle(); assert(waited == 5 && g_n_uwait == 2 && !hung);   // next miss, same completed batches
+    assert(up_wait(4) && g_n_uwait == 2);   // a slot comes round again
+    wait_error = VK_TIMEOUT;
+    assert(!up_wait(6) && !up_wait(6) && waited == 5 && g_n_uwait == 4);   // neither wait proves completion
+    wait_error = 0;
     // Device loss on the upload query also bars freeing ordinary staging.
     first.up = 0; query_error = VK_ERROR_DEVICE_LOST;
     vka_scratch_pressure(1, 600); retire(0, 10);
@@ -3625,10 +3667,12 @@ static const char *g_mv_why[] = {"held"};
         code += section("static int drain_view(drain_slots *slots, uint64_t serial, VkImageView old, VkImageView replacement) {", "// DM_VK_POOL_HANDLES_LOG")
         code += section("static int drain_slots_ok(", "// At submission start under")
         code += section("static void stage_update(", "static vktl_load g_img_load;")
-        return code + operations + section("static int load_drain_tick(", "static void vka_tex_prune_locked(void) {")
+        return code + operations + section("static int load_drain_tick(", "static void vka_tex_prune_locked(")
 
     def test_ordinary_drain(self):
         code = self.drain_fixture(r"""
+static int marked;
+#define vka_rp_image_move() (++marked)
 static int evicted, avoided, block, made, failed, freed, barriers, handles[4], pack, finished, changed_size;
 enum { VKA_PACK_CANCEL, VKA_PACK_LOAD, VKA_PACK_IDLE };
 #define vka_imem_plan(src, plan, n) (assert(pack && (n) == 2), (plan)[0].blk = (plan)[1].blk = &pack, ++attempts)
@@ -3704,7 +3748,7 @@ int main(void) {
     assert(g_sv[0].e[3].v == &handles[1] && g_sv[0].e[5].v == &a);
     assert(g_sv[0].e[7].v == &handles[2] && g_sv[2].e[9].v == &handles[2]);
     assert(g_sv[0].e[32767].v == &handles[2] && g_img_bytes == 2*MB);
-    assert(barriers == 4 && g_tgen == barriers);
+    assert(barriers == 4 && g_tgen == barriers && marked == moves);
     changed_size = 1; img_drain_blocks(900, 1); changed_size = 0;
     assert(moves == 7 && g_img_bytes == 2*MB && g_tgen == barriers && !avoided);
     free(b.views->next); free(b.views);
@@ -3719,8 +3763,9 @@ int main(void) {
     failed = 3; finished = -1;
     img_drain_blocks(910, 1);
     assert(attempts == 1 && finished == VKA_PACK_CANCEL && moves == 7 && b.views == &first && g_sv[0].e[3].v == &block);
+    assert(marked == moves);
     failed = 0; img_drain_blocks(925, 1);
-    assert(attempts == 2 && finished == VKA_PACK_LOAD && moves == 9 && a.m.blk == &pack && b.m.blk == &pack);
+    assert(attempts == 2 && finished == VKA_PACK_LOAD && moves == 9 && marked == moves && a.m.blk == &pack && b.m.blk == &pack);
     assert(b.views->next->v == &handles[3] && g_sv[0].e[3].v == &handles[1] && g_sv[2].e[9].v == &handles[2]);
     free(b.views->next->next); free(b.views->next); free(b.views);
     vkps_free(&g_sv[0]); vkps_free(&g_sv[2]);

@@ -18,7 +18,8 @@ class EnvSwitches(unittest.TestCase):
         meanings = {row.split('\t')[0]: row for row in env if row.startswith('DM_VK_')}
         defaults = {row.split('\t')[0]: row.split('\t')[7] for row in settings if row.startswith('DM_VK_')}
         for key, value in [('DM_VK_IMG_LOAD_PACK', '1'), ('DM_VK_SCRATCH_QUIET_MB', '8'),
-                           ('DM_VK_MALLOC_PURGE_MB', '64'), ('DM_VK_PSO_OPT_MEM_MB', '2048')]:
+                           ('DM_VK_MALLOC_PURGE_MB', '64'), ('DM_VK_PSO_OPT_MEM_MB', '2048'),
+                           ('DM_VK_RAM_SAVER_ROOM_KEEP', '1'), ('DM_VK_RAM_SAVER_DIAG', '0')]:
             with self.subTest(key=key):
                 self.assertEqual(live[key], value)
                 self.assertEqual(defaults[key], value)

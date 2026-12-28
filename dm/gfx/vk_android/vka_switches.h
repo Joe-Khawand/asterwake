@@ -501,7 +501,7 @@
     X(DM_VK_RAM_SAVER_AUTO,      1, live, mem, "", 0, "0: RAM saver does not come on by itself when under 350 MiB of memory is left, or on a device of 12 GB or less when the game reaches 70 % of its RAM (any game, nothing chosen for RAM saver).") \
     X(DM_VK_RAM_SAVER_DIAG, 0, live, mem, "", 1, "1 logs Strong image returns by eviction rule and age, identity differences, uploads and time with image cache pressure and stats.") \
     X(DM_VK_RAM_SAVER_KEEP_FRAMES, VKS_AT_USE, live, mem, "", 0, "=<frames>: the process budget protects images used within this window. Default 300, Strong 60 or 12 when low on RAM. Minimum 9.") \
-    X(DM_VK_RAM_SAVER_ROOM_KEEP, 1, live, mem, "", 0, "0: Strong does not keep recent uploads beside a working-set image in the same block when making room outside loads and pressure.") \
+    X(DM_VK_RAM_SAVER_ROOM_KEEP, 1, live, mem, "", 0, "0 disables keeping recent uploads in a working-set block when Strong makes room outside loads and pressure.") \
     X(DM_VK_PREWARM_PICK,        VKS_AT_USE, restart, pso, "", 0, "0 / 1: the prewarm pick (recipes by sessions, build time, heavy shaders); 0 prewarms every recipe. Unset: 1 with RAM saver on or 8 GB of RAM or less, else 0.") \
     X(DM_VK_RAM_SAVER_PREWARM_MS, 50, restart, pso, "", 0, "=<ms>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes whose measured peak build time reaches this threshold.") \
     X(DM_VK_RAM_SAVER_PREWARM_PCT, 12, restart, pso, "", 0, "=<percent>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes used in at least this share of the highest session count, rounded down to a minimum of one session.") \
