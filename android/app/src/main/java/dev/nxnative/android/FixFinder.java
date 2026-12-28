@@ -24,6 +24,7 @@ final class FixFinder {
     interface State {
         String own(String name, String titleId);
         boolean offered(String name, String titleId);
+        boolean softTextures(String titleId);
     }
 
     /** The rows of the table's text ('#' and empty lines skipped, the first other line the header: columns found by name) */
@@ -58,7 +59,7 @@ final class FixFinder {
         for (Fix f : fixes) {
             if (!f.rule.equals(key)) continue;
             AdvancedTable.Row r = row(table, f, titleId);
-            if (r == null || !auto(s, f.name, titleId) || s.offered(f.name, titleId)) continue;
+            if (r == null || !applicable(s, f, titleId) || s.offered(f.name, titleId)) continue;
             return f;
         }
         return null;
@@ -73,6 +74,12 @@ final class FixFinder {
 
     /** Whether the row is Auto for this game: neither its own value nor the one for every game is set */
     static boolean auto(State s, String name, String titleId) { return s.own(name, titleId) == null && s.own(name, null) == null; }
+
+    /** An Auto row can already be on through RAM saver Strong. Check again on the details dialog. */
+    static boolean applicable(State s, Fix f, String titleId) {
+        if (!auto(s, f.name, titleId)) return false;
+        return !f.name.equals("DM_VK_TEX_SOFT") || !f.value.equals("1") || !s.softTextures(titleId);
+    }
 
     /** Where the fix writes: the game's title ID, or null for every game */
     static String target(Fix f, String titleId) { return f.global() ? null : titleId; }

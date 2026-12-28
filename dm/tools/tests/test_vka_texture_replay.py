@@ -3264,6 +3264,104 @@ int main(void) {
 }
 """)
 
+    def test_pressure_returns_free_heap(self):
+        mem = (DM / "gfx/vk_android/vka_mem.c").read_text()
+        code = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "vka_lowram.h"
+static int pressed, saver, step = 64, calls, reads;
+static uint64_t now = 1;
+static char msg[512];
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_RAM_SAVER") ? saver : step)
+#define VLOGQ(g,...) snprintf(msg, sizeof msg, __VA_ARGS__)
+#define vka_strong_pressed() pressed
+#define mono_ns() now
+#define M_PURGE 42
+static struct mallinfo { size_t fordblks, uordblks; } heap;
+static struct mallinfo mallinfo(void) { reads++; return heap; }
+static int mallopt(int op, int v) { assert(op == M_PURGE && !v); return ++calls; }
+static int vkrs_status(uint64_t *a, uint64_t *w) { *a = (100 - calls) * VKTL_MIB; *w = 50 * VKTL_MIB; return 1; }
+"""
+        code += mem[mem.index("static void heap_pressure("):mem.index("static void *maps_main(")]
+        code += r"""
+int main(void) {
+    heap.fordblks = 77 * VKTL_MIB;
+    saver = 2; heap_pressure(); pressed = 1; saver = 1; heap_pressure();
+    saver = 2; step = 0; heap_pressure(); assert(!reads && !calls);
+    step = 64; heap_pressure(); assert(calls == 1 && strstr(msg, "100.0 -> 99.0"));
+    heap.fordblks = 175 * VKTL_MIB; now += 29999999999ull;
+    heap_pressure(); assert(calls == 1);
+    now++; heap_pressure(); assert(calls == 2);
+    now += 60000000000ull; heap_pressure(); assert(calls == 2);   // same free memory
+    heap.fordblks = 5 * VKTL_MIB; heap_pressure();
+    heap.fordblks += 64 * VKTL_MIB - 1; heap_pressure(); assert(calls == 2);
+    heap.fordblks++; heap_pressure(); assert(calls == 3);
+}
+"""
+        run_fixture(code)
+
+    def test_quiet_staging(self):
+        dev = (DM / "gfx/vk_android/vka_dev.c").read_text()
+        def part(first, end):
+            start = dev.index(first)
+            return dev[start:dev.index(end, start)]
+        code = r"""
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <string.h>
+#include "vka_hwm.h"
+#define MB (1ull << 20)
+typedef uint64_t VkDeviceSize, VkBuffer, VkDeviceMemory, VkSemaphore;
+static int saver = 2, quiet_cap = 8, manual = -1;
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? quiet_cap : saver)
+#define VKA_ENVF(k,d) (d)
+#define VLOGQ(...) ((void)0)
+#define now_ns() 10000000000ull
+#define vka_done() 7
+#define up_done() 3
+#define vka_hung() 0
+"""
+        code += part("typedef struct sblk {", "static uint64_t up_done(")
+        code += part("static int sblk_idle(", "static sblk *sblk_new(")
+        code += part("static vkhw g_hwm;", "static void sblk_free(")
+        code += r"""
+static void sblk_free(sblk *b) {
+    assert(b->size && b->fence && sblk_idle(b, vka_done(), up_done()));
+    g_scratch_bytes -= b->size; b->size = 0;
+}
+"""
+        code += part("static sblk *g_ready;", "// Ready blocks:")
+        code += part("static void retire(int c,", "// ---------- Upload batches")
+        code += r"""
+int main(void) {
+    sblk b[16] = {0};
+    for (int i = 0; i < 16; i++) {
+        b[i].size = i < 13 ? 4*MB : 16*MB;
+        g_scratch_bytes += b[i].size;
+        if (i < 14) { b[i].fence = 7; b[i].next = g_busy; g_busy = &b[i]; }
+        else { b[i].next = g_ready; g_ready = &b[i]; g_ready_bytes += b[i].size; }
+    }
+    b[13].up = 1; b[13].fence = 3;   // retired upload
+    b[12].up = 1; b[12].fence = 4;   // still in flight even though done is 7
+    vka_scratch_pressure(1, 0); retire(0, 8); assert(g_scratch_bytes == 100*MB);
+    quiet_cap = -1; vka_scratch_pressure(1, 100); retire(0, 8); assert(g_scratch_bytes == 100*MB);
+    quiet_cap = 8; manual = 32; vka_scratch_pressure(1, 200); retire(0, 8); assert(g_scratch_bytes == 100*MB);
+    manual = -1; saver = 1; vka_scratch_pressure(1, 300); retire(0, 8); assert(g_scratch_bytes == 100*MB);
+    saver = 2; vka_scratch_pressure(1, 400); retire(0, 8);
+    assert(g_scratch_bytes == 44*MB && !b[13].size && b[12].size && g_ready_bytes == 32*MB);
+    sblk open = {.size=4*MB}, upload = {.size=4*MB};
+    g_open[0] = &open; g_open[1] = &upload; g_scratch_bytes += 8*MB;
+    quiet_cap = 0; vka_scratch_pressure(1, 400); retire(0, 8);
+    assert(g_scratch_bytes == 52*MB);   // do not churn within the same quiet interval
+    vka_scratch_pressure(1, 500); retire(0, 9);
+    assert(g_scratch_bytes == 44*MB && open.size && upload.size && b[12].size && g_ready == &b[15]);
+}
+"""
+        run_fixture(code)
+
     def test_load_drain(self):
         code = r"""
 #include <assert.h>
@@ -3286,10 +3384,11 @@ static int g_slots_incomplete, g_nlive = 2, moves, fit, switch_on = 1;
 static _Atomic int g_tgen;
 #define memo_flush() (g_tgen++)
 static vka_img *g_live[10];
-static int attempts;
+static int attempts, bounded_pass;
 static struct { int cap, drain_freed; } g_img_saver;
-static int strong;
-#define VKA_ENV(k, d) (!strcmp(k, "DM_VK_RAM_SAVER") ? strong : strcmp(k, "DM_VK_IMG_LOAD_DRAIN") ? (d) : switch_on)
+static vktl_psi g_psi;
+static int strong, early_on = 1;
+#define VKA_ENV(k, d) (!strcmp(k, "DM_VK_RAM_SAVER") ? strong : !strcmp(k, "DM_VK_IMG_LOAD_PACK") ? early_on : strcmp(k, "DM_VK_IMG_LOAD_DRAIN") ? (d) : switch_on)
 #define now_ns() now
 #define vka_rp_prep_fence() fence
 #define vka_done() done
@@ -3304,7 +3403,9 @@ static uint64_t slack_bytes = 16*MB, used = 5*MB;
 #define img_unmovable(im) 0
 #define MV_NWHY 1
 static const char *g_mv_why[] = {"held"};
-#define load_reserve(e, n, dst, budget, stats, idle) (++attempts, assert((n) == 2), (dst)[0] = (e)[0].im, (dst)[1] = (e)[1].im, fit)
+#define load_reserve(e, n, dst, budget, stats, idle) (++attempts, bounded_pass = (budget)->bounded, assert((n) == 2), \
+    assert(!bounded_pass || ((budget)->images == 4 && (budget)->views == 8 && (budget)->visits == 262144 && (budget)->writes == 8)), \
+    (dst)[0] = (e)[0].im, (dst)[1] = (e)[1].im, fit)
 #define img_move(im, cb, dst) (assert((im) == (dst)), ++moves)
 #define img_evict_(...) abort()
 #define redirty_id(...) abort()
@@ -3361,6 +3462,30 @@ int main(void) {
     }
     g_nlive = 10; attempts = fit = 0;
     img_drain_blocks(900, 1); assert(moves == 8 && attempts == 4);
+    // Sustained pressure before the first wave of images. Both normal and
+    // GPU images must move together, with neither eligible for eviction.
+    g_nlive = 2; fit = 1; g_img_load.frame = 901;
+    img_drain_blocks(961, 1); assert(!g_load_drain.start);
+    g_psi.pressed = 1; early_on = 0;
+    img_drain_blocks(962, 1); assert(!g_load_drain.start);
+    early_on = 1; switch_on = 0;
+    img_drain_blocks(963, 1); assert(!g_load_drain.start);
+    switch_on = 1; g_slots_incomplete = 1;
+    img_drain_blocks(964, 1); assert(g_load_drain.incomplete && moves == 8);
+    g_slots_incomplete = 0; done = 8;
+    img_drain_blocks(965, 1); assert(!g_load_drain.busy && moves == 8);   // last regular pass at 961
+    img_drain_blocks(976, 1); assert(g_load_drain.busy && moves == 8);
+    done = 9;
+    img_drain_blocks(977, 1); assert(moves == 10 && !g_img_load.on && bounded_pass);
+    img_drain_blocks(991, 1); assert(moves == 10);
+    slack_bytes = 32*MB - 1;
+    img_drain_blocks(992, 1); assert(moves == 10);
+    slack_bytes = 32*MB; a.bytes = b.bytes = 3*MB;
+    img_drain_blocks(1007, 1); assert(moves == 10 && g_load_drain.budget);
+    g_img_load.on = 1;
+    img_drain_blocks(1010, 1); assert(moves == 12 && !bounded_pass);
+    g_img_load.on = g_img_load.frame = 0;
+    img_drain_blocks(1011, 1); assert(!g_load_drain.start);
 }
 """
         run_fixture(code)
@@ -3437,6 +3562,18 @@ int main(void) {
     vka_imem_free(&x); vka_imem_free(&p); vka_imem_free(&dst[0]); vka_imem_free(&dst[1]);
     assert(S.blocks == 1 && S.freed == 1 && !S.runs);
     assert(S.returned == 4ull << 20);
+    // The first move left the spare. With that spare present, a second
+    // source is returned, but only when its last old image retires.
+    assert(!S.packed);
+    iblock *c = block(), *d = block();
+    x = run(c, 1, 1); y = run(c, 1, 1); p = run(d, 12, 1);
+    assert(vka_imem_plan(src, dst, 2) == 1);
+    vka_imem_finish(&x, dst, 2, VKA_PACK_LOAD);
+    uint64_t packed;
+    vka_imem_free(&x); assert(vka_imem_returns(&packed, NULL) == BLOCK && !packed);
+    vka_imem_free(&y); assert(vka_imem_returns(&packed, NULL) == 2 * BLOCK && packed == BLOCK);
+    vka_imem_free(&p); vka_imem_free(&dst[0]); vka_imem_free(&dst[1]);
+    assert(S.blocks == 1 && !S.runs && S.packed == BLOCK);
     block_release(a);
 }
 """

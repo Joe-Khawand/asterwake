@@ -314,7 +314,8 @@ typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
 int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out);
 int vka_scratch_indirect(VkDeviceSize n, vka_span *out);  // GPU argument copies, aligned to a word
 int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out);  // also bindable as an index buffer
-void vka_scratch_pressure(int strong_pressed);      // texture policy publishes the last pressure sample for staging trims
+void vka_scratch_pressure(int strong_pressed, uint64_t quiet_frame);   // start of a sustained low working set, or 0
+int vka_strong_pressed(void);                     // last pressure sample, shared with the maps thread
 void vka_scratch_retire(uint64_t fence);            // everything handed out since the last call belongs to fence
 // Upload batches (vka_dev.c): a new image's first content recorded into a command buffer of its own, whose staging retires on its own completion. Replay thread only.
 // vka_up_begin: the open batch (begun when none; NULL = none, record into the submission), and vka_scratch on this thread takes the batch's staging until vka_up_end.

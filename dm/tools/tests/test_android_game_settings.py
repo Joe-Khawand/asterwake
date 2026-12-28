@@ -105,6 +105,8 @@ class Prefs {
     static String gameKey(String k, String id) { return k + "@" + id; }
     static final SharedPreferences prefs = new SharedPreferences();
     static SharedPreferences of(Context c) { return prefs; }
+    static int saver;
+    static int ramSaverLevel(Context c, String id) { strongMoved(c, id); return saver; }
     static final Error stop = new Error();
     static class SharedPreferences {
         Map<String,Object> disk = new HashMap<>();
@@ -134,6 +136,15 @@ class Prefs {
             throw new AssertionError("partial texture choice " + prefs.disk);
     }
     public static void main(String[] args) {
+        if (texDetail(null, "g") != 0) throw new AssertionError("automatic full");
+        saver = 2;
+        if (texDetail(null, "g") != 2 || ownTexDetail(null, "g")) throw new AssertionError("automatic Strong");
+        if (texDetail("g", 2, "0", null) != 0 || texDetail("g", 2, null, "1") != 1 ||
+                texDetail("g", 2, "1", null) != 2 || texDetail("g", 1, null, "2") != 0 ||
+                texDetail("g", 0, "", "") != 0 || texDetail("g", 2, "", "0") != 1)
+            throw new AssertionError("run overrides");
+        saver = 1;
+        if (texDetail(null, "g") != 0) throw new AssertionError("ordinary saver");
         cut(() -> texDetail(null, "g", 2), "1", "2");
         cut(() -> texDetail(null, "g", null), null, null);
         prefs.disk.put("ram_saver_strong@g", true);
@@ -142,6 +153,8 @@ class Prefs {
         cut(() -> resetGame(null, "g"), null, null);
         if (prefs.contains("ram_saver2@g")) throw new AssertionError("reset");
         cut(() -> texDetail(null, "g", 0), "0", null);
+        saver = 2;
+        if (texDetail(null, "g") != 0) throw new AssertionError("explicit full on Strong");
         prefs.disk.put("ram_saver_strong@g", true);
         cut(() -> strongMoved(null, "g"), "0", null);
     }

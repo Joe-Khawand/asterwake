@@ -3563,7 +3563,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
     }
     if (env > 0) g_psi.pressed = 0;   // (DM_VK_IMG_LIMIT_MB replaces the limit: pressure is not measured, so its state must not stay pressed: 15-frame updates, no margin)
     int was = g_psi.pressed, pressed = env <= 0 ? vktl_psi_update(&g_psi, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
-    vka_scratch_pressure(vklr_strong(cfg.saver) && pressed);
+    vka_scratch_pressure(vklr_strong(cfg.saver) && pressed, vktl_load_quiet(&g_img_load, cur_frame, cfg.saver, pressed) ? g_img_load.frame : 0);
     uint64_t lim = env > 0 ? (uint64_t)env << 20 : vktl_limit(&in, &cfg, pressed), old = g_img_lim;
     // DM_VK_IMG_HOLD=1 (live, default 0 = off): while MemAvailable is under the reserve the limit does not rise above the last one (never under the working set). Under the
     // reserve the limit is the cache's own bytes (less half the shortfall with DM_VK_IMG_DEFICIT=1), so a cache that grew by a scene's load grew its limit with it: Ocarina of
@@ -3974,7 +3974,7 @@ static VkResult image_create_view(const vka_img *im, VkFormat fmt, VkImageViewTy
 typedef struct { const void *blk; vka_img *im; uint8_t cls; } drain_ent;   // cls: 0 may go, 1 in use, held or read through the pool, 2 GPU-written, 3 to be moved
 typedef struct { int at, n; vka_imem_blkinfo b; } drain_blk;
 enum { LOAD_IMAGES = 24, LOAD_VIEWS = 64 };
-typedef struct { int images, views; uint32_t visits, writes; } load_budget;
+typedef struct { int images, views; uint32_t visits, writes; int bounded; } load_budget;
 typedef struct {
     uint64_t start, last, returned, packed, logged, copied;
     unsigned no_fit, skipped, slot, create, budget, incomplete, busy;
@@ -4017,9 +4017,9 @@ static int load_reserve(drain_ent *e, int count, vka_img **dst, load_budget *lef
         for (view_ent *v = e[i].im->views; v; v = v->next)
             if (++views > left->views) { stats->budget++; return 0; }
     }
-    // Reject an idle pass over its slot budget before reserving. Cancelling a
+    // Reject a pass over its slot budget before reserving. Cancelling a
     // reservation caches a failed fit, which would also suppress the next load.
-    if (idle) for (int i = 0; i < count; i++) if (!move_slots(e[i].im, NULL, left)) {
+    if (left->bounded) for (int i = 0; i < count; i++) if (!move_slots(e[i].im, NULL, left)) {
         stats->slot++;
         return 0;
     }
@@ -4028,7 +4028,7 @@ static int load_reserve(drain_ent *e, int count, vka_img **dst, load_budget *lef
         if (fit < 0) stats->skipped++; else stats->no_fit++;
         return 0;
     }
-    if (!idle) for (int i = 0; i < count; i++) if (!move_slots(e[i].im, NULL, NULL)) {
+    if (!left->bounded) for (int i = 0; i < count; i++) if (!move_slots(e[i].im, NULL, NULL)) {
         stats->slot++;
         vka_imem_finish(src[0], plan, (uint32_t)count, VKA_PACK_CANCEL);
         return 0;
@@ -4103,12 +4103,13 @@ static int img_move(vka_img *im, VkCommandBuffer cb, vka_img *reserved) {
 // Follow the cache's load edges, including three seconds after the working set
 // returns. Count actual releases (including normal retirement) separately from
 // copies recorded. g_tmu serializes this with the load detector.
-static int load_drain_tick(int enabled, uint64_t now, uint64_t frame) {
+static int load_drain_tick(int enabled, int early, uint64_t now, uint64_t frame) {
     if (g_load_end_ns && now - g_load_end_ns >= VKTL_LOAD_TAIL_NS) g_load_end_ns = 0;
-    int on = enabled && (g_img_load.on || g_load_end_ns);
+    int on = enabled && (early || g_img_load.on || g_load_end_ns);
     if (!on && !g_load_drain.start) return 0;
     uint64_t packed, returned = vka_imem_returns(&packed, NULL);
     if (!g_load_drain.start) {
+        if (early) VLOGQ(tex, "Strong: packing before load confirmation at frame %llu, %.1f MiB free in blocks", (unsigned long long)frame, vka_imem_slack() / 1048576.0);
         g_load_drain.start = now; g_load_drain.logged = returned; g_load_drain.returned = returned; g_load_drain.packed = packed;
     }
     int due = !on || !g_load_drain.last || now - g_load_drain.last >= 1000000000ull;
@@ -4138,10 +4139,14 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
     uint64_t pf = vka_rp_prep_fence();
     if (pf > highest) highest = pf;
     int was = g_load_drain.start != 0;
-    int load = (was || g_img_load.on || g_load_end_ns) && load_drain_tick(enabled && mmb > 0 && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1), now_ns(), cur_frame);
+    int early = g_img_load.frame && !g_load_end_ns && vktl_load_quiet(&g_img_load, cur_frame, VKA_ENV("DM_VK_RAM_SAVER", 0), g_psi.pressed)
+                && VKA_ENV("DM_VK_IMG_LOAD_PACK", 1);
+    int load = (was || early || g_img_load.on || g_load_end_ns) && load_drain_tick(enabled && mmb > 0 && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1), early, now_ns(), cur_frame);
     if (!enabled) return;
     if (load) {
-        if (was && cur_frame - last < 3) return;
+        // Before confirmation, try only once per pressure update and leave room for the next uploads.
+        if (was && cur_frame - last < (early ? 15 : 3)) return;
+        if (early && mmb > 4) mmb = 4;
         if (g_slots_incomplete) { g_load_drain.incomplete++; g_load_drain.changed = 1; return; }
         if (pf < highest) { g_load_drain.busy++; g_load_drain.changed = 1; return; }
     } else if (cur_frame - last < 60) return;
@@ -4151,7 +4156,7 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
         mmb = 0; g_drain_mv_timeout++;
     } else if (mmb > 0) g_drain_mv_pass++;
     last = cur_frame;
-    uint64_t t_pass = now_ns(), slack = vka_imem_slack(), capb = load ? (8ull << 20) - 1 : (uint64_t)cap << 20;
+    uint64_t t_pass = now_ns(), slack = vka_imem_slack(), capb = load ? ((early ? 32ull : 8ull) << 20) - 1 : (uint64_t)cap << 20;
     // Between loads use only the otherwise idle 60-frame pass. No waiting, new memory blocks or evictions.
     // Reserve all the views and ranges before recording. Limit the work to one block, 1 MiB, four images and eight views.
     int idle = !load && !g_img_load.on && !g_img_load.frame && !g_load_end_ns && slack <= capb && g_nlive <= 4096
@@ -4213,9 +4218,10 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
     int ns = 0, nb = 0, nav = 0, over = 0, mv_n = 0; uint64_t img_b = 0, mv_b = 0, left = slack, mvcap = (uint64_t)(mmb > 0 ? mmb : 0) << 20; uint8_t spare[VK_MAX_MEMORY_TYPES] = {0};
     enum { NAV = 64 };
     const void *av[NAV]; vka_img *reserved[LOAD_IMAGES];
-    load_budget budget = idle ? (load_budget){4, 8, 262144, 8} : (load_budget){LOAD_IMAGES, LOAD_VIEWS, 0, 0};
+    // A pending load can be a menu. Keep the idle limits on decisions, views and descriptor work until confirmation.
+    load_budget budget = idle || (load && early) ? (load_budget){4, 8, 262144, 8, 1} : (load_budget){LOAD_IMAGES, LOAD_VIEWS, 0, 0, 0};
     static int idle_next;   // sorted rank only, under g_tmu
-    vktl_drain_span span = vktl_drain_scan(idle, ng, &idle_next);
+    vktl_drain_span span = vktl_drain_scan(budget.bounded, ng, &idle_next);
     for (int k = span.first; k < span.end && img_b < (uint64_t)DRAIN_STEP_MB << 20 && left > capb; k++) {
         uint64_t bm = 0; int bn = 0; for (int q = g[k].at; q < g[k].at + g[k].n; q++) if (e[q].cls == 3) bm += e[q].im->bytes, bn++;
         if (pack) {
@@ -4229,7 +4235,8 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
         mv_b += bm; mv_n += bn; nb++;
         for (int q = g[k].at; q < g[k].at + g[k].n; q++) { sel[ns++] = (prune_ent){.im = e[q].im, .last = e[q].im->last_frame, .gpu = e[q].cls == 3}; img_b += e[q].im->bytes; }
         uint32_t t = g[k].b.type < VK_MAX_MEMORY_TYPES ? g[k].b.type : 0;
-        if (idle) { idle_next = 0; break; }
+        if (budget.bounded) idle_next = 0;
+        if (idle) break;
         if (pack) left -= g[k].b.room + g[k].b.used;
         else if (g[k].b.spare || spare[t]) left = left > g[k].b.room + bm ? left - g[k].b.room - bm : 0;
         else { spare[t] = 1; left += g[k].b.used > bm ? g[k].b.used - bm : 0; }

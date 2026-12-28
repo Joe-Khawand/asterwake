@@ -84,6 +84,9 @@ final class ExitWatch {
         if (owned) append(recordFile, "log=" + log.getName() + "\n");
     }
 
+    /** Keep the run's choice even when env.txt is gone by the time Android reports the exit. */
+    static void softTextures() { if (owned) append(recordFile, "soft_textures=1\n"); }
+
     /** The player stopped the game (Stop, Back at a start that cannot go on, the game's screen gone for good): no notice. Written once per process */
     private static boolean stoppedOnce;
     static synchronized void stopped() {

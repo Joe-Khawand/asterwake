@@ -1336,8 +1336,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             int picSize = PictureFit.SIZE_MAX;
             float picAspect = 16f / 9f;
             String ctl = null;
+            int runSaver = 0;
+            String runSoft = null, runLevels = null;
             runDriverLine = null;
             for (String kv : env) {   // the last line wins, as for the host
+                if (kv.startsWith("DM_VK_RAM_SAVER=")) runSaver = (int) envNum(kv.substring("DM_VK_RAM_SAVER=".length()));
+                if (kv.startsWith("DM_VK_TEX_SOFT=")) runSoft = kv.substring("DM_VK_TEX_SOFT=".length()).trim();
+                if (kv.startsWith("DM_VK_TEX_SOFT_LEVELS=")) runLevels = kv.substring("DM_VK_TEX_SOFT_LEVELS=".length()).trim();
                 if (kv.startsWith("DM_VK_DRIVER=")) runDriverLine = kv;
                 if (kv.startsWith("DM_OVERLAY=")) overlayEnv = !kv.substring(11).trim().equals("0");
                 if (kv.startsWith("DM_LOG=")) Logs.set(kv.substring(7).trim());   // the launcher's info lines follow the host's log groups (Logs.java)
@@ -1350,6 +1355,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 if (kv.startsWith("DM_CTL=")) ctl = kv.substring(7).trim();
                 if (kv.startsWith("DM_TEST_CRASH=")) testCrash = kv.substring(14).trim();
             }
+            int runDetail = Prefs.texDetail(id, runSaver, runSoft, runLevels);
+            if (runDetail > 0) ExitWatch.softTextures();
             runCtl = ctl == null || ctl.isEmpty() ? null : ctl;
             controls.setAspect(picAspect);
             controls.setPicture(runStretch = stretch, runPictureSize = picSize);
@@ -1398,7 +1405,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (npu.graphics(motionDll != null, true))
                 Native.note("activation: " + activationStatus + ", support=" + supportReady + ", motion session=" + motionSession);
             Native.note("frame generation: " + (Lsfg.on(this) ? "on" : "off") + "; " + Lsfg.note);
-            Native.note("texture detail " + Prefs.texDetailNames()[Prefs.texDetail(this, id)] + (Prefs.ramSaver(this, id) ? ", RAM saver " + (Prefs.ramSaverLevel(this, id) > 1 ? "strong" : "on") + " (DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id) + ")" : ""));
+            Native.note("texture detail " + Prefs.texDetailNames()[runDetail] + (runSaver > 0 ? ", RAM saver " + (runSaver > 1 ? "strong" : "on") + " (DM_VK_RAM_SAVER=" + runSaver + ")" : ""));
             Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             Native.note(Recommend.logLine(Prefs.recStates(this, id)));   // each recommended setting with its value and source (yours / recommended / default); env.txt lines come later and win
             if (resNote != null) Native.note(resNote);

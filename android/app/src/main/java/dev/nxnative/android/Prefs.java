@@ -816,11 +816,14 @@ final class Prefs {
      * softer by itself only while the scene does not fit the memory (DM_VK_TEX_SOFT_AUTO) or with RAM saver Strong
      */
     static int texDetail(Context c, String titleId) {
-        strongMoved(c, titleId);   // (the game page shows this row before RAM saver's)
-        String on = AdvancedSettings.effective(c, "DM_VK_TEX_SOFT", titleId);
-        if (on == null ? texDetailDefault(titleId) == 0 : "0".equals(on)) return 0;
-        String lv = AdvancedSettings.effective(c, "DM_VK_TEX_SOFT_LEVELS", titleId);
-        return lv != null && !"1".equals(lv) ? 2 : 1;   // (2 or 3 levels show as Softest)
+        int saver = ramSaverLevel(c, titleId);   // moves an old Strong before reading the Advanced rows
+        return texDetail(titleId, saver, AdvancedSettings.effective(c, "DM_VK_TEX_SOFT", titleId), AdvancedSettings.effective(c, "DM_VK_TEX_SOFT_LEVELS", titleId));
+    }
+    /** Match soft_on and soft_levels at startup. The explicit choice wins over Strong. */
+    static int texDetail(String titleId, int saver, String on, String lv) {
+        if (on == null || on.isEmpty() ? saver < 2 && texDetailDefault(titleId) == 0 : "0".equals(on)) return 0;
+        if (lv == null || lv.isEmpty()) return saver >= 2 ? 2 : 1;
+        return "0".equals(lv) || "1".equals(lv) ? 1 : 2;   // soft_levels clamps to 1..3
     }
     /** Full, or Softer for a profile with tex_soft on (none now): what the host does with no DM_VK_TEX_SOFT line */
     static int texDetailDefault(String titleId) { Profile p = Profile.of(titleId); return p != null && p.texSoft ? 1 : 0; }

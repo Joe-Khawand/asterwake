@@ -1507,7 +1507,7 @@ void vka_mem_grew(uint64_t bytes) {
     VLOGQ(mem, "memory: placed pools %.0f MiB, images %.0f MiB (%d), sparse tile blocks %.0f MiB, scratch %.0f MiB (%u blocks): %.0f MiB", pl / 1048576.0, img / 1048576.0, ni, sp / 1048576.0,
          scr / 1048576.0, ns, (pl + img + sp + scr) / 1048576.0);
 }
-// Idle blocks (their value reached) are freed (under g_smu), at every miss and at every retire, beyond what the blocks in use reached recently: the highest bytes in use
+// Idle blocks (their value reached) are freed (under g_smu), at a miss or upload retire, beyond what the blocks in use reached recently: the highest bytes in use
 // (open or in flight) at a trim within the last DM_VK_SCRATCH_KEEP_MS (live, default 2000; vka_hwm.h), less those in use now; up to 64 MiB of idle standard blocks fit even above the peak, as
 // before. Kept, every block stayed for the process's life: Mario Kart World 1.8.0's boot uploads (levels of up to 144 MiB, each in a block of its size) left 1.4 GB of
 // scratch before its first frame, and the phone's low-memory killer stopped it. Through 1.0.8 only those 64 MiB stayed, and a frame of Ocarina of Time takes 128-208 MiB
@@ -1524,11 +1524,16 @@ static void sblk_free(sblk *b) { vk.vkUnmapMemory(V.dev, b->mem); vk.vkDestroyBu
                                  atomic_fetch_sub(&g_scratch_bytes, b->size); atomic_fetch_sub(&g_scratch_n, 1); free(b); }
 static sblk *g_ready; static VkDeviceSize g_ready_bytes;   // ready blocks (below; under g_smu)
 static _Atomic int g_scr_pressed;
-void vka_scratch_pressure(int strong_pressed) { atomic_store_explicit(&g_scr_pressed, strong_pressed, memory_order_relaxed); }
-static void sblk_trim(uint64_t done, uint64_t udone) {
+static _Atomic uint64_t g_scr_quiet;
+void vka_scratch_pressure(int strong_pressed, uint64_t quiet_frame) {
+    atomic_store_explicit(&g_scr_pressed, strong_pressed, memory_order_relaxed);
+    atomic_store_explicit(&g_scr_quiet, strong_pressed ? quiet_frame : 0, memory_order_relaxed);
+}
+int vka_strong_pressed(void) { return atomic_load_explicit(&g_scr_pressed, memory_order_relaxed); }
+static int sblk_cap(void) { return vka_strong_pressed() ? VKA_ENV("DM_VK_SCRATCH_IDLE_MB", -1) : -1; }
+static VkDeviceSize sblk_trim(uint64_t done, uint64_t udone, int cap_mb) {
     // Cap retired blocks only. A ready block has its own budget and is not on g_busy.
-    int cap_mb = atomic_load_explicit(&g_scr_pressed, memory_order_relaxed) ? VKA_ENV("DM_VK_SCRATCH_IDLE_MB", -1) : -1;
-    VkDeviceSize idle = 0, all = 0, room = 0; double ms = keep_ms();
+    VkDeviceSize idle = 0, all = 0, room = 0, freed = 0; double ms = keep_ms();
     if (ms > 0) {
         for (sblk *b = g_busy; b; b = b->next) if (sblk_idle(b, done, udone)) all += b->size;
         VkDeviceSize used = atomic_load(&g_scratch_bytes) - g_ready_bytes - all, hw = vkhw_note(&g_hwm, now_ns(), (uint64_t)(ms * 5e5), used);
@@ -1538,8 +1543,9 @@ static void sblk_trim(uint64_t done, uint64_t udone) {
         sblk *b = *pp;
         if (!sblk_idle(b, done, udone)) { pp = &b->next; continue; }
         if (vkhw_keep(idle, b->size, room, cap_mb)) { idle += b->size; pp = &b->next; }
-        else { *pp = b->next; sblk_free(b); }
+        else { *pp = b->next; freed += b->size; sblk_free(b); }
     }
+    return freed;
 }
 // Ready blocks: DM_VK_SCRATCH_READY (live, default 2) blocks of 16 MiB made and written page by page on a helper thread (vk-stage), so a miss that finds no idle block
 // takes one instead of allocating and faulting on the calling thread; each one taken is made again. 0: none (blocks already ready stay ready)
@@ -1590,7 +1596,7 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
         VkDeviceSize cap = bytes < (16u << 20) || (bytes == (16u << 20) && keep_ms() > 0) ? bytes : (VkDeviceSize)-1;
         for (sblk **pp = &g_busy; *pp; pp = &(*pp)->next) if ((*pp)->size >= bytes && (*pp)->size <= cap && (!indices || (*pp)->indices) && sblk_idle(*pp, done, udone) && (!best || (*pp)->size < (*best)->size)) best = pp;
         b = NULL; if (best) { b = *best; *best = b->next; }
-        sblk_trim(done, udone);
+        sblk_trim(done, udone, sblk_cap());
         if (!b && bytes == (16u << 20)) b = ready_take();
         if (!b) { uint64_t t0 = now_ns(); b = sblk_new(bytes, indices);
                   if (b) { atomic_fetch_add_explicit(&g_scr_made, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_scr_made_ns, now_ns() - t0, memory_order_relaxed); } }
@@ -1608,7 +1614,22 @@ int vka_scratch_indices(VkDeviceSize n, VkDeviceSize align, vka_span *out) { ret
 static void retire(int c, uint64_t value) {
     pthread_mutex_lock(&g_smu);
     while (g_open[c]) { sblk *b = g_open[c]; g_open[c] = b->next; b->fence = value; b->next = g_busy; g_busy = b; }
-    if (c) { g_ubytes = 0; sblk_trim(vka_done(), up_done()); }   // (the submission's blocks are trimmed at a miss only: a game that takes more than 16 MiB a frame would make and free them every frame)
+    if (c) { g_ubytes = 0; sblk_trim(vka_done(), up_done(), sblk_cap()); }
+    else {
+        // With uploads quiet there may be no miss or batch retirement to trim at.
+        // Try once per fall in the working set so a busy frame can rebuild its reserve.
+        static uint64_t trimmed;
+        uint64_t quiet = atomic_load_explicit(&g_scr_quiet, memory_order_relaxed);
+        if (quiet && quiet != trimmed) {
+            trimmed = quiet;
+            int cap = VKA_ENV("DM_VK_SCRATCH_QUIET_MB", 8);
+            if (cap >= 0 && sblk_cap() < 0 && VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 && !vka_hung()) {
+                uint64_t t = now_ns(), freed = sblk_trim(vka_done(), up_done(), cap);
+                VLOGQ(mem, "Strong: quiet staging after frame %llu, returned %.1f MiB, %.1f MiB left (%.1f ready, idle cap %d MiB), %.2f ms",
+                      (unsigned long long)quiet, freed / 1048576.0, atomic_load(&g_scratch_bytes) / 1048576.0, g_ready_bytes / 1048576.0, cap, (now_ns() - t) / 1e6);
+            }
+        }
+    }
     pthread_mutex_unlock(&g_smu);
 }
 void vka_scratch_retire(uint64_t fence) { retire(0, fence); }

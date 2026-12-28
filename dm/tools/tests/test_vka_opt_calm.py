@@ -1,4 +1,4 @@
-"""The background optimizer waits while the recording thread makes pipelines, but never for long."""
+"""The background optimizer yields to a burst of links and to Strong's memory reserve."""
 import subprocess
 import tempfile
 import unittest
@@ -30,15 +30,61 @@ int main(void) {
 '''
 
 
+MEM = r'''
+#include <assert.h>
+#include <stdatomic.h>
+#include <string.h>
+#include "vka_lowram.h"
+#include "vka_psogate.h"
+#include "vka_psoguard.h"
+static _Atomic int g_prep;
+static int saver, floor_mb = 2048, busy, reads, logs;
+static uint64_t avail, after;
+#define VKA_ENV(name, fallback) (!strcmp(name, "DM_VK_RAM_SAVER") ? saver : floor_mb)
+#define VLOGQ(...) logs++
+static uint64_t mem_avail_mb(void) { reads++; return avail; }
+static int gate_enter(int frame, int heavy, int *cached) { assert(!frame && !busy && !cached); busy++; return heavy; }
+static uint64_t gate_hold(int tok, uint64_t key) { assert(tok == 1 && key == 7); avail = after; return 0; }
+static void gate_leave(int tok) { assert(tok == 1 && busy == 1); busy--; }
+@CODE@
+static int attempt(uint64_t before, uint64_t at_build) {
+    avail = before; after = at_build;
+    int tok, ok = opt_enter(7, 1, &tok);
+    if (ok) gate_leave(tok);
+    assert(!busy);
+    return ok;
+}
+int main(void) {
+    assert(attempt(702, 400));
+    saver = 1; assert(attempt(702, 400));
+    saver = 2; g_prep = 1; assert(attempt(702, 400));
+    g_prep = 0; floor_mb = 0; assert(attempt(702, 400));
+    assert(!reads && !logs);
+    floor_mb = 2048;
+    assert(!attempt(702, 2500) && reads == 1 && logs == 1);
+    assert(!attempt(2500, 967) && logs == 2);   // lost the room while waiting, returned the slot
+    assert(attempt(2048, 2048) && attempt(0, 0));
+    floor_mb = 512; assert(attempt(702, 512) && !attempt(702, 511));
+    return 0;
+}
+'''
+
+
 class OptCalm(unittest.TestCase):
-    def test_waits_for_a_burst_and_no_longer(self):
-        a = SRC.index('static _Atomic uint64_t g_opt_burst;')
-        code = SRC[a:SRC.index('\n}\n', a) + 3]
+    def check_code(self, stub, code):
         with tempfile.TemporaryDirectory() as d:
             c, exe = Path(d, 't.c'), Path(d, 't')
-            c.write_text(STUB.replace('@CODE@', code), encoding='utf-8')
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-o', exe, c], check=True)
+            c.write_text(stub.replace('@CODE@', code), encoding='utf-8')
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', ROOT / 'dm/gfx/vk_android', '-o', exe, c], check=True)
             subprocess.run([exe], check=True)
+
+    def test_waits_for_a_burst_and_no_longer(self):
+        a = SRC.index('static _Atomic uint64_t g_opt_burst;')
+        self.check_code(STUB, SRC[a:SRC.index('\n}\n', a) + 3])
+
+    def test_memory_before_and_after_the_gate(self):
+        a = SRC.index('static int opt_low_memory(')
+        self.check_code(MEM, SRC[a:SRC.index('static void *opt_main(', a)])
 
 
 if __name__ == '__main__':
