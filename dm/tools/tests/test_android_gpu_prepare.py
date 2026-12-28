@@ -335,7 +335,7 @@ class GpuPrepareClient(unittest.TestCase):
         static int calls, measured; static long memory = 8192L << 20;
         static int prepareThermal(Renew r) { calls++; return measured; }
         static int shaderWorkerLimit(Renew r, int wanted) {
-            return PackPolicy.shaderWorkers(wanted, 8, memory, 512L << 20, false, r.thermal);
+            return PackPolicy.shaderWorkers(wanted, Runtime.getRuntime().availableProcessors(), memory, 512L << 20, false, r.thermal);
         }
     }
     static class Wake { volatile boolean held = true; int renewed, released; void release() { held = false; released++; } boolean isHeld() { return held; } void acquire(long ms) { held = true; renewed++; } }
@@ -462,7 +462,8 @@ class GpuPrepareClient(unittest.TestCase):
             subprocess.run(['javac', '-d', td, str(file), str(java / 'PackPolicy.java')], check=True)
             for case in ([], ['resize'], ['cycle'], ['player'], ['stop'], ['ten'], ['restart'], ['unknown'], ['playing'], ['battery'], ['destroy']):
                 with self.subTest(case=case):
-                    subprocess.run(['java', '-cp', td, 'dev.nxnative.android.Renew', *case], check=True, timeout=6)
+                    # Both Prefs and the running service must see the same eight-core device.
+                    subprocess.run(['java', '-XX:ActiveProcessorCount=8', '-cp', td, 'dev.nxnative.android.Renew', *case], check=True, timeout=6)
 
     def test_an_unfinished_preparation_leaves_a_receipt_when_another_takes_its_place(self):
         """Paused or failed while other games wait: the next one is the remembered job then, and Home knows the first only by its receipt."""
