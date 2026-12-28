@@ -117,6 +117,14 @@ The SDK's movie library (`movie::Decoder`, `movie::Extractor`), which the host t
 - **Found on:** Mario Strikers: Battle League.
 - **Open:** 2 runs in 12 still crashed on one Mac (none in 30 on another), both after `GetOutputBuffer`, which in texture mode still writes the whole frame on the caller (`md_out_tex`) where the SDK starts a GPU copy and returns.
 
+### A worker woken for a decoder buffer that has no picture yet
+
+- **Symptom:** Android: the game crashes within milliseconds of `VP9 decoder N started`, before that decoder's `first picture` line, reading address `0x88` (Kirby Air Riders 1.3.3, `pc=main+0xc624d8 lr=main+0x2ed4af4`). Rare: once in three starts on the Thor, 2026-12-24, and once in Preview 6.
+- **Cause:** a race in `nn::movie`'s player, which is built into the game. It asks for a sync point event on each buffer it registers. The host signalled the event at once for the empty buffer, which wakes a worker that gives the buffer back, but only while the player is not started. When Start came first, the worker (`main+0xc5f09c`) read the picture's properties, stored the 3604 it got as the player's error (`+0xf80`), and the next request for a picture returned `0x7b` with none (`main+0xc5ec40`). The film thread only expects `0x7a` and used the null picture. The worker holds the lock that Submit needs, so waiting for a picture inside the read (`cv_first_fill`) cannot help there.
+- **Fix:** the event of a buffer never released comes with its first picture (`spt_first` in `hle_codec_video.c`; `DM_CODEC_FIRST_EVENT=0`: at once, as before). Stop still signals it. A client that polls the handle without an event sees it reached, as before.
+- **Checked:** `t_codec_video.c` `test_initial_buffer_event`, which fails without the fix. No device run yet.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md), prepared without its profile. The profile's patch at `main+0xc5f0e8` covers the same race, for build 1.3.3 only.
+
 ### End-of-stream packets with no data, and deleted decoders
 
 - **Symptom:** decoding the end-of-stream packet gave VideoToolbox −12909 and AudioToolbox −50.
@@ -196,6 +204,29 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Cause:** the player opens an AudioOut of its own (`main+0xe92c2c`), sizes its buffers by the audio decoder's `GetOutputBufferSize`, decodes straight into them (`SetDataAndCapacity` with that size) and appends each whole, advancing its audio clock by size / 4 samples (`main+0xe92a74`). The host answered 128 KB, a bound for any Vorbis packet, so every 4 KB AAC frame played as 0.68 s and the clock crawled (a temporary log of `AppendAudioOutBuffer` showed 131,072-byte buffers).
 - **Fix:** an AAC decoder now reports one frame: 1024 samples per channel, 2048 with SBR (object type 5 or 29 in the AudioSpecificConfig), which is what each output holds; Vorbis keeps the bound, its packets vary in length.
 - **Found on:** [Mario vs. Donkey Kong](../../dm/games/0100B99019412000/README.md) (1.0.1, the same movie as in [AAC decoders offer at most 32 outputs](#aac-decoders-offer-at-most-32-outputs)).
+
+### Movie sound twice as fast, or silent: HE-AAC and the ES descriptor
+
+- **Symptom:** a movie's sound plays at double speed or an octave high, or the movie has no sound.
+- **Cause:** HE-AAC's AudioSpecificConfig names the core's rate, half of what the decoder puts out, and it can signal SBR either in its object type (5, 29) or in an extension at its end (0x2b7). Some players hand the configuration over as an ES descriptor (`esds`) in place of `csd-0`.
+- **Fix:** `hle_movie_aac.h` reads both forms, with or without the MP4 box header, and `md_aac_config` in `hle_movie.c` sets the decoded rate, channels and SBR once for the Mac's and Android's decoders.
+- **Check:** `t_movie_vpx`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### A movie stops on its last pictures
+
+- **Symptom:** a movie plays to nearly its end, then the last picture stays and the player waits for good.
+- **Cause:** a player that takes one picture for each output announcement got one announcement for several queued pictures, so the rest were never asked for.
+- **Fix:** `h_movie_AcqOut` announces an output again while more pictures are queued.
+- **Check:** `t_movie_vpx`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### A black movie on SDK 3: an output buffer declared as luma only
+
+- **Symptom:** a movie's sound plays and its picture stays black on an early Switch 1 game.
+- **Cause:** SDK 3's `GetOutputBuffer` never reads the buffer's capacity: it writes the luma rows and the chroma rows after them. A player can allocate the whole frame (`GetOutputBufferSize`) and give the buffer only width x height, which the host refused as too small.
+- **Fix:** for SDK 3's buffers `h_movie_GetOut` takes a capacity of at least the luma plane, writes the whole frame as the SDK does and keeps the reported range within the capacity. A smaller one is still refused.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
 
 ## Native-texture output
 
@@ -354,7 +385,31 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md): its 1920x1080 AV1 opening movie, which a new game plays right after the main menu.
 - **Open:** which phones' decoders fail, and how (no player log yet); a failure after more than 4,096 packets since a key frame resumes the pictures only at the next key frame. Seen beside it, with and without this change: the opening's end of stream came after 9,251, 9,252 or 9,253 of its 9,254 pictures in three of ten runs (11 pictures waiting for a buffer at most: the end-of-stream drain in `cv_decode` takes only up to `CV_HOLD` less those waiting, the rest stay in the decoder); the game went on.
 
+### Sync handles of a stopped `nn::codec` decoder
+
+- **Symptom:** the menu freezes when its preview movies change: the game waits for good on the sync handle of a buffer it released after `Stop`.
+- **Cause:** the host's handle is reached when a picture fills the buffer, and a stopped decoder fills none. A player that waits for its handles before `Finalize` never goes on.
+- **Fix:** every game. From `Stop` to `Start` the handles of unfilled buffers count as reached, those out already and those of each later release (`hle_codec_video.c` `cv_pass`). The buffer still has no picture (3604), `Flush` passes none, and from `Start` on the handles wait for a picture again. `DM_CODEC_STOP_FENCES=0` turns it off.
+- **Found on:** Kirby Air Riders, by Lichii (84a8aea2b2), through 3decker-NX (623f0e2b8, a key of that game's profile there).
+- **Check:** `t_codec_video`. Not run on a device.
+
+### Android takes the decoder away in the background (H.264 and AAC)
+
+- **Symptom:** after a trip to another app during a movie, the picture stands still or the sound is gone for the rest of the movie.
+- **Cause:** Android reclaims `MediaCodec` decoders from apps in the background; every later call on them fails with a code below -3. `movie_avc_android.c` and `aac_android.c` kept calling the dead decoder.
+- **Fix:** both open a new decoder. H.264 decodes the packets since the last key frame again (at most 16 MiB kept) and drops the pictures already given, so none repeats; it tries five times for one key frame. AAC continues at the next packet.
+- **Check:** `dm/host/tests/t_android_codec_lost.c` (also built as `t_android_aac_lost`) runs both against a stand-in `MediaCodec` that dies; the old H.264 decoder fails it.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+
 ## Movie players
+
+### A movie stalls after some seconds in the background
+
+- **Symptom:** back from the background during a movie, its picture stays and the game waits for good, or loading a save ends in a black screen with sound.
+- **Cause:** `nn::oe::GetProgramTotalActiveTime` answered with the host's own time, which goes on in the background. A player that times its frames with it takes every later frame for late.
+- **Fix:** every game. It follows the guest clock, which stands still in the background, and a read meanwhile waits, as a system tick read does (`hle_sdk16.c` `h_oe_ActiveTime`).
+- **Found on:** Echoes of Wisdom, by nxnative (650b599f3), through 3decker-NX (12535ece6).
+- **Check:** `t_nfc` (its first checks). Not run on a device.
 
 ### Unity's video planes and checking the movie path
 

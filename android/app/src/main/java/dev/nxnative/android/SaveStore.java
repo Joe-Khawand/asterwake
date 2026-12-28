@@ -27,9 +27,9 @@ import java.util.TreeMap;
  * (android/app/src/jvmtest, run by dm/tools/tests/test_android_saves.py) runs it on the Mac, and checks its journal against the host's (plat_android.c).
  * <p>
  * <b>The save</b> is the folder the app gives the host as DM_SAVE (the app's saves/&lt;id&gt;, AppStorage; the old default beside the game until it is copied in,
- * SaveMigrate; or the folder picked in Folders) and, for a game
- * whose main imports both MountSaveData and MountDeviceSaveData, its device save &lt;DM_SAVE&gt;_device beside it (hle_fs.c h_fs_MountDeviceSave). Both are one save
- * here: a backup holds both (main/ and device/), a restore swaps both.
+ * SaveMigrate; or the folder picked in Folders). Other users have &lt;DM_SAVE&gt;_user_&lt;uid&gt;. For a game whose main imports both MountSaveData and
+ * MountDeviceSaveData, all users share &lt;DM_SAVE&gt;_device (hle_fs.c h_fs_MountDeviceSave). The selected account and the shared device save go into the
+ * same backup (main/ and device/) and are restored together.
  * <ul>
  * <li><b>Lock</b>: every backup, restore and recover holds &lt;save&gt;.lock (FileChannel.lock), which a game start takes too and keeps while its process lives
  *     (GameActivity), so a backup or restore never meets a running game of that save, and two never meet each other.</li>
@@ -38,26 +38,23 @@ import java.util.TreeMap;
  *     the folder its name &lt;yyyyMMdd-HHmmss&gt;. The save is only read. Nothing ever deletes a finished backup.</li>
  * <li><b>Restore</b> (or Import from a folder): the source is checked against its manifest (a damaged backup is refused); the current save, when it has anything, is
  *     backed up first as &lt;stamp&gt;-before-restore (verified as above; when that fails nothing else happens); each part of the source is copied into
- *     &lt;part&gt;.restore beside its target (the same filesystem) and checked; the set file &lt;save&gt;.restore-set names the pairs (fsynced), each target gets its
- *     marker &lt;part&gt;.pend1 (holding the .restore path, fsynced), the set file goes, then each part is swapped in under the host's roll-forward journal
- *     (plat_android.c plat_rename_swap: shared storage is FUSE, with no RENAME_EXCHANGE and no xattrs): stage 1 deletes what the target has and the copy lacks; .pend2
- *     replaces .pend1; stage 2 renames the copy's files over the target's (each rename atomic); the markers go. A crash before the set file leaves the save untouched;
- *     after it, {@link #recover} (before every backup, restore and game start) gives each part the set names its marker (no swap has started while the set file is
- *     there, so every copy is complete) and finishes each swap, so the save (both parts) is the old version or the restored one, never a mix.</li>
- * <li><b>Journal rules</b>, the same as plat_swap_recover's: a legacy &lt;b&gt;.old comes back when b is missing and goes when b is there; an empty marker is dropped
+ *     &lt;part&gt;.restore beside its target (the same filesystem) and checked. The synced &lt;save&gt;.restore-set names the pairs and guards stage 1, which deletes
+ *     what the target has and the copy lacks. Once each part has its .pend2 the set goes. Stage 2 renames the copy's files over the target's (each rename atomic,
+ *     as in plat_android.c plat_rename_swap). A stop before the set leaves the save untouched. After it, recovery finishes both parts before the save is used.</li>
+ * <li><b>Journal rules</b>, the same as plat_swap_recover's: a legacy &lt;b&gt;.old comes back when b is missing and stays untouched when b is there; an empty marker is dropped
  *     and the next looked at; a marker naming anything but b's own b.new / b.re / b.restore is refused, and so is .pend1 whose folder is gone (stage 1 would empty
  *     b): b and the marker are then left as they are.</li>
  * </ul>
  */
 final class SaveStore {
     static final String MANIFEST = ".manifest.tsv", PARTIAL = ".partial-", BEFORE_RESTORE = "-before-restore", RESTORE_SUFFIX = ".restore", DEVICE_SUFFIX = "_device",
-            SET_SUFFIX = ".restore-set", LOCK_SUFFIX = ".lock";
+            SET_SUFFIX = ".restore-set", LOCK_SUFFIX = ".lock", COMMIT_SET = ".commit-set", COMMIT_MOVE = ".commit-move";
     static final String MAIN = "main", DEVICE = "device";
     /** b's siblings a marker may name (plat_android.c swap_marker_ok) */
     static final String[] SWAP_SOURCES = {".new", ".re", RESTORE_SUFFIX};
     /** The working folders beside a save (the host's transaction, the journal, the launcher's copy): never a source to restore from */
     private static final String[] SIBLINGS = {".new", ".re", ".work", ".old", RESTORE_SUFFIX};
-    private static final String HEAD = "# nxnative save backup 1";
+    static final String HEAD = "# nxnative save backup 1";
     /** A .partial-* folder or a manifest without its folder this old is left over from a stopped backup */
     static final long STALE_MS = 24L * 3600 * 1000;
 
@@ -66,11 +63,25 @@ final class SaveStore {
     /** The device save beside a save (hle_fs.c: <DM_SAVE>_device) */
     static File device(File save) { return new File(save.getPath() + DEVICE_SUFFIX); }
 
+    /** The lock and device save belong to DM_SAVE even when the account save is another user's. A picked folder can itself have any name. */
+    static final class Target {
+        final File base, main;
+
+        Target(File base, File main) { this.base = base; this.main = main; }
+
+        File part(String name) { return MAIN.equals(name) ? main : device(base); }
+
+        @Override public String toString() { return main.toString(); }
+    }
+
     /** The parts of a save: main, and the device save when it exists */
-    static Map<String, File> parts(File save) {
+    static Map<String, File> parts(File save) { return parts(new Target(save, save)); }
+
+    static Map<String, File> parts(Target save) {
         Map<String, File> m = new LinkedHashMap<>();
-        m.put(MAIN, save);
-        if (device(save).isDirectory()) m.put(DEVICE, device(save));
+        m.put(MAIN, save.main);
+        File dev = device(save.base);
+        if (!Files.notExists(dev.toPath())) m.put(DEVICE, dev);
         return m;
     }
 
@@ -202,7 +213,7 @@ final class SaveStore {
     /** A save's parts as one manifest: main/… and device/… */
     static Manifest scanParts(Map<String, File> parts) throws IOException {
         Manifest m = new Manifest();
-        for (Map.Entry<String, File> e : parts.entrySet()) m.add(e.getKey(), e.getValue().isDirectory() ? scan(e.getValue()) : new Manifest());
+        for (Map.Entry<String, File> e : parts.entrySet()) m.add(e.getKey(), Files.notExists(e.getValue().toPath()) ? new Manifest() : scan(e.getValue()));
         return m;
     }
 
@@ -244,9 +255,7 @@ final class SaveStore {
         s.append("layout\t").append(m.layout).append('\n').append("source\t").append(m.source).append('\n').append("files\t").append(m.files).append('\n')
                 .append("bytes\t").append(m.bytes).append('\n');
         for (Map.Entry<String, String> e : m.entries.entrySet()) s.append(e.getValue().replace(' ', '\t')).append('\t').append(e.getKey()).append('\n');
-        File tmp = new File(to.getPath() + ".tmp");
-        writeSynced(tmp, s.toString().getBytes(StandardCharsets.UTF_8));
-        if (!tmp.renameTo(to)) throw new IOException("cannot write " + to);
+        writeSynced(to, s.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     static Manifest readManifest(File f) throws IOException {
@@ -254,13 +263,19 @@ final class SaveStore {
         if (lines.isEmpty() || !lines.get(0).equals(HEAD)) throw new IOException(f + " is not a save backup manifest");
         Manifest m = new Manifest();
         m.layout = 1;
+        String files = null, bytes = null;
         for (String l : lines.subList(1, lines.size())) {
             String[] c = l.split("\t", -1);
             if (c[0].equals("source") && c.length == 2) m.source = c[1];
+            else if (c[0].equals("files")) files = c.length == 2 ? c[1] : "";
+            else if (c[0].equals("bytes")) bytes = c.length == 2 ? c[1] : "";
             else if (c[0].equals("layout") && c.length == 2) m.layout = Integer.parseInt(c[1]);
             else if (c[0].equals("f") && c.length == 4) { m.entries.put(c[3], "f " + c[1] + " " + c[2]); m.files++; m.bytes += Long.parseLong(c[2]); }
             else if (c[0].equals("d") && c.length == 2) m.entries.put(c[1], "d");
         }
+        // First-layout backups did not have totals.
+        if (files != null && !files.equals(Integer.toString(m.files)) || bytes != null && !bytes.equals(Long.toString(m.bytes)))
+            throw new IOException("incomplete manifest " + f);
         return m;
     }
 
@@ -304,34 +319,49 @@ final class SaveStore {
         return n;
     }
 
+    /** A picked save can also start with .partial-. Require the name and layout written by backupLocked. */
+    private static boolean partialBackup(File f) {
+        String n = f.getName();
+        if (!n.startsWith(PARTIAL) || !n.substring(PARTIAL.length()).matches("[0-9]{8}-[0-9]{6}(-before-restore|-before-update(-user-[0-9a-fA-F]{8})?)?(-[0-9]+)?")
+                || Files.isSymbolicLink(f.toPath()) || lockFile(f).exists()) return false;
+        File[] parts = f.listFiles();
+        if (parts == null) return false;
+        for (File p : parts)
+            if (!(MAIN.equals(p.getName()) || DEVICE.equals(p.getName())) || !p.isDirectory() || Files.isSymbolicLink(p.toPath())) return false;
+        return true;
+    }
+
     /**
-     * What a stopped backup left in the backups folder, older than STALE_MS: a .partial-* folder that matches its manifest gets its name (the backup finished but for the
-     * rename); other .partial-* folders, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
+     * What a stopped backup left in the backups folder, older than STALE_MS: a partial backup that matches its manifest gets its name (the backup finished but for the
+     * rename), and one that cannot be read or renamed now stays, with its manifest; other partial backups, and manifests (and their .tmp) without their folder, go. Never a finished backup (a folder with its manifest). Called under the
      * save's lock, so no backup of that save is being made; returns what was renamed or removed
      */
     static List<File> cleanStale(File backups, long now) {
-        List<File> gone = new ArrayList<>();
+        List<File> gone = new ArrayList<>(), keep = new ArrayList<>();
         File[] l = backups.listFiles();
         if (l == null) return gone;
         // a .partial-<name> whose manifest is beside it was checked and stopped before its rename: it matches its manifest, so it gets its name (a finished backup)
         for (File f : l) {
             String n = f.getName();
-            if (!n.startsWith(PARTIAL) || !f.isDirectory() || now - f.lastModified() < STALE_MS) continue;
+            if (!partialBackup(f) || now - f.lastModified() < STALE_MS) continue;
             String name = n.substring(PARTIAL.length());
             File mf = new File(backups, name + MANIFEST), dir = new File(backups, name);
             try {
-                if (mf.isFile() && !dir.exists() && readManifest(mf).diff(scan(f)) == null && f.renameTo(dir)) gone.add(f);
+                if (Files.notExists(mf.toPath()) || dir.exists() || readManifest(mf).diff(scan(f)) != null) continue;
+                if (f.renameTo(dir)) { gone.add(f); continue; }
             } catch (IOException | RuntimeException e) {
-                // not verifiable: removed below as a stopped copy
+                // cannot be read now: it may be a finished backup
             }
+            keep.add(f);
+            keep.add(mf);
         }
         l = backups.listFiles();
         if (l == null) return gone;
         for (File f : l) {
             String n = f.getName();
-            if (now - f.lastModified() < STALE_MS) continue;
-            boolean partial = n.startsWith(PARTIAL) && f.isDirectory();
-            boolean orphan = f.isFile() && (n.endsWith(MANIFEST) && !new File(backups, n.substring(0, n.length() - MANIFEST.length())).isDirectory()
+            if (keep.contains(f) || now - f.lastModified() < STALE_MS) continue;
+            boolean partial = partialBackup(f);
+            boolean orphan = f.isFile() && (n.endsWith(MANIFEST) && Files.notExists(new File(backups, n.substring(0, n.length() - MANIFEST.length())).toPath())
                     || n.endsWith(MANIFEST + ".tmp"));
             if (partial || orphan) { deleteTree(f); gone.add(f); }
         }
@@ -340,26 +370,36 @@ final class SaveStore {
 
     /** Copies the save (main and device) into backups/<name> (or name-2…), verified; the save is only read (after recover). Takes the save's lock */
     static Backup backup(File save, File backups, String name) throws IOException {
-        try (Lock l = lock(save)) {
-            return backupLocked(save, backups, name);
+        return backup(new Target(save, save), backups, name);
+    }
+
+    static Backup backup(Target save, File backups, String name) throws IOException {
+        try (Lock l = lock(save.base)) {
+            recoverAll(save.base);
+            return backupLocked(save, backups, name, null);
         }
     }
 
-    private static Backup backupLocked(File save, File backups, String name) throws IOException {
-        recoverLocked(save);
+    static Backup backupLocked(Target save, File backups, String name, Source replacing) throws IOException {
         Map<String, File> parts = parts(save);
-        if (!save.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
-        if (!save.isDirectory()) parts.remove(MAIN);
+        if (!save.main.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
+        if (Files.notExists(save.main.toPath())) parts.remove(MAIN);
+        // Only an undo needs an explicit empty part for a folder this restore will add.
+        if (replacing != null) for (String p : replacing.parts.keySet()) parts.putIfAbsent(p, save.part(p));
         if (!backups.isDirectory() && !backups.mkdirs()) throw new IOException("cannot create " + backups);
         for (File p : parts.values()) if (inside(backups, p) || inside(p, backups)) throw new IOException("the backups folder " + backups + " and the save folder " + p + " overlap");
-        cleanStale(backups, System.currentTimeMillis());
         String n = freeName(backups, name);
         File tmp = new File(backups, PARTIAL + n), dir = new File(backups, n);
         Manifest want = scanParts(parts);
-        want.source = save.getAbsolutePath();
+        want.source = save.main.getAbsolutePath();
         try {
             if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
-            for (Map.Entry<String, File> e : parts.entrySet()) copyTree(e.getValue(), new File(tmp, e.getKey()));
+            for (Map.Entry<String, File> e : parts.entrySet()) {
+                File to = new File(tmp, e.getKey());
+                if (replacing != null && Files.notExists(e.getValue().toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!to.mkdir()) throw new IOException("cannot create " + to);
+                } else copyTree(e.getValue(), to);
+            }
             String d = want.diff(scan(tmp));
             if (d != null) throw new IOException("the copy does not match the save (" + d + ")");
             Manifest again = scanParts(parts);
@@ -367,6 +407,8 @@ final class SaveStore {
             if (changed != null) throw new IOException("the save changed while it was copied (" + changed + "): is the game running?");
             writeManifest(want, new File(backups, n + MANIFEST));
             if (!tmp.renameTo(dir)) { new File(backups, n + MANIFEST).delete(); throw new IOException("cannot name the backup " + dir); }
+            dirSync(dir);
+            cleanStale(backups, System.currentTimeMillis());   // keep even an unfinished older copy until this one is complete
         } finally {
             if (tmp.exists()) deleteTree(tmp);   // a partial copy (never a finished backup: it has its own name by now)
         }
@@ -377,6 +419,11 @@ final class SaveStore {
     static final class Source {
         final Map<String, File> parts = new LinkedHashMap<>();
         Manifest manifest;   // main/…, device/…
+    }
+
+    static final class EmptySave extends IOException {
+        private static final long serialVersionUID = 1L;
+        EmptySave() { super("there are no save files to import"); }
     }
 
     static Source source(File from) throws IOException {
@@ -394,12 +441,18 @@ final class SaveStore {
                 s.manifest = new Manifest();
                 s.manifest.add(MAIN, want);
             }
-            return s;
+        } else {
+            s.parts.put(MAIN, from);
+            if (device(from).isDirectory()) s.parts.put(DEVICE, device(from));
+            s.manifest = scanParts(s.parts);
         }
-        s.parts.put(MAIN, from);
-        if (device(from).isDirectory()) s.parts.put(DEVICE, device(from));
-        s.manifest = scanParts(s.parts);
-        return s;
+        // A part can be intentionally empty. The whole restore cannot be.
+        for (String p : s.parts.keySet()) {
+            String prefix = p + "/";
+            for (Map.Entry<String, String> e : s.manifest.entries.entrySet())
+                if (e.getKey().startsWith(prefix) && e.getValue().startsWith("f ")) return s;
+        }
+        throw new EmptySave();
     }
 
     /** What restore did: the automatic backup of the save it replaced (null when the save was empty), the parts restored, and the save now */
@@ -410,42 +463,56 @@ final class SaveStore {
     }
 
     /** Why a folder may not be restored from into this save (it is the save, inside it, holds it, or is one of the working folders beside it); null when it may */
-    static String refuseSource(File from, File save) {
-        for (File t : new File[] {save, device(save)}) {
+    static String refuseSource(File from, File save) { return refuseSource(from, new Target(save, save)); }
+
+    static String refuseSource(File from, Target save) {
+        for (File t : new File[] {save.main, device(save.base)}) {
             if (inside(from, t) || inside(t, from)) return "the folder to restore from (" + from + ") and the save folder (" + t + ") overlap";
             for (String x : SIBLINGS) if (same(from, new File(t.getPath() + x))) return from + " is a working folder of the save (" + x + "), not a save to restore";
         }
         return null;
     }
 
+    /** How the one error of a restore begins after which the save is not as it was */
+    static final String UNVERIFIED = "The replacement was installed but could not be verified.";
+
     /**
      * Replaces the save (main, and device when the source has one) with a backup's (or a folder's: Import), after an automatic backup of the current save
      * (backups/<stamp>-before-restore). Verified at each step; see the class comment for the journal. Takes the save's lock: refused while its game runs
      */
     static Restored restore(File from, File save, File backups, String stamp) throws IOException {
+        return restore(from, new Target(save, save), backups, stamp);
+    }
+
+    static Restored restore(File from, Target save, File backups, String stamp) throws IOException {
+        if (!save.main.equals(save.base) && !userPart(save.base, save.main)) throw new IOException("not a user save of " + save.base);
         String why = refuseSource(from, save);
         if (why != null) throw new IOException(why);
-        try (Lock l = lock(save)) {
-            recoverLocked(save);
+        try (Lock l = lock(save.base)) {
+            recoverAll(save.base);
             Source src = source(from);
-            if (!src.parts.containsKey(DEVICE) && hasFiles(device(save)))
-                throw new IOException(from + " has no device save, but " + device(save) + " has one: restoring only the main save would pair it with another device save, so it is not "
+            // A second user's account-only backup (including earlier versions') leaves the shared device save alone.
+            if (save.main.equals(save.base) && !src.parts.containsKey(DEVICE) && hasFiles(device(save.base)))
+                throw new IOException(from + " has no device save, but " + device(save.base) + " has one: restoring only the main save would pair it with another device save, so it is not "
                         + "restored. A backup made by this app holds both");
             Restored r = new Restored();
             boolean any = false;
-            for (File p : parts(save).values()) { String[] c = p.list(); if (c != null && c.length > 0) any = true; }
-            if (any) r.before = backupLocked(save, backups, stamp + BEFORE_RESTORE);
+            for (File p : parts(save).values()) { String[] c = p.list(); if (c == null ? !Files.notExists(p.toPath()) : c.length > 0) any = true; }
+            if (any) r.before = backupLocked(save, backups, stamp + BEFORE_RESTORE, src);
             Map<File, File> pairs = new LinkedHashMap<>();   // target → its copy
+            boolean clear = false;
             try {
                 for (Map.Entry<String, File> e : src.parts.entrySet()) {
-                    File target = e.getKey().equals(MAIN) ? save : device(save);
+                    File target = save.part(e.getKey());
                     File a = new File(target.getAbsoluteFile().getParentFile(), target.getName() + RESTORE_SUFFIX);
                     if (a.exists()) deleteTree(a);   // left by a restore stopped before its set file: nothing names it (recover ran)
                     if (a.exists()) throw new IOException("cannot clear " + a);
                     copyTree(e.getValue(), a);
                     pairs.put(target, a);
-                    String d = src.manifest.sub(e.getKey()).diff(scan(a));
+                    Manifest part = src.manifest.sub(e.getKey());
+                    String d = part.diff(scan(a));
                     if (d != null) throw new IOException("the copy beside the save does not match the backup (" + d + "): the save was not changed");
+                    if (part.files == 0) clear = true;
                     if (!target.isDirectory() && !target.mkdirs()) throw new IOException("cannot create " + target);
                     r.parts.add(e.getKey());
                 }
@@ -453,21 +520,23 @@ final class SaveStore {
                 for (File a : pairs.values()) deleteTree(a);
                 throw e;
             }
-            // From the set file on, the restore is rolled forward, also after a crash (recover). The set file goes once every part has its marker, before any swap
-            // starts: while it is there every copy is still complete, so recover may give a part without a marker its .pend1
-            StringBuilder set = new StringBuilder();
+            // Count the rows so a complete main-only set is unambiguous even beside an abandoned _device.restore.
+            // Earlier launchers skip the count, but refuse a clear row before touching either part. Their .pend1 recovery would keep old files.
+            StringBuilder set = new StringBuilder(clear ? "clear\t" : "").append(pairs.size()).append('\n');
             for (Map.Entry<File, File> e : pairs.entrySet()) set.append(e.getKey().getAbsolutePath()).append('\t').append(e.getValue().getAbsolutePath()).append('\n');
-            writeSynced(setFile(save), set.toString().getBytes(StandardCharsets.UTF_8));
-            for (Map.Entry<File, File> e : pairs.entrySet()) writeSynced(marker(e.getKey(), 1), e.getValue().getAbsolutePath().getBytes(StandardCharsets.UTF_8));
-            if (!setFile(save).delete()) throw new IOException("cannot remove " + setFile(save));
-            for (Map.Entry<File, File> e : pairs.entrySet()) { apply(e.getValue(), e.getKey(), true); deleteTree(e.getValue()); }
+            File journal = setFile(src.parts.containsKey(DEVICE) ? save.base : save.main);   // keep an account-only set beside its account
+            writeSynced(journal, set.toString().getBytes(StandardCharsets.UTF_8));
+            prepareMoves(journal, pairs);
+            for (Map.Entry<File, File> e : pairs.entrySet()) { apply(e.getValue(), e.getKey(), false); deleteTree(e.getValue()); }
             Map<String, File> now = new LinkedHashMap<>();
-            for (String p : r.parts) now.put(p, p.equals(MAIN) ? save : device(save));
-            r.now = scanParts(now);
+            for (String p : r.parts) now.put(p, save.part(p));
+            String failed = UNVERIFIED + (r.before == null ? "" : " Previous save: " + r.before.dir);
+            try { r.now = scanParts(now); }
+            catch (IOException e) { throw new IOException(failed + " (" + e.getMessage() + ")", e); }
             Manifest want = new Manifest();
             for (String p : r.parts) want.add(p, src.manifest.sub(p));
             String d = want.diff(r.now, true);
-            if (d != null) throw new IOException("the save does not match the backup after the restore (" + d + ")");
+            if (d != null) throw new IOException(failed + " (" + d + ")");
             return r;
         }
     }
@@ -478,11 +547,32 @@ final class SaveStore {
 
     static File setFile(File save) { return new File(save.getPath() + SET_SUFFIX); }
 
-    /** Whether a swap into the save is unfinished (a marker of a part, or the set file, is there) */
-    static boolean pending(File save) {
-        for (File b : new File[] {save, device(save)}) if (marker(b, 1).exists() || marker(b, 2).exists()) return true;
-        return setFile(save).exists();
+    /**
+     * While the set is there no file has moved out of a copy, so an empty copy really means clear this part. Finish stage 1 under the set, before handing off
+     * to the ordinary .pend2 markers. With just a .pend1 an empty copy can also be what an older recovery left after moving every file (recoverPart).
+     */
+    private static void prepareMoves(File set, Map<File, File> pairs) throws IOException {
+        for (File a : pairs.values()) if (!a.isDirectory() || Files.isSymbolicLink(a.toPath())) throw new IOException("missing restore folder " + a);
+        dirSync(set);   // a previous sync of the record may have failed
+        for (Map.Entry<File, File> e : pairs.entrySet()) {
+            File b = e.getKey(), a = e.getValue();
+            if (names(marker(b, 2), a, b)) continue;
+            if (!b.isDirectory() && !b.mkdirs()) throw new IOException("cannot create " + b);
+            stage1(a, b, true);
+            writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+        }
+        if (!set.delete()) throw new IOException("cannot remove " + set);
+        dirSync(set);
     }
+
+    /** A swap or restore can leave the live folder empty until recovery, even missing with the host's old rename scheme */
+    static boolean pending(File save) {
+        for (File b : new File[] {save, device(save)}) if (marker(b, 1).exists() || marker(b, 2).exists() || !b.exists() && new File(b.getPath() + ".old").exists()) return true;
+        return setFile(save).exists() || !Files.notExists(new File(save.getPath() + COMMIT_SET).toPath(), LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(new File(save.getPath() + COMMIT_MOVE).toPath(), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    static boolean pending(Target save) { return pending(save.base) || !save.main.equals(save.base) && pending(save.main); }
 
     /** b gets a's content: a must be complete. a is removed afterwards. The caller holds the save's lock */
     static void swap(File a, File b) throws IOException {
@@ -498,13 +588,15 @@ final class SaveStore {
      */
     private static void apply(File a, File b, boolean stage1) throws IOException {
         if (stage1) {
-            stage1(a, b);
+            dirSync(b);
+            stage1(a, b, true);
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
         }
-        if (!marker(b, 1).delete() && marker(b, 1).exists()) throw new IOException("cannot remove " + marker(b, 1));
+        if (!marker(b, 1).delete() && !Files.notExists(marker(b, 1).toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot remove " + marker(b, 1));
         dirSync(b);
-        stage2(a, b);
-        if (!marker(b, 2).delete() && marker(b, 2).exists()) throw new IOException("cannot remove " + marker(b, 2));
+        stage2(a, b, true);
+        if (!marker(b, 2).delete()) throw new IOException("cannot remove " + marker(b, 2));
+        dirSync(b);
     }
 
     /** Whether a marker of b may name a: one of b's own siblings b.new / b.re / b.restore (plat_android.c swap_marker_ok) */
@@ -518,25 +610,117 @@ final class SaveStore {
     /** Finishes what a stop left of a swap into the save (both parts) and of a restore (its set file). Takes the save's lock. True when there was something */
     static boolean recover(File save) throws IOException {
         try (Lock l = lock(save)) {
-            return recoverLocked(save);
+            return recoverAll(save);
         }
+    }
+
+    /** Users.saveDir and hle_account.c: only a sibling with this game's full name and a 32-digit Uid */
+    private static boolean userPart(File save, File part) {
+        String prefix = save.getName() + "_user_", name = part.getName();
+        return name.startsWith(prefix) && name.substring(prefix.length()).matches("[0-9a-f]{32}")
+                && same(save.getAbsoluteFile().getParentFile(), part.getAbsoluteFile().getParentFile()) && !Files.isSymbolicLink(part.toPath());
+    }
+
+    /** Includes a user's save whose folder is missing during recovery. Ignore working folders and other titles with similar names. */
+    static List<File> users(File save) throws IOException { return users(save, false); }
+    static List<File> users(File save, boolean forUpdate) throws IOException {
+        List<File> out = new ArrayList<>();
+        File dir = save.getAbsoluteFile().getParentFile();
+        String[] names = dir.list();
+        if (names == null) {
+            if (Files.notExists(dir.toPath())) return out;
+            throw new IOException("cannot list " + dir);
+        }
+        String prefix = save.getName() + "_user_";
+        int end = prefix.length() + 32;
+        for (String n : names) {
+            if (n.length() < end || !n.regionMatches(forUpdate, 0, prefix, 0, prefix.length())) continue;
+            if (forUpdate) {
+                n = prefix + n.substring(prefix.length()).toLowerCase(java.util.Locale.ROOT);
+                if (Files.notExists(new File(dir, n).toPath(), LinkOption.NOFOLLOW_LINKS)) continue;
+            }
+            String tail = n.substring(end);
+            if (tail.startsWith(DEVICE_SUFFIX + ".")) tail = tail.substring(DEVICE_SUFFIX.length());   // older per-user device journal
+            if (!(tail.isEmpty() || forUpdate && tail.equals(DEVICE_SUFFIX) || tail.equals(SET_SUFFIX) || tail.equals(".pend1") || tail.equals(".pend2") || tail.equals(".old"))) continue;
+            File u = new File(dir, n.substring(0, end));
+            if (forUpdate && Files.isSymbolicLink(new File(dir, n).toPath())) throw new IOException("link in save " + n);
+            if (!forUpdate && tail.isEmpty() && !u.isDirectory()) continue;
+            if (userPart(save, u) && !out.contains(u)) out.add(u);
+        }
+        return out;
+    }
+
+    /** A game start, backup or restore holds the game's lock. Finish each account even after the set went, before another backup or migration can read it. */
+    static boolean recoverAll(File save) throws IOException {
+        boolean did = recoverLocked(save);
+        for (File u : users(save)) if (pending(u)) {
+            try (Lock l = lock(u)) { did |= recoverLocked(u); }   // older launchers also wrote sets beside the user, with their own _device
+        }
+        return did;
+    }
+
+    /** hle_fs.c recover_commit_set. The one record changes name before any file leaves a copy. Never repeat stage 1 after that. */
+    private static boolean recoverCommit(File save) throws IOException {
+        File set = new File(save.getPath() + COMMIT_SET), move = new File(save.getPath() + COMMIT_MOVE);
+        boolean start = !Files.notExists(set.toPath(), LinkOption.NOFOLLOW_LINKS), moving = !Files.notExists(move.toPath(), LinkOption.NOFOLLOW_LINKS);
+        if (!start && !moving) return false;
+        File record = start ? set : move;
+        if (start && moving || !Files.isRegularFile(record.toPath(), LinkOption.NOFOLLOW_LINKS) || record.length() >= 16 + 40 * 512)
+            throw new IOException("invalid save commit " + record);
+        String[] rows = new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8).split("\n", -1);
+        int n = rows.length - 2;
+        if (n < 2 || n > 512 || !rows[n + 1].isEmpty() || !rows[0].equals("commit\t" + n)) throw new IOException("invalid save commit " + record);
+        Map<File, File> pairs = new LinkedHashMap<>();
+        for (int i = 1; i <= n; i++) {
+            String s = rows[i];
+            if (!s.equals(MAIN) && !s.equals(DEVICE_SUFFIX) && !s.matches("_user_[0-9a-f]{32}")) throw new IOException("invalid save part in " + record);
+            File b = s.equals(MAIN) ? save : new File(save.getPath() + s), a = new File(b.getPath() + ".new");
+            if (pairs.put(b, a) != null || !Files.isDirectory(b.toPath(), LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(a.toPath(), LinkOption.NOFOLLOW_LINKS)
+                    || marker(b, 1).exists() || marker(b, 2).exists()) throw new IOException("cannot finish " + record + " for " + b);
+        }
+        dirSync(record);
+        if (start) {
+            for (Map.Entry<File, File> e : pairs.entrySet()) stage1(e.getValue(), e.getKey(), true);
+            if (!set.renameTo(move)) throw new IOException("cannot move " + set);
+            dirSync(move);
+        }
+        for (Map.Entry<File, File> e : pairs.entrySet()) stage2(e.getValue(), e.getKey(), true);
+        if (!move.delete()) throw new IOException("cannot remove " + move);
+        dirSync(move);
+        for (File a : pairs.values()) a.delete();
+        return true;
     }
 
     /** recover, the caller holding the save's lock (a game start keeps it while the game runs) */
     static boolean recoverLocked(File save) throws IOException {
-        boolean did = false;
+        boolean did = recoverCommit(save);
         File set = setFile(save);
-        if (set.isFile()) {   // a restore stopped after its set file: every pair it names gets its marker (a copy without one is complete, or the set file would not be there)
-            for (String line : Files.readAllLines(set.toPath(), StandardCharsets.UTF_8)) {
+        if (!Files.notExists(set.toPath())) {
+            byte[] raw = Files.readAllBytes(set.toPath());
+            // 1.3.4 and earlier wrote it in place: one cut off in the middle is from before anything was changed, so the save stays as it is, with none of its parts restored
+            boolean whole = raw.length > 0 && raw[raw.length - 1] == '\n';
+            String[] rows = whole ? new String(raw, StandardCharsets.UTF_8).split("\n") : new String[0];
+            Map<File, File> pairs = new LinkedHashMap<>();
+            boolean account = false, shared = false;
+            int count = rows.length - 1;
+            boolean counted = rows.length > 0 && (rows[0].equals(Integer.toString(count)) || rows[0].equals("clear\t" + count));
+            for (int i = counted ? 1 : 0; i < rows.length; i++) {
+                String line = rows[i];
                 String[] c = line.split("\t");
-                if (c.length != 2) continue;
+                if (c.length != 2) throw new IOException("invalid restore set " + set);
                 File b = new File(c[0]), a = new File(c[1]);
-                if (!(same(b, save) || same(b, device(save))) || !a.getName().equals(b.getName() + RESTORE_SUFFIX) || !markerOk(a, b))
+                // One account and the game's device save. Older launchers refuse a set naming another user and leave it for this version.
+                boolean dev = same(b, device(save));
+                boolean user = counted && count == 2 && userPart(save, b);
+                boolean allowed = dev ? !shared : !account && (same(b, save) || user);
+                if (!allowed || !a.getName().equals(b.getName() + RESTORE_SUFFIX) || !markerOk(a, b))
                     throw new IOException(set + " names " + line.replace('\t', ' ') + ", not this save's parts: the save is left as it is; move that file away to use the save");
-                // no swap has started while the set file is there: a part whose .pend1 is missing, empty or names anything but this pair's copy gets it written again
-                if (a.isDirectory() && !marker(b, 2).exists() && !names(marker(b, 1), a, b)) writeSynced(marker(b, 1), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+                if (dev) shared = true; else account = true;
+                // A single uncounted row can also be a 1.3.4 pair cut off right after its first line.
+                if (rows.length == 1 && same(b, save) && (hasFiles(device(save)) || new File(device(save).getPath() + RESTORE_SUFFIX).exists())) break;
+                pairs.put(b, a);
             }
-            if (!set.delete()) throw new IOException("cannot remove " + set);
+            prepareMoves(set, pairs);   // an older set may already have some .pend1 files, removed by apply before stage 2
             did = true;
         }
         for (File b : new File[] {save, device(save)}) did |= recoverPart(b);
@@ -554,10 +738,10 @@ final class SaveStore {
         }
     }
 
-    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders) */
+    /** Whether a folder holds a file anywhere below it (folders alone do not count: stage 2 leaves a as empty folders). One that cannot be read counts as holding one */
     static boolean hasFiles(File d) {
         String[] l = d.list();
-        if (l == null) return false;
+        if (l == null) return !Files.notExists(d.toPath());
         for (String n : l) {
             File f = new File(d, n);
             if (!Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS) || hasFiles(f)) return true;
@@ -565,31 +749,42 @@ final class SaveStore {
         return false;
     }
 
-    /** The folder holding f synced (Linux: a directory opens for reading and syncs), so a marker's delete is on the storage before the stage it guards */
-    static void dirSync(File f) {
-        File d = f.getAbsoluteFile().getParentFile();
-        if (d == null) return;
-        try (FileChannel c = FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ)) { c.force(true); } catch (IOException | RuntimeException e) { /* not every filesystem takes it */ }
+    // An old .pend1 may name an emptied copy. A failed listing permits neither answer.
+    private static boolean checkedFiles(File d) throws IOException {
+        try (java.util.stream.Stream<java.nio.file.Path> files = Files.find(d.toPath(), Integer.MAX_VALUE, (p, attrs) -> !attrs.isDirectory())) {
+            return files.findAny().isPresent();
+        } catch (java.io.UncheckedIOException e) { throw e.getCause(); }
     }
+
+    /** The folder holding f synced (Linux: a directory opens for reading and syncs), so a marker's delete is on the storage before the stage it guards */
+    static void dirSync(File f) throws IOException {
+        File d = f.getAbsoluteFile().getParentFile();
+        if (d != null) syncFolder.sync(d);
+    }
+
+    interface FolderSync { void sync(File dir) throws IOException; }
+    static FolderSync syncFolder = d -> {   // NxApp checks errno on Android
+        try (FileChannel c = FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ)) { c.force(true); }
+    };
 
     private static boolean recoverPart(File b) throws IOException {
         boolean did = false;
         File old = new File(b.getPath() + ".old");   // the host's earlier three-directory-rename scheme (b -> b.old, a -> b), as plat_swap_recover handles it
-        if (Files.exists(old.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            if (!Files.exists(b.toPath(), LinkOption.NOFOLLOW_LINKS)) { if (!old.renameTo(b)) throw new IOException("cannot move " + old + " back to " + b); }
-            else deleteTree(old);
+        // With b there too it stays: beside a folder the player picked, <folder>.old can be the player's own backup
+        if (Files.exists(old.toPath(), LinkOption.NOFOLLOW_LINKS) && !Files.exists(b.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            if (!old.renameTo(b)) throw new IOException("cannot move " + old + " back to " + b);
             did = true;
         }
         for (int k = 2; k >= 1; k--) {
             File m = marker(b, k);
-            if (!m.isFile()) continue;
+            if (Files.notExists(m.toPath())) continue;
             String a = new String(Files.readAllBytes(m.toPath()), StandardCharsets.UTF_8).trim();
             if (a.isEmpty()) { m.delete(); did = true; continue; }   // written but empty: that stage had not started; the other marker may hold the swap
             File af = new File(a);
             if (!markerOk(af, b)) throw new IOException(m + " names " + a + ", not " + b.getName() + ".new / .re / .restore: the save is left as it is; move that marker away to use the save");
             // stage 1 deletes from b whatever a lacks: with a gone it would empty b, so it is never run then
             if (k == 1 && !af.isDirectory()) throw new IOException(m + " names " + a + ", which is gone: the save is left as it is; move that marker away to use the save");
-            if (k == 1 && !hasFiles(af) && hasFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
+            if (k == 1 && !checkedFiles(af) && !Files.notExists(b.toPath()) && checkedFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
                 if (!m.delete()) throw new IOException("cannot remove " + m);
                 dirSync(b);
                 deleteTree(af);
@@ -603,33 +798,45 @@ final class SaveStore {
         return did;
     }
 
-    private static void stage1(File a, File b) throws IOException {   // remove from b what a does not have
+    private static void stage1(File a, File b, boolean commit) throws IOException {   // remove from b what a does not have
         String[] names = b.list();
-        if (names == null) return;
+        if (names == null) throw new IOException("cannot list " + b);
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             boolean da = Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS), db = Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS);
-            if (!Files.exists(pa.toPath(), LinkOption.NOFOLLOW_LINKS) || da != db) deleteTree(pb);
-            else if (db) stage1(pa, pb);
+            boolean gone = Files.notExists(pa.toPath(), LinkOption.NOFOLLOW_LINKS);
+            if (!gone && !Files.exists(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot read " + pa);
+            if (gone || da != db) {
+                deleteTree(pb);
+                if (!Files.notExists(pb.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot remove " + pb);
+            } else if (db) stage1(pa, pb, commit);
         }
+        if (commit) dirSync(new File(b, "x"));
     }
 
-    private static void stage2(File a, File b) throws IOException {   // move a's files over b's
+    private static void stage2(File a, File b, boolean commit) throws IOException {   // move a's files over b's
         String[] names = a.list();
-        if (names == null) return;
+        if (names == null) {
+            if (Files.notExists(a.toPath())) return;   // all of it was moved before the stop
+            throw new IOException("cannot list " + a);
+        }
         for (String n : names) {
             File pa = new File(a, n), pb = new File(b, n);
             if (Files.isDirectory(pa.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                if (!pb.isDirectory() && !pb.mkdir()) throw new IOException("cannot create " + pb);
-                stage2(pa, pb);
+                if (!Files.isDirectory(pb.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!pb.mkdir()) throw new IOException("cannot create " + pb);
+                    dirSync(pb);   // persist its name before moving the only copy
+                }
+                stage2(pa, pb, commit);
                 pa.delete();
             } else if (!pa.renameTo(pb)) throw new IOException("cannot move " + pa + " to " + pb);
         }
+        if (commit) dirSync(new File(b, "x"));
     }
 
     // ---- Files ----
 
-    /** Copies a folder (files and folders only; no attributes: shared storage keeps none), each file synced */
+    /** Copies a folder (files and folders only; no attributes: shared storage keeps none), each file and folder synced */
     static void copyTree(File from, File to) throws IOException {
         if (Files.isSymbolicLink(from.toPath())) throw new IOException(from + " is a link");
         if (from.isDirectory()) {
@@ -637,6 +844,7 @@ final class SaveStore {
             String[] l = from.list();
             if (l == null) throw new IOException("cannot list " + from);
             for (String n : l) copyTree(new File(from, n), new File(to, n));
+            dirSync(new File(to, "x"));   // to itself
             return;
         }
         try (InputStream in = new FileInputStream(from); FileOutputStream out = new FileOutputStream(to)) {
@@ -647,11 +855,29 @@ final class SaveStore {
         }
     }
 
-    private static void writeSynced(File f, byte[] data) throws IOException {
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(data);
-            out.getFD().sync();
+    /** copyTree into a folder that holds nothing, which gets the copy whole or not at all */
+    static void copyWhole(File from, File to) throws IOException {
+        File part = new File(to.getAbsoluteFile().getParentFile(), "." + to.getName() + ".copy");
+        deleteTree(part);
+        copyTree(from, part);
+        if (to.exists() && !to.delete() || !part.renameTo(to)) throw new IOException("cannot move " + part + " to " + to);
+        dirSync(to);
+    }
+
+    /** Writes a file whole or not at all: a stop or a full disk leaves no half of a marker, which every later start would refuse */
+    static void writeSynced(File f, byte[] data) throws IOException {
+        File tmp = new File(f.getPath() + ".tmp");
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(data);
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(f)) throw new IOException("cannot write " + f);
+        } catch (IOException e) {
+            tmp.delete();
+            throw e;
         }
+        dirSync(f);
     }
 
     static void deleteTree(File f) {

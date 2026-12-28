@@ -9,14 +9,32 @@ public final class PackPolicyJvmTest {
     public static void main(String[] a) {
         for (String line : a) {
             String[] f = line.split(" ");
+            if (f[0].equals("retry")) {
+                System.out.println(PackPolicy.retryRewrite(f[1], f[2].equals("1"), Integer.parseInt(f[3]), f[4].equals("1")));
+                continue;
+            }
             if (f[0].equals("queue")) {
                 System.out.println(PackPolicy.queueManual(f[1].equals("1"), f[2].equals("1"), f[3].equals("-") ? null : f[3], f[4], f[5].equals("-") ? null : f[5]));
+                continue;
+            }
+            if (f[0].equals("automatic")) {
+                System.out.println(PackPolicy.queueAutomatic(f[1].equals("1"), f[2].equals("1"), f[3].equals("-") ? null : f[3], f[4]));
                 continue;
             }
             if (f[0].equals("resume")) {
                 System.out.println(PackPolicy.resumeInPack(Integer.parseInt(f[1]), f[2].equals("1"), f[3], f[4]));
                 continue;
             }
+            if (f[0].equals("charging")) {
+                System.out.println(PackPolicy.goOnInJob(Integer.parseInt(f[1]), f[2], f[3].equals("-") ? null : f[3]));
+                continue;
+            }
+            if (f[0].equals("ends")) {   // ends <reason> <RssAnon kB> <VmSwap kB> <layer>
+                long kb = PackPolicy.privateKb(java.util.List.of("Name:\tx", "RssAnon:\t " + f[2] + " kB", "RssFile:\t 9999999 kB", "VmSwap:\t " + f[3] + " kB"));
+                System.out.println(kb + " " + PackPolicy.endsForPlay(f[1], kb, f[4].equals("1")));
+                continue;
+            }
+            if (f[0].equals("further")) { System.out.println(PackPolicy.further(Long.parseLong(f[1]), Long.parseLong(f[2]), Long.parseLong(f[3]))); continue; }
             if (f[0].equals("shaders")) {
                 System.out.println(PackPolicy.shaderWorkers(Integer.parseInt(f[1]), Integer.parseInt(f[2]), Long.parseLong(f[3]) << 20,
                         Long.parseLong(f[4]) << 20, f[5].equals("1"), Integer.parseInt(f[6])));
@@ -24,8 +42,9 @@ public final class PackPolicyJvmTest {
             }
             if (f[0].equals("workers")) { System.out.println(PackPolicy.workers(Integer.parseInt(f[1]), Integer.parseInt(f[2]))); continue; }
             int pct = Integer.parseInt(f[0]), th = Integer.parseInt(f[2]);
-            boolean ch = f[1].equals("1"), ov = f[4].equals("1"), game = f.length > 5 && f[5].equals("1");
-            String r = PackPolicy.reason(pct, ch, th, f[3].equals("-") ? null : f[3], ov, game);
+            boolean ch = f[1].equals("1"), ov = f[4].equals("1"), game = f.length > 5 && f[5].equals("1"), only = f.length > 6 && f[6].equals("1");
+            String r = PackPolicy.reason(pct, ch, PackPolicy.coolUntil(th, f[3].equals("thermal") ? Long.MAX_VALUE : 0, 0) != 0, game, only);
+            if (ov && PackPolicy.canOverride(r, th)) r = null;
             System.out.println((r == null ? "-" : r) + "\t" + PackPolicy.canOverride(r, th) + "\t" + PackPolicy.readings(pct, ch, th, 0.5f) + "\t" + PackPolicy.killCounts(game));
         }
         System.out.println(PackPolicy.readings(50, false, 1, Float.NaN));

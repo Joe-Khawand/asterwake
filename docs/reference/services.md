@@ -51,9 +51,9 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** abort in `sm::Initialize` under `sf::hipc::InitializeHipcServiceResolution`, right after the first frames (from `main+0x5b8198`); since that fix, `[RED] sf: the game connects to service <name> itself, which the host does not serve`, then an abort with `Result=0xe15` (`caps:su` in Super Smash Bros. Ultimate's single-player mode, `notif:a` when Fit Boxing 3 opens its Settings).
 - **Cause:** `main` links its own clients of `olsc:u` (cloud save data backup settings) and `npns` (push notifications), which talk HIPC through `sm` and `svcSendSyncRequest`. For each user the game asks whether backup is on and switches it off where it is (`main+0x2809c8c`); a failed connect aborts as well.
-- **Fix:** `hle_sf.c` takes over the SDK's HIPC client entry points (`InitializeHipcServiceResolution`, `ConnectToHipcService`, `SendSyncRequest`, `CloseClientSessionHandle` and the control requests `QueryPointerBufferSize`, `ConvertSessionToDomain`, `DuplicateSession(Ex)`): a service it serves (`olsc:u`) gets a host session, and every request on it succeeds with zeroed output, which reads as backup off for every user. Any other name is refused with a red line, as `sm` refuses a service nobody registered (`npns` was never connected). `DM_SF_TRACE=1` dumps each request.
+- **Fix:** `hle_sf.c` takes over the SDK's HIPC client entry points (`InitializeHipcServiceResolution`, `ConnectToHipcService`, `SendSyncRequest`, `CloseClientSessionHandle` and the control requests `QueryPointerBufferSize`, `ConvertSessionToDomain`, `DuplicateSession(Ex)`): a service it serves (`olsc:u`) gets a host session, and every request on it succeeds with zeroed output, which reads as backup off for every user. Any other name also gets a session: its requests succeed with the reply and the caller's output buffers zeroed, and one red line names it, so a service nobody has met yet does not end the game. A command that returns an object or a handle still fails in the SDK, as none is made up. `fsp-*` stays refused, as zeroed file data would pass for real files; `DM_SF_REFUSE=1` refuses all unknown names, as before. `DM_SF_TRACE=1` dumps each request.
 - **Found on:** [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md) (SDK 20.5.4).
-- **Fix:** `hle_sf.c` takes over the SDK's HIPC client entry points (`InitializeHipcServiceResolution`, `ConnectToHipcService`, `SendSyncRequest`, `CloseClientSessionHandle` and the control requests `QueryPointerBufferSize`, `ConvertSessionToDomain`, `DuplicateSession(Ex)`): a service it serves (`olsc:u`, the capture services below) gets a host session, and every request on it succeeds with zeroed output, which reads as backup off for every user. Any other name is refused with a red line, as `sm` refuses a service nobody registered (`npns` was never connected). `DM_SF_TRACE=1` dumps each request.
+- **Fix:** `hle_sf.c` takes over the SDK's HIPC client entry points (`InitializeHipcServiceResolution`, `ConnectToHipcService`, `SendSyncRequest`, `CloseClientSessionHandle` and the control requests `QueryPointerBufferSize`, `ConvertSessionToDomain`, `DuplicateSession(Ex)`): a service it serves (`olsc:u`, the capture services below) gets a host session, and every request on it succeeds with zeroed output, which reads as backup off for every user. Any other name also gets a session: its requests succeed with the reply and the caller's output buffers zeroed, and one red line names it, so a service nobody has met yet does not end the game. A command that returns an object or a handle still fails in the SDK, as none is made up. `fsp-*` stays refused, as zeroed file data would pass for real files; `DM_SF_REFUSE=1` refuses all unknown names, as before. `DM_SF_TRACE=1` dumps each request.
 - **Capture services:** Super Smash Bros. Ultimate links clients of `caps:su` and `caps:u` (screenshots and clips) and aborts with `Result=0xe15` when `sm` refuses them at the start of its single-player mode. The host has no album, so `caps:su`, `caps:u`, `caps:a`, `caps:c`, `caps:sc` and `caps:ss` get host sessions too: a list reads as empty and a save does nothing.
 - **Reminder alarms:** `nn::notification`'s alarm calls (`ListAlarmSettings`, `RegisterAlarmSetting`, `UpdateAlarmSetting`, `DeleteAlarmSetting`, `LoadApplicationParameter`), which most SDKs link, connect to `notif:a` on their first call and abort on any failure: Fit Boxing 3 2.0.0 (SDK 21.4.4) lists them when its Settings open. The client sends only commands 1000 (Initialize, with the process ID), 500, 510, 520, 530 and 540 (SDK 21: `sdk+0x58ac80`..`0x58ad10` in Splatoon Raiders 1.1's `sdk`); the notification event comes from `am`, not from this service. The host schedules no alarms, so `notif:a` is served: a list is empty and leaves the caller's array as it is, a registration succeeds with ID 0 and never fires, a parameter loads 0 bytes.
 - **Found on:** [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md) (SDK 20.5.4); [Super Smash Bros. Ultimate](../../dm/games/01006A800016E000/README.md) (capture services); Fit Boxing 3 2.0.0 (`0100AC101BFA2000`, a provisional profile, no note: `notif:a`, PR #1974).
@@ -102,7 +102,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** the loading screen stays at 22% for ever while the music plays (Twelve Minutes). No red line, no crash. `DM_FS=1` shows `level0` and the FMOD master bank read, then no other scene and no save mount; `DM_HLECOUNT` shows `account::TryOpenPreselectedUser`, `GetUserId`, `GetNickname` and `friends::UserPresence::Initialize` once each, and `fs::MountSaveData` never.
 - **Cause:** the host's `UserPresence::Initialize` returned `RES_FAIL` like the other friends calls. The game's start-up takes the failure as fatal and stops before it mounts its save, so the loading screen waits for a scene that is never asked for. A presence is the game's own object until the friends service publishes it, so failing to set one up is not what an offline console reports.
-- **Fix:** `UserPresence::Initialize`, `SetDescription` and `Commit` succeed and publish nothing (`hle_friends.c`). The calls that need the service (friend lists, notification queue, online play sessions, invitations) still fail.
+- **Fix:** `UserPresence::Initialize`, `SetDescription` and `Commit` succeed and publish nothing (`hle_friends.c`). The notification queue opens and stays empty (Beach Buggy Racing 2 quits at start when it fails; from a player's report, not run here). The calls that need the service (friend lists, online play sessions, invitations) still fail.
 - **Check:** `make -C dm/host/tests GAME=<id> run` runs `t_friends`.
 - **Found on:** Twelve Minutes (`0100CD701434C000`, Unity 2019.4.31f1 IL2CPP, SDK 12.3.7; seedds/nxnative#217), which has no profile in this repository; Core Keeper is reported to abort on the same failure.
 
@@ -121,6 +121,30 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** IL2CPP checks `nn::fs::IsMounted("rom")` before opening; the SDK's own `IsMounted` reads a mount table the host never fills.
 - **Fix:** answer from the host's mount table (`hle_fs.c`).
 - **Note:** the C library's path checks read the same empty table through `IsPathMounted` ([C library path checks ask the file system's limits](#c-library-path-checks-ask-the-file-systems-limits)).
+
+### REDengine's startup options at the RomFS root
+
+- **Symptom:** The Witcher 3's Switch 2 Edition stops before its first picture.
+- **Cause:** the engine asks for `bin/commandline.txt`. The package has the file at the RomFS root.
+- **Fix:** in an image with that engine's Switch 2 shader cache (`content/content0/shaderswitch2.cache`), a missing `bin/commandline.txt` is the one at the root (`hle_fs.c` `img_red_options`). A file at the asked path wins. Images only, which is what Android reads.
+- **Found on:** The Witcher 3, by nxnative, through 3decker-NX (7311f1f9).
+- **Check:** `t_fs` (a made-up image). The game is not here: not tried with it.
+
+### A save name stays taken until its `Unmount`
+
+- **Symptom:** a game's save files come out corrupt: one file holds another's bytes, and the game reports corrupt save data at its next load.
+- **Cause:** on the console a second `MountSaveData` of a mounted name fails with `0x7802` (mount name already exists) until `Unmount`. Games run their save jobs one at a time by it: DOOM Eternal's each mount `savedir`, try again every 100 ms while that fails, and fill one buffer they share. The host answered the repeated mount with success, so two jobs ran at once.
+- **Fix:** every game (`mount_t.held`, `hle_fs.c`); `DM_SAVE_NAME_HELD=0` answers as before. Nothing in a save's folder changes: with one user `Unmount` still keeps the entry and its uncommitted writes. The hold lives in the process, so it does not outlast a crash; the writes of a job cut off part way are in `<save>.work`, which the next start throws away, and the save is the last commit.
+- **Found on:** DOOM Eternal, by 3decker-NX (ec43119cc). No game here has shown it.
+- **Check:** `t_fs` ⑨ and ⑭ (two jobs with one buffer; the process killed part way through a write). Not run on a device.
+
+### A save that was not written is never reported as saved
+
+- **Symptom:** the game says it saved and the progress is gone at the next start.
+- **Causes:** three ways to lose a save without an error, all found by reading and proven on the Mac with made-up saves, none reported from a game. `Commit` answered OK for a save that could only be mounted read-only (a full device) and for a name that is not mounted. A file left open across a refused `Commit` went on writing into the deleted work folder, and that write and the next `Commit` answered OK. A folder that could not be read to its end (`readdir` returning NULL with `errno` set) passed for a folder with fewer files while a save was copied or swapped, so the rest was left out or deleted.
+- **Fix:** `h_fs_Commit` answers the failure for the first two names; a mount without a transaction stays OK. A handle from before the work folder was made again is marked (`TXN_STALE`): its writes fail and the next `Commit` is refused (`hle_fs.c`). The save copy and the journaled swap (`plat_android.c`), `sync_tree` and the save copy's list of names (`save_sync.c`) take a read error as a failure, and only a file that is surely absent (`ENOENT`) counts as absent; the journal stays and the next mount finishes the swap.
+- **Uncommitted writes at `Unmount`:** with one user the host keeps them and a later `Commit` publishes them; a console drops them. `DM_UNMOUNT_DROP=1` does what the console does. It is off until several games have saved and loaded with it on a device.
+- **Check:** `t_fs`, `t_swap_tree`.
 
 ### A mount in the SDK's own table stays until the SDK releases it
 
@@ -195,6 +219,22 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md) (PR #25).
 - **Note:** SDK 11's `fs::CommitSaveData(mount)` is the older name of `fs::Commit` ([Older SDK names for the same calls](#older-sdk-names-for-the-same-calls)); `fs::Commit` with a `CommitOption` is under [Device save data on the account save's directory](#device-save-data-on-the-account-saves-directory).
 
+### Refused file calls answer as the console's do
+
+- **Symptom:** a save that fails with the game's own error although nothing went wrong on the disk; a game that expects a refusal (deleting a folder that still has files, reading past the end of a file, writing with a read-only handle) takes the wrong path.
+- **Cause:** the host answered every failure with one of a few results, and let some calls through that the console refuses. A write to a read-only handle reached the disk, failed there and counted as a failed save write, so the next `Commit` of that save was refused.
+- **Fix:** `hle_fs.c` checks a call before it reaches the disk or the save's transaction and answers with the console's result: open modes without read or write, reads without read access, writes and size changes without write access, writes past the end without `AllowAppend`, offsets past the end, negative offsets and sizes, missing buffers, `DeleteDirectory` on a folder with entries, and `RenameFile` / `RenameDirectory` on the other kind of entry. Zero-size reads and writes succeed. The first eight refusals of a run are logged (`refused as the console does`). Unknown open mode bits are let through: newer firmware may define more.
+- **Check:** `t_fs_results`.
+- **Found on:** no game: public file system tests run against the handlers. Not run on a phone yet.
+
+### File range, cache and time stamp calls on a host file handle
+
+- **Symptom:** a crash on a small address (the host's handle, not a pointer) in `nn::fs::QueryRange`, `InvalidateCache`, `QueryUnpreparedRange`, `QueryUnpreparedRangeDetail`, `QueryLazyLoadCompletionRate` or `ReadyLazyLoadFileForciblyForDebug`.
+- **Cause:** these calls had no handler, and the SDK's own read the handle as its file accessor object. Games that can be played while they download ask how much of a file is there.
+- **Fix:** `hle_fs.c`: a range has no key and no speed emulation, no part of a file is missing, and a file is 100 percent there; the cache call has nothing to drop. Handles of the SDK's own mounts go to the SDK. `GetFileTimeStampForDebug` answers from the file; a folder or a missing file is not found.
+- **Check:** `t_fs_results`.
+- **Found on:** no game: a comparison of the SDK's exported calls with the ones taken over. Not run on a phone yet.
+
 ### Save-write failures stay with their backing transaction
 
 - **Symptom:** a failed write in one independent save can make another save's next `Commit` fail and discard its successful changes; the damaged save may then commit its truncated working file.
@@ -217,7 +257,7 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the save's files had been copied into the app's folder over `adb shell`: they belonged to `shell`, and their folders were not writable by the group (`drwxr-s---`). The first commit swapped that copy out as `<save>.new`; `rm_tree` could unlink the file in its top folder but nothing inside the subfolders, and its `rmdir` failed with `ENOTEMPTY` (39). The transaction treated a leftover it could not delete as the end of writing: every later commit was refused (that session's progress after the first commit was never published), and the next mount fell back to read-only. The game does not expect a save write to fail, and waits.
 - **Fix:** `hle_fs.c` `clear_leftover`: a leftover (`.work`, `.new`, `.re`) that cannot be deleted is renamed to `<path>.stale-<n>` with a red line, and the transaction goes on. It needs the name, not the bytes, and the rename needs only the folder the save is in, which is the app's. The read-only fallback remains for a leftover that can be neither deleted nor renamed.
 - **Check:** `dm/host/tests/t_fs.c` section 10: a `.new` whose subfolder is not writable, met at a mount and at a commit; the mount is writable with no failure notice, both commits go through, and the leftovers stay as `.new.stale-<n>`. Phone (AYN Thor, Adreno 740, 2026-11-20): with the leftover moved away by hand, the unchanged build mounts the work directory, commits six times in its first minute and reaches the menus. The rename itself has not run on a phone.
-- **Open:** the Android launcher shows nothing when the host reports a save failure (`front_save_failed` has only its logging default there), and a `.stale-<n>` folder is not removed with its save (`SaveStore.java` `SIBLINGS`).
+- **Open:** a `.stale-<n>` folder is not removed with its save (`SaveStore.java` `SIBLINGS`).
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) on the AYN Thor, builds 0.3.44-aw6 and 0.3.44-aw18.
 
 ### Saves that look deleted after an update or a forced restart (Android, open)
@@ -239,14 +279,54 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** SIGSEGV at address 0 in `nn::fs::GetSaveDataSizeMax`, about 13 minutes into a new game.
 - **Cause:** Unreal's save system asks before its first save; the SDK's version reads the fsp-srv object the host never made.
-- **Fix:** it reports 256 MB of data and journal, as `GetSaveDataSize` does (`hle_fs.c`). `fs::GetCacheStorageSize` and `fs::GetFreeSpaceSize` give the same answers. Also hooked: `fs::GetSaveDataSize` / `ExtendSaveData` and the one-argument `fs::MountCacheStorage`.
+- **Fix:** it reports 256 MB of data and journal (`hle_fs.c`), as `fs::GetCacheStorageSize` and `fs::GetFreeSpaceSize` do. Also hooked: `fs::GetSaveDataSize` / `ExtendSaveData` and the one-argument `fs::MountCacheStorage`.
 - **Found on:** [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (`GetSaveDataSizeMax`, `GetCacheStorageSize`, `GetFreeSpaceSize`, found by the import list); [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (SDK 11: `GetSaveDataSize`, `ExtendSaveData`, `MountCacheStorage`).
+
+### A game finds no room in its save data
+
+- **Symptom:** the game says the save data is full, or will not save, on a new save; or it asks to extend the save data again and again.
+- **Cause:** `GetSaveDataSize` answered 256 MB for the data and for the journal. A game that takes data less journal as its room found 0. An extension was accepted, but the sizes read back stayed the same.
+- **Fix:** the journal is 128 MB, and what `ExtendSaveData` or `ExtendDeviceSaveData` set reads back for the rest of the run (`hle_fs.c`).
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
+
+### A save file left empty because the journal looked too small
+
+- **Symptom:** a game plays, and its next start says the save data cannot be read (Kirby Air Riders: "Save data couldn't be read."), then waits with a turning spinner. One file of the save has 0 bytes (`Delivery/data.bin`), with no error in the log.
+- **Cause:** `GetSaveDataSize` answered 16 MB for the journal (Dev builds from 4517ab65, 2026-12-22, to Dev 774; 256 MB in v1.3.4). The game takes the journal less 32 KB as the most it may write before a Commit; its file needs 0x1e00040 bytes, so it created the file, wrote nothing and committed.
+- **Fix:** 128 MB (`hle_fs.c` `SAVE_JOURNAL_SIZE`). The save directory has no such limit.
+- **Check:** `t_fs`. With `DM_FS=1` the log has a line for every create, delete, resize and write of a file with the game's call chain: a file that is created and never written shows there.
+- **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md) on the AYN Thor.
+
+### This game's own save data asked for by application ID
+
+- **Symptom:** the game finds no save of its own, or `[RED] fs read-only mount of another program's save data` names this game's ID or 0.
+- **Cause:** application ID 0 means the calling application, and `MountSaveDataReadOnly` answered "none" for every ID.
+- **Fix:** 0 counts as this game, and a read-only mount of this game's save mounts it (`hle_fs.c`). It is mounted writable: an `Unmount` with one user keeps the name, and a later `MountSaveData` under it must be able to write. Another title's save is still "none".
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
+
+### Several cache storages mounted in turn under one name
+
+- **Symptom:** files of one cache storage are missing, or belong to another one.
+- **Cause:** `Unmount` left a cache storage's name in place, so the next `MountCacheStorage` under that name, with another index, kept the first one's folder.
+- **Fix:** `Unmount` releases the name, as for add-on content, and the next mount gets its own folder (`mount_releasable`, `hle_fs.c`).
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
+
+### The SD card and `DeleteFile` on a folder
+
+- **Symptom:** null read under `fs::MountSdCard` at boot; or a game stops after `DeleteFile` on a path that is a folder.
+- **Cause:** the SD card calls reach fsp-srv, which the host never opens. `unlink` on a folder answers with a different error on each system, none of which a console gives.
+- **Fix:** the SD card is a host folder beside temporary storage (`<temporary storage>_sdcard`), always inserted; `DeleteFile` on a folder answers "path not found" (`hle_fs.c`).
+- **Check:** `t_fs`.
+- **Found on:** players' reports; not run here.
 
 ### Cache storage and other titles' save data
 
 - **Symptom:** each aborted in `sm::Initialize` or read a null applet proxy, one per boot.
 - **Cause:** SDK 20 file system calls that reach a service.
-- **Fix:** cache storage: `OpenCacheStorageList` / `ReadCacheStorageList` report none, `CreateCacheStorage` / `MountCacheStorage` use a host folder beside the temporary storage. `fs::IsSaveDataExisting(ApplicationId, Uid)` for another title (it asks for Breath of the Wild's save: none) and `MountSaveDataReadOnly`.
+- **Fix:** cache storage: `OpenCacheStorageList` / `ReadCacheStorageList` report none, `CreateCacheStorage` / `MountCacheStorage` use a host folder beside the temporary storage, and `GetCacheStorageMax` (Just Dance at boot) answers fixed limits, index 255 and 512 MB, where a console reads the control data's. `fs::IsSaveDataExisting(ApplicationId, Uid)` for another title (it asks for Breath of the Wild's save: none) and `MountSaveDataReadOnly`.
 - **Found on:** [The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md) (1.4.3, the same `sdk` build as Breath of the Wild 1.9.0).
 
 ### Device save data on the account save's directory
@@ -287,6 +367,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** the same stand-in serves both archives from one directory ([System data stand-in for the MiiModel archive](#system-data-stand-in-for-the-miimodel-archive)) and holds the Switch 2's texture sets too (`OunceTexture{Low,Mid,High}{Linear,SRGB}.dat`). The files have the Switch's layout: the game's accessors (`main+0x1cdcd80`–`+0x1cdd0c4`) read 11 texture part kinds from +0x64 in 0x1c-byte entries with the same section offsets, 12 shape kinds from +0x6c in 0x58-byte entries, the hair transforms at +0x12704 and the facelines at +0x14c24, and skip a texture entry of size 0 (`main+0x1cdead0`), which the stand-in no longer has ([A Mii part the stand-in leaves out](#a-mii-part-the-stand-in-leaves-out)). Mii heads build and draw nothing, as with the Switch's stand-in.
 - **Check:** `t_mii_sysdata` (host tests): both archives mount from the one stand-in directory, every file the game names reads in that layout, another archive is still "target not found". Switch Sports Resort on the Mac: the mount succeeds at boot, and the menus, table tennis and one-player Avioneta play as before. The crash itself needs two players, which a scripted run cannot be: a player's 11-minute session with the stand-in (2026-11-12), two-player Avioneta among it, did not crash.
 - **Found on:** [Nintendo Switch Sports Resort](../../dm/games/04008E001F098000/README.md).
+
+### The Switch's Mii model archive under a Switch 2 ID
+
+- **Symptom:** a guest crash in `CharModel::Initialize` where Mario Kart 8 Deluxe's Switch 2 Edition builds a Mii.
+- **Cause:** it mounts the Switch's archive as system data 0400000000000802, which the host refused.
+- **Fix:** the same stand-in serves that ID (`hle_fs.c` `sysdata_dir`). The Mii heads draw nothing, as with the other two.
+- **Found on:** Mario Kart 8 Deluxe's Switch 2 Edition, by BananaNative (dff7c0c5af22), through 3decker-NX (d3e1f6348).
+- **Check:** `t_mii_sysdata`. The game is not here: not tried with it.
 
 ### A Mii part the stand-in leaves out
 
@@ -357,6 +445,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** (2026-11-10, not yet phone-checked) `GameActivity.onWindowFocusChanged` asks the window's root for unbuffered dispatch of the joystick source class (`View.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK)`, API 30), so each axis event reaches the host as it arrives.
 - **Found on:** [Mario Kart World](../../dm/games/0400C3F00006E000/README.md#found-on-this-game) with a Bluetooth Sony controller ("Wireless Controller") on the Honor PNM-N49: the log shows the input path working; the lag the player felt follows the long frames and the interval-2 frames.
 
+### Full stick tilt only at the very end of the axis on Android
+
+- **Symptom:** (Android) a stick must be pushed right to its edge for a game's full tilt, or never reaches it.
+- **Cause:** `nxin_stick` gave full tilt only at 1.00 of the axis, and few sticks report all of it in every direction. The dead zone was not the cause: 10 % of the axis, applied once, the same share as a Pro Controller's own (a Joy-Con's is about 15 %).
+- **Fix:** full tilt from 0.95 of the axis (`input_map.c` `STICK_REACH`). For a stick that stops earlier: Settings › Controls › Stick sensitivity. After 5,000 stick events the log says how far the sticks came (`input: device <n>: the sticks reached …`).
+- **Check:** `t_android_input`. **Not checked:** on a device; the reporting player's controller is not known.
+- **Found on:** a player's report without a game or device named.
+
 ### History reads fill every requested entry
 
 - **Symptom:** buttons and menus work, the sticks do nothing in play (Super Mario Odyssey: its first hint, "Look Around", waited forever); an `nn::diag` abort with Result 0x2aca in the first frames of `nnMain` (Hollow Knight: Silksong, Unity 6000.0.50f1: `bt: sdk+0x514580 main+0x1296c64 …`).
@@ -424,12 +520,28 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Splatoon Raiders](../../dm/games/0400380020056000/README.md) on Android, with the phone's own gyroscope. Check with `DM_MOTION_LOG=1` (the log shows the sample once a second).
 - **Open:** a controller's own gyro (a DualSense or Switch Pro on the phone) still has no source on Android; only the phone's sensors reach the game.
 
+### Two separate Joy-Con are two players on Android
+
+- **Symptom:** (Android) a left and a right Joy-Con connected over Bluetooth are two players instead of one; the left one's D-pad does nothing and the right one's X and Y are exchanged.
+- **Cause:** the Linux driver (`hid-nintendo`) lists each Joy-Con as a gamepad of its own, and the host gave each gamepad a player. Android has no key layout for a single Joy-Con, so its general one names the buttons.
+- **Fix:** the launcher (`JoyCons.java`) sends two Joy-Con to the host under one device and reads their buttons by the driver's numbers. `dm_pad_pairs` tells `hle_hid.c` which players are pairs: such a player is shown as a JoyDual pair whenever the game takes that style, also in handheld mode, and each of its two six-axis handles reads its own Joy-Con (`dm_motion_set`, `dm_motion_set_right`). A style with one sensor reads the right one, or the left one when only that sends. Each Joy-Con with a vibrator plays its own motor.
+- **Check:** `t_hid` (`t_joy_pair`), `t_android_joypair`, `test_android_joycons.py`.
+- **Open:** not tested with real Joy-Con: the button numbers, the direction of the motion and the rumble come from the driver's source.
+
 ### The phone's gyro aims badly: big movements, no steady hold
 
 - **Symptom:** gyro aiming (Splatoon Raiders, issue 174) needs a large turn of the phone for a small move of the aim, and a held phone cannot keep the aim on a point: the cursor creeps up and down.
 - **Cause:** the phone's rates reached the game unchanged (1:1, as a console's, but a phone is heavy and held out in both hands), with no setting for the scale and no dead zone for the tremor and sensor noise that a held phone always has. The tilt correction also trusted the accelerometer whenever |acc| was within 0.2 G of 1 G, so the hand's own acceleration while aiming read as tilt and pulled the pitch. Open: the 1:1 scale itself is unmeasured on a phone (`DM_MOTION_LOG=1`, a 90 degree turn in a second should read 0.25 rev/s).
 - **Fix:** `motion_shape` (`motion_fusion.h`) applies a dead zone (default 0.5 degrees / s for the phone's gyro, `DM_MOTION_DEADZONE`) and a sensitivity factor for the phone's gyro (`DM_MOTION_SENS`; Game settings › Controls › **Motion sensitivity** and the in-game panel's slider, which applies at once through `Native.motionSens` / `dm_motion_sens`: 10 to 150 %, default 50 %, the phone's gyro only: a controller's gyro keeps its real turn) to every source's rate before the orientation is integrated. The tilt correction's weight falls linearly from 1 at 1 G to 0 at 0.9 and 1.1 G.
 - **Found on:** [Splatoon Raiders](../../dm/games/0400380020056000/README.md). Phone check open.
+
+### Unaltered six-axis passthrough
+
+- **Symptom:** `[RED] sf: the game connects to service hid itself`, then `CRASH sig=11 addr=0` in `hid::detail::EnableSixAxisSensorPassthrough` at boot.
+- **Cause:** SDK 13's passthrough asks the hid service, which the host does not serve.
+- **Fix:** `hle_hid.c` keeps the setting per sensor and answers it back, and refuses a bad handle with the SDK's codes. The sensor values do not change: by its name the call leaves out the user calibration, and the host applies none.
+- **Check:** `t_hid`.
+- **Found on:** Nintendo Switch Sports 1.5.0 (`0100D2F00D5C0000`, SDK 13.3.4), from a player's report; not run here.
 
 ### The six-axis history repeated the newest sample
 
@@ -605,9 +717,20 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** taps in handheld mode do nothing, though the game reads the touch screen (the title's PRESS ANY BUTTON, the menus' cards).
 - **Cause:** the game's touch handler (`main+0x42f1ac`) uses `GetTouchScreenState` only to track the finger and takes its taps, pans and swipes from `hid::GetGestureStates` (it acts on types 5–9), which the host answered with no entries.
-- **Fix:** the host now recognizes gestures from the same touch points, by yuzu's rules plus an 8 px slop before a touch counts as moving (`hle_touch.c` `gesture_sample`, unit test `t_gesture`; only in handheld mode, as touches): Touch, Press after 0.5 s, Pan, Pinch / Rotate with two fingers, Cancel on a change in the finger count, then Tap (IsDoubleTap within 0.35 s), Swipe above 400 px/s or Complete, and Idle. For every game.
+- **Fix:** the host now recognizes gestures from the same touch points, by yuzu's rules plus an 8 px slop before a touch counts as moving (`hle_touch.c` `gesture_sample`, unit test `t_gesture`; where the game gets touches): Touch, Press after 0.5 s, Pan, Pinch / Rotate with two fingers, Cancel on a change in the finger count, then Tap (IsDoubleTap within 0.35 s), Swipe above 400 px/s or Complete, and Idle. For every game.
 - **Check:** every menu, the cards, the map's drag and flick worked by touch with it. `DM_TOUCH_LOG=1` logs each gesture entry, and a `DM_CTL` line `drag <x0> <y0> <x1> <y1> [seconds]` moves a finger for testing pans and swipes on the Mac.
 - **Found on:** [Taiko Risshiden V DX](../../dm/games/0100346017304000/README.md) (SDK 12.3.3, Koei Tecmo's KTGL).
+
+### Touch does nothing in console mode
+
+- **Symptom:** a game played by touch on the Switch ignores every tap on the picture: the pointer, the cards or the menus only answer to buttons.
+- **Cause:** a game starts docked unless its profile says `op_mode handheld`, and a docked Switch's screen is out of reach: the host handed out no touch points there, and such a game does not ask for any.
+- **Fix:** a phone's screen is always in reach (`hle_hid.c` `touch_tapped_at`, for every game, no profile). A game that reads touches in console mode gets them. Handheld mode is tried only in a game that imports a read of the touch screen or of the gestures, connected it, has read its controllers for 10 s and never the touch screen in console mode. What asks for it is two taps in a row on the picture that cannot be meant for a control (`input_map.c` `nxin_taps_event`): one finger, short and still, 12 % of the screen's height away from every on-screen control, and nothing held on the screen or a controller now or in the last 1.5 s. Not when the player picked Docked or Sharp. `DM_TOUCH_DOCKED=0` turns it all off.
+- **The picture keeps its size:** the game is told handheld mode with the docked performance mode, display resolution and graphics scale (`hle_oe.c` `dm_sizemode`). The change is a trial (`oe_touch.h`): when the picture or the 3D scene is still under 90 % of its pixels after 0.4 s, or the game has not read the touch screen after 5 s, it is docked again, and taps do nothing in that game from then on (`<DM_AUTO_FILE>.touch`).
+- **Message:** once a game, when handheld mode stays (with the way back), or when it was taken back for the smaller picture (with the way to choose it).
+- **Check:** `t_hid` (`t_touch_dock`), `t_oe` (`t_touch`) and `t_android_input` (`t_taps`: every on-screen control missed by a little on 16 sides), without a game. No game has been run with it yet. The log says `taps on the picture`.
+- **Limits:** a game that takes its size from the operation mode itself shows the smaller picture for about half a second, once. A game that reads touches in console mode only to ignore them stays docked: the TV or handheld setting is the way there. The next start is docked again.
+- **Found on:** the profiles that needed `op_mode handheld` for touch: [Big Brain Academy: Brain vs. Brain](../../dm/games/0100620012D6E000/README.md), [Captain Toad: Treasure Tracker](../../dm/games/01009BF0072D4000/README.md), [Balatro](../../dm/games/0100CD801CE5E000/README.md) and [Taiko Risshiden V DX](../../dm/games/0100346017304000/README.md).
 
 ### Mac pointer stays over the game
 
@@ -624,11 +747,26 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** while the game window is key, `front_mac.m` holds a second activity with `NSActivityIdleDisplaySleepDisabled` (`display_awake`; `pmset -g assertions` shows `PreventUserIdleDisplaySleep` "NxNative active game window"). `input_release` lets go of it when the window loses focus or is minimized, `input_resume` takes it again, and startup takes it if the window became key before the focus observers were installed. Windowless runs never hold it. An explicit lock or sleep still works, and no input is synthesized.
 - **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) on the Mac, controller play; every game on the Mac (general); [PR #741](https://github.com/seedds/nxnative/pull/741).
 
+### Calls of later and earlier SDKs with nothing behind them on the host
+
+- **Symptom:** `[RED] sf: the game connects to service … itself`, then a null read or `nn::diag abort: Result 0xe15`, under one of the calls below.
+- **Cause:** the SDK's own version opens a service the host does not serve.
+- **Fix:** each answers as a console with nothing there. hid: mouse by handle (no states), the console's own motion sensor (a handle, no samples), `hidbus::GetBusHandle` (none), the private application's scene ID (kept). mii: `EditAndUpdateMii` (unchanged). nfp: the extended application area and `Restore` (no tag). err: the upgrade add-on and `Result` network errors (logged). pdm: play statistics without a `Uid` (no records). prepo: `GetTransmissionStatus` (idle). album: `SaveScreenshot` for a user list (fails). oe: crash report switches, `EnableGamePlayRecording` (nothing), `RestartProgram` (as `RequestToRelaunchApplication`, with its launch parameter). time: `StandardSteadyClock::now`, and `Adjust` of both adjustable clocks (nothing to adjust). streamplay: `GetSupportedHidFeatureSet` (what the game set). codec: `GetHardwareOpusDecoderProcessingTime` (0). socket: `GetNameInfo` (`EAI_FAIL`, empty names) and the resolver error texts. fs: `DeleteSaveData` by ID (target not found, nothing deleted: the host gives no save list, so no ID names a save).
+- **Found on:** players' reports; not run here.
+
 ### Mouse, keyboard and key code maps
 
 - **Symptom:** the first boot aborted in `hid::GetMouseState` (the SDK's mouse resource was never initialized).
 - **Fix:** hooked: `hid::GetMouseState`, `hid::GetKeyboardStates`, and `kpr::GetKeyCodeMap`, which asks the settings service (`settings::detail::GetKeyCodeMap`) for the keyboard layout's map; the host leaves the map zero.
 - **Found on:** [13 Sentinels: Aegis Rim](../../dm/games/01003FC01670C000/README.md) (SDK 11, `GetMouseState`); [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (SDK 11, `GetKeyboardStates`); [DRAGON QUEST VII Reimagined](../../dm/games/0100A9D01C446000/README.md) (`kpr::GetKeyCodeMap`: the game zeroes a 0x1000-byte map and fetches it only once a keyboard reports keys, `main+0x1f0eb4`).
+
+### A mouse by handle (Switch 2 SDKs)
+
+- **Symptom:** the game stops with result 0xe15 before its first load.
+- **Cause:** `hid::GetMouseHandle` and `hid::FinalizeMouse(handle)` ran the SDK's own code, which opens the hid service the host does not serve.
+- **Fix:** every game. The handle is 0, the standard mouse, and there is nothing to release; the states by handle already answered "not connected".
+- **Found on:** The Witcher 3's Switch 2 Edition, by Cherry Native 1.2.0, through 3decker-NX (390e7cea0).
+- **Check:** `t_hid`. The game is not here: not tried with it.
 
 ### Poké Ball Plus (Palma)
 
@@ -645,12 +783,34 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ## Software keyboard and applets
 
+### Error messages and failed saves were only in the log
+
+- **Symptom:** a game stops or goes back to its title with no reason on screen, while the log has `game asks to show an error`; or progress is gone after a restart, with `[RED] save commit` lines in the log of the session before.
+- **Cause:** the `nn::err` calls only logged and returned at once, and Android had no `front_save_failed`. A commit that failed after its writes (the sync or the swap) did not reach the front end at all.
+- **Fix:** `hle_err.c` shows the code (and an application error's own messages) through `front_message` and waits until the player closes it, as the applet does; with no front end or with scripted input it returns at once. Every failed commit calls `front_save_failed`. On Android both go through `nxhost_message_callback` to `GameMessage.java`: a dialog for the game's error, a notice that does not stop the game for a save.
+- **Check:** `t_err` (each call's code and text), `t_fs` section 12 (a commit that fails at its sync tells the player once). On a phone: not run yet.
+- **Found on:** the import lists of surveyed games, most of which link these calls.
+
 ### System applets opened by `Show…` calls
 
 - **Symptom:** null read in `sdk` under `nn::applet::CreateLibraryApplet` (Engage: title menu → DLC → `nn::ec::ShowShopAddOnContentList`); `Show…` overloads found in the imports before they were met.
 - **Cause:** every `Show…` call that opens a system applet (eShop, friend lists, web pages, error screens) goes through the applet proxy that `oe::Initialize` would have set up, and the host has none.
-- **Fix:** hook each `Show…` overload the game imports: list `main`'s undefined symbols containing `Show` / `Applet` and grep the host sources for each mangled name; one overload missing is enough to crash. The shop calls return `void` and act as if the player closed the shop (`hle_misc.c`); the friends and web ones return failure (`hle_friends.c`, `hle_offline.c`). `web::ShowOfflineHtmlPage` is cut, as `ShowWebPage`. `err::ShowNetworkServiceError` and `err::ShowApplicationError` are logged. Also hooked, found in the imports before they were met: the `ShowShopAddOnContentList(UserHandle)` overload, and the `ec::ShowShop…` overloads without an `ApplicationId` (they show the calling application's own pages). `ec::ShowShopSubscriptionDetails` is under [Shop service accessors](#shop-service-accessors).
+- **Fix:** hook each `Show…` overload the game imports: list `main`'s undefined symbols containing `Show` / `Applet` and grep the host sources for each mangled name; one overload missing is enough to crash. The shop calls return `void` and act as if the player closed the shop (`hle_misc.c`); the friends and web ones return failure (`hle_friends.c`, `hle_offline.c`). `web::ShowOfflineHtmlPage` is cut, as `ShowWebPage`. `err::ShowNetworkServiceError` is logged; the other `err` calls are shown ([below](#error-messages-and-failed-saves-were-only-in-the-log)). Also hooked, found in the imports before they were met: the `ShowShopAddOnContentList(UserHandle)` overload, and the `ec::ShowShop…` overloads without an `ApplicationId` (they show the calling application's own pages). `ec::ShowShopSubscriptionDetails` is under [Shop service accessors](#shop-service-accessors).
 - **Found on:** [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md) (the shop calls); [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (`web::ShowOfflineHtmlPage`); [Pokémon Sword](../../dm/games/0100ABF008968000/README.md) (SDK 7, `err::ShowNetworkServiceError`); [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md) (19.3.11: `ShowShopAddOnContentList(UserHandle)`, `err::ShowApplicationError`); [The Great Ace Attorney Chronicles](../../dm/games/010036E00FB20000/README.md) (SDK 10.4.1: the overloads without an `ApplicationId`).
+
+### Calls through a session nobody opened
+
+- **Symptom:** the game ends in `nn::diag::detail::AbortImpl`, or jumps to address 0 from inside `sdk`, on the first call of a service whose `Initialize` succeeded.
+- **Cause:** the host takes over a service's `Initialize`, so the SDK holds no session for it. A call without a take-over then aborts (`nn::nifm::NetworkConnection`'s constructor: 0xca6e, SDK 22 `sdk+0x589030`) or calls through the null session pointer (`nn::ldn::SetProtocol`, `sdk+0x75f9c0`).
+- **Fix:** `hle_unopened.c` answers the ones a game may call as a console with no network, infrared camera or album would: settings are taken, lists are empty, frames and applets fail, a web page session closes at once with its exit event signalled. `hle_nifm.c` keeps `NetworkConnection` and `Request` objects, which behave like the request functions (on hold for one query, then settled, with their event). `hle_offline.c` has the sockets and resolver calls, `hle_net.c` the certificate imports, which succeed offline because they stay in the console.
+- **Check:** `t_unopened`, `t_nifm`, `t_net_eventfd`. No game run yet.
+- **Found on:** no single game. Every public function of SDK 22 without a take-over was called in an emulator on the Mac; two upstream reports name `SetWirelessControllerRestriction` and `SetProtocol`, and import lists name the socket and infrared calls.
+
+### System calls the host does not have
+
+- **Symptom:** `[RED] svc: game … uses system call 0x… (name), which the host does not have`.
+- **Cause:** `svc_dispatch` answers it with success and does nothing. A console has no error for this: its kernel ends the program (Atmosphere's `kern_svc_handlers_asm.s`, `kern_exception_handlers.cpp`).
+- **Check:** `t_svc_memory`. No logged start has shown one.
 
 ### Library applets take the application's focus
 
@@ -667,6 +827,15 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** the host now does the same (`hle_swkbd.c`). The iOS input box froze the clock a second time around its own wait (`front_ios.m`), so the first fix changed nothing on the phone (4,977 ms and 2,577 ms frames, 5,181 wakeups a second): look for every caller of `guest_clock_freeze_for`, the front ends included. The inline keyboard keeps the freeze: its game (Monster Hunter Rise) does not block on hardware at all, and the host's input box blocks it.
 - **Found on:** [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md).
 - **Check:** on the Mac `DM_KBD=<text> DM_TEST_SWKBD_HOLD_MS=8000` holds the keyboard up: frozen, 8.8 fps and 7,936 wakeups a second in that window; running, 30 fps and 1,788.
+
+### The keyboard's kind and the game's own text check
+
+- **Symptom:** a game's name or password box takes text the game cannot use: letters where it wants a number, a password shown in the clear, no line breaks; or a game goes on with a text it would have refused.
+- **Cause:** the front end's box ignored `KeyboardConfig`'s mode, password and line settings, and `ShowKeyboard` never called the game's text check callback.
+- **Fix:** `g_swkbd_kind` (`front.h`: digits and their extra keys, password, several lines) goes with each request to the Mac's and Android's boxes. `swkbd_check` in `hle_swkbd.c` calls the game's check in both callback forms and opens the box again, with the game's message, when the text is refused. SDK 20's `ModelessKeyboard` asks for the text the same way and then types it: `Calc` presses one key per call on the `nn::hid` keyboard (`dm_kbd_press`), then comes the confirmed callback. `kpr::GetKeyCodeMap` gives a US layout.
+- **Open:** the iOS box does not use the kind; the modeless keyboard types only US characters and can't delete text the game already holds; no game known to use it has run; the OK button keeps the front end's own label.
+- **Check:** `t_swkbd`, `t_hid`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
 
 ### The inline keyboard as a resident library applet
 
@@ -688,6 +857,23 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the inline keyboard used to count every `Appear` as a cancel. The game also finishes the entry only when `Calc` returns 1 (ready / hidden) after a non-zero value (`main+0x6fb3e6c`); the hook returned nothing.
 - **Fix:** the text arrives through the enter callback, whose argument is the text inline (`char16_t[502]`, the length at +0x3EC; the changed-string argument adds three cursor positions at +0x3F0..+0x3F8: `ikb_str_arg`, read off the game's callbacks at `main+0x6fb3910` / `main+0x6fb3afc`). `Calc` now returns 0 until initialization finishes, 3 while shown and 1 otherwise. `SetFinishedKeyboardCallback` is called on the `Calc` after `Disappear`. AppearArg's `textMaxLength` (+0x20) limits the text.
 - **Found on:** [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md).
+
+### The typed name is dropped by the inline keyboard
+
+- **Symptom:** the name box stays empty after typing, or loses the name it started with.
+- **Cause:** a console answers `Appear` with a changed-string callback holding the text the keyboard starts from. GRID Autosport drops the first callback after it opens the keyboard as that answer; without it, the typed name was the one dropped. `SetInputText` was ignored.
+- **Fix:** `SetInputText`'s text is kept per keyboard, sent on the first `Calc` after `Appear`, and put in the input box (`hle_swkbd.c`).
+- **Check:** `t_swkbd`.
+- **Found on:** GRID Autosport (SDK 8), from a player's report; not run here.
+
+### `ShowKeyboard` opens empty instead of with the current text
+
+- **Symptom:** renaming opens an empty input box.
+- **Cause:** the config's pointer to the initial text's buffer is at +0x400 in SDK 3 to 5, +0x4d0 after and +0x518 from SDK 18; the host read +0x4d0 in every game.
+- **Fix:** the offset follows the SDK's version (`hle_swkbd.c`).
+- **Open:** in which SDK between 12 and 18 the last move happened. An unknown version reads +0x4d0.
+- **Check:** `t_swkbd`.
+- **Found on:** Cuphead (SDK 5) and SDK 18 games, from players' reports; not run here.
 
 ### `nn::ngc::ProfanityFilter` vtable and by-name overloads
 
@@ -730,7 +916,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** a call through null (`CRASH sig=11 addr=0 pc=0`) with `lr` just past a game call to a `vi::SetLayerNextHdr…Metadata` / `vi::QueryDisplayHdr…` / VRR import; in the SDK the call goes on to `vi2`, whose backend table (or layer object) is still zero.
 - **Cause:** the Switch 2 SDK's `vi` versions forward to `vi2`, which is set up by the vi service the host replaces: its layer object and its dispatch table are never made.
-- **Fix:** `hle_vi.c` (block "Switch 2 SDKs: HDR, VRR and extended swap intervals") answers them as an SDR display at a fixed refresh rate: HDR off, no VRR, layer metadata accepted with nothing to apply, the extended swap interval left to NVN's. Every `vi::` import a Switch 2 game's `main` has should be checked against the hooks before the first boot ([Listing a game's unhooked imports](#listing-a-games-unhooked-imports-before-they-are-met)).
+- **Fix:** `hle_vi.c` (block "Switch 2 SDKs: HDR, VRR and extended swap intervals") answers them as an SDR display at a fixed refresh rate: HDR off, no VRR, layer metadata set or cleared with nothing to apply, the extended swap interval left to NVN's. Every `vi::` import a Switch 2 game's `main` has should be checked against the hooks before the first boot ([Listing a game's unhooked imports](#listing-a-games-unhooked-imports-before-they-are-met)).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md) (`SetLayerNextHdrContentGamutMetadata`, `main+0x2036f4`); [Mario Kart World](../../dm/games/0400C3F00006E000/README.md) 1.8.0 (`SetLayerNextHdrAdjustableBezierMetadata`, `main+0x959ae4`, at the world-map loading screen; the only `vi::` import of its `main` no hook named).
 
 ### Layer frame numbers
@@ -747,6 +933,7 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** the host answers an all-zero identifier (`hle_vi.c`).
 - **Note:** a passed TV latency calibration in this game is saved per TV panel identity, the host's all-zero one included ([TV latency calibration's late, beat-timed listening window](game-state.md#tv-latency-calibrations-late-beat-timed-listening-window)).
 - **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md) (SDK 21.4.0, one boot).
+- **No TV calibration on a phone:** a game that imports this call keeps a sound delay for each TV and, docked, stops at a calibration by ear until one is saved. No SDK call hands a game a finished delay, so there is nothing to answer instead. For every game (`hle_oe.c` `dm_oe_linked`): one that imports it starts in handheld mode with the docked performance mode, display resolution and graphics scale, unless the player picked Docked or Sharp. Checked by `t_oe`; not run with the game. Its profile does the same by `op_mode handheld` and `perf_mode boost`.
 
 ### oe calls answered without an applet proxy
 
@@ -757,7 +944,7 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the SDK asks am through the applet proxy the host never made.
 - **Album notification enable:** `oe::EnableAlbumImageTakenNotification` follows the existing disable takeover. The host produces no Horizon album captures, so enabling notifications produces no messages. Found on [Xenoblade Chronicles 3](../../dm/games/010074F013262000/README.md) (SDK 12.3.9, `main+0x127fac4`).
 - **Inactivity extension:** `oe::GetUserInactivityDetectionTimeExtensionMode` also reads the absent SelfController (`sdk+0x3391f0`, after Xenoblade Chronicles 3's opening movie). The host retains the requested mode: 0 initially or when either setter receives false, 1 for `SetUserInactivityDetectionTimeExtended(true)`, 2 for its `Unsafe` form. The boolean query is mode != 0, matching SDK 12.3.9's implementation. This state does not make the host turn the screen off. `t_oe` checks both setters and both queries.
-- **Fix:** hooked (`hle_oe.c`): `oe::DisableAlbumImageTakenNotification`; `oe::IsInStoreDemoModeEnabled` (no); `oe::GetDefaultDisplayResolution` and its change event; `oe::SendServerMaintenanceOverlayNotification`; `oe::SetUserInactivityDetectionTimeExtendedUnsafe`; `oe::GetPerformanceConfiguration`; `oe::SetAlbumImageOrientation`; `oe::Begin` / `EndAutoSleepDisabledSection` and `IsAutoSleepDisabled` (counted); `oe::ExecuteProgram` (logged red: the host runs one program); `oe::SwitchLcdBacklightOn` / `SwitchLcdBacklightOff` (am's CommonStateGetter: no-ops, the host leaves its display on and does not reproduce a screen turned off). The ones with a symptom of their own follow: [The startup logo](#the-startup-logo), [Copyright frame buffer overlay](#copyright-frame-buffer-overlay), [Applet resource user ID, launch parameters and VR mode](#applet-resource-user-id-launch-parameters-and-vr-mode), [CPU overclock calls without an apm session](#cpu-overclock-calls-without-an-apm-session), [Focus handling mode decides whether focus changes are notified](#focus-handling-mode-decides-whether-focus-changes-are-notified).
+- **Fix:** hooked (`hle_oe.c`): `oe::DisableAlbumImageTakenNotification`; `oe::IsInStoreDemoModeEnabled` (no); `oe::GetDefaultDisplayResolution` and its change event; `oe::SendServerMaintenanceOverlayNotification`; `oe::SetUserInactivityDetectionTimeExtendedUnsafe`; `oe::GetPerformanceConfiguration`; `oe::SetAlbumImageOrientation`; `oe::Begin` / `EndAutoSleepDisabledSection` and `IsAutoSleepDisabled` (counted); `oe::ExecuteProgram` ([another program of the game](#a-game-starts-another-of-its-programs)); `oe::SwitchLcdBacklightOn` / `SwitchLcdBacklightOff` (am's CommonStateGetter: no-ops, the host leaves its display on and does not reproduce a screen turned off). The ones with a symptom of their own follow: [The startup logo](#the-startup-logo), [Copyright frame buffer overlay](#copyright-frame-buffer-overlay), [Applet resource user ID, launch parameters and VR mode](#applet-resource-user-id-launch-parameters-and-vr-mode), [CPU overclock calls without an apm session](#cpu-overclock-calls-without-an-apm-session), [Focus handling mode decides whether focus changes are notified](#focus-handling-mode-decides-whether-focus-changes-are-notified).
 - **Found on:** [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (SDK 11: `GetDefaultDisplayResolution`, `SendServerMaintenanceOverlayNotification`); [13 Sentinels: Aegis Rim](../../dm/games/01003FC01670C000/README.md) (SDK 11: `SetUserInactivityDetectionTimeExtendedUnsafe`); [Super Mario 3D World + Bowser's Fury](../../dm/games/010028600EBDA000/README.md) (SDK 10: `GetPerformanceConfiguration`, `SetAlbumImageOrientation`); [DRAGON QUEST XI S](../../dm/games/01006C300E9F0000/README.md) (SDK 7.3.2: the auto-sleep calls); [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (`oe::ExecuteProgram`); [The Great Ace Attorney Chronicles](../../dm/games/010036E00FB20000/README.md) (SDK 10.4.1, Capcom's MT Framework: `DisableAlbumImageTakenNotification`, then `IsInStoreDemoModeEnabled` from the import list); [Donkey Kong Country: Tropical Freeze](../../dm/games/0100C1F0051B6000/README.md) (SDK 4.4.0: `GetUserInactivityDetectionTimeExtensionMode`, a null read at `sdk+0x15b73c` when the first level's cinematic camera starts, `CScreenDimmingUtil::DisableScreenDimming`); [Super Smash Bros. Ultimate](../../dm/games/01006A800016E000/README.md) (SDK 8.2.1, 13.0.5: `SwitchLcdBacklightOn` from the Sounds menu, issue #2224). After all of its fixes The Great Ace Attorney Chronicles runs its frame loop at 30 fps; the black screen it showed was its textures, never uploaded (CPU-written textures, the profile's `tex_flush_upload` and `tex_dirty_upload`: [Mapped-range flushes taken as uploads (`tex_flush_upload`)](nvn-objects.md#mapped-range-flushes-taken-as-uploads-tex_flush_upload), [CPU writes with no flush, caught by page protection (`tex_dirty_upload`)](nvn-objects.md#cpu-writes-with-no-flush-caught-by-page-protection-tex_dirty_upload)).
 
 ### The Switch 2's graphics scale sizes Mario Kart World's 3D scenes
@@ -793,8 +980,17 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** SDK 20 calls that reach a service, each one boot; SDK 20's `OpenAudioRenderer` aborts on an ARUID of 0.
 - **Cause:** the SDK's own `applet::GetAppletResourceUserId` returns 0 without am, and SDK 20's `OpenAudioRenderer` aborts on that.
-- **Fix:** `applet::GetAppletResourceUserId` reports 0x80; the VR-mode calls (`pl::IsVrMode` / `BeginVrMode` / `EndVrMode`; `BeginVrMode` returns 0xd08e, the SDK's own refusal); `pctl::CheckStereoVisionPermission` (bool, not permitted: the host has no VR display); `oe::TryPopLaunchParameter` (none) ([The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) 1.9.0, SDK 20.5.22). `oe::GetPreviousProgramIndex` reports −1: launched from the home menu ([The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md) 1.4.3).
+- **Fix:** `applet::GetAppletResourceUserId` reports 0x80; the VR-mode calls (`pl::IsVrMode` / `BeginVrMode` / `EndVrMode`; `BeginVrMode` returns 0xd08e, the SDK's own refusal); `pctl::CheckStereoVisionPermission` (bool, not permitted: the host has no VR display); `oe::TryPopLaunchParameter` (none, unless [another program](#a-game-starts-another-of-its-programs) started this one) ([The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) 1.9.0, SDK 20.5.22). `oe::GetPreviousProgramIndex` reports −1 then: launched from the home menu ([The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md) 1.4.3).
 - **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md), [The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md).
+
+### A game starts another of its programs
+
+- **Symptom:** a collection's menu, or a game with a separate part, does nothing or stops when a title is chosen; the log has a red `oe::ExecuteProgram(<n>)` line. A game that restarts itself (`oe::RequestToRelaunchApplication`) only ends.
+- **Cause:** an application can hold several programs, each with its own code, RomFS and title ID (the application's with the program's index in the low byte). The console replaces the running program; the host starts once per process, and only program 0 was imported and prepared.
+- **Fix:** the host asks the front end (`nxhost_program_callback`, `hle_oe.c`) for `ExecuteProgram`, for a restart, and when a program ends itself (`ExitProcess`, `hle_svc.c`). The Android launcher (`Programs`, `ProgramLaunch`) ends the game's process as Stop does and starts the program in a new one with its own pack. The launch parameter, the previous program's index and the users left open with `PushOpenUsers` go with it (`DM_LAUNCH_PARAM`, `DM_PREV_PROGRAM`, `DM_OPEN_USERS`). A program that another one started gives way to program 0 when it ends itself. The save, the add-ons and the game's settings are the application's; `DM_ROMFS_PROGRAM_<n>` names every program's RomFS for the indexed `MountRom`. The import keeps every program ([NUP](../../android/NUP.md#programs)) and Prepare makes the other programs' packs after the game's. A program with no pack yet goes to Home, which prepares it. On the Mac and iOS nothing registers the callback: the call is logged and the host ends. A program that the file does not hold: the game starts again from program 0, as from the home menu, and says so. `ExecuteProgram` itself never returns: what follows the call in a game is a trap or the next function.
+- **Limits:** a program with no RomFS of its own is left out of the import. Code that a program makes at run time does not run.
+- **Check:** `t_oe`, `t_account`, `test_nsp.py` `Programs`, `test_nup.py`, `RunGuardJvmTest`, `GameListJvmTest`. Not run on a device yet.
+- **Found on:** [ROMANCE OF THE THREE KINGDOMS 8 REMAKE](../../dm/games/0100C2A01A730000/README.md) (`ExecuteProgram(1)`, `main+0xa31910`), [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (the import).
 
 ### CPU overclock calls without an apm session
 
@@ -819,10 +1015,44 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Check:** `dm/tools/tests/test_android_gametask.py` (`ResumedBeforeStart`).
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) (AYN Thor, 2026-11-24; fixed in 0.3.51-aw51, not yet run on the phone).
 
+### A game is never told it resumed or that the player wants to stop
+
+- **Symptom:** a game that acts on the resume message (`oe` message 16) does nothing on return from the background; Stop during an autosave loses the save.
+- **Cause:** `hle_oe.c` accepted `SetResumeNotificationEnabled` and never queued message 16. Stop ended the process at once: message 4 (exit requested) was never sent, and `EnterExitRequestHandlingSection` / `LeaveExitRequestHandlingSection` recorded nothing. A console sends message 16 on the way back from its HOME menu or sleep, and gives a game inside that section up to 15 seconds after the exit request.
+- **Fix:** `dm_focus_set` queues 16 when the game leaves Background (focus 3), before the focus message, once the game asked for it. `nxhost_lifecycle(7)`, called by `GameActivity.stop()`, sends 4 and waits up to 15 seconds for a game inside the section; a game outside it ends at once, as before. The screen shows a note after 400 ms, and a tap or a second Stop ends the game immediately.
+- **Check:** `dm/host/tests/t_oe.c`.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+- **Open:** swiping the game's card out of Recents still ends it at once.
+
+### Android ends a suspended game first (Android)
+
+- **Symptom:** back from another app the game starts over; what was not saved is lost.
+- **Cause:** with its screen gone, the `:game` process counted as cached, the first kind Android ends for memory, and it is by far the largest one. A console keeps the suspended game.
+- **Fix:** `GameHold`, a foreground service in the `:game` process (type `specialUse`), runs from the screen's `onStop` to its return or the game's end. The game stays suspended and no wake lock is held. Its notification goes back to the game. When Android refuses the start, the log has `[RED] background: Android refused to hold the game` and the game waits as before.
+- **Check:** `dm/tools/tests/test_android_manifest.py` (the service is declared). How often a game now survives, and what the suspended process costs in battery now that Android no longer freezes it, are unmeasured.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+
+### Player 1's controller goes away during play (Android)
+
+- **Symptom:** a Bluetooth controller runs out of battery and the game plays on with no input.
+- **Cause:** nothing acted on the removal of player 1's controller. A console interrupts the game with its controller screen.
+- **Fix:** `GameActivity.onInputDeviceRemoved` pauses the game when player 1's external controller stays away for 1.5 seconds, unless another external controller took player 1 or the controller screen is open. `PadOrder.removed()` hands player 1 to the built-in controls, so they can continue the game.
+- **Check:** `dm/tools/tests/test_android_padorder.py`.
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+- **Open:** the game itself is not told that player 1's controller disconnected.
+
+### Player 1 without a controller in a mode the game does not support
+
+- **Symptom:** a game that supports only handheld play gets no input in console mode, the default; a game without the Handheld style gets none from player 1 in handheld mode.
+- **Cause:** player 1 was on No1 in console mode and on Handheld in handheld mode, whatever `SetSupportedNpadStyleSet` said.
+- **Fix:** `hle_hid.c` `connected_id()` keeps player 1 on No1 in handheld mode when the game takes no Handheld style. A game that takes the Handheld style alone for a second is moved to handheld mode (`undock_check`), with the notifications of a console taken out of its dock.
+- **Check:** `dm/host/tests/t_hid.c` (`t_joy_styles`).
+- **Found on:** reading the code beside the console's behavior; it applies to every game. Not run on a device yet.
+
 ### Album calls fail with no album
 
 - **Symptom:** abort in `sm::Initialize` under `capsrv::InitializeForApplication` (`album::Initialize`); calls that reach the album service, found in the imports before they were met.
-- **Fix:** with no album they fail: `album::Initialize` (saving to the album now fails, `hle_offline.c`); SDK 7's `album::SaveScreenshot` without an orientation (fails); SDK 20's `SaveAndShareScreenshot` with a share ID and `GetSharePostedLastUrl`; `album::SaveCurrentScreenshot`.
+- **Fix:** with no album they failed: `album::Initialize` (since then a saved picture is a PNG in `<DM_SAVE>_album` on Android, `hle_offline.c`); SDK 7's `album::SaveScreenshot` without an orientation (fails); SDK 20's `SaveAndShareScreenshot` with a share ID and `GetSharePostedLastUrl`; `album::SaveCurrentScreenshot`.
 - **Found on:** [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md) (SDK 11: `album::Initialize`); [DRAGON QUEST XI S](../../dm/games/01006C300E9F0000/README.md) (SDK 7.3.2: `album::SaveScreenshot`); [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md) (SDK 20.5.4: the sharing calls); [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md) (19.3.11: `SaveCurrentScreenshot`).
 
 ## Accounts, network, shop and parental controls
@@ -873,11 +1103,19 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) (4.0.0, SDK 4.4.0; one boot). The game asks for the default Miis with `Get(…, 6, SourceFlag 2)` and never reads the count (`main+0x81e954`): its boot-time list of Mii icons (`main+0x419dc8`) builds a head model for each of the six, and zeroed entries failed the model's `CharInfoAccessor::IsValid` (`CharModel::Initialize` returned 0xd67e, `main+0x8f15b0`) and crashed at `main+0x8f152c`.
 - **Note:** the heads' model data is a stand-in with every part empty ([System data stand-in for the MiiModel archive](#system-data-stand-in-for-the-miimodel-archive)).
 
+### Friends calls without a `Uid` and the blocked user list's availability
+
+- **Symptom:** `[RED] sf: the game connects to service friend:u itself`, then `game called nn::diag abort: Result 0xe15` under `friends::EnsureBlockedUserListAvailable`, on leaving the title screen.
+- **Cause:** the forms for the preselected user, and both forms of the blocked user list's `Ensure…Available` and `Check…Availability`, were not taken over, so the SDK opened the friends service.
+- **Fix:** cut as the `Uid` forms are (`hle_friends.c`): a request fails at once, an availability query succeeds and answers no, and the presence is accepted. `AsyncContext::Cancel` and the notification queue's `Clear` and `Finalize` are taken over too: their objects' constructors are, so the SDK's own would lock a mutex nothing initialized.
+- **Check:** `t_friends`.
+- **Found on:** SUPER BOMBERMAN R 2 (`0100B87017D94000`, SDK 14.3), from a player's report; not run here.
+
 ### Shop service accessors
 
 - **Symptom:** the abort with no message (`SVC 0x15` / `0x1f` / `0x21` placeholders, then `Break` with `sm::Finalize` under `ShopServiceAccessServer::Proxy::Initialize`) from `ec::InitializeForShopServiceAccessors`, called from Unreal's `FOnlineSubsystemSwitch::Init` at the start of `nnMain`.
 - **Cause:** the shop service accessor library reaches the shop service.
-- **Fix:** the library init succeeds with nothing to set up, an accessor never initializes, and its async response is complete at once with no data (`hle_misc.c`); the accessor and response are stubbed whole because the SDK's destructor aborts unless `Finalize` succeeds. Also hooked: `ec::FinalizeForShopServiceAccessors`, the shop response's `Cancel` and `GetErrorCode`, and `ec::ShowShopSubscriptionDetails`.
+- **Fix:** the library init and an accessor's `Initialize` succeed, as on a console without a connection (Minecraft Dungeons II ends itself when `Initialize` fails); a `Request` fails with the SDK's "internet request not accepted" (`0x70a4`), and an async response is complete at once with no data (`hle_misc.c`); the accessor and response are stubbed whole because the SDK's destructor aborts unless `Finalize` succeeds. Also hooked: `ec::FinalizeForShopServiceAccessors`, the accessor's `Finalize` and `IsAvailable`, the shop response's `Cancel`, `GetErrorCode`, `Wait`, `Finalize` and `GetEvent`, and `ec::ShowShopSubscriptionDetails`.
 - **Found on:** [DRAGON QUEST XI S](../../dm/games/01006C300E9F0000/README.md) (SDK 7.3.2: the game then runs its opening movie at 30 fps); [DRAGON QUEST VII Reimagined](../../dm/games/0100A9D01C446000/README.md) (SDK 19.3.1: `FinalizeForShopServiceAccessors`, `Cancel`, `GetErrorCode`, `ShowShopSubscriptionDetails`, found by the import list).
 - **Note:** the shop's `Show…` pages are under [System applets opened by `Show…` calls](#system-applets-opened-by-show-calls).
 
@@ -977,7 +1215,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** abort in `sm::Initialize` under `nn::settings::GetAvailableLanguageCodes` (early in `nnMain`, `main+0x327888`); abort in `sm::Initialize` under `nn::settings::GetAvailableLanguageCodeCount()` (`main+0x117590`).
 - **Cause:** Paper Mario asks for up to 32 codes and takes the index of `oe::GetDesiredLanguage`'s code in the list as its language. Catherine compares `LanguageCode::Make(0 … count − 1)` with `GetDesiredLanguage`'s code.
-- **Fix:** the host lists the system's codes in `nn::settings::Language` order, the table `LanguageCode::Make` uses, and reports the count of that table (`hle_sdk16.c`).
+- **Fix:** the host lists the system's codes in `nn::settings::Language` order, the table `LanguageCode::Make` uses, and reports the count of that table (`hle_sdk16.c`). For a game of SDK 1 to 3 both stop at the first 15, the list of its time: Simplified and Traditional Chinese came with system 4.0.0 (from a player's report, not run here; `t_language`).
 - **Found on:** [Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md) (SDK 15.3.2, the codes), [Catherine: Full Body](../../dm/games/0100BF00112C0000/README.md) (SDK 8.2.1, the count; one boot).
 
 ### Region code from the language
@@ -1174,6 +1412,36 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [FINAL FANTASY X/X-2 HD Remaster](../../dm/games/0100BC300CB48000/README.md), 1,432 NROs plus three initial modules; 5,836 MB of writable data and bss versus 767 MB of initialized data across all NROs. Most effect modules stay inactive on a short route.
 - **Check:** `make -C dm/host/tests GAME=01007BB017812000 nro` exercises manifest sizing, the last slot of a 1,435-slot table, load order, initialized-data restoration and zeroed bss after reload.
 
+### Module lookups by address, by base and after the caller
+
+- **Symptom:** null read or a failed start under `ro::GetModuleAddressRange`, `ro::LookupModuleSymbol(ulong*, ulong, char const*)` or `ro::LookupNextSymbol`.
+- **Cause:** the SDK walks rtld's module lists, which are empty under the host's loader.
+- **Fix:** all three answer from the host's module table (`hle_ro.c`).
+- **Check:** `t_nro`.
+- **Found on:** players' reports; not run here.
+
+### `EOS_Initialize` without the online SDK
+
+- **Symptom:** null read right after `EOS_Initialize`.
+- **Cause:** the online SDK is never loaded, and an import that nothing defines returns 0, which here means success. The game goes on with a null platform.
+- **Fix:** it answers `EOS_NotImplemented` (16), unless a loaded module defines it (`hle_ro.c`).
+- **Found on:** Teenage Mutant Ninja Turtles: Shredder's Revenge, from a player's report; not run here.
+
+### Static initializers run in reverse of the load list
+
+- **Symptom:** a crash before `nnMain`, in the C++ library, called from one of main's static initializers.
+- **Cause:** the host ran each module's `DT_INIT` from main to the sdk. The sdk's constructs the C++ library's globals, such as `std::cout`, which main's may write to.
+- **Fix:** `run_module_inits` goes through the list from its end (`loader.c`), so a module's dependencies come first.
+- **Open:** the order changes in every game's start; no game has been run with it yet.
+- **Found on:** Little Busters! Converted Edition, from a player's report; not run here.
+
+### A game that quits ends in a crash report
+
+- **Symptom:** a crash report after the player chose to quit in the game.
+- **Cause:** `svcExitProcess` was answered with success and the SDK's exit path ran on into its abort.
+- **Fix:** it ends the host as SIGTERM does: caches written, graphics drained (`hle_svc.c`).
+- **Found on:** players' reports; not run here.
+
 ### Online SDKs in NROs are never loaded
 
 - **Symptom:** `[EOS] Failed to create platform` (the game plays offline); `refused …: an online SDK (Epic Online Services), not loaded`; `refused an NRR that registers only online SDKs (1 hashes)`.
@@ -1304,6 +1572,23 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `CreateIndividualDisplays`, `DestroyIndividualDisplays` and `GetNativeWindowHandle` answer that there is no guest (`hle_misc.c`; upstream seedds/nxnative 03d92a9f).
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md).
 
+### The module list from `nn::diag`
+
+- **Symptom:** Hitman: Absolution logs `Failed to get our const data section!` at startup and stops on a trap.
+- **Cause:** the SDK builds the list by walking `svcQueryMemory` blocks, which describe no module on the host.
+- **Fix:** `diag::GetRequiredBufferSizeForGetAllModuleInfo`, `GetAllModuleInfo` and `GetReadOnlyDataSectionRange` answer from the host's module table (`hle_sdk16.c`), without the NROs. An entry is 0x30 bytes: the name's address, the base address, the size; the rest is zero, its meaning not known.
+- **Check:** `t_nfc`.
+- **Found on:** Hitman: Absolution (SDK 22), from a player's report; not run here.
+
+### `oe::RequestToRelaunchApplication` ends the game
+
+- **Symptom:** `CRASH sig=11 addr=0` in the SDK's `applet::RequestToLaunchApplication` right after a game asks to restart itself, for example after a language change.
+- **Cause:** the SDK's version reads the applet proxy, which the host never opens. On a console the application ends and starts again.
+- **Fix:** `hle_oe.c` ends the host as for SIGTERM, so the caches are written and the graphics drained, and the player opens the game again. `oe::SetPerformanceConfiguration(int)` (ignored, as the form with a mode) and `oe::IsTensorRtSupported` (no) are also taken over.
+- **Open:** the app does not start the game again by itself.
+- **Check:** `t_oe`.
+- **Found on:** [Super Smash Bros. Ultimate](../../dm/games/01006A800016E000/README.md) 13.0.5 (Options, Language), from a player's report; not run here.
+
 ### GameChat at boot
 
 - **Symptom:** `[RED] sf: the game connects to service chat:u itself, which the host does not serve`, then `game called nn::diag abort: Result 0xe15` under `nn::chat::Initialize`; with `Initialize` taken over, a null read or an abort in another `nn::chat` call (`sdk+0x6bc148`, `sdk+0x6bf2c8`).
@@ -1317,6 +1602,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** SDK 21 games ask the chat library who is chatting, for the room, the sharing key, the virtual camera, the members' audio levels and the camera streams; the SDK's versions read the service object `Initialize` would have made.
 - **Fix:** hooked as "no chat" (`hle_misc.c`): a zero Uid, `GetRoomInfo` fails (with `RES_FAIL`, the chat library's real result not being known), the sharing and virtual camera calls succeed and keep nothing, the camera streaming calls succeed and stream nothing, the next-image requests fail, no audio levels.
 - **Found on:** [Star Fox](../../dm/games/0400E88025B1A000/README.md): 33 `nn::chat` imports.
+
+### GameChat's local camera settings
+
+- **Symptom:** `CRASH sig=11 addr=0` in `nn::chat::AttachToLocalCameraImageProcessingModeChangedEvent` or `AttachToLocalCameraZoomMagnificationChangedEvent` a moment after boot.
+- **Cause:** Switch 2 games follow the local camera's mode and zoom whether or not a camera is there; the SDK's versions read the service object `Initialize` would have made.
+- **Fix:** `hle_misc.c` binds both events and never signals them, answers the default mode (one byte, the enum's size), keeps the zoom the game sets (1 at start), and answers the camera support applet and the members' audio calls as "no camera" and "no members".
+- **Check:** `t_pctl`.
+- **Found on:** Animal Crossing: New Horizons (the mode) and Super Mario Party Jamboree (the zoom), their Switch 2 programs, from players' reports; not run here.
 
 ### The camera library's context and the graphics system check
 
@@ -1373,3 +1666,42 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** `PlayReport::Send` returns a nontrivial `AsyncContext` in the caller's x8 storage that expects an initialized state and connects to `prepo:u` if unhandled.
 - **Fix:** in `dm/host/hle_offline.c`, `h_prepo_SendU` invokes the guest's `nn::prepo::AsyncContext::AsyncContext(Result)` constructor with `RES_OK` via x8, completing the asynchronous telemetry report offline without requiring a service session.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
+### SDK calls that reached a service in a form the host did not take over
+
+- **Symptom:** a null read or `nn::diag` abort in `sdk+…` in a call whose other overload works: `account`, `err`, `fs`, `hid`, `oe`, `ro`, `aoc` and `pl` calls.
+- **Cause:** the host replaces SDK functions by their full mangled name, so each overload, and each newer or older form, needs its own entry. One without it runs the SDK's code, which reads a service object the host never opens.
+- **Fix:** about 130 more forms are taken over, compared against SDK 22's export list. Settings without an effect on the host do nothing; questions get a console's answer without the device in question (no Pro Controller by cable, no light sensor); `oe::ExitApplication` ends the host as a restart request does. A controller style the host does not have (GameCube, Poke Ball Plus, Famicom, Super Famicom, Nintendo 64, Mega Drive) reads as not connected.
+- **Open:** calls of `web`, `album`, `nfp` settings, `time` and `ngc` that no known game reaches yet.
+- **Check:** `t_oe`, `t_hid`, `t_fs`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### Files on a RAM disk, and an SD card with no free space
+
+- **Symptom:** a game that mounts memory or a cache through the SDK (`fs::MountRam` and the like) cannot open its own files there; a game says there is no space to save.
+- **Cause:** the host answered every path itself, also those of a mount only the SDK holds; `GetTotalSpaceSize` had no answer.
+- **Fix:** `hle_fs.c` hands a path on an SDK-held mount to the SDK's own functions, and answers the total space.
+- **Check:** `t_fs`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### Touch history, rumble permission and motion filter settings
+
+- **Symptom:** quick swipes are missed by a game that reads several touch states at once; rumble options show as off, or do nothing; a game's motion setting reads back as another value.
+- **Cause:** `GetTouchScreenStates` repeated one state, `IsVibrationPermitted` did not follow the player's switch, and the six-axis filter calls kept nothing.
+- **Fix:** `touch_states` in `hle_touch.c` keeps the last 16 samples with rising sampling numbers, the permission is the rumble setting, and the fusion switch, its parameters and the zero-drift mode are kept per sensor (`six_fusion_t`), starting at the SDK's defaults.
+- **Check:** `t_touch`, `t_hid`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
+
+### A game that holds the Joy-Con 2 mouse client itself
+
+- **Symptom:** a Switch 2 game ends at its start after `[RED] sf: the game connects to service hid itself` (nxnative: Donkey Kong Bananza 1.0, SDK 19.3.2).
+- **Cause:** the mouse calls are linked into `main` instead of the SDK, so the host's take-overs never see them. The client opens an applet resource, maps its shared page and lends the service a ring for its samples. The host's answer held no handle, and `MapSharedMemory` and `CreateTransferMemory` were answered with nothing done.
+- **Fix:** none yet. A first one (the resource, the page and the ring served by `hle_sf.c` and `hle_svc.c`) was taken out: mapping the page could clear memory in use, and a closed handle's number could name another object. It needs real shared memory and transfer memory objects.
+
+### Run-time symbol lookups, a shown keyboard, touch history and the version field
+
+- **Symptom:** a crash in the SDK's error window or in `nn::ro::InitializeForRuntime`; a name prompt that never closes; no more frames after the splash screens; every save shown as empty. All from nxnative's notes on real games (Errors by lookup, NBA 2K26, GRID Autosport, Brotato, Fate/hollow ataraxia).
+- **Cause:** `ro::LookupSymbol` gave the SDK's own function where the host replaces it; the runtime linker's lookup slot was missing; the inline keyboard went from asked to hidden without a shown state; `GetTouchScreenStates` left entries without a sample unwritten; `GetDisplayVersion` cut "1.0.2 b723" to "1.0.2".
+- **Fix:** `loader.c` (`guest_lookup_symbol`, `init_manual_lookup`), `hle_swkbd.c` (the first `Calc` after `Appear` returns 3, the next asks for the text; also SDK 1's place of the starting text), `hle_touch.c` (every entry asked for is cleared), `hle_sdk16.c` (`version_from_file`).
+- **Check:** `t_nro`, `t_swkbd`, `t_touch`, `t_language`.
+- **Open:** not run with these games.

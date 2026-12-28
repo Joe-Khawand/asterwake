@@ -2,12 +2,15 @@ package dev.nxnative.android;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * The one-time copy of a game's save from its old default folder on shared storage (&lt;Switch2 root&gt;/saves/&lt;id&gt; for the play app, saves-test/&lt;id&gt; for
  * the test app, the root being the folder that holds the game folder or the .nup: Prefs.oldSaveDefault) into the app's own storage (AppStorage.save:
- * Android/data/&lt;package&gt;/files/saves/&lt;id&gt;), with its device save &lt;save&gt;_device. No Android classes: the JVM test (LauncherJvmTest, run by
+ * Android/data/&lt;package&gt;/files/saves/&lt;id&gt;), or from the first versions' private save, with the device save and other users. No Android classes: the JVM test (LauncherJvmTest, run by
  * dm/tools/tests/test_android_saves.py) runs it on the Mac.
  * <ul>
  * <li>The old folder is only read: never written, moved or deleted (a lock file &lt;old&gt;.lock beside it, as every game start and backup of it took before, is all
@@ -15,11 +18,9 @@ import java.util.Map;
  *     recovery finishes it, and the next start copies.</li>
  * <li>Never over a save: an app save whose main folder holds a file is left as it is (APP_HAS_SAVE), and so is one with a journal of its own.</li>
  * <li>Under both saves' locks (SaveStore.Lock), so no backup, restore or game of either runs beside the copy.</li>
- * <li>The copy goes into a staging folder beside the app save (&lt;saves&gt;/.&lt;id&gt;.migrate/main, device), is checked file by file (path, size, SHA-256) against
- *     the old save, the old save is scanned again (a save that changed during the copy fails), and only then is it renamed into place: the device save first, the
- *     main save last. The main save appearing is the commit: until then the app save is empty and the next start copies again (a device save left by a copy that
- *     stopped between the two renames is the old one's exact copy, checked, and is made again). Any failure leaves no app save to play from (FAILED: the caller
- *     uses the old folder for that start and says so).</li>
+ * <li>The copy goes into a staging folder beside the app save (&lt;saves&gt;/.&lt;id&gt;.migrate/main, device, _user_&lt;uid&gt;), is checked file by file (path, size, SHA-256) against
+ *     the old save and the old save scanned again. The manifest beside the staging folder records which copy is in progress, even when an earlier migration is
+ *     already in the preferences. The main save goes in last. On a retry a part already in place is checked and kept. On failure the caller plays the old folder.</li>
  * </ul>
  */
 final class SaveMigrate {
@@ -48,76 +49,157 @@ final class SaveMigrate {
 
     private SaveMigrate() {}
 
-    /** Whether a save folder (main or its device save) holds any file */
-    static boolean hasSave(File save) { return SaveStore.hasFiles(save) || SaveStore.hasFiles(SaveStore.device(save)); }
+    /** An account can be the only save of a game. A journal can be all that tells us where it is. */
+    static boolean hasSave(File save) {
+        if (SaveStore.pending(save) || SaveStore.hasFiles(save) || SaveStore.hasFiles(SaveStore.device(save))) return true;
+        try {
+            for (File u : SaveStore.users(save)) if (SaveStore.pending(u) || SaveStore.hasFiles(u)) return true;
+        } catch (IOException e) { /* the folder around it cannot be listed: main and device decide alone, or a new game would play from the old place */ }
+        return false;
+    }
 
-    /** Whether the old save would be copied at the next start: the app save holds no file and the old one does (Folders.save points at the old one until then) */
+    /** Device and account siblings. Use only names the host mounts, never paths read from a migration record. */
+    private static Map<String, File> siblings(File save) throws IOException {
+        Map<String, File> parts = SaveStore.parts(save);
+        parts.remove(SaveStore.MAIN);
+        for (File u : SaveStore.users(save)) {
+            if (SaveStore.pending(u)) throw new IOException("unfinished commit or restore of " + u);
+            if (!Files.notExists(u.toPath())) parts.put(u.getName().substring(save.getName().length()), u);
+        }
+        return parts;
+    }
+
+    /** A pending save is used in place first: stage 1 may have deleted its last file, and the next start must finish the journal under its lock */
     static boolean needed(File old, File app) {
-        return !SaveStore.same(old, app) && !SaveStore.hasFiles(app) && !SaveStore.pending(app) && hasSave(old);
+        return !SaveStore.same(old, app) && !SaveStore.pending(app) && !SaveStore.hasFiles(app) && hasSave(old);
+    }
+
+    /** Each part is published by a directory rename. A different nonempty part belongs to the player. */
+    private static boolean changed(SaveStore.Manifest want, SaveStore.Manifest have, Map<String, File> live) {
+        for (String k : live.keySet()) {
+            SaveStore.Manifest part = have.sub(k);
+            if (part.files > 0 && want.sub(k).diff(part) != null) return true;
+        }
+        return false;
+    }
+
+    /** The old default once, else the first versions' private save. Never take a device save played since for half a copy */
+    static File source(File old, File priv, File app, boolean done) {
+        if (SaveStore.pending(app) || SaveStore.hasFiles(app)) return null;
+        try {
+            File record = record(app);
+            if (record.isFile()) {
+                SaveStore.Manifest m = SaveStore.readManifest(record);
+                File from = m.source.equals(priv.getAbsolutePath()) ? priv : m.source.equals(old.getAbsolutePath()) ? old : null;
+                if (from == null || !needed(from, app)) return null;
+                Map<String, File> live = siblings(app);
+                SaveStore.Manifest have = SaveStore.scanParts(live);
+                if (changed(m, have, live)) return null;
+                if (m.diff(have) != null) return from;
+            }
+            File from = !done && needed(old, app) ? old : needed(priv, app) ? priv : null;
+            if (from == null) return null;
+            for (File u : SaveStore.users(app)) if (SaveStore.pending(u) || SaveStore.hasFiles(u)) return null;
+            File mine = SaveStore.device(app);
+            if (!SaveStore.hasFiles(mine)) return from;
+            // Earlier copies had no record. A previous preference needs evidence of another copy stopped after the device rename.
+            if (done) {
+                File stage = staging(app), main = new File(stage, SaveStore.MAIN);
+                if (!main.isDirectory() || new File(stage, SaveStore.DEVICE).exists() || SaveStore.scan(main).diff(SaveStore.scan(from)) != null) return null;
+            }
+            File theirs = SaveStore.device(from);
+            return SaveStore.hasFiles(from) && SaveStore.hasFiles(theirs) && SaveStore.scan(mine).diff(SaveStore.scan(theirs)) == null ? from : null;
+        } catch (IOException | RuntimeException e) { return null; }
     }
 
     /** The staging folder beside the app save: &lt;parent&gt;/.&lt;id&gt;.migrate */
     static File staging(File app) { return new File(app.getAbsoluteFile().getParentFile(), "." + app.getName() + STAGING); }
 
-    /** Whether the old save has an unfinished commit or restore (plat_android.c's markers, SaveStore's set file, the legacy .old) */
-    static boolean oldPending(File old) {
-        if (SaveStore.pending(old)) return true;
-        for (File b : new File[] {old, SaveStore.device(old)}) {
-            if (new File(b.getPath() + ".old").exists()) return true;
-            for (int k = 1; k <= 2; k++) if (SaveStore.marker(b, k).exists()) return true;
+    /** Launcher only. Older launchers ignore it, the host only sees the ordinary save folders */
+    private static File record(File app) { return new File(staging(app).getPath() + SaveStore.MANIFEST); }
+
+    /** With the app save locked, remember a completed copy before retiring its record. A stop just after the last rename also comes here. */
+    static void finish(File app, Consumer<String> remember) throws IOException {
+        File record = record(app);
+        if (!record.isFile()) return;
+        SaveStore.Manifest want = SaveStore.readManifest(record);
+        Map<String, File> now = siblings(app);
+        now.put(SaveStore.MAIN, app);
+        SaveStore.Manifest have = SaveStore.scanParts(now);
+        if (!changed(want, have, now)) {
+            if (have.files < want.files) throw new IOException("unfinished save copy from " + want.source + ": the original is needed to finish it");
+            remember.accept(want.source);
         }
-        return false;
+        // A save played on since wins too. Never leave an old record for a later start to replay.
+        File stage = staging(app);
+        stage.delete();   // only if empty
+        if (!record.delete()) throw new IOException("cannot remove " + record);
+        SaveStore.dirSync(app);
     }
 
-    /** Copies the old save into the app save when the app save is empty (see the class comment); never throws */
+    /** Copies under both locks. The game calls finish when it has the app save locked for play. */
     static Result migrate(File old, File app) {
         if (SaveStore.same(old, app)) return new Result(State.APP_HAS_SAVE, null, null);
         if (SaveStore.hasFiles(app) || SaveStore.pending(app)) return new Result(State.APP_HAS_SAVE, null, null);
         if (!hasSave(old)) return new Result(State.NO_OLD_SAVE, null, null);
-        File stage = staging(app);
         try (SaveStore.Lock la = SaveStore.lock(app); SaveStore.Lock lo = SaveStore.lock(old)) {
             // again under the locks: a restore or a game may have written either before they were taken
             if (SaveStore.hasFiles(app) || SaveStore.pending(app)) return new Result(State.APP_HAS_SAVE, null, null);
+            if (SaveStore.pending(old)) return new Result(State.FAILED, "the save in " + old + " has an unfinished commit or restore: it is finished at this start, and copied at the next", null);
             if (!hasSave(old)) return new Result(State.NO_OLD_SAVE, null, null);
-            if (oldPending(old)) return new Result(State.FAILED, "the save in " + old + " has an unfinished commit or restore: it is finished at this start, and copied at the next", null);
-            Map<String, File> parts = SaveStore.parts(old);
-            if (!old.isDirectory()) parts.remove(SaveStore.MAIN);
-            SaveStore.Manifest want = SaveStore.scanParts(parts);
-            want.source = old.getAbsolutePath();
-            File appDevice = SaveStore.device(app);
-            if (SaveStore.hasFiles(appDevice)) {   // left by a copy that stopped between its two renames: the old device save's exact copy, made again below
-                String d = parts.containsKey(SaveStore.DEVICE) ? want.sub(SaveStore.DEVICE).diff(SaveStore.scan(appDevice)) : "the old save has none";
-                if (d != null) return new Result(State.FAILED, appDevice + " holds a device save but " + app + " has no save, and it is not a copy of " + SaveStore.device(old) + " (" + d + ")", null);
+            File stage = staging(app);
+            try {
+                return copy(old, app, stage);
+            } finally {
+                if (stage.exists()) SaveStore.deleteTree(stage);   // only while we hold both locks
             }
-            if (stage.exists()) SaveStore.deleteTree(stage);   // a copy that stopped before its renames: only the launcher writes here
-            if (stage.exists() || !stage.mkdirs()) throw new IOException("cannot create " + stage);
-            for (Map.Entry<String, File> e : parts.entrySet()) SaveStore.copyTree(e.getValue(), new File(stage, e.getKey()));
-            String d = want.diff(SaveStore.scan(stage));
-            if (d != null) throw new IOException("the copy does not match the save (" + d + ")");
-            String changed = want.diff(SaveStore.scanParts(parts));
-            if (changed != null) throw new IOException("the save changed while it was copied (" + changed + ")");
-            // device first, main last: the main save appearing is the commit
-            File sd = new File(stage, SaveStore.DEVICE), sm = new File(stage, SaveStore.MAIN);
-            if (appDevice.exists()) SaveStore.deleteTree(appDevice);   // empty folders, or the checked copy above
-            if (sd.isDirectory() && !sd.renameTo(appDevice)) throw new IOException("cannot move " + sd + " to " + appDevice);
-            if (app.exists()) SaveStore.deleteTree(app);   // no file in it (checked under the lock)
-            if (app.exists()) throw new IOException("cannot clear the empty " + app);
-            if (sm.isDirectory()) { if (!sm.renameTo(app)) throw new IOException("cannot move " + sm + " to " + app); }
-            else if (!app.mkdirs()) throw new IOException("cannot create " + app);
-            SaveStore.dirSync(app);
-            Map<String, File> now = new java.util.LinkedHashMap<>();
-            for (String k : parts.keySet()) now.put(k, k.equals(SaveStore.MAIN) ? app : appDevice);
-            String after = want.diff(SaveStore.scanParts(now));
-            if (after != null) {   // never seen: a rename is atomic. The app copy goes (the old save is untouched), so nothing half is played
-                SaveStore.deleteTree(app);
-                SaveStore.deleteTree(appDevice);
-                throw new IOException("the app's copy does not match the save after the move (" + after + ")");
-            }
-            return new Result(State.COPIED, null, want);
         } catch (IOException | RuntimeException e) {
             return new Result(State.FAILED, e.getMessage(), null);
-        } finally {
-            if (stage.exists()) SaveStore.deleteTree(stage);
         }
+    }
+
+    private static Result copy(File old, File app, File stage) throws IOException {
+        Map<String, File> parts = siblings(old);
+        if (!Files.notExists(old.toPath())) parts.put(SaveStore.MAIN, old);   // last, after all users and the shared device save
+        SaveStore.Manifest want = SaveStore.scanParts(parts);
+        want.source = old.getAbsolutePath();
+        Map<String, File> ready = new LinkedHashMap<>(), now = new LinkedHashMap<>();
+        for (Map.Entry<String, File> e : siblings(app).entrySet()) {
+            if (!SaveStore.hasFiles(e.getValue())) continue;
+            if (want.sub(e.getKey()).diff(SaveStore.scan(e.getValue())) != null)
+                throw new IOException(e.getValue() + " already holds a different save");
+            ready.put(e.getKey(), e.getValue());   // already published by a stopped copy: keep it in place
+        }
+        SaveStore.writeManifest(want, record(app));
+        if (stage.exists()) SaveStore.deleteTree(stage);
+        if (stage.exists() || !stage.mkdirs()) throw new IOException("cannot create " + stage);
+        for (Map.Entry<String, File> e : parts.entrySet()) {
+            String k = e.getKey();
+            now.put(k, k.equals(SaveStore.MAIN) ? app : k.equals(SaveStore.DEVICE) ? SaveStore.device(app) : new File(app.getPath() + k));
+            if (ready.containsKey(k)) continue;
+            File copy = new File(stage, k);
+            SaveStore.copyTree(e.getValue(), copy);
+            ready.put(k, copy);
+        }
+        String d = want.diff(SaveStore.scanParts(ready));
+        if (d != null) throw new IOException("the copy does not match the save (" + d + ")");
+        String changed = want.diff(SaveStore.scanParts(parts));
+        if (changed != null) throw new IOException("the save changed while it was copied (" + changed + ")");
+        for (Map.Entry<String, File> e : now.entrySet()) {
+            File to = e.getValue(), copy = ready.get(e.getKey());
+            if (to.equals(copy)) continue;
+            if (SaveStore.hasFiles(to)) throw new IOException(to + " already holds a save");
+            if (to.exists()) SaveStore.deleteTree(to);   // only empty folders
+            if (!copy.renameTo(to)) throw new IOException("cannot move " + copy + " to " + to);
+        }
+        if (!app.isDirectory() && !app.mkdirs()) throw new IOException("cannot create " + app);
+        SaveStore.dirSync(app);
+        String after;
+        try { after = want.diff(SaveStore.scanParts(now)); } catch (IOException e) { after = e.getMessage(); }
+        if (after != null) {   // this start plays the old save: the app's main save goes again, or it would win over the player's newer progress at the next start
+            SaveStore.deleteTree(app);
+            throw new IOException("the app's copy does not match the save after the move (" + after + ")");
+        }
+        return new Result(State.COPIED, null, want);
     }
 }

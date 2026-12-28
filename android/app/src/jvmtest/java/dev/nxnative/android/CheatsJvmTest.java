@@ -27,8 +27,26 @@ public final class CheatsJvmTest {
     static String read(File f) throws IOException { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); }
     static List<String> keys(List<Cheats.Entry> l) { List<String> o = new ArrayList<>(); for (Cheats.Entry e : l) if (e.toggles()) o.add(e.key); return o; }
 
+    static void conditions(File folder) throws IOException {
+        String write = "04000000 00004010 0000002A\n", body = write + "20000000\n";
+        String bad = "[Hold]\n80000001 # hold button\n" + body;
+        String good = "[Hold] 80000001\nInstructions only\n0400000000004014 00000063\n20000000\n";
+        String text = bad + "{Master} 80000001 # hold button\n" + body
+                + "[Cut]\n" + write + "8000000\n" + body + good;
+        File kept = Cheats.importFile(folder, u(text), B + ".txt", BUILDS);
+        List<Cheats.Entry> list = Cheats.install(null, folder, B, Set.of("Hold", "Cut"));
+        String merged = read(new File(folder, B + ".txt"));
+        check(!merged.contains(write), "a malformed condition must leave no runnable writes: " + merged);
+        check(keys(list).equals(List.of("Hold (imported)")) && read(new File(folder, B + ".enabled")).isEmpty(),
+                "a stale toggle must not move to a valid duplicate: " + keys(list));
+        check(merged.contains("[Hold (imported)] 80000001\n0400000000004014 00000063\n20000000\n"), "valid condition and glued words kept");
+        check(read(kept).equals("build " + B + "\n" + text), "the imported source stays intact");
+        check(Cheats.checkImport(u(bad), B + ".txt", BUILDS) != null, "nothing usable to import");
+    }
+
     public static void main(String[] a) throws Exception {
         File root = new File(a[0]);
+        conditions(new File(root, "conditions"));
         String oot = read(new File(a[1]));
 
         // ---- the parse, as the host's: labels and sections, masters, duplicates, a header with code on its line ----

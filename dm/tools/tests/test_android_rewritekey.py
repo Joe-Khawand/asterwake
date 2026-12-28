@@ -16,8 +16,10 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / 'scripts'))
 import pack_android  # noqa: E402
+from dm.tools.tests.test_pack_android import module_files  # noqa: E402
 
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/RewriteKey.java'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RewriteKeyJvmTest.java'
@@ -37,7 +39,7 @@ def java_keys(t, tree, mod, pack_game=None, profile=None):   # RewriteKey.keys o
     classes = t / 'classes'
     if not classes.is_dir(): subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(classes), str(SRC), str(TEST)], check=True, capture_output=True, text=True)
     r = subprocess.run(['java', *([f'-Dpack.game={pack_game}'] if pack_game else []), *([f'-Dprofile.dir={profile}'] if profile else []), '-cp', str(classes), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod),
-                        f'dm/games/{GAME}/', 'main', *pack_android.REWRITER], capture_output=True, text=True)
+                        f'dm/games/{GAME}/', 'main'], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return r.stdout.split('\n')[:-1]
 
@@ -53,6 +55,7 @@ class Tree(unittest.TestCase):   # a tree of rewriter files (two with earlier eq
             (tools / 'rewriter_equiv' / f'{name}.{digest}.{commit}').write_bytes(old)
         (tools / 'rewriter_equiv/patch_nso.py.aaaaaaaaaaaa').write_bytes(b'unpinned alias')
         (tools / 'rewriter_equiv/README').write_bytes(b'not a rewriter file')   # unrelated file: ignored
+        (self.tree / 'scripts').mkdir(); shutil.copyfile(REPO / 'scripts/pack_android.py', self.tree / 'scripts/pack_android.py')   # the launcher takes the list of files from it
         self.gdir = self.tree / 'dm/games' / GAME; self.gdir.mkdir(parents=True)
         (self.gdir / 'game.tsv').write_text('name\tTest\n'); (self.gdir / 'patches.py').write_text('# patches\n')
         self.mod = self.t / 'main'; self.mod.write_bytes(bytes(range(256)) * 300)
@@ -82,10 +85,11 @@ class Equiv(Tree):
 
     def test_rewrite_keeps_an_equivalent_pack(self):
         out = self.t / 'pack'; out.mkdir()
-        (out / 'main.patched.bin').write_bytes(b'code')
+        code = module_files('main', 'code')
+        for f, data in code.items(): (out / f).write_text(data)
         (out / 'main.android.key').write_text(key_with(self.tree, self.swap('patch_nso.py', b'old patch_nso'), self.mod, self.gdir) + '\n')
         pack_android.rewrite(sys.executable, {'main': self.mod}, out, 1, pack_android.game.Game(self.gdir))
-        self.assertEqual((out / 'main.patched.bin').read_bytes(), b'code')   # kept: no rewrite ran
+        self.assertEqual({f: (out / f).read_text() for f in code}, code)   # kept: no rewrite ran
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_java_same_keys(self):
@@ -167,14 +171,16 @@ class Formula(Tree):
 
     def test_rewrite_keeps_and_upgrades(self):   # pack_android: the module is kept, its key brought to the current formula before the copy is replaced
         old = PROFILE.replace('segment', 'none')
-        (self.pack / 'main.patched.bin').write_bytes(b'code'); (self.pack / 'game.tsv').write_text(old)
+        code = module_files('main', 'code')
+        for f, data in code.items(): (self.pack / f).write_text(data)
+        (self.pack / 'game.tsv').write_text(old)
         (self.pack / 'main.android.key').write_text(self.old_key(old) + '\n')
         g = pack_android.game.Game(self.gdir)
         pack_android.upgrade_keys({'main': self.mod}, self.pack, g)
         self.assertEqual((self.pack / 'main.android.key').read_text().strip(), pack_android.rewrite_key(self.mod, g))
         (self.pack / 'main.android.key').write_text(self.old_key(old) + '\n')
         pack_android.rewrite(sys.executable, {'main': self.mod}, self.pack, 1, g)
-        self.assertEqual((self.pack / 'main.patched.bin').read_bytes(), b'code')   # kept: no rewrite ran
+        self.assertEqual({f: (self.pack / f).read_text() for f in code}, code)   # kept: no rewrite ran
         self.assertEqual((self.pack / 'main.android.key').read_text().strip(), pack_android.rewrite_key(self.mod, g))
 
     def test_upgrade_leaves_other_keys(self):

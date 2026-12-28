@@ -47,6 +47,7 @@ final class SidePanel extends FrameLayout {
     private final ScrollView scroll;
     private final Rows rows;
     private TextView fpsNow, lsfgNow, layerNow;
+    private Button layerDetails;
     private RadioGroup caps;
     // open: a section shows (sheet); menuOpen: the drawer shows (the menu, and the section beside it when open). open never holds without menuOpen
     private boolean open;
@@ -67,6 +68,7 @@ final class SidePanel extends FrameLayout {
     private static final int MENU_TEXT = 0xFFF3EEF8, MENU_TEXT2 = 0xFFB5ABC6;
     private static final int MENU_ACTIVE = 0x33EE97FF;
     private final Runnable tick = this::refresh;
+    private final PanelSkin skin;   // the Groups look; null: another one
 
     // The sections: each a builder of its own (build); Performance's rows refresh twice a second while it shows
     static final String[] TAB_NAMES = {"Performance", "Display", "Controls", "General"};
@@ -102,6 +104,8 @@ final class SidePanel extends FrameLayout {
         scrim.setBackgroundColor(0x66000000);
         scrim.setOnClickListener(v -> close());
         addView(scrim, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        skin = PanelSkin.of(a);
+        if (skin != null && a instanceof GameActivity g) PanelSkin.colours(a, g.game());
         drawer = new LinearLayout(a);
         drawer.setOrientation(LinearLayout.HORIZONTAL);
         drawer.setClickable(true);   // a tap on the drawer's empty parts is not the scrim's
@@ -114,6 +118,11 @@ final class SidePanel extends FrameLayout {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(-Math.round(rad), 0, v.getWidth(), v.getHeight(), rad); }
         });
         drawer.setClipToOutline(true);
+        if (skin != null) {
+            drawer.setClipToOutline(false);
+            drawer.setBackground(skin.ground());
+            drawer.setPaddingRelative(0, 0, skin.lean(), 0);
+        }
         menu = new LinearLayout(a);
         menu.setOrientation(LinearLayout.VERTICAL);
         int p = Math.round(16 * dp);
@@ -132,6 +141,7 @@ final class SidePanel extends FrameLayout {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(p, p, p, p);
         scroll = new ScrollView(a);
+        if (skin != null) { rule.setBackground(null); scroll.setVerticalScrollBarEnabled(false); scroll.setVerticalFadingEdgeEnabled(true); scroll.setFadingEdgeLength(p); box.setPadding(p / 2, p, 0, p); }
         scroll.addView(box);
         sheet.addView(scroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
         sheet.setVisibility(GONE);   // showPage shows it
@@ -173,7 +183,7 @@ final class SidePanel extends FrameLayout {
         removeCallbacks(repeat);
         removeCallbacks(tick);
         drawer.animate().cancel();
-        drawer.animate().translationX(-drawer.getWidth()).setDuration(150)
+        drawer.animate().translationX(outside() * drawer.getWidth()).setDuration(150)
                 .withEndAction(() -> { if (!menuOpen) { sheet.setVisibility(GONE); drawer.setVisibility(GONE); setVisibility(GONE); } }).start();
     }
 
@@ -199,7 +209,7 @@ final class SidePanel extends FrameLayout {
         drawer.setVisibility(VISIBLE);
         menuScroll.scrollTo(0, 0);
         drawer.animate().cancel();
-        drawer.setTranslationX(-(menuWidth() + sheetWidth()));   // the widest it gets: open() adds the section right after
+        drawer.setTranslationX(outside() * (menuWidth() + sheetWidth() + leanPx()));   // the widest it gets: open() adds the section right after
         drawer.animate().translationX(0).setDuration(180).start();
         menuSink.requestFocus();
     }
@@ -247,6 +257,10 @@ final class SidePanel extends FrameLayout {
         refresh();
     }
 
+    /** The side the drawer leaves to: the one reading starts from */
+    private int outside() { return skin != null && skin.s.rtl ? 1 : -1; }
+    private int leanPx() { return skin == null ? 0 : skin.lean(); }
+
     /** The menu's column: 300 dp, at most 35 % of the screen but 240 dp when there is room for it (a phone held upright) */
     private int menuWidth() {
         float dp = getResources().getDisplayMetrics().density;
@@ -258,13 +272,13 @@ final class SidePanel extends FrameLayout {
     /** A screen too narrow for the menu and a section side by side (a section needs 320 dp): the section shows in the menu's place */
     private boolean stacked() {
         float dp = getResources().getDisplayMetrics().density;
-        return getResources().getDisplayMetrics().widthPixels < menuWidth() + Math.round(320 * dp) + scrimPx();
+        return getResources().getDisplayMetrics().widthPixels < menuWidth() + Math.round(320 * dp) + scrimPx() + leanPx();
     }
     /** The section's column: the panel's width (PanelLook: Settings' Size), within what the screen leaves beside the menu */
     private int sheetWidth() {
         float dp = getResources().getDisplayMetrics().density;
         int sw = getResources().getDisplayMetrics().widthPixels;
-        return Math.max(0, Math.min(PanelLook.widthPx(Prefs.panelSize(act), dp, sw), sw - scrimPx() - (stacked() ? 0 : menuWidth())));
+        return Math.max(0, Math.min(PanelLook.widthPx(Prefs.panelSize(act), dp, sw), sw - scrimPx() - leanPx() - (stacked() ? 0 : menuWidth())));
     }
     private int drawerWidth() {
         boolean menuShows = !open || !stacked();
@@ -309,6 +323,7 @@ final class SidePanel extends FrameLayout {
         sub.setTextColor(MENU_TEXT2);
         sub.setPadding(0, Math.round(8 * dp), 0, 0);
         header.addView(sub);
+        if (skin != null) skin.header(header, title, sub);
         menu.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         GameActivity ga = act instanceof GameActivity ? (GameActivity) act : null;
         if (ga != null) {   // the game suspended (clock, graphics, threads, audio) until a tap on the screen, A / Start, or Resume here: GameActivity.pause
@@ -357,6 +372,7 @@ final class SidePanel extends FrameLayout {
         lp.setMarginStart(Math.round(12 * dp));
         lp.setMarginEnd(Math.round(12 * dp));
         menu.addView(r, lp);
+        if (skin != null) skin.menuRow(r);
         menuRows.add(r);
         menuSection.add(section);
     }
@@ -380,10 +396,13 @@ final class SidePanel extends FrameLayout {
         for (int k = 0; k < menuRows.size(); k++) {
             LinearLayout r = (LinearLayout) menuRows.get(k);
             boolean sel = k == menuSel, shows = open && menuSection.get(k) == tab;
-            ((android.graphics.drawable.GradientDrawable) r.getTag()).setColor(sel ? FOCUS : shows ? MENU_ACTIVE : 0);
-            int fg = sel ? 0xFF2A1236 : shows ? FOCUS : 0;
-            ((android.widget.ImageView) r.getChildAt(0)).setImageTintList(android.content.res.ColorStateList.valueOf(fg != 0 ? fg : MENU_TEXT2));
-            ((TextView) r.getChildAt(1)).setTextColor(fg != 0 ? fg : MENU_TEXT);
+            if (skin != null) skin.menuRow(r, sel, shows);
+            else {
+                ((android.graphics.drawable.GradientDrawable) r.getTag()).setColor(sel ? FOCUS : shows ? MENU_ACTIVE : 0);
+                int fg = sel ? 0xFF2A1236 : shows ? FOCUS : 0;
+                ((android.widget.ImageView) r.getChildAt(0)).setImageTintList(android.content.res.ColorStateList.valueOf(fg != 0 ? fg : MENU_TEXT2));
+                ((TextView) r.getChildAt(1)).setTextColor(fg != 0 ? fg : MENU_TEXT);
+            }
             r.setSelected(sel || shows);
             String label = ((TextView) r.getChildAt(1)).getText().toString();
             r.setContentDescription(shows ? label + Tx.s(R.string.game_selected) : label);
@@ -395,9 +414,11 @@ final class SidePanel extends FrameLayout {
         menuSelect(menuSel < 0 ? 0 : Math.max(0, Math.min(menuRows.size() - 1, menuSel + delta)));
     }
 
+    private AlertDialog.Builder dialog() { return skin != null ? skin.dialog() : new AlertDialog.Builder(act); }
+
     /** Stop (the menu's): asks first, the safe choice focused */
     private void stopDialog() {
-        padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_stop_the_game_2)).setMessage(Tx.s(R.string.game_the_game_ends_unsaved_progress))
+        padDialog(dialog().setTitle(Tx.s(R.string.game_stop_the_game_2)).setMessage(Tx.s(R.string.game_the_game_ends_unsaved_progress))
                 .setPositiveButton(Tx.s(R.string.common_stop), (d, w) -> {
                     if (act instanceof GameActivity) { ((GameActivity) act).stop(); return; }   // its screen and task go, and the process with them (GameActivity.endProcess)
                     Native.note("stopped by the user"); ExitWatch.stopped(); android.os.Process.killProcess(android.os.Process.myPid());
@@ -561,6 +582,7 @@ final class SidePanel extends FrameLayout {
     /** The frame on v: a slider being adjusted gets a stronger fill and a thicker line */
     private void frame(View now) {
         if (lit != null && lit != now) lit.setForeground(null);
+        if (skin != null) { skin.focus(now, now == adjusting); lit = now; return; }
         float dp = getResources().getDisplayMetrics().density;
         boolean adj = now == adjusting;
         android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
@@ -601,6 +623,7 @@ final class SidePanel extends FrameLayout {
     private void look() {
         float dp = getResources().getDisplayMetrics().density;
         sizes();
+        if (skin != null) { skin.dress(box); return; }
         look(box, PanelLook.textScale(Prefs.panelText(act)), PanelLook.rowPx(Prefs.panelSize(act), dp));
     }
     private static void look(View v, float text, int row) {
@@ -645,6 +668,7 @@ final class SidePanel extends FrameLayout {
         h.setTypeface(Typeface.DEFAULT_BOLD);
         h.setTextSize(15);
         h.setPadding(0, Math.round(18 * getResources().getDisplayMetrics().density), 0, 0);
+        h.setAccessibilityHeading(true);
         box.addView(h);
         return h;
     }
@@ -655,6 +679,7 @@ final class SidePanel extends FrameLayout {
         n.setTextSize(12);
         n.setTextColor(MENU_TEXT2);
         box.addView(n);
+        if (skin != null) skin.dress(n);   // one that a choice adds later
         return n;
     }
 
@@ -669,6 +694,7 @@ final class SidePanel extends FrameLayout {
             t.setPadding(0, 0, 0, 0);
         }
         fpsNow = lsfgNow = layerNow = null;
+        layerDetails = null;
         caps = null;
         if (tab == TAB_DISPLAY) { display(); return; }
         if (tab == TAB_CONTROLS) { controls(); return; }
@@ -698,7 +724,7 @@ final class SidePanel extends FrameLayout {
                 refresh();
             });
         } else {
-            int live = Integer.parseInt(Native.fpsCapStatus().split(" ")[0]), cur = live >= 0 ? live : Prefs.fpsCap(act, game());   // the cap in effect (env.txt or DM_CTL may have set another)
+            int live = Integer.parseInt(Native.fpsCapStatus().split(" ")[0]), cur = Prefs.fixed60(game()) ? Prefs.wants60(act, game()) ? 60 : 0 : live >= 0 ? live : Prefs.fpsCap(act, game());   // the cap in effect (env.txt or DM_CTL may have set another)
             for (int i = 0; i < Prefs.FPS_CAPS.length; i++) {
                 int v = Prefs.FPS_CAPS[i];
                 RadioButton b = new RadioButton(act);
@@ -710,11 +736,12 @@ final class SidePanel extends FrameLayout {
             caps.setOnCheckedChangeListener((g, id) -> {
                 int v = Prefs.FPS_CAPS[id - 2000];
                 Prefs.fpsCap(act, game(), v);   // the running game's own cap from now on (the main screen's stays the default of the others)
-                Native.fpsCapSet(v);
+                if (!Prefs.fixed60(game())) Native.fpsCapSet(v);
                 refresh();
             });
         }
         box.addView(caps);
+        if (Prefs.fixed60(game())) note(Tx.s(R.string.game_applies_at_the_next_start_3));
         if (Prefs.limited(game()) && Prefs.presentOnly(game()) || Prefs.ownRateCaps(act, game())) note(Prefs.PRESENT_ONLY_NOTE());   // fps_limit_present: the limit paces the presents only
         if (Prefs.fullSpeed(game())) {   // Full game speed at low frame rates: sead's controller at the measured rate, or late frames skipped (Game settings has the same), live in the host
             android.widget.CheckBox full = new android.widget.CheckBox(act);
@@ -738,13 +765,14 @@ final class SidePanel extends FrameLayout {
             boolean live = act instanceof GameActivity && ((GameActivity) act).live();
             if (live && BuildConfig.NX_FSR4 && !((GameActivity) act).liteReady())
                 note(Tx.s(R.string.npu_fsr) + " · " + Tx.s(R.string.game_applies_at_the_next_start_3));
-            else note(Tx.s(live ? R.string.game_applies_from_the_next_frame : R.string.game_applies_at_the_next_start));
+            else note(live ? Tx.s(R.string.game_applies_from_the_next_frame, Tx.s(Prefs.dlssGame(game()) ? R.string.common_game_upscaler : R.string.common_upscaler))
+                    : Tx.s(R.string.game_applies_at_the_next_start));
         }
         GameUpscaler.screenRows(act, game(), box, gameScaler);
-        note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_from_the_next_frame_2)
+        note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_from_the_next_frame, Tx.s(R.string.common_screen_scaling))
                 : Tx.s(R.string.game_applies_at_the_next_start));
         Profile rp = Profile.of(game());
-        if (rp != null && rp.renderCfg()) renderQuality(rp);   // a render_cfg game: Upscaling quality and Graphics quality under the Upscaler (Resolution is on Display)
+        if (rp != null && rp.renderCfg() && renderHere(rp)) renderQuality(rp);   // a render_cfg game: Upscaling quality and Graphics quality under the Upscaler (Resolution is on Display)
         if (Prefs.drsGame(game()) && !simple) {
             TextView drsHead = head(Tx.s(R.string.common_dynamic_resolution));   // the render size's range (Prefs.DRS), applied at each step; the heading shows it
             box.addView(DrsSlider.view(act, Prefs.drs(act, game()), drsHead::setText, i -> { Prefs.drs(act, game(), i); Native.drsSet(Prefs.DRS[i][0], Prefs.DRS[i][1]); }));
@@ -875,17 +903,25 @@ final class SidePanel extends FrameLayout {
     }
 
     /**
-     * Shaders, for a game the shader layer covers (a Switch 2 title: GameActivity.layerShown): one status line, the label's own state in words (LayerStatus.panelLine; "All shaders ready" when the
-     * game has a prepared library and nothing waits), kept up to date while the tab shows (refresh), and the switch Shaders while playing (the same setting as Game settings). The host reads
+     * Shaders, for a game the shader layer covers (a Switch 2 title: GameActivity.layerShown): one status line, the label's own state in words (LayerStatus.panelLine),
+     * with details for failures and skips, kept up to date while the tab shows (refresh), and the switch Shaders while playing (the same setting as Game settings). The host reads
      * the switch once, when the game starts, so the switch says so and does not pretend to be live
      */
     private void shaderRows() {
         if (!(act instanceof GameActivity) || !((GameActivity) act).layerShown()) return;
         head(Tx.s(R.string.game_shaders));
-        layerNow = note(((GameActivity) act).layerLine());
+        GameActivity game = (GameActivity) act;
+        layerNow = note(game.layerLine());
+        layerDetails = new Button(act);
+        layerDetails.setAllCaps(false);
+        layerDetails.setText(Tx.s(R.string.common_show_details));
+        layerDetails.setVisibility(game.layerIssue() ? VISIBLE : GONE);
+        layerDetails.setOnClickListener(v -> padDialog(dialog().setTitle(Tx.s(R.string.game_shaders))
+                .setMessage(layerNow.getText() + "\n\n" + game.layerDetails()).setPositiveButton(Tx.s(R.string.common_close), null).show()));
+        box.addView(layerDetails);
         note(Tx.s(R.string.game_shaders_the_game_lacks_are_3));
         Button lab = row(ID_LABEL, Tx.s(R.string.game_building_shaders_label), Overlay.labelChoices()[Prefs.layerLabel(act)]);   // Off / the count / the words: takes effect at the label's next update
-        lab.setOnClickListener(v -> padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_building_shaders_label))
+        lab.setOnClickListener(v -> padDialog(dialog().setTitle(Tx.s(R.string.game_building_shaders_label))
                 .setSingleChoiceItems(Overlay.labelChoices(), Prefs.layerLabel(act), (d, w) -> { Prefs.layerLabel(act, w); d.dismiss(); restyle(ID_LABEL); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show()));
     }
@@ -934,29 +970,33 @@ final class SidePanel extends FrameLayout {
      */
     private void resolutionRow() {
         Profile p = Profile.of(game());
-        boolean now = p != null && p.resolutionLive() && act instanceof GameActivity;
-        if (p == null || p.modes() == null) {
+        boolean now = p != null && !p.generated && p.resolutionLive() && act instanceof GameActivity;
+        if (!Prefs.sized(act, p, game()) && (p == null || p.modes() == null)) {
             // When Resolution already offers Docked and Handheld the separate choice would conflict.
-            head(Tx.s(R.string.game_console_mode));
+            boolean auto = Profile.autoMode(p);   // Fast or Sharp instead, as in Game settings
+            head(Tx.s(auto ? R.string.game_fast_or_sharp : R.string.game_console_mode));
             RadioGroup g = new RadioGroup(act);
-            int mode = Prefs.opMode(act, game());
+            int mode = Prefs.opMode(act, game()), own = auto ? Prefs.sizeChoice(act, game()) : mode < 0 ? -1 : 1 - mode;
             int def = p == null ? 1 : p.startMode(Prefs.startWindow(act, game()));
-            for (int i = -1; i < 2; i++) {
+            String[] names = auto ? GameSettings.pictureSizes(act, game()) : new String[] {Profile.modeName(0), Profile.modeName(1)};
+            for (int i = -1; i < names.length; i++) {
                 RadioButton b = new RadioButton(act);
                 b.setId(ID_MODE + 1 + i);
-                b.setText(i < 0 ? Tx.s(R.string.game_default_value, Profile.modeName(1 - def)) : Profile.modeName(i));
+                b.setText(i >= 0 ? names[i] : auto ? GameSettings.pictureSizeDefault(act, game()) : Tx.s(R.string.game_default_value, Profile.modeName(1 - def)));
                 g.addView(b);
             }
-            g.check(mode < 0 ? ID_MODE : ID_MODE + 2 - mode);
+            g.check(ID_MODE + 1 + own);
             g.setOnCheckedChangeListener((gr, id) -> {
-                Prefs.opMode(act, game(), id == ID_MODE ? -1 : ID_MODE + 2 - id);
+                int k = id - ID_MODE - 1;
+                if (auto) Prefs.sizeChoice(act, game(), k); else Prefs.opMode(act, game(), k < 0 ? -1 : 1 - k);
                 if (now) applyResolution(p);
             });
             box.addView(g);
             note(Tx.s(now ? R.string.game_applies_now_resizes_picture : R.string.game_applies_at_the_next_start_3));
+            if (auto) note(GameSettings.pictureSizeNote(act, game()));
         }
-        if (p != null && p.renderCfg()) { renderResolution(p); return; }
-        if (p == null || !p.hasResolution()) return;
+        if (p != null && p.renderCfg()) { if (renderHere(p)) renderResolution(p); return; }
+        if (p == null || p.generated || !p.hasResolution()) return;   // (a game without a profile: its exact version's sizes are in Game settings, for the next start)
         head(Tx.s(R.string.render_res_title));
         java.util.List<ResPresets.Preset> ps = ResPresets.presets(p);
         if (!ps.isEmpty()) {
@@ -969,7 +1009,7 @@ final class SidePanel extends FrameLayout {
                 for (int k = 0; k < ps.size(); k++) labels[k] = ResPresets.itemText(ps.get(k), k == 0, ps.get(k).id.equals(recPreset));
                 if (!simple) labels[ps.size()] = Tx.s(R.string.game_advanced_for_testers_nwindow_and);
                 ResPresets.Preset cur0 = ResPresets.of(ps, Prefs.resolutionChoice(act, game()));
-                new AlertDialog.Builder(act).setTitle(Tx.s(R.string.common_resolution)).setSingleChoiceItems(labels, cur0 != null ? ps.indexOf(cur0) : simple ? -1 : ps.size(), (d, w) -> {
+                dialog().setTitle(Tx.s(R.string.common_resolution)).setSingleChoiceItems(labels, cur0 != null ? ps.indexOf(cur0) : simple ? -1 : ps.size(), (d, w) -> {
                     Prefs.resPreset(act, game(), w < ps.size() ? ps.get(w).id : ResPresets.ADVANCED);   // the game's own setting: the next start takes it too
                     if (now) applyResolution(p);
                     d.dismiss();
@@ -1001,7 +1041,7 @@ final class SidePanel extends FrameLayout {
             labels[0] = Tx.s(R.string.game_default_value, Prefs.windowName(Prefs.defaultWindow(act, game()), false));
             { Profile lp = Profile.of(game()); for (int li = 0; li < Prefs.WINDOWS.length; li++) labels[li + 1] = lp != null ? lp.windowLabel(Prefs.WINDOWS[li], Prefs.WINDOW_NAMES[li]) : Prefs.WINDOW_NAMES[li]; }   // a choice the game draws at another size says so (Profile.windowLabel)
             int checked = Prefs.ownWindow(act, game()) ? 1 + Math.max(0, java.util.Arrays.asList(Prefs.WINDOWS).indexOf(cur)) : 0;
-            new AlertDialog.Builder(act).setTitle(winTitle).setSingleChoiceItems(labels, checked, (d, w) -> {
+            dialog().setTitle(winTitle).setSingleChoiceItems(labels, checked, (d, w) -> {
                 Prefs.gameWindow(act, game(), w == 0 ? null : Prefs.WINDOWS[w - 1]);   // the game's own setting: the next start takes it too
                 if (!ps.isEmpty()) Prefs.resPreset(act, game(), ResPresets.ADVANCED);   // a window chosen under Advanced keeps Advanced
                 if (now) applyResolution(p);
@@ -1034,6 +1074,8 @@ final class SidePanel extends FrameLayout {
         Profile.Render start = act instanceof GameActivity ? ((GameActivity) act).startRender() : null;
         if (start != null && p.renderRestartNote(cur, start, null, Prefs.lowRam(act))) note(l.restartNote);
     }
+    /** The render rows change the running game: always with a profile, else only when this start took the player's pick */
+    private boolean renderHere(Profile p) { return !p.generated || act instanceof GameActivity && ((GameActivity) act).startRender() != null; }
     private void renderResolution(Profile p) {
         Profile.Render cur = Prefs.render(act, p, game());
         RenderLabels l = new RenderLabels(act);
@@ -1200,7 +1242,7 @@ final class SidePanel extends FrameLayout {
         android.text.SpannableStringBuilder t = new android.text.SpannableStringBuilder(label + "  ");
         int from = t.length();
         t.append(value).append("  ›");
-        t.setSpan(new android.text.style.ForegroundColorSpan(MENU_TEXT2), from, t.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        t.setSpan(new android.text.style.ForegroundColorSpan(skin != null ? skin.value() : MENU_TEXT2), from, t.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         map.setText(t);
         box.addView(map, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return map;
@@ -1224,7 +1266,7 @@ final class SidePanel extends FrameLayout {
             names[0] = Tx.s(R.string.game_automatic);
             int checked = 0;
             for (int i = 0; i < pads.size(); i++) { names[i + 1] = pads.get(i).name; if (!chosen.isEmpty() && chosen.equals(pads.get(i).key)) checked = i + 1; }
-            padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_player_1)).setSingleChoiceItems(names, checked, (d, w) -> {
+            padDialog(dialog().setTitle(Tx.s(R.string.game_player_1)).setSingleChoiceItems(names, checked, (d, w) -> {
                 ga.choosePlayerOne(w == 0 ? "" : pads.get(w - 1).key);
                 d.dismiss();
                 restyle(ID_ONE);
@@ -1235,7 +1277,11 @@ final class SidePanel extends FrameLayout {
     /** Twice a second while open: what the game runs at, which caps it can hold, and the frame generation's state */
     private void refresh() {
         if (!open) return;
-        if (layerNow != null) layerNow.setText(((GameActivity) act).layerLine());   // General's Shaders line
+        if (layerNow != null) {
+            GameActivity game = (GameActivity) act;
+            layerNow.setText(game.layerLine());
+            layerDetails.setVisibility(game.layerIssue() ? VISIBLE : GONE);
+        }
         if (tab != TAB_PERF) {   // only Performance and the Shaders line are live (showPage calls it again)
             removeCallbacks(tick);
             if (layerNow != null) postDelayed(tick, 1000);
@@ -1251,18 +1297,19 @@ final class SidePanel extends FrameLayout {
             fpsNow.setVisibility(other ? VISIBLE : GONE);
             if (other) fpsNow.setText(Tx.s(R.string.game_whole_frames, chosen, held));
         } else {
+            boolean fixed = Prefs.fixed60(game());   // its two rates are two starts
             for (int i = 0; i < Prefs.FPS_CAPS.length; i++) {
                 int v = Prefs.FPS_CAPS[i], bit = v == 15 ? 0 : v == 20 ? 1 : v == 30 ? 2 : 5;   // the host's bits: 15, 20, 30, (40, 45,) 60
-                caps.getChildAt(i).setEnabled(v == 0 || cap >= 0 && (rates & 1 << bit) != 0);
+                caps.getChildAt(i).setEnabled(v == 0 || fixed && v == 60 || cap >= 0 && (rates & 1 << bit) != 0);
             }
             // No cap in this build, or a game that picks its own frame rate: no choices (they would do nothing), one line instead
             // (rates is 0 too until the game's main is loaded: only a game that presents, now > 0, is known to pick its own)
-            boolean own = cap >= 0 && rates == 0 && now > 0, none = cap < 0 || own;
+            boolean own = cap >= 0 && rates == 0 && now > 0, none = cap < 0 || own && !fixed;
             caps.setVisibility(none ? GONE : VISIBLE);
             if (cap >= 0 && now > 0) Prefs.ownRate(act, game(), own);   // its Game settings hide the cap too
             String s = cap < 0 ? Tx.s(R.string.game_this_build_has_no_frame)
                     : now <= 0 ? Tx.s(R.string.settings_starting)
-                    : own ? Tx.s(R.string.game_this_game_picks_its_own_2)
+                    : none ? Tx.s(R.string.game_this_game_picks_its_own_2)
                     : cap > 0 ? Tx.s(R.string.game_now_fps_capped, now, cap) : Tx.s(R.string.game_now_fps_own, now);
             fpsNow.setText(s);
         }

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -53,7 +54,7 @@ final class DriverZip {
     }
 
     static void deleteTree(File f) {
-        File[] l = f.listFiles();
+        File[] l = Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS) ? f.listFiles() : null;
         if (l != null) for (File x : l) deleteTree(x);
         f.delete();
     }
@@ -64,16 +65,18 @@ final class DriverZip {
         return t.length() > 64 ? t.substring(0, 64) : t;
     }
 
-    /** A killed install's leftovers: .installing goes; a .replaced-&lt;name&gt; comes back when &lt;name&gt; is missing, else goes */
+    /** A killed install's leftovers: keep the previous driver if its name cannot be restored. */
     static void recover(File root) {
         File[] l = root.listFiles();
         if (l == null) return;
         for (File f : l) {
             String n = f.getName();
             if (n.equals(INSTALLING)) deleteTree(f);
-            else if (n.startsWith(REPLACED)) {
-                File dir = new File(root, n.substring(REPLACED.length()));
-                if (dir.exists() || !f.renameTo(dir)) deleteTree(f);
+            else if (n.startsWith(REPLACED) && Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                File dir = new File(root, n.substring(REPLACED.length())), meta = new File(dir, "meta.json");
+                if (Files.notExists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) f.renameTo(dir);
+                else if (Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)
+                        && Files.isRegularFile(meta.toPath(), LinkOption.NOFOLLOW_LINKS) && meta.length() > 0) deleteTree(f);
             }
         }
     }
@@ -87,7 +90,7 @@ final class DriverZip {
     /** Unpacks the zip into root/&lt;name from its meta.json, else fallbackName&gt;/ and returns that folder; throws with the reason, leaving root as it was */
     static File install(File root, InputStream zin, String fallbackName, MetaReader meta) throws IOException {
         synchronized (LOCK) {
-            if (!root.isDirectory() && !root.mkdirs()) throw new IOException("cannot create " + root);
+            if (!Files.isDirectory(root.toPath(), LinkOption.NOFOLLOW_LINKS) && !root.mkdirs()) throw new IOException("cannot create " + root);
             recover(root);
             File tmp = new File(root, INSTALLING);
             if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
@@ -100,6 +103,13 @@ final class DriverZip {
                 throw new IOException("the zip cannot be read (damaged, or a file name in it is not UTF-8): " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()), e);
             } finally { deleteTree(tmp); }
         }
+    }
+
+    /** The zip as the one folder of root, named id; what an older APK installed there goes */
+    static void installOnly(File root, InputStream zin, String id, String lib) throws IOException {
+        install(root, zin, id, meta -> new String[] {id, lib});
+        File[] all = root.listFiles();
+        if (all != null) for (File d : all) if (!d.getName().equals(id)) deleteTree(d);
     }
 
     private static File unpack(File root, File tmp, InputStream zin, String fallbackName, MetaReader meta) throws IOException {
@@ -129,8 +139,10 @@ final class DriverZip {
         if (name.isEmpty()) name = safe(fallbackName);
         if (name.isEmpty()) name = "driver";
         File dir = new File(root, name), old = new File(root, REPLACED + name);
-        deleteTree(old);
-        if (dir.exists() && !dir.renameTo(old)) throw new IOException("cannot replace the installed " + name);
+        if (!Files.notExists(old.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot restore the earlier driver " + name);
+        if (!Files.notExists(dir.toPath(), LinkOption.NOFOLLOW_LINKS)
+                && (!Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS) || !dir.renameTo(old)))
+            throw new IOException("cannot replace the installed " + name);
         if (!tmp.renameTo(dir)) {
             if (old.exists() && !old.renameTo(dir)) throw new IOException("cannot move the driver to " + dir + " (the earlier one is kept as " + old + ")");
             throw new IOException("cannot move the driver to " + dir);

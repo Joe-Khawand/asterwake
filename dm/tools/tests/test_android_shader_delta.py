@@ -337,7 +337,7 @@ class Launcher(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix='shlibs_'))
-        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.tmp / 'classes'), str(SRC), str(WORDS), str(TEST)], check=True, capture_output=True, text=True)
+        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.tmp / 'classes'), str(SRC), str(SRC.with_name('Pace.java')), str(WORDS), str(TEST)], check=True, capture_output=True, text=True)
 
     @classmethod
     def tearDownClass(cls): shutil.rmtree(cls.tmp, ignore_errors=True)
@@ -350,11 +350,11 @@ class Launcher(unittest.TestCase):
 
     def test_card_updating_text(self):
         # the game card's state while the background shader update runs (MainActivity.updateTick)
-        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 0), 'Ready \u00b7 updating shaders 1,234 / 22,852 \u00b7 about 12 min left')
-        self.assertEqual(self.java('updating', 1234, 22852, '-', 0), 'Ready \u00b7 updating shaders 1,234 / 22,852')
-        self.assertEqual(self.java('updating', 0, 0, '-', 0), 'Ready \u00b7 updating shaders')                      # no count from the job yet
-        self.assertEqual(self.java('updating', 500, 400, '-', 0), 'Ready \u00b7 updating shaders 400 / 400')         # never more than the total
-        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 1), 'Ready \u00b7 shader update paused 1,234 / 22,852')
+        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 0), 'You can play now \u00b7 Converting graphics 1,234 / 22,852 \u00b7 about 12 min left')
+        self.assertEqual(self.java('updating', 1234, 22852, '-', 0), 'You can play now \u00b7 Converting graphics 1,234 / 22,852')
+        self.assertEqual(self.java('updating', 0, 0, '-', 0), 'You can play now \u00b7 Converting graphics')                      # no count from the job yet
+        self.assertEqual(self.java('updating', 500, 400, '-', 0), 'You can play now \u00b7 Converting graphics 400 / 400')         # never more than the total
+        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 1), 'You can play now \u00b7 shader update paused 1,234 / 22,852')
 
     def test_header_as_python_reads_it(self):
         p = self.tmp / 'h/v-222222222222/dmsh_vk.lib'
@@ -376,12 +376,98 @@ class Launcher(unittest.TestCase):
         self.assertEqual(scan(), 'v-111111111111')
         for other in (scan(game='0100000000000000'), scan(expected=cur), scan(digest=cur), scan(count=2), scan(count=0)):
             self.assertEqual(other, 'none')
+        lost = path.with_name('failed.tsv')   # one shader did not build and is on record: the library is whole but for it
+        lost.write_text('00000000000000bb\tps\ttranslation failed\tunknown instruction\n')
+        self.assertEqual((scan(count=2), scan(count=1), scan(count=3)), ('v-111111111111', 'none', 'none'))
+        lost.unlink()
         mark = path.with_name('sampled-keep.json')
         mark.write_text('{}')
         self.assertEqual(scan(), 'none')
         mark.unlink()
         path.write_bytes(path.read_bytes()[:-1])
         self.assertEqual(scan(), 'none')
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_library_choice_within_a_second(self):
+        """A generated scan must check the exact library that lib_load will map on the next launch."""
+        vk = REPO / 'dm/gfx/vk_android'
+        code = (vk / 'vka_shader.c').read_text()
+        begin = code.index('\n', code.index('unsigned vka_shader_lib_differs(void) {'))
+        end = code.index('        if (*best && vka_shlib_open')
+        probe = self.tmp / 'choice.c'
+        exe = self.tmp / 'choice'
+        probe.write_text(r'''
+#include "vka_shlib.h"
+#include "../nvn/dmsh_chain.h"
+#include "../nvn/dmsh_chain_vk.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <errno.h>
+static vka_shlib g_lib;
+static int g_lib_state;
+static const char *root;
+#define dm_module_dir() root
+#define layer_root() NULL
+#define DM_GAME_ID "''' + GAME + r'''"
+#define VLOGQ(...) ((void)0)
+''' + code[begin:end] + r'''
+        puts(*best ? best : old);
+        return *best || *old;
+    }
+    return 0;
+}
+int main(int argc, char **argv) {
+    root = argv[1];
+    return !lib_load();
+}
+''')
+        dead = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
+        subprocess.run(['cc', '-std=gnu11', '-ffunction-sections', dead, '-pthread', '-I', vk, probe, vk / 'vka_shlib.c', '-o', exe], check=True)
+        pack = self.tmp / 'same-second'
+        cur, abi, digest = '333333333333', delta.abi_digest(), '0123456789ab'
+        shaders = [('00000000000000aa', [spirv(20, 1)], b'')]
+        def library(v): return pack / 'shaders' / ('v-' + v) / 'dmsh_vk.lib'
+        def put(v, ms, inputs=digest, fmt=abi):
+            f = library(v)
+            write_lib(f, v, abi=fmt, inputs=inputs, shaders=shaders)
+            ns = 1700000000000000000 + ms * 1000000
+            os.utime(f, ns=(ns, ns))
+        def host():
+            env = {k: v for k, v in os.environ.items() if k != 'DM_VK_SHLIB'}
+            chosen = subprocess.check_output([exe, pack], env=env, text=True).strip()
+            return Path(chosen).parent.name
+        def check(v, approved):
+            self.assertEqual(host(), 'v-' + v)
+            self.assertEqual(self.java('scan', pack, GAME, cur, abi, digest, 1), 'v-' + v if approved else 'none')
+        a, b = '111111111111', '222222222222'
+        put(a, 100)
+        put(b, 100)
+        put(b, 800, cur)
+        check(b, False)
+        put(a, 900)
+        check(b, False)
+        put(a, 1000)
+        check(a, True)
+        put(a, 500)
+        put(b, 500, cur)
+        check(b, False)
+        put(a, 1700, fmt='4e5aa1485a71')
+        check(b, False)
+        put(b, 500, fmt='4e5aa1485a71')
+        check(a, False)
+        self.assertEqual(self.java('playable', pack, GAME, cur, abi, '4e5aa1485a71'), 'v-' + a)
+
+        put(a, 1300, fmt='')
+        put(b, 200, fmt='')
+        check(a, False)
+        self.assertEqual(self.java('legacy', pack, GAME, cur), 'v-' + a)
+        put(b, 1300, fmt='')
+        check(b, False)
+        self.assertEqual(self.java('legacy', pack, GAME, cur), 'v-' + b)
 
     def test_playable(self):
         pack = self.tmp / 'pack'; abi = delta.abi_digest(); cur = '76b097613f15'
@@ -775,15 +861,18 @@ METHODS
         self.assertEqual(self.java('translate', '66d1dd2cd5ff=2322', 'b430e271aa8a'), '-1')
         self.assertEqual(self.java('translate', '', '66d1dd2cd5ff'), '-1')
         self.assertEqual(self.java('translate', '66d1dd2cd5ff=0', '66d1dd2cd5ff'), '0')
-        lo, hi, text = self.java('minutes', 22852).split(' ', 2)
-        self.assertTrue(18 <= int(lo) <= 25 and 32 <= int(hi) <= 42, (lo, hi))   # the full step's 20-35 minutes (android/ONDEVICE.md)
-        lo2, hi2, _ = self.java('minutes', 2322).split(' ', 2)
-        self.assertTrue(int(lo2) < int(lo) and int(hi2) < int(hi) and int(lo2) >= 5)
+        # The shaders step measured on the Thor (Dev 740 to 750) lies in the promised range: Mario Kart World 10.7 min, Ocarina of Time 105 min
+        for n, took in ((11609, 10.7), (42850, 105)):
+            lo, hi, text = self.java('minutes', n).split(' ', 2)
+            self.assertTrue(int(lo) <= took <= int(hi), (n, lo, hi))
+        lo2, hi2, _ = self.java('minutes', 700).split(' ', 2)
+        self.assertEqual((lo2, hi2), ('1', '3'), 'a small game takes a minute or less')
         self.assertRegex(text, r'^about \d+-\d+ minutes$')
-        # A whole Prepare: the rewrite and the shaders step, by the game's shader count (DKB 22,852 within the 30-45 minutes measured and estimated, MKW 11,604 less)
-        dkb = [int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', 22852)).groups()]
-        mkw = [int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', 11604)).groups()]
-        self.assertTrue(dkb[0] >= int(lo) and 40 <= dkb[1] <= 50 and mkw[0] < dkb[0] and mkw[1] < dkb[1], (dkb, mkw))
+        # A whole Prepare, the game's code too: 11.7 and 107 min
+        for n, took in ((11609, 11.7), (42850, 107)):
+            lo, hi = (int(x) for x in re.fullmatch(r'about (\d+)-(\d+) minutes', self.java('job', n)).groups())
+            self.assertTrue(lo <= took <= hi, (n, lo, hi))
+        self.assertNotRegex(self.java('job', 0), r'\d', 'no number for a game whose shaders are not counted yet')
 
 
 class RequireAll(unittest.TestCase):

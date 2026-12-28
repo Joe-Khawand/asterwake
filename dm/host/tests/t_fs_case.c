@@ -13,7 +13,7 @@ static int fake_setxattr(const char *p, const char *name, const void *v, size_t 
 #define setxattr fake_setxattr
 #include HLE_FS_SOURCE
 #undef setxattr
-struct dm_flags g_flag; uint64_t g_t0_ns;
+struct dm_flags g_flag; uint64_t g_t0_ns; int dm_sdk_ounce(void) { return 0; }
 uint64_t now_ns(void) { return 0; }
 void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; }
 static int checks, fails;
@@ -24,7 +24,7 @@ static int content(const char *path, const char *want) {
     h_fs_CloseFile(h); return !r && n == strlen(want) && !memcmp(b, want, n);
 }
 static int write_text(const char *path, const char *text) {
-    uint64_t h; if (h_fs_OpenFile(&h, path, MODE_WRITE)) return 0;
+    uint64_t h; if (h_fs_OpenFile(&h, path, MODE_WRITE | MODE_APPEND)) return 0;
     Result r = h_fs_WriteFile(h, 0, text, strlen(text), NULL); h_fs_CloseFile(h); return !r;
 }
 static int listed(const char *path, const char *name, int type) {
@@ -41,6 +41,7 @@ static int entry_count(void) {
 }
 static void *create_race(void *p) { return (void *)(uintptr_t)h_fs_CreateFile(p, 0); }
 module_t *g_mod; int g_nmod;   // Module table (MountSave picks save fixes by main build ID): this unit test loads no modules
+module_t *module_of(const void *p) { (void)p; return 0; }   // call chains in DM_FS lines: no guest modules in the unit test
 int main(void) {
     char root[1024], save[1024], p[1100];
     const char *tmp = getenv("TMPDIR");
@@ -95,13 +96,13 @@ int main(void) {
     CHECK(listed("save:/", ".dm-case-1", ENT_FILE), "a real guest name with the alias prefix is listed under its own name");
     CHECK(h_fs_CreateFile("save:/plain", 0) == RES_PATH_EXISTS, "creating an ordinary name twice is still refused");
     int before = entry_count(); fail_name_write = 1;
-    CHECK(h_fs_CreateFile("save:/PLAIN", 0) == RES_FAIL, "disk full on alias metadata: create file returns failure");
+    CHECK(h_fs_CreateFile("save:/PLAIN", 0) == RES_NO_SPACE, "disk full on alias metadata: create file returns failure");
     CHECK(entry_count() == before && h_fs_GetEntryType(&type, "save:/PLAIN") == RES_PATH_NOT_FOUND, "a failed create leaves no file or guest name behind");
-    CHECK(h_fs_CreateDirectory("save:/trail") == RES_FAIL && entry_count() == before, "alias directory metadata fails: the new directory is removed");
-    CHECK(h_fs_RenameFile("save:/plain", "save:/PLAIN") == RES_FAIL, "rename metadata failure returns failure");
+    CHECK(h_fs_CreateDirectory("save:/trail") == RES_NO_SPACE && entry_count() == before, "alias directory metadata fails: the new directory is removed");
+    CHECK(h_fs_RenameFile("save:/plain", "save:/PLAIN") == RES_NO_SPACE, "rename metadata failure returns failure");
     CHECK(content("save:/plain", "again") && h_fs_GetEntryType(&type, "save:/PLAIN") == RES_PATH_NOT_FOUND && entry_count() == before, "a failed rename fully restores the original name and content");
     fail_name_write = 0;
-    CHECK(h_fs_CreateFile("save:/PLAIN", -1) == RES_FAIL && entry_count() == before, "a failed size set on an alias file leaves no physical name without metadata");
+    CHECK(h_fs_CreateFile("save:/PLAIN", INT64_MAX) == RES_FAIL && entry_count() == before, "a failed size set on an alias file leaves no physical name without metadata");
     CHECK(h_fs_CreateFile("save:/Ä", 0) == RES_OK && h_fs_CreateFile("save:/ä", 0) == RES_OK, "non-ASCII case variants coexist too");
     CHECK(write_text("save:/Ä", "upper") && write_text("save:/ä", "lower") && content("save:/Ä", "upper") && content("save:/ä", "lower"), "non-ASCII names have separate content");
     pthread_t t[2]; void *r0, *r1;

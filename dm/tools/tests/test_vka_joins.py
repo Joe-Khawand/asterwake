@@ -34,10 +34,11 @@ static seg_t g_sg[3];
 static struct { uint64_t max_alloc; } V;
 static uint64_t bytes, cap, g_placed_bytes;
 static uint64_t join_cap(void) { return cap; }
-static int contiguous_segs_due(void) { return 0; }
+static int pressure; static int coalesce_pressure(void) { return pressure; }
+static _Atomic uint64_t g_sg_gen = 1;
 static uint64_t mono_ns(void) { return 0; }
 static void vka_up_flush(void) {}
-static int vka_queue_idle(void) { return idle; }
+static int idles; static int vka_queue_idle(void) { idles++; return idle; }
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 static int exported;
 static void sg_insert(seg_t *s) {
@@ -47,6 +48,7 @@ static void sg_insert(seg_t *s) {
     g_sg[i] = *s; g_nsg++;
 }
 """
+        code += src[src.index("static int sg_find("):src.index("static void sg_insert(")]
         finish = src[src.index("static void join_finish(", src.index("// The table and the pools' lists after a join")):src.index("// Joining parts on a driver without")]
         code += "\n".join(line for line in finish.splitlines() if "if (V.bda)" not in line)
         code += r"""
@@ -69,6 +71,7 @@ static int combine(int a, int b, int alias) {
 #define join(a,b) combine(a,b,0)
 #define join_alias(a,b) combine(a,b,1)
 """
+        code += src[src.index("static int contig("):src.index("// The time vka_mem_join_due waited for")]
         code += src[src.index("enum { NJOIN"):src.index("static uint64_t join_cap(")]
         code += src[src.index("static int join_queue("):src.index("typedef struct { uint64_t gen; uintptr_t a, e;")]
         code += src[src.index("static uint64_t g_join_idle_ns;"):src.index("// The live memory pools (")]
@@ -94,6 +97,15 @@ static void run(void) {
     vka_mem_join_due();
 }
 int main(void) {
+    // Neighbouring segments under map pressure: joined up to the cap, and never past what one allocation may be. A pair that cannot be joined does not idle the queue again
+    setup(32*M, 300*M); pressure = 1; vka_mem_join_due(); assert(calls == 1 && bytes == 32*M && g_nsg == 2);
+    vka_mem_join_due(); assert(calls == 1 && idles == 1);
+    setup(32*M, 64*M); V.max_alloc = 40*M; vka_mem_join_due(); assert(calls == 1 && bytes == 32*M && g_nsg == 2);
+    setup(32*M, 64*M); reject = 1; vka_mem_join_due(); assert(errors == 1 && !calls); vka_mem_join_due(); assert(errors == 1);
+    atomic_fetch_add(&g_sg_gen, 1); vka_mem_join_due(); assert(errors == 2);
+    // The renderer's own blocks (vka_mem_mapped) side by side: left alone, with no wait for the queue. A driver without placed maps has no way to join them
+    setup(32*M, 64*M); g_sg[1].refs = g_sg[2].refs = 1 << 30; idles = 0; atomic_fetch_add(&g_sg_gen, 1); vka_mem_join_due(); assert(!calls && !idles && g_nsg == 3);
+    pressure = 0;
     // Joining the first two must keep exactly one reference to the shared tail.
     setup(32*M,64*M);
     uintptr_t tail[2] = {32*M};
@@ -147,7 +159,16 @@ int main(void) {
     assert(calls == 2 && g_nsg == 1);
     setup(32*M,64*M); g_sg[2].fd_alias = 1; run();
     assert(calls == 1 && g_nsg == 2);
-    setup(32*M,64*M); g_sg[2].lo++; run();
+    setup(32*M,64*M); g_sg[2].lo++;
+    // Capturing a range can skip the hole, but must not join or place memory.
+    uint64_t cursor = 32*M;
+    assert(!vka_capture_run(&cursor, 32*M+1) && cursor == 32*M);
+    assert(vka_capture_run(&cursor, 32*M+10) == 9 && cursor == 32*M+1);
+    cursor = 64*M-3;
+    assert(vka_capture_run(&cursor, 65*M) == 3 && cursor == 64*M-3);
+    cursor = 64*M;
+    assert(!vka_capture_run(&cursor, 65*M) && !calls && g_nsg == 3);
+    run();
     assert(calls == 1 && g_nsg == 2);
     setup(32*M,64*M);
     assert(join_queue(1, 1, 20*M, "first"));
@@ -196,7 +217,7 @@ static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER, g_pendmu = PTHREAD_MUT
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 static uint64_t g_placed_bytes, cap = 256*M;
 static _Atomic uint64_t g_sg_gen = 1;
-static struct { uint64_t max_alloc; int fd_alias; } V = {0,1};
+static struct { uint64_t max_alloc; int fd_alias, placed; } V = {0,1};
 static size_t pg_align(void) { return getpagesize(); }
 static int busy, reject_prot, retired, allocs;
 static int pend_overlaps(uintptr_t a, uintptr_t b) { return busy; }
@@ -211,7 +232,7 @@ static uint64_t join_cap(void) { return cap; }
         code += "static pool_ent g_pool[1]; static int g_npool=1;\n"
         code += section("enum { NJOIN", "static uint64_t join_cap(")
         code += section("static int join_queue(", "typedef struct { uint64_t gen; uintptr_t a, e;")
-        code += section("static uint32_t join_head(", "void mtl_pool_need(")
+        code += section("static uint32_t join_head(", "static void pool_need(")
         code += section("static int alias_tail_ok(", "static int place(")
         code += section("typedef struct { uintptr_t lo, hi; VkBuffer buf;", "typedef struct { uint64_t gen; seg_view")
         code += r"""

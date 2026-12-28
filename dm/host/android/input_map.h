@@ -39,6 +39,7 @@ typedef struct {
     float lx, ly, rx, ry;          // sticks as Android reports them (-1..1, y down)
     float hat_x, hat_y, lt, rt;    // D-pad hat (-1, 0, 1) and the triggers (0..1)
     int lt_on, rt_on;              // the triggers as ZL / ZR, with hysteresis
+    float sens;                    // DM_PAD_STICK_SENS: the sticks' tilt past the dead zone times this, at most full tilt; 0 = 1
 } nxin_pad;
 int nxin_pad_key(nxin_pad *p, int keycode, int down, int labelled);   // 1 when the key is a pad button or a mapped source (the launcher then consumes the event)
 uint64_t nxin_pad_button(const nxin_pad *p, int keycode, int labelled);   // the Switch button a key presses on this pad (its map first), 0 for none
@@ -46,7 +47,7 @@ int nxin_pad_axis(nxin_pad *p, int axis, float v);                     // 1 when
 // One MotionEvent's axes (only those the device has: InputDevice.getMotionRange). A device that has Z / RZ has its right stick there (Android's key layouts put it there,
 // with the triggers on LTRIGGER / RTRIGGER), and its RX / RY are left out, so a pad that also reports RX / RY as idle or as triggers does not pull the stick back. Returns 1 when any is used
 int nxin_pad_axes(nxin_pad *p, const int *axes, const float *values, int n);
-// Buttons and sticks for dm_pad_set_player: stick y up, ±DM_STICK_MAX, a radial dead zone (0..0.9) rescaled to the full range
+// Buttons and sticks for dm_pad_set_player: stick y up, ±DM_STICK_MAX, a radial dead zone (0..0.9), and from its edge to 95 % of the axis the full range
 void nxin_pad_out(nxin_pad *p, float deadzone, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
 void nxin_stick(float x, float y, float deadzone, int32_t *ox, int32_t *oy);   // one stick, Android axes in (y down), Switch axes out (y up)
 
@@ -76,6 +77,16 @@ int nxin_touch_event(nxin_touch *t, int action, int id, float x, float y);
 void nxin_touch_pad(const nxin_touch *t, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
 typedef struct { uint32_t id; float x, y; } nxin_finger;   // the same layout as front.h's dm_touch
 int nxin_touch_fingers(const nxin_touch *t, nxin_finger *out, int max);   // touchscreen fingers in the picture's normalized coordinates
+
+// Two taps in a row on the picture that cannot be meant for a control: one finger, short and still, NXTAP_NEAR away from every control (none of them shown: anywhere), and no control or
+// controller in use now or within NXTAP_QUIET_NS. Call after nxin_touch_event with the same event; held: a control or a controller is in use. Returns 1 at the second tap
+#define NXTAP_NEAR 0.12f                // of the screen's height, about 8 mm on a phone
+#define NXTAP_STILL 0.03f
+#define NXTAP_NS 500000000ull           // a longer touch is no tap
+#define NXTAP_GAP_NS 2000000000ull      // from one tap to the next
+#define NXTAP_QUIET_NS 1500000000ull
+typedef struct { int on, id, n; float x, y; uint64_t down, last, busy; } nxin_taps;
+int nxin_taps_event(nxin_taps *s, const nxin_touch *t, int action, int id, float x, float y, int held, uint64_t now);
 
 // ---------- Motion ----------
 // Android sensors: x to the right of the natural (portrait) screen, y to its top, z out of it, as CoreMotion; acceleration in m/s² as the specific force (+9.81 on z lying face up),

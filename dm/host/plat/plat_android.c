@@ -337,8 +337,33 @@ plat_qos_t plat_qos_of(pthread_t t) {
     if (errno) return PLAT_QOS_UNSPECIFIED;
     return n < 0 ? PLAT_QOS_USER_INTERACTIVE : n > 0 ? PLAT_QOS_UTILITY : PLAT_QOS_USER_INITIATED;
 }
-void *plat_qos_override_start(pthread_t t, plat_qos_t q) { (void)t; (void)q; return NULL; }   // no priority lending between threads of an app
-void plat_qos_override_end(void *ov) { (void)ov; }
+// qos loans begin (host/tests/t_qos_loan.c compiles this part with its own getpriority and setpriority)
+// Priority lending: a thread may set another of its process's nice value. Loans to one thread overlap and end in any order; it has the best of them, and its own value again after the last.
+// Only to a thread that is behind the others (utility): any other gets a core soon enough, and a loan costs four system calls under the caller's scheduler lock (hle_thread.c G), which guards the list.
+// A lender that is itself ahead of every class (DM_VK_LEAD_NICE) lends to any thread, one step less than its own value: ahead of all but the lead threads, and lead_nice's look for that exact value passes it by
+typedef struct qos_loan { struct qos_loan *next; id_t tid; int own, nice; } qos_loan;
+static qos_loan *g_loans;
+static int loans_nice(id_t tid, int own) { for (qos_loan *l = g_loans; l; l = l->next) if (l->tid == tid && l->nice < own) own = l->nice; return own; }
+void *plat_qos_override_start(pthread_t t, plat_qos_t q, int ahead) {
+    id_t tid = (id_t)pthread_gettid_np(t); int nice = qos_nice(q), lent = 0; errno = 0; int mine = ahead ? getpriority(PRIO_PROCESS, 0) : 0;
+    if ((ahead = ahead && !errno && mine + 1 < qos_nice(PLAT_QOS_USER_INTERACTIVE))) nice = mine + 1;
+    errno = 0; int now = getpriority(PRIO_PROCESS, tid), own = now;
+    if (errno) return NULL;
+    for (qos_loan *l = g_loans; l; l = l->next) if (l->tid == tid) { own = l->own; lent = 1; }
+    if (lent && now != loans_nice(tid, own)) { own = now; for (qos_loan *l = g_loans; l; l = l->next) if (l->tid == tid) l->own = now; }   // the game gave it another priority meanwhile
+    if (own <= nice || (!ahead && own < qos_nice(PLAT_QOS_UTILITY))) return NULL;
+    qos_loan *l = malloc(sizeof *l); if (!l) return NULL;
+    if (now > nice && setpriority(PRIO_PROCESS, tid, nice)) { free(l); return NULL; }
+    *l = (qos_loan){g_loans, tid, own, nice}; g_loans = l; return l;
+}
+void plat_qos_override_end(void *ov) {
+    qos_loan *l = ov; int was = loans_nice(l->tid, l->own);
+    for (qos_loan **p = &g_loans; *p; p = &(*p)->next) if (*p == l) { *p = l->next; break; }
+    int nice = loans_nice(l->tid, l->own); errno = 0;
+    if (nice != was && getpriority(PRIO_PROCESS, l->tid) == was && !errno) setpriority(PRIO_PROCESS, l->tid, nice);   // else the thread ended, or something set its value meanwhile
+    free(l);
+}
+// qos loans end
 
 struct plat_sem { sem_t s; };
 plat_sem_t *plat_sem_create(long value) { plat_sem_t *s = malloc(sizeof *s); if (s && sem_init(&s->s, 0, (unsigned)value)) { free(s); s = NULL; } return s; }
@@ -440,11 +465,11 @@ static int copy_file(const char *from, const char *to, const struct stat *st) {
     uint8_t b[65536]; ssize_t k; int r = 0;
     while ((k = read(in, b, sizeof b)) != 0) {
         if (k < 0) { if (errno == EINTR) continue; r = -1; break; }
-        for (ssize_t o = 0; o < k;) { ssize_t w = write(out, b + o, (size_t)(k - o)); if (w < 0) { if (errno == EINTR) continue; r = -1; break; } o += w; }
+        for (ssize_t o = 0; o < k;) { ssize_t w = write(out, b + o, (size_t)(k - o)); if (w <= 0) { if (!w) errno = ENOSPC; else if (errno == EINTR) continue; r = -1; break; } o += w; }
         if (r) break;
     }
-    struct timespec t[2] = {st->st_atim, st->st_mtim}; futimens(out, t);
-    int e = errno; close(in); if (close(out)) r = -1; errno = e; return r;
+    int e = errno; struct timespec t[2] = {st->st_atim, st->st_mtim}; futimens(out, t);
+    close(in); if (close(out) && !r) return -1; errno = e; return r;
 }
 static void copy_xattrs(const char *from, const char *to) {
     char names[1024]; ssize_t n = llistxattr(from, names, sizeof names);
@@ -453,6 +478,7 @@ static void copy_xattrs(const char *from, const char *to) {
         if (k >= 0) lsetxattr(to, names + o, v, (size_t)k, 0);
     }
 }
+#include "swap_tree.h"
 int plat_clone_tree(const char *from, const char *to) {
     struct stat st; if (lstat(from, &st)) return -1;
     if (S_ISLNK(st.st_mode)) { char l[4096]; ssize_t k = readlink(from, l, sizeof l - 1); if (k < 0) return -1; l[k] = 0; return symlink(l, to); }
@@ -460,90 +486,72 @@ int plat_clone_tree(const char *from, const char *to) {
     if (mkdir(to, st.st_mode & 07777)) return -1;
     DIR *d = opendir(from); if (!d) return -1;
     int r = 0;
-    for (struct dirent *e; !r && (e = readdir(d));) {
+    for (struct dirent *e; !r && (e = next_entry(d));) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         char a[4096], b[4096];
         if (snprintf(a, sizeof a, "%s/%s", from, e->d_name) >= (int)sizeof a || snprintf(b, sizeof b, "%s/%s", to, e->d_name) >= (int)sizeof b) { errno = ENAMETOOLONG; r = -1; break; }
         r = plat_clone_tree(a, b);
     }
+    if (!r && errno) r = -1;
     int e = errno; closedir(d); copy_xattrs(from, to);
     struct timespec t[2] = {st.st_atim, st.st_mtim}; utimensat(AT_FDCWD, to, t, AT_SYMLINK_NOFOLLOW);
     errno = e; return r;
 }
-static int swap_rm_cb(const char *p, const struct stat *st, int f, struct FTW *w) { (void)st; (void)f; (void)w; return remove(p); }
-static int swap_rm_tree(const char *p) { return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }
 // RENAME_EXCHANGE where the filesystem has it (app-private ext4/f2fs). Shared storage (/sdcard, a FUSE mount) answers EINVAL, and renaming a DIRECTORY there costs
 // about 1.2 s each (measured on the phone; a file rename is 10 ms), so three directory renames made a commit take 4 s. There b is brought to a's content by FILE
 // operations under a roll-forward journal instead: marker b.pend1 (holds a's path) is written once a is complete; stage 1 deletes what b has and a lacks; b.pend2
 // replaces b.pend1; stage 2 renames a's files over b's (each rename atomic), and the markers go. A crash after the marker is finished at the next mount
 // (plat_swap_recover), a crash before it leaves b untouched, so b ends as the old version or the new one, never a mix. a is left empty (the callers delete it).
-static int swap_stage1(const char *a, const char *b) {   // remove from b what a does not have
-    DIR *d = opendir(b); if (!d) return errno == ENOENT ? 0 : -1;
-    int r = 0;
-    for (struct dirent *e; !r && (e = readdir(d));) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        char pa[4096], pb[4096];
-        if (snprintf(pa, sizeof pa, "%s/%s", a, e->d_name) >= (int)sizeof pa || snprintf(pb, sizeof pb, "%s/%s", b, e->d_name) >= (int)sizeof pb) { r = -1; errno = ENAMETOOLONG; break; }
-        struct stat sa, sb;
-        if (lstat(pb, &sb)) continue;
-        if (lstat(pa, &sa)) r = swap_rm_tree(pb);
-        else if (S_ISDIR(sb.st_mode) && S_ISDIR(sa.st_mode)) r = swap_stage1(pa, pb);
-        else if (S_ISDIR(sb.st_mode) != S_ISDIR(sa.st_mode)) r = swap_rm_tree(pb);   // a file where a directory is or the reverse
-    }
-    int er = errno; closedir(d); errno = er; return r;
-}
-static int swap_stage2(const char *a, const char *b) {   // move a's files over b's
-    DIR *d = opendir(a); if (!d) return errno == ENOENT ? 0 : -1;
-    int r = 0;
-    for (struct dirent *e; !r && (e = readdir(d));) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        char pa[4096], pb[4096];
-        if (snprintf(pa, sizeof pa, "%s/%s", a, e->d_name) >= (int)sizeof pa || snprintf(pb, sizeof pb, "%s/%s", b, e->d_name) >= (int)sizeof pb) { r = -1; errno = ENAMETOOLONG; break; }
-        struct stat sa; if (lstat(pa, &sa)) continue;
-        if (S_ISDIR(sa.st_mode)) { if (mkdir(pb, sa.st_mode & 07777) && errno != EEXIST) r = -1; else if (!(r = swap_stage2(pa, pb))) rmdir(pa); }
-        else r = rename(pa, pb);
-    }
-    int er = errno; closedir(d); errno = er; return r;
-}
+// A marker that could not be written whole goes again: half a folder name would be refused at every later start
 static int swap_marker(const char *m, const char *a) {
-    int fd = open(m, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600); if (fd < 0) return -1;
-    size_t n = strlen(a); int r = write(fd, a, n) == (ssize_t)n ? fsync(fd) : -1; int e = errno; close(fd); errno = e; return r;
-}
-// The folder holding b synced: a marker's unlink is on the storage before the stage it guards runs
-static void swap_dir_sync(const char *b) {
-    char d[4200]; snprintf(d, sizeof d, "%s", b); char *s = strrchr(d, '/'); if (s) { if (s == d) s[1] = 0; else *s = 0; } else strcpy(d, ".");
-    int fd = open(d, O_RDONLY | O_DIRECTORY | O_CLOEXEC); if (fd >= 0) { fsync(fd); close(fd); }
+    int fd = open(m, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600); if (fd < 0) return -1;
+    size_t n = strlen(a); ssize_t w = write(fd, a, n);
+    int r = w == (ssize_t)n ? fsync(fd) : -1, e = w >= 0 && w < (ssize_t)n ? ENOSPC : errno;
+    if (close(fd) && !r) { r = -1; e = errno; }
+    if (r) unlink(m);
+    errno = e; return r;
 }
 // Whether a folder holds a file anywhere below it (folders alone do not count): stage 2 leaves a as empty folders
 static int swap_has_files(const char *a) {
-    DIR *d = opendir(a); if (!d) return 0;
+    DIR *d = opendir(a); if (!d) return -1;
     int r = 0;
-    for (struct dirent *e; !r && (e = readdir(d));) {
+    for (struct dirent *e; !r && (e = next_entry(d));) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         char p[4096]; struct stat st;
-        if (snprintf(p, sizeof p, "%s/%s", a, e->d_name) >= (int)sizeof p || lstat(p, &st)) { r = 1; break; }   // cannot tell: count it as a file
+        if (snprintf(p, sizeof p, "%s/%s", a, e->d_name) >= (int)sizeof p || lstat(p, &st)) { r = -1; break; }
         r = S_ISDIR(st.st_mode) ? swap_has_files(p) : 1;
     }
-    closedir(d); return r;
+    if (!r && errno) r = -1;
+    int er = errno; closedir(d); errno = er; return r;
 }
-// Stage 2 runs only with .pend1 gone from the storage: a .pend1 left beside a stage 2 that has emptied a would run stage 1 against the empty a at the next recovery and delete
-// everything in b. So .pend2 is written, .pend1 unlinked and the folder synced, then stage 2
+// The decision must reach storage before any deletion. The same record changes name before a file
+// leaves the copy. An older writer may have left both names, in which case .pend2 takes priority.
 static int swap_apply(const char *a, const char *b, int stage1) {
     char m1[4200], m2[4200]; snprintf(m1, sizeof m1, "%s.pend1", b); snprintf(m2, sizeof m2, "%s.pend2", b);
     if (stage1) {
-        if (swap_stage1(a, b)) return -1;
-        if (swap_marker(m2, a) || unlink(m1)) return -1;
-    } else if (unlink(m1) && errno != ENOENT) return -1;   // recovery from .pend2: a .pend1 beside it (a stop between writing .pend2 and unlinking .pend1) goes first
-    swap_dir_sync(b);
-    if (swap_stage2(a, b)) return -1;
-    unlink(m2); return 0;
+        if (sync_dir_of(m1) || swap_stage1(a, b, sync_one) || rename(m1, m2)) return -1;
+    } else if (unlink(m1) && errno != ENOENT) return -1;
+    if (sync_dir_of(m2) || swap_stage2(a, b, sync_one)) return -1;
+    return unlink(m2);
 }
 int plat_rename_swap(const char *a, const char *b) {
     if (!syscall(SYS_renameat2, AT_FDCWD, a, AT_FDCWD, b, 2 /* RENAME_EXCHANGE */)) return 0;
     if (errno != EINVAL && errno != ENOSYS && errno != EXDEV && errno != ENOTSUP) return -1;
     char m1[4200]; if (snprintf(m1, sizeof m1, "%s.pend1", b) >= (int)sizeof m1) { errno = ENAMETOOLONG; return -1; }
-    if (swap_marker(m1, a)) return -1;                                  // from here on the commit is rolled forward, also after a crash
-    return swap_apply(a, b, 1);
+    if (swap_marker(m1, a)) return -1;
+    int files = swap_has_files(a);
+    if (files) return files < 0 ? -1 : swap_apply(a, b, 1);
+    // A path-only .pend1 and a copy without files can also mean an older move finished. Move the old files
+    // aside under .pend2 instead. Both readers put them back until .pend1 replaces .pend2 in one rename.
+    char undo[4200], m2[4200];
+    snprintf(m2, sizeof m2, "%s.pend2", b);
+    snprintf(undo, sizeof undo, "%s.re", b);
+    if (!strcmp(a, undo)) snprintf(undo, sizeof undo, "%s.new", b);   // recloning a work folder
+    if (mkdir(undo, 0700)) return -1;
+    if (swap_marker(m2, undo)) { rmdir(undo); return -1; }
+    if (sync_dir_of(m2) || swap_stage2(b, undo, sync_one) || sync_one(b) || rename(m1, m2) || sync_dir_of(m2)) return -1;
+    swap_rm_tree(undo);
+    return swap_apply(a, b, 0);
 }
 // The folder a marker of b may name: only b's own siblings b.new (a commit), b.re (a work directory's reclone) and b.restore (the Android launcher's save restore,
 // SaveStore.java, which keeps this journal's format and rules). Anything else is refused: the swap deletes from b what a lacks and then deletes a, so a marker naming another
@@ -565,25 +573,30 @@ static int swap_marker_ok(const char *a, const char *b) {
 // would delete everything in b); both leave b and the marker as they are, with a [RED] line
 void plat_swap_recover(const char *b) {
     char m[4200], a[4096];
-    {   // b.old: left by the earlier three-directory-rename scheme (b -> b.old, a -> b): b missing -> the old version comes back; both present -> b is the new one, b.old goes
+    {   // b.old: left by the earlier three-directory-rename scheme (b -> b.old, a -> b): b missing -> the old version comes back; both present -> b is the new one, b.old stays: beside a folder the player picked it can be the player's own backup
         char o[4200]; struct stat st; snprintf(o, sizeof o, "%s.old", b);
-        if (!lstat(o, &st)) { if (lstat(b, &st)) rename(o, b); else swap_rm_tree(o); }
+        if (!lstat(o, &st) && lstat(b, &st)) rename(o, b);
     }
     for (int k = 2; k >= 1; k--) {
         snprintf(m, sizeof m, "%s.pend%d", b, k);
-        int fd = open(m, O_RDONLY | O_CLOEXEC); if (fd < 0) continue;
-        ssize_t n = read(fd, a, sizeof a - 1); close(fd);
-        if (n <= 0) { unlink(m); continue; }   // written but empty: that stage had not started; the other marker may still hold the swap
+        int fd = open(m, O_RDONLY | O_CLOEXEC); if (fd < 0 && errno == ENOENT) continue;
+        ssize_t n = fd < 0 ? -1 : read(fd, a, sizeof a - 1); int er = errno; if (fd >= 0) close(fd);
+        if (n < 0) { LOG("[RED] save swap journal %s cannot be read (errno %d): the save and the journal are left for the next start", m, er); return; }
+        if (!n) { unlink(m); continue; }   // written but empty: that stage had not started; the other marker may still hold the swap
         a[n] = 0;
         while (n > 0 && (a[n - 1] == '\n' || a[n - 1] == '\r' || a[n - 1] == ' ')) a[--n] = 0;
         struct stat st;
         if (!swap_marker_ok(a, b)) { LOG("[RED] save swap journal %s names %s, not %s.new / .re / .restore: refused, the save is left as it is", m, a, b); return; }
         if (k == 1 && (lstat(a, &st) || !S_ISDIR(st.st_mode))) { LOG("[RED] save swap journal %s names %s, which is gone: stage 1 refused (it would empty the save), the save is left as it is", m, a); return; }
-        if (k == 1 && !swap_has_files(a) && swap_has_files(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
+        int files = k == 1 ? swap_has_files(a) : 1;
+        int live = files || (access(b, F_OK) && errno == ENOENT) ? 0 : swap_has_files(b);
+        if (files < 0 || live < 0) { LOG("[RED] save swap: cannot list %s (errno=%d)", files < 0 ? a : b, errno); return; }
+        if (live) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
             LOG("[RED] save swap journal %s names %s, which holds no files while %s does: stage 1 refused (it would empty the save); the marker and the empty folder go, the save stays", m, a, b);
-            unlink(m); swap_dir_sync(b); swap_rm_tree(a); return;
-        }
-        if (!swap_apply(a, b, k == 1)) swap_rm_tree(a);
+            if (unlink(m)) return;
+        } else if (swap_apply(a, b, k == 1)) { LOG("[RED] save swap: cannot finish %s (errno=%d)", b, errno); return; }
+        if (sync_dir_of(b)) LOG("[RED] save swap: cannot sync the folder holding %s (errno=%d)", b, errno);
+        else swap_rm_tree(a);
         return;
     }
 }

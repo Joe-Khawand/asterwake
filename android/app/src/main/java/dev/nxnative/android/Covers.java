@@ -52,6 +52,13 @@ final class Covers {
 
     static void delete(Context c, Game g) { delete(c, g.orderId()); }
 
+    /** The game's picture for the entry that takes its card (Game.carry); one that has its own keeps it */
+    static void carry(Context c, Game from, Game to) {
+        if (!has(c, from) || has(c, to)) return;
+        try { java.nio.file.Files.copy(file(c, from.orderId()).toPath(), file(c, to.orderId()).toPath()); }
+        catch (java.io.IOException e) { android.util.Log.w("nxnative", "cover not carried to " + to.gameDir + ": " + e); }
+    }
+
     /** As delete(Context, id) with the app's own context: for Remove game, which has the game's orderId() at hand */
     static void delete(String id) { delete(NxApp.app, id); }
 
@@ -84,7 +91,7 @@ final class Covers {
         while (Math.max(o.outWidth, o.outHeight) / (n * 2) >= TILE_PX) n *= 2;
         o = new BitmapFactory.Options();
         o.inSampleSize = n;
-        Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
+        Bitmap b = Ui.whole(BitmapFactory.decodeFile(f.getPath(), o));
         if (b != null) synchronized (cache) { cache.put(k, b); }
         return b;
     }

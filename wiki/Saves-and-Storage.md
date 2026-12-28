@@ -13,7 +13,7 @@ Tap **Add game** and pick the game file or a file inside your dump folder. If pr
 | Extra space | none | none | the dump's size again |
 | On uninstall | your dump stays | your `.nup` stays | the copy is deleted with the app's data, unless you keep the data |
 
-- Turn on **All files access** with the **Allow** button on Home, or in Android's settings. Settings > **Readiness check** shows whether it is on. A dump folder read where it is needs it, because the game opens thousands of files by path.
+- Turn on **All files access** with **Allow file access** when offered on Home, or in Android's settings. Settings > **Help** > **Can this phone run it?** shows whether it is on. A dump folder read where it is needs it, because the game opens thousands of files by path.
 - A `.nup` in a place that only streams files (a cloud folder) cannot be used where it is; the app offers **Copy into the app**.
 - **Export pack...** and **Import pack...** still need All files access.
 - If a file is moved, deleted or renamed, tap **Pick it again** on the **Game file gone** card. Choosing the same game keeps its settings, saves and compatible pack.
@@ -22,16 +22,16 @@ Tap **Add game** and pick the game file or a file inside your dump folder. If pr
 
 ## Where saves are
 
-A game's save is in `Android/data/<app>/files/saves/<title ID>` (and its device save, `saves/<title ID>_device`), unless you picked another save folder in the game's ... button > **Folders**. Backups go to `save-backups/<title ID>/` next to the game folder, for example `Switch2/save-backups/040074A01BF12000/`; the app never deletes that folder.
+A game's save is in `Android/data/<app>/files/saves/<title ID>` (and its device save, `saves/<title ID>_device`), unless you picked another save folder in the game's **Options** > **Files and mods** > **Folders**. Backups go to `save-backups/<title ID>/` next to the game folder, for example `Switch2/save-backups/040074A01BF12000/`; the app never deletes that folder.
 
 **Stop the game first** (in-game panel > **Stop the game**): the app refuses to back up, restore or import while it runs.
 
 ## Back up, restore, import
 
-- **Back up saves** (game's ... button): copies the save into a new folder named by date and time and checks every file. Without All files access, or for a copied game or a `.nup`, it exports a `.zip` to a place you pick and checks it; a copy also stays in the app's storage (deleted with the app's data).
+- **Back up saves** (**Options** > **Saves**): copies the save into a new folder named by date and time and checks every file. Without All files access, or for a copied game or a `.nup`, it exports a `.zip` to a place you pick and checks it; a copy also stays in the app's storage (deleted with the app's data).
 - **Restore saves**: lists the backups the app can see, newest first. Before replacing anything the app backs up the current save (a backup ending in `-before-restore`), so a restore can be undone.
 - **Import save**: takes **A .zip (from Back up saves, or a zipped save folder)** or **A save folder**. The current save is backed up first; a file that cannot be read as a save changes nothing.
-- **Before an app update:** with Settings > **Updates** > **Back up saves before updating** on (the default) and All files access allowed, the app backs up every changed save of every game and user first (backups ending in `-before-update`). See [Updates](Updates#back-up-saves-before-updating).
+- **Before an app update:** with Settings > **Saves and files** > **Back up before updates** on (the default) and All files access allowed, the app backs up every changed save of every game and user first (backups ending in `-before-update`). See [Updates](Updates#back-up-before-updates).
 - **Save folder gone:** if a folder you picked was deleted or moved, the card says **Save folder gone**; choose **Use the app's save** or **Pick the folder** again.
 
 ## Moving saves

@@ -105,7 +105,7 @@ final class MiiStore {
         for (byte[] mii : miis) data.put(mii);
         Path temp = Files.createTempFile(files.toPath(), "miis-", ".tmp");
         try {
-            Files.write(temp, data.array());
+            Streams.writeSynced(temp.toFile(), data.array());
             Files.move(temp, database(files).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(temp);

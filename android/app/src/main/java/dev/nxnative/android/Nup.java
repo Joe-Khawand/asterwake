@@ -14,10 +14,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -26,7 +28,7 @@ import java.util.regex.Pattern;
  * is streamed through the hash, not kept) and keeps the package records; a package's tree (exefs/main, main.npdm, whether romfs/ has files) is then read from the
  * TOC by position. Files are read whole or by their first bytes, raw or zstd (Zstd); a whole read is checked against the file's SHA-256.
  * <p>
- * Naming (NUP.md "Naming a package"): {@code <file>.nup:<selector>[/<path>]}, split at the last ".nup:", with the selector {@code base}, {@code program/1}, {@code update/<version>}
+ * Naming (NUP.md "Naming a package"): {@code <file>.nup:<selector>[/<path>]}, split at the last ".nup:", with the selector {@code base}, {@code program/<n>}, {@code update/<version>}
  * or {@code addon/<16 hex digits>}. {@link #parse} reads one, {@link #spec} writes one. No Android classes: the JVM test runs it on the Mac.
  * <p>
  * Reading goes through a {@link Source}: a plain file, or, for a .nup the user picked with the system file picker (no path the app may open without All files
@@ -35,7 +37,7 @@ import java.util.regex.Pattern;
  */
 final class Nup {
     static final int BASE = 0, UPDATE = 1, ADDON = 2;
-    static final int PROGRAM1 = 5;   // internal only, never a valid on-disk kind
+    static final int PROGRAM = 5;   // another program of the application (a base on disk, classifyBases): internal only, never a valid on-disk kind
     static final long NONE = 0xFFFFFFFFL;
     static final String EXT = ".nup";
     /** A plaintext NSP (NSP Box) is read as a NUP file too: {@link Nsp} makes its TOC, its files are extents of it */
@@ -54,7 +56,9 @@ final class Nup {
         int kind;   // normalized once before publishing the package list
         long titleId, romfsDir;   // a pair's program ID and data directory are resolved together
         final long version, rootDir, exefsDir;
+        long needs;   // an NSP's DLC: the game's version it asks for (its content meta); 0: none, or not told (a .nup)
         long metaOffset, metaSize;   // where its meta block is (icon, name, version...), 0 if it has none
+        byte[] meta;   // an NSP's, made from its Control content (Nsp.build); null: none, or a .nup's (metaOffset)
         private long compressedMax = -1;   // Only the summary lives as long as this verified archive.
 
         Pkg(int index, long titleId, long rootDir, long exefsDir, long romfsDir, long version, int kind, int flags) {
@@ -70,11 +74,11 @@ final class Nup {
 
         String titleIdHex() { return String.format(Locale.ROOT, "%016X", titleId); }
 
-        /** This package's selector: base, program/1, update/&lt;version&gt;, addon/&lt;title ID, lower case&gt; (null for another kind) */
+        /** This package's selector: base, program/&lt;n&gt;, update/&lt;version&gt;, addon/&lt;title ID, lower case&gt; (null for another kind) */
         String selector() {
             switch (kind) {
                 case BASE: return "base";
-                case PROGRAM1: return "program/1";
+                case PROGRAM: return "program/" + (titleId & 0xff);
                 case UPDATE: return "update/" + version;
                 case ADDON: return "addon/" + String.format(Locale.ROOT, "%016x", titleId);
                 default: return null;
@@ -143,6 +147,28 @@ final class Nup {
     /** Set once per process by the app (NxApp); null on the JVM unless a test sets one */
     static volatile Opener opener;
 
+    /**
+     * The recovery index kept for a game whose .nup was converted to NX and is gone (NxPlayback.records), null when it has none. It is the .nup's header and
+     * table of contents, then each package's meta block in the table's order (nx_restore.rs): the name, version and icon without the game's files
+     */
+    static volatile java.util.function.Function<File, File> records;
+
+    static File records(File game) {
+        java.util.function.Function<File, File> r = records;
+        return r == null || extOf(game.getName()) == null ? null : r.apply(game);
+    }
+
+    /** The game's package records for its details: the .nup's, else its recovery index's. Never for what is read from the game's files */
+    private static Nup described(File game, boolean verify) throws IOException {
+        try {
+            return verify ? open(game) : peek(game);
+        } catch (IOException e) {
+            File index = records(game);
+            if (index == null) throw e;
+            try (Source src = source(index)) { return read(index, src, false, true); }
+        }
+    }
+
     /** Whether f is a picked .nup (read through the opener, not by its path) */
     static boolean picked(File f) {
         Opener o = opener;
@@ -197,7 +223,7 @@ final class Nup {
 
     // ---- Naming ----
 
-    private static final Pattern SEL = Pattern.compile("(base|program/1|update/[0-9]+|addon/[0-9a-fA-F]{16})(/.*)?");
+    private static final Pattern SEL = Pattern.compile("(base|program/[1-9][0-9]*|update/[0-9]+|addon/[0-9a-fA-F]{16})(/.*)?");
 
     /** A parsed name: the .nup's path, its selector (null: none, the default package) and the path after it ("" when none; no leading '/') */
     static final class Ref {
@@ -216,7 +242,7 @@ final class Nup {
         String path = spec.substring(0, k + EXT.length()), rest = spec.substring(k + EXT.length() + 1);
         if (rest.isEmpty()) return new Ref(path, null, "");
         Matcher m = SEL.matcher(rest);
-        if (!m.matches()) throw new IllegalArgumentException("not a package of a .nup: \"" + rest + "\" (base, program/1, update/<version> or addon/<16 hex digits>)");
+        if (!m.matches()) throw new IllegalArgumentException("not a package of a .nup: \"" + rest + "\" (base, program/<n>, update/<version> or addon/<16 hex digits>)");
         String sel = m.group(1);
         if (sel.startsWith("addon/")) sel = sel.toLowerCase(Locale.ROOT);
         if (sel.startsWith("update/")) sel = "update/" + Long.parseLong(sel.substring(7));   // no leading zeros
@@ -268,7 +294,9 @@ final class Nup {
         }
     }
 
-    private static Nup read(File f, Source r, boolean verify) throws IOException {
+    private static Nup read(File f, Source r, boolean verify) throws IOException { return read(f, r, verify, false); }
+
+    private static Nup read(File f, Source r, boolean verify, boolean index) throws IOException {
         {
             long len = r.size;
             boolean nsp = f.getName().endsWith(EXT_NSP);
@@ -279,10 +307,12 @@ final class Nup {
                 Nsp.Built bt = Nsp.build(r, f.getName());
                 Nup n = new Nup(f, r.key, len, 0, bt.toc.length, 0, bt.dirs, bt.files, bt.poolOff, bt.poolSize, bt.packages);
                 n.synth = bt.toc;
+                for (int i = 0; i < bt.packages.size(); i++) bt.packages.get(i).meta = bt.metadata.get(i);
+                n.classifyBases(true);
                 return n;
             }
             if (sb[0] != 'N' || sb[1] != 'U' || sb[2] != 'P')
-                throw nsp ? new Nsp.Refused(Nsp.NOT_NSP, f.getName() + " is not an NSP (no PFS0 header)") : new IOException(f.getName() + " is not a .nup (no NUP magic)");
+                throw nsp ? new Nsp.Refused(Nsp.NOT_NSP, f.getName() + " is not an NSP (no PFS0 header)") : new Nsp.Refused(Nsp.CUT_OFF, f.getName() + " is not a .nup (no NUP magic)");
             if (sb[3] != 1) throw new IOException(f.getName() + " is .nup format " + (sb[3] & 0xff) + "; this app reads format 1");
             int headerSize = u16(sb, 4);
             long tocOff = u64(sb, 8), tocSize = u64(sb, 0x10), blob = u64(sb, 0x38), size = u64(sb, 0x40);
@@ -290,6 +320,8 @@ final class Nup {
             if (headerSize < 0x80) throw new IOException(f.getName() + ": header size " + headerSize);
             if (tocOff != headerSize) throw new IOException(f.getName() + ": the TOC is not right after the header");
             if ((blob & 15) != 0 || tocSize < 0x30 || blob < tocOff + tocSize) throw new IOException(f.getName() + ": the TOC and blob offsets do not fit");
+            long stored = len, metaAt = tocOff + tocSize;   // an index holds the meta blocks right after its table, not where the .nup had them
+            if (index) len = size;
             if (size != len) throw new IOException(f.getName() + " is " + len + " bytes, its header says " + size + ": it is incomplete (still being copied?) or damaged");
             if (flags != 0) throw new IOException(f.getName() + " has flags " + flags + " this app does not know");
             if (pkgCount < 1 || pkgCount > 65536) throw new IOException(f.getName() + " has " + pkgCount + " packages");
@@ -318,7 +350,6 @@ final class Nup {
             if (dirs > tocSize / 0x18 || files > tocSize / 0x50 || kidsEnd > tocSize || poolOff < kidsEnd || poolOff + poolSize > tocSize)
                 throw new IOException(f.getName() + ": the TOC's tables do not fit in it");
             List<Pkg> pk = new ArrayList<>();
-            int bases = 0;
             for (int i = 0; i < pkgCount; i++) {
                 int o = 0x30 + 0x40 * i;
                 int kind = head[o + 0x18] & 0xff;
@@ -328,53 +359,86 @@ final class Nup {
                     if (d != NONE && d >= dirs) throw new IOException(f.getName() + ": package " + i + " names a directory past the table");
                 if (p.rootDir == NONE) throw new IOException(f.getName() + ": package " + i + " has no root");
                 long mo = u64(head, o + 0x20), ms = u32(head, o + 0x28);
-                if (mo != 0 && ms != 0 && ms <= META_MAX && mo + ms <= len) { p.metaOffset = mo; p.metaSize = ms; }   // a block that doesn't fit is just ignored, it's only used for display
-                if (kind == BASE) bases++;
+                boolean fits = mo != 0 && ms != 0 && ms <= META_MAX && mo + ms <= len;
+                if (index) { mo = metaAt; metaAt += ms; fits &= metaAt <= stored; }
+                if (fits) { p.metaOffset = mo; p.metaSize = ms; }   // a block that doesn't fit is just ignored, it's only used for display
                 pk.add(p);
             }
             Nup n = new Nup(f, r.key, len, tocOff, tocSize, blob, dirs, files, poolOff, poolSize, pk);
-            if (bases > 1) n.classifyBases(verify);
+            n.classifyBases(verify);
             return n;
         }
     }
 
-    /** The package title may identify the application for both bases. Only the two programs can establish a pair. */
+    /**
+     * Names the programs of an application that has more than one (a collection's games, a Switch 2 Edition beside the Switch game). Each is a base package on disk; the
+     * package's title may be the application's for all of them, so each program is identified from its own code: its ID is the application's with the program's index in
+     * the low byte. Program 0 stays base (or it is only in an update), program n becomes program/&lt;n&gt;.
+     */
     private void classifyBases(boolean verify) throws IOException {
         List<Pkg> bases = of(BASE);
-        if (bases.size() != 2) throw new IOException("Found " + bases.size() + " base packages. Only a single game or a pair is supported.");
-        if (verify) for (Pkg p : bases) {
-            String where = "Base package " + (p.index + 1) + " (" + p.titleIdHex() + ")";
-            Node meta = lookup(p, "exefs/main.npdm"), main = lookup(p, "exefs/main");
-            if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20) || meta.extentSize <= 0 || meta.extentSize > (4L << 20))
-                throw new IOException(where + " has no usable exefs/main.npdm.");
-            if (main == null || main.dir || main.size <= 0) throw new IOException(where + " has no usable exefs/main.");
-            String id = Pack.checkedProgramId(read(meta, -1), where + " exefs/main.npdm");
-            long program = Long.parseUnsignedLong(id, 16);
-            if (p.titleId != 0 && ((p.titleId ^ program) & Profile.TITLE_NUMBER & ~1L) != 0)
-                throw new IOException(where + " belongs to a different title than program ID " + id + ".");
-            p.titleId = program;
+        if (bases.isEmpty() || bases.size() == 1 && (bases.get(0).titleId & 0xff) == 0) return;
+        long app = 0;
+        for (Pkg p : of(UPDATE)) {
+            long id = verify ? codeId(p) : p.titleId & ~0x800L;
+            if (id != 0 && (id & 0xfff) == 0) app = id;
         }
-        bases.sort((a, b) -> Long.compareUnsigned(a.titleId, b.titleId));
-        Pkg app = bases.get(0), edition = bases.get(1);
-        if (app.titleId >>> 48 != 0x0100 || (app.titleId & 0xfff) != 0
-                || edition.titleId != (0x0400000000000001L | (app.titleId & Profile.TITLE_NUMBER))) {
+        if (bases.size() == 1 && app == 0) return;   // program n with no program 0: a dump of that program alone, which stays base
+        Map<Pkg, Long> ids = new LinkedHashMap<>();
+        for (Pkg p : bases) ids.put(p, verify ? baseId(p) : p.titleId);
+        for (long id : ids.values()) if ((id & 0xfff) == 0) app = id;
+        Set<Long> seen = new HashSet<>();
+        for (long id : ids.values()) {
+            boolean twice = !seen.add(id);
+            if (!twice && (id == app || isProgramOf(id, app))) continue;
             if (!verify) return;   // a cold peek reads only records. Leave ambiguous labels for open().
-            if (app.titleId == edition.titleId)
-                throw new IOException("Both base packages contain the same program ID " + app.titleIdHex() + ".");
-            throw new IOException("The base packages have unrelated program IDs " + app.titleIdHex() + " and " + edition.titleIdHex() + ".");
+            String hex = String.format(Locale.ROOT, "%016X", id);
+            throw new IOException(twice ? bases.size() + " base packages, two with the same program ID " + hex + "."
+                    : "The base packages have unrelated program IDs: " + hex + (app == 0 ? "" : String.format(Locale.ROOT, " and %016X", app)) + ".");
         }
-        edition.kind = PROGRAM1;
+        for (Map.Entry<Pkg, Long> e : ids.entrySet()) {
+            e.getKey().titleId = e.getValue();
+            if (e.getValue() != app) e.getKey().kind = PROGRAM;
+        }
         if (!verify) return;
         for (Pkg p : of(UPDATE))
-            if (p.titleId != app.titleId && p.titleId != (app.titleId | 0x800))
-                throw new IOException("Update " + p.titleIdHex() + " does not belong to the Switch base " + app.titleIdHex() + ".");
+            if (p.titleId != app && p.titleId != (app | 0x800))
+                throw new IOException("Update " + p.titleIdHex() + " does not belong to the application " + String.format(Locale.ROOT, "%016X", app) + ".");
         // A nested program may only index ExeFS. Its sibling RomFS must be under that same program.
         for (Pkg p : bases) if (p.romfsDir == NONE) {
-            String root = "program/" + (p.titleId & 1);
+            String root = "program/" + (p.titleId & 0xff);
             Node exe = lookup(p, root + "/exefs"), rom = lookup(p, root + "/romfs");
             if (exe != null && exe.dir && exe.index == p.exefsDir && rom != null && rom.dir) p.romfsDir = rom.index;
+            if (p.kind == PROGRAM && p.romfsDir == NONE) throw new IOException("Program " + p.titleIdHex() + " has no matching RomFS.");
         }
-        if (edition.romfsDir == NONE) throw new IOException("Program " + edition.titleIdHex() + " has no matching RomFS.");
+    }
+
+    /** Whether id is program n &gt; 0 of the application app: the same title with n in the low byte, on the application's platform or the Switch 2 (04) beside a Switch game (01) */
+    static boolean isProgramOf(long id, long app) {
+        long platform = id >>> 56, own = app >>> 56;
+        return app != 0 && (app & 0xfff) == 0 && (id & 0xff) != 0 && (id & Profile.TITLE_NUMBER & ~0xffL) == (app & Profile.TITLE_NUMBER)
+                && (platform == own || platform == 4 && own == 1);
+    }
+
+    /** A base package's program ID from its main.npdm, checked against its record */
+    private long baseId(Pkg p) throws IOException {
+        String where = "Base package " + (p.index + 1) + " (" + p.titleIdHex() + ")";
+        Node meta = lookup(p, "exefs/main.npdm"), main = lookup(p, "exefs/main");
+        if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20) || meta.extentSize <= 0 || meta.extentSize > (4L << 20))
+            throw new IOException(where + " has no usable exefs/main.npdm.");
+        if (main == null || main.dir || main.size <= 0) throw new IOException(where + " has no usable exefs/main.");
+        String id = Pack.checkedProgramId(read(meta, -1), where + " exefs/main.npdm");
+        long program = Long.parseUnsignedLong(id, 16);
+        if (p.titleId != 0 && ((p.titleId ^ program) & Profile.TITLE_NUMBER & ~0xffL) != 0)
+            throw new IOException(where + " belongs to a different title than program ID " + id + ".");
+        return program;
+    }
+
+    /** The program ID in a package's main.npdm, 0 when it has none */
+    private long codeId(Pkg p) throws IOException {
+        Node meta = p.exefsDir == NONE ? null : lookup(p, "exefs/main.npdm");
+        if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20)) return 0;
+        return Long.parseUnsignedLong(Pack.programId(read(meta, -1), file.getName() + ":" + p.selector() + "/exefs/main.npdm"), 16);
     }
 
     // ---- NSPs beside an NSP ----
@@ -385,12 +449,21 @@ final class Nup {
      * path. Empty for a .nup (it holds its own updates and add-ons), for an NSP that is a DLC itself, and for one that cannot be read; a sibling that cannot be read is
      * left out
      */
+    /** Where Import puts what it makes (set once per process by NxApp): the update or DLC of a game that lies elsewhere is found there too */
+    static volatile File imports;
+
     static List<Nup> companions(File game) {
         List<Nup> out = new ArrayList<>();
         if (game == null || extOf(game.getName()) == null) return out;   // a game finds the NUP files and NSPs beside it (an update, DLC)
         File parent = game.getAbsoluteFile().getParentFile();
-        File[] l = parent == null ? null : parent.listFiles(f -> f.isFile() && extOf(f.getName()) != null && !f.getName().startsWith("."));
-        if (l == null) return out;
+        List<File> l = new ArrayList<>();
+        for (File dir : new File[] {parent, imports == null || imports.equals(parent) ? null : imports}) {
+            File[] here = dir == null ? null : dir.listFiles(f -> f.isFile() && extOf(f.getName()) != null && !f.getName().startsWith("."));
+            if (here == null) continue;
+            Arrays.sort(here);
+            l.addAll(Arrays.asList(here));
+        }
+        if (l.isEmpty()) return out;
         long app;
         boolean full;   // the game has a base package: the updates of a .nup beside it are versions of it (else they are games of their own)
         try {
@@ -401,7 +474,6 @@ final class Nup {
         } catch (IOException | RuntimeException e) {
             return out;
         }
-        Arrays.sort(l);
         for (File f : l) {
             if (f.getAbsoluteFile().equals(game.getAbsoluteFile())) continue;
             try {
@@ -439,6 +511,12 @@ final class Nup {
     Pkg base() {
         for (Pkg p : packages) if (p.kind == BASE) return p;
         return null;
+    }
+
+    /** The Switch 2 Edition beside a Switch game (program 1 on the Switch 2's platform), null when the file has none */
+    Pkg edition() {
+        Pkg p = find("program/1");
+        return p != null && p.titleId >>> 56 == 4 && (base() == null || base().titleId >>> 56 == 1) ? p : null;
     }
 
     List<Pkg> of(int kind) {
@@ -690,7 +768,9 @@ final class Nup {
     /** The parts of a meta block the cards use. The icon is the image file's bytes (a JPEG or PNG, 256x256 like on the console). Anything missing is null */
     static final class Meta {
         byte[] icon;
-        String version, title, publisher;
+        String version, title, publisher, languages, sizes;
+        /** The app's own record, not in the spec (other readers skip it): the game's language codes (Nacp.languages), which a package otherwise does not say */
+        static final int LANGUAGES = 0x4C41;
 
         /**
          * Reads a meta block: a list of records, each a type, a size and the data. In the spec the icon is type 3, the version 4, the title 5 and the publisher 6.
@@ -714,39 +794,40 @@ final class Nup {
         static Meta parse(byte[] b, boolean shifted) {
             int shift = shifted ? 1 : 0;
             Meta m = new Meta();
+            String control = null;
             for (int o = 0; o + 8 <= b.length; ) {
                 int t = u16(b, o) + shift; long n = u32(b, o + 4);
                 if (n > b.length - o - 8) break;
                 int at = o + 8, len = (int) n;
                 switch (t) {
-                    case 3: if (len > 4 && (b[at] & 0xff) == 0xFF && (b[at + 1] & 0xff) == 0xD8 || len > 8 && (b[at] & 0xff) == 0x89 && b[at + 1] == 'P') m.icon = Arrays.copyOfRange(b, at, at + len); break;   // the spec asks to check the image's first bytes rather than trust the type
-                    case 4: m.version = text(b, at, len); break;
-                    case 5: m.title = text(b, at, len); break;
-                    case 6: m.publisher = text(b, at, len); break;
+                    case 2:
+                        if (len >= 0x3070) control = Nacp.text(b, at + 0x3060, 0x10);
+                        m.sizes = Nacp.sizesEnv(Arrays.copyOfRange(b, at, at + len)); break;   // the whole control data (NACP), which may be all that says the version
+                    case 3: if (Nacp.isImage(b, at, len)) m.icon = Arrays.copyOfRange(b, at, at + len); break;   // the spec asks to check the image's first bytes rather than trust the type
+                    case 4: m.version = Nacp.text(b, at, len); break;
+                    case 5: m.title = Nacp.text(b, at, len); break;
+                    case 6: m.publisher = Nacp.text(b, at, len); break;
+                    case LANGUAGES: m.languages = Nacp.text(b, at, len); break;
                     default: break;
                 }
                 o = at + len;
             }
+            if (m.version == null) m.version = control;
             return m;
-        }
-
-        private static String text(byte[] b, int at, int len) {
-            String s = new String(b, at, len, StandardCharsets.UTF_8).trim();
-            return s.isEmpty() ? null : s;
         }
     }
 
     /** The raw bytes of a package's meta block, or null if it has none */
     byte[] metaBlock(Pkg p) throws IOException {
-        if (p.metaSize == 0) return null;
+        if (p.meta != null || p.metaSize == 0) return p.meta;
         byte[] b = new byte[(int) p.metaSize];
         try (Source r = source(file)) { r.read(p.metaOffset, b, 0, b.length); }
         return b;
     }
 
     /**
-     * The game's details as the cards show them. The icon, title and publisher come from the base package (or the first package if there's no base, as the spec
-     * says), the version from the newest update (or the base). If one package lacks something, the other one is used.
+     * The game's details as the cards show them: the newest update's, as on the console, and what it lacks from the base package (or the first package if
+     * there's no base). Not the version: the base's is not the update's, so an update that does not say has none.
      */
     Meta gameMeta() throws IOException {
         Pkg app = null, upd = null;
@@ -758,14 +839,111 @@ final class Nup {
         byte[] ab = app == null ? null : metaBlock(app), ub = upd == null || upd == app ? null : metaBlock(upd);
         boolean shifted = Meta.shifted(ab) || Meta.shifted(ub);   // the shifted numbering applies to the whole file, also to blocks without a type 0 record
         Meta out = new Meta(), a = ab == null ? null : Meta.parse(ab, shifted), u = ub == null ? null : Meta.parse(ub, shifted);
-        for (Meta m : new Meta[] {a, u}) {
+        for (Meta m : new Meta[] {u, a}) {
             if (m == null) continue;
             if (out.icon == null) out.icon = m.icon;
             if (out.title == null) out.title = m.title;
             if (out.publisher == null) out.publisher = m.publisher;
+            if (m == u || upd == null || upd == app) out.version = m.version;
+            if (out.languages == null) out.languages = m.languages;
         }
-        out.version = u != null && u.version != null ? u.version : a != null ? a.version : null;
+        if (lacksEdition(out.title)) out.title = plain(out.title);
         return out;
+    }
+
+    private static final java.util.regex.Pattern SUFFIX = java.util.regex.Pattern.compile("\\s*[-\u2013\u2014:]?\\s*(Nintendo )?Switch\\s*2 Edition\\s*$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** A game's name without the edition's words */
+    static String plain(String name) {
+        String s = name == null ? null : SUFFIX.matcher(name).replaceFirst("");
+        return s == null || s.isEmpty() ? name : s;
+    }
+
+    /** Whether a name promises a Switch 2 Edition that the file does not hold: its only program is the Switch game's */
+    private boolean lacksEdition(String title) {
+        return title != null && base() != null && base().titleId >>> 56 == 1 && edition() == null && !plain(title).equals(title);
+    }
+
+    /** Whether the file calls itself a Switch 2 Edition, in its own details or its name, and holds only the Switch version */
+    boolean lacksEdition() {
+        String name = file.getName().replaceAll("(\\s*\\[[^\\]]*\\])*\\.[^.]*$", "");
+        if (lacksEdition(name)) return true;
+        for (Pkg p : packages) {
+            if (p.kind == ADDON) continue;
+            try { byte[] b = metaBlock(p); if (b != null && lacksEdition(Meta.parse(b, Meta.shifted(b)).title)) return true; }
+            catch (IOException e) { /* no name */ }
+        }
+        return false;
+    }
+
+    /** gameMeta of a game with the updates beside it ({@link #companions}), the newest first */
+    static Nacp.Control details(File game) throws IOException {
+        List<Nup> all = new ArrayList<>();
+        all.add(described(game, false));
+        for (Nup n : companions(game)) if (n.newest() != null) all.add(n);   // not a DLC, whose name is its own
+        all.sort((x, y) -> Long.compare(version(y), version(x)));
+        Nacp.Control out = null;
+        for (Nup n : all) {
+            Meta m;
+            try { m = n.gameMeta(); }
+            catch (IOException e) { continue; }   // a damaged one leaves the others' details
+            Nacp.Control c = new Nacp.Control(m.title, m.publisher, n == all.get(0) ? m.version : null, m.icon, m.languages);   // an older file's version is not the game's
+            out = out == null ? c : out.or(c);
+        }
+        return out;
+    }
+
+    /** The version a package calls itself (1.2.1), null when it does not say: never another package's, whose version is not this one's */
+    static String displayVersion(File game, String selector) throws IOException {
+        Meta m = metaOf(game, selector);
+        return m == null ? null : m.version;
+    }
+
+    /** What the package a selector names says of itself, null when it has no meta block */
+    static Meta metaOf(File game, String selector) throws IOException {
+        Nup n = described(holder(game, selector), true);
+        Pkg p = n.find(selector);
+        byte[] b = p == null ? null : n.metaBlock(p);
+        if (b == null) return null;
+        boolean shifted = Meta.shifted(b);
+        for (Pkg o : new Pkg[] {n.base(), n.newest()}) if (o != null && !shifted) shifted = Meta.shifted(n.metaBlock(o));   // the numbering is the whole file's (gameMeta)
+        return Meta.parse(b, shifted);
+    }
+
+    /** The main.npdm of the package a selector names, null when it has none */
+    static byte[] npdm(File game, String selector) throws IOException {
+        Nup n = open(holder(game, selector));
+        Pkg p = n.find(selector);
+        Node f = p == null ? null : n.lookup(p, "exefs/main.npdm");
+        return f == null || f.dir || f.size > (4L << 20) ? null : n.read(f, -1);
+    }
+
+    /** The newest version a converted game's recovery index names (0 the base), -1 when it has none */
+    static long recordedVersion(File game) {
+        File index = records(game);
+        if (index == null) return -1;
+        try (Source s = source(index)) { return version(read(index, s, false, true)); }
+        catch (IOException e) { return -1; }
+    }
+
+    private static long version(Nup n) { Pkg p = n.newest(); return p == null || p.kind == BASE ? 0 : p.version; }
+
+    /** What changes when details may: the game's file, or a package file added, replaced or removed beside it */
+    static String detailsKey(File game) throws IOException {
+        StringBuilder key = new StringBuilder();
+        try (Source s = source(game)) {
+            key.append(s.key);
+        } catch (IOException e) {
+            File index = records(game);
+            if (index == null) throw e;
+            try (Source s = source(index)) { key.append(s.key); }
+        }
+        File parent = game.getAbsoluteFile().getParentFile();
+        File[] l = parent == null ? null : parent.listFiles(f -> extOf(f.getName()) != null);
+        if (l == null) return key.toString();
+        Arrays.sort(l);
+        for (File f : l) key.append('|').append(f.getName()).append(':').append(f.length()).append(':').append(f.lastModified());
+        return key.toString();
     }
 
     static MessageDigest sha256() {

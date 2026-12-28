@@ -2,19 +2,20 @@ package dev.nxnative.android;
 
 import android.app.AlertDialog;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.view.WindowManager;
 import android.widget.TextView;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,7 +26,8 @@ import java.util.List;
  * picked folder or file is kept (takePersistableUriPermission), so it shows in the system's list of the app's folder access and a later copy can read it again.
  * <p>
  * The cost: the copy takes the dump's size a second time (the original can then be deleted), and Android deletes app storage with the app unless the user keeps
- * its data on uninstall (hasFragileUserData). The copy is written as &lt;name&gt;.part and renamed when complete; a cut copy is deleted at the next copy of that name.
+ * its data on uninstall (hasFragileUserData). The copy is written as &lt;name&gt;.part and renamed when complete; a copy the end of the
+ * app cut off goes on where it stopped when Home opens again (resume).
  * Remove from list deletes a copy on request (MainActivity.confirmRemove). All files access stays the way to read a dump in place.
  */
 final class GameCopy {
@@ -45,7 +47,74 @@ final class GameCopy {
     }
 
     /** A .nup the app cannot use where it is (a provider that only streams it: PickedNup.Streamed) copied into the app, on the picker's grant */
-    static void copyNup(MainActivity a, Uri u) { start(a, u, false); }
+    static void copyNup(MainActivity a, Uri u) {
+        try { a.getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (SecurityException e) { /* a provider that grants no lasting access: this copy runs on the picker's grant, and cannot go on after a restart */ }
+        start(a, u, false);
+    }
+
+    private static final int MAX_TRIES = 3;   // starts in a row that got no further
+    private static final long FURTHER = 256L << 20;
+    private static boolean here;   // a copy ran in this process
+
+    /** The copy that is not on the list yet: its source, how far it came, and the finished copy that no Home took */
+    private static SharedPreferences state(Context c) { return Prefs.open(c, "game_copy"); }
+
+    static File unfinished(Context c) {
+        SharedPreferences s = state(c);
+        if (!s.contains("uri") || !s.contains("what") || s.contains("done")) return null;
+        return CopyPlan.recordedPart(CopyPlan.games(AppStorage.root(c)), s.getString("part", null));
+    }
+
+    // A stale record never takes a game that was added since, one of its files, or a picked save.
+    private static File usable(Context c, File part) {
+        if (part == null || !part.exists()) return null;
+        List<Game> games = Game.load(c);
+        StorageScan.Roots r = StorageUi.roots(c, games);
+        return StorageScan.refuse(r, part) == null && !StorageScan.copyInUse(r, part) ? part : null;
+    }
+
+    private static int boots(Context c) { return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1); }
+
+    /** Goes on with a copy that the end of the app cut off, and lists one that was finished while no Home was there */
+    static void resume(MainActivity a) {
+        SharedPreferences s = state(a);
+        String uri = s.getString("uri", null), failed = s.getString("failed", null);
+        if (failed != null && !running) {   // while no Home was there to say it
+            s.edit().clear().commit();
+            a.error(Tx.s(R.string.err_not_copied, failed));
+            return;
+        }
+        if (uri == null) return;
+        if (running) {
+            a.getWindow().getDecorView().postDelayed(() -> { if (!a.isDestroyed()) resume(a); }, 1000);
+            return;
+        }
+        String done = s.getString("done", null);
+        if (done != null) {
+            File games = CopyPlan.games(AppStorage.root(a)), dest = new File(done);
+            if (games.equals(dest.getParentFile())) {
+                File part = usable(a, CopyPlan.recordedPart(games, s.getString("part", null)));
+                if (!dest.exists() && part != null) {
+                    try { Files.move(part.toPath(), dest.toPath()); } catch (IOException e) { a.error(Tx.s(R.string.err_not_copied, e.getMessage())); }
+                }
+                if (dest.exists()) a.copied(dest);
+            }
+            s.edit().clear().commit();
+            return;
+        }
+        int tries = s.getInt("tries", 0) + (here ? 0 : 1);
+        if (tries > MAX_TRIES) {
+            String part = s.getString("part", null);
+            File cut = usable(a, unfinished(a));
+            if (cut != null) deleteTree(cut);
+            s.edit().clear().commit();
+            a.error(Tx.s(R.string.home_import_keeps_stopping, part == null ? Tx.s(R.string.prepare_copy_into_the_app) : new File(part).getName().replaceFirst("\\.part$", "")));
+            return;
+        }
+        s.edit().putInt("tries", tries).commit();
+        start(a, Uri.parse(uri), s.getBoolean("tree", false));
+    }
 
     /** MainActivity.onActivityResult: true when the request was one of these */
     static boolean activityResult(MainActivity a, int request, Intent data) {
@@ -58,7 +127,7 @@ final class GameCopy {
         return true;
     }
 
-    private static final class Item { final Uri uri; final String rel; final long size; Item(Uri u, String r, long s) { uri = u; rel = r; size = s; } }
+    private static final class Item { final Uri uri; final String rel; final long size, changed; Item(Uri u, String r, long s, long c) { uri = u; rel = r; size = s; changed = c; } }
 
     private static void start(MainActivity a, Uri u, boolean tree) {
         if (running) { a.error(Tx.s(R.string.prepare_a_copy_is_already_running)); return; }
@@ -69,7 +138,12 @@ final class GameCopy {
         boolean[] cancel = {false};
         AlertDialog d = Ui.sheet(a, Tx.s(R.string.prepare_copy_into_the_app), t).setNegativeButton(Tx.s(R.string.common_stop), (x, w) -> cancel[0] = true).setCancelable(false).show();
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        running = true;
+        running = here = true;
+        SharedPreferences state = state(a);
+        boolean goOn = u.toString().equals(state.getString("uri", null)) && tree == state.getBoolean("tree", false);
+        boolean sure = goOn && boots(a) >= 0 && state.getInt("boots", -2) == boots(a);
+        if (!goOn) state.edit().clear().putString("uri", u.toString()).putBoolean("tree", tree).commit();
+        state.edit().putInt("boots", sure ? boots(a) : -2).commit();   // not sure stays so until all that was there has been compared
         new Thread(() -> {
             String err = null; File done = null, partF = null;
             try {
@@ -85,49 +159,78 @@ final class GameCopy {
                     if (name == null) throw new IOException("the file has no name the app can use");
                     if (Nup.extOf(name) == null && !PickedPath.importArchive(name))
                         throw new IOException(Tx.s(R.string.home_pick_dump_archive));
-                    items.add(new Item(u, "", size(cr, u)));
+                    items.add(new Item(u, "", size(cr, u), changed(cr, u)));
                 }
-                File dest = new File(games, name), part = CopyPlan.partOf(dest);
-                partF = part;
+                StringBuilder all0 = new StringBuilder();
+                java.util.Set<String> names = new java.util.HashSet<>();
+                for (Item i : items) {
+                    if (!names.add(i.rel)) throw new IOException("two files are named " + i.rel);
+                    all0.append(i.rel).append('/').append(i.size).append('/').append(i.changed).append('\n');
+                }
+                String what = Nsp.hex(Nup.sha256().digest(all0.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)), 0);
+                File dest = new File(games, name);
                 if (dest.exists() || Game.load(a).stream().anyMatch(g -> GameList.canon(g.gameDir).equals(GameList.canon(dest.getPath()))
                         && NxPlayback.only(a, g.titleId, dest)))
                     throw new IOException("a copy named " + name + " is already in the app (" + dest + Tx.s(R.string.prepare_remove_that_game_with_its));
-                long total = 0; for (Item i : items) total += Math.max(0, i.size);
-                if (!games.isDirectory() && !games.mkdirs()) throw new IOException("cannot make " + games);
-                String fit = CopyPlan.fits(total, games.getUsableSpace());
+                long total = 0;
+                boolean known = true;
+                for (Item i : items) {
+                    if (i.size <= 0) known = false;
+                    else total = Math.addExact(total, i.size);
+                }
+                if (Files.isSymbolicLink(games.toPath()) || !games.isDirectory() && !games.mkdirs()) throw new IOException("cannot make " + games);
+                File previous = goOn ? usable(a, unfinished(a)) : null;
+                boolean same = previous != null && what.equals(state.getString("what", null));
+                File part;
+                if (same) part = previous;
+                else {
+                    if (previous != null) deleteTree(previous);   // the original changed since the recorded copy
+                    part = CopyPlan.partOf(dest);
+                    if (tree) Files.createDirectory(part.toPath()); else Files.createFile(part.toPath());
+                    if (!state.edit().putInt("boots", boots(a)).putString("what", what).putString("part", part.getPath()).remove("best").commit())
+                        throw new IOException("cannot record the copy " + part);
+                }
+                partF = part;
+                long there = 0;
+                for (Item i : items) if (i.size > 0) {
+                    long have = (tree ? new File(part, i.rel) : part).length();
+                    if (have <= i.size) there += have;
+                }
+                String fit = CopyPlan.fits(Math.max(0, total - there), games.getUsableSpace());
                 if (fit != null) throw new IOException(fit);
-                deleteTree(part);   // a copy of this name cut before
-                long copied = 0; byte[] buf = new byte[1 << 20]; long shown = 0;
+                long all = known ? total : 0; long[] copied = {0}, shown = {0};
                 for (Item i : items) {
                     File out = tree ? new File(part, i.rel) : part;
                     File parent = out.getParentFile();
+                    if (same && tree) for (File p = parent; !part.equals(p); p = p.getParentFile())
+                        if (Files.isSymbolicLink(p.toPath())) throw new IOException("cannot copy through a link: " + p);
                     if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("cannot make " + parent);
-                    long wrote = 0;
-                    try (InputStream in = cr.openInputStream(i.uri); OutputStream o = new FileOutputStream(out)) {
-                        if (in == null) throw new IOException("cannot open " + i.rel);
-                        for (int n; (n = in.read(buf)) > 0;) {
-                            if (cancel[0]) throw new IOException("stopped");
-                            o.write(buf, 0, n);
-                            copied += n; wrote += n;
-                            if (copied - shown > (64L << 20)) { shown = copied; String s = progress(name, copied, total, i.rel); a.runOnUiThread(() -> t.setText(s)); }
-                        }
-                    }
+                    long wrote = CopyPlan.copy(() -> cr.openInputStream(i.uri), out, i.size, !same || sure, () -> cancel[0], n -> {
+                        copied[0] += n;
+                        if (copied[0] >= state.getLong("best", 0) + FURTHER) state.edit().putLong("best", copied[0]).remove("tries").apply();
+                        if (copied[0] - shown[0] <= (64L << 20)) return;
+                        shown[0] = copied[0];
+                        String s = progress(name, copied[0], all, i.rel);
+                        a.runOnUiThread(() -> t.setText(s));
+                    });
                     String cut = CopyPlan.shortBy(i.size, wrote, i.rel.isEmpty() ? name : i.rel);   // a stream that ended early is not a copy
                     if (cut != null) throw new IOException(cut);
                 }
-                if (!part.renameTo(dest)) throw new IOException("cannot rename " + part + " to " + dest);
+                state.edit().putString("done", dest.getPath()).commit();
+                Files.move(part.toPath(), dest.toPath());
                 done = dest;
                 Prefs.of(a).edit().putString("copied_from_" + dest.getName(), u.toString()).commit();   // where the copy came from (a later copy can read it again)
             } catch (IOException | RuntimeException e) {
                 err = e.getMessage();
-                if (partF != null) deleteTree(partF);
-            } finally {
-                running = false;
+                if (partF != null && partF.equals(unfinished(a))) deleteTree(partF);
+                state.edit().clear().putString("failed", String.valueOf(err)).commit();
             }
             File game = done; String why = err;
             a.runOnUiThread(() -> {
                 a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                if (a.isDestroyed()) return;
+                running = false;   // here, so that no other Home takes the same copy meanwhile
+                if (a.isDestroyed()) return;   // the next Home lists it (resume)
+                state.edit().clear().commit();
                 d.dismiss();
                 if (game != null) a.copied(game);
                 else a.error(Tx.s(R.string.err_not_copied, why));
@@ -136,7 +239,8 @@ final class GameCopy {
     }
 
     private static String progress(String name, long copied, long total, String rel) {
-        int pct = total > 0 ? (int) (copied * 100 / total) : 0;
+        if (total <= 0 || copied > total) return Tx.s(R.string.prepare_copy_into_the_app) + "\n" + name + " · " + CopyPlan.gib(copied) + " GiB\n" + rel;
+        int pct = (int) (copied * 100.0 / total);
         return Tx.s(R.string.prepare_copying_progress, name, CopyPlan.gib(copied), CopyPlan.gib(total), pct, rel);
     }
 
@@ -144,7 +248,7 @@ final class GameCopy {
     private static void list(ContentResolver cr, Uri tree, String doc, String rel, List<Item> out, boolean[] cancel) throws IOException {
         Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc);
         String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.COLUMN_SIZE};
+                DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
         try (Cursor c = cr.query(kids, cols, null, null, null)) {
             if (c == null) throw new IOException("cannot list " + (rel.isEmpty() ? "the folder" : rel));
             while (c.moveToNext()) {
@@ -153,7 +257,7 @@ final class GameCopy {
                 if (n == null) throw new IOException("a file in " + (rel.isEmpty() ? "the folder" : rel) + Tx.s(R.string.prepare_has_a_name_the_app) + c.getString(1));
                 String r = rel.isEmpty() ? n : rel + "/" + n;
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) list(cr, tree, id, r, out, cancel);
-                else out.add(new Item(DocumentsContract.buildDocumentUriUsingTree(tree, id), r, c.isNull(3) ? 0 : c.getLong(3)));
+                else out.add(new Item(DocumentsContract.buildDocumentUriUsingTree(tree, id), r, c.isNull(3) ? 0 : c.getLong(3), c.isNull(4) ? 0 : c.getLong(4)));
             }
         }
     }
@@ -170,15 +274,24 @@ final class GameCopy {
         }
     }
 
+    /** When a picked file was last changed, 0 when its provider does not say */
+    private static long changed(ContentResolver cr, Uri u) {
+        try (Cursor c = cr.query(u, null, null, null, null)) {
+            int i = c != null && c.moveToFirst() ? c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED) : -1;
+            return i < 0 || c.isNull(i) ? 0 : c.getLong(i);
+        }
+    }
+
     /** Deletes a copy (or a cut one) inside app storage's games folder; anything else is left alone */
     static boolean deleteCopy(android.content.Context c, File f) {
         if (!CopyPlan.isCopy(AppStorage.root(c), f.getPath())) return false;
+        if (usable(c, f) == null) return Files.notExists(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS);
         deleteTree(f);
         return !f.exists();
     }
 
     private static void deleteTree(File f) {
-        File[] k = f.isDirectory() ? f.listFiles() : null;
+        File[] k = !Files.isSymbolicLink(f.toPath()) && f.isDirectory() ? f.listFiles() : null;
         if (k != null) for (File x : k) deleteTree(x);
         //noinspection ResultOfMethodCallIgnored
         f.delete();

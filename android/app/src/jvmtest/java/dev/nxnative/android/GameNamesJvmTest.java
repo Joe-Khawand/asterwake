@@ -27,6 +27,13 @@ public final class GameNamesJvmTest {
         eq("Renamed by the game", GameNames.apply(d, id, "Renamed by the game"), "a changed own name is not overwritten");
         eq("X", GameNames.apply(d, GameOrder.id("0400486024DEC000", "/p/other"), "X"), "another pack is another game");
 
+        String moved = GameNames.own(d, id, "Zelda OoT");   // the game's files gave another own name
+        eq("OoT", GameNames.apply(moved, id, "Zelda OoT"), "the player's name survives a new own name");
+        eq("Zelda OoT", GameNames.original(moved, id, "OoT"), "Reset name gives the new own name");
+        eq("", GameNames.own("", id, "Zelda OoT"), "no record is made for a game that was not renamed");
+        eq("A B", GameNames.line(" A\tB\n"), "one line");
+        eq(200, GameNames.line("x".repeat(200)).length(), "a game's own name is not cut");
+
         String d2 = GameNames.put(d, GameOrder.id("0100000000AA0000", "/p/a"), "A", "B");
         eq(2, GameNames.parse(d2).size(), "two games");
         eq(1, GameNames.parse(GameNames.remove(d2, id)).size(), "remove one");

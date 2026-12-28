@@ -161,7 +161,7 @@ class RecommendJvm(unittest.TestCase):
             d = Path(d)
             (d / 'stub').mkdir()
             (d / 'stub/BuildConfig.java').write_text(STUB)
-            srcs = [SRC / f'{n}.java' for n in ('Recommend', 'Readiness', 'Profile')]
+            srcs = [SRC / f'{n}.java' for n in ('Recommend', 'Readiness', 'Frontend', 'Profile', 'VersionExtras', 'Streams')]
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), str(WORDS), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

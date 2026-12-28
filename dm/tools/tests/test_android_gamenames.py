@@ -29,7 +29,7 @@ class GameNamesJvm(unittest.TestCase):
 class GameNamesSource(unittest.TestCase):
     def test_menu_and_save(self):
         main = (SRC / 'MainActivity.java').read_text()
-        menu = main[main.index('private void optionsMenu(Game g)'):]
+        menu = main[main.index('void optionsMenu(Game g)'):]
         menu = menu[:menu.index('// ---- Move')]
         for key in ('home_rename_game', 'home_reset_name'):
             self.assertIn('R.string.' + key, menu)

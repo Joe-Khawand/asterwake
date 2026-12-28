@@ -99,6 +99,11 @@ public final class DriverZipJvmTest {
         check(!new File(d, ".hidden").exists(), "dot files skipped");
         unchanged(root, "after the install");
 
+        File gl = new File(t, "mesa-gl");   // Mesa's OpenGL (MesaGl): one folder, named by the build
+        for (String id : new String[] {"6bcf77be9ac0d39a", "0123456789abcdef"})
+            DriverZip.installOnly(gl, new java.io.ByteArrayInputStream(zip(new String[][] {{"libEGL_aw.so", id}, {"libgallium_dri.so", "g"}, {"meta.json", "{}"}})), id, "libEGL_aw.so");
+        check(gl.list().length == 1 && read(new File(gl, "0123456789abcdef/libEGL_aw.so")).equals("0123456789abcdef"), "the newer build replaces the older one");
+
         String why = refused(root, nonUtf8Name(), "an entry name that is not UTF-8");
         check(why.contains("not UTF-8"), "the malformed zip (an IllegalArgumentException in the zip reader)'s reason: " + why);
         unchanged(root, "malformed name");
@@ -145,6 +150,37 @@ public final class DriverZipJvmTest {
         check(new File(root, "Other/meta.json").isFile() && !new File(root, DriverZip.REPLACED + "Other").exists(), "recover: the replaced driver back");
         DriverZip.deleteTree(new File(root, "Other"));
         unchanged(root, "after recover");
+
+        File old = new File(root, DriverZip.REPLACED + d.getName());
+        check(d.renameTo(old), "stopped after moving the selected driver aside");
+        Files.createSymbolicLink(d.toPath(), new File(t, "missing").toPath());
+        DriverZip.recover(root);
+        check(old.isDirectory(), "failed recovery deleted the selected driver");
+        refused(root, good, "retry while the old name is blocked");
+        check(read(new File(old, "libvulkan_freedreno.so")).equals("v32 lib") && Files.isSymbolicLink(d.toPath()), "retry kept both");
+        Files.delete(d.toPath());
+        Files.writeString(d.toPath(), "unrelated");
+        refused(root, good, "retry with an occupied name");
+        check(read(d).equals("unrelated") && old.isDirectory(), "unrelated file kept");
+        Files.delete(d.toPath());
+        File meta = new File(d, "meta.json");
+        check(d.mkdir() && meta.createNewFile(), "empty metadata after an interrupted replacement");
+        DriverZip.recover(root);
+        check(old.isDirectory(), "empty metadata is no replacement");
+        Files.delete(meta.toPath());
+        Files.createSymbolicLink(meta.toPath(), new File(old, "meta.json").toPath());
+        DriverZip.recover(root);
+        check(old.isDirectory(), "linked metadata is no replacement");
+        Files.delete(meta.toPath());
+        Files.delete(d.toPath());
+        DriverZip.recover(root);
+        unchanged(root, "recovered after a failed rollback");
+        File game = new File(t, "other/game.nup");
+        check(game.getParentFile().mkdir() && old.mkdir(), "stopped during cleanup");
+        Files.writeString(game.toPath(), "game");
+        Files.createSymbolicLink(new File(old, "link").toPath(), game.getParentFile().toPath());
+        DriverZip.recover(root);
+        check(game.isFile() && read(game).equals("game"), "rollback cleanup followed a link");
 
         // a good zip of the same name replaces it, with nothing left beside it
         d = install(root, good, "fallback");

@@ -67,7 +67,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
             if (f.isFile()) picture = android.graphics.BitmapFactory.decodeFile(f.getPath());
             if (picture == null) mode = 1;
         }
-        scrim.setColor(getContext().getColor(R.color.bn_bg));
+        scrim.setColor(Ui.col(getContext(), R.color.bn_bg));
         scrim.setAlpha(150);
         update();
         invalidate();

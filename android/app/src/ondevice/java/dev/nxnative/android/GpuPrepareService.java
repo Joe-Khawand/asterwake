@@ -24,6 +24,7 @@ import java.util.function.BooleanSupplier;
 public final class GpuPrepareService extends Service {
     private boolean started;
     private static volatile boolean importing;
+    private volatile boolean cooling;
     private IBinder captureOwner;
     private SaveStore.Lock cacheLock;
     private final Messenger endpoint = new Messenger(new Handler(Looper.getMainLooper(), message -> {
@@ -31,6 +32,7 @@ public final class GpuPrepareService extends Service {
             exit();
             return true;
         }
+        if (message.what == COOL) { cooling = true; return true; }
         if (started || message.replyTo == null) return true;
         started = true;
         Bundle request = message.getData();
@@ -66,21 +68,24 @@ public final class GpuPrepareService extends Service {
                 File log = new File(request.getString("log"));
                 if (Native.openLog(log.getPath()) != 0) throw new IOException("cannot open GPU preparation log");
                 List<String> env = new ArrayList<>();
+                // The renderer's settings of the game first: a pipeline made in another state than play's is never found there. The lines below win over them
                 ThorProfile.ensureDriver(this, title);
+                env.addAll(RendererEnv.forPass(this, title));
                 GpuDriver.env(this, title, env);
                 env.add("DM_TEMP=" + temp);
                 env.add("DM_VK_IMPORT_PROGRESS=" + ComputeProgress.file(this, temp, title));
                 env.add("DM_VK_SHLIB=" + library);
                 env.add("DM_VK_PREWARM=0");
+                env.add("DM_VK_PREWARM_SEED=0");   // nothing is made from the profile's list here, and it would be saved as the game's own, which the next start waits for (Ocarina: 6,279 pipelines)
                 env.add("DM_VK_PSO_ASYNC=0");
                 env.add("DM_VK_CS_ASYNC=0");
                 env.add("DM_VK_LAYER=0");
-                if (Prefs.fp16(this, title)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }
                 Native.selftestEnv(env.toArray(new String[0]));
                 int requested = Prefs.shaderWorkers(this);
                 importing = true;
-                int rc = Native.prepareCompute(() -> Prefs.shaderWorkerLimit(this, requested));
-                outcome = rc == 0 ? "complete" : rc == 1 ? "again" : "failed";   // (1: over the memory or map limit)
+                // A negative limit drains and checkpoints all three passes. Zero in the last pass means no memory.
+                int rc = Native.prepareCompute(() -> cooling ? -1 : Prefs.shaderWorkerLimit(this, requested));
+                outcome = rc == 0 ? "complete" : rc == 1 ? (cooling ? "cancelled" : "again") : "failed";
                 result = "GPU import preparation returned " + rc + "; graphics pipelines require recorded draw state; log: " + log;
             } catch (Exception | LinkageError e) {
                 result = (capture ? "Shader capture unavailable: " : "GPU import preparation unavailable: ") + e.getMessage();
@@ -122,6 +127,8 @@ public final class GpuPrepareService extends Service {
                 "DM_SAVE=" + Files.createDirectory(new File(scratch, "save").toPath()),
                 "DM_TEMP=" + Files.createDirectory(new File(scratch, "temp").toPath()), "TMPDIR=" + scratch,
                 "DM_GLSLC_CAPTURE=" + request.getString("capture"), "DM_AUDIO=0", "DM_VK_LAYER=0", "DM_VK_PREWARM=0"));
+        String threads = request.getString("threads");
+        if (threads != null && !threads.isEmpty()) env.addAll(List.of(threads.split("\n")));
         GpuDriver.env(this, title, env);
         int rc = Native.start(args.toArray(new String[0]), env.toArray(new String[0]), request.getString("log"), scratch.getPath());
         if (rc != 0) throw new IOException("the capture host did not start (" + rc + ")");
@@ -134,14 +141,16 @@ public final class GpuPrepareService extends Service {
         final Set<String> expected;
         final long start;
         long lastOutput;
+        private boolean fresh;   // something came that was not there when it began
         final Set<String> seen = new java.util.HashSet<>();
 
+        /** expected null: whatever comes until none has for IDLE_MS, or the time limit */
         CaptureWatch(File directory, Set<String> expected, long now) {
             this.directory = directory;
             this.expected = expected;
             start = lastOutput = now;
             String[] existing = outputs();
-            if (existing != null) for (String name : existing) if (!expected.contains(name)) seen.add(name);
+            if (existing != null) for (String name : existing) if (expected == null || !expected.contains(name)) seen.add(name);
         }
 
         private String[] outputs() {
@@ -155,13 +164,16 @@ public final class GpuPrepareService extends Service {
                 if (!seen.contains(name) && validOutput(new File(directory, name), name)) {
                     seen.add(name);
                     lastOutput = now;
+                    fresh = true;
                 }
             }
-            if (seen.containsAll(expected)) return new Result("Captured all " + expected.size() + " compiler outputs", "complete");
+            if (expected != null && seen.containsAll(expected)) return new Result("Captured all " + expected.size() + " compiler outputs", "complete");
             String why;
             if (now - start >= MAX_MS) why = "time limit";
             else if (now - lastOutput >= IDLE_MS) why = "no new compiler output";
             else return null;
+            // whole only when this start brought something new and then nothing more; a game that stood still, or was still compiling at the time limit, is looked at again
+            if (expected == null) return new Result("Captured " + seen.size() + " run-time compiler outputs (" + why + ")", fresh && now - lastOutput >= IDLE_MS ? "complete" : "failed");
             long found = expected.stream().filter(seen::contains).count();
             return new Result("Shader capture stopped (" + why + "), found " + found + " of " + expected.size() + " required outputs", "failed");
         }
@@ -213,7 +225,7 @@ public final class GpuPrepareService extends Service {
     }
 
     /** Called on PackService's worker. Cancellation unbinds and terminates only the compiler process. */
-    static final int STOP = 2;
+    static final int STOP = 2, COOL = 3;
     private static final int STOP_GRACE_MS = 1000;
 
     private static int compilerPid(Context context) {
@@ -250,19 +262,24 @@ public final class GpuPrepareService extends Service {
         }
     }
 
-    static Result run(Context context, Job job, BooleanSupplier cancelled) throws InterruptedException {
+    static Result run(Context context, Job job, BooleanSupplier cancelled, BooleanSupplier cooling) throws InterruptedException {
         Bundle data = new Bundle(); data.putString("title", job.titleId());
         data.putString("pack", job.pack().getPath());
         File log = new File(new File(job.dir(), "logs"), "gpu.log");
         data.putString("log", log.getPath());
-        Result result = run(context, data, cancelled, null);
+        Result result = run(context, data, cancelled, null, cooling);
         if (result.complete || result.cancelled) return result;
         return new Result(result.message + "\nGPU preparation log: " + log, result.again ? "again" : "failed");
     }
 
     static Result run(Context context, Bundle requestData, BooleanSupplier cancelled,
                       java.util.function.Supplier<Result> poll) throws InterruptedException {
-        if (cancelled.getAsBoolean()) return new Result("GPU preparation cancelled", "cancelled");
+        return run(context, requestData, cancelled, poll, () -> false);
+    }
+
+    private static Result run(Context context, Bundle requestData, BooleanSupplier cancelled,
+                              java.util.function.Supplier<Result> poll, BooleanSupplier cooling) throws InterruptedException {
+        if (cancelled.getAsBoolean() || cooling.getAsBoolean()) return new Result("GPU preparation cancelled", "cancelled");
         java.util.concurrent.atomic.AtomicBoolean closing = new java.util.concurrent.atomic.AtomicBoolean();
         CountDownLatch done = new CountDownLatch(1);
         CountDownLatch exited = new CountDownLatch(1);
@@ -317,10 +334,19 @@ public final class GpuPrepareService extends Service {
         Result answer;
         try {
             if (!bound) return new Result("GPU preparation service could not bind", "failed");
+            boolean draining = false;
             for (;;) {
                 boolean finished = done.await(100, TimeUnit.MILLISECONDS);
                 if (finished && poll == null) { answer = result.get(); break; }
                 if (cancelled.getAsBoolean()) { answer = new Result("GPU preparation cancelled", "cancelled"); break; }
+                // A heat pause must wait for the native checkpoint. Play and the player's own stop can still cancel.
+                if (!draining && cooling.getAsBoolean()) {
+                    IBinder compiler = remote.get();
+                    if (compiler == null) { answer = new Result("GPU preparation cancelled", "cancelled"); break; }
+                    draining = true;
+                    try { new Messenger(compiler).send(Message.obtain(null, COOL)); }
+                    catch (RemoteException e) { disconnect.accept(e.toString()); }
+                }
                 answer = poll == null ? null : poll.get();
                 if (answer != null) break;
                 if (finished) { answer = result.get(); break; }

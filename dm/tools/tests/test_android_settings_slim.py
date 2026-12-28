@@ -25,12 +25,12 @@ class Grouping(unittest.TestCase):
         # rows added to the group: only the defaults a game's page can override and that are not input
         in_group = set(re.findall(r'perf\.addView\(new Ui\.Setting\(this, "[^"]+", "([^"]+)"', b))
         in_group |= set(re.findall(r'perf\.addView\((\w+)Row\.view', b))
-        self.assertEqual(in_group, {'Use fast cores', 'res', 'cap', 'ups', 'sharp', 'drs'})
+        self.assertEqual(in_group, {'Fast cores', 'res', 'cap', 'ups', 'sharp', 'drs'})
 
     def test_top_level_rows(self):
         b = settings_body()
-        for row in ('"Check for updates"', '"Asterwake on GitHub"', '"Folders"', '"Storage"', '"Keep the screen on while preparing"', '"GPU driver"', '"Advanced"',
-                    '"Readiness check"', '"Graphics self-test"', '"Share log"', '"Tester settings"', '"ADB control (debug)"', '"Time of day"', '"Frame generation"'):
+        for row in ('"Check for updates"', '"Asterwake on GitHub"', '"Discord"', '"Folders"', '"Free up space"', '"Keep the screen on while preparing"', '"Graphics driver"', '"All switches"',
+                    '"Can this phone run it?"', '"Test the graphics"', '"Share a log"', '"Tester settings"', '"Control by computer"', '"Time of day"', '"Frame generation"'):
             self.assertIn(row, b)
         for row in ('ctl.addView(new Ui.Setting(this, "📳", "Rumble"', 'ctl.addView(xbox.view)', 'ctl.addView(padMap.view)', 'ctl.addView(touch.view)', 'ctl.addView(padPanel.view)', 'play.addView(rot.view)'):
             self.assertIn(row, b)
@@ -67,7 +67,7 @@ class PerGameInput(unittest.TestCase):
 
     def test_game_page_rows(self):
         g = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        for title in ('Rumble', 'On-screen controls', 'Screen rotation', 'Controller: in-game panel'):
+        for title in ('Rumble', 'On-screen buttons', 'Screen rotation', 'Open the in-game panel'):
             self.assertRegex(g, r'controls\.add\(new Ui\.Setting\(a, "[^"]+", "%s"' % re.escape(title))
         self.assertIn('Default (Settings: %1$s)', g)
         self.assertIn('As in Settings: %1$s', g)

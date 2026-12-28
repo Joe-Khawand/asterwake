@@ -60,9 +60,17 @@ final class Languages {
         m.setApplicationLocales(lang == null ? LocaleList.getEmptyLocaleList() : LocaleList.forLanguageTags(lang.tag));
     }
 
+    private static LocaleList phoneLocales() { return android.content.res.Resources.getSystem().getConfiguration().getLocales(); }
+
+    /** A console can support a language that the launcher does not. Use the first system locale even then. */
+    static String phoneTag() {
+        LocaleList phone = phoneLocales();
+        return phone.isEmpty() ? "" : phone.get(0).toLanguageTag();
+    }
+
     /** The language "System default" gives: the first of the phone's languages the launcher has, else English */
     static Lang system() {
-        LocaleList phone = android.content.res.Resources.getSystem().getConfiguration().getLocales();
+        LocaleList phone = phoneLocales();
         for (int i = 0; i < phone.size(); i++) {
             Lang l = find(phone.get(i));
             if (l != null) return l;

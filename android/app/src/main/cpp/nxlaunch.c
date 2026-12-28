@@ -38,7 +38,11 @@ void nxhost_env_changed(void);
 #pragma weak nxhost_input_key
 #pragma weak nxhost_input_axes
 #pragma weak nxhost_input_motion
+#pragma weak nxhost_input_motion_side
+#pragma weak nxhost_input_device_pair
 #pragma weak nxhost_input_touch
+#pragma weak nxhost_input_mouse
+#pragma weak nxhost_input_keyboard
 #pragma weak nxhost_touch_layout
 #pragma weak nxhost_touch_controls_enable
 #pragma weak nxhost_touch_controls_set
@@ -74,8 +78,13 @@ void nxhost_fps_decouple_set(int on);
 #pragma weak nxhost_fps_hold60_set
 void nxhost_fps_hold60_set(int on);   // hle_fpslock.c: a steps framework held at one step a frame at the cap of 60, live from the in-game panel   // hle_fpslock.c: sead's controller at the measured rate, live from the in-game panel
 #pragma weak nxhost_text_input_callback
+#pragma weak nxhost_text_input_kind
 #pragma weak nxhost_user_select_callback
+#pragma weak nxhost_message_callback
+#pragma weak nxhost_web_page_callback
 #pragma weak nxhost_ctrl_callback
+#pragma weak nxhost_program_callback
+void nxhost_program_callback(int (*fn)(void *ctx, int index, const void *param, size_t n, const char *users), void *ctx);   // hle_oe.c
 #pragma weak nxhost_ctrl_state
 #pragma weak nxhost_ctrl_button
 
@@ -121,6 +130,9 @@ static int log_open(const char *path) {
     setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
     pthread_t t; if (!pthread_create(&t, NULL, logcat_tail, NULL)) pthread_detach(t);
     return 0;
+}
+static const char *env_shown(const char *key, const char *value) {   // players share logs: no room, address or player name in them
+    return !strncmp(key, "DM_COOP", 7) || !strncmp(key, "DM_USER", 7) ? "(not logged)" : value;
 }
 // Log group "launch" (dm/host/dm.h "Log groups"; this file does not include dm.h, so the check is its own, with dm.h's rule on Android): the start-up notes below print
 // only while DM_LOG names launch or all. Failures and "[nxlaunch] build " (ExitWatch.java) always print
@@ -212,7 +224,7 @@ static char *jstr(JNIEnv *env, jstring s) { const char *c = (*env)->GetStringUTF
 // takes modified UTF-8, which a character outside the BMP in the game's text would break ----
 static JavaVM *g_vm;
 static jclass g_ti_class; static jmethodID g_ti_ask;
-typedef struct { const char *title, *sub, *guide, *initial; int max_chars, min_chars; char *out; int out_cap, ok; } text_req;
+typedef struct { const char *title, *sub, *guide, *initial; int max_chars, min_chars; char *out; int out_cap, ok, kind; } text_req;
 static jbyteArray jbytes(JNIEnv *env, const char *s) {
     jsize n = (jsize)strlen(s); jbyteArray a = (*env)->NewByteArray(env, n);
     if (a && n) (*env)->SetByteArrayRegion(env, a, 0, n, (const jbyte *)s);
@@ -223,7 +235,7 @@ static void *text_input_thread(void *p) {
     JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxkeyboard", NULL};
     if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] keyboard: cannot attach to the VM: cancel\n"); return NULL; }
     jbyteArray t = jbytes(env, q->title), s = jbytes(env, q->sub), g = jbytes(env, q->guide), i = jbytes(env, q->initial);
-    jbyteArray r = (*env)->CallStaticObjectMethod(env, g_ti_class, g_ti_ask, t, s, g, i, (jint)q->max_chars, (jint)q->min_chars);
+    jbyteArray r = (*env)->CallStaticObjectMethod(env, g_ti_class, g_ti_ask, t, s, g, i, (jint)q->max_chars, (jint)q->min_chars, (jint)q->kind);
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] keyboard: TextInput.ask threw: cancel\n"); r = NULL; }
     if (r && q->out_cap > 0) {
         jsize n = (*env)->GetArrayLength(env, r); if (n > q->out_cap - 1) n = q->out_cap - 1;
@@ -233,7 +245,7 @@ static void *text_input_thread(void *p) {
     return NULL;
 }
 static int text_input(void *ctx, const char *title, const char *sub, const char *guide, const char *initial, int max_chars, int min_chars, char *out, int out_cap) {
-    (void)ctx; text_req q = {title, sub, guide, initial, max_chars, min_chars, out, out_cap, 0};
+    (void)ctx; text_req q = {title, sub, guide, initial, max_chars, min_chars, out, out_cap, 0, nxhost_text_input_kind ? nxhost_text_input_kind() : 0};
     pthread_t t; int e = pthread_create(&t, NULL, text_input_thread, &q);
     if (e) { fprintf(stderr, "[RED] [nxlaunch] keyboard: cannot start its thread: %s: cancel\n", strerror(e)); return 0; }
     pthread_join(t, NULL);
@@ -242,7 +254,7 @@ static int text_input(void *ctx, const char *title, const char *sub, const char 
 static void text_input_setup(JNIEnv *env) {
     if (!nxhost_text_input_callback) { fprintf(stderr, "[nxlaunch] keyboard: not in this host (the applet cancels)\n"); return; }
     jclass k = (*env)->FindClass(env, "dev/nxnative/android/TextInput");
-    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "([B[B[B[BII)[B") : NULL;
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "([B[B[B[BIII)[B") : NULL;
     if (!m || (*env)->GetJavaVM(env, &g_vm) != JNI_OK) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] keyboard: no TextInput.ask: the applet cancels\n"); return; }
     g_ti_class = (*env)->NewGlobalRef(env, k); g_ti_ask = m;
     nxhost_text_input_callback(text_input, NULL);
@@ -283,6 +295,65 @@ static void user_select_setup(JNIEnv *env) {
     nxhost_user_select_callback(user_select, NULL);
 }
 
+// ---- The game's own web pages (nxhost_web_page_callback): WebPage.ask returns once the page is closed, its reason and the last address; called as the input box is ----
+static jclass g_wp_class; static jmethodID g_wp_ask;
+typedef struct { int kind, link_ends, url_cap, reason; const char *path; char *url; } page_req;
+static void *web_page_thread(void *p) {
+    page_req *q = p; JNIEnv *env = NULL; JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxwebpage", NULL};
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] web page: cannot attach to the VM: not shown\n"); return NULL; }
+    jbyteArray r = (*env)->CallStaticObjectMethod(env, g_wp_class, g_wp_ask, (jint)q->kind, jbytes(env, q->path), (jboolean)(q->link_ends != 0));
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] web page: WebPage.ask threw: not shown\n"); r = NULL; }
+    jsize n = r ? (*env)->GetArrayLength(env, r) : 0;   // the reason, then the address in UTF-8
+    if (n > 0 && q->url_cap > 0) {
+        jbyte why; (*env)->GetByteArrayRegion(env, r, 0, 1, &why);
+        if (--n > q->url_cap - 1) n = q->url_cap - 1;
+        (*env)->GetByteArrayRegion(env, r, 1, n, (jbyte *)q->url); q->url[n] = 0; q->reason = why;
+    }
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+static int web_page(void *ctx, int kind, const char *path, int link_ends, char *url, int url_cap) {
+    (void)ctx; page_req q = {kind, link_ends, url_cap, -1, path, url};
+    pthread_t t; int e = pthread_create(&t, NULL, web_page_thread, &q);
+    if (e) { fprintf(stderr, "[RED] [nxlaunch] web page: cannot start its thread: %s: not shown\n", strerror(e)); return -1; }
+    pthread_join(t, NULL);
+    return q.reason;
+}
+static void web_page_setup(JNIEnv *env) {
+    if (!nxhost_web_page_callback) return;
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/WebPage");
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "(I[BZ)[B") : NULL;
+    if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] web page: no WebPage.ask: pages are closed at once\n"); return; }
+    g_wp_class = (*env)->NewGlobalRef(env, k); g_wp_ask = m;
+    nxhost_web_page_callback(web_page, NULL);
+}
+
+// ---- Messages over the game (nxhost_message_callback): GameMessage.show returns when the player has closed a game's error, at once for a save notice; called as the input box is ----
+static jclass g_gm_class; static jmethodID g_gm_show;
+typedef struct { int kind; const char *title, *text; } message_req;
+static void *message_thread(void *p) {
+    message_req *q = p; JNIEnv *env = NULL; JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxmessage", NULL};
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] message: cannot attach to the VM: not shown\n"); return NULL; }
+    (*env)->CallStaticVoidMethod(env, g_gm_class, g_gm_show, (jint)q->kind, jbytes(env, q->title), jbytes(env, q->text));
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] message: GameMessage.show threw\n"); }
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+static void message(void *ctx, int kind, const char *title, const char *text) {
+    (void)ctx; message_req q = {kind, title, text};
+    pthread_t t; int e = pthread_create(&t, NULL, message_thread, &q);
+    if (e) { fprintf(stderr, "[RED] [nxlaunch] message: cannot start its thread: %s: not shown\n", strerror(e)); return; }
+    pthread_join(t, NULL);
+}
+static void message_setup(JNIEnv *env) {
+    if (!nxhost_message_callback) return;
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/GameMessage");
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "show", "(I[B[B)V") : NULL;
+    if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] message: no GameMessage.show: messages only in the log\n"); return; }
+    g_gm_class = (*env)->NewGlobalRef(env, k); g_gm_show = m;
+    nxhost_message_callback(message, NULL);
+}
+
 // ---- The controller applet's join screen (nxhost_ctrl_callback): the host says when it opens and ends, from the guest thread that waits on it; CtrlScreen.changed shows or
 // hides the screen on the UI thread and returns at once, on a thread of this shim attached for the call. The screen reads the state (Native.ctrlState) while it shows ----
 static jclass g_cs_class; static jmethodID g_cs_changed;
@@ -314,6 +385,37 @@ JNIEXPORT jbyteArray JNICALL Java_dev_nxnative_android_Native_ctrlState(JNIEnv *
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_ctrlButton(JNIEnv *env, jclass cls, jint what) { (void)env; (void)cls; if (nxhost_ctrl_button) nxhost_ctrl_button(what); }
 
+// ---- Another program of the application (nxhost_program_callback: hle_oe.c ExecuteProgram, a restart, a program that ended): Programs.ask hands over to a new game process and
+// answers whether it did; called the way the user selector is. Taken, GameActivity ends this process ----
+static jclass g_pr_class; static jmethodID g_pr_ask;
+typedef struct { int index; const void *param; size_t n; const char *users; int taken; } program_req;
+static void *program_thread(void *p) {
+    program_req *q = p; JNIEnv *env = NULL; JavaVMAttachArgs a = {JNI_VERSION_1_6, "nxprogram", NULL};
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, &a) != JNI_OK) { fprintf(stderr, "[RED] [nxlaunch] programs: cannot attach to the VM\n"); return NULL; }
+    jbyteArray pa = (*env)->NewByteArray(env, (jsize)q->n);
+    if (pa && q->n) (*env)->SetByteArrayRegion(env, pa, 0, (jsize)q->n, q->param);
+    jstring us = (*env)->NewStringUTF(env, q->users);   // hex digits and commas
+    if (pa && us) q->taken = (*env)->CallStaticBooleanMethod(env, g_pr_class, g_pr_ask, (jint)q->index, pa, us);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionDescribe(env); (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] programs: Programs.ask threw\n"); q->taken = 0; }
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+static int program_ask(void *ctx, int index, const void *param, size_t n, const char *users) {
+    (void)ctx; program_req q = {index, param, n, users, 0};
+    pthread_t t; int e = pthread_create(&t, NULL, program_thread, &q);
+    if (e) { fprintf(stderr, "[RED] [nxlaunch] programs: cannot start its thread: %s\n", strerror(e)); return 0; }
+    pthread_join(t, NULL);
+    return q.taken;
+}
+static void program_setup(JNIEnv *env) {
+    if (!nxhost_program_callback) { fprintf(stderr, "[nxlaunch] programs: not in this host (another program of the game does not start)\n"); return; }
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/Programs");
+    jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "(I[BLjava/lang/String;)Z") : NULL;
+    if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] programs: no Programs.ask: another program of the game does not start\n"); return; }
+    g_pr_class = (*env)->NewGlobalRef(env, k); g_pr_ask = m;
+    nxhost_program_callback(program_ask, NULL);
+}
+
 // A surface can arrive while the readiness dialog is still up, before Native.start opens the log file and applies env.txt / env-<id>.txt (DM_VK_DRIVER, DM_VK_GPL,
 // DM_VK_MESH, DM_VK_VALIDATE, ...). Hold the window here and hand it to nxhost_set_window only once Native.start has set the environment
 static ANativeWindow *g_window;
@@ -327,7 +429,8 @@ static void host_args(JNIEnv *env, jobjectArray args) {
 }
 
 static int start_host_thread(void) {
-    pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, HOST_STACK);
+    const char *e = getenv("DM_NPDM_STACK"); size_t stack = e ? strtoull(e, NULL, 0) : 0;   // what main.npdm gives the first thread, when it is more
+    pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, stack > HOST_STACK && stack <= 256u << 20 ? stack : HOST_STACK);
     pthread_t t; int r = pthread_create(&t, &a, host_thread, NULL); pthread_attr_destroy(&a);
     if (r) { fprintf(stderr, "[nxlaunch] cannot start the host thread: %s\n", strerror(r)); return -3; }
     pthread_detach(t);
@@ -355,9 +458,13 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
     }
     for (jsize i = 0, n = (*env)->GetArrayLength(env, envs); i < n; i++) {
         char *kv = jstr(env, (jstring)(*env)->GetObjectArrayElement(env, envs, i)); char *eq = strchr(kv, '=');
-        if (eq) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
+        if (eq) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, env_shown(kv, eq + 1)); }
         free(kv);
     }
+    // After all overrides, even when the launch group's environment listing is off.
+    const char *crumbs = getenv("DM_VK_CRUMBS"), *grid = getenv("DM_VK_GRID_TRACE");
+    if (crumbs || grid)
+        fprintf(stderr, "[nxlaunch] GPU diagnostics requested breadcrumbs=%d grid=%d\n", crumbs ? atoi(crumbs) : 0, grid ? atoi(grid) : 0);
     pthread_mutex_lock(&g_win_mu);
     g_win_ready = 1;
     if (g_window && nxhost_set_window) nxhost_set_window(g_window);
@@ -371,7 +478,10 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
             nxhost_lifecycle ? "yes" : "not in this build");
     text_input_setup(env);
     user_select_setup(env);
+    message_setup(env);
+    web_page_setup(env);
     ctrl_setup(env);
+    program_setup(env);
     return start_host_thread();
 }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_note(JNIEnv *env, jclass cls, jstring line) {   // a launcher line into the same log
@@ -404,6 +514,12 @@ JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_axes(JNIEnv *env, jc
     (*env)->GetIntArrayRegion(env, axes, 0, n, a); (*env)->GetFloatArrayRegion(env, values, 0, n, v);
     return nxhost_input_axes(device, (const int *)a, v, n);
 }
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_keyboard(JNIEnv *env, jclass cls, jint code, jboolean down, jint meta) {
+    (void)env; (void)cls; return nxhost_input_keyboard ? nxhost_input_keyboard(code, down, meta) : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_mouse(JNIEnv *env, jclass cls, jfloat dx, jfloat dy, jint buttons) {
+    (void)env; (void)cls; return nxhost_input_mouse ? nxhost_input_mouse(dx, dy, buttons) : JNI_FALSE;
+}
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_touch(JNIEnv *env, jclass cls, jint action, jint pointer, jfloat x, jfloat y) {
     (void)env; (void)cls; if (nxhost_input_touch) nxhost_input_touch(action, pointer, x, y);
 }
@@ -434,10 +550,10 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_touchControlsState(JNIEn
     if (stick && (*env)->GetArrayLength(env, stick) >= 4) (*env)->SetFloatArrayRegion(env, stick, 0, 4, s);
 }
 // A gamepad's own accelerometer (m/s²) and gyroscope (rad/s), PadMotion.java. False: the host takes no controller motion (switched off, or an older host): the launcher stops reading
-JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_padMotion(JNIEnv *env, jclass cls, jint device, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_padMotion(JNIEnv *env, jclass cls, jint device, jint side, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
     (void)env; (void)cls; if (!nxhost_input_motion) return JNI_FALSE;
     const float a[3] = {ax, ay, az}, g[3] = {gx, gy, gz};
-    return nxhost_input_motion(device, a, g);
+    return nxhost_input_motion_side ? nxhost_input_motion_side(device, side, a, g) : nxhost_input_motion(device, a, g);
 }
 JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_motionStart(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_motion_start ? nxhost_motion_start() : JNI_FALSE; }
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_motionStop(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (nxhost_motion_stop) nxhost_motion_stop(); }
@@ -522,7 +638,7 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_selftestEnv(JNIEnv *env,
     for (jsize i = 0, n = envs ? (*env)->GetArrayLength(env, envs) : 0; i < n; i++) {
         jstring s = (jstring)(*env)->GetObjectArrayElement(env, envs, i);
         char *kv = jstr(env, s); char *eq = strchr(kv, '=');
-        if (eq && eq > kv) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, eq + 1); }
+        if (eq && eq > kv) { *eq = 0; setenv(kv, eq + 1, 1); if (launch_log_on()) fprintf(stderr, "[nxlaunch] env %s=%s\n", kv, env_shown(kv, eq + 1)); }
         free(kv); (*env)->DeleteLocalRef(env, s);
     }
 }
@@ -542,6 +658,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_selftest(JNIEnv *env, jc
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_devicePlayer(JNIEnv *env, jclass cls, jint device) {
     (void)env; (void)cls; return nxhost_input_device_player ? nxhost_input_device_player(device) : -1;
 }
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_devicePair(JNIEnv *env, jclass cls, jint device, jboolean on) { (void)env; (void)cls; if (nxhost_input_device_pair) nxhost_input_device_pair(device, on); }   // JoyCons
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_deviceFirst(JNIEnv *env, jclass cls, jint device, jstring name) {   // PadOrder: this device is player 1
     (void)cls; if (!nxhost_input_device_first) return -1;
     char *n = name ? jstr(env, name) : NULL; int p = nxhost_input_device_first(device, n); free(n); return p;
@@ -676,7 +793,7 @@ JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_fsr4Status(JNIEnv *en
     (void)cls; char b[160] = ""; if (nxhost_fsr4_status) nxhost_fsr4_status(b, sizeof b, mode, time, size); return (*env)->NewStringUTF(env, b);
 }
 #pragma weak nxhost_ndsr_status
-extern int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg);
+extern int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg), nxhost_vk_prepare_parts(int (*limit)(void *), void *arg), nxhost_vk_prepare_logged(int (*limit)(void *), void *arg);
 typedef struct { JNIEnv *env; jobject supplier; jmethodID get; } import_limit;
 // Only the calling thread samples Android's current limits. No JNI references go to compiler threads.
 static int import_workers(void *arg) {
@@ -690,7 +807,12 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_prepareCompute(JNIEnv *e
     jclass type = (*env)->GetObjectClass(env, supplier);
     if (!type) return -1;
     import_limit limit = {env, supplier, (*env)->GetMethodID(env, type, "getAsInt", "()I")};
-    return limit.get ? nxhost_vk_prepare_compute(import_workers, &limit) : -1;
+    int rc = limit.get ? nxhost_vk_prepare_compute(import_workers, &limit) : -1;
+    if (rc && rc != -2) return rc;
+    int parts = nxhost_vk_prepare_parts(import_workers, &limit);   // then the graphics pipelines' shader parts, with the same result codes; a compute shader that failed (-2) does not keep them out
+    if (parts) return parts;
+    int logged = nxhost_vk_prepare_logged(import_workers, &limit);   // then the pipelines earlier runs recorded, which an update can have changed
+    return logged ? logged : rc;
 }
 extern void nxhost_vk_stop_import(void);
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_stopImport(JNIEnv *env, jclass cls) {

@@ -4,7 +4,8 @@
 # runtime, SPIRV-Tools' spirv-val). Everything it installs stays in one folder, no root needed.
 #   linux/tools/linux-pack.sh setup                     once: <env>/venv (Python packages), <env>/dotnet (.NET 10 runtime), the translator wrapper
 #   linux/tools/linux-pack.sh lib                       optional, once per source tree: the translator as a library, so shaders use every core
-#   linux/tools/linux-pack.sh <game.nup or dump folder> [pack_android.py options]
+#   linux/tools/linux-pack.sh <game.nup, game.nx or dump folder> [pack_android.py options]
+#                                                       (an .nx archive is extracted beside itself first: needs nxconvert on PATH and the space)
 #                                                       the pack goes to <title ID>-work/android-pack beside the game file (the launcher's
 #                                                       picker finds it under ~/Games); shaders take minutes (Mario Kart World: 11,603)
 # NX_PACK_ENV: the environment folder (default ~/.local/share/asterwake/packer). Needs python3 (3.12+; 3.14 builds the shader library without
@@ -126,7 +127,7 @@ lib() {
 case "$1" in
   setup) setup ;;
   lib) lib ;;
-  ""|-h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) [ -x "$ENV/venv/bin/python" ] && [ -x "$WRAP" ] || setup
      SV=$(spirv_lib)
      if [ -n "$TREE" ] && [ -f "$XLIB" ] && [ -n "$SV" ]; then

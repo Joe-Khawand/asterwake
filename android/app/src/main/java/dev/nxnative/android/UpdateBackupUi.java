@@ -77,7 +77,7 @@ final class UpdateBackupUi {
             UI.post(() -> {
                 if (wait.isShowing()) wait.dismiss();
                 if (gone(a)) return;
-                if (blocked.isEmpty()) { run(a, items, install, cancel); return; }
+                if (blocked.isEmpty()) { run(a, items, blocked, install, cancel); return; }
                 StringBuilder list = new StringBuilder();
                 for (UpdateBackup.Result r : blocked)
                     list.append(list.length() > 0 ? "\n" : "").append(Tx.s(UpdateBackup.IN_APP.equals(r.detail) ? R.string.settings_update_reason_in_app : R.string.settings_update_reason_no_access, label(r.item)));
@@ -85,7 +85,7 @@ final class UpdateBackupUi {
                 PadFocus.Builder b = new PadFocus.Builder(a);
                 b.setTitle(Tx.s(R.string.settings_update_no_backup_title)).setMessage(Tx.s(R.string.settings_update_no_backup_message, list.toString()))
                         .setNegativeButton(Tx.s(R.string.common_cancel), (d, w) -> cancel.run())
-                        .setNeutralButton(Tx.s(R.string.settings_update_without_backup), (d, w) -> run(a, items, install, cancel))   // the other saves are still backed up
+                        .setNeutralButton(Tx.s(R.string.settings_update_without_backup), (d, w) -> run(a, items, blocked, install, cancel))   // the other saves are still backed up
                         .setCancelable(false);
                 boolean access = Environment.isExternalStorageManager();
                 if (!access) b.setPositiveButton(Tx.s(R.string.common_open_settings), (d, w) -> { askLater.run(); openAccessSettings(a); });
@@ -104,7 +104,7 @@ final class UpdateBackupUi {
     }
 
     /** The backups, off the main thread with a progress dialog, then install (or the failure's question) */
-    private static void run(Activity a, List<UpdateBackup.Item> items, Runnable install, Runnable cancel) {
+    private static void run(Activity a, List<UpdateBackup.Item> items, List<UpdateBackup.Result> allowed, Runnable install, Runnable cancel) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         TextView st = Ui.body(a, Tx.s(R.string.settings_update_backing_up));
@@ -117,10 +117,13 @@ final class UpdateBackupUi {
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
         new Thread(() -> {
             List<UpdateBackup.Result> res = UpdateBackup.run(items, AppStorage.root(app), stamp, it -> SaveUi.busy(it.titleId), (k, n, it) -> UI.post(() -> {
+                bar.setMax(Math.max(1, n));
                 bar.setProgress(k);
                 if (it != null) st.setText(Tx.s(R.string.settings_update_backing_up_game, label(it), k + 1, n));
             }));
             for (UpdateBackup.Result r : res) Logs.i(TAG, "save backup before the update: " + r.outcome + " " + r.item.save + (r.detail != null ? " (" + r.detail + ")" : ""));
+            // The player consented only to the items shown before starting the backups.
+            res.removeIf(r -> (r.outcome == UpdateBackup.Outcome.REFUSED || r.outcome == UpdateBackup.Outcome.FAILED) && allowed.stream().anyMatch(x -> x.item == r.item));
             UI.post(() -> {
                 if (d.isShowing()) d.dismiss();
                 if (gone(a)) return;
@@ -134,12 +137,17 @@ final class UpdateBackupUi {
         StringBuilder skipped = new StringBuilder();
         for (UpdateBackup.Result r : running) skipped.append(skipped.length() > 0 ? ", " : "").append(label(r.item));
         String runLine = running.isEmpty() ? "" : Tx.s(R.string.settings_update_skipped_running, skipped.toString());
-        if (!failed.isEmpty()) {
+        List<UpdateBackup.Result> refused = UpdateBackup.with(res, UpdateBackup.Outcome.REFUSED);
+        if (!failed.isEmpty() || !running.isEmpty() || !refused.isEmpty()) {
             StringBuilder why = new StringBuilder();
             for (UpdateBackup.Result r : failed) why.append(why.length() > 0 ? "\n" : "").append(label(r.item)).append(": ").append(r.detail);
-            if (!runLine.isEmpty()) why.append("\n").append(runLine);
+            for (UpdateBackup.Result r : refused)
+                why.append(why.length() > 0 ? "\n" : "").append(Tx.s(UpdateBackup.IN_APP.equals(r.detail) ? R.string.settings_update_reason_in_app : R.string.settings_update_reason_no_access, label(r.item)));
+            if (!runLine.isEmpty()) why.append(why.length() > 0 ? "\n" : "").append(runLine);
             Ui.explain(a, Tx.s(R.string.settings_update_backup_failed_title), Tx.s(R.string.settings_update_backup_failed_message), why.toString())
-                    .setPositiveButton(Tx.s(R.string.settings_update_anyway), (x, w) -> install.run())
+                    .setPositiveButton(Tx.s(running.isEmpty() ? R.string.settings_update_anyway : R.string.prepare_retry), (x, w) -> {
+                        if (running.isEmpty()) install.run(); else Updater.retryInstall(a);
+                    })
                     .setNegativeButton(Tx.s(R.string.common_cancel), (x, w) -> cancel.run())
                     .setCancelable(false).show();
             return;
@@ -147,7 +155,6 @@ final class UpdateBackupUi {
         int n = UpdateBackup.gamesBackedUp(res);
         String msg = n > 0 ? Tx.n(R.plurals.settings_update_saves_backed_up, n, n)
                 : !UpdateBackup.with(res, UpdateBackup.Outcome.UNCHANGED).isEmpty() ? Tx.s(R.string.settings_update_saves_unchanged) : "";
-        if (!runLine.isEmpty()) msg = msg.isEmpty() ? runLine : msg + "\n" + runLine;
         if (!msg.isEmpty()) Toast.makeText(a, msg, Toast.LENGTH_LONG).show();
         install.run();
     }

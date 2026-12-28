@@ -15,11 +15,13 @@ final class GameNames {
 
     /** The name as the player typed it, made fit for a tile: control characters and runs of blanks become one space, trimmed, at most {@link #MAX} characters */
     static String clean(String s) {
-        if (s == null) return "";
-        String t = s.replaceAll("[\\p{Cntrl}\\s]+", " ").trim();
+        String t = line(s);
         if (t.length() > MAX) t = t.substring(0, MAX).trim();
         return t;
     }
+
+    /** A name on one line: control characters and runs of blanks become one space, trimmed */
+    static String line(String s) { return s == null ? "" : s.replaceAll("[\\p{Cntrl}\\s]+", " ").trim(); }
 
     /** id → {the game's own name, the player's name} */
     static Map<String, String[]> parse(String data) {
@@ -43,6 +45,12 @@ final class GameNames {
         Map<String, String[]> m = parse(data);
         m.put(id, new String[] { own, custom });
         return encode(m);
+    }
+
+    /** The record after the game's own name became own (a name read from its files, an update's new one): the player's name stays */
+    static String own(String data, String id, String own) {
+        String[] r = parse(data).get(id);
+        return r == null || r[0].equals(own) ? data : put(data, id, own, r[1]);
     }
 
     static String remove(String data, String id) {

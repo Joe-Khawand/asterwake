@@ -42,7 +42,7 @@ static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); } else printf("  ✓ "); printf(__VA_ARGS__); printf("\n"); } while (0)
 static void put(const char *p, const char *s) { FILE *f = fopen(p, "w"); fputs(s, f); fclose(f); }
 static int same(const char *p, const char *s) {
-    char b[64] = {0}; FILE *f = fopen(p, "r"); if (!f) return 0; size_t k = fread(b, 1, sizeof b - 1, f); fclose(f);
+    char b[8192] = {0}; FILE *f = fopen(p, "r"); if (!f) return 0; size_t k = fread(b, 1, sizeof b - 1, f); fclose(f);
     return k == strlen(s) && !memcmp(b, s, k);
 }
 static Result write_save(const char *path, const char *s) {           // open -> set size -> write -> close
@@ -269,12 +269,43 @@ extern void *(*t_guest_sym)(const char *);
 static int g_sdk_cache_mounted, g_sdk_asked, g_sdk_unmounts, g_sdk_no_is_mounted;
 static int sdk_is_mounted(const char *name) { g_sdk_asked++; return g_sdk_cache_mounted && !strcmp(name, "cache"); }
 static void sdk_unmount(const char *name) { g_sdk_unmounts++; if (!g_sdk_cache_mounted || strcmp(name, "cache")) abort(); g_sdk_cache_mounted = 0; }   // as the SDK's: not mounted aborts
+// a RAM disk "ram" of the SDK's: its calls record what reached them, and its handles are heap addresses, as the SDK's are
+static struct { int open, read, close, dir, dread, dclose, type; } g_ram; static uint64_t g_ram_file[4], g_ram_dir[4] = {0x1234};
+static int ram_is_mounted(const char *name) { return !strcmp(name, "ram"); }
+static Result ram_open(uint64_t *out, const char *path, int mode) { (void)mode; g_ram.open += !strcmp(path, "ram:/a"); *out = (uint64_t)g_ram_file; return RES_OK; }
+static Result ram_read(size_t *out, uint64_t h, int64_t off, void *buf, size_t sz) { g_ram.read += h == (uint64_t)g_ram_file && off == 3; memset(buf, 7, sz); *out = sz; return RES_OK; }
+static void ram_close(uint64_t h) { g_ram.close += h == (uint64_t)g_ram_file; }
+static Result ram_type(int32_t *out, const char *path) { (void)path; g_ram.type++; *out = ENT_FILE; return RES_OK; }
+static Result ram_dir(uint64_t *out, const char *path, int mode) { (void)path; (void)mode; g_ram.dir++; *out = (uint64_t)g_ram_dir; return RES_OK; }
+static Result ram_dread(int64_t *n, DirectoryEntry *e, uint64_t h, int64_t max) { (void)e; (void)max; g_ram.dread += h == (uint64_t)g_ram_dir; *n = 0; return RES_OK; }
+static void ram_dclose(uint64_t h) { g_ram.dclose += h == (uint64_t)g_ram_dir; }
+static void *ram_sym(const char *name) {
+    static const struct { const char *n; void *f; } t[] = {
+        {"_ZN2nn2fs9IsMountedEPKc", (void *)ram_is_mounted}, {"_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", (void *)ram_open},
+        {"_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", (void *)ram_read}, {"_ZN2nn2fs9CloseFileENS0_10FileHandleE", (void *)ram_close},
+        {"_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", (void *)ram_type}, {"_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", (void *)ram_dir},
+        {"_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl", (void *)ram_dread}, {"_ZN2nn2fs14CloseDirectoryENS0_15DirectoryHandleE", (void *)ram_dclose}};
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(name, t[i].n)) return t[i].f;
+    return NULL;
+}
 static void *sdk_sym(const char *name) {
     if (!strcmp(name, "_ZN2nn2fs9IsMountedEPKc")) return g_sdk_no_is_mounted ? NULL : (void *)sdk_is_mounted;
     if (!strcmp(name, "_ZN2nn2fs7UnmountEPKc")) return (void *)sdk_unmount;
     return NULL;
 }
 
+// Two save jobs of one game (DOOM Eternal's shape): each mounts the one save name, tries again while that fails, fills the buffer they share, writes its file, commits, unmounts
+static char g_jobbuf[4096]; static _Atomic int g_jobs_in, g_jobs_met;
+static void *save_job(void *x) {
+    int id = (int)(intptr_t)x; char path[32]; snprintf(path, sizeof path, "savedir:/job%d", id);
+    for (int k = 0; k < 40; k++) {
+        while (h_fs_MountSave("savedir", NULL) != RES_OK) usleep(200);
+        if (atomic_fetch_add(&g_jobs_in, 1)) atomic_store(&g_jobs_met, 1);
+        for (int i = 0; i < 4095; i++) { g_jobbuf[i] = (char)('A' + id); if (!(i & 511)) usleep(20); }
+        h_fs_CreateFile(path, 0); write_save(path, g_jobbuf); h_fs_Commit("savedir"); atomic_fetch_sub(&g_jobs_in, 1); h_fs_Unmount("savedir");
+    }
+    return NULL;
+}
 int main(void) {
     char root[1024], save[1100], work[1200], p[1200];
     const char *sp = getenv("TMPDIR"); snprintf(root, sizeof root, "%s/t_fs.XXXXXX", sp ? sp : "/private/tmp");
@@ -283,6 +314,13 @@ int main(void) {
     snprintf(rom, sizeof rom, "%s/rom", root); snprintf(overlay, sizeof overlay, "%s/overlay", root); snprintf(rdata, sizeof rdata, "%s/data", rom); snprintf(odata, sizeof odata, "%s/data", overlay);
     mkdir(rom, 0755); mkdir(overlay, 0755); mkdir(rdata, 0755); mkdir(odata, 0755);
     snprintf(fn, sizeof fn, "%s/same", rdata); put(fn, "base"); snprintf(fn, sizeof fn, "%s/same", odata); put(fn, "overlay"); snprintf(fn, sizeof fn, "%s/base", rdata); put(fn, "only-base"); snprintf(fn, sizeof fn, "%s/over", odata); put(fn, "only-overlay");
+    snprintf(fn, sizeof fn, "%s/.listing", rdata); mkdir(fn, 0755);
+    snprintf(fn, sizeof fn, "%s/assets", rom); mkdir(fn, 0755);
+    snprintf(fn, sizeof fn, "%s/assets/.keep", rom); put(fn, "asset");
+    snprintf(fn, sizeof fn, "%s/assets/.listing", rom); put(fn, "base listing");
+    snprintf(fn, sizeof fn, "%s/assets", overlay); mkdir(fn, 0755);
+    snprintf(fn, sizeof fn, "%s/assets/.dm-case-1", overlay); put(fn, "overlay listing");
+    CHECK(!set_guest_name(fn, "rom:/assets/.listing"), "an overlay listing under a physical alias");
     {   // *.zs game files for the zstd head check below (written before the mount, which lists the folders once)
         FILE *f; snprintf(fn, sizeof fn, "%s/good.zs", rdata); f = fopen(fn, "wb"); fwrite("\x28\xb5\x2f\xfd" "rest", 1, 8, f); fclose(f);
         snprintf(fn, sizeof fn, "%s/skip.zs", rdata); f = fopen(fn, "wb"); fwrite("\x53\x2a\x4d\x18" "rest", 1, 8, f); fclose(f);
@@ -291,8 +329,28 @@ int main(void) {
         snprintf(fn, sizeof fn, "%s/tiny.zs", rdata); put(fn, "ab");
     }
     setenv("DM_ROMFS", rom, 1); setenv("DM_ROMFS_OVERLAY", overlay, 1); CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK, "mount RomFS with two layers (base + overlay)");
+    CHECK(mount("folder", rom, 1) == RES_OK, "mount the folder without the overlay too");
+    for (int i = 0; i < 3; i++) {
+        const char *dir = i ? "folder:/assets" : "rom:/assets";
+        const char *file = i ? "folder:/assets/.listing" : "rom:/assets/.listing";
+        uint64_t h = 0; int32_t type; int64_t n = 0; DirectoryEntry e[3];
+        Result r = h_fs_OpenFile(&h, file, MODE_READ); if (!r) h_fs_CloseFile(h);
+        CHECK(r == RES_PATH_NOT_FOUND, "%s cannot be opened", file);
+        CHECK(h_fs_GetEntryType(&type, file) == RES_PATH_NOT_FOUND, "%s has no entry", file);
+        CHECK(h_fs_GetEntryType(&type, i ? "folder:/data/.listing" : "rom:/data/.listing") == RES_OK && type == ENT_DIR, "keep a directory named .listing");
+        if ((r = h_fs_OpenDirectory(&h, dir, 3))) { CHECK(!r, "open %s", dir); continue; }
+        if (i == 2) {   // also exercise the streaming fallback when the directory snapshot cannot be allocated
+            dirh_t *d = (dirh_t *)h; free(d->snap); d->snap = NULL; rewinddir(d->d);
+        }
+        CHECK(!h_fs_DirCount(&n, h) && n == 1, "%s counts one game file (%lld)", dir, (long long)n);
+        CHECK(!h_fs_ReadDirectory(&n, e, h, 3) && n == 1 && !strcmp(e[0].name, ".keep"), "%s lists only .keep", dir);
+        h_fs_CloseDirectory(h);
+    }
+    snprintf(fn, sizeof fn, "%s/assets/.listing", rom); CHECK(same(fn, "base listing"), "the dump file is unchanged");
+    snprintf(fn, sizeof fn, "%s/assets", rom);
+    CHECK(romfs_work_size(fn) == 88, "the RomFS tables count just the root and .keep (88 bytes, got %zu)", romfs_work_size(fn));
     CHECK(read_fs("rom:/data/same", got, sizeof got) && !strcmp(got, "overlay"), "the overlay file wins"); CHECK(read_fs("rom:/data/base", got, sizeof got) && !strcmp(got, "only-base"), "falls back to the base when the overlay lacks the file");
-    uint64_t rh; CHECK(h_fs_OpenFile(&rh, "rom:/data/same", MODE_WRITE) == RES_FAIL, "the two-layer mount refuses writes");
+    uint64_t rh; CHECK(h_fs_OpenFile(&rh, "rom:/data/same", MODE_WRITE) == RES_BAD_OPEN_MODE, "the two-layer mount refuses writes");
     CHECK(read_fs("rom:\\data\\over", got, sizeof got) && !strcmp(got, "only-overlay") && read_fs("rom:\\data\\base", got, sizeof got) && !strcmp(got, "only-base"), "backslashes separate as slashes do, in both layers");
     CHECK(h_fs_OpenFile(&rh, "rom:/data/base", MODE_READ) == RES_OK && rh && !(rh & 15), "a folder file's handle is 16-byte aligned, as a Horizon FileAccessor pointer is (%#llx)", (unsigned long long)rh); h_fs_CloseFile(rh);
     {   // a damaged *.zs in a RomFS folder (its first bytes zeros: a copy that stopped or was cut) is answered as a damaged image entry is: "not found", or the substitute
@@ -314,7 +372,7 @@ int main(void) {
         const char *paths[2] = {gone, fifo};
         for (int i = 0; i < 2; i++) {
             fflush(NULL); pid_t pid = fork();
-            if (!pid) { freopen(out, "w", stderr); setenv("DM_ROMFS", paths[i], 1); h_fs_MountRom("rom", NULL, 0); _exit(0); }
+            if (!pid) { freopen(out, "w", stderr); setvbuf(stderr, NULL, _IONBF, 0); setenv("DM_ROMFS", paths[i], 1); h_fs_MountRom("rom", NULL, 0); _exit(0); }
             int st = 0; waitpid(pid, &st, 0);
             char line[512] = {0}; FILE *f = fopen(out, "r"); if (f) { fread(line, 1, sizeof line - 1, f); fclose(f); }
             CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT && strstr(line, "FATAL the game files") && strstr(line, paths[i]), "%s game files stop the rom mount", i ? "a fifo as the" : "missing");
@@ -344,11 +402,11 @@ int main(void) {
         CHECK(h_fs_OpenFile(&h, "rom:/data/x", MODE_READ) == RES_PATH_NOT_FOUND, "a missing file is not found");
         CHECK(h_fs_OpenFile(&h, "rom:/data/A", MODE_READ) == RES_PATH_NOT_FOUND, "names are case-sensitive");
         CHECK(h_fs_OpenFile(&h, "rom:/data/b", MODE_READ) == RES_PATH_NOT_FOUND, "a directory does not open as a file");
-        CHECK(h_fs_OpenFile(&h, "rom:/data/a", MODE_WRITE) == RES_FAIL && h_fs_CreateFile("rom:/data/a", 1) == RES_PATH_EXISTS, "refuses writes; create answers \"exists\"");
+        CHECK(h_fs_OpenFile(&h, "rom:/data/a", MODE_WRITE) == RES_BAD_OPEN_MODE && h_fs_CreateFile("rom:/data/a", 1) == RES_PATH_EXISTS, "refuses writes; create answers \"exists\"");
         int32_t t = -1; CHECK(h_fs_GetEntryType(&t, "rom:/data/b") == RES_OK && t == ENT_DIR && h_fs_GetEntryType(&t, "rom:/data/c") == RES_OK && t == ENT_FILE, "entry types");
         DirectoryEntry de[4]; int64_t cnt = 0;
         CHECK(h_fs_OpenDirectory(&h, "rom:/data", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_DirCount(&cnt, h) == RES_OK && cnt == 3, "a directory of 3 entries (%lld)", (long long)cnt);
-        CHECK(h_fs_ReadDirectory(&cnt, de, h, 4) == RES_OK && cnt == 3 && !strcmp(de[0].name, "a") && de[0].size == 5 && de[1].type == ENT_DIR && !strcmp(de[2].name, "c"), "lists a, b, c"); h_fs_CloseDirectory(h);
+        CHECK(h_fs_ReadDirectory(&cnt, de, h, 4) == RES_OK && cnt == 3 && de[0].type == ENT_DIR && !strcmp(de[0].name, "b") && !strcmp(de[1].name, "a") && de[1].size == 5 && !strcmp(de[2].name, "c"), "lists the folder b, then a and c"); h_fs_CloseDirectory(h);
         CHECK(h_fs_OpenDirectory(&h, "rom:/", DIRMODE_FILE) == RES_OK && h_fs_ReadDirectory(&cnt, de, h, 4) == RES_OK && cnt == 0, "the file filter hides directories"); h_fs_CloseDirectory(h);
         CHECK(h_fs_OpenDirectory(&h, "rom:/data/b", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_DirCount(&cnt, h) == RES_OK && cnt == 0, "an empty directory"); h_fs_CloseDirectory(h);
         g_nmnt = 0;
@@ -363,7 +421,7 @@ int main(void) {
         CHECK(read_fs("rom:\\data\\a", got, sizeof got) && !strcmp(got, "mod") && read_fs("rom:\\data\\c", got, sizeof got) && !strcmp(got, "xy"), "backslash paths reach the overlay folder and the image");
         h = 0; cnt = -1; CHECK(h_fs_OpenDirectory(&h, "rom:\\data", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_DirCount(&cnt, h) == RES_OK && cnt == 4, "and list the merged directory (%lld)", (long long)cnt); h_fs_CloseDirectory(h);
         unsetenv("DM_ROMFS_OVERLAY"); g_nmnt = 0;
-        snprintf(fn, sizeof fn, "%s/2.img", root); CHECK(!link(ip, fn), "stage a DLC image"); setenv("DM_AOC_DIR", root, 1);
+        snprintf(fn, sizeof fn, "%s/2.img", root); CHECK(!link(ip, fn) || !symlink(ip, fn), "stage a DLC image"); setenv("DM_AOC_DIR", root, 1);
         size_t cache = 0;
         CHECK(h_fs_QueryAocCache(&cache, 2) == RES_OK && cache == 176, "DLC image reports Horizon table size (176, got %zu)", cache);
         CHECK(h_fs_MountAoc("aoc", 2, NULL, 0) == RES_OK && read_fs("aoc:/data/a", got, sizeof got) && !strcmp(got, "hello"), "DLC mounts and reads directly from its image");
@@ -401,6 +459,24 @@ int main(void) {
         f = fopen(ip, "wb"); fwrite(img, 1, 39 + 50, f); fclose(f);   // cut off inside the index, as a copy stopped partway
         CHECK(!img_open(ip), "a cut-off image is refused");
     }
+    // The Witcher 3 (REDengine) asks for bin/commandline.txt, which its Switch 2 package has at the RomFS root
+    for (int mode = 0; mode < 3; mode++) {   // 0: as in the package, 1: another image (no Switch 2 shader cache of that engine), 2: a file of its own at the path
+        const char *pool = mode == 1 ? "bincommandline.txtcontentcontent0shaderswitch1.cache" : "bincommandline.txtcontentcontent0shaderswitch2.cache"; uint64_t own = mode == 2;
+        img_ent e[7] = {{1, 3, 0, 0, 0, 0}, {4, own, 0, 3, 0, 0}, {32, 4, 3, 15, 1, 0}, {4 + own, 1, 18, 7, 0, 0}}; int n = 4;
+        if (own) e[n++] = (img_ent){36, 3, 3, 15, 1, 0};
+        e[n] = (img_ent){(uint64_t)n + 1, 1, 25, 8, 0, 0}; n++;
+        e[n++] = (img_ent){39, 1, 33, 19, 1, 0};
+        uint64_t hd[3] = {40, (uint64_t)n * sizeof *e + 52, (uint64_t)n};
+        char ip[1100]; snprintf(ip, sizeof ip, "%s/red%d.img", root, mode); FILE *f = fopen(ip, "wb");
+        fwrite("DMROMFS1", 1, 8, f); fwrite(hd, 1, sizeof hd, f); fwrite("rootownc", 1, 8, f); fwrite(e, sizeof *e, (size_t)n, f); fwrite(pool, 1, 52, f); fclose(f);
+        setenv("DM_ROMFS", ip, 1); g_nmnt = 0; CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK, "mount image %d", mode);
+        uint64_t h; int32_t t = -1;
+        if (mode == 1) CHECK(h_fs_OpenFile(&h, "rom:/bin/commandline.txt", MODE_READ) == RES_PATH_NOT_FOUND, "another engine's missing bin/commandline.txt stays missing");
+        else CHECK(read_fs("rom:/bin/commandline.txt", got, sizeof got) && !strcmp(got, mode ? "own" : "root") && h_fs_GetEntryType(&t, "rom:/bin/commandline.txt") == RES_OK && t == ENT_FILE,
+                   mode ? "a file at the asked path wins" : "a missing bin/commandline.txt is the one at the root");
+        CHECK(h_fs_OpenFile(&h, "rom:/bin/other.txt", MODE_READ) == RES_PATH_NOT_FOUND, "another missing file stays missing");
+        g_nmnt = 0;
+    }
     nup_tests(root);
     snprintf(save, sizeof save, "%s/save", root); snprintf(work, sizeof work, "%s.work", save);
     mkdir(save, 0755); snprintf(p, sizeof p, "%s/a", save); put(p, "old");
@@ -410,7 +486,7 @@ int main(void) {
     // Save write count: (1)=1st (2)=2nd (3)=3rd (4)=4th/5th/6th/7th (5)=8th
     printf("① pwrite returns 0\n");
     g_mode = 1; g_calls = 0;
-    CHECK(write_save("save:/a", "xyz") == RES_FAIL, "WriteFile returns failure 0x2A2");
+    CHECK(write_save("save:/a", "xyz") == RES_NO_SPACE, "WriteFile answers that there is no space");
     CHECK(g_calls == 1, "pwrite called only once (actually %d times; it used to retry forever)", g_calls);
 
     printf("② pwrite writes in pieces\n");
@@ -433,7 +509,7 @@ int main(void) {
     CHECK(write_save("save:/b", "4") == RES_PATH_NOT_FOUND, "(b does not exist: open fails, not counted as a write)");
     h_fs_CreateFile("save:/b", 0);
     CHECK(write_save("save:/b", "4") == RES_OK, "4th write succeeds");
-    errno = 0; CHECK(write_save("save:/b", "5") == RES_FAIL && errno == 28, "5th write fails errno=28 (actually errno=%d)", errno);
+    errno = 0; CHECK(write_save("save:/b", "5") == RES_NO_SPACE && errno == 28, "5th write fails errno=28 (actually errno=%d)", errno);
     CHECK(write_save("save:/b", "6") == RES_OK, "6th write succeeds");
     CHECK(h_fs_Commit("save") == RES_FAIL && g_nfail == 2 && g_lasterr == 28, "that transaction's Commit is refused, front end notified errno=28 (%d times in total)", g_nfail);
     snprintf(p, sizeof p, "%s/b", save); CHECK(access(p, F_OK) != 0, "committed directory unchanged (no b)");
@@ -474,13 +550,15 @@ int main(void) {
     snprintf(p, sizeof p, "%s/d", save); CHECK(access(p, F_OK) != 0, "committed directory has no d");
     snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "good"), "committed a is still good");
     CHECK(write_save("save:/a", "ok2") == RES_OK && h_fs_Commit("save") == RES_OK, "the next transaction commits as usual");
-    // 6c Cloning the work directory at mount fails: do not exit; mount the committed directory read-only instead. Reads work, writes fail, commits are no-ops, the committed version is unchanged, and the front end is notified once; the next normal mount works as before
+    // 6c Cloning the work directory at mount fails: do not exit; mount the committed directory read-only instead. Reads work, writes fail, commits fail, the committed version is unchanged, and the front end is notified once; the next normal mount works as before
+    CHECK(!h_fs_CreateFile("save:/.listing", 0) && !write_save("save:/.listing", "mine") && !h_fs_Commit("save"), "a save may use .listing");
     setenv("DM_TEST_FS_FAILAT", "mountclone:1", 1); g_nmnt = 0; nf0 = g_nfail;
     snprintf(p, sizeof p, "rm -rf '%s'", work); system(p);
     CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_nfail == nf0 + 1, "mount returns success, front end notified once (actually %d times)", g_nfail - nf0);
     CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "ok2"), "the read-only mount reads the committed a=ok2 (read %s)", got);
+    CHECK(read_fs("save:/.listing", got, sizeof got) && !strcmp(got, "mine"), "a read-only save still reads .listing");
     CHECK(write_save("save:/a", "zzz") != RES_OK, "writes fail");
-    CHECK(h_fs_Commit("save") == RES_OK, "commit is a no-op");
+    CHECK(h_fs_Commit("save") == RES_FAIL, "commit fails: nothing was saved");
     snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "ok2"), "committed a is still ok2");
     unsetenv("DM_TEST_FS_FAILAT"); g_nmnt = 0;
     CHECK(h_fs_MountSave("save", NULL) == RES_OK && write_save("save:/a", "ok3") == RES_OK && h_fs_Commit("save") == RES_OK, "remount without injection: transactional as usual, writing a=ok3 and committing succeed");
@@ -499,6 +577,7 @@ int main(void) {
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_mnt[0].ro && g_nfail == nf1 + 1, "clonefile ENOTSUP: the committed save mounts read-only and the front end is told once");
         CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "ok3"), "the committed save still reads (a = %s)", got);
         CHECK(write_save("save:/a", "lost") != RES_OK, "a write is refused");
+        CHECK(h_fs_Commit("save") == RES_FAIL, "and so is the commit");
         snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "ok3"), "committed a is still ok3");
         g_clone_enotsup = 0; g_nmnt = 0;
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro, "with cloning back, the save mounts writable");
@@ -513,9 +592,27 @@ int main(void) {
         CHECK(rm_tree(lnk) == -1 && errno == ENOTDIR && same(vf, "keep"), "rm_tree of a symlink to a directory refuses it (ENOTDIR) and leaves the target alone");
     }
 
+    printf("⑧b files left open across a refused commit\n");
+    {   uint64_t ha = 0, hb = 0;
+        CHECK(write_save("save:/a", "old") == RES_OK && write_save("save:/b", "old") == RES_OK && h_fs_Commit("save") == RES_OK, "a and b committed as old");
+        CHECK(h_fs_OpenFile(&ha, "save:/a", MODE_WRITE | MODE_APPEND) == RES_OK && h_fs_OpenFile(&hb, "save:/b", MODE_WRITE | MODE_APPEND) == RES_OK, "both open");
+        g_mode = 1; g_calls = 0; CHECK(h_fs_WriteFile(hb, 0, "new", 3, NULL) != RES_OK, "a write to b fails"); g_mode = 0;
+        CHECK(h_fs_Commit("save") == RES_FAIL, "the commit is refused");
+        CHECK(h_fs_WriteFile(ha, 0, "new", 3, NULL) != RES_OK && h_fs_SetFileSize(hb, 1) != RES_OK, "the handles from before it no longer write");
+        CHECK(h_fs_Commit("save") == RES_FAIL, "and the next commit is refused, not reported as saved");
+        h_fs_CloseFile(ha); h_fs_CloseFile(hb); snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "old"), "committed a is still old");
+        CHECK(write_save("save:/a", "new") == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "new"), "opened again, the write is saved");
+        CHECK(h_fs_OpenFile(&ha, "save:/a", MODE_WRITE) == RES_OK && h_fs_Commit("save") == RES_OK && h_fs_WriteFile(ha, 0, "NEW", 3, NULL) == RES_OK, "a handle open across a good commit keeps writing");
+        h_fs_CloseFile(ha); CHECK(h_fs_Commit("save") == RES_OK && same(p, "NEW"), "and that is saved");
+    }
+
     printf("⑨ Unmount: a no-op with one user; with more, a save's entry is freed and the next save mount takes it\n");
     {   extern int g_test_users; g_nmnt = 0;
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && write_save("save:/a", "keep") == RES_OK, "one user: mount, write a=keep without committing");
+        CHECK(h_fs_MountSave("save", NULL) == 0x7802 && h_fs_MountSaveRO("save", 0, NULL) == 0x7802 && g_nmnt == 1, "a second mount of the held name fails with 0x7802 (mount name already exists)");
+        h_fs_Unmount("save");
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && h_fs_MountSave("save", NULL) == 0x7802 && g_nmnt == 1 && read_fs("save:/a", got, sizeof got) && !strcmp(got, "keep"), "after Unmount it mounts again, the same entry with its write, and is held again");
+        setenv("DM_SAVE_NAME_HELD", "0", 1); CHECK(h_fs_MountSave("save", NULL) == RES_OK, "DM_SAVE_NAME_HELD=0: a repeated mount succeeds"); unsetenv("DM_SAVE_NAME_HELD");
         h_fs_Unmount("save");
         CHECK(g_nmnt == 1 && !strcmp(g_mnt[0].name, "save") && read_fs("save:/a", got, sizeof got) && !strcmp(got, "keep"), "one user: Unmount leaves the mount and its uncommitted write (a = %s)", got);
         CHECK(h_fs_Commit("save") == RES_OK, "commit a=keep");
@@ -531,7 +628,13 @@ int main(void) {
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_nmnt == 3 && g_mnt[2].txn_root == 0, "a new mount of the save appends (entry 0 is the alias's transaction) and shares it (table holds %d)", g_nmnt);
         CHECK(read_fs("save:/a", got, sizeof got) && !strcmp(got, "pending") && h_fs_Commit("alias") == RES_OK, "and sees the alias's pending write (a = %s), which commits", got);
         snprintf(p, sizeof p, "%s/a", save); CHECK(same(p, "pending"), "committed a = pending");
-        g_test_users = 1;
+        uint64_t h = 0; g_nmnt = 0;
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && h_fs_OpenFile(&h, "save:/a", MODE_WRITE) == RES_OK, "a file is left open"); h_fs_Unmount("save");
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && h_fs_WriteFile(h, 0, "x", 1, NULL) != RES_OK, "over Unmount and mount: its write fails"); h_fs_CloseFile(h);
+        g_test_users = 1; g_nmnt = 0; setenv("DM_UNMOUNT_DROP", "1", 1);
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && write_save("save:/a", "drop") == RES_OK, "one user, DM_UNMOUNT_DROP=1: write without committing"); h_fs_Unmount("save");
+        CHECK(h_fs_Commit("save") == RES_FAIL && h_fs_MountSave("save", NULL) == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "pending"), "Unmount drops the write, a later commit does not save it");
+        unsetenv("DM_UNMOUNT_DROP");
     }
     {   // Unmount follows who holds the mount: the host's table is permanent, the SDK's entry is released in the SDK, so the name can be mounted again
         CHECK(h_fs_IsMounted("save"), "the host holds save");
@@ -549,7 +652,28 @@ int main(void) {
         CHECK(g_sdk_unmounts == 1, "unmounting it again does not reach the SDK's Unmount");
         g_sdk_cache_mounted = 1; g_sdk_no_is_mounted = 1; h_fs_Unmount("cache");
         CHECK(g_sdk_unmounts == 1 && g_sdk_cache_mounted, "an SDK without an IsMounted symbol: no blind Unmount");
+        g_sdk_no_is_mounted = 0;
+        CHECK(h_fs_Commit("cache") == RES_OK && h_fs_Commit("nowhere") == RES_FAIL && h_fs_Commit("") == RES_FAIL && h_fs_Commit(NULL) == RES_FAIL, "Commit: an SDK mount has nothing to do; a name nobody mounted fails");
         t_guest_sym = NULL;
+    }
+    {   // a mount only the SDK holds (a RAM disk): its paths and handles go to the SDK's calls, the host's own stay with the host
+        int32_t ty = -1; uint64_t h = 0, d = 0; size_t n = 0; int64_t dn = -1; uint8_t b[4] = {0}, yes = 0; DirectoryEntry e;
+        CHECK(h_fs_GetEntryType(&ty, "ram:/a") == RES_PATH_NOT_FOUND, "no SDK: a path on an unknown mount is not found");
+        t_guest_sym = ram_sym;
+        CHECK(h_fs_IsMounted("ram") && h_fs_IsPathMounted("ram:/a") && !h_fs_IsPathMounted("nowhere:/a") && h_fs_IsPathMounted("save:/a"), "the RAM disk counts as mounted");
+        CHECK(h_fs_GetEntryType(&ty, "ram:/a") == RES_OK && ty == ENT_FILE && g_ram.type == 1, "an entry's type comes from the SDK");
+        CHECK(h_fs_OpenFile(&h, "ram:/a", MODE_READ) == RES_OK && g_ram.open == 1, "a file opens in the SDK");
+        CHECK(h_fs_ReadFile(&n, h, 3, b, 4) == RES_OK && n == 4 && b[3] == 7 && h_fs_ReadFileExact(h, 3, b, 4) == RES_OK && g_ram.read == 2, "and is read there, by every read form");
+        h_fs_CloseFile(h); CHECK(g_ram.close == 1, "and closed there");
+        CHECK(h_fs_OpenDirectory(&d, "ram:/", 3) == RES_OK && h_fs_ReadDirectory(&dn, &e, d, 1) == RES_OK && !dn, "a directory lists there"); h_fs_CloseDirectory(d);
+        CHECK(g_ram.dir == 1 && g_ram.dread == 1 && g_ram.dclose == 1, "and closes there");
+        CHECK(h_fs_OpenFile(&h, "save:/a", MODE_READ) == RES_OK && h_fs_ReadFile(&n, h, 0, b, 1) == RES_OK, "the host's own file still opens"); h_fs_CloseFile(h);
+        CHECK(h_fs_OpenDirectory(&d, "save:/", 3) == RES_OK && h_fs_ReadDirectory(&dn, &e, d, 1) == RES_OK && dn == 1, "the host's own directory still lists"); h_fs_CloseDirectory(d);
+        CHECK(g_ram.open == 1 && g_ram.read == 2 && g_ram.close == 1 && g_ram.dir == 1 && g_ram.dclose == 1, "without reaching the SDK");
+        t_guest_sym = NULL;
+        CHECK(h_fs_DeviceSaveExists(0) && !h_fs_DeviceSaveExists(1), "device save data of another program does not exist, this game's does");
+        CHECK(h_fs_SaveExistsOut(&yes, NULL) == RES_OK && yes == 1 && h_fs_SaveExistingOut(&yes, 1, NULL) == RES_OK && !yes, "save data exists, answered in the argument");
+        CHECK(h_fs_MountSaveUser("save", 0, 0) == RES_OK && h_fs_MountSaveApp("other", 1, NULL) == RES_TARGET_NOT_FOUND, "a user by value mounts; another program's save does not");
     }
 
     printf("⑩ a leftover .new this process cannot delete (its folders belong to another user: a save copied in over adb)\n");
@@ -608,13 +732,14 @@ int main(void) {
     {   char neu[1200], m1[1200], nf[1300], cmd2[1300]; g_nmnt = 0;
         snprintf(neu, sizeof neu, "%s.new", save); snprintf(m1, sizeof m1, "%s.pend1", save); snprintf(nf, sizeof nf, "%s/a", neu); snprintf(p, sizeof p, "%s/a", save);
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro, "mount the save");
-        setenv("DM_TEST_FS_FAILAT", "commitsync:1", 1);
+        setenv("DM_TEST_FS_FAILAT", "commitsync:1", 1); int told = g_nfail;
         CHECK(write_save("save:/a", "synced") == RES_OK && h_fs_Commit("save") == RES_FAIL, "a commit whose new version cannot be synced to the storage is refused");
+        CHECK(g_nfail == told + 1 && g_lasterr == ENOSPC, "and the player is told once, with its errno (%d)", g_lasterr);
         CHECK(same(p, geteuid() ? "again" : "pending") && access(neu, F_OK) != 0, "the committed a is unchanged and the unsynced .new is gone");
         unsetenv("DM_TEST_FS_FAILAT");
         CHECK(h_fs_Commit("save") == RES_OK && same(p, "synced"), "the next commit (the work directory still holds a=synced) goes through");
         // a journal (the Android fallback swap's marker) beside the save that recovery could not finish: its .new is the only whole copy of the new version
-        mkdir(neu, 0755); put(nf, "journal"); put(m1, neu);
+        mkdir(neu, 0755); put(nf, "journal"); put(m1, "elsewhere");   // Android finishes a swap whose marker names the .new
         CHECK(write_save("save:/a", "blocked") == RES_OK && h_fs_Commit("save") == RES_FAIL, "a commit with a journal left beside the save is refused");
         CHECK(same(nf, "journal") && !access(m1, F_OK) && same(p, "synced"), "the journal's .new, its marker and the save are kept as they are");
         g_nmnt = 0;
@@ -624,6 +749,79 @@ int main(void) {
         unlink(m1); snprintf(cmd2, sizeof cmd2, "rm -rf '%s'", neu); system(cmd2); g_nmnt = 0;
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && !g_mnt[0].ro && write_save("save:/a", "after") == RES_OK && h_fs_Commit("save") == RES_OK && same(p, "after"), "with the journal gone the save is writable and commits again");
     }
+
+    printf("⑭ two save jobs with one buffer, and the app killed part way through a write\n");
+    {   char f0[1200], f1[1200]; g_nmnt = 0; snprintf(f0, sizeof f0, "%s/job0", save); snprintf(f1, sizeof f1, "%s/job1", save);
+        pthread_t t[2]; for (int i = 0; i < 2; i++) pthread_create(&t[i], NULL, save_job, (void *)(intptr_t)i);
+        for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);
+        char want[4096]; int whole = 1; memset(want, 0, sizeof want);
+        memset(want, 'A', 4095); whole &= same(f0, want); memset(want, 'B', 4095); whole &= same(f1, want);
+        CHECK(whole && !g_jobs_met, "the jobs never ran at once, and each job's file holds its own bytes");
+        snprintf(p, sizeof p, "%s/a", save); struct stat s0, s1; stat(p, &s0);
+        fflush(NULL); pid_t pid = fork();
+        if (!pid) {   // a new process: mounts the save, overwrites a and leaves half of another file, never commits
+            g_nmnt = 0; uint64_t h;
+            if (h_fs_MountSave("save", NULL) != RES_OK || write_save("save:/a", "torn") != RES_OK || h_fs_OpenFile(&h, "save:/job0", MODE_WRITE) != RES_OK || h_fs_WriteFile(h, 0, "zzzz", 4, NULL) != RES_OK) _exit(2);
+            kill(getpid(), SIGKILL);
+        }
+        int st = 0; waitpid(pid, &st, 0); memset(want, 'A', 4095); stat(p, &s1);
+        CHECK(WIFSIGNALED(st) && same(p, "after") && same(f0, want) && s0.st_ino == s1.st_ino && s0.st_mtime == s1.st_mtime, "killed before its Commit: the save on disk is untouched, not moved, not written");
+        g_nmnt = 0;
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && read_fs("save:/a", got, sizeof got) && !strcmp(got, "after"), "the next start mounts it at once (a hold does not outlive the process) and reads the last commit (a = %s)", got);
+    }
+
+
+    printf("⑬ sizes, this game's save by ID, cache storages, the SD card\n");
+    { int64_t size = 0, journal = 0, ds = 0, dj = 0; char tmp[1100], one[1200]; uint8_t uid[16] = {1};
+      h_fs_SaveSize(&size, &journal, uid); CHECK(size - journal >= 128 << 20, "data less journal leaves room");
+      CHECK(journal >= 64 << 20, "a game that writes a 30 MB file in one commit (Kirby Air Riders) finds the journal large enough");
+      h_fs_ExtendSave(uid, 64 << 20, 32 << 20); h_fs_SaveSize(&size, &journal, uid); h_fs_DeviceSaveSize(&ds, &dj);
+      CHECK(size == 64 << 20 && journal == 32 << 20 && ds == 256 << 20 && dj == 128 << 20, "an extension reads back, for its own save only");
+      g_nmnt = 0;
+      CHECK(h_fs_SaveExisting(0, uid) && h_fs_SaveExisting(DM_GAME_PROGRAM_ID, uid) && !h_fs_SaveExisting(DM_GAME_PROGRAM_ID ^ 1, uid), "ID 0 is this game");
+      CHECK(h_fs_MountSaveRO("other", DM_GAME_PROGRAM_ID ^ 1, uid) == RES_TARGET_NOT_FOUND && h_fs_MountSaveRO("mine", 0, uid) == RES_OK && read_fs("mine:/a", got, sizeof got), "a read-only mount finds this game's save, no other's");
+      CHECK(h_fs_CreateDirectory("mine:/folder") == RES_OK && h_fs_DeleteFile("mine:/folder") == RES_PATH_NOT_FOUND, "DeleteFile on a folder: path not found");
+      snprintf(tmp, sizeof tmp, "%s/tempst", root); setenv("DM_TEMP", tmp, 1);
+      snprintf(one, sizeof one, "%s_cache1", tmp);
+      CHECK(h_fs_MountCache("cache", 0) == RES_OK && h_fs_CreateFile("cache:/zero", 0) == RES_OK, "cache storage 0");
+      { int index = 0; int64_t most = 0, s = 0, jo = 0;
+        CHECK(h_fs_CacheMax(&index, &most) == RES_OK && h_fs_CacheSize(&s, &jo, 0) == RES_OK && index > 0 && most >= s + jo, "the cache storage limits hold the size a storage reports"); }
+      h_fs_Unmount("cache"); CHECK(!h_fs_IsMounted("cache"), "Unmount releases a cache storage's name");
+      CHECK(h_fs_MountCache("cache", 1) == RES_OK && h_fs_CreateFile("cache:/one", 0) == RES_OK, "cache storage 1 under the same name");
+      strlcat(one, "/one", sizeof one); CHECK(!access(one, F_OK), "is its own folder");
+      int n = g_nmnt; for (int i = 0; i < 8; i++) { h_fs_Unmount("cache"); h_fs_MountCache("cache", i & 1); } CHECK(g_nmnt == n, "mounting them in turn does not grow the table");
+      CHECK(h_fs_MountSd("sd") == RES_OK && h_fs_CreateFile("sd:/f", 0) == RES_OK, "the SD card is a writable folder");
+      printf("⑭ temporary storage and the calls no other test makes\n");
+      char f[1200]; mkdir(tmp, 0755); snprintf(f, sizeof f, "%s/vk_pipelines.bin", tmp); put(f, "ours");
+      snprintf(f, sizeof f, "%s/game_storage", tmp); mkdir(f, 0755); strlcat(f, "/old", sizeof f); put(f, "from an earlier run");
+      CHECK(h_fs_MountTemp("temp") == RES_OK && access(f, F_OK), "temporary storage starts empty");
+      uint64_t d = 0; int64_t c = -1; h_fs_OpenDirectory(&d, "temp:/", DIRMODE_DIR | DIRMODE_FILE);
+      CHECK(h_fs_DirCount(&c, d) == RES_OK && c == 0, "the host's own files are not in it"); h_fs_CloseDirectory(d);
+      CHECK(h_fs_CreateFileOpt("temp:/a", 8, 1) == RES_OK && h_fs_CreateFile("temp:/a", 8) == RES_PATH_EXISTS, "CreateFile with an option; a second time: exists");
+      CHECK(h_fs_MountTemp("temp2") == RES_OK && h_fs_CreateFile("temp2:/a", 8) == RES_PATH_EXISTS, "a second mount in the same run keeps the content");
+      CHECK(h_fs_CleanDirRec("temp:/") == RES_OK && h_fs_CreateFile("temp:/a", 8) == RES_OK, "a game empties it");
+      snprintf(f, sizeof f, "%s/vk_pipelines.bin", tmp); CHECK(same(f, "ours"), "and the host's pipeline cache is still there");
+      uint64_t fh = 0, len = 0; char rb[8] = {1}; size_t rn = 0; int opt = 0; uint8_t lim = 9;
+      CHECK(h_fs_OpenFile(&fh, "temp:/a", MODE_WRITE | 1) == RES_OK && h_fs_WriteFile(fh, 0, "12345678", 8, &opt) == RES_OK && h_fs_FlushFile(fh) == RES_OK && h_fs_ReadFileOpt(&rn, fh, 4, rb, 8, &opt) == RES_OK && rn == 4 && !memcmp(rb, "5678", 4),
+            "write, flush and a read with options, short at the end");
+      h_fs_CloseFile(fh);
+      CHECK(h_fs_GetPathLengthMax(&len, "temp:/") == RES_OK && len == 0x300 && h_fs_GetUtf16PathLengthMax(&lim, &len, "temp:/") == RES_OK && !lim, "path limits");
+      int64_t fr = 0, to = 0; CHECK(h_fs_FreeSpace(&fr, "temp:/") == RES_OK && h_fs_TotalSpace(&to, "temp:/") == RES_OK && fr > 0 && to > fr, "free space below the total");
+      uint8_t two[16] = {2}, flag = 1; CHECK(h_fs_EnsureSave(two) == RES_OK && h_fs_SaveExists(two), "a user's save exists once made");
+      CHECK(h_fs_MountSave("os", uid) == RES_OK && h_fs_CreateFile("os:/x", 0) == RES_OK && write_save("os:/x", "old names") == RES_OK && h_fs_CommitSaveData("os") == RES_OK && h_fs_RestoreFlag(&flag, "os") == RES_OK && !flag && h_fs_CommitOpt("os", &opt) == RES_OK && read_fs("os:/x", got, sizeof got),
+            "a save through Commit's old name and its form with an option");
+      printf("⑮ the order of a folder in a save: the newest first, folders before files\n");
+      const char *made[] = {"m", "z", "a", "k"}; char nm[32], seq[64] = ""; DirectoryEntry de[8]; int64_t dn = 0;
+      h_fs_CreateDirectory("os:/o"); h_fs_CreateDirectory("os:/p"); for (int i = 0; i < 4; i++) { snprintf(nm, sizeof nm, "os:/o/%s", made[i]); h_fs_CreateFile(nm, 0); }
+      h_fs_CreateDirectory("os:/o/d1"); h_fs_CreateDirectory("os:/o/d2"); h_fs_CreateFile("os:/p/in", 0);
+      h_fs_RenameFile("os:/o/z", "os:/o/y"); h_fs_RenameFile("os:/p/in", "os:/o/in"); write_save("os:/o/m", "written again");
+      CHECK(h_fs_Commit("os") == RES_OK, "Commit copies the save");
+      for (int k = 0; k < 2; k++) {
+          seq[0] = 0; CHECK(h_fs_OpenDirectory(&d, "os:/o", DIRMODE_DIR | DIRMODE_FILE) == RES_OK && h_fs_ReadDirectory(&dn, de, d, 8) == RES_OK, "listed"); h_fs_CloseDirectory(d);
+          for (int i = 0; i < dn; i++) { strlcat(seq, de[i].name, sizeof seq); strlcat(seq, " ", sizeof seq); }
+          CHECK(!strcmp(seq, "d2 d1 in k a y m "), "order: %s", seq);
+          h_fs_CreateFile("os:/again", 0); h_fs_Commit("os"); }
+      unsetenv("DM_TEMP"); }
 
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("== %d checks, %d failed ==\n", checks, fails);

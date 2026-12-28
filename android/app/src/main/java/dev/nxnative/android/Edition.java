@@ -22,10 +22,13 @@ final class Edition {
 
     private static final Map<String, String> cache = new HashMap<>();   // program 1's main.npdm path and identity → its title ID ("" when unreadable)
 
-    /** Program 1's title ID in a dump (upper case, from its main.npdm), null when the dump has none */
+    /** Whether program 1 is a Switch 2 Edition of the application (a Switch 2 program beside a Switch game), not the second program of a collection (Programs) */
+    static boolean isEdition(String program1, String application) { return program1.startsWith("04") && (application == null || !application.startsWith("04")); }
+
+    /** The title ID of a dump's Switch 2 Edition, its program 1 (upper case, from its main.npdm), null when the dump has none */
     static String program1(File game) {
         if (Nup.isNup(game)) {
-            try { return DumpLayout.programId(game, 1); }
+            try { String p1 = DumpLayout.programId(game, 1); return p1 != null && isEdition(p1, Pack.titleIdOf(game)) ? p1 : null; }
             catch (IOException e) { return null; }   // Prepare reports the file error
         }
         File d = DumpLayout.programDir(game, 1);
@@ -34,7 +37,7 @@ final class Edition {
         String key = npdm.getAbsolutePath() + ":" + npdm.length() + ":" + npdm.lastModified();
         synchronized (cache) { if (cache.containsKey(key)) { String v = cache.get(key); return v.isEmpty() ? null : v; } }
         String id = "";
-        try { id = Pack.programId(npdm); } catch (IOException e) { /* unreadable: no edition offered (Play reports the dump's problem) */ }
+        try { id = Pack.programId(npdm); if (!id.startsWith("04") || !isEdition(id, Pack.titleIdOf(game))) id = ""; } catch (IOException e) { /* unreadable: no edition offered (Play reports the dump's problem) */ }
         synchronized (cache) { cache.put(key, id); }
         return id.isEmpty() ? null : id;
     }
@@ -84,12 +87,40 @@ final class Edition {
         if (!on(c, g.titleId) || !offered(g)) return g;
         String p1 = program1(new File(g.gameDir));
         File game = new File(g.gameDir).getAbsoluteFile();
-        File[] places = {AppStorage.pack(c, p1), new File(game.getParentFile(), p1 + "-work/android-pack"), AppStorage.pack(c, game, p1)};
-        for (File d : places)
-            if (new File(d, "pack.tsv").isFile()) return new Game(p1, name(g), g.gameDir, d.getPath());
-        return null;
+        File pack = Programs.pack(c, game, p1);
+        return pack == null ? null : new Game(p1, name(g), g.gameDir, pack.getPath());
     }
 
+    /**
+     * Whether a preparation of the whole file makes its Switch 2 Edition: the version a file with both plays unless the player chose the Switch one. The first one makes that
+     * choice, so Play has nothing to ask; later the Switch version's pack goes on being prepared where the player has one. Reads the file: off the main thread
+     */
+    static boolean preparesFirst(Context c, File game) {
+        if (!wouldPrepareFirst(c, game)) return false;
+        try { String app = Pack.titleIdOf(game); if (!chosen(c, app)) set(c, app, true); } catch (IOException e) { return false; }
+        return true;
+    }
+
+    /** preparesFirst for a look at the game (Home): it makes no choice, so Play still asks */
+    static boolean wouldPrepareFirst(Context c, File game) {
+        String p1 = program1(game);
+        if (p1 == null || Profile.curated(p1) != null || !Profile.canGenerate(p1)) return false;
+        String app;
+        try { app = Pack.titleIdOf(game); } catch (IOException e) { return false; }   // DumpCheck says what is wrong
+        if (!app.equals(playable(game))) return false;
+        return !chosen(c, app) || on(c, app) && Folders.packFor(c, game, app) == null;
+    }
+
+    private static String playable(File game) { try { return Pack.playableIdOf(game); } catch (IOException e) { return null; } }
+
+    /** Whether a pack is of the file's Switch 2 Edition */
+    static boolean isPack(File game, File pack) {
+        try { return pack != null && Pack.read(pack).titleId.equals(program1(game)); } catch (IOException e) { return false; }
+    }
+
+    /** The game whose state the card shows: what Play starts (forPlay), the card's own while the Edition has no pack */
+    static Game shown(Context c, Game g) { Game e = forPlay(c, g); return e == null ? g : e; }
+
     /** Program 1's name on the card: the game's with the edition */
-    static String name(Game g) { return g.name + " - Nintendo Switch 2 Edition"; }
+    static String name(Game g) { return Nup.plain(g.name) + " - Nintendo Switch 2 Edition"; }
 }

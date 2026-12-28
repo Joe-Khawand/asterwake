@@ -12,6 +12,7 @@ import java.io.IOException;
  * Each call does nothing (false, -1) in a host without that entry point.
  */
 final class Native {
+    private static final String GENERIC = "generic";
     private static String loaded, host;
 
     private Native() {}
@@ -22,7 +23,14 @@ final class Native {
         if (loaded != null) throw new IllegalStateException("this process runs the host of " + loaded + ", not " + titleId);
         Profile profile = Profile.of(titleId);
         if (profile == null) throw new IllegalStateException(Profile.missing(titleId, null));
-        host = profile.generated ? "generic" : titleId;
+        open(titleId, profile.generated ? GENERIC : titleId);
+    }
+
+    /** For the screens that need the graphics driver and no game (the phone check, the graphics test): the shared host, which every APK has whatever games it names */
+    static synchronized void loadShared() { if (loaded == null) open(GENERIC, GENERIC); }
+
+    private static void open(String titleId, String of) {
+        host = of;
         try {
             System.loadLibrary("nxhost_" + host);
             System.loadLibrary("nxlaunch_" + host);
@@ -36,7 +44,7 @@ final class Native {
 
     /** Validates a shared host's pack against its selected title before GPU readiness or opening a save. */
     static String configure(Pack pack) throws IOException {
-        if (!"generic".equals(host)) return null;
+        if (!GENERIC.equals(host)) return null;
         if (!loaded.equals(pack.titleId)) throw new IOException("the pack title differs from the selected game");
         if (!pack.application.isEmpty() || pack.program != 0) {
             // A secondary program may share only its own application's save. Switch 2 editions can change the platform byte.
@@ -81,6 +89,12 @@ final class Native {
     /** One joystick MotionEvent: the axes the device has (MotionEvent.AXIS_*) and their values. True when any is used. */
     static native boolean axes(int device, int[] axes, float[] values);
 
+    /** A keyboard's key: KeyEvent.getScanCode() (0: all are let go) and getMetaState(). False when the game reads no keyboard. */
+    static native boolean keyboard(int scanCode, boolean down, int metaState);
+
+    /** A captured mouse's relative movement and MotionEvent.getButtonState(). False when the game reads no mouse. */
+    static native boolean mouse(float dx, float dy, int buttons);
+
     /** One pointer: MotionEvent.getActionMasked(), the pointer ID, the position divided by the view's width and height. */
     static native void touch(int action, int pointer, float x, float y);
 
@@ -96,8 +110,8 @@ final class Native {
     /** What each control holds now (DM_BTN_* bits) and the sticks (lx, ly, rx, ry; -1..1, y up). */
     static native void touchControlsState(long[] pressed, float[] stick);
 
-    /** One sample of a gamepad's own accelerometer (m/s², Android's specific force) and gyroscope (rad/s), PadMotion: the player's six-axis sensor. False: the host takes none (DM_MOTION=0 / DM_PAD_MOTION=0, or no such entry point). */
-    static native boolean padMotion(int device, float ax, float ay, float az, float gx, float gy, float gz);
+    /** One sample of a gamepad's own accelerometer (m/s², Android's specific force) and gyroscope (rad/s), PadMotion: the player's six-axis sensor. False: the host takes none (DM_MOTION=0 / DM_PAD_MOTION=0, or no such entry point). side 1: the right Joy-Con of a pair (JoyCons), else 0. */
+    static native boolean padMotion(int device, int side, float ax, float ay, float az, float gx, float gy, float gz);
 
     static native boolean motionStart();
 
@@ -109,7 +123,7 @@ final class Native {
     /** Display.getRotation(). */
     static native void motionRotation(int rotation);
 
-    /** 0 onPause, 1 onStop, 2 onStart, 3 onResume, 4 pause (the game suspended while its screen shows), 5 continue, 6 process stopping (input_android.h). */
+    /** 0 onPause, 1 onStop, 2 onStart, 3 onResume, 4 pause (the game suspended while its screen shows), 5 continue, 6 process stopping, 7 Stop: returns once the game may be ended (input_android.h). */
     static native void lifecycle(int event);
     static synchronized void stopping() { if (loaded != null) lifecycle(6); }
 
@@ -180,6 +194,9 @@ final class Native {
     /** The join screen's own buttons: 0 cancel (Back), 1 OK, 2 the on-screen controls join as player 1 (nxhost_ctrl_button). */
     static native void ctrlButton(int what);
 
+    /** The device is a left and a right Joy-Con together (JoyCons), or one of them again. After deviceAdded. */
+    static native void devicePair(int device, boolean on);
+
     /** Rumble (Rumble.java): the listener's onRumble(player, intensity, sharpness) gets every change of a player's vibration; set once, before start. False without rumble in this host. */
     static native boolean setRumbleListener(Object listener);
 
@@ -211,7 +228,7 @@ final class Native {
     static native boolean renderSet(int outh, int pct, int quality);
     /** Donkey Kong Bananza's dynamic resolution range while it runs, % of the window (probe.c nxhost_drs_set); 100, 100 = off (the native size) */
     static native void drsSet(int minPct, int maxPct);
-    /** Whether the running game has dispatched a neural upscaler network that the Upscaler can replace (vka_draw.c nxhost_ndsr_status): 1 yes, 0 not yet, -1 this host cannot say */
+    /** Whether the running game has dispatched a neural upscaler network that the Upscaler can replace (vka_draw.c nxhost_ndsr_status): 1 yes, 2 no, but its own DLSS ran, 0 not yet, -1 this host cannot say */
     static native int ndsrStatus();
     static native int prepareProgress();
     /** The shader libraries made ahead (vka_pso.c nxhost_pso_libs_progress): percent of the programs queued so far, -1 off or nothing waiting */

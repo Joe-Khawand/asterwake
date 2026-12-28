@@ -316,6 +316,38 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Fix:** `hle_audio.c` gained the 4-argument hook, which opens through the same `au_open_at` and leaves the release event NULL (`au_open_at(g, NULL, name, param, __builtin_return_address(0))`), so the output polls its released buffers. The log then reads `OpenAudioOut … , no release event (the game polls)`.
 - **Found on:** [Well Dweller](../../dm/games/0100217023F6C000/README.md) (SDK 22.2.0); the game's first `AudioOut` is the "DeviceOut" form, the second its 48 kHz music output.
 
+### AudioOut at another rate than 48 kHz
+
+- **Symptom:** `AudioOut sample rate 44100 not supported`, and the game ends at boot.
+- **Cause:** games on early SDKs open their output at their own rate; the host took 48 kHz only.
+- **Fix:** 8 to 96 kHz open (`hle_audio.c`). The queue plays at the game's rate; Core Audio converts on Apple systems, the existing resampler or the device on Android, and the silent sink keeps the rate's pace.
+- **Check:** `t_output_stream` (44.1 kHz on the silent sink).
+- **Found on:** Mega Man Legacy Collection (SDK 3.7), from a player's report; not run here.
+
+### The host's order of `AudioOutBuffer`'s fields
+
+- **Symptom:** a game with its own resampler or mixer writes nothing and stays silent.
+- **Cause:** the host kept data, buffer size and data size in the first 24 bytes. The SDK's struct has a next pointer in front (40 bytes in all), and accessors the host does not take over read it by the SDK's offsets: `GetAudioOutBufferBufferSize` returned the data size.
+- **Fix:** the host's `gbuf` is the SDK's layout, checked at compile time (`hle_audio.c`, `hle_audren.c`).
+- **Check:** `t_output_stream`, `t_audio`.
+- **Found on:** players' reports; not run here.
+
+### One release event for several played buffers
+
+- **Symptom:** after a stall the sound stays one or more buffers late, or stops.
+- **Cause:** the release event clears itself, and one signal can stand for several buffers. A game that takes one buffer per wait never catches up.
+- **Fix:** taking a buffer back while others wait fires the event again (`hle_audio.c`). A stream that starts fires its event too, as all its room is free: eFootball Kick-Off! waits for it before its first write.
+- **Check:** `t_output_stream`.
+- **Found on:** eFootball Kick-Off! and others, from players' reports; not run here.
+
+### Audio device and recording calls that reached the services
+
+- **Symptom:** `[RED] sf: the game connects to service audin:u` or `auddmg:u itself`, then an abort.
+- **Cause:** some forms were not taken over.
+- **Fix:** recording: `OpenDefaultAudioIn` without an event fails, and the name, state, buffer count, `Contains` and `Flush` answer for an input that is not open. Output streams: `OpenOutputStream` without an event and flags, `GetOutputStreamFormat`, `ListVirtualOutputDevices` (one), `IsVirtualOutputDeviceStreamFormatSupported`. Devices: `AcquireAudioInputDeviceNotification`, and both `Release…DeviceNotification` calls, which destroy the event. `GetAudioOutPlayedSampleCount` counts the frames played (`hle_audio.c`, `hle_audren.c`).
+- **Check:** `t_output_stream` for the streams and the count.
+- **Found on:** players' reports; not run here.
+
 ### SDK 21's OutputStream on a virtual output device
 
 - **Symptom:** `[RED] sf: the game connects to service auddmg:u itself, which the host does not serve`, then `game called nn::diag abort: Result 0xa99` under `nn::audio::GetDefaultVirtualOutputDevice` (`sdk+0x221520`, `audio::detail::GetVirtualOutputDeviceProperties`).
@@ -325,6 +357,14 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **A larger statistics result ends the game:** Star Fox keeps its 24 bytes at `sp` with its stack canary right behind them (`main+0xbce9b90`), so a 32-byte result ended in `__stack_chk_fail` on the audio thread (`CRASH sig=4`, `lr=main+0xbce9f98`).
 - **Focus:** Star Fox closes its stream when its window loses focus and opens a new one when it regains it; 14 rounds went by with the sound intact.
 - **Found on:** Xenoblade Chronicles 2, Nintendo Switch 2 Edition (`0400E95004038001`) (SDK 21.4.4, one or two 2-channel streams at 48 kHz, 10 ms periods, 40 ms capacity; the second when the active device is `AudioExternalOutput`); [Star Fox](../../dm/games/0400E88025B1A000/README.md) (Wwise 2024.1, SDK 21.4.4).
+
+### OutputStream in other sample formats and rates
+
+- **Symptom:** `[RED] OutputStream sample rate 44100: not supported (48 kHz only), the open fails`, or the same line for a sample format, then no sound; a crash in `audio::detail::OutputStreamImpl` when the game asks for a stream's gain, name or capacity.
+- **Cause:** the host's streams took float and PCM16 at 48 kHz only, though its AudioOut already plays 8 to 96 kHz, and `GetOutputStreamGain`, `GetOutputStreamCapacityFrameCount`, `Get`/`SetOutputStreamName` and `StopOutputStreams` had no handler.
+- **Fix:** `os_pcm16` in `hle_audio.c` converts every linear format (PCM8, 16, 24, 32, float), a stream plays at its own rate, and `IsVirtualOutputDeviceStreamFormatSupported` gives the same answer as the open. The five calls are answered.
+- **Check:** `t_output_stream`.
+- **Found on:** no game run: from comparing the SDK's calls with the host's (2026-12-22).
 
 ### Underruns on an output whose burst is longer than the game's queue (Android)
 
@@ -367,6 +407,30 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Cause:** SDK 21's asynchronous interface to the hardware decoder: a manager (`HardwareOpusDecoderManagerType`, with a system event, a decoder count and an I/O buffer count) owns decoders (`InitializeHardwareOpusDecoder` with a manager). The game enqueues one packet per call (`EnqueueOpusDataToHardwareOpusDecoder`, Nintendo's 8-byte header and the packet, as `DecodeOpusInterleaved` takes it; it expects all of it consumed), calls `ExecuteHardwareOpusDecoderDecoding` once per audio frame, dequeues finished frames (`DequeuePcmInterleavedDataFromHardwareOpusDecoder`) as many as the completed count, and reads the waiting / executing / completed counts and the free I/O buffers. It tells an initialized manager by the struct's first word.
 - **Fix:** `hle_codec.c` keeps the manager in host state (its pointer in that first word) and decodes with the `sdk`'s software `OpusDecoder`: Enqueue queues the packet and takes an I/O buffer, Execute decodes every waiting packet on the caller's thread and signals the event, Dequeue hands back a frame and its buffer. So a request is never "executing". A packet the decoder refuses completes as 20 ms of silence, with a red line. `ResetHardwareOpusDecoder` and `FinalizeHardwareOpusDecoder` serve both interfaces.
 - **Found on:** Xenoblade Chronicles 2, Nintendo Switch 2 Edition (`0400E95004038001`) (SDK 21.4.4: a mono manager of 128 decoders and 255 I/O buffers, a stereo one of 72 and 160, 48 kHz, 20 ms frames); [Star Fox](../../dm/games/0400E88025B1A000/README.md) (the same figures).
+
+### The decoder manager's other counts
+
+- **Symptom:** `CRASH sig=11` in `HardwareAudioCodecManager::UpdateProcessResult` under `codec::GetHardwareOpusDecoderManagerUsingIoBufferCount`, about two seconds after launch, as the sound engine starts decoding.
+- **Cause:** only the free I/O buffer count was taken over. The SDK's other count getters followed the host's state pointer in the manager's first word as an object of their own.
+- **Fix:** all six count getters (free, used and total, for I/O buffers and for decoders) answer from the host's manager (`hle_codec.c`).
+- **Check:** `t_opus_hw`.
+- **Found on:** Hogwarts Legacy's Switch 2 program (`04009570209F8000`, SDK 20.5.7), from a player's report; not run here.
+
+### The multi-stream decoder's manager, and the format of a manager's decoder
+
+- **Symptom:** an abort in the service connection under `nn::codec::GetHardwareOpusMultiStreamDecoderManagerWorkBufferSize`, as a game with surround Opus tracks sets up its sound; or `FATAL Opus decoder <addr> was not initialized by the host` when a game asks a manager's decoder for its sample rate or channel count.
+- **Cause:** SDK 21's manager interface exists once for `HardwareOpusDecoder` and once for `HardwareOpusMultiStreamDecoder`, and only the first was taken over. `GetHardwareOpusDecoderSampleRate` and `GetHardwareOpusDecoderChannelCount` serve both C interfaces and looked only in the older one's map. The frame duration, the decoder's manager and the check whether a decoder fits a manager had no handler.
+- **Fix:** `hle_codec.c`: the multi-stream calls share the manager's host state; a decoder with streams decodes with the `sdk`'s software `OpusMultiStreamDecoder`, and its frames have room for its channels. The format getters look for a manager's decoder first. A decoder fits a manager when the software decoder's size for it is no larger than for the manager's own format, as the SDK compares the service's sizes.
+- **Check:** `t_opus_hw`.
+- **Found on:** no game: a comparison of the SDK's exported calls with the ones taken over. Not run on a phone yet.
+
+### `AudioOut` queries before the open and after the close
+
+- **Symptom:** `FATAL AudioOut … was not created by the host` as a movie starts.
+- **Cause:** MLB The Show 24's movie thread asks for the sample rate, channels and format while its sound thread is still opening the output. The SDK's getters only load the object's front.
+- **Fix:** the getters read the object's front as the SDK's do (`hle_audio.c`), and `ContainsAudioOutBuffer`, which nothing answered, looks through the queued and the played buffers.
+- **Check:** `t_audio`.
+- **Found on:** MLB The Show 24, from a player's report; not run here.
 
 ### The older interface's Reset taken for a manager's decoder
 
@@ -440,9 +504,11 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Found on:** [Super Mario Odyssey](../../dm/games/0100000000010000/README.md) 1.4.1 on the AYN Thor. Not run with this tree yet.
 - **Check:** `t_audio_sync` (`make -C dm/host/tests GAME=<id> audio-sync`: fixed tempos keep length and pitch with no clicks, a tempo of 1 is sample-exact, the default stays within 1 %); on the phone, with `DM_LOG=audio`, the `audio sync: game … of real time` lines give the pace, the lead and the tempo, and a `DM_AUDIO_DUMP` shows no runs of exact zeros inside the sound.
 
-### No virtual audio input devices (SDK 22)
+### The Switch 2's built-in microphone, muted
 
-- **Symptom:** abort at boot in SDK 22's audio input subsystem when listing virtual audio input devices.
-- **Cause:** SDK 22 added `nn::audio::ListVirtualInputDevices` and related virtual device query hooks (`auddmg:u`), which were unhandled.
-- **Fix:** implement `ListVirtualInputDevices` (returning 0 devices) and `GetVirtualInputDeviceProperties` (`RES_FAIL`), along with input stream hooks in `dm/host/hle_audio.c`.
-- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+- **Symptom:** abort at boot in SDK 22's audio input subsystem when listing virtual audio input devices; with an empty list, `game called nn::diag abort: Result 0` a few seconds after boot (Pikmin 4's Switch 2 program).
+- **Cause:** `nn::audio::ListVirtualInputDevices` and the related calls reach `auddmg:u`. A Switch 2 always lists its built-in microphone, `RawAudioIn`; Pikmin 4 looks for that name, reads its properties and opens a 48 kHz stereo stream, and each failure is an abort.
+- **Fix:** `hle_audio.c` lists `RawAudioIn` with its properties. Its streams open, start, stop and close like any other and never have a frame, as a muted microphone's; the host records nothing.
+- **Open:** Ocarina of Time opened no stream while the list was empty and now can; it has not been run since.
+- **Check:** `t_audio`.
+- **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md); Pikmin 4's Switch 2 program (SDK 21.4.1), from a player's report, not run here.

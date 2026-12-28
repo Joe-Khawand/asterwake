@@ -9,8 +9,8 @@ On supported Adreno 6xx, 7xx and 8xx devices, Asterwake defaults to **Universal 
 **Turnip c5ef4bd · Asterwake, Adreno 6xx–8xx** in the driver list. Other devices default to **System**.
 
 A driver you pick for a game takes priority. Otherwise, the game uses its recommended driver if it has one,
-then the default from Settings. On supported Adreno devices, Ocarina of Time uses Universal v3 and Kirby Air Riders
-uses the bundled R3 driver when available for correct outdoor lighting. Changing the default in Settings alone
+then the default from Settings. On supported Adreno devices, Ocarina of Time and Kirby Air Riders
+use Universal v3. Changing the default in Settings alone
 won't switch these games to a different driver.
 
 | Game | Driver |
@@ -27,20 +27,20 @@ See [Games](Games) for the current state of each.
 
 ## Install Turnip
 
-1. Settings > **GPU driver** > **Install...**
+1. Settings > **All games** > **Graphics driver** > **Install...**
 2. **Download...** lists Turnip releases (only when you tap it), or **Pick a zip...** takes a driver zip you already have (a zip with a `meta.json`, as other Android emulators use).
 3. Asterwake selects the newly installed driver as the default in Settings.
 
 ## Pick a driver
 
-- Choose **System** or an installed driver in Settings > **GPU driver** to change the default.
-- For one game, open ... > **Performance** > **GPU driver**. Choose **System** or an installed driver.
+- Choose **System** or an installed driver in Settings > **All games** > **Graphics driver** to change the default.
+- For one game, open its **Options** > **Speed** > **Graphics driver**. Choose **System** or an installed driver.
   To undo your choice, select the first option. It shows the game's recommendation or the default from Settings.
   Changes take effect the next time you start the game.
-- In Settings > **GPU driver** > **Remove...**, select the drivers to remove and confirm. Original ZIP files stay in place.
+- In Settings > **All games** > **Graphics driver** > **Remove...**, select the drivers to remove and confirm. Original ZIP files stay in place.
   Removing the default switches it to **System**. Bundled drivers return when the app restarts.
 
-Settings > **Readiness check** tests the default driver. If a game uses a different driver, Asterwake checks that
+Settings > **Help** > **Can this phone run it?** tests the default driver. If a game uses a different driver, Asterwake checks that
 driver when you start the game. The first start with a new driver may take longer while it compiles pipelines.
 If a game looks wrong or crashes, save the log before trying a different driver and report which drivers you tested.
 

@@ -45,6 +45,36 @@ final class LayerPending {
 
     static Set<String> pending(File root) { return pending(root, null); }
 
+    /** One snapshot of built.tsv per watcher tick. The request writer only appends to pairs.tsv.
+     * A new pairing can change a shader that already has a result without adding a new request file. */
+    static final class Scan {
+        final Set<String> pending;
+        int built, settled, failed;
+        String firstFailure;
+        final long pairBytes;
+        final boolean pairWork;
+
+        Scan(File root, String version, Set<String> all) {
+            pending = new TreeSet<>(all);
+            pairBytes = forRows(root, version, (k, st, v) -> {
+                boolean ok = "ok".equals(st);
+                if (ok || version.equals(v)) {
+                    if (ok) built++;
+                    else if ("fail".equals(st)) {
+                        if (failed == 0) firstFailure = k;
+                        failed++;
+                    }
+                    settled++;
+                    pending.remove(k);
+                }
+            });
+            // The length is a wakeup hint. The builder compares actual partners and acknowledges the bytes it read.
+            pairWork = pending.size() < all.size() && new File(root, "req/pairs.tsv").length() != pairBytes;
+        }
+
+        int work() { return pending.isEmpty() && pairWork ? 1 : pending.size(); }
+    }
+
     /** Every requested key (req/&lt;key&gt;.ctl), sorted */
     static Set<String> requested(File root) {
         Set<String> req = new TreeSet<>();
@@ -149,16 +179,23 @@ final class LayerPending {
      * The version's built.tsv rows: key (16 hex), status, version; written by rename (shader_layer.py write_built), so it is whole or the older one. Without the version's own
      * file, the rows of that version in the folder's older shared built.tsv ("" in a row of an older tool); version null: the shared file, every row
      */
-    private static void forRows(File root, String version, Row r) {
+    private static long forRows(File root, String version, Row r) {
         File own = version == null ? null : builtFile(root, version), built = own != null && own.isFile() ? own : new File(root, "built.tsv");
         boolean all = version == null || built == own;
-        if (!built.isFile()) return;
+        if (!built.isFile()) return 0;
+        long pairBytes = 0;
         try (BufferedReader b = new BufferedReader(new FileReader(built))) {
             for (String l; (l = b.readLine()) != null; ) {
                 String[] c = l.split("\t", -1);
+                if (built == own && c.length == 2 && "#pairs".equals(c[0])) {
+                    try { pairBytes = Math.max(0, Long.parseLong(c[1])); }
+                    catch (NumberFormatException ignored) { /* read the pairs again */ }
+                    continue;
+                }
                 String v = c.length > 2 ? c[2] : "";
                 if (c.length >= 2 && c[0].length() == 16 && (all || v.equals(version))) r.row(c[0], c[1], v);
             }
         } catch (IOException e) { /* the next tick reads it again */ }
+        return pairBytes;
     }
 }

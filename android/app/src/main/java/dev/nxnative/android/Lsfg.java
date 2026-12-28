@@ -148,6 +148,7 @@ final class Lsfg {
         TextView head = new TextView(c);
         head.setText(Tx.s(R.string.game_frame_generation_lossless_scaling_yo));
         head.setPadding(0, 24, 0, 0);
+        head.setAccessibilityHeading(true);
         box.addView(head);
         if (!BuildConfig.NX_LSFG) { TextView t = new TextView(c); t.setText(Tx.s(R.string.game_not_in_this_build_built)); box.addView(t); return null; }
         // The options only where they apply: everything below the switch only with frame generation on; the frames per game frame only with a fixed rate (with a

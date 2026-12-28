@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Run a full on-device split and publish the discovered shader tables for this build."""
 import collections
+import itertools
 import json
 import os
 import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -15,7 +17,9 @@ import android_profile
 import dmsh_chain
 import game
 
+FOUND = 'shaders.found'   # beside the tables: a search of this build found shaders
 TABLES = ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
+MAP_HEADER = 'package\tindex\tstage\tdm_ctl_sha16\tsource\n'
 STAGES = {'vs': 'vertex', 'hs': 'hull', 'ds': 'domain', 'gs': 'geometry', 'ps': 'pixel', 'cs': 'compute', 'ts': 'task', 'ms': 'mesh'}
 
 
@@ -23,6 +27,20 @@ def records(path):
     with path.open(encoding='utf-8') as f:
         for line in f:
             if line.strip() and not line.startswith('#'): yield line.rstrip('\n').split('\t')
+
+
+def publish_none(g, pkg, outputs):
+    """A game that draws with Vulkan itself hands the phone's driver its own SPIR-V while it runs (dm/gfx/vk_android/vka_guestvk.c), one that draws with OpenGL gives Mesa its
+    shaders' text (vka_guestgl.c): there is nothing to scan or translate, and the marker says so ('none')"""
+    gl = g.get('graphics') == 'gl'   # (the launcher unpacks Mesa for it: MesaGl.java)
+    pkg.mkdir(parents=True, exist_ok=True)
+    for name, out in zip(TABLES, outputs, strict=True):
+        text = MAP_HEADER if name == TABLES[0] else ''
+        out.write_text(text, encoding='utf-8'); g.table(name).write_text(text, encoding='utf-8')
+    tmp = g.table('split.tsv.partial')
+    tmp.write_text(f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t0\nnone\t1\n' + ('api\tgl\n' if gl else ''), encoding='utf-8')
+    os.replace(tmp, g.table('split.tsv'))
+    print(f'shaders: {g.id} draws with {"OpenGL" if gl else "Vulkan"} and brings its own shaders: nothing to translate', flush=True)
 
 
 def publish(g, pkg, sources, unreadable=0):
@@ -33,7 +51,7 @@ def publish(g, pkg, sources, unreadable=0):
         tmp = Path(td)
         for name, src in zip(TABLES, sources): shutil.copyfile(src, tmp / name)
         rows = records(tmp / TABLES[0])
-        if next(rows, None) != ['package', 'index', 'stage', 'dm_ctl_sha16', 'source']:
+        if next(rows, None) != MAP_HEADER.split():
             raise ValueError('invalid split shader map header')
         indices, keys = collections.Counter(), set()
         for row in rows:
@@ -44,7 +62,9 @@ def publish(g, pkg, sources, unreadable=0):
                 raise ValueError(f'invalid shader map entry {row}')
             if key in keys or not re.fullmatch('[0-9a-f]{16}', key): raise ValueError(f'invalid or repeated shader key {key}')
             keys.add(key); indices[file] += 1
-        if not keys: raise ValueError(f'no supported NVN shaders found for {g.id} (detected graphics {g.get("graphics")})')
+        if not keys:   # its shaders lie in a container no reader knows: the game starts without a library and the shader layer makes what it hands to NVN (Profile.asksAll)
+            unreadable = max(unreadable, 1)   # a later app version, which may have the reader, searches again
+            print(f'[RED] no shader found in the files of {g.id} (detected graphics {g.get("graphics")}): it builds its shaders while it plays', flush=True)
         for file in indices:
             if (pkg / file).stat().st_size == 0: raise ValueError(f'empty split package {file}')
         for row in records(tmp / TABLES[1]):
@@ -52,35 +72,82 @@ def publish(g, pkg, sources, unreadable=0):
         for name in TABLES[2:]:
             if any(len(row) != 2 or not keys.issuperset(row) for row in records(tmp / name)):
                 raise ValueError(f'invalid pair of shader keys in {name}')
+        android_profile.pack_dump.settle()
         for name in TABLES: os.replace(tmp / name, g.table(name))
         if g.get('graphics') == 'unknown': android_profile.replace_value(g, 'graphics', 'nvn')
         stamp = f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n'
-        if unreadable: stamp += f'unreadable\t{unreadable}\n'
+        if unreadable: stamp += f'unreadable\t{unreadable}\nreader\t{os.environ.get("DM_PACKER_COMMIT", "")}\n'   # which app version could not read them: a later one tries again
         (tmp / marker.name).write_text(stamp, encoding='utf-8')
+        android_profile.pack_dump.settle()   # the tables are in place on storage before the marker says so
         os.replace(tmp / marker.name, marker)
     print(f'shaders: published {len(keys):,} shader keys for {g.id}', flush=True)
+    if keys: g.table(FOUND).touch()
+
+
+def has_rows(table):
+    return table.is_file() and next(itertools.islice(records(table), 1, None), None) is not None
+
+
+def empty_scan(g, had, reasons):
+    """Stops unless a search that found no shader read the whole game: a file that failed to read, a damaged dump or a reader that broke is no container without a reader"""
+    none = f'no supported NVN shaders found for {g.id} (detected graphics {g.get("graphics")})'
+    if had: raise ValueError(f'{none}, but an earlier search of this version found some: its result stays')
+    if failed := [r for r in reasons if '[Errno ' in r or 'OSError' in r]: raise ValueError(f'{none}, and {len(failed)} file(s) could not be read, first: {failed[0]}')
+    if bad := dump_damage(): raise ValueError(damage_text(bad))
+
+
+def census(roots, top=12):
+    """The kinds of file a scan that found no shader went through, by bytes: extension, first four bytes, count. An unknown container is then named in the player's log"""
+    kinds = collections.defaultdict(lambda: [0, 0])
+    for root in roots:
+        for folder, _, names in os.walk(root):
+            for name in names:
+                path = os.path.join(folder, name)
+                with open(path, 'rb') as f: head = f.read(4)
+                kind = kinds[os.path.splitext(name)[1], head]
+                kind[0] += os.path.getsize(path); kind[1] += 1
+    for (ext, head), (size, count) in sorted(kinds.items(), key=lambda k: -k[1][0])[:top]:
+        print(f'no shaders: {count:,} {ext or "(no extension)"} files from {head.hex()} {head!r}, {size / 1e6:,.1f} MB', flush=True)
 
 
 def main():
     global reading
     reading = False
     g = game.load()
+    if android_profile.damaged(g.dir):   # a sudden restart since the survey: the rewrite step makes it again
+        print(f'[RED] {g.id}: the survey is damaged; run the rewrite step again', file=sys.stderr, flush=True)
+        raise SystemExit(4)
     if g.get('provisional', '') != '1' or g.dir.parent not in [p.resolve() for p in game.extra_dirs()]:
         raise ValueError('shader discovery requires a private provisional game profile')
-    g.table('split.tsv').unlink(missing_ok=True)
+    marker = g.table('split.tsv')
+    old = marker.read_bytes() if marker.is_file() else None
+    # shaders of an earlier search of this build: its list, its note (a new survey empties the list) or the pack's library (PackService)
+    had = has_rows(g.table(TABLES[0])) or g.table(FOUND).is_file() or os.environ.get('DM_SPLIT_HAD') == '1'
+    marker.unlink(missing_ok=True)
     from romfs import Path as DumpPath
     exe = DumpPath(sys.argv[2]).parent
     observed = android_profile.module_headers(exe)
-    if (android_profile.pack_dump.program_id(exe / 'main.npdm') != g.title_id or
+    if g.get('split_index', ''):
+        import hashlib, split_source
+        index, = Path(exe.parent).glob('*.json')
+        if (b'split-v1:' + hashlib.sha256(index.read_bytes()).digest()).hex() != g.get('split_index'):
+            raise ValueError('split index changed since survey')
+        app, _, _ = split_source.validate(index, Path(sys.argv[1]).parent, None, print)
+    else:
+        app = android_profile.pack_dump.program_id(exe / 'main.npdm')
+    if (app != g.title_id or
             g.values('source_build') != [[f'{m}={i}'] for m, i in observed.items()]):
         raise ValueError('the selected ExeFS changed after the profile survey; prepare this build again')
+    # Pack rechecks on resume. Catch an obsolete survey here before scanning and translating the whole game.
+    if g.get('survey_revision', '') != android_profile.generator_revision():
+        print(f'[RED] {g.id}: survey tools changed; run the rewrite step again', file=sys.stderr, flush=True)
+        raise SystemExit(4)
     if sys.platform == 'android' and os.environ.get('DM_OODLE_SOCKET'):
         mods = g.words('modules')
         os.environ['NX_OODLE_BUILD'] = '\t'.join(['v' + os.environ['NX_PACK_VERSION'], *[f'{m}={observed[m]}' for m in mods]])
     api = g.get('graphics')
     if api == 'ambiguous': raise ValueError(f'{g.id} imports multiple guest graphics APIs; the required renderer is ambiguous')
-    if api in ('vulkan', 'gl'):
-        raise ValueError(f'{g.id} uses guest {api}; this Android renderer translates guest NVN')
+    if api in ('vulkan', 'gl'): return publish_none(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]])
     # A provisional profile has no independently known list of shaders. Always scan the whole dump.
     os.environ['DM_SPLIT_TARGETED'] = '0'
     os.environ['DM_SPLIT_SELECTED'] = '0'
@@ -88,12 +155,23 @@ def main():
     if work and (Path(work) / 'android-nro.key').is_file():
         os.environ['DM_NRO_DIR'] = str(Path(work) / 'android-nro')
     import shader_split
+    reasons = []
+    def say(*a, **k):   # the split names what it could not read in its log alone
+        if a and str(a[0]).startswith('unreadable: '): reasons.append(str(a[0])[12:])
+        print(*a, **k)
+    shader_split.print = say
     reading = True
     unreadable = shader_split.main(require_complete=True)
     reading = False
     if unreadable:
         parts = 'file or part' if unreadable == 1 else 'files or parts'
         print(f'[RED] The split left out {unreadable} unreadable {parts}. Publishing the shaders it found.', flush=True)
+    if not has_rows(Path(sys.argv[4])):
+        census(shader_split.path_list(sys.argv[1]))
+        try: empty_scan(g, had, reasons)
+        except (Exception, SystemExit):
+            if old is not None and has_rows(g.table(TABLES[0])): marker.write_bytes(old)   # the earlier search stands
+            raise
     publish(g, Path(sys.argv[3]), [Path(p) for p in sys.argv[4:8]], unreadable)
 
 
@@ -116,12 +194,29 @@ def damaged_file(paths):
             name, k = todo.pop()
             if n.is_dir(k): todo += [(f'{name}/{c}', kid) for c, kid in n.children(k)]
             else: files.append((n.file_size(k), name, k))
+        shown = 0
         for _, name, k in sorted(files, key=lambda f: -f[0]):
-            print(f'stage: checking the dump for damage ({name.rsplit("/", 1)[-1]})', flush=True)
+            if time.monotonic() - shown >= 1:   # (a game can have 200,000 files)
+                print(f'stage: checking the dump for damage ({name.rsplit("/", 1)[-1]})', flush=True); shown = time.monotonic()
             try: ok = n.verify(k)
             except nup.Error: ok = False   # a zstd extent that does not decode
             if not ok: return f'{os.path.basename(dump)}:{name}'
     return None
+
+
+def dump_damage():
+    """damaged_file over every .nup path this split reads"""
+    import nup, shader_split
+    roots = shader_split.path_list(sys.argv[1])
+    roots += shader_split.path_list(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else shader_split.dump_addons(os.environ.get('DM_SPLIT_DUMP'))
+    roots = [nup.default_romfs(r) for r in roots]
+    mains = shader_split.path_list(sys.argv[2])
+    return damaged_file([*roots, *shader_split.program_romfs(roots, mains), *mains])
+
+
+def damage_text(bad):
+    return (f'{DAMAGED}: {bad} does not match its SHA-256 (part of it is missing or changed since the .nup was made). Copy it again from the '
+            'computer that made it (check it there with `nup verify`), or make it again')
 
 
 def stopped(why):
@@ -131,19 +226,13 @@ def stopped(why):
     if not reading or 'MemoryError' in why or f'[Errno {errno.ENOSPC}]' in why or DAMAGED in why: sys.exit(why)
     print(why if why.startswith('[RED] ') else '[RED] ' + why, file=sys.stderr, flush=True)
     try:
-        import nup, shader_split
-        roots = shader_split.path_list(sys.argv[1])
-        roots += shader_split.path_list(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else shader_split.dump_addons(os.environ.get('DM_SPLIT_DUMP'))
-        roots = [nup.default_romfs(r) for r in roots]
-        mains = shader_split.path_list(sys.argv[2])
-        bad = damaged_file([*roots, *shader_split.program_romfs(roots, mains), *mains])
+        bad = dump_damage()
     except (Exception, SystemExit) as e:   # the stop's own line stays the reason
         print(f'dump check: not finished ({type(e).__name__}: {str(e)!r})', flush=True); sys.exit(1)
     if not bad:
         print('dump check: no SHA-256 mismatch in the .nup files checked', flush=True)
         sys.exit(1)
-    sys.exit(f'[RED] {DAMAGED}: {bad} does not match its SHA-256 (part of it is missing or changed since the .nup was made). Copy it again from the '
-             'computer that made it (check it there with `nup verify`), or make it again')
+    sys.exit('[RED] ' + damage_text(bad))
 
 
 reading = False   # set while shader_split reads the dump: a stop before (the profile checks) or after (publish) is no reason to check it

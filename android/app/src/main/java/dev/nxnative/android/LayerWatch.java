@@ -47,13 +47,30 @@ final class LayerWatch {
     private boolean quotaNoted;
     private long startedAt;
     private String nNote;
+    private long lastPairBytes = -1;
     private long lastStart, quotaAt = -QUOTA_EVERY_MS;
     private int lastSettled = -1, emptyRuns, killedRuns;
     private boolean lastKilled;   // the last run's process died with its build marker (LayerPending.clearStale removed it)
     private volatile long used = 0, quota = LayerGuard.QUOTA_MAX;
     private volatile boolean measuring;
-    /** What the last tick saw, for the in-game panel's line (LayerStatus.panelLine); read on the main thread, like the tick */
-    private volatile int nPending, nBuilt;
+    // Held from the first large backlog on. A started service of a game in play sits in the background cpuset, the three little cores of a Thor, and Android refuses the
+    // packer's move to the middle ones (shader_layer.py play_cores): 96 shaders took 26 s there and 5 s on those. A binding from the game's process opens every core to it
+    private final android.content.ServiceConnection cores = new android.content.ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName n, android.os.IBinder b) { }
+        @Override public void onServiceDisconnected(ComponentName n) { }
+    };
+    private boolean bound;
+
+    private synchronized void bindCores(boolean want) {
+        if (want == bound || want && !on) return;   // (stop() came first)
+        try {
+            if (want) bound = ctx.bindService(new Intent().setComponent(new ComponentName(ctx, SERVICE)), cores, Context.BIND_AUTO_CREATE);
+            else { bound = false; ctx.unbindService(cores); }
+        } catch (RuntimeException e) { Native.note("shader layer: the packer stays on the small cores: " + e); }
+    }
+    /** The latest tick on the work thread, read by the in-game panel (LayerStatus.panelLine) */
+    private volatile int nPending, nBuilt, nFailed = -1;   // before the first scan
+    private volatile String nFailure;
     private volatile String nPaused;
     private volatile boolean nGaveUp;
 
@@ -93,6 +110,8 @@ final class LayerWatch {
 
     int pending() { return nPending; }
     int built() { return nBuilt; }
+    int failed() { return nFailed; }
+    String firstFailure() { return nFailure; }
     /** Why the build waits (LayerGuard.pauseReason, or "storage"), null when it may run or nothing is pending */
     String pausedReason() { return nPaused; }
     boolean gaveUp() { return nGaveUp; }
@@ -134,6 +153,7 @@ final class LayerWatch {
 
     void stop() {
         on = false;
+        bindCores(false);
         ui.removeCallbacksAndMessages(null);
         shown.show(null);
         if (work != null) {
@@ -196,10 +216,9 @@ final class LayerWatch {
         if (!on) return;
         long now = android.os.SystemClock.elapsedRealtime();
         java.util.Set<String> all = LayerPending.requested(root);
-        java.util.Set<String> pend = LayerPending.pending(root, version, all);
-        if (kept != null && !pend.isEmpty())
-            pend.removeAll(kept.verifyOnly(new File(root, "req"), all, java.util.Collections.emptySet()));
-        int n = pend.size();
+        LayerPending.Scan scan = new LayerPending.Scan(root, version, all);
+        if (kept != null) kept.filterPending(new File(root, "req"), all, scan.pending);
+        int n = scan.work();
         if (n > 0) measure(now);
         if (LayerPending.clearStale(root, System.currentTimeMillis())) lastKilled = true;   // (a build marker of a process that is gone: the last run was killed)
         LayerGuard.Pace pace = n > 0 ? pace(ctx, n, now - startedAt) : null;
@@ -212,17 +231,20 @@ final class LayerWatch {
         }
         boolean gaveUp = emptyRuns >= MAX_EMPTY_RUNS || killedRuns >= MAX_KILLED_RUNS;   // (a watcher that gave up, e.g. the packer was killed by battery or RAM-saver limits, no longer claims shaders are being built)
         boolean busy = LayerPending.building(root, System.currentTimeMillis());   // the packer is still on the last run: no new start, and no empty run counted
-        nPending = n; nBuilt = LayerPending.built(root, version); nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
+        nPending = n; nBuilt = scan.built; nFailure = scan.firstFailure; nFailed = scan.failed;
+        nGaveUp = gaveUp; nPaused = n == 0 ? null : full ? LayerStatus.STORAGE : paused;
         long wait = LayerStatus.retryWait(emptyRuns, killedRuns, RETRY_MS, RETRY_SLOW_MS);
         int retryIn = busy || lastStart == 0 || emptyRuns == 0 ? 0 : (int) Math.max(1, (wait - (now - lastStart) + 999) / 1000);
         // (Off hides the label only: the build below goes on; a screen that throws while it draws the label must not take the tick, and so the build, with it)
         String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n, nPaused, lastStart != 0 || busy, busy, retryIn, nNote);
         ui.post(() -> { if (!on) return; try { shown.show(label); } catch (RuntimeException e) { android.util.Log.w("nxnative", "shader label: " + e); } });   // the label is the main thread's
+        if (n >= LayerGuard.MANY_PENDING) bindCores(true);   // (also while a run works: the first one starts with a handful and sees hundreds once it is set up)
         if (LayerStatus.buildDue(n, gaveUp, full, paused, busy, now, lastStart, wait)) {
-            int s = LayerPending.settled(root, version);
-            int[] c = LayerStatus.runCounts(emptyRuns, killedRuns, lastStart == 0, lastKilled, s, lastSettled);
+            // A pair-only run publishes a new byte count even when the number of shaders stays constant.
+            boolean advanced = lastStart == 0 || scan.pairBytes != lastPairBytes;
+            int[] c = LayerStatus.runCounts(emptyRuns, killedRuns, advanced, lastKilled, scan.settled, lastSettled);
             emptyRuns = c[0]; killedRuns = c[1]; lastKilled = false;
-            lastStart = now; lastSettled = s;
+            lastStart = now; lastSettled = scan.settled; lastPairBytes = scan.pairBytes;
             if (emptyRuns < MAX_EMPTY_RUNS && killedRuns < MAX_KILLED_RUNS) {
                 int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), n, headroom(ctx));
                 try {
@@ -235,7 +257,7 @@ final class LayerWatch {
                     emptyRuns = MAX_EMPTY_RUNS;
                 }
             }
-        } else if (n == 0) { emptyRuns = 0; killedRuns = 0; lastKilled = false; lastSettled = -1; }
+        } else if (n == 0) { emptyRuns = 0; killedRuns = 0; lastKilled = false; lastSettled = -1; lastPairBytes = -1; }
         Handler w = work;
         if (w != null) w.postDelayed(this::tick, TICK_MS);
     }

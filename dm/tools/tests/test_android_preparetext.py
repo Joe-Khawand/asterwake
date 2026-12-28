@@ -29,7 +29,7 @@ class Words(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='preparetext_') as t:
             stub = Path(t) / 'BuildConfig.java'
             stub.write_text(STUB)
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', t, str(WORDS), str(SRC / 'PrepareText.java'), str(SRC / 'Profile.java'), str(stub), str(TEST)], check=True)
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', t, str(WORDS), str(SRC / 'PrepareText.java'), str(SRC / 'Frontend.java'), str(SRC / 'Profile.java'), str(SRC / 'VersionExtras.java'), str(SRC / 'Streams.java'), str(stub), str(TEST)], check=True)
             r = subprocess.run(['java', '-cp', t, 'dev.nxnative.android.PrepareTextJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertRegex(r.stdout, r'^ok \d+')
@@ -77,10 +77,16 @@ class Wiring(unittest.TestCase):
 
     def test_try_anyway_relaxes_only_named_checks(self):
         src = (ONDEVICE / 'PackService.java').read_text(encoding='utf-8')
-        self.assertIn('DumpCheck.check(j.dump(), false, j.tryAnyway(), j.program())', src)   # (and the job's program: a Switch 2 Edition's program 1 on the generic host)
+        self.assertIn('DumpCheck.check(j.dump(), false, any, j.program())', src)   # (and the job's program: a Switch 2 Edition's program 1 on the generic host)
         self.assertIn('j.tryAnyway() ? null : splitMatchesProfile(j, split)', src)
         self.assertIn('PackEngine.setenv("DMSH_VK_REQUIRE_ALL", !generated && j.tryAnyway() ? "0" : "1")', src)
         self.assertIn('PrepareText.toolStopped(Job.stepText(i), code, why, log.getPath(), generated)', src)
+        # what is left out without asking: only for a game the layer can still build shaders for in play, after a second try, and never damaged code (canLeaveOut)
+        self.assertIn('boolean asksInPlay = generated && ShaderLibs.layerCovers(', src)
+        self.assertIn('PackEngine.setenv("DMSH_VK_PARTIAL", s.equals("shaders") && leavesOut.contains(s) ? "1" : "0")', src)
+        self.assertIn('PackEngine.setenv("DM_SPLIT_INCOMPLETE", s.equals("split") && (j.tryAnyway() || leavesOut.contains(s)) ? "1" : "0")', src)
+        self.assertIn('if (asksInPlay && PrepareText.canLeaveOut(why) && leavesOut.add(s))', src)
+        self.assertLess(src.index('leavesOut.clear();'), src.index('while ((i = j.next()) >= 0)'), 'each run of the job tries everything again first')
         self.assertGreater(src.index('PackEngine.setenv("DMSH_VK_REQUIRE_ALL"'), src.index('else PackEngine.setenv(key, value);'))
 
     def test_generated_split_restarts_after_chain_change(self):

@@ -9,6 +9,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.List;
 
 /**
@@ -51,7 +52,7 @@ final class Folders {
      */
     static File packFor(Context a, File game, String id) {
         String p = pickedPack(a, id);
-        File picked = p != null && isPackOf(new File(p), id) ? new File(p) : null;   // a picked folder that lost its pack is not looked at
+        File picked = p != null && CopyPlan.otherApp(p, BuildConfig.APPLICATION_ID) == null && isPackOf(new File(p), id) ? new File(p) : null;   // a picked folder that lost its pack is not looked at
         PackFind.Found f = find(a, picked, game, id);
         if (f != null) return f.dir;
         return picked != null && Profile.dumpKey(game, id) == null ? picked : oldDefault(a, game, id);
@@ -59,19 +60,22 @@ final class Folders {
 
     /**
      * A card whose remembered pack folder is gone (GameFile.packFix): the pack the usual search finds instead (app storage first), else the app's packs/&lt;id&gt;; a
-     * picked pack folder that is gone is forgotten. The list entry is updated; returns the card as it is now. Reads packs: off the main thread
+     * picked pack folder that is gone is forgotten. One in another app's storage counts as gone once this app has its own (GameFile.packStays: an update of Dev 831 and earlier
+     * could write there and name it in the list; Job.notAnotherApps). The list entry is updated; returns the card as it is now. Reads packs: off the main thread
      */
     static Game repack(Context a, Game g) {
         File pd = new File(g.packDir);
-        boolean there = new File(pd, "pack.tsv").isFile();
-        if (there || !android.os.Environment.isExternalStorageManager() && !CopyPlan.inApp(AppStorage.root(a), g.packDir)) return g;   // there, or not to be told without access
+        String other = CopyPlan.otherApp(g.packDir, BuildConfig.APPLICATION_ID);
+        boolean own = other != null && isPackOf(AppStorage.pack(a, new File(g.gameDir), g.titleId), g.titleId);
+        if (GameFile.packStays(new File(pd, "pack.tsv").isFile(), other, own) || !own && !android.os.Environment.isExternalStorageManager() && !CopyPlan.inApp(AppStorage.root(a), g.packDir)) return g;   // there, or not to be told without access
         String picked = Prefs.folder(a, "pack_" + g.titleId);
-        if (picked != null && !new File(picked).exists()) pickedPack(a, g.titleId, null);   // a picked pack folder that is gone: the search below takes over
+        if (picked != null && !new File(picked).exists() && !AppStorage.away(a, new File(picked))) pickedPack(a, g.titleId, null);   // a picked pack folder that is gone: the search below takes over
         File found = packFor(a, new File(g.gameDir), g.titleId);
         String fix = GameFile.packFix(g.packDir, false, found != null && isPackOf(found, g.titleId) ? found.getPath() : null, AppStorage.pack(a, new File(g.gameDir), g.titleId).getPath());
         if (fix == null) return g;
-        Logs.i("nxnative", g.titleId + ": the pack folder " + g.packDir + " is gone; using " + fix);
+        Logs.i("nxnative", g.titleId + ": the pack folder " + g.packDir + (own ? " is another app's (" + other + ")" : " is gone") + "; using " + fix);
         Game n = new Game(g.titleId, g.name, g.gameDir, fix, g.used);
+        if (!own && AppStorage.away(a, pd)) return n;   // its card is out: the list keeps the place, so the pack is the game's again when the card is back
         synchronized (Game.class) {
             List<Game> list = Game.load(a);
             int i = GameFile.index(list, g.gameDir);
@@ -122,22 +126,24 @@ final class Folders {
     }
 
     /**
-     * The save folder the next start of the game uses (the host's DM_SAVE: GameActivity.saveDir): the picked one, else the app's saves/<id>, except while an older
-     * version's save beside the game waits to be copied in (SaveMigrate.needed): then that one, which the next start copies, and which Back up / Restore use until then
+     * The next start's DM_SAVE (GameActivity.saveDir). Until an earlier save beside the game or in the private folder is copied, Back up and Restore use it too.
      */
     static File save(Context a, Game g) {
         if (g == null) return null;
-        String s = Prefs.folder(a, "save_" + g.titleId);
+        String id = g.titleId, s = Prefs.folder(a, "save_" + id);
         if (s != null) return new File(s);
-        File app = AppStorage.save(a, g.titleId), old = Prefs.oldSaveDefault(new File(g.gameDir), g.titleId);
-        return Prefs.migratedFrom(a, g.titleId) == null && SaveMigrate.needed(old, app) ? old : app;
+        File app = AppStorage.save(a, id), old = SaveMigrate.source(Prefs.oldSaveDefault(new File(g.gameDir), id), AppStorage.firstSave(a, id), app, Prefs.migratedFrom(a, id) != null);
+        return old == null ? app : old;
     }
 
     /**
      * The save of the user games start with (Settings › Users): save(a, g) for the first user, else the folder beside it the host mounts for that user (DM_SAVE_user_&lt;uid&gt;,
-     * Users.saveDir). Back up / Restore / Import act on this one; the lock that tells a running game is the one of save(a, g) (gameRunning), the game's own save folder
+     * Users.saveDir). Back up, Restore and Import also need the game's own folder for its lock and the shared device save.
      */
-    static File userSave(Context a, Game g) { return Users.activeSave(a, save(a, g)); }
+    static SaveStore.Target userSave(Context a, Game g) {
+        File base = save(a, g);
+        return new SaveStore.Target(base, Users.activeSave(a, base));
+    }
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */
     static String saveState(Context a, Game g, File save) {
@@ -261,24 +267,32 @@ final class Folders {
         if (g == null) return;
         String key = "save_" + g.titleId;
         File old = save(a, g);
-        if (old != null && old.getAbsolutePath().equals(dir.getAbsolutePath())) { dialog(a, g); return; }
-        if (isEmpty(dir) && old != null && !isEmpty(old)) {
+        if (old != null && SaveStore.same(old, dir)) { dialog(a, g); return; }
+        boolean copy;
+        try {
+            copy = isEmpty(dir) && old != null && hasSave(old);
+        } catch (IOException | RuntimeException e) {
+            a.error(Tx.s(R.string.err_copy_failed_save_unchanged, e.getMessage()));
+            return;
+        }
+        if (copy) {
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_copy_the_save))
                     .setMessage(Tx.s(R.string.prepare_copy_save_question, old.toString(), dir.toString()))
-                    .setPositiveButton(Tx.s(R.string.prepare_copy_and_use), (x, w) -> new Thread(() -> {
+                    .setPositiveButton(Tx.s(R.string.prepare_copy_and_use), (x, w) -> copySave(a, g, () -> {
                         String err = null;
                         try {
                             copyTree(old, dir);
                         } catch (IOException | RuntimeException e) {
-                            err = e.getMessage();
+                            err = e.getMessage() == null ? e.toString() : e.getMessage();
                         }
                         String fe = err;
                         a.runOnUiThread(() -> {
+                            SaveUi.give(g.titleId);
                             if (fe != null) { a.error(Tx.s(R.string.err_copy_failed_save_unchanged, fe)); return; }
                             Prefs.folder(a, key, dir.getPath());
                             dialog(a, g);
                         });
-                    }, "nx-save-copy").start())
+                    }))
                     .setNeutralButton(Tx.s(R.string.prepare_use_it_empty), (x, w) -> { Prefs.folder(a, key, dir.getPath()); dialog(a, g); })
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
@@ -287,14 +301,41 @@ final class Folders {
         dialog(a, g);
     }
 
-    private static boolean isEmpty(File d) { String[] l = d.list(); return l == null || l.length == 0; }
+    private static void copySave(MainActivity a, Game g, Runnable copy) {
+        if (!SaveUi.take(g.titleId)) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return; }
+        new Thread(copy, "nx-save-copy").start();
+    }
 
-    /** Copies, never overwrites: a file already in the target stays */
+    private static boolean isEmpty(File d) throws IOException {
+        String[] l = d.list();
+        if (l == null || Files.isSymbolicLink(d.toPath())) throw new IOException("cannot list " + d);
+        return l.length == 0;
+    }
+
+    private static boolean hasSave(File save) throws IOException {
+        boolean any = SaveStore.pending(save);
+        for (File p : SaveStore.parts(save).values()) if (!Files.notExists(p.toPath())) any |= !isEmpty(p);
+        for (File u : SaveStore.users(save)) any |= SaveStore.pending(u) || !isEmpty(u);
+        return any;
+    }
+
+    /** The same checked copy as at startup. Here the player owns the surrounding folder too. */
     private static void copyTree(File from, File to) throws IOException {
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot create " + to);
-            File[] l = from.listFiles();
-            if (l != null) for (File f : l) copyTree(f, new File(to, f.getName()));
-        } else if (!to.exists()) Files.copy(from.toPath(), to.toPath());   // no attributes: FUSE /sdcard has no xattrs
+        if (!isEmpty(to) || hasSave(to)) throw new IOException("no longer empty: " + to);
+        for (File p : SaveStore.parts(from).values()) if (SaveStore.inside(to, p)) throw new IOException("inside the save: " + to);
+        for (File u : SaveStore.users(from)) {
+            if (SaveStore.inside(to, u)) throw new IOException("inside the save: " + to);
+            File target = new File(to.getPath() + u.getName().substring(from.getName().length()));
+            if (!Files.notExists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("already exists: " + target);
+        }
+        File stage = SaveMigrate.staging(to), record = new File(stage.getPath() + SaveStore.MANIFEST);
+        for (File f : new File[] {SaveStore.device(to), stage, new File(record.getPath() + ".tmp")})
+            if (!Files.notExists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("already exists: " + f);
+        // A check that failed before publication leaves the migration's own record for a retry.
+        if (!Files.notExists(record.toPath(), LinkOption.NOFOLLOW_LINKS) && (!Files.isRegularFile(record.toPath(), LinkOption.NOFOLLOW_LINKS)
+                || !from.getAbsolutePath().equals(SaveStore.readManifest(record).source))) throw new IOException("already exists: " + record);
+        SaveMigrate.Result r = SaveMigrate.migrate(from, to);
+        if (r.state != SaveMigrate.State.COPIED) throw new IOException(r.message != null ? r.message : "cannot copy " + from + " to " + to);
+        try (SaveStore.Lock lock = SaveStore.lock(to)) { SaveMigrate.finish(to, path -> {}); }
     }
 }

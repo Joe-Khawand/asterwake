@@ -3,6 +3,8 @@ package dev.nxnative.android;
 import android.content.Context;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The app's own data root: getExternalFilesDir(null) (/storage/emulated/0/Android/data/&lt;package&gt;/files; the app's private folder when shared storage is not
@@ -32,6 +34,9 @@ final class AppStorage {
     /** A game's save in app storage (the default save folder) */
     static File save(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
 
+    /** The private save of the first versions, copied into save() at a start (SaveMigrate.source) and the place a start falls back to when save() can't be used */
+    static File firstSave(Context c, String titleId) { return new File(root(c), "save/" + titleId); }
+
     /** The folder that holds the packs (packs/&lt;title ID&gt;) */
     static File packs(Context c) { return new File(root(c), "packs"); }
 
@@ -42,6 +47,32 @@ final class AppStorage {
         PackZip.recover(dir);
         return dir;
     }
+
+    /** Whether a pack made with the game's own profile is here: in the app's packs/&lt;title ID&gt;, listed on Home, or beside a listed file for its Switch 2 Edition (Programs.pack) */
+    static boolean ownPack(Context c, String id) {
+        if (new File(pack(c, id), "pack.tsv").isFile()) return true;
+        List<Game> games = Game.load(c);
+        List<String> jobs = new ArrayList<>(PackService.queued(c));   // a first preparation that isn't finished has no pack yet, only its job
+        jobs.add(PackService.active(c));
+        if (Job.remembered(c) != null) jobs.add(Job.remembered(c).getPath());
+        jobs.addAll(Job.receipts(c));
+        for (Game g : games) if (g.titleId.equals(id)) jobs.add(Job.fileOf(new File(new File(g.gameDir).getAbsoluteFile().getParentFile(), id + "-work")).getPath());
+        if (Profile.ownJob(id, jobs, f -> Job.unfinished(f) || !f.isFile() && away(c, f))) return true;
+        for (Game g : games) {
+            File dir = null;
+            if (g.titleId.equals(id)) dir = new File(g.packDir);
+            else if (Profile.program(id) > 0 && g.titleId.regionMatches(2, id, 2, 12)) {
+                dir = Programs.pack(c, new File(g.gameDir), id);
+                if (dir == null) dir = new File(new File(g.gameDir).getAbsoluteFile().getParentFile(), id + "-work/android-pack");   // (not to be seen while its card is out)
+            }
+            if (dir != null && !dir.getName().matches(id + "-[0-9]+-[0-9a-f]{64}")
+                    && (new File(dir, "pack.tsv").isFile() || away(c, dir))) return true;
+        }
+        return false;
+    }
+
+    /** Whether a file can't be told to be gone: its storage is out, or this app may not look there (CopyPlan.unseen) */
+    static boolean away(Context c, File f) { return CopyPlan.unseen(f, CopyPlan.inApp(root(c), f.getPath()) || android.os.Environment.isExternalStorageManager()); }
 
     /** A game's pack folder in app storage; a swap that stopped part way (PackZip.swapIn) is put back first */
     static File pack(Context c, String titleId) {

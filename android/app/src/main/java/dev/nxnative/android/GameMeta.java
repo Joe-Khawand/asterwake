@@ -8,18 +8,24 @@ import android.os.Looper;
 import java.io.File;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * The icon, version and publisher of a game, for the game cards: what a .nup carries (Nup.gameMeta), or a folder dump's control data (DumpLayout.controlDir,
- * Nacp: control.nacp and icon_&lt;Language&gt;.dat, in the phone's language). It's read in the background, once per file (until the file changes), and handed to
- * the card on the main thread.
+ * The icon, name, version and publisher of a game, for the game cards, from its own files (DumpLayout.details), in the phone's language where they hold several.
+ * It's read in the background, once per file (until the file changes), and handed to the card on the main thread.
  */
 final class GameMeta {
     final Bitmap icon;
-    final String version, publisher;
+    final String title, version, publisher;
 
-    private GameMeta(Bitmap icon, String version, String publisher) { this.icon = icon; this.version = version; this.publisher = publisher; }
+    private GameMeta(Bitmap icon, String title, String version, String publisher) { this.icon = Ui.whole(icon); this.title = title; this.version = version; this.publisher = publisher; }
+
+    private static GameMeta of(Nacp.Control c) {
+        if (c == null) return null;
+        Bitmap icon = c.icon == null ? null : BitmapFactory.decodeByteArray(c.icon, 0, c.icon.length);
+        return icon == null && c.title == null && c.version == null && c.publisher == null ? null : new GameMeta(icon, c.title, c.version, c.publisher);
+    }
 
     /** For example "1.8.0 · Nintendo", with whatever parts it has; null if it has neither */
     String line() {
@@ -27,8 +33,12 @@ final class GameMeta {
         return s.isEmpty() ? null : s;
     }
 
-    private static final Map<String, GameMeta> cache = new LinkedHashMap<String, GameMeta>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, GameMeta> e) { return size() > 16; }
+    private static final Map<String, GameMeta> cache = new LinkedHashMap<String, GameMeta>(16, 0.75f, true) {   // an icon is 256 KiB; a game past the limit is read again at each refresh of Home
+        @Override protected boolean removeEldestEntry(Map.Entry<String, GameMeta> e) { return size() > 64; }
+    };
+    /** What each game's card got last, so that a card built anew shows it at once and does not flash */
+    private static final Map<String, GameMeta> shown = new LinkedHashMap<String, GameMeta>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, GameMeta> e) { return size() > 64; }
     };
     private static final Handler main = new Handler(Looper.getMainLooper());
 
@@ -39,48 +49,55 @@ final class GameMeta {
      * As load; control names the control folder to read instead of the dump's own (another program's, such as a Switch 2 Edition's program 1), null for the
      * dump's. A folder dump is read from its control data, a .nup from its meta block
      */
-    static void loadControl(File dump, File control, Consumer<GameMeta> done) { loadControl(dump, control, null, done); }
+    static void loadControl(File dump, File control, Consumer<GameMeta> done) { loadControl(dump, control, null, null, done); }
 
     /**
-     * As loadControl; with a titleId, a game whose own data has no icon gets one from the internet (NetIcons, fetched once and kept): done then runs a second
-     * time, with that icon and the same version and publisher (or once, with only the icon, for a game without its own details)
+     * As loadControl; with a title ID in iconId or nameId, a game whose own data has no icon or no name gets that from the internet (NetIcons, fetched once and
+     * kept): done then runs a second time, with it and the rest unchanged (or once, for a game without its own details).
+     * Called on the main thread for a game asked for before, done runs at once with what it got then, and again only if that has changed since
      */
-    static void loadControl(File dump, File control, String titleId, Consumer<GameMeta> done) {
+    static void loadControl(File dump, File control, String iconId, String nameId, Consumer<GameMeta> done) {
         boolean nup = Nup.isNup(dump) || Nup.picked(dump);
         boolean local = nup || control != null || dump.isDirectory();
-        if (!local && titleId == null) return;
+        if (!local && iconId == null && nameId == null) return;
+        String key = dump + "|" + control + "|" + iconId + "|" + nameId + "|" + Nacp.phoneLanguage() + "|" + Prefs.onlineDetails(NxApp.app);
+        GameMeta known;
+        synchronized (shown) { known = shown.get(key); }
+        boolean again = known != null && Looper.myLooper() == Looper.getMainLooper();
+        if (again) done.accept(known);
         new Thread(() -> {
-            GameMeta m = !local ? null : nup && control == null ? read(dump) : readFolder(control != null ? control : DumpLayout.controlDir(dump));
-            if (m != null) main.post(() -> done.accept(m));
-            if (titleId == null || (m != null && m.icon != null)) return;
-            Bitmap net = NetIcons.get(NxApp.app, titleId);
-            if (net != null) main.post(() -> done.accept(new GameMeta(net, m != null ? m.version : null, m != null ? m.publisher : null)));
+            GameMeta m = !local ? null : control == null ? read(dump) : readFolder(control);
+            if (m != null && !again) main.post(() -> done.accept(m));
+            boolean online = Prefs.onlineDetails(NxApp.app) && (dump.exists() || Nup.picked(dump) || Nup.records(dump) != null);   // a game on a card that is out may well have its own
+            String name = nameId == null || m != null && m.title != null ? null : NetIcons.name(NxApp.app, nameId, online);
+            Bitmap icon = iconId == null || m != null && m.icon != null ? null : NetIcons.get(NxApp.app, iconId, online);
+            GameMeta all = name == null && icon == null ? m : new GameMeta(icon != null || m == null ? icon : m.icon, name != null || m == null ? name : m.title,
+                    m != null ? m.version : null, m != null ? m.publisher : null);
+            if (all == null) return;
+            synchronized (shown) { shown.put(key, all); }
+            if (!all.same(again ? known : m)) main.post(() -> done.accept(all));
         }, "nx-game-meta").start();
     }
 
+    private boolean same(GameMeta o) {
+        return o != null && Objects.equals(title, o.title) && Objects.equals(version, o.version) && Objects.equals(publisher, o.publisher)
+                && (icon == o.icon || icon != null && o.icon != null && icon.sameAs(o.icon));
+    }
+
     private static GameMeta readFolder(File control) {
-        if (control == null) return null;
         File nacp = new File(control, "control.nacp");
         String key = nacp.getAbsolutePath() + ":" + nacp.length() + ":" + nacp.lastModified() + ":" + Nacp.phoneLanguage();
         synchronized (cache) { if (cache.containsKey(key)) return cache.get(key); }
-        Nacp.Control c = Nacp.read(control, Nacp.phoneLanguage());
-        GameMeta g = null;
-        if (c != null) {
-            Bitmap icon = c.icon == null ? null : BitmapFactory.decodeByteArray(c.icon, 0, c.icon.length);
-            if (icon != null || c.version != null || c.publisher != null) g = new GameMeta(icon, c.version, c.publisher);
-        }
+        GameMeta g = of(Nacp.read(control, Nacp.phoneLanguage()));
         synchronized (cache) { cache.put(key, g); }
         return g;
     }
 
     private static GameMeta read(File dump) {
         try {
-            String key;
-            try (Nup.Source s = Nup.source(dump)) { key = s.key; }
+            String lang = Nacp.phoneLanguage(), key = DumpLayout.detailsKey(dump, lang);
             synchronized (cache) { if (cache.containsKey(key)) return cache.get(key); }
-            Nup.Meta m = Nup.peek(dump).gameMeta();
-            Bitmap icon = m.icon == null ? null : BitmapFactory.decodeByteArray(m.icon, 0, m.icon.length);
-            GameMeta g = icon == null && m.version == null && m.publisher == null ? null : new GameMeta(icon, m.version, m.publisher);
+            GameMeta g = of(DumpLayout.details(dump, lang));
             synchronized (cache) { cache.put(key, g); }
             return g;
         } catch (java.io.IOException | RuntimeException e) {

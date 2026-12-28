@@ -28,7 +28,19 @@ final class Ncz {
         return true;
     }
 
-    static long restore(View src, RandomAccessFile output, MessageDigest hash, long space, BooleanSupplier stopped, LongConsumer progress) throws IOException {
+    /** The size of the NCA that src restores to, by its table alone (0: no such table; restore says what is wrong) */
+    static long size(View src) throws IOException {
+        if (src.size < HEADER + 16) return 0;
+        byte[] header = Nsp.rd(src, HEADER, 16, "NCZ header");
+        long count = u64(header, 8);
+        if (!magic(header, "NCZSECTN") || count <= 0 || count > 65536 || src.size < HEADER + 16 + 64 * count) return 0;
+        byte[] last = Nsp.rd(src, HEADER + 16 + 64 * (count - 1), 16, "NCZ range table");
+        long off = u64(last, 0), size = u64(last, 8);
+        return off < 0 || size < 0 || off > (1L << 40) || size > (1L << 40) ? 0 : off + size;
+    }
+
+    /** Writes the NCA to output, whose length says how much of it an earlier run left there: blocks go on after it, one long stream is unpacked again from its start */
+    static long restore(View src, RandomAccessFile output, MessageDigest hash, long space, BooleanSupplier stopped, Nsp.Progress report, LongConsumer progress) throws IOException {
         byte[] header = Nsp.rd(src, HEADER, 16, "NCZ header");
         long count = u64(header, 8);
         need(magic(header, "NCZSECTN") && count > 0 && count <= 65536, "Invalid NCZ section header");
@@ -43,12 +55,41 @@ final class Ncz {
                 end = off + size;
             }
             long body = end - HEADER;
-            need(body > 0 && end <= space, "Invalid NCZ size or insufficient temporary space");
+            need(body > 0 && end - output.length() <= space, "Invalid NCZ size or insufficient temporary space");
             byte[] prefix = Nsp.rd(src, 0, HEADER, "NCA header");
-            output.write(prefix);
-            hash.update(prefix);
+            long p = HEADER + 16L + ranges.length, unit = 0;
+            byte[] block = null;
+            if (magic(Nsp.rd(src, p, 8, "NCZ stream"), "NCZBLOCK")) {
+                block = Nsp.rd(src, p, 24, "NCZ block header");
+                int exp = block[11] & 255;
+                need(block[8] == 2 && block[9] == 1 && block[10] == 0 && exp >= 9 && exp <= 32, "Invalid NCZ block format");
+                unit = 1L << exp;
+            }
+            long have = output.length();
+            if (have != end) have = block == null || have <= HEADER || have > end ? 0 : HEADER + (have - HEADER) / unit * unit;
+            output.setLength(have);
+            output.seek(0);
+            if (have == 0) {
+                output.write(prefix);
+                report.unpacked(prefix.length);
+                hash.update(prefix);
+                have = HEADER;
+            } else {
+                byte[] kept = new byte[1 << 20];
+                for (long at = 0; at < have;) {
+                    Nsp.checkStopped(stopped);
+                    int n = (int) Math.min(kept.length, have - at);
+                    output.readFully(kept, 0, n);
+                    hash.update(kept, 0, n);
+                    report.checked(n);
+                    at += n;
+                }
+                progress.accept(have);
+                if (have == end) return end;
+            }
+            long first = have;
             Sink sink = new Sink() {
-                long position = HEADER;
+                long position = first;
                 int at;
                 public void write(byte[] b, int n) throws IOException {
                     Nsp.checkStopped(stopped);
@@ -69,15 +110,12 @@ final class Ncz {
                     }
                     hash.update(b, 0, n);
                     output.write(b, 0, n);
+                    report.unpacked(n);
                     progress.accept(n);
                 }
             };
-            long p = HEADER + 16L + ranges.length;
-            if (magic(Nsp.rd(src, p, 8, "NCZ stream"), "NCZBLOCK")) {
-                byte[] block = Nsp.rd(src, p, 24, "NCZ block header");
-                int exp = block[11] & 255;
-                need(block[8] == 2 && block[9] == 1 && block[10] == 0 && exp >= 9 && exp <= 32, "Invalid NCZ block format");
-                long unit = 1L << exp, blocks = u32(block, 12);
+            if (block != null) {
+                long blocks = u32(block, 12);
                 need(u64(block, 16) == body && blocks == 1 + (body - 1) / unit, "Invalid NCZ block count");
                 long table = p + 24;
                 NspCrypto.range(table, 4 * blocks, src.size, "NCZ block sizes");
@@ -89,6 +127,7 @@ final class Ncz {
                     long stored = u32(sizes, slot), expected = Math.min(unit, body - unit * i);
                     NspCrypto.range(p, stored, src.size, "NCZ block");
                     need(stored > 0 && stored <= expected, "Invalid NCZ stored block size");
+                    if (HEADER + unit * i + expected <= first) { p += stored; continue; }
                     if (stored == expected) {
                         for (long k = 0; k < stored;) {
                             int n = (int)Math.min(stored - k, raw.length);

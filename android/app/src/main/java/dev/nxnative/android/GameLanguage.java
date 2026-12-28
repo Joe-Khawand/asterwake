@@ -11,10 +11,8 @@ import java.util.Locale;
 final class GameLanguage {
     private GameLanguage() {}
 
-    /** The console's language codes, in the order the picker lists them, and their names */
+    /** The console's language codes, in the order the picker lists them */
     static final String[] CODES = {"en-US", "en-GB", "ja", "fr", "fr-CA", "de", "it", "es", "es-419", "nl", "pt", "pt-BR", "ru", "ko", "zh-Hans", "zh-Hant", "pl", "th"};
-    static final String[] NAMES = {"English (US)", "English (UK)", "Japanese", "French", "French (Canada)", "German", "Italian", "Spanish (Spain)", "Spanish (Latin America)",
-            "Dutch", "Portuguese", "Portuguese (Brazil)", "Russian", "Korean", "Chinese (Simplified)", "Chinese (Traditional)", "Polish", "Thai"};
 
     /** The console's code for a BCP-47 language tag (Locale.toLanguageTag: "fr-FR", "zh-Hant-TW"), null when the console has no such language */
     static String code(String tag) {
@@ -44,8 +42,27 @@ final class GameLanguage {
     }
 
     static String name(String code) {
-        for (int i = 0; i < CODES.length; i++) if (CODES[i].equals(code)) return NAMES[i];
-        return code;
+        return switch (code) {
+            case "en-US" -> Words.s("game_lang_en_us", "English (US)");
+            case "en-GB" -> Words.s("game_lang_en_gb", "English (UK)");
+            case "ja" -> Words.s("game_lang_ja", "Japanese");
+            case "fr" -> Words.s("game_lang_fr", "French");
+            case "fr-CA" -> Words.s("game_lang_fr_ca", "French (Canada)");
+            case "de" -> Words.s("game_lang_de", "German");
+            case "it" -> Words.s("game_lang_it", "Italian");
+            case "es" -> Words.s("game_lang_es", "Spanish (Spain)");
+            case "es-419" -> Words.s("game_lang_es_419", "Spanish (Latin America)");
+            case "nl" -> Words.s("game_lang_nl", "Dutch");
+            case "pt" -> Words.s("game_lang_pt", "Portuguese");
+            case "pt-BR" -> Words.s("game_lang_pt_br", "Portuguese (Brazil)");
+            case "ru" -> Words.s("game_lang_ru", "Russian");
+            case "ko" -> Words.s("game_lang_ko", "Korean");
+            case "zh-Hans" -> Words.s("game_lang_zh_hans", "Chinese (Simplified)");
+            case "zh-Hant" -> Words.s("game_lang_zh_hant", "Chinese (Traditional)");
+            case "pl" -> Words.s("game_lang_pl", "Polish");
+            case "th" -> Words.s("game_lang_th", "Thai");
+            default -> code;
+        };
     }
 
     /** The DM_LANG line for a choice (null: the phone's language; else a code of CODES), null when nothing is set (the phone's language has no console code) */
@@ -58,6 +75,7 @@ final class GameLanguage {
     static String label(String choice, String phoneTag) {
         if (choice != null) return name(choice);
         String c = code(phoneTag);
-        return "Phone's language · " + (c != null ? name(c) : "not a console language, so English (US)");
+        return c != null ? Words.s("game_lang_phone", "Phone's language · %1$s", name(c))
+                : Words.s("game_lang_fallback", "Phone's language · not a console language, so English (US)");
     }
 }

@@ -44,13 +44,16 @@ final class PadFocus {
     /** The step of a tab switch for a shoulder button: -1 (L1), +1 (R1), else 0 */
     static int tabStep(int keyCode) { return keyCode == KeyEvent.KEYCODE_BUTTON_L1 ? -1 : keyCode == KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0; }
 
+    /** A view that draws its own focus ring, in its own shape */
+    interface OwnRing { }
+
     /** Puts the frame on whatever has the focus in this window, and takes it off the one that lost it */
     static void watch(Window w) {
         final View[] lit = new View[1];
         final Drawable[] old = new Drawable[1];
         w.getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
             if (lit[0] != null) { lit[0].setForeground(old[0]); lit[0] = null; old[0] = null; }
-            if (now == null || now.isInTouchMode() || now instanceof EditText || now instanceof ListView) return;
+            if (now == null || now.isInTouchMode() || now instanceof EditText || now instanceof ListView || now instanceof OwnRing || now.getBackground() instanceof OwnRing) return;
             lit[0] = now;
             old[0] = now.getForeground();
             now.setForeground(frame(now.getContext()));
@@ -72,12 +75,27 @@ final class PadFocus {
 
     /** An AlertDialog builder whose dialogs work with a controller: B cancels, the focus frame shows, a choice list shows its selection */
     static class Builder extends AlertDialog.Builder {
-        Builder(Context c) { super(c); }
-        Builder(Context c, int theme) { super(c, theme); }
+        private final Context screen;
+        private final boolean groups;
+        private boolean cancelable = true;
+
+        Builder(Context c) { this(c, GroupsDialog.theme(c)); }
+        Builder(Context c, int theme) {
+            super(c, theme);
+            screen = c;
+            groups = theme == R.style.Theme_Asterwake_GroupsDialog;
+        }
+
+        @Override public Builder setCancelable(boolean is) {
+            super.setCancelable(is);
+            cancelable = is;
+            return this;
+        }
 
         private DialogInterface.OnClickListener feedback(DialogInterface.OnClickListener listener) {
             return listener == null ? null : (d, which) -> {
                 Ui.feedback(((AlertDialog)d).getButton(which), android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                UiSound.select(screen);
                 listener.onClick(d, which);
             };
         }
@@ -102,13 +120,32 @@ final class PadFocus {
             return this;
         }
 
+        private DialogInterface.OnClickListener leaving(DialogInterface.OnClickListener listener) {
+            return (d, which) -> {
+                UiSound.back(screen);
+                if (listener != null) listener.onClick(d, which);
+            };
+        }
+
+        @Override public Builder setNegativeButton(CharSequence text, DialogInterface.OnClickListener listener) {
+            super.setNegativeButton(text, leaving(listener));
+            return this;
+        }
+
+        @Override public Builder setNegativeButton(int text, DialogInterface.OnClickListener listener) {
+            super.setNegativeButton(text, leaving(listener));
+            return this;
+        }
+
         @Override public AlertDialog create() {
             AlertDialog d = super.create();
             d.setOnKeyListener((di, k, e) -> {
+                if (e.getAction() == KeyEvent.ACTION_DOWN && k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_RIGHT) UiSound.tick(screen);
                 if (!isBack(k)) return false;
-                if (e.getAction() == KeyEvent.ACTION_UP) di.cancel();
+                if (cancelable && e.getAction() == KeyEvent.ACTION_UP) { UiSound.back(screen); di.cancel(); }
                 return true;
             });
+            if (groups) GroupsDialog.prepare(screen, d);
             return d;
         }
 
@@ -116,12 +153,14 @@ final class PadFocus {
             AlertDialog d = super.show();
             Window w = d.getWindow();
             if (w != null) watch(w);
+            Ui.hideNavigation(w);
             ListView l = d.getListView();
             if (l != null) {
-                l.setSelector(frame(d.getContext()));
+                if (!groups) l.setSelector(frame(d.getContext()));
                 android.widget.AdapterView.OnItemClickListener click = l.getOnItemClickListener();
                 if (click != null) l.setOnItemClickListener((parent, row, pos, id) -> {
                     Ui.feedback(row != null ? row : parent, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    UiSound.select(screen);
                     click.onItemClick(parent, row, pos, id);
                 });
             }

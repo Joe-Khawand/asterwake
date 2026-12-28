@@ -61,6 +61,9 @@ class EncoderWait(unittest.TestCase):
         static void vka_perf_thread(int nice) { (void)nice; }
         '''
         driver = r'''
+        static const hdr *_Atomic g_cur;
+        static void crash_note(void *addr) { (void)addr; }
+        static void dm_fault_explain_register(void (*fn)(void *)) { assert(fn == crash_note); }
         static uint64_t expected;
         static void run(const hdr *r) {
             const uint64_t *p = (const uint64_t *)(r + 1);

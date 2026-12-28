@@ -21,9 +21,21 @@ import android.widget.TextView;
 final class HomeLayout {
     private HomeLayout() {}
 
-    static final int ROW = 0, GRID = 1, LIST = 2;
+    static final int ROW = 0, GRID = 1, LIST = 2, GROUPS = 3;   // GROUPS: GroupsHome
 
-    static int mode(Context c) { return Math.max(ROW, Math.min(LIST, Prefs.homeLayout(c))); }
+    static int mode(Context c) { return Math.max(ROW, Math.min(GROUPS, Prefs.homeLayout(c))); }
+
+    /** The layouts as Settings lists them: Overhaul (GROUPS) first, then the three older ones in the order of their numbers */
+    static String[] names() {
+        String[] older = Tx.arr(R.array.arr_home_layout), all = new String[older.length + 1];
+        all[0] = Tx.s(R.string.home_layout_groups);
+        System.arraycopy(older, 0, all, 1, older.length);
+        return all;
+    }
+
+    /** A layout's place in {@link #names}, and the layout at a place */
+    static int place(int layout) { return layout == GROUPS ? 0 : layout + 1; }
+    static int at(int place) { return place == 0 ? GROUPS : place - 1; }
 
     /** The shape of a game's card (Settings › Appearance › Card style, {@link Prefs#cardStyle}), in all three layouts: square, portrait 3:4 (a box's shape) or wide 16:9.
      *  The picture fills the card without stretching (Ui.tileIcon crops it to the card's shape) */
@@ -131,8 +143,6 @@ final class HomeLayout {
         name.setMaxLines(list ? 1 : 2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView sub = Ui.text(a, "", 12, R.color.bn_text_2, 500);
-        sub.setMaxLines(list ? 2 : 1);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (!list) { name.setGravity(Gravity.CENTER); sub.setGravity(Gravity.CENTER); words.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4), 0); }
         words.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         words.addView(sub, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -168,6 +178,7 @@ final class HomeLayout {
 
     /** The caption's second line: the version, then the state when there is one to tell (Ready says nothing); while a game is prepared, the step */
     static void caption(MainActivity.TileInfo ti) {
+        if (ti.changed != null) ti.changed.run();
         if (ti.sub == null) return;
         StringBuilder sb = new StringBuilder();
         if (ti.version != null && !ti.version.isEmpty()) sb.append(ti.version);

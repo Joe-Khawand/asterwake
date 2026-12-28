@@ -140,7 +140,7 @@ final class UsersUi {
     }
 
     private static void players(MainActivity a, LinearLayout content, List<Users.User> l) {
-        content.addView(Ui.header(a, Ui.back(a, v -> a.page(false)), Tx.s(R.string.common_users), null));
+        content.addView(Ui.header(a, Ui.back(a, v -> a.leaveUsers()), Tx.s(R.string.common_users), null));
         LinearLayout card = Ui.add(content, Ui.card(a), 10);
         String def = Users.defaultUid(a);
         GridLayout grid = new GridLayout(a);
@@ -164,6 +164,10 @@ final class UsersUi {
             pen.setFocusable(true);
             pen.setClickable(true);
             pen.setOnClickListener(v -> a.usersEdit(u.uid));
+            f.setId(View.generateViewId());   // the pencil lies on the picture, where the D-pad finds nothing by its place
+            pen.setId(View.generateViewId());
+            f.setNextFocusDownId(pen.getId());
+            pen.setNextFocusUpId(f.getId());
             holder.addView(pen, new FrameLayout.LayoutParams(Ui.dp(a, 34), Ui.dp(a, 34), Gravity.BOTTOM | Gravity.END));
             cell.addView(holder, new LinearLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 96)));
             TextView n = Ui.text(a, u.name, 14, on ? R.color.bn_accent : R.color.bn_text, on ? 700 : 600);

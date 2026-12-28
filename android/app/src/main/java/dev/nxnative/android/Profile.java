@@ -22,14 +22,19 @@ import java.util.Map;
 final class Profile {
     final String titleId, name, shaderInputs, builds, reqs, status;
     final int shaderTotal;
+    boolean noShaders;   // the scan found that the game draws with Vulkan or OpenGL and brings its own shaders: no library (split.tsv "none")
+    boolean asksAll;   // the scan finished and found no shader (a container no reader knows): the game starts without a library and the layer builds everything it asks for
+    boolean openGl;   // it draws with OpenGL (split.tsv "api"): the start unpacks Mesa for it (MesaGl)
+    String reader = "";   // the app version that could not read them (its commit)
+    int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
     boolean generated;
-    static volatile File registry;
+    static volatile File registry, packs;   // packs: where the prepared games are (AppStorage.packs)
     String buildKey;
     File gamesDir;
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
     String stamp = "";   // its "stamp" rows: "version:old SHA-256:new SHA-256", ';' between them (ShaderLibs.restamp)
     String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window", "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
-    String gpuTs = "submission";   // game.tsv gpu_timestamps (build.gradle gpuTsOf): "segment" or "submission", what the host does without DM_NVN_GPU_TS (Game settings › GPU timing)
+    String gpuTs = "segment";   // game.tsv gpu_timestamps (build.gradle gpuTsOf): "segment" or "submission", what the host does without DM_NVN_GPU_TS (Game settings › GPU timing)
     String window = "";   // game.tsv android_window (build.gradle windowOf): the default Game resolution when the player chose none (Prefs.gameWindow), "" for the main screen's
     boolean vegetationDetail;
     int[] fpsProfileCaps = {};
@@ -197,10 +202,40 @@ final class Profile {
         return buildOptionsEnv(options, isOptionOn);
     }
 
+    private static final Map<String, Boolean> FOUND = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** For a game without a profile written by hand: whether the rewriter found the code a choice needs in a prepared version of it (patch_nso.py: SEAD_LENS, STEPS_FRAME) */
+    boolean found(String marker) { return found(marker, "main"); }
+    private boolean found(String marker, String module) {
+        File[] dirs = generated ? packDirs(titleId) : null;
+        if (dirs != null) for (File d : dirs) {
+            File f = new File(d, module + ".fixups.tsv");
+            if (FOUND.computeIfAbsent(marker + '\t' + f + '\t' + f.lastModified() + '\t' + f.length(), k -> hasFixupMarker(f, d, marker))) return true;
+        }
+        return false;
+    }
+
+    private static final Map<String, File> chosen = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The pack that a game's settings or its start are about: of() reads that one alone, whatever other versions of the game are prepared, and wherever it is */
+    static void pack(String id, String dir) { if (id == null) return; if (dir == null || dir.isEmpty()) chosen.remove(id); else chosen.put(id, new File(dir)); }
+    private static File[] packDirs(String id) { File one = chosen.get(id); return one != null ? new File[] {one} : packs == null ? null : packs.listFiles((d, n) -> n.equals(id) || n.startsWith(id + "-")); }
+
+    /** This version starts at 60 fps when the player wants it (VersionExtras.fps60) */
+    boolean fps60Ready() { return extras != null && extras.fps60Ready(packDirs(titleId)); }
+
+    VersionExtras extras;   // a game without a profile written by hand: the choices only its exact version has, null when it has none
+
+    /** The picture shapes the host's 3D cameras follow: the profile's aspect rows, or every shape where the rewriter found the engine's camera lenses (sead_wide.c) */
+    String shapes() {
+        if (!cameraAspects.isEmpty() || !generated) return cameraAspects;
+        if (extras != null && !extras.gates.isEmpty() && found("VERSION_GATES", extras.gates)) return extras.aspects;
+        return found("SEAD_LENS") ? "21:9,4:3,10:9,1:1" : "";
+    }
+
     /** Whether a pack's main.fixups.tsv has "# <marker> 1" */
-    static boolean hasFixupMarker(File packDir, String marker) {
-        if (packDir == null || !packDir.isDirectory() || marker == null || marker.trim().isEmpty()) return false;
-        File f = new File(packDir, "main.fixups.tsv");
+    static boolean hasFixupMarker(File packDir, String marker) { return packDir != null && hasFixupMarker(new File(packDir, "main.fixups.tsv"), packDir, marker); }
+    private static boolean hasFixupMarker(File f, File packDir, String marker) {
+        if (!packDir.isDirectory() || marker == null || marker.trim().isEmpty()) return false;
         if (!f.isFile()) return false;
         String target = "# " + marker.trim();
         try (BufferedReader r = Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
@@ -272,6 +307,9 @@ final class Profile {
         String c = r.substring(0, r.indexOf('='));
         return size(c) == null ? name : name + " \u00b7 draws " + c + " here";
     }
+
+    /** The console mode is automatic (DM_AUTO_MODE) unless the player picks one: no profile written by hand speaks for the game */
+    static boolean autoMode(Profile p) { return p == null || p.generated; }
 
     static String modeName(int k) { return k == 0 ? Words.s("game_docked", "Docked") : Words.s("game_handheld", "Handheld"); }
 
@@ -580,9 +618,63 @@ final class Profile {
         return all;
     }
 
+    /** A file "<title ID>.no-profile" beside the generated ones (general, or made by hand for tests) leaves the game's profile out: the same app then prepares and plays it as any new game */
     static Profile curated(String titleId) {
-        for (Profile p : all()) if (p.titleId.equals(titleId)) return p;
+        for (Profile p : all()) if (p.titleId.equals(titleId)) return registry != null && new File(registry, titleId + ".no-profile").isFile() ? null : p;
         return null;
+    }
+
+    /**
+     * The games with a profile that start on the generic host all the same, as a game without one: a title belongs here once a device run has shown it as good without its profile. Its host and
+     * its profile stay in the APK, and a player whose pack was made with them keeps it (owned)
+     */
+    static final List<String> GENERAL = List.of(
+            "0400486024DEC000",    // Ocarina of Time
+            "0400C3F00006E000",    // Mario Kart World
+            "040077201BE50000");   // Kirby Air Riders
+
+    /** Whether this device has a pack of the game that its own host made: that one stays with its host, or it could not be played until all of it is prepared again (NxApp) */
+    static volatile java.util.function.Predicate<String> owned = id -> false;
+
+    /** Whether one of these preparations is of this game with its own profile and goes on (open): its work folder has no build in its name, as a game's without a profile has */
+    static boolean ownJob(String id, List<String> jobs, java.util.function.Predicate<File> open) {
+        for (String j : jobs) if (j != null && j.endsWith("/" + id + "-work/ondevice/job.json") && open.test(new File(j))) return true;
+        return false;
+    }
+
+    /** From now on this game runs on the generic host here, unless it is owned. The choice is kept in a file (curated), so it holds after an app update too. → whether it does */
+    static boolean general(String id) { return general(id, false); }
+
+    /** asked: the player was told that the pack its own host made can't be played from then on (DumpLayout.find, anyBuild) */
+    static boolean general(String id, boolean asked) {
+        if (!mayTurn(id, asked)) return false;
+        File f = new File(registry, id + ".no-profile");
+        if (f.isFile()) return true;
+        try {
+            Files.createDirectories(registry.toPath());
+            Files.write(f.toPath(), new byte[0]);
+            return true;
+        } catch (IOException e) { return false; }   // no room: the profile is used as before
+    }
+
+    /** general undone: the preparation it was for could not begin, so the game's own host goes on playing its pack */
+    static void back(String id) { new File(registry, id + ".no-profile").delete(); }
+
+    /** Whether general would take the game off its own host; nothing is written */
+    static boolean mayTurn(String id, boolean asked) {
+        return canGenerate(id) && (new File(registry, id + ".no-profile").isFile() || asked || !owned.test(id));
+    }
+
+    /** Whether the "Try anyway" of an earlier job still holds. Up to Dev 831 it kept the game's own host; where it would now give up a pack made with that host, the player is asked again */
+    static boolean anywayHolds(String id) { return curated(id) == null || !canGenerate(id) || !owned.test(id); }
+
+    /**
+     * At the start of each process: the generic host for the games of GENERAL, for a Switch 2 Edition's program (the phone cannot prepare it with a profile, DumpLayout.find), and for a game this
+     * device prepared without a profile before the app had one
+     */
+    static void chooseHosts() {
+        for (Profile p : all())
+            if (curated(p.titleId) != null && (GENERAL.contains(p.titleId) || program(p.titleId) > 0 || new File(new File(registry, p.titleId), "title").isFile())) general(p.titleId);
     }
 
     /** Only registration after an actual import makes the generic host available for this title. */
@@ -592,11 +684,29 @@ final class Profile {
         File title = new File(registry, id);
         try {
             String name = new String(Files.readAllBytes(new File(title, "title").toPath()), StandardCharsets.UTF_8);
-            return provisional(id, name, "", null);
+            return provisional(id, named(name) ? name : id, "", null);
         } catch (IOException e) {
             return null;
         }
     }
+
+    /**
+     * The name a game's card gets: for a game without a profile in this APK the one its files gave when it was added (register), since its pack knows only the
+     * title ID; else name
+     */
+    static String shownName(String id, String name) {
+        Profile p = curated(id) == null ? of(id) : null;
+        return p == null || p.name.equalsIgnoreCase(id) ? name : p.name;
+    }
+
+    /** The name a game's files give now, for the titles registered here (shownName) */
+    static void retitle(String id, String name) {
+        if (curated(id) != null || !canGenerate(id)) return;
+        File title = new File(new File(registry, id), "title");
+        try { if (title.isFile()) writeRegistry(title, name); } catch (IOException e) { /* the card has the name; the next look writes it */ }
+    }
+
+    private static boolean named(String name) { return !name.isEmpty() && name.indexOf('\0') < 0; }   // not what a sudden restart left of the file
 
     static boolean canGenerate(String id) {
         return registry != null && id != null && id.matches("0[14]00[0-9A-F]{12}");
@@ -625,7 +735,11 @@ final class Profile {
 
     static String dumpKey(File dump, String id) {
         if (!canGenerate(id) || curated(id) != null) return null;
-        File record = new File(new File(registry, id), "dump-" + digest(dump.getAbsolutePath()));
+        File dir = new File(registry, id);
+        String path = dump.getAbsolutePath(), normal = Frontend.normal(path);
+        File record = new File(dir, "dump-" + digest(normal));
+        // An older import may have recorded just the spelling the picker returned.
+        if (!path.equals(normal) && !record.exists()) record = new File(dir, "dump-" + digest(path));
         try {
             String key = new String(Files.readAllBytes(record.toPath()), StandardCharsets.US_ASCII);
             return gamesDir(id, key) == null ? null : key;
@@ -648,7 +762,9 @@ final class Profile {
 
     private static Profile provisional(String id, String name, String builds, File games) {
         String inputs = "";
-        int total = 0;
+        int total = 0, unreadable = 0;
+        String reader = "";
+        boolean none = false, gl = false, asksAll = false;
         if (games != null) {
             File stamp = new File(new File(games, id), "split.tsv");
             try {
@@ -659,7 +775,12 @@ final class Profile {
                 }
                 if (id.equalsIgnoreCase(rows.get("game")) && rows.getOrDefault("inputs", "").matches("[0-9a-f]{12}")) {
                     total = Integer.parseInt(rows.getOrDefault("count", "0"));
-                    if (total > 0) inputs = rows.get("inputs");
+                    none = total == 0 && "1".equals(rows.get("none"));
+                    gl = none && "gl".equals(rows.get("api"));
+                    unreadable = Integer.parseInt(rows.getOrDefault("unreadable", "0"));
+                    asksAll = total == 0 && !none && unreadable > 0;   // (split_android.py publish)
+                    if (total > 0 || none || asksAll) inputs = rows.get("inputs");
+                    reader = rows.getOrDefault("reader", "");
                 }
             } catch (IOException | NumberFormatException e) {
                 // The split publishes its marker last. It may still be preparing or need a retry.
@@ -667,11 +788,27 @@ final class Profile {
         }
         Profile p = new Profile(id, name, Math.max(total, 0), inputs, builds, "", "bring-up");
         p.generated = true;
+        p.unreadable = unreadable;
+        p.reader = reader;
+        p.noShaders = none;
+        p.asksAll = asksAll;
+        p.openGl = gl;
         String[] fps = fpsPlan(id);   // the generic host takes the repo profile's timing plan from the launcher (GameActivity: DM_FPS_PROFILE_*)
         if (fps != null) p.fpsProfileCaps = java.util.Arrays.stream(fps[1].trim().split(" +")).mapToInt(Integer::parseInt).toArray();
+        java.util.regex.Matcher main = java.util.regex.Pattern.compile("(?:^| )main=([0-9a-f]{32})").matcher(builds);
+        VersionExtras e = p.extras = main.find() ? VersionExtras.of(main.group(1)) : VersionExtras.ofPacks(packDirs(id));
+        if (e != null) { p.resolution = e.resolution; p.drs = e.drs; p.scenes = e.scenes; p.variants = e.variants; p.cheats = !e.cheats.isEmpty(); if (e.fps60.contains("DM_FPS_LIMIT=60")) p.fpsLimit = 60; }   // offered; the game's own until picked (Prefs.picked)
+        p.dlss = VersionExtras.dlss(packDirs(id)) || new File(new File(registry, id), "dlss").isFile();   // found in its code by the preparation, or seen while it ran (dlssSeen)
         p.gamesDir = games;
         p.buildKey = games == null ? null : games.getParentFile().getName();
         return p;
+    }
+
+    /** The running game, one without a profile, upscales by DLSS (Native.ndsrStatus 2), which the host's own upscaler answers: Prefs.dlssGame knows it from now on */
+    static void dlssSeen(String id) {
+        if (!canGenerate(id) || curated(id) != null) return;
+        File f = new File(new File(registry, id), "dlss");
+        try { if (f.getParentFile().isDirectory()) f.createNewFile(); } catch (IOException e) { /* asked again the next time */ }
     }
 
     static Profile forBuild(String id, String key) {
@@ -681,7 +818,7 @@ final class Profile {
         if (games == null) return null;
         try {
             List<String> data = Files.readAllLines(new File(games.getParentFile(), "import.tsv").toPath(), StandardCharsets.UTF_8);
-            if (data.size() != 2) return null;
+            if (data.size() != 2 || !named(data.get(0))) return null;
             return provisional(id, data.get(0), data.get(1), games);
         } catch (IOException e) {
             return null;
@@ -689,7 +826,6 @@ final class Profile {
     }
 
     static Profile register(File dump, String id, String name, long version, Map<String, String> modules) throws IOException {
-        if (curated(id) != null) return curated(id);
         String key = buildKey(version, modules);
         File games = gamesDir(id, key);
         if (games == null) throw new IOException("Invalid title or module build IDs");
@@ -700,7 +836,7 @@ final class Profile {
         Files.createDirectories(build.toPath());
         String label = name == null || name.trim().isEmpty() ? id : name.replaceAll("[\\p{Cntrl}]", " ").trim();
         writeRegistry(new File(build, "import.tsv"), label + "\n" + row + "\n");
-        writeRegistry(new File(build.getParentFile(), "dump-" + digest(dump.getAbsolutePath())), key);
+        writeRegistry(new File(build.getParentFile(), "dump-" + digest(Frontend.normal(dump.getAbsolutePath()))), key);
         writeRegistry(new File(build.getParentFile(), "title"), label);
         return provisional(id, label, row.toString(), games);
     }
@@ -710,7 +846,7 @@ final class Profile {
         if (file.isFile() && java.util.Arrays.equals(Files.readAllBytes(file.toPath()), bytes)) return;
         java.nio.file.Path tmp = Files.createTempFile(file.getParentFile().toPath(), ".import-", ".tmp");
         try {
-            Files.write(tmp, bytes);
+            Streams.writeSynced(tmp.toFile(), bytes);
             Files.move(tmp, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(tmp);
@@ -757,7 +893,7 @@ final class Profile {
         for (Profile p : all()) {
             long id;
             try { id = Long.parseUnsignedLong(p.titleId, 16); } catch (NumberFormatException e) { continue; }
-            if ((id & 0xFF) != 0 && (id & TITLE_NUMBER & ~0xFFL) == (app & TITLE_NUMBER)) out.add(p);
+            if ((id & 0xFF) != 0 && (id & TITLE_NUMBER & ~0xFFL) == (app & TITLE_NUMBER) && curated(p.titleId) != null) out.add(p);
         }
         out.sort((x, y) -> Integer.compare(program(x.titleId), program(y.titleId)));
         return out;
@@ -788,11 +924,11 @@ final class Profile {
         return versionName(v) + (ids.isEmpty() ? "" : " (" + ids + ")");
     }
 
-    /** The display version game.tsv's build row gives a build ("1.8.0"), null when it gives none */
+    /** The display version game.tsv's build row gives a build ("1.8.0"), null when it gives none ("?", or the number "v131072", which is no version) */
     String display(long v) {
         for (String b : builds.split(";")) {
             String[] c = b.trim().split(" ");
-            if (c.length > 1 && c[0].equals(String.valueOf(v))) for (String t : c) if (t.startsWith("@")) return t.substring(1);
+            if (c.length > 1 && c[0].equals(String.valueOf(v))) for (String t : c) if (t.length() > 1 && t.charAt(0) == '@' && Character.isDigit(t.charAt(1))) return t.substring(1);
         }
         return null;
     }

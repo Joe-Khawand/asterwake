@@ -6,12 +6,27 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.UUID;
 
-/** Last complete checkpoint of the selected driver's offline compute pass. */
+/** Last complete checkpoint of the selected driver's offline pass: compute pipelines, then shader parts, then the pipelines earlier plays recorded. */
 final class ComputeProgress {
-    final int done, total;
-    ComputeProgress(int done, int total) { this.done = done; this.total = total; }
+    final int done, total, skipped;   // skipped: counted as done but not made
+    final boolean uncounted;  // the shader parts are still to come and nobody knows how many: total holds one step for all of them
+    ComputeProgress(int done, int total, int skipped, boolean uncounted) { this.done = done; this.total = total; this.skipped = skipped; this.uncounted = uncounted; }
+
+    private ComputeProgress plus(ComputeProgress other) {
+        return new ComputeProgress(done + other.done, total + other.total, skipped + other.skipped, false);
+    }
+
+    boolean finished() { return done == total; }   // a skipped item ends its turn too
+    boolean allBuilt() { return finished() && skipped == 0; }
+
+    /** Whether a running pass can be measured by this record. Not when its count is full (what still runs is not in it) or only the uncounted parts are left */
+    boolean measures() { return done < (uncounted ? total - 1 : total); }
+
+    /** How much is done, 0..1, or -1 while the shader parts are not counted: they are most of the work in a big game, and a share without them fell from nearly 100 to 12 % when they came */
+    float share() { return uncounted ? -1f : total == 0 ? 1f : (float) done / total; }
 
     static File file(Context c, File cache, String title) {
         String choice = Prefs.driverChoice(c, title) + "\n" + Prefs.fp16(c, title);
@@ -29,22 +44,151 @@ final class ComputeProgress {
             if (fields.length != 5 || !fields[0].equals("1") || !fields[1].matches("[0-9a-f]{16}")) return null;
             int done = Integer.parseInt(fields[2]), total = Integer.parseInt(fields[3]);
             int skipped = Integer.parseInt(fields[4]);
-            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total) : null;
+            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total, skipped, false) : null;
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
     static ComputeProgress forBuild(Context c, String title, String build) {
         File root = c.getExternalFilesDir(null);
-        return root == null ? null : read(file(c, GpuCacheLease.cacheDirectory(root, title, build), title));
+        if (root == null) return null;
+        File file = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
+        ComputeProgress compute = read(file), parts = read(new File(file + ".parts"));   // the graphics pipelines' shader parts, made after the compute pass (vka_parts.inc)
+        if (compute == null) return null;
+        // The pipelines earlier plays recorded, the pass's last part (vka_pso.c). No record: made by a version that did not count them, or no pass since
+        ComputeProgress logged = read(new File(file + ".logged"));
+        if (logged != null) compute = compute.plus(logged);
+        if (!partsWanted(c, title)) return compute;
+        // No record yet: a game prepared before the parts were asked for. One step open, so its pass runs again and makes them
+        return parts == null ? new ComputeProgress(compute.done, compute.total + 1, compute.skipped, true) : compute.plus(parts);
     }
 
+    /** Only the service filters out an earlier pass's counts. Follow driver installation until the first change. */
+    static final class Pass {
+        private File file;
+        private ComputeProgress before, oldParts, oldLogged;
+        private boolean started, withParts;
+
+        Pass(Context c, String title, String build) { sample(c, title, build); }
+
+        ComputeProgress sample(Context c, String title, String build) {
+            File root = c.getExternalFilesDir(null);
+            if (root == null) return null;
+            File f = started ? file : file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
+            boolean select = !f.equals(file);
+            if (select) withParts = partsWanted(c, title);
+            ComputeProgress compute = read(f), parts = withParts ? read(new File(f + ".parts")) : null, logged = read(new File(f + ".logged"));
+            if (select) {
+                file = f; before = compute; oldParts = parts; oldLogged = logged;
+                return null;
+            }
+            boolean freshParts = parts != null && !parts.same(oldParts), freshLog = logged != null && !logged.same(oldLogged);
+            if (compute == null || compute.same(before) && !freshParts && !freshLog) return null;
+            started = true;
+            // Logged opens at zero before parts and advances only after them.
+            if (freshLog || logged != null && logged.done == 0) compute = compute.plus(logged);
+            if (!withParts) return compute;
+            if (freshParts || parts != null && freshLog && logged.done > 0) return compute.plus(parts);
+            return new ComputeProgress(compute.done, compute.total + 1, compute.skipped, true);
+        }
+    }
+
+    private boolean same(ComputeProgress p) { return p != null && p.done == done && p.total == total && p.skipped == skipped; }
+
+    /** This record as it is now. The start itself goes on with an incomplete one (the boot hold), so what was read before it is soon old */
+    ComputeProgress now(Context c, String title, String build) {
+        ComputeProgress n = done < total ? forBuild(c, title, build) : null;
+        return n == null ? this : n;
+    }
+
+    /**
+     * Whether everything the game draws with is built: a library of the whole set (this version's, or an older one it plays on), and every pass of the selected driver
+     * (forBuild). A game prepared before a pass existed is not, until that pass ran. Reads files
+     */
+    static boolean allBuilt(Context c, File pack, String title) {
+        if (!wholeLibrary(pack, title)) return false;
+        Profile profile = Pack.profileFor(pack, title);
+        ComputeProgress all = forBuild(c, title, profile == null ? null : profile.buildKey);
+        return all != null && all.allBuilt();
+    }
+
+    /**
+     * Whether Play can use a pass that ended once, even during renewal. Keep the existing note for a finished pass with skips too:
+     * the game plays with what is there and makes the rest in play. Ask before a pass opens the record.
+     */
+    static boolean builtOnce(Context c, File pack, String title) {
+        Profile profile = Pack.profileFor(pack, title);
+        if (profile != null && profile.asksAll) return true;   // nothing is known to build ahead: Play never asks
+        if (!wholeLibrary(pack, title)) return false;
+        return profile != null && profile.noShaders || builtOnce(c, title, profile == null ? null : profile.buildKey);   // (it brings its own shaders: nothing to build)
+    }
+
+    private static boolean builtOnce(Context c, String title, String build) {
+        ComputeProgress all = forBuild(c, title, build);
+        if (all == null) return false;
+        File record = file(c, GpuCacheLease.cacheDirectory(c.getExternalFilesDir(null), title, build), title);
+        // The compute record's identity: the library, the driver and the build switches (vka_compute_cache_id). With another one little of what was made is found, and Play asks
+        File note = new File(record + (partsWanted(c, title) ? ".parts.whole" : ".whole"));
+        try {
+            String id = identity(record);
+            boolean noted = note.isFile() && note.length() == id.length() && id.equals(new String(Files.readAllBytes(note.toPath()), StandardCharsets.UTF_8));
+            if (!all.finished()) return noted;
+            if (!noted) Files.write(note.toPath(), id.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) { android.util.Log.w("nxnative", title + ": the note that everything was built: " + e); }   // (then Play asks during the next renewal)
+        return all.finished();
+    }
+
+    private static String identity(File record) throws IOException {   // (of a record read() took)
+        return new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8).split(" ")[1];
+    }
+
+    private static boolean wholeLibrary(File pack, String title) {
+        return Pack.libraryProblem(pack, title) == null || Pack.playableLibrary(pack, title) != null || Pack.legacyLibrary(pack, title) != null;
+    }
+
+    /** Whether both shader parts of every graphics program are made before this game's first play (DM_VK_PARTS) */
+    static boolean partsWanted(Context c, String title) {
+        String v = AdvancedSettings.effective(c, "DM_VK_PARTS", title);
+        return v == null ? RendererEnv.partsByDefault(c, title) : !v.equals("0");
+    }
+
+    /** Whether they all are, or were once (builtOnce): every pipeline is then joined at its draw, and a start needs no list of an earlier play's pipelines */
+    static boolean partsBuilt(Context c, String title, String build) {
+        if (!partsWanted(c, title) || !builtOnce(c, title, build)) return false;
+        ComputeProgress parts = read(new File(file(c, GpuCacheLease.cacheDirectory(c.getExternalFilesDir(null), title, build), title) + ".parts"));
+        return parts != null && parts.total > 0 && parts.skipped == 0;   // (0 of 0: the game's files name no pairs, nothing was made. Skipped: no room for the rest. The start keeps its other help)
+    }
+
+    // What the pass keeps free (vka_parts.inc PT_FREE_MB), and over twice what a stored part takes (26 KB in Mario Kart World): a pass begun with this much makes them all
+    private static final long PARTS_KEEP_FREE = 2048L << 20, PART_ROOM = 64 << 10;
+
+    /** Free storage at which the pass is worth running again for the shader parts it left out because the storage was nearly full (vka_parts.inc pt_short); 0 = it left none out for that */
+    static long partsRoom(Context c, String title, String build) {
+        File root = c.getExternalFilesDir(null);
+        if (root == null || !partsWanted(c, title)) return 0;
+        File record = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
+        ComputeProgress parts = read(new File(record + ".parts"));
+        return parts != null && parts.skipped > 0 && new File(record + ".parts.short").isFile() ? PARTS_KEEP_FREE + parts.skipped * PART_ROOM : 0;
+    }
+
+    /** Whether that much is free now. A pass that ends short again leaves less than that, so it is not asked for twice in a row */
+    static boolean partsFitNow(Context c, String title, String build) {
+        long room = partsRoom(c, title, build);
+        return room > 0 && c.getExternalFilesDir(null).getUsableSpace() >= room;
+    }
+
+    /** The share in words, or just the count until the total is known */
     String percent() {
+        if (uncounted) return java.text.NumberFormat.getIntegerInstance().format(done);
         return java.text.NumberFormat.getPercentInstance().format(total == 0 ? 1.0 : (done * 100L / total) / 100.0);
     }
 
-    String detail() {
+    String detail() { return detail(percent()); }
+
+    String detail(String progress) {
         if (total == 0) return Tx.s(R.string.compute_empty);
         java.text.NumberFormat n = java.text.NumberFormat.getIntegerInstance();
-        return Tx.s(R.string.compute_checkpoint, percent(), n.format(done), n.format(total));
+        if (skipped > 0) return Tx.s(R.string.compute_skipped, n.format(done - skipped), n.format(skipped), uncounted ? "?" : n.format(total - done));
+        if (uncounted) return Tx.s(R.string.compute_tile, percent());
+        return Tx.s(R.string.compute_checkpoint, progress, n.format(done), n.format(total));
     }
 }

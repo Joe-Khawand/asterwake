@@ -163,6 +163,8 @@ static inline int vka_cache_publish(const char *path, const void *bytes, size_t 
         if (discard_pages) madvise((void *)ptr, len, MADV_DONTNEED);
         off += len;
     }
+    // On storage before the rename: after a sudden restart the new name could hold only zeros, and a cache whose stamp is lost is made again from nothing
+    if (ok && (fflush(file) || fsync(fileno(file)))) ok = 0;
     if (fclose(file) == 0 && ok && (!cancelled || !cancelled()) && !rename(tmp, path)) return 1;
     unlink(tmp);
     return 0;

@@ -4,8 +4,10 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.text.format.Formatter;
 import android.view.WindowManager;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -14,16 +16,20 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongConsumer;
 
 /** Convert a picked dump to a standalone NUP in app storage. */
 final class NspImport {
     private static final AtomicBoolean busy = new AtomicBoolean();
-    private volatile boolean stopped;
-    private long shown;
+    private volatile boolean stopped, givenUp;   // givenUp: by the player; else Home went away and the next one goes on
+    /** The game version the DLC of a file made here asks for (Nup.Pkg.needs): a .nup does not carry it */
+    static final java.util.Map<String, Long> NEEDS = new java.util.concurrent.ConcurrentHashMap<>();
 
     void stop() { stopped = true; }
 
@@ -42,7 +48,7 @@ final class NspImport {
             Path target = title ? new File(context.getNoBackupFilesDir(), "title.keys").toPath() : keyFile(context).toPath();
             Path staged = target.resolveSibling(target.getFileName() + ".part");
             try {
-                Files.write(staged, keys);
+                Streams.writeSynced(staged.toFile(), keys);
                 Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(staged);
@@ -52,90 +58,182 @@ final class NspImport {
         }
     }
 
-    static NspImport start(MainActivity a, File input) {
-        return start(a, input, null);
+    private static List<File> rest = List.of();   // what waits while the player picks a file (askImportFile)
+    private static boolean here;   // an import ran in this process: Home made again (a fold) is no failed try
+
+    static boolean running() { return busy.get(); }
+
+    /** The player turned the question down (askImportFile): nothing waits any more */
+    static void forgetRest() { rest = List.of(); }
+
+    /** Goes on with an import that the end of the app cut off, where it stopped; null when there is none */
+    static NspImport resume(MainActivity a) {
+        File games = CopyPlan.games(AppStorage.root(a));
+        if (busy.get()) {   // Home was made again (a fold): the old one's import is still stopping
+            a.getWindow().getDecorView().postDelayed(() -> { if (!a.isDestroyed()) a.resumeImport(); }, 1000);
+            return null;
+        }
+        if (!ImportLine.work(games).exists()) return null;
+        ImportLine line = new ImportLine(games);
+        try {
+            if (!line.load(f -> f.exists() || Nup.picked(f))) return null;
+            File first = line.waiting.isEmpty() ? null : line.waiting.get(0);
+            if (!here && !line.again()) a.error(Tx.s(R.string.home_import_keeps_stopping, first.getName()));
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("nxnative", "[RED] Import: what was left of it cannot be read: " + e);
+            line.forget();
+            return null;
+        }
+        if (line.waiting.isEmpty()) {   // all of it was made, and Home did not get it any more
+            List<File> made = List.copyOf(line.made);
+            line.forget();
+            if (!made.isEmpty()) a.imported(made);
+            return null;
+        }
+        return start(a, line, List.of(), null);
     }
 
-    static NspImport start(MainActivity a, File input, Uri selectedBase) {
+    static NspImport start(MainActivity a, File input) { return start(a, List.of(input), null); }
+
+    static NspImport start(MainActivity a, List<File> inputs, Uri selectedBase) {
+        LinkedHashSet<File> all = new LinkedHashSet<>();
+        for (File f : inputs) all.add(PickedNup.real(a, f));   // by its own path, where the files beside it are
+        all.addAll(rest);
+        return start(a, new ImportLine(CopyPlan.games(AppStorage.root(a))), new ArrayList<>(all), selectedBase);
+    }
+
+    private static NspImport start(MainActivity a, ImportLine line, List<File> inputs, Uri selectedBase) {
         if (!busy.compareAndSet(false, true)) {
             a.error(Tx.s(R.string.prepare_a_copy_is_already_running));
             return null;
         }
+        if (!inputs.isEmpty()) try { line.load(f -> f.exists() || Nup.picked(f)); }   // what an import that was cut off still has to do is done with it
+        catch (IOException | RuntimeException e) { android.util.Log.w("nxnative", "[RED] Import: what was left of it cannot be read: " + e); }
+        here = true;
+        rest = List.of();
         NspImport job = new NspImport();
-        TextView progress = Ui.small(a, Tx.s(R.string.home_decrypted_progress, CopyPlan.gib(0)));
-        AlertDialog dialog = Ui.sheet(a, Tx.s(R.string.home_importing_dump, input.getName()), progress)
+        TextView progress = Ui.small(a, Tx.s(R.string.home_check_start));
+        AlertDialog dialog = Ui.sheet(a, Tx.s(R.string.home_importing_dump, (inputs.isEmpty() ? line.waiting : inputs).get(0).getName()), progress)
                 .setNegativeButton(R.string.common_stop, null).setCancelable(false).show();
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            job.givenUp = true;
             job.stop();
             v.setEnabled(false);
         });
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        File games = CopyPlan.games(AppStorage.root(a));
-        new Thread(() -> job.run(a, input, selectedBase, games, dialog, progress), "nsp-import").start();
+        new Thread(() -> job.run(a, line, inputs, selectedBase, dialog, progress), "nsp-import").start();
         return job;
     }
 
-    private void run(MainActivity a, File input, Uri selectedBase, File games, AlertDialog dialog, TextView progress) {
-        File part = new File(games, ".nsp-import.part");
-        File result = null;
-        IOException followup = null;
-        String error = null;
+    private void run(MainActivity a, ImportLine line, List<File> inputs, Uri selectedBase, AlertDialog dialog, TextView progress) {
+        File games = CopyPlan.games(AppStorage.root(a));
         try {
-            Files.createDirectories(games.toPath());
-            Files.deleteIfExists(part.toPath());   // reclaim a conversion interrupted by process death
-            File prod = keyFile(a), titles = new File(a.getNoBackupFilesDir(), "title.keys");
-            SharedPreferences originals = Prefs.open(a, "import_sources");
-            Nsp.Built built;
-            try (InputStream in = prod.isFile() ? Files.newInputStream(prod.toPath()) : null;
-                 InputStream title = titles.isFile() ? Files.newInputStream(titles.toPath()) : null) {
-                built = NspDump.convert(input, in, title, app -> {
-                    if (selectedBase != null) return PickedNup.picked(a, selectedBase);
-                    String id = String.format(Locale.ROOT, "%016X", app);
-                    String path = originals.getString(id, null);
-                    if (path != null) {
-                        File file = new File(path);
-                        if (file.canRead() || Nup.picked(file)) return file;
-                    }
-                    for (Game g : Game.load(a)) if (id.equalsIgnoreCase(g.titleId) && g.gameDir.endsWith(".nsp"))
-                        return new File(g.gameDir);
-                    return null;
-                }, part, () -> stopped, written -> {
-                    if (written - shown < (32L << 20)) return;
-                    shown = written;
-                    a.runOnUiThread(() -> progress.setText(Tx.s(R.string.home_decrypted_progress, CopyPlan.gib(written))));
+            line.run(inputs, () -> stopped, (input, output, written) -> {
+                a.runOnUiThread(() -> {
+                    dialog.setTitle(Tx.s(R.string.home_importing_dump, input.getName()));
+                    progress.setText(Tx.s(R.string.home_check_start));
                 });
-            }
-            if (!stopped) {
-                File dest = new File(games, UUID.randomUUID() + ".nup");
-                Files.move(part.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE);
-                result = dest;
-                SharedPreferences.Editor edit = originals.edit();
-                for (long id : built.applications) edit.putString(String.format(Locale.ROOT, "%016X", id),
-                        (id == built.externalApplication && built.baseSource != null ? built.baseSource : input).getPath());
-                edit.apply();
-            }
-        } catch (Nsp.BaseNeeded | NspCrypto.MissingKey e) {
-            followup = e;
-            error = e.getMessage();
-        } catch (IOException | RuntimeException e) {
-            error = e.getMessage();
+                return convert(a, input, selectedBase, output, progress, written);
+            }, (e, input) -> e instanceof Nsp.BaseNeeded ? baseWanted(a, (Nsp.BaseNeeded) e, false) : say(e, input, games));
+        } catch (IOException | RuntimeException e) {   // the line itself cannot be written
+            if (!stopped) line.problems.add(say(e, inputs.isEmpty() ? games : inputs.get(0), games));
         } finally {
-            if (result == null && part.exists() && !part.delete())
-                android.util.Log.w("nxnative", "[RED] Could not remove partial NSP import");
-            busy.set(false);
+            if (givenUp) {
+                line.waiting.clear();
+                try { line.save(); } catch (IOException e) { android.util.Log.w("nxnative", "[RED] Import: " + e); }
+            }
         }
-        File done = result;
-        String why = error;
-        IOException action = followup;
         a.runOnUiThread(() -> {
-            if (a.isDestroyed() || a.isFinishing()) return;
+            if (stopped && !givenUp || a.isDestroyed() || a.isFinishing()) { busy.set(false); return; }   // the next Home goes on with it (resume)
+            if (line.asks != null) {   // the line goes on once the player has picked what is missing
+                rest = new ArrayList<>(line.waiting);
+                rest.remove(line.asks);
+            }
+            line.needs.forEach((f, version) -> NEEDS.put(f.getPath(), version));
+            line.forget();
+            busy.set(false);   // not before its folder is gone: another import would lose it
             dialog.dismiss();
             a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            if (done != null) a.copied(done);
-            else if (!stopped && action instanceof Nsp.BaseNeeded) a.askImportFile(input,
-                    Tx.s(R.string.home_update_needs_base, String.format(Locale.ROOT, "%016X", ((Nsp.BaseNeeded) action).application)), true);
-            else if (!stopped && action instanceof NspCrypto.MissingKey) a.askImportFile(input, why, false);
-            else if (!stopped) a.error(Tx.s(R.string.home_dump_failed, why));
+            if (!line.made.isEmpty()) a.imported(List.copyOf(line.made));
+            if (line.partial) Toast.makeText(a, Tx.s(R.string.home_import_parts_left_out), Toast.LENGTH_LONG).show();
+            if (givenUp) return;
+            if (line.why instanceof Nsp.BaseNeeded) a.askImportFile(line.asks, baseWanted(a, (Nsp.BaseNeeded) line.why, selectedBase != null), true);
+            else if (line.why != null) a.askImportFile(line.asks, line.why.getMessage(), false);
+            else if (!line.problems.isEmpty()) a.error(Tx.s(R.string.home_dump_failed, String.join("\n\n", line.problems)));
         });
+    }
+
+    private Nsp.Built convert(MainActivity a, File input, Uri selectedBase, File output, TextView progress, LongConsumer line) throws IOException {
+        File prod = keyFile(a), titles = new File(a.getNoBackupFilesDir(), "title.keys");
+        SharedPreferences originals = Prefs.open(a, "import_sources");
+        Nsp.Built built;
+        java.util.Map<String, String> before = new java.util.HashMap<>();
+        try (InputStream in = prod.isFile() ? Files.newInputStream(prod.toPath()) : null;
+             InputStream title = titles.isFile() ? Files.newInputStream(titles.toPath()) : null) {
+            built = NspDump.convert(input, in, title, app -> {
+                String id = String.format(Locale.ROOT, "%016X", app);
+                if (selectedBase != null) {
+                    File file = PickedNup.picked(a, selectedBase);
+                    before.putIfAbsent(id, originals.getString(id, null));
+                    originals.edit().putString(id, file.getPath()).apply();   // an import that goes on after a restart does not ask again
+                    return file;
+                }
+                String path = originals.getString(id, null);
+                if (path != null) {
+                    File file = new File(path);
+                    if (file.canRead() || Nup.picked(file)) return file;
+                }
+                for (Game g : Game.load(a)) if (id.equalsIgnoreCase(g.titleId) && g.gameDir.endsWith(".nsp"))
+                    return PickedNup.real(a, new File(g.gameDir));
+                return null;
+            }, app -> listed(a, app), output, () -> stopped, new Nsp.Progress() {
+                long checked, written, unpacked, shown;
+                int phase;
+
+                @Override public void accept(long saved) { line.accept(saved); }
+                @Override public void checked(int n) { show(R.string.home_check_progress, checked += n); }
+                @Override public void unpacked(int n) { show(R.string.home_unpack_progress, unpacked += n); }
+                @Override public void written(int n) { show(R.string.home_decrypted_progress, written += n); }
+
+                private void show(int label, long bytes) {
+                    if (label == phase && bytes - shown < (shown < (8L << 20) ? 1L << 20 : 8L << 20)) return;
+                    phase = label;
+                    shown = bytes;
+                    a.runOnUiThread(() -> progress.setText(Tx.s(label, Formatter.formatFileSize(a, bytes))));
+                }
+            }, -1, true);
+        } catch (IOException | RuntimeException e) {
+            if (!stopped) before.forEach((id, path) -> originals.edit().putString(id, path).apply());   // a wrong file picked as the game is not asked for its update again
+            throw e;
+        }
+        SharedPreferences.Editor edit = originals.edit();
+        for (long id : built.applications) edit.putString(String.format(Locale.ROOT, "%016X", id),
+                (id == built.externalApplication && built.baseSource != null ? built.baseSource : input).getPath());
+        edit.apply();
+        return built;
+    }
+
+    /** Whether the game of an application has a card: its update or DLC is then made as a file of its own, which the game finds (Nup.companions) */
+    private static boolean listed(Context c, long app) {
+        for (Game g : Game.load(c)) try {
+            if ((Long.parseUnsignedLong(g.titleId, 16) & ~0xffL) == (app & ~0xffL)) return true;
+        } catch (NumberFormatException e) { /* no title ID */ }
+        return false;
+    }
+
+    private static String baseWanted(Context c, Nsp.BaseNeeded e, boolean wrong) {
+        String id = String.format(Locale.ROOT, "%016X", e.application), name = null;
+        for (Game g : Game.load(c)) if (id.equalsIgnoreCase(g.titleId)) name = g.name;
+        if (name == null) name = Tx.s(R.string.game_with_id, id);
+        return Tx.s(wrong ? R.string.update_wrong_game : R.string.home_update_needs_base, name);
+    }
+
+    /** What to tell the player about a file that could not be made */
+    private static String say(Exception e, File input, File games) {
+        if (e instanceof Nsp.Refused) return Nsp.say(((Nsp.Refused) e).plain);
+        String m = String.valueOf(e.getMessage()), full = null;
+        if (e instanceof Nsp.NoSpace) full = CopyPlan.fits(((Nsp.NoSpace) e).needed, games.getUsableSpace());
+        else if (m.contains("ENOSPC") || m.contains("No space left")) full = CopyPlan.fits(input.length(), games.getUsableSpace());   // something else filled the storage meanwhile
+        return full != null ? full : m;
     }
 }

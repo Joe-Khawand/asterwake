@@ -2,6 +2,26 @@
 
 ## Build tools
 
+### Prepare keeps stale shaders after a same-size rebuild
+
+- **Symptom:** Prepare finishes but the packed shader library still contains the previous shader after a rebuild of the same size.
+- **Cause:** The final copy accepted any equal size above 1 MiB. A shader can change a few words without changing its size. The new inputs stamp could then accompany the old library.
+- **Fix:** Compare distinct files in bounded chunks and replace the library before its stamp. A code-only job that adopts the same path needs no payload reads. Each module pass reads the shared rewriter inputs once and extends independent copies for the module checks. A later pass reads the inputs again.
+- **Found on:** Synthetic Android packing fixtures in `dm/tools/tests/test_pack_android.py`. This covers publication from a current cache. Selecting the right cache for changed source data is a separate check.
+
+### A game whose shaders no reader finds could not be prepared
+
+- **Symptom:** Prepare stops with `no supported NVN shaders found for <title ID>`, and the log names the kinds of file it read (`no shaders: <n> .<ext> files from <magic>`).
+- **Cause:** The game keeps its shaders in a container `shader_split.py` has no reader for. The empty scan was an error, although the shader layer can build every shader from what the game hands to NVN.
+- **Fix:** `split_android.py` publishes the empty scan (`count 0`, `unreadable 1`). `Profile.asksAll` skips the translation and Play's question, `pack_android.py --optional-shaders` packs without a library, and an app of another commit searches again. The first start stays black or half empty until the layer has the first shaders. Tested on the Mac with made-up files only.
+
+### An update writes its files into another installed app's folder
+
+- **Symptom:** With two apps installed (a test version beside another), Prepare or an update finishes, but the game still runs its old files, and the pack in the other app's `Android/data` folder has changed.
+- **Cause:** The job file lies beside the game file (`<title ID>-work/.../job.json`), and one in Download is shared by both apps. A job that was not finished went on in the pack folder it names, which was the other app's.
+- **Fix:** `Job.read` refuses a job whose pack, or whose own file, lies in another app's storage (`CopyPlan.otherApp`), as it does a damaged one: a new job for this app's own pack replaces it. `Job.save` never writes one and says why, and such a pack gets no update by itself. A game whose list entry already names the other app's pack goes back to this app's own when there is one (`Folders.repack`).
+- **Found on:** PRAGMATA on the AYN Thor, 2026-12-25. The fix is tested on the Mac only.
+
 ### Android refuses an unlisted Switch game before startup
 
 - **Symptom:** Add game says the app does not include an AArch64 Switch title. A generated pack for the same title reaches the native error `invalid selected title ID`.
@@ -125,6 +145,45 @@
 - **Fix:** `unzs` feeds the command the bytes it read (`input=`). No other tool hands an external command a path inside the image. Test: `test_romfs_read.py` `test_zstd_file_inside_an_image`.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#shaders): every file of its RomFS is zstd-compressed, 13,744 left out in both versions; the first image-backed build after the folder extraction.
 
+### A shared storage alias misses a prepared build
+
+- **Symptom:** The launcher cannot find a generated pack through `/sdcard` when the same file was prepared under `/storage/emulated/0`.
+- **Cause:** The registry hashed the literal path while the game list already treated shared storage aliases as equivalent.
+- **Fix:** Use the frontend's normalized path for registration and lookup. Read a previous literal record only when a normalized record is absent. Keep each title and volume separate.
+- **Found on:** [Pokémon Legends Z-A](../../dm/games/0100F43008C44000/README.md#found-on-this-game). Checked for both generations in `GameListJvmTest`.
+
+### An automatically prepared NUP reports an unknown display version
+
+- **Symptom:** The pack selects the requested update and build IDs, yet the generic host receives `?` for `GetDisplayVersion`, or a game without a profile shows `Ver. ?` on its title screen.
+- **Cause:** The survey reads loose control data. A NUP can store the same version in a package metadata record. The packer copied the unknown display field into the runtime profile.
+- **Fix:** Fill an unknown display field in the packed provisional profile from the selected package alone. Preserve the survey, rewrite keys, module IDs and numeric version. Missing or invalid metadata leaves the field unknown.
+- **Also:** Control data above the package in the console's layout (`program/0/control` beside `program/0/program`) was not looked for (`pack_dump.control_roots`). A game whose version stays unknown is told 1.0.0 instead of `?`, which no game can read as a version, with a profile too. The cheat panel leaves it out.
+- **Also:** Some NUPs hold the whole control data (type 2) and no version record, and a pack prepared earlier keeps its `?`. The launcher therefore reads the played version's own data at each start (`DumpLayout.displayVersion`: the version record, the control data, else a version in the file's name such as `[v1.2.1]`) and passes it as `DM_DISPLAY_VERSION`. The pack is not changed, so a prepared game stays ready. It never takes another package's version. A file with none of these still gives 1.0.0: the numeric version (458752) does not say it. The run's log has the answer in its `game version:` line. An import of an NSP, XCI, NSZ or XCZ stores the version of the update's own control data; an update without any takes the base's name and icon, not its version (`Nsp.withoutVersion`). The app shows no version where none is known: no `?`, no 1.0.0 and no update number on the cards, the game's files, Prepare and the cheat panel (`DumpLayout.updateName`); refusals and logs keep the number.
+- **Found on:** Synthetic Android imports from a file descriptor in `test_android_discovery.py`. The label alone cannot establish whether a game mounted its add-ons.
+
+### A game without a profile shows its title ID and no picture
+
+- **Symptom:** on Android's Home a game added without a profile has its 16-digit title ID, or "Application", as its name, and no icon.
+- **Cause:** the pack of a package file or split source knows only the title ID, and Play from the Prepare sheet wrote that onto the card. A folder import took the name in `main.npdm`, which can be the SDK default "Application". A plain NSP's Control content was skipped, and a split source's program (`.nro`) was never searched for its control data. Cards already in the library were not looked at again.
+- **Fix:** `DumpLayout.details` reads the name, publisher, version and icon of every input layout: a folder's `control/`, a package file's metadata with the updates beside it, a plain NSP's Control content, and the `ASET` block after a split source's program. A folder or a split source holds several languages and gives the phone's, else American English, else the first there; a `.nup` holds one. A missing or damaged part comes from the next older version. Home reads it in the background for each card and corrects the card (`Game.ownName`). A name the player typed stays, and a profile in the APK keeps its own name.
+- **Found on:** PRAGMATA (`0400C76024710000`) as a split source without its profile. The layouts are covered by `dm/tools/tests/test_android_dumpmeta.py`, `test_nsp.py` and `GameNamesJvmTest`. On the AYN Thor, PRAGMATA, Everspace and Metroid Prime 4 show their name and picture from their own files.
+
+### A game whose files have no name or picture keeps its title ID
+
+- **Symptom:** a game without a profile still has its title ID as its name, or a letter in place of a picture, after Home has read its files.
+- **Cause:** its files hold neither, such as a `.nup` without a meta block or a folder without `control/`.
+- **Fix:** `NetLookup` asks two community databases by title ID: `tinfoil.media`, then `api.nlib.cc`, for the picture, and `api.nlib.cc` for the name (in English). Ocarina of Time (Switch 2), which neither has, uses a fixed IGDB cover first, as in 1.3.4 (`KNOWN`). None needs an account or key. The addresses are in that class alone. Order: the game's own files, the saved copy (`net-icons/` in the app's files), then the internet. A name is asked for only while the card has none, so one the player typed stays. An answer is checked before it is saved: a JPEG or PNG of at most 2 MiB and 16 megapixels, or a name of at most 200 characters whose title ID matches. What is missing is looked for again whenever Home or the game's page opens, at most every five minutes for a title and for a source that cannot be reached; a title a source hangs on waits an hour there. Settings › System has a switch, on by default; what was saved still shows with it off.
+- **Terms:** no usage terms were found for either source (looked on 2026-12-22: the home page of tinfoil.media, and nlib's README, which gives a licence for its code only). Decide on that before a release. Nintendo's store pages know more Switch 2 titles, but their terms forbid automated access, so they are not used.
+- **Coverage:** of 18 Switch 2 titles tried on 2026-12-22 the picture source had 4 and the name source none; of 12 Switch titles both had all. On 2026-12-26 api.nlib.cc had the picture of all four Switch titles tried and of none of four Switch 2 titles.
+- **Found on:** `dm/tools/tests/test_android_netlookup.py`, against a server on the same computer. Not run on a device yet.
+
+### A game shows a letter instead of its picture while it is prepared
+
+- **Symptom:** the Prepare sheet shows the first letter of the game's name, though the same game had a picture on Home before.
+- **Cause:** the sheet, and Home's tile for a game not listed yet, read the picture in the game's own files alone. The player's cover and the picture saved from the internet were never looked at.
+- **Fix:** both use the game card's order: the player's cover, the game's own icon, the saved picture, then the internet. A game with none of these still shows its letter.
+- **Found on:** Ocarina of Time (`0400486024DEC000`) on the AYN Thor, whose `.nup` holds a name and no icon. Covered by a source check in `dm/tools/tests/test_android_netlookup.py`. Not run on a device yet.
+
 ### A NUP reports two base packages before Play
 
 - **Symptom:** Import stops at `has 2 base packages` before the launcher can offer an edition.
@@ -238,6 +297,20 @@
 
 ## Packing on the phone
 
+### A preparation of more than seven hours stopped with the screen off
+
+- **Symptom:** none reported; found by reading the code for builds of 8 hours and more.
+- **Cause:** the job's worker took its wake lock once, with a limit of 7 hours, and nothing renewed it. After that the phone may sleep in the middle of a step, and the work stands still until the screen comes on.
+- **Fix:** `PackService.policy`, which looks at the battery and at a running game every 5 seconds, starts the 7 hours again while the worker runs and no pause applies. A process that hangs still loses its lock after one term. Test: `test_android_gpu_prepare.py`.
+- **Time limits:** Android 13 and 14 have none for this service. On Android 15 and later it is six hours after the app was last on the screen, then the job pauses until the phone charges or **Resume** is tapped (next two entries).
+
+### A preparation longer than six hours stops until the app is opened (Android 15 and later)
+
+- **Symptom:** none reported; found by reading the code. A large game prepared overnight stops after six hours, although the phone is charging.
+- **Cause:** Android 15 and later allow the preparation's kind of foreground service six hours per 24 hours. Only bringing the app to the front starts them again.
+- **Fix:** at the limit, or when Android refuses a start because of it, `PackService` schedules `ChargingPrepare`, a job that runs only while the phone charges. Android sets [no execution limit for jobs while charging](https://developer.android.com/topic/performance/power/power-details) outside the restricted bucket, but may stop one at any time. The job binds `PackService` and the preparation goes on from its kept results, with the same notification, the battery, heat and game rules, and the queue. When Android stops the job, the preparation pauses as at the limit and a new job goes on a minute later. Opening the app and starting the preparation again makes it a foreground service as before. Test: `test_android_packpolicy.py`.
+- **Open:** not run on a phone with Android 15 or later. A step that Android stops in the middle runs again from what it kept, so many short jobs cost some time.
+
 ### Resume stays paused after the Android background time limit
 
 - **Symptom:** After a long battery pause, tapping **Resume** on a charging phone leaves Prepare at the same checkpoint. The log says `Time limit already exhausted for foreground service type dataSync`.
@@ -280,6 +353,14 @@
 - **Came back in 0.3.50 (Forgejo #566):** [Fast Fusion](../../dm/games/040041E0212AE000/README.md#android)'s profile shipped without a `vk_delta.tsv`, and its 31 task and 31 mesh programs do not build in Vulkan chain `6eaa66f9f1e4` (`NotSupportedException: task program without a mesh layout`, on the Mac too), so the phone's Prepare stopped at `62 of 2976 shaders did not build` (Try anyway played). Fix: an excuse-only manifest as Mario Kart World's (the version, game and inputs rows and 62 `-` rows); with `DMSH_VK_REQUIRE_ALL=1` the Mac's build then writes the library, byte-identical to the one Try anyway makes. A new profile whose Mac build fails shaders needs that manifest before it ships.
 - **Came back in 0.3.25 (Forgejo #339, resolved in code, phone check open):** the chain moved to `19662e4c4a25` (the upstream translator, PR 316) and no manifest was published for it, so every manifest was of `65883461079b`, `load_manifest` took it as no manifest of this version, and the rule asked for all 11,603 shaders again: Prepare stopped at 96 % on Mario Kart World's one shader that does not build (Try anyway wrote a library without it). A full Mac build of the new chain for every game was not made. Mario Kart World is the only profile with a `-` row, so its `vk_delta.tsv` is now an **excuse-only manifest** of `19662e4c4a25`: the version, game and inputs rows and the `-` row, no hashes. A phone then excuses that shader and reuses no entry, as before (a stale manifest reused none either); the other six profiles keep their manifests of the older version, which serve no phone and have no `-` row. `test_manifest_of_a_game_with_unbuilt_shaders_is_of_the_current_chain` fails when a profile with a `-` row has a manifest of another version. Open: the next full Mac build of this chain publishes the real manifests (`--publish-delta`); a shader that did not build before and now builds on the new translator would show as a delta-check line, and one that builds now but not on the phone still stops the step.
 
+### One failed shader keeps a game with no bundled profile from starting
+
+- **Symptom:** the shaders step stops with `[RED] 1 of 9769 shaders did not build: no library written (DMSH_VK_REQUIRE_ALL)`. Retry stops the same way and the card offers no Try anyway.
+- **Cause:** Try anyway turns `DMSH_VK_REQUIRE_ALL` off only for a game with a bundled profile. For any other game it stayed 1, and `Pack.libraryProblem` also refused a library with fewer entries than the scan. Since the early start (`ShaderLibs.startsBeforeWholeSet`) a first Prepare of more than 3,000 shaders no longer translates them, so the stop was left for smaller games and for Build all.
+- **Fix:** when the game can build shaders in play, `PackService` runs the step a second time with `DMSH_VK_PARTIAL=1`. The results of the first run are kept, so only the failed shaders are tried again, and one that failed for want of memory gets its second chance. `vk_android_build.py` then writes the library without the failed shaders and lists each one with its error in `failed.tsv` beside it. When not one shader builds, the tools are at fault and there is still no library. `pack_android.py` copies the list with the library. `Pack.libraryProblem` and `ShaderLibs.scanToken` count its rows, so a library that is short without a word is still refused. The card and a notice at each start of the game give the number (`Pack.incomplete`).
+- **Kept as it was:** a pixel or vertex shader whose partner failed gets no reuse receipt (`prepare_shaders.py`), and a library with failures is no checkpoint. The next tools version translates every shader again, so a fixed one arrives by itself.
+- **Reported on:** GitHub Link-248/asterwake#36, #57, #64 and #90.
+
 ### Each Retry of the shaders step stops at a new result file "cut short"
 
 - **Symptom:** Prepare stops in the shaders step (around 96 %) with `[RED] …/ondevice/xlate/<key>.r is cut short: delete it and run again`; after deleting that file, Retry stops the same way at another key, every time a new one. The log shows the step was stopped and resumed before (batches of fewer than 64 shaders).
@@ -301,6 +382,41 @@
 - **Fix:** general: the collection is written in place in `android-nro/`, with `android-nro.key` as its marker: deleted first, written last by a file's rename. A folder without its key counts as unfinished: it is collected again, and `collected_nros` (the split's `DM_NRO_DIR`, `--keep-code`) does not use it. Tests: `test_pack_android_nro.py` (`test_no_folder_rename` fails any folder rename with EPERM; `test_unfinished_collection_is_redone`).
 - **Found on:** [Mario Tennis Fever](../../dm/games/0400D4201C6EA000/README.md#found-on-this-game) (BananaNative issue #296, an Ayn Odin 3 Max, Android 15, v0.3.24); applies to every game whose NRR files register NROs, prepared on the phone.
 
+### A prepared game cannot be played until its update is done (Android)
+
+- **Symptom:** (Android) after an app update, Play on a game that was already prepared shows the update's progress and starts the game only when the update is done: seconds for a small game, many minutes when code and shaders are all made again.
+- **Cause:** `pack_android.py` replaced the rewritten modules one at a time in the pack and removed their keys first, so the old version was broken from the first module on, although its shader library was still there (libraries stand side by side, one folder per version).
+- **Fix:** general: every module is rewritten in `<pack>/.rewrite-<module>/` and all go in together at the end (`swap_in`), by renames, under the marker `.swapping`. The swap waits while a game runs (`NX_GAME_RECORD`), and a game that starts waits for a swap. A stop at any point leaves the old version whole or a pack the next run completes. Until the new library and its GPU pass are complete, Play uses the older whole library (`Pack.olderLibrary`; after a failed GPU pass the new one); the job pauses while the game runs. An older library whose shader ABI is neither this app's nor in `NX_DMSH_VK_ABI_COMPAT` cannot be played: that update has to finish first. The pack holds both versions until the update is done. Tests: `test_pack_android.py` (`Swap`), `test_android_gamelist.py`, `test_android_gpu_prepare.py`. Not yet run on a phone.
+- **Found on:** every prepared game (seen with Burnout Paradise and Mario Kart World).
+
+### The first play after an app update compiles shaders that were already made (Android)
+
+- **Symptom:** (Android) a completely prepared game stutters in its first play after an app update. The game's log says `shader parts made before play: with other settings than this start's`, and only after that play does Home make them again.
+- **Cause:** which switches the stored shader parts were made with (`<cache>.parts.set`) is compared by the native side alone: at the game's first start, or in the GPU pass. Home saw a complete record and ran no pass.
+- **Fix:** general: `Job.finishGpu` notes the app's install time (`gpu_app` in `job.json`), and a complete record counts only for that install (`Job.gpuPassOf`). After an update Home runs the GPU pass once for each prepared game, in the background; the pass tries the stored parts and compiles only those that no longer fit. Play during it starts at once with the old parts. Test: `test_android_gpu_prepare.py`.
+- **Found on:** Ocarina of Time; applies to every prepared game whose shader parts are made before play.
+
+### The first start after an app update waits minutes on "Compiling pipelines" (Android)
+
+- **Symptom:** (Android) after an app update that changes a game's shaders, the first start stays on "Compiling pipelines" for minutes, although Home had finished the update (Ocarina of Time: 2,488 pipelines, 188 made after about 50 s).
+- **Cause:** the pipelines earlier runs recorded (`<cache>.keys`) were made only by the game itself, in the hold at its start. The background pass made the compute pipelines and the shader parts, not these. A start during that pass also set its count of made shader parts back to 0.
+- **Fix:** general: after the shader parts, the pass makes the recorded pipelines into the driver's cache (`nxhost_vk_prepare_logged`), within the same limits for memory and heat, and saves every 30 s, so a pass ended by Play keeps its work. The next start finds them in the cache. A first start with nothing recorded waits as before, and what the pass did not reach is made at the start. `pt_open_play` leaves the count of an open pass alone. The pass counts these pipelines from its beginning in a record of their own (`<progress>.logged`), which `ComputeProgress` adds to the other two: before that the count was full when they began (Ocarina of Time on Dev 763: 39,558 of 39,558 with 2,796 pipelines still to make), and a game started then waited about 5 minutes. Tests: `t_vk_nvn.c`, groups `logged` and `parts`; `test_android_gpu_prepare.py`. The count has not run on a phone yet.
+- **Found on:** Ocarina of Time; applies to every game that has been played before.
+
+### Play asks "Not everything is built yet" while an update renews a complete game (Android)
+
+- **Symptom:** (Android) after an app update, Play on a game that was built completely shows "Not everything is built yet" with **Start anyway** while its drawing parts are renewed: about one minute in Mario Kart World, six in Ocarina of Time.
+- **Cause:** Play asked while any record of the driver's pass was open. A change in how the shader parts are made starts their record again at 0, although the library and the compute pipelines are still complete and many parts still fit (Mario Kart World: 7,973 of 12,547).
+- **Fix:** general: `ComputeProgress.builtOnce` notes the identity of a complete compute record; Play asks only when that identity is another one or nothing was ever complete. The game's start then also skips the wait for a list of earlier pipelines (`partsBuilt`). An update that changes the library, the driver or a build switch still asks when no older library can play. Tests: `test_android_gpu_prepare.py`. Not yet run on a phone.
+- **Found on:** Mario Kart World; applies to every game with shader parts.
+
+### A game's update does not go on after playing, or waits for another game's paused job (Android)
+
+- **Symptom:** (Android) the driver's pass over a game's shaders stops when a game starts and goes on only once the launcher's Home is opened again; or the updates of all other games wait for as long as one game's Prepare is paused by Pause. The card says "paused" without a reason.
+- **Cause:** `PackService.finishGpu` ended the service when a game needed the GPU, and Android 12 and later do not let an app in the background start it again. `acceptGpuRecheck` and `Ondevice.drainGpuQueue` refused every pass while another job was unfinished, also one that only the player can continue.
+- **Fix:** general: the pass gives the GPU to the game, waits in the service and goes on when the game has ended (if Android ends the waiting process, Home goes on from the state on disk). A job that failed or was paused by the player, by Android's time limit or by a refused start (`Job.stopped`) holds up no other game's pass, and stays the remembered job with its Resume. The card of a paused update adds the reason. A pause by the time limit still goes on while the phone charges or with Resume, one by a refused start only with Resume. The preparing process stays in memory while the game runs, as it did for the earlier steps. Tests: `test_android_gpu_prepare.py`. Not yet run on a phone.
+- **Found on:** no single game; read from the code after paused jobs of Kirby Air Riders and PRAGMATA (both paused with Pause).
+
 ### Prepare stays at 1 % while it rewrites the code
 
 - **Symptom:** Prepare's bar sits at 1 % under "Rewriting the game code" for minutes, with no count, and looks stalled; players reported it on 0.2.1.
@@ -311,9 +427,8 @@
 ### Prepare stays paused as "too hot" on a phone that is cool
 
 - **Symptom:** Prepare shows `Paused: the phone is too hot. it goes on when it has cooled. Checking the dump.` at 1 % and never goes on, although the device reads about 45 °C; no step log is written, since the job waits before its first step.
-- **Cause:** `PackService` pauses the job while the thermal status (`PowerManager.getCurrentThermalStatus`) is `SEVERE` or worse and goes on at `MODERATE` or better, as documented (ONDEVICE.md). The rule held; what is open is the handheld's thermal HAL, which by all signs reported `SEVERE` (or a status stuck there) while the device was cool (its `dumpsys thermalservice` was asked for). The pause gave neither the status nor the headroom it decided on, and offered no way past it.
-- **Resolved 2026-11-16:** heat never pauses a job now; from `SEVERE` a step starts with one worker (`PackPolicy.workers`), and only a battery under 20 % that is not charging pauses it. What follows is the earlier fix, kept for the log lines.
-- **Fix:** the decision is `PackPolicy` (pure Java, `PackPolicyJvmTest`). Every pause and every going on is a line in the step's log and logcat (`[pack] <time> pausing: thermal: thermal status severe (…); thermal status 3 (severe), headroom 0.62, battery 80 %`), and the card and the notification show the readings. A heat pause below `CRITICAL` offers **Go on anyway** (the card's button, the notification's action, `PackService.ACTION_GO_ON`, adb `--ez ondevice_go_on true`), which lifts the heat pause until the job stops in that service; `CRITICAL` or worse still pauses. The battery pause has no override. Tests: `dm/tools/tests/test_android_packpolicy.py`.
+- **Cause:** The handheld may have reported severe heat even when cool. Its sensor readings were unavailable. A later rule kept working with one worker at severe heat. A charging phone then reached 46.4 °C during preparation.
+- **Fix:** `PackService` checks the thermal status every five seconds. At severe heat, translation keeps its results and the driver finishes and saves its current batch. The service stays in the foreground with its wake lock. The card and notification show the reason. `PackPolicy` resumes at light heat or below, or after ten consecutive minutes at moderate heat with fewer workers. An unavailable reading permits work. A player's Pause still requires Resume. A sensor stuck at severe can still hold a job. Tests in `dm/tools/tests/test_android_packpolicy.py` and `test_android_gpu_prepare.py`.
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#found-on-this-game) on an Ayaneo Pocket DS (Snapdragon G3x Gen 2, Android 13; GitHub issue #38). The cause on that device is open (the HAL's readings); the pause rule applies to every game.
 
 ### Preparing GPU uses only one core
@@ -345,6 +460,13 @@
 - **Fix:** general: the results live in the app's own storage, where the split's kept scan results already are (`getNoBackupFilesDir()/xlate/<title ID>`, `Outputs.results`; tests `OutputsJvmTest`, `test_android_outputs.py`). A job an earlier app began with its results beside it finishes there; Done, a changed app and Delete working files delete both places. `vk_android_build.py` is unchanged (`DMSH_VK_CHAIN` does not move).
 - **Checked:** Mario Tennis Fever's 35,045 shaders in about 14 minutes on a Galaxy Z Fold 7 (the same SM8750 / Adreno 830 as the Odin 3), up to about 3,300 a minute. The Odin 3 has not prepared it again since.
 - **Found on:** Mario Tennis Fever (`0400D4201C6EA000`, profile in pull request #268), the first game with this many shaders prepared on the phone; applies to every game prepared on the phone.
+
+### A generated update translates every shader again
+
+- **Symptom:** Prepare starts from the previous build's cache but reports zero translation results with matching inputs after a game update.
+- **Cause:** A generated profile lists a single build in `shader_versions`. Including this label in every entry's proof invalidates even unchanged shader records and pairs.
+- **Fix:** Keep the actual version in the library stamp. For individual results normalize only a single numeric label. Check the complete record, shader facts, tool configuration and dependencies. A previous index can supply its original label to reconstruct its proof on the audited tool version. The builder still verifies the candidate library entry against the index.
+- **Found on:** [Pokémon Legends Z-A](../../dm/games/0100F43008C44000/README.md#found-on-this-game), generated base to 2.0.2.
 
 ### A selected profile's shader update translates its whole selection again
 

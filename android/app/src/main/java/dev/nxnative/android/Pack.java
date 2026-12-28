@@ -79,16 +79,25 @@ final class Pack {
     String programSelector() { return program > 0 ? "program/" + program : null; }
 
     /**
-     * The program pack's indexed mounts. Resolve NUP selectors against the current dump so renaming the file keeps both mounts together.
+     * The RomFS of each program for the indexed mounts: a program pack's own and the game's, and every other program's in the dump
      */
     Map<Integer, String> romfsProgramPaths(File game) throws IOException {
+        Map<Integer, String> out = program == 0 ? new LinkedHashMap<>() : ownProgramPaths(game);
+        for (int n : DumpLayout.programs(game)) {
+            String romfs = out.containsKey(n) ? null : DumpLayout.programRomfs(game, n);
+            if (romfs != null) out.put(n, romfs);
+        }
+        return out;
+    }
+
+    /** A program pack's indexed mounts. Resolve NUP selectors against the current dump so renaming the file keeps both mounts together. */
+    private Map<Integer, String> ownProgramPaths(File game) throws IOException {
         Map<Integer, String> out = new LinkedHashMap<>();
-        if (program == 0) return out;
         if (Nup.isNup(game)) {
             Nup nup = Nup.open(game);
             Nup.Pkg ownBase = nup.find(programSelector());
-            if (ownBase == null || !titleId.equals(ownBase.titleIdHex()) || !application.equals(nup.base().titleIdHex()))
-                throw new IOException("This edition pack does not match the editions in " + game.getName());
+            if (ownBase == null || !titleId.equals(ownBase.titleIdHex()) || !application.equals(nup.programId()))
+                throw new IOException("This program pack does not match the programs in " + game.getName());
             Nup.Ref original, edition;
             try {
                 original = Nup.parse(romfsProgram.get(0));
@@ -141,6 +150,15 @@ final class Pack {
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
+    /** The layer can check played entries of a complete generated fallback when idle. The caller
+     * supplies hostLibrary's whole selection. A queued job must still target this exact build. */
+    static String verifyScan(File dir, String id, File host, boolean enabled, String queuedKey) {
+        if (!enabled || host == null || libraryOf(dir) != null) return null;
+        Profile p = profileFor(dir, id);
+        if (p == null || !p.generated || p.buildKey == null || (queuedKey != null && !queuedKey.equals(p.buildKey))) return null;
+        return ShaderLibs.scanToken(host, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.shaderInputs, p.shaderTotal);
+    }
+
     /** This version's library made from an older one by its header alone, when the profile's manifest has a "stamp" row for it (ShaderLibs.restamp; seconds, no job) */
     static String restamp(File dir, String titleId) {
         Profile p = profileFor(dir, titleId);
@@ -161,9 +179,18 @@ final class Pack {
         Profile p = Profile.of(titleId);
         if (p != null && p.generated) {
             Profile scan = profileFor(dir, titleId);
-            if (scan == null || libraryOf(dir) != null) return null;
+            if (scan == null) return null;
+            File lib = libraryOf(dir);
+            ShaderLibs.Header header = lib == null ? null : ShaderLibs.header(lib);
+            if (header != null && header.inputs.equals(scan.shaderInputs)) return null;
+            // A Prepare drops this build's scan record before it scans again. The pack folder is this build's alone and only a finished Prepare puts a library there, so the
+            // game plays on it until the next one is done, also when that Prepare stops or fails (Mario Kart World could not start any more, 2026-12-22)
+            lib = ShaderLibs.hostLibrary(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+            header = lib == null ? null : ShaderLibs.header(lib);
+            if (header == null || header.abi.isEmpty()) return null;   // no ABI: hostLibrary's last resort, never offered here
+            if (!header.inputs.equals(scan.shaderInputs)) return lib;
             return ShaderLibs.playableScan(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN,
-                    BuildConfig.NX_DMSH_VK_ABI, scan.shaderInputs, scan.shaderTotal);
+                    BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, scan.shaderInputs, scan.shaderTotal);
         }
         return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
     }
@@ -228,11 +255,12 @@ final class Pack {
      * The game plays with no shader library of this APK's version or one it can play on, and builds its shaders while it runs (ShaderLibs.onDemand): the shader layer covers
      * it (a Switch 2 title, DM_VK_LAYER not switched off in gameEnv: Prefs.gameEnv) and the pack has no library of this version, none of a playable ABI and none from before
      * the ABI field. Then {@link #libraryProblem} does not block Play; a game the layer does not cover keeps it. A game the app has no profile for never qualifies, nor
+     * a generated profile before its shader scan is published (ShaderLibs.layerInputs), nor
      * one whose layer has no folder it can be built in (ShaderLibs.layerWritable: the host would have no layer and an empty library, so nothing would be drawn)
      */
     static boolean shadersOnDemand(File dir, String titleId, String gameEnv) {
-        Profile p = Profile.of(titleId);
-        return p != null && !p.generated && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
+        Profile p = profileFor(dir, titleId);
+        return p != null && ShaderLibs.layerInputs(p.generated, p.shaderInputs) && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
                 && ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId));
     }
 
@@ -242,19 +270,69 @@ final class Pack {
         return lp != null && shadersOnDemand(dir, titleId, gameEnv) ? null : lp;
     }
 
+    /**
+     * What keeps a finished pack step from being done, null when nothing does: this APK's shader library is missing ({@link #libraryProblem}). A code-only job makes none, so
+     * it is done as long as the game plays without it: on demand, or on the older library of the pack (the code update by itself after an app update that has a new shader
+     * translator; it was refused and the game's card said "Could not prepare", 2026-12-23)
+     */
+    static String finishProblem(File dir, String titleId, boolean codeOnly, String gameEnv) {
+        String lp = codeOnly ? libraryBlock(dir, titleId, gameEnv) : libraryProblem(dir, titleId);
+        return lp != null && codeOnly && playableLibrary(dir, titleId) != null ? null : lp;
+    }
+
+    /** The whole library of another version the host can play although this version's is there too (PackCheck.olderWhileBuilding), null when none */
+    static File olderLibrary(File dir, String titleId) {
+        return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, true);
+    }
+
     /** A library of another version made before versioned shader updates (no ABI): played with a warning when no playable one is there (ShaderLibs.legacy), null when none */
     static File legacyLibrary(File dir, String titleId) {
         Profile p = Profile.of(titleId);
         return p != null && p.generated ? null : ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN);
     }
 
+    /** In the pack while scripts/pack_android.py replaces its code (swap_in: only renames, once every module is rewritten beside the old code) */
+    static final String SWAPPING = ".swapping";
+
+    static boolean swapping(File dir) { return new File(dir, SWAPPING).exists(); }
+
     /**
-     * The first module whose code is unfinished: its &lt;module&gt;.android.key is missing (scripts/pack_android.py removes it before a rewrite and writes it last,
-     * after the module's files went in by rename), so its patched.bin and tables may be of two rewrites. null when every module has its key
+     * The first module whose code is unfinished: the code is being replaced now or was cut short in it (SWAPPING), or its &lt;module&gt;.android.key is missing
+     * (removed before its files go in and written last), so its patched.bin and tables may be of two rewrites. null when every module is whole: also while a new
+     * rewrite is made, which leaves this code alone until it is complete
      */
     String unfinishedModule() {
+        if (modules.length > 0 && swapping(dir)) return modules[0];
         for (String m : modules) if (!new File(dir, m + ".android.key").isFile()) return m;
         return null;
+    }
+
+    /** Whether the pack's code is a 32-bit game's: the translator says so in the first line of its tables (arm32_xlate.c) */
+    static boolean is32Bit(File dir) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(new File(dir, "main.fixups.tsv")))) {
+            return "# ARCH\t32".equals(r.readLine());
+        } catch (IOException e) {
+            return false;   // no code there: other checks say so
+        }
+    }
+
+    /**
+     * What the game is known to start without, for the player: files its scan could not read, whose shaders the layer builds if the game hands them over, and shaders that could
+     * not be translated, which stay missing; and that a 32-bit game may not work. null when there is nothing to say
+     */
+    static String incomplete(File dir, String titleId) {
+        Profile p = profileFor(dir, titleId);
+        File lib = libraryOf(dir) != null ? libraryOf(dir) : playableLibrary(dir, titleId);
+        int files = p == null ? 0 : p.unreadable, shaders = lib == null ? 0 : ShaderLibs.failed(lib);
+        String missing = files + shaders == 0 ? null : (files == 0 ? "" : Words.s("prepare_incomplete_later", "The next app update reads the missing files again by itself and keeps the rest.") + " ") + Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+        if (!is32Bit(dir)) return missing;
+        return Words.s("prepare_32bit", "This is a 32-bit game. Support for these is new and experimental: it may not start, look wrong or stop.") + (missing == null ? "" : " " + missing);
+    }
+
+    /** Whether the search left files of this game out: it plays, but is not called ready */
+    static boolean filesMissing(File dir, String titleId) {
+        Profile p = profileFor(dir, titleId);
+        return p != null && p.unreadable > 0;
     }
 
     /** The library versions a pack folder holds (shaders/v-<V>/dmsh_vk.lib) */
@@ -270,7 +348,8 @@ final class Pack {
         Profile prof = profileFor(dir, titleId);
         Profile title = Profile.of(titleId);
         if (title != null && title.generated && (prof == null || prof.shaderInputs.isEmpty()))
-            return Words.s("prepare_generated_split_missing", "This build needs a completed shader scan. Prepare it from the imported dump.");
+            return Words.s("prepare_generated_split_missing", "Preparing this version is not complete. Prepare the game again.");
+        if (prof != null && prof.noShaders) return null;
         String inputs = prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
         if (lib != null && prof != null && prof.generated) {
@@ -278,7 +357,7 @@ final class Pack {
             String error = ShaderLibs.importProblem(header, lib.length(), titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, "", prof.shaderInputs);
             if (error != null) return error;
             if (!BuildConfig.NX_DMSH_VK_CHAIN.equals(header.vkChain)) return "The shader library belongs to another tool version.";
-            if (header.entryCount < prof.shaderTotal) return "The shader library is missing entries from this build's scan.";
+            if (header.entryCount + ShaderLibs.failed(lib) < prof.shaderTotal) return "The shader library is missing entries from this build's scan.";
             return null;
         }
         if (lib != null) {
@@ -325,7 +404,8 @@ final class Pack {
             int t = line.indexOf('\t');
             if (t > 0) rows.computeIfAbsent(line.substring(0, t), k -> new ArrayList<>()).add(line.substring(t + 1));
         }
-        return new Pack(dir, rows);
+        try { return new Pack(dir, rows); }
+        catch (IllegalArgumentException e) { throw new IOException(f + " is damaged: " + e.getMessage(), e); }   // (a number that is none)
     }
 
     /**
@@ -340,7 +420,7 @@ final class Pack {
         try (RandomAccessFile r = new RandomAccessFile(npdm, "r")) {
             byte[] h = new byte[0x80];
             r.readFully(h);
-            if (h[0] != 'M' || h[1] != 'E' || h[2] != 'T' || h[3] != 'A') throw new IOException(npdm + ": not an NPDM");
+            if (h[0] != 'M' || h[1] != 'E' || h[2] != 'T' || h[3] != 'A') throw new Nsp.Refused(Nsp.CUT_OFF, npdm + ": not an NPDM");
             long off = le32(h, 0x70);
             byte[] aci = new byte[0x18];
             r.seek(off);
@@ -351,7 +431,7 @@ final class Pack {
 
     /** The same, of a main.npdm's bytes (a .nup's: Nup.programId); name says which in an error */
     static String programId(byte[] npdm, String name) throws IOException {
-        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') throw new IOException(name + ": not an NPDM");
+        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') throw new Nsp.Refused(Nsp.CUT_OFF, name + ": not an NPDM");
         long off = le32(npdm, 0x70);
         if (off + 0x18 > npdm.length) throw new IOException(name + ": no ACI0 section");
         return aciProgramId(java.util.Arrays.copyOfRange(npdm, (int) off, (int) off + 0x18), name);
@@ -362,6 +442,48 @@ final class Pack {
         long off = le32(npdm, 0x70), size = le32(npdm, 0x74);
         if (off < 0x80 || size < 0x18 || off + size > npdm.length) throw new IOException(name + ": invalid ACI0 section bounds");
         return id;
+    }
+
+    /** The cores a main.npdm lets the program's threads use, as a mask (bit n: core n), from its kernel capabilities' ThreadInfo; 0 when it does not say or is damaged */
+    static int coreMask(byte[] npdm) {
+        long w = threadInfo(npdm);
+        int first = (int) (w >> 16 & 0xff), last = (int) (w >> 24 & 0xff);
+        return w != 0 && first <= last && last < 8 ? (1 << last + 1) - (1 << first) : 0;
+    }
+
+    /** The thread priorities it lets them use, as a mask (bit n: priority n); 0 as above */
+    static long prioMask(byte[] npdm) {
+        long w = threadInfo(npdm);
+        int lowest = (int) (w >> 4 & 0x3f), highest = (int) (w >> 10 & 0x3f);   // the highest priority is the smallest number
+        return w != 0 && highest <= lowest ? -1L >>> 63 - lowest & -1L << highest : 0;
+    }
+
+    /** The host's settings from a main.npdm: the cores and priorities the program may use, the main thread's priority and core (hle_svc.c core_mask, priority_mask; hle_thread.c main_thread_place) */
+    static List<String> npdmEnv(byte[] npdm) {
+        List<String> env = new ArrayList<>();
+        int cores = coreMask(npdm); long prios = prioMask(npdm);
+        if (cores != 0) env.add("DM_NPDM_CORES=0x" + Integer.toHexString(cores));
+        if (prios != 0) env.add("DM_NPDM_PRIO=0x" + Long.toHexString(prios));
+        if (cores == 0 || prios == 0) return env;
+        int prio = npdm[0xe] & 0xff, core = npdm[0xf] & 0xff;
+        if (prio < 64 && core < 8 && (prios >>> prio & 1) != 0 && (cores >> core & 1) != 0) env.add("DM_NPDM_MAIN=" + prio + "," + core);
+        long stack = le32(npdm, 0x1c) & 0xffffffffL;   // MainThreadStackSize: only one larger than the host thread already has (nxlaunch.c HOST_STACK)
+        if (stack > 8 << 20 && stack <= 256 << 20) env.add("DM_NPDM_STACK=" + stack);
+        return env;
+    }
+
+    /** The ThreadInfo word of a main.npdm's kernel capabilities, 0 for none */
+    private static long threadInfo(byte[] npdm) {
+        if (npdm.length < 0x80 || npdm[0] != 'M' || npdm[1] != 'E' || npdm[2] != 'T' || npdm[3] != 'A') return 0;
+        long aci = le32(npdm, 0x70), size = le32(npdm, 0x74);
+        if (aci < 0x80 || size < 0x40 || aci + size > npdm.length) return 0;
+        long caps = le32(npdm, (int) aci + 0x30), n = le32(npdm, (int) aci + 0x34);
+        if (caps < 0x40 || caps + n > size) return 0;
+        for (long o = aci + caps; o + 4 <= aci + caps + n; o += 4) {
+            long w = le32(npdm, (int) o);
+            if ((w & 0xf) == 7) return w;   // ThreadInfo: three one bits, then lowest and highest priority (6 bits each), first and last core (8 bits each)
+        }
+        return 0;
     }
 
     private static String aciProgramId(byte[] aci, String name) throws IOException {
@@ -383,6 +505,12 @@ final class Pack {
             } catch (IOException e) {
                 throw new IOException(game.getName() + " cannot be used: " + e.getMessage(), e);
             }
+        }
+        DumpLayout.Split pair = DumpLayout.Split.from(game);
+        if (pair != null) {
+            DumpLayout.Found found = DumpLayout.find(game, false);
+            if (found.error != null) throw new IOException(found.error);
+            return found.titleId;
         }
         File npdm = npdmOf(game);
         if (npdm == null) throw new IOException(game + " has no main.npdm (base/exefs/, updates/<version>/exefs/ or exefs/).");
@@ -433,9 +561,18 @@ final class Pack {
         return null;
     }
 
-    /** The RomFS folder the host mounts: the one pack.tsv names, else the game folder's romfs/, else the newest updates/<version>/romfs */
+    /** The RomFS folder the host mounts: the one pack.tsv names, else the same program's of the pack's version, else the game folder's romfs/, else the newest updates/<version>/romfs */
     File romfs(File game) {
+        DumpLayout.Split pair = DumpLayout.Split.from(game);
+        if (pair != null) {
+            File index = new File(dir, "split.romfs");
+            return program == 0 && titleId.equals(pair.title) && version.equals(String.valueOf(pair.version))
+                    && romfsRel.equals(pair.first.getName() + "/romfs") && index.isFile() ? index : null;
+        }
         File f = new File(game, romfsRel);
+        if (f.isDirectory()) return f;
+        File own = program > 0 ? DumpLayout.programDir(game, program) : null;   // moved into another layout: a newer update's data can hold modules this pack has no code for
+        f = program == 0 ? new File(DumpLayout.path(game, BuildCheck.parse(version), "romfs")) : own == null ? f : new File(own, "romfs");
         if (f.isDirectory()) return f;
         f = new File(game, "romfs");
         if (f.isDirectory()) return f;
@@ -488,6 +625,8 @@ final class Pack {
      */
     String gameVersion(File game) {
         if (program > 0) return programSelector();   // a program pack: its program/<n> folder (BuildCheck.module reads it), not one of program 0's versions
+        // A pack made from its game's own files stays with its version while the dump has it: a newer one with the same build IDs can load other modules from its RomFS
+        if (!sourceBuilds.isEmpty() && DumpLayout.ids(game, BuildCheck.parse(version), BuildCheck.builds(this)) != null) return version;
         long v = DumpLayout.versionWith(game, BuildCheck.builds(this));
         return v >= 0 ? String.valueOf(v) : version;
     }

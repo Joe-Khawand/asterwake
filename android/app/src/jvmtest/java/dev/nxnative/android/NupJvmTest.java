@@ -45,6 +45,9 @@ public final class NupJvmTest {
         b[0x70] = (byte) 0x80;
         b[0x80] = 'A'; b[0x81] = 'C'; b[0x82] = 'I'; b[0x83] = '0';
         for (int i = 0; i < 8; i++) b[0x90 + i] = (byte) (id >>> (8 * i));
+        b[0xe] = 44;   // the main thread: priority 44, core 0
+        b[0x74] = 0x50; b[0x80 + 0x30] = 0x40; b[0x80 + 0x34] = 8;   // two kernel capabilities: a system call mask, then ThreadInfo, priorities 28 to 59, cores 0 to 2 (0 to 5 with extra)
+        b[0xc0] = 0x0f; b[0xc4] = (byte) 0xb7; b[0xc5] = 0x73; b[0xc7] = (byte) (extra > 0 ? 5 : 2);
         return b;
     }
 
@@ -131,6 +134,76 @@ public final class NupJvmTest {
         check(m.icon == null && "Zelda".equals(m.title) && m.version == null, "meta: an icon that is no JPEG or PNG is not taken");
         m = Nup.Meta.parse(java.util.Arrays.copyOf(tlvs(5, "Cut"), 10));
         check(m.title == null, "meta: a record past the block's end is not read");
+        byte[] nacp = new byte[0x4000];
+        System.arraycopy("1.3.3".getBytes(StandardCharsets.UTF_8), 0, nacp, 0x3060, 5);
+        check(Nacp.sizesEnv(nacp) == null && Nacp.sizesEnv(new byte[0x3100]) == null, "sizes: none given, or cut short");
+        java.nio.ByteBuffer.wrap(nacp).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(0x3080, 16 << 20).putLong(0x3088, 8 << 20).putLong(0x3180, 7).putShort(0x3188, (short) 2);
+        check("DM_NACP_SIZES=16777216,8388608,0,0,0,0,0,0,0,0,7,2".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 5, "Kart")).sizes), "sizes: the control data's");
+        check("1.3.3".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 5, "Kart")).version), "meta: the version in the control data");
+        check("1.3.3".equals(Nup.Meta.parse(tlvs(0, npdm, 1, nacp, 4, "Kart")).version), "meta: the same, one lower");
+        check("1.8.0".equals(Nup.Meta.parse(tlvs(1, npdm, 2, nacp, 4, "1.8.0")).version), "meta: the version record wins");
+        check(Nup.Meta.parse(tlvs(1, npdm, 2, new byte[0x3000])).version == null, "meta: control data cut short");
+    }
+
+    static void setMeta(File repo, File nup, String... args) throws IOException, InterruptedException {
+        List<String> cmd = new ArrayList<>(List.of("python3", new File(repo, "scripts/nup_meta.py").getPath(), nup.getPath()));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String o = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (p.waitFor() != 0) throw new AssertionError("nup_meta.py failed: " + o);
+    }
+
+    /** What a game's main.npdm says of its threads: the played version's own, nothing (the host's own answers) for anything it does not say */
+    static void threadInfo(File repo, File d, File t) throws IOException, InterruptedException {
+        File dir = new File(t, "cores"); dir.mkdirs();
+        File f = pack(repo, d, new File(dir, "Game [040074A01BF12000][v458752].nup"), "python3", false);
+        String prio = "DM_NPDM_PRIO=0xffffffff0000000";
+        for (File game : new File[] {f, d}) {
+            check(DumpLayout.npdmEnv(game, 0, 0).equals(List.of("DM_NPDM_CORES=0x7", prio, "DM_NPDM_MAIN=44,0")), "threads: the base's cores 0 to 2, " + game.getName());
+            check(DumpLayout.npdmEnv(game, 0, 458752).equals(List.of("DM_NPDM_CORES=0x3f", prio, "DM_NPDM_MAIN=44,0")), "threads: the update's cores 0 to 5, " + game.getName());
+            check(DumpLayout.npdmEnv(game, 1, 0).isEmpty(), "threads: a program it has not, " + game.getName());
+        }
+        check(DumpLayout.npdmEnv(new File(dir, "none.nup"), 0, 0).isEmpty() && DumpLayout.npdmEnv(new File(dir, "none"), 0, 0).isEmpty(), "threads: no file");
+        byte[] good = npdm(1, 0);
+        check(Pack.coreMask(good) == 7 && Pack.prioMask(good) == 0x0FFFFFFFF0000000L, "threads: a whole file");
+        byte[] deep = good.clone(); deep[0x1c] = deep[0x1d] = 0; deep[0x1e] = 0; deep[0x1f] = 1;
+        check(Pack.npdmEnv(deep).contains("DM_NPDM_STACK=16777216") && !Pack.npdmEnv(good).toString().contains("STACK"), "threads: a first thread that needs 16 MiB of stack");
+        for (int n = 0; n < 0xc8; n++) check(Pack.npdmEnv(Arrays.copyOf(good, n)).isEmpty(), "threads: cut at " + n);
+        int[][] damage = {{0, 'X'}, {0x70, 0x10}, {0x77, 0x7f}, {0xb0, 0x3c}, {0xb7, 0x7f}, {0xc4, 0x3f}, {0xc6, 3}, {0xc7, 8}};   // magic, ACI0 place and size, list place and size, no ThreadInfo, first core after the last, core 8
+        for (int[] x : damage) {
+            byte[] bad = good.clone(); bad[x[0]] = (byte) x[1];
+            check(Pack.coreMask(bad) == 0, "threads: damaged at " + Integer.toHexString(x[0]));
+        }
+        byte[] b = good.clone(); b[0xe] = 30; b[0xf] = 2;
+        check(Pack.npdmEnv(b).contains("DM_NPDM_MAIN=30,2"), "threads: the main thread's place");
+        for (int[] x : new int[][] {{0xe, 27}, {0xe, 60}, {0xe, 200}, {0xf, 3}, {0xf, 255}}) {
+            b = good.clone(); b[x[0]] = (byte) x[1];
+            check(Pack.npdmEnv(b).size() == 2, "threads: a main thread the file does not allow, " + x[1]);
+        }
+        b = good.clone(); b[0xc4] = (byte) 0xf7; b[0xc5] = 3;   // lowest 63, highest 0
+        check(Pack.prioMask(b) == -1L, "threads: every priority");
+        b[0xc4] = 0x07; b[0xc5] = 4;   // lowest 0, highest 1
+        check(Pack.prioMask(b) == 0, "threads: priorities the wrong way round");
+    }
+
+    /** The version a game is told: the played package's own, else the file's name, never another package's */
+    static void displayVersion(File repo, File d, File t) throws IOException, InterruptedException {
+        File dir = new File(t, "shown"); dir.mkdirs();
+        File f = pack(repo, d, new File(dir, "Game [040074A01BF12000][v458752].nup"), "python3", true);
+        check(DumpLayout.displayVersion(f, 0, 458752) == null, "shown: a file that does not say");
+        setMeta(repo, f, "--package", "base", "--version", "1.0.0");
+        check(DumpLayout.displayVersion(f, 0, 458752) == null, "shown: the base's version is not the update's");
+        check("1.0.0".equals(DumpLayout.displayVersion(f, 0, 0)), "shown: the base's own");
+        File named = new File(dir, "Game [040074A01BF12000][v458752][v1.3.3].nup");
+        Files.copy(f.toPath(), named.toPath());
+        check("1.3.3".equals(DumpLayout.displayVersion(named, 0, 458752)), "shown: the file's name");
+        check("1.0.0".equals(DumpLayout.displayVersion(named, 0, 0)), "shown: the name is not the older version's");
+        check(DumpLayout.displayVersion(named, 1, 0) == null, "shown: nor another program's");
+        File two = new File(dir, "Game [v1.0.0][v1.3.3].nup");
+        Files.copy(f.toPath(), two.toPath());
+        check(DumpLayout.displayVersion(two, 0, 458752) == null, "shown: two versions in the name");
+        setMeta(repo, named, "--package", "update/458752", "--version", "1.4.0");
+        check("1.4.0".equals(DumpLayout.displayVersion(named, 0, 458752)), "shown: the file's data before its name");
     }
 
     public static void main(String[] args) throws Exception {
@@ -164,6 +237,8 @@ public final class NupJvmTest {
             Map<String, String> l = Pack.read(packDir(t, "pack-nodlc2", nodlc.getName() + ":update/458752/romfs", row)).aocLinks(nodlc, skipped);
             check(l.isEmpty() && skipped.size() == 1 && skipped.get(0).contains("add-on 1") && skipped.get(0).contains("runs without it"), "no add-on anywhere (" + row + "): no link, one line " + l + " " + skipped);
         }
+        displayVersion(repo, d, t);
+        threadInfo(repo, d, t);
         folderRows(t);
         dumps(repo, d, t);
         System.out.println("ok " + n);
@@ -213,6 +288,20 @@ public final class NupJvmTest {
                 check(ed.titleIdHex().equals("040019A01E2F2001") && DumpLayout.find(f, false, 1).error == null, name + " edition");
                 check(new String(nup.read(nup.lookup(ed, "romfs/which"), -1), StandardCharsets.UTF_8).equals("edition"), name + " data");
             }
+            File collection = new File(t, "collection/Pair.nup");
+            check(Nup.open(collection).find("program/1").titleIdHex().equals("010019A01E2F2001") && Nup.open(collection).edition() == null, "a collection's program is not an edition");
+            check(DumpLayout.find(collection, false, 1).error == null && DumpLayout.programId(collection, 1).equals("010019A01E2F2001"), "a collection's program prepares");
+            check(DumpLayout.contents(collection, null).stream().anyMatch(i -> i.title.equals("Program 1")), "a collection's program label");
+            check(Nup.plain("Metroid Prime 4: Beyond - Nintendo Switch 2 Edition").equals("Metroid Prime 4: Beyond") && Nup.plain("Game \u2013 Nintendo Switch 2 Edition").equals("Game")
+                    && Nup.plain("Nintendo Switch 2 Edition").equals("Nintendo Switch 2 Edition") && Nup.plain("Definitive Edition").equals("Definitive Edition"), "a name without the edition's words");
+            File promised = new File(t, "Game \u2013 Nintendo Switch 2 Edition [010019A01E2F2000].nup"), both = new File(t, "Both \u2013 Nintendo Switch 2 Edition [v0][DLC].nup");
+            Files.copy(collection.toPath(), promised.toPath());
+            Files.copy(game.toPath(), both.toPath());
+            check(Nup.open(promised).lacksEdition() && !Nup.open(collection).lacksEdition() && !Nup.open(both).lacksEdition(), "a file called a Switch 2 Edition that holds only the Switch version");
+            check(DumpLayout.contents(promised, null).stream().anyMatch(i -> i.kind.equals("base") && i.detail != null && i.detail.contains("not the Switch 2 Edition")), "and its contents say so");
+            check(DumpLayout.programs(collection).equals(List.of(1)) && DumpLayout.programs(new File(t, "missing.nup")).isEmpty(), "a collection's programs");
+            check(DumpLayout.programRomfs(collection, 1).equals(collection + ":program/1/romfs") && DumpLayout.programRomfs(collection, 2) == null, "a collection program's RomFS");
+            check(Nup.open(game).edition() == Nup.open(game).find("program/1"), "a Switch 2 program beside a Switch game is its edition");
             File bundled = new File(t, "bundled/Pair.nup");
             check(Profile.curated("040015100B514001") != null && Pack.playableIdOf(bundled).equals("010015100B514000"), "bundled edition keeps original card");
             check(DumpLayout.find(bundled, false, 0).error == null, "generic original with a bundled edition");

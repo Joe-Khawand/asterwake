@@ -17,8 +17,103 @@ import java.util.Map;
 final class DumpLayout {
     private DumpLayout() {}
 
+    // Discovery hints only. The packer verifies the full index, both modules and the archive.
+    static final class Split {
+        final File index, first;
+        final String title;
+        final long version, nro, nroSize;   // where the program (.nro) is in the joined volumes; size 0 when the index does not say
+
+        Split(File index, File first, String title, long version, long nro, long nroSize) {
+            this.index = index;
+            this.first = first;
+            this.title = title;
+            this.version = version;
+            this.nro = nro;
+            this.nroSize = nroSize;
+        }
+
+        /** The index's name, without .json */
+        String label() { return index.getName().substring(0, index.getName().length() - 5); }
+
+        File second() { return new File(first.getParentFile(), first.getName().substring(0, first.getName().length() - 1) + "2"); }
+
+        /** The control data and icon an NRO carries after its image (its "ASET" block: icon, NACP and RomFS, each an offset from the block and a size); null when it has none */
+        Nacp.Control control(String lang) throws IOException {
+            final int head = 0x20, block = 0x38;
+            if (nroSize < head) return null;
+            try (java.io.RandomAccessFile a = new java.io.RandomAccessFile(first, "r"); java.io.RandomAccessFile b = new java.io.RandomAccessFile(second(), "r")) {
+                if (nro > a.length() + b.length() - nroSize) return null;
+                byte[] h = read(a, b, nro, head);
+                long image = Nup.u32(h, 0x18);
+                if (!magic(h, 0x10, "NRO0") || image < head || image > nroSize - block) return null;
+                byte[] set = read(a, b, nro + image, block);
+                if (!magic(set, 0, "ASET")) return null;
+                byte[][] part = new byte[2][];   // the icon, the NACP
+                for (int i = 0; i < 2; i++) {
+                    long at = Nup.u64(set, 8 + 16 * i), n = Nup.u64(set, 16 + 16 * i), room = nroSize - image;
+                    if (n > 0 && n <= Nacp.MAX_ICON && at >= block && at <= room - n) part[i] = read(a, b, nro + image + at, (int) n);
+                }
+                byte[] icon = part[0] != null && Nacp.isImage(part[0], 0, part[0].length) ? part[0] : null;
+                return Nacp.decode(part[1] == null ? new byte[0] : part[1], Nacp.language(lang), icon);
+            }
+        }
+
+        private static boolean magic(byte[] b, int at, String m) {
+            for (int i = 0; i < m.length(); i++) if (b[at + i] != m.charAt(i)) return false;
+            return true;
+        }
+
+        /** n bytes at pos of the two volumes joined */
+        private static byte[] read(java.io.RandomAccessFile a, java.io.RandomAccessFile b, long pos, int n) throws IOException {
+            byte[] out = new byte[n];
+            long cut = a.length();
+            int k = (int) Math.max(0, Math.min(n, cut - pos));
+            if (k > 0) { a.seek(pos); a.readFully(out, 0, k); }
+            if (k < n) { b.seek(pos + k - cut); b.readFully(out, k, n - k); }
+            return out;
+        }
+
+        static Split from(File stage) {
+            if (!new File(stage, "exefs/main").isFile() || !new File(stage, "exefs/sdk").isFile()
+                    || new File(stage, "exefs/main.npdm").exists() || new File(stage, "base").exists()
+                    || new File(stage, "updates").exists() || new File(stage, "romfs").exists()) return null;
+            File[] indexes = stage.listFiles(f -> f.getName().endsWith(".json") && f.isFile());
+            if (indexes == null || indexes.length != 1) return null;
+            File index = indexes[0];
+            try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(index, "r")) {
+                if (file.length() > 65536) return null;
+                byte[] bytes = new byte[(int)file.length()];
+                file.readFully(bytes);
+                String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher title = java.util.regex.Pattern.compile("\"title\"\\s*:\\s*\"([A-F0-9]{16})\"").matcher(text);
+                java.util.regex.Matcher profile = java.util.regex.Pattern.compile("\"profile\"\\s*:\\s*\"v([0-9]+)\"").matcher(text);
+                java.util.regex.Matcher sizes = java.util.regex.Pattern.compile("\"volumes\"\\s*:\\s*\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]").matcher(text);
+                if (!title.find() || !profile.find() || !sizes.find()) return null;
+                long a = Long.parseLong(sizes.group(1)), b = Long.parseLong(sizes.group(2));
+                File[] files = stage.getAbsoluteFile().getParentFile().listFiles();
+                if (files == null || a <= 0 || b <= 0) return null;
+                java.util.regex.Matcher program = java.util.regex.Pattern.compile("\\.nro\"\\s*:\\s*\\[\\s*(\\d{1,18})\\s*,\\s*(\\d{1,18})\\s*\\]", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+                boolean known = program.find();
+                Split result = null;
+                for (File first : files) {
+                    String n = first.getName();
+                    if (!n.toLowerCase(Locale.ROOT).endsWith(".zip.001") || !first.isFile() || first.length() != a) continue;
+                    File second = new File(first.getParentFile(), n.substring(0, n.length()-1) + "2");
+                    if (!second.isFile() || second.length() != b) continue;
+                    if (result != null || !first.canRead() || !second.canRead()
+                            || java.nio.file.Files.isSymbolicLink(first.toPath()) || java.nio.file.Files.isSymbolicLink(second.toPath())) return null;
+                    result = new Split(index, first, title.group(1), Long.parseLong(profile.group(1)),
+                            known ? Long.parseLong(program.group(1)) : 0, known ? Long.parseLong(program.group(2)) : 0);
+                }
+                return result;
+            } catch (IOException | NumberFormatException e) { return null; }
+        }
+    }
+
     /** The versions a dump holds (each with its own exefs/main), lowest first; the base is version 0. A one-version folder (exefs/ at its top) has none: it needs a pack made elsewhere */
     static List<Long> versions(File dump) {
+        Split pair = Split.from(dump);
+        if (pair != null) return List.of(pair.version);
         List<Long> out = new ArrayList<>();
         try {
             if (Nup.isNup(dump)) {
@@ -56,10 +151,22 @@ final class DumpLayout {
         @Override public String toString() { return kind + ": " + title + (detail == null ? "" : " — " + detail); }
     }
 
-    /** A version in the player's words: the profile's name for it ("1.2.1"), else its number */
-    static String versionLabel(Profile prof, long v) {
-        String d = prof == null ? null : prof.display(v);
-        return d != null ? d : String.valueOf(v);
+    private static String updateVersion(File dump, Profile prof, long v) {
+        String d = displayVersion(dump, 0, v);
+        return d == null && prof != null ? prof.display(v) : d;
+    }
+
+    /** The file the card will prepare, which can be a different dump from the one it plays. */
+    static String updateOffer(File dump, Profile prof, long v) {
+        if (v < 0) v = newest(dump);
+        String d = v < 0 ? null : updateVersion(dump, prof, v);
+        return d == null ? Words.s("state_offer", "Prepare game update") : Words.s("state_game_update_version", "Prepare game update %1$s", d);
+    }
+
+    /** An update in the player's words: "Update 1.2.1", or "Update" alone when neither the game's files nor the profile say its version (458752 is no version to show) */
+    static String updateName(File dump, Profile prof, long v) {
+        String d = updateVersion(dump, prof, v);
+        return d == null ? Words.s("update_name_plain", "Update") : Words.s("update_name", "Update %1$s", d);
     }
 
     /**
@@ -68,7 +175,6 @@ final class DumpLayout {
      */
     static List<Item> contents(File dump, Profile prof) {
         List<Item> out = new ArrayList<>();
-        java.util.Set<Long> supported = prof == null || prof.generated ? java.util.Set.of() : prof.buildMap().keySet();
         try {
             if (Nup.isNup(dump)) {
                 List<Nup> all = new ArrayList<>();
@@ -76,25 +182,27 @@ final class DumpLayout {
                 all.addAll(Nup.companions(dump));   // the DLC and other versions beside an NSP game, each an NSP of its own
                 for (Nup n : all)
                 for (Nup.Pkg p : n.packages) {
-                    if (p.kind == Nup.PROGRAM1 || (p.kind == Nup.BASE && n.find("program/1") != null)) {
+                    Nup.Pkg edition = n.edition();
+                    if (edition != null && (p == edition || p.kind == Nup.BASE)) {
                         String title = p.kind == Nup.BASE ? Words.s("home_edition_choose_switch", "Nintendo Switch")
                                 : Words.s("home_edition_choose_edition", "Nintendo Switch 2 Edition");
                         out.add(new Item("base", title, p.titleIdHex()));
-                    } else if (p.kind == Nup.BASE) out.add(new Item("base", "Base game", p.exefsDir == Nup.NONE ? "no game code of its own" : null));
+                    } else if (p.kind == Nup.PROGRAM) out.add(new Item("base", "Program " + (p.titleId & 0xff), p.titleIdHex()));
+                    else if (p.kind == Nup.BASE) out.add(new Item("base", Words.s("prepare_base_game", "Base game"), p.exefsDir == Nup.NONE ? "no game code of its own"
+                            : n.lacksEdition() ? Words.s("prepare_no_edition_inside", "Only the Nintendo Switch version is in this file, not the Switch 2 Edition its name promises.") : null));
                     else if (p.kind == Nup.UPDATE)
-                        out.add(new Item("update", "Update " + versionLabel(prof, p.version), "version " + p.version + (supported.contains(p.version) ? ", a build this app supports" : "")
-                                + (p.flags != 0 ? ", a whole game (packed from an update dump)" : "")));
+                        out.add(new Item("update", updateName(dump, prof, p.version), null));
                     else if (p.kind == Nup.ADDON) {
                         String name = null;
                         try { byte[] m = n.metaBlock(p); if (m != null) name = Nup.Meta.parse(m).title; } catch (IOException e) { /* no name */ }
                         String tid = p.titleIdHex();
-                        out.add(new Item("dlc", name != null ? name : "DLC " + tid, name != null ? tid : "add-on " + (p.titleId & 0xFFF)));
+                        out.add(new Item("dlc", name != null ? name : "DLC " + tid, name != null ? tid : null));
                     }
                 }
             } else {
                 for (long v : versions(dump))
-                    out.add(v == 0 ? new Item("base", "Base game", supported.contains(0L) ? "a build this app supports" : null)
-                            : new Item("update", "Update " + versionLabel(prof, v), "version " + v + (supported.contains(v) ? ", a build this app supports" : "")));
+                    out.add(v == 0 ? new Item("base", Words.s("prepare_base_game", "Base game"), null)
+                            : new Item("update", updateName(dump, prof, v), null));
                 File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
                 if (dlc != null) {
                     java.util.Arrays.sort(dlc);
@@ -105,9 +213,9 @@ final class DumpLayout {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            out.add(new Item("problem", "Cannot be read", e.getMessage()));
+            out.add(new Item("problem", Words.s("state_unreadable", "Game file cannot be read"), e.getMessage()));
         }
-        if (out.stream().noneMatch(i -> i.kind.equals("dlc"))) out.add(new Item("dlc", "No DLC", null));
+        if (out.stream().noneMatch(i -> i.kind.equals("dlc"))) out.add(new Item("dlc", Words.s("dlc_none", "No DLC"), null));
         return out;
     }
 
@@ -168,8 +276,10 @@ final class DumpLayout {
      */
     static long programVersion(File dump, int n) {
         if (Nup.isNup(dump)) {
-            try { return Nup.open(dump).find("program/" + n) == null ? -1 : 0; }
-            catch (IOException e) { return -1; }
+            try {
+                Nup.Pkg p = Nup.open(dump).find("program/" + n);
+                return p == null ? -1 : p.version;
+            } catch (IOException e) { return -1; }
         }
         Object[] p = program(dump, n);
         return p == null ? -1 : (Long) p[0];
@@ -183,6 +293,38 @@ final class DumpLayout {
         }
         File dir = programDir(dump, n);
         return dir == null ? null : Pack.programId(new File(dir, "exefs/main.npdm"));
+    }
+
+    /** The indexes of the dump's programs beside the game (program 0), lowest first: a Switch 2 Edition's 1, a collection's games. Empty when it cannot be read */
+    static List<Integer> programs(File dump) {
+        java.util.TreeSet<Integer> out = new java.util.TreeSet<>();
+        if (Nup.isNup(dump)) {
+            try { for (Nup.Pkg p : Nup.open(dump).of(Nup.PROGRAM)) out.add((int) (p.titleId & 0xFF)); }
+            catch (IOException e) { return new ArrayList<>(); }   // the start reports the file
+            return new ArrayList<>(out);
+        }
+        List<File> vers = numbered(new File(dump, "updates"));
+        vers.add(new File(dump, "base"));
+        vers.add(dump);
+        for (File v : vers)
+            for (File parent : new File[] {v, new File(v, "program")}) {
+                File[] found = parent.listFiles(f -> f.isDirectory() && f.getName().matches(parent.equals(v) ? "program0*[1-9]\\d{0,2}" : "[1-9]\\d{0,2}"));
+                if (found != null) for (File f : found) out.add(Integer.parseInt(f.getName().replace("program", "")));
+            }
+        out.add(1);   // also in Yoink's switch2/
+        out.removeIf(n -> n > 0xFF || programDir(dump, n) == null);
+        return new ArrayList<>(out);
+    }
+
+    /** Program n's RomFS (a folder, or &lt;file&gt;.nup:program/&lt;n&gt;/romfs), null when it has none */
+    static String programRomfs(File dump, int n) throws IOException {
+        if (Nup.isNup(dump)) {
+            Nup nup = Nup.open(dump);
+            Nup.Pkg p = nup.find("program/" + n);
+            return p != null && hasRomfs(nup, p) ? Nup.spec(dump, "program/" + n, "romfs") : null;
+        }
+        File d = programDir(dump, n), romfs = d == null ? null : new File(d, "romfs");
+        return romfs != null && romfs.isDirectory() ? romfs.getPath() : null;
     }
 
     /** programDir's search: {its version, its folder}, null when none has it */
@@ -221,15 +363,139 @@ final class DumpLayout {
      * content goes with the update), which then stands for the game, as github.com/a55uka/nup pack takes it. null when none has it, and for a .nup
      */
     static File controlDir(File dump) {
-        if (Nup.isNup(dump)) return null;
+        List<File> all = controlDirs(dump);
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    /** Every version's, the newest first: what a newer one lacks, or has damaged, comes from the one before it (details) */
+    private static List<File> controlDirs(File dump) {
+        List<File> out = new ArrayList<>();
+        if (Nup.isNup(dump)) return out;
         List<File> vers = numbered(new File(dump, "updates"));
         vers.sort((a, b) -> Long.compare(Long.parseLong(b.getName()), Long.parseLong(a.getName())));
         vers.add(new File(dump, "base"));
         vers.add(dump);
-        for (File v : vers)
-            for (File d : new File[] {new File(root(v), "control"), new File(v, "program/0/control"), new File(v, "control")})
-                if (new File(d, "control.nacp").isFile()) return d;
+        for (File v : vers) { File d = ownControl(v); if (d != null) out.add(d); }
+        return out;
+    }
+
+    /** One version folder's own control data, null when it has none */
+    private static File ownControl(File v) {
+        for (File d : new File[] {new File(root(v), "control"), new File(v, "program/0/control"), new File(v, "control")})
+            if (new File(d, "control.nacp").isFile()) return d;
         return null;
+    }
+
+    /**
+     * A game's name, publisher, version and icon as its own files give them, in a language (a tag) where they hold several, whatever the dump's layout: a
+     * folder's control data, a .nup's or an NSP's metadata with the updates beside it, a split source's program. null when it has none
+     */
+    static Nacp.Control details(File dump, String lang) throws IOException {
+        if (Nup.isNup(dump)) return Nup.details(dump);
+        Split pair = Split.from(dump);
+        if (pair != null) {
+            Nacp.Control c = pair.control(lang), named = new Nacp.Control(pair.label(), null, null, null);
+            return c == null ? named : c.or(named);
+        }
+        Nacp.Control out = null;
+        for (File d : controlDirs(dump)) {
+            Nacp.Control c = Nacp.read(d, lang);
+            if (c != null) out = out == null ? c : out.or(c);
+        }
+        long newest = -1;
+        for (File u : numbered(new File(dump, "updates"))) newest = Math.max(newest, Long.parseLong(u.getName()));
+        return out == null || newest < 0 ? out : out.version(folderVersion(dump, newest));   // an older version's number is not the newest's
+    }
+
+    private static String folderVersion(File dump, long v) throws IOException {
+        File d = ownControl(new File(dump, v == 0 ? "base" : "updates/" + v));
+        Nacp.Control c = d == null ? null : Nacp.read(d, "en-US");
+        return c == null ? null : c.version;
+    }
+
+    /** A display version in a file's name, as dump tools write it: "Game [title ID][v1.2.1].nup". A bracket without a dot is the numeric version, not this */
+    private static final java.util.regex.Pattern NAMED_VERSION = java.util.regex.Pattern.compile("\\[v?(\\d{1,4}(?:\\.\\d{1,4}){1,2})\\]", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * The version the game shows for itself (1.2.1) when version v of it is played (0 the base), read from the file at each start, so a game prepared before
+     * needs nothing new: what that version's own data says, else the one version in the file's name (for its newest version only). null when neither says
+     */
+    static String displayVersion(File dump, int program, long v) {
+        String own = null;
+        try {
+            if (Nup.isNup(dump)) own = Nup.displayVersion(dump, program > 0 ? "program/" + program : v == 0 ? "base" : "update/" + v);
+            else {
+                Split pair = Split.from(dump);
+                Nacp.Control c = pair == null ? null : pair.control("en-US");
+                if (c != null) own = c.version;
+                else if (pair == null && program == 0) own = folderVersion(dump, v);
+            }
+        } catch (IOException | RuntimeException e) { /* the name may still say it; a game is never refused for its version */ }
+        if (own != null && !own.isEmpty() && Character.isDigit(own.charAt(0))) return own;   // a port's "update 3" is no version
+        long last = newest(dump);
+        if (program > 0 || v != (last < 0 ? Nup.recordedVersion(dump) : last)) return null;
+        java.util.regex.Matcher m = NAMED_VERSION.matcher(dump.getName());
+        if (!m.find()) return null;
+        String named = m.group(1);
+        while (m.find()) if (!m.group(1).equals(named)) return null;   // two versions: no telling which
+        return named;
+    }
+
+    /** The save and cache sizes version v's own control data gives (Nacp.sizesEnv), null when it has none: the host keeps its fixed ones */
+    static String sizesEnv(File dump, int program, long v) {
+        try {
+            if (Nup.isNup(dump)) {
+                Nup.Meta m = Nup.metaOf(dump, program > 0 ? "program/" + program : v == 0 ? "base" : "update/" + v);
+                return m == null ? null : m.sizes;
+            }
+            File d = program > 0 ? null : ownControl(new File(dump, v == 0 ? "base" : "updates/" + v));
+            return d == null ? null : Nacp.sizesEnv(java.nio.file.Files.readAllBytes(new File(d, "control.nacp").toPath()));
+        } catch (IOException | RuntimeException e) { return null; }
+    }
+
+    /** What version v of the game (0 the base) says of its threads in its own main.npdm (Pack.npdmEnv), read at each start; empty when it cannot be read */
+    static List<String> npdmEnv(File dump, int program, long v) {
+        try {
+            if (Nup.isNup(dump)) {
+                byte[] b = Nup.npdm(dump, program > 0 ? "program/" + program : v == 0 ? "base" : "update/" + v);
+                return b == null ? List.of() : Pack.npdmEnv(b);
+            }
+            File d = program > 0 ? programDir(dump, program) : dir(dump, v), f = d == null ? null : new File(d, "exefs/main.npdm");
+            if (program == 0 && (f == null || !f.isFile())) f = Pack.npdmOf(dump);
+            return f == null || !f.isFile() || f.length() > (4L << 20) ? List.of() : Pack.npdmEnv(java.nio.file.Files.readAllBytes(f.toPath()));
+        } catch (IOException | RuntimeException e) { return List.of(); }   // the host keeps its own answer
+    }
+
+    /** The language codes the game says it has (Nacp.languages), null when its files do not say or cannot be read (no limit then) */
+    static String languages(File dump) {
+        try {
+            Nacp.Control c = details(dump, "en-US");
+            return c == null ? null : c.languages;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** What changes when details may */
+    static String detailsKey(File dump, String lang) throws IOException {
+        if (Nup.isNup(dump)) return Nup.detailsKey(dump);
+        List<File> files = new ArrayList<>();
+        Split pair = Split.from(dump);
+        if (pair != null) files.addAll(List.of(pair.index, pair.first, pair.second()));
+        else for (File d : controlDirs(dump)) files.add(new File(d, "control.nacp"));
+        StringBuilder key = new StringBuilder(dump.getAbsolutePath()).append('|').append(lang);
+        for (File f : files) key.append('|').append(f.getPath()).append(':').append(f.length()).append(':').append(f.lastModified());
+        return key.toString();
+    }
+
+    /** The name in details, in the phone's language; null when there is none or it cannot be read (a game is never refused for its name) */
+    static String title(File dump) {
+        try {
+            Nacp.Control c = details(dump, Nacp.phoneLanguage());
+            return c == null ? null : c.title;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     private static List<File> numbered(File parent) {
@@ -249,6 +515,8 @@ final class DumpLayout {
      * &lt;file&gt;.nup:&lt;selector&gt;/&lt;sub&gt; (NUP.md "Naming a package"). For a part neither has, the version's own path (whose absence the caller reports)
      */
     static String path(File dump, long v, String sub) {
+        Split pair = Split.from(dump);
+        if (pair != null && pair.version == v) return new File(sub.equals("romfs") || sub.startsWith("romfs/") ? pair.first : dump, sub).getPath();
         boolean romfs = sub.equals("romfs") || sub.startsWith("romfs/");
         if (Nup.isNup(dump)) { String sel = selector(dump, v, romfs); return Nup.spec(Nup.holder(dump, sel), sel, sub); }
         File own = dir(dump, v), base = dir(dump, 0);
@@ -283,6 +551,8 @@ final class DumpLayout {
 
     /** Whether a version has a RomFS (its own or the base's) with files */
     static boolean hasRomfs(File dump, long v) {
+        Split pair = Split.from(dump);
+        if (pair != null) return pair.version == v;
         try {
             if (Nup.isNup(dump)) {
                 String sel = selector(dump, v, true);
@@ -298,6 +568,8 @@ final class DumpLayout {
 
     /** Whether a dump is one Prepare can start from: some version with exefs/main, exefs/main.npdm and a RomFS (its own or the base's) */
     static boolean preparable(File dump) {
+        Split pair = Split.from(dump);
+        if (pair != null) return find(dump, false).error == null;
         for (long v : versions(dump)) if (exists(dump, v, "exefs/main.npdm") && hasRomfs(dump, v)) return true;
         return false;
     }
@@ -341,6 +613,7 @@ final class DumpLayout {
         final Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (64 hex digits)
         int dlc;
         boolean otherBuild;   // refused only because no version is one of the profile's builds: Try anyway (find with anyBuild) can prepare it untested
+        boolean turn;         // the game gives up a pack its own host plays for this version: noted (Profile.general) only once it can be prepared (DumpCheck)
         boolean untested;     // found with anyBuild: the newest version, of a build the profile does not list
         String detail = "";   // the technical part of error (build IDs, what this app supports), for Details
     }
@@ -353,7 +626,8 @@ final class DumpLayout {
     static Found find(File dump) { return find(dump, false); }
 
     /**
-     * anyBuild (Try anyway, the player's choice after a warning): a dump none of whose versions is one of the profile's builds is not refused; its newest version with
+     * anyBuild (Prepare, the player's choice after the question): the dump is taken as a game without a profile, also where a pack made with the profile is here (Profile.general).
+     * Where the generic host can't take the title (Try anyway): a dump none of whose versions is one of the profile's builds is not refused; its newest version with
      * main.npdm and a RomFS is taken (untested), with its modules' own build IDs. The rewriter then applies only what holds for any build (build-gated cuts and the
      * host's fixed addresses check the build ID), and the shaders are found by key
      */
@@ -366,11 +640,11 @@ final class DumpLayout {
      */
     static Found find(File dump, boolean anyBuild, int program) {
         Found f = new Found();
-        f.error = find(f, dump, anyBuild, program);
+        f.error = find(f, dump, anyBuild, program, false);
         return f;
     }
 
-    private static String find(Found f, File dump, boolean anyBuild, int program) {
+    private static String find(Found f, File dump, boolean anyBuild, int program, boolean general) {
         String fn = dump.getName();
         boolean nup = Nup.isNup(dump);
         if (Nup.wrongCase(dump)) return fn + ": rename it so that its name ends in \".nup\" or \".nsp\" (lower case); the tools and the game read only that name.";
@@ -378,6 +652,35 @@ final class DumpLayout {
             if (!Nup.picked(dump) && (!dump.isFile() || !dump.canRead())) return dump + " is not a file this app can read. Check that All files access is on.";
             try { Nup.open(dump); } catch (IOException e) { return fn + " cannot be used: " + e.getMessage(); }
         } else if (!dump.isDirectory()) return dump + " is not a folder this app can read. Check that All files access is on.";
+        Split pair = Split.from(dump);
+        if (pair != null) {
+            if (program != 0) return "Split sources require program 0.";
+            Profile registered = Profile.curated(pair.title);
+            if (registered == null) {
+                if (!Profile.switch2(pair.title) || !Profile.canGenerate(pair.title) || pair.version > 0xffffffffL)
+                    return Profile.notIncluded(pair.title, null);
+                try {
+                    for (String name : List.of("main", "sdk")) {
+                        byte[] head = BuildCheck.mod(dump, String.valueOf(pair.version), name).head(0x100);
+                        String bid = BuildCheck.nsoBuildId(head, name);
+                        if (bid.substring(0, 32).matches("0+")) return "Missing module build ID.";
+                        f.buildIds.put(name, bid);
+                    }
+                    f.titleId = pair.title;
+                    f.version = f.build = pair.version;
+                    f.profile = Profile.register(dump, pair.title, title(dump), pair.version, f.buildIds);
+                    return null;
+                } catch (IOException e) { return e.getMessage(); }
+            }
+            Map<String, String> row = registered.buildMap().get(pair.version);
+            Map<String, String> actual = row == null || row.size() != 2 || !row.containsKey("main") || !row.containsKey("sdk")
+                    ? null : ids(dump, pair.version, row);
+            if (actual == null) return "Split source modules do not match a registered build.";
+            f.titleId = pair.title;
+            f.version = f.build = pair.version;
+            f.buildIds.putAll(actual);
+            return null;
+        }
         List<Long> have = versions(dump);
         if (have.isEmpty()) {
             if (!nup && new File(dump, "exefs/main.npdm").isFile())
@@ -387,11 +690,14 @@ final class DumpLayout {
         }
         try {
             f.titleId = program > 0 ? programId(dump, program) : Pack.titleIdOf(dump);
-            if (f.titleId == null) return fn + " has no program " + program + " (a Switch 2 Edition's updates/<version>/program/" + program + "/exefs/main.npdm, or the base's).";
+            if (f.titleId == null) return fn + " has no program " + program + " (a folder dump keeps it in updates/<version>/program/" + program + "/ or base/program/" + program + "/).";
         } catch (IOException e) {
             return e.getMessage();
         }
         Profile prof = Profile.curated(f.titleId);
+        // taken off its own host: noted only once this version was read, so a damaged file or a stop in between leaves the prepared one playable
+        boolean turn = prof != null && (general || program > 0 && Profile.mayTurn(f.titleId, false));
+        if (turn) prof = null;
         if (program > 0 && (prof != null || !Profile.canGenerate(f.titleId)))   // only the generic host's program n is prepared here
             return prof == null ? Profile.notIncluded(f.titleId, null)
                     : f.titleId + " (program " + program + " of this dump) has a profile of its own: make its pack on a computer with scripts/pack_android.py --program " + program + ".";
@@ -408,6 +714,8 @@ final class DumpLayout {
                     File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
                     f.dlc = dlc == null ? 0 : dlc.length;
                 }
+                f.turn = turn && !Profile.mayTurn(f.titleId, false);
+                if (turn && !f.turn && !Profile.general(f.titleId, anyBuild)) return "This version could not be noted as the one to prepare: the device's storage is full. Free some space and try again.";
                 return null;
             } catch (IOException e) { return e.getMessage(); }
         }
@@ -424,6 +732,13 @@ final class DumpLayout {
                 Map<String, String> ids = ids(dump, v, row.getValue());
                 if (ids != null) { f.version = v; f.build = row.getKey(); f.buildIds.putAll(ids); break; }
             }
+        }
+        // A profile holds for the versions it lists. Any other one is prepared as a game without a profile, which takes every version
+        // (also when an older version in the file is a listed one: the newest is what the player expects)
+        if (f.version < 0 ? Profile.mayTurn(f.titleId, anyBuild) : f.version != have.get(have.size() - 1) && Profile.mayTurn(f.titleId, false)) {
+            f.version = f.build = -1;
+            f.buildIds.clear();
+            return find(f, dump, anyBuild, program, true);
         }
         if (f.version < 0 && anyBuild) {   // Try anyway: the newest version that has its code, its main.npdm and a RomFS, with its modules' own build IDs
             Map<String, String> first = builds.isEmpty() ? Map.of() : builds.values().iterator().next();
@@ -448,8 +763,8 @@ final class DumpLayout {
         if (f.version < 0) {
             f.otherBuild = true;
             f.detail = "The dump holds " + describe(dump) + ".\n" + prof.supported();
-            return "This dump holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "), not a build this app supports (it supports " + prof.supportedShort()
-                    + "). Dump that version, or Try anyway: parts of the picture are likely to be missing, or it may not start or crash.";
+            return "This file holds " + prof.name + " (" + Profile.versionName(have.get(have.size() - 1)) + "). The version prepared on this device is " + prof.supportedShort()
+                    + ". You can prepare this one too, but the prepared one can't be played from then on. Your saves stay.";
         }
         long v = f.version;
         String where = nup ? fn + ":" + selector(dump, v, false) : name(v);
@@ -484,7 +799,7 @@ final class DumpLayout {
     }
 
     /** A version's modules' build IDs when they are all of this profile build row's, else null */
-    private static Map<String, String> ids(File dump, long v, Map<String, String> row) {
+    static Map<String, String> ids(File dump, long v, Map<String, String> row) {
         Map<String, String> out = new LinkedHashMap<>();
         if (row.isEmpty()) return null;
         for (Map.Entry<String, String> m : row.entrySet()) {
@@ -504,8 +819,8 @@ final class DumpLayout {
     /** The program ID of a version's main.npdm (its own, else the base's) */
     static String npdmTitle(File dump, long v) throws IOException {
         if (!Nup.isNup(dump)) return Pack.programId(new File(path(dump, v, "exefs/main.npdm")));
-        Nup n = Nup.open(dump);
         String sel = selector(dump, v, false);
+        Nup n = Nup.open(Nup.holder(dump, sel));   // an update can be a file of its own
         Nup.Pkg p = n.find(sel);
         Nup.Node x = p == null ? null : n.lookup(p, "exefs/main.npdm");
         if (x == null || x.dir) throw new IOException("no exefs/main.npdm");
@@ -536,7 +851,7 @@ final class DumpLayout {
             if (meta == null || meta.dir || meta.size > (4L << 20)) throw new IOException("Invalid or missing exefs/main.npdm.");
             npdm = n.read(meta, -1);
             for (Nup.Node node : n.children(n.dir(pkg.exefsDir))) if (!node.dir) names.add(node.name);
-            label = n.gameMeta().title;
+            label = title(dump);
         } else {
             File exe = new File(pd != null ? pd : dir(dump, version), "exefs");
             File meta = new File(exe, "main.npdm");
@@ -545,13 +860,15 @@ final class DumpLayout {
             File[] files = exe.listFiles(File::isFile);
             if (files == null) throw new IOException("Cannot read " + exe);
             for (File file : files) names.add(file.getName());
+            Nacp.Control own = pd == null ? null : Nacp.read(new File(pd, "control"), Nacp.phoneLanguage());
+            label = pd == null ? title(dump) : own == null ? null : own.title;
         }
         if (!Pack.checkedProgramId(npdm, "main.npdm").equals(id)) throw new IOException("The selected version belongs to another title.");
-        if ((npdm[0xc] & 1) == 0) throw new IOException("This program uses 32-bit instructions. The Android host requires AArch64.");
         if (label == null) {
             int end = 0x20;
             while (end < 0x30 && npdm[end] != 0) end++;
             label = new String(npdm, 0x20, end - 0x20, java.nio.charset.StandardCharsets.UTF_8);
+            if (label.equals("Application")) label = null;   // the SDK's default: no name (Profile.register takes the title ID)
         }
         for (String name : names) {
             if (name.equals("main.npdm")) continue;

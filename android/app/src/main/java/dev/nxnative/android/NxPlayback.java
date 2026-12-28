@@ -43,8 +43,8 @@ final class NxPlayback {
         JSONObject data = stored(c, title, game);
         // A crash before the first NX rename or after the final NX unlink
         // leaves the NUP authoritative. Never depend on a missing archive.
-        if (data != null && data.has("local") && game.isFile() && !local(c, data.optString("local")).exists())
-            return null;
+        if (data != null && data.has("local") && !local(c, data.optString("local")).exists()
+                && (game.isFile() || Nup.picked(game))) return null;
         return data;
     }
 
@@ -152,8 +152,8 @@ final class NxPlayback {
         if (!file.getName().endsWith(Nup.EXT) || !(PickedNup.is(c, file) || file.isFile() && file.canRead())) return false;
         try {
             Pack pack = Pack.read(new File(g.packDir));
-            // The original's pack is single-program even when its NUP also holds the Switch 2 Edition.
-            return g.titleId.equals(pack.titleId) && supports(pack) && Nup.open(file).find("program/1") == null;
+            // The original's pack is single-program even when its NUP also holds the application's other programs.
+            return g.titleId.equals(pack.titleId) && supports(pack) && Nup.open(file).of(Nup.PROGRAM).isEmpty();
         } catch (IOException e) {
             return false;
         }
@@ -249,6 +249,19 @@ final class NxPlayback {
 
     static File index(File nx) { return new File(nx.getPath() + ".index"); }
 
+    /** The recovery index of a game only its NX archive is left of (Nup.records), null for any other */
+    static File records(Context c, File game) {
+        for (Game g : Game.load(c)) {
+            if (!g.gameDir.equals(game.getPath())) continue;
+            try {
+                JSONObject data = read(c, g.titleId, game);
+                File index = only(data) ? index(local(c, data.optString("local"))) : null;
+                if (index != null && index.isFile()) return index;
+            } catch (IOException e) { /* its details are only shown */ }
+        }
+        return null;
+    }
+
     enum Conversion {
         EXTERNAL, VERIFY_EXTERNAL, USE_ORIGINAL, REPLACE, KEEP, RESTORE;
 
@@ -280,6 +293,20 @@ final class NxPlayback {
         return data.optLong("nupBytes");
     }
 
+    /** Verification can read dirty pages. A failed flush must keep the other copy of the game. */
+    private static void syncFile(File file) throws IOException {
+        try (java.nio.channels.FileChannel f = java.nio.channels.FileChannel.open(file.toPath(), java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            f.force(true);
+        }
+    }
+
+    /** The new name is on the disk before the other copy of the game goes: a power loss must not keep the delete and lose the rename. The files' contents already are */
+    private static void sync(File folder) {
+        try (java.nio.channels.FileChannel f = java.nio.channels.FileChannel.open(folder.toPath(), java.nio.file.StandardOpenOption.READ)) {
+            f.force(true);
+        } catch (IOException e) { /* storage that cannot do this for a folder: the order of the steps still holds when only the app is stopped */ }
+    }
+
     // Both renames happen on app storage. Record the verified NUP digest before
     // publishing either file. If interrupted between rename and unlink, retry
     // can finish with the exact verified NUP, never an unrelated replacement.
@@ -290,12 +317,12 @@ final class NxPlayback {
         File target = resume ? game : rebuilt;
         if (Nup.open(target).base() == null) throw unavailable();
         String digest = SaveStore.sha256(target);
+        if (resume && !digest.equals(data.optString("nupSha256"))) throw unavailable();
+        syncFile(target);
         synchronized (Game.class) {
-            idle(c, g);
+            idle(c, g, g);
             if (!archive.equals(currentArchive(c, g, Conversion.RESTORE))) throw unavailable();
-            if (resume) {
-                if (!digest.equals(data.optString("nupSha256"))) throw unavailable();
-            } else {
+            if (!resume) {
                 if (game.exists()) throw unavailable();
                 try {
                     write(c, g.titleId, game, data.put("nupSha256", digest));
@@ -304,6 +331,7 @@ final class NxPlayback {
                 if (saved == null || !digest.equals(saved.optString("nupSha256"))) throw unavailable();
                 Files.move(rebuilt.toPath(), game.toPath());
             }
+            sync(game.getParentFile());
             long savedBytes = archive.length() + index(archive).length() - (resume ? 0 : game.length());
             Files.delete(archive.toPath());
             settings(c, g.titleId, game).delete();
@@ -325,6 +353,8 @@ final class NxPlayback {
         if (restore) return restore(c, g, game, archive, new File(scratch, "game.nup"));
         File stagedIndex = index(new File(scratch, "game.nx"));
         JSONObject next = checkConverted(g, archive);
+        if (mode != Conversion.USE_ORIGINAL) syncFile(archive);
+        if (replace || mode == Conversion.VERIFY_EXTERNAL) syncFile(stagedIndex);
         File published = reuse ? archive : local(c, UUID.randomUUID() + ".nx");
         try {
             next.put("local", published.getName());
@@ -336,7 +366,7 @@ final class NxPlayback {
             }
         } catch (JSONException e) { throw unavailable(); }
         synchronized (Game.class) {
-            idle(c, g);
+            idle(c, g, null);
             JSONObject previous = read(c, g.titleId, game);
             if (reuse ? !archive.equals(currentArchive(c, g, mode)) : previous != null) throw unavailable();
             if (replace && !ownCopy(AppStorage.root(c), game)) throw unavailable();
@@ -345,9 +375,16 @@ final class NxPlayback {
                 long freed = archive.length();
                 Files.delete(archive.toPath());
                 settings(c, g.titleId, game).delete();
+                Files.deleteIfExists(index(archive).toPath());
                 return freed;
             }
             long freed = replace ? game.length() - stagedIndex.length() - (reuse ? 0 : archive.length()) : 0;
+            if (reuse) {
+                // This archive is already visible. Its index must be in place before the card can say it stands alone. One left by a stopped try is used by nothing yet: the checked one replaces it.
+                File ready = index(published);
+                Files.move(stagedIndex.toPath(), ready.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                sync(ready.getParentFile());
+            }
             try {
                 // Save the final path first so a killed process cannot strand an unlisted archive.
                 write(c, g.titleId, game, next);
@@ -359,11 +396,12 @@ final class NxPlayback {
                     if (!saved.has("standalone") || !saved.optString("standalone").equals(next.optString("standalone"))
                             || !digest.equals(saved.optString("nupSha256"))
                             || !next.optString("indexSha256").equals(saved.optString("indexSha256"))) throw unavailable();
-                    Files.move(stagedIndex.toPath(), index(published).toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    if (!reuse) Files.move(stagedIndex.toPath(), index(published).toPath(), StandardCopyOption.ATOMIC_MOVE);
                 }
                 if (!reuse) Files.move(archive.toPath(), published.toPath(), StandardCopyOption.ATOMIC_MOVE);
                 if (replace) {
                     if (!published.isFile() || !index(published).isFile()) throw unavailable();
+                    if (!reuse) sync(published.getParentFile());
                     Files.delete(game.toPath());
                 }
                 return freed;
@@ -371,15 +409,14 @@ final class NxPlayback {
                 if (previous == null) settings(c, g.titleId, game).delete();
                 else write(c, g.titleId, game, previous);
                 if (!reuse) discardLocal(c, next);
-                else if (replace) Files.deleteIfExists(index(published).toPath());
                 throw e;
             }
         }
     }
 
-    private static void idle(Context c, Game g) throws IOException {
+    private static void idle(Context c, Game g, Game back) throws IOException {
         java.util.List<Game> games = Game.load(c);
-        String why = StorageUi.busy(c, games);
+        String why = StorageUi.busy(c, games, back);
         if (why != null) throw new IOException(why);
         if (Ondevice.shows(g) || games.stream().noneMatch(x -> x.titleId.equals(g.titleId)
                 && x.gameDir.equals(g.gameDir) && x.packDir.equals(g.packDir))
@@ -456,7 +493,7 @@ final class NxPlayback {
         }
     }
 
-    private static void release(Context c, String uri) {
+    static void release(Context c, String uri) {
         if (uri.isEmpty()) return;
         try {
             for (Game g : Game.load(c)) {
@@ -481,6 +518,17 @@ final class NxPlayback {
         try { return only(read(c, title, game)); }
         catch (IOException e) { return false; }
     }
+
+    /**
+     * Whether the app can bring a converted game's own file back from its NX archive (Conversion.RESTORE): the file was the app's copy. Also true when the app was
+     * stopped after the file came back and before the archive went: RESTORE then checks that file once more and finishes
+     */
+    static boolean restorable(Context c, String title, File game) {
+        return CopyPlan.isCopy(AppStorage.root(c), game.getPath()) && only(c, title, game);
+    }
+
+    /** Whether Prepare can work on this game: its file is there, or can be made again from the NX archive first (MainActivity.backToOriginal) */
+    static boolean canPrepare(Context c, String title, File game) { return Pack.isDump(game) || restorable(c, title, game); }
 
     static boolean appLocal(Context c, Game g) {
         File root = AppStorage.root(c);
@@ -507,16 +555,31 @@ final class NxPlayback {
         return profile.romfsChecks;
     }
 
-    static String standaloneRules(Context c, Game g, JSONObject verified) throws IOException {
+    /** Whether NX can take the original's place: it holds one program, so add-ons and packages in files beside it still need the original */
+    static boolean standsAlone(File game) {
+        try {
+            Nup nup = Nup.open(game);
+            return nup.base() != null && nup.of(Nup.ADDON).isEmpty() && nup.of(Nup.PROGRAM).isEmpty() && Nup.companions(game).isEmpty();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** What NX must meet to replace the original, all but the archive itself: asked before a conversion too, which can take many minutes */
+    static String standaloneChecks(Context c, Game g) throws IOException {
         File game = new File(g.gameDir);
         Pack pack = Pack.read(new File(g.packDir));
         String rules = checks(pack);
         String why = PackCheck.blocking(c, pack, game);
         if (why == null) why = Pack.libraryBlock(pack.dir, g.titleId, Prefs.layerEnv(c, g.titleId));
         if (why != null) throw new IOException(why);
-        Nup nup = Nup.open(game);
-        if (CompanionFile.active(c, g.titleId) != null || nup.base() == null || !nup.of(Nup.ADDON).isEmpty()
-                || nup.find("program/1") != null || !Nup.companions(game).isEmpty()) throw unavailable();
+        if (CompanionFile.active(c, g.titleId) != null || !standsAlone(game)) throw unavailable();
+        return rules;
+    }
+
+    static String standaloneRules(Context c, Game g, JSONObject verified) throws IOException {
+        String rules = standaloneChecks(c, g);
+        Pack pack = Pack.read(new File(g.packDir));
         if (!matches(pack, g.titleId, pack.version, verified)) throw new IOException(Tx.s(R.string.nx_build_ids));
         return rules;
     }

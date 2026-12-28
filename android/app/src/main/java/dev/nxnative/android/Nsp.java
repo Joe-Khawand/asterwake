@@ -30,18 +30,37 @@ import java.util.function.Predicate;
 final class Nsp {
     private Nsp() {}
 
+    /** What to tell the player about a file that is refused, in the app's language where it has one */
+    static String say(String plain) {
+        if (CUT_OFF.equals(plain)) return Words.s("err_file_damaged", CUT_OFF);
+        if (DLC_ONLY.equals(plain)) return Words.s("dlc_no_game", "This file holds only DLC. Add its game first, then add this file again.");
+        if (PATCH.equals(plain)) return Words.s("update_part", "This file holds only a part of an update and cannot be used. Add the complete update instead.");
+        return plain;
+    }
+
     /** What {@link #build} makes: the TOC bytes (Nup's layout) and the package records */
     static final class Built {
         byte[] toc;
         File baseSource;
         long externalApplication;
         final List<Long> applications = new ArrayList<>();
+        final List<String> skipped = new ArrayList<>();   // programs n > 0 of the application left out, each with the reason: the game itself still imports
+        final List<File> joined = new ArrayList<>();   // files beside the input that are part of the same game and went in with it
         List<Nup.Pkg> packages = new ArrayList<>();
         List<byte[]> metadata = new ArrayList<>();
         long dirs, files, poolOff, poolSize;
+        List<Ent> sources = List.of();   // the archive members it is made from
     }
 
-    static final class Ent { String name; long off, size; byte[] restoredHash; Long requestedBase; }
+    /** accept counts resumable work, including bytes kept from an earlier run. The other callbacks
+     * count only what the current run actually did, in chunks, for the import dialog. */
+    interface Progress extends LongConsumer {
+        default void checked(int bytes) {}
+        default void unpacked(int bytes) {}
+        default void written(int bytes) {}
+    }
+
+    static final class Ent { String name; long off, size; byte[] restoredHash; Long requestedBase; Progress progress; }
     private interface DataLevel { NspCrypto.View open() throws IOException; }
 
     static final class Sec {
@@ -83,7 +102,7 @@ final class Nsp {
         final List<long[]> dirs = new ArrayList<>();    // name offset, name length, first child slot, child count
         final List<long[]> files = new ArrayList<>();   // name offset, name length, size, offset in the NSP
         final List<Long> kids = new ArrayList<>();      // node ids; a file's has FILE set until the directory count is known
-        final java.io.ByteArrayOutputStream pool = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream pool = new java.io.ByteArrayOutputStream();
 
         long name(byte[] n) throws IOException {
             int at = pool.size();
@@ -96,6 +115,8 @@ final class Nsp {
     private static final long FILE = 1L << 40;
 
     static void need(boolean ok, String what) throws IOException { if (!ok) throw new IOException(what); }
+
+    static void whole(boolean ok, String what) throws IOException { if (!ok) throw new Refused(CUT_OFF, what); }
 
     /**
      * An NSP this app does not read, with what to tell the player: plain is a sentence that says what is wrong and what to do (shown as the dialog's text), the
@@ -110,10 +131,12 @@ final class Nsp {
 
     static final String ENCRYPTED = "This NSP is encrypted. Decrypt it using the prod.keys file from your own console.";
     static final String NOT_NSP = "This file is not an NSP (it has no NSP header), although its name ends in .nsp. It may be another kind of file, or a download that did not finish.";
-    static final String CUT_OFF = "This NSP is incomplete or damaged (the file ends too early or its tables are wrong). Copy or download it again, and check the file's size.";
+    static final String CUT_OFF = "This file is incomplete or damaged. Copy it again, wait until the copy is finished, and check that it has the same size as the original.";
     static final String DLC_ONLY = "This NSP holds only DLC, no game. Add the game's own NSP (or .nup); the DLC is found beside it when they are in the same folder.";
     static final String NOT_PACKAGE = "This archive has no supported game content metadata.";
     static final String CONVERT = "Import this dump to read its game files.";
+    /** Whether a file refused for this reason is one that Import can make a game of */
+    static boolean imported(String plain) { return CONVERT.equals(plain) || ENCRYPTED.equals(plain); }
     static final String PATCH = "This NSP is an update patch, not a complete game. NSP Box's game NSPs are complete (the update is already in them): use one of those.";
 
     static byte[] rd(Nup.Source r, long off, long n, String what) throws IOException {
@@ -358,6 +381,18 @@ final class Nsp {
         }
     }
 
+    /** The content meta in a metadata NCA */
+    static byte[] manifest(Nup.Source r, Ent m, Layers layers) throws IOException {
+        long[] it = new long[2];
+        List<Sec> ms = nca(r, m, it, layers, null, false);
+        need(it[1] == 1 && !ms.isEmpty() && !ms.get(0).romfs, m.name + ": not a metadata NCA");
+        List<Ent> cn = pfs(r, ms.get(0).off, ms.get(0).size, m.name);
+        need(cn.size() == 1 && cn.get(0).size >= 0x30 && cn.get(0).size <= (1 << 20), m.name + ": expected one .cnmt");
+        byte[] c = rd(r, cn.get(0).off, cn.get(0).size, m.name);
+        need(0x20L + Nup.u16(c, 14) + 0x38L * Nup.u16(c, 16) + 0x20 <= c.length, m.name + ": the .cnmt is cut off");
+        return c;
+    }
+
     static Built build0(Nup.Source r, String name, List<Ent> ents, Layers layers, BooleanSupplier cancelled) throws IOException {
         boolean verify = layers != null;
         Map<String, Ent> byName = new HashMap<>();
@@ -381,22 +416,16 @@ final class Nsp {
         Set<Long> applications = new HashSet<>();
         Map<Long, List<Sec>> bases = new HashMap<>();
         Map<Long, byte[]> baseMetadata = new HashMap<>();
-        long manifestBytes = 0, metadataBytes = 0;
+        long manifestBytes = 0;
         for (Ent m : metas) {
             if (verify) {
                 need(m.name.matches("[0-9a-f]{32}\\.cnmt\\.nca"), "Invalid content ID for " + m.name);
-                need(matchesDigest((NspCrypto) r, m, cancelled, d -> m.name.startsWith(hex(d, 0))), m.name + ": content ID does not match its SHA-256");
+                whole(matchesDigest((NspCrypto) r, m, cancelled, d -> m.name.startsWith(hex(d, 0))), m.name + ": content ID does not match its SHA-256");
             }
-            long[] it = new long[2];
-            List<Sec> ms = nca(r, m, it, layers, null, false);
-            need(it[1] == 1 && !ms.isEmpty() && !ms.get(0).romfs, m.name + ": not a metadata NCA");
-            List<Ent> cn = pfs(r, ms.get(0).off, ms.get(0).size, m.name);
-            need(cn.size() == 1 && cn.get(0).size >= 0x30 && cn.get(0).size <= (1 << 20), m.name + ": expected one .cnmt");
-            manifestBytes += cn.get(0).size;
+            byte[] c = manifest(r, m, layers);
+            manifestBytes += c.length;
             need(manifestBytes <= (16 << 20), "Content metadata exceeds 16 MiB");
-            byte[] c = rd(r, cn.get(0).off, cn.get(0).size, m.name);
             int type = c[12] & 255;
-            need(0x20L + Nup.u16(c, 14) + 0x38L * Nup.u16(c, 16) + 0x20 <= c.length, m.name + ": the .cnmt is cut off");
             // A versioned application snapshot has its own layout. BKTR addresses the original base sectors.
             boolean original = type == 0x80 && u32(c, 8) == 0;
             if (m.requestedBase != null && (!original || u64(c, 0) != m.requestedBase)) continue;
@@ -410,7 +439,7 @@ final class Nsp {
         out.applications.addAll(applications);
         for (long game : patched) if (!applications.contains(game)) throw new BaseNeeded(game);
         metas.removeIf(m -> !manifests.containsKey(m));
-        metas.sort(Comparator.comparingInt(m -> (manifests.get(m)[12] & 255) == 0x81 ? 1 : 0));
+        metas.sort(Comparator.comparingInt(m -> manifests.get(m)[12] & 255));   // the game, its update, then the DLC
         for (Ent m : metas) {
             byte[] c = manifests.get(m);
             long id = u64(c, 0), ver = u32(c, 8);
@@ -420,83 +449,32 @@ final class Nsp {
             boolean baseForPatch = typ == 0x80 && ver == 0 && patched.contains(id);
             if (!patch && typ != 0x80 && typ != 0x82)
                 throw new Refused(typ == 0x81 ? CONVERT : typ == 0x83 ? PATCH : NOT_PACKAGE, m.name + ": a content meta of type 0x" + Integer.toHexString(typ) + "; only a game snapshot or a DLC is read");
-            int romfs = -1, exefs = -1;
-            boolean hasProgram = false;
-            byte[] metadata = null;
-            for (int j = 0; j < cnt; j++) {
+            java.util.TreeSet<Integer> programs = new java.util.TreeSet<>(List.of(0));   // program 0 is the game (or the DLC); each other program is a package of its own
+            for (int j = 0; j < cnt && typ != 0x82; j++) {
                 int at = 0x20 + exs + 0x38 * j;
-                int contentType = c[at + 0x36] & 0xff;
-                boolean control = verify && typ != 0x82 && contentType == 3 && c[at + 0x37] == 0;
-                if (!control && contentType != (typ == 0x82 ? 2 : 1)) continue;
-                if (layers != null && c[at + 0x37] != 0 && typ != 0x82) continue;
-                String nm = hex(c, at + 0x20) + ".nca";
-                Ent n = byName.get(nm);
-                need(n != null, "content " + nm + " is not in the NSP");
-                if (verify) {
-                    need((u64(c, at + 0x30) & 0xffffffffffL) == n.size, nm + ": content size does not match the NSP");
-                    byte[] expected = Arrays.copyOfRange(c, at, at + 32);
-                    need(matchesDigest((NspCrypto) r, n, cancelled, d -> Arrays.equals(d, expected)), nm + ": SHA-256 does not match the content metadata");
-                }
-                long[] t2 = new long[2];
-                List<Sec> ss = nca(r, n, t2, layers, patch && !control ? bases.get(app) : null, baseForPatch && !control);
-                need(t2[0] == id || (patch && t2[0] == app), nm + ": program ID " + Long.toHexString(t2[0]) + ", the record's is " + Long.toHexString(id));
-                if (verify) {
-                    need(typ != 0x82 ? t2[1] == (control ? 2 : 0) : t2[1] == 4 || t2[1] == 5, nm + ": unexpected NCA content type");
-                }
-                if (control) {
-                    need(ss.size() == 1 && ss.get(0).romfs, nm + ": expected a Control RomFS");
-                    metadata = controlMeta(r, ss.get(0));
-                    if (metadata != null) metadataBytes += metadata.length;
-                    need(metadataBytes <= (32 << 20), "Control metadata exceeds 32 MiB");
-                    continue;
-                }
-                hasProgram = true;
-                if (baseForPatch) {
-                    need(bases.put(id, ss) == null, "Ambiguous base Program for update");
-                    continue;
-                }
-                for (Sec s : ss) {
-                    if (s.absent) continue;
-                    if (s.romfs && romfs < 0) romfs = romfs(r, b, s);
-                    else if (!s.romfs && typ != 0x82 && exefs < 0) exefs = exefs(r, b, s, nm);
+                if (c[at + 0x36] == 1) programs.add(c[at + 0x37] & 0xff);
+            }
+            if (patch) for (long base : bases.keySet()) if ((base & ~0xffL) == app) programs.add((int) (base & 0xff));   // a program the update leaves as it was
+            for (int program : programs) {
+                int dirs = b.dirs.size(), files = b.files.size(), kids = b.kids.size(), names = b.pool.size();
+                try {
+                    addPackage(program, c, app, patch, baseForPatch, new Contents(r, b, byName, layers, cancelled, bases, baseMetadata), rec, out);
+                } catch (IOException | RuntimeException e) {
+                    checkStopped(cancelled);
+                    if (!verify || program == 0 && (typ != 0x82 || rec.isEmpty())) throw e;   // the game itself, or a file with nothing but this DLC
+                    b.dirs.subList(dirs, b.dirs.size()).clear();
+                    b.files.subList(files, b.files.size()).clear();
+                    b.kids.subList(kids, b.kids.size()).clear();
+                    byte[] pool = b.pool.toByteArray();
+                    b.pool = new ByteArrayOutputStream();
+                    b.pool.write(pool, 0, names);
+                    out.skipped.add((typ == 0x82 ? "DLC " : "Program " + program + " of ") + Long.toHexString(app) + ": " + e.getMessage());
                 }
             }
-            if (baseForPatch) {
-                baseMetadata.put(id, metadata);
-                continue;  // A sparse base can hold only the sectors used by the patch.
-            }
-            if (patch) {
-                need(ver > 0 && hasProgram && bases.containsKey(app), "Update has no matching base Program");
-                if (metadata == null) metadata = baseMetadata.get(app);
-                if (exefs < 0) {
-                    Sec original = findSection(bases.get(app), false);
-                    if (original != null && !original.absent) {
-                        original.map((NspCrypto)r);
-                        exefs = exefs(r, b, original, "Base ExeFS");
-                    }
-                }
-                if (romfs < 0) {
-                    Sec original = findSection(bases.get(app), true);
-                    if (original != null && !original.absent) {
-                        original.map((NspCrypto)r);
-                        romfs = romfs(r, b, original);
-                    }
-                }
-            }
-            int root = b.dirs.size();
-            b.dirs.add(new long[] {b.name(new byte[0]), 0, b.kids.size(), 0});
-            if (exefs >= 0) { b.dirs.get(root)[3]++; b.kids.add((long) exefs); }   // "exefs" sorts before "romfs"
-            if (romfs >= 0) {
-                long[] rd = b.dirs.get(romfs);
-                byte[] rn = "romfs".getBytes(StandardCharsets.UTF_8);
-                rd[0] = b.name(rn); rd[1] = rn.length;   // the RomFS root, whose own name is empty, is the package's "romfs" folder
-                b.dirs.get(root)[3]++;
-                b.kids.add((long) romfs);
-            }
-            int kind = typ == 0x82 ? ADDON : ver != 0 ? UPDATE : BASE, flags = kind == UPDATE ? 1 : 0;   // a snapshot of a version is a base-less update
-            rec.add(new long[] {app, ver, root, romfs, kind, flags, exefs});
-            out.metadata.add(metadata);
         }
+        long metadataBytes = 0;
+        for (byte[] metadata : out.metadata) if (metadata != null) metadataBytes += metadata.length;
+        need(metadataBytes <= (32 << 20), "Control metadata exceeds 32 MiB");
         long nd = b.dirs.size(), nf = b.files.size(), np = rec.size();
         byte[] pool = b.pool.toByteArray();
         long oDir = 0x30 + 0x40 * np, oFile = oDir + 0x18 * nd, oKids = oFile + 0x50 * nf, oPool = oKids + 4L * b.kids.size();
@@ -508,6 +486,7 @@ final class Nsp {
             t.position(0x30 + 0x40 * i);
             t.putLong(p[0]).putInt((int) p[2]).putInt(p[6] < 0 ? (int) Nup.NONE : (int) p[6]).putInt(p[3] < 0 ? (int) Nup.NONE : (int) p[3]).putInt((int) p[1]).put((byte) p[4]).put((byte) p[5]);
             out.packages.add(new Nup.Pkg(i, p[0], p[2], p[6] < 0 ? Nup.NONE : p[6], p[3] < 0 ? Nup.NONE : p[3], p[1], (int) p[4], (int) p[5]));
+            out.packages.get(i).needs = p[7];
         }
         for (int i = 0; i < nd; i++) {
             long[] d = b.dirs.get(i);
@@ -527,8 +506,204 @@ final class Nsp {
         t.position((int) oPool);
         t.put(pool);
         out.toc = t.array();
+        out.sources = ents;
         out.dirs = nd; out.files = nf; out.poolOff = oPool; out.poolSize = pool.length;
         return out;
+    }
+
+    /** The name and icon of a plain NSP. The game plays without them, so a damaged or missing Control NCA only leaves them out. */
+    private static byte[] plainMeta(Nup.Source r, Ent n) {
+        if (n == null) return null;
+        try {
+            long[] it = new long[2];
+            List<Sec> ss = nca(r, n, it, null, null, false);
+            return it[1] == 2 && ss.size() == 1 && ss.get(0).romfs ? controlMeta(r, ss.get(0)) : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** What reading one content meta needs from the archive around it. bases and baseMetadata are keyed by the original's program (application + program index) */
+    private static final class Contents {
+        final Nup.Source r;
+        final B b;
+        final Map<String, Ent> byName;
+        final Layers layers;
+        final BooleanSupplier cancelled;
+        final Map<Long, List<Sec>> bases;
+        final Map<Long, byte[]> baseMetadata;
+
+        Contents(Nup.Source r, B b, Map<String, Ent> byName, Layers layers, BooleanSupplier cancelled, Map<Long, List<Sec>> bases, Map<Long, byte[]> baseMetadata) {
+            this.r = r;
+            this.b = b;
+            this.byName = byName;
+            this.layers = layers;
+            this.cancelled = cancelled;
+            this.bases = bases;
+            this.baseMetadata = baseMetadata;
+        }
+    }
+
+    /** Adds one program of the content meta c to the TOC and the package records. The original below an update only has its sections kept for that update */
+    private static void addPackage(int program, byte[] c, long app, boolean patch, boolean baseForPatch, Contents in, List<long[]> rec, Built out) throws IOException {
+        Nup.Source r = in.r;
+        B b = in.b;
+        boolean verify = in.layers != null;
+        long id = u64(c, 0), ver = u32(c, 8), key = app + program, own = app;
+        int typ = c[12] & 0xff, exs = Nup.u16(c, 14), cnt = Nup.u16(c, 16);
+        int romfs = -1, exefs = -1;
+        boolean hasProgram = false;
+        byte[] metadata = null;
+        int[] pages = {-1, -1};
+        for (int j = 0; j < cnt; j++) {
+            int at = 0x20 + exs + 0x38 * j;
+            int contentType = c[at + 0x36] & 0xff;
+            boolean control = verify && typ != 0x82 && contentType == 3;
+            if (!verify && typ != 0x82 && contentType == 3 && (c[at + 0x37] & 0xff) == program) metadata = plainMeta(r, in.byName.get(hex(c, at + 0x20) + ".nca"));
+            if (verify && typ != 0x82 && (contentType == 4 || contentType == 5) && (c[at + 0x37] & 0xff) == program && pages[contentType - 4] < 0)
+                pages[contentType - 4] = pages(contentType - 4, c, at, key, patch, baseForPatch, in, out);
+            if (!control && contentType != (typ == 0x82 ? 2 : 1)) continue;
+            if (typ != 0x82 && (c[at + 0x37] & 0xff) != program) continue;
+            String nm = hex(c, at + 0x20) + ".nca";
+            Ent n = in.byName.get(nm);
+            need(n != null, "content " + nm + " is not in the NSP");
+            if (verify) {
+                need((u64(c, at + 0x30) & 0xffffffffffL) == n.size, nm + ": content size does not match the NSP");
+                byte[] expected = Arrays.copyOfRange(c, at, at + 32);
+                whole(matchesDigest((NspCrypto) r, n, in.cancelled, d -> Arrays.equals(d, expected)), nm + ": SHA-256 does not match the content metadata");
+            }
+            long[] t2 = new long[2];
+            List<Sec> ss = nca(r, n, t2, in.layers, patch && !control ? in.bases.get(key) : null, baseForPatch && !control);
+            boolean mine = (program == 0 || control) && (t2[0] == id || patch && t2[0] == app) || Nup.isProgramOf(t2[0], app) && (t2[0] & 0xff) == program;
+            need(mine, nm + ": program ID " + Long.toHexString(t2[0]) + ", the record's is " + Long.toHexString(id));
+            if (verify) {
+                need(typ != 0x82 ? t2[1] == (control ? 2 : 0) : t2[1] == 4 || t2[1] == 5, nm + ": unexpected NCA content type");
+            }
+            if (control) {
+                need(ss.size() == 1 && ss.get(0).romfs, nm + ": expected a Control RomFS");
+                metadata = controlMeta(r, ss.get(0));
+                continue;
+            }
+            hasProgram = true;
+            if (program != 0) own = t2[0];
+            if (baseForPatch) {
+                need(in.bases.put(key, ss) == null, "Ambiguous base Program for update");
+                continue;
+            }
+            for (Sec s : ss) {
+                if (s.absent) continue;
+                if (s.romfs && romfs < 0) romfs = romfs(r, b, s);
+                else if (!s.romfs && typ != 0x82 && exefs < 0) exefs = exefs(r, b, s, nm);
+            }
+        }
+        if (baseForPatch) {
+            in.baseMetadata.put(key, metadata);
+            return;  // A sparse base can hold only the sectors used by the patch.
+        }
+        if (patch) {
+            List<Sec> base = in.bases.get(key);
+            need(ver > 0 && (program != 0 || hasProgram && base != null), "Update has no matching base Program");
+            if (metadata == null) metadata = withoutVersion(in.baseMetadata.get(key));
+            if (exefs < 0) {
+                Sec original = findSection(base, false);
+                if (original != null && !original.absent) {
+                    original.map((NspCrypto)r);
+                    exefs = exefs(r, b, original, "Base ExeFS");
+                }
+            }
+            if (romfs < 0) {
+                Sec original = findSection(base, true);
+                if (original != null && !original.absent) {
+                    original.map((NspCrypto)r);
+                    romfs = romfs(r, b, original);
+                }
+            }
+            for (int kind = 0; kind < pages.length; kind++) if (pages[kind] < 0) pages[kind] = pagesTree(in.bases.get(pagesKey(key, kind)), in);
+        }
+        if (verify && typ == 0x82) need(romfs >= 0, "The DLC has no RomFS");
+        if (program != 0) {
+            need(romfs >= 0, "it has no RomFS");
+            if (verify) own = codeId(r, b, exefs, app, program);
+        }
+        int root = b.dirs.size();
+        b.dirs.add(new long[] {b.name(new byte[0]), 0, b.kids.size(), 0});
+        if (exefs >= 0) { b.dirs.get(root)[3]++; b.kids.add((long) exefs); }   // "exefs" sorts before "romfs"
+        for (int kind = 0; kind < pages.length; kind++) child(b, root, pages[kind], PAGES[kind]);
+        child(b, root, romfs, "romfs");
+        // A snapshot of a version is a base-less update. Another program is a base package with its own ID, whatever its version (Nup.classifyBases)
+        int kind = typ == 0x82 ? ADDON : ver != 0 && program == 0 ? UPDATE : BASE, flags = kind == UPDATE ? 1 : 0;
+        rec.add(new long[] {own, ver, root, romfs, kind, flags, exefs, typ == 0x82 && exs >= 12 ? u32(c, 0x28) : 0});
+        out.metadata.add(metadata);
+    }
+
+    /** A RomFS root, whose own name is empty, as the folder name of the package's root (added in the order of the names) */
+    private static void child(B b, int root, int dir, String name) throws IOException {
+        if (dir < 0) return;
+        byte[] n = name.getBytes(StandardCharsets.UTF_8);
+        b.dirs.get(dir)[0] = b.name(n); b.dirs.get(dir)[1] = n.length;
+        b.dirs.get(root)[3]++;
+        b.kids.add((long) dir);
+    }
+
+    /** The folders of a package with the game's own web pages, which WebPage shows: its HtmlDocument content (type 4) and its LegalInformation (type 5) */
+    static final String[] PAGES = {"html", "legal"};
+
+    /** Where Contents.bases keeps the original's pages of a kind: a title ID never has these bits */
+    private static long pagesKey(long key, int kind) { return key | (kind + 1L) << 60; }
+
+    /** The pages' folder in the tables, -1 for none. The game plays without them, so a missing or damaged content only leaves them out */
+    private static int pages(int kind, byte[] c, int at, long key, boolean patch, boolean baseForPatch, Contents in, Built out) throws IOException {
+        String nm = hex(c, at + 0x20) + ".nca";
+        Ent n = in.byName.get(nm);
+        if (n == null) return -1;
+        try {
+            byte[] expected = Arrays.copyOfRange(c, at, at + 32);
+            need(matchesDigest((NspCrypto) in.r, n, in.cancelled, d -> Arrays.equals(d, expected)), "SHA-256 does not match the content metadata");
+            long[] it = new long[2];
+            List<Sec> ss = nca(in.r, n, it, in.layers, patch ? in.bases.get(pagesKey(key, kind)) : null, baseForPatch);
+            need(it[1] == 3 && ss.size() == 1 && ss.get(0).romfs, "expected a Manual RomFS");
+            if (!baseForPatch) return pagesTree(ss, in);
+            in.bases.put(pagesKey(key, kind), ss);
+        } catch (IOException | RuntimeException e) {
+            checkStopped(in.cancelled);
+            out.skipped.add("Pages (" + PAGES[kind] + ") of " + Long.toHexString(u64(c, 0)) + ": " + e.getMessage());
+        }
+        return -1;
+    }
+
+    private static int pagesTree(List<Sec> sections, Contents in) throws IOException {
+        Sec s = findSection(sections, true);
+        if (s == null || s.absent) return -1;
+        B b = in.b;
+        int dirs = b.dirs.size(), files = b.files.size(), kids = b.kids.size();   // names written for a damaged tree stay in the pool, which nothing refers to
+        try {
+            s.map((NspCrypto) in.r);
+            return romfs(in.r, b, s);
+        } catch (IOException | RuntimeException e) {
+            checkStopped(in.cancelled);
+            b.dirs.subList(dirs, b.dirs.size()).clear();
+            b.files.subList(files, b.files.size()).clear();
+            b.kids.subList(kids, b.kids.size()).clear();
+            return -1;
+        }
+    }
+
+    /** The program ID in the main.npdm of program n &gt; 0's ExeFS, checked: the package reader refuses the whole file for a program that does not belong to it */
+    private static long codeId(Nup.Source r, B b, int exefs, long app, int program) throws IOException {
+        need(exefs >= 0, "it has no ExeFS");
+        byte[] names = b.pool.toByteArray();
+        long[] dir = b.dirs.get(exefs);
+        long id = 0, main = 0;
+        for (int i = (int) dir[2]; i < dir[2] + dir[3]; i++) {
+            long[] file = b.files.get((int) (b.kids.get(i) & ~FILE));
+            String name = new String(names, (int) file[0], (int) file[1], StandardCharsets.UTF_8);
+            if (name.equals("main")) main = file[2];
+            if (!name.equals("main.npdm")) continue;
+            need(file[2] <= (4L << 20), "main.npdm exceeds the maximum metadata size");
+            id = Long.parseUnsignedLong(Pack.checkedProgramId(rd(r, file[3], file[2], name), name), 16);
+        }
+        need(main > 0 && Nup.isProgramOf(id, app) && (id & 0xff) == program, "its ExeFS is not that program's (" + Long.toHexString(id) + ")");
+        return id;
     }
 
     /** Turn the Control RomFS into the NUP metadata records consumed by the launcher. */
@@ -554,14 +729,30 @@ final class Nsp {
         if (icon == null) icon = files.get("icon_AmericanEnglish.dat");
         if (icon == null) icon = files.get(anyIcon);
         byte[] image = icon == null || icon[2] > (1 << 20) ? null : rd(r, icon[3], icon[2], "Control icon");
-        Nacp.Control details = Nacp.decode(rd(r, nacp[3], nacp[2], "control.nacp"), lang, image);
+        byte[] control = rd(r, nacp[3], nacp[2], "control.nacp");
+        Nacp.Control details = Nacp.decode(control, lang, image);
         ByteArrayOutputStream meta = new ByteArrayOutputStream();
+        metaRecord(meta, 2, control);
         metaRecord(meta, 3, details.icon);
         String[] text = {details.version, details.title, details.publisher};
         for (int i = 0; i < text.length; i++) {
             if (text[i] != null) metaRecord(meta, i + 4, text[i].getBytes(StandardCharsets.UTF_8));
         }
+        if (details.languages != null) metaRecord(meta, Nup.Meta.LANGUAGES, details.languages.getBytes(StandardCharsets.UTF_8));
         return meta.toByteArray();
+    }
+
+    /** A base's records for an update without control data of its own: the same game's name and icon, but the base's version is not the update's */
+    private static byte[] withoutVersion(byte[] meta) {
+        if (meta == null) return null;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int o = 0; o + 8 <= meta.length; ) {
+            int size = 8 + (int) Nup.u32(meta, o + 4);
+            int type = Nup.u16(meta, o);
+            if (type != 2 && type != 4) out.write(meta, o, size);   // the raw control data also gives the base's version
+            o += size;
+        }
+        return out.toByteArray();
     }
 
     private static void metaRecord(ByteArrayOutputStream meta, int type, byte[] data) {
@@ -587,8 +778,8 @@ final class Nsp {
     }
 
     static byte[] digest(Nup.Source r, Ent n, BooleanSupplier cancelled) throws IOException {
-        if (n.restoredHash != null) return n.restoredHash;
-        return digest(r, n, cancelled, null);
+        if (n.restoredHash == null) n.restoredHash = digest(r, n, cancelled, null);   // kept: a second try without a damaged part does not read it all again
+        return n.restoredHash;
     }
 
     static boolean matchesDigest(NspCrypto r, Ent n, BooleanSupplier cancelled, Predicate<byte[]> matches) throws IOException {
@@ -602,26 +793,29 @@ final class Nsp {
         MessageDigest sha = Nup.sha256();
         if (header != null) sha.update(header);
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         for (long offset = header == null ? 0 : header.length; offset < n.size; ) {
             checkStopped(cancelled);
             int count = (int) Math.min(buf.length, n.size - offset);
             r.read(n.off + offset, buf, 0, count);
             sha.update(buf, 0, count);
+            if (n.progress != null) n.progress.checked(count);
+            pace.did(count);
             offset += count;
         }
         return sha.digest();
     }
 
-    static void finish(NspCrypto crypto, Built built, File output, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    /** room: the bytes that may be written */
+    static void finish(NspCrypto crypto, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, Progress progress, long restored) throws IOException {
         checkStopped(cancelled);
-        Files.createFile(output.toPath());
+        if (!goOn) Files.createFile(output.toPath());
         boolean complete = false;
         try {
-            writeNup(crypto, built, output, cancelled, bytesWritten);
+            writeNup(crypto, built, output, room, goOn, cancelled, progress, restored);
             Nup nup = Nup.open(output);
             for (Nup.Pkg pkg : nup.packages) {
-                if (pkg.kind == ADDON) need(pkg.romfsDir != Nup.NONE, "The DLC has no RomFS");
-                else {
+                if (pkg.kind != ADDON) {
                     Nup.Node main = nup.lookup(pkg, "exefs/main"), npdm = nup.lookup(pkg, "exefs/main.npdm");
                     need(main != null && !main.dir && main.size > 0 && npdm != null && !npdm.dir && npdm.size > 0,
                             "The game has no main or main.npdm in ExeFS");
@@ -632,11 +826,50 @@ final class Nsp {
             checkStopped(cancelled);
             complete = true;
         } finally {
-            if (!complete) Files.deleteIfExists(output.toPath());
+            if (!complete && !goOn) Files.deleteIfExists(output.toPath());
         }
     }
 
-    private static void writeNup(Nup.Source r, Built built, File output, BooleanSupplier cancelled, LongConsumer bytesWritten) throws IOException {
+    /** There is no room for what an import would write; said before anything is written */
+    static final class NoSpace extends IOException {
+        private static final long serialVersionUID = 1L;
+        final long needed;
+        NoSpace(long needed) { super("Not enough storage: " + needed + " bytes are needed"); this.needed = needed; }
+    }
+
+    /** How much is written between two marks up to which an import that was ended goes on: everything before a mark is on the storage, even when the phone goes off */
+    static long markEvery = 256L << 20;
+
+    private static File mark(File output) { return new File(output.getPath() + ".mark"); }
+
+    /** What output is made of: the content of every member and the place of every file. Another one's bytes are never taken for this one's */
+    private static String key(Built built) {
+        MessageDigest sha = Nup.sha256();
+        for (Ent e : built.sources) {
+            sha.update((e.name + " " + e.off + " " + e.size + "\n").getBytes(StandardCharsets.UTF_8));
+            if (e.restoredHash != null) sha.update(e.restoredHash);
+        }
+        return hex(sha.digest(built.toc), 0);
+    }
+
+    private static long marked(File output, String key) {
+        try {
+            String[] s = new String(Files.readAllBytes(mark(output).toPath()), StandardCharsets.UTF_8).split(" ");
+            long at = s.length == 2 && s[0].equals(key) ? Long.parseLong(s[1]) : 0;
+            return at <= output.length() ? Math.max(0, at) : 0;
+        } catch (IOException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static void mark(File output, String key, RandomAccessFile out, long at) throws IOException {
+        out.getFD().sync();
+        File next = new File(mark(output).getPath() + ".next");
+        Streams.writeSynced(next, (key + " " + at).getBytes(StandardCharsets.UTF_8));
+        Files.move(next.toPath(), mark(output).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static void writeNup(Nup.Source r, Built built, File output, long room, boolean goOn, BooleanSupplier cancelled, Progress progress, long restored) throws IOException {
         ByteBuffer toc = ByteBuffer.wrap(built.toc).order(ByteOrder.LITTLE_ENDIAN);
         int fileTable = 0x30 + 0x40 * built.packages.size() + Math.toIntExact(0x18 * built.dirs);
         long blob = (0x80L + toc.capacity() + 15) & ~15L, pos = blob, copied = 0;
@@ -650,26 +883,54 @@ final class Nsp {
             need(meta.length <= Long.MAX_VALUE - needed - 15, "The decrypted NSP is too large");
             needed += (meta.length + 15) & ~15L;
         }
-        need(needed <= output.getAbsoluteFile().getParentFile().getUsableSpace(), "Not enough storage for the decrypted NUP");
+        String key = goOn ? key(built) : null;
+        long have = goOn ? marked(output, key) : 0, marked = have;
+        long more = needed - (goOn ? output.length() : 0);
+        if (more > room) throw new NoSpace(more);
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         MessageDigest sha = Nup.sha256();
         try (RandomAccessFile out = new RandomAccessFile(output, "rw")) {
+            // A power cut can leave the length and mark but none of the payload. Do not give those zeros new hashes.
+            if (have > blob) {
+                out.seek(blob);
+                for (long left = have - blob; left > 0; ) {
+                    checkStopped(cancelled);
+                    int count = (int) Math.min(left, buf.length);
+                    out.readFully(buf, 0, count);
+                    if (NspCrypto.nonzero(buf, 0, count)) break;
+                    left -= count;
+                    if (left == 0) have = marked = 0;
+                }
+            }
+            if (out.length() > have) out.setLength(have);
             for (int i = 0; i < built.files; i++) {
                 checkStopped(cancelled);
                 int rec = fileTable + 0x50 * i;
                 long remaining = toc.getLong(rec + 8), offset = toc.getLong(rec + 16);
                 toc.putLong(rec + 16, remaining == 0 ? 0 : pos);
                 if (remaining > 0) out.seek(pos);
+                long at = pos;
                 while (remaining > 0) {
                     checkStopped(cancelled);
                     int count = (int) Math.min(buf.length, remaining);
-                    r.read(offset, buf, 0, count);
-                    out.write(buf, 0, count);
+                    if (at < have) {   // there from an earlier run: only read for its hash
+                        count = (int) Math.min(count, have - at);
+                        out.readFully(buf, 0, count);
+                        progress.checked(count);
+                    } else {
+                        r.read(offset, buf, 0, count);
+                        out.write(buf, 0, count);
+                        progress.written(count);
+                    }
+                    at += count;
+                    if (goOn && at >= marked + markEvery) mark(output, key, out, marked = at);
                     sha.update(buf, 0, count);
+                    pace.did(count);
                     offset += count;
                     remaining -= count;
                     copied += count;
-                    bytesWritten.accept(copied);
+                    progress.accept(restored + copied);
                 }
                 toc.position(rec + 32);
                 toc.put(sha.digest());

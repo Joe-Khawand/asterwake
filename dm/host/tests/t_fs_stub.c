@@ -18,5 +18,12 @@ int dm_mii_standin(const char *dir) { (void)dir; return 0; }
 // the console's users (hle_account.c): one, as hle_fs.c's weak form says; t_fs sets more to check Unmount
 int g_test_users = 1;
 int dm_account_users(void) { return g_test_users; }
+int dm_account_save_dir(const void *uid, const char *base, char *out, size_t cap) {
+    int second = g_test_users == 2 && uid && *(const uint8_t *)uid == 2;
+    snprintf(out, cap, "%s%s", base, second ? "_user_00000000000000000000000000000002" : "");
+    return !second;
+}
 // the guest scheduler (hle_thread.c): no guest threads, so no handoff to leave
 void dm_thread_service_request(void) {}
+module_t *module_of(const void *p) { (void)p; return 0; }   // call chains in DM_FS lines: no guest modules in the unit test
+__attribute__((weak)) int dm_sdk_ounce(void) { return 0; }

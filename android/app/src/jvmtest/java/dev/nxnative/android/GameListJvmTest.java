@@ -96,6 +96,22 @@ public final class GameListJvmTest {
      */
     static void layouts(File repo, File run, String python) throws Exception {
         File root = new File(run, "layouts");
+        File stage = new File(root, "stage");
+        write(new File(stage, "exefs/main"), nso(2, 4096));
+        write(new File(stage, "exefs/sdk"), nso(3, 4096));
+        write(new File(stage, "stage.json"), ("{\"title\":\"" + FIX_TID + "\",\"profile\":\"v65536\",\"volumes\":[10,20]}").getBytes());
+        File first = new File(root, "game.ZIP.001");
+        write(first, new byte[10]);
+        check(!Pack.isDump(stage), "missing second volume");
+        write(new File(root, "game.ZIP.002"), new byte[20]);
+        check(Pack.isDump(stage) && FIX_TID.equals(Pack.titleIdOf(stage)), "registered split pair");
+        check(DumpLayout.path(stage, 65536, "romfs").equals(first.getAbsolutePath() + "/romfs"), "split virtual root");
+        write(new File(stage, "exefs/sdk"), nso(9, 4096));
+        check(DumpLayout.find(stage, true).error != null, "no split build override");
+        write(new File(stage, "exefs/sdk"), nso(3, 4096));
+        write(new File(root, "other.zip.001"), new byte[10]);
+        write(new File(root, "other.zip.002"), new byte[20]);
+        check(!Pack.isDump(stage), "ambiguous pair");
         // FIX2 1.8.0 as the base alone (the supported build is version 0)
         File baseOnly = new File(root, "base-only");
         version(new File(baseOnly, "base"), FIX2, 11, true);
@@ -130,7 +146,7 @@ public final class GameListJvmTest {
                 } else if (folder == updOnly) {
                     check(vs.equals(List.of(65537L)) && Pack.isDump(d), tag + ": update only " + vs);
                     // said plainly (no build IDs in the main text: they are in detail, for Details), and Try anyway can take it
-                    check(f.error != null && f.version < 0 && f.otherBuild && f.error.contains("not a build this app supports (it supports 1.8.0)") && f.error.contains("update 65537")
+                    check(f.error != null && f.version < 0 && f.otherBuild && f.error.contains("prepared on this device is 1.8.0") && f.error.contains("update 65537")
                             && !f.error.contains(id(12).substring(0, 16)) && f.detail.contains("update 65537 (main " + id(12).substring(0, 16))
                             && f.detail.contains("1.8.0 (the base game, version 0, main " + id(11).substring(0, 16)), tag + ": another version, said plainly: " + f.error + " | " + f.detail);
                     DumpLayout.Found any = DumpLayout.find(d, true);
@@ -226,7 +242,7 @@ public final class GameListJvmTest {
                 BuildCheck.Result r = BuildCheck.build(v0, d);
                 check(!r.ok() && (r.kind == BuildCheck.Kind.OTHER_BUILD || r.kind == BuildCheck.Kind.MISSING), tag + ": refused: " + r.kind + " " + r.detail);
                 DumpLayout.Found f = DumpLayout.find(d);
-                check(f.error != null && f.error.contains("not a build this app supports") && f.version < 0, tag + ": Prepare refuses: " + f.error);
+                check(f.error != null && f.error.contains("prepared on this device is") && f.version < 0, tag + ": Prepare refuses: " + f.error);
             }
         }
         // the same main under another number but another sdk: another build, refused
@@ -403,6 +419,7 @@ public final class GameListJvmTest {
         if (a.length > 0 && a[0].equals("real")) { real(a); return; }
         File repo = new File(a[0]), run = new File(a[1]);
         String python = a[2];
+        partText();
         buildCheck(repo, run, python);
         layouts(repo, run, python);
         romfsChecks(repo, run, python);
@@ -411,6 +428,7 @@ public final class GameListJvmTest {
         generated(repo, new File(run, "switch"), python, "0100000000CA0000");
         generated(repo, new File(run, "switch2"), python, "0400000000CA0000");
         program1(new File(run, "program1"));
+        hosts(new File(run, "hosts"));
         System.out.println("ok " + n);
     }
 
@@ -432,7 +450,7 @@ public final class GameListJvmTest {
         DumpLayout.Found f = DumpLayout.find(dump, false, 1);
         check(f.error == null && f.titleId.equals(p1) && f.version == 65536 && f.buildIds.keySet().equals(new java.util.HashSet<>(List.of("main", "sdk")))
                 && f.buildIds.get("main").startsWith(id(17)) && f.profile.generated && f.profile.buildKey.equals(Profile.dumpKey(dump, p1)), "program 1 on the generic host: " + f.error);
-        check(DumpLayout.find(dump).titleId.equals(app) && Profile.dumpKey(dump, app) == null, "program 0 found as before, not registered by program 1");
+        check(Profile.dumpKey(dump, app) == null && DumpLayout.find(dump).titleId.equals(app), "program 0 found as before, not registered by program 1");
         Pack pack = pack(new File(run, "edition-pack"), p1, "65536", "main=" + id(17), "sdk=" + id(3));
         Files.write(new File(pack.dir, "pack.tsv").toPath(), ("source_build\tmain=" + id(17) + "\nsource_build\tsdk=" + id(3) + "\nprogram\t1\napplication\t" + app + "\n")
                 .getBytes(StandardCharsets.US_ASCII), java.nio.file.StandardOpenOption.APPEND);
@@ -440,11 +458,115 @@ public final class GameListJvmTest {
         check(pack.program == 1 && f.profile.buildKey.equals(pack.generatedKey()) && Pack.profileFor(pack.dir, p1) != null, "the --program 1 pack is of the registered build");
         BuildCheck.Result b = BuildCheck.build(pack, dump);
         check(b.ok(), "program 1's pack fits program 1's folder: " + b.kind + " " + b.detail);
+        check(new File(prog, "romfs").equals(pack.romfs(dump)), "a moved program 1 still mounts its own data: " + pack.romfs(dump));
+        version(new File(dump, "updates/65536/program2"), "0100000000CB0002", 18, true);   // a flattened folder, as pack_dump.py takes it
+        check(DumpLayout.programs(dump).equals(List.of(1, 2)), "the programs of a folder: " + DumpLayout.programs(dump));
+        Map<Integer, String> mounts = pack(new File(run, "game-pack"), app, "0", "main=" + id(16), "sdk=" + id(3)).romfsProgramPaths(dump);
+        check(mounts.equals(Map.of(1, prog + "/romfs", 2, dump + "/updates/65536/program2/romfs")), "the game's pack mounts every program's RomFS by index: " + mounts);
         File plain = new File(run, "no-edition");
         version(new File(plain, "base"), app, 16, true);
         String none = DumpLayout.find(plain, false, 1).error;
         check(none != null && none.contains("no program 1"), "a dump without program 1: " + none);
+        check(DumpLayout.programs(plain).isEmpty(), "a game of one program");
         Profile.registry = null;
+    }
+
+    /** Which host a game with a profile gets: its own for the versions the profile lists, the generic one for any other, unless a pack of its own host is on the device */
+    static void hosts(File run) throws Exception {
+        Profile.registry = new File(run, "registry");
+        byte[] meta = npdm(FIX2);
+        meta[0xc] = 1;   // AArch64
+        File listed = new File(run, "listed"), newer = new File(run, "newer");
+        version(new File(listed, "base"), FIX2, 11, true); write(new File(listed, "base/exefs/main.npdm"), meta);
+        version(new File(newer, "updates/917504"), FIX2, 12, true); write(new File(newer, "updates/917504/exefs/main.npdm"), meta);
+        DumpLayout.Found f = DumpLayout.find(listed);
+        check(f.error == null && Profile.curated(FIX2) != null, "a listed version keeps its profile: " + f.error);
+        Profile.owned = id -> id.equals(FIX2);
+        f = DumpLayout.find(newer);
+        check(f.otherBuild && Profile.curated(FIX2) != null, "a pack of the game's own host stays playable: another version is still asked about");
+        File mixed = new File(run, "mixed");   // the listed version and a newer one in one file
+        version(new File(mixed, "base"), FIX2, 11, true); write(new File(mixed, "base/exefs/main.npdm"), meta);
+        version(new File(mixed, "updates/917504"), FIX2, 12, true); write(new File(mixed, "updates/917504/exefs/main.npdm"), meta);
+        check(DumpLayout.find(mixed).version == 0 && Profile.curated(FIX2) != null, "a prepared game goes on with its version when the file gets a newer one");
+        File marker = new File(Profile.registry, FIX2 + ".no-profile"), broken = new File(run, "broken");
+        version(new File(broken, "updates/917504"), FIX2, 12, true);
+        write(new File(broken, "updates/917504/exefs/main.npdm"), meta); write(new File(broken, "updates/917504/exefs/rtld"), new byte[4]);   // a module cut short
+        check(DumpLayout.find(broken, true).error != null && !marker.exists() && Profile.curated(FIX2) != null, "a version that can't be prepared leaves the prepared one its host");
+        check(!Profile.anywayHolds(FIX2), "an older job's Try anyway is no answer to the question about the prepared one");
+        f = DumpLayout.find(newer, true);
+        check(f.error == null && !f.untested && f.version == 917504 && f.profile.generated && f.turn, "Prepare after the question takes the newer version without the profile: " + f.error);
+        check(!marker.exists() && Profile.curated(FIX2) != null, "and the prepared one keeps its host until the new one can be prepared (DumpCheck: room, a folder to write to)");
+        // the same through the whole check: a folder that can't be made or too little room leaves the prepared one its host; a job that can't be written gives it back
+        File keyed0 = new File(DumpCheck.workOf(newer, FIX2), f.profile.buildKey);
+        write(keyed0, "in the way");
+        DumpCheck.Result c = DumpCheck.check(newer, false, true);
+        check(!c.ok() && !c.turned && Profile.curated(FIX2) != null, "its work folder can't be made: " + c.error);
+        check(keyed0.delete(), "out of the way");
+        android.os.StatFs.free = 1;
+        check(!DumpCheck.check(newer, false, true).ok() && Profile.curated(FIX2) != null, "no room, also with an older job's folder there");
+        android.os.StatFs.free = 1L << 40;
+        c = DumpCheck.check(newer, false, true);
+        check(c.ok() && c.turned && c.work.equals(keyed0) && c.work.equals(DumpCheck.workOf(newer, FIX2)) && Profile.curated(FIX2) == null, "with room it is taken: " + c.error);
+        Profile.back(FIX2);
+        check(Profile.curated(FIX2) != null, "and given back when the job can't be written");
+        String job = "/x/" + FIX2 + "-work/ondevice/job.json", keyed = "/x/" + FIX2 + "-work/917504-" + "ab".repeat(32) + "/ondevice/job.json";
+        List<String> line = java.util.Arrays.asList(null, "/x/0100000000000000-work/ondevice/job.json", keyed, job);
+        check(Profile.ownJob(FIX2, line, x -> x.getPath().equals(job)) && !Profile.ownJob(FIX2, line, x -> x.getPath().equals(keyed)) && !Profile.ownJob(FIX2, line, x -> false),
+                "a preparation with the game's own profile that isn't finished keeps the host, one without a profile or a finished one doesn't");
+        Profile.owned = id -> false;
+        check(Profile.anywayHolds(FIX2), "Try anyway holds where no such pack is");
+        f = DumpLayout.find(newer);
+        check(f.error == null && !f.otherBuild && f.version == 917504 && f.profile.generated && !f.turn && Profile.of(FIX2).generated, "a version the profile doesn't list is prepared without it: " + f.error);
+        check(DumpLayout.find(listed).profile.generated, "and the game stays there");
+        check(marker.delete(), "the choice is in its file");
+        f = DumpLayout.find(mixed);
+        check(f.error == null && f.version == 917504 && f.build == 917504 && f.profile.generated && f.buildIds.get("main").startsWith(id(12)), "a new game's newest version is taken, not the older one the profile lists: " + f.error);
+        check(Profile.GENERAL.stream().allMatch(Profile::canGenerate), "every game of the list is a title the generic host takes: " + Profile.GENERAL);
+        // the choice at the start of a process: a Switch 2 Edition's program always, a game registered without a profile before the app had one, no other
+        String p1 = "0400000000CA0001";
+        String oot = Profile.GENERAL.get(0);
+        Profile.owned = id -> id.equals(p1) || id.equals(oot);
+        Profile.chooseHosts();
+        check(Profile.curated(p1) != null, "an Edition's pack made on a computer keeps its host");
+        check(Profile.curated(oot) != null, "a game of GENERAL prepared with its own host keeps it after an app update");
+        Profile.owned = id -> false;
+        write(new File(Profile.registry, FIX3 + "/title"), "Fixture Three");
+        Profile.chooseHosts();
+        for (String g : Profile.GENERAL) check(Profile.curated(g) == null, g + " starts without its profile");
+        check(Profile.curated(p1) == null && Profile.otherPrograms("0100000000CA0000").isEmpty(), "an Edition's program runs without its profile");
+        check(Profile.curated(FIX3) == null && Profile.of(FIX3).generated, "a game prepared without a profile stays so when an app brings one");
+        check(Profile.curated(FIX_TID) != null && Profile.curated("040074A01BF12000") != null, "every other game keeps its profile");
+        Profile.registry = null;
+    }
+
+    /** A later update can keep every ExeFS build ID and replace a module loaded from RomFS. */
+    static void pendingUpdate(File repo, File run, String python, String tid) throws Exception {
+        File game = new File(run, "pending"), old = new File(game, "updates/65536"), next = new File(game, "updates/131072");
+        version(old, tid, 16, true);
+        version(next, tid, 16, true);
+        write(new File(old, "romfs/level.nro"), "prepared");
+        write(new File(next, "romfs/level.nro"), "pending");
+        Pack p = pack(new File(run, "pending-pack"), tid, "65536", "main=" + id(16), "sdk=" + id(3));
+        Files.writeString(new File(p.dir, "pack.tsv").toPath(), "source_build\tmain=" + id(16) + "\nsource_build\tsdk=" + id(3) + "\n",
+                java.nio.file.StandardOpenOption.APPEND);
+        p = Pack.read(p.dir);
+        List<String> seen = new ArrayList<>();
+        for (File d : new File[] {game, nup(repo, game, alone(run, game), python)}) {
+            check(BuildCheck.build(p, d).ok() && BuildCheck.played(p, d) == 65536 && BuildCheck.update(p, d) == 131072, "older pack still plays");
+            seen.add(RomfsCheck.line(p.romfsPath(d), "level.nro", 1));
+        }
+        // The same pack in a different folder layout, with different code in the newer update.
+        File nested = new File(run, "nested");
+        version(new File(nested, "updates/65536/program/0"), tid, 16, true);
+        write(new File(nested, "updates/65536/program/0/romfs/level.nro"), "prepared");
+        version(new File(nested, "updates/131072"), tid, 17, true);
+        write(new File(nested, "updates/131072/romfs/level.nro"), "pending");
+        check(BuildCheck.build(p, nested).ok(), "prepared code found under program/0");
+        seen.add(RomfsCheck.line(p.romfsPath(nested), "level.nro", 1));
+        Files.move(new File(nested, "updates/65536/program/0/romfs").toPath(), new File(nested, "gone").toPath());
+        String missing = p.romfsPath(nested);
+        check(seen.equals(List.of("prepared", "prepared", "prepared")) && missing != null,
+                "modules from folder, NUP and nested folder: " + seen + ", and without its own data it still finds some: " + missing);
     }
 
     static void generated(File repo, File run, String python, String tid) throws Exception {
@@ -453,14 +575,23 @@ public final class GameListJvmTest {
         File dump = new File(run, "unlisted"), base = new File(dump, "base"), upd = new File(dump, "updates/65536");
         version(base, tid, 16, true);
         byte[] meta = npdm(tid);
-        check(DumpLayout.find(dump).error.contains("32-bit") && Profile.of(tid) == null, "invalid architecture cannot register");
-        meta[0xc] = 1;
+        meta[0xc] = 0;   // a 32-bit program registers like any other
         System.arraycopy("Fixture".getBytes(StandardCharsets.US_ASCII), 0, meta, 0x20, 7);
         write(new File(base, "exefs/main.npdm"), meta);
         write(new File(base, "exefs/rtld"), nso(19, 512));
         DumpLayout.Found initial = DumpLayout.find(dump);
         check(initial.error == null && initial.profile.generated && initial.profile.status.equals("bring-up"), "new title is provisional: " + initial.error);
         check(initial.profile.prepareOnImport(0) && initial.profile.shaderInputs.isEmpty(), "full Prepare before shader discovery");
+        File canonical = new File("/storage/emulated/0/demo/file.nup"), alias = new File("/sdcard/demo/file.nup");
+        Map<String, String> aliasBuild = new HashMap<>();
+        aliasBuild.put("main", id(20));
+        String original = Profile.register(canonical, tid, "Fixture", 0, aliasBuild).buildKey;
+        check(original.equals(Profile.dumpKey(alias, tid)), "shared storage alias resolves the prepared build");
+        String updated = Profile.register(alias, tid, "Fixture", 65536, aliasBuild).buildKey;
+        check(!updated.equals(original) && updated.equals(Profile.dumpKey(canonical, tid)), "alias update replaces canonical build");
+        check(updated.equals(Profile.dumpKey(new File("/mnt/sdcard/demo/file.nup"), tid)), "third spelling after update");
+        check(Profile.dumpKey(new File("/storage/emulated/1/demo/file.nup"), tid) == null, "other user stays distinct");
+        check(Profile.dumpKey(new File("/sdcard2/demo/file.nup"), tid) == null, "other volume stays distinct");
         File nup = nup(repo, dump, new File(run, "unlisted.nup"), python);
         DumpLayout.Found fromNup = DumpLayout.find(nup);
         check(fromNup.error == null && fromNup.profile.buildKey.equals(initial.profile.buildKey), "NUP and folder agree: " + fromNup.error);
@@ -486,9 +617,98 @@ public final class GameListJvmTest {
         File stamp = new File(new File(initial.profile.gamesDir, tid), "split.tsv");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
         check(Pack.profileFor(pack.dir, tid).shaderTotal == 3 && Profile.of(tid).shaderInputs.isEmpty(), "shader metadata belongs only to its build");
+        File lib = new File(pack.dir, "shaders/v-c0ffee000001/dmsh_vk.lib"), lost = new File(lib.getParentFile(), "failed.tsv");
+        write(lib, library(tid, 2));
+        check(Pack.libraryProblem(pack.dir, tid) != null && Pack.incomplete(pack.dir, tid) == null, "a library that lacks a shader of the scan with no word about it is refused");
+        File tables = new File(pack.dir, "main.fixups.tsv"); byte[] had = tables.isFile() ? Files.readAllBytes(tables.toPath()) : null;
+        write(tables, "# ARCH\t32\n# BUILD_ID\tab\n");
+        check(Pack.incomplete(pack.dir, tid).startsWith("This is a 32-bit game.") && !Pack.incomplete(pack.dir, tid).contains("Files not read"), "a 32-bit game says that it may not work");
+        if (had == null) tables.delete(); else Files.write(tables.toPath(), had);
+        write(lost, "00000000000000bb\tps\ttranslation failed\tbad code\n");
+        check(Pack.libraryProblem(pack.dir, tid) == null && Pack.incomplete(pack.dir, tid).contains("Files not read: 0") && Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 1"),
+                "one that says which shader did not build plays, and the player is told: " + Pack.libraryProblem(pack.dir, tid));
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
+        check(Pack.incomplete(pack.dir, tid).contains("Files not read: 2"), "what the scan could not read is counted: " + Pack.incomplete(pack.dir, tid));
+        check(Pack.filesMissing(pack.dir, tid) && Pack.profileFor(pack.dir, tid).reader.isEmpty(), "such a game is not called ready, also from before the app version was noted");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\nreader\tc0ffee\n");
+        check(Pack.profileFor(pack.dir, tid).reader.equals("c0ffee"), "which app version left them out");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t4\n");
+        check(Pack.playableLibrary(pack.dir, tid) == null, "a library that lacks shaders of its own scan does not play");
+        Files.delete(stamp.toPath());
+        check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "the game plays on while its scan is made again, and when that failed");
+        write(stamp, "game\t" + tid + "\ninputs\tfedcba654321\ncount\t4\n");
+        check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "and while the shaders of the new scan are translated");
+        // After an app update: the pack's only library is of another version, with this ABI or an older one the host also plays, or one it does not
+        Files.delete(lib.toPath());
+        File before = new File(pack.dir, "shaders/v-c0ffee000002/dmsh_vk.lib");
+        for (String abi : new String[] {"abc123abc123", "0dd1230dd123", "bad123bad123"}) {
+            boolean plays = !abi.startsWith("bad");
+            write(before, library(tid, 3, "c0ffee000002", abi));
+            write(stamp, "game\t" + tid + "\ninputs\tfedcba654321\ncount\t4\n");
+            check(before.equals(Pack.playableLibrary(pack.dir, tid)) == plays, "an earlier version's library plays while the new scan is translated, by its ABI: " + abi);
+            write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
+            check(before.equals(Pack.playableLibrary(pack.dir, tid)) == plays, "and one of the same scan: " + abi);
+            check((Pack.finishProblem(pack.dir, tid, true, "DM_VK_LAYER=0") == null) == plays, "a code update by itself is done as long as the game plays on the older library: " + abi);
+            check(Pack.finishProblem(pack.dir, tid, false, "DM_VK_LAYER=0") != null, "a preparation with shaders is not: " + abi);
+            write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t4\n");
+            check(Pack.playableLibrary(pack.dir, tid) == null, "but not one that lacks shaders of its own scan: " + abi);
+        }
+        // While the driver's shaders of the finished new library are built, the older one still plays; an older one the host cannot read never does
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
+        write(lib, library(tid, 3));
+        check(Pack.libraryProblem(pack.dir, tid) == null && Pack.olderLibrary(pack.dir, tid) == null, "an older library of an ABI the host does not play is not offered: " + Pack.olderLibrary(pack.dir, tid));
+        // The library a new Prepare of this pack keeps: by its own header, whether or not the pack's lists can be read
+        String inputs = "123456abcdef", chain = "c0ffee000001", abi = "abc123abc123";
+        File untranslated = new File(lib.getParentFile(), "failed.tsv");
+        byte[] listed = untranslated.isFile() ? Files.readAllBytes(untranslated.toPath()) : null;
+        Files.deleteIfExists(untranslated.toPath());
+        check(ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "this version's whole library of the same tables is kept");
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, "fedcba654321", 3) && !ShaderLibs.current(pack.dir, tid, chain, abi, "", 3), "not one of other shader tables, or of unknown ones");
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 4), "nor one that lacks shaders");
+        check(!ShaderLibs.current(pack.dir, tid, "c0ffee000002", abi, inputs, 3) && !ShaderLibs.current(pack.dir, tid, chain, "0dd1230dd123", inputs, 3), "nor one of another version");
+        write(untranslated, "k\twhy\n");
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "nor one with shaders that failed: Retry translates them");
+        Files.delete(untranslated.toPath());
+        byte[] whole = Files.readAllBytes(lib.toPath());
+        for (int n : new int[] {0, 64, whole.length - 1}) { write(lib, java.util.Arrays.copyOf(whole, n)); check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "nor one cut to " + n); }
+        write(lib, new byte[whole.length]);
+        check(!ShaderLibs.current(pack.dir, tid, chain, abi, inputs, 3), "nor one of zeros");
+        write(lib, whole);
+        if (listed != null) Files.write(untranslated.toPath(), listed);
+        write(before, library(tid, 3, "c0ffee000002", "abc123abc123"));
+        check(Pack.libraryProblem(pack.dir, tid) == null && before.equals(Pack.olderLibrary(pack.dir, tid)), "the new library is this version's own, the older one is still there to play");
+        Files.delete(before.toPath());
+        // The code: whole while a new rewrite is made beside it, not while the new files go in
+        for (String m : pack.modules) write(new File(pack.dir, m + ".android.key"), "k");
+        write(new File(pack.dir, ".rewrite-" + pack.modules[0] + "/" + pack.modules[0] + ".patched.bin"), "new");
+        check(pack.modules.length > 0 && pack.unfinishedModule() == null, "a rewrite beside the old code leaves it playable");
+        File swapping = new File(pack.dir, Pack.SWAPPING);
+        write(swapping, "");
+        check(pack.modules[0].equals(pack.unfinishedModule()), "code that is being replaced is not whole");
+        Files.delete(swapping.toPath());
+        check(pack.unfinishedModule() == null, "and is again once it is all there");
+        write(lib, library(tid, 2));
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
+        Files.delete(lost.toPath()); Files.delete(lib.toPath());
+        check(Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 0"), "a game that starts with no library still says what its scan could not read");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\n");
+        check(Pack.libraryProblem(pack.dir, tid) != null && !Pack.profileFor(pack.dir, tid).noShaders, "a scan that found nothing is not complete");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\nunreadable\t1\nreader\tabc\n");
+        Profile asks = Pack.profileFor(pack.dir, tid);
+        check(asks.asksAll && !asks.noShaders && "123456abcdef".equals(asks.shaderInputs) && Pack.filesMissing(pack.dir, tid) && Pack.libraryProblem(pack.dir, tid) != null,
+                "a finished scan that found no shader: the layer has its inputs, and the game is not called ready");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\nnone\t1\n");
+        check(Pack.libraryProblem(pack.dir, tid) == null && Pack.profileFor(pack.dir, tid).noShaders, "a game that brings its own shaders plays with no library: " + Pack.libraryProblem(pack.dir, tid));
+        check(!Pack.profileFor(pack.dir, tid).openGl, "it draws with Vulkan");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\nnone\t1\napi\tgl\n");
+        check(Pack.libraryProblem(pack.dir, tid) == null && Pack.profileFor(pack.dir, tid).openGl, "one that draws with OpenGL gets Mesa");
+        write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
         Process fresh = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(), "-cp", System.getProperty("java.class.path"),
                 GameListJvmTest.class.getName(), "registered", Profile.registry.getPath(), nup.getPath(), tid).inheritIO().start();
         check(fresh.waitFor() == 0, "fresh process lookup");
+        damaged(pack.dir, nup, tid, initial.profile.buildKey, stamp);
+        pendingUpdate(repo, run, python, tid);
         if (!Profile.switch2(tid)) {
             File dual = new File(run, "edition");
             String edition = "0400000000CA0001";
@@ -503,7 +723,19 @@ public final class GameListJvmTest {
         write(new File(upd, "exefs/main.npdm"), meta);
         DumpLayout.Found update = DumpLayout.find(dump);
         check(update.error == null && update.version == 65536 && !update.profile.buildKey.equals(initial.profile.buildKey), "update uses its own profile");
-        check(!BuildCheck.build(pack, dump).ok() && BuildCheck.build(pack, nup).ok(), "older pack still matches the older dump only");
+        // An update beside or in the game's file: the version the pack was made from plays on, and the update is offered until its own pack is the one played
+        check(BuildCheck.build(pack, dump).ok() && BuildCheck.build(pack, nup).ok(), "an added update does not stop the prepared version: " + BuildCheck.build(pack, dump).message);
+        check(BuildCheck.update(pack, dump) == 65536 && BuildCheck.update(pack, nup) == -1 && BuildCheck.played(pack, dump) == 0, "the update waits: " + BuildCheck.update(pack, dump));
+        check(BuildCheck.target(pack, dump, tid, 0) == null && BuildCheck.target(pack, dump, tid, 65536) != null, "it still plays its own version, and is not taken for the update");
+        check(BuildCheck.versionText(dump, Profile.of(tid), 0).equals("the base game"), "the base game in words");
+        write(new File(base, "exefs/main"), nso(77, 512));
+        check(BuildCheck.build(pack, dump).kind == BuildCheck.Kind.OTHER_BUILD, "other code in the version it plays is refused");
+        write(new File(base, "exefs/main"), nso(16, 512));
+        Files.move(new File(base, "exefs").toPath(), new File(base, "gone").toPath());
+        BuildCheck.Result gone = BuildCheck.build(pack, dump);
+        check(!gone.ok(), "a file without the version it plays is refused");
+        Files.move(new File(base, "gone").toPath(), new File(base, "exefs").toPath());
+        check(BuildCheck.build(pack, dump).ok(), "and plays again when it is back");
         check(update.profile.shaderInputs.isEmpty() && Profile.forBuild(tid, initial.profile.buildKey).shaderTotal == 3, "different versions cannot borrow inputs");
         write(new File(upd, "exefs/sdk"), nso(21, 512));
         DumpLayout.Found changed = DumpLayout.find(dump);
@@ -513,7 +745,70 @@ public final class GameListJvmTest {
         write(new File(upd, "exefs/main.npdm"), npdm(FIX_TID));
         check(DumpLayout.find(dump).error.contains("another title"), "version title mismatch refused");
         check(!Profile.of("040074A01BF12000").generated, "curated profile wins");
+        File without = new File(Profile.registry, "040074A01BF12000.no-profile");
+        Files.createDirectories(without.getParentFile().toPath()); Files.createFile(without.toPath());
+        check(Profile.curated("040074A01BF12000") == null, "a game marked no-profile is prepared as a new one"); Files.delete(without.toPath());
         Profile.registry = null;
+    }
+
+    /** What a sudden restart can leave of a small file (nothing, zeros at its length, a part of it): no reader throws what its callers do not take, and the next look at the dump puts the registration right */
+    private static void damaged(File pack, File dump, String tid, String key, File stamp) throws Exception {
+        write(new File(pack, "shaders/v-c0ffee000001/dmsh_vk.lib"), library(tid, 3));
+        File title = new File(Profile.registry, tid);
+        List<File> files = new ArrayList<>(List.of(new File(pack, "pack.tsv"), stamp, new File(title, "title"), new File(title, key + "/import.tsv")));
+        for (File f : title.listFiles()) if (f.getName().startsWith("dump-")) files.add(f);
+        check(files.size() > 4, "the dump is registered");
+        for (File f : files) {
+            byte[] good = Files.readAllBytes(f.toPath());
+            for (int n = -1; n < good.length; n++) {   // -1: zeros at full length, else the first n bytes
+                Files.write(f.toPath(), n < 0 ? new byte[good.length] : java.util.Arrays.copyOf(good, n));
+                String what = f.getName() + (n < 0 ? " of zeros" : " cut to " + n + " bytes");
+                try {
+                    try { Pack.read(pack).unfinishedModule(); } catch (IOException e) { /* the card says it needs preparing */ }
+                    Pack.libraryProblem(pack, tid); Pack.playableLibrary(pack, tid); Pack.olderLibrary(pack, tid);
+                    Profile.of(tid); Profile.forBuild(tid, key); Profile.dumpKey(dump, tid);
+                    check(Profile.shownName(tid, "x").indexOf('\0') < 0, what + ": the card's name");
+                    check(!f.getName().equals("pack.tsv") || n > 0 || Pack.libraryProblem(pack, tid) != null, what + ": not ready");
+                    if (f.getPath().startsWith(title.getPath()) && !f.equals(stamp)) {
+                        check(DumpLayout.find(dump).error == null && key.equals(Profile.dumpKey(dump, tid)) && (f.getName().startsWith("dump-") || java.util.Arrays.equals(Files.readAllBytes(f.toPath()), good)), what + ": registered again");
+                    }
+                } catch (RuntimeException e) { throw new AssertionError(what, e); }
+            }
+            Files.write(f.toPath(), good);
+        }
+        check(Pack.libraryProblem(pack, tid) == null, "whole again: " + Pack.libraryProblem(pack, tid));
+        Files.delete(new File(pack, "shaders/v-c0ffee000001/dmsh_vk.lib").toPath());
+    }
+
+    /** A shader library of this version, scan 123456abcdef, with n empty entries (dmsh_vk_header) */
+    static byte[] library(String tid, int n) { return library(tid, n, "c0ffee000001", "abc123abc123"); }
+
+    static byte[] library(String tid, int n, String chain, String abi) {
+        int end = 128 + 64 * n;
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(end + 16 + 24).order(java.nio.ByteOrder.LITTLE_ENDIAN);   // n entries of one module, which is 20 bytes of the blob
+        b.putInt(0, ShaderLibs.MAGIC).putInt(4, ShaderLibs.VERSION).putInt(72, n).putInt(76, 128).putInt(84, end).putInt(88, 1).putInt(92, end).putLong(96, end + 16).putLong(104, 24);
+        for (int i = 0; i < n; i++) b.putLong(128 + 64 * i, i + 1).put(128 + 64 * i + 17, (byte) 1);
+        b.putInt(end + 4, 20).putInt(end + 8, 20);
+        String[] text = {chain, tid, "123456abcdef", abi};
+        int[] at = {24, 40, 56, 116};
+        for (int i = 0; i < at.length; i++) { b.position(at[i]); b.put(text[i].getBytes(StandardCharsets.US_ASCII)); }
+        return b.array();
+    }
+
+    /** What an added update or DLC says, case by case (PartText) */
+    static void partText() {
+        String[] said = {
+            PartText.added("Game", "Update 1.2", 131072, 0, 0, 131072), PartText.added("Game", "Update 1.2", 131072, 0, -1, 131072),
+            PartText.added("Game", "Update 1.1", 65536, 0, 131072, 131072), PartText.added("Game", null, -1, 131072, 0, 0),
+            PartText.added("Game", null, -1, 131072, 0, 131072), PartText.added("Game", null, -1, 65536, 65536, 131072), PartText.added("Game", null, -1, 131072, -1, 131072)};
+        String[] want = {"prepared in the background", "prepared together", "nothing changes", "needs a newer update", "not prepared yet", "now has this DLC", "now has this DLC"};
+        boolean[] offer = {true, true, false, false, true, false, false};
+        long[][] a = {{131072, 0, 0, 131072}, {131072, 0, -1, 131072}, {65536, 0, 131072, 131072}, {-1, 131072, 0, 0}, {-1, 131072, 0, 131072}, {-1, 65536, 65536, 131072}, {-1, 131072, -1, 131072}};
+        for (int i = 0; i < want.length; i++) {
+            check(said[i].contains(want[i]) && said[i].contains("Game"), i + ": " + said[i]);
+            check(PartText.offers(a[i][0], a[i][1], a[i][2], a[i][3]) == offer[i], i + ": offers");
+        }
+        check(said[0].startsWith("Update 1.2 was added to Game and"), said[0]);
     }
 
     static void buildCheck(File repo, File run, String python) throws Exception {
@@ -521,7 +816,7 @@ public final class GameListJvmTest {
         File n1 = nup(repo, d1, new File(run, "Game.nup"), python), n2 = nup(repo, d2, new File(run, "GameOther.nup"), python);
         Pack p = pack(new File(run, "pack"), FIX_TID, "65536", "main=" + id(2), "sdk=" + id(3));
 
-        // The pack fits the folder and the .nup made from it (the card's "Pack is for another build" for a .nup game)
+        // The pack fits the folder and the .nup made from it (the card's "Prepare again for this version" for a .nup game)
         check(BuildCheck.build(p, d1).ok(), "folder: " + BuildCheck.build(p, d1).detail);
         BuildCheck.Result r = BuildCheck.build(p, n1);
         check(r.ok(), ".nup: " + r.kind + " " + r.detail);
@@ -530,9 +825,9 @@ public final class GameListJvmTest {
         // Another build: the kind, the label, and every module that differs with both IDs in the detail
         r = BuildCheck.build(p, n2);
         check(r.kind == BuildCheck.Kind.OTHER_BUILD, "other build: " + r.kind);
-        check("Pack is for another build".equals(r.label()), r.label());
+        check("Prepare again for this version".equals(r.label()), r.label());
         check(r.detail.contains("main: pack " + id(2).substring(0, 16)) && r.detail.contains("game " + id(9).substring(0, 16)) && !r.detail.contains("sdk"), r.detail);
-        check(r.message.contains("Build IDs that differ: main"), r.message);
+        check(r.message.split("\n\n")[0].endsWith("saves stay.") && r.message.contains("main: pack "), r.message);
         Pack both = pack(new File(run, "pack2"), FIX_TID, "65536", "main=" + id(4), "sdk=" + id(5));
         r = BuildCheck.build(both, d1);
         check(r.kind == BuildCheck.Kind.OTHER_BUILD && r.detail.contains("main: pack " + id(4).substring(0, 16)) && r.detail.contains("sdk: pack " + id(5).substring(0, 16)) && r.detail.contains("updates/65536/exefs/sdk"), r.detail);
@@ -611,10 +906,19 @@ public final class GameListJvmTest {
         check(GameList.collapse(none, keyOf, e -> e.ready).equals(List.of(none.get(0))), "used kept");
         List<E> tie = List.of(new E("0400C3F00006E000", "/storage/emulated/0/Switch2/MKW.nup", 0, false), new E("0400C3F00006E000", "/sdcard/Switch2/MKW.nup", 0, false));
         check(GameList.collapse(tie, keyOf, e -> e.ready).equals(List.of(tie.get(1))), "latest kept");
-        // another build of one title, and entries whose build cannot be told, stay
-        List<E> keep = List.of(four.get(0), new E("040074A01BF12000", "/storage/emulated/0/Switch2/old/DKB", 0, false), new E("040074A01BF12000", "/gone/a", 0, false),
-                new E("040074A01BF12000", "/gone/b", 0, false));
-        check(GameList.collapse(keep, keyOf, e -> e.ready).size() == 4, "nothing merged");
+        // an update is the same game: one card, the newest version; entries whose build cannot be told stay
+        E base = new E("0100F43008C44000", "/g/base.nup", 9, false), update = new E("0100F43008C44000", "/g/update.nup", 0, false), other = new E("0100F43008C44000", "/g/other.nup", 1, false);
+        keys.put("/g/base.nup", "0100F43008C44000:0-9410"); keys.put("/g/update.nup", "0100F43008C44000:393216-65bd"); keys.put("/g/other.nup", "0100F43008C44000:393216-77aa");
+        check(GameList.version(keys.get("/g/update.nup")) == 393216 && GameList.version("DKB:458752:e25c") == 458752 && GameList.version("DKB:0:a1dd") == 0 && GameList.version(null) == -1, "version of a key");
+        check(GameList.collapse(List.of(base, update), keyOf, e -> e.ready).equals(List.of(update)) && GameList.collapse(List.of(update, base), keyOf, e -> e.ready).equals(List.of(update)), "newest version kept");
+        check(GameList.collapse(List.of(base, update, other), keyOf, e -> e.ready).equals(List.of(other)), "same version: the one played last");
+        // the older one is prepared, the update is not: the card stays playable, and the update is the one that waits
+        check(GameList.collapse(List.of(base, update), keyOf, e -> e == base).equals(List.of(base)), "playable kept until the update is prepared");
+        check(GameList.newer(List.of(base, update), base, keyOf) == update && GameList.newer(List.of(base, update), update, keyOf) == null, "the waiting update");
+        check(GameList.collapse(List.of(base, update), keyOf, e -> true).equals(List.of(update)), "both prepared: the newest");
+        check(GameList.collapse(List.of(base, update, four.get(0)), keyOf, e -> e.ready).equals(List.of(update, four.get(0))), "another title stays");
+        List<E> keep = List.of(four.get(0), new E("040074A01BF12000", "/gone/a", 0, false), new E("040074A01BF12000", "/gone/b", 0, false));
+        check(GameList.collapse(keep, keyOf, e -> e.ready).size() == 3, "unknown builds are not merged");
         // transitive: a folder, its .nup by one spelling and by another
         List<E> chain = List.of(four.get(0), four.get(2), new E("040074A01BF12000", "/sdcard/Switch2/nup-test//DKB.nup", 9, false));
         check(GameList.collapse(chain, keyOf, e -> e.ready).equals(List.of(chain.get(1))), "transitive");

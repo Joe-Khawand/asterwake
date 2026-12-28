@@ -61,6 +61,10 @@ public final class PadPanelJvmTest {
         check(PadPanel.step(new boolean[] {false, true}, 1, -1) == 1, "nothing to step to");
         check(PadPanel.tab(0, -1, 4) == 3 && PadPanel.tab(3, 1, 4) == 0 && PadPanel.tab(1, 1, 4) == 2 && PadPanel.tab(0, 1, 0) == 0, "tabs go round");
 
+        // A finger's swipe: left brings the tab at the right; short, slow and slanting ones turn nothing
+        check(PadPanel.swipe(-200, 30, 150, 100) == 1 && PadPanel.swipe(200, -30, 150, 100) == -1, "swipes");
+        check(PadPanel.swipe(-90, 0, 150, 100) == 0 && PadPanel.swipe(-200, 0, 900, 100) == 0 && PadPanel.swipe(-200, 150, 150, 100) == 0, "no swipes");
+
         // Confirm / back follow the game's mapping: by position the right button (BUTTON_B) is the Switch's A
         int[] cb = PadPanel.confirmBack("", 0);
         check(cb[0] == PadPanel.KEY_BUTTON_B && cb[1] == PadPanel.KEY_BUTTON_A, "by position: confirm right, back bottom");

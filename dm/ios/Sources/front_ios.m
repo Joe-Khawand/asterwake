@@ -246,6 +246,7 @@ void *front_metal_layer(void) { return (__bridge void *)g_layer; }
 void front_run(void (*guest)(void)) { guest(); }   // Already on main.m's big-stack thread
 
 // Software keyboard: show a UIAlertController on the main thread, the calling thread waits for the result
+int front_web_page(int kind, const char *path, int link_ends, char *url, int url_cap) { (void)kind; (void)path; (void)link_ends; (void)url; (void)url_cap; return -1; }   // pages are shown on Android only
 int front_text_input(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap) {
     (void)max_chars;
     if (!g_layer) return -1;

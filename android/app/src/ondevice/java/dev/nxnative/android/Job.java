@@ -95,23 +95,39 @@ final class Job {
         for (String s : STEPS) steps.put(s, new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.put("steps", steps);
         Job j = new Job(fileOf(r.work), o);
-        if (codeOnly) j.codeOnly(true);
+        if (codeOnly && DumpLayout.Split.from(r.dump) == null) j.codeOnly(true);
         return j;
+    }
+
+    /** A shader update can reuse the code without a current library. A lost pack needs all steps. */
+    synchronized Job forTurn(boolean checkLibrary) {
+        try {
+            if (pack().canRead() && (checkLibrary ? !lostPack() : Pack.read(pack()).unfinishedModule() == null)) return this;
+        } catch (IOException | SecurityException e) { /* unreadable */ }
+        DumpCheck.Result r = new DumpCheck.Result();
+        r.dump = dump(); r.work = work(); r.titleId = titleId(); r.version = version();
+        r.buildKey = buildKey(); r.program = program(); r.untested = tryAnyway();
+        try { return new Job(file, create(r, pack()).o.put("own_pack", ownsPack()).put("automatic", automatic())); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
     /**
      * A job for a pack that is already there (PackCheck): ready (every step done, its pack that folder), or with what does not fit redone in that folder: the code
-     * (rewrite and pack; the shader library in the pack is kept), the shaders (split, shaders, pack; the code is kept), or both. The simulated engine never writes
+     * (rewrite and pack; the shader library in the pack is kept), the shaders (split, shaders, pack; the code is kept), or both. pairs: the list of shader pairs is of an
+     * older rule (Ondevice.pairsOld): split and pack, the library is kept. The simulated engine never writes
      * into a real pack: its rebuild goes to ondevice/fake-pack.
      */
-    static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders) throws JSONException {
+    static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, boolean pairs) throws JSONException {
         Job j = create(r, packDir);
         boolean fake = "fake".equals(BuildConfig.NX_PACK_ENGINE);
-        boolean ready = !code && !shaders;
+        // split volumes: a code update keeps the pack's current library, as for any game (pack_android.py checks that it was made from these volumes); a pack without one needs both
+        if ((shaders || code && Pack.libraryProblem(packDir, r.titleId) != null) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;
+        pairs &= !shaders;
+        boolean ready = !code && !shaders && !pairs;
         if (ready || !fake) j.o.put("pack", packDir.getPath());
         for (String s : STEPS) {
             boolean shaderStep = s.equals("split") || s.equals("shaders");
-            if (ready || s.equals("identify") || !code && s.equals("rewrite") || !shaders && shaderStep) j.stepState(s, "done");
+            if (ready || s.equals("identify") || !code && s.equals("rewrite") || !shaders && shaderStep && !(pairs && s.equals("split"))) j.stepState(s, "done");
         }
         // the code only: the pack step takes the library already in the pack (pack_android.py --shader-cache <pack>/shaders: current there, so it stays as it is)
         if (!shaders && !ready && !fake) j.o.put("shader_cache", new File(packDir, "shaders").getPath());
@@ -120,15 +136,33 @@ final class Job {
         if (ready) j.o.put("state", "done");
         j.o.put("adopted", packDir.getPath());
         j.o.put("redo_code", code);
+        if (pairs) j.o.put("redo_pairs", true);
         return j;
+    }
+
+    /**
+     * Two installed apps share the job.json beside a game file in Download. One whose pack lies in the other app's storage is not this app's job: it is read as a damaged one is
+     * (a new job for this app's own pack replaces it) and never written, so that no update changes another app's files
+     */
+    private static void notAnotherApps(File f, JSONObject o) throws IOException {
+        for (String path : new String[] {f.getPath(), o.optString("pack"), o.optString("shader_cache"), o.optString("adopted")}) {
+            String app = path.isEmpty() ? null : CopyPlan.otherApp(path, BuildConfig.APPLICATION_ID);
+            if (app != null) throw new IOException(path + " is in the folder of another app (" + app + "), which this app does not change. "
+                    + (path.equals(f.getPath()) ? "Copy the game file to a folder of yours, such as Download, and add it from there." : "Prepare the game again to make this app's own copy."));
+        }
+    }
+
+    static boolean unfinished(File f) {
+        try { return f.isFile() && !"done".equals(read(f).state()); } catch (IOException e) { return false; }
     }
 
     static Job read(File f) throws IOException {
         try {
             JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
+            notAnotherApps(f, o);
             return new Job(f, o);
-        } catch (JSONException e) {
+        } catch (JSONException | java.nio.file.InvalidPathException e) {
             throw new IOException(f + ": " + e.getMessage());
         }
     }
@@ -217,20 +251,25 @@ final class Job {
     synchronized void resetChainSteps() throws JSONException {
         o.remove("gpu_complete");
         o.remove("gpu_recheck");
+        o.remove("old_built");
         if (codeOnly()) {   // no shader step to start over: nothing of the job depends on the chain
             o.put("apk", apk());
             return;
         }
+        resetProgress();
         // Generated maps depend on the scanner shipped with the app. An older completed split may omit
         // entire mounts. Keep a curated split when its outputs are still present.
         int from = buildKey() == null && Outputs.complete(new File(dir(), "split")) ? FIRST_CHAIN_STEP : FIRST_CHAIN_STEP - 1;
+        for (int i = 0; i < from; i++) if ("done".equals(stepState(STEPS[i]))) step(STEPS[i]).remove("started");   // kept, as in adopt
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.remove("shader_cache");
+        o.put("translate", true);
         o.put("apk", apk());
         if ("done".equals(state())) o.put("state", "paused").put("reason", "apk");
     }
 
     synchronized void save() throws IOException {
+        notAnotherApps(file, o);
         try {
             o.put("updated", System.currentTimeMillis());
         } catch (JSONException e) {
@@ -297,6 +336,16 @@ final class Job {
     /** A job with no shader translation (create / adopt codeOnly): its split and shaders steps are done as not wanted, and its pack step packs without a library when none is current */
     synchronized boolean codeOnly() { return o.optBoolean("code_only"); }
 
+    /** The search was repeated for the list of shader pairs alone (adopt's pairs), with the pack's library kept */
+    synchronized boolean redoesPairs() { return o.optBoolean("redo_pairs"); }
+
+    /** The repeated search found other shader tables than the pack's library was made from (a changed dump, a changed search): the shaders are made after all */
+    synchronized void pairsNeedShaders() {
+        o.remove("redo_pairs");
+        o.remove("shader_cache");
+        stepState("shaders", "pending");
+    }
+
     /** Whether the job makes the game's code: a whole Prepare, or an adopted pack's code update (adopt's redo_code; an adopted job from before that field: no) */
     synchronized boolean redoesCode() { return o.optBoolean("redo_code", !o.has("adopted")); }
 
@@ -308,6 +357,8 @@ final class Job {
             stepState("split", "pending");
             stepState("shaders", "pending");
             o.remove("shader_cache");   // pack the library built from the new survey
+            try { o.put("translate", true); }   // (keepLibrary: the pack step has refused the pack's own)
+            catch (JSONException e) { throw new IllegalStateException(e); }
         }
         stepState("pack", "pending");
     }
@@ -319,6 +370,15 @@ final class Job {
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * A code update without shaders of a game whose shader search never finished under this build's profile: there are no tables to pack or to build shaders with while it
+     * plays, so the job makes the whole preparation instead of stopping at each start
+     */
+    synchronized void needsSearch() {
+        o.remove("code_only");
+        o.remove("shader_cache");
     }
 
     /** The folder of shader libraries (v-<V>/) the pack step copies from: the job's own build (ondevice/lib), or the pack's shaders/ when only the code is redone */
@@ -348,6 +408,7 @@ final class Job {
 
     synchronized void state(String state, String reason, String error) {
         try {
+            if ("done".equals(state)) resetProgress();   // a later driver pass can reuse this job
             o.put("state", state).put("reason", reason == null ? "" : reason).put("error", error == null ? "" : error);
             o.remove("reason_detail");
             o.remove("go_on");
@@ -485,8 +546,14 @@ final class Job {
         }
     }
 
+    synchronized int starts(String s) { return step(s).optInt("starts", 0); }
+
+    /** How the app itself crashed inside the step the last time the pack process went, "" when Android ended it (reportPackExit) */
+    synchronized String crash(String s) { return step(s).optString("crash", ""); }
+    synchronized void crash(String s, String how) { try { step0(s).put("crash", how); } catch (JSONException e) { throw new IllegalStateException(e); } }
+
     /** The step ended in this process (done, failed, paused): its unfinished starts are forgotten. All steps' when the user starts the job again (Retry, Resume) */
-    synchronized void ended(String s) { try { step0(s).put("starts", 0); } catch (JSONException e) { throw new IllegalStateException(e); } }
+    synchronized void ended(String s) { try { step0(s).put("starts", 0).remove("crash"); } catch (JSONException e) { throw new IllegalStateException(e); } }
 
     synchronized void endedAll() { for (String s : STEPS) ended(s); }
 
@@ -501,9 +568,18 @@ final class Job {
             String kind = progress.kind;
             JSONObject j = step0(s).put("done", progress.done).put("total", progress.total).put("stage", kind)
                     .put("progress_detail", progress.detail).put("note_current", false).put("seen", now);
+            if ((s.equals("split") || s.equals("shaders")) && !kind.endsWith("%") && !kind.equals("keep")) {
+                JSONObject left = j.optJSONObject("left");
+                if (left == null) j.put("left", left = new JSONObject());
+                String count = kind + ":" + progress.total;
+                if (PackPolicy.further(left.optLong(count, -1), progress.done, progress.total)) {
+                    left.put(count, progress.total - progress.done);
+                    if (j.optInt("starts") > 1) { j.put("starts", 1); j.remove("crash"); }
+                }
+            }
             boolean timed = s.equals("split") || kind.equals("code") || kind.equals("translate") || kind.equals("keep") || kind.equals("pack-mb");
             long eta = timed ? rate.update(SystemClock.elapsedRealtime(), progress.done, progress.total, kind.endsWith("%") ? "" : kind) : -1;
-            j.put("eta", eta).put("moved", rate.moved);
+            j.put("eta", eta).put("moved", rate.moved).put("stall", rate.stall());
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -584,7 +660,7 @@ final class Job {
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
         present[REWRITE] = Outputs.codeComplete(pack(), codeModules());
-        present[SHADERS] = codeOnly() || Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);   // a code-only job has no library to lose
+        present[SHADERS] = codeOnly() || Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN) || noShaders();   // a code-only job has no library to lose
         boolean[] r = Outputs.redo(done, present, USES);
         java.util.List<String> out = new java.util.ArrayList<>();
         try {
@@ -617,16 +693,29 @@ final class Job {
         return -1;
     }
 
+    /** The game brings its own shaders (Profile.noShaders): nothing to translate or to compile ahead */
+    boolean noShaders() { Profile p = profile(); return p != null && p.noShaders; }
+
     /** Pack publication is durable across a paused or interrupted GPU pass. */
-    synchronized boolean preparesGpu() { return !codeOnly() && !"fake".equals(BuildConfig.NX_PACK_ENGINE); }
+    synchronized boolean preparesGpu() { return !codeOnly() && !noShaders() && !"fake".equals(BuildConfig.NX_PACK_ENGINE); }
     synchronized boolean gpuPhase() { return preparesGpu() && next() < 0 && !"done".equals(state()); }
     boolean publishedPack() {
         try {
             Pack p = Pack.read(pack());
             if (!titleId().equals(p.titleId) || p.unfinishedModule() != null) return false;
             if (buildKey() != null && (p.simulated || !buildKey().equals(p.generatedKey()))) return false;
-            return (buildKey() == null && codeOnly()) || Pack.libraryProblem(pack(), titleId()) == null;
+            return codeOnly() || Pack.libraryProblem(pack(), titleId()) == null;
         } catch (IOException e) { return false; }
+    }
+
+    /** A finished job whose pack no longer reads (a sudden restart can leave its lists as zeros), or whose shader library is gone with no older one to play: not ready, whatever the job says */
+    boolean lostPack() {
+        if (!"done".equals(state())) return false;
+        try {
+            if (Pack.read(pack()).unfinishedModule() != null) return true;
+            return !codeOnly() && Pack.libraryProblem(pack(), titleId()) != null
+                    && Pack.playableLibrary(pack(), titleId()) == null && Pack.legacyLibrary(pack(), titleId()) == null;
+        } catch (IOException e) { return true; }
     }
 
     synchronized String gpuStepText() {
@@ -641,16 +730,31 @@ final class Job {
     }
 
     boolean gpuCompleteFor(Context context) {
-        if (!gpuComplete()) return false;
+        if (!gpuComplete() || !gpuPassOf(installed(context))) return false;
         ComputeProgress progress = ComputeProgress.forBuild(context, titleId(), buildKey());
-        return progress != null && progress.done == progress.total;
+        // A pass with skips has ended. Report the skips in its details without queuing the same pass again, unless they were for want of storage and there is room now.
+        return progress != null && progress.finished() && !ComputeProgress.partsFitNow(context, titleId(), buildKey());
     }
 
+    /** Whether the pass ended under this install of the app. An app update can change what the stored shader parts must contain, which only the native pass can tell: one pass runs
+     *  after each update (it compiles nothing when all still fit), so that the first play does not find them old */
+    synchronized boolean gpuPassOf(long installed) { return o.optLong("gpu_app", 0) == installed; }
     synchronized boolean gpuComplete() { return o.optBoolean("gpu_complete"); }
+    /** A scan keeps finished files and translation keeps finished shaders. Let a rewrite or library write finish. */
+    synchronized boolean canInterruptForHeat() {
+        int i = current();
+        return "split".equals(STEPS[i]) || i == SHADERS && "translate".equals(step(STEPS[i]).optString("stage")) && stepDone(i) < stepTotal(i);
+    }
+
     synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
     synchronized boolean interruptedGpuPass() {
         return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
-                && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason())));
+                && ("game".equals(reason()) || "battery".equals(reason()) || "thermal".equals(reason()) || "charger".equals(reason())));
+    }
+    /** Stopped until the player acts on it (Resume, Retry) or, after the time limit, the phone charges: other games' updates do not wait for it */
+    synchronized boolean stopped() {
+        return "failed".equals(state()) || "paused".equals(state())
+                && (gpuUserPaused() || "user".equals(reason()) || "storage".equals(reason()) || "timeout".equals(reason()) || "refused".equals(reason()));
     }
     boolean homeGpuPass(Context c) {
         if (gpuUserPaused()) return false;
@@ -674,9 +778,53 @@ final class Job {
         state("paused", "user", null);
     }
     synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); }
-    synchronized void finishGpu() {
+    /** The older shader library (its folder's name) whose driver shaders were all built when the pass for the new one began, else null: it plays until that pass is done */
+    /** An update Home started by itself: games the player asks for go before it in the line */
+    synchronized boolean automatic() { return o.optBoolean("automatic"); }
+    synchronized void automatic(boolean automatic) {
+        try { o.put("automatic", automatic); } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+    /** An app update's new game code for a prepared game, without its shaders: a matter of minutes */
+    synchronized boolean renewsCode() { return automatic() && o.optBoolean("redo_code") && "done".equals(stepState("shaders")); }
+    /** Whether it leaves the pack's shaders as they are (adopt): what the driver built is of that library, never of an older one */
+    synchronized boolean keepsShaders() { return !o.optString("shader_cache").isEmpty(); }
+    /** Whether the pack already had this version's library when the job was made: the job makes no newer one, and what the driver built is of that library */
+    boolean hadLibrary() {
+        File lib = Pack.libraryOf(pack());
+        return lib != null && lib.lastModified() <= created();
+    }
+    /**
+     * A code update of a game in split volumes that an app before Dev 790 made translate every shader again, although the pack's library is this version's: it goes on with the
+     * code alone. False when there is nothing to change, or the pack step has refused that library (translate)
+     */
+    boolean keepLibrary() {
+        int n = next();
+        if (n < 0 || n > SHADERS || keepsShaders() || codeOnly() || apkChanged() || !redoesCode() || !o.has("adopted") || o.optBoolean("translate") || !hadLibrary()
+                || DumpLayout.Split.from(dump()) == null || Pack.libraryProblem(pack(), titleId()) != null) return false;
+        synchronized (this) {
+            try { o.put("shader_cache", new File(pack(), "shaders").getPath()); }
+            catch (JSONException e) { throw new IllegalStateException(e); }
+            stepState("split", "done");
+            stepState("shaders", "done");
+        }
+        return true;
+    }
+    /** The shaders step has nothing to make: the pack's library is this version's own (ShaderLibs.current), and the pack step takes it from there. Once a job: one refused there is made again */
+    synchronized boolean takeLibrary() {
+        if (o.optBoolean("took_library")) return false;
+        try { o.put("took_library", true).put("shader_cache", new File(pack(), "shaders").getPath()); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        return true;
+    }
+    synchronized String oldBuilt() { return o.has("old_built") ? o.optString("old_built") : null; }
+    synchronized void oldBuilt(String library) {
+        try { o.put("old_built", library); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+    synchronized void finishGpu(Context context) {
         o.remove("gpu_recheck");
-        try { o.put("gpu_complete", true); }
+        o.remove("old_built");
+        try { o.put("gpu_complete", true).put("gpu_app", installed(context)); }
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
@@ -691,15 +839,60 @@ final class Job {
         return i >= 0 && "running".equals(stepState(STEPS[i])) ? i : n;
     }
 
+    /** Only show a percentage saved with the job. Step counts can start over and the driver's list of parts can grow. */
+    synchronized int percent() {
+        if ("done".equals(state())) return 100;
+        int saved = o.optInt("percent", (int) ((preparesGpu() ? 50 : 100) * packShare()));   // a job left by an app that saved none
+        return Math.min(99, Math.max(0, saved));
+    }
+
+    private ComputeProgress.Pass pass;
+    synchronized void beginGpu(Context c) { pass = new ComputeProgress.Pass(c, titleId(), buildKey()); }
+
+    synchronized ComputeProgress driverProgress() {
+        return !gpuPhase() || !o.has("gpu_total") ? null
+                : new ComputeProgress(o.optInt("gpu_done"), o.optInt("gpu_total"), o.optInt("gpu_skipped"), o.optBoolean("gpu_counting"));
+    }
+
+    private void resetProgress() {
+        pass = null;
+        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting"}) o.remove(key);
+    }
+
+    /** Only save a driver sample when the scale or percentage changes. Forced saves also carry state changes. */
+    synchronized void saveProgress(Context c, boolean force) throws IOException {
+        try {
+            int before = percent(), next = before;
+            if (!gpuPhase()) next = (int)((preparesGpu() ? 50 : 100) * packShare());
+            else if (!force) {
+                if (pass == null || !"running".equals(state())) return;
+                ComputeProgress p = pass.sample(c, titleId(), buildKey()), old = driverProgress();
+                if (p == null || p.finished() || old != null && p.uncounted && !old.uncounted) return;
+                // At a recount, spread the remaining percentage over the work still to do.
+                boolean recount = old != null && (old.total != p.total || old.uncounted != p.uncounted);
+                int from = recount ? before : o.optInt("gpu_from", before), at = recount ? Math.min(old.done, p.done) : o.optInt("gpu_at");
+                int end = p.uncounted ? from + (100 - from) / 5 : 100, total = p.uncounted ? p.total - 1 : p.total;
+                if (total <= at || p.done < at) return;
+                next = from + (int)((long)(end - from) * (p.done - at) / (total - at));
+                o.put("gpu_from", from).put("gpu_at", at).put("gpu_done", p.done).put("gpu_total", p.total)
+                        .put("gpu_skipped", p.skipped).put("gpu_counting", p.uncounted);
+                if (old != null && !recount && next <= before) return;
+            }
+            if (!"done".equals(state())) o.put("percent", Math.max(before, Math.min(99, next)));
+            save();
+        } catch (JSONException e) { throw new IOException(e); }
+    }
+
     /** 0..1 over all steps, each by its weight and its own count */
-    synchronized double overall() {
+    private double packShare() {
         double sum = 0, all = 0;
         for (int i = 0; i < STEPS.length; i++) {
             if (codeOnly() && (i == SHADERS || STEPS[i].equals("split"))) continue;   // not part of this job
-            all += WEIGHT[i];
             JSONObject j = step(STEPS[i]);
+            if ("done".equals(j.optString("state")) && !j.has("started")) continue;   // kept before this update
+            all += WEIGHT[i];
             if ("done".equals(j.optString("state"))) sum += WEIGHT[i];
-            else if (j.optLong("total") > 0 && !(i == SHADERS && keeping())) {
+            else if ("running".equals(j.optString("state")) && j.optLong("total") > 0 && !(i == SHADERS && keeping())) {
                 double fraction = Math.min(1.0, (double) j.optLong("done") / j.optLong("total"));
                 switch (j.optString("stage")) {
                     case "archives": fraction *= ARCHIVE_SHARE; break;
@@ -710,7 +903,7 @@ final class Job {
                 sum += WEIGHT[i] * fraction;
             }
         }
-        return sum / all;
+        return all == 0 ? 0 : sum / all;
     }
 
     synchronized long stepDone(int i) { return step(STEPS[i]).optLong("done"); }
@@ -744,7 +937,7 @@ final class Job {
     private long eta(int i) {
         JSONObject j = step(STEPS[i]);
         if (!"running".equals(state()) || current() != i || i != PACK && !note(i).isEmpty()) return -1;
-        return PrepareProgress.freshEta(SystemClock.elapsedRealtime(), j.optLong("moved"), j.optLong("eta", -1));
+        return PrepareProgress.freshEta(SystemClock.elapsedRealtime(), j.optLong("moved"), j.optLong("eta", -1), j.optLong("stall", PrepareProgress.STALL_MS));
     }
 
     /** "about 12 min left", "about 1 h 05 min left", "under a minute left"; "" while unknown */
@@ -771,7 +964,7 @@ final class Job {
         int i = current();
         boolean keep = keeping();
         boolean during = i == SHADERS && !keep && !"done".equals(stepState(STEPS[SHADERS])) && !step(STEPS[SHADERS]).optString("stage").isEmpty();
-        String line = PrepareText.progressLine(Math.round(overall() * 100), during, keep ? 0 : shadersDone(), keep ? 0 : shadersTotal(), "", keep ? 0 : shadersKept());
+        String line = PrepareText.progressLine(percent(), during, keep ? 0 : shadersDone(), keep ? 0 : shadersTotal(), "", keep ? 0 : shadersKept());
         long started = step(STEPS[i]).optLong("started");
         long now = SystemClock.elapsedRealtime();
         return alive && "running".equals(state()) && started > 0 && now >= started
@@ -780,14 +973,16 @@ final class Job {
 
     /** "Translating shaders: 12,345 of 22,852" during the shaders step ("Writing the shader library" at its end), else the step and its count when it has one */
     synchronized String stepText() {
+        if (gpuPhase()) return gpuStepText();   // the pack's last task count belongs to a finished step
         int i = current();
         String note = note(i);
+        if (PackLock.WAITING.equals(note)) return Tx.s(R.string.groups_waiting);
         if (i == SHADERS) {
             String stage = step(STEPS[i]).optString("stage");
             if (!note.isEmpty())   // after the translation the step's own name would mislead: "Writing the shader library: 120 of 720 MB"
                 return stage.equals("library") || stage.equals("check") || stage.equals("done") ? PrepareText.capital(note) : PrepareText.withNote(stepText(i), note, "");
-            if (stage.equals("library") || stage.equals("done")) return "Writing the shader library";
-            if (stage.equals("check")) return "Checking the shader library";
+            if (stage.equals("library") || stage.equals("done")) return Tx.s(R.string.prepare_save_graphics);
+            if (stage.equals("check")) return Tx.s(R.string.prepare_check_graphics);
             if (keeping()) return PrepareText.keepText(stepDone(i), stepTotal(i));
             return shadersStepText();
         }
@@ -795,10 +990,11 @@ final class Job {
         JSONObject j = step(STEPS[i]);
         String part = j.optString("stage"), what = j.optString("note");
         if (i == REWRITE) {
+            if (!"running".equals(j.optString("state"))) return stepText(i);
             String phase = PrepareProgress.rewriteText(j.optString("rewrite_phase"));
             String text = append(stepText(i), PrepareProgress.moduleText(what));
             text = append(text, phase);
-            return part.equals("code") && t > 0 ? append(text, Tx.s(R.string.prepare_progress_percent, Math.min(100, d * 100 / t))) : text;
+            return part.equals("code") && t > 0 ? append(text, PrepareProgress.of(PrepareProgress.number(d), PrepareProgress.number(t))) : text;
         }
         if (i == PACK && part.equals("pack-mb") && note.isEmpty())
             return append(append(stepText(i), Tx.s(R.string.prepare_progress_copy_library)),
@@ -818,36 +1014,81 @@ final class Job {
 
     private static String append(String text, String part) { return part.isEmpty() ? text : text + " · " + part; }
 
-    /** One line for the screen and the notification: what the job is doing or why it stopped */
+    /** A finished job of an earlier app version whose shaders this version makes again: "done" is about the old ones, so no screen may call it ready or finished */
+    synchronized boolean outdated() { return "done".equals(state()) && apkChanged() && !keptLibrarySettles(); }
+
+    /** No tool notes, counts or percentage here. The sheet adds those separately. */
+    synchronized String summary(boolean compact) {
+        switch (state()) {
+            case "failed": return compact ? Tx.s(R.string.prepare_could_not_prepare) : failureText();
+            case "done": return Tx.s(outdated() ? R.string.home_shaders_need_one_update : R.string.groups_ready_to_play);
+            case "queued": return Tx.s(R.string.groups_turn);
+            case "pending": return Tx.s(R.string.job_not_started);
+            case "paused":
+                if (!compact) return reasonText(reason());
+                return switch (reason()) {
+                    case "user" -> Tx.s(R.string.prepare_paused);
+                    case "timeout", "refused", "apk" -> Tx.s(R.string.job_resume);
+                    case "battery" -> Tx.s(R.string.job_low);
+                    case "storage" -> Tx.s(R.string.job_storage);
+                    default -> reasonText(reason());
+                };
+        }
+        if ("thermal".equals(reason())) return reasonText(reason());   // the step under way ends first
+        int i = current();
+        if (PackLock.WAITING.equals(note(i))) return Tx.s(R.string.groups_waiting);
+        if (gpuPhase()) return Tx.s(R.string.prepare_gpu);
+        if (i == SHADERS) {
+            if (keeping()) return Tx.s(R.string.prepare_keeping_the_shaders_already_transl);
+            String stage = step(STEPS[i]).optString("stage");
+            if (stage.equals("library") || stage.equals("done")) return Tx.s(R.string.prepare_save_graphics);
+            if (stage.equals("check")) return Tx.s(R.string.prepare_check_graphics);
+        }
+        if (i == PACK && (step(STEPS[i]).optString("stage").equals("pack-mb") || step(STEPS[i]).optString("progress_detail").equals("copy")))
+            return Tx.s(R.string.prepare_progress_copy_library);
+        return stepText(i);
+    }
+
+    synchronized String failureText() { return PrepareText.failedText(stepText(current()), error(), o.has("fix")); }
+
+    /** Full progress in the scrollable job sheet. */
     synchronized String statusText(boolean serviceAlive) {
         String s = state();
         String step = Tx.s(R.string.prepare_progress_step, current() + 1, STEPS.length);
         switch (s) {
             case "done":
-                return codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2);
-            case "failed": return PrepareText.failedText(stepText(current()), error(), o.has("fix"));
-            case "pending": return "Not started yet.";
-            case "paused": return "Paused: " + reasonText(reason()) + ". " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")
+                if (outdated()) return Tx.s(R.string.home_shaders_need_one_update);
+                if (lostPack()) return Tx.s(R.string.home_needs_preparing);
+                String lacks = Pack.incomplete(pack(), titleId());
+                long[] miss = shadersMissing();
+                Profile prof = miss[0] > 0 ? Profile.of(titleId()) : null;
+                if (prof != null) lacks = (lacks == null ? "" : lacks + "\n") + PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort());
+                return (Pack.filesMissing(pack(), titleId()) ? Tx.s(R.string.home_ready_lacks) + "." : codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
+            case "failed": return failureText();
+            case "pending": return Tx.s(R.string.job_not_started);
+            case "paused": return reasonText(reason()) + "\n" + stepText() + (reasonDetail().isEmpty() ? "" : "\n" + reasonDetail())
                     + (canGoOn() && serviceAlive ? Tx.s(R.string.prepare_nif_the_phone_is_not) : "");
-            case "running": return serviceAlive ? stepText() + " (" + step + ")" + quietText() + "."
-                    : "Interrupted at " + stepText() + Tx.s(R.string.prepare_tap_resume_to_go_on);
+            case "running": if (gpuPhase()) return gpuStepText();   // Home runs this pass and goes on with it by itself: never "Interrupted"
+                return serviceAlive ? stepText() + " (" + step + ")" + quietText()
+                    : Tx.s(R.string.job_interrupted, stepText()) + Tx.s(R.string.prepare_tap_resume_to_go_on);
+            case "queued": return Tx.s(R.string.groups_turn);
             default: return s;
         }
     }
 
-    private static String capital(String s) { return s.isEmpty() ? s : s.substring(0, 1).toUpperCase(Locale.ROOT) + s.substring(1); }
-
     static String reasonText(String r) {
         switch (r) {
-            case "user": return "by you";
+            case "user": return Tx.s(R.string.job_by_you);
+            case "storage": return Tx.s(R.string.job_storage_help);
             case "game": return Tx.s(R.string.prepare_gpu_wait_game);
             case "play": return Tx.s(R.string.prepare_wait_play);
-            case "battery": return "battery below 20 %: plug in the charger to go on";
-            case "thermal": return "the phone reports it is too hot: it goes on when it has cooled";
-            case "timeout": return "Android's daily limit for background work: open the app and tap Resume";
-            case "refused": return "Android did not let it start in the background: open the app and tap Resume";
-            case "apk": return "the app was updated with other shader tools: the shaders are translated again";
-            default: return r.isEmpty() ? "stopped" : r;
+            case "battery": return Tx.s(R.string.job_battery);
+            case "charger": return Tx.s(R.string.job_charger);
+            case "thermal": return Tx.s(R.string.job_hot);
+            case "timeout": return Tx.s(R.string.job_limit);
+            case "refused": return Tx.s(R.string.job_refused);
+            case "apk": return Tx.s(R.string.job_tools);
+            default: return Tx.s(R.string.prepare_paused);
         }
     }
 
@@ -893,7 +1134,11 @@ final class Job {
         return p == null ? null : new File(p);
     }
 
+    /** An unfinished job whose place another game's takes leaves a receipt: Home puts its game into the list (Ondevice collectCompleted), where it can go on */
     static void remember(Context c, File jobFile) {
+        File left = remembered(c);
+        if (jobFile != null && left != null && !left.equals(jobFile) && unfinished(left)) try { receipt(c, read(left)); }
+            catch (IOException e) { android.util.Log.w("nxpack", "no receipt of " + left + ": " + e.getMessage()); }
         Prefs.open(c, "ondevice").edit().putString("job", jobFile == null ? null : jobFile.getPath()).commit();
     }
 
@@ -901,7 +1146,10 @@ final class Job {
 
     /** Keep the finished pack discoverable when the next job takes over before Home sees it. */
     static void rememberCompleted(Context c, Job job) {
-        if (!("done".equals(job.state()) || job.gpuPhase()) || job.apkChanged() || !job.publishedPack()) return;
+        if (("done".equals(job.state()) || job.gpuPhase()) && !job.apkChanged() && job.publishedPack()) receipt(c, job);
+    }
+
+    private static void receipt(Context c, Job job) {
         String entry = job.created() + "\n" + job.file.getPath();
         byte[] bytes = entry.getBytes(StandardCharsets.UTF_8);
         android.util.AtomicFile receipt = new android.util.AtomicFile(
@@ -913,8 +1161,22 @@ final class Job {
             receipt.finishWrite(out);
         } catch (IOException e) {
             receipt.failWrite(out);
-            android.util.Log.e("nxpack", "Could not record finished Prepare", e);
+            android.util.Log.e("nxpack", "Could not record a Prepare for Home", e);
         }
+    }
+
+    /** The jobs whose receipts Home has not collected yet: until then nothing else names them */
+    static java.util.List<String> receipts(Context c) {
+        java.util.List<String> jobs = new java.util.ArrayList<>();
+        File[] all = completedDir(c).listFiles((dir, name) -> name.endsWith(".job"));
+        if (all != null) for (File f : all) try { jobs.add(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n", 2)[1]); }
+            catch (IOException | ArrayIndexOutOfBoundsException e) { android.util.Log.w("nxpack", "receipt " + f.getName() + ": " + e.getMessage()); }
+        return jobs;
+    }
+
+    static boolean completedAway(Context c, File receipt) throws IOException {
+        String[] entry = new String(Files.readAllBytes(receipt.toPath()), StandardCharsets.UTF_8).split("\n", 2);
+        return entry.length == 2 && entry[1].startsWith("/") && !new File(entry[1]).isFile() && AppStorage.away(c, new File(entry[1]));
     }
 
     static Job readCompleted(File receipt) throws IOException {
@@ -944,9 +1206,9 @@ final class Job {
 
         @Override public IBinder onBind(Intent intent) { return null; }
 
-        private Notification note(String title, String detail) {
+        private Notification note(String game, int state, String detail) {
             return new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
-                    .setContentTitle(title).setContentText(detail).setStyle(new Notification.BigTextStyle().bigText(detail)).build();
+                    .setContentTitle(game).setContentText(Tx.s(state)).setStyle(new Notification.BigTextStyle().bigText(detail)).build();
         }
 
         @Override public int onStartCommand(Intent i, int flags, int startId) {
@@ -958,16 +1220,16 @@ final class Job {
             Game g = new Game(i.getStringExtra("title"), i.getStringExtra("name"), i.getStringExtra("dump"), i.getStringExtra("normal"));
             NotificationManager nm = getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, Tx.s(R.string.mods_build), NotificationManager.IMPORTANCE_LOW));
-            try { startForeground(NOTE, note(Tx.s(R.string.mods_build), g.name)); }
+            try { startForeground(NOTE, note(g.name, R.string.job_setup, Tx.s(R.string.mods_build))); }
             catch (RuntimeException e) {
-                nm.notify(NOTE + 1, note(Tx.s(R.string.prepare_could_not_prepare_name, g.name), e.toString()));
+                nm.notify(NOTE + 1, note(g.name, R.string.job_failed, e.toString()));
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
             timedOut = false;
             worker = new Thread(() -> {
                 File log = log(this, g);
-                String title;
+                int state;
                 String detail;
                 try {
                     Files.createDirectories(log.getParentFile().toPath());
@@ -981,16 +1243,17 @@ final class Job {
                         if (wake.isHeld()) wake.release();
                         PackLock.endLayer();
                     }
-                    title = Tx.s(R.string.prepare_name_is_ready_title, g.name);
+                    state = R.string.home_ready;
                     detail = Tx.s(R.string.mods_play);
                 } catch (Exception | UnsatisfiedLinkError e) {
-                    title = Tx.s(R.string.prepare_could_not_prepare_name, g.name);
+                    state = R.string.job_failed;
+                    String title = Tx.s(R.string.prepare_could_not_prepare_name, g.name);
                     detail = String.valueOf(e.getMessage());
                     try {
                         Files.write(log.toPath(), ("\n" + title + "\n" + detail + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
                     } catch (IOException ignored) { }
                 }
-                Notification result = note(title, detail);
+                Notification result = note(g.name, state, detail);
                 getMainExecutor().execute(() -> {
                     nm.notify(NOTE + 1, result);
                     worker = null;

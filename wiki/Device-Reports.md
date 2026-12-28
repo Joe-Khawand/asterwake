@@ -105,4 +105,4 @@ Games: Ocarina of Time (`0400486024DEC000`), Donkey Kong Bananza (`040074A01BF12
 
 ## How to add your phone
 
-Open an issue with the form, fill in the phone, chip, Android version, GPU driver and release, and attach the log with **Share log**. The maintainers run a log digest on it, which is where the rows above come from. See [Troubleshooting](Troubleshooting).
+Open an issue with the form, fill in the phone, chip, Android version, GPU driver and release, and attach the log with **Share a log**. The maintainers run a log digest on it, which is where the rows above come from. See [Troubleshooting](Troubleshooting).

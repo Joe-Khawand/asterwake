@@ -84,6 +84,9 @@ final class ExitWatch {
         if (owned) append(recordFile, "log=" + log.getName() + "\n");
     }
 
+    /** Keep the run's choice even when env.txt is gone by the time Android reports the exit. */
+    static void softTextures() { if (owned) append(recordFile, "soft_textures=1\n"); }
+
     /** The player stopped the game (Stop, Back at a start that cannot go on, the game's screen gone for good): no notice. Written once per process */
     private static boolean stoppedOnce;
     static synchronized void stopped() {
@@ -189,6 +192,7 @@ final class ExitWatch {
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();
         String desc = e == null ? null : e.getDescription();
         String why = ExitNotice.cause(rec, reason, status, desc, bg, tail(logOf(c, rec), 32 * 1024));
+        if (why != null && !bg && ExitNotice.memoryKill(reason, desc)) Prefs.memoryKilled(c, rec.get("title"));   // its next start has RAM saver on, unless the player chose
         return why == null ? null : new End(why, reason, status, desc, bg);
     }
 
@@ -277,6 +281,17 @@ final class ExitWatch {
         digesting = true;
         new Thread(() -> {
             LogDigest.Verdict v = digest(a, log, rec, end);
+            // Check the next launch's files off the UI thread. Keep this result in memory only.
+            String id = rec.get("title");
+            if (v != null && id != null && !"1".equals(rec.get("soft_textures"))) {
+                String key = FixFinder.key(v.rule, v.kind);
+                for (FixFinder.Fix f : FixOffer.fixes(a)) {
+                    if (!f.rule.equals(key) || !f.name.equals("DM_VK_TEX_SOFT")) continue;
+                    if (Prefs.softOfferBlocked(id, Prefs.ramSaverLevel(a, id), RendererEnv.lines(a, id)))
+                        rec.put("soft_blocked", "1");
+                    break;
+                }
+            }
             UI.post(() -> {
                 digesting = false;
                 if (a.isFinishing() || a.isDestroyed()) return;

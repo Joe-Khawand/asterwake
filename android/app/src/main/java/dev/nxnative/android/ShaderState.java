@@ -38,29 +38,29 @@ final class ShaderState {
      * for the whole set ("about 9-40 minutes", ShaderLibs.minutesText)
      */
     static String neededText(Off off, boolean otherInputs, boolean dump, int delta, int total, String minutes) {
-        StringBuilder s = new StringBuilder(otherInputs ? Words.s("prepare_the_pack_s_shaders_were", "The pack's shaders were made from other shader tables than this app version's, so they need making again.")
-                : Words.s("prepare_the_pack_has_no_shaders", "The pack has no shaders for this app version."));
+        StringBuilder s = new StringBuilder(otherInputs ? Words.s("prepare_the_pack_s_shaders_were", "The app was updated, and this game's shaders need making again.")
+                : Words.s("prepare_the_pack_has_no_shaders", "This game has no shaders for this app version yet."));
         if (!otherInputs) switch (off) {
             case SWITCH: s.append(" Shaders while playing is off for this game, so it waits for them. Turn it on (" + SWITCH_PATH() + Words.s("prepare_to_play_now_and_build", ") to play now and build them as you play.")); break;
             case ENV: s.append(" The line DM_VK_LAYER=0 in " + ENV_PATH() + Words.s("prepare_turns_off_building_them_while", " turns off building them while you play. Remove it to play now and build them as you play.")); break;
             case UNWRITABLE: s.append(" The game cannot build them while you play: neither the pack folder nor the app's temporary folder can be written. "
-                    + Words.s("prepare_free_some_space_or_pick", "Free some space, or pick a pack folder the app can write (the game page › Storage › Folders).")); break;
+                    + Words.s("prepare_free_some_space_or_pick", "Free some space, or pick a pack folder the app can write (the game page › Files and mods › Folders).")); break;
             default: break;
         }
         if (dump) {
-            if (delta == 0) s.append(Words.s("prepare_prepare_shaders_updates_them_none", " Prepare shaders updates them; none needs translating again (the game's code is kept)."));
-            else if (delta > 0) s.append(String.format(Locale.US, " Prepare shaders translates the %,d new ones (the other %,d are reused; the game's code is kept).", delta, Math.max(0, total - delta)));
-            else s.append(Words.s("prepare_prepare_shaders_makes_them_from", " Prepare shaders makes them from your dump (") + minutes + Words.s("prepare_the_game_s_code_is", "; the game's code is kept)."));
+            if (delta == 0) s.append(Words.s("prepare_prepare_shaders_updates_them_none", " Prepare shaders updates them; none needs translating again."));
+            else if (delta > 0) s.append(String.format(Locale.US, " Prepare shaders translates the %,d new ones (the other %,d are reused).", delta, Math.max(0, total - delta)));
+            else s.append(Words.s("prepare_prepare_shaders_makes_them_from", " Prepare shaders makes them from your dump (") + minutes + Words.s("prepare_the_game_s_code_is", ")."));
         } else {
             s.append(Words.s("prepare_this_game_s_file_is_2", " This game's file is not one the phone can prepare: build the library on a computer (scripts/pack_android.py) and add it with Import a library on the game's page, ")
-                    + Words.s("prepare_or_import_a_whole_pack", "or import a whole pack (the game page › Storage › Import pack…)."));
+                    + Words.s("prepare_or_import_a_whole_pack", "or import a whole pack (the game page › Files and mods › Import pack…)."));
         }
         return s.toString();
     }
 
     /** The on-demand row's text on the game's page (GameSettings.shadersOnDemandRow): what happens, and the way to the whole set for this game's file */
     static String onDemandText(boolean dump) {
-        return Words.s("prepare_the_game_plays_now_it", "The game plays now. It builds the shaders it needs while you play (Settings › Storage lists them as the shader cache); the first start can be black or half-empty for several minutes and objects pop in for a while. ")
+        return Words.s("prepare_the_game_plays_now_it", "The game plays now. It builds the shaders it needs while you play (Settings › Free up space lists them as the shader cache); the first start can be black or half-empty for several minutes and objects pop in for a while. ")
                 + (dump ? Words.s("prepare_build_all_makes_the_whole", "Build all makes the whole set now, which takes a while: keep the phone charging.")
                         : Words.s("prepare_this_game_s_file_is", "This game's file is not one the phone can prepare, so the whole set comes from a computer: build it there (scripts/pack_android.py) and add it with Import a library."));
     }

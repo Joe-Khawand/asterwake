@@ -2,7 +2,7 @@
 # A new user-visible string goes into res/values/strings.xml and is read with Tx.s(R.string.key), or with Words.s("key", "English") in the classes that run without Android
 # (android/README.md, Languages), not into this list.
 
-# Stays English on purpose: the Advanced page (switch names and its own words), the game's own language names (GameLanguage), the Switch button names (PadMap), the bug-report digest (LogDigest), shader-library parsing, Prepare's job log (PackService), the GitHub driver sources and their errors (DriverFetch), the debug-only sample release page and graphics self-test, regexes and keys
+# Stays English on purpose: the Advanced page (switch names and its own words), the Switch button names (PadMap), the bug-report digest (LogDigest), shader-library parsing, Prepare's job log (PackService), the GitHub driver sources and their errors (DriverFetch), the debug-only sample release page and graphics self-test, regexes and keys
 main/java/dev/nxnative/android/AdvancedPage.java	 goes back to Auto.
 main/java/dev/nxnative/android/AdvancedPage.java	Every row you set for 
 main/java/dev/nxnative/android/AdvancedPage.java	Every row you set under Advanced goes back to Auto, for every game.
@@ -53,24 +53,6 @@ main/java/dev/nxnative/android/DriverFetch.java	the download is larger than 512 
 main/java/dev/nxnative/android/DriverFetch.java	Reading the releases of 
 main/java/dev/nxnative/android/GameLanguage.java	zh-Hans
 main/java/dev/nxnative/android/GameLanguage.java	zh-Hant
-main/java/dev/nxnative/android/GameLanguage.java	English (UK)
-main/java/dev/nxnative/android/GameLanguage.java	English (US)
-main/java/dev/nxnative/android/GameLanguage.java	French
-main/java/dev/nxnative/android/GameLanguage.java	French (Canada)
-main/java/dev/nxnative/android/GameLanguage.java	German
-main/java/dev/nxnative/android/GameLanguage.java	Italian
-main/java/dev/nxnative/android/GameLanguage.java	Japanese
-main/java/dev/nxnative/android/GameLanguage.java	Spanish (Latin America)
-main/java/dev/nxnative/android/GameLanguage.java	Spanish (Spain)
-main/java/dev/nxnative/android/GameLanguage.java	Chinese (Simplified)
-main/java/dev/nxnative/android/GameLanguage.java	Chinese (Traditional)
-main/java/dev/nxnative/android/GameLanguage.java	Dutch
-main/java/dev/nxnative/android/GameLanguage.java	Korean
-main/java/dev/nxnative/android/GameLanguage.java	Polish
-main/java/dev/nxnative/android/GameLanguage.java	Portuguese
-main/java/dev/nxnative/android/GameLanguage.java	Portuguese (Brazil)
-main/java/dev/nxnative/android/GameLanguage.java	Russian
-main/java/dev/nxnative/android/GameLanguage.java	Thai
 main/java/dev/nxnative/android/GpuDriver.java	libraryName
 main/java/dev/nxnative/android/LogDigest.java	<apk>/
 main/java/dev/nxnative/android/LogDigest.java	<app cache>
@@ -95,10 +77,13 @@ main/java/dev/nxnative/android/ReleasePage.java	![Refused host](https://example.
 main/java/dev/nxnative/android/SelftestActivity.java	FAIL: cannot open the log 
 main/java/dev/nxnative/android/ShaderLibs.java	(?s).*\"accepted\"\\s*:\\s*true.*
 main/java/dev/nxnative/android/TextInput.java	: the maximum is used as the minimum
+ondevice/java/dev/nxnative/android/PackService.java	 file(s) out of the shader search: this one tries them before it goes on
+ondevice/java/dev/nxnative/android/PackService.java	an older app version left 
 ondevice/java/dev/nxnative/android/PackService.java	an intent without \"from\"
 ondevice/java/dev/nxnative/android/PackService.java	going on anyway: the heat pause is lifted (from 
 ondevice/java/dev/nxnative/android/PackService.java	going on after Android ended the job's process (a sticky restart; 
 ondevice/java/dev/nxnative/android/PackService.java	a game runs: this end does not count toward the step's failure, and the job waits for the game
+ondevice/java/dev/nxnative/android/PackService.java	the pack's library is this version's, made from the same shader tables: kept
 ondevice/java/dev/nxnative/android/PackService.java	split is no longer active
 ondevice/java/dev/nxnative/android/PackService.java	the build was interrupted; Android has no matching exit record for pack process 
 ondevice/java/dev/nxnative/android/PackService.java	the job's shaders are from the Vulkan chain 
@@ -106,6 +91,7 @@ ondevice/java/dev/nxnative/android/PackService.java	, but the pack's library of
 ondevice/java/dev/nxnative/android/PackService.java	 was kept for this one (known transition or sampled keep): not translating them again
 ondevice/java/dev/nxnative/android/PackService.java	the pack is complete and its library of 
 ondevice/java/dev/nxnative/android/PackService.java	 on) are recorded done from the pack, nothing is translated
+ondevice/java/dev/nxnative/android/PackService.java	only the code is updated: the pack's shaders are this version's and stay, nothing is translated
 ondevice/java/dev/nxnative/android/PackService.java	pausing: timeout: Android's daily limit for background work (6 h of dataSync) is reached; 
 ondevice/java/dev/nxnative/android/PackService.java	pause asked (from 
 ondevice/java/dev/nxnative/android/PackService.java	 pause: ending the process (the step runs again on Resume)
@@ -114,8 +100,10 @@ ondevice/java/dev/nxnative/android/PackService.java	 % and not charging
 ondevice/java/dev/nxnative/android/PackService.java	going on after the 
 ondevice/java/dev/nxnative/android/PackService.java	checking the previous version’s shaders for reuse
 ondevice/java/dev/nxnative/android/PackService.java	before it goes on
-ondevice/java/dev/nxnative/android/PackService.java	 times before it finished (most likely for memory); 
-ondevice/java/dev/nxnative/android/PackService.java	stopping: the step was ended by Android 
+ondevice/java/dev/nxnative/android/PackService.java	no finished shader search of this game: the whole preparation runs, not the code alone
+ondevice/java/dev/nxnative/android/PackService.java	 times inside the step, 
+ondevice/java/dev/nxnative/android/PackService.java	ended by Android (most likely for memory)
+ondevice/java/dev/nxnative/android/PackService.java	stopping: the pack process went 
 ondevice/java/dev/nxnative/android/PackService.java	a shader build of a game being played runs in this process: it is asked to stop after the shader in hand, and the job waits for it
 ondevice/java/dev/nxnative/android/PackService.java	the shader build ended: the job goes on
 ondevice/java/dev/nxnative/android/PackService.java	shader_map.tsv without 
@@ -123,23 +111,16 @@ ondevice/java/dev/nxnative/android/PackService.java	 shaders of other versions o
 ondevice/java/dev/nxnative/android/PackService.java	 names none of the shaders of its shader_map.tsv
 # Shader capture startup goes to logcat and the step log.
 ondevice/java/dev/nxnative/android/PackService.java	Booting to capture run-time shaders; log: 
+ondevice/java/dev/nxnative/android/PackService.java	Run-time shaders not captured: 
 ondevice/java/dev/nxnative/android/PackService.java	before the pack step
 ondevice/java/dev/nxnative/android/PackService.java	 step's outputs are gone right after it finished (pack folder 
-ondevice/java/dev/nxnative/android/PackService.java	 went missing while it prepared the game. Tap Retry.
-ondevice/java/dev/nxnative/android/PackService.java	The app's files for 
 ondevice/java/dev/nxnative/android/PackService.java	app 
 ondevice/java/dev/nxnative/android/PackService.java	 stopped with code 
 ondevice/java/dev/nxnative/android/PackService.java	 recorded done, but 
 ondevice/java/dev/nxnative/android/PackService.java	 (patched.bin and its key)
 ondevice/java/dev/nxnative/android/PackService.java	 again (finished shader results are kept)
 ondevice/java/dev/nxnative/android/PackService.java	cannot compare the dump's shaders with the app's list: 
-ondevice/java/dev/nxnative/android/PackService.java	. Tap Retry. If it stops again, Details has the error.
-ondevice/java/dev/nxnative/android/PackService.java	The app could not compare your dump's shaders with its list for 
-ondevice/java/dev/nxnative/android/PackService.java	The phone ran out of memory while finding the shaders. Close other apps, then tap Retry.
 ondevice/java/dev/nxnative/android/PackService.java	the phone ran out of memory while finding the shaders in 
-ondevice/java/dev/nxnative/android/PackService.java	 of your dump. The file may be damaged: 
-ondevice/java/dev/nxnative/android/PackService.java	The app could not read 
-ondevice/java/dev/nxnative/android/PackService.java	copy or dump the game again and tap Retry, or Try anyway to prepare without them.
 ondevice/java/dev/nxnative/android/PackService.java	 of the dump (
 ondevice/java/dev/nxnative/android/PackService.java	the split could not read 
 ondevice/java/dev/nxnative/android/PackService.java	), so its shaders are not the ones this app knows for 
@@ -147,6 +128,20 @@ ondevice/java/dev/nxnative/android/PackService.java	. The file may be damaged: d
 ondevice/java/dev/nxnative/android/PackService.java	 differs from the app's dm/games/
 ondevice/java/dev/nxnative/android/PackService.java	the dump's shaders are not the ones this app knows for 
 ondevice/java/dev/nxnative/android/PackService.java	 differs). The dump may be incomplete or modified: dump the game again, then Retry
+ondevice/java/dev/nxnative/android/PackService.java	 shaders: the game may start now and builds the ones it asks for; Build all makes the whole set
+ondevice/java/dev/nxnative/android/PackService.java	the scan found 
+ondevice/java/dev/nxnative/android/PackService.java	) is not prepared: 
+ondevice/java/dev/nxnative/android/PackService.java	) is prepared next
+ondevice/java/dev/nxnative/android/PackService.java	 is not prepared: 
+ondevice/java/dev/nxnative/android/PackService.java	tries again, and goes on without what still fails: 
+ondevice/java/dev/nxnative/android/PackService.java	going on while charging, after Android's daily limit for background work; 
+ondevice/java/dev/nxnative/android/PackService.java	pausing: Android ended the charging job; 
+ondevice/java/dev/nxnative/android/PackService.java	pausing: refused: no foreground service now
+ondevice/java/dev/nxnative/android/PackService.java	refused by Android: 
+ondevice/java/dev/nxnative/android/PackService.java	the game draws with Vulkan or OpenGL and brings its own shaders: nothing to translate
+ondevice/java/dev/nxnative/android/PackService.java	the search found other shader tables than the pack's library was made from: the shaders are made again
+ondevice/java/dev/nxnative/android/PackService.java	a game runs and 
+ondevice/java/dev/nxnative/android/PackService.java	 MB stayed in this process: it ends, and a new one waits for the game
 
 # English source arrays of pickers: the UI shows the R.array.arr_* resources (Tx.arr); the constants stay for the tests, logs and the stored index order
 main/java/dev/nxnative/android/DlssTune.java	Nearest neighbor
@@ -214,7 +209,9 @@ main/java/dev/nxnative/android/TouchControls.java	, the user's layout
 main/java/dev/nxnative/android/TouchControls.java	 (the automatic one)
 
 # Host and launcher log lines, test-app notes, diagnostic labels before a path or a build ID ("Pack: ", "Save: ") shown under a dialog's Details, and the HUD's own short words
-main/java/dev/nxnative/android/Folders.java	 is gone; using 
+main/java/dev/nxnative/android/Folders.java	 is another app's (
+ondevice/java/dev/nxnative/android/Job.java	), which this app does not change. 
+ondevice/java/dev/nxnative/android/Job.java	Prepare the game again to make this app's own copy.
 main/java/dev/nxnative/android/GameActivity.java	a save restore or swap that was stopped was finished first
 main/java/dev/nxnative/android/GameActivity.java	.txt (test app)
 main/java/dev/nxnative/android/GameActivity.java	), using the app's private folder
@@ -253,15 +250,16 @@ main/java/dev/nxnative/android/MainActivity.java	Mario Kart World
 main/java/dev/nxnative/android/MainActivity.java	Zelda: Ocarina of Time
 main/java/dev/nxnative/android/MainActivity.java	Mario Tennis Fever
 main/java/dev/nxnative/android/MainActivity.java	Not in this app version
-main/java/dev/nxnative/android/MainActivity.java	Ready \u00b7 updating shaders
-main/java/dev/nxnative/android/MainActivity.java	Ready \u00b7 checking shaders
-main/java/dev/nxnative/android/MainActivity.java	 did not finish.
-main/java/dev/nxnative/android/MainActivity.java	.android.key is missing: the rewrite of 
+main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 Update available
+main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 updating shaders
+main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 checking shaders
+main/java/dev/nxnative/android/MainActivity.java	 is not whole: replacing it did not finish.
+main/java/dev/nxnative/android/MainActivity.java	The code of 
 main/java/dev/nxnative/android/MainActivity.java	 taken over as v-
 main/java/dev/nxnative/android/MainActivity.java	: same build IDs, same code
 main/java/dev/nxnative/android/MainActivity.java	 (shaders on demand)
 main/java/dev/nxnative/android/MainActivity.java	no usable pack
-main/java/dev/nxnative/android/MainActivity.java	 other dump(s) of it on the list
+main/java/dev/nxnative/android/MainActivity.java	 newer or unknown version(s) of it on the list
 main/java/dev/nxnative/android/MainActivity.java	 by its build IDs
 main/java/dev/nxnative/android/MainActivity.java	Game: 
 main/java/dev/nxnative/android/MainActivity.java	\nPack: 
@@ -292,3 +290,6 @@ ondevice/java/dev/nxnative/android/Ondevice.java	; the sampled check decides)
 main/java/dev/nxnative/android/SelftestActivity.java	DM_VK_DRIVER=
 # A log line (Native.note), not shown in the interface
 main/java/dev/nxnative/android/GameActivity.java	 by the player
+
+# Android's own name for the title view of a pop-up, looked up by name, not shown
+main/java/dev/nxnative/android/GroupsDialog.java	alertTitle

@@ -23,13 +23,14 @@ final class DumpCheck {
 
     static final class Result {
         File dump, work;
+        boolean turned;   // this check took the game off its own host: undone when its job can't be written (Profile.back)
         String buildKey;
         String titleId, error;
         long version;               // the update's version (updates/<version>)
         long build = -1;            // the profile's build (its build row's version) the version's code is: another number when the dump keeps that build under another version
         Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (32 hex digits)
         int dlc;
-        long free;
+        long free = Long.MAX_VALUE;
         int program;                // the dump's program it prepares: 0 the game, n > 0 program n (a Switch 2 Edition's program 1 without a profile: DumpLayout.find, pack_android.py --program)
         boolean otherBuild;   // refused only for its build (DumpLayout.Found.otherBuild): Try anyway can prepare it
         boolean untested;     // checked with Try anyway: a build the profile does not list
@@ -56,7 +57,7 @@ final class DumpCheck {
         return key == null ? root : new File(root, key);
     }
 
-    /** needFree: check the free space too (a fresh job; a resumed one has written most of what it needs already); anyBuild: Try anyway (DumpLayout.find) */
+    /** needFree: check the free space too (the service rechecks every destination before the first step); anyBuild: Try anyway (DumpLayout.find) */
     static Result check(File dump, boolean needFree, boolean anyBuild) { return check(dump, needFree, anyBuild, 0); }
 
     /** program n &gt; 0: program n of the dump instead of the game, on the generic host (DumpLayout.find); its title ID names the work and pack folders */
@@ -81,25 +82,40 @@ final class DumpCheck {
         r.build = f.build;
         for (Map.Entry<String, String> e : f.buildIds.entrySet()) r.buildIds.put(e.getKey(), e.getValue());
         r.dlc = f.dlc;
-        return space(r, needFree);
+        r.work = f.turn ? new File(workOf(r.dump, r.titleId), r.buildKey) : workOf(r.dump, r.titleId);   // (what workOf gives once the game is off its own host)
+        String no = space(r, needFree || f.turn);   // (an older job's folder says nothing about the room for this one)
+        if (no != null || !f.turn) return no;
+        // Off its own host only now that this version can be prepared: a full or read-only storage leaves the prepared one playable
+        if (!Profile.general(f.titleId, anyBuild)) return "This version could not be noted as the one to prepare: the device's storage is full. Free some space and try again.";
+        r.turned = true;
+        return null;
     }
 
     /** The work folder beside the dump, its free space and its ondevice/ folder (a folder dump and a .nup alike) */
     private static String space(Result r, boolean needFree) {
-        File dump = r.dump;
-        r.work = workOf(dump, r.titleId);
-        File probe = r.work.isDirectory() ? r.work : r.work.getParentFile();
-        while (probe != null && !probe.exists()) probe = probe.getParentFile();
-        if (probe == null) return "Cannot locate storage for " + r.work;
-        try {
-            r.free = new StatFs(probe.getPath()).getAvailableBytes();
-        } catch (IllegalArgumentException e) {
-            return "Cannot read the free space of " + probe + ".";
-        }
-        if (needFree && r.free < NEED_BYTES)
-            return String.format(Locale.ROOT, "Preparing needs %.1f GB free beside the dump; %s has %.2f GB free.", NEED_BYTES / 1073741824.0, probe, r.free / 1073741824.0);
+        String why = room(r, needFree, r.work);
+        if (why != null) return why;
         File od = new File(r.work, "ondevice");
         if (!od.isDirectory() && !od.mkdirs()) return "Cannot make " + od + ": the folder beside the dump is not writable.";
+        return null;
+    }
+
+    /** The pack, work files and caches may be on different volumes. Show the least room available on the preparation sheet. */
+    static String room(Result r, boolean required, File... destinations) {
+        for (File dir : destinations) {
+            File probe = dir.getAbsoluteFile();
+            long free;
+            try {
+                while (probe != null && !probe.exists()) probe = probe.getParentFile();
+                if (probe == null) return "Cannot locate storage for " + dir;
+                free = new StatFs(probe.getPath()).getAvailableBytes();
+            } catch (IllegalArgumentException | SecurityException e) {
+                return "Cannot read the free space of " + dir + ".";
+            }
+            if (r != null) r.free = Math.min(r.free, free);
+            if (required && free < NEED_BYTES)
+                return String.format(Locale.ROOT, "Preparing needs %.1f GiB free. %s has %.2f GiB free.", NEED_BYTES / 1073741824.0, dir, free / 1073741824.0);
+        }
         return null;
     }
 

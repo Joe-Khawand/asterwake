@@ -1,6 +1,7 @@
 // A controller's own motion sensors (Android InputDevice.getSensorManager: a DualSense's gyroscope and accelerometer) on their way to the host's six-axis sensor.
 // Pure C, no host state, so a host build checks it without a phone (tests/t_pad_motion.c).
-// In: acceleration in m/s² as the specific force (+9.81 on the axis pointing up at rest, Android's convention) and rotation rate in rad/s, in the controller's own frame.
+// In: acceleration in m/s² as the specific force (+9.81 on the axis pointing up at rest, Android's convention) and rotation rate in rad/s, in x right, y to the triggers,
+// z out of the face (the launcher's PadAxes.java turns each driver's axes to these).
 // Out: acceleration in G as gravity's direction ((0, 0, -1) when the controller lies flat and face up, what dm_motion_set takes) and the rotation rate with its rest offset taken off.
 // The rest offset: a gyroscope reads a small constant rate while still (the kernel driver applies the factory calibration; what is left drifts with temperature). While the controller
 // is still (rate under STILL_W after the offset, |acceleration| within STILL_G of 1 G) for HOLD_NS, the mean rate over that time becomes the new offset (half way on the next ones),

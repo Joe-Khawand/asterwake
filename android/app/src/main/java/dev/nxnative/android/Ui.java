@@ -14,7 +14,9 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -44,7 +46,50 @@ final class Ui {
     static final int GAP = 12, SECTION_GAP = 24;
 
     static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
-    static int col(Context c, int res) { return c.getColor(res); }
+    static int col(Context c, int res) { return night == null ? c.getColor(res) : inLook(c, res); }
+
+    static boolean rtl(Context c) { return c.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL; }
+
+    /** The Groups look: a palette colour's place is taken by one of the colours on the screen now (Look) */
+    private static int inLook(Context c, int res) {
+        int to = night.get(res, res);
+        if (to == R.color.groups_night) return Look.night();
+        if (to == R.color.groups_lilac) return Look.hi();
+        if (to == R.color.groups_row) return Look.panel();
+        if (to == R.color.groups_second) return Look.button();
+        return c.getColor(to);
+    }
+
+    /** Its size in sp: Barlow is narrow, so it is drawn a little larger where the words are written in its letters */
+    private static float sp(float size) { return size * letters; }
+
+    // ---- The Groups look: the same building blocks in the colours of the game in front, in Barlow Condensed ----
+
+    private static final float BARLOW = 1.17f;
+    private static final java.util.Set<String> OTHER_LETTERS = java.util.Set.of("ru", "uk", "ja", "ko", "zh", "ar");
+    private static android.util.SparseIntArray night;   // a palette colour and the one the Groups look has in its place (null: the look is off)
+    private static final Typeface[] barlow = new Typeface[3];   // by Slab.BOLD, SEMI and HEAVY
+    private static float letters = 1;
+
+    static boolean groups() { return night != null; }
+
+    /** Turns the Groups look on or off for every view made from now on */
+    static void groups(Context c, boolean on) {
+        letters = on && !OTHER_LETTERS.contains(c.getResources().getConfiguration().getLocales().get(0).getLanguage()) ? BARLOW : 1;
+        if (!on) { night = null; return; }
+        for (int k = 0; k < barlow.length; k++) barlow[k] = Slab.face(c, k);
+        int[][] map = {
+            {R.color.bn_bg, R.color.groups_night}, {R.color.bn_card, R.color.groups_row}, {R.color.bn_card_stroke, R.color.groups_second},
+            {R.color.bn_tint, R.color.groups_second}, {R.color.bn_banana, R.color.groups_lilac}, {R.color.bn_accent, R.color.groups_lilac},
+            {R.color.bn_on_banana, R.color.groups_night}, {R.color.bn_text, R.color.groups_white}, {R.color.bn_text_2, R.color.groups_line},
+            // The look is dark also on a phone in light mode: the notices' tints and the state colours too, or their white words stand on a pale ground
+            {R.color.bn_warn_tint, R.color.groups_warn_tint}, {R.color.bn_danger_tint, R.color.groups_danger_tint}, {R.color.bn_danger, R.color.groups_danger},
+            {R.color.bn_leaf, R.color.groups_leaf}, {R.color.bn_on_leaf, R.color.groups_night}, {R.color.bn_banana_deep, R.color.groups_lilac},
+        };
+        android.util.SparseIntArray colors = new android.util.SparseIntArray(map.length);
+        for (int[] m : map) colors.put(m[0], m[1]);
+        night = colors;
+    }
 
     static GradientDrawable round(int fill, float radiusPx, int stroke, int strokePx) {
         GradientDrawable g = new GradientDrawable();
@@ -59,10 +104,13 @@ final class Ui {
         GradientDrawable mask = new GradientDrawable();   // an opaque copy of the shape: a transparent button (QUIET) still shows its ripple
         mask.setColor(Color.BLACK);
         mask.setCornerRadius(shape.getCornerRadius());
-        return new RippleDrawable(ColorStateList.valueOf(0x336B4423), shape, mask);
+        return new RippleDrawable(ColorStateList.valueOf(groups() ? 0x33FFFFFF : 0x336B4423), shape, mask);
     }
 
-    static Typeface face(int weight) { return Typeface.create(Typeface.SANS_SERIF, weight, false); }
+    static Typeface face(int weight) {
+        if (groups()) return barlow[weight >= 800 ? Slab.HEAVY : weight >= 700 ? Slab.BOLD : Slab.SEMI];
+        return Typeface.create(Typeface.SANS_SERIF, weight, false);
+    }
 
     /** A vector icon (res/drawable/ic_*.xml) tinted with a palette color */
     static Drawable icon(Context c, int drawable, int colorRes) {
@@ -76,7 +124,7 @@ final class Ui {
     static TextView text(Context c, CharSequence s, float sp, int colorRes, int weight) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(sp);
+        t.setTextSize(sp(sp));
         t.setTextColor(col(c, colorRes));
         t.setTypeface(face(weight));
         t.setLineSpacing(0, 1.1f);
@@ -239,6 +287,26 @@ final class Ui {
         return n == 0 ? 0xFF2A2A2E : android.graphics.Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n));
     }
 
+    /** The picture without round corners drawn into it (IconCorners); itself when it has none */
+    static android.graphics.Bitmap whole(android.graphics.Bitmap b) {
+        if (b == null || b.getWidth() != b.getHeight() || b.hasAlpha()) return b;
+        int side = b.getWidth();
+        int[] p = new int[side * side];
+        b.getPixels(p, 0, side, 0, 0, side, side);
+        int[] full = IconCorners.fill(p, side);
+        return full == p ? b : android.graphics.Bitmap.createBitmap(full, side, side, android.graphics.Bitmap.Config.ARGB_8888);
+    }
+
+    /** On a device with a controller Android's navigation line (or its buttons) would lie over the page: it stays away until a swipe from the edge brings it back.
+     *  Each window decides this while it has the focus, so a pop-up asks for it too */
+    static void hideNavigation(android.view.Window w) {
+        if (w == null || !HintBar.hasPad(w.getContext())) return;
+        android.view.WindowInsetsController in = w.getDecorView().getWindowInsetsController();
+        if (in == null) return;
+        in.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        in.hide(WindowInsets.Type.navigationBars());
+    }
+
     /** Shows a picture (the game's icon) in a tile made by tile(), in place of its letter and with the same rounded corners. Pass null to get the letter back */
     static void tileIcon(TextView t, android.graphics.Bitmap b) {
         Context c = t.getContext();
@@ -249,7 +317,7 @@ final class Ui {
         t.setBackground(d);
         t.setTextColor(android.graphics.Color.TRANSPARENT);   // only hidden, so the letter is still there if the tile is reused for another game
         t.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(c, 22)); }
+            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), groups() ? 0 : dp(c, 22)); }
         });
         t.setClipToOutline(true);
     }
@@ -275,7 +343,7 @@ final class Ui {
     static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(col(c, R.color.bn_card), dp(c, 24), col(c, R.color.bn_card_stroke), dp(c, 1)));
+        l.setBackground(groups() ? new Skin(dp(c, 1), rtl(c), Skin.Kind.PANEL, 14).lean(0) : round(col(c, R.color.bn_card), dp(c, 24), col(c, R.color.bn_card_stroke), dp(c, 1)));
         int p = dp(c, 14);
         l.setPadding(p, p, p, p);
         return l;
@@ -285,6 +353,10 @@ final class Ui {
     static LinearLayout listCard(Context c) {
         LinearLayout l = card(c);
         l.setPadding(dp(c, 4), dp(c, 3), dp(c, 4), dp(c, 3));
+        if (groups()) {   // every row has its own ground
+            l.setBackground(null);
+            l.setPadding(0, 0, 0, 0);
+        }
         return l;
     }
 
@@ -385,6 +457,7 @@ final class Ui {
         // Edge to edge on every Android: from Android 15 targetSdk 35 makes it so, but before it the window keeps its content clear of the bars itself and
         // consumes the insets, so the listener below never ran and the column had no gutter and no width limit (cards from edge to edge on Android 13)
         a.getWindow().setDecorFitsSystemWindows(false);
+        hideNavigation(a.getWindow());
         View scrim = new View(a);
         scrim.setBackgroundColor((col(a, R.color.bn_bg) & 0x00FFFFFF) | 0xEE000000);
         ScrollView scroll = fixed ? new FixedScroll(a) : new PadScroll(a);
@@ -478,6 +551,10 @@ final class Ui {
     // ---- Buttons ----
 
     private static void style(Context c, View b, Kind k, float radiusDp) {
+        if (groups() && k != Kind.QUIET) {
+            b.setBackground(new Skin(dp(c, 1), rtl(c), k == Kind.PRIMARY ? Skin.Kind.MAIN : Skin.Kind.PLAIN, radiusDp * .8f).inside());
+            return;
+        }
         int fill, stroke = 0;
         switch (k) {
             case PRIMARY: fill = col(c, R.color.bn_banana); break;
@@ -487,6 +564,13 @@ final class Ui {
             default: fill = Color.TRANSPARENT; break;
         }
         b.setBackground(ripple(c, round(fill, dp(c, radiusDp), stroke, stroke != 0 ? dp(c, 1.5f) : 0)));
+    }
+
+    /** A button's words: dark on the white one that has the focus in the Groups look */
+    private static ColorStateList words(Context c, Kind k) {
+        int rest = col(c, textColor(k));
+        if (!groups() || k == Kind.QUIET) return ColorStateList.valueOf(rest);
+        return new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}}, new int[]{0xff160a20, rest});
     }
 
     private static int textColor(Kind k) {
@@ -531,7 +615,7 @@ final class Ui {
         centredLine(b);
         b.setGravity(Gravity.CENTER);
         b.setIncludeFontPadding(false);
-        b.setTextColor(col(c, textColor(k)));
+        b.setTextColor(words(c, k));
         style(c, b, k, 14);
         b.setOnClickListener(clickFeedback(l));
         return b;
@@ -557,6 +641,9 @@ final class Ui {
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(icon, new LinearLayout.LayoutParams(dp(c, 22), dp(c, 22)));
             label = text(c, s, 17, textColor(k), 700);
+            label.setTextColor(words(c, k));
+            label.setDuplicateParentStateEnabled(true);
+            icon.setDuplicateParentStateEnabled(true);
             label.setSingleLine(true);
             label.setIncludeFontPadding(false);
             LinearLayout.LayoutParams lp = wrap();
@@ -571,6 +658,7 @@ final class Ui {
 
         void setIcon(int drawable) {
             icon.setImageDrawable(drawable == 0 ? null : Ui.icon(getContext(), drawable, textColor(kind)));
+            if (groups()) icon.setImageTintList(words(getContext(), kind));
             icon.setVisibility(drawable == 0 ? GONE : VISIBLE);
         }
 
@@ -590,6 +678,7 @@ final class Ui {
         v.setImageDrawable(icon(c, drawable, R.color.bn_text));
         v.setScaleType(ImageView.ScaleType.CENTER);
         style(c, v, k, 14);
+        if (groups()) v.setImageTintList(words(c, k));
         v.setContentDescription(description);
         v.setClickable(true);
         v.setFocusable(true);
@@ -675,15 +764,47 @@ final class Ui {
         private final LinearLayout tags;   // the line of the badge and the tag
         Switch toggle;
         private boolean togglesOnTap;
+        private final LinearLayout col;   // the title and the lines under it
+        /** The Groups look with a controller: a row is one line, and its helper is shown big beside the buttons while the row has the focus (GroupsPage) */
+        static boolean hush;
+        private boolean panel = hush, notice;
+
+        /** A row's view: it knows its setting */
+        static final class Row extends LinearLayout implements Look.Inked {
+            final Setting of;
+            Row(Context c, Setting of) { super(c); this.of = of; }
+            @Override public void ink() { of.ink(); }
+            @Override protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                ink();
+                if (!groups()) return;
+                // GroupsPage reattaches its rows on resize. A dialog has no panel of its own.
+                ViewParent p = getParent();
+                while (p != null && !(p instanceof GroupsPage)) p = p.getParent();
+                of.panel(p instanceof GroupsPage page && page.s.wide);
+            }
+            @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                if (!groups()) return;
+                info.setContentDescription(of.description());
+                if (of.togglesOnTap) {
+                    info.setClassName(Switch.class.getName());
+                    info.setCheckable(true);
+                    info.setChecked(of.toggle.isChecked());
+                    if (!of.toggle.isEnabled()) { info.setEnabled(false); info.setClickable(false); }
+                }
+            }
+            @Override public boolean performClick() {
+                if (hasOnClickListeners() && (!of.togglesOnTap || of.toggle.isEnabled()))
+                    feedback(this, android.view.HapticFeedbackConstants.CLOCK_TICK);
+                return super.performClick();
+            }
+        }
+
+        private final String help;   // the Groups look's plain line for this setting (GroupsHelp), instead of the row's own note; null: none
 
         Setting(Context c, String emoji, String title, View.OnClickListener l) {
-            view = new LinearLayout(c) {
-                @Override public boolean performClick() {
-                    if (hasOnClickListeners() && (!togglesOnTap || toggle.isEnabled()))
-                        feedback(this, android.view.HapticFeedbackConstants.CLOCK_TICK);
-                    return super.performClick();
-                }
-            };
+            view = new Row(c, this);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
             view.setMinimumHeight(dp(c, 44));
@@ -695,15 +816,16 @@ final class Ui {
             tile.setBackground(round(col(c, R.color.bn_tint), dp(c, 11), 0, 0));
             tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             view.addView(tile, new LinearLayout.LayoutParams(dp(c, 32), dp(c, 32)));
-            LinearLayout col = new LinearLayout(c);
+            col = new LinearLayout(c);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(c, 12), 0, dp(c, 8), 0);
+            help = GroupsHelp.of(title);
             this.title = text(c, title, 14, R.color.bn_text, 600);
             this.title.setMaxLines(3);   // one line at the normal font scale (titles are kept short); a large font scale wraps it rather than cut it
             this.title.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(this.title);
             value = small(c, "");
-            value.setTextSize(12);
+            value.setTextSize(sp(12));
             value.setMaxLines(8);   // a description wraps instead of being cut
             value.setEllipsize(TextUtils.TruncateAt.END);
             value.setVisibility(View.GONE);   // shown by value(…) when there is one
@@ -735,15 +857,110 @@ final class Ui {
             note.setVisibility(View.GONE);   // shown by note(…)
             col.addView(note);
             view.addView(col, weight());
+            if (groups()) slab(c);
         }
+
+        /** The row in the Groups look: a leaning box of its own, brighter while it has the focus, with a line drawing before the title */
+        private void slab(Context c) {
+            tile.setBackground(new RowIcon(c, tile.getText()));
+            tile.setText("");
+            LinearLayout.LayoutParams tl = (LinearLayout.LayoutParams) tile.getLayoutParams();
+            tl.width = tl.height = dp(c, 30);
+            view.setBackground(new Skin(c.getResources().getDisplayMetrics().density, rtl(c), Skin.Kind.ROW, 11));
+            view.setClipToPadding(false);
+            view.setClipChildren(false);   // the icon box and the switch lean out of their own views
+            view.setPadding(dp(c, 16), dp(c, 5), dp(c, 18), dp(c, 5));
+            view.setScreenReaderFocusable(true);
+            col.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            value.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            view.setMinimumHeight(dp(c, panel ? 48 : 62));
+            Slab.press(view, .98f);
+            title.setTextSize(sp(panel ? 15.5f : 16));
+            title.setTypeface(face(700));
+            title.setTextColor(col(c, R.color.bn_text));
+            value.setTextColor(col(c, R.color.bn_text_2));
+            note.setTextColor(col(c, R.color.bn_text_2));
+            status.setTextColor(col(c, R.color.groups_danger));
+            ink();
+            for (View v : new View[] {col, title, value, note, status, tags, badge, tag}) {   // added again: a parent passes its state on only to a child that asked for it before it was added
+                ViewGroup in = (ViewGroup) v.getParent();
+                int at = in.indexOfChild(v);
+                in.removeViewAt(at);
+                v.setDuplicateParentStateEnabled(true);
+                in.addView(v, at);
+            }
+            if (help != null) note(help);
+        }
+
+        /** The value has the bright colour of the screen */
+        private void ink() { value.setTextColor(value.getParent() == view ? Look.hi() : col(view.getContext(), R.color.bn_text_2)); }
+
+        private static final int SHORT = 22;   // letters of a value that still fits beside its title
+
+        /** Shows or hides a line. In the Groups look a short value stands at the row's end, and with a controller the helper lines leave the row */
+        private void line(TextView t, CharSequence s) {
+            t.setText(s);
+            boolean empty = s == null || s.length() == 0;
+            if (groups() && t == value) {
+                boolean end = toggle == null && !empty && (help != null || s.length() <= SHORT) && s.toString().indexOf('\n') < 0;
+                if (end != (value.getParent() == view)) {
+                    ((ViewGroup) value.getParent()).removeView(value);
+                    if (end) view.addView(value, view.indexOfChild(col) + 1, wrap());
+                    else col.addView(value, 1, fill());
+                    ink();
+                    value.setTypeface(face(end ? 700 : 400));
+                    value.setTextSize(sp(end ? 15 : 12));
+                    value.setMaxLines(end ? 1 : 8);
+                    value.setMaxWidth(end ? dp(view.getContext(), panel && !Look.wideRows ? 92 : 170) : Integer.MAX_VALUE);   // a long one is cut; what the row opens has it whole
+                    value.setPaddingRelative(0, 0, end ? dp(view.getContext(), 4) : 0, 0);
+                }
+            }
+            boolean away = groups() && t.getParent() == col && (panel && !notice || t == value && help != null);   // one line under the title: its help
+            t.setVisibility(empty || away ? View.GONE : View.VISIBLE);
+        }
+
+        private void panel(boolean atSide) {
+            if (panel == atSide) return;
+            panel = atSide;
+            line(note, note.getText());
+            line(value, value.getText());
+        }
+
+        /** Read the current value and warning even when the panel is the only place showing them. */
+        private String description() {
+            StringBuilder words = new StringBuilder(title.getText());
+            if (toggle != null && !togglesOnTap) words.append(" · ").append(now());
+            if (value.length() > 0 && (value.getParent() == view || help == null && note.length() > 0))
+                words.append(" · ").append(value.getText());
+            CharSequence hint = helper();
+            if (hint.length() > 0) words.append(" · ").append(hint);
+            for (TextView t : new TextView[]{status, badge, tag})
+                if (t.getVisibility() == View.VISIBLE && t.length() > 0) words.append(" · ").append(t.getText());
+            return words.toString();
+        }
+
+        /** What the setting is for, in a line: its note, else the description it has as its value */
+        CharSequence helper() {
+            if (note.length() > 0) return note.getText();
+            return value.getParent() == col ? value.getText() : "";
+        }
+
+        /** What it is set to, for the panel beside the rows */
+        String now() { return toggle != null ? Tx.s(toggle.isChecked() ? R.string.game_on : R.string.game_off) : value.getParent() == view ? value.getText().toString() : ""; }
 
         private void line() {
             tags.setVisibility(tag.getVisibility() == View.VISIBLE || badge.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);
         }
 
+        Setting wrapValue() { value.setMaxLines(4); return this; }
+
         Setting chevron(Context c) {
             ImageView ch = new ImageView(c);
             ch.setImageDrawable(icon(c, R.drawable.ic_chevron, R.color.bn_text_2));
+            if (groups()) {
+                ch.setImageTintList(ColorStateList.valueOf(col(c, R.color.bn_text_2)));
+                ch.setDuplicateParentStateEnabled(true);
+            }
             ch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             view.addView(ch, new LinearLayout.LayoutParams(dp(c, 20), dp(c, 20)));
             return this;
@@ -756,18 +973,39 @@ final class Ui {
                     feedback(this, android.view.HapticFeedbackConstants.CLOCK_TICK);
                     return super.performClick();
                 }
+                @Override public void setEnabled(boolean is) {
+                    super.setEnabled(is);
+                    if (groups()) setAlpha(is ? 1 : .4f);   // it shows its row's state, so its own drawables can't
+                }
             };
+            if (groups()) {
+                toggle.setTrackDrawable(new Slab.Track(c.getResources().getDisplayMetrics().density));
+                toggle.setThumbDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));   // the track draws the knob
+                toggle.setSwitchMinWidth(dp(c, 44));
+                toggle.setBackground(null);
+                toggle.setDuplicateParentStateEnabled(true);
+            }
             toggle.setChecked(on);
             toggle.setOnCheckedChangeListener((b, x) -> { if (l != null) l.onCheckedChanged(b, x); says(); });   // the value line follows the switch (says)
             view.addView(toggle);
             if (!view.hasOnClickListeners()) {
                 togglesOnTap = true;
+                if (groups()) {
+                    toggle.setFocusable(false);   // the row is the one stop for a controller or a screen reader
+                    toggle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                }
                 view.setOnClickListener(v -> { if (toggle.isEnabled()) toggle.toggle(); });
-            }
+            } else if (groups()) toggle.setContentDescription(title.getText());   // the row opens options, the switch has its own action
             return this;
         }
 
-        Setting value(CharSequence s) { value.setText(s); value.setVisibility(s == null || s.length() == 0 ? View.GONE : View.VISIBLE); return this; }
+        Setting value(CharSequence s) { line(value, s); return this; }
+        /** Keep this explanation visible before the first tap, even beside a help panel. */
+        Setting notice(CharSequence s) {
+            notice = true;
+            if (help != null) line(note, help);
+            return value(s);
+        }
         /** What the setting needs before it works, in a short line of its own under the value (null: none), so the value still says what the setting does */
         Setting status(CharSequence s) { status.setText(s); status.setVisibility(s == null || s.length() == 0 ? View.GONE : View.VISIBLE); return this; }
         /** The tag on the tags' line (null: none); warn picks the warning tint (Ui.tag) */
@@ -785,23 +1023,26 @@ final class Ui {
             return this;
         }
         /** The muted line under the value (null: none) */
-        Setting note(CharSequence s) { note.setText(s); note.setVisibility(s == null || s.length() == 0 ? View.GONE : View.VISIBLE); return this; }
+        Setting note(CharSequence s) { line(note, help == null ? s : help); return this; }
 
         private CharSequence onText, offText;
         /** A switch row's value line in words for each state (what On does, what Off does): it follows the switch, so it never contradicts it */
-        Setting says(CharSequence on, CharSequence off) { onText = on; offText = off; says(); return this; }
+        Setting says(CharSequence on, CharSequence off) {
+            if (help != null) return this;
+            onText = on; offText = off; says(); return this;
+        }
         private void says() { if (toggle != null && (onText != null || offText != null)) value(toggle.isChecked() ? onText : offText); }
 
         /** A row that belongs to the row above it (Resolution's Window, the Upscaler's sharpness): set in, with a smaller tile */
         Setting sub() {
             Context c = view.getContext();
-            view.setPaddingRelative(dp(c, 30), dp(c, 4), dp(c, 10), dp(c, 4));
+            view.setPaddingRelative(dp(c, groups() ? 34 : 30), dp(c, 4), dp(c, groups() ? 18 : 10), dp(c, 4));
             view.setMinimumHeight(dp(c, 46));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) tile.getLayoutParams();
             lp.width = lp.height = dp(c, 28);
             tile.setLayoutParams(lp);
             tile.setTextSize(14);
-            title.setTextSize(14);
+            title.setTextSize(sp(14));
             return this;
         }
     }
@@ -943,6 +1184,14 @@ final class Ui {
         return t;
     }
     private static void styleTag(Context c, TextView t, boolean warn) {
+        if (groups()) {   // an outline
+            ColorStateList ink = ColorStateList.valueOf(col(c, warn ? R.color.groups_danger : R.color.bn_accent));
+            GradientDrawable line = new GradientDrawable();
+            line.setStroke(dp(c, 1.5f), ink);
+            t.setTextColor(ink);
+            t.setBackground(line);
+            return;
+        }
         t.setTextColor(col(c, warn ? R.color.bn_danger : R.color.bn_accent));
         t.setBackground(round(col(c, warn ? R.color.bn_warn_tint : R.color.bn_tint), dp(c, 999), 0, 0));
     }
@@ -966,9 +1215,11 @@ final class Ui {
     static void confirmDanger(Activity a, String title, CharSequence message, String yes, Runnable r) {
         AlertDialog d = new PadFocus.Builder(a).setTitle(title).setMessage(message)
                 .setPositiveButton(yes, (x, w) -> r.run()).setNegativeButton(Tx.s(R.string.common_cancel), null).create();
+        boolean groups = GroupsDialog.theme(a) != 0;
+        if (groups) GroupsDialog.danger(d);
         d.setOnShowListener(x -> {
             Button b = d.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (b != null) b.setTextColor(col(a, R.color.bn_danger));
+            if (b != null && !groups) b.setTextColor(col(a, R.color.bn_danger));
             Button n = d.getButton(AlertDialog.BUTTON_NEGATIVE);
             if (n != null) n.requestFocus();
         });

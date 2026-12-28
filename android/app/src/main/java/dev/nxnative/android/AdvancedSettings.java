@@ -61,8 +61,12 @@ final class AdvancedSettings {
 
     static void set(Context c, String name, String titleId, String value) {
         SharedPreferences.Editor e = Prefs.of(c).edit();
-        if (value == null) e.remove(key(name, titleId)); else e.putString(key(name, titleId), value);
+        edit(e, name, titleId, value);
         e.commit();
+    }
+
+    static void edit(SharedPreferences.Editor e, String name, String titleId, String value) {
+        if (value == null) e.remove(key(name, titleId)); else e.putString(key(name, titleId), value);
     }
 
     /** Auto again for every row: one game's (titleId) or all of them, the global ones and every game's (null) */
@@ -71,7 +75,7 @@ final class AdvancedSettings {
         SharedPreferences.Editor e = p.edit();
         for (String k : new ArrayList<>(p.getAll().keySet())) {
             if (!k.startsWith(PREFIX)) continue;
-            if (titleId == null || k.endsWith("@" + titleId)) e.remove(k);
+            if (titleId == null || k.endsWith("@" + Prefs.settingsId(titleId))) e.remove(k);
         }
         e.commit();
     }

@@ -74,6 +74,13 @@ final class Users {
         return FIRST;
     }
 
+    /** The user games start with, as {@link #defaultUid} */
+    static User current(Context c) {
+        String uid = defaultUid(c);
+        for (User u : list(c)) if (u.uid.equals(uid)) return u;
+        return list(c).get(0);
+    }
+
     static void setDefault(Context c, String uid) { Prefs.of(c).edit().putString(KEY_DEFAULT, uid).apply(); }
 
     /** A name as the console keeps it: trimmed, at most 32 bytes of UTF-8 (cut at a character), no line breaks or tabs; "" stays "" (the caller refuses it) */

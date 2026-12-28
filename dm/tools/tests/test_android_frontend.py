@@ -41,6 +41,11 @@ class FrontendManifest(unittest.TestCase):
         self.assertIsNotNone(op)
         self.assertIn('pathPattern', op.group(1))
 
+    def test_a_switch_2_editions_own_id_finds_its_games_card(self):   # Metroid Prime 4 on 821: "No game with title ID ... is on Home"
+        src = (REPO / 'android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java').read_text()
+        by = src.split('private void byTitleId(', 1)[1].split('private void byGame(', 1)[0]
+        self.assertIn('Edition.offered(g) && tid.equalsIgnoreCase(Edition.program1(', by)
+
     def test_category(self):
         m = MANIFEST.read_text()
         app = re.search(r'<application\s[^>]*>', m)

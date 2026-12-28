@@ -10,6 +10,17 @@ final class Streams {
 
     static byte[] readAll(InputStream in) throws IOException { return readUpTo(in, Integer.MAX_VALUE); }
 
+    /**
+     * Writes a file that a rename then puts in place of the current one, and has it on storage first: otherwise a sudden restart can leave the new name with zero
+     * bytes at full length and the older content gone (a Pixel's list of waiting games, 2026-12-24)
+     */
+    static void writeSynced(java.io.File f, byte[] b) throws IOException {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+            out.write(b);
+            out.getFD().sync();
+        }
+    }
+
     /** At most max bytes (fewer at the end of the stream), as InputStream.readNBytes(max) */
     static byte[] readUpTo(InputStream in, int max) throws IOException {
         ByteArrayOutputStream o = new ByteArrayOutputStream();

@@ -34,27 +34,56 @@ final class PackCheck {
     static BuildCheck.Mod mod(File game, String version, String m) { return BuildCheck.mod(game, version, m); }
 
     /**
-     * null when the pack's code can be started with the game folder, else why not: a module whose rewrite did not finish (no key file: Pack.unfinishedModule),
-     * a job rewriting this pack's code now or stopped while it did (the job beside the dump, or the one the launcher shows), or code of another game build (build)
+     * null when the pack's code can be started with the game folder, else why not: code that is being replaced now or was cut short in it (Pack.unfinishedModule),
+     * or code of another game build (build). An update that is still making the new code does not block: the old code plays until the new one is complete
      */
     static String blocking(Context c, Pack p, File game) {
-        String m = p.unfinishedModule();
-        if (m != null) return "The pack's game code is unfinished (" + m + ".android.key is missing: an update of the pack was stopped part way). Prepare again finishes it (a few minutes; shaders are kept).";
-        Job j = rewriting(c, p.dir, game, p.titleId);
-        if (j != null) return "The pack's game code is being rewritten (" + j.name() + ": " + j.statusText(false) + "). Let preparing finish first.";
+        Job now = updating(c, p.dir, game, p.titleId);
+        if (now != null) return Words.s("err_being_updated", "%1$s is being updated. It is ready in a few minutes.", now.name());
+        if (p.unfinishedModule() != null || PackZip.withoutLayout(p) != null) return PrepareText.needsPreparing(true, true, false);
         return NxPlayback.build(c, p, game).message;
     }
 
-    /** The job that is rewriting the code of this pack folder or stopped while it did (its rewrite step is running in job.json), else null */
+    /** The job with which the service replaces this pack folder's code at this moment, so it cannot start (rewriting), else null */
+    static Job updating(Context c, File packDir, File game, String titleId) {
+        Job j = rewriting(c, packDir, game, titleId);
+        String active = j == null || !"running".equals(j.state()) ? null : PackService.active(c);
+        return active != null && new File(active).getParentFile().getAbsolutePath().equals(j.dir().getAbsolutePath()) ? j : null;
+    }
+
+    /** The job whose rewrite step (running in job.json, or stopped in it) left this pack folder without whole code: the first one, or the moment the new code goes in. Else null */
     static Job rewriting(Context c, File packDir, File game, String titleId) {
+        try { if (Pack.read(packDir).unfinishedModule() == null) return null; } catch (IOException e) { /* no pack yet */ }
+        Job j = jobOf(c, packDir, game, titleId);
+        return j != null && "running".equals(j.stepState("rewrite")) ? j : null;
+    }
+
+    /**
+     * The older shader library to play while an update builds the graphics driver's shaders of the new one (PackService.finishGpu): those of the older one are built, those
+     * of the new one would be compiled as the game draws. null when the new library is the one to play: its shaders are built, their build failed, or the older one's never were
+     */
+    static File olderWhileBuilding(Context c, File packDir, File game, String titleId) {
+        if (Pack.libraryProblem(packDir, titleId) != null) return null;   // the new one is not in the pack yet: the host plays the older one by itself
+        Job j = jobOf(c, packDir, game, titleId);
+        if (j == null || !j.preparesGpu() || j.gpuComplete() || j.gpuRecheck() || "failed".equals(j.state())) return null;
+        // no older one is the built one: the pack's own library was there before the update, or the update has not put its new one in yet (before the pack step it still is the old)
+        if (j.oldBuilt() == null && (j.keepsShaders() || j.hadLibrary() || j.next() >= 0)) return null;
+        File older = Pack.olderLibrary(packDir, titleId);
+        if (older == null) return null;
+        String built = j.oldBuilt();   // before that pass begins the driver's record is still the older library's
+        return built != null ? built.equals(older.getParentFile().getName()) ? older : null : ComputeProgress.builtOnce(c, packDir, titleId) ? older : null;
+    }
+
+    /** The unfinished job of this pack folder (the job beside the dump, or the one the launcher shows), else null */
+    private static Job jobOf(Context c, File packDir, File game, String titleId) {
         File[] cands = {Job.remembered(c), Job.fileOf(DumpCheck.workOf(game, titleId))};
         for (File f : cands) {
             if (f == null || !f.isFile()) continue;
             try {
                 Job j = Job.read(f);
-                if (j.pack().getAbsolutePath().equals(packDir.getAbsolutePath()) && !"done".equals(j.state()) && "running".equals(j.stepState("rewrite"))) return j;
+                if (j.pack().getAbsolutePath().equals(packDir.getAbsolutePath()) && !"done".equals(j.state())) return j;
             } catch (IOException e) {
-                // not a job of this app's format: it rewrites nothing
+                // not a job of this app's format: it changes nothing
             }
         }
         return null;
@@ -77,6 +106,8 @@ final class PackCheck {
      * null when it cannot be told (no tools in this APK, or no key file). Cached by the files' sizes and times, in memory and across launches (Verdict, stored per pack with the APK's install time; only true or false).
      */
     static Boolean code(Context c, Pack p, File game) {
+        // A matching rewrite key (even a cached one) cannot vouch for missing output files.
+        if (p.unfinishedModule() == null && PackZip.withoutLayout(p) != null) return false;
         String[] mods = p.modules;
         String gv = p.gameVersion(game);   // the dump's version with the pack's build (BuildCheck.build)
         StringBuilder id = new StringBuilder(p.dir.getPath()).append('|').append(game.getPath());
@@ -149,7 +180,7 @@ final class PackCheck {
             if (!nso.exists()) return null;
             try {
                 String have = new String(Files.readAllBytes(kf.toPath()), StandardCharsets.UTF_8).trim();
-                List<String> ok = RewriteKey.keys(t, BuildConfig.NX_REWRITER.split(" "), gd, m, nso::hash, packGt);
+                List<String> ok = RewriteKey.keys(t, RewriteKey.rewriter(t), gd, m, nso::hash, packGt);
                 if (!ok.contains(have)) return false;   // this rewriter's key, an equivalent one's, an earlier formula's (RewriteKey)
                 // The profile's variants of this module (game.tsv variant rows: a native 4:3 mod), rewritten into <pack>/<variant>/ and keyed "<module key> variant=<name>"
                 // (pack_android.py rewrite_variants): a pack from before the variant, or with a stale one, is out of date too (Prepare again adds it)
@@ -191,7 +222,7 @@ final class PackCheck {
             ZipEntry e;
             while ((e = z.getNextEntry()) != null) {
                 String n = e.getName();
-                boolean want = n.startsWith("dm/tools/") && n.indexOf('/', 9) < 0 || n.startsWith(RewriteKey.EQUIV) && n.indexOf('/', RewriteKey.EQUIV.length()) < 0
+                boolean want = n.equals(RewriteKey.PACKER) || n.startsWith("dm/tools/") && n.indexOf('/', 9) < 0 || n.startsWith(RewriteKey.EQUIV) && n.indexOf('/', RewriteKey.EQUIV.length()) < 0
                         || n.startsWith("dm/games/") && (n.endsWith("/patches.py") || n.endsWith("/game.tsv"));
                 if (want && !e.isDirectory()) out.put(n, Streams.readAll(z));
             }

@@ -28,6 +28,20 @@ final class RewriteKey {
     static final String EQUIV = "dm/tools/rewriter_equiv/";
     /** The name the build rows are hashed under (pack_android.py ROWS) */
     static final String ROWS = "game.tsv build rows";
+    static final String PACKER = "scripts/pack_android.py";
+
+    /**
+     * The rewriter's files as the APK's own packer lists them (pack_android.py REWRITER). Read from the packer that writes the keys: a list of the app build's own had missed a
+     * new file (Dev 789, movie_network.py), and every game's code update was finished and still asked for, for ever
+     */
+    static String[] rewriter(Map<String, byte[]> tools) throws IOException {
+        byte[] packer = tools.get(PACKER);
+        java.util.regex.Matcher tuple = java.util.regex.Pattern.compile("(?m)^REWRITER = \\(([^)]*)\\)").matcher(packer == null ? "" : new String(packer, StandardCharsets.UTF_8));
+        List<String> out = new ArrayList<>();
+        if (tuple.find()) for (java.util.regex.Matcher f = java.util.regex.Pattern.compile("'([^']+)'").matcher(tuple.group(1)); f.find(); ) out.add(f.group(1));
+        if (out.isEmpty()) throw new IOException("the APK's tools have no REWRITER list in " + PACKER);
+        return out.toArray(new String[0]);
+    }
 
     /**
      * game.tsv's build and fps_decouple rows as patch_nso.py reads them (rows split at tabs, each cell stripped, first cell "build" or "fps_decouple"), one a line (pack_android.py build_rows;

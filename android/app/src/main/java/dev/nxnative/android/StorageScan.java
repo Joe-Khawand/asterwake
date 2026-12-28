@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -69,7 +70,11 @@ final class StorageScan {
     /** Where the app writes, and the save folders that are never touched */
     static final class Roots {
         final File ext, files, cache, noBackup;
+        File unfinished;   // the copy named by GameCopy's record, if any
         final List<File> saves = new ArrayList<>();
+        final Set<File> parts = new HashSet<>();   // listed games, packs and their separate updates and DLC (Nup.companions)
+        final Set<File> preparing = new HashSet<>();   // unfinished jobs and the files they need, even before a game has a card
+        final Set<File> jobs = new HashSet<>();   // work folders of a preparation, beside the game's file (preparation): only the job's own files in them go
         /** ext: AppStorage.root; files: getFilesDir; cache: getCacheDir; noBackup: getNoBackupFilesDir (null for none) */
         Roots(File ext, File files, File cache, File noBackup) {
             this.ext = ext; this.files = files; this.cache = cache; this.noBackup = noBackup;
@@ -111,13 +116,22 @@ final class StorageScan {
         }
         if (!in) return Words.s("game_outside_the_app_s_folders", "outside the app's folders: ") + f;
         String name = new File(c).getName(), parent = new File(c).getParent();
+        // A whole work folder is never an unused copy. Only explicit removal can take the job's own files (preparation).
+        if (r.ext != null && name.matches(TITLE + "-work") && same(CopyPlan.games(r.ext), parent))
+            return Words.s("prepare_notification_channel", "Preparing a game") + ": " + f;
+        for (File w : r.preparing) {
+            String wc;
+            try { wc = canon(w); } catch (IOException e) { return "cannot resolve " + w; }
+            if (c.equals(wc) || inside(c, wc) || inside(wc, c)) return Words.s("prepare_preparing_is_not_finished", "Preparing is not finished") + ": " + f;
+        }
+        c = c.toLowerCase(Locale.ROOT);   // a picked path on shared storage may use different case
         for (File s : r.saves) {
             String sc;
-            try { sc = canon(s); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }
+            try { sc = canon(s).toLowerCase(Locale.ROOT); } catch (IOException e) { return Words.s("game_a_save_folder_cannot_be", "a save folder cannot be resolved: ") + s; }
             if (c.equals(sc) || inside(c, sc)) return "a save: " + f;
             if (inside(sc, c)) return "holds a save: " + f;
             File sf = new File(sc);
-            if (parent != null && parent.equals(sf.getParent()) && name.startsWith(sf.getName())) return "beside a save, named after it: " + f;
+            if (parent != null && parent.equalsIgnoreCase(sf.getParent()) && name.toLowerCase(Locale.ROOT).startsWith(sf.getName())) return "beside a save, named after it: " + f;
         }
         return null;
     }
@@ -156,10 +170,15 @@ final class StorageScan {
     static Result delete(Roots r, List<Item> items) {
         Result res = new Result();
         for (Item it : items) {
-            String why = refuse(r, it.file);
+            boolean job = r.jobs.contains(it.file);
+            String why = job ? refuseJob(r, it.file) : refuse(r, it.file);
+            if (why == null && r.ext != null && CopyPlan.games(r.ext).equals(it.file.getParentFile())) {
+                if (it.kind == Kind.UNFINISHED && !it.file.equals(r.unfinished)) why = "no longer the unfinished copy: " + it.file;
+                if (copyInUse(r, it.file)) why = "still used: " + it.file;
+            }
             if (why != null) { res.problems.add("not removed (" + why + ")"); continue; }
             try {
-                deleteTree(it.file.toPath());
+                if (job) deleteJob(it.file); else deleteTree(it.file.toPath());
                 res.freed += it.bytes;
             } catch (IOException | SecurityException e) {
                 res.problems.add(Words.s("game_not_all_of", "not all of ") + it.label + Words.s("game_could_be_removed", " could be removed: ") + e.getMessage());
@@ -197,6 +216,13 @@ final class StorageScan {
     private static boolean within(String path, File dir) {
         if (path == null) return false;
         try { String p = canon(new File(path)), d = canon(dir); return p.equals(d) || inside(p, d); } catch (IOException e) { return false; }
+    }
+
+    static boolean copyInUse(Roots r, File dir) {
+        Path path = dir.toPath().toAbsolutePath().normalize();
+        for (File part : r.parts)   // keep both the path the list uses and the file it leads to
+            if (part.toPath().toAbsolutePath().normalize().startsWith(path) || within(part.getPath(), dir)) return true;
+        return false;
     }
 
     /**
@@ -238,12 +264,13 @@ final class StorageScan {
             try { key = canon(l); } catch (IOException e) { continue; }
             if (layers.add(key)) add(r, out, Kind.LAYER, l, r.ext);
         }
-        // Game copies: a cut copy (<name>.part), and copies no listed game uses
+        // Only the recorded copy is known to be unfinished. Older leftovers are offered unchecked.
+        for (Listed l : listed) {
+            if (l.gameDir != null) r.parts.add(new File(l.gameDir));
+            if (l.packDir != null) r.parts.add(new File(l.packDir));
+        }
         for (File g : list(r.ext == null ? null : CopyPlan.games(r.ext))) {
-            if (g.getName().endsWith(".part")) { add(r, out, Kind.UNFINISHED, g, r.ext); continue; }
-            boolean used = false;
-            for (Listed l : listed) used |= within(l.gameDir, g);
-            if (!used) add(r, out, Kind.UNUSED_COPIES, g, r.ext);
+            if (!copyInUse(r, g)) add(r, out, g.equals(r.unfinished) ? Kind.UNFINISHED : Kind.UNUSED_COPIES, g, r.ext);
         }
         // Logs: all but the newest of each game (names sort by time: <title ID>-yyyyMMdd-HHmmss.log), each with its digest
         Map<String, List<File>> logs = new HashMap<>();
@@ -261,12 +288,16 @@ final class StorageScan {
         }
         // The games' temporary folders (DM_TEMP: temp/<title ID>); never temp/<id>_cache* (the game's cache storage) or anything else there
         for (File t : list(r.ext == null ? null : new File(r.ext, "temp"))) if (t.getName().matches(TITLE) && t.isDirectory()) add(r, out, Kind.GAME_TEMP, t, r.ext);
-        // GPU drivers: a stopped install's leftovers (DriverZip.recover's rule: a .replaced-<name> is still needed while <name> is missing)
+        // A blocked rename can leave the only installed driver in .replaced-<name> (DriverZip.recover).
         File drivers = r.files == null ? null : new File(r.files, "gpu_drivers");
         for (File d : list(drivers)) {
             String n = d.getName();
             if (n.equals(DRIVER_INSTALLING)) add(r, out, Kind.UNFINISHED, d, r.files);
-            else if (n.startsWith(DRIVER_REPLACED) && new File(drivers, n.substring(DRIVER_REPLACED.length())).exists()) add(r, out, Kind.UNFINISHED, d, r.files);
+            else if (n.startsWith(DRIVER_REPLACED)) {
+                File dir = new File(drivers, n.substring(DRIVER_REPLACED.length())), meta = new File(dir, "meta.json");
+                if (Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)
+                        && Files.isRegularFile(meta.toPath(), LinkOption.NOFOLLOW_LINKS) && meta.length() > 0) add(r, out, Kind.UNFINISHED, d, r.files);
+            }
         }
         // The packer's unpacked tools: a stopped unpack (PackEngine: pack/<version>.tmp)
         for (File d : list(r.files == null ? null : new File(r.files, "pack"))) if (d.getName().endsWith(".tmp")) add(r, out, Kind.UNFINISHED, d, r.files);
@@ -299,6 +330,68 @@ final class StorageScan {
         }
         if (r.files != null) add(r, out, Kind.GAME_DATA, new File(r.files, "aoc/" + g.titleId), r.files);
         return out;
+    }
+
+    // What a preparation writes into its job's folder (Job, PackService, Outputs), job.json last: until it is gone the rest can still be tied to the game
+    private static final String[] JOB_FILES = {"split", "split.tmp", "lib", "xlate", "logs", "pack-process", "pack-process.new", "pack-process.bak", "job.json.tmp", "job.json"};
+
+    /**
+     * What a preparation of g left besides its pack, for "Remove game...": the app's private results and the packs of earlier versions under the game's title ID (none when another listed entry has that ID), and the
+     * job's own files in jobs, the job folders whose job.json names this game and this game file (Ondevice.jobsOf). Not for a game that stays listed: it needs its registration.
+     */
+    static List<Item> preparation(Roots r, Listed g, List<Listed> listed, List<File> jobs) {
+        List<Item> out = new ArrayList<>();
+        boolean only = g.titleId != null && g.titleId.matches(TITLE);
+        for (Listed o : listed) if (!g.gameDir.equals(o.gameDir) && g.titleId != null && g.titleId.equalsIgnoreCase(o.titleId)) only = false;
+        if (only) {
+            for (String n : new String[] {"split.scan", "xlate", "shader-index", "gpu-leases", "glslc", "generated-profiles"}) named(r, out, r.noBackup, n, g.titleId);
+            named(r, out, r.cache, "prepare", g.titleId);
+            named(r, out, r.files, "auto-mode", g.titleId);
+            for (File p : list(r.ext == null ? null : new File(r.ext, "packs"))) {   // of the versions before an update too: each has a pack of its own (packs/&lt;title ID&gt;-&lt;build&gt;)
+                boolean used = same(p, g.packDir);   // (gameData's)
+                for (Listed o : listed) used |= same(p, o.packDir);
+                if (!used && (p.getName().equals(g.titleId) || p.getName().startsWith(g.titleId + "-"))) add(r, out, Kind.GAME_DATA, p, r.ext);
+            }
+            add(r, out, Kind.GAME_DATA, new File(r.ext, "readiness-" + g.titleId + ".txt"), r.ext);
+        }
+        for (File d : jobs) {
+            r.jobs.add(d);
+            if (refuseJob(r, d) != null) continue;
+            long n = 0;
+            for (String f : JOB_FILES) n += size(new File(d, f));
+            out.add(new Item(Kind.GAME_DATA, d, d.getPath(), n));
+        }
+        return out;
+    }
+
+    /** root/folder/&lt;title ID&gt;, and with a build's key or an ending after it */
+    private static void named(Roots r, List<Item> out, File root, String folder, String id) {
+        for (File f : list(root == null ? null : new File(root, folder))) {
+            String n = f.getName();
+            if (n.equals(id) || n.startsWith(id + "-") || n.equals(id + ".mem")) add(r, out, Kind.GAME_DATA, f, root);
+        }
+    }
+
+    /** null when the job's own files in d may go: d is reached by no link, and none of them is, holds or lies in a save */
+    private static String refuseJob(Roots r, File d) {
+        try {
+            String c = canon(d);
+            for (File f = d; ; f = f.getParentFile()) {
+                if (Files.isSymbolicLink(f.toPath())) return "a link: " + f;
+                if (f.getName().endsWith("-work")) break;
+            }
+            for (File s : r.saves) {
+                String sc = canon(s);
+                if (sc.equals(c) || inside(sc, c) || inside(c, sc)) return "holds a save: " + d;
+            }
+            return null;
+        } catch (IOException e) { return "cannot resolve " + d; }
+    }
+
+    /** The job's own files, then its folder and the work folders above it (&lt;title ID&gt;-work/&lt;build&gt;) as far as nothing else is in them */
+    private static void deleteJob(File d) throws IOException {
+        for (String f : JOB_FILES) deleteTree(new File(d, f).toPath());
+        for (File f = d; f.delete() && !f.getName().endsWith("-work"); ) f = f.getParentFile();
     }
 
     // ---- Words ----

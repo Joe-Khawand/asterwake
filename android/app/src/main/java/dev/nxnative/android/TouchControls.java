@@ -393,13 +393,13 @@ final class TouchControls extends View {
     void startEditLayout() {
         if (editing || prof == null) return;
         if (onEditStart != null) onEditStart.run();
-        editing = true; shown = true; gamepad = false;
+        editing = true;   // the editor draws its own controls and leaves the play settings alone
         Native.note("on-screen controls: the layout editor is open (screen " + prof + ")");
         relayout();   // every control, the hidden ones too, so a tap can show them
         apply();
     }
 
-    private void endEditLayout() {
+    void endEditLayout() {
         editing = false; dragG = -1; dragId = -1; pinchId = -1;
         saveLayout(); relayout();
         if (onEditEnd != null) onEditEnd.run();
@@ -604,7 +604,7 @@ final class TouchControls extends View {
     private int alpha(float a) { return Math.max(0, Math.min(255, Math.round(255 * a * opacity * dim))); }
 
     @Override protected void onDraw(Canvas c) {
-        if (!available || clean || !visible() && !editing) return;
+        if (!editing && (clean || !visible())) return;
         float dp = getResources().getDisplayMetrics().density;
         line.setStrokeWidth(Math.max(1.5f, 1.6f * dp));
         if (editing) { drawControls(c); drawEditor(c, dp); return; }
@@ -655,29 +655,38 @@ final class TouchControls extends View {
     private void drawEditor(Canvas c, float dp) {
         int w = getWidth(), h = getHeight();
         float u = unit();
-        line.setColor(Color.argb(200, 255, 210, 60));
+        boolean look = Ui.groups();
+        int bright = look ? Look.hi() : 0xFFFFD23C;
+        android.graphics.Typeface letters = text.getTypeface();
+        if (look) text.setTypeface(Slab.face(getContext(), Slab.BOLD));
+        line.setColor(Look.part(bright, 0.78f));
         rect.set(picX * w, picY * h, (picX + picW) * w, (picY + picH) * h);
-        if (dragG == GROUPS) { fill.setColor(Color.argb(50, 255, 210, 60)); c.drawRect(rect, fill); }
+        if (dragG == GROUPS) { fill.setColor(Look.part(bright, 0.2f)); c.drawRect(rect, fill); }
         c.drawRect(rect, line);
         for (int g = 0; g < GROUPS; g++) {
             if (gbox[g] == null) continue;
-            line.setColor(g == dragG ? Color.argb(255, 255, 210, 60) : Color.argb(160, 255, 255, 255));
+            line.setColor(g == dragG ? Look.part(bright, 1.0f) : Color.argb(160, 255, 255, 255));
             rect.set(gbox[g]); rect.inset(-4 * u, -4 * u);
-            if (g == dragG) { fill.setColor(Color.argb(60, 255, 210, 60)); c.drawRoundRect(rect, 8 * u, 8 * u, fill); }
+            if (g == dragG) { fill.setColor(Look.part(bright, 0.24f)); c.drawRoundRect(rect, 8 * u, 8 * u, fill); }
             c.drawRoundRect(rect, 8 * u, 8 * u, line);
         }
-        float bw = 74 * u, bh = 34 * u, gap = 8 * u, x = (w - (TOOL.length * bw + (TOOL.length - 1) * gap)) / 2, y = 14 * u;
-        text.setTextSize(15 * u);
+        float gap = Math.min(8 * u, w * .02f), bw = Math.min(74 * u, (w - (TOOL.length + 1) * gap) / TOOL.length);
+        float x = (w - (TOOL.length * bw + (TOOL.length - 1) * gap)) / 2, y = Math.min(14 * u, h / 8f), bh = Math.min(34 * u, h - y);
+        float font = Math.min(15 * u, bh * .8f);
+        String[] labels = Tx.arr(dev.nxnative.android.R.array.arr_touch_tool);
         for (int k = 0; k < TOOL.length; k++, x += bw + gap) {
             if (tool[k] == null) tool[k] = new RectF();
             tool[k].set(x, y, x + bw, y + bh);
             boolean cur = k <= 2 && Math.abs(placeY - k * 0.5f) < 0.01f;
-            fill.setColor(k == 4 ? Color.argb(230, 255, 210, 60) : cur ? Color.argb(230, 255, 255, 255) : Color.argb(200, 40, 40, 40));
+            fill.setColor(k == 4 ? Look.part(bright, 0.9f) : cur ? Color.argb(230, 255, 255, 255) : look ? Look.part(Look.panel(), .93f) : Color.argb(200, 40, 40, 40));
             c.drawRoundRect(tool[k], 8 * u, 8 * u, fill);
             line.setColor(Color.argb(220, 255, 255, 255));
             c.drawRoundRect(tool[k], 8 * u, 8 * u, line);
             text.setColor(k == 4 || cur ? Color.BLACK : Color.WHITE);
-            c.drawText(Tx.arr(dev.nxnative.android.R.array.arr_touch_tool)[k], tool[k].centerX(), tool[k].centerY() - (text.descent() + text.ascent()) / 2, text);
+            text.setTextSize(font);
+            float width = text.measureText(labels[k]);
+            if (width > .9f * bw) text.setTextSize(font * .9f * bw / width);
+            c.drawText(labels[k], tool[k].centerX(), tool[k].centerY() - (text.descent() + text.ascent()) / 2, text);
         }
         text.setTextSize(13 * u);
         text.setColor(Color.argb(230, 255, 255, 255));
@@ -685,6 +694,7 @@ final class TouchControls extends View {
                 : dragG == GROUPS ? Tx.s(dev.nxnative.android.R.string.game_picture_drag_into_the_black) : Tx.s(dev.nxnative.android.R.string.game_drag_a_control_or_the);
         c.drawText(hint, w / 2f, y + bh + 22 * u, text);
         c.drawText(Tx.s(dev.nxnative.android.R.string.game_tap_a_control_to_hide_or_show), w / 2f, y + bh + 42 * u, text);
+        text.setTypeface(letters);
     }
 
     private void drawStick(Canvas c, int i) {
@@ -732,7 +742,12 @@ final class TouchControls extends View {
         mg.setOrientation(RadioGroup.HORIZONTAL);
         for (int i = 0; i < MODE_NAMES.length; i++) { RadioButton b = new RadioButton(ctx); b.setId(4000 + i); b.setText(Tx.arr(dev.nxnative.android.R.array.arr_touch_mode)[i]); mg.addView(b); }
         mg.check(4000 + mode);
-        mg.setOnCheckedChangeListener((g, id) -> { mode(ctx, id - 4000); setMode(id - 4000); });
+        mg.setOnCheckedChangeListener((g, id) -> {
+            int m = id - 4000;
+            if (ctx instanceof GameActivity a && ownMode(ctx, a.titleId())) mode(ctx, a.titleId(), m);   // the game has a choice of its own: that one changes, not every game's
+            else mode(ctx, m);
+            setMode(m);
+        });
         box.addView(mg);
         TextView ol = new TextView(ctx), sl = new TextView(ctx);
         SeekBar os = new SeekBar(ctx), ss = new SeekBar(ctx);

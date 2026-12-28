@@ -2,6 +2,7 @@
 layout in nsp.py's header: a game snapshot, a game with a version, a DLC, the folder dump they extract to (read by pack_dump.scan), and what is refused (an encrypted NCA,
 a patch, a damaged NCA, a stray file, an existing folder). No game files needed."""
 import hashlib
+import os
 import shutil
 import struct
 import subprocess
@@ -119,33 +120,36 @@ def nca(secs, tid, ctype):
     return bytes(hdr) + body
 
 
-def cnmt(tid, version, typ, records, extended=b''):
+def cnmt(tid, version, typ, records, extended=b''):   # records: (SHA-256, content, type[, program index])
     h = bytearray(0x20)
     struct.pack_into('<QIBBHHH', h, 0, tid, version, typ, 0, len(extended), len(records), 0)
-    body = bytes(h) + extended + b''.join(d + d[:16] + len(n).to_bytes(5, 'little') + bytes([0, t, 0]) for d, n, t in records)
+    body = bytes(h) + extended + b''.join(d + d[:16] + len(n).to_bytes(5, 'little') + bytes([0, t, *(index or [0])]) for d, n, t, *index in records)
     return body + hashlib.sha256(body).digest()
 
 
-def build(kind, tid, version, game=None, extra=None, patch=False, wrong_id=False, encode=None):
-    """An NSP: kind 'game' (Program + Control NCAs) or 'dlc' (a Data NCA); returns its bytes"""
+def build(kind, tid, version, game=None, extra=None, patch=False, wrong_id=False, encode=None, programs=None):
+    """An NSP: kind 'game' (Program + Control NCAs) or 'dlc' (a Data NCA); returns its bytes. programs: the game's other programs, {index: its RomFS files}"""
     ents, recs = [], []
-    def add(blob, t):
+    def add(blob, t, index=0):
         if encode: blob = encode(blob)
         d = hashlib.sha256(blob).digest()
-        ents.append((d[:16].hex() + '.nca', blob)); recs.append((d, blob, t))
+        ents.append((d[:16].hex() + '.nca', blob)); recs.append((d, blob, t, index))
     if kind == 'game':
         ex = {'main': b'NSO0' + bytes(60), 'main.npdm': npdm(tid)}
         add(nca([section(1, pfs0(sorted(ex.items()))), section(0, romfs(game))], tid, 0), 1)
         control = bytearray(0x4000)
-        for offset, value in [(0, b'Example Game'), (0x200, b'Example Publisher'), (0x3060, b'2.0.7')]:
+        for offset, value in [(0, b'Example Game'), (0x200, b'Example Publisher'), (0x3060, b'2.0.7'), (0x302C, struct.pack('<I', 0x10005))]:
             control[offset:offset + len(value)] = value
         files = {'control.nacp': control, 'icon_AmericanEnglish.dat': b'\xff\xd8\xff\xe0fixture\xff\xd9'}
         add(nca([section(0, romfs(files))], tid, 2), 3)
+        for index, tree in (programs or {}).items():
+            code = {'main': b'NSO0' + bytes([index]) * 60, 'main.npdm': npdm(tid + index)}
+            add(nca([section(1, pfs0(sorted(code.items()))), section(0, romfs(tree))], tid + index, 0), 1, index)
         typ, ext = 0x80, struct.pack('<QII', tid + 0x800, 0, 0)
     else:
         add(nca([section(0, romfs(game))], tid + (1 if wrong_id else 0), 4), 2)
-        typ, ext = 0x82, struct.pack('<QI', TID, 0) + bytes(4)
-    c = cnmt(tid, version, 0x81 if patch else typ, [(d, b, t) for d, b, t in recs], ext)
+        typ, ext = 0x82, struct.pack('<QI', TID, 131072) + bytes(4)   # the game's version it asks for
+    c = cnmt(tid, version, 0x81 if patch else typ, recs, ext)
     name = f'{"Application" if kind == "game" else "AddOnContent"}_{tid:016x}.cnmt'
     meta = nca([section(1, pfs0([(name, c)]))], tid, 1)
     if encode: meta = encode(meta)
@@ -156,6 +160,7 @@ def build(kind, tid, version, game=None, extra=None, patch=False, wrong_id=False
 
 GAME0 = {'a.bin': b'hello' * 1000, 'sub/b.bin': b'', 'sub/deep/c.bin': bytes(range(256)), 'z.txt': b'z'}
 GAME1 = dict(GAME0, **{'new.bin': b'new' * 40})
+PROGRAMS = {1: {'menu.bin': b'program 1'}, 2: {'game/two.bin': b'program 2' * 300, 'e': b''}}
 DLCT = {'dlc.bin': b'dlc data' * 500, 'x/y.bin': b'1'}
 
 
@@ -202,6 +207,30 @@ class Read(Base):
             (p,) = n.packages
             self.assertEqual((p.kind, p.id), (nsp.ADDON, DLC))
             self.assertEqual(sorted(p.files), ['romfs/dlc.bin', 'romfs/x/y.bin'])
+
+
+class Programs(Base):
+    """An application with more than one program: each reads as a package of its own, program 0 as the game, whatever the version"""
+    def test_every_program_reads(self):
+        for version, game in ((0, 'base'), (131072, 'update/131072')):
+            with self.subTest(version=version):
+                n = nup.open_nup(self.write(f'g{version}.nsp', build('game', TID, version, GAME0, programs=PROGRAMS)))
+                self.assertEqual([(p.selector, p.title_id, p.version) for p in n.packages],
+                                 [(game, TID, version), ('program/1', TID + 1, version), ('program/2', TID + 2, version)])
+                self.assertEqual(n.read(n.node('program/2/romfs/game/two.bin')), PROGRAMS[2]['game/two.bin'])
+                self.assertEqual(n.read(n.node('program/1/exefs/main.npdm')), npdm(TID + 1))
+                self.assertEqual([c for c, _ in n.children('program')], ['1', '2'])
+                app, vers, _ = pack_dump.scan(n.path)
+                self.assertEqual((app, list(vers)), (TID, [version] if version else []))
+                found, folder = pack_dump.program_dir(Path(n.path), 2)
+                self.assertEqual((found, (folder / 'romfs/e').read_bytes()), (version, b''))
+                self.assertIsNone(pack_dump.program_dir(Path(n.path), 3))
+
+    def test_program_of_another_title_refused(self):
+        raw = bytearray(build('game', TID, 0, GAME0, programs={1: GAME0}))
+        at = raw.index(struct.pack('<Q', TID + 1), raw.index(b'NCA3'))
+        raw[at:at + 8] = struct.pack('<Q', TID + 0x2001)
+        with self.assertRaisesRegex(nsp.Error, 'program ID'): nsp.open_nsp(self.write('x.nsp', bytes(raw)))
 
 
 class Refused(Base):
@@ -311,6 +340,12 @@ class InPlace(Base):
         self.assertEqual(sorted(vers), [131072, 196608])
         self.assertTrue(str(vers[196608]).endswith('other.nsp:update/196608'))
 
+    def test_imported_update_of_a_game_elsewhere_is_found(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / 'other.nsp').write_bytes(build('game', TID, 196608, GAME0))
+            with mock.patch.dict(os.environ, DM_NUP_IMPORTS=t):
+                self.assertEqual(sorted(pack_dump.scan(self.g)[1]), [131072, 196608])
+
     def test_nup_scan_with_nup_beside(self):
         d = self.nup_split('nn')
         app, vers, dlc = pack_dump.scan(d / 'game.nup')
@@ -358,12 +393,22 @@ class Host(Base):
         r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{g}:update/131072', str(out / 'updates/131072/romfs')], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('every file matches', r.stdout)
+        p = self.write('programs.nsp', build('game', TID, 196608, big, programs=PROGRAMS))
+        nsp_extract.extract(p, out, say=lambda *a: None)
+        for selector, folder in (('update/196608', 'romfs'), ('program/1', 'program1/romfs'), ('program/2', 'program2/romfs')):
+            r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{p}:{selector}', str(out / 'updates/196608' / folder)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         d = self.write('dlc.nsp', build('dlc', DLC, 0, DLCT))
         nsp_extract.extract(d, out, say=lambda *a: None)
         r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{d}:addon/{DLC:016x}', str(out / f'dlc/{DLC:016X}/0/romfs')], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{d}:aoc/{DLC & 0xFFF}', str(out / f'dlc/{DLC:016X}/0/romfs')], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        many = self.write('many.nsp', build('game', TID, 0, GAME0, programs={i: {'x': bytes([i])} for i in range(1, 65)}))
+        nsp_extract.extract(many, out, say=lambda *a: None)
+        r = subprocess.run([str(tests / 'build/t_nup_dump'), f'{many}:program/64', str(out / 'base/program64/romfs')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('every file matches', r.stdout)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -382,7 +427,7 @@ public final class BuildConfig {
     def compile_launcher(self):
         src = REPO / 'android/app/src/main/java/dev/nxnative/android'
         (self.dir / 'BuildConfig.java').write_text(self.STUB)
-        subprocess.run(['javac', '-d', str(self.dir / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'NspCrypto', 'NspDump', 'Ncz', 'NcaSections', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'PackFind', 'Words')]
+        subprocess.run(['javac', '-d', str(self.dir / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'Pace', 'NspCrypto', 'NspDump', 'ImportLine', 'Ncz', 'NcaSections', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Frontend', 'Profile', 'VersionExtras', 'Streams', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'PackFind', 'Words', 'GameInput', 'PageFiles')]
                        + [str(REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/NspJvmTest.java'), str(self.dir / 'BuildConfig.java')], check=True, capture_output=True, text=True)
 
     def test_validate_imported_keys(self):
@@ -445,7 +490,15 @@ public final class BuildConfig {
                 tree = folder / ('base' if kind == 'game' else f'dlc/{DLC:016X}/0')
                 subprocess.run(java + [str(output), selector, str(tree), f'{tid:016X}' if kind == 'game' else '-'], check=True)
                 if kind == 'game':
-                    subprocess.run(java + ['metadata', str(output), str(tree / 'control/icon_AmericanEnglish.dat')], check=True)
+                    for game in (output, plain):   # the converted game, and a plain NSP played as it is
+                        subprocess.run(java + ['metadata', str(game), str(tree / 'control/icon_AmericanEnglish.dat')], check=True)
+                    # A plain NSP with a damaged Control NCA has no name or icon, and still opens and plays.
+                    broken = bytearray(plain.read_bytes())
+                    control, = [i for i in range(0, len(broken), 16) if broken[i + 0x200:i + 0x204] == b'NCA3' and broken[i + 0x205] == 2]
+                    broken[control + 0x400:control + 0xc00] = b'\xff' * 0x800
+                    plain.write_bytes(broken)
+                    subprocess.run(java + [str(plain), selector, str(tree), f'{tid:016X}'], check=True)
+                    self.assertNotEqual(subprocess.run(java + ['metadata', str(plain), str(tree / 'control/icon_AmericanEnglish.dat')], capture_output=True).returncode, 0)
 
     @unittest.skipUnless(shutil.which('openssl'), 'no OpenSSL for independent ciphertext fixtures')
     def test_decrypt_sections_out_of_disk_order(self):
@@ -487,8 +540,11 @@ public final class BuildConfig {
         g = self.write('game.nsp', build('game', TID, 131072, big))
         d = self.write('dlc.nsp', build('dlc', DLC, 0, DLCT))
         g0 = self.write('base.nsp', build('game', TID, 0, GAME0))
+        m = self.write('programs.nsp', build('game', TID, 196608, GAME1, programs=PROGRAMS))
+        nsp_extract.extract(m, out, say=lambda *a: None)
         for f in (g, d, g0): nsp_extract.extract(f, out, say=lambda *a: None) if f != g0 else nsp_extract.extract(f, self.dir / 'dump0', say=lambda *a: None)
         for nspf, sel, folder, pid in ((g, 'update/131072', out / 'updates/131072', f'{TID:016X}'), (g0, 'base', self.dir / 'dump0/base', f'{TID:016X}'),
+                                       (m, 'update/196608', out / 'updates/196608', f'{TID:016X}'), (m, 'program/2', out / 'updates/196608/program2', f'{TID:016X}'),
                                        (d, f'addon/{DLC:016x}', out / f'dlc/{DLC:016X}/0', '-')):
             r = subprocess.run(['java', '-cp', str(self.dir / 'classes'), 'dev.nxnative.android.NspJvmTest', str(nspf), sel, str(folder), pid], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

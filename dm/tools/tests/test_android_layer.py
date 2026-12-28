@@ -16,7 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 J = REPO / 'android/app/src'
-SRC = [J / f'main/java/dev/nxnative/android/{n}.java' for n in ('LayerPending', 'LayerDir', 'LayerGuard', 'LayerStatus', 'ShaderLibs', 'LayerKept')] + [J / 'ondevice/java/dev/nxnative/android/PackLock.java']
+SRC = [J / f'main/java/dev/nxnative/android/{n}.java' for n in ('LayerPending', 'LayerDir', 'LayerGuard', 'LayerStatus', 'ShaderLibs', 'LayerKept', 'Pace')] + [J / 'ondevice/java/dev/nxnative/android/PackLock.java']
 TEST = J / 'jvmtest/java/dev/nxnative/android/LayerPendingJvmTest.java'
 
 
@@ -26,7 +26,15 @@ class Wiring(unittest.TestCase):
         sh = (REPO / 'dm/gfx/vk_android/vka_shader.c').read_text(encoding='utf-8')
         self.assertIn('vka_layer_poll', (REPO / 'dm/gfx/vk_android/vka_present.c').read_text(encoding='utf-8'))
         self.assertIn('vka_layer_gen', (REPO / 'dm/gfx/vk_android/vka_draw.c').read_text(encoding='utf-8'))
-        self.assertIn('layer_request(p, LY)', sh)
+        # A compute layout can change the key. Queue the resolved stage keys
+        # with their validity mask, even when the program lacks an entry.
+        program = sh[sh.index('int vka_prog_shaders('):]
+        self.assertLess(program.index('program_entry(p, i, md, LY)'), program.index('keys[i] = vka_shlib_key(md)'))
+        self.assertIn('layer_request(p, LY, keys, valid)', program)
+        request = sh[sh.index('static void layer_request('):].split('\n}\n', 1)[0]
+        self.assertIn('if (!(valid & (1u << i))) continue', request)
+        self.assertIn('layer_stage(r, root, LY, p, i, kk[i], ctl, size)', request)
+        self.assertNotIn('prog_key(', request)
         self.assertIn('vka_shlib_extract(own, LY', sh)   # a layer's shader keeps a copy of its entry, so a replaced layer can be unmapped
         self.assertIn('vka_ly_set(&g_ly', sh)
         self.assertIn('.unwritten = req_unwritten', sh)   # a request the writer could not write is unmarked and asked again
@@ -58,7 +66,7 @@ class Wiring(unittest.TestCase):
         scan, resume = worker.split('new Thread(() -> {', 1)[1].split('ui.post(() -> {', 1)
         self.assertIn('LayerDir.tidy(', scan)
         self.assertIn('ShaderLibs.hostLibrary(', scan)
-        self.assertIn('enabled ? LayerGuard.dropCovered(root, hostLib, id) : 0', scan)
+        self.assertIn('enabled && scan == null ? LayerGuard.dropCovered(root, hostLib, id) : 0', scan)
         self.assertLess(resume.index('isDestroyed()'), resume.index('layerReady = true'))
         self.assertLess(resume.index('layerReady = true'), resume.index('start();'))
         launch = ga.split('private void start()', 1)[1]
@@ -153,7 +161,41 @@ class Pending(unittest.TestCase):
             self.assertEqual(self.java('pending', d, 'aaaaaaaaaaaa'), '2 1111111111111111,3333333333333333')
             self.assertEqual(self.java('pending', d, 'bbbbbbbbbbbb'), '1 2222222222222222')
             self.assertEqual(self.java('built', d, 'aaaaaaaaaaaa'), '1'); self.assertEqual(self.java('built', d, 'bbbbbbbbbbbb'), '2')
+            with (d / 'lib/v-aaaaaaaaaaaa/built.tsv').open('a') as f:
+                f.write('1111111111111111\tok\taaaaaaaaaaaa\t{"local":[64,1,1],"shared":0}\n')
+            self.assertEqual(self.java('pending', d, 'aaaaaaaaaaaa'), '1 3333333333333333')
+            self.assertEqual(self.java('built', d, 'aaaaaaaaaaaa'), '2')
         finally: shutil.rmtree(d, ignore_errors=True)
+
+    def test_new_pair_of_settled_keys(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            req = root / 'req'
+            req.mkdir()
+            vs, ps, version = '1' * 16, '2' * 16, 'a' * 12
+            for key in (vs, ps):
+                (req / (key + '.ctl')).touch()
+            pairs = req / 'pairs.tsv'
+            pair = f'{vs}\t{ps}\n'
+            pairs.write_text(pair)
+            built = root / 'lib' / ('v-' + version) / 'built.tsv'
+            built.parent.mkdir(parents=True)
+            rows = f'{vs}\tok\t{version}\n{ps}\tfail\t{version}\n'
+            self.assertEqual(self.java('scan', root, version), '2 0 0 0')
+            built.write_text(rows)
+            self.assertEqual(self.java('scan', root, version), '1 1 2 0')
+            built.write_text('#pairs\t34\n' + rows)
+            self.assertEqual(self.java('scan', root, version), '0 1 2 34')
+            self.assertEqual(self.java('pending', root, version), '0 ')
+            self.assertEqual(self.java('scan', root, 'b' * 12), '2 0 0 0')
+            pairs.write_text(pair * 2)
+            self.assertEqual(self.java('scan', root, version), '1 1 2 34')
+            built.write_text('#pairs\t68\n' + rows)
+            self.assertEqual(self.java('scan', root, version), '0 1 2 68')
+            pairs.unlink()
+            self.assertEqual(self.java('scan', root, version), '1 1 2 68')
+            built.write_text('#pairs\t0\n' + rows)
+            self.assertEqual(self.java('scan', root, version), '0 1 2 0')
 
     def test_layer_folder_in_pack(self):
         d = Path(tempfile.mkdtemp(prefix='layerdir_'))
@@ -343,6 +385,108 @@ class Pending(unittest.TestCase):
         self.assertEqual(self.java('line', 'true', 'false', 12, 5, 'battery low', 'true'), 'Shaders: built while playing \u00b7 12 built \u00b7 5 waiting \u00b7 stopped (the shader builder could not run)')
         self.assertIn('off for this run', self.java('line', 'false', 'false', 0, 0, '-', 'false'))
 
+    def test_panel_after_the_last_request(self):
+        # Run the watcher's snapshot and the game's panel line together, with a prepared library.
+        watch = (WORDS.parent / 'LayerWatch.java').read_text()
+        game = (WORDS.parent / 'GameActivity.java').read_bytes().decode()
+        fields = watch[watch.index('    private volatile int nPending'):watch.index('    /** root:')]
+        read = watch[watch.index('    int pending()'):watch.index('    static final String EXTRA_BUILD')]
+        publish = watch[watch.index('        nPending = n;'):watch.index('        long wait = LayerStatus.retryWait')]
+        line = game[game.index('    String layerLine()'):game.index('    /** Whether the running game takes live switches')]
+        code = '''package dev.nxnative.android;
+import java.io.File;
+import java.nio.file.Files;
+class Panel {
+    static class Watch {
+        FIELDS
+        READ
+        void scan(File root) {
+            LayerPending.Scan scan = new LayerPending.Scan(root, "abc", LayerPending.requested(root));
+            int n = scan.work(); boolean gaveUp = false, full = false; String paused = null;
+            PUBLISH
+        }
+    }
+    static class Offline {
+        int done = 7, total = 7, skipped;
+        Offline now(Panel p, String title, String build) { return this; }
+        String detail() { return ""; }
+        boolean allBuilt() { return done == total && skipped == 0; }
+    }
+    static class Stats { Offline offline; String pipelineDetails() { return null; } }
+    static class Native { static long[] cache; static long[] computeCacheReport() { return cache; } }
+    static class Tx { static String s(int key, Object... args) { return ""; } }
+    static class R { static class string { static int prepare_gpu_wait_game, compute_cache_report, common_system; } }
+    static class BuildConfig { static String NX_DMSH_VK_CHAIN = "abc"; }
+    String runDriverLine = "driver";
+    boolean runLibrary = true, runLayer = true;
+    String runProfileKey; String titleId() { return "game"; }
+    Stats stats = new Stats(); Watch layer = new Watch();
+    LINE
+    public static void main(String[] args) throws Exception {
+        File root = new File(args[0]), req = new File(root, "req"), lib = new File(root, "lib/v-abc");
+        assert req.mkdir() && lib.mkdirs();
+        String a = "1111111111111111", b = "2222222222222222";
+        assert new File(req, a + ".ctl").createNewFile() && new File(req, b + ".ctl").createNewFile();
+        File rows = new File(lib, "built.tsv");
+        Panel p = new Panel();
+        p.stats.offline = new Offline();
+        String before = p.layerLine();   // first scan has not returned
+        for (String v : new String[]{"abc", "old", null}) {
+            Files.writeString(rows.toPath(), a+"\\tok\\tabc\\n"+b+(v == null ? "\\tok\\tabc" : "\\tfail\\t"+v)+"\\n");
+            p.layer.scan(root);
+            String status = p.layerLine().trim();
+            if ("abc".equals(v)) assert !status.contains("All shaders ready") : "after failure: " + status;
+            System.out.println(status);
+        }
+        assert !before.contains("All shaders ready") : before;
+        Native.cache = new long[]{1, 0, 0, 0, 0, 1};   // the last line of the same panel reports a failed pipeline
+        String live = p.layerLine();
+        assert !live.contains("All shaders ready") : live;
+        Native.cache = null;
+        p.stats.offline.skipped = 2;
+        System.out.println(p.layerLine().trim());
+        p.stats.offline = null;
+        System.out.println(p.layerLine().trim());
+    }
+}'''
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'Panel.java'
+            src.write_text(code.replace('FIELDS', fields).replace('READ', read).replace('PUBLISH', publish).replace('LINE', line))
+            cp = str(self.tmp / 'classes')
+            subprocess.run(['javac', '-cp', cp, '-d', d, str(src)], check=True)
+            out = subprocess.check_output(['java', '-ea', '-cp', d + os.pathsep + cp, 'dev.nxnative.android.Panel', d], text=True)
+            self.assertEqual(out.splitlines(), ['Shaders: built while playing · 1 built · 1 failed · 0 waiting',
+                             'Shaders: built while playing · 1 built · 1 waiting', 'All shaders ready',
+                             'No shaders waiting', 'No shaders waiting'])
+            # Check Details separately so the status regression can also run against a panel without this button.
+            details = Path(d) / 'Details.java'
+            details.write_text('''package dev.nxnative.android;
+import java.io.File;
+import java.nio.file.Files;
+class Details extends Panel {
+    public static void main(String[] args) throws Exception {
+        File root = new File(args[0]), rows = new File(root, "lib/v-abc/built.tsv");
+        Panel p = new Panel();
+        p.stats.offline = new Offline();
+        String key = "2222222222222222";
+        for (String row : new String[]{"fail\\tabc", "fail\\told", "ok\\tabc"}) {
+            Files.writeString(rows.toPath(), key+"\\t"+row+"\\n");
+            p.layer.scan(root);
+            assert p.layerIssue() == "fail\\tabc".equals(row);
+            if (p.layerIssue()) assert p.layerDetails().contains(key+"\\tfail\\tabc");
+        }
+        p.stats.offline.skipped = 2;
+        assert p.layerIssue() && p.layerDetails().contains("driver");
+        p.stats.offline.skipped = 0;
+        Native.cache = new long[]{1, 0, 0, 0, 0, 1};
+        p.layerLine();
+        assert p.layerIssue();
+    }
+}''')
+            cp = d + os.pathsep + cp
+            subprocess.run(['javac', '-cp', cp, '-d', d, str(details)], check=True)
+            subprocess.run(['java', '-ea', '-cp', cp, 'dev.nxnative.android.Details', d], check=True)
+
     def test_failures_once_per_version(self):
         d = Path(tempfile.mkdtemp(prefix='layerfail_'))
         try:
@@ -374,6 +518,68 @@ class Pending(unittest.TestCase):
         h = bytearray(128); struct.pack_into('<II', h, 0, 0x4B56534D, 1); h[40:56] = game.encode().ljust(16, b'\0'); struct.pack_into('<II', h, 72, len(ks), 128)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(bytes(h) + b''.join(struct.pack('<Q', k) + bytes(56) for k in ks))
+
+    def test_mesh_only_pixel_needs_its_vertex_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            layer = Path(tmp) / 'layer'
+            req = layer / 'req'
+            req.mkdir(parents=True)
+            v, p, m, other = [f'{i:016x}' for i in (1, 2, 3, 4)]
+            for k in (v, p, m, other):
+                (req / f'{k}.ctl').write_bytes(b'x')
+                (req / f'{k}.code').write_bytes(b'y')
+            (req / 'pairs.tsv').write_text(f'{v}\t{p}\n{m}\t{other}\n')
+            lib, game = Path(tmp) / 'pack/dmsh_vk.lib', '0000000000000001'
+            self.library(lib, game, (v, p, m, other))
+            data = bytearray(lib.read_bytes())
+            # dmsh_vk_entry stage, module count, flags. Only a per-primitive pixel requires a vertex variant, and its mesh program is no vertex program.
+            for i, stage, flags in [(1, 4, 8192), (2, 7, 8192), (3, 4, 8192)]:
+                struct.pack_into('<BBH', data, 128 + i * 64 + 16, stage, 1, flags)
+            lib.write_bytes(data)
+            self.assertEqual(self.java('drop', layer, lib, game), '2')
+            self.assertEqual({p.stem for p in req.glob('*.ctl')}, {v, p})
+            self.assertEqual({p.stem for p in req.glob('*.code')}, {v, p})
+            struct.pack_into('<H', data, 128 + 64 + 18, 16384)
+            lib.write_bytes(data)
+            self.assertEqual(self.java('drop', layer, lib, game), '2')
+
+    def test_link_request_overrides_library_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = root / 'req'
+            req.mkdir()
+            v, p, a, b = keys = [f'{i:016x}' for i in range(1, 5)]
+            for k in keys:
+                (req / f'{k}.ctl').touch()
+                (req / f'{k}.code').touch()
+            lib, game = root / 'pack/dmsh_vk.lib', '0000000000000001'
+            self.library(lib, game, keys)
+            pairs = req / 'pairs.tsv'
+            pairs.write_text(f'{v}\t{p}\n{a}\t{b}\tother\n{a}\t{b}\tlink\t\n{a}\tbad\tlink\n')
+            self.assertEqual(self.java('scan', root, 'v1', lib, game), '0 0 0 0')
+            with pairs.open('a') as f: f.write(f'{v}\t{p}\tlink\n')
+            self.assertEqual(self.java('scan', root, 'v1', lib, game), '2 0 0 0')
+            self.assertEqual(self.java('toverify', root, lib, game, 'v1'), f'{a},{b}')
+            self.assertEqual(self.java('drop', root, lib, game), '2')
+            for ext in ('ctl', 'code'):
+                self.assertEqual({f.stem for f in req.glob('*.' + ext)}, {v, p})
+
+    def test_repair_preserves_every_pixel_of_its_vertex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            req = root / 'req'
+            req.mkdir()
+            v, old, new, other, separate = keys = [f'{i:016x}' for i in range(1, 6)]
+            lib, game = root / 'pack/dmsh_vk.lib', '0000000000000001'
+            self.library(lib, game, keys)
+            for k in keys:
+                (req / f'{k}.ctl').touch()
+                (req / f'{k}.code').touch()
+            (req / 'pairs.tsv').write_text(f'{v}\t{old}\n{other}\t{old}\n{v}\t{new}\tlink\n{other}\t{separate}\n')
+            self.assertEqual(self.java('toverify', root, lib, game, 'v1'), f'{other},{separate}')
+            self.assertEqual(self.java('scan', root, 'v1', lib, game), '3 0 0 0')
+            self.assertEqual(self.java('drop', root, lib, game), '2')
+            self.assertEqual({f.stem for f in req.glob('*.ctl')}, {v, old, new})
 
     def test_drop_covered(self):
         d = Path(tempfile.mkdtemp(prefix='layerdrop_'))
@@ -568,7 +774,7 @@ class Pending(unittest.TestCase):
         self.assertEqual(self.java('pause', 0, -2147483648, 'false'), '-')   # unknown battery
         self.assertEqual(self.java('procs', 8, 0, 10), '2'); self.assertEqual(self.java('procs', 8, 1, 10), '1'); self.assertEqual(self.java('procs', 4, 0, 10), '1')
         # many requests waiting (a game that plays blank): more workers until the thermal pause, never past 3, never on a phone with fewer than 6 cores
-        self.assertEqual(self.java('procs', 8, 1, 1000), '3'); self.assertEqual(self.java('procs', 6, 1, 150), '3'); self.assertEqual(self.java('procs', 6, 0, 149), '2')
+        self.assertEqual(self.java('procs', 8, 1, 1000), '3'); self.assertEqual(self.java('procs', 6, 1, 32), '3'); self.assertEqual(self.java('procs', 6, 0, 31), '2')
         self.assertEqual(self.java('procs', 12, 0, 1000), '3'); self.assertEqual(self.java('procs', 8, 2, 1000), '3'); self.assertEqual(self.java('procs', 4, 1, 1000), '1')
 
     def test_tidy_removes_unfinished_library(self):

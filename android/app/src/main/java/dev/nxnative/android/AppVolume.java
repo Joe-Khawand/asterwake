@@ -25,8 +25,11 @@ final class AppVolume {
     /** "Muted" at 0, "<n> %" otherwise */
     static String label(int pct) {
         int v = clamp(pct);
-        return v == 0 ? Words.s("common_muted", "Muted") : v + " %";
+        return v == 0 ? Words.s("common_muted", "Muted") : percent(v);
     }
+
+    /** "<n> %" */
+    static String percent(int pct) { return pct + " %"; }
 
     /** The names of every slider step, Muted first */
     static String[] names() {

@@ -14,6 +14,16 @@ import java.io.File;
 public final class LayerPendingJvmTest {
     public static void main(String[] a) {
         switch (a[0]) {
+            case "scan": {
+                File root = new File(a[1]);
+                java.util.Set<String> all = LayerPending.requested(root);
+                LayerPending.Scan scan = new LayerPending.Scan(root, a[2], all);
+                if (a.length > 4) try (LayerKept kept = new LayerKept(new File(a[3]), a[4])) {
+                    kept.filterPending(new File(root, "req"), all, scan.pending);
+                }
+                System.out.println("scan " + scan.work() + " " + scan.built + " " + scan.settled + " " + scan.pairBytes);
+                break;
+            }
             case "pending": { java.util.Set<String> p = a.length > 2 ? LayerPending.pending(new File(a[1]), a[2]) : LayerPending.pending(new File(a[1])); System.out.println("pending " + p.size() + " " + String.join(",", p)); break; }
             case "built": System.out.println("built " + LayerPending.built(new File(a[1]), a.length > 2 ? a[2] : null)); break;
             case "settled": System.out.println("settled " + LayerPending.settled(new File(a[1]), a[2])); break;
@@ -53,7 +63,7 @@ public final class LayerPendingJvmTest {
             case "lock": lock(); System.out.println("lock ok"); break;
             case "pause": { String r = LayerGuard.pauseReason(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Boolean.parseBoolean(a[3])); System.out.println("pause " + (r == null ? "-" : LayerGuard.pausedText(r))); break; }
             case "label": { String l = LayerStatus.label(Integer.parseInt(a[1]), a[2].equals("-") ? null : a[2], Boolean.parseBoolean(a[3])); System.out.println("label " + (l == null ? "-" : l)); break; }
-            case "line": System.out.println("line " + LayerStatus.panelLine(Boolean.parseBoolean(a[1]), Boolean.parseBoolean(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]), a[5].equals("-") ? null : a[5], Boolean.parseBoolean(a[6]))); break;
+            case "line": System.out.println("line " + LayerStatus.panelLine(Boolean.parseBoolean(a[1]), Boolean.parseBoolean(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]), a[5].equals("-") ? null : a[5], Boolean.parseBoolean(a[6]), 0, true)); break;
             case "pace": { LayerGuard.Pace r = LayerGuard.pace(Integer.parseInt(a[1]), Float.parseFloat(a[2]), Integer.parseInt(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]), Long.parseLong(a[6])); System.out.println("pace " + (r.pause == null ? "-" : LayerGuard.pausedText(r.pause)) + " | " + r.note); break; }
             case "shown": { String l = LayerStatus.shown(Integer.parseInt(a[1]), Integer.parseInt(a[2]), a[3].equals("-") ? null : a[3], Boolean.parseBoolean(a[4]), Boolean.parseBoolean(a[5]), 0, a[6].equals("-") ? null : a[6]); System.out.println("shown " + (l == null ? "-" : l)); break; }
             case "due": System.out.println("due " + LayerStatus.buildDue(Integer.parseInt(a[1]), Boolean.parseBoolean(a[2]), Boolean.parseBoolean(a[3]), a[4].equals("-") ? null : a[4], Boolean.parseBoolean(a[5]), Long.parseLong(a[6]), Long.parseLong(a[7]), Long.parseLong(a[8]))); break;

@@ -103,7 +103,7 @@ public final class LayerService extends Service {
                 if (idle || isSample) {
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                     watch = watchCheck(idle);
-                    if (idle && keptDir != null) verifyIdle(game, dir, keptDir);
+                    if (idle && keptDir != null) verifyIdle(game, dir, keptDir, buildKey);
                     else if (isSample && samplePack != null && sampleDump != null)
                         sample(game, dir, new File(samplePack), new File(sampleDump), sampleVersion, sampleOld, sampleN, sampleFirst, 1);
                     return;
@@ -158,10 +158,17 @@ public final class LayerService extends Service {
         return watch;
     }
 
-    private void verifyIdle(String game, File root, String keptDir) throws java.io.IOException {
+    private void verifyIdle(String game, File root, String keptDir, String buildKey) throws java.io.IOException {
         String version = BuildConfig.NX_DMSH_VK_CHAIN;
         File lib = new File(keptDir, "dmsh_vk.lib");
-        if (!ShaderLibs.keptVerifies(lib)) return;   // the library may have been replaced while queued
+        if (!ShaderLibs.keptVerifies(lib)) {
+            // The pack, library or layer preference may have changed while queued.
+            File pack = root.getParentFile().getParentFile();
+            if (buildKey == null || !root.equals(new File(new File(pack, "shaders"), LayerDir.NAME))) return;
+            File selected = ShaderLibs.hostLibrary(pack, game, version, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+            boolean enabled = ShaderLibs.layerCovers(game, Prefs.layerEnv(this, game));
+            if (!lib.equals(selected) || Pack.verifyScan(pack, game, selected, enabled, buildKey) == null) return;
+        }
         try (LayerKept k = new LayerKept(lib, game)) {
             if (!k.ok()) return;
             int before = -1;
@@ -251,6 +258,7 @@ public final class LayerService extends Service {
         PackEngine.setenv("J", "1");
         PackEngine.setenv("DM_NUP_FD", nupFd);
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
+        PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);
         root.mkdirs();
         long t0 = System.currentTimeMillis();
@@ -286,9 +294,11 @@ public final class LayerService extends Service {
         PackEngine.setenv("DM_NUP_FD", nupFd);
         PackEngine.setenv("XLATE", "libdmsh_xlate.so");
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
+        PackEngine.setenv("DMSH_VK_ROWS", "0");   // as Prepare (PackService)
         PackEngine.setenv("DMSH_VK_XLATE_J", Integer.toString(procs));
         PackEngine.setenv("DMSH_VK_PROCS", Integer.toString(procs));
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
+        PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);
         work.mkdirs();
         long t0 = System.currentTimeMillis();
@@ -322,10 +332,12 @@ public final class LayerService extends Service {
         PackEngine.setenv("DM_GAME", game);   // (shader_split.py reads the profile when it is imported)
         PackEngine.setenv("XLATE", "libdmsh_xlate.so");
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
+        PackEngine.setenv("DMSH_VK_ROWS", "0");   // as Prepare (PackService)
         PackEngine.setenv("J", Integer.toString(procs));   // a previous Prepare step may have left a larger thread count
         PackEngine.setenv("DMSH_VK_XLATE_J", Integer.toString(procs));     // the game is running: one or two translator calls at a time and as many workers (LayerGuard.procs)
         PackEngine.setenv("DMSH_VK_PROCS", Integer.toString(procs));
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
+        PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);
         File log = new File(root, "layer.log");
         root.mkdirs();

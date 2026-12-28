@@ -82,7 +82,7 @@ final class PadMapUi {
             d.dismiss();
         };
         d.setOnKeyListener((x, code, e) -> {   // before the dialog's views: the D-pad would move the focus, B would close it
-            int src = PadMap.sourceOfKey(code);
+            int src = PadMap.sourceOfKey(GameActivity.joyKey(e, false).getKeyCode());
             if (src < 0) return false;   // Back, a keyboard key: the dialog's own
             if (e.getAction() == KeyEvent.ACTION_UP) take.accept(src);
             return true;

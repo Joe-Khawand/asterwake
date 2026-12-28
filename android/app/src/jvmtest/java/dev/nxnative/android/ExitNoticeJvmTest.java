@@ -11,6 +11,7 @@ import java.nio.file.Paths;
  * cause &lt;record&gt; &lt;reason&gt; &lt;status&gt; &lt;description&gt; &lt;background 0|1&gt; &lt;log&gt;  → "cause &lt;the sentence, or null&gt;"
  * pending &lt;record&gt;                                                     → "pending true|false"
  * running &lt;record&gt; &lt;title ID or -&gt;                                    → "running &lt;pid, or -1&gt;"
+ * ram &lt;the profile asks 0|1&gt; &lt;stopped for memory 0|1&gt; &lt;Switch 2 0|1&gt; &lt;measured 0|1|2&gt; &lt;GiB&gt; → "ram &lt;RAM saver's level&gt;"
  * message &lt;name&gt; &lt;cause&gt; [&lt;likely cause&gt;]                             → "message &lt;the notice's text, \n as \\n&gt;"
  * block &lt;thread&gt; &lt;trace file&gt; &lt;max lines&gt;                              → "block &lt;the log block, \n as \\n&gt;"
  * line &lt;class&gt; &lt;message or -&gt;                                         → "line &lt;the record's exception line&gt;"
@@ -24,6 +25,7 @@ public final class ExitNoticeJvmTest {
         switch (a[0]) {
             case "cause": System.out.println("cause " + ExitNotice.cause(ExitNotice.parse(file(a[1])), Integer.parseInt(a[2]), Integer.parseInt(a[3]), a[4].equals("-") ? null : a[4],
                     a[5].equals("1"), file(a[6]))); break;
+            case "ram": System.out.println("ram " + ExitNotice.ramSaverStart(a[1].equals("1"), a[2].equals("1"), a[3].equals("1"), Integer.parseInt(a[4]), Long.parseLong(a[5]) << 30)); break;
             case "pending": System.out.println("pending " + ExitNotice.pending(ExitNotice.parse(file(a[1])))); break;
             case "running": System.out.println("running " + ExitNotice.runningPid(ExitNotice.parse(file(a[1])), a[2].equals("-") ? null : a[2])); break;
             case "message": System.out.println("message " + esc(a.length > 3 ? ExitNotice.message(a[1], a[2], a[3]) : ExitNotice.message(a[1], a[2]))); break;

@@ -45,7 +45,8 @@ def module(tag):
     """A valid NSO whose text differs by tag: three uncompressed segments on pages from 0 with their hashes (as test_nso.make_nso, without lz4)"""
     hdr, body, mo = bytearray(0x100), b'', 0
     hdr[:4] = b'NSO0'; hdr[0x40:0x60] = hashlib.sha256(tag).digest()
-    for i, s in enumerate((bytes(range(256)) * 20 + tag, b'read-only ' * 300, b'\x01\x02' * 0x900)):
+    text = bytearray(bytes(range(256)) * 20 + tag); struct.pack_into('<I', text, 4, 0x100); struct.pack_into('<4si', text, 0x100, b'MOD0', 0x2f00)   # its dynamic section at 0x3000, the data
+    for i, s in enumerate((bytes(text), b'read-only ' * 300, b'\x01\x02' * 0x900)):
         struct.pack_into('<III', hdr, 0x10 + i * 0x10, 0x100 + len(body), mo, len(s)); struct.pack_into('<I', hdr, 0x60 + 4 * i, len(s))
         hdr[0xa0 + 0x20 * i:0xc0 + 0x20 * i] = hashlib.sha256(s).digest()
         body += s; mo = (mo + len(s) + 0xfff) & ~0xfff
@@ -404,6 +405,20 @@ class Editions(unittest.TestCase):
                 self.assertEqual((p / 'exefs/main').read_bytes(), module(b'edition'))
                 self.assertIsNone(pack_dump.program_dir(f, 2))
 
+    def test_collection(self):   # programs of the application's own platform, and program 0 only in its update, as an imported base and update are
+        with tempfile.TemporaryDirectory() as tmp:
+            f = two_bases(Path(tmp).resolve(), second=SWITCH + 1, record=SWITCH + 1)
+            n = nup.open_nup(f)
+            self.assertEqual({p.selector: p.title_id for p in n.packages if p.kind != nup.ADDON}, {'base': SWITCH, 'program/1': SWITCH + 1, f'update/{VER}': SWITCH})
+            b = bytearray(f.read_bytes())
+            start = 0x80 + nup.TOC.size
+            struct.pack_into('<IB', b, start + 0x14, VER - 1, nup.UPDATE)   # the first record: the original
+            write_toc(f, b)
+            n = nup.Nup(f)
+            self.assertEqual([p.selector for p in n.packages if p.kind != nup.ADDON], [f'update/{VER - 1}', 'program/1', f'update/{VER}'])
+            self.assertEqual(pack_dump.scan(f)[0], SWITCH)
+            self.assertEqual(n.read(n.node('program/1/romfs/which')), b'edition')
+
     def test_sibling_game_is_not_an_update(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -463,6 +478,7 @@ class Tools(Fixture):
         def fake_rewrite(py, srcs, out, jobs, g, in_process=False, reuse=None):   # the rewriter's input as it reads it (nso.py), as its output
             for m, src in srcs.items():
                 (out / f'{m}.patched.bin').write_bytes(bytes(nso.read(str(pack_android.rewriter_src(src, out, m))).image)); (out / f'{m}.android.key').write_text(pack_android.rewrite_key(src, g) + '\n')
+            return []   # no parts for swap_in: the files are in the pack already
         packs = {}
         for tag, src in (('folder', self.dump), ('nup', self.nup)):
             out = self.root / f'pack-{tag}'; self.addCleanup(shutil.rmtree, out, True)
@@ -529,6 +545,7 @@ class Descriptor(Fixture):
         def fake_rewrite(py, srcs, out, jobs, g, in_process=False, reuse=None):
             for m, src in srcs.items():
                 (out / f'{m}.patched.bin').write_bytes(bytes(nso.read(str(pack_android.rewriter_src(src, out, m))).image)); (out / f'{m}.android.key').write_text(pack_android.rewrite_key(src, g) + '\n')
+            return []   # no parts for swap_in: the files are in the pack already
         packs = {}
         for tag, src in (('file', self.nup), ('fd', self.stand)):
             out = self.root / f'pack-{tag}'; self.addCleanup(shutil.rmtree, out, True)
@@ -563,7 +580,7 @@ public final class BuildConfig {
         t = Path(tempfile.mkdtemp(prefix='nupjvm_'))
         try:
             (t / 'BuildConfig.java').write_text(self.STUB)
-            subprocess.run(['javac', '-d', str(t / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'NspCrypto', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'Words')]
+            subprocess.run(['javac', '-d', str(t / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'Pace', 'NspCrypto', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Frontend', 'Profile', 'VersionExtras', 'Streams', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'Words')]
                            + [str(REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/NupJvmTest.java'), str(t / 'BuildConfig.java')], check=True, capture_output=True, text=True)
             (t / 'run').mkdir()
             two_bases(t / 'run/pair', reverse=True)
@@ -574,6 +591,7 @@ public final class BuildConfig {
             two_bases(t / 'run/unrelated', record=SWITCH, second=EDITION + 0x2000)
             two_bases(t / 'run/data', data_only=True)
             two_bases(t / 'run/duplicate', second=SWITCH)
+            two_bases(t / 'run/collection', second=SWITCH + 1, record=SWITCH + 1)
             two_bases(t / 'run/mislabeled', second=SWITCH, record=EDITION)
             jvm = ['java', '-cp', str(t / 'classes'), 'dev.nxnative.android.NupJvmTest']
             r = subprocess.run(jvm + ['editions', str(t / 'run')], capture_output=True, text=True)

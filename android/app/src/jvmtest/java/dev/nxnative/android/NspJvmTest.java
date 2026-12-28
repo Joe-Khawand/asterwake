@@ -46,13 +46,14 @@ public final class NspJvmTest {
         java.util.List<File> games = PackFind.gamesIn(dir);
         check(games.size() == 1 && games.get(0).equals(newer), "Add game lists " + games + ", not " + newer + " alone");
         check(Nup.companions(newer).size() == 2, "companions of the newest: " + Nup.companions(newer).size());
-        check(Nup.companions(dlc).isEmpty() == false || true, "companions of a DLC");
+        check(Nup.companions(dlc).isEmpty(), "companions of a DLC: " + Nup.companions(dlc).size());
         java.util.List<Long> v = DumpLayout.versions(newer);
         check(v.size() == 2 && v.get(0) < v.get(1), "versions " + v);
         Nup.Pkg po = Nup.open(older).newest();
         check(Nup.holder(newer, po.selector()).equals(older), "the holder of " + po.selector());
         check(DumpLayout.path(newer, po.version, "romfs").startsWith(older.getPath() + ":" + po.selector()), "the path of the older version: " + DumpLayout.path(newer, po.version, "romfs"));
         check(DumpLayout.exists(newer, po.version, "exefs/main"), "the older version's exefs/main");
+        check(DumpLayout.npdmTitle(newer, po.version).equals(DumpLayout.npdmTitle(older, po.version)), "the program ID from the file that holds the version");
         check(DumpLayout.hasRomfs(newer, po.version), "the older version's RomFS");
         java.util.List<DumpLayout.Item> items = DumpLayout.contents(newer, null);
         check(items.stream().anyMatch(i -> i.kind.equals("dlc") && i.title.startsWith("DLC ")), "contents has a DLC: " + items);
@@ -71,7 +72,9 @@ public final class NspJvmTest {
         Nup.Pkg pu = Nup.open(upd).newest();
         check(Nup.holder(game, pu.selector()).equals(upd), "the holder of " + pu.selector());
         check(Nup.holder(game, "base").equals(game), "the holder of the base");
+        check(Nup.open(dlc).of(Nup.ADDON).get(0).needs == (a[4].endsWith(".nsp") ? 131072 : 0) && pu.needs == 0, "the game version the DLC asks for: " + Nup.open(dlc).of(Nup.ADDON).get(0).needs);
         check(DumpLayout.exists(game, pu.version, "exefs/main"), "the update's exefs/main");
+        check(DumpLayout.npdmTitle(game, pu.version).equals(DumpLayout.npdmTitle(upd, pu.version)), "the program ID from the update's own file");
         check(DumpLayout.hasRomfs(game, pu.version), "the update's RomFS");
         java.util.List<DumpLayout.Item> items = DumpLayout.contents(game, null);
         check(items.stream().anyMatch(i -> i.kind.equals("dlc")), "contents has a DLC: " + items);
@@ -95,7 +98,25 @@ public final class NspJvmTest {
         System.out.println("ok " + n + " (refused)");
     }
 
+    // The script that goes into every page, run as it is: a browser window of its own ignores close()
+    private static void pageScript() throws Exception {
+        String test = """
+                const assert = require('node:assert/strict'), vm = require('node:vm');
+                for (const [code, reason] of [['close()', '4'], ['window.close()', '4'], ['nx.endApplet()', '0']]) {
+                    const calls = [];
+                    const w = {prompt: (...args) => { calls.push(args) }, close() {}, console, addEventListener() {},
+                               document: {querySelectorAll: () => [], addEventListener() {}}};
+                    w.window = w;
+                    vm.runInNewContext(process.argv[1], w);
+                    vm.runInNewContext('nx.other.name(1);' + code + ';close();nx.endApplet()', w);
+                    assert.deepEqual(calls, [['nx.end', reason]]);
+                }
+                """;
+        check(new ProcessBuilder("node", "-e", test, PageFiles.SHIM).inheritIO().start().waitFor() == 0, "a page ends itself once, with its reason");
+    }
+
     public static void main(String[] a) throws Exception {
+        if (a[0].equals("page-script")) { pageScript(); return; }
         if (a[0].equals("installed-update")) {
             File base = new File(a[1]), update = new File(a[2]), installed = new File(a[4]);
             Nsp.Built index;
@@ -109,6 +130,12 @@ public final class NspJvmTest {
             }
             return;
         }
+        if (a[0].equals("page")) {   // <RomFS spec as the host gets it> <kind> <path the game gives> <address in the page>: the file as the page gets it, or "none"
+            PageFiles t = PageFiles.of(a[1], Integer.parseInt(a[2]), a[3]);
+            Nup.Node f = t == null ? null : t.file(a[4]);
+            System.out.print(f == null ? "none" : new String(f.name.endsWith(".html") ? PageFiles.withShim(t.read(f)) : t.read(f), java.nio.charset.StandardCharsets.UTF_8));
+            return;
+        }
         if (a[0].equals("import")) {
             try (java.io.InputStream prod = a[2].equals("-") ? null : Files.newInputStream(new File(a[2]).toPath());
                  java.io.InputStream title = a[3].equals("-") ? null : Files.newInputStream(new File(a[3]).toPath())) {
@@ -117,10 +144,72 @@ public final class NspJvmTest {
             }
             return;
         }
+        if (a[0].equals("game")) {   // <input> <keys> <output>: an import of a game that is not on the list: what is beside it goes in; prints what was joined and left out
+            try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
+                Nsp.Built b = NspDump.convert(new File(a[1]), keys, null, app -> null, app -> false, new File(a[3]), () -> false, count -> {}, a.length > 4 ? Long.parseLong(a[4]) : -1, false);
+                for (File f : b.joined) System.out.println("joined " + f.getName());
+                for (String s : b.skipped) System.out.println("left out " + s);
+            } catch (Nsp.Refused e) {
+                System.out.println("said " + e.plain);
+                throw e;
+            } catch (Nsp.NoSpace e) {
+                System.out.println("needs " + e.needed);
+                throw e;
+            }
+            return;
+        }
+        if (a[0].equals("line")) {   // <games folder> <keys> <base or "-"> <end the process at this step, -1: not> <inputs, or a folder as Add game takes it>...: Import, started again when it left something
+            int[] left = {Integer.parseInt(a[4])};
+            Runnable step = () -> { if (left[0]-- == 0) Runtime.getRuntime().halt(9); };
+            Nsp.markEvery = 20000;
+            boolean full = a.length > 5 && a[5].equals("full");   // the storage is full once a game is made
+            ImportLine line = new ImportLine(new File(a[1])) {
+                @Override void save() throws IOException {
+                    if (full && !made.isEmpty()) throw new IOException("No space left on device");
+                    super.save();
+                    step.run();
+                }
+            };
+            line.further = 1;
+            java.util.List<File> inputs = new java.util.ArrayList<>();
+            if (line.load(File::exists)) { if (!line.again()) System.out.println("given up"); }
+            else for (int i = full ? 6 : 5; i < a.length; i++) {
+                if (!new File(a[i]).isDirectory()) { inputs.add(new File(a[i])); continue; }
+                for (File f : PackFind.gamesIn(new File(a[i]))) {
+                    boolean imports = GameInput.imports(f);
+                    if (!imports) try { Pack.playableIdOf(f); } catch (Nsp.Refused e) { imports = Nsp.imported(e.plain); }
+                    if (imports) inputs.add(f); else System.out.println("as it is " + f.getName());
+                }
+            }
+            if (!inputs.isEmpty() || !line.waiting.isEmpty()) try { line.run(inputs, () -> false, (input, output, written) -> {
+                System.out.println("makes " + input.getName());
+                try (java.io.InputStream keys = Files.newInputStream(new File(a[2]).toPath())) {
+                    return NspDump.convert(input, keys, null, app -> a[3].equals("-") ? null : new File(a[3]), app -> false, output, () -> false, n -> { written.accept(n); step.run(); }, -1, true);
+                }
+            }, (e, f) -> e.getMessage()); } catch (IOException e) { if (!full) throw e; }
+            for (File f : line.made) System.out.println("made " + f.getName());
+            for (String s : line.problems) System.out.println("problem " + s);
+            if (line.asks != null) System.out.println("asks for " + line.asks.getName());
+            line.forget();
+            return;
+        }
+        if (a[0].equals("inputs")) {   // <folder>: what each file is, and what Add game lists of the folder
+            File[] all = new File(a[1]).listFiles();
+            Arrays.sort(all);
+            for (File f : all) System.out.println(f.getName() + " " + GameInput.kind(f) + (GameInput.imports(f) ? " import" : "") + " as " + GameInput.nameFor(f.getName(), GameInput.kind(f)));
+            for (File f : PackFind.gamesIn(new File(a[1]))) System.out.println("lists " + f.getName());
+            return;
+        }
         if (a[0].equals("validate-keys")) {
             try (java.io.InputStream keys = Files.newInputStream(new File(a[1]).toPath())) {
                 NspCrypto.validateKeys(keys);
             }
+            return;
+        }
+        if (a[0].equals("sizes")) {
+            File game = new File(a[1]);
+            long v = Long.parseLong(a[2]);
+            System.out.println(DumpLayout.sizesEnv(game, 0, v) + "|" + Nup.displayVersion(game, v == 0 ? "base" : "update/" + v));
             return;
         }
         if (a[0].equals("metadata")) {
@@ -128,6 +217,7 @@ public final class NspJvmTest {
             check("Example Game".equals(meta.title), "converted title: " + meta.title);
             check("Example Publisher".equals(meta.publisher), "converted publisher: " + meta.publisher);
             check("2.0.7".equals(meta.version), "converted version: " + meta.version);
+            check("en-US ja pl".equals(meta.languages), "converted languages: " + meta.languages);
             check(Arrays.equals(meta.icon, Files.readAllBytes(new File(a[2]).toPath())), "converted icon differs");
             return;
         }

@@ -26,7 +26,7 @@ final class ExitNotice {
     static String JAVA() { return Words.s("err_the_app_ran_into_an", "The app ran into an error and had to close the game."); }
     static String NATIVE() { return Words.s("err_the_game_ran_into_an", "The game ran into an error and crashed."); }
     static String FATAL() { return Words.s("err_the_game_reached_something_the", "The game reached something the app cannot handle yet, so it was stopped."); }
-    static String GPU() { return Words.s("err_the_gpu_driver_stopped_responding", "The GPU driver stopped responding, so the game had to close."); }
+    static String GPU() { return Words.s("err_the_gpu_driver_stopped_responding", "The graphics driver stopped responding, so the game had to close."); }
     static String MEMORY() { return Words.s("err_android_closed_it_the_phone", "Android closed it: the phone ran out of memory. Closing other apps before playing can help."); }
     static String MEMORY_BG() { return Words.s("err_android_closed_it_while_it", "Android closed it while it was in the background: the phone ran out of memory. Unsaved progress is lost."); }
     static String KILLED() { return Words.s("err_android_closed_it_without_saying", "Android closed it without saying why. This is often for memory: closing other apps before playing can help."); }
@@ -72,6 +72,17 @@ final class ExitNotice {
         if (reason == LOW_MEMORY) return true;
         String d = desc == null ? "" : desc.toLowerCase(Locale.ROOT);
         return d.contains("lmk") || d.contains("low memory") || d.contains("lowmemory") || d.contains("oom");
+    }
+
+    /** What the host measured of a game's memory on this device (Prefs.memoryNote; vka_lowram.h vklr_need): nothing yet, it reached 70 % of RAM, or it stayed under half */
+    static final int UNMEASURED = 0, NEEDS = 1, FITS = 2;
+    /** RAM saver's level while the player chose none: 0 Off, 1 On, 2 Strong. A device over 12 GB has room: On only once Android stopped the game there for memory. On a smaller one
+     *  a game that needs it (measured, or stopped for memory) gets Strong at 8 GB or less (MemTotal at most 9 GiB) and On at 12 GB; so does a Switch 2 game, made for 12 GB,
+     *  and one whose profile asks, until it was measured to fit */
+    static int ramSaverStart(boolean asked, boolean killed, boolean switch2, int measured, long totalMem) {
+        if (totalMem > (12L << 30)) return killed ? 1 : 0;
+        if (!killed && measured != NEEDS && (measured == FITS || !asked && !switch2)) return 0;
+        return totalMem <= (9L << 30) ? 2 : 1;
     }
 
     /**
@@ -120,7 +131,7 @@ final class ExitNotice {
     /** The same with the log's likely cause (LogDigest.likely: what a line of the log means, from dm/tools/log_rules.tsv), when one was found */
     static String message(String name, String cause, String likely) {
         String n = name == null || name.isEmpty() || name.equals("null") ? "The game" : name;
-        return n + ": " + cause + (likely == null || likely.isEmpty() ? "" : "\n\nLikely cause: " + likely) + Words.s("err_n_nshare_log_sends_the", "\n\nShare log sends the log of that run, which says more.");
+        return n + ": " + cause + (likely == null || likely.isEmpty() ? "" : "\n\nLikely cause: " + likely) + Words.s("err_n_nshare_log_sends_the", "\n\nShare a log sends the log of that run, which says more.");
     }
 
     /** The "What it means" dialog text: the plain-words meaning, with the technical cause below it */

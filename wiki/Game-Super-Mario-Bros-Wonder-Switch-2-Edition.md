@@ -16,7 +16,7 @@ Experimental. From a dump folder, it reached a first course at 30 fps with a Tur
 
 The Switch 2 Edition is program 1. The tested dump folder has it in `updates/327680/program/1/`. A paired `.nup` can also contain both programs. This is experimental and still needs a playback check on Android.
 
-Make the edition's [separate pack on a computer](First-Start-and-Prepare#preparing-on-a-pc-or-a-mac) with `--program 1`. Choose the edition at first **Play** or change it later on the game's **Game** tab. Both versions share a save.
+The phone can prepare the Switch 2 Edition first. If **Play** asks, choose an edition. To change it later, use **Options** > **Picture** > **Switch 2 Edition**. Both versions share a save and need [separate packs](First-Start-and-Prepare#preparing-on-a-pc-or-a-mac).
 
 ## What to expect
 

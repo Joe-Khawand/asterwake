@@ -51,10 +51,12 @@ public final class FrontendLaunch extends Activity {
                     : Tx.s(R.string.err_the_frontend_sent_no_game));
             return;
         }
-        File game = new File(Frontend.normal(path));
-        if (Nup.wrongCase(game)) { fail(game.getName() + Tx.s(R.string.err_rename_it_so_that_its)); return; }
-        if (!game.exists()) { fail(game + Tx.s(R.string.err_is_not_there_the_frontend) + path + ")."); return; }
-        if (!game.canRead()) { fail(game + Tx.s(R.string.err_cannot_be_read_check_that)); return; }
+        File file = new File(Frontend.normal(path));
+        if (!file.exists()) { fail(file + Tx.s(R.string.err_is_not_there_the_frontend) + path + ")."); return; }
+        if (!file.canRead()) { fail(file + Tx.s(R.string.err_cannot_be_read_check_that)); return; }
+        File fit;
+        try { fit = PickedNup.fit(this, file); } catch (IOException e) { fit = file; }
+        File game = fit;
         new Thread(() -> {
             String id = null, err = null;
             try { id = Pack.playableIdOf(game); } catch (IOException e) { err = e.getMessage(); }   // a .nup's TOC is hashed: off the main thread
@@ -121,19 +123,25 @@ public final class FrontendLaunch extends Activity {
         List<Integer> same = GameList.matches(list, id, game.getPath(), Game.key(game.getPath(), id), Game::key);   // its card: the same file (any spelling), or the same title and build
         Game card = same.isEmpty() ? null : list.get(same.get(0));
         File packDir = card != null ? new File(card.packDir) : Folders.packFor(this, game, id);
-        if (packDir == null || SaveUi.busy(id)) return null;
+        Pack p = packDir == null ? null : playable(this, game, id, packDir);
+        if (p == null) return null;
+        if (card != null) return card;
+        Game g = new Game(id, p.name.isEmpty() ? id : p.name, game.getPath(), packDir.getPath());
+        return Game.put(this, g);
+    }
+
+    /** The pack when title id can start now on it (ready, ProgramLaunch), else null */
+    static Pack playable(android.content.Context c, File game, String id, File packDir) {
+        if (SaveUi.busy(id)) return null;
         Pack p;
         try {
             p = Pack.read(packDir);
             if (!p.titleId.equalsIgnoreCase(id)) return null;
-            if (!NxPlayback.only(this, id, game) && (Nup.isNup(game) ? p.romfsPath(game) == null : p.romfs(game) == null)) return null;
+            if (!NxPlayback.only(c, id, game) && (Nup.isNup(game) ? p.romfsPath(game) == null : p.romfs(game) == null)) return null;
         } catch (IOException e) {
             return null;
         }
-        if (PackCheck.blocking(this, p, game) != null || Pack.libraryBlock(packDir, id, Prefs.layerEnv(this, id)) != null) return null;
-        if (card != null) return card;
-        Game g = new Game(id, p.name.isEmpty() ? id : p.name, game.getPath(), packDir.getPath());
-        return Game.put(this, g);
+        return PackCheck.blocking(c, p, game) != null || Pack.libraryBlock(packDir, id, Prefs.layerEnv(c, id)) != null ? null : p;
     }
 
     private void byTitleId(String tid) {
@@ -142,7 +150,16 @@ public final class FrontendLaunch extends Activity {
             byGame(g, false);
             return;
         }
-        fail(Tx.s(R.string.err_no_game_with_title_id) + tid + Tx.s(R.string.err_is_on_home_add_it) + getString(R.string.app_name) + " first, or send the game's file instead.");
+        new Thread(() -> {   // a Switch 2 Edition's own ID: its game's card, whose Play starts the version chosen there (program1 reads the files: off the main thread)
+            Game card = null;
+            for (Game g : Game.load(this)) if (Edition.offered(g) && tid.equalsIgnoreCase(Edition.program1(new File(g.gameDir)))) { card = g; break; }
+            Game found = card;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (found != null) byGame(found, false);
+                else fail(Tx.s(R.string.err_no_game_with_title_id) + tid + Tx.s(R.string.err_is_on_home_add_it) + getString(R.string.app_name) + " first, or send the game's file instead.");
+            });
+        }, "nx-frontend").start();
     }
 
     /** A card on the list: played when it can start now, else Home shows it (its Play says what is missing: a lost .nup offers to pick it again) */
@@ -158,7 +175,7 @@ public final class FrontendLaunch extends Activity {
 
     /** Use Home's Play flow for a paired NUP so the first question, saved choice and Prepare work from shortcuts too. */
     private void dispatch(Game card, File game, String error) {
-        boolean choose = card != null && Nup.isNup(new File(card.gameDir)) && Edition.offered(card);
+        boolean choose = card != null && (Nup.isNup(new File(card.gameDir)) && Edition.offered(card) || MainActivity.buildsFirst(this, card));   // (Home asks)
         runOnUiThread(() -> {
             if (isFinishing()) return;
             if (error != null) fail(error);

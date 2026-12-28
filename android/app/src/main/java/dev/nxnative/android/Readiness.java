@@ -1,6 +1,7 @@
 package dev.nxnative.android;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -60,7 +61,7 @@ final class Readiness {
     static final List<Req> HOST = Collections.unmodifiableList(List.of(
             new Req(true, "android.sdk", "33", Words.s("ready_android_13_or_newer_the", "Android 13 or newer: the app is built for it")),
             new Req(true, "vk.instance", "1.3", Words.s("ready_vulkan_1_3_loader_the", "Vulkan 1.3 loader: the graphics replay is written for Vulkan 1.3")),
-            new Req(true, "vk.api", "1.3", Words.s("ready_vulkan_1_3_gpu_driver", "Vulkan 1.3 GPU driver: the graphics replay is written for Vulkan 1.3")),
+            new Req(true, "vk.api", "1.3", Words.s("ready_vulkan_1_3_gpu_driver", "Vulkan 1.3 graphics driver: the graphics replay is written for Vulkan 1.3")),
             new Req(true, "queue.graphicsCompute", "1", Words.s("ready_a_graphics_and_compute_queue", "A graphics and compute queue: everything is submitted to one such queue")),
             new Req(true, "feature.timelineSemaphore", "1", Words.s("ready_timeline_semaphores_the_game_s", "Timeline semaphores: the game's fences are built on them")),
             new Req(true, "feature.dynamicRendering", "1", Words.s("ready_dynamic_rendering_every_render_pas", "Dynamic rendering: every render pass is recorded with it")),
@@ -124,14 +125,18 @@ final class Readiness {
 
     /** Checked: the host's needs, then the game's rows. A degraded row of a fact whose required row failed is left out (one message per missing thing) */
     static List<Check> evaluate(Map<String, String> facts, List<Req> game) {
-        List<Check> out = new ArrayList<>();
-        // error: the driver answered and failed (no Vulkan library, no instance, no GPU): the game cannot run either. unchecked: nobody answered (the check timed out,
-        // or the host cannot report): nothing is known, so nothing is called missing; one warning says the GPU was not checked
-        String err = facts.get("error"), unchecked = facts.get("unchecked");
         List<Req> all = new ArrayList<>();
         for (Req r : HOST) all.add(r.fact.equals("android.sdk") && minSdk < 33
                 ? new Req(true, "android.sdk", String.valueOf(minSdk), Words.s("ready_android_12_or_newer_the", "Android 12 or newer (experimental): the app is built for it")) : r);
         all.addAll(game);
+        return requirements(facts, all);
+    }
+
+    /** The library screen checks the host once and each selected build's own rows separately. */
+    static List<Check> requirements(Map<String, String> facts, List<Req> all) {
+        List<Check> out = new ArrayList<>();
+        // error: the driver answered and failed. unchecked: nobody answered, so nothing is called missing.
+        String err = facts.get("error"), unchecked = facts.get("unchecked");
         List<String> failed = new ArrayList<>(), seen = new ArrayList<>();
         for (Req r : all) {
             String have = facts.get(r.fact);
@@ -139,8 +144,10 @@ final class Readiness {
             if (have == null && vulkan && (err != null || unchecked != null)) {   // nothing to compare with: said once
                 if (!seen.contains("error")) {
                     seen.add("error");
-                    out.add(err != null ? new Check(Words.s("ready_gpu_features", "GPU features"), Status.FAIL, Words.s("ready_the_gpu_driver_could_not", "The GPU driver could not be used (") + err + Words.s("ready_the_game_needs_vulkan_1", "): the game needs Vulkan 1.3."), "driver")
-                            : new Check(Words.s("ready_gpu_features", "GPU features"), Status.WARNING, "Not checked (" + unchecked + Words.s("ready_whether_this_gpu_has_what", "): whether this GPU has what the game needs is not known."), null));
+                    out.add(err != null ? new Check(Words.s("ready_gpu_features", "GPU features"), Status.FAIL,
+                            Words.s("ready_probe_error", "The graphics driver could not be used (%1$s). The game needs Vulkan 1.3.", err), "driver")
+                            : new Check(Words.s("ready_gpu_features", "GPU features"), Status.WARNING,
+                            Words.s("ready_unchecked", "Couldn’t check the GPU (%1$s). We don’t know if it meets the game’s needs.", unchecked), null));
                 }
                 continue;
             }
@@ -160,17 +167,30 @@ final class Readiness {
                 continue;
             }
             boolean ok = have != null && compare(have, r.min) >= 0;
-            String shown = have == null ? Words.s("ready_not_reported", "not reported") : "reports " + have;
-            if (ok) out.add(new Check(r.title, Status.PASS, "Present (" + label(r.fact) + " " + have + ", needs " + r.min + ").", null));
+            if (ok) out.add(new Check(r.title, Status.PASS, Words.s("ready_value_pass", "Present (%1$s %2$s, needs %3$s).", label(r.fact), have, r.min), null));
             else {
                 if (r.required) { failed.add(r.fact); failed.add("title " + r.title); }
+                if (r.required && r.fact.equals("ram_gib")) {   // no game is shut out for its memory: a warning (RAM saver starts by itself, ExitNotice.ramSaverStart), and memoryShort's notice
+                    out.add(new Check(r.title, Status.WARNING, Words.s("game_memory_short", "This game uses a lot of memory. RAM saver helps, but the game may close if memory runs out.")
+                            + " (" + label(r.fact) + " " + (have == null ? Words.s("ready_not_reported", "not reported") : have) + ")", "memory", r.fact));
+                    continue;
+                }
                 String msg = (r.required ? Words.s("ready_this_device_lacks_it_this", "This device lacks it; this game needs it. ") : Words.s("ready_missing_this_game_runs_without", "Missing: this game runs without it, with less. "))
                         + (r.why.isEmpty() ? "" : r.why.substring(0, 1).toUpperCase(Locale.ROOT) + r.why.substring(1) + ". ")
-                        + "(" + label(r.fact) + " " + shown + ", needs " + r.min + ")";
-                out.add(new Check(r.title, r.required ? Status.FAIL : Status.WARNING, msg, r.fact.equals("ram_gib") ? "memory" : "driver", r.fact));
+                        + (have == null ? Words.s("ready_value_absent", "(%1$s not reported, needs %2$s)", label(r.fact), r.min)
+                                : Words.s("ready_value_fail", "(%1$s reports %2$s, needs %3$s)", label(r.fact), have, r.min));
+                out.add(new Check(r.title, r.required ? Status.FAIL : Status.WARNING, msg, r.fact.equals("ram_gib") ? null : "driver", r.fact));
             }
         }
         return out;
+    }
+
+    /** The warning of a device with less memory than the game asks for (a required ram_gib row), else empty: the start shows it as a notice the player may hide, since many
+     *  games run with less than they ask for (asterwake#62) */
+    static List<Check> memoryShort(List<Check> l) {
+        List<Check> m = new ArrayList<>();
+        for (Check c : l) if ("memory".equals(c.fix)) m.add(c);
+        return m;
     }
 
     /** The game's status on Android (its readiness.tsv status row): a game in bring-up gets a warning of its own, whatever the phone has */
@@ -236,6 +256,20 @@ final class Readiness {
         return "[RED] " + name + " (" + from + Words.s("ready_is_not_a_switch_of", ") is not a switch of this build: nothing reads it") + (near != null ? Words.s("ready_did_you_mean", "; did you mean ") + near + "?" : "") + Words.s("ready_docs_env_switches_tsv_lists", " (docs/env_switches.tsv lists the switches)");
     }
 
+    static boolean turnip(Map<String, String> facts, boolean bundled) {   // (the bundled driver is Turnip, before its first start as well)
+        return facts.containsKey("driver.id") ? "18".equals(facts.get("driver.id")) : bundled;
+    }
+
+    /**
+     * Whether shader parts can be made before play and joined in it (DM_VK_PARTS), by what the driver reports: graphics pipeline libraries, fast linking, and pipeline
+     * creation that says "not in the cache" instead of compiling. Facts kept from an older version name none of them: Turnip, which has all three, until the next start
+     */
+    static boolean shaderParts(Map<String, String> facts, boolean bundled) {
+        if (!facts.containsKey("feature.graphicsPipelineLibrary")) return turnip(facts, bundled);
+        return "1".equals(facts.get("feature.graphicsPipelineLibrary")) && "1".equals(facts.get("feature.graphicsPipelineLibraryFastLinking"))
+            && "1".equals(facts.get("feature.pipelineCreationCacheControl"));
+    }
+
     /** Mirrors the replay's restriction on skipping counts (vka_exec.c, oq_on). */
     static boolean turnip8xx(Map<String, String> facts, int bundledModel) {
         if (facts.containsKey("driver.id") && !"18".equals(facts.get("driver.id"))) return false;
@@ -264,6 +298,21 @@ final class Readiness {
                 || bundledModel == 750 || bundledModel == 753);
     }
 
+    /** Game settings › GPU driver features: the TU_DEBUG flag that turns each one from the driver's default to the other state (R.array.game_driver_features, in this order).
+     *  All of them act only while commands are recorded, so prepared shaders stay valid (vka_partshdr.h vkpt_tu_debug has the same list). A driver ignores a flag it lacks */
+    static final String[] DRIVER_FEATURES = {"forcecb", "no_tess_gmem", "no_copy_batch", "no_pipeline_draw_state", "no_eocb_clean"};
+    /** Whether a feature is on when the driver decides (only the first one is off) */
+    static boolean driverFeatureDefault(int k) { return k > 0; }
+
+    /** Turnip's one TU_DEBUG line for a game's settings ("" = none): a later line of the same name replaces an earlier one, so the flags go into one */
+    static String tuDebug(boolean fp16, String features) {
+        List<String> flags = new ArrayList<>();
+        if (fp16) flags.add("fp16");
+        List<String> changed = Arrays.asList(features.split(","));
+        for (String f : DRIVER_FEATURES) if (changed.contains(f)) flags.add(f);
+        return flags.isEmpty() ? "" : "TU_DEBUG=" + String.join(",", flags);
+    }
+
     /** Apply after all user lines. A driver override, a manual wait mode or skipped counts takes precedence. */
     static void addQueryWaitSkip(List<String> env, String driverPath) {
         String driver = null;
@@ -283,7 +332,7 @@ final class Readiness {
     }
 
     private static String label(String fact) {
-        if (fact.equals("ram_gib")) return "memory in GiB:";
+        if (fact.equals("ram_gib")) return "RAM (GiB):";
         if (fact.equals("android.sdk")) return "Android SDK";
         return fact + ":";
     }
@@ -334,15 +383,12 @@ final class Readiness {
     /** The GPU and driver in one line: name, driver name and info, driver ID and version, and a custom driver's name */
     static String gpu(Map<String, String> f) {
         if (!f.containsKey("gpu.name")) return Words.s("ready_gpu_not_reported", "GPU not reported") + (f.containsKey("error") ? " (" + f.get("error") + ")" : f.containsKey("unchecked") ? " (" + f.get("unchecked") + ")" : "");
-        StringBuilder s = new StringBuilder(f.get("gpu.name"));
-        s.append(", Vulkan ").append(f.getOrDefault("vk.api", "?"));
-        s.append("; driver ").append(f.getOrDefault("driver.name", "?"));
         String info = f.getOrDefault("driver.info", "");
-        if (!info.isEmpty()) s.append(" (").append(info).append(')');
-        s.append(", driver ID ").append(f.getOrDefault("driver.id", "?")).append(", version ").append(f.getOrDefault("driver.version", "?"));
+        String driver = f.getOrDefault("driver.name", "?") + (info.isEmpty() ? "" : " (" + info + ")");
         String custom = f.getOrDefault("driver.custom", "");
-        s.append(custom.isEmpty() ? Words.s("ready_the_system_s_driver", ", the system's driver") : ", custom driver " + custom);
-        return s.toString();
+        return Words.s("ready_driver_info", "%1$s, Vulkan %2$s; driver %3$s, driver ID %4$s, version %5$s, %6$s",
+                f.get("gpu.name"), f.getOrDefault("vk.api", "?"), driver, f.getOrDefault("driver.id", "?"), f.getOrDefault("driver.version", "?"),
+                custom.isEmpty() ? Words.s("ready_the_system_s_driver", "the system's driver") : Words.s("ready_custom", "custom driver %1$s", custom));
     }
 
     /** The log's one line ("[readiness] ..."): every player's log says what the device has and what the check decided */

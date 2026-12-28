@@ -120,6 +120,18 @@ public final class ThorLowerScreen extends Activity {
         owner.startActivity(intent, options.toBundle());
     }
 
+    /**
+     * The game ends: LowerEnd over this cover until the game's memory is free. Before release, so the lower screen's home app does not show in between, and before
+     * the top screen's next start, so the keys end up there. Not when an app of the player's is open over the cover
+     */
+    static void coverEnd(GameActivity owner) {
+        if (game != owner || lower == null || !lower.resumed || lower.getDisplay() == null) return;
+        Intent end = new Intent(owner, LowerEnd.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .putExtra(Programs.OLD_PID, android.os.Process.myPid());
+        try { owner.startActivity(end, ActivityOptions.makeBasic().setLaunchDisplayId(lower.getDisplay().getDisplayId()).toBundle()); }
+        catch (RuntimeException e) { android.util.Log.w("nxnative", "the lower screen while the game ends: " + e); }
+    }
+
     static void release(GameActivity owner) {
         if (game != owner) return;
         game = null;
@@ -217,7 +229,7 @@ public final class ThorLowerScreen extends Activity {
                 intent.getStringExtra("game"), pack != null ? pack : intent.getStringExtra("pack"));
         Bitmap cover = Covers.bitmap(this, g);
         if (cover != null) ui.post(() -> applyCover(session, cover));
-        else GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId,
+        else GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId, null,
                 meta -> applyCover(session, meta.icon));
     }
 

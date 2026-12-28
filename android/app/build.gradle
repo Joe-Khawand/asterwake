@@ -32,6 +32,12 @@ def thorExtras = [oq: [providers.gradleProperty('nxThorDriverOq').getOrNull(), '
 if (thorExtras && !thorDriverPath) throw new GradleException('The extra Thor drivers are bundled beside nxThorDriver: set it too')
 thorExtras.each { kind, v -> if (!file(v[0]).isFile()) throw new GradleException("The requested $kind Thor driver archive is missing.") }
 if (nxLive && (nxPlay || nxApp)) throw new GradleException('nxLive builds the release app: give neither nxPlay nor nxApp')
+// Mesa's OpenGL on Vulkan for the games that draw with OpenGL (android/tools/mesa-gl/build.sh's zip): -PnxMesaGl or NX_MESA_GL, checked against its pinned SHA-256 and stored as
+// assets/gl/mesa-gl.zip; the launcher unpacks it only when such a game starts (MesaGl). Without it the APK starts no OpenGL game
+def mesaGlPath = providers.gradleProperty('nxMesaGl').orElse(providers.environmentVariable('NX_MESA_GL')).getOrNull()
+def mesaGlSha = '6bcf77be9ac0d39ad704f01c5498793c99e62b66c10bdb0188c9e9d2a8b3d3f2'
+if (nxLive && !mesaGlPath) throw new GradleException('Set nxMesaGl or NX_MESA_GL to the zip that android/tools/mesa-gl/build.sh made (ASTERWAKE.md)')
+if (mesaGlPath && !file(mesaGlPath).isFile()) throw new GradleException('The requested Mesa OpenGL archive is missing.')
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
 // -PnxReleaseKind=major|hotfix|critical|preview says which kind of release this build is (the release notes' "Update type" line; preview for a vX.Y.Z-preview tag). The launcher shows a
 // Preview or Hotfix chip on Home and a line in Settings › Updates for it, and the logs name it. Empty (the default) is a test build of unknown kind; a versionName ending in "-preview" is a preview
@@ -91,7 +97,6 @@ def shaderKeysOf = { String game ->
     keys
 }
 def shaderTotalOf = { String game -> shaderKeysOf(game).size() }
-def nxRewriter = { def m = (new File(repo, 'scripts/pack_android.py').text =~ /(?m)^REWRITER = \(([^)]*)\)/); if (!m.find()) throw new GradleException('scripts/pack_android.py has no REWRITER tuple'); (m.group(1) =~ /'([^']+)'/).collect { it[1] }.join(' ') }()
 def shaderInputsOf = { String game -> try { def r = providers.exec { commandLine('python3', new File(repo, 'dm/gfx/tools/dmsh_chain.py').path, '--inputs'); environment('DM_GAME', game); ignoreExitValue = true }.standardOutput.asText.get().trim(); r ==~ /[0-9a-f]{12}/ ? r : 'unknown' } catch (Exception e) { 'unknown' } }
 // The games' profiles as the launcher reads them (Profile.java): one line per game, tab-separated: title ID, name, the shader count Prepare translates (shaderTotalOf:
 // vk_android_build.py's total), the shader inputs digest (dmsh_chain.py --inputs: a pack's library is current only when its stamp
@@ -128,8 +133,8 @@ def renderOf = { String game ->
 def resolutionOf = { String game -> !renderOf(game).isEmpty() ? renderOf(game) : !tsvRows(game, 'window_fn').isEmpty() || !tsvRows(game, 'res_levels').isEmpty() ? 'window' : tsvRows(game, 'graphics_scale').with { rs -> rs.isEmpty() ? '' : 'scale:' + rs.collect { c -> "${c[1].trim()}=${c[2].trim()}/${c[3].trim()}" }.join(',') } }
 // The RomFS checks (game.tsv romfs_check rows, as "<path>|<line>|<expected or main>", ';' between them: Profile.romfsChecks, RomfsCheck.java)
 def romfsChecksOf = { String game -> tsvRows(game, 'romfs_check').findAll { it.size() >= 4 }.collect { c -> [c[1].trim(), c[2].trim(), c[3].trim().replaceAll(/[\\"]/, ' ')].join('|') }.join(';') }
-// The profile's GPU timestamp mode (game.tsv gpu_timestamps: segment or submission, the host's default when it has no row): Game settings › GPU timing names it as "Game default"
-def gpuTsOf = { String game -> tsvRows(game, 'gpu_timestamps').with { rs -> rs.isEmpty() || rs[0].size() < 2 ? 'submission' : rs[0][1].trim() } }
+// The profile's GPU timestamp mode (game.tsv gpu_timestamps: segment or submission; without a row segment, vka_exec.c seg_ts): Game settings › GPU timing names it as "Game default"
+def gpuTsOf = { String game -> tsvRows(game, 'gpu_timestamps').with { rs -> rs.isEmpty() || rs[0].size() < 2 ? 'segment' : rs[0][1].trim() } }
 // The profile's default Game resolution (game.tsv android_window: one of Prefs.WINDOWS; empty without the key: the main screen's default)
 def windowOf = { String game -> tsvRows(game, 'android_window').with { rs -> rs.isEmpty() || rs[0].size() < 2 ? '' : rs[0][1].trim() } }
 // How the game keeps its speed at low frame rates (game.tsv fps_decouple): "1" for sead (its speed follows its measured frame rate: the launcher offers a frame limit instead of
@@ -239,10 +244,10 @@ def recommendOf = { String game ->
             else if (k == 'fps_cap') take(limited ? ['60', '45', '40', '30', '20'] : ['own', '60', '30', '20', '15'], true)
             else if (k == 'drs') take(['off', '80', '70', '60', '50', '40', '30'], drsOf(game) == '1')
             else if (k == 'vegetation') take(['on', 'off'], !tsvRows(game, 'mesh_vegetation_cut').isEmpty())
-            else if (k in ['keep_gpu_up', 'pso_async', 'predict_pipelines', 'skip_query_waits']) take(['on', 'off'], true)
+            else if (k in ['keep_gpu_up', 'pso_async', 'skip_query_waits']) take(['on', 'off'], true)
             else if (k == 'skip_layers') take(['on', 'off'], skipLayersOf(game) != '')
             else if (k.startsWith('option.')) take(['on', 'off'], k.substring(7) in opts)
-            else fail("unknown setting $k (res_preset, driver, upscaler, hold60, fps_cap, drs, vegetation, keep_gpu_up, pso_async, predict_pipelines, skip_query_waits, skip_layers, option.<ENV>)")
+            else fail("unknown setting $k (res_preset, driver, upscaler, hold60, fps_cap, drs, vegetation, keep_gpu_up, pso_async, skip_query_waits, skip_layers, option.<ENV>)")
         }
         match + '|' + set.join(' ')
     }.join(';') }
@@ -292,6 +297,7 @@ android {
         // The play app and the release behave alike (saves/<id>, the user's build tag, no test switches); every other app is a test app
         buildConfigField 'boolean', 'NX_PLAY', "${nxPlay || nxLive}"
         buildConfigField 'boolean', 'NX_THOR_DRIVER', "${!!thorDriverPath}"
+        buildConfigField 'String', 'NX_MESA_GL', "\"${mesaGlPath ? mesaGlSha.substring(0, 16) : ''}\""
         buildConfigField 'boolean', 'NX_THOR_DRIVER_OQ', "${thorExtras.containsKey('oq')}"
         buildConfigField 'boolean', 'NX_THOR_DRIVER_R3', "${thorExtras.containsKey('r3')}"
         // The release app (dev.asterwake.android, -PnxLive=true) alone checks Asterwake's GitHub releases at start (Updater; a test app only through its update.txt)
@@ -312,8 +318,6 @@ android {
         // another DM_ variable gets a [RED] line in the game's log (Readiness.unknownSwitches; GitHub #40 had DM_VK_PS0_ASYNC, a zero for the O)
         buildConfigField 'String', 'NX_ENV_SWITCHES', "\"${new File(repo, 'docs/env_switches.tsv').readLines().drop(1).collect { it.split('\t')[0].trim() }.findAll { it ==~ /DM_[A-Z0-9_]+/ }.join(' ')}\""
         buildConfigField 'String', 'NX_XLATE_SOURCE', "\"${lockOf('xlate_source')}\""
-        // The rewriter's files in pack_android.py's rewrite key (its REWRITER tuple): the launcher computes the key a pack's code must have (PackCheck)
-        buildConfigField 'String', 'NX_REWRITER', "\"$nxRewriter\""
         externalNativeBuild {
             cmake {
                 arguments "-DNX_NPU_SUPPORT=${nxNpuSupport ? 'ON' : 'OFF'}"
@@ -322,7 +326,7 @@ android {
                 arguments "-DNX_HEXAGON_HOST=${nxHexagon ? new File(nxHexagon, 'host').absolutePath : ''}"
                 arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
                 // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
-                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxaccelerator', 'nximport_zstd', 'nxarchive', 'nxconvert_jni', 'rewrite_scan', 'unoodle', 'nxhost_generic', 'nxlaunch_generic', 'nxadreno', 'hook_impl', 'main_hook']))
+                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxaccelerator', 'nximport_zstd', 'nxarchive', 'nxconvert_jni', 'rewrite_scan', 'nxarm32', 'unoodle', 'nxhost_generic', 'nxlaunch_generic', 'nxadreno', 'hook_impl', 'main_hook']))
             }
         }
     }
@@ -429,7 +433,7 @@ tasks.register('apk', Copy) {
 // Use the same driver that was tested with the Thor renderer settings.
 if (thorDriverPath) {
     def archive = file(thorDriverPath)
-    def expected = 'a293f1e8f1e87556eb0965a23a7e53c140ddeeaeaae7337a61fa4e600ca0f593'   // android/tools/thor-turnip/universal/build-universal.sh's zip (Mesa c5ef4bd)
+    def expected = 'd67166389494815e9648ccf52e640fb035338b08f9c00c4570a66aefc29bbc74'   // android/tools/thor-turnip/universal/build-universal.sh's zip (Mesa c5ef4bd)
     def driverAssets = layout.buildDirectory.dir('generated/thorDriver/assets')
     def driverTask = tasks.register('thorDriverAssets', Sync) {
         inputs.property('expectedSha256', expected)
@@ -448,6 +452,21 @@ if (thorDriverPath) {
     }
     android.sourceSets.main.assets.srcDir(driverAssets)
     tasks.named('preBuild') { dependsOn driverTask }
+}
+
+if (mesaGlPath) {
+    def glAssets = layout.buildDirectory.dir('generated/mesaGl/assets')
+    def glTask = tasks.register('mesaGlAssets', Sync) {
+        inputs.property('expectedSha256', mesaGlSha)
+        from(file(mesaGlPath)) { into 'gl'; rename { 'mesa-gl.zip' } }
+        into glAssets
+        doFirst {
+            if (java.security.MessageDigest.getInstance('SHA-256').digest(file(mesaGlPath).bytes).encodeHex().toString() != mesaGlSha)
+                throw new GradleException('The Mesa OpenGL archive does not match the pinned build.')
+        }
+    }
+    android.sourceSets.main.assets.srcDir(glAssets)
+    tasks.named('preBuild') { dependsOn glTask }
 }
 
 // Second-screen companion packages (dm/third_party/eden-duo-mods/packages.tsv): -PnxCompanions=<folder that fetch_packages.py filled> puts each

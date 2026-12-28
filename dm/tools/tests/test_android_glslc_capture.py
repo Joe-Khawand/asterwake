@@ -1,4 +1,5 @@
 import os
+import struct
 from pathlib import Path
 import subprocess
 import tempfile
@@ -86,6 +87,13 @@ int main(int argc, char **argv) {
         blob[1] = 0;
         assert(h_glslc_Compile(&obj));
     }
+    if (argc > 2) {   // a program of two stages, saved once
+        const void *ctl[] = {"CTL1", "CONTROL2"}, *code[] = {"code", "codecode"};
+        uint32_t nctl[] = {4, 8}, ncode[] = {4, 8};
+        for (int i = 0; i < 2; i++) dm_glslc_save_program(2, ctl, nctl, code, ncode);
+        dm_glslc_save_program(0, ctl, nctl, code, ncode);
+        dm_glslc_save_program(7, ctl, nctl, code, ncode);
+    }
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,6 +119,15 @@ int main(int argc, char **argv) {
             subprocess.run([exe, 'valid'], env=env, check=True)
             self.assertEqual(list(outputs.iterdir()), [expected])
             self.assertEqual(expected.read_bytes(), blob)
+            subprocess.run([exe, 'valid', 'program'], env=env, check=True)
+            program, = set(outputs.iterdir()) - {expected}
+            data = program.read_bytes()
+            self.assertEqual(data[:0x20], bytes.fromhex('91688619') + b'NVNP' + struct.pack('<6I', 2, 4, 4, 8, 8, 0)[:24])
+            self.assertEqual(struct.unpack_from('<I', data, 0x44), (len(data),))
+            self.assertEqual(data[0x48:], b'CTL1codeCONTROL2codecode')
+            h = 0xcbf29ce484222325
+            for b in data: h = ((h ^ b) * 0x100000001b3) & 0xffffffffffffffff
+            self.assertEqual(program.name, f'{h:016x}.glslc')
 
 
 class CaptureInputs(unittest.TestCase):
@@ -149,7 +166,7 @@ METHOD
         void putString(String k, String v) { put(k, v); }
         String getString(String k) { return get(k); }
     }
-    static class SystemClock { static long elapsedRealtime() { return 0; } }
+    static class SystemClock { static long now; static long elapsedRealtime() { return now; } }
     static class Nup { static class Ref { String path; } static Ref parse(String r) { return null; } }
     static class PickedNup {
         static boolean is(GpuPrepareService s, String p) { throw new AssertionError(); }
@@ -170,7 +187,7 @@ METHOD
             assert new File(cwd, "save").isDirectory() && new File(cwd, "temp").isDirectory();
             assert List.of(env).containsAll(List.of("DM_SAVE=" + new File(cwd, "save"), "HOME=" + cwd,
                     "DM_ROOT=" + cwd, "DM_TEMP=" + new File(cwd, "temp"), "DM_GLSLC_CAPTURE=" + capture,
-                    "DM_ROMFS=" + new File(root, "base/romfs")));
+                    "DM_ROMFS=" + new File(root, "base/romfs"), "DM_NPDM_CORES=0x7", "DM_NPDM_STACK=33554432"));
             return 0;
         }
     }
@@ -186,6 +203,7 @@ METHOD
             for (String file : wanted) Files.copy(root.toPath().resolve(file), Native.capture.toPath().resolve(file),
                     StandardCopyOption.REPLACE_EXISTING);
             Result result = poll.get();
+            if (result == null) { SystemClock.now += CaptureWatch.IDLE_MS; result = poll.get(); }   // a discovery waits until nothing new comes
             Job.deleteTree(new File(req.getString("scratch")));
             return result;
         }
@@ -203,15 +221,20 @@ METHOD
         }
         String titleId() { return "0100000000000000"; }
         long version() { return 9; }
-        String buildKey() { return null; }
-        Profile profile() { return new Profile(); }
+        String key;   // set: a game without a bundled profile
+        String buildKey() { return key; }
+        int program() { return 0; }
+        Profile profile() { Profile p = new Profile(); p.gamesDir = new File(root, "dm/games"); return p; }
     }
     static class Profile { File gamesDir; IDENTITY }
     static class PackNative { static File repo() { return root; } }
     static class DumpLayout {
         static Found input = new Found();
         static Found find(File dump) { return input; }
+        static Found find(File dump, boolean any, int program) { return input; }
+        static String programRomfs(File dump, int program) { throw new AssertionError(); }
         static File dir(File dump, long v) { return new File(dump, "selected-version"); }
+        static List<String> npdmEnv(File dump, int program, long v) { assert v == 9; return List.of("DM_NPDM_CORES=0x7", "DM_NPDM_STACK=33554432"); }
         static class Found {
             long version = 9, build = 9;
             String titleId = "0100000000000000", error;
@@ -268,6 +291,25 @@ METHOD
         try { worker.prepareGlslc(j, romfs); throw new AssertionError("booted stale code"); }
         catch (IOException e) { assert e.getMessage().contains("Rewritten sdk"); }
         assert Native.boots == 1;
+
+        // Without a bundled profile: no list of outputs, whatever the start compiles is taken, and nothing here stops the preparation
+        input.buildIds.put("sdk", "b".repeat(32));
+        j.key = key;
+        Files.delete(packaged);
+        Job.deleteTree(cap.toFile());
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 1; // no module defines the compiler
+        Files.copy(root.toPath().resolve("definer.bin"), root.toPath().resolve("subsdk0.patched.bin"));
+        wanted = Set.of();
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 2; // a start that compiles nothing
+        wanted = files;
+        assert capturedPaths.equals(worker.prepareGlslc(j, romfs)) && Native.boots == 3;
+        assert capturedPaths.equals(worker.prepareGlslc(j, romfs)) && Native.boots == 3; // kept
+        Job.deleteTree(cap.toFile());
+        input.error = "unreadable";
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 3;
+        input.error = null;
+        Files.write(root.toPath().resolve("subsdk0.patched.bin"), new byte[8]);
+        assert worker.prepareGlslc(j, romfs) == null && Native.boots == 3; // a damaged module
     }
 }
 '''
@@ -291,6 +333,7 @@ METHOD
                                       f'/v9/glslc_capture/{b}#GLSLC@0x0'), [a, b])
             (Path(tmp) / 'main.patched.bin').write_bytes(module('main', ['glslcCompileEx'], ['glslcCompile'])[0x100:])
             (Path(tmp) / 'nro1.patched.bin').write_bytes(module('nro1', ['glslcCompile'])[0x100:])
+            (Path(tmp) / 'definer.bin').write_bytes(module('subsdk0', [], ['glslcCompile'])[0x100:])
             subprocess.run(['java', '-ea', '-cp', tmp, 'Probe', table, tmp], check=True)
 
 
@@ -362,6 +405,16 @@ class Boot extends GpuPrepareService {
             if (ms < CaptureWatch.MAX_MS) assert active.process.binder.stop.getCount() == 1;
         }
         assert active.exit().message.contains("time limit");
+
+        // without a list of what is to come: whole only when this start brought something, and then nothing more
+        File found = new File(root, "found");
+        assert found.mkdir();
+        Files.copy(new File(root, args[1]).toPath(), new File(found, args[1]).toPath());
+        assert !new CaptureWatch(found, null, 0).poll(CaptureWatch.IDLE_MS).complete;
+        CaptureWatch one = new CaptureWatch(found, null, 0), late = new CaptureWatch(found, null, 0);
+        Files.copy(new File(root, args[2]).toPath(), new File(found, args[2]).toPath());
+        assert one.poll(1000) == null && one.poll(1000 + CaptureWatch.IDLE_MS).complete;
+        assert !late.poll(CaptureWatch.MAX_MS).complete;
 
         Boot preempt = new Boot(root, "preempt");
         preempt.play.set(true);

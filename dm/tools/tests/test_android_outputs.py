@@ -59,12 +59,13 @@ class OutputsThatWent(unittest.TestCase):
 
     def test_stale_pack_requeues_invalidated_steps_once(self):
         service = PACK_SERVICE.read_text()
-        self.assertIn('int STALE_CODE = 3;', service)
-        self.assertIn('int STALE_SURVEY = 4;', service)
+        policy = (SRC.parent / 'PackPolicy.java').read_text()
+        self.assertIn('int STALE_CODE = 3;', policy)
+        self.assertIn('int STALE_SURVEY = 4;', policy)
         self.assertLess(service.index('retriedRewrite = false;'), service.index('while ((i = j.next()) >= 0)'))
-        retry = service[service.index('if (i == Job.PACK && (code == STALE_CODE || code == STALE_SURVEY) && !retriedRewrite)'):service.index('if (code != 0)', service.index('Log.i(TAG, s + ": exit "'))]
+        retry = service[service.index('if (PackPolicy.retryRewrite(s, generated, code, retriedRewrite))'):service.index('if (code != 0)', service.index('Log.i(TAG, s + ": exit "'))]
         self.assertIn('retriedRewrite = true;', retry)
-        self.assertIn('j.retryRewrite(code == STALE_SURVEY);', retry)
+        self.assertIn('j.retryRewrite(code == PackPolicy.STALE_SURVEY);', retry)
         self.assertIn('save(j, true);', retry)
         self.assertIn('return "interrupted";', retry)
         job = (SRC.parent / 'Job.java').read_text()

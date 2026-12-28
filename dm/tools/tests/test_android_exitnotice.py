@@ -55,6 +55,19 @@ class ExitNotice(unittest.TestCase):
         self.assertIsNone(self.cause(RUN + 'state=host_exit\nrc=0\n', EXIT_SELF, 0))    # the game returned by itself
         self.assertIsNone(self.cause(RUN, EXIT_SELF, 0, log='received SIGTERM: graceful exit\ngraceful exit done (0.1 s)\n'))
 
+    def test_ram_saver_start(self):   # MemTotal of 7, 11 and 15 GiB: devices of 8, 12 and 16 GB
+        UNMEASURED, NEEDS, FITS = 0, 1, 2
+        for what, asked, killed, switch2, measured, levels in (
+                ('a Switch 2 game without a profile starts with it', 0, 0, 1, UNMEASURED, (2, 1, 0)),
+                ('a Switch 1 game does not', 0, 0, 0, UNMEASURED, (0, 0, 0)),
+                ('one that reached the budget does from then on', 0, 0, 0, NEEDS, (2, 1, 0)),
+                ('a Switch 2 game measured to fit no longer', 0, 0, 1, FITS, (0, 0, 0)),
+                ('a profile only stands in for the measurement', 1, 0, 0, UNMEASURED, (2, 1, 0)),
+                ('and gives way to it', 1, 0, 1, FITS, (0, 0, 0)),
+                ('Android stopped it for memory, whatever was measured', 0, 1, 0, FITS, (2, 1, 1))):
+            for gib, level in zip((7, 11, 15), levels):
+                self.assertEqual(self.java('ram', asked, killed, switch2, measured, gib), str(level), (what, gib))
+
     def test_running_pid(self):   # GameReturn: the app's icon goes back to the game only while the record says the game started last runs
         self.assertEqual(self.java('running', self.file(RUN), '040074A01BF12000'), '1234')
         self.assertEqual(self.java('running', self.file(RUN), '040074a01bf12000'), '1234')        # a title ID in either case
@@ -85,7 +98,7 @@ class ExitNotice(unittest.TestCase):
         self.assertEqual(self.cause(RUN + 'state=host_exit\nrc=3\n', EXIT_SELF, 3), 'The game ended with an error.')
 
     def test_gpu(self):
-        gpu = 'The GPU driver stopped responding, so the game had to close.'
+        gpu = 'The graphics driver stopped responding, so the game had to close.'
         self.assertEqual(self.cause(RUN, EXIT_SELF, 0, log='[RED] GPU hang: fence 12 not reached in 6.0 s\n[RED] GPU hang: the host exits\nreceived GPU hang: graceful exit\n'), gpu)
         self.assertEqual(self.cause(RUN + 'state=native\nsig=11\n', CRASH_NATIVE, 11, log='vkQueueSubmit: VK_ERROR_DEVICE_LOST\n[dm] CRASH sig=11\n'), gpu)
 
@@ -105,11 +118,11 @@ class ExitNotice(unittest.TestCase):
 
     def test_texts(self):
         self.assertEqual(self.java('message', 'Test Game', 'It closed without saying why.'),
-                         'Test Game: It closed without saying why.\\n\\nShare log sends the log of that run, which says more.')
+                         'Test Game: It closed without saying why.\\n\\nShare a log sends the log of that run, which says more.')
         self.assertTrue(self.java('message', 'null', 'x').startswith('The game: x'))
         self.assertEqual(self.java('message', 'Test Game', 'The game ran into an error and crashed.', 'The game crashed on a bad memory access (SIGBUS).'),
                          'Test Game: The game ran into an error and crashed.\\n\\nLikely cause: The game crashed on a bad memory access (SIGBUS).'
-                         '\\n\\nShare log sends the log of that run, which says more.')
+                         '\\n\\nShare a log sends the log of that run, which says more.')
         trace = 'java.lang.NullPointerException: boom\n\tat a.B.c(B.java:1)\n\tat a.B.d(B.java:2)\n\tat a.B.e(B.java:3)\n'
         self.assertEqual(self.java('block', 'main', self.file(trace), 2),
                          '[RED] crash: uncaught exception on thread main, the game process ends\\n[RED] crash: java.lang.NullPointerException: boom\\n'

@@ -1,6 +1,6 @@
 # Settings: Advanced
 
-**Settings > Advanced** lists the switches the game host offers, each with a plain name and a line that says when to try it. The same rows appear on a game's page, under **Advanced switches** in its Advanced section, for that game only; the page opens in place of the game page. Every row starts at **Auto**: nothing is written and the app or the game's profile decides. Pick another value only when the row's "Try this if" line matches what you see. A change applies at the next start.
+**Settings > Advanced > All switches** lists the switches the game host offers, each with a plain name and a line that says when to try it. The same rows appear on a game's page, under **All switches** in its Advanced section, for that game only; the page opens in place of the game page. Every row starts at **Auto**: nothing is written and the app or the game's profile decides. Pick another value only when the row's "Try this if" line matches what you see. A change applies at the next start.
 
 <!-- TODO screenshot: Settings > Advanced with the search box and the area sections -->
 
@@ -13,6 +13,8 @@ Each row has its name, a line "Try this if ...", a line "Auto: ..." that says wh
 - **Developer** lists every other switch by area, with its `DM_` name and what it does, and the rows a Settings control already sets. These are for bug hunting; set one when a maintainer asks.
 - **Reset all** undoes every row you set. **Back** returns to Settings or to the game's page.
 - A line in `env.txt` or in a game's **Extra environment** wins over this page.
+
+Open the game’s **Options** > **Advanced** > **All switches**. Search for **Ray tracing (experimental)** or turn on **Experimental** to see it. Ray tracing starts off. If you prepared the game in an older app, prepare it again. Ray tracing and 32-bit games are experimental. Neither has been tested with a real game. Asterwake detects 32-bit games when preparing them.
 
 Rows you set are written into the log of the next run (`[adv]` lines), so a shared log shows what you changed.
 
@@ -59,7 +61,7 @@ Rows you set are written into the log of the next run (`[adv]` lines), so a shar
 
 ## Rows for memory and speed
 
-These are in the Advanced group, collapsed. None is measured on every game.
+Turn on **Experimental** or search for a switch. None is measured on every game.
 
 | Row | Try this if | Default |
 |---|---|---|
@@ -70,11 +72,11 @@ These are in the Advanced group, collapsed. None is measured on every game.
 | **Frame generation floor** | generated frames look bad when the game runs slowly | 30 fps |
 | **Skipped-work notice** | the notice "Part of the picture is not drawn" appears and you want it off (0) or only for larger gaps | 5 % |
 
-Rows that a launcher control sets (**Frame rate cap**, **Keep GPU clock up**, **Instanced draws**, **Classic render passes**, **Background pipelines**, **RAM saver**, **Motion sensitivity**, **Full vegetation**, **Game language**, **GPU timing**, **GPU driver**, **Rumble**) are described on [Settings: Performance](Settings-Performance), [Settings: Game](Settings-Game) and [Settings: Controls](Settings-Controls).
+Rows that a launcher control sets (**Frame rate**, **Keep the chip awake**, **Group repeated objects**, **Older drawing method**, **Background pipelines**, **RAM saver**, **Motion aiming**, **Full vegetation**, **Game language**, **Graphics timing**, **Graphics driver**, **Rumble**) are described on [Settings: Performance](Settings-Performance), [Settings: Game](Settings-Game) and [Settings: Controls](Settings-Controls).
 
 ## Developer switches new in 0.3.40
 
-Behind **Show developer options**; raw names.
+Behind **Developer**; raw names.
 
 | Switch | What it does |
 |---|---|

@@ -9,6 +9,9 @@
     <!-- The in-app updater installs a newer release's APK through PackageInstaller (Updater); the optional NPU helper uses the same Android approval flow -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="dev.asterwake.support.CONNECT" />
+    <!-- GameHold: a suspended game stays while its screen is away; Android 14+ wants the type's own permission -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- The player's apps, to list them for the Thor's lower screen (LowerApps) -->
     <queries>
         <intent>
@@ -20,6 +23,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
+        <package android:name="com.google.android.gms" />
     </queries>
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x402000" android:required="false" />
     <queries>
@@ -99,6 +106,32 @@
                 <data android:pathPattern=".*\\.nup" />
             </intent-filter>
         </activity-alias>
+        <!-- Before a game on a phone with 16 KiB memory pages, once per game (BigPages); in the game's process, so that GameActivity knows the answer at once -->
+        <activity
+            android:name=".BigPagesAsk"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:process=":game"
+            android:theme="@style/Theme.Asterwake.Game"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <!-- After a game, and between two programs of one (Programs): waits for the game's process to end, then shows Home or starts the other program in a new one -->
+        <activity
+            android:name=".ProgramLaunch"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <!-- The Thor's lower screen for as long -->
+        <activity
+            android:name=".LowerEnd"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- The game runs in a process of its own: the host starts once per process and ends it when it stops, the launcher stays. sensorLandscape is for a phone: GameActivity.fitOrientation drops the request on a large screen (GameOrientation), where it would letterbox the window -->
         <!-- Its own task (taskAffinity), whoever starts it: never stacked on Home's task, so the launcher's icon (which brings Home's task forward) cannot close the
              game's screen while its process runs on, and Recents has the game's card; the card goes when the screen finishes (autoRemoveFromRecents), and the
@@ -113,13 +146,23 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Asterwake.Game"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <!-- In the game's own process: its foreground service is what keeps that process (GameHold) -->
+        <service
+            android:name=".GameHold"
+            android:exported="false"
+            android:process=":game"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a suspended game in memory while the player uses another app, so that it goes on where it was. The game does not run meanwhile." />
+        </service>
+        <!-- No stateNotNeeded: with it Android kept this screen when the game crashed and started :game again for it alone -->
         <activity
             android:name=".ThorLowerScreen"
             android:exported="false"
             android:process=":game"
             android:taskAffinity="${applicationId}.lower"
             android:excludeFromRecents="true"
-            android:stateNotNeeded="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density" />
         <!-- The graphics selftest (nxhost_vk_selftest), in a process of its own so it never meets a running game's Vulkan device -->

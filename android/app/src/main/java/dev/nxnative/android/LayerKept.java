@@ -49,25 +49,43 @@ final class LayerKept implements Closeable {
         return has;
     }
 
+    // One kept library per watcher. The writer only appends, so unchanged requests
+    // and byte count need no further pair reads while verification waits.
+    private long pairBytes = -1;
+    private Set<String> requested, verify;
+
+    void filterPending(File req, Set<String> all, Set<String> pending) {
+        if (pending.isEmpty()) return;
+        long bytes = new File(req, "pairs.tsv").length();
+        if (requested == null || bytes != pairBytes || !requested.equals(all)) {
+            requested = new HashSet<>(all);
+            verify = verifyOnly(req, requested, java.util.Collections.emptySet());
+            pairBytes = bytes;
+        }
+        pending.removeAll(verify);
+    }
+
     /**
      * The requests of the layer folder that only verify (shader_layer.py split_requests): the library has the key, the layer has not built it, and no request paired with it
-     * (req/pairs.tsv) is one the library lacks. all: every request key; built: those the layer built (built.tsv ok rows)
+     * (req/pairs.tsv) is one the library lacks or a live link repair. all: every request key; built: those the layer built (built.tsv ok rows)
      */
     Set<String> verifyOnly(File req, Set<String> all, Set<String> built) {
         Set<String> out = new HashSet<>();
         if (f == null) return out;
         Set<String> missing = new HashSet<>();
         for (String k : all) if (!covers(k)) missing.add(k);
-        Set<String> blocked = new HashSet<>();   // keys that have a mate the library lacks
+        Set<String> blocked = new HashSet<>(), repaired = new HashSet<>();   // keys that have a mate the library lacks
         File pairs = new File(req, "pairs.tsv");
-        if (!missing.isEmpty() && pairs.isFile()) {
+        if (pairs.isFile()) {
             try (BufferedReader r = new BufferedReader(new FileReader(pairs))) {
                 for (String l; (l = r.readLine()) != null; ) {
-                    String[] c = l.split("\t");
+                    String[] c = l.split("\t", -1);
+                    if (LayerGuard.link(c, all)) { repaired.add(c[0]); blocked.add(c[0]); blocked.add(c[1]); continue; }
                     if (c.length != 2 || !all.contains(c[0]) || !all.contains(c[1])) continue;
                     if (missing.contains(c[0])) blocked.add(c[1]);
                     if (missing.contains(c[1])) blocked.add(c[0]);
                 }
+                LayerGuard.keepPixels(pairs, repaired, all, blocked);
             } catch (IOException e) {
                 return out;   // (which program a stage belongs to is not known: nothing counts as verify-only)
             }

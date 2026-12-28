@@ -61,6 +61,12 @@ public final class ReadinessJvmTest {
         check(Readiness.turnip8xx(Map.of(), 830) && !Readiness.turnip8xx(Map.of(), 740), "protect bundled 8xx before probe");
         check(Readiness.turnip8xx(Readiness.facts(query + "\ngpu.device=0x08030000"), 0), "raw 8xx protects counts");
         check(Readiness.queryWaitSupported(true, Readiness.facts("driver.id=18\ngpu.device=0x44050001"), true, 0), "upgrade with cached 8xx family");
+        String parts = "driver.id=20\nfeature.graphicsPipelineLibrary=1\nfeature.graphicsPipelineLibraryFastLinking=1\nfeature.pipelineCreationCacheControl=1";
+        check(Readiness.shaderParts(Readiness.facts(parts), false), "shader parts on any driver that can make and join them");
+        for (String lacking : new String[]{"graphicsPipelineLibrary", "graphicsPipelineLibraryFastLinking", "pipelineCreationCacheControl"})
+            check(!Readiness.shaderParts(Readiness.facts(parts + "\ndriver.id=18\nfeature." + lacking + "=0"), true), "no shader parts without " + lacking + ", Turnip or not");
+        check(Readiness.shaderParts(Readiness.facts("driver.id=18"), false) && !Readiness.shaderParts(Readiness.facts("driver.id=20"), true), "older facts: Turnip only");
+        check(Readiness.shaderParts(Readiness.facts(""), true) && !Readiness.shaderParts(Readiness.facts(""), false), "no facts yet: the bundled driver only");
         List<String> saved = new java.util.ArrayList<>(List.of("DM_VK_DRIVER=/driver", "DM_VK_OCCLUSION=0", "KEEP=1"));
         Readiness.keepOcclusionCounts(saved);
         Readiness.addQueryWaitSkip(saved, "/driver");
@@ -125,7 +131,13 @@ public final class ReadinessJvmTest {
         String s = Readiness.summary("0123456789ABCDEF", f, l);
         check(s.contains(": FAIL;") && s.contains("missing (required): Placed memory maps, Compute shared memory") && s.contains("missing (degraded): Memory, Sparse BC6H"), "summary " + s);
         l = Readiness.evaluate(Readiness.merge(all, 8.0, 36), Readiness.parseReqs("required|ram_gib|10|Memory: a;degraded|ram_gib|14|Memory: b"));
-        check(find(l, "Memory").status == Readiness.Status.FAIL && Readiness.of(l, Readiness.Status.WARNING).isEmpty(), "the degraded row of a failed fact is left out");
+        // Too little memory never fails a game: one warning (the degraded row is left out), which the start shows as its memory notice
+        Readiness.Check ram = find(l, "Memory");
+        check(ram.status == Readiness.Status.WARNING && !Readiness.any(l, Readiness.Status.FAIL) && Readiness.of(l, Readiness.Status.WARNING).size() == 1, "short memory is one warning: " + l);
+        check(ram.message.startsWith("This game uses a lot of memory.") && !ram.message.contains("needs"), "short memory: " + ram.message);
+        check(Readiness.memoryShort(l).equals(List.of(ram)), "a start shows the memory notice");
+        l = Readiness.evaluate(Readiness.merge(all, 11.2, 36), Readiness.parseReqs("required|ram_gib|10|Memory: a;degraded|ram_gib|14|Memory: b"));
+        check(find(l, "Memory") != null && Readiness.memoryShort(l).isEmpty(), "a degraded row alone shows no notice at the start");
 
         // No Vulkan facts (no answer, or a host that cannot report): one warning, nothing called missing; the launcher's own facts still checked
         l = Readiness.evaluate(Readiness.merge(null, 15, 32), game);
@@ -145,6 +157,9 @@ public final class ReadinessJvmTest {
         java.util.Set<String> paths = new java.util.HashSet<>(List.of("DM_SAVE", "DM_ROMFS", "HOME"));
         String[] ge = Readiness.gameEnv(List.of("DM_VK_DRIVER=/d/turnip", "DM_SAVE=/x", "FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1", "TU_DEBUG=startup", "HOME=/h", "DM_VK_DRIVER=system"), paths);
         check(String.join(",", ge).equals("DM_VK_DRIVER=/d/turnip,FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1,TU_DEBUG=startup,DM_VK_DRIVER=system"), "gameEnv: " + String.join(",", ge));
+        // One TU_DEBUG line for Fast FP16 and the driver features; a stored flag this version does not know is dropped
+        check(Readiness.tuDebug(false, "").isEmpty() && Readiness.tuDebug(true, "").equals("TU_DEBUG=fp16") && Readiness.tuDebug(false, "x").isEmpty(), "tuDebug: automatic adds nothing");
+        check(Readiness.tuDebug(true, "no_copy_batch,x,forcecb").equals("TU_DEBUG=fp16,forcecb,no_copy_batch"), "tuDebug: " + Readiness.tuDebug(true, "no_copy_batch,x,forcecb"));
         java.util.Set<String> known = new java.util.HashSet<>(List.of("DM_VK_PSO_ASYNC", "DM_VK_DRIVER", "DM_LANG", "DM_OVERLAY"));
         check(Readiness.unknownSwitches(List.of("DM_VK_PS0_ASYNC=1", "DM_LANG=fr", "FD_DEV_FEATURES=x", "DM_VK_PS0_ASYNC=2", "DM_NOPE=1"), known).equals(List.of("DM_VK_PS0_ASYNC", "DM_NOPE")),
                 "unknownSwitches: only DM_ names, once each");

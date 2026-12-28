@@ -30,7 +30,7 @@ class Jvm(unittest.TestCase):
     def test_cheats(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), str(SRC / 'Cheats.java'), str(SRC / 'Json.java'), str(TEST)],
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), str(SRC / 'Cheats.java'), str(SRC / 'Streams.java'), str(SRC / 'Json.java'), str(TEST)],
                            check=True, capture_output=True, text=True)
             (d / 'work').mkdir()
             r = subprocess.run(['java', '-cp', str(d / 'classes'), 'dev.nxnative.android.CheatsJvmTest', str(d / 'work'), str(OOT)], capture_output=True, text=True)

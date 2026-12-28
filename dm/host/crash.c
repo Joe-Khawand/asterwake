@@ -24,6 +24,8 @@ static void (*g_dump_hook)(void);
 static void (*_Atomic g_wait_dump)(void);
 static void (*_Atomic g_gpu_dump)(void);
 void crash_set_gpu_dump(void (*fn)(void)) { atomic_store(&g_gpu_dump, fn); }
+static void (*_Atomic g_crash_note)(void);
+void crash_set_note(void (*fn)(void)) { atomic_store(&g_crash_note, fn); }
 static void crash_gpu_dump(void) {
     void (*dump)(void) = atomic_load(&g_gpu_dump);
     if (dump) dump();
@@ -186,6 +188,9 @@ static void crash_gate(int sig) {
     if (none == me) _exit(128 + sig);
     for (;;) pause();
 }
+// The game's main function returned: on the console the process ends there and takes every other thread along. Here they run on until the front end has closed, over heaps the game
+// has already taken down (Metroid Dread's film player, 2026-12-23), and a fault of theirs showed the player a crash after a normal end. The calling thread holds the gate from now on
+void crash_main_returned(void) { uintptr_t none = 0; atomic_compare_exchange_strong(&g_crash_owner, &none, (uintptr_t)pthread_self()); }
 #if PLAT_ANDROID
 static struct sigaction crash_prev[NSIG];   // the handlers before ours (crash_install), for the tombstone
 #endif
@@ -285,7 +290,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
                 for (int i = 0; i < 31; i++) PLAT_UC_X(uc, i) = r.x[i];
                 PLAT_UC_PC(uc) += 4;
                 static _Atomic unsigned n_lse; unsigned n = atomic_fetch_add(&n_lse, 1);
-                if (n == 0 || n == 999 || n == 99999) fprintf(stderr, "[dm] unaligned atomic %#x at %#llx (pc %#llx) done in software: this CPU has no FEAT_LSE2; %u so far\n", insn, (unsigned long long)(uintptr_t)si->si_addr, (unsigned long long)PLAT_UC_PC(uc) - 4, n + 1);
+                if (n == 0 || n == 999 || n == 99999) fprintf(stderr, "[dm] unaligned atomic or ordered load %#x at %#llx (pc %#llx) done in software: this CPU faults on it; %u so far\n", insn, (unsigned long long)(uintptr_t)si->si_addr, (unsigned long long)PLAT_UC_PC(uc) - 4, n + 1);
                 return;
             }
         }
@@ -298,6 +303,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
         fault_report_ns = watch_now_ns();
     }
     crash_gate(sig);
+    void (*note)(void) = atomic_load(&g_crash_note); if (note && sig != SIGALRM && sig != SIGABRT) note();
     crash_gpu_dump();
     // The stderr lock may be held by another thread (stuck or suspended): the fprintf below would hang with it, the time limit's SIGALRM could not end the run, and the log would get nothing.
     // If it still cannot be taken after 1 s, write a single line with write() (pc / lr as module offsets) and exit. When this thread itself holds the lock, ftrylockfile still succeeds (file locks are recursive), unaffected

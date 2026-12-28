@@ -1,0 +1,144 @@
+diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+index adf3f21..582d00a 100644
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -518,11 +518,12 @@ tu_get_features(struct tu_physical_device *pdevice,
+    features->shaderInt16 = true;
+    features->sparseBinding = pdevice->has_sparse;
+    features->sparseResidencyBuffer = pdevice->has_sparse_prr;
+-   features->sparseResidencyImage2D = pdevice->has_sparse_prr &&
++   /* Multisampled ones keep the A750+ condition. */
++   features->sparseResidencyImage2D = tu_has_sparse_image_2d(pdevice);
++   features->sparseResidency2Samples = pdevice->has_sparse_prr &&
+       pdevice->info->props.ubwc_all_formats_compatible;
+-   features->sparseResidency2Samples = features->sparseResidencyImage2D;
+-   features->sparseResidency4Samples = features->sparseResidencyImage2D;
+-   features->sparseResidency8Samples = features->sparseResidencyImage2D;
++   features->sparseResidency4Samples = features->sparseResidency2Samples;
++   features->sparseResidency8Samples = features->sparseResidency2Samples;
+    features->sparseResidencyAliased = pdevice->has_sparse_prr;
+    features->shaderResourceResidency = pdevice->has_sparse_prr;
+    features->shaderResourceMinLod = true;
+diff --git a/src/freedreno/vulkan/tu_device.h b/src/freedreno/vulkan/tu_device.h
+index f3e9293..791798e 100644
+--- a/src/freedreno/vulkan/tu_device.h
++++ b/src/freedreno/vulkan/tu_device.h
+@@ -203,6 +203,18 @@ struct tu_physical_device
+ 
+    uint32_t device_count;
+ };
++
++/* Single-sampled sparse residency images never use UBWC (ubwc_possible()), so
++ * they do not need A750's format-compatible UBWC. Beyond A750 only the Adreno
++ * 740 was tested.
++ */
++static inline bool
++tu_has_sparse_image_2d(const struct tu_physical_device *pdevice)
++{
++   return pdevice->has_sparse_prr &&
++          (pdevice->info->props.ubwc_all_formats_compatible ||
++           (uint32_t) pdevice->dev_id.chip_id == 0x43050a01);
++}
+ VK_DEFINE_HANDLE_CASTS(tu_physical_device, vk.base, VkPhysicalDevice,
+                        VK_OBJECT_TYPE_PHYSICAL_DEVICE)
+ 
+diff --git a/src/freedreno/vulkan/tu_formats.cc b/src/freedreno/vulkan/tu_formats.cc
+index d750f10..c414096 100644
+--- a/src/freedreno/vulkan/tu_formats.cc
++++ b/src/freedreno/vulkan/tu_formats.cc
+@@ -587,7 +587,16 @@ tu_get_image_format_properties(
+    }
+ 
+    if (info->flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) {
+-      if (!(physical_device->has_sparse_prr && physical_device->info->props.ubwc_all_formats_compatible))
++      if (!tu_has_sparse_image_2d(physical_device))
++         return tu_image_unsupported_format(pImageFormatProperties);
++
++      /* A mutable image this GPU would make linear (tu_mutable_forces_linear:
++       * before A750, a view format list with a swap or R8G8 beside R16, or none)
++       */
++      if ((info->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) &&
++          tu_mutable_forces_linear(physical_device->info, info->format,
++                                   (const VkImageFormatListCreateInfo *)
++                                   vk_find_struct_const(info->pNext, IMAGE_FORMAT_LIST_CREATE_INFO)))
+          return tu_image_unsupported_format(pImageFormatProperties);
+ 
+       /* Don't support multi-planar formats with sparse yet */
+@@ -656,6 +665,13 @@ tu_get_image_format_properties(
+          sampleCounts |= VK_SAMPLE_COUNT_8_BIT;
+    }
+ 
++   /* Multisampled sparse residency needs A750's format-compatible UBWC
++    * (sparseResidency2Samples and up, tu_get_features)
++    */
++   if ((info->flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) &&
++       !physical_device->info->props.ubwc_all_formats_compatible)
++      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
++
+    /* From the Vulkan 1.3.206 spec:
+     *
+     * "VK_IMAGE_CREATE_EXTENDED_USAGE_BIT specifies that the image can be
+diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
+index 5babdee..0993dbd 100644
+--- a/src/freedreno/vulkan/tu_image.cc
++++ b/src/freedreno/vulkan/tu_image.cc
+@@ -481,6 +481,26 @@ format_list_has_swaps(const VkImageFormatListCreateInfo *fmt_list)
+    return false;
+ }
+ 
++/* Whether tu_image_init makes a MUTABLE_FORMAT image of this format and view
++ * format list linear: on a GPU without format-compatible UBWC (before A750) a
++ * list that is not UBWC-compatible and holds a swapped format, or R8G8 beside
++ * R16 (or no list at all) forces linear tiling, as NV12 always does. A sparse
++ * residency image cannot be linear (tu_get_image_format_properties).
++ */
++bool
++tu_mutable_forces_linear(const struct fd_dev_info *info, VkFormat format,
++                         const VkImageFormatListCreateInfo *fmt_list)
++{
++   if (vk_format_is_depth_or_stencil(format) ||
++       tu6_mutable_format_list_ubwc_compatible(info, fmt_list))
++      return false;
++   if (format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM)
++      return true;
++   return !info->props.ubwc_all_formats_compatible &&
++          (format_list_reinterprets_r8g8_r16(vk_format_to_pipe_format(format), fmt_list) ||
++           format_list_has_swaps(fmt_list));
++}
++
+ static bool
+ format_list_has_uncompressed_format(
+    const VkImageFormatListCreateInfo *fmt_list)
+@@ -737,10 +757,14 @@ tu_image_init(struct tu_device *device, struct tu_image *image,
+    }
+ 
+    /* We cannot support sparse residency with linear images, it should've been
+-    * rejected.
++    * rejected (tu_get_image_format_properties, given the image's format list).
++    * An image made without that check fails here rather than binding tiles
++    * into a linear layout: the assert is compiled out of release builds.
+     */
+-   assert(!(image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) ||
+-          tile_mode == TILE6_3);
++   if ((image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) &&
++       tile_mode != TILE6_3)
++      return vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
++                       "sparse residency image would be linear");
+ 
+    for (uint32_t i = 0; i < tu6_plane_count(image->vk.format); i++) {
+       struct fdl_layout *layout = &image->layout[i];
+diff --git a/src/freedreno/vulkan/tu_image.h b/src/freedreno/vulkan/tu_image.h
+index 28de982..b7691a0 100644
+--- a/src/freedreno/vulkan/tu_image.h
++++ b/src/freedreno/vulkan/tu_image.h
+@@ -70,6 +70,10 @@ enum tu_image_id_mode {
+ 
+ #define TU_IMAGE_ID_INTERNAL_ID UINT64_MAX
+ 
++bool
++tu_mutable_forces_linear(const struct fd_dev_info *info, VkFormat format,
++                         const VkImageFormatListCreateInfo *fmt_list);
++
+ template <chip CHIP>
+ VkResult
+ tu_image_init(struct tu_device *device, struct tu_image *image,

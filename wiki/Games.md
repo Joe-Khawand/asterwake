@@ -1,6 +1,6 @@
 # Games
 
-Asterwake runs Nintendo Switch 2 games from a dump folder you made from your own console, or from a `.nup` package of one. This page lists every game the app has a profile for, how well each one runs, and which settings are specific to it. The table below is generated from the game profiles in the source, so it follows the app version.
+Asterwake runs Switch and Switch 2 games from your own dumps. These are some of the games people have tried. You can add a game even if it isn’t listed.
 
 ## What the status means
 
@@ -9,7 +9,7 @@ Asterwake runs Nintendo Switch 2 games from a dump folder you made from your own
 | **Supported** | Played through real sessions on the author's test phones. Known problems are listed on its page. |
 | **Experimental** | Starts, but it is little tested and has known problems; some of these are not playable yet. See [Troubleshooting](Troubleshooting) and open an issue with the log if something goes wrong. |
 
-A game is Switch 2 only here. Other titles in the project's source belong to the Mac and iOS side and are not offered by the Android app.
+You don’t need to add a game profile. Some games use settings or fixes that come with the app. Asterwake can prepare other games and versions from their files. Fresh setups of Mario Kart World, Ocarina of Time, Kirby Air Riders and Switch 2 Editions use general settings. Older packs can keep their own profiles, including the Ocarina of Time presets and game options in the table.
 
 ## The games
 
@@ -17,11 +17,11 @@ A game is Switch 2 only here. Other titles in the project's source belong to the
 | Game | Title ID | Status | Update | Frame rate and notes | Game-specific settings |
 |---|---|---|---|---|---|
 | [Donkey Kong Bananza](Game-Donkey-Kong-Bananza) | `040074A01BF12000` | Supported | update 458752 | 30 fps | Aspect ratio |
-| [Fire Emblem Fortune's Weave](Game-Fire-Emblem-Fortunes-Weave) | `04007EF01F8AE000` | Supported | update 131072 | 30 fps; native 4:3 option; on Adreno 740 pick Turnip | Native 4:3, Upscaler, Cheats |
+| [Fire Emblem Fortune's Weave](Game-Fire-Emblem-Fortunes-Weave) | `04007EF01F8AE000` | Supported | update 131072 | 30 fps; native 4:3 option; on Adreno 740 pick Turnip | Native 4:3, Game image, Cheats |
 | [Mario Kart World](Game-Mario-Kart-World) | `0400C3F00006E000` | Supported | 1.8.0 | a phone cooler is recommended | Aspect ratio |
 | [Pokémon Pokopia](Game-Pokemon-Pokopia) | `0400A3A01EE4C000` | Supported | update 655360 (Ver. 2.0.1) | about 60 fps | Aspect ratio, Native 4:3, Link Play, Time of day, Game options |
-| [Star Fox](Game-Star-Fox) | `0400E88025B1A000` | Supported | update 131072 | played from start to finish by a player, who reported no problems; frame rate and memory not measured | Upscaler, 3D scene |
-| [Fast Fusion](Game-Fast-Fusion) | `040041E0212AE000` | Experimental | update 262144 | in bring-up: title, menus and races at about 60 fps on the system driver and Turnip on the tested phone; the game's own GRAPHICS modes have no effect yet | Upscaler |
+| [Star Fox](Game-Star-Fox) | `0400E88025B1A000` | Supported | update 131072 | played from start to finish by a player, who reported no problems; frame rate and memory not measured | Game image, 3D scene |
+| [Fast Fusion](Game-Fast-Fusion) | `040041E0212AE000` | Experimental | update 262144 | in bring-up: title, menus and races at about 60 fps on the system driver and Turnip on the tested phone; the game's own GRAPHICS modes have no effect yet | Game image |
 | [Hyrule Warriors: Age of Imprisonment](Game-Hyrule-Warriors-Age-of-Imprisonment) | `04003F40232DE000` | Experimental | update 196608 | in bring-up: menus, opening movie, cutscenes and the first field at 52-56 fps on Turnip on the tested 16 GB handheld; battles and the system driver are not tested yet | common settings only |
 | Kirby and the Forgotten Land - Nintendo Switch 2 Edition | `04004D300C5AE001` | not in the player table | v65536 |  | common settings only |
 | [Mario Tennis Fever](Game-Mario-Tennis-Fever) | `0400D4201C6EA000` | Experimental | update 327680 (1.1.1) | plays at 60 fps on Turnip on the tested phone; Qualcomm's own driver stalls and shows dark patches on the player intros; a long first Prepare (35,045 shaders) | Aspect ratio |
@@ -45,19 +45,29 @@ Frame rates in the table are what the project's notes say for the tested phones.
 - [Splatoon Raiders](Game-Splatoon-Raiders)
 - [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](Game-Super-Mario-Bros-Wonder-Switch-2-Edition)
 
+## Known problems
+
+- **PRAGMATA** can stop for up to a second and then continue.
+- **Kirby Air Riders** can be slow and uneven at the start of a race.
+
+## Experimental features
+
+- **32-bit games** are experimental. No real 32-bit game has been tested. Asterwake can prepare them, but they may not start, look wrong or stop.
+- **Ray tracing** in Switch 2 games is experimental and off by default. No real game with ray tracing has been tested. See [Advanced settings](Settings-Advanced).
+
 ## Update versions
 
-Each profile is made for one update version of the game (the "Update" column). If your dump holds another version, the app warns you; you may still try it, but nothing is promised. See [First start and Prepare](First-Start-and-Prepare).
+The “Update” column shows the version reported. Other versions may behave differently. See [First start and Prepare](First-Start-and-Prepare).
 
 ## Add a game update
 
 An update file (NSP, XCI, NSZ or XCZ) is added like a game: **Add game**, then pick the update file.
 
-1. The app reads it and, if it has not seen the base game yet, says "This file is an update for <title ID>" with **Pick the base game**.
+1. The app reads it and, if it has not seen the base game yet, asks you to **Pick the base game**.
 2. Pick the base game's file. The app combines the two into one NUP and the game is prepared again. Saves stay.
-3. A base game the app already knows is found by itself, so a later update needs only the update file.
+3. If the app can still read the base game, you only need to pick the update.
 
-A dump folder with `base/` and `updates/` works too: pick the folder. Check the "Update" column above for the version each profile is made for.
+A dump folder with `base/` and `updates/` works too. Pick a file inside the folder.
 
 ## Reports
 

@@ -1,19 +1,26 @@
 package dev.nxnative.android;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -31,13 +38,14 @@ import java.util.zip.ZipOutputStream;
  * <li><b>Import</b> takes such a zip (pack.tsv at its root, or in its one top folder) or a pack folder. The title in pack.tsv must be a game of this APK (Profile)
  *     and, from a game's sheet, that game's. The pack is unpacked (or copied) into &lt;packs&gt;/&lt;title ID&gt;.partial; an entry whose name would land outside it
  *     (an absolute path, "..", a backslash: zip slip) refuses the whole zip. The copy is checked: Pack.read (its format, every module's patched.bin), its code
- *     finished (Pack.unfinishedModule). A shader library is not required: a pack of a code-only Prepare (or scripts/pack_android.py --no-shaders) has none, and the game builds its
+ *     finished and checked against the loader (checkCode). A shader library is not required: a pack of a code-only Prepare (or scripts/pack_android.py --no-shaders) has none, and the game builds its
  *     shaders while it plays (the shader layer) or Prepare shaders makes the set; an older library goes through the usual restamp / shader update at Play. Only then
  *     is it swapped in (swapIn): the pack already in &lt;packs&gt;/&lt;title ID&gt; is kept as &lt;title ID&gt;.replaced until the new one has its name, then removed.
  *     A swap that stopped between the two renames is put back by recover.</li>
  * </ul>
  */
 final class PackZip {
+    static final int ARM32_TR_VERSION = 2;   // dm/host/arm32.h; test_arm32_module.py compares them
     static final String PARTIAL = ".partial", REPLACED = ".replaced";
 
     private PackZip() {}
@@ -91,6 +99,7 @@ final class PackZip {
     static boolean exported(String rel) {
         if (rel.equals(LAYER) || rel.startsWith(LAYER + "/")) return false;
         String name = rel.substring(rel.lastIndexOf('/') + 1);
+        if (rel.startsWith(".rewrite-") || rel.contains("/.rewrite-")) return false;   // a new rewrite not in the pack yet (scripts/pack_android.py staging)
         return !name.endsWith(".tmp") && !name.endsWith(PARTIAL) && !name.equals(BUILDING);
     }
 
@@ -229,6 +238,117 @@ final class PackZip {
         }
     }
 
+    // loader.c read_layout / map_image and arm32_load.c. Read the small tables and just the headers of the large files.
+    private static final Pattern FIELD = Pattern.compile("# (\\S{1,47})\\t(-?(?:0[xX])?[0-9a-fA-F]+)");
+
+    private static long field(Map<String, String> fields, String key) {
+        String v = fields.get(key);
+        if (v == null) throw new NumberFormatException(key);
+        return Long.parseLong(v.replace("0x", "").replace("0X", ""), 16);
+    }
+
+    private static void module(File dir, String m, String build) throws IOException {
+        File layout = new File(dir, m + ".fixups.tsv"), image = new File(dir, m + ".patched.bin");
+        long size = image.length(), data, limit;
+        if (!Files.isRegularFile(image.toPath(), LinkOption.NOFOLLOW_LINKS) || size == 0) throw new IOException("missing or empty " + image);
+        if (!Files.isRegularFile(layout.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("missing " + layout);
+        Map<String, String> fields = new HashMap<>();
+        try (BufferedReader in = Files.newBufferedReader(layout.toPath())) {
+            for (String line; (line = in.readLine()) != null; ) {
+                Matcher row = FIELD.matcher(line);
+                if (line.length() >= 255 || !row.matches()) throw new NumberFormatException();
+                fields.put(row.group(1), row.group(2));
+            }
+            String id = fields.get("BUILD_ID");
+            if (id != null && !id.matches("[0-9a-fA-F]{32}") || build != null && !build.equalsIgnoreCase(id)) throw new NumberFormatException();
+            long text = field(fields, "TEXT_END"), ro = field(fields, "RO_OFF");
+            data = field(fields, "DATA_OFF");
+            if (text <= 0 || text > ro || ro > data || data > size) throw new NumberFormatException();
+            if (fields.containsKey("ARCH")) {
+                limit = field(fields, "IMAGE_SIZE");
+                if (field(fields, "ARCH") != 0x32 || text % 4 != 0 || field(fields, "FILE_IMAGE_LEN") != size || size > limit)
+                    throw new NumberFormatException();
+                File tr = new File(dir, m + ".tr.bin"), index = new File(dir, m + ".tr.idx");
+                long code = tr.length(), rest = index.length() - 16 - text;
+                if (!Files.isRegularFile(tr.toPath(), LinkOption.NOFOLLOW_LINKS) || code == 0 || fields.containsKey("TR_CODE_SIZE") && field(fields, "TR_CODE_SIZE") != code)
+                    throw new IOException("missing or invalid " + tr);
+                if (!Files.isRegularFile(index.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("missing " + index);
+                try (RandomAccessFile f = new RandomAccessFile(index, "r")) {
+                    if (rest < 0 || rest % 8 != 0 || f.readInt() != 0x41523332 || Integer.reverseBytes(f.readInt()) != ARM32_TR_VERSION
+                            || Integer.reverseBytes(f.readInt()) != text || Integer.reverseBytes(f.readInt()) != code)
+                        throw new IOException("invalid " + index);
+                }
+            } else {
+                long patch = field(fields, "PATCH_OFF"), page = field(fields, "KEY_PAGE_OFF");
+                limit = page;
+                if (field(fields, "TARGET_ANDROID") == 0 || patch == 0 || page < data || page % 0x4000 != 0 || field(fields, "KEY_PAGE_SIZE") != 0x4000)
+                    throw new NumberFormatException();
+                HashSet<Integer> slots = new HashSet<>();
+                for (String k : new String[] {"K18", "KTLS", "KTLR", "KGATE"}) {
+                    int slot = Integer.parseInt(fields.get("KEY_" + k + "_IDX"));
+                    if (slot < 0 || slot >= 0x800 || !slots.add(slot)) throw new NumberFormatException();
+                }
+                long back = fields.containsKey("BACK_OFF") ? field(fields, "BACK_OFF") : 0, bl = fields.containsKey("BACK_LEN") ? field(fields, "BACK_LEN") : 0;
+                if (patch < 0) {
+                    long mem = field(fields, "IMAGE_SIZE"), fl = field(fields, "FILE_IMAGE_LEN");
+                    if (patch % 0x4000 != 0 || fl < data || fl > page || fl % 0x4000 != 0 || page > mem - 0x4000 || size - fl < bl || size - fl - bl > -patch
+                            || (back != 0 || bl != 0) && (back < page + 0x4000 || bl <= 0 || (back | bl) % 0x4000 != 0 || back != mem - bl)) throw new NumberFormatException();
+                } else if (page > patch - 0x4000 || patch > size || back != 0 || bl != 0) throw new NumberFormatException();
+            }
+        } catch (NumberFormatException e) { throw new IOException("invalid module layout " + layout, e); }
+        try (RandomAccessFile f = new RandomAccessFile(image, "r")) {
+            f.seek(4);
+            long mod0 = Integer.toUnsignedLong(Integer.reverseBytes(f.readInt()));
+            f.seek(mod0);
+            if (f.readInt() != 0x4d4f4430) throw new IOException("no MOD0 in " + image);
+            long dyn = mod0 + Integer.reverseBytes(f.readInt());
+            if (dyn < 0 || dyn >= size) throw new IOException("invalid MOD0 in " + image);
+            if (m.startsWith("nro")) {
+                f.seek(0x30);
+                if (Integer.toUnsignedLong(Integer.reverseBytes(f.readInt())) != data || Integer.toUnsignedLong(Integer.reverseBytes(f.readInt())) > limit - data)
+                    throw new IOException("NRO data layout mismatch in " + image);
+            }
+        }
+    }
+
+    /** A startup module without the layout file no start can do without (loader.c read_layout), or null. A start asks only this: checkCode also judges what a game may never use */
+    static String withoutLayout(Pack p) {
+        for (String m : p.modules) if (!new File(p.dir, m + ".fixups.tsv").isFile()) return m;
+        return null;
+    }
+
+    /** For a pack that is about to replace another: every startup module, every variant the loader can select and every non-refused module of nro.tsv. */
+    static void checkCode(Pack p) throws IOException {
+        String incomplete = p.unfinishedModule();
+        if (incomplete != null) throw new IOException("the pack's code is unfinished (" + incomplete + " was not replaced completely): prepare it again where it was made");
+        Map<String, String> builds = BuildCheck.builds(p);
+        if (p.modules.length == 0 || p.modules.length > 64) throw new IOException("invalid modules in pack.tsv");
+        HashSet<String> names = new HashSet<>();
+        for (String m : p.modules) {
+            if (!m.matches("[A-Za-z0-9_-]{1,15}") || !names.add(m)) throw new IOException("invalid module in pack.tsv");
+            module(p.dir, m, builds.get(m));
+        }
+        File[] dirs = p.dir.listFiles(f -> !f.getName().contains(".") && f.isDirectory());
+        if (dirs == null) throw new IOException("cannot list " + p.dir);
+        for (File d : dirs) for (String m : p.modules)
+            if (new File(d, m + ".patched.bin").exists()) module(d, m, builds.get(m));
+        File nros = new File(p.dir, "nro.tsv");
+        if (Files.notExists(nros.toPath())) return;
+        if (!Files.isRegularFile(nros.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("invalid " + nros);
+        try (BufferedReader in = Files.newBufferedReader(nros.toPath())) {
+            for (String line; (line = in.readLine()) != null; ) {
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                String[] row = line.split("\\s+", 4);
+                if (row.length < 3 || !row[0].matches("nro[0-9]{1,12}|refused") || !row[1].matches("[0-9a-fA-F]{64}")
+                        || !row[2].matches("[0-9]{1,10}") || Long.parseLong(row[2]) == 0 || Long.parseLong(row[2]) > 0xffffffffL || names.contains(row[0]))
+                    throw new IOException("invalid module row in " + nros);
+                if (row[0].equals("refused")) continue;
+                names.add(row[0]);
+                module(p.dir, row[0], null);
+            }
+        }
+    }
+
     /**
      * Unpacks or copies a pack (a zip or a pack folder) into &lt;packs&gt;/&lt;title ID&gt;.partial and checks it (see the class comment). want: the title it must be,
      * null for any game of this APK. Returns the checked pack (its dir the .partial folder); nothing is left behind when it throws
@@ -255,8 +375,7 @@ final class PackZip {
             Pack p = Pack.read(part);
             if (!p.titleId.equals(id)) throw new IOException("pack.tsv names " + p.titleId);
             if (p.simulated) throw new IOException("that pack is a placeholder of the simulated engine, not a pack to play");
-            String m = p.unfinishedModule();
-            if (m != null) throw new IOException("the pack's code is unfinished (" + m + " has no .android.key): prepare it again where it was made");
+            checkCode(p);
             return p;
         } catch (IOException | RuntimeException e) {
             SaveStore.deleteTree(part);
@@ -266,10 +385,17 @@ final class PackZip {
 
     /** Puts a checked .partial folder in place of target; the pack that was there is kept until the new one has its name, then removed */
     static void swapIn(File part, File target) throws IOException {
+        checkCode(Pack.read(part));   // a staged file may have gone since the check against the game
         File old = new File(target.getPath() + REPLACED);
         recover(target);
-        if (old.exists()) SaveStore.deleteTree(old);   // target is there (recover): a removal that stopped
-        if (target.exists() && !target.renameTo(old)) throw new IOException("cannot move the current pack " + target + " aside");
+        if (Files.isDirectory(old.toPath(), LinkOption.NOFOLLOW_LINKS) && Files.isDirectory(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            checkCode(Pack.read(target));   // Only a finished swap can leave the previous pack for cleanup.
+            SaveStore.deleteTree(old);
+        }
+        if (!Files.notExists(old.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException("cannot finish the previous import of " + target);
+        if (!Files.notExists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
+                && (!Files.isDirectory(target.toPath(), LinkOption.NOFOLLOW_LINKS) || !target.renameTo(old)))
+            throw new IOException("cannot move the current pack " + target + " aside");
         if (!part.renameTo(target)) {
             if (old.exists() && !old.renameTo(target)) throw new IOException("cannot name the new pack " + target + ", and the old one stays as " + old);
             throw new IOException("cannot name the new pack " + target + "; the old one is kept");
@@ -280,6 +406,6 @@ final class PackZip {
     /** A swap that stopped after the current pack went aside and before the new one had its name: the current one comes back */
     static void recover(File target) {
         File old = new File(target.getPath() + REPLACED);
-        if (!target.exists() && old.isDirectory()) old.renameTo(target);
+        if (!target.exists() && Files.isDirectory(old.toPath(), LinkOption.NOFOLLOW_LINKS)) old.renameTo(target);
     }
 }

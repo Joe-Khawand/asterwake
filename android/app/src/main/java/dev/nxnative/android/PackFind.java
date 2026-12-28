@@ -143,8 +143,8 @@ final class PackFind {
     }
 
     /**
-     * The games a picked folder holds, sorted by name: its .nup files (and files named .NUP, which Add game then asks to rename), and its subfolders with
-     * base/exefs/main.npdm or exefs/main.npdm, one level deep; not an &lt;id&gt;-work folder (extraction and work files) and not a pack folder (pack.tsv)
+     * The games a picked folder holds, sorted by name: its game files, known by their content whatever they are called, a split one once (GameInput), and its subfolders
+     * with base/exefs/main.npdm or exefs/main.npdm, one level deep; not an &lt;id&gt;-work folder (extraction and work files) and not a pack folder (pack.tsv)
      */
     static List<File> gamesIn(File dir) {
         List<File> out = new ArrayList<>();
@@ -156,19 +156,20 @@ final class PackFind {
             if (f.isFile() && (Nup.isNup(f) || Nup.wrongCase(f))) {
                 if (!companion(f, l)) out.add(f);
             }
-            else if (f.isDirectory() && !f.getName().matches("(?i)[0-9a-f]{16}-work") && !new File(f, "pack.tsv").isFile() && Pack.npdmOf(f) != null) out.add(f);
+            else if (GameInput.listed(f)) out.add(f);
+            else if (f.isDirectory() && !f.getName().matches("(?i)[0-9a-f]{16}-work") && !new File(f, "pack.tsv").isFile() && (Pack.npdmOf(f) != null || DumpLayout.Split.from(f) != null)) out.add(f);
         }
         return out;
     }
 
     /**
      * A file picked inside a dump folder (Add game opens the file picker) → that dump folder: the outermost folder above it with a main.npdm (Pack.npdmOf: base/,
-     * updates/&lt;v&gt;/ or exefs/), not above its volume's root; else the file's own folder, which Add game then searches for games (gamesIn)
+     * updates/&lt;v&gt;/ or exefs/), not above its volume's root; else the file itself, which Add game then says holds no game (a photo in Download is not a wish to search Download)
      */
     static File dumpOf(File picked) {
-        File dump = picked.getParentFile(), stop = volumeRoot(picked);
-        for (File d = dump; d != null; d = d.getParentFile()) {
-            if (Pack.npdmOf(d) != null) dump = d;
+        File dump = picked, stop = volumeRoot(picked);
+        for (File d = picked.getParentFile(); d != null; d = d.getParentFile()) {
+            if ((Pack.npdmOf(d) != null || DumpLayout.Split.from(d) != null)) dump = d;
             if (d.equals(stop)) break;
         }
         return dump;

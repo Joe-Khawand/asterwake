@@ -81,6 +81,13 @@ final class ShaderLibs {
         return r;
     }
 
+    // Android can report whole seconds. Match lib_load even when directory order differs.
+    private static boolean newer(File lib, File best) {
+        if (best == null) return true;
+        long a = Math.floorDiv(lib.lastModified(), 1000L), b = Math.floorDiv(best.lastModified(), 1000L);
+        return a > b || (a == b && lib.getPath().compareTo(best.getPath()) > 0);
+    }
+
     /** The v-&lt;V&gt; folders of a pack folder that hold a library */
     private static File[] libraries(File packDir) {
         File[] l = new File(packDir, "shaders").listFiles(f -> f.getName().startsWith("v-") && new File(f, "dmsh_vk.lib").isFile());
@@ -96,18 +103,44 @@ final class ShaderLibs {
 
     /** A generated profile names the exact scan for this build. Only accept the library the host
      * will actually select, and never another update's scan, a partial set or a sampled copy. */
-    static File playableScan(File packDir, String titleId, String current, String abi, String inputs, int total) {
+    static File playableScan(File packDir, String titleId, String current, String abi, String compat, String inputs, int total) {
         if (total <= 0 || inputs == null || !inputs.matches("[0-9a-f]{12}")) return null;
-        File lib = playable(packDir, titleId, current, abi, "", true);
-        if (lib == null || new File(lib.getParentFile(), KEEP_FILE).exists()) return null;
+        File lib = playable(packDir, titleId, current, abi, compat, true);
+        return scanToken(lib, titleId, current, abi, compat, inputs, total) == null ? null : lib;
+    }
+
+    /** Only for a whole library already selected by playable or hostLibrary. Never stamps the library. */
+    static String scanToken(File lib, String titleId, String current, String abi, String inputs, int total) { return scanToken(lib, titleId, current, abi, "", inputs, total); }
+
+    private static String scanToken(File lib, String titleId, String current, String abi, String compat, String inputs, int total) {
+        if (lib == null || total <= 0 || inputs == null || !inputs.matches("[0-9a-f]{12}")
+                || new File(lib.getParentFile(), KEEP_FILE).exists()) return null;
         Header h = header(lib);
-        if (h == null || !inputs.equals(h.inputs) || h.entryCount != total
+        if (h == null || current.equals(h.vkChain) || !inputs.equals(h.inputs) || h.entryCount + failed(lib) != total
                 || !lib.getParentFile().getName().equals("v-" + h.vkChain)) return null;
-        return importProblem(h, lib.length(), titleId, current, abi, "", inputs) == null ? lib : null;
+        return importProblem(h, lib.length(), titleId, current, abi, compat, inputs) == null
+                ? h.vkChain + ":" + inputs + ":" + h.entryCount : null;
+    }
+
+    /** The shaders a library was written without because they did not build (vk_android_build.py DMSH_VK_PARTIAL): the rows of failed.tsv beside it, 0 when it has none */
+    static int failed(File lib) {
+        try { return Files.readAllLines(new File(lib.getParentFile(), "failed.tsv").toPath(), StandardCharsets.UTF_8).size(); }
+        catch (IOException e) { return 0; }
+    }
+
+    /**
+     * Whether the pack holds this version's library with every one of total shaders, made from these shader tables: translating them again gives the same. Told by the library's
+     * own header, so also for a pack whose pack.tsv a sudden restart took
+     */
+    static boolean current(File packDir, String titleId, String chain, String abi, String inputs, int total) {
+        File lib = new File(packDir, "shaders/v-" + chain + "/dmsh_vk.lib");
+        if (inputs == null || !inputs.matches("[0-9a-f]{12}") || total <= 0 || !lib.isFile()) return false;
+        Header h = header(lib);
+        return importProblem(h, lib.length(), titleId, chain, abi, "", inputs) == null && chain.equals(h.vkChain) && h.entryCount >= total && failed(lib) == 0;
     }
 
     /** whole: only libraries the host takes as whole ({@link #structureProblem}), as lib_load goes past a damaged one */
-    private static File playable(File packDir, String titleId, String current, String abi, String compat, boolean whole) {
+    static File playable(File packDir, String titleId, String current, String abi, String compat, boolean whole) {
         if (abi == null || !abi.matches("[0-9a-f]{12}")) return null;
         Set<String> older = new HashSet<>();
         if (compat != null) for (String c : compat.trim().split("\\s+")) if (c.matches("[0-9a-f]{12}") && !c.equals(abi)) older.add(c);
@@ -117,8 +150,8 @@ final class ShaderLibs {
             File lib = new File(d, "dmsh_vk.lib");
             Header h = header(lib);
             if (h == null || !titleId.equals(h.game) || whole && structureProblem(lib) != null) continue;
-            if (abi.equals(h.abi)) { if (best == null || lib.lastModified() > best.lastModified()) best = lib; }
-            else if (older.contains(h.abi) && (bestOlder == null || lib.lastModified() > bestOlder.lastModified())) bestOlder = lib;
+            if (abi.equals(h.abi)) { if (newer(lib, best)) best = lib; }
+            else if (older.contains(h.abi) && (newer(lib, bestOlder))) bestOlder = lib;
         }
         return best != null ? best : bestOlder;
     }
@@ -137,6 +170,15 @@ final class ShaderLibs {
     }
 
     private static final java.util.regex.Pattern LAYER_TITLE = java.util.regex.Pattern.compile("(?:01|04)[0-9a-fA-F]{14}");
+
+    /** The largest set a first Prepare translates whole before the game may start: minutes on a phone. Metroid Prime 4's 259,989 would take more than ten hours on a Thor */
+    static final int WHOLE_SET_MAX = 3000;
+
+    /** A first Prepare of a game with no bundled profile ends after its shader scan when the set is larger than that: the layer then builds what the game asks for */
+    static boolean startsBeforeWholeSet(boolean covered, boolean firstPrepare, int total) { return covered && firstPrepare && total > WHOLE_SET_MAX; }
+
+    /** Whether the layer has the tables it builds with: a bundled profile's, or the ones a generated profile's scan published (LayerService) */
+    static boolean layerInputs(boolean generated, String inputs) { return !generated || inputs != null && !inputs.isEmpty(); }
 
     /** The host captures NVN1 and NVN2 programs. The platform byte is available before the first program is submitted. */
     static boolean layerCovers(String titleId, String gameEnv) {
@@ -193,7 +235,9 @@ final class ShaderLibs {
      * least one module, its c1 bytes inside the blob, a known stage) and each module (inside the blob, a known codec, a SPIR-V size the host takes). Reads the tables once,
      * front to back (a few MB for the biggest libraries)
      */
-    static String structureProblem(File lib) {
+    static String structureProblem(File lib) { return structureProblem(lib, null); }
+
+    private static String structureProblem(File lib, boolean[] stages) {
         Header h = header(lib);
         if (h == null) return "not a shader library this app reads";
         long size = lib.length();
@@ -216,6 +260,7 @@ final class ShaderLibs {
                 if (mod + mods > h.modCount || mods == 0) return "entry " + i + ": modules past the table";
                 if (c1 + c1len > h.blobSize || c1 < 0) return "entry " + i + ": c1 bytes past the blob";
                 if (stage > STAGE_MS) return "entry " + i + ": stage " + stage;
+                if (stages != null && stage >= 1 && stage <= 3) stages[0] = true;   // TCS, TES or GS
             }
             byte[] m = new byte[16];
             f.seek(h.modOff);
@@ -264,7 +309,7 @@ final class ShaderLibs {
             File lib = new File(d, "dmsh_vk.lib");
             Header h = header(lib);
             if (h == null || !titleId.equals(h.game) || !h.abi.isEmpty() || whole && structureProblem(lib) != null) continue;
-            if (best == null || lib.lastModified() > best.lastModified()) best = lib;
+            if (newer(lib, best)) best = lib;
         }
         return best;
     }
@@ -360,12 +405,15 @@ final class ShaderLibs {
         return best;
     }
 
+    private static final String UNKNOWN_TIME = "from a few minutes to over an hour";
+
     /**
-     * The phone's time for a shaders step that translates n shaders, as "a-b" minutes: the split of the dump (4-8 min, android/ONDEVICE.md "Time and power"), each shader
-     * translated (45-80 ms: the step's 20-35 min for DKB's 22,852 less the split), and the library written and checked (about 1 min)
+     * The phone's time for a shaders step that translates n shaders, as "a-b" minutes. The whole step (files searched, shaders translated, graphics parts built) took 25 ms
+     * a shader or less for small games and 55 ms for Mario Kart World (11,609 shaders, 10.7 min), but 147 ms for Ocarina of Time (42,850, 105 min: long compute shaders),
+     * all on the Thor in Dev 740 to 750. The count alone cannot tell which kind a game is, so the range is wide
      */
     static int[] minutes(int n) {
-        int lo = 4 + 1 + (int) Math.round(n * 0.045 / 60), hi = 8 + 1 + (int) Math.ceil(n * 0.080 / 60);
+        int lo = Math.max(1, (int) Math.round(n * 0.025 / 60)), hi = 1 + (int) Math.ceil(n * 0.150 / 60);
         return new int[] {lo, Math.max(hi, lo + 1)};
     }
 
@@ -379,6 +427,20 @@ final class ShaderLibs {
     static final boolean SAMPLE_ON_BY_DEFAULT = true;
 
     /** Whether a library is one a sample kept (its folder holds the marker): its played shaders are verified by the layer, and requests it covers are not dropped (LayerGuard.dropCovered) */
+    /** How this app's search finds the pairs of source-programs.tsv (shader_split.py SOURCE_PAIRS_RULE, the same number) */
+    static final int PAIRS_RULE = 5;
+
+    /** Whether the pairs beside the library were found by an older rule: its number is in source-programs.rule, which packs made before rule 3 lack */
+    static boolean pairsOld(File lib) {
+        int rule;
+        try { rule = Integer.parseInt(new String(Files.readAllBytes(new File(lib.getParentFile(), "source-programs.rule").toPath()), StandardCharsets.US_ASCII).trim()); }
+        catch (IOException | NumberFormatException e) { return true; }
+        if (rule != 4) return rule < PAIRS_RULE;
+        // Rule 5 adds only programs with geometry or tessellation. Check the library before searching a dump again.
+        boolean[] stages = {false};
+        return structureProblem(lib, stages) == null && stages[0];
+    }
+
     static boolean kept(File lib) { return lib != null && lib.getParentFile() != null && new File(lib.getParentFile(), KEEP_FILE).isFile(); }
     /**
      * Whether the layer verifies a kept library's played shaders: a sampled keep's, since a sample can miss a difference. A library kept through a known transition (the
@@ -637,8 +699,9 @@ final class ShaderLibs {
     static String sha256(File f) throws IOException, NoSuchAlgorithmException {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         try (InputStream in = new FileInputStream(f)) {
-            for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n);
+            for (int n; (n = in.read(buf)) > 0; pace.did(n)) md.update(buf, 0, n);
         }
         return hex(md.digest());
     }
@@ -647,6 +710,7 @@ final class ShaderLibs {
     private static String copyStamped(File src, File dst, String version, String abi) throws IOException, NoSuchAlgorithmException {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         byte[] buf = new byte[1 << 20];
+        Pace pace = new Pace();
         try (InputStream in = new FileInputStream(src); FileOutputStream out = new FileOutputStream(dst)) {
             byte[] h = new byte[128];
             for (int got = 0, n; got < h.length; got += n) if ((n = in.read(h, got, h.length - got)) < 0) throw new IOException("short library");
@@ -657,7 +721,7 @@ final class ShaderLibs {
             byte[] a = abi.getBytes(StandardCharsets.US_ASCII);
             System.arraycopy(a, 0, h, STAMP_ABI_AT, Math.min(a.length, STAMP_ABI_LEN));
             out.write(h); md.update(h);
-            for (int n; (n = in.read(buf)) > 0; ) { out.write(buf, 0, n); md.update(buf, 0, n); }
+            for (int n; (n = in.read(buf)) > 0; pace.did(n)) { out.write(buf, 0, n); md.update(buf, 0, n); }
             out.getFD().sync();
         }
         return hex(md.digest());
@@ -670,26 +734,29 @@ final class ShaderLibs {
     }
 
     /**
-     * A game card's state while a background shader update runs (MainActivity's card, from the update's job): "Ready · updating shaders 1,234 / 22,852 · about 12 min
-     * left", "Ready · shader update paused 1,234 / 22,852", or without the count while the job has none yet. eta: Job.etaText ("" while unknown)
+     * A game card's state while a background shader update runs (MainActivity's card, from the update's job): "You can play now · updating shaders 1,234 / 22,852 · about 12 min
+     * left", "You can play now · shader update paused 1,234 / 22,852", or without the count while the job has none yet. eta: Job.etaText ("" while unknown)
      */
     static String updatingText(Locale l, long done, long total, String eta, boolean paused) {
         String count = total > 0 ? String.format(l, " %,d / %,d", Math.min(done, total), total) : "";
-        return (paused ? Words.s("home_ready_shader_update_paused", "Ready · shader update paused") : Words.s("home_ready_updating_shaders", "Ready · updating shaders")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
+        return (paused ? Words.s("home_ready_shader_update_paused", "You can play now · shader update paused") : Words.s("home_ready_updating_shaders", "You can play now · Converting graphics")) + count + (!paused && eta != null && !eta.isEmpty() ? " · " + eta : "");
     }
 
+    /** {@link #minutes} in words; n 0: the game's shader count is not known yet, so no number is promised */
     static String minutesText(int n) {
+        if (n <= 0) return UNKNOWN_TIME;
         int[] m = minutes(n);
         return String.format(Locale.ROOT, "about %d-%d minutes", m[0], m[1]);
     }
 
     /**
-     * A whole Prepare (the code rewritten, then every shader of the game's map, n: Profile.shaderTotal) as "a-b" minutes: the rewrite's 2-5 minutes on the phone
-     * (Donkey Kong Bananza 74 s, ONDEVICE.md "Phone test status") and the shaders step as {@link #minutes}. DKB (22,852 shaders) 24-45, Mario Kart World (11,604) 16-30
+     * A whole Prepare (the code rewritten, then every shader of the game's map, n: Profile.shaderTotal) as "a-b" minutes: the rewrite's 1-3 minutes on the phone
+     * (Mario Kart World 61 s, Ocarina of Time 2 min) and the shaders step as {@link #minutes}
      */
     static String jobMinutesText(int n) {
+        if (n <= 0) return UNKNOWN_TIME;
         int[] m = minutes(n);
-        return String.format(Locale.ROOT, "about %d-%d minutes", m[0] + 2, m[1] + 5);
+        return String.format(Locale.ROOT, "about %d-%d minutes", m[0] + 1, m[1] + 3);
     }
 
     /** The profile's selected shader set: its file in dm/games/&lt;title ID&gt;/ (rows "key&lt;TAB&gt;stage"; android/SHADERS.md "Selected shaders") */

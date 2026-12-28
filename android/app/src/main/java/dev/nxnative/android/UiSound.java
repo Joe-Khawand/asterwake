@@ -10,16 +10,20 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * The launcher's UI sounds: a soft tick when the focus moves and a two-note chirp on a confirm. Both are made in code (16-bit PCM written to the cache), so the app
- * carries no sound file. A sound the user picked (Settings › Appearance) replaces both. Off with Prefs.uiSounds; the game's process never uses this.
+ * The launcher's UI sounds: a soft tick when the focus moves, two rising notes on a confirm and two falling ones on the way back. All are made in code (16-bit PCM
+ * written to the cache), so the app carries no sound file. A sound the user picked (Settings › Appearance) replaces them. Off with Prefs.uiSounds; the game's process
+ * never plays them. They follow the media volume, as the games do: as system sounds (up to Dev 776) a silent or vibrating device muted them, and nothing said so.
  */
 final class UiSound {
     private UiSound() {}
 
     private static SoundPool pool;
-    private static int tick, select;
-    private static boolean loaded;
-    private static long lastTick;
+    private static int tick, select, back;
+    private static final java.util.Set<Integer> loaded = new java.util.HashSet<>();
+    private static int due;   // a sound asked for while it was still loading, played when it is there
+    private static float dueGain;
+    private static long dueAt, lastTick;
+    private static final int LATE_MS = 300, QUIET_MS = 190;
 
     /** The user's own sound, where it is kept */
     static File custom(Context c) { return new File(c.getFilesDir(), "ui_sound"); }
@@ -27,13 +31,22 @@ final class UiSound {
     static synchronized void init(Context c) {
         if (pool != null) return;
         pool = new SoundPool.Builder().setMaxStreams(3)
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
-        pool.setOnLoadCompleteListener((p, id, status) -> loaded = true);
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
+        pool.setOnLoadCompleteListener((p, id, status) -> {
+            if (status != 0) { android.util.Log.w("nxnative", "ui sound: load " + status); return; }
+            synchronized (UiSound.class) {
+                if (p != pool) return;
+                loaded.add(id);
+                if (id == due && android.os.SystemClock.uptimeMillis() - dueAt < LATE_MS) p.play(id, dueGain, dueGain, 1, 0, 1f);
+                if (id == due) due = 0;
+            }
+        });
         try {
             File cu = custom(c);
-            if (cu.isFile()) { tick = select = pool.load(cu.getPath(), 1); return; }
-            tick = pool.load(wav(c, "ui_tick.wav", new int[]{1500}, new int[]{28}, 0.35f), 1);
-            select = pool.load(wav(c, "ui_select.wav", new int[]{660, 990}, new int[]{55, 85}, 0.5f), 1);
+            if (cu.isFile()) { tick = select = back = pool.load(cu.getPath(), 1); return; }
+            tick = pool.load(wav(c, "ui2_tick.wav", new int[]{880}, new int[]{45}, 0.30f), 1);
+            select = pool.load(wav(c, "ui2_select.wav", new int[]{659, 988}, new int[]{50, 130}, 0.35f), 1);
+            back = pool.load(wav(c, "ui2_back.wav", new int[]{659, 440}, new int[]{50, 130}, 0.30f), 1);
         } catch (IOException e) {
             android.util.Log.w("nxnative", "ui sound: " + e.getMessage());
         }
@@ -41,7 +54,7 @@ final class UiSound {
 
     /** The sounds again after the user picked or cleared their own */
     static synchronized void reload(Context c) {
-        if (pool != null) { pool.release(); pool = null; loaded = false; }
+        if (pool != null) { pool.release(); pool = null; loaded.clear(); due = 0; }
         init(c);
     }
 
@@ -51,17 +64,32 @@ final class UiSound {
         long now = android.os.SystemClock.uptimeMillis();
         if (now - lastTick < 60) return;
         lastTick = now;
-        play(c, tick, 0.6f);
+        play(c, 0, 0.7f);
     }
 
     /** A tap or confirm */
-    static void select(Context c) { if (Prefs.uiSounds(c)) play(c, select, 1f); }
+    static void select(Context c) { if (Prefs.uiSounds(c)) play(c, 1, 1f); }
 
-    private static void play(Context c, int id, float vol) {
+    /** One level back */
+    static void back(Context c) { if (Prefs.uiSounds(c)) play(c, 2, 1f); }
+
+    /** v is about to be pressed: a back button sounds like going back, everything else like a confirm */
+    static void press(android.view.View v) {
+        if (v != null && Tx.s(R.string.common_back).contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) back(v.getContext()); else if (v != null) select(v.getContext());
+    }
+
+    private static synchronized void play(Context c, int which, float vol) {
+        if (!c.getPackageName().equals(android.app.Application.getProcessName())) return;   // a dialog over a running game
         float g = vol * AppVolume.gain(Prefs.volume(c));   // Settings › Volume
         if (g <= 0f) return;
         init(c);
-        if (loaded && id != 0) pool.play(id, g, g, 1, 0, 1f);
+        int id = which == 0 ? tick : which == 1 ? select : back;
+        if (which != 0) lastTick = android.os.SystemClock.uptimeMillis() + QUIET_MS;   // the new page's first focus is not a move
+        if (id == 0) return;
+        if (loaded.contains(id)) { pool.play(id, g, g, 1, 0, 1f); return; }
+        due = id;
+        dueGain = g;
+        dueAt = android.os.SystemClock.uptimeMillis();
     }
 
     /** Copies the sound the user picked; false when it cannot be read as audio */
@@ -85,17 +113,17 @@ final class UiSound {
 
     static void clearCustom(Context c) { custom(c).delete(); reload(c); }
 
-    /** A WAV of notes (Hz, ms) with a fade-out each, written once to the cache */
+    /** A WAV of soft notes (Hz, ms: a sine with a little of its octave, a short rise and a long fade), written once to the cache */
     private static String wav(Context c, String name, int[] hz, int[] ms, float amp) throws IOException {
         File f = new File(c.getCacheDir(), name);
         if (f.isFile()) return f.getPath();
-        final int rate = 22050;
+        final int rate = 44100, rise = rate * 3 / 1000;
         ByteArrayOutputStream pcm = new ByteArrayOutputStream();
         for (int k = 0; k < hz.length; k++) {
             int n = rate * ms[k] / 1000;
             for (int i = 0; i < n; i++) {
-                double env = Math.pow(1.0 - (double) i / n, 2) * Math.min(1.0, i / 40.0);
-                short v = (short) (Math.sin(2 * Math.PI * hz[k] * i / rate) * env * amp * 32767);
+                double env = Math.pow(1.0 - (double) i / n, 2) * Math.min(1.0, i / (double) rise);
+                short v = (short) ((Math.sin(2 * Math.PI * hz[k] * i / rate) * 0.85 + Math.sin(4 * Math.PI * hz[k] * i / rate) * 0.15) * env * amp * 32767);
                 pcm.write(v & 0xFF);
                 pcm.write((v >> 8) & 0xFF);
             }

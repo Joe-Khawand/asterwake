@@ -52,11 +52,24 @@ final class Prefs {
     /** Zero means Auto. Keep explicit choices as ceilings, even if today's limit is lower. */
     static int shaderWorkers(Context c) { return Math.max(0, of(c).getInt("shader_workers", 0)); }
     static void shaderWorkers(Context c, int n) { of(c).edit().putInt("shader_workers", n).commit(); }
+
+    // The driver can ask for a worker limit many times a second.
+    private static long nextThermal;
+    private static int heat;
+    static synchronized int prepareThermal(Context c) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now < nextThermal) return heat;
+        nextThermal = now + 5000;
+        try { heat = LayerWatch.thermal(c); }
+        catch (RuntimeException e) { heat = -1; }
+        return heat;
+    }
+
     static int shaderWorkerLimit(Context c, int requested) {
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
         return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold,
-                m.lowMemory, LayerWatch.thermal(c));
+                m.lowMemory, prepareThermal(c));
     }
 
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */
@@ -66,8 +79,11 @@ final class Prefs {
     static String gameNames(Context c) { return of(c).getString("game_names", ""); }
     static void gameNames(Context c, String v) { of(c).edit().putString("game_names", v).commit(); }
     /** Home's layout (HomeLayout): 0 the sideways row of tiles (default), 1 a grid with the names, 2 a list */
-    static int homeLayout(Context c) { return of(c).getInt("home_layout", 0); }
+    static int homeLayout(Context c) { return of(c).getInt("home_layout", HomeLayout.GROUPS); }
     static void homeLayout(Context c, int v) { of(c).edit().putInt("home_layout", v).commit(); }
+    /** Settings › Look › Colours follow the game (Look.follow) */
+    static boolean gameColours(Context c) { return of(c).getBoolean("game_colours", true); }
+    static void gameColours(Context c, boolean on) { of(c).edit().putBoolean("game_colours", on).commit(); }
     /** Settings › Appearance › Card style: the shape of Home's game cards in every layout (HomeLayout.SQUARE, PORTRAIT, WIDE) */
     static int cardStyle(Context c) { return of(c).getInt("card_style", 0); }
     static void cardStyle(Context c, int v) { of(c).edit().putInt("card_style", v).commit(); }
@@ -138,10 +154,35 @@ final class Prefs {
 
     // ---- A game's own settings (its Manage sheet › Game settings, the in-game panel), stored per title ID as "<key>@<title ID>"; a game without its own value
     // takes the default (the main screen's Settings, global). DKB with nothing of its own set runs exactly as before ----
-    static String gameKey(String key, String titleId) { return key + "@" + titleId; }
-    /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode (Profile.inMode) */
-    static int opMode(Context c, String id) { return of(c).getInt(gameKey("op_mode", id), -1); }
+    static String gameKey(String key, String titleId) { return key + "@" + settingsId(titleId); }
+    /** A collection's games (programs 1 and up of a Switch application) use the settings of its card, program 0; a Switch 2 Edition's program 1 has its own */
+    static String settingsId(String titleId) { return titleId != null && titleId.length() == 16 && titleId.startsWith("01") ? titleId.substring(0, 14) + "00" : titleId; }
+    /** Game settings › Console mode: DM_OPMODE at the next start, 1 docked or 0 handheld; -1 the mode Resolution gives. A game with graphics_scale rows starts on a row of the mode
+     *  (Profile.inMode). A game without a profile written by hand has Fast or Sharp there instead (sizeChoice), kept in the same value: 1 Sharp, 2 Fast (handheld to such a row) */
+    static int opMode(Context c, String id) { int v = of(c).getInt(gameKey("op_mode", id), -1); return v == 2 ? 0 : v; }
     static void opMode(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("op_mode", id)) : e.putInt(gameKey("op_mode", id), v)).commit(); }
+    /** Game settings › Fast or Sharp (DM_AUTO_MODE at the next start): 0 Sharp, 1 Fast, 2 Handheld as an earlier version set it, -1 the game's own */
+    static int sizeChoice(Context c, String id) { int v = of(c).getInt(gameKey("op_mode", id), -1); return v == 1 ? 0 : v == 2 ? 1 : v == 0 ? 2 : -1; }
+    static void sizeChoice(Context c, String id, int k) { opMode(c, id, k < 0 ? -1 : (k + 1) % 3); }
+    /** Game settings › Hold full resolution (DM_SCENE_HOLD at the next start): the game's own dynamic resolution does not shrink its 3D scene. 1 on, 0 off, -1 automatic: in a
+     *  game without a profile written by hand whose upscaler shows the scene's size (hle_oe.c dm_auto_hold) */
+    static int sceneHold(Context c, String id) { return of(c).getInt(gameKey("scene_hold", id), -1); }
+    static void sceneHold(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("scene_hold", id)) : e.putInt(gameKey("scene_hold", id), v)).commit(); autoNote(c, id).delete(); }
+    /** The picture a game without a choice starts with (hle_oe.c, the note "7 <hold> <Fast> <had room for Sharp> ..."): bit 0 Fast, bit 1 it had room for Sharp. Without a note, or with
+     *  an earlier build's: Fast for a Switch 2 game */
+    static int pictureNote(Context c, String id) {
+        Profile p = Profile.of(id);
+        if (p != null && p.extras != null && !p.extras.window.isEmpty()) return 0;   // (starts docked, at that window)
+        try (java.util.Scanner s = new java.util.Scanner(autoNote(c, id), "UTF-8")) {
+            if (s.nextInt() == 7) { s.nextInt(); int fast = s.nextInt(); return (fast & 1) | (s.nextInt() & 1) << 1; }
+        } catch (java.io.IOException | java.util.NoSuchElementException e) { /* no start yet */ }
+        if (p != null && p.extras != null && !p.extras.sizes.isEmpty()) return 0;   // (every such version draws less at Sharp)
+        return id != null && id.startsWith("04") ? 1 : 0;
+    }
+    /** What a start without a pick is, an index of GameSettings.pictureSizes: 0 Sharp, 1 Fast, 2 Handheld */
+    static int sizeDefault(Context c, String id) { Profile p = Profile.of(id); return p != null && p.extras != null && p.extras.inHand ? 2 : pictureNote(c, id) & 1; }
+    /** What the host learned about a game (DM_AUTO_FILE): the sizes it draws and the automatic hold. Kept over game updates, begun anew when the player sets the hold */
+    static java.io.File autoNote(Context c, String id) { java.io.File d = new java.io.File(c.getFilesDir(), "auto-mode"); d.mkdirs(); return new java.io.File(d, settingsId(id)); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */
     static boolean rumble(Context c) { return of(c).getBoolean("rumble", true); }
     static void rumbleDefault(Context c, boolean on) { of(c).edit().putBoolean("rumble", on).commit(); }
@@ -182,6 +223,10 @@ final class Prefs {
     /** The in-game panel's Player 1 (PadOrder): the chosen gamepad's InputDevice descriptor, for every game; "" = automatic */
     static String padFirst(Context c) { return of(c).getString("pad_first", ""); }
     static void padFirst(Context c, String key) { of(c).edit().putString("pad_first", key == null ? "" : key).commit(); }
+
+    /** Settings › Two Joy-Con as one player (JoyCons), for every game; read at the game's start */
+    static boolean joyPair(Context c) { return of(c).getBoolean("joy_pair", true); }
+    static void joyPair(Context c, boolean on) { of(c).edit().putBoolean("joy_pair", on).commit(); }
 
     /** Button mapping (PadMap, DM_PAD_MAP): Settings' default ("" = none: the host's default), then each game's own (unset = Settings'; "" = none for this game) */
     static String padMap(Context c) { return of(c).getString("pad_map", ""); }
@@ -245,7 +290,7 @@ final class Prefs {
     static boolean decouple(Context c, String titleId) { return of(c).getBoolean(gameKey("decouple", titleId), true); }
     static void decouple(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("decouple", titleId), on).commit(); }
     /** Games whose framework runs whole fixed steps a frame that the host holds (game.tsv fps_steps: hle_fpslock.c steps_tick), as Mario Kart World's */
-    static boolean steps(String titleId) { Profile p = Profile.of(titleId); return p != null && p.steps; }
+    static boolean steps(String titleId) { Profile p = Profile.of(titleId); return p != null && (p.steps || p.found("STEPS_FRAME")); }
     /** Hold 60 fps (per game, default off), for steps games at the cap of 60: one step a frame always, where the game's own mode runs two (30 fps) after a frame its work
      *  overran. A frame that runs long then plays a little slower instead of dropping to 30 (DM_FPS_HOLD60=1 at start, Native.hold60Set while it runs) */
     static boolean fullVegetation(Context c, String titleId) { return of(c).getBoolean(gameKey("full_vegetation", titleId), Recommend.bool(rec(c, titleId, Recommend.VEGETATION), true)); }
@@ -263,7 +308,7 @@ final class Prefs {
     static String HOLD60_TEXT() { return Tx.s(R.string.game_hold60_text); }
     static boolean limited(String titleId) { Profile p = Profile.of(titleId); return p != null && (p.decoupled || p.fpsLimit > 0); }
     /** A game the host found no limiter for (ownRate): the cap screens offer the host's own frame limit (PACE_CAPS), experimental (PRESENT_ONLY_NOTE) */
-    static boolean ownRateCaps(Context c, String titleId) { return !limited(titleId) && ownRate(c, titleId); }
+    static boolean ownRateCaps(Context c, String titleId) { return !limited(titleId) && !has60(titleId) && ownRate(c, titleId); }
     /**
      * Such a game with a cap the player chose: the host paces it itself, presenting on its own tick with the game's present interval ignored, as a paced game without the
      * decoupling (GameActivity). It can lower the game's rate and raise one the game holds at 30; a game whose logic counts frames then runs slower or faster
@@ -312,7 +357,9 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen", "custom_card"};
+    static final String[] GAME_SETTINGS = {"pad_deadzone", "stick_sens", "memory_notice", "npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "driver_features", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "ram_saver_killed", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen",
+            "app_volume", "rumble", "pad_map", "rotation_auto", "lang", "panel_pad", "motion_pct", "xbox_buttons", "stretch", "picture_size", "pin_threads",
+            "vk_classic_rp", "vk_fp16", "vk_instance", "vk_pso_async", "vk_skip_layers", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -321,8 +368,10 @@ final class Prefs {
         if (p != null) {
             for (Profile.Option opt : p.options) e.remove(gameKey("opt_" + opt.env, titleId));
         }
+        editTexDetail(e, titleId, null);   // (kept in its Advanced rows, not in GAME_SETTINGS)
         e.commit();
-        texDetail(c, titleId, null);   // (kept in its Advanced rows, not in GAME_SETTINGS)
+        TouchControls.mode(c, titleId, null);   // (in a file of its own)
+        memoryFile(c, titleId).delete();
     }
 
     // ---- Recommended settings per phone (game.tsv recommend rows: Recommend). Computed at each read, never stored: a release that changes a recommendation reaches every
@@ -351,7 +400,7 @@ final class Prefs {
     static String recommendedDriver(Context c, String titleId) {
         if (titleId == null) return null;
         if (titleId.equals(pinnedFor)) return pinnedDriver;
-        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.driverFor(titleId);
+        if (ThorProfile.bundledSelected(c, titleId)) return ThorProfile.DRIVER;
         Profile p = Profile.of(titleId);
         if (p == null) return null;
         if (p.recommend.isEmpty()) return ThorProfile.defaultRecommendation(c);
@@ -360,7 +409,7 @@ final class Prefs {
         if (want == null) return ThorProfile.defaultRecommendation(c);
         java.util.Map<String, java.util.Map<String, String>> inst = new java.util.LinkedHashMap<>();
         java.util.List<GpuDriver.Info> drivers = GpuDriver.installed(c);   // the bundled Turnip first: the stock and test builds beside it sort ahead of it by folder
-        drivers.sort(java.util.Comparator.comparing(i -> !i.dir.getName().equals(ThorProfile.driverFor(titleId))));
+        drivers.sort(java.util.Comparator.comparing(i -> !i.dir.getName().equals(ThorProfile.DRIVER)));
         for (GpuDriver.Info i : drivers) inst.put(i.dir.getName(), facts(c, i.dir.getName()));
         return Recommend.resolveDriver(want, sys, inst, of(c).getString("gpu_driver", ""));
     }
@@ -371,21 +420,22 @@ final class Prefs {
         return i == null ? Recommend.SYSTEM : i.dir.getName();
     }
 
-    /** Resolve game options against the selected driver. Games without rows need no driver lookup for option getters. */
+    /** Resolve game options against the selected driver. A game without rows of its own takes Recommend.EVERY_GAME's. */
     private static java.util.Map<String, String> profileSettings(Context c, String titleId) {
         Profile p = titleId == null ? null : Profile.of(titleId);
-        if (p == null || p.recommend.isEmpty()) return java.util.Collections.emptyMap();
+        if (titleId == null) return java.util.Collections.emptyMap();
+        String rows = p == null || p.recommend.isEmpty() ? Recommend.EVERY_GAME : p.recommend;
         GpuDriver.Info driver = GpuDriver.selected(c, titleId);
         String folder = driver == null ? Recommend.SYSTEM : driver.dir.getName();
         java.util.Map<String, String> f = facts(c, folder);
         // A cached probe identifies the GPU, but the package in the same folder can change on update.
         String v3 = "feature.bundled_query_wait_v3";
-        if (p.recommend.contains(v3)) {
+        if (rows.contains(v3)) {
             boolean supported = driver != null && ThorProfile.bundledV3(c, folder, driver.packageVersion)
                     && Readiness.queryWaitSupported(driver.queryWaitSkip, f, true, 0);
             f.put(v3, supported ? "1" : "0");
         }
-        return Recommend.values(Recommend.parse(p.recommend), f);
+        return Recommend.values(Recommend.parse(rows), f);
     }
 
     /** The default driver can be recommended even when a game has no other settings to recommend. */
@@ -418,7 +468,6 @@ final class Prefs {
         if (p.vegetationDetail) out.add(state(Recommend.VEGETATION, Recommend.onOff(fullVegetation(c, titleId)), own(c, "full_vegetation", titleId), r));
         out.add(state(Recommend.KEEP_GPU_UP, Recommend.onOff(keepGpuUp(c, titleId)), own(c, "vk_adpf_span_any", titleId), r));
         out.add(state(Recommend.PSO_ASYNC, Recommend.onOff(psoAsync(c, titleId)), own(c, "vk_pso_async", titleId), r));
-        out.add(state(Recommend.PREDICT_PIPELINES, Recommend.onOff(predictPipelines(c, titleId)), AdvancedSettings.own(c, "DM_VK_PREDICT", titleId) != null, r));
         if (r.containsKey(Recommend.SKIP_QUERY_WAITS)) out.add(state(Recommend.SKIP_QUERY_WAITS, Recommend.onOff(skipQueryWaits(c, titleId)), own(c, "skip_query_waits", titleId), r));
         if (skipLayersGame(titleId)) out.add(state(Recommend.SKIP_LAYERS, Recommend.onOff(skipLayers(c, titleId)), own(c, "vk_skip_layers", titleId), r));
         for (Profile.Option o : p.options) {
@@ -498,12 +547,17 @@ final class Prefs {
     static String gameWindow(Context c, String titleId) { return of(c).getString(gameKey("window", titleId), defaultWindow(c, titleId)); }
     /** A game's default window size: the main screen's when the player chose one there, else its profile's android_window (a workaround for one game, game.tsv), else Phone 1080p */
     static String defaultWindow(Context c, String titleId) {
-        if (of(c).contains("window")) return window(c);
         Profile p = Profile.of(titleId);
+        if (p != null && p.generated) return p.extras != null && !p.extras.window.isEmpty() ? p.extras.window : "original";   // its size is Fast or Sharp's until the player picks one here (picked)
+        if (of(c).contains("window")) return window(c);
         return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : WINDOW_DEFAULT;
     }
     /** null: back to the default */
     static void gameWindow(Context c, String titleId, String v) { put(c, gameKey("window", titleId), v); }
+    /** Whether the game's render size is the profile's or the player's to set: always with a profile written by hand, else once the player picked one, or in a version tuned to a window's size (VersionExtras) */
+    static boolean picked(Context c, Profile p, String titleId) { return p != null && (p.hasResolution() || p.renderCfg()) && (!p.generated || ownWindow(c, titleId) || p.extras != null && !p.extras.window.isEmpty()); }
+    /** Without a profile, a picked size that brings its console mode and graphics scale with it: Fast or Sharp then has nothing to say */
+    static boolean sized(Context c, Profile p, String titleId) { return p != null && p.generated && p.resolutionLive() && picked(c, p, titleId); }
     static boolean ownWindow(Context c, String titleId) { return of(c).contains(gameKey("window", titleId)); }
 
     /** Resolution (a game whose profile has res_preset rows: ResPresets): the stored preset id or ResPresets.ADVANCED, "" when the player chose neither. null: back to the default */
@@ -555,6 +609,8 @@ final class Prefs {
     static void render(Context c, String titleId, Profile.Render r) {
         of(c).edit().putString(gameKey("window", titleId), r.out).putInt(gameKey("render_pct", titleId), r.pct).putInt(gameKey("gfx_quality", titleId), r.quality ? 1 : 0).commit();
     }
+    /** Back to the game's own sizes */
+    static void renderOwn(Context c, String titleId) { of(c).edit().remove(gameKey("window", titleId)).remove(gameKey("render_pct", titleId)).remove(gameKey("gfx_quality", titleId)).commit(); }
     /** The device class of the host's render target pool choice (vka_low_ram: MemTotal 12 GiB or less; ActivityManager's totalMem is MemTotal) */
     static boolean lowRam(Context c) {
         android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
@@ -577,17 +633,21 @@ final class Prefs {
         for (int k : FPS_CAPS) if (k > 0 && k <= v && k > best) best = k;
         return best;
     }
+    /** The caps a game's frame rate choice offers: FPS_CAPS, and 45 and 40 for a version that runs at any rate at full speed (VersionExtras.measured) */
+    static int[] fpsCaps(String id) { Profile p = Profile.of(id); return p != null && p.extras != null && p.extras.measured ? new int[] {0, 60, 45, 40, 30, 20, 15} : FPS_CAPS; }
+    /** Such a game's own pick of 45 or 40, else 0: the host then limits the frames and hands the game the measured rate (GameActivity) */
+    static int measuredCap(Context c, String id) { int v = of(c).getInt(gameKey("fps_cap", id), 0); return (v == 45 || v == 40) && fpsCaps(id) != FPS_CAPS ? v : 0; }
     static boolean hasFpsLocker(String id) { return "010015100B514000".equalsIgnoreCase(id) || "010093C0215B4000".equalsIgnoreCase(id); }
     static boolean fpsLocker(Context c, String id) {
         return hasFpsLocker(id) && of(c).getBoolean(gameKey("fps_locker", id), false);
     }
     static void fpsLocker(Context c, String id, boolean on) {
-        of(c).edit().putBoolean(gameKey("fps_locker", id), on).apply();
+        of(c).edit().putBoolean(gameKey("fps_locker", id), on).commit();
     }
     static int fpsCap(Context c) { return capOf(of(c).getInt("fps_cap", -1)); }
     static void fpsCap(Context c, int v) { of(c).edit().putInt("fps_cap", v).commit(); }
     /** The game's cap: its own (set in its Game settings or its in-game panel), else the recommended one, else the default */
-    static int fpsCap(Context c, String titleId) { Integer r = limited(titleId) ? null : recCap(c, titleId); return capOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : fpsCap(c))); }
+    static int fpsCap(Context c, String titleId) { if (old60(c, titleId)) return 60; int m = measuredCap(c, titleId); if (m > 0) return m; Integer r = limited(titleId) ? null : recCap(c, titleId); return capOf(of(c).getInt(gameKey("fps_cap", titleId), r != null ? r : fpsCap(c))); }
     /** Whether the game starts with a cap chosen for it, its own or the recommended one (a limited game passes DM_FPS_LIMIT only then: GameActivity) */
     static boolean chosenFpsCap(Context c, String titleId) { return ownFpsCap(c, titleId) || recCap(c, titleId) != null; }
 
@@ -596,12 +656,21 @@ final class Prefs {
      * saw it: its Game settings and its in-game panel then show no cap choices, which would do nothing. Written by GameActivity and the panel while the game runs.
      */
     static boolean ownRate(Context c, String titleId) { return of(c).getBoolean(gameKey("own_rate", titleId), false); }
-    static void ownRate(Context c, String titleId, boolean v) { if (ownRate(c, titleId) != v) of(c).edit().putBoolean(gameKey("own_rate", titleId), v).commit(); }
+    static void ownRate(Context c, String titleId, boolean v) { if (ownRate(c, titleId) != v && !has60(titleId)) of(c).edit().putBoolean(gameKey("own_rate", titleId), v).commit(); }
     /** null: back to the default */
     static void fpsCap(Context c, String titleId, Integer v) {
+        if (has60(titleId)) of(c).edit().remove(gameKey("own_rate", titleId)).commit();   // (old60)
         if (v == null) of(c).edit().remove(gameKey("fps_cap", titleId)).commit();
         else of(c).edit().putInt(gameKey("fps_cap", titleId), v).commit();
     }
+    /** A version known to run at 60 fps where the game itself holds 30 (VersionExtras.fps60): its default, as with a profile */
+    static boolean has60(String titleId) { Profile p = Profile.of(titleId); return p != null && p.extras != null && p.extras.fps60.contains("DM_FPS_TARGET"); }   // (three only need the display's own ticks and are paced by a limit, as with their profile)
+    /** Its cap was picked as 60 fps among the frame limits (ownRateCaps), which stored that as 0, before the app knew its 60. The next pick ends that (fpsCap) */
+    private static boolean old60(Context c, String titleId) { return has60(titleId) && ownRate(c, titleId) && of(c).getInt(gameKey("fps_cap", titleId), -1) == 0; }
+    /** One whose patches hold 60 only (VersionExtras.fixed60): its cap changes at the next start */
+    static boolean fixed60(String titleId) { return has60(titleId) && Profile.of(titleId).extras.fixed60; }
+    /** Such a version's cap is 60 fps: the player picked no other rate, for it or on the main screen */
+    static boolean wants60(Context c, String titleId) { int v = has60(titleId) ? fpsCap(c, titleId) : 0; return v < 0 || v == 60; }
     static boolean ownFpsCap(Context c, String titleId) { return of(c).contains(gameKey("fps_cap", titleId)); }
 
     /** Pause on return (per game, on by default): the game's screen coming back from the background shows it paused, suspended until a tap (GameActivity.onStart) */
@@ -622,6 +691,36 @@ final class Prefs {
     static void motionSens(Context c, String titleId, Integer v) {
         if (v == null) of(c).edit().remove(gameKey("motion_pct", titleId)).commit(); else of(c).edit().putInt(gameKey("motion_pct", titleId), MOTION_PCT[v]).commit();
     }
+    /** A gamepad's sticks: the dead zone in percent of full tilt (DM_PAD_DEADZONE) and the sensitivity in percent (DM_PAD_STICK_SENS). Settings' default, then each
+     *  game's own; read when the game starts, and passed only where it is not the host's own value */
+    static final int DEADZONE_DEFAULT = 10, DEADZONE_MAX = 50, STICK_DEFAULT = 100, STICK_MIN = 50, STICK_MAX = 200;
+    static int deadzone(Context c) { return clampPct(of(c).getInt("pad_deadzone", DEADZONE_DEFAULT), 0, DEADZONE_MAX); }
+    static void deadzoneDefault(Context c, int pct) { of(c).edit().putInt("pad_deadzone", clampPct(pct, 0, DEADZONE_MAX)).commit(); }
+    static int deadzone(Context c, String titleId) { return clampPct(of(c).getInt(gameKey("pad_deadzone", titleId), deadzone(c)), 0, DEADZONE_MAX); }
+    static boolean ownDeadzone(Context c, String titleId) { return of(c).contains(gameKey("pad_deadzone", titleId)); }
+    /** null: back to Default (follows Settings) */
+    static void deadzone(Context c, String titleId, Integer pct) {
+        if (pct == null) of(c).edit().remove(gameKey("pad_deadzone", titleId)).commit(); else of(c).edit().putInt(gameKey("pad_deadzone", titleId), clampPct(pct, 0, DEADZONE_MAX)).commit();
+    }
+    static int stickSens(Context c) { return clampPct(of(c).getInt("stick_sens", STICK_DEFAULT), STICK_MIN, STICK_MAX); }
+    static void stickSensDefault(Context c, int pct) { of(c).edit().putInt("stick_sens", clampPct(pct, STICK_MIN, STICK_MAX)).commit(); }
+    static int stickSens(Context c, String titleId) { return clampPct(of(c).getInt(gameKey("stick_sens", titleId), stickSens(c)), STICK_MIN, STICK_MAX); }
+    static boolean ownStickSens(Context c, String titleId) { return of(c).contains(gameKey("stick_sens", titleId)); }
+    /** null: back to Default (follows Settings) */
+    static void stickSens(Context c, String titleId, Integer pct) {
+        if (pct == null) of(c).edit().remove(gameKey("stick_sens", titleId)).commit(); else of(c).edit().putInt(gameKey("stick_sens", titleId), clampPct(pct, STICK_MIN, STICK_MAX)).commit();
+    }
+    private static int clampPct(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+    static void stickEnv(Context c, String titleId, java.util.List<String> env) {
+        int dz = deadzone(c, titleId), sens = stickSens(c, titleId);
+        if (dz != DEADZONE_DEFAULT) env.add("DM_PAD_DEADZONE=" + dz / 100f);
+        if (sens != STICK_DEFAULT) env.add("DM_PAD_STICK_SENS=" + sens / 100f);
+    }
+
+    /** The notice that a game wants more memory, hidden by the player for this game: what it was about (GameActivity.warnKey), "" = shown. A driver change shows it again */
+    static String memoryNotice(Context c, String titleId) { return of(c).getString(gameKey("memory_notice", titleId), ""); }
+    /** null: shown again */
+    static void memoryNotice(Context c, String titleId, String key) { put(c, gameKey("memory_notice", titleId), key); }
     static boolean gpuDiagnostics(Context c, String titleId) { return of(c).getBoolean(gameKey("gpu_diagnostics", titleId), false); }
     static void gpuDiagnostics(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("gpu_diagnostics", titleId), on).commit(); }
     static boolean pauseOnReturn(Context c, String titleId) { return of(c).getBoolean(gameKey("pause_return", titleId), true); }
@@ -661,16 +760,8 @@ final class Prefs {
      *  programs come late (DM_VK_PSO_ASYNC_BLEND, DM_VK_PSO_ASYNC_LAYER) and every other new pipeline stops the frame while it is made */
     static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), true)); }
     static void psoAsync(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_pso_async", titleId), on).commit(); }
-    static boolean predictPipelines(Context c, String titleId) {
-        String value = AdvancedSettings.effective(c, "DM_VK_PREDICT", titleId);
-        return value == null ? Recommend.bool(rec(c, titleId, Recommend.PREDICT_PIPELINES), false) : "1".equals(value);
-    }
-    static void predictPipelines(Context c, String titleId, boolean on) {
-        boolean recommended = Recommend.bool(rec(c, titleId, Recommend.PREDICT_PIPELINES), false);
-        AdvancedSettings.set(c, "DM_VK_PREDICT", titleId, on ? "1" : recommended ? "0" : null);
-    }
     /**
-     * RAM saver (per game, off by default): DM_VK_RAM_SAVER=1 trims the Vulkan texture cache to keep the process under 70% of the phone's RAM, with one background
+     * RAM saver (per game; the default is ramSaverDefault): DM_VK_RAM_SAVER=1 trims the Vulkan texture cache to keep the process under 70% of the phone's RAM, with one background
      * compile in play. Lines in env.txt or the game's own lines win.
      */
     static boolean ramSaver(Context c, String titleId) { return ramSaverLevel(c, titleId) > 0; }
@@ -690,15 +781,22 @@ final class Prefs {
         if (v == null) e.remove(gameKey("ram_saver_level", titleId)); else e.putInt(gameKey("ram_saver_level", titleId), v);
         e.commit();
     }
-    /** Off, unless the game's profile asks for it (game.tsv ram_saver on: Ocarina of Time): then Strong on a device of 8 GB or less (MemTotal at most 9 GiB), On on one of 12 GB */
+    /** Android stopped the game for memory while it was played (ExitWatch.end) */
+    static void memoryKilled(Context c, String titleId) { if (titleId != null) of(c).edit().putBoolean(gameKey("ram_saver_killed", titleId), true).commit(); }
+    /** What the host measured of the game's memory (vka_tex.c mem_need): ExitNotice.NEEDS, FITS or UNMEASURED. Begun anew by Reset to defaults */
+    static java.io.File memoryFile(Context c, String id) { return new java.io.File(autoNote(c, id).getPath() + ".mem"); }
+    static int memoryNote(Context c, String id) {
+        try (java.util.Scanner s = new java.util.Scanner(memoryFile(c, id), "UTF-8")) { int v = s.nextInt(); return v == ExitNotice.NEEDS || v == ExitNotice.FITS ? v : ExitNotice.UNMEASURED; }
+        catch (java.io.IOException | java.util.NoSuchElementException e) { return ExitNotice.UNMEASURED; }   // (not measured yet)
+    }
+    /** For every game, by the device's memory and what the game needs (ExitNotice.ramSaverStart) */
     static int ramSaverDefault(Context c, String titleId) {
-        Profile pr = Profile.of(titleId);
-        if (pr == null || !pr.ramSaver) return 0;
         android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-        if (am == null) return 0;
+        if (am == null || titleId == null) return 0;
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         am.getMemoryInfo(m);
-        return m.totalMem <= (9L << 30) ? 2 : m.totalMem <= (12L << 30) ? 1 : 0;
+        Profile pr = Profile.of(titleId);
+        return ExitNotice.ramSaverStart(pr != null && pr.ramSaver, of(c).getBoolean(gameKey("ram_saver_killed", titleId), false), Profile.switch2(titleId), memoryNote(c, titleId), m.totalMem);
     }
     static String[] ramSaverNames() { return new String[] {Tx.s(R.string.game_ram_saver_off), Tx.s(R.string.game_ram_saver_on), Tx.s(R.string.game_ram_saver_strong)}; }
     /** Until 2026-12-09 RAM saver had two switches. "ram_saver" is not carried over (soft textures, the part that helped, are everyone's default now); Strong
@@ -709,28 +807,55 @@ final class Prefs {
         boolean strong = of(c).getBoolean(k, false);
         SharedPreferences.Editor e = of(c).edit().remove(k);
         if (strong && !of(c).contains(gameKey("ram_saver2", titleId))) e.putBoolean(gameKey("ram_saver2", titleId), true);
+        if (strong && !ownTexDetail(c, titleId)) editTexDetail(e, titleId, 2);
         e.commit();
-        if (strong && !ownTexDetail(c, titleId)) texDetail(c, titleId, 2);
     }
     /**
      * Texture detail (per game; the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS hold it, also set on the Advanced page and by the fix finder): 0 Full (DM_VK_TEX_SOFT=0), 1 Softer (soft textures,
-     * one level left out), 2 Softest (DM_VK_TEX_SOFT_LEVELS=2; 3 from the Advanced row shows as Softest too). Unset: the profile's, texDetailDefault
+     * one level left out), 2 Softest (DM_VK_TEX_SOFT_LEVELS=2; 3 from the Advanced row shows as Softest too). Unset is Automatic: full detail (or the profile's, texDetailDefault),
+     * softer by itself only while the scene does not fit the memory (DM_VK_TEX_SOFT_AUTO) or with RAM saver Strong
      */
     static int texDetail(Context c, String titleId) {
-        strongMoved(c, titleId);   // (the game page shows this row before RAM saver's)
-        String on = AdvancedSettings.effective(c, "DM_VK_TEX_SOFT", titleId);
-        if (on == null ? texDetailDefault(titleId) == 0 : "0".equals(on)) return 0;
-        String lv = AdvancedSettings.effective(c, "DM_VK_TEX_SOFT_LEVELS", titleId);
-        return lv != null && !"1".equals(lv) ? 2 : 1;   // (2 or 3 levels show as Softest)
+        int saver = ramSaverLevel(c, titleId);   // moves an old Strong before reading the Advanced rows
+        return texDetail(titleId, saver, AdvancedSettings.effective(c, "DM_VK_TEX_SOFT", titleId), AdvancedSettings.effective(c, "DM_VK_TEX_SOFT_LEVELS", titleId));
     }
-    /** Full, or Softer for a profile with tex_soft on (Ocarina of Time, Mario Kart World): what the host does with no DM_VK_TEX_SOFT line */
+    // Developer lines can contain decimal numbers and trailing comments. VKA_ENV takes the integer part.
+    static int textureNumber(String text) {
+        String v = text.trim().split("\\s+", 2)[0];
+        try { return v.startsWith("0x") || v.startsWith("0X") ? Integer.decode(v) : (int) Double.parseDouble(v); }
+        catch (NumberFormatException e) { return 0; }
+    }
+    // A later explicit line, even an empty value, overrides any Advanced suggestion.
+    static boolean softOfferBlocked(String titleId, int saver, java.util.List<String> lines) {
+        for (String kv : lines) {
+            if (kv.startsWith("DM_VK_TEX_SOFT=")) return true;
+            if (kv.startsWith("DM_VK_RAM_SAVER=")) saver = textureNumber(kv.substring("DM_VK_RAM_SAVER=".length()));
+        }
+        return texDetail(titleId, saver, null, null) > 0;
+    }
+    /** Match soft_on and soft_levels at startup. The explicit choice wins over Strong. */
+    static int texDetail(String titleId, int saver, String on, String lv) {
+        if (on == null || on.isEmpty() ? saver < 2 && texDetailDefault(titleId) == 0 : textureNumber(on) == 0) return 0;
+        if (lv == null || lv.isEmpty()) return saver >= 2 ? 2 : 1;
+        int levels = textureNumber(lv);
+        return levels == 0 || levels == 1 ? 1 : 2;   // soft_levels clamps to 1..3
+    }
+    /** Full, or Softer for a profile with tex_soft on (none now): what the host does with no DM_VK_TEX_SOFT line */
     static int texDetailDefault(String titleId) { Profile p = Profile.of(titleId); return p != null && p.texSoft ? 1 : 0; }
     static boolean ownTexDetail(Context c, String titleId) { return AdvancedSettings.own(c, "DM_VK_TEX_SOFT", titleId) != null || AdvancedSettings.own(c, "DM_VK_TEX_SOFT_LEVELS", titleId) != null; }
     /** null: the profile's default (texDetailDefault) */
     static void texDetail(Context c, String titleId, Integer v) {
-        AdvancedSettings.set(c, "DM_VK_TEX_SOFT", titleId, v == null ? null : v == 0 ? "0" : "1");
-        AdvancedSettings.set(c, "DM_VK_TEX_SOFT_LEVELS", titleId, v == null || v == 0 ? null : String.valueOf(v));
+        SharedPreferences.Editor e = of(c).edit();
+        editTexDetail(e, titleId, v);
+        e.commit();
     }
+    private static void editTexDetail(SharedPreferences.Editor e, String titleId, Integer v) {
+        AdvancedSettings.edit(e, "DM_VK_TEX_SOFT", titleId, v == null ? null : v == 0 ? "0" : "1");
+        AdvancedSettings.edit(e, "DM_VK_TEX_SOFT_LEVELS", titleId, v == null || v == 0 ? null : String.valueOf(v));
+    }
+    /** The dialog's choices: Automatic (nothing set), then texDetailNames */
+    static String[] texDetailChoices() { String[] n = texDetailNames(); return new String[] {Tx.s(R.string.game_automatic), n[0], n[1], n[2]}; }
+    static int texDetailChoice(Context c, String titleId) { int v = texDetail(c, titleId); return ownTexDetail(c, titleId) ? v + 1 : 0; }   // (texDetail first: it moves an old Strong over)
     static String[] texDetailNames() { return new String[] {Tx.s(R.string.game_texture_full), Tx.s(R.string.game_softer), Tx.s(R.string.game_texture_softest)}; }
     /** Game settings › Classic render passes (DM_VK_CLASSIC_RP): VkRenderPasses with imageless framebuffers instead of dynamic rendering. Off by default (a GPU loss on Adreno 830 with Turnip, open) */
     static boolean classicPasses(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_classic_rp", titleId), false); }
@@ -748,6 +873,9 @@ final class Prefs {
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }
     static void fp16(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fp16", titleId), on).commit(); }
+    /** Game settings › GPU driver features: the flags of those changed from the driver's default, with commas (Readiness.DRIVER_FEATURES); "" = the driver decides */
+    static String driverFeatures(Context c, String titleId) { return of(c).getString(gameKey("driver_features", titleId), ""); }
+    static void driverFeatures(Context c, String titleId, String flags) { of(c).edit().putString(gameKey("driver_features", titleId), flags).commit(); }
 
     /**
      * The game's own environment lines (KEY=VALUE, one a line; its Game settings), given to the host after the launcher's settings and env.txt, so they win for
@@ -765,6 +893,13 @@ final class Prefs {
     /** Keep the screen on while a game is prepared (Settings › System, on by default): Home keeps it on while the job runs and its card shows (Ondevice) */
     static boolean keepScreenPreparing(Context c) { return of(c).getBoolean("keep_screen_preparing", true); }
     static void keepScreenPreparing(Context c, boolean on) { of(c).edit().putBoolean("keep_screen_preparing", on).commit(); }
+    /** Prepare games only while the device charges (PackService.policy reads it at every look) */
+    static boolean onlyCharging(Context c) { return of(c).getBoolean("prepare_only_charging", false); }
+    static void onlyCharging(Context c, boolean on) { of(c).edit().putBoolean("prepare_only_charging", on).commit(); }
+
+    /** A picture or name a game's own files lack is asked for on the internet, by title ID (Settings › System, on by default; NetIcons) */
+    static boolean onlineDetails(Context c) { return of(c).getBoolean("online_details", true); }
+    static void onlineDetails(Context c, boolean on) { of(c).edit().putBoolean("online_details", on).commit(); }
 
     /** Game language (Game settings): a console language code (GameLanguage.CODES) passed as DM_LANG, null for the phone's language (the default) */
     static String gameLang(Context c, String titleId) { return of(c).getString(gameKey("lang", titleId), null); }
@@ -793,6 +928,9 @@ final class Prefs {
 
     /** The one-time explanation at the first start of a game that builds its shaders as it plays (MainActivity.launch) was shown */
     static boolean layerExplained(Context c, String titleId) { return of(c).getBoolean(gameKey("layer_explained", titleId), false); }
+    /** "Start anyway" was chosen for this game on a phone with large memory pages (BigPages) */
+    static boolean bigPages(Context c, String titleId) { return of(c).getBoolean(gameKey("big_pages", titleId), false); }
+    static void markBigPages(Context c, String titleId) { of(c).edit().putBoolean(gameKey("big_pages", titleId), true).commit(); }
     static void markLayerExplained(Context c, String titleId) { of(c).edit().putBoolean(gameKey("layer_explained", titleId), true).commit(); }
     static void gameEnv(Context c, String titleId, String text) { put(c, gameKey("env", titleId), text == null || text.trim().isEmpty() ? null : text.trim()); }
 

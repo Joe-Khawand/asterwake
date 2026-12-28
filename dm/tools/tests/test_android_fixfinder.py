@@ -33,6 +33,18 @@ class Wiring(unittest.TestCase):
         self.assertIn('AdvancedSettings.set(c, f.name, target, set[0] ? f.value : null)', s)
         self.assertIn('"Undo"', s)
 
+    def test_launch_overrides_reach_both_dialogs(self):
+        act = (JAVA / 'GameActivity.java').read_text(encoding='utf-8')
+        watch = (JAVA / 'ExitWatch.java').read_text(encoding='utf-8')
+        offer = (JAVA / 'FixOffer.java').read_text(encoding='utf-8')
+        launch = act[act.index('env.addAll(user)'):act.index('int r = Native.start(')]
+        self.assertIn('Prefs.texDetail(id, runSaver, runSoft, runLevels)', launch)
+        self.assertIn('if (runDetail > 0) ExitWatch.softTextures()', launch)
+        self.assertIn('if (owned) append(recordFile, "soft_textures=1', watch)
+        self.assertIn('Prefs.softOfferBlocked(id, Prefs.ramSaverLevel(a, id), RendererEnv.lines(a, id))', watch)
+        self.assertIn('"1".equals(rec.get("soft_textures")) || "1".equals(rec.get("soft_blocked"))', offer)
+        self.assertIn('FixFinder.applicable(state(c, rec), f, id)', offer)
+
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class Finder(unittest.TestCase):

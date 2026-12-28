@@ -51,6 +51,10 @@ final class StepSlider {
 
     /** A dialog with the slider; with dflt non-null a "Default (dflt)" switch first (on: the slider is locked on dflt's step, set.accept(null)). done after OK */
     static void dialog(Context c, String label, String suffix, String[] names, int index, String left, String right, String dflt, boolean own, Consumer<Integer> set, Runnable done) {
+        if (GroupsDialog.theme(c) != 0) {
+            GroupsSteps.dialog(c, label + suffix, names, index, dflt == null ? null : Tx.s(R.string.game_default_value, dflt), java.util.Arrays.asList(names).indexOf(dflt), own, set, done);
+            return;
+        }
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = Ui.dp(c, 20); box.setPadding(pad, pad / 2, pad, 0);

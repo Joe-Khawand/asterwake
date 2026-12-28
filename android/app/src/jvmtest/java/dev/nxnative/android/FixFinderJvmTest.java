@@ -19,6 +19,8 @@ public final class FixFinderJvmTest {
     static final class Mem implements FixFinder.State {
         final Map<String, String> vals = new HashMap<>();
         final Set<String> offered = new HashSet<>();
+        String soft;
+        @Override public boolean softTextures(String titleId) { return titleId.equals(soft); }
         @Override public String own(String name, String titleId) { return vals.get(name + "@" + (titleId == null ? "-" : titleId)); }
         @Override public boolean offered(String name, String titleId) { return offered.contains(FixFinder.offeredKey(name, titleId)); }
     }
@@ -28,6 +30,12 @@ public final class FixFinderJvmTest {
         List<FixFinder.Fix> real = FixFinder.parse(new String(Files.readAllBytes(Paths.get(a[1])), StandardCharsets.UTF_8));
         check(!real.isEmpty(), "the table has rows");
         String id = "0400000000000001";
+        Mem strong = new Mem();
+        strong.soft = id;
+        for (String rule : List.of("lmk-kill", "exit:out_of_memory")) {
+            check(FixFinder.pick(real, table, rule, id, strong) == null, rule + " already uses soft textures");
+            check(FixFinder.pick(real, table, rule, "0400000000000002", strong) != null, rule + " still offered on another game");
+        }
         for (FixFinder.Fix f : real) {
             check(FixFinder.row(table, f, id) != null, f.rule + " -> " + f.name + "=" + f.value + ": a row the game page can set to that value");
             check(FixFinder.pick(real, table, f.rule, id, new Mem()) != null, f.rule + ": offered on a fresh game");
@@ -43,6 +51,7 @@ public final class FixFinderJvmTest {
         List<FixFinder.Fix> fx = FixFinder.parse(text);
         check(fx.size() == 5, "parse: five rows, got " + fx.size());
         Mem s = new Mem();
+        check(FixFinder.pick(fx, table, "lmk-kill", id, strong).name.equals("DM_VK_TEX_SOFT_LEVELS"), "skip just the redundant suggestion");
         check(FixFinder.key("lmk-kill", "out_of_memory").equals("lmk-kill"), "key: the rule first");
         check(FixFinder.key(null, "out_of_memory").equals("exit:out_of_memory") && FixFinder.key("", "out_of_memory").equals("exit:out_of_memory"), "key: the kind without a rule");
         check(FixFinder.key(null, null) == null, "key: nothing");

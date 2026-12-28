@@ -9,6 +9,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -41,6 +42,9 @@ final class CtrlScreen {
         if (open && a.isFinishing()) { Native.note("[RED] controller applet: the game's screen closed while it was up: the game gets a cancel"); Native.ctrlButton(0); }
     }
 
+    /** The game asks for its controllers: its own answer to one that went */
+    static boolean showing() { return open; }
+
     /** Back: cancels the screen while it shows; false when it does not */
     static boolean back() { if (!open) return false; Native.ctrlButton(0); return true; }
 
@@ -60,9 +64,11 @@ final class CtrlScreen {
 
     private static LinearLayout cards; private static TextView hint; private static Button ok, touchJoin;
     private static float dp;
+    private static PanelSkin skin;   // the Groups look; null: another one
 
     private static void show(GameActivity a) {
         dp = a.getResources().getDisplayMetrics().density;
+        skin = PanelSkin.of(a);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -76,16 +82,17 @@ final class CtrlScreen {
         hint = text(a, "", 15, 0xFFB8C4CC);
         box.addView(hint, lp(LinearLayout.LayoutParams.WRAP_CONTENT, 8));
         cards = new LinearLayout(a); cards.setOrientation(LinearLayout.HORIZONTAL); cards.setGravity(Gravity.CENTER);
-        box.addView(cards, lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
+        box.addView(row(a, cards), lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
         LinearLayout buttons = new LinearLayout(a); buttons.setGravity(Gravity.CENTER);
         Button cancel = button(a, Tx.s(R.string.game_cancel_b), v -> Native.ctrlButton(0));
         touchJoin = button(a, Tx.s(R.string.game_join_with_on_screen_controls), v -> Native.ctrlButton(2));
         ok = button(a, Tx.s(R.string.game_ok_a), v -> Native.ctrlButton(1));
         buttons.addView(cancel); buttons.addView(touchJoin); buttons.addView(ok);
-        box.addView(buttons, lp(LinearLayout.LayoutParams.WRAP_CONTENT, 20));
+        box.addView(row(a, buttons), lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
         FrameLayout root = a.rootView();
         int at = root.indexOfChild(a.panelView());   // under the in-game panel, so Stop stays reachable
         root.addView(box, at < 0 ? root.getChildCount() : at, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (skin != null) skin.waiting(box, box, title, cancel, touchJoin, ok);
         view = box;
         TICK.run();
     }
@@ -116,6 +123,7 @@ final class CtrlScreen {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Math.round(150 * dp), Math.round(130 * dp));
         l.setMargins(Math.round(6 * dp), 0, Math.round(6 * dp), 0);
         c.setLayoutParams(l);
+        if (skin != null) skin.letters(c, null);
         return c;
     }
 
@@ -126,9 +134,12 @@ final class CtrlScreen {
         if (!"-".equals(f[3]) && f[3].length() == 8) {
             try { long v = Long.parseLong(f[3], 16); col = (int) (0xFF000000L | (v >>> 8)); } catch (NumberFormatException ignored) { }
         }
-        GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(10 * dp);
-        bg.setColor(joined ? col : 0x00000000); bg.setStroke(Math.round(2 * dp), joined ? col : 0xFF55626C);
-        c.setBackground(bg);
+        if (skin != null) skin.player(c, joined, "-".equals(f[3]) ? 0 : col);
+        else {
+            GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(10 * dp);
+            bg.setColor(joined ? col : 0x00000000); bg.setStroke(Math.round(2 * dp), joined ? col : 0xFF55626C);
+            c.setBackground(bg);
+        }
         ((TextView) c.getChildAt(0)).setText(Tx.s(R.string.game_player_n, f[0]));
         ((TextView) c.getChildAt(1)).setText(joined ? f[2] : Tx.s(R.string.game_press_l_r));
         ((TextView) c.getChildAt(1)).setAlpha(joined ? 1f : 0.6f);
@@ -151,5 +162,14 @@ final class CtrlScreen {
     private static LinearLayout.LayoutParams lp(int w, int topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, LinearLayout.LayoutParams.WRAP_CONTENT);
         p.topMargin = Math.round(topDp * dp); return p;
+    }
+
+    /** Centre a short row as before. A long one scrolls by touch while the game keeps the controller keys. */
+    private static HorizontalScrollView row(GameActivity a, LinearLayout content) {
+        HorizontalScrollView row = new HorizontalScrollView(a);
+        row.setFillViewport(true);
+        row.setFocusable(false);
+        row.addView(content);
+        return row;
     }
 }
