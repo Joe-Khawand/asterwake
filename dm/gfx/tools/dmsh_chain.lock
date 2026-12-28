@@ -4,5 +4,5 @@ Ryujinx.Graphics.Shader.dll	64e252fba79f2d8b
 Ryujinx.Common.dll	c64d66d704d10a9e
 xlate_source	eb89080664fc0d97
 spirv-cross	e37945d8e441d34d
-metal_macosx	missing
-metal_iphoneos	missing
+metal_macosx	Apple metal version 32023.922 (metalfe-32023.922.4)
+metal_iphoneos	Apple metal version 32023.922 (metalfe-32023.922.4)
