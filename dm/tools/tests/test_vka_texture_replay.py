@@ -3305,10 +3305,10 @@ int main(void) {
 #include <stdio.h>
 #include <string.h>
 #include "vka_lowram.h"
-static int pressed, saver, step = 64, calls, reads;
+static int pressed, saver, step = -1, calls, reads;
 static uint64_t now = 1;
 static char msg[512];
-#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_RAM_SAVER") ? saver : step)
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_RAM_SAVER") ? saver : step < 0 ? (d) : step)
 #define VLOGQ(g,...) snprintf(msg, sizeof msg, __VA_ARGS__)
 #define vka_strong_pressed() pressed
 #define mono_ns() now
@@ -3324,7 +3324,9 @@ int main(void) {
     heap.fordblks = 77 * VKTL_MIB;
     saver = 2; heap_pressure(); pressed = 1; saver = 1; heap_pressure();
     saver = 2; step = 0; heap_pressure(); assert(!reads && !calls);
-    step = 64; heap_pressure(); assert(calls == 1 && strstr(msg, "100.0 -> 99.0"));
+    step = -1; heap.fordblks = 64 * VKTL_MIB - 1;
+    heap_pressure(); assert(reads == 1 && !calls);
+    heap.fordblks++; heap_pressure(); assert(calls == 1 && strstr(msg, "100.0 -> 99.0"));
     heap.fordblks = 175 * VKTL_MIB; now += 29999999999ull;
     heap_pressure(); assert(calls == 1);
     now++; heap_pressure(); assert(calls == 2);
@@ -3332,6 +3334,8 @@ int main(void) {
     heap.fordblks = 5 * VKTL_MIB; heap_pressure();
     heap.fordblks += 64 * VKTL_MIB - 1; heap_pressure(); assert(calls == 2);
     heap.fordblks++; heap_pressure(); assert(calls == 3);
+    step = 32; now += 30000000000ull;
+    heap.fordblks += 32 * VKTL_MIB; heap_pressure(); assert(calls == 4);
 }
 """
         run_fixture(code)
@@ -3349,13 +3353,19 @@ int main(void) {
 #include "vka_hwm.h"
 #define MB (1ull << 20)
 typedef uint64_t VkDeviceSize, VkBuffer, VkDeviceMemory, VkSemaphore;
-static int saver = 2, quiet_cap = 8, manual = -1;
-#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? quiet_cap : saver)
+static int saver = 2, quiet_cap = -2, manual = -1;
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? (quiet_cap == -2 ? (d) : quiet_cap) : saver)
 #define VKA_ENVF(k,d) (d)
 #define VLOGQ(...) ((void)0)
 #define now_ns() 10000000000ull
 #define vka_done() 7
-#define VK_SUCCESS 0
+enum { VK_SUCCESS = 0, VK_ERROR_DEVICE_LOST = -4, VK_TIMEOUT = 2, VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
+typedef int VkResult;
+typedef struct { int type, semaphoreCount; VkSemaphore *pSemaphores; const uint64_t *pValues; } VkSemaphoreWaitInfo;
+#define vka_device_lost(why) (hung = 1)
+#define vka_hang_ns() 1000
+#define vka_load_staging() 1
+#define VRED(...) ((void)0)
 static int hung, timeout_on_query, query_error;
 static struct { int dev; } V;
 static int counter(int dev, VkSemaphore sem, uint64_t *value) {
@@ -3363,7 +3373,13 @@ static int counter(int dev, VkSemaphore sem, uint64_t *value) {
     *value = query_error ? UINT64_MAX : 3;
     return query_error;
 }
-static struct { int (*vkGetSemaphoreCounterValue)(int, VkSemaphore, uint64_t *); } vk = {counter};
+static uint64_t waited;
+static int wait_upload(int dev, const VkSemaphoreWaitInfo *wi, uint64_t timeout) {
+    assert(!hung && *wi->pValues > waited);   // never wait twice for the same completed batch
+    waited = *wi->pValues;
+    return VK_SUCCESS;
+}
+static struct { typeof(&counter) vkGetSemaphoreCounterValue; typeof(&wait_upload) vkWaitSemaphores; } vk = {counter, wait_upload};
 #define vka_hung() hung
 """
         code += part("typedef struct sblk {", "static sblk *sblk_new(")
@@ -3376,6 +3392,8 @@ static void sblk_free(sblk *b) {
 """
         code += part("static sblk *g_ready;", "// Ready blocks:")
         code += part("static void retire(int c,", "// ---------- Upload batches")
+        code += part("static uint64_t g_n_ubatch,", "int vka_up_on(")
+        code += part("void vka_up_throttle(", "void vka_up_stats(")
         code += r"""
 int main(void) {
     g_utl = 1; query_error = 1; assert(up_done() == 0); query_error = 0;
@@ -3390,7 +3408,7 @@ int main(void) {
     b[12].up = 1; b[12].fence = 4;   // still in flight even though done is 7
     vka_scratch_pressure(1, 0); retire(0, 8); assert(g_scratch_bytes == 100*MB);
     quiet_cap = -1; vka_scratch_pressure(1, 100); retire(0, 8); assert(g_scratch_bytes == 100*MB);
-    quiet_cap = 8; manual = 32; vka_scratch_pressure(1, 200); retire(0, 8); assert(g_scratch_bytes == 100*MB);
+    quiet_cap = -2; manual = 32; vka_scratch_pressure(1, 200); retire(0, 8); assert(g_scratch_bytes == 100*MB);
     manual = -1; saver = 1; vka_scratch_pressure(1, 300); retire(0, 8); assert(g_scratch_bytes == 100*MB);
     saver = 2; timeout_on_query = 1; vka_scratch_pressure(1, 350); retire(0, 8);
     assert(hung && g_scratch_bytes == 100*MB && b[12].size);
@@ -3403,6 +3421,17 @@ int main(void) {
     assert(g_scratch_bytes == 52*MB);   // do not churn within the same quiet interval
     vka_scratch_pressure(1, 500); retire(0, 9);
     assert(g_scratch_bytes == 44*MB && open.size && upload.size && b[12].size && g_ready == &b[15]);
+
+    // A failed counter read cannot undo a successful wait or authorize a free.
+    sblk first = {.size=32*MB, .up=1, .fence=5}, second = {.size=32*MB, .up=1, .fence=6, .next=&first};
+    first.next = g_busy; g_busy = &second; g_scratch_bytes += 64*MB; query_error = -1;
+    vka_up_throttle(); assert(waited == 5 && g_n_uwait == 2 && !hung);   // batches 4 and 5
+    // Device loss on the upload query also bars freeing ordinary staging.
+    first.up = 0; query_error = VK_ERROR_DEVICE_LOST;
+    vka_scratch_pressure(1, 600); retire(0, 10);
+    assert(hung && first.size && second.size && g_scratch_bytes == 108*MB);
+    hung = 0;
+    assert(up_wait(6) && hung && waited == 5);
 }
 """
         run_fixture(code)
@@ -3448,8 +3477,8 @@ static uint64_t queued, completed;
 #define vka_tick_done() completed
 static struct { int cap, drain_freed; } g_img_saver;
 static vktl_psi g_psi;
-static int strong, early_on = 1;
-#define VKA_ENV(k, d) (!strcmp(k, "DM_VK_RAM_SAVER") ? strong : !strcmp(k, "DM_VK_IMG_LOAD_PACK") ? early_on : strcmp(k, "DM_VK_IMG_LOAD_DRAIN") ? (d) : switch_on)
+static int strong, early_on = -1;
+#define VKA_ENV(k, d) (!strcmp(k, "DM_VK_RAM_SAVER") ? strong : !strcmp(k, "DM_VK_IMG_LOAD_PACK") && early_on >= 0 ? early_on : strcmp(k, "DM_VK_IMG_LOAD_DRAIN") ? (d) : switch_on)
 #define now_ns() now
 #define vka_rp_prep_fence() fence
 #define vka_done() done

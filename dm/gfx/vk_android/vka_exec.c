@@ -1211,12 +1211,12 @@ static void part_submit(const void *a) {   // the part ends and goes to the queu
     if (vka_hung()) return;
     if (pa.q != UINT32_MAX) qf.write(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp, pa.q);
     VkResult r = vk.vkEndCommandBuffer(cb);
-    if (r == VK_ERROR_DEVICE_LOST) { vka_device_lost("ending a replay part"); return; }
+    if (r) { vka_replay_failed("ending a replay part", r); return; }
     cal_submit(pa.q);
     VkSemaphore gs = vka_gate_sem(); VkPipelineStageFlags gst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    if (!r) r = vka_submit(cb, NULL, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
+    r = vka_submit(cb, NULL, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
     if (pa.gate) vka_qtrace(QT_GATE_SUB, 0, 0, pa.gate, (uint32_t)r, 0, 0, 0, NULL);   // (the part that waits for the gate: its hand-over, against the gate's opening)
-    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("part of a submission: %d", r); vka_qtrace(QT_SUBMIT_ERR, 0, 0, 0, (uint32_t)r, 0, 0, 0, NULL); }
+    if (r) { vka_replay_failed("submitting a replay part", r); vka_qtrace(QT_SUBMIT_ERR, 0, 0, 0, (uint32_t)r, 0, 0, 0, NULL); }
 }
 static void part_begin(const void *a) {
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
@@ -2043,7 +2043,7 @@ static uint64_t sub_commit(uint64_t reserved, int final) {
     if (g_slot_ts[k]) { g_part_draws[k][g_slot_parts[k] - 1] = (uint32_t)(g_stat_draws - g_chunk_d0); qf.write(g_cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_qp, k * QPS + 2 * (g_slot_parts[k] - 1) + 1); }
     vka_gp_commit(g_cb, fence);
     VkResult r = vk.vkEndCommandBuffer(g_cb);
-    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("ending a replay command buffer");
+    if (r) vka_replay_failed("ending a replay command buffer", r);
     if (vka_hung()) goto cpu_effects;
     g_rec_ns += now_ns() - g_sub_t0;
     g_hrec[fence % NHREC] = (typeof(g_hrec[0])){fence, g_frame, S.serial, g_stat_draws - g_sub_draws0, g_stat_ops - g_sub_ops0, g_stat_skipped - g_sub_skip0, now_ns() - g_sub_t0, 0};
@@ -2058,26 +2058,26 @@ static uint64_t sub_commit(uint64_t reserved, int final) {
     if (g_slot_ts[ks]) cal_submit(ks * QPS + 2 * (g_slot_parts[ks] - 1) + 1);
     vka_ind_check();   // DM_VK_IND_PEEK=4 (vka_draw.c): the last part's indirect arguments, as the GPU will read them
     uint64_t gt = gate_take();
-    if (!r) r = vka_submit_gate(g_cb, &g_last_tick, gt);
+    r = vka_submit_gate(g_cb, &g_last_tick, gt);
+    if (r) {
+        vka_replay_failed("submitting a replay command buffer", r);
+        vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
+    }
 #if VKA_MLFG
     if (g_mlfg_recorded) { vka_mlfg_commit(r || vka_hung() ? 0 : g_last_tick); g_mlfg_recorded = 0; }
 #endif
     if (gt) vka_qtrace(QT_GATE_SUB, S.serial, fence, gt, (uint32_t)r, 1, 0, 0, NULL);
     if (vka_hung()) goto cpu_effects;
-    if (!r && g_slot_ts[ks]) g_slot_started[ks] = g_sub_t0;
+    if (g_slot_ts[ks]) g_slot_started[ks] = g_sub_t0;
     if (g_cal_on[ks]) g_cal_sig[ks] = g_last_tick;
     g_t_cm_sub += now_ns() - tc1;
-    if (!r) g_hrec[fence % NHREC].sub_ns = now_ns();
+    g_hrec[fence % NHREC].sub_ns = now_ns();
     g_slot[(g_slot_i - 1) % NSLOT].fence = fence;
-    if (vka_grid_enabled) vka_grid_commit(r ? 0 : fence);
+    if (vka_grid_enabled) vka_grid_commit(fence);
     if (vka_nan_on() || vka_texstats_on()) vka_nan_commit(fence);
     vka_scratch_retire(fence);
     vka_memu_retire(fence);   // (mesh draws through compute: the submission's arena)
-    if (r) {
-        static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) VRED("submission %llu: %d (its effects run without the GPU)", (unsigned long long)fence, r);
-        vka_qtrace(QT_SUBMIT_ERR, S.serial, fence, 0, (uint32_t)r, 0, 0, 0, NULL);
-        g_last_tick = vka_fence_recover(ends, gt, ops, n, post_run);
-    } else vka_tick_post(g_last_tick, ends, ops, n, post_run);
+    vka_tick_post(g_last_tick, ends, ops, n, post_run);
     g_slot[ks].tick = g_last_tick; g_slot[ks].sent = 1;
     if (atomic_load_explicit(&g_synclog, memory_order_relaxed) > 0)
         VLOG("sync sub: frame %llu fence %llu: %llu draws, %d parts, recorded %.2f-%.2f ms, queued", (unsigned long long)g_frame, (unsigned long long)fence,

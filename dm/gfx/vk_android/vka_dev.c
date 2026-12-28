@@ -1362,6 +1362,14 @@ void vka_device_lost(const char *what) {
     char w[96]; snprintf(w, sizeof w, "%s returned -4 (the device is lost)", what);
     uint64_t d = vka_done(); hang_declare(d + 1, d, 0, w);
 }
+// Image moves publish their new views while recording. An empty submission
+// could complete the fence without copying the images. Stop before another
+// part or present can read them, without tracking moves on successful parts.
+void vka_replay_failed(const char *what, VkResult r) {
+    if (r == VK_ERROR_DEVICE_LOST) { vka_device_lost(what); return; }
+    char w[96]; snprintf(w, sizeof w, "%s returned %d", what, r);
+    uint64_t d = vka_done(); hang_declare(d + 1, d, 0, w);
+}
 static _Atomic int g_fault_reported;
 static void *hang_exit_main(void *arg) { (void)arg; pthread_setname_np(pthread_self(), "vk-hang"); dm_host_shutdown("GPU hang"); return NULL; }
 void vka_exec_hang_report(uint64_t fence);   // vka_exec.c: what the stuck submission held
@@ -1380,7 +1388,7 @@ static void hang_declare(uint64_t want, uint64_t at, double s, const char *what)
     pthread_t th; if (!pthread_create(&th, NULL, hang_exit_main, NULL)) pthread_detach(th);
 }
 
-// A failed recording or submit can follow parts of this submission that are on the queue already.
+// A failure before recording begins can follow parts of this submission that are on the queue already.
 // Keep the original gate and put the tick behind that work on the queue. A host signal could pass it.
 uint64_t vka_fence_recover(uint64_t fence, uint64_t gate, void *ops, int n, void (*run)(void *, int)) {
     uint64_t tick = 0;
@@ -1475,7 +1483,11 @@ static VkDeviceSize g_ubytes;   // staging taken by the open upload batch (under
 static uint64_t up_done(void) {   // the upload timeline's value (every batch counts as done after a GPU hang)
     if (vka_hung()) return UINT64_MAX;
     uint64_t v = 0;
-    if (g_utl && vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v) != VK_SUCCESS) return 0;
+    if (g_utl) {
+        VkResult r = vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v);
+        if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("an upload timeline query");
+        if (r != VK_SUCCESS) return 0;
+    }
     return v;
 }
 static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->fence <= (b->up ? udone : done); }
@@ -1630,7 +1642,7 @@ static void retire(int c, uint64_t value) {
         uint64_t quiet = atomic_load_explicit(&g_scr_quiet, memory_order_relaxed);
         if (quiet && quiet != trimmed) {
             trimmed = quiet;
-            int cap = VKA_ENV("DM_VK_SCRATCH_QUIET_MB", -1);
+            int cap = VKA_ENV("DM_VK_SCRATCH_QUIET_MB", 8);
             if (cap >= 0 && sblk_cap() < 0 && VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 && !vka_hung()) {
                 uint64_t t = now_ns(), freed = sblk_trim(vka_done(), up_done(), cap);
                 VLOGQ(mem, "Strong: quiet staging after frame %llu, returned %.1f MiB, %.1f MiB left (%.1f ready, idle cap %d MiB), %.2f ms",
@@ -1657,7 +1669,7 @@ static struct { VkCommandBuffer cb; uint64_t val; } g_ub[NUP];
 static VkCommandPool g_upool; static uint64_t g_uval; static int g_ui = -1; static unsigned g_unext;   // g_ui: the open batch's slot (-1: none); replay thread only
 static uint64_t g_n_ubatch, g_n_uwait, g_uwait_ns;
 static int up_wait(uint64_t v) {   // 1 = the upload timeline reached v
-    if (up_done() >= v) return 1;
+    if (up_done() >= v || vka_hung()) return 1;
     VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &g_utl, .pValues = &v};
     uint64_t t0 = now_ns(); VkResult r = vk.vkWaitSemaphores(V.dev, &wi, vka_hang_ns());
     if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("an upload batch wait");
@@ -1749,12 +1761,15 @@ void vka_up_flush(void) {
 void vka_up_throttle(void) {
     if (!g_utl) return;
     double cap = vkhw_upload_mb(VKA_ENVF("DM_VK_UPLOAD_INFLIGHT_MB", NAN), vka_load_staging(), 256.0, VKHW_LOAD_INFLIGHT_MB) * 1048576.0;
+    uint64_t udone = up_done();
     for (;;) {
-        uint64_t udone = up_done(), oldest = UINT64_MAX; VkDeviceSize fl = 0;
+        uint64_t oldest = UINT64_MAX; VkDeviceSize fl = 0;
         pthread_mutex_lock(&g_smu);
         for (sblk *b = g_busy; b; b = b->next) if (b->up && b->fence > udone) { fl += b->size; if (b->fence < oldest) oldest = b->fence; }
         pthread_mutex_unlock(&g_smu);
         if ((double)fl <= cap || oldest == UINT64_MAX || !up_wait(oldest)) break;
+        udone = up_done();
+        if (udone < oldest) udone = oldest;   // a failed query would wait for the same completed batch forever
     }
 }
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (batches) *batches = g_n_ubatch; if (waits) *waits = g_n_uwait; if (wait_ms) *wait_ms = g_uwait_ns / 1e6; }

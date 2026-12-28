@@ -1349,8 +1349,9 @@ After a GPU write to a linear 2D texture, the guest can wait for the copy back t
 
 - **Symptom:** after a recording or queue error, the CPU can report a later fence complete while an earlier submission still owns resources.
 - **Cause:** the failed commit advanced completion on the CPU or signalled the timeline from the host. Earlier parts can be on the GPU without a timeline signal of their own.
-- **Fix:** submit the original wait and signal on the same queue without a command buffer. Keep the effects on the completion thread. If even the empty submission fails, the hang path retains resources and drains the effects. A dry capture and a missing device keep their CPU path. The failed drawing commands are lost.
-- **Check:** `test_vka_completion.py` covers the signal, the wait, a part without a fence and repeated failure. `test_vk_loss_retirement.py` checks ordered retirement after device loss.
+- **Image moves.** Ordinary draining, load packing, early packing and idle packing all publish replacement views during recording. If the part carrying the copy fails, an empty submission can signal completion while those views still point to unwritten images.
+- **Fix.** If ending or submitting any recorded replay part fails, `vka_replay_failed` stops GPU work through the hang path. The encoder discards later parts, presentation stops and the completion thread drains CPU effects in order. This needs no per-move tracking. A failure before recording begins can still submit the original wait and signal without a command buffer. The hang path also handles failure of that empty submission. Dry capture and a missing device keep their CPU path.
+- **Check.** `test_vka_completion.py` injects end and submit errors in split and final parts and checks later recording, presentation, CPU effects and empty submission recovery. `test_vk_loss_retirement.py` checks ordered retirement after device loss.
 
 ### Sparse buffer and texture copies
 

@@ -2912,7 +2912,7 @@ static int maps_tick(int *line_due) {   // -> the share of the limit in percent
 static void heap_pressure(void) {
     static uint64_t base, last;
     if (!vka_strong_pressed() || !vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0))) return;
-    int mb = VKA_ENV("DM_VK_MALLOC_PURGE_MB", 0);
+    int mb = VKA_ENV("DM_VK_MALLOC_PURGE_MB", 64);
     if (mb <= 0) return;
     struct mallinfo mi = mallinfo();
     if (mi.fordblks < base) base = mi.fordblks;

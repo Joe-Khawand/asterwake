@@ -4163,7 +4163,7 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
     if (pf > highest) highest = pf;
     int was = g_load_drain.start != 0;
     int early = g_img_load.frame && !g_load_end_ns && vktl_load_quiet(&g_img_load, cur_frame, VKA_ENV("DM_VK_RAM_SAVER", 0), g_psi.pressed)
-                && enabled && mmb > 0 && g_nlive <= 4096 && VKA_ENV("DM_VK_IMG_LOAD_PACK", 0) && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1);
+                && enabled && mmb > 0 && g_nlive <= 4096 && VKA_ENV("DM_VK_IMG_LOAD_PACK", 1) && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1);
     if (early) {
         // Throttle refused prepares too. Above the ordinary cap leave the normal
         // drain and its busy-GPU timeout in charge, even in a long menu.
