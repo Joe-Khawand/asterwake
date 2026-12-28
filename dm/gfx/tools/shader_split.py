@@ -173,26 +173,30 @@ def matches_key(key, ctl, code):
     base = skey(ctl, code)
     return base == key or compute_key(base, ctl) == key
 
-def same_shader(a, b):
-    """Two copies of one key hold the same shader: the code areas are equal, and so are the control sections up to their own length (control +0x20). Pokémon Legends: Z-A's UI layout archives
-    (__ArchiveShader.bnsh inside the .truiv packs) give 104 KB control sections whose stage descriptor length runs 456 bytes past their own length, and those trailing bytes differ between copies"""
-    (ca, ka), (cb, kb) = a, b
-    n = struct.unpack_from('<I', ca, 0x20)[0] if len(ca) >= 0x24 else len(ca)
-    n = n if 0x760 <= n <= min(len(ca), len(cb)) else max(len(ca), len(cb))
-    if nvn2_ctl(ca): return ka == kb and key_ctl(ca) == key_ctl(cb)
+def comparison_ctl(ctl):
+    """Keep the key's control bytes and check unknown data beyond them too. A Maxwell
+    control can include a listing of the program (+0x14 offset, +0x18 byte count).
+    The translator reads the separate code area, including c1, never that text."""
+    if nvn2_ctl(ctl): return b'N' + key_ctl(ctl)
+    n = struct.unpack_from('<I', ctl, 0x20)[0] if len(ctl) >= 0x24 else len(ctl)
+    c = bytes(ctl[:n] if 0x760 <= n <= len(ctl) else ctl)
+    tag = b'C'
+    if 0x880 < n <= len(ctl):
+        start, size = struct.unpack_from('<II', ctl, 0x14)
+        end = start + size
+        if 0x760 <= start and 0x880 < end <= n and re.fullmatch(rb'!!NV[\t\r\n -~]*', c[start:end]):
+            # Ignore only the unkeyed part of the listing. Keep any bytes after it.
+            tag, c = b'A', c[:max(start, 0x880)] + c[end:]
     o, ln = KEY_SKIP
-    if ln and o + ln <= n: ca, cb = ca[:o] + ca[o + ln:n], cb[:o] + cb[o + ln:n]; n = n - ln   # shader_key_skip: the bytes the key leaves out may differ
-    return ka == kb and ca[:n] == cb[:n]
+    return tag + (c[:o] + c[o + ln:] if ln and o + ln <= len(c) else c)
+
+def same_shader(a, b):
+    (ca, ka), (cb, kb) = a, b
+    return ka == kb and comparison_ctl(ca) == comparison_ctl(cb)
 
 def shader_sig(ctl, code):
-    """same_shader as a digest: two copies of one key are the same shader when their digests are equal, so a copy whose bytes are no longer kept (an empty record's, KEEP)
-    can still be compared. The code area, and the control section up to its own length (with shader_key_skip's bytes left out; an NVN2 one as its key takes it)"""
-    if nvn2_ctl(ctl): c = b'N' + key_ctl(ctl)
-    else:
-        n = struct.unpack_from('<I', ctl, 0x20)[0] if len(ctl) >= 0x24 else len(ctl)
-        n = n if 0x760 <= n <= len(ctl) else len(ctl)
-        o, ln = KEY_SKIP
-        c = b'C' + (ctl[:o] + ctl[o + ln:n] if ln and o + ln <= n else ctl[:n])
+    """same_shader as a digest, so even a copy discarded by KEEP can still be compared."""
+    c = comparison_ctl(ctl)
     h = hashlib.sha256(struct.pack('<QQ', len(code), len(c)))
     h.update(code); h.update(c)
     return h.digest()
@@ -5744,11 +5748,16 @@ class ScanCache:
         return {i: now[name] for i, name in enumerate(old) if name in now} or None
 
     def _renumber(self, d, moved):   # every file, also when no number changed: a job that is gone must not leave its result to the one that has its number now
+        # DM_SPLIT_MISSING can carry results across tool changes. Rescan a job
+        # whose saved signatures still include the assembly listing.
+        def current(result):
+            return all(shader_sig(v[2], v[3]) == v[4][0] for v in result[1].values()
+                       if len(v[2]) > 0x880 and not nvn2_ctl(v[2]))
         for f in os.listdir(d):
             try:
                 with open(os.path.join(d, f), 'rb') as h: part = ResultUnpickler(h).load()
             except Exception: _remove(os.path.join(d, f)); continue   # cut short: its jobs are scanned again
-            self._write(f, {moved[i]: result for i, result in part.items() if i in moved})
+            self._write(f, {moved[i]: result for i, result in part.items() if i in moved and current(result)})
 
     def _off(self, e):
         print(f'[RED] the split cannot keep its results in {self.d} ({e}): it goes on, but a stop will start it over', flush=True)
