@@ -950,7 +950,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // Larger than this host's heap region: LimitReached, as a console answers, whose region holds more than its memory; past that region (8 GB on a Switch 1) ResultOutOfMemory (0xD001), as Horizon's
         // KPageTable::SetHeapSize returns. nn::os::SetMemoryHeapSize turns only that, 103 and LimitReached into
         // os::ResultOutOfMemory and aborts on anything else; Donkey Kong Country: Tropical Freeze finds its heap size by a binary search between 3 and 6 GB, which needs the error back
-        int past_region = size > (8ull << 30) && size > APP_POOL + 0x200000;
+        int past_region = size > (8ull << 30) && size > APP_POOL + 0x200000;   // NOLINT(misc-redundant-expression): the second limit counts only with a pool above 8 GB
         if (past_region || size > g_heap_cap) { LOG("SetHeapSize OOM: req %#zx > cap %#zx", size, g_heap_cap); regs[0] = past_region ? 0xD001 : 0x10801; return 0; }
         pthread_mutex_lock(&g_map_lock);
         size_t previous = g_heap_cur;

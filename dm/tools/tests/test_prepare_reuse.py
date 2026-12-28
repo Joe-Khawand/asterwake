@@ -173,7 +173,7 @@ class Prepare(unittest.TestCase):
                     path.write_bytes(body)
                     marker.write_text(receipt)
                     reads = []
-                    def track(p, *args, **kwargs):
+                    def track(p, *args, reads=reads, **kwargs):
                         if p == path: reads.append(p)
                         return original(p, *args, **kwargs)
                     with patch.object(Path, 'open', track):
@@ -233,7 +233,7 @@ class Prepare(unittest.TestCase):
         args = ['tool', str(cache), 'apk', '--target', 'vulkan', str(package), 'out']
         for replace in (True, False):
             marker.write_text('source')
-            def build(*args, **kwargs):
+            def build(*args, replace=replace, **kwargs):
                 self.assertEqual(os.environ['DMSH_VK_DELTA_FROM'], os.devnull)
                 self.assertFalse(list(Path(os.environ['DMSH_VK_RESULTS']).iterdir()))
                 self.assertNotIn('init_globals', kwargs)

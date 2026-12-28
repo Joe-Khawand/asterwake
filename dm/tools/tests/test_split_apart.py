@@ -316,7 +316,7 @@ class Apart(unittest.TestCase):
     def test_bad_index_does_not_escape_or_copy_its_sizes(self):
         for d, words in ((hbh(self.A), (0, 0x24, 0x28, 72, 76, 80, 84)), (primitive(self.A, self.P), range(0, 16, 4)),
                          (object_file(self.A, self.P), range(0, 24, 4)), (loose(self.A), range(0, 16, 4))):
-            for n in range(0, min(len(d), 128)):
+            for n in range(min(len(d), 128)):
                 self.assertFalse(ss.generic_programs(d[:n], '/cut')[0])
             for off in words:
                 self.assertFalse(ss.generic_programs(replace(d, off, 0xffffffff), '/bad')[0])

@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_nup import REPO, have_zstd, nup, romfs, write_nup
+from test_nup import have_zstd, nup, romfs, write_nup
 
 BLOCK = 128 << 10
 DATA = b''.join(bytes([i]) * BLOCK for i in range(8))

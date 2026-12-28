@@ -88,9 +88,9 @@ class Discovery(unittest.TestCase):
         for part in ('exefs', 'romfs'): (self.base / part).rename(nested / part)
         package = pack_dump.base_dir(self.dump)
         self.assertEqual(package, nested)
-        for i, place in enumerate((self.base / 'control', self.base / 'program/0/control', nested / 'control')):
-            if i: last.rename(place)
-            last = place
+        places = (self.base / 'control', self.base / 'program/0/control', nested / 'control')
+        for i, place in enumerate(places):
+            if i: places[i - 1].rename(place)
             g = android_profile.discover(self.root / f'p{i}', TITLE, 0, nested / 'exefs', nested / 'romfs', pack_dump.control_roots(package), {}, can_create=True)
             self.assertEqual((g.get('name'), g.builds()['v0']['display']), ('Test App', '1.2.3'), place)
         self.assertEqual(pack_dump.control_roots(self.base), [self.base])   # never the dump's own folder
@@ -141,7 +141,7 @@ class Discovery(unittest.TestCase):
     def test_a_damaged_survey_is_made_again_and_a_whole_split_stays(self):
         # a sudden restart of the phone: a file has its length and holds only zeros, or nothing
         for old_keys, lose, stays in (False, 'game.tsv', True), (True, 'game.tsv', True), (False, 'shader_map.tsv', False), (False, 'split.tsv', False):
-            for content in (lambda n: bytes(n)), (lambda n: b''):
+            for content in bytes, (lambda n: b''):
                 with self.subTest(lose=lose, old_keys=old_keys, content=content(2)):
                     g = self.discover()
                     if old_keys: g.table('game.tsv').write_text(''.join(r for r in g.table('game.tsv').read_text().splitlines(True) if not r.startswith('shader_key_skip\t')))
@@ -293,8 +293,8 @@ class Discovery(unittest.TestCase):
 
     def test_a_game_prepared_without_its_profile_gets_a_survey(self):
         """DM_GAMES_FIRST=1, as the app sets it for a game that starts without its profile: the tools' folder of that title must not stand in for the survey that is still to be made"""
-        try: import capstone, lz4.block
-        except ImportError: self.skipTest('android-pack dependency group required')
+        if not find_spec('capstone') or not find_spec('lz4') or not find_spec('lz4.block'):
+            self.skipTest('android-pack dependency group required')
         tools = self.root / 'tools'; own = self.discover(tools).dir / 'game.tsv'
         own.write_text(own.read_text().replace('provisional\t1\n', '').replace('name\tTest App', 'name\tBy hand'))
         log = self.root / 'pack.log'
@@ -333,7 +333,7 @@ class Discovery(unittest.TestCase):
             if not pid:
                 try:
                     left, real = [cut], {n: getattr(os, n) for n in ('replace', 'rename')}
-                    def ends(name):
+                    def ends(name, left=left, real=real):
                         def move(*a, **k):
                             if left[0] == 0: os._exit(9)
                             left[0] -= 1

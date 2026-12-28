@@ -1464,7 +1464,7 @@ if _scope:
     for k in list(heads):
         if STAGE_OF[k] == 'vs' and any(p in STAGE_OF and p not in heads for p in PAIRS.get(k, ())):
             del heads[k]
-    for k in _saved - heads.keys(): _release_split_result(result_path(k))
+    for k in _saved - heads.keys(): _release_split_result(result_path(k))   # noqa: F821   (prepare_shaders.py sets this global)
     del _saved
 if _cut: print(f'[RED] {len(_cut)} result files are cut short (from {_cut[0]}, a stop that storage did not keep whole): translated again', flush=True)
 # A sealed output from this strict job wins over all earlier entry receipts.

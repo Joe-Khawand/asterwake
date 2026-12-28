@@ -114,7 +114,6 @@ class Collect(unittest.TestCase):
         with mock.patch.object(nro_collect, 'UNPACKED_MAX', 8 << 20): self.assertIsNone(nro_collect.packed(zlib.compress(bytes(64 << 20))))
 
     def test_out_of_memory_is_searched_again(self):
-        import nro_collect
         (self.rom / 'mod.nro').unlink(); (self.rom / 'title.bin').write_bytes(zlib.compress(self.body))
         with mock.patch('decomp.yaz0', side_effect=MemoryError), mock.patch.object(zlib, 'decompressobj', side_effect=MemoryError): self.assertEqual(self.collect(), {})
         self.assertEqual((self.work / 'android-nro/unread.tsv').read_text(), 'title.bin\n')

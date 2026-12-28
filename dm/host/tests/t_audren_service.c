@@ -263,6 +263,10 @@ static void effects(aud_renderer *r) {
     fx_delay_in d = {.io = {.max_channels = 1, .channels = 1}, .max_ms = 20, .ms = 10, .rate = 48000*ONE, .in = ONE, .feedback = ONE/2, .wet = ONE/2, .dry = ONE};
     click(r, FX_DELAY, &d, sizeof d, y, 10);
     assert(near(15937, (int)y[AT]) && near(7968, (int)y[AT+480]) && near(3984, (int)y[AT+960]) && !y[AT+700]);
+    // Even a zero maximum needs the delay line for the minimum one-sample tap.
+    d.max_ms = d.ms = 0; d.dry = d.feedback = 0; d.wet = ONE;
+    click(r, FX_DELAY, &d, sizeof d, y, 1);
+    assert(near(15937, (int)y[AT+1]));
     // A click of 20000 through an SDK's own reverb gave these; the pitch filter leaves 15937 of our 16000
     static const int echo[][2] = {{0, 8000}, {481, 2799}, {649, 2719}, {860, 2799}, {1080, 6719}, {1416, 3294}, {1704, 3294}, {1752, -1384}};
     fx_reverb_in v = {.io = {.max_channels = 6, .channels = 1}, .rate = 48*ONE, .early_gain = ONE/2, .pre_ms = 10*ONE, .late_gain = ONE/2, .decay = 2*ONE,

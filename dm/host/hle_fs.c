@@ -249,7 +249,7 @@ static int recover_commit_set(const char *base) {
     struct stat st;
     if ((start && moving) || lstat(record, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size >= SET_BYTES) goto bad;
     int fd = open(record, O_RDONLY | O_NOFOLLOW | O_CLOEXEC); if (fd < 0) return -1;
-    ssize_t len = read(fd, buf, sizeof buf); close(fd);
+    ssize_t len = read(fd, buf, sizeof buf); close(fd);   // NOLINT(clang-analyzer-unix.BlockInCriticalSection): a save set is recovered under the path lock, so no one sees it half moved
     if (len != st.st_size || buf[len - 1] != '\n' || memchr(buf, 0, len)) goto bad;
     buf[len] = 0;
     char *line = strchr(buf, '\n'); *line++ = 0;
@@ -321,7 +321,7 @@ static romfs_img *img_open(const char *path) {
         return m;
     }
     const char *first = getenv("DM_SPLIT_VOLUME");
-    if (first && *first && getenv("DM_ROMFS") && !strcmp(path, getenv("DM_ROMFS")))
+    if (first && *first && getenv("DM_ROMFS") && !strcmp(path, getenv("DM_ROMFS")))   // NOLINT(clang-analyzer-unix.cstring.NullArg): checked in the same condition, the environment does not change in between
         return split_image_open(path, first);
     romfs_img *m = romfs_image_open(path);
     if (m) LOGQ(fs, "fs RomFS image %s: %llu entries", path, (unsigned long long)m->n);

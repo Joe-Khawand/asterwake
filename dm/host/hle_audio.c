@@ -1012,7 +1012,7 @@ HLE_FORCE("_ZN2nn5audio25GetOutputStreamStatisticsEPNS0_16OutputStreamTypeEb", "
 // about its two streams whether it opened them or not (the SDK's versions read a null Impl), so every query also answers for a stream that is not open
 typedef struct { os_format fmt; int cap; _Atomic int state; _Atomic float gain; char name[64]; } istream;
 #define MIC_NAME "RawAudioIn"
-static int is_mic(const char *name) { return name && !strncmp(name, MIC_NAME, 0x100); }
+static int is_mic(const char *name) { return name && !strncmp(name, MIC_NAME, 0x100); }   // NOLINT(bugprone-not-null-terminated-result): the compare ends at the literal's zero byte, 0x100 bounds only the game's name
 static bool mic_format_ok(const os_format *f) { return (f->format == OS_FLOAT || f->format == OS_PCM16) && f->channels > 0 && f->rate >= 0; }
 static void mic_name(char *out) { memset(out, 0, 0x100); memcpy(out, MIC_NAME, sizeof MIC_NAME); }
 static Result is_open(void *g, void *ev, const char *dev, const os_format *fmt, int frames) {

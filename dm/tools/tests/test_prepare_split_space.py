@@ -34,7 +34,8 @@ class Space(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.prepare = dict(globals(), BUILD=TOOLS / 'vk_android_build.py')
+        self.prepare = dict(hashlib=hashlib, json=json, os=os, Path=Path, re=re, runpy=runpy, stat=stat, sys=sys, tempfile=tempfile,
+                            dmsh_chain=dmsh_chain, BUILD=TOOLS / 'vk_android_build.py')
         select((TOOLS / 'prepare_shaders.py').read_text(),
                ('main', 'SplitLibrary', 'signature', 'digest', 'PROOF_JSON', 'split_resume', 'build_split', 'file_hash', 'stream_hash', 'atomic_write'), self.prepare)
         self.source = (TOOLS / 'vk_android_build.py').read_text()
@@ -54,7 +55,8 @@ class Space(unittest.TestCase):
             if interrupt is True and (out / 'dmsh_vk.lib.tmp').exists() and (out / 'dmsh_vk.lib.tmp').stat().st_size >= 1 << 20:
                 raise InterruptedError
 
-        ns = dict(globals(), **scope, RES=str(res), out=str(out), VK=delta.VK, RAW=True, VAL_ID='val',
+        ns = dict(**scope, collections=collections, hashlib=hashlib, json=json, os=os, re=re, struct=struct, sys=sys, delta=delta, dmsh_chain=dmsh_chain,
+                  RES=str(res), out=str(out), VK=delta.VK, RAW=True, VAL_ID='val',
                   VKV='a' * 12, INPUTS='b' * 12, CHAIN='chain', ABI='abcdef123456', abi=SimpleNamespace(C0_BASE_INSTANCE=0), GAME=SimpleNamespace(id='0' * 16),
                   TOOLS='a' * 12, STAGE_OF=dict.fromkeys(keys, 'cs'), STAGE={'cs': delta.VK['STAGE_CS']},
                   ANSWERS=dict(subgroup_size=64, ssbo_align=16, gather_bias=8), zstd=None, NJ=1, keys=keys,

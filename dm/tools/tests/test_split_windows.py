@@ -35,10 +35,10 @@ class Windows(unittest.TestCase):
         for d in self.maps():
             gone, real = [], getattr(d, 'mapping', d)
             class Map:
-                def madvise(self, how, start, n): real.madvise(how, start, n); gone.append((how, start, start + n))
+                def madvise(self, how, start, n, real=real, gone=gone): real.madvise(how, start, n); gone.append((how, start, start + n))
             class View:
                 mapping, delta = Map(), getattr(d, 'delta', 0)
-                def __len__(self): return len(d)
+                def __len__(self, d=d): return len(d)
             last = None
             for a, b in split.search_windows(View()):
                 self.assertLessEqual(b - a, self.window)

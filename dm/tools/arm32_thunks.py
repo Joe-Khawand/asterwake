@@ -184,8 +184,8 @@ def macro_uses(text):
         for use in re.finditer(rf'(?m)^{m[1]}\(', flat):
             given = split_args(balanced(flat, use.end() - 1)); fixed = len(names) - 1 if names[-1] == '...' else len(names)
             values = {**dict(zip(names[:fixed], given)), '__VA_ARGS__': ', '.join(given[fixed:])}
-            body = re.sub(r'(?<!#)#\s*(\w+)', lambda w: f'"{values.get(w[1], w[1])}"', m[3])
-            body = re.sub(r'\s*##\s*', '', re.sub(r'(?<![\w"])\w+(?![\w"])|(?<=##)\w+', lambda w: values.get(w[0], w[0]), body))
+            body = re.sub(r'(?<!#)#\s*(\w+)', lambda w: f'"{values.get(w[1], w[1])}"', m[3])   # noqa: B023   (re.sub calls it now)
+            body = re.sub(r'\s*##\s*', '', re.sub(r'(?<![\w"])\w+(?![\w"])|(?<=##)\w+', lambda w: values.get(w[0], w[0]), body))   # noqa: B023   (re.sub calls it now)
             yield re.sub(r'\bHLE_FORCE', '\nHLE_FORCE', body)
 
 
