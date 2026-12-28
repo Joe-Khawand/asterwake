@@ -61,6 +61,9 @@ static inline int vklr_keep_frames(int saver, int tight, int frames) { int k = t
 static inline int vklr_keep_window(double env, int saver, int tight, int frames) { return isnan(env) ? vklr_keep_frames(saver, tight, frames) : (int)env; }
 static inline uint64_t vklr_room(int saver, uint64_t new_bytes) { return vklr_strong(saver) && new_bytes >= VKLR_STRONG_ROOM_MIN ? new_bytes : 0; }
 static inline uint64_t vklr_room_target(uint64_t total, uint64_t room, uint64_t ws) { uint64_t t = total > room ? total - room : 0; return t > ws ? t : ws; }
+// Blocks held by the working set in this pass. Compare the pointer too: a collision can only lose a keep.
+enum { VKLR_HOT_BITS = 8, VKLR_HOT_BLOCKS = 1 << VKLR_HOT_BITS };
+static inline unsigned vklr_block_slot(const void *blk) { return ((uintptr_t)blk * 0x9E3779B97F4A7C15ull) >> (64 - VKLR_HOT_BITS); }
 // A shadow map of VKLR_STRONG_HALF_MIN texels a side or more is made at half its width and height (Ocarina of Time's 12288x12288, 299 MiB made in one frame of an area load,
 // where Android closed the game on 8 GB: 75 MiB). Only a depth-only target of one level, layer and sample that the GPU fills; passes over it halve their viewports and
 // scissors (vka_draw.c R.half), shaders read it through the same coordinates. The far shadows are softer

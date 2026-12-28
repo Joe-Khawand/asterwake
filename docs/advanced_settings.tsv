@@ -1004,9 +1004,11 @@ DM_VK_RAM_BUDGET_MB	developer	Memory			text			both
 DM_VK_RAM_BUDGET_PLACED	developer	Memory			text			both							
 DM_VK_RAM_SAVER	developer	Memory			text			both							
 DM_VK_RAM_SAVER_AUTO	developer	Memory			text			both							
+DM_VK_RAM_SAVER_DIAG	developer	Diagnostics			text			both							
 DM_VK_RAM_SAVER_KEEP_FRAMES	developer	Memory			text			both							
 DM_VK_RAM_SAVER_PREWARM_MS	developer	Memory			text			both							
 DM_VK_RAM_SAVER_PREWARM_PCT	developer	Memory			text			both							
+DM_VK_RAM_SAVER_ROOM_KEEP	developer	Memory			text			both							
 DM_VK_RANGE_WATCH	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both							

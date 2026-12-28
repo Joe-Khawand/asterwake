@@ -3329,12 +3329,46 @@ static uint64_t g_img_base_lim;   // the ordinary limit also governs eviction of
 static uint64_t g_atlas_lim;      // the same without DM_VK_IMG_CAP_MB: light atlases are made ahead by what the device holds, a cap must not make them late
 static struct {
     uint64_t budget, anon, swap, gpu, placed, cache, cap, slack, keep, dry_bytes, dry_frame, drain_freed, remade, remade_bytes, evicted, evicted_bytes;   // placed: the placed pools in the total (vktl_saver_total_placed)
+    uint64_t made;   // image bytes made as of the MemAvailable sample
     const char *gpu_source;
     int cpu_known, keep_frames;
     vktl_kgsl kgsl;
 } g_img_saver;   // the saver policy and its last limit update's sample (g_tmu)
 static vktl_gone g_age_gone[VKTL_GONE_N];     // textures that went by their age with RAM to spare (vktl_aged; g_tmu)
 static vktl_gone g_saver_gone[VKTL_GONE_N];   // textures the saver alone evicted, and when (vka_texlimit.h vktl_gone_*; g_tmu)
+// DM_VK_RAM_SAVER_DIAG: follow the actual one-use notes, including address reuse. No extra
+// image references, guest reads or per-victim logging. All under g_tmu. A collision loses
+// the old note in both tables, so repeat is a lower bound even with the diagnostic always on.
+typedef struct { rc_key id; uint64_t frame; uint8_t rule, age, eligible; } saver_loss;
+static saver_loss g_loss[VKTL_GONE_N];
+static struct {
+    unsigned cut[3], back[3], age[4], soon, repeat, different, unknown, eligible, same, kept;
+    uint64_t bytes, up, ns, maj, same_bytes, same_ns, high_total, high_cache;
+} g_sd;
+static void saver_diag_note(vktl_gone *slot, rc_key id, uint64_t age, int saver, int room, int eligible) {
+    saver_loss *p = &g_loss[slot - g_saver_gone];
+    if (id.serial && id.gen && !memcmp(&p->id, &id, sizeof id)) g_sd.repeat++;
+    *p = (saver_loss){id, slot->frame, saver ? (room ? 2 : 1) : 0, age <= 12 ? 0 : age < 30 ? 1 : age <= 60 ? 2 : 3, eligible};
+    g_sd.cut[p->rule]++; g_sd.eligible += eligible;
+}
+// Called only on a successful take, which clears the key but leaves the eviction frame.
+static int saver_diag_back(vktl_gone *slot, rc_key id, uint64_t frame) {
+    const saver_loss *p = &g_loss[slot - g_saver_gone];
+    if (!p->frame || p->frame != slot->frame) { g_sd.unknown++; return 0; }
+    g_sd.back[p->rule]++; g_sd.age[p->age]++; g_sd.soon += frame - p->frame <= 60;
+    if (!id.serial || !id.gen || !p->id.serial || !p->id.gen) g_sd.unknown++;
+    else if (memcmp(&p->id, &id, sizeof id)) g_sd.different++;
+    else if (p->eligible) { g_sd.same++; return 2; }
+    return 1;
+}
+static void saver_diag_log(void) {
+    VLOG("Strong images: frame %llu, room/cap/both cut=%u/%u/%u back=%u/%u/%u, back age=%u/%u/%u/%u soon=%u repeat=%u different=%u unknown=%u, "
+         "back %.1f MiB upload %.1f MiB new %.1f ms major=%llu, eligible=%u same=%u (%.1f MiB %.1f ms) kept=%u, sampled peaks total/cache %.1f/%.1f MiB",
+         (unsigned long long)vka_frame(), g_sd.cut[0], g_sd.cut[1], g_sd.cut[2], g_sd.back[0], g_sd.back[1], g_sd.back[2],
+         g_sd.age[0], g_sd.age[1], g_sd.age[2], g_sd.age[3], g_sd.soon, g_sd.repeat, g_sd.different, g_sd.unknown,
+         g_sd.bytes / 1048576.0, g_sd.up / 1048576.0, g_sd.ns / 1e6, (unsigned long long)g_sd.maj,
+         g_sd.eligible, g_sd.same, g_sd.same_bytes / 1048576.0, g_sd.same_ns / 1e6, g_sd.kept, g_sd.high_total / 1048576.0, g_sd.high_cache / 1048576.0);
+}
 static vktl_psi g_psi;   // the pressure policy across updates (vktl_psi_update: hysteresis, so a spike does not flap the limit)
 static uint64_t meminfo_kb(const char *buf, const char *key) { const char *p = strstr(buf, key); return p ? strtoull(p + strlen(key), NULL, 10) : 0; }
 // /proc/pressure/memory: the share of the last 10 s that some (full: every) task stalled on memory, in percent (-1 = not known). Android's lmkd decides by these, not by MemAvailable
@@ -3417,6 +3451,7 @@ static void img_diag(const vktl_in *in, uint64_t lim, uint64_t imgs, const vktl_
          (unsigned long long)(g_img_made_n - last_n), (g_img_made_b - last_b) / 1048576.0, (unsigned long long)(g_img_evict_n - last_en), (g_img_evict_b - last_eb) / 1048576.0,
          (unsigned long long)g_gpu_evicted[GPU_LOAD], (unsigned long long)g_gpu_evicted[GPU_GATE], (unsigned long long)atomic_load(&g_gpu_regret));
     last_n = g_img_made_n; last_b = g_img_made_b; last_en = g_img_evict_n; last_eb = g_img_evict_b;
+    if (vklr_strong(c->saver) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0)) saver_diag_log();
     if (g_img_tight) atomic_store(&g_kind_due, 1);
 }
 int vka_kgsl_counter(const char *counter, uint64_t *bytes) {
@@ -3449,6 +3484,7 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
     if (c.saver > 0) {
         if (g_img_saver.cap) img_saver_log(1);
         else img_limit_update(vka_frame(), c);   // the first limit update logs its sample
+        if (vklr_strong(c.saver) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0)) saver_diag_log();
     }
     vktl_in in = {.img_bytes = g_img_bytes + vka_imem_zbytes(), .ws_bytes = g_img_ws, .fb_bytes = img_fb_bytes()};
     vka_ram_now(&in.mem_total, &in.mem_avail);
@@ -3620,6 +3656,11 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         in.process_total = vktl_saver_total_placed(in.process_total, g_img_saver.placed, 1);
         g_img_saver.gpu_source = gpu_source ? gpu_source : "cache allocation estimate";
         g_img_saver.cache = in.cache_allocated;
+        g_img_saver.made = g_img_made_b;
+        if (vklr_strong(cfg.saver) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0)) {
+            if (in.process_total > g_sd.high_total) g_sd.high_total = in.process_total;
+            if (in.cache_allocated > g_sd.high_cache) g_sd.high_cache = in.cache_allocated;
+        }
         g_img_saver.cap = vktl_saver_cap(&in);
         lim = vktl_saver_limit(lim, vktl_saver_live_limit(g_img_saver.cap, g_img_saver.slack, g_img_saver.keep));
         if (!source_logged) { source_logged = 1; VLOG("RAM saver GPU memory source: %s", g_img_saver.gpu_source); }
@@ -4355,6 +4396,7 @@ static void vka_tex_prune_locked(void) {
     uint64_t room_floor = vktl_keep_bytes(g_img_ws);
     uint64_t room_target = vklr_room_target(total_bytes, g_room, room_floor);
     int room_due = g_room && g_img_base_lim && room_target < total_bytes && room_dry != cur_frame;
+    uint64_t room_request = g_room;
     g_room = 0;
     uint64_t saver_keep = g_img_saver.keep, saver_limit = 0, saver_target = 0;
     if (g_img_saver.cap) {
@@ -4406,8 +4448,21 @@ static void vka_tex_prune_locked(void) {
     int dg = VKA_ENVF("DM_VK_IMG_DIAG", 0.0) > 0;
     if (dg) memset(g_pblk, 0, sizeof g_pblk);
 #define PBLK(k, im) do { if (dg) g_pblk[k][prune_age_b(cur_frame, (im)->last_frame)] += (im)->bytes; } while (0)
+    static const void *hot[VKLR_HOT_BLOCKS];
+    int sd = vklr_strong(cfg.saver) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0);
+    int room_keep = room_due && vklr_strong(cfg.saver) && VKA_ENV("DM_VK_RAM_SAVER_ROOM_KEEP", 0);
+    // Leave the reserve after the full request and everything made since the sample. A run of large
+    // misses in one frame must not spend the same MemAvailable on each of them.
+    int room_frames = 0;
+    if (room_due && (room_keep || sd) && vktl_ws_active(&cfg, pinned) && !pressed && !g_img_tight &&
+        !g_psi_shrink && !g_img_load.frame && !g_load_end_ns &&
+        vktl_sub(vktl_sub(g_ram_avail, g_img_made_b - g_img_saver.made), room_request) >= vktl_reserve(g_ram_total, &cfg, 0)) {
+        room_frames = vklr_keep_frames(cfg.saver, 0, g_img_saver.keep_frames);
+        memset(hot, 0, sizeof hot);
+    }
     for (int i = 0; i < g_nlive; i++) {
         vka_img *im = g_live[i];
+        if (room_frames && im->m.blk && !im->m.z && vktl_keep_ws(cur_frame, im->last_frame)) hot[vklr_block_slot(im->m.blk)] = im->m.blk;
         if (pool_keep && im->pool_frame == cur_frame) { PBLK(PB_SLOT, im); continue; }
         if (im->nkids) { PBLK(PB_PARENT, im); continue; }   // (a level child's parent: its children see its image)
         // Only unreferenced, parked images can use the exception. Keep the saver's age and recurrence guards and the GPU fence and grace below.
@@ -4444,16 +4499,32 @@ static void vka_tex_prune_locked(void) {
         if (budget_ns && vktl_budget_spent(budget_ns, k, prune_ns + (now_ns() - t_prune))) { cut = 1; break; }
         uint64_t bytes = c[k].im->bytes;
         int base_ok = base && !vktl_guard_ws(&cfg, pinned, total_bytes, bytes, g_img_keep);
-        if (!base_ok && !(saver && vktl_sub(total_bytes, bytes) >= saver_keep) &&
-                        !(room && vktl_sub(total_bytes, bytes) >= room_floor)) continue;
+        int saver_ok = saver && vktl_sub(total_bytes, bytes) >= saver_keep;
+        int room_ok = room && vktl_sub(total_bytes, bytes) >= room_floor;
+        if (!base_ok && !saver_ok && !room_ok) continue;
         if (!vksm_cache_only(c[k].im, c[k].im->refs)) continue;
+        // Making a hole beside a working-set image cannot return the block. Only spare a recent
+        // upload the room request alone would take. Charge it to that request and its floor so
+        // neither a replacement victim nor an image crossing the original floor pays for it.
+        int eligible = 0;
+        if (room_frames && room_ok && !base && !saver && vktl_skip_keep(room_frames, cur_frame, c[k].last)) {
+            const void *blk = c[k].im->m.blk;
+            eligible = blk && !c[k].im->m.z && hot[vklr_block_slot(blk)] == blk;
+            if (eligible && room_keep) {
+                if (sd) g_sd.kept++;
+                room_target += bytes; room_floor += bytes;
+                continue;
+            }
+        }
         uint64_t before = g_img_bytes + vka_imem_zbytes();
         if (c[k].gpu == VKTL_ONCE_FIRST) g_park_pressure++;
         else if (c[k].gpu) gpu_gone(c[k].im, cur_frame, g_psi_shrink ? GPU_GATE : GPU_LOAD);
         if (!rd) rd = prune_ids_gather(c, nc) ? 1 : -1;
         if (rd > 0) { while (rd_at < g_nrdp && g_rdp[rd_at].k < (uint32_t)k) rd_at++; for (; rd_at < g_nrdp && g_rdp[rd_at].k == (uint32_t)k; rd_at++) redirty_id((int)g_rdp[rd_at].id); }
         if (!base_ok) {   // (the saver alone took it)
-            vktl_gone_note(g_saver_gone, vktl_gone_key(c[k].im->mem, c[k].im->d.width, c[k].im->d.height, c[k].im->d.format), cur_frame);
+            uint64_t key = vktl_gone_key(c[k].im->mem, c[k].im->d.width, c[k].im->d.height, c[k].im->d.format);
+            vktl_gone_note(g_saver_gone, key, cur_frame);
+            if (sd) saver_diag_note(vktl_gone_slot(g_saver_gone, key), rc_identity(c[k].im), cur_frame - c[k].last, saver_ok, room_ok, eligible);
             g_img_saver.evicted++; g_img_saver.evicted_bytes += bytes;
         }
         if (dg) g_pblk[PB_LEFT][prune_age_b(cur_frame, c[k].last)] -= bytes;
@@ -4644,6 +4715,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
         uint32_t vmin = 0, base = sparse_sampled(t, &f) ? sparse_base(t->pool, t->mem, &t->d, &t->L, &vmin) : 0;
         int mode = 0;
         int soft = 0;
+        int saver_back = 0; uint64_t up0 = 0;
         uint64_t t_new = 0, t_pruned = 0, t_scanned = 0, t_made = 0, maj0 = 0, min0 = 0;
         if (!im) {
             t_new = now_ns(); maj0 = thr_majflt(); min0 = thr_minflt();
@@ -4668,11 +4740,15 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             vka_imem_ahead_for = t->serial; im = img_create(t, &f, soft ? soft_levels(d_levels_of(t)) : base); vka_imem_ahead_for = 0;
             g_zwant = 0; g_imkind = 0;
             if (im && soft) soft_note(im, t);   // (a soft texture: from level 1, "Soft textures" above)
-            if (im && g_img_saver.cap && vktl_gone_take(g_saver_gone, vktl_gone_key(t->mem, t->d.width, t->d.height, t->d.format), vka_frame(), VKTL_SHIELD_WINDOW)) {
-                im->saver_recurs = 1; g_img_saver.remade++; g_img_saver.remade_bytes += im->bytes;   // (back soon after the saver took it)
-            }
             if (im) {
                 uint64_t key = vktl_gone_key(t->mem, t->d.width, t->d.height, t->d.format), frame = vka_frame();
+                if (g_img_saver.cap && vktl_gone_take(g_saver_gone, key, frame, VKTL_SHIELD_WINDOW)) {
+                    im->saver_recurs = 1; g_img_saver.remade++; g_img_saver.remade_bytes += im->bytes;   // (back soon after the saver took it)
+                    if (vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0)) {
+                        saver_back = saver_diag_back(vktl_gone_slot(g_saver_gone, key), rc_identity(im), frame);
+                        up0 = mtl_upload_bytes();
+                    }
+                }
                 im->made_frame = frame; im->age_back = (uint8_t)vktl_gone_take(g_age_gone, key, frame, UINT64_MAX);
                 im->gpu_again = gpu_take(key, frame, mode == ST_ZERO || mode == ST_TRACK);
                 if (im->gpu_again && !starts_empty(t, mode)) im->gpu_again = 0;   // (the storage is read only for an image noted as evicted)
@@ -4705,9 +4781,16 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             if (t_new && rc_on()) rc_made(im, now_ns() - t_made);
         }
         if (touch_active()) ra_finish();
-        if (t_new) { atomic_fetch_add_explicit(&g_new_ns, now_ns() - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_n, 1, memory_order_relaxed);
-                     atomic_fetch_add_explicit(&g_new_prune_ns, t_pruned - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_scan_ns, t_scanned - t_pruned, memory_order_relaxed);
-                     atomic_fetch_add_explicit(&g_new_img_ns, t_made - t_scanned, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_maj, thr_majflt() - maj0, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_min, thr_minflt() - min0, memory_order_relaxed); }
+        if (t_new) {
+            uint64_t ns = now_ns() - t_new, maj = thr_majflt() - maj0;
+            atomic_fetch_add_explicit(&g_new_ns, ns, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_n, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_new_prune_ns, t_pruned - t_new, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_scan_ns, t_scanned - t_pruned, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_new_img_ns, t_made - t_scanned, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_maj, maj, memory_order_relaxed); atomic_fetch_add_explicit(&g_new_min, thr_minflt() - min0, memory_order_relaxed);
+            if (saver_back) {
+                g_sd.bytes += im->bytes; g_sd.up += mtl_upload_bytes() - up0; g_sd.ns += ns; g_sd.maj += maj;
+                if (saver_back == 2) { g_sd.same_bytes += im->bytes; g_sd.same_ns += ns; }
+            }
+        }
     }
     if (im) { im->last_frame = vka_frame(); img_used(im); }
     if (!vksm_put(&g_smap, t->serial, im) && im) { unref_locked(im); im = NULL; }

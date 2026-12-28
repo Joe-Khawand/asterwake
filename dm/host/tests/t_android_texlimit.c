@@ -542,6 +542,19 @@ int main(void) {
       CHECK(vktl_reserve(2 * GIB, &sv, 0) == 512 * MIB && vktl_reserve(11 * GIB, &pin, 0) == 800 * MIB, "never under the 32nd's floor; DM_VK_IMG_RESERVE_MB still wins");
       sv.mb = 800; CHECK(vktl_reserve(11 * GIB, &sv, 0) == 800 * MIB, "a pinned reserve wins over the saver"); sv.mb = 0;
       vktl_cfg st = sv; st.saver = 2;
+      {   // Strong on the 8 GB route, frame 31420. The allocated cache includes holes.
+          vktl_in run = {.mem_total = 15255 * MIB, .mem_avail = 425 * MIB, .fb_bytes = 3072 * MIB,
+                         .img_bytes = 1135 * MIB, .ws_bytes = 807 * MIB, .recent_bytes = 8383 * MIB / 10,
+                         .cache_allocated = 12817 * MIB / 10, .process_total = 60662 * MIB / 10};
+          run.saver_budget = vktl_saver_budget(&st, 4800, run.mem_total);
+          uint64_t cap = vktl_saver_cap(&run), keep = vktl_saver_keep(&run);
+          CHECK(vktl_limit(&run, &st, 0) / MIB == 879 && cap == run.recent_bytes, "only the recent set fits the cap");
+          CHECK(vktl_saver_live_limit(cap, 1068 * MIB / 10, keep) == keep, "holes cannot cut into the protected set");
+          run.process_total = 59474 * MIB / 10; run.cache_allocated = 11205 * MIB / 10;
+          run.img_bytes = 1076 * MIB; run.ws_bytes = 779 * MIB; run.recent_bytes = 8922 * MIB / 10;
+          CHECK(run.process_total - run.cache_allocated > run.saver_budget && vktl_saver_cap(&run) == run.recent_bytes &&
+                vktl_limit(&run, &st, 1) == run.recent_bytes, "over budget without images, the two limits coincide");
+      }
       CHECK(vktl_reserve(11 * GIB, &st, 0) == vktl_reserve(11 * GIB, &fix, 0), "strong leaves the reserve as it is too");
       uint64_t b12 = vktl_saver_budget(&sv, 0, 11203 * MIB), b8 = vktl_saver_budget(&st, 0, 7400 * MIB);   // (MemTotal of a 12 GB phone, the S24+ below, and of an 8 GB one)
       CHECK(b12 / MIB == 7842 && b8 / MIB == 4662, "0 takes 70%% of MemTotal at On (about 8 GB on a 12 GB phone), 63%% at Strong (4.7 GB on an 8 GB one)");

@@ -2052,8 +2052,8 @@ int main(void) {
         self.assertLess(bind.index("vka_tex_handle_words("), bind.index("stage_writes("))
 
     def test_large_image_room(self):
-        # Run the prune scheduler and both candidate loops. Model an immediate
-        # release and no separate saver cap, time budget or parked images.
+        # Run the prune scheduler and both candidate loops. Model immediate
+        # release, no time budget or parked images.
         code = r"""
 #include <assert.h>
 #include <stdlib.h>
@@ -2061,12 +2061,18 @@ int main(void) {
 typedef struct {
     uint64_t last_frame, bytes, pool_frame, last_fence;
     int holds, nkids, is_video, gpu_owned, refs, saver_recurs;
+    struct { void *blk; int z; } m;
 } vka_img;
-static vka_img images[10], *g_live[10];
+static vka_img images[96], *g_live[96];
 static int g_nlive = 10, scans;
 static uint64_t g_room, g_prune_dry, g_img_bytes, g_img_keep, g_img_base_lim, g_img_ws;
-static struct { uint64_t keep, cap, dry_bytes, dry_frame, keep_frames; } g_img_saver;
-#define VKA_ENV(key, def) (def)
+static struct { uint64_t keep, cap, dry_bytes, dry_frame, keep_frames, made; } g_img_saver;
+static uint64_t g_img_made_b;
+static int keep, diag, level = 2, pressed = 1, g_img_tight, g_psi_shrink, pinned, psi = 1;
+static struct { unsigned kept; } g_sd;
+static uint64_t g_ram_avail, g_ram_total = 15255 * VKTL_MIB, g_load_end_ns;
+static vktl_load g_img_load;
+#define VKA_ENV(key, def) (!strcmp(key, "DM_VK_RAM_SAVER_ROOM_KEEP") ? keep : !strcmp(key, "DM_VK_RAM_SAVER_DIAG") ? diag : (def))
 #define vka_imem_slack() 0
 #define vka_imem_spare_bytes() 0
 #define now_ns() 0
@@ -2080,16 +2086,15 @@ static struct { uint64_t keep, cap, dry_bytes, dry_frame, keep_frames; } g_img_s
         code += section("static int prune_cmp(", "\n")
         code += r"""
 static void prune(uint64_t cur_frame, uint64_t request) {
-    vktl_cfg cfg = {.psi = 1, .saver = 2};
+    vktl_cfg cfg = {.psi = psi, .saver = level};
     uint64_t total_bytes = g_img_bytes, g_img_keep_fr = 60;
-    int pressed = 1;
     g_room = vklr_room(cfg.saver, request);
 """
         code += section("    static uint64_t prune_frame, prune_ns;", "    uint64_t done_fence = vka_done();")
         code += r"""
     scans++;
     uint64_t done_fence = 1, gpu_kept = 0;
-    int video = 0, pool_keep = 1, pinned = 0, once_pf = 0, ngpu_kept = 0;
+    int video = 0, pool_keep = 1, once_pf = 0, ngpu_kept = 0;
 #define PBLK(k, im) ((void)0)
 """
         loop = TEX.index("\n", TEX.index("#define PBLK(k, im)"))
@@ -2104,7 +2109,78 @@ static void prune(uint64_t cur_frame, uint64_t request) {
         code += r"""
 }
 #define MB VKTL_MIB
+// The first three young cuts of the 8 GB run. Only the last age and total size
+// were logged. Model equal ages and small allocations in blocks with a hot peer.
+static void burst(int f, int n, int age, int tenths, int left, int limit, int ws, int request) {
+    static char blocks[8];
+    uint64_t bytes = tenths * MB / 10, live = left * MB / 10 + bytes;
+    g_img_ws = ws * MB;
+    g_img_keep = g_img_base_lim = limit * MB;
+    g_img_saver.keep_frames = 60;
+    g_ram_avail = 835 * MB;
+    pressed = 0;
+    for (keep = 0; keep <= 1; keep++) {
+        g_img_bytes = live;
+        g_nlive = n + 8;
+        for (int i = 0; i < g_nlive; i++) {
+            g_live[i] = &images[i];
+            images[i] = (vka_img){.last_frame = f + keep - (i < n ? age : 8),
+                .bytes = i < n ? bytes / n + (i < bytes % n) : MB, .m.blk = &blocks[i % 8]};
+        }
+        prune(f + keep, request * MB);
+        assert(g_img_bytes == (keep ? live : live - bytes));
+        for (int i = 0; i < n; i++) assert(!!images[i].bytes == keep);
+        for (int i = n; i < g_nlive; i++) assert(images[i].bytes);
+    }
+}
+static void shared_room(void) {
+    diag = 1;
+    burst(100, 51, 9, 116, 5528, 512, 480, 19);
+    burst(200, 70, 25, 188, 6936, 666, 602, 28);
+    burst(300, 79, 9, 64, 7272, 666, 602, 16);
+    assert(g_sd.kept == 200);
+    diag = 0;
+    keep = 1;
+    g_nlive = 4;
+    g_img_ws = g_img_keep = g_img_base_lim = 700 * MB;
+    enum { NORMAL, UNKNOWN, LOW, PRESSED, TIGHT, PENDING, LOADING, TAIL, GPU_GATE, COLD_PEER, OLD,
+           LEVEL1, OFF, BURST, ZERO, OTHER_BLOCK, PINNED, NO_PSI, FLOOR, CAP, LONG_WINDOW };
+    for (int test = NORMAL; test <= LONG_WINDOW; test++) {
+        int f = 400 + test;
+        g_img_bytes = 800 * MB;
+        g_img_made_b = test == BURST ? 308 * MB : 0;
+        g_ram_avail = (test == UNKNOWN ? 0 : test == LOW ? 520 : 835) * MB;
+        pressed = test == PRESSED;
+        g_img_tight = test == TIGHT;
+        g_img_load.frame = test == PENDING || test == LOADING ? f : 0;
+        g_img_load.on = test == LOADING;
+        g_load_end_ns = test == TAIL;
+        g_psi_shrink = test == GPU_GATE;
+        level = test == LEVEL1 ? 1 : test == OFF ? 0 : 2;
+        pinned = test == PINNED;
+        psi = test != NO_PSI;
+        g_img_ws = (test == FLOOR ? 785 : 700) * MB;
+        g_img_base_lim = (test == LONG_WINDOW ? 900 : 700) * MB;
+        g_img_saver.cap = g_img_saver.keep = test == CAP ? 650 * MB : 0;
+        g_img_saver.keep_frames = test == LONG_WINDOW ? 300 : 60;
+        images[0] = (vka_img){.bytes = MB, .last_frame = f - (test == COLD_PEER ? 9 : 8), .m.blk = images};
+        images[1] = (vka_img){.bytes = 2 * MB, .last_frame = f - (test == OLD || test == LONG_WINDOW ? 61 : 60), .m.blk = images};
+        if (test == ZERO) images[0].m.z = 1;
+        if (test == OTHER_BLOCK) images[1].m.blk = images + 1;
+        images[2] = (vka_img){.bytes = 14 * MB, .last_frame = f - 50};
+        images[3] = (vka_img){.bytes = MB, .last_frame = f - 49, .m.blk = images + 3};
+        prune(f, 16 * MB);
+        // A kept image must not cost a different victim. Unshared and dedicated
+        // allocations still go. With 15 MiB above the floor the 14 MiB image
+        // no longer fits after the 2 MiB decision. The 1 MiB image still does.
+        assert(!!images[1].bytes == (test == NORMAL || test == FLOOR || test == CAP || level < 2));
+        assert(!!images[2].bytes == (test == FLOOR || level < 2));
+        assert(!!images[3].bytes == (test != FLOOR));
+        assert(images[0].bytes);
+    }
+}
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "shared")) { shared_room(); return 0; }
     int dry_first = argc > 1;
     g_img_bytes = 1024 * MB;
     g_img_ws = 600 * MB;
@@ -2142,7 +2218,53 @@ int main(int argc, char **argv) {
     return 0;
 }
 """
-        run_fixture(code, args=((), ("dry",)))
+        run_fixture(code, args=((), ("dry",), ("shared",)))
+
+    def test_saver_returns(self):
+        # A slot collision loses a note. Reuse of the same address and shape
+        # can instead count a different object. Neither changes the live shield.
+        code = r"""
+#include <assert.h>
+#include "vka_lowram.h"
+#include "vka_texprobe.h"
+static vktl_gone g_saver_gone[VKTL_GONE_N];
+"""
+        code += section("// DM_VK_RAM_SAVER_DIAG:", "static void saver_diag_log(")
+        code += r"""
+int main(void) {
+    rc_key old = {42, 1, 0x10000, 8192, 5}, next = old;
+    uint64_t k = vktl_gone_key((void *)old.addr, 64, 32, 7), other = k + 1;
+    vktl_gone *s = vktl_gone_slot(g_saver_gone, k);
+    while (vktl_gone_slot(g_saver_gone, other) != s) other++;
+    vktl_gone_note(g_saver_gone, k, 100);
+    saver_diag_note(s, old, 9, 0, 1, 1);
+    assert(vktl_gone_take(g_saver_gone, k, 130, 1800));
+    assert(saver_diag_back(s, old, 130) == 2);
+    assert(!vktl_gone_take(g_saver_gone, k, 130, 1800));
+    assert(g_sd.cut[0] == 1 && g_sd.back[0] == 1 && g_sd.age[0] == 1 && g_sd.soon == 1);
+    vktl_gone_note(g_saver_gone, k, 200);
+    saver_diag_note(s, old, 61, 1, 1, 0);
+    next.serial++;
+    assert(vktl_gone_take(g_saver_gone, k, 2000, 1800));
+    assert(saver_diag_back(s, next, 2000) == 1);
+    assert(g_sd.repeat == 1 && g_sd.different == 1 && g_sd.back[2] == 1 && g_sd.age[3] == 1);
+    vktl_gone_note(g_saver_gone, k, 2100);
+    saver_diag_note(s, next, 30, 1, 0, 0);
+    next.gen++;
+    assert(vktl_gone_take(g_saver_gone, k, 2101, 1800));
+    assert(saver_diag_back(s, next, 2101) == 1);
+    assert(g_sd.cut[1] == 1 && g_sd.back[1] == 1 && g_sd.different == 2 && g_sd.age[2] == 1);
+    vktl_gone_note(g_saver_gone, k, 2200);
+    saver_diag_note(s, next, 25, 0, 1, 1);
+    vktl_gone_note(g_saver_gone, other, 2201);
+    assert(!vktl_gone_take(g_saver_gone, k, 2202, 1800));
+    assert(vktl_gone_take(g_saver_gone, other, 2202, 1800));
+    assert(!saver_diag_back(s, next, 2202) && g_sd.unknown == 1);
+    assert(g_sd.eligible == 2 && g_sd.same == 1 && g_sd.soon == 2);
+    return 0;
+}
+"""
+        run_fixture(code)
 
     def test_pending_texture_update_keeps_placed_storage(self):
         code = r"""

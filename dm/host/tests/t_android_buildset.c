@@ -14,7 +14,8 @@ int main(void) {
         "DM_VK_FS_NAN_ZERO", "DM_VK_SPV_OVERRIDE", "DM_VK_CLASSIC_RP", "DM_VK_CLIP_CONTROL", "DM_VK_CS_STORAGE_ROBUST", "DM_VK_FOUT_COMPS", "DM_VK_GPL", "DM_VK_GS_LINK", "DM_VK_INSTANCE", "DM_VK_MESH_EMU_SOA", "DM_VK_PRE_LAYOUT", "DM_VK_VIN_RAW"};
     static const char *const no[] = {"DM_VK_IMPORT_PROGRESS", "DM_VK_LAYER", "DM_VK_LAYER_DIR", "DM_VK_LAYER_DROP", "DM_VK_MEMU_BENCH", "DM_VK_MESH_EMU_RESET", "DM_VK_MESH_SKIP", "DM_VK_MOD_RELEASE", "DM_VK_SHLIB",
         "DM_VK_SHLIB_CHECK", "DM_VK_VERIFY_SCAN", "DM_VK_SHADER_STATS", "DM_VK_PSO_ASYNC", "DM_VK_PREWARM", "DM_LOG", "DM_VK_PARTS",
-        "DM_VK_PSO_OPT_MEM_MB", "DM_VK_IMG_LOAD_PACK", "DM_VK_SCRATCH_QUIET_MB", "DM_VK_MALLOC_PURGE_MB"};
+        "DM_VK_PSO_OPT_MEM_MB", "DM_VK_IMG_LOAD_PACK", "DM_VK_SCRATCH_QUIET_MB", "DM_VK_MALLOC_PURGE_MB",
+        "DM_VK_RAM_SAVER_ROOM_KEEP", "DM_VK_RAM_SAVER_DIAG"};
     int bad = 0;
     for (size_t i = 0; i < sizeof yes / sizeof *yes; i++) if (counts(yes[i]) != 1) { bad++; printf("FAIL %s should count (%d)\n", yes[i], counts(yes[i])); }
     for (size_t i = 0; i < sizeof no / sizeof *no; i++) if (counts(no[i]) != 0) { bad++; printf("FAIL %s should not count (%d)\n", no[i], counts(no[i])); }
