@@ -105,7 +105,7 @@ jobs:
   tool-tests:
     name: Tool tests
     runs-on: xcode-27
-    timeout-minutes: 30   # the test files take 11 to 16 minutes on these runners (2026-12-01: 650 s, 734 s, ~950 s); 15 cut a slow runner off before the end
+    timeout-minutes: 30   # Running the files serially exceeded 30 minutes on slower Macs.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,13 +135,23 @@ jobs:
           DMSH_TEST_XLATE: ${{ github.workspace }}/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate
         run: |
           mkdir -p logs
+          run_files() {
+            local f failed=0
+            for f in "$@"; do
+              echo "::group::$f"
+              python -m unittest -v "$f" 2>&1 | tee "logs/$(basename "$f").log" || { echo "::error::$f failed"; failed=1; }
+              echo "::endgroup::"
+            done
+            return "$failed"
+          }
+          # Run two groups in parallel. Buffer one stream so each file's log stays together.
+          run_files dm/ios/tests/test_*.py dm/gfx/tests/test_*.py > "$RUNNER_TEMP/ios-gfx.log" 2>&1 &
+          ios_gfx=$!
           failed=0
-          for f in dm/tools/tests/test_*.py dm/ios/tests/test_*.py dm/gfx/tests/test_*.py; do
-            echo "::group::$f"
-            python -m unittest -v "$f" 2>&1 | tee "logs/$(basename "$f").log" || { echo "::error::$f failed"; failed=1; }
-            echo "::endgroup::"
-          done
-          exit $failed
+          run_files dm/tools/tests/test_*.py || failed=1
+          wait "$ios_gfx" || failed=1
+          cat "$RUNNER_TEMP/ios-gfx.log"
+          exit "$failed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
