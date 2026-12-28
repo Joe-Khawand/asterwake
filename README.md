@@ -6,13 +6,16 @@
 Built and tested on the AYN Thor.</p>
 
 <p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v2.0.0">Download Asterwake 2.0.0</a></b> ·
-<a href="#install">Install</a> · <a href="#games">Games</a> · <a href="ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a> ·
-<a href="https://discord.gg/BhS2X5UZ7n">Discord</a></p>
+<a href="#install">Install</a> · <a href="#games">Games</a> · <a href="ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a></p>
 
-<p align="center"><img src="docs/images/app/home.jpg" alt="Asterwake's Home: recent games on the left, the chosen game with Play and Options on the right" width="820"></p>
+<p align="center">
+  <a href="https://ko-fi.com/dare_dev"><img src="docs/images/donate.svg" alt="Donate on Ko-fi"></a>
+  &nbsp;
+  <a href="https://discord.gg/BhS2X5UZ7n"><img src="docs/images/discord.svg" alt="Join Discord"></a><br>
+  <sub>Tips go directly to the developer and are optional. They don’t buy builds, features, early access or support.</sub>
+</p>
 
-<p align="center"><a href="https://ko-fi.com/dare_dev"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Tip the developer on Ko-fi"></a><br>
-<sub>An optional personal tip to the developer. It buys nothing: no builds, features, early access or support, and Asterwake is the same for everyone.</sub></p>
+<p align="center"><img src="docs/images/app/home.jpg" alt="Asterwake's Home: recent games on the left, the chosen game with Play and Options on the right" width="560"></p>
 
 > [!NOTE]
 > Unofficial and experimental. Not affiliated with Nintendo. No game dumps, firmware, keys or complete translated
