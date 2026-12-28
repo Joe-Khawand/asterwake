@@ -1,6 +1,6 @@
 """Phones with 16 KiB memory pages are told once per game that they are not supported yet, before a preparation and before the game's native code (BigPages.java, run here with a
 page size of 16384 and 4096 and stand-ins for Android); a phone with 4 KiB pages is asked nothing and reads no setting for it"""
-import re, shutil, subprocess, tempfile, unittest
+import shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]

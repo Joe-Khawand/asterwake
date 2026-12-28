@@ -41,7 +41,7 @@
 #        uepak.py job <RomFS> <main NSO> <work dir> [<Mac host> <rewritten modules>]   the shader code archives of every pak, and an Oodle job of their Oodle-compressed shaders (LZ4 ones
 #                                                                       decoded at once); IoStore shader libraries (UE 5.6) decoded at once through the game's Oodle in the host (OodleHost)
 #        uepak.py finish <work dir> <out dir>                           after the host has run the job: the archives with every shader decoded
-import bisect, collections, ctypes, errno, functools, hashlib, json, os, posixpath, re, struct, sys, time
+import bisect, collections, ctypes, errno, functools, hashlib, json, os, posixpath, re, struct, sys, time   # noqa: F401   (unused import in packed tool)
 import shutil, tempfile
 from contextlib import ExitStack
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))

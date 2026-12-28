@@ -82,7 +82,7 @@
 import base64, collections, concurrent.futures as cf, contextlib, contextvars, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from typing import NoReturn
-from romfs import os, open, is_image, file_identity, refresh_mounts, content_identity, saved_heads
+from romfs import os, open, is_image, file_identity, refresh_mounts, content_identity, saved_heads   # noqa: F401   (exported to prepare_split)
 import nup
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../games')); import game as _game
 from profile_guess import glsl_sources
@@ -3964,7 +3964,7 @@ def unity_play_pairs(o, programs, keywords):
                     picked = []
                     for st in stages:
                         if not st: picked.append(['0']); continue
-                        score = lambda kw: len(kw & want) - 16 * len(kw - want)
+                        score = lambda kw: len(kw & want) - 16 * len(kw - want)   # noqa: B023   (scored before want changes)
                         best = max(score(kw) for kw, _ in st)
                         picked.append([key for kw, key in st if score(kw) == best])
                     if stages[1] and want in ordinary: pairs.update((v, f, 'play') for v in picked[0] for f in picked[1])

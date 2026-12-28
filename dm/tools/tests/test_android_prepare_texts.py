@@ -249,7 +249,7 @@ class PrepareTexts(unittest.TestCase):
         for lang, d in RES.items():
             pct = '١٠٠٪' if lang == 'values-ar' else '100 %'
 
-            def check(place, width, spec, strings, factor=text):
+            def check(place, width, spec, strings, factor=text, lang=lang):
                 size, font, limit = spec
                 em = (math.floor(width * unit) - 2) / (unit * size * factor)
                 for string in strings:
@@ -257,7 +257,7 @@ class PrepareTexts(unittest.TestCase):
                     if n > limit or '…' in string or '...' in string:
                         errors[place, lang, string, scale] = f'{w}x{h} {scale}x {lang} {place} {width:.0f} units {n}/{limit}: {string}'
 
-            def fmt(key, value='98,765'):
+            def fmt(key, value='98,765', d=d):
                 if key == 'prepare_graphics_differ':
                     return d[key].replace('%1$s', 'The Long Journey Across the Northern Sea').replace('%2$s', '12.34.567')
                 if key == 'prepare_android_stop':

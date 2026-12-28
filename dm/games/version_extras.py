@@ -101,7 +101,7 @@ def make():
         shaped = [b for b, rs in obs.items() if any(r[1] & 0xff in SHAPE for r in rs)]
         for main in mains:
             module = 'main' if main in shaped else next((r[0] for r in g.values('fps_half_draw') if r[1] in shaped), '') if len(mains) == 1 else ''
-            named = lambda key: any(r[0] == main for r in g.values(key))
+            named = lambda key: any(r[0] == main for r in g.values(key))   # noqa: B023   (called for this build)
             res = resolution(g) if not any(g.values(k) for k in ('window_fn', 'res_levels', 'render_cfg')) or any(map(named, ('window_fn', 'res_levels', 'render_cfg'))) else ''
             variants = ','.join(f'{r[0]}={label.strip()}' for r in g.values('variant') if main in patches(g).get('VARIANT_CUTS', {}).get(r[0], {}) for label in (r[2] if len(r) > 2 else r[0]).split('|'))
             cheat = next((p.read_text(encoding='utf-8') for p in g.cheats() if p.stem == main[:16].upper()), '')

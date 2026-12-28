@@ -110,12 +110,12 @@ class UnityVersions(unittest.TestCase):
                 path = Path(tmp) / 'a.cpk'
                 path.write_bytes(b'CPK ' + bytes(12))
                 jobs = [(str(path), path.name, [('first',), ('middle',), ('last',)])]
-                def scan():
+                def scan(jobs=jobs):
                     cache = ss.ScanCache(str(Path(tmp) / 'resume'), 'same')
                     return ss.pooled(ss.InProcess(ss._pool_init, ({}, {})), jobs, 1, cache=cache)[0]
                 unity = ss.unity_shaders
                 unresolved = isinstance(error, unityfs.NoTree)
-                def parse(d, label, *args):
+                def parse(d, label, *args, error=error, unity=unity):
                     nonlocal unresolved
                     if unresolved and label.endswith('/middle'):
                         unresolved = False

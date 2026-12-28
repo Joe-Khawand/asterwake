@@ -41,7 +41,7 @@ class Swap(unittest.TestCase):
         for m in self.MODULES: self.files(self.out, m, 'old'); (self.out / f'{m}.android.key').write_text('old\n')
         self.old = self.pack()
         self.ran, self.fail = [], None
-        for name, value in (('rewrite_keys', lambda src, g, out=None, prefixes=None: [f'new-{Path(src).name}']), ('rewriter_prefixes', lambda: []),
+        for name, value in (('rewrite_keys', lambda src, g, out=None, prefixes=None: [f'new-{Path(src).name}']), ('rewriter_prefixes', list),
                             ('nso_text_size', lambda src: 1), ('shared_patches_only', lambda g: '0'), ('rewrite_module_in_process', self.rewriter)):
             self.enterContext(mock.patch.object(pack_android, name, value))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
@@ -142,7 +142,7 @@ class Swap(unittest.TestCase):
             for p in self.out.iterdir(): shutil.rmtree(p) if p.is_dir() else p.unlink()
             for n, t in self.old.items(): (self.out / n).write_text(t)
             parts, count = self.rewrite(), [0]
-            def step(name):
+            def step(name, count=count, at=at):
                 def call(*a, **kw):
                     if count[0] == at: raise Stop()
                     count[0] += 1

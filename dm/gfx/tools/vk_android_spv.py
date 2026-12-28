@@ -97,7 +97,7 @@ class Module:
         for a, e in self.functions():   # all a function body adds: its variables, which stand first in its first block
             k = a + 1
             while ins[k][0] & 0xffff != OP_LABEL and k < e: k += 1   # (its parameters)
-            for k in range(k + 1, e):
+            for k in range(k + 1, e):   # noqa: B020   (range takes the old k once)
                 x = ins[k]; op = x[0] & 0xffff
                 if op == OP_VARIABLE: variables[x[2]] = (x[1], x[3])
                 elif op not in (8, 317): break   # OpLine, OpNoLine
@@ -1743,12 +1743,12 @@ def buffer_loads(m, tables):
         def strip(v):
             while v in defs and defs[v][0] & 0xffff in (OP_BITCAST, OP_COPY_OBJECT): v = defs[v][3]
             return v
-        def eq(u, v): return same.get(u, u) == same.get(v, v)
+        def eq(u, v): return same.get(u, u) == same.get(v, v)   # noqa: B023   (called within this function scan)
         def cval(v):
-            w = m.consts.get(same.get(v, v), (0, ()))[1]
+            w = m.consts.get(same.get(v, v), (0, ()))[1]   # noqa: B023   (called within this function scan)
             return w[0] if len(w) == 1 else None
         def args(v, op):   # the operands of v's definition when it is an op, both ways round for a commutative one
-            x = defs.get(strip(v))
+            x = defs.get(strip(v))   # noqa: B023   (called within this function scan)
             if x is None or x[0] & 0xffff != op: return []
             return [x[3:], x[:2:-1]] if op in (OP_IADD, OP_BITWISE_AND, OP_BITWISE_OR) else [x[3:]]
         def add(lo, hi):   # (hi:lo) = (h:p) + q with the translator's carry → (p, q, h)
@@ -1780,7 +1780,7 @@ def buffer_loads(m, tables):
                     got = indexed(p, h0)
                     if got: return (*got, n)
         def bounded(v, hi):   # every use drops the word outside the handle's size: Select(offset < size, word, 0)
-            for x in uses.get(v, ()):
+            for x in uses.get(v, ()):   # noqa: B023   (called within this function scan)
                 op = x[0] & 0xffff
                 if op == OP_FUNCTION_CALL and x[2] == v: continue
                 if op in (OP_BITCAST, OP_COPY_OBJECT):
@@ -1801,7 +1801,7 @@ def buffer_loads(m, tables):
             if helper not in made: made[helper] = _buffer_fns(m, helpers[helper])
             find, read, pair, v4, v2 = made[helper]
             def u(v, out):   # v as an unsigned word
-                r = m.new_id(); out.append([4 << 16 | OP_BITCAST, u32, r, v]); return r
+                r = m.new_id(); out.append([4 << 16 | OP_BITCAST, u32, r, v]); return r   # noqa: B023   (called within this group)
             k = max(at[lo], at[hi])
             while body[k + 1][0] & 0xffff in (OP_PHI, OP_VARIABLE): k += 1
             use = min(k0 for k0, *_ in calls) - 1
@@ -1963,7 +1963,7 @@ def cache_raw_loads(m, tables, made=None):
         body = m.ins[a:e + 1]
         defs = {x[2]: x for x in body if len(x) > 2 and (x[0] & 0xffff) not in NO_RESULT_OPS and x[0] & 0xffff != OP_LABEL}
         same = _equal_values(m, body)
-        def root(v): return same.get(v, v)
+        def root(v): return same.get(v, v)   # noqa: B023   (called within this function scan)
         def cval(v):
             v = root(v)
             return m.consts[v][1][0] if v in m.consts and len(m.consts[v][1]) == 1 else None

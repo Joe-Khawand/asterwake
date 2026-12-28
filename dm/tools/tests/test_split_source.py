@@ -149,7 +149,7 @@ class Source(unittest.TestCase):
             self.pack('--code-only')
             self.pack('--keep-code')
             index=self.out/'split.romfs'
-            def mount(ok):
+            def mount(ok, index=index):
                 p=subprocess.run([exe,index,self.first],capture_output=True)
                 self.assertEqual(p.returncode, 0 if ok else 1, p.stderr)
                 self.assertFalse(p.stderr)

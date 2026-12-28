@@ -133,8 +133,8 @@ def main():
                 wrong = [f'ended with {rc} at {c.r[15]:x}, r14 {c.r[14]:x}, last fault {ctypes.c_uint64.in_dll(lib, "diff_fault").value:x}, from ' + ' '.join(f'{x:x}' for x in st[0][:4])] if rc else [f'r{i}={r[i]:x}/{want[0][i]:x}' for i in (0, 1, *range(4, 12), 13) if r[i] != want[0][i]]
                 if not rc and v[:16] != want[1][:16]: wrong.append(f'q0={v[:16].hex()}/{want[1][:16].hex()}')
                 if not rc and v[64:128] != want[1][64:128]: wrong.append('d8 to d15')
-                low = DATA + WINDOW - 0x400   # below the stack pointer is nobody's
-                if not rc and after[WINDOW - 0x400:] + after[:0x2000] != want[2][WINDOW - 0x400:] + want[2][:0x2000]: wrong.append('memory')
+                low = WINDOW - 0x400   # below the stack pointer is nobody's
+                if not rc and after[low:] + after[:0x2000] != want[2][low:] + want[2][:0x2000]: wrong.append('memory')
                 tally['different' if wrong else 'agreed'] += 1; good.add(name)
                 if wrong: bad.setdefault(name, []).append(' '.join(wrong[:5]))
         print(dict(tally), len(good), 'functions ran,', len(bad), 'differ')

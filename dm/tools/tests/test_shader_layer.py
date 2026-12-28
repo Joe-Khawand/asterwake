@@ -721,7 +721,7 @@ class Layer(unittest.TestCase):
             runs = [L.kept_parse(tool, parse, kept)(f.read_text(), str(f)) for _ in range(2)]   # (two runs of the tool: a new wrapper each, one store)
             for slim in runs:
                 wanted = names if name == 'dmsh_build.py' else ('nvn2_ctl', 'ctl_len', 'key_ctl', 'compute_facts', 'compute_layout', 'compute_key', 'skey')
-                pick = lambda t: [ast.dump(n) for n in t.body if isinstance(n, ast.Assign) or isinstance(n, ast.FunctionDef) and n.name in wanted]
+                pick = lambda t, wanted=wanted: [ast.dump(n) for n in t.body if isinstance(n, ast.Assign) or isinstance(n, ast.FunctionDef) and n.name in wanted]
                 self.assertEqual(pick(slim), pick(full))
         self.assertEqual(len(calls), 2, 'parsed once a file')
         L.kept_parse(tool, parse, kept)('A = 1', str(L.HERE / 'shader_split.py'))

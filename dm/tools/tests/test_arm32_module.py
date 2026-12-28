@@ -4,7 +4,7 @@ import hashlib, importlib.util, os, re, struct, subprocess, sys, tempfile, unitt
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / 'dm/tools'), str(REPO / 'scripts')]
-import arm32_module, nso_syms, pack_android
+import arm32_module, nso_syms
 
 ID = 0x0100AAAA00000000
 

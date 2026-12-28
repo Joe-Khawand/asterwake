@@ -65,7 +65,8 @@ def builder(*partners, vertex=True):
     # The builder is a command-line script. Run its actual pair classification and finish functions.
     src = (TOOLS / 'vk_android_build.py').read_text()
     facts = {i: {'pair': [KEY], 'mesh': [3, 1, 0, -1, *codes, -2, 1]} for i, codes in enumerate(partners)}
-    ns = dict(globals(), FACTS=facts, PAIRS={'vs': [KEY]} if vertex else {}, VK=delta.VK, PS_INPUTS={},
+    ns = dict(collections=collections, json=json, os=os, subprocess=subprocess, tempfile=tempfile, abi=abi, delta=delta, spv=spv,
+              FACTS=facts, PAIRS={'vs': [KEY]} if vertex else {}, VK=delta.VK, PS_INPUTS={},
               loc={KEY: ('ps.bin', 7)}, pc_of={KEY: 'pc'}, DUAL_WANT={KEY}, zstd=None)
     exec(src[src.index('VS_OF ='):src.index('def sampler_half')], ns)
     nodes = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) or
