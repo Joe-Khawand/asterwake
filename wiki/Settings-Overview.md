@@ -40,6 +40,7 @@ Which games recommend what is on each game's page in [Games](Games).
 | Section | Row | What it is |
 |---|---|---|
 | Help | **Check for updates** | shows the version; see [Updates](Updates) |
+| Help | **Discord** | opens Asterwake's [Discord server](https://discord.gg/BhS2X5UZ7n) for chat, help and feedback |
 | Help | **Update channel** | **Stable** (default) offers major and critical updates. **Hotfix** adds small fixes. **Preview** also includes early builds. See [Updates](Updates#update-channels). |
 | Saves and files | **Back up before updates** | on (default): before an in-app update installs, every changed save is copied to `save-backups/<title ID>/` next to your games, outside the app's storage; see [Updates](Updates#back-up-before-updates) |
 | Help | **Asterwake on GitHub** | opens Asterwake's project page (releases, news and how to install) in the browser |
