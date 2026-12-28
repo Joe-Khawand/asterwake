@@ -139,8 +139,8 @@ unsigned arm32_rebind(module_t *k, module_t *nm, int load) {
 static uint8_t *file_into(const char *dir, const char *name, const char *ext, size_t *n) {
     char path[1200]; snprintf(path, sizeof path, "%s/%s%s", dir, name, ext);
     FILE *f = fopen(path, "rb"); if (!f) die("open %s", path);
-    fseek(f, 0, SEEK_END); long len = ftell(f); rewind(f);
-    uint8_t *b = malloc(len > 0 ? (size_t)len : 1);
+    fseek(f, 0, SEEK_END); long len = ftell(f); rewind(f);   // NOLINT(bugprone-unsafe-functions): a file that did not rewind reads short, which ends the start on the next line but one
+    uint8_t *b = malloc(len > 0 ? (size_t)len : 1);   // NOLINT(clang-analyzer-unix.Errno): nothing here decides by errno
     if (!b || len <= 0 || fread(b, 1, (size_t)len, f) != (size_t)len) die("read %s", path);
     fclose(f); *n = (size_t)len; return b;
 }

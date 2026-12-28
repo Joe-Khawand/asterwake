@@ -443,7 +443,7 @@ HLE_FORCE("_ZN2nn4time11ToPosixTimeEPiPNS0_9PosixTimeEiRKNS0_12CalendarTimeERKNS
     if (!tz_usable(rule)) return h_time_ToPosixTime(count, out, n, ct);
     struct tm tm = {.tm_year = ct->year - 1900, .tm_mon = ct->month - 1, .tm_mday = ct->day, .tm_hour = ct->hour, .tm_min = ct->minute, .tm_sec = ct->second};
     int64_t two[2]; int k = tz_posix(rule, (int64_t)timegm(&tm), two); if (k > n) k = n > 0 ? n : 0;
-    for (int i = 0; i < k && out; i++) out[i] = two[i];
+    for (int i = 0; i < k && out; i++) out[i] = two[i];   // NOLINT(clang-analyzer-security.ArrayBound): tz_posix returns at most 2
     if (count) *count = k;
     return RES_OK;
 }

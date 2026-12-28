@@ -197,7 +197,7 @@ static void delay_run(fx_state *s, const fx_delay_in *p, float *const *in, float
     float gain = q14(p->in), wet = q14(p->wet), dry = q14(p->dry), low = s->delay.low;
     for (unsigned j = 0; j < n; j++) {
         float x[FX_CH], y[FX_CH];
-        for (int c = 0; c < ch; c++) { x[c] = in[c][j]; y[c] = line_tap(&s->delay.line[c], s->delay.line[c].delay); }
+        for (int c = 0; c < ch; c++) { x[c] = in[c][j]; y[c] = line_tap(&s->delay.line[c], s->delay.line[c].delay); }   // NOLINT(clang-analyzer-core.NullDereference): a running effect has a line for each of its channels (t_audren_service)
         for (int c = 0; c < ch; c++) {
             float v = x[c] * gain, cross = 0;
             if (ch == 1 || (ch == 6 && c == 3)) v += y[c] * q14(p->feedback);

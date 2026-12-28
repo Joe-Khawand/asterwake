@@ -694,8 +694,8 @@ static int dm_lang_code(const char *tag, char out[8]) {
 static int lang_listed(const char *list, const char *code) {
     size_t n = strlen(code);
     for (const char *p = list; *p; ) {
-        while (*p == ' ') p++;
-        const char *q = p; while (*q && *q != ' ') q++;
+        while (*p == ' ') p++;   // NOLINT(clang-analyzer-security.ArrayBound): both loops stop at the zero byte
+        const char *q = p; while (*q && *q != ' ') q++;   // NOLINT(clang-analyzer-security.ArrayBound): stops at the zero byte
         if ((size_t)(q - p) == n && !strncmp(p, code, n)) return 1;
         p = q;
     }
