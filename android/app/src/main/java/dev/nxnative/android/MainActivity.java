@@ -522,6 +522,7 @@ public final class MainActivity extends Activity {
     /** Asterwake's own page (Home's book button, Settings › Updates): its README, releases and install notes. Not the upstream Banana Native wiki, and not the repo's
      *  wiki/ folder: that is still upstream's copy, and its wiki-style links break outside a GitHub wiki */
     static final String PROJECT_URL = "https://github.com/Link-248/asterwake";
+    static final String DISCORD_URL = "https://discord.gg/BhS2X5UZ7n";
 
     // ---- Home: the games as one row of artwork tiles, a dock of round buttons under it, and under the dock what is selected (as the console's home screen) ----
 
@@ -958,6 +959,8 @@ public final class MainActivity extends Activity {
                 .value(Tx.s(R.string.settings_backup_before_update_note)).view);
         upd.addView(new Ui.Setting(this, "📖", Tx.s(R.string.settings_project_page), v -> openLink(PROJECT_URL)).chevron(this)
                 .value(Tx.s(R.string.settings_project_page_note)).view);
+        upd.addView(new Ui.Setting(this, "💬", Tx.s(R.string.settings_discord), v -> openLink(DISCORD_URL)).chevron(this)
+                .value(Tx.s(R.string.settings_discord_note)).view);
 
         Ui.add(content, Ui.section(this, Tx.s(R.string.common_appearance)), Ui.SECTION_GAP);
         LinearLayout look = settingsCard(content);

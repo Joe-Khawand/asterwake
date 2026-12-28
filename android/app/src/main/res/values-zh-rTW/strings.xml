@@ -250,6 +250,8 @@
     <string name="settings_online_details">線上尋找缺少的名稱和圖片</string>
     <string name="settings_online_details_note">用於自身檔案中沒有名稱或圖片的遊戲。僅向社群資料庫傳送遊戲的 Title ID，並儲存結果。</string>
     <string name="settings_project_page">GitHub 上的 Asterwake</string>
+    <string name="settings_discord">Discord</string>
+    <string name="settings_discord_note">聊天、協助與意見回饋</string>
     <string name="settings_remove_leftovers_and_old_files">清除殘留和舊檔案；絕不會刪除存檔</string>
     <string name="settings_sample_games">示例遊戲</string>
     <string name="settings_select_a_user">選擇使用者</string>

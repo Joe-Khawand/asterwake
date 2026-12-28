@@ -250,6 +250,8 @@
     <string name="settings_online_details">없는 이름과 그림을 온라인에서 찾기</string>
     <string name="settings_online_details_note">게임 파일에 이름이나 그림이 없을 때 사용합니다. 커뮤니티 데이터베이스에 게임의 타이틀 ID만 보내고 결과를 저장합니다.</string>
     <string name="settings_project_page">GitHub의 Asterwake</string>
+    <string name="settings_discord">Discord</string>
+    <string name="settings_discord_note">채팅, 도움말 및 피드백</string>
     <string name="settings_remove_leftovers_and_old_files">남은 파일과 오래된 파일을 삭제해요. 세이브는 절대 삭제하지 않아요</string>
     <string name="settings_sample_games">샘플 게임</string>
     <string name="settings_select_a_user">사용자 선택</string>

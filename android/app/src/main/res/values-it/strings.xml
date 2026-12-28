@@ -252,6 +252,8 @@
     <string name="settings_online_details">Cerca online nomi e immagini mancanti</string>
     <string name="settings_online_details_note">Per i giochi i cui file non li contengono. Invia solo l\'ID del gioco a database della comunità e salva il risultato.</string>
     <string name="settings_project_page">Asterwake su GitHub</string>
+    <string name="settings_discord">Discord</string>
+    <string name="settings_discord_note">Chat, aiuto e feedback</string>
     <string name="settings_remove_leftovers_and_old_files">Rimuovi residui e vecchi file; mai i salvataggi</string>
     <string name="settings_sample_games">Giochi di esempio</string>
     <string name="settings_select_a_user">Seleziona un utente</string>
