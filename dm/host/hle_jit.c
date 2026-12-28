@@ -97,7 +97,7 @@ static void jit_start(jit_env *e) {
     uint64_t (*version)(void) = jit_entry(m, "nnjitpluginGetVersion"); void (*configure)(uint32_t *) = jit_entry(m, "nnjitpluginConfigure");
     void (*prepared)(jit_config *) = jit_entry(m, "nnjitpluginOnPrepared"); void (*basic)(void *) = module_sym(m, "nnjitpluginResolveBasicSymbols");
     void (*diagnostics)(uint32_t, void **) = module_sym(m, "nnjitpluginSetupDiagnostics");
-    if (m->init && !shared) ((void (*)(void))(m->base + m->init))();
+    if (m->init && !shared) ((void (*)(void))((uintptr_t)m->base + m->init))();
     uint64_t v = version(); if (v != 1) die("jit: %s is plugin version %llu, the service takes 1", m->name, (unsigned long long)v);
     void *resolve = (void *)jit_resolve; uint32_t flags = 0;
     if (basic && !shared) basic(resolve);   // (these three set up the image, not the environment)
@@ -133,7 +133,7 @@ HLE_FORCE("_ZN2nn3jit21DestroyJitEnvironmentENS0_9JitHandleE", "end the plugin a
     if (!e) return;
     pthread_mutex_lock(&g_jit_mu);
     for (jit_env **p = &g_jit_live; *p; p = &(*p)->next) if (*p == e) { *p = e->next; break; }
-    if (e->plugin->fini && !jit_in_use(e->plugin)) ((void (*)(void))(e->plugin->base + e->plugin->fini))();
+    if (e->plugin->fini && !jit_in_use(e->plugin)) ((void (*)(void))((uintptr_t)e->plugin->base + e->plugin->fini))();
     pthread_mutex_unlock(&g_jit_mu);
     munmap((void *)e->info.rx, e->info.rx_size); munmap((void *)e->info.ro, e->info.ro_size);
     free(e);
