@@ -156,7 +156,7 @@ Your game isn't here? It may work, we just haven't tested it yet. Try it and
 - Your own dump of the game.
 
 There is no memory minimum: every game may be prepared and started. RAM saver turns itself on for Switch 2 games on
-devices with 12 GB or less. On phones with 8 GB, long sessions in demanding games can still close when memory runs out.
+devices with 12 GB or less. On phones with 8 GB, demanding games can stutter and may still close when memory runs out.
 
 **Steps**
 
