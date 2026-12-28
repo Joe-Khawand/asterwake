@@ -404,6 +404,11 @@ int dm_auto_hold_judge(int clear, int scene_low) {
 // Each shown frame and each window of scenes (vka_present.c, vka_perf.c: one thread): the sizes the game draws, and the change to the better one in the first start itself (oe_auto.h)
 void dm_oe_perfmode_notify(void);
 static oe_auto g_auto; static oa_size g_auto_kept; static _Atomic int g_auto_open = -1;   // 1 while the picture is the game's own (DM_AUTO_MODE=1); 0 once the player sets one in the panel
+unsigned dm_touch_hand_reads(void);   // hle_hid.c: reads of the touch screen in handheld mode
+#if !defined(OE_STICK) && !defined(__ANDROID__)   // t_oe and Android supply both hooks
+__attribute__((weak)) void front_touch_mode(int in_hand) { (void)in_hand; }   // front.h
+__attribute__((weak)) unsigned dm_touch_hand_reads(void) { return 0; }
+#endif
 #ifndef OE_STICK   // (t_oe has its own)
 __attribute__((weak)) int dm_pad_stick_held(void) { return 0; }   // hle_hid.c
 #define OE_STICK dm_pad_stick_held()
@@ -415,11 +420,6 @@ static int auto_open_now(void) {
 // Taps on the picture take the console out of its dock (hle_hid.c dm_touch_tapped), for as long as oe_touch.h finds that right. What was found is kept beside DM_AUTO_FILE as
 // <file>.touch: 1 the player has seen the message, 2 taps do nothing in this game. After the 1 stands the docked picture's size in pixels: with it the game's next starts are in handheld mode
 // from the first frame, so its menus take touch at once. Such a start whose picture stays smaller than that goes back to the dock, and the size leaves the note (taps are tried as before)
-unsigned dm_touch_hand_reads(void);   // hle_hid.c: reads of the touch screen in handheld mode
-#ifndef OE_STICK
-__attribute__((weak)) void front_touch_mode(int in_hand) { (void)in_hand; }   // front.h
-__attribute__((weak)) unsigned dm_touch_hand_reads(void) { return 0; }
-#endif
 static _Atomic int g_touch_asked, g_touch_known = -1;
 static long g_touch_size;   // in a session that started in handheld mode for its touch: the docked picture it must reach
 static int touch_note(int put, long *size) {   // put 0: read

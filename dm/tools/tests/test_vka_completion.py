@@ -19,6 +19,7 @@ class CompletionOrder(unittest.TestCase):
         code = r"""
 #define LATE_MAX_NS 1000000000ull
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -38,9 +39,20 @@ static int vka_worker_cpu_wait(uint64_t f, int how) { return 0; }
 static void vka_worker_cpu_wait_end(int was) {}
 #define VLOG(...) logged++
 static int logged;
+// Measure the deadlines requested by wait_done. A descheduled test process can
+// take arbitrarily long to return from even a single 100 ms timed wait.
+static uint64_t now;
+static uint64_t ns(void) { return now; }
+static int test_clock(clockid_t clock, struct timespec *t) {
+    assert(clock == CLOCK_REALTIME);
+    t->tv_sec = now / 1000000000; t->tv_nsec = now % 1000000000; return 0;
+}
+static int test_wait(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 """
         code += part("enum { POST_RING =", "uint64_t vka_fence_last(")
+        code += "#define clock_gettime test_clock\n#define pthread_cond_timedwait test_wait\n"
         code += part("void vka_tick_post(", "extern _Thread_local void *vka_cw_site;")
+        code += "#undef pthread_cond_timedwait\n#undef clock_gettime\n"
         code += part("void vka_after(", "// ---------- Gates")
         # Complete exactly the requested value, as on a successful timeline wait.
         code += "static void step(void) { pthread_mutex_lock(&g_fmu);\n    assert(g_post[(g_tick + 1) % POST_RING].tick == g_tick + 1);\n"
@@ -52,14 +64,22 @@ static int logged;
 static int writes, seen;
 static void effect(void *data, int n) { assert(!data); writes += n; }
 static void observe(void *data) { seen = writes; }
-static uint64_t ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
-static void *steady(void *data) {   // two submissions, each under the most one may take, together over it
-    uint64_t f = *(uint64_t *)data; vka_recording_fence = f - 1; usleep(800000); vka_recording_fence = f; usleep(800000); vka_recording_fence = 0;
-    vka_fence_cpu(f, NULL, 1, effect); return NULL;
-}
-static void *recorder(void *data) {
-    uint64_t f = *(uint64_t *)data; usleep(300000); vka_recording_fence = f; usleep(400000); vka_recording_fence = 0; usleep(200000);
-    vka_fence_cpu(f, NULL, 1, effect); return NULL;
+static pthread_t th;
+static struct replay { uint64_t fence, record, submit, complete; } replay;
+static void *finish(void *data) { vka_fence_cpu(*(uint64_t *)data, NULL, 1, effect); return NULL; }
+static int test_wait(pthread_cond_t *cv, pthread_mutex_t *mu, const struct timespec *dl) {
+    assert(cv == &g_fcv && mu == &g_fmu);
+    uint64_t until = (uint64_t)dl->tv_sec * 1000000000 + dl->tv_nsec;
+    assert(until > now); now = until;
+    if (!replay.complete) return ETIMEDOUT;
+    if (now >= replay.record) vka_recording_fence = replay.fence;
+    if (now >= replay.submit) vka_recording_fence = 0;
+    if (now < replay.complete) return ETIMEDOUT;
+    // Complete on a separate thread. It needs g_fmu and must wake this waiter.
+    now = replay.complete; replay.complete = 0;
+    assert(!pthread_create(&th, NULL, finish, &replay.fence));
+    while (!vka_fence_ended(replay.fence)) assert(!pthread_cond_wait(cv, mu));
+    return 0;
 }
 int main(void) {
     for (int mode = 0; mode <= 1; mode++) for (int at = 0; at <= 1; at++) {
@@ -83,24 +103,26 @@ int main(void) {
         for (int i = 0; i < POST_RING; i++) assert(!g_post[i].tick);
     }
     // A game's limit of 0.3 s counts from when the GPU has the work: recorded for 0.7 s, ended 0.2 s after that
-    uint64_t f = vka_done() + 1, t = ns(); pthread_t th;
-    vka_recording_fence = f - 1; assert(!pthread_create(&th, NULL, recorder, &f));
+    uint64_t f = vka_done() + 1, t = ns();
+    vka_recording_fence = f - 1; replay = (struct replay){f, t + 300000000, t + 700000000, t + 900000000};
     assert(wait_done(f, 300000000, VKA_WAIT_SYNC) && logged == 1); t = ns() - t; assert(t > 850000000 && t < 1500000000); pthread_join(th, NULL);
     // Parked, or behind the one being recorded: the limit stands. So do a poll's, and a wait of ours for everything
     for (int k = 0; k < 4; k++) {
         vka_recording_fence = k == 1 ? f + 2 : k ? f + 1 : 0; t = ns();
-        assert(!wait_done(f + 1, k == 2 ? 200000000 : 300000000, k == 3 ? VKA_WAIT_ALL : VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
+        uint64_t limit = k == 2 ? 200000000 : 300000000;
+        assert(!wait_done(f + 1, limit, k == 3 ? VKA_WAIT_ALL : VKA_WAIT_SYNC)); t = ns() - t; assert(t == limit);
     }
     assert(logged == 1);
     // The driver has fence b whole while the older a, parked before, is recorded: b is timed by the GPU alone
     uint64_t a = vka_done() + 1, b = a + 1;
     vka_tick_post(++V.tl_queued, b, NULL, 1, effect); vka_recording_fence = a; t = ns();
-    assert(vka_fence_queued() < b && !wait_done(b, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t < 450000000);
+    assert(vka_fence_queued() < b && !wait_done(b, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t == 300000000);
     vka_recording_fence = 0; step(); assert(vka_fence_ended(b) && !vka_fence_ended(a) && logged == 1);
     // A replay that never gets done with one submission: the wait ends with the game's own answer (after a minute; here a second)
     vka_recording_fence = b + 1; t = ns(); assert(!wait_done(b + 1, 300000000, VKA_WAIT_SYNC) && logged == 2); t = ns() - t; assert(t > 1000000000 && t < 2000000000);
     // One that gets on, slowly: waited for, however long it takes in all
-    f = b + 3; vka_recording_fence = f - 1; assert(!pthread_create(&th, NULL, steady, &f)); t = ns();
+    f = b + 3; vka_recording_fence = f - 1; t = ns();
+    replay = (struct replay){f, t + 800000000, t + 1600000000, t + 1600000000};
     assert(wait_done(f, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t > 1500000000 && t < 2500000000); pthread_join(th, NULL);
 }
 """

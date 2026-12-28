@@ -624,11 +624,12 @@ asan:
 	@$(call san_fresh,$(B)/asan,$(ASAN_FLAGS))
 	$(ASAN_ENV) $(MAKE) B=$(B)/asan SAN="$(ASAN_FLAGS)" run
 TSAN_T = t_audio t_audio_stats t_audio_device t_thread_leak t_oe t_fs_commit_list t_fs_case t_save_sync t_condvar t_condvar_old t_preempt t_system_event t_notify_sched t_altstack t_arbitrate_lock
-TSAN_T += t_sync_wait t_sync_stress t_thread_activity t_thread_close
+TSAN_T += t_android_placesoon t_sync_wait t_sync_stress t_thread_activity t_thread_close
 tsan-threads:
 	@$(call san_fresh,$(B)/tsan,$(TSAN_FLAGS))
 	$(TSAN_ENV) $(MAKE) B=$(B)/tsan SAN="$(TSAN_FLAGS)" tsan-threads-run
 tsan-threads-run: $(addprefix $(B)/,$(TSAN_T))
+	$(B)/t_android_placesoon
 	$(B)/t_sync_wait
 	$(B)/t_sync_stress
 	$(B)/t_thread_activity
@@ -713,8 +714,9 @@ $(B)/t_android_share: t_android_share.c $(VKA)/vka_share.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_share.c
 $(B)/t_android_bigahead: t_android_bigahead.c $(VKA)/vka_bigahead.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_bigahead.c
+# The plain run checks the queue with TSan. Sanitizer builds supply their own instrumentation (ASan and TSan cannot share a binary).
 $(B)/t_android_placesoon: t_android_placesoon.c $(VKA)/vka_placesoon.h | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=thread -I.. -o $@ t_android_placesoon.c
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(if $(findstring -fsanitize=,$(SAN)),,-fsanitize=thread) -I.. -o $@ t_android_placesoon.c
 $(B)/t_android_lowram: t_android_lowram.c $(VKA)/vka_lowram.h $(VKA)/vka_texlimit.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_lowram.c
 # The texture cache's live images by storage address (vka_livemap.h; vka_tex.c "Live images": vka_tex_get, gpu_image_over, unref_locked)

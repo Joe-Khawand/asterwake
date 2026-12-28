@@ -63,8 +63,10 @@ static float allpass(fx_allpass *a, float x) {
 }
 static unsigned fx_samples(unsigned khz, float ms) { return (unsigned)(fminf(khz * ms, 1e8f) + 0.5f); }
 static void line_delay(fx_line *l, unsigned n) { l->delay = n < 1 ? 1 : n < l->size ? n : l->size - 1; }
+// A zero maximum still needs the minimum one-sample tap and the write position.
+static unsigned line_cells(unsigned khz, float ms) { return fx_samples(khz, ms) + 2; }
 static float *line_make(fx_line *l, float *mem, unsigned khz, float ms) {
-    *l = (fx_line){mem, fx_samples(khz, ms) + 2, 0, 0};          // one cell more than the longest tap (delay + 1)
+    *l = (fx_line){mem, line_cells(khz, ms), 0, 0};          // one cell more than the longest tap (delay + 1)
     line_delay(l, l->size - 2);
     return mem + l->size;
 }
@@ -100,8 +102,8 @@ static int fx_valid(int type, const void *p) {
 }
 static size_t fx_cells(int type, const void *p, unsigned khz) {
     float ms = 0;
-    if (type == FX_DELAY) { const fx_delay_in *d = p; ms = (float)d->max_ms * d->io.channels; }
-    else if (type == FX_REVERB) { ms = 350 + 5; for (int i = 0; i < 4; i++) ms += net_ms[4][i] + ap_ms[4][i]; }
+    if (type == FX_DELAY) { const fx_delay_in *d = p; return line_cells(khz, d->max_ms) * d->io.channels; }
+    if (type == FX_REVERB) { ms = 350 + 5; for (int i = 0; i < 4; i++) ms += net_ms[4][i] + ap_ms[4][i]; }
     else if (type == FX_I3DL2) { ms = 400 + 5; for (int i = 0; i < 4; i++) ms += net3_max[i] + ap3_ms[0][i] + ap3_ms[1][i]; }
     return ms ? fx_samples(khz, ms) + 64 : 0;
 }

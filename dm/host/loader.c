@@ -50,10 +50,11 @@ static void parse_dynamic(module_t *m) {
     build_symhash(m);
 }
 
+// ELF addresses add the load bias modulo the address width. A plugin entry may precede the image base.
 static void *module_sym_linear(module_t *m, const char *name) {
     for (unsigned i = 1; i < m->nsym; i++) {
         const Elf64_Sym *s = &m->symtab[i];
-        if (s->st_shndx && !strcmp(m->strtab + s->st_name, name)) return m->base + s->st_value;
+        if (s->st_shndx && !strcmp(m->strtab + s->st_name, name)) return (void *)((uintptr_t)m->base + s->st_value);
     }
     return NULL;
 }
@@ -79,7 +80,7 @@ void *module_sym(module_t *m, const char *name) {
     void *r = NULL;
     for (unsigned j = sym_hash(name) & m->symh_mask; m->symh[j]; j = (j + 1) & m->symh_mask) {
         const Elf64_Sym *s = &m->symtab[m->symh[j]];
-        if (!strcmp(m->strtab + s->st_name, name)) { r = m->base + s->st_value; break; }
+        if (!strcmp(m->strtab + s->st_name, name)) { r = (void *)((uintptr_t)m->base + s->st_value); break; }
     }
     static int chk = -1; if (chk < 0) chk = getenv("DM_SYMCHECK") != NULL;
     if (chk) { void *l = module_sym_linear(m, name); g_symchk_n++; nq = g_symchk_n;
