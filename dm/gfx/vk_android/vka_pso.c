@@ -1970,12 +1970,19 @@ static void *opt_main(void *a) {
     }
     return NULL;
 }
+static int g_opt_started;
+static void opt_start(void) {
+    pthread_t th;
+    g_opt_started = !vka_compiler_thread(&th, opt_main, NULL);
+    if (g_opt_started) pthread_detach(th);
+    else VRED("pipeline optimizer thread not started: linked pipelines stay");
+}
 static void opt_queue(gval *g, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
-    static int ok;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, opt_start);
+    if (!g_opt_started) return;
     opt_job *j = malloc(sizeof *j); if (!j) return;
     j->next = NULL; j->g = g; memcpy(j->sh, sh, sizeof j->sh); j->lay = *lay; j->k = *k;
-    if (!ok) { pthread_t th; static _Atomic int tried; if (!atomic_exchange(&tried, 1)) { ok = !vka_compiler_thread(&th, opt_main, NULL); if (ok) pthread_detach(th); else VRED("pipeline optimizer thread not started: linked pipelines stay"); } }
-    if (!ok) { free(j); return; }
     pthread_mutex_lock(&g_mu); g_opt_waiting++; pthread_mutex_unlock(&g_mu);
     pthread_mutex_lock(&g_opt_mu); *g_opt_tail = j; g_opt_tail = &j->next; pthread_cond_signal(&g_opt_cv); pthread_mutex_unlock(&g_opt_mu);
 }
@@ -2167,7 +2174,8 @@ static int pw_running(void);
 static int la_behind(void) {
     if (pw_running()) return 1;
     pthread_mutex_lock(&g_mu); uint64_t w = g_opt_waiting; pthread_mutex_unlock(&g_mu);
-    return w != 0 && opt_pct() > 0;
+    // Both automatic percentages are positive. Only the optimizer owns g_opt_off.
+    return w != 0 && VKA_ENV("DM_VK_PSO_OPT_PCT", -1) != 0;
 }
 static void *la_main(void *a) {
     int slot = (int)(intptr_t)a;

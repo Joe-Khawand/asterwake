@@ -35,7 +35,7 @@ final class FixOffer {
         return new FixFinder.State() {
             @Override public String own(String name, String titleId) { return AdvancedSettings.own(c, name, titleId); }
             @Override public boolean offered(String name, String titleId) { return Prefs.of(c).getBoolean(FixFinder.offeredKey(name, titleId), false); }
-            @Override public boolean softTextures(String titleId) { return "1".equals(rec.get("soft_textures")) || Prefs.texDetail(c, titleId) > 0; }
+            @Override public boolean softTextures(String titleId) { return "1".equals(rec.get("soft_textures")) || "1".equals(rec.get("soft_blocked")); }
         };
     }
 

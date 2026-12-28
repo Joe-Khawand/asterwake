@@ -47,6 +47,34 @@ static int gate_enter(int frame, int heavy, int *cached) { assert(!frame && !bus
 static uint64_t gate_hold(int tok, uint64_t key) { assert(tok == 1 && key == 7); avail = after; return 0; }
 static void gate_leave(int tok) { assert(tok == 1 && busy == 1); busy--; }
 @CODE@
+#include <stdlib.h>
+typedef int VkPipeline, pstate;
+typedef struct { uint64_t key; } vka_shader;
+typedef struct { VkPipeline p; int linked; } gval;
+typedef struct { gval *g; vka_shader *sh[8]; } opt_job;
+static int g_opt_waiting, g_nopt, compiling;
+#define unf_has(k) 0
+#define gate_heavy(...) 1
+#define pstate_fill(...) 1
+#define full_pipeline(...) 42
+#define VK_NULL_HANDLE 0
+#define spec_begin(k) (++compiling)
+#define spec_end(k) (--compiling)
+#define now_ns() 1
+#define pthread_mutex_lock(m) ((void)0)
+#define pthread_mutex_unlock(m) ((void)0)
+#define pstate_free free
+static void worker(uint64_t before, uint64_t at_build, int replace) {
+    vka_shader sh = {7};
+    gval g = {13, 1};
+    opt_job *j = calloc(1, sizeof *j);
+    j->g = &g; j->sh[0] = &sh;
+    avail = before; after = at_build; g_opt_waiting = 1; g_nopt = 0;
+    uint64_t worked;
+@WORK@
+    assert(worked == 0 && !busy && !compiling && !g_opt_waiting);
+    assert(g.p == (replace ? 42 : 13) && g.linked == !replace && g_nopt == replace);
+}
 static int attempt(uint64_t before, uint64_t at_build) {
     avail = before; after = at_build;
     int tok, ok = opt_enter(7, 1, &tok);
@@ -64,6 +92,8 @@ int main(void) {
     assert(!attempt(702, 2500) && reads == 1 && logs == 1);
     assert(!attempt(2500, 967) && logs == 2);   // lost the room while waiting, returned the slot
     assert(attempt(2048, 2048) && attempt(0, 0));
+    worker(702, 2500, 0); worker(2500, 967, 0); worker(2500, 2500, 1);
+    saver = 1; worker(702, 400, 1); saver = 2;
     floor_mb = 512; assert(attempt(702, 512) && !attempt(702, 511));
     return 0;
 }
@@ -84,7 +114,10 @@ class OptCalm(unittest.TestCase):
 
     def test_memory_before_and_after_the_gate(self):
         a = SRC.index('static int opt_low_memory(')
-        self.check_code(MEM, SRC[a:SRC.index('static void *opt_main(', a)])
+        main = SRC.index('static void *opt_main(', a)
+        start = SRC.index('const vka_shader *pre =', main)
+        end = SRC.index('free(j);', start) + len('free(j);')
+        self.check_code(MEM.replace('@WORK@', SRC[start:end]), SRC[a:main])
 
 
 if __name__ == '__main__':

@@ -1340,7 +1340,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String runSoft = null, runLevels = null;
             runDriverLine = null;
             for (String kv : env) {   // the last line wins, as for the host
-                if (kv.startsWith("DM_VK_RAM_SAVER=")) runSaver = (int) envNum(kv.substring("DM_VK_RAM_SAVER=".length()));
+                if (kv.startsWith("DM_VK_RAM_SAVER=")) runSaver = Prefs.textureNumber(kv.substring("DM_VK_RAM_SAVER=".length()));
                 if (kv.startsWith("DM_VK_TEX_SOFT=")) runSoft = kv.substring("DM_VK_TEX_SOFT=".length()).trim();
                 if (kv.startsWith("DM_VK_TEX_SOFT_LEVELS=")) runLevels = kv.substring("DM_VK_TEX_SOFT_LEVELS=".length()).trim();
                 if (kv.startsWith("DM_VK_DRIVER=")) runDriverLine = kv;

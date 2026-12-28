@@ -281,6 +281,17 @@ final class ExitWatch {
         digesting = true;
         new Thread(() -> {
             LogDigest.Verdict v = digest(a, log, rec, end);
+            // Check the next launch's files off the UI thread. Keep this result in memory only.
+            String id = rec.get("title");
+            if (v != null && id != null && !"1".equals(rec.get("soft_textures"))) {
+                String key = FixFinder.key(v.rule, v.kind);
+                for (FixFinder.Fix f : FixOffer.fixes(a)) {
+                    if (!f.rule.equals(key) || !f.name.equals("DM_VK_TEX_SOFT")) continue;
+                    if (Prefs.softOfferBlocked(id, Prefs.ramSaverLevel(a, id), RendererEnv.lines(a, id)))
+                        rec.put("soft_blocked", "1");
+                    break;
+                }
+            }
             UI.post(() -> {
                 digesting = false;
                 if (a.isFinishing() || a.isDestroyed()) return;

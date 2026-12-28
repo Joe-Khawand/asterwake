@@ -141,8 +141,14 @@ class Prefs {
         if (texDetail(null, "g") != 2 || ownTexDetail(null, "g")) throw new AssertionError("automatic Strong");
         if (texDetail("g", 2, "0", null) != 0 || texDetail("g", 2, null, "1") != 1 ||
                 texDetail("g", 2, "1", null) != 2 || texDetail("g", 1, null, "2") != 0 ||
+                texDetail("g", 1, "0.0", null) != 0 || texDetail("g", 2, null, "1.0") != 1 ||
+                texDetail("g", textureNumber("2 # strong"), null, null) != 2 ||
                 texDetail("g", 0, "", "") != 0 || texDetail("g", 2, "", "0") != 1)
             throw new AssertionError("run overrides");
+        if (!softOfferBlocked("g", 1, List.of("DM_VK_TEX_SOFT=0")) ||
+                !softOfferBlocked("g", 0, List.of("DM_VK_RAM_SAVER=2")) ||
+                softOfferBlocked("g", 2, List.of("DM_VK_RAM_SAVER=2", "DM_VK_RAM_SAVER=1")))
+            throw new AssertionError("next launch overrides");
         saver = 1;
         if (texDetail(null, "g") != 0) throw new AssertionError("ordinary saver");
         cut(() -> texDetail(null, "g", 2), "1", "2");

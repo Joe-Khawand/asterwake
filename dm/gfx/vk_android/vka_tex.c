@@ -323,6 +323,7 @@ static void img_destroy(void *arg) {
 // make and immediately destroy a temporary image and must not schedule another.
 static _Atomic int g_va_returned;
 static void img_retired(void *arg) {
+    if (vka_hung()) return;   // CPU-only completion after timeout. Keep the image until device teardown.
     uint64_t va = ((vka_img *)arg)->va;
     img_destroy(arg);
     if (va) atomic_store_explicit(&g_va_returned, 1, memory_order_release);
@@ -4140,7 +4141,15 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
     if (pf > highest) highest = pf;
     int was = g_load_drain.start != 0;
     int early = g_img_load.frame && !g_load_end_ns && vktl_load_quiet(&g_img_load, cur_frame, VKA_ENV("DM_VK_RAM_SAVER", 0), g_psi.pressed)
-                && VKA_ENV("DM_VK_IMG_LOAD_PACK", 1);
+                && enabled && mmb > 0 && g_nlive <= 4096 && VKA_ENV("DM_VK_IMG_LOAD_PACK", 0) && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1);
+    if (early) {
+        // Throttle refused prepares too. Above the ordinary cap leave the normal
+        // drain and its busy-GPU timeout in charge, even in a long menu.
+        static uint64_t checked;
+        if (cur_frame - checked < 15) return;
+        checked = cur_frame;
+        early = vka_imem_slack() <= ((uint64_t)cap << 20);
+    }
     int load = (was || early || g_img_load.on || g_load_end_ns) && load_drain_tick(enabled && mmb > 0 && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1), early, now_ns(), cur_frame);
     if (!enabled) return;
     if (load) {

@@ -471,6 +471,8 @@ static uint64_t gen=1, stamp=11, other;
 static uint64_t space;
 static int refreshes,queries,visited,protects;
 static uint64_t vks_va_free(void) { queries++; return space; }
+static int hung;
+#define vka_hung() hung
 static void img_destroy(void *p) { space+=((vka_img*)p)->va; }
 #define nvn_sparse_gen() gen_now()
 #define nvn_dirty_now() stamp_now()
@@ -653,7 +655,8 @@ int main(int argc,char **argv) {
             g_nlive=2; im1=im0; im1.bneed=fail==21 ? 100 : 200;
             upload_sparse(&im1,(VkCommandBuffer)1,1);
             vka_img old={.va=100};
-            img_retired(&old);
+            hung=1; img_retired(&old); assert(!space && !g_va_returned);
+            hung=0; img_retired(&old);
             prepare();
             assert(!im0.base && im1.base==2 && refreshes==1 && copies==3 && protects==3);
             visited=queries=0;
@@ -3222,11 +3225,18 @@ int main(void) {
 #include <stdlib.h>
 #include <vulkan/vulkan_core.h>
 #include "vka_poolslot.h"
+#include "vka_texlimit.h"
+#define vka_atlas_on() 0
+#define atlas_write(...) ((void)0)
+#define vka_qtrace(...) ((void)0)
+static int g_slots_incomplete;
+static VkImageView expected;
 #define VKA_ENV(k, d) (d)
 #define VLOGQ(...) ((void)0)
 enum { PFB_NULL = 2 };
 typedef struct view_ent { VkImageView v; struct view_ent *next; } view_ent;
-typedef struct { view_ent *views; } vka_img;
+typedef int vka_imem, vka_imem_blkinfo;
+typedef struct { view_ent *views; uint64_t serial; vka_imem m; } vka_img;
 typedef struct { vka_img *im; } smap_ent;
 static vkps g_sv[3];
 static uint8_t st[8], *g_pfb_st = st;
@@ -3238,12 +3248,16 @@ static smap_ent remade;
 static smap_ent *map_get(uint64_t s) { return s == 10 ? &remade : NULL; }
 static void update(VkDevice d, uint32_t n, const VkWriteDescriptorSet *w, uint32_t c, const void *p) {
     (void)d; (void)c; (void)p;
-    for (uint32_t i = 0; i < n; i++) { assert(!w[i].pImageInfo->imageView); writes[w[i].dstBinding][w[i].dstArrayElement]++; }
+    for (uint32_t i = 0; i < n; i++) { assert(w[i].pImageInfo->imageView == expected); writes[w[i].dstBinding][w[i].dstArrayElement]++; }
 }
 static struct { void (*vkUpdateDescriptorSets)(VkDevice, uint32_t, const VkWriteDescriptorSet *, uint32_t, const void *); } vk = {update};
 """
         code += section("static int atlas_view(", "void vka_atlas_draw(")
         code += section("static int u64_cmp(", "// The images kept past their release")
+        code += section("typedef struct { const void *blk; vka_img *im;", "static drain_stats g_load_drain;")
+        code += section("static int slot_put_locked(int b, int id, VkImageView v, uint64_t serial, int why) {", "// DM_VK_POOL_HANDLES_LOG=")
+        # Stop at the allocator. Early passes must reject bad slots before touching the layout.
+        code += section("static int load_reserve(", "    int fit = vka_imem_plan(") + "    return 1;\n}\n"
         run_fixture(code + r"""
 int main(void) {
     int a, b, c; VkImageView old = (VkImageView)&a, new = (VkImageView)&b, other = (VkImageView)&c;
@@ -3261,11 +3275,30 @@ int main(void) {
     assert(!writes[0][4] && vkps_serial(&g_sv[0], 4) == 30);
     assert(writes[2][5] == 1 && !st[5]);
     vkps_free(&g_sv[0]); vkps_free(&g_sv[2]);
+
+    im.serial = 10;
+    drain_ent e = {.im = &im}; drain_stats stats = {0};
+    vkps_put(&g_sv[0], 1, new, 10, NULL);
+    vkps_put(&g_sv[2], 2, new, 10, NULL);
+    load_budget lim = {4, 8, 4096, 1, 1};
+    assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && stats.slot == 1);
+    vkps_put(&g_sv[2], 2, new, 20, NULL);
+    lim = (load_budget){4, 8, 4096, 2, 1};
+    assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && stats.slot == 2);
+    vkps_put(&g_sv[2], 2, new, 10, NULL);
+    lim = (load_budget){4, 8, 4096, 2, 1};
+    assert(load_reserve(&e, 1, NULL, &lim, &stats, 0) && !lim.visits && !lim.writes);
+    view_ent replacement = {old, NULL}; vka_img dest = {&replacement, 10};
+    expected = old;
+    assert(move_slots(&im, &dest, NULL));
+    assert(writes[0][1] == 1 && writes[2][2] == 1 && g_sv[0].e[1].v == old && g_sv[2].e[2].v == old);
+    vkps_free(&g_sv[0]); vkps_free(&g_sv[2]);
 }
 """)
 
     def test_pressure_returns_free_heap(self):
         mem = (DM / "gfx/vk_android/vka_mem.c").read_text()
+        self.assertIn("heap_pressure();", mem[mem.index("static void *maps_main("):mem.index("static void maps_start_once(")])
         code = r"""
 #include <assert.h>
 #include <stdio.h>
@@ -3321,11 +3354,18 @@ static int saver = 2, quiet_cap = 8, manual = -1;
 #define VLOGQ(...) ((void)0)
 #define now_ns() 10000000000ull
 #define vka_done() 7
-#define up_done() 3
-#define vka_hung() 0
+#define VK_SUCCESS 0
+static int hung, timeout_on_query, query_error;
+static struct { int dev; } V;
+static int counter(int dev, VkSemaphore sem, uint64_t *value) {
+    if (timeout_on_query) hung = 1;
+    *value = query_error ? UINT64_MAX : 3;
+    return query_error;
+}
+static struct { int (*vkGetSemaphoreCounterValue)(int, VkSemaphore, uint64_t *); } vk = {counter};
+#define vka_hung() hung
 """
-        code += part("typedef struct sblk {", "static uint64_t up_done(")
-        code += part("static int sblk_idle(", "static sblk *sblk_new(")
+        code += part("typedef struct sblk {", "static sblk *sblk_new(")
         code += part("static vkhw g_hwm;", "static void sblk_free(")
         code += r"""
 static void sblk_free(sblk *b) {
@@ -3337,6 +3377,7 @@ static void sblk_free(sblk *b) {
         code += part("static void retire(int c,", "// ---------- Upload batches")
         code += r"""
 int main(void) {
+    g_utl = 1; query_error = 1; assert(up_done() == 0); query_error = 0;
     sblk b[16] = {0};
     for (int i = 0; i < 16; i++) {
         b[i].size = i < 13 ? 4*MB : 16*MB;
@@ -3350,6 +3391,9 @@ int main(void) {
     quiet_cap = -1; vka_scratch_pressure(1, 100); retire(0, 8); assert(g_scratch_bytes == 100*MB);
     quiet_cap = 8; manual = 32; vka_scratch_pressure(1, 200); retire(0, 8); assert(g_scratch_bytes == 100*MB);
     manual = -1; saver = 1; vka_scratch_pressure(1, 300); retire(0, 8); assert(g_scratch_bytes == 100*MB);
+    saver = 2; timeout_on_query = 1; vka_scratch_pressure(1, 350); retire(0, 8);
+    assert(hung && g_scratch_bytes == 100*MB && b[12].size);
+    hung = timeout_on_query = 0;
     saver = 2; vka_scratch_pressure(1, 400); retire(0, 8);
     assert(g_scratch_bytes == 44*MB && !b[13].size && b[12].size && g_ready_bytes == 32*MB);
     sblk open = {.size=4*MB}, upload = {.size=4*MB};
@@ -3474,18 +3518,25 @@ int main(void) {
     img_drain_blocks(964, 1); assert(g_load_drain.incomplete && moves == 8);
     g_slots_incomplete = 0; done = 8;
     img_drain_blocks(965, 1); assert(!g_load_drain.busy && moves == 8);   // last regular pass at 961
-    img_drain_blocks(976, 1); assert(g_load_drain.busy && moves == 8);
+    img_drain_blocks(979, 1); assert(g_load_drain.busy == 1 && moves == 8);
+    img_drain_blocks(980, 1); assert(g_load_drain.busy == 1);
     done = 9;
-    img_drain_blocks(977, 1); assert(moves == 10 && !g_img_load.on && bounded_pass);
-    img_drain_blocks(991, 1); assert(moves == 10);
+    img_drain_blocks(993, 1); assert(moves == 8);
+    img_drain_blocks(994, 1); assert(moves == 10 && !g_img_load.on && bounded_pass);
+    img_drain_blocks(1008, 1); assert(moves == 10);
     slack_bytes = 32*MB - 1;
-    img_drain_blocks(992, 1); assert(moves == 10);
+    img_drain_blocks(1009, 1); assert(moves == 10);
     slack_bytes = 32*MB; a.bytes = b.bytes = 3*MB;
-    img_drain_blocks(1007, 1); assert(moves == 10 && g_load_drain.budget);
+    img_drain_blocks(1024, 1); assert(moves == 10 && g_load_drain.budget);
     g_img_load.on = 1;
-    img_drain_blocks(1010, 1); assert(moves == 12 && !bounded_pass);
+    img_drain_blocks(1027, 1); assert(moves == 12 && !bounded_pass);
     g_img_load.on = g_img_load.frame = 0;
-    img_drain_blocks(1011, 1); assert(!g_load_drain.start);
+    img_drain_blocks(1028, 1); assert(!g_load_drain.start);
+    // A pending load must not suppress the ordinary drain's timeout.
+    g_img_load.frame = 1030; slack_bytes = 257*MB; done = 8;
+    uint64_t timeouts = g_drain_mv_timeout;
+    img_drain_blocks(1150, 1);
+    assert(!g_load_drain.start && g_drain_mv_timeout == timeouts + 1 && moves == 12);
 }
 """
         run_fixture(code)

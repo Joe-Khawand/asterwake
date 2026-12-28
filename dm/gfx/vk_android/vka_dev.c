@@ -1080,7 +1080,9 @@ void vka_retire(uint64_t fence, void (*fn)(void *), void *arg) {
     pthread_mutex_lock(&g_fmu);
     int done = g_done >= fence;
     if (done && !vkrp_to_thread()) { pthread_mutex_unlock(&g_fmu); fn(arg); return; }
-    after_rec *a = malloc(sizeof *a); *a = (after_rec){done ? NULL : g_after, fence, fn, arg, 1}; if (!done) g_after = a;
+    after_rec *a = malloc(sizeof *a);
+    if (!a) { pthread_mutex_unlock(&g_fmu); return; }   // retain the object if its safe retirement cannot be queued
+    *a = (after_rec){done ? NULL : g_after, fence, fn, arg, 1}; if (!done) g_after = a;
     pthread_mutex_unlock(&g_fmu);
     if (done && !vkrp_push(a, a, 1)) { fn(arg); free(a); }
 }
@@ -1472,7 +1474,9 @@ static VkSemaphore g_utl;   // the upload timeline: value n = upload batch n has
 static VkDeviceSize g_ubytes;   // staging taken by the open upload batch (under g_smu)
 static uint64_t up_done(void) {   // the upload timeline's value (every batch counts as done after a GPU hang)
     if (vka_hung()) return UINT64_MAX;
-    uint64_t v = 0; if (g_utl) vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v); return v;
+    uint64_t v = 0;
+    if (g_utl && vk.vkGetSemaphoreCounterValue(V.dev, g_utl, &v) != VK_SUCCESS) return 0;
+    return v;
 }
 static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->fence <= (b->up ? udone : done); }
 static sblk *sblk_new(VkDeviceSize n, int indices) {
@@ -1532,6 +1536,9 @@ void vka_scratch_pressure(int strong_pressed, uint64_t quiet_frame) {
 int vka_strong_pressed(void) { return atomic_load_explicit(&g_scr_pressed, memory_order_relaxed); }
 static int sblk_cap(void) { return vka_strong_pressed() ? VKA_ENV("DM_VK_SCRATCH_IDLE_MB", -1) : -1; }
 static VkDeviceSize sblk_trim(uint64_t done, uint64_t udone, int cap_mb) {
+    // A timeout can publish synthetic completions on either timeline.
+    // Check after both reads before trusting this snapshot.
+    if (vka_hung()) return 0;
     // Cap retired blocks only. A ready block has its own budget and is not on g_busy.
     VkDeviceSize idle = 0, all = 0, room = 0, freed = 0; double ms = keep_ms();
     if (ms > 0) {
@@ -1587,6 +1594,7 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
     if (!b || o + n > b->size || (indices && !b->indices)) {
         // Best fit among the idle blocks (a 144 MiB block kept for a 1 KB request stays alive), then the idle ones beyond the budget freed, then a ready block (above)
         uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL;
+        if (vka_hung()) { pthread_mutex_unlock(&g_smu); return 0; }   // no reuse on synthetic completions
         int saver = VKA_ENV("DM_VK_RAM_SAVER", 0);
         VkDeviceSize bytes = vkhw_block_bytes(saver, !b && saver >= 2 && VKA_ENV("DM_VK_SCRATCH_SMALL", 1), n);
         // A few argument words can be the only staging in a draw-only submission. While the
@@ -1622,7 +1630,7 @@ static void retire(int c, uint64_t value) {
         uint64_t quiet = atomic_load_explicit(&g_scr_quiet, memory_order_relaxed);
         if (quiet && quiet != trimmed) {
             trimmed = quiet;
-            int cap = VKA_ENV("DM_VK_SCRATCH_QUIET_MB", 8);
+            int cap = VKA_ENV("DM_VK_SCRATCH_QUIET_MB", -1);
             if (cap >= 0 && sblk_cap() < 0 && VKA_ENV("DM_VK_RAM_SAVER", 0) >= 2 && !vka_hung()) {
                 uint64_t t = now_ns(), freed = sblk_trim(vka_done(), up_done(), cap);
                 VLOGQ(mem, "Strong: quiet staging after frame %llu, returned %.1f MiB, %.1f MiB left (%.1f ready, idle cap %d MiB), %.2f ms",

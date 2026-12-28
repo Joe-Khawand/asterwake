@@ -41,7 +41,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('Prefs.texDetail(id, runSaver, runSoft, runLevels)', launch)
         self.assertIn('if (runDetail > 0) ExitWatch.softTextures()', launch)
         self.assertIn('if (owned) append(recordFile, "soft_textures=1', watch)
-        self.assertIn('"1".equals(rec.get("soft_textures")) || Prefs.texDetail(c, titleId) > 0', offer)
+        self.assertIn('Prefs.softOfferBlocked(id, Prefs.ramSaverLevel(a, id), RendererEnv.lines(a, id))', watch)
+        self.assertIn('"1".equals(rec.get("soft_textures")) || "1".equals(rec.get("soft_blocked"))', offer)
         self.assertIn('FixFinder.applicable(state(c, rec), f, id)', offer)
 
 
