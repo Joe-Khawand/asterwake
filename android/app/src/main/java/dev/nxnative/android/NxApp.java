@@ -52,6 +52,7 @@ public final class NxApp extends Application {
         Profile.chooseHosts();
         Readiness.minSdk = BuildConfig.NX_MIN_SDK;
         UpdateCheck.android12 = BuildConfig.NX_MIN_SDK < 33;
+        if (getPackageName().equals(getProcessName())) Prefs.newLookOnce(this);   // the launcher only: the game and the preparation have processes of their own
         applyTheme(this);
     }
 

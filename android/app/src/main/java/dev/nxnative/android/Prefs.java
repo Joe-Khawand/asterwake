@@ -78,9 +78,15 @@ final class Prefs {
     /** The names the player gave games (GameNames: one line per game); empty: none */
     static String gameNames(Context c) { return of(c).getString("game_names", ""); }
     static void gameNames(Context c, String v) { of(c).edit().putString("game_names", v).commit(); }
-    /** Home's layout (HomeLayout): 0 the sideways row of tiles (default), 1 a grid with the names, 2 a list */
+    /** Home's layout (HomeLayout): 0 the sideways row of tiles, 1 a grid with the names, 2 a list, 3 the new look (default) */
     static int homeLayout(Context c) { return of(c).getInt("home_layout", HomeLayout.GROUPS); }
     static void homeLayout(Context c, int v) { of(c).edit().putInt("home_layout", v).commit(); }
+    /** Once per install: a Home layout saved before 2.0.1 gives way to the new look. No other setting changes, and a layout picked afterwards stays.
+     *  A layout from 1.3.4 and one picked in 2.0.0 are stored alike, so both are switched */
+    static void newLookOnce(Context c) {
+        SharedPreferences p = of(c);
+        if (!p.getBoolean("new_look_shown", false)) p.edit().remove("home_layout").putBoolean("new_look_shown", true).commit();
+    }
     /** Settings › Look › Colours follow the game (Look.follow) */
     static boolean gameColours(Context c) { return of(c).getBoolean("game_colours", true); }
     static void gameColours(Context c, boolean on) { of(c).edit().putBoolean("game_colours", on).commit(); }
