@@ -661,11 +661,12 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     pt_tried_close(!rc && !full);
     if (!rc && !full) pt_progress(total, total, 0);
     if (retry || kept) VLOG("shader parts before play: %u stored parts still fit and stay", kept);
+    uint64_t appended = g_pt_end - start;   // compaction can shrink the store below its initial size
     if (saved && live) pt_compact(live, 1);
     free(live);
     if (saved && trade) { VLOG("shader parts before play: the parts of the older order went to make room, %u are left for the next process", left); pt_progress(total - left, total, 0); rc = 1; }
     VLOG("shader parts before play: %u parts made in %.1f s (%.1f ms each), %llu bytes on disk each, %u the driver refused, %u left, result %d", made, s, made ? s * 1000 / made : 0.0,
-         (unsigned long long)(made ? (g_pt_end - start) / made : 0), none, left, rc);
+         (unsigned long long)(made ? appended / made : 0), none, left, rc);
     free(g_pt_stage); g_pt_stage = NULL;
     free(all); free(p); free(seen);
     return rc;
