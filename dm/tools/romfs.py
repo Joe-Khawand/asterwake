@@ -427,7 +427,10 @@ def mapped_bytes(f):
 
 def byte_ranges(f):
     """For readers using only [offset:end] slices. Keep block and split files seekable without staging a whole file to map."""
-    raw = getattr(f, 'raw', f)
+    raw = f if isinstance(f, io.RawIOBase) else getattr(f, 'raw', f)
+    if isinstance(raw, _nup._Zstd):
+        ranges = raw.ranges()
+        if ranges is not None: return ranges
     if isinstance(raw, _nup._Lz4b) or ('split_romfs' in sys.modules and isinstance(raw, sys.modules['split_romfs'].Reader)):
         return nullcontext(raw)
     return mmap.mmap(f.fileno(), 0, access=_mmap.ACCESS_READ)

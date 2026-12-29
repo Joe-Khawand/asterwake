@@ -3,6 +3,7 @@ import base64
 import io
 import os
 from pathlib import Path
+import random
 import struct
 import sys
 import tempfile
@@ -248,7 +249,7 @@ class Archives(unittest.TestCase):
             s.close_paks()
             s.kpka_blocks.cache_clear()
 
-    def check_archive(self, root, name, files, jobs):
+    def check_archive(self, root, name, files, jobs, *, slices=False):
         rom = root / 'base/romfs'
         rom.mkdir(parents=True)
         for rel, data in files.items(): (rom / rel).write_bytes(data)
@@ -269,7 +270,22 @@ class Archives(unittest.TestCase):
                     patch('shutil.disk_usage', return_value=SimpleNamespace(free=1<<40 if room else 0)):
                 self.assertEqual(self.scan(path, name, jobs), expected)
                 self.assertGreater(decoded, 0)
-                if room: self.assertLessEqual(decoded, 3*length)
+                if room or slices: self.assertLessEqual(decoded, 3*length)
+
+    @patch.multiple(s, KEEP=None, GENERIC=False, COMMON={})
+    def test_pak_ranges(self):
+        # Each job opens the same PAK and probes an entry before reading it. Count both the
+        # signature reads and the full reads, even when the volume cannot hold a mapping.
+        _, name, files, jobs = next(case for case in archives() if case[0] == 'KPKA')
+        # Cross multiple input buffers and revisit the same offsets under different opens.
+        data = bytearray(files[name])
+        for i in range(N):
+            end = len(data) - i * W
+            data[end - 16384:end] = random.Random(i).randbytes(16384)
+        def repeated(p, r): return [j for j in jobs(p, r) for _ in range(2)]
+        for small in (nup.SMALL, 1):
+            with self.subTest(small=small), patch.object(nup, 'SMALL', small), tempfile.TemporaryDirectory() as folder:
+                self.check_archive(Path(folder), name, {name: data}, repeated, slices=True)
 
     @patch.object(nup, 'SMALL', 1)
     @patch.object(nup, 'REPLAY', 8192, create=True)

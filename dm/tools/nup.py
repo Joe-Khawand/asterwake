@@ -89,7 +89,7 @@ _held_lock = threading.Lock()   # a replaced file's descriptor is closed: not wh
 def held():
     """Keep each .nup open for a step that opens its files by the ten thousand. Every open of a file inside one looked up the .nup's own path several times over (with
     DM_NUP_FD, dozens of lstat calls through the phone's shared storage). A replaced .nup is noticed within HOLD seconds; until then the old one is read whole"""
-    global _held
+    global _held, _ranges
     if _held is not None: yield; return
     _held = {}
     try: yield
@@ -97,6 +97,7 @@ def held():
         kept, _held = _held, None
         for _, _, fd in kept.values(): os.close(fd)
         with _members_lock:
+            _ranges = None
             for m in list(_members.values()): m.drop_idle()
 
 
@@ -653,6 +654,7 @@ class _Lz4b(_Reader):
 
 share = True   # False in the desktop pool's workers (shader_split.py _pool_init): each process would unpack the same file
 _members = {}   # {_Zstd.key: _Member}, the one opened last at the end
+_ranges = None   # one paused, descriptor-free range reader during held()
 def _free(): return shutil.disk_usage(os.environ.get('DM_TEMP') or tempfile.gettempdir()).free
 
 
@@ -673,8 +675,53 @@ class _Member:
 class _Frame:
     """One forward pass over the extent, shared by prefix reads, normal reads and staging."""
     def __init__(self, raw):
-        raw.seek(0)
-        self.raw, self.decoder, self.pos = raw, zstd().ZstdDecompressor(), 0
+        # A range view and an ordinary read may use the descriptor in turn. Each pass owns its input offset.
+        self.raw, self.decoder, self.at, self.pos = raw, zstd().ZstdDecompressor(), 0, 0
+
+
+class _Ranges:
+    """Slices of one streamed extent. A probe for an entry's signature is usually followed by a read from the same offset."""
+    KEEP = 1 << 20
+    def __init__(self, reader, paused):
+        self.reader = reader
+        if paused is None:
+            # A mapping checked the entire frame before yielding even a prefix. Preserve this on a full volume.
+            check = _Frame(reader.raw)
+            while check.pos < reader.length: reader._read_frame(check, min(1 << 20, reader.length - check.pos))
+            self.frame, self.tail = _Frame(reader.raw), b''
+        else:
+            self.frame, self.tail = paused
+            self.frame.raw = reader.raw
+    def pause(self):
+        if self.frame is None or self.reader.tmp is not None: return None
+        self.frame.raw = None
+        frame, self.frame = self.frame, None
+        return frame, self.tail
+    def __len__(self):
+        if self.reader.closed: raise ValueError('closed range reader')
+        return self.reader.length
+    def __getitem__(self, key):
+        if not isinstance(key, slice) or key.step not in (None, 1): raise ValueError('expected a byte range')
+        start, end, _ = key.indices(len(self))
+        if start >= end: return b''
+        # An ordinary read may have switched this open to a copy since the last slice.
+        if self.reader.tmp is not None: return pread(self.reader.tmp.fileno(), end - start, start)
+        frame = self.frame
+        if frame is None or start < frame.pos - len(self.tail):
+            frame = _Frame(self.reader.raw)
+            self.tail = b''
+        first = frame.pos - len(self.tail)
+        prefix = self.tail[start - first:end - first] if start < frame.pos else b''
+        if end <= frame.pos: return prefix
+        self.frame = None   # a failed entry may have advanced the decoder only partway
+        if start > frame.pos: self.tail = b''
+        while frame.pos < start: self.reader._read_frame(frame, min(1 << 20, start - frame.pos))
+        data = self.reader._read_frame(frame, end - frame.pos)
+        result = prefix + data
+        # Keep the latest payload for aliases. Many consecutive tiny probes must not copy a MiB apiece.
+        self.tail = result[-self.KEEP:] if len(result) >= 64 << 10 else self.tail[-(64 << 10):] + data
+        self.frame = frame
+        return result
 
 
 class _Zstd(_Reader):
@@ -691,11 +738,13 @@ class _Zstd(_Reader):
         zstd()   # fails here, at open, when there is no zstd module
         # Rewinds and delayed reads must follow this open even if the path is replaced.
         self.raw = _Raw(path, start, stored)
-        if size > SMALL:
-            key = identity or _identity(os.fstat(self.raw.fd)), start, stored, size
-            with _members_lock:
-                self.member = _members[key] = _members.pop(key, None) or _Member(key)
-                self.member.users += 1
+        self.identity = identity
+        if size > SMALL: self._register()
+    def _register(self):
+        key = self.identity or _identity(os.fstat(self.raw.fd)), self.start, self.stored, self.length
+        with _members_lock:
+            self.member = _members[key] = _members.pop(key, None) or _Member(key)
+            self.member.users += 1
     def streamed(self): return self.member is not None and self.tmp is None and self.member.tmp is None   # a seek back starts the frame again
     def _bad(self, got): return Error(f'{self.path}: zstd extent at {self.start:#x} gives {got} bytes, its record says {self.length}')
     def _refused(self, raw, e):
@@ -724,7 +773,9 @@ class _Zstd(_Reader):
             while not d.eof and (frame.pos < end or final):
                 chunk = b''
                 if d.needs_input:
+                    raw.seek(frame.at)
                     chunk = raw.read(64 << 10)
+                    frame.at += len(chunk)
                     if not chunk: raise EOFError('the zstd frame ends early')
                 b = d.decompress(chunk, min(1 << 20, end - frame.pos + int(final)))
                 if not b and not chunk and not d.needs_input and not d.eof: raise EOFError('zstd made no progress')
@@ -734,7 +785,7 @@ class _Zstd(_Reader):
         except (zstd().ZstdError, EOFError) as e: raise self._refused(raw, e) from None
         if d.eof:
             if frame.pos != self.length: raise self._bad(frame.pos)
-            if d.unused_data or raw.tell() != self.stored: raise self._refused(raw, 'extra data after the frame')
+            if d.unused_data or frame.at != self.stored: raise self._refused(raw, 'extra data after the frame')
         return b''.join(out)
     def readinto(self, buffer):
         want = min(len(buffer), max(0, self.length - self.pos))
@@ -813,6 +864,24 @@ class _Zstd(_Reader):
         elif self.tmp is None:
             self._use(self._unpack())
         return self.tmp.fileno()
+    def ranges(self):
+        """None for a normal mapping. A PAK opens once per range of entries, including ones below SMALL."""
+        if _held is None or not share or self.tmp is not None: return None
+        if self.member is None: self._register()
+        if self.stage(): return None
+        return self._stream_ranges()
+    @contextlib.contextmanager
+    def _stream_ranges(self):
+        global _ranges
+        # Lend the decoder to one open at a time. It can resume only on the same member of the same mounted package.
+        held = _held
+        with _members_lock:
+            paused = _ranges[1] if _ranges and _ranges[0] is self.member else None
+            _ranges = None
+        view = _Ranges(self, paused)
+        yield view
+        with _members_lock:
+            if held is not None and held is _held: _ranges = self.member, view.pause()
     def close(self):
         if not self.closed:
             self._stop()

@@ -3,6 +3,7 @@ import concurrent.futures
 import errno
 import os
 from pathlib import Path
+import random
 import sys
 import tempfile
 import threading
@@ -231,6 +232,90 @@ class Readers(unittest.TestCase):
         with self.reader() as f, patch.object(tempfile, 'TemporaryFile', side_effect=OSError(errno.EDQUOT, 'quota')):
             self.assertFalse(f.stage())
             self.assertEqual(f.read(), DATA)
+
+    def test_range_reopens_without_space(self):
+        with patch.object(nup, '_free', return_value=nup.STAGE_SPARE + len(DATA) - 1), \
+             patch.object(tempfile, 'TemporaryFile', wraps=tempfile.TemporaryFile) as make:
+            for name, start in [('a', BLOCK), ('alias', 6 * BLOCK), ('a.pak', BLOCK - 5), ('b', 2 * BLOCK)]:
+                data = DATA[::-1] if name == 'b' else DATA
+                with self.reader(name) as f:
+                    self.assertEqual(f.read(3), data[:3])
+                    with romfs.byte_ranges(f) as view:
+                        self.assertEqual(len(view), len(data))
+                        for span in (slice(start, start + 4), slice(start, start + BLOCK), slice(-17, None), slice(7, 4)):
+                            self.assertEqual(view[span], data[span])
+                    self.assertEqual(f.read(4), data[3:7])
+            make.assert_not_called()
+
+    def test_range_quota_recovery(self):
+        with patch.object(tempfile, 'TemporaryFile', side_effect=OSError(errno.EDQUOT, 'quota')) as make:
+            for i in range(8):
+                with self.reader() as f, romfs.byte_ranges(f) as view:
+                    self.assertEqual(view[i * BLOCK:(i + 1) * BLOCK], DATA[i * BLOCK:(i + 1) * BLOCK])
+            self.assertEqual(make.call_count, 1)
+
+    def test_range_replacement(self):
+        path, replacement = self.archive('A'), self.archive('B')
+        with patch.object(nup, '_free', return_value=0):
+            for tag in (b'A', b'B'):
+                with romfs.open(f'{path}:base/romfs/a', 'rb') as f, romfs.byte_ranges(f) as view:
+                    self.assertEqual(view[:10], tag * 10)
+                if tag == b'A': replacement.replace(path)
+
+    def test_range_checks_the_whole_frame_before_a_prefix(self):
+        path = self.temp / 'truncated'
+        path.write_bytes(nup.zstd().compress(DATA)[:-1])
+        with patch.object(nup, '_free', return_value=0), \
+             nup._Zstd(path, 0, path.stat().st_size, len(DATA)) as f, self.assertRaises(nup.Error):
+            with romfs.byte_ranges(f) as view: view[:4]
+
+    def test_ranges_are_independent_of_the_open_stream(self):
+        data = random.Random(88).randbytes(4 * BLOCK)
+        path = self.temp / 'pack'
+        path.write_bytes(nup.zstd().compress(data))
+        with patch.object(nup, '_free', return_value=0), nup._Zstd(path, 0, path.stat().st_size, len(data)) as f:
+            self.assertEqual(f.read(11), data[:11])
+            with romfs.byte_ranges(f) as view:
+                self.assertEqual(view[2 * BLOCK:2 * BLOCK + 4], data[2 * BLOCK:2 * BLOCK + 4])
+                self.assertEqual(f.read(BLOCK), data[11:BLOCK + 11])
+                self.assertEqual(view[-9:], data[-9:])
+            self.assertEqual(f.read(), data[BLOCK + 11:])
+
+    def test_ranges_follow_a_copy_made_during_the_scan(self):
+        with patch.object(nup, '_free', return_value=0) as space, self.reader() as f, romfs.byte_ranges(f) as view:
+            self.assertEqual(view[-4:], DATA[-4:])
+            space.return_value = 1 << 40
+            self.assertTrue(f.stage())
+            self.assertEqual(view[:BLOCK], DATA[:BLOCK])
+
+    def test_range_read_failure_does_not_move_the_saved_probe(self):
+        with patch.object(nup, '_free', return_value=0):
+            with self.reader() as f, romfs.byte_ranges(f) as view:
+                self.assertEqual(view[:4], DATA[:4])
+                read = f._read_frame
+                def fail(frame, count):
+                    read(frame, count)
+                    raise OSError(errno.EIO, 'read failed')
+                # One bad entry is caught inside the archive scan. The next must still read its own bytes.
+                with patch.object(f, '_read_frame', fail), self.assertRaises(OSError):
+                    view[4:BLOCK + 4]
+            with self.reader() as f, romfs.byte_ranges(f) as view:
+                self.assertEqual(view[BLOCK:BLOCK + 4], DATA[BLOCK:BLOCK + 4])
+
+    def test_interleaved_ranges(self):
+        both = threading.Barrier(2, timeout=5)
+        def read(order):
+            with self.reader() as f, romfs.byte_ranges(f) as view:
+                for i in order:
+                    both.wait()
+                    off = i * BLOCK
+                    self.assertEqual(view[off:off + 4], DATA[off:off + 4])
+                    self.assertEqual(view[off:off + BLOCK], DATA[off:off + BLOCK])
+        for free in (0, 1 << 40):
+            with patch.object(nup, '_free', return_value=free), concurrent.futures.ThreadPoolExecutor(2) as pool, \
+                 patch.object(tempfile, 'TemporaryFile', wraps=tempfile.TemporaryFile) as make:
+                list(pool.map(read, [(1, 1, 5, 2), (3, 0, 2, 2)]))
+                self.assertEqual(make.call_count, int(bool(free)))
 
     def test_a_copy_in_the_spare_room_goes_at_close(self):
         with patch('shutil.disk_usage') as usage:
