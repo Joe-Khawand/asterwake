@@ -161,19 +161,30 @@ final class Prefs {
      *  game without a profile written by hand whose upscaler shows the scene's size (hle_oe.c dm_auto_hold) */
     static int sceneHold(Context c, String id) { return of(c).getInt(gameKey("scene_hold", id), -1); }
     static void sceneHold(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("scene_hold", id)) : e.putInt(gameKey("scene_hold", id), v)).commit(); autoNote(c, id).delete(); }
-    /** The picture a game without a choice starts with (hle_oe.c, the note "7 <hold> <Fast> <had room for Sharp> ..."): bit 0 Fast, bit 1 it had room for Sharp. Without a note, or with
-     *  an earlier build's: Fast for a Switch 2 game */
+    /** The picture a game without a choice starts with, as in GameActivity.settingsEnv and hle_oe.c: 0 Sharp, 1 Fast, 2 Handheld, 3 Fast with room for Sharp. */
     static int pictureNote(Context c, String id) {
         Profile p = Profile.of(id);
-        if (p != null && p.extras != null && !p.extras.window.isEmpty()) return 0;   // (starts docked, at that window)
+        VersionExtras t = p == null ? null : p.extras;
+        if (t != null && (t.inHand || t.hand60 && start60(c, p, id))) return 2;
+        if (id == null || !id.startsWith("04") || t != null && !t.window.isEmpty()) return 0;
+        boolean known = t != null && !t.sizes.isEmpty();   // every known pair starts Sharp unless the host already settled on a picture
         try (java.util.Scanner s = new java.util.Scanner(autoNote(c, id), "UTF-8")) {
-            if (s.nextInt() == 7) { s.nextInt(); int fast = s.nextInt(); return (fast & 1) | (s.nextInt() & 1) << 1; }
+            if (s.nextInt() == 7) {
+                s.nextInt();   // hold
+                int fast = s.nextInt(), room = s.nextInt();
+                s.nextLong(); s.nextLong(); s.nextInt(); s.nextInt();   // pixels, windows of play (earlier notes end here)
+                int settled = s.hasNextInt() ? s.nextInt() : 0;
+                if (fast == 0 || known && settled == 0) return 0;
+                if (s.hasNextInt() && s.nextInt() == 1) return 2;   // Fast at scale 0 is Handheld in the picker
+                return room == 1 ? 3 : 1;
+            }
         } catch (java.io.IOException | java.util.NoSuchElementException e) { /* no start yet */ }
-        if (p != null && p.extras != null && !p.extras.sizes.isEmpty()) return 0;   // (every such version draws less at Sharp)
-        return id != null && id.startsWith("04") ? 1 : 0;
+        return known ? 0 : 1;
     }
+    /** Whether the prepared game will use its 60 fps start, including any change of console mode that goes with it. */
+    static boolean start60(Context c, Profile p, String id) { return p != null && p.fps60Ready() && (!p.extras.fixed60 || wants60(c, id)); }
     /** What a start without a pick is, an index of GameSettings.pictureSizes: 0 Sharp, 1 Fast, 2 Handheld */
-    static int sizeDefault(Context c, String id) { Profile p = Profile.of(id); return p != null && p.extras != null && p.extras.inHand ? 2 : pictureNote(c, id) & 1; }
+    static int sizeDefault(Context c, String id) { int v = pictureNote(c, id); return v == 3 ? 1 : v; }
     /** What the host learned about a game (DM_AUTO_FILE): the sizes it draws and the automatic hold. Kept over game updates, begun anew when the player sets the hold */
     static java.io.File autoNote(Context c, String id) { java.io.File d = new java.io.File(c.getFilesDir(), "auto-mode"); d.mkdirs(); return new java.io.File(d, settingsId(id)); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */

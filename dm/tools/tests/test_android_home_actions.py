@@ -623,6 +623,71 @@ class Check {
          row.split('.value(', 1)[1].split(').wrapValue()', 1)[0].split(').chevron(', 1)[0]),
          'DlssTune.java', 'Words.java')
 
+    @unittest.skipUnless(JDK, 'no JDK')
+    def test_default_picture_matches_next_start(self):
+        prefs = (SRC / 'Prefs.java').read_text()
+        game = (SRC / 'GameSettings.java').read_text()
+        self.run_java('''
+class Check {
+    static class Context {}
+    static final File note = new File("auto-mode");
+    static final Profile profile = new Profile();
+    static final List<String> failures = new ArrayList<>();
+    static int own = -1;
+    static boolean ready, sixty;
+    static class Profile {
+        VersionExtras extras;
+        static Profile of(String id) { return profile; }
+        boolean fps60Ready() { return extras != null && ready; }
+        static String modeName(int i) { return "Handheld"; }
+    }
+    static class Prefs {
+        static File autoNote(Context c, String id) { return note; }
+        static boolean wants60(Context c, String id) { return sixty; }
+        static int sizeChoice(Context c, String id) { return own; }
+        %s
+    }
+    static class R { static class string {
+        static String game_size_sharp = "Sharp", game_size_fast = "Fast", game_default_value = "Default (%%s)",
+                      game_size_room = "room", game_size_note = "note";
+    } }
+    static class Tx { static String s(String key, Object... args) { return String.format(key, args); } }
+    %s
+    static void check(String id, String name, String start, String hint) {
+        String got = pictureSizeName(null, id) + " " + pictureSizeDefault(null, id) + " " + pictureSizeNote(null, id);
+        if (!got.equals(name + " Default (" + start + ") " + hint)) failures.add(id + " " + got + ", expected " + name + " / " + start);
+    }
+    public static void main(String[] args) throws Exception {
+        check("04", "Fast", "Fast", "note");
+        java.nio.file.Files.writeString(note.toPath(), "7 1 0 0");
+        check("04", "Fast", "Fast", "note");   // incomplete note
+        java.nio.file.Files.writeString(note.toPath(), "7 1 1 1 0 518400 60 0 2 1");
+        check("04", "Handheld", "Handheld", "note");
+        own = 1; check("04", "Fast", "Handheld", "note");
+        own = 0; check("04", "Sharp", "Handheld", "note");
+        own = -1;
+        java.nio.file.Files.writeString(note.toPath(), "7 1 1 1 3686400 2073600 60 0 2 2");
+        check("04", "Fast", "Fast", "room");
+        profile.extras = VersionExtras.of("e25c90c1c136638885659fd55bf8a03b");
+        check("04", "Sharp", "Sharp", "note");   // a fixed window
+        profile.extras = VersionExtras.of("db93b0125f4850601d61c3edde012f8e");
+        check("04", "Handheld", "Handheld", "note");   // a fixed mode
+        profile.extras = VersionExtras.of("9ede03836568bcd34434dfc29bc61e04");
+        check("04", "Fast", "Fast", "room");   // the settled picture wins
+        java.nio.file.Files.writeString(note.toPath(), "7 1 1 0 0 2073600 0 0");
+        check("04", "Sharp", "Sharp", "note");   // known sizes beat an unsettled note
+        own = 2; check("04", "Handheld", "Sharp", "note");
+        own = -1; note.delete();
+        profile.extras = VersionExtras.of("89048449ba238c8cf565518b83bf02d3");
+        sixty = true; check("01", "Sharp", "Sharp", "note");
+        ready = true; check("01", "Handheld", "Handheld", "note");
+        sixty = false; check("01", "Sharp", "Sharp", "note");
+        if (!failures.isEmpty()) throw new AssertionError(failures);
+    }
+}''' % (between(prefs, '/** The picture a game without a choice', '/** What the host learned'),
+         between(game, 'static String[] pictureSizes', 'private static void pictureSize(').replace('android.content.', '')),
+         'VersionExtras.java')
+
     def test_long_values_can_wrap(self):
         game = (SRC / 'GameSettings.java').read_text()
         for label in ('game_fit_to_screen', 'common_screen_scaling'):

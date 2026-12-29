@@ -729,7 +729,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // Switch 2 game's graphics scale follows the mode
         VersionExtras tuned = prof == null ? null : prof.extras;   // how this exact version of a game without a profile starts, until the player picks
         int opMode = Prefs.opMode(this, id);
-        fps60Run = prof != null && prof.fps60Ready() && (!tuned.fixed60 || Prefs.wants60(this, id));
+        fps60Run = Prefs.start60(this, prof, id);
         boolean inHand = opMode < 0 && tuned != null && (tuned.inHand || fps60Run && tuned.hand60);
         if (inHand) opMode = 0;
         boolean picked = Prefs.picked(this, prof, id), live = picked && prof.resolutionLive();   // a size of the profile's, or of this exact version's that the player picked
