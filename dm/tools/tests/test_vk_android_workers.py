@@ -36,8 +36,9 @@ FIXTURE = textwrap.dedent('''
     if WORKER and E.get('FIX_SETUP_FAIL'): sys.exit('[RED] this worker cannot start')
     NJ, PROCS, XLATE_J, DELAY = int(E['FIX_J']), int(E['FIX_PROCS']), int(E['FIX_XLATE_J']), float(E.get('FIX_DELAY', '0'))
     MAP = json.loads(E['FIX_MAP'])   # key -> [file, record]
-    loc = {k: tuple(v) for k, v in MAP.items()}
-    STAGE_OF = {k: v[0][:2] for k, v in MAP.items()}
+    loc = {} if WORKER else {k: tuple(v) for k, v in MAP.items()}
+    STAGE_OF = {} if WORKER else {k: v[0][:2] for k, v in MAP.items()}
+    pc_of = {} if WORKER else {k: 'pc-' + k for k in MAP}
     PAIRS = json.loads(E['FIX_PAIRS'])
     PS_INPUTS, TWINS = {}, {}
     XLATE_GATE = threading.Semaphore(XLATE_J)
@@ -55,6 +56,13 @@ FIXTURE = textwrap.dedent('''
     LEFT = []
 
     def run_batch(batch, count=True):
+        if WORKER:
+            active = set(batch).union(*(TWINS.get(k, ()) for k in batch))
+            assert all(pc_of[k] == 'pc-' + k and STAGE_OF[k] == MAP[k][0][:2] for k in active)
+            if WORKER['threads'] == 1:   # on device: nothing left from earlier batches
+                assert set(loc) == set(STAGE_OF) == set(pc_of) == active
+                assert TWINS.keys() <= set(batch)
+                assert PS_INPUTS.keys() <= set().union(*(PAIRS.get(k, ()) for k in active))
         with open(os.path.join(RES, 'left'), 'a') as f: f.write(f'{sum(r() is not None for r in LEFT)}\\n')
         for key in batch:
             if WORKER: m = Module(); m.me = m; LEFT.append(weakref.ref(m)); del m
@@ -260,7 +268,7 @@ class Workers(unittest.TestCase):
     def test_messages(self):
         src = TOOL.read_text()
         self.assertIn("def worker_message(kind, n, text=''): return json.dumps([kind, n, text])", src)
-        self.assertIn('self.jobs.put(json.dumps([n, b, where, ps_in, twins]))', src)   # [n, batch, {key: [file, record, offset, length]}, {pixel shader: inputs} or None, {key: its twins}]
+        self.assertIn('self.jobs.put(json.dumps([n, b, where, ps_in, twins]))', src)   # [n, batch, {key: [file, record, offset, length, pc]}, {pixel shader: inputs} or None, {key: its twins}]
 
 
 

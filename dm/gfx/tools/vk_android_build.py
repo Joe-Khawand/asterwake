@@ -374,10 +374,12 @@ out = os.path.join(cache_root, VK['DIR_PREFIX'] + VKV); os.makedirs(out, exist_o
 _g = dmsh_chain.read_stamp(out).get('game')
 if _g and _g != GAME.id: sys.exit(f'[RED] {out} holds the shader library of game {_g}, not {GAME.id}: give each game its own output directory')
 
-MAP = str(GAME.table('shader_map.tsv')); pc_of, loc = {}, {}
-for ln in open(MAP):
-    c = ln.rstrip('\n').split('\t')
-    if len(c) > 4 and c[0].endswith('.bin'): pc_of.setdefault(c[3], c[4]); loc.setdefault(c[3], (c[0], int(c[1])))
+pc_of, loc = {}, {}
+if not WORKER:   # Pool.submit sends each worker the map entries for its batch, including twins
+    with open(GAME.table('shader_map.tsv')) as rows:
+        for ln in rows:
+            c = ln.rstrip('\n').split('\t')
+            if len(c) > 4 and c[0].endswith('.bin'): pc_of.setdefault(c[3], c[4]); loc.setdefault(c[3], (c[0], int(c[1])))
 PAIRS = NS['load_pairs'](GAME, dm_dir)
 _dw = GAME.table('dual_want.tsv')   # pixel shaders a pipeline blends with output 1 as the second source (dmsh_build.py DUAL_WANT, from the Mac host's DM_NVN_DUAL_WANT)
 DUAL_WANT = {l.split()[0] for l in open(_dw) if l.strip() and not l.lstrip().startswith('#')} if _dw.exists() else set()
@@ -937,7 +939,7 @@ GATHER_BIAS = 8
 
 
 ANSWERS = {'subgroup_size': VK['SUBGROUP_SIZE'], 'ssbo_align': VK['SSBO_ALIGN'], 'gs_passthrough': False, 'shared_max': VK['SHARED_MAX'], 'gather_bias': GATHER_BIAS}
-keys = NS['build_keys'](want, loc, PAIRS) if want else sorted(loc)
+keys = NS['build_keys'](want, loc, PAIRS) if want and not WORKER else sorted(loc)
 NJ = int(os.environ.get('J', '8')); BATCH = max(1, int(os.environ.get('DMSH_VK_BATCH', '64')))
 STAGE_OF = {k: loc[k][0][:2] for k in keys}   # the package file's name gives the stage (dmsh_build.py job_for)
 ORDER = [k for k in keys if STAGE_OF[k] != 'vs'] + [k for k in keys if STAGE_OF[k] == 'vs']   # pixel shaders first: their inputs pad their vertex shaders' outputs
@@ -1297,9 +1299,9 @@ def run_batch(batch, count=True):
 # ---- worker interpreters (DMSH_VK_PROCS): the phone's app may not start programs or fork (android/ONDEVICE.md, No subprocesses), and the Python half holds the GIL, so
 # the build's other cores come from sub-interpreters of this process (concurrent.interpreters, PEP 734), each with its own GIL. Each worker runs this script as the parent
 # does, up to here (the same profile, tables and answers; no translator check, the parent made it), then serves batches: the parent's Pool sends each batch with every
-# shader's package record ([file, record, offset, length]: the worker reads it from its own descriptor) and, for vertex shaders, the inputs of their pixel shaders
+# shader's package record (the worker reads it from its own descriptor), its paired PC and, for vertex shaders, the inputs of their pixel shaders
 # (PS_INPUTS, which the parent takes from the result files as before); a worker writes the result files as a thread here does, so the library is the same.
-# Messages are JSON strings: jobs [n, batch, {key: [file, record, offset, length]}, {pixel shader: inputs} or None, {key: its twins}]; results ['ready' | 'ok' | 'stopped' | 'err' | 'fail', n, text]
+# Messages are JSON strings: jobs [n, batch, {key: [file, record, offset, length, pc]}, {pixel shader: inputs} or None, {key: its twins}]; results ['ready' | 'ok' | 'stopped' | 'err' | 'fail', n, text]
 class Stop(Exception):
     """The parent asked the workers to stop (Pool.close): raised in a worker that waits for the translator gate"""
 
@@ -1346,10 +1348,14 @@ if WORKER:
                 except QueueEmpty: continue
                 n, batch, where, ps_in, twins = json.loads(item)
                 try:
-                    for key, (name, k, off, ln) in where.items(): loc[key] = (name, k); at[(name, k)] = (off, ln)
+                    for key, (name, k, off, ln, pc) in where.items():
+                        loc[key] = (name, k); at[(name, k)] = (off, ln)
+                        pc_of[key] = pc; STAGE_OF[key] = name[:2]
                     if ps_in: PS_INPUTS.update((p, set(v)) for p, v in ps_in.items())
                     TWINS.update(twins)
                     run_batch(batch, count=False)
+                    if WORKER['threads'] == 1:   # the phone: no sibling thread needs this batch's tables during collection
+                        loc.clear(); at.clear(); pc_of.clear(); STAGE_OF.clear(); PS_INPUTS.clear(); TWINS.clear()
                     gc.collect()   # WORKER_RUN switched the collector off: a cycle in one shader's objects must not outlive its batch (8.8 GB with Mario Kart World's vertex shaders)
                     results.put(worker_message('stopped' if stopped() else 'ok', n))
                 except Stop: results.put(worker_message('stopped', n))
@@ -1609,7 +1615,7 @@ class Pool:
         where, twins = {}, {k: TWINS[k] for k in b if k in TWINS}
         for k in itertools.chain(b, *twins.values()):
             name, i = loc[k]; offs = packs[name][1]
-            where[k] = [name, i, offs[i], offs[i + 1] - offs[i]]
+            where[k] = [name, i, offs[i], offs[i + 1] - offs[i], pc_of[k]]
         ps_in = {p: sorted(PS_INPUTS[p]) for k in where for p in PAIRS.get(k, ()) if p in PS_INPUTS} if STAGE_OF[b[0]] == 'vs' else None   # (its twins' too: a failure leaves them on their own)
         n = self.sent; self.sent += 1; self.out[n] = b
         self.jobs.put(json.dumps([n, b, where, ps_in, twins]))
