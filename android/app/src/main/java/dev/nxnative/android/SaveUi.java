@@ -125,9 +125,10 @@ final class SaveUi {
     }
 
     /** Runs work off the main thread with a wait dialog; done gets null or the error */
-    private static void run(MainActivity a, Game g, String wait, Work work, Done done) {
-        if (!take(g.saveId())) return;
+    private static boolean run(MainActivity a, Game g, String wait, Work work, Done done) {
+        if (!take(g.saveId())) return false;
         AlertDialog w = new PadFocus.Builder(a).setMessage(wait).setCancelable(false).show();
+        a.saveDialogs.add(w);
         new Thread(() -> {
             String err = null;
             Object r = null;
@@ -136,10 +137,12 @@ final class SaveUi {
             Object fr = r;
             a.runOnUiThread(() -> {
                 give(g.saveId());
+                a.saveDialogs.remove(w);
                 w.dismiss();
                 done.done(fr, fe);
             });
         }, "nx-save").start();
+        return true;
     }
 
     interface Work { Object run() throws IOException; }
@@ -166,6 +169,7 @@ final class SaveUi {
         }
         File to = backups(g);
         run(a, g, Tx.s(R.string.game_backing_up_save, g.name), () -> SaveStore.backup(save, to, stamp()), (r, err) -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
             if (err != null) { Ui.explain(a, Tx.s(R.string.game_no_backup_made), Tx.s(R.string.game_the_save_could_not_be), err + "\nSave: " + save).setPositiveButton(android.R.string.ok, null).show(); return; }
             SaveStore.Backup b = (SaveStore.Backup) r;
             Ui.explain(a, Tx.s(R.string.game_saves_backed_up), Tx.s(R.string.game_backup_summary, b.files, SaveStore.size(b.bytes), b.device ? Tx.s(R.string.game_with_the_device_save) : ""), b.dir.getPath()).setPositiveButton(android.R.string.ok, null).show();
@@ -192,6 +196,7 @@ final class SaveUi {
             if (bad != null) throw new IOException("the zip does not match the backup (" + bad + ")");
             return b;
         }, (r, err) -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
             if (err != null) {
                 Ui.explain(a, Tx.s(R.string.game_backup_not_exported), Tx.s(R.string.game_the_zip_could_not_be), err + "\nZip: " + doc)
                         .setPositiveButton(android.R.string.ok, null).show();
@@ -284,8 +289,6 @@ final class SaveUi {
         File[] staged = new File[1];
         run(a, g, Tx.s(R.string.game_reading_the_save), () -> {
             if (Files.isSymbolicLink(base.toPath()) || !base.isDirectory() && !base.mkdirs()) throw new IOException("cannot create " + base);
-            File[] left = base.listFiles();   // of an import whose question was cancelled
-            if (left != null) for (File f : left) if (f.lastModified() < System.currentTimeMillis() - SaveStore.STALE_MS) SaveStore.deleteTree(f);
             File st = staged[0] = Files.createTempDirectory(base.toPath(), stamp() + "-").toFile();
             try {
                 if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
@@ -298,16 +301,22 @@ final class SaveUi {
             catch (SaveZip.ImportError e) { return e; }
         }, (r, err) -> {
             File st = staged[0];
+            if (a.isFinishing() || a.isDestroyed()) { discard(st); return; }
             if (r == null || r instanceof SaveZip.ImportError) {
-                if (st != null) SaveStore.deleteTree(st);
+                discard(st);
                 String why = r instanceof SaveZip.ImportError ? ((SaveZip.ImportError) r).getMessage()
                         : err == null ? Tx.s(R.string.game_no_save_files) : tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save);
                 Ui.explain(a, Tx.s(R.string.game_not_imported), why, err == null ? doc.toString() : err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
                 return;
             }
-            if (!ready(a, g, "import", target)) { SaveStore.deleteTree(st); return; }
-            confirm(a, g, (File) r, tree ? Tx.s(R.string.game_the_picked_folder) : Tx.s(R.string.game_the_picked_zip), () -> SaveStore.deleteTree(st));
+            if (!ready(a, g, "import", target)) { discard(st); return; }
+            confirm(a, g, (File) r, tree ? Tx.s(R.string.game_the_picked_folder) : Tx.s(R.string.game_the_picked_zip), st);
         });
+    }
+
+    /** Only the directory created by this import, including any unselected titles. */
+    private static void discard(File stage) {
+        if (stage != null) new Thread(() -> SaveStore.deleteTree(stage), "nx-save-cleanup").start();
     }
 
     private static String name(ContentResolver cr, Uri u, String or) {
@@ -355,30 +364,48 @@ final class SaveUi {
         }
     }
 
-    private static void confirm(MainActivity a, Game g, File from, String what, Runnable after) {
+    private static void confirm(MainActivity a, Game g, File from, String what, File stage) {
         SaveStore.Target save = Folders.userSave(a, g);
-        if (save.main == null) { if (after != null) after.run(); a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
+        if (save.main == null) { discard(stage); a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
         String why = SaveStore.refuseSource(from, save);
-        if (why != null) { if (after != null) after.run(); a.error(Tx.s(R.string.err_not_restored, why)); return; }
+        if (why != null) { discard(stage); a.error(Tx.s(R.string.err_not_restored, why)); return; }
         String st = stamp();
         File to = target(a, g);
-        Ui.confirmDanger(a, Tx.s(R.string.game_restore_save_question, g.name), Tx.s(R.string.game_restore_save_message, what, save.toString(), new File(to, st + SaveStore.BEFORE_RESTORE).toString()),
+        // Dismiss also follows the positive button. Only one path can take the staged files.
+        boolean[] answered = {false};
+        AlertDialog dialog = Ui.confirmDanger(a, Tx.s(R.string.game_restore_save_question, g.name), Tx.s(R.string.game_restore_save_message, what, save.toString(), new File(to, st + SaveStore.BEFORE_RESTORE).toString()),
                 Tx.s(R.string.game_restore), () -> {
-                    if (!ready(a, g, "restore", save)) { if (after != null) after.run(); return; }
-                    run(a, g, Tx.s(R.string.game_restoring_save, g.name), () -> SaveStore.restore(from, save, to, st), (r, err) -> {
-                        if (after != null) after.run();
-                        if (err != null) {
-                            boolean unverified = err.startsWith(SaveStore.UNVERIFIED);
-                            Ui.explain(a, Tx.s(unverified ? R.string.game_error : R.string.game_not_restored),
-                                    unverified ? err : SaveStore.pending(save) ? Tx.s(R.string.game_save_as_it_was_but_swap) : Tx.s(R.string.game_save_as_it_was),
-                                    (unverified ? "" : err + "\n") + Tx.s(R.string.home_the_save_at, save)).setPositiveButton(android.R.string.ok, null).show();
-                            return;
-                        }
-                        SaveStore.Restored x = (SaveStore.Restored) r;
-                        Toast.makeText(a, Tx.s(R.string.game_restored_files, x.now.files, SaveStore.size(x.now.bytes), x.parts.contains(SaveStore.DEVICE) ? Tx.s(R.string.game_with_the_device_save) : "")
-                                + (x.before != null ? Tx.s(R.string.game_the_old_save_is_in, x.before.dir.toString()) : ""),
-                                Toast.LENGTH_LONG).show();
-                    });
+                    if (answered[0] || a.isFinishing() || a.isDestroyed()) return;
+                    answered[0] = true;
+                    if (!ready(a, g, "restore", save) || !restore(a, g, from, save, to, st, stage)) discard(stage);
                 });
+        a.saveDialogs.add(dialog);
+        dialog.setOnDismissListener(d -> {
+            a.saveDialogs.remove(dialog);
+            if (!answered[0]) {
+                answered[0] = true;
+                discard(stage);
+            }
+        });
+    }
+
+    private static boolean restore(MainActivity a, Game g, File from, SaveStore.Target save, File to, String st, File stage) {
+        return run(a, g, Tx.s(R.string.game_restoring_save, g.name), () -> {
+            try { return SaveStore.restore(from, save, to, st); }
+            finally { if (stage != null) SaveStore.deleteTree(stage); }
+        }, (r, err) -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
+            if (err != null) {
+                boolean unverified = err.startsWith(SaveStore.UNVERIFIED);
+                Ui.explain(a, Tx.s(unverified ? R.string.game_error : R.string.game_not_restored),
+                        unverified ? err : SaveStore.pending(save) ? Tx.s(R.string.game_save_as_it_was_but_swap) : Tx.s(R.string.game_save_as_it_was),
+                        (unverified ? "" : err + "\n") + Tx.s(R.string.home_the_save_at, save)).setPositiveButton(android.R.string.ok, null).show();
+                return;
+            }
+            SaveStore.Restored x = (SaveStore.Restored) r;
+            Toast.makeText(a, Tx.s(R.string.game_restored_files, x.now.files, SaveStore.size(x.now.bytes), x.parts.contains(SaveStore.DEVICE) ? Tx.s(R.string.game_with_the_device_save) : "")
+                    + (x.before != null ? Tx.s(R.string.game_the_old_save_is_in, x.before.dir.toString()) : ""),
+                    Toast.LENGTH_LONG).show();
+        });
     }
 }

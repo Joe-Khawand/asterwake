@@ -305,19 +305,48 @@ class Sync {
             subprocess.run(['java', '-cp', self.classes, 'dev.nxnative.android.Sync', d], check=True)
 
     def test_import_cleanup(self):
-        ui = (SRC/'SaveUi.java').read_text()
-        stage = ui[ui.index('    private static void stage('):ui.index('    private static String name(')]
+        """Drive the real staging, confirmation and restore callbacks with separate UI and worker queues."""
+        ui = (SRC / 'SaveUi.java').read_text()
+        home = (SRC / 'MainActivity.java').read_text()
+        dialog = (SRC / 'Ui.java').read_text()
+        code = ui[ui.index('    /** Runs work off'):ui.index('    private static boolean hasSave(')]
+        code += ui[ui.index('    private static void stage('):ui.index('    private static String name(')]
+        code += ui[ui.index('    private static void confirm('):ui.rindex('}')]
+        danger = dialog[dialog.rindex('    static ', 0, dialog.index(' confirmDanger(')):dialog.rindex('}')]
+        destroy = home[home.index('protected void onDestroy()'):home.index('super.onDestroy();')]
         stub = '''package dev.nxnative.android;
 import java.io.*;
 import java.nio.file.*;
+import java.util.*;
 import java.util.function.*;
 class Import {
-    static File app;
-    static String mode = "unreadable", reason;
-    static int confirmations;
-    static class MainActivity { ContentResolver getContentResolver() { return new ContentResolver(); } }
-    static class Game { String saveId() { return "owner"; } }
-    static class Folders { static SaveStore.Target userSave(MainActivity a, Game g) { return new SaveStore.Target(app, app); } }
+    static File app, save, base, backups;
+    static Path selected;
+    static String mode, reason;
+    static AlertDialog question;
+    static boolean busy;
+    static Queue<Runnable> workers = new ArrayDeque<>(), ui = new ArrayDeque<>();
+    static class Thread {
+        final Runnable job;
+        Thread(Runnable job, String name) { this.job = job; }
+        void start() { workers.add(job); }
+    }
+    static class Activity {}
+    static class MainActivity extends Activity {
+        boolean dead;
+        ContentResolver getContentResolver() { return new ContentResolver(); }
+        boolean isFinishing() { return mode.equals("finishing"); }
+        boolean isDestroyed() { return dead; }
+        void runOnUiThread(Runnable r) { ui.add(r); }
+        void error(String message) { throw new AssertionError(message); }
+        @fields@
+        void destroy() {
+            @destroy@
+            dead = true;
+        }
+    }
+    static class Game { String name = "game"; String saveId() { return "owner"; } }
+    static class Folders { static SaveStore.Target userSave(MainActivity a, Game g) { return new SaveStore.Target(save, save); } }
     static class Uri {}
     static class AppStorage { static File root(MainActivity a) { return app; } }
     static class ContentResolver {
@@ -326,12 +355,35 @@ class Import {
             return new ByteArrayInputStream(new byte[0]);
         }
     }
-    static class R { static class string {
-        static int game_reading_the_save, game_no_save_files, game_folder_not_a_save, game_zip_not_a_save,
-                   game_not_imported, game_the_picked_folder, game_the_picked_zip;
+    static class R { static class string { static int @strings@; } static class color { static int bn_danger; } }
+    static class Tx { static String s(int id, Object... args) { return ""; } }
+    static class Toast { static int LENGTH_LONG; static Toast makeText(Object... args) { return new Toast(); } void show() {} }
+    static class Button { void setTextColor(int color) {} void requestFocus() {} }
+    static class GroupsDialog { static int theme(Activity a) { return 0; } static void danger(AlertDialog d) {} }
+    static class AlertDialog {
+        static int BUTTON_NEGATIVE, BUTTON_POSITIVE;
+        BiConsumer<AlertDialog,Integer> accept;
+        Consumer<AlertDialog> dismissed;
+        Button getButton(int id) { return null; }
+        void setOnShowListener(Consumer<AlertDialog> listener) {}
+        void setOnDismissListener(Consumer<AlertDialog> listener) { dismissed = listener; }
+        void show() { if (accept != null) question = this; }
+        void dismiss() { if (dismissed != null) ui.add(() -> dismissed.accept(this)); }
+    }
+    static class PadFocus { static class Builder {
+        AlertDialog d = new AlertDialog();
+        Builder(Activity a) { if (((MainActivity)a).dead) throw new AssertionError("dialog on destroyed screen"); }
+        Builder setTitle(String t) { return this; }
+        Builder setMessage(CharSequence s) { return this; }
+        Builder setPositiveButton(String s, BiConsumer<AlertDialog,Integer> l) { d.accept = l; return this; }
+        Builder setNegativeButton(String s, Object l) { return this; }
+        Builder setCancelable(boolean flag) { return this; }
+        AlertDialog create() { return d; }
+        AlertDialog show() { d.show(); return d; }
     } }
-    static class Tx { static String s(int id) { return ""; } }
     static class Ui {
+        static int col(Activity a, int c) { return 0; }
+        @danger@
         static Ui explain(Object... args) { reason = args[2].toString(); return new Ui(); }
         Ui setPositiveButton(int id, Object o) { return this; }
         void show() {}
@@ -345,44 +397,88 @@ class Import {
         static void unpack(InputStream in, File to) {}
         static File importRoot(File st, String owner) throws IOException {
             if (mode.equals("different game")) throw new ImportError(owner);
-            return st;
+            Files.writeString(Files.createDirectories(st.toPath().resolve("other")).resolve("slot"), "other");
+            File from = new File(st, owner);
+            selected = Files.writeString(Files.createDirectories(from.toPath()).resolve("slot"), "new");
+            return from;
         }
     }
-    interface Work { Object run() throws IOException; }
-    static void run(MainActivity a, Game g, String msg, Work work, BiConsumer<Object,String> done) {
-        try { done.accept(work.run(), null); }
-        catch (IOException e) { done.accept(null, e.getMessage()); }
-    }
+    static boolean take(String id) { if (busy) return false; busy = true; return true; }
+    static void give(String id) { busy = false; }
     static boolean ready(MainActivity a, Game g,String what) { return true; }
     static boolean ready(MainActivity a, Game g,String what, SaveStore.Target target) { return !mode.equals("player changed"); }
-    static String stamp() { return "first"; }
+    static String stamp() { return "20261201-101010"; }
+    static File target(MainActivity a, Game g) { return backups; }
     static String name(ContentResolver cr, Uri u,String or) { return or; }
     static void copyTree(ContentResolver cr, Uri u, File to) {}
-    static void confirm(MainActivity a, Game g, File from, String what, Runnable after) { confirmations++; after.run(); }
+    static void dispatch() { while (!ui.isEmpty()) ui.remove().run(); }
     public static void main(String[] args) throws IOException {
         app = new File(args[0]);
-        for (String dir : new String[]{"first", "other"}) {
-            File live = new File(app, "save-import/"+dir+"/slot");
-            live.getParentFile().mkdirs();
-            Files.writeString(live.toPath(), "mine");
-            for (String pick : new String[]{"unreadable", "different game", "player changed", "same player"}) {
-                mode = pick;
-                confirmations = 0;
-                stage(new MainActivity(), new Game(), new Uri(), false);
-                if (confirmations != (mode.equals("same player") ? 1 : 0)) throw new AssertionError(mode);
-                if (mode.equals("different game") && !"expected owner".equals(reason)) throw new AssertionError("hidden reason");
+        base = new File(app, "save-import");
+        save = new File(app, "save");
+        backups = new File(app, "backups");
+        Path slot = Files.createDirectories(save.toPath()).resolve("slot");
+        Files.writeString(slot, "old");
+        Path live = Files.createDirectories(base.toPath().resolve(stamp())).resolve("slot");
+        Files.writeString(live, "mine");
+        for (String pick : new String[]{"cancel", "late click", "destroy", "late", "unreadable", "different game", "player changed",
+                                       "changed at accept", "busy", "folder", "old sibling", "finishing", "failed restore", "restore"}) {
+            mode = pick;
+            if (pick.equals("old sibling")) assert live.getParent().toFile().setLastModified(1000);
+            question = null;
+            MainActivity a = new MainActivity();
+            stage(a, new Game(), new Uri(), pick.equals("folder"));
+            if (pick.equals("late")) a.destroy();
+            workers.remove().run();
+            dispatch();
+            if (Set.of("late", "finishing", "unreadable", "different game", "player changed").contains(pick)) {
+                assert question == null : pick;
+                if (pick.equals("different game")) assert "expected owner".equals(reason);
+            } else {
+                assert question != null && base.list().length == 2 : pick;
+                if (pick.equals("destroy")) a.destroy();
+                else {
+                    if (Set.of("changed at accept", "busy", "failed restore", "restore").contains(pick)) {
+                        if (pick.equals("changed at accept")) mode = "player changed";
+                        busy = pick.equals("busy");
+                        question.accept.accept(question, 1);
+                        if (pick.equals("busy")) busy = false;
+                        if (pick.equals("restore")) question.accept.accept(question, 1);  // repeated positive event
+                        if (pick.equals("failed restore")) Files.delete(selected);
+                    }
+                    question.dismiss();  // Cancel, Back and outside taps all dismiss the question
+                }
+                dispatch();
+                if (pick.equals("late click")) question.accept.accept(question, 1);   // a stale event after dismiss
+                assert base.list().length == 2 : "deleted on UI thread";
+                if (pick.equals("restore")) {
+                    assert workers.size() == 1 && busy : "dismiss interrupted restore";
+                    a.destroy();
+                }
             }
-            if (!live.isFile() || !"mine".equals(Files.readString(live.toPath()))) throw new AssertionError("cleared "+dir);
-            for (String name : live.getParentFile().getParentFile().list())
-                if (!name.equals("first") && !name.equals("other")) throw new AssertionError("left an import "+name);
+            int scheduled = workers.size();
+            while (!workers.isEmpty()) { workers.remove().run(); dispatch(); }
+            assert !busy && base.list().length == 1 && Files.readString(live).equals("mine") : pick + " " + Arrays.toString(base.list());
+            assert scheduled == 1 : pick + " scheduled " + scheduled + " workers";
+            assert Files.readString(slot).equals(pick.equals("restore") ? "new" : "old") : pick;
+            assert backups.exists() == pick.equals("restore") : pick;
         }
+        File backup = new File(backups, stamp() + SaveStore.BEFORE_RESTORE);
+        confirm(new MainActivity(), new Game(), backup, "backup", null);
+        question.dismiss();
+        dispatch();
+        assert workers.isEmpty() && Files.readString(new File(backup, "main/slot").toPath()).equals("old");
     }
 '''
+        stub = stub.replace('@fields@', '\n'.join(line for line in home.splitlines() if 'List<AlertDialog> saveDialogs' in line))
+        stub = stub.replace('@destroy@', '\n'.join(line for line in destroy.splitlines() if 'saveDialogs' in line))
+        stub = stub.replace('@danger@', danger) + code.replace('android.R.string.ok', '0') + '}'
+        stub = stub.replace('@strings@', ', '.join(sorted(set(re.findall(r'R\.string\.(\w+)', stub)))))
         with tempfile.TemporaryDirectory() as d:
             src = Path(d)/'Import.java'
-            src.write_text(stub + stage.replace('android.R.string.ok', '0') + '}')
+            src.write_text(stub)
             subprocess.run(['javac', '-cp', self.classes, '-d', d, src], check=True)
-            r = subprocess.run(['java', '-cp', str(self.classes) + os.pathsep + str(d), 'dev.nxnative.android.Import', d], capture_output=True, text=True)
+            r = subprocess.run(['java', '-ea', '-cp', str(self.classes) + os.pathsep + str(d), 'dev.nxnative.android.Import', d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_pick_save_folder(self):

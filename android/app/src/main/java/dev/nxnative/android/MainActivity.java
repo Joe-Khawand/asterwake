@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
     private static final int RELINK_NUP = 112, RELINK_NUP_HERE = 113;
 
     private final List<Game> games = new ArrayList<>();
+    final List<AlertDialog> saveDialogs = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
     private View accessCard;
     private BananaBackgroundView bananas;   // the drifting starfield behind the screen
@@ -150,6 +151,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (nspImport != null) nspImport.stop();
         if (nxConversion != null) nxConversion.close();
+        for (AlertDialog dialog : new ArrayList<>(saveDialogs)) dialog.dismiss();
         super.onDestroy();
     }
 
