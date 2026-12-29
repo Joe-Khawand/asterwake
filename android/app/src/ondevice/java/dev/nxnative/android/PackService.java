@@ -302,6 +302,7 @@ public final class PackService extends Service {
         if (writeError != null) go = false;
         if (reply != null && !go) reply.send(0, null);
         boolean died = go && "running".equals(j.state()) && reportPackExit(j, previousSave);
+        if (go && receiptOnly && !died) j.clearGpuStarts();   // e.g. the app was updated during an earlier pass
         // A full import originally started sticky can be killed just after publishing its pack.
         // Keep its GPU checkpoint for Home even if Android already scheduled that first restart.
         if (go && intent == null && j.gpuPhase() && !j.apkChanged() && Ondevice.gameRunning(this)) {
@@ -658,8 +659,9 @@ public final class PackService extends Service {
             // A reboot can leave no exit record. Home must keep an unfinished step's attempts
             // unless a newer install interrupted it. The player's Retry or Resume still starts fresh.
             int i = j.next();
-            if (i < 0 || j.starts(Job.STEPS[i]) == 0 || previousSave <= 0 || Job.installed(this) > previousSave) return false;
-            j.crash(Job.STEPS[i], null);
+            int starts = i < 0 ? j.gpuStarts() : j.starts(Job.STEPS[i]);
+            if (starts == 0 || previousSave <= 0 || Job.installed(this) > previousSave) return false;
+            if (i >= 0) j.crash(Job.STEPS[i], null);
             stepLog(j, "the build was interrupted, Android has no matching exit record");
             return true;
         }
@@ -1059,6 +1061,7 @@ public final class PackService extends Service {
     /** Only an acknowledged native success completes the optional pass. The published pack stays playable through every outcome. */
     private boolean finishGpu(Job j) throws InterruptedException {
         int again = 0;
+        boolean started = false;
         File scope = GpuCacheLease.scope(getNoBackupFilesDir(), j.titleId(), j.buildKey());
         keepOlder(j);
         if (j.publishedPack()) dropWork(j);   // before the pass, whose store needs the room: the library lies in the pack too, 2 GB of a big game's (Kirby Air Riders on the Thor: no shader part was made)
@@ -1076,6 +1079,15 @@ public final class PackService extends Service {
                 continue;
             }
             if (!wake.isHeld()) wake.acquire(WAKE_MS);
+            if (!started || j.gpuStarts() == 0) {   // a normal pause clears the count even if this service survives
+                started = true;
+                if (j.startGpuAttempt() > MAX_STARTS) {
+                    String detail = "Graphics setup was interrupted repeatedly without progress.";
+                    stepLog(j, detail);
+                    j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), detail, PrepareText.FIX_RETRY));
+                    return false;
+                }
+            }
             j.stepNote("pack", getString(R.string.prepare_gpu));
             save(j, true);
             j.beginGpu(this);

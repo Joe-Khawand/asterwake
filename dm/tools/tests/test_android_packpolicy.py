@@ -42,6 +42,8 @@ class Policy(unittest.TestCase):
             return service[pos:service.index(';', pos) + 1]
 
         counters = job[job.index('synchronized int start(String s)'):job.index('/** A step\'s count')]
+        gpu = job[job.index('synchronized int gpuStarts()'):job.index('private ComputeProgress.Pass pass;')]
+        resume = next(line for line in job.splitlines() if 'synchronized void resumeGpuByUser()' in line)
         prepare = service[service.index('if (userStart)'):service.index('if (!receiptOnly || otherDone(j))')]
         report = service[service.index('private boolean reportPackExit('):service.index('private ApplicationExitInfo packExit(')]
         source = '''package dev.nxnative.android;
@@ -53,14 +55,15 @@ class Job {
     static class JSONObject {
         Map<String,Object> values = new HashMap<>();
         int optInt(String k, int d) { return (int)values.getOrDefault(k,d); }
+        int optInt(String k) { return optInt(k,0); }
         String optString(String k, String d) { return (String)values.getOrDefault(k,d); }
         JSONObject put(String k, Object v) { if (v == null) remove(k); else values.put(k,v); return this; } void remove(String k) { values.remove(k); }
     }
-    JSONObject step = new JSONObject();
+    JSONObject step = new JSONObject(), o = new JSONObject();
     JSONObject step0(String s) { return step; } JSONObject step(String s) { return step; }
     ''' + counters + statement('private static final int MAX_STARTS') + '''
-    boolean automatic, missing, updated, reply;
-    int next() { return 0; }
+    boolean automatic, missing, updated, reply, graphics;
+    int next() { return graphics ? -1 : 0; }
     static long installed(Job j) { return j.updated ? 400L : 100L; }
     static class ApplicationExitInfo {
         static final int REASON_CRASH_NATIVE = 5, REASON_CRASH = 4, REASON_LOW_MEMORY = 3;
@@ -73,7 +76,7 @@ class Job {
     boolean hasExtra(String name) { return reply; }
     String state() { return "running"; }
     boolean getBooleanExtra(String name, boolean fallback) { return automatic; }
-    void resumeGpuByUser() {}
+    ''' + gpu + resume + '''
     void prepareWorker(Job j, boolean userStart, boolean receiptOnly, Object reply) {
         ''' + prepare + '''
     }
@@ -83,7 +86,7 @@ class Job {
         Object reply = null;
         boolean go = true;
         long previousSave = 300L;
-        ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('boolean died =') + statement('prepareWorker(j,') + '''
+        ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('boolean died =') + statement('if (go && receiptOnly && !died)') + statement('prepareWorker(j,') + '''
     }
     boolean enqueued;
     int workers(String s) {
@@ -112,6 +115,15 @@ class Job {
                 j.recover(ACTION_START);
                 if (j.start(s) != 1 || j.workers(s) != 4) failures.add("Retry after the stop");
             }
+        }
+        for (String a : List.of("gpu", "home", "updated", "retry", "resume", "crash")) {
+            Job j = new Job();
+            j.graphics = true; j.missing = !"crash".equals(a);
+            j.updated = "updated".equals(a); j.reply = "resume".equals(a);
+            j.startGpuAttempt();
+            j.recover("retry".equals(a) ? ACTION_START : j.reply || "home".equals(a) ? ACTION_RESUME_QUEUE : ACTION_GPU_RECHECK);
+            int expected = List.of("updated","retry","resume").contains(a) ? 1 : 2;
+            if (j.startGpuAttempt() != expected) failures.add("GPU recovery after " + a);
         }
         if (!failures.isEmpty()) throw new AssertionError(failures);
     }

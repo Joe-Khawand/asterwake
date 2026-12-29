@@ -453,6 +453,7 @@ public class Left {
         restart = worker[worker.index('    private int restartMode()'):worker.index('    private boolean holdForCharge(')]
         accept = worker[worker.index('    private boolean acceptGpuRecheck'):worker.index('    private void work()')]
         recheck = worker[worker.index('    private void runGpuRecheck'):worker.index('    /** Only an acknowledged')]
+        limit = next(line for line in worker.splitlines() if 'private static final int MAX_STARTS =' in line)
         self.assertIn('if (missing == null) runGpuRecheck(j);\n                return;', worker)
         self.assertIn('gpuRecheckOnly = receiptOnly || j.gpuRecheck()', worker)
         main = (REPO / 'android/app/src/main/java/dev/nxnative/android/MainActivity.java').read_text()
@@ -465,6 +466,8 @@ import java.io.IOException;
 import java.util.function.BooleanSupplier;
 public class Handoff {
     String stopReason, autoReason;
+    OWNER_LIMIT
+    static class LostOwner extends RuntimeException {}
     static final int START_STICKY=1, START_NOT_STICKY=2;
     Job job; boolean gpuRecheckOnly; long lastSave; int samples;
     static class SystemClock { static long now; static long elapsedRealtime() { return now; } }
@@ -494,6 +497,9 @@ public class Handoff {
     static class PrepareText { static String FIX_RETRY="retry"; static class Failure { Failure(String message, String detail, String fix) {} } }
     static class Job {
         void beginGpu(Handoff h) {}
+        int owners;
+        int gpuStarts() { return owners; }
+        int startGpuAttempt() { return ++owners; }
         String stage="running"; boolean generated=true, fresh=true, packOk=true, completed, shaders=true;
         boolean recheck, receiptCurrent, userPaused; String why="";
         File file = new File("j");
@@ -516,8 +522,8 @@ public class Handoff {
         String buildKey() { return generated ? "key" : null; } String titleId() { return "id"; } int program() { return 0; }
         void finishGpu(Handoff c) { completed=true; recheck=false; }
         void stepNote(String step, String text) { if (!"pack".equals(step)) throw new AssertionError(step); }
-        void state(String s, String reason, String error) { stage=s; why=reason; }
-        void fail(PrepareText.Failure f) { stage="failed"; }
+        void state(String s, String reason, String error) { stage=s; why=reason; if (!s.equals("running")) owners=0; }
+        void fail(PrepareText.Failure f) { state("failed",null,null); }
         PHASE
         ELIGIBILITY
     }
@@ -541,6 +547,7 @@ public class Handoff {
                     check(h.samples==2); r.complete=true; break;
                 case "succeed": r.complete=true; break;
                 case "partial": break;
+                case "lose worker": throw new LostOwner();
                 case "dies": r.again=true; break;
                 case "dies once": mode="succeed"; r.again=true; break;
                 default: throw new AssertionError(mode);
@@ -607,7 +614,7 @@ public class Handoff {
             int before=GpuPrepareService.calls; GpuPrepareService.mode="play";
             // the pass gives way to a game, waits, and goes on by itself when the game ended
             service.waits=0; check(service.finishGpu(j) && j.completed && "running".equals(j.state()));
-            check(service.waits==1 && !Ondevice.game && GpuPrepareService.calls==before+2);
+            check(service.waits==1 && !Ondevice.game && GpuPrepareService.calls==before+2 && j.gpuStarts()==1);
             // Pause during that wait ends it
             j.completed=false; service.pauseInGame=true; GpuPrepareService.mode="play";
             check(!service.finishGpu(j) && "paused".equals(j.state()) && "user".equals(j.reason()) && !j.completed);
@@ -623,12 +630,26 @@ public class Handoff {
         service.gpuRecheckOnly=false; j.nextStep=3; check(service.restartMode()==START_STICKY && !j.interruptedGpuPass());
         j=new Job(); j.recheck=true; j.receiptCurrent=true; service.runGpuRecheck(j);
         check(j.completed && j.stage.equals("done") && GpuPrepareService.calls==13);
+        // Lose the whole service while the driver works. A new Home may recover the saved job,
+        // but repeated losses without progress leave the published game playable and stop automatic work.
+        j=new Job(); j.stage="done"; GpuPrepareService.mode="lose worker"; GpuPrepareService.calls=0;
+        for (int i=0; i<MAX_STARTS; i++) {
+            service=new Handoff(); check(service.acceptGpuRecheck(j));
+            try { service.runGpuRecheck(j); throw new AssertionError("expected a worker loss"); }
+            catch (LostOwner expected) { check(j.recheck && j.interruptedGpuPass()); }
+        }
+        service=new Handoff(); check(service.acceptGpuRecheck(j));
+        service.runGpuRecheck(j);
+        check(j.stopped() && service.ready(j) && !service.acceptGpuRecheck(j) && GpuPrepareService.calls==MAX_STARTS);
+        GpuPrepareService.mode="succeed";
+        service.runGpuRecheck(j);   // the player chose Retry
+        check(j.completed && service.ready(j) && GpuPrepareService.calls==MAX_STARTS+1);
     }
 }
 """
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'Handoff.java'
-            src.write_text(fixture.replace('PHASE', phase).replace('FINISH', finish).replace('READY', ready)
+            src.write_text(fixture.replace('OWNER_LIMIT', limit).replace('PHASE', phase).replace('FINISH', finish).replace('READY', ready)
                            .replace('ACCEPT', accept).replace('RECHECK', recheck).replace('RESTART', restart)
                            .replace('ELIGIBILITY', eligibility.replace('Context c', 'Handoff c')))
             subprocess.run(['javac', '-d', d, str(src)], check=True)
@@ -992,6 +1013,10 @@ class ProgressTest {
         // A second parts count adds work after the first one already appeared on Home.
         File manifest = new File(cache, "job.json");
         Job job = new Job(manifest);
+        assert job.startGpuAttempt() == 1;
+        job.saveProgress(context, true);
+        job = new Job(manifest);
+        assert job.startGpuAttempt() == 2;
         job.beginGpu(context);
         Files.writeString(laterParts.toPath(), stamp+"34111 38902 0");
         job.saveProgress(context, false);
@@ -999,6 +1024,8 @@ class ProgressTest {
         assert job.driverProgress().done == 40110 && job.driverProgress().total == 44901;
         assert percent(before).equals("89%") : percent(before);
         job = new Job(manifest);
+        assert job.gpuStarts() == 1 : "making progress should permit another interruption";
+        assert job.startGpuAttempt() == 2;
         job.beginGpu(context);
         Files.writeString(laterParts.toPath(), stamp+"34111 62357 0");
         ComputeProgress more = ComputeProgress.forBuild(context, "title", null);
@@ -1006,6 +1033,7 @@ class ProgressTest {
         assert part(job) == before;
         job.saveProgress(context, false);
         assert part(job) >= before;
+        assert job.gpuStarts() == 2 : "a higher total alone is not progress";
         job.state("paused", "thermal", null);
         job.saveProgress(context, true);
         float after = part(new Job(manifest));
@@ -1013,6 +1041,7 @@ class ProgressTest {
         assert more.detail(percent(after)).equals("[89%, 40,110, 68,356]");
         assert Files.readString(laterParts.toPath()).equals(stamp+"34111 62357 0");
         job = new Job(manifest);
+        assert job.gpuStarts() == 0 : "an ordinary pause is not a lost process";
         job.state("running", null, null);
         job.beginGpu(context);
         Files.writeString(laterParts.toPath(), stamp+"48111 62357 0");

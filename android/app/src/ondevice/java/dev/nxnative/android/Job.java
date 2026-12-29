@@ -458,6 +458,7 @@ final class Job {
     synchronized void state(String state, String reason, String error) {
         try {
             if ("done".equals(state)) resetProgress();   // a later driver pass can reuse this job
+            else if (!"running".equals(state)) clearGpuStarts();
             o.put("state", state).put("reason", reason == null ? "" : reason).put("error", error == null ? "" : error);
             o.remove("reason_detail");
             o.remove("go_on");
@@ -817,7 +818,7 @@ final class Job {
         catch (JSONException e) { throw new IllegalStateException(e); }
         state("paused", "user", null);
     }
-    synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); }
+    synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); clearGpuStarts(); }
     /** The older shader library (its folder's name) whose driver shaders were all built when the pass for the new one began, else null: it plays until that pass is done */
     /** An update Home started by itself: games the player asks for go before it in the line */
     synchronized boolean automatic() { return o.optBoolean("automatic"); }
@@ -886,6 +887,16 @@ final class Job {
         return Math.min(99, Math.max(0, saved));
     }
 
+    /** Count starts of the driver's pass across service restarts, independently of child processes the service can replace. */
+    synchronized int gpuStarts() { return o.optInt("gpu_starts"); }
+    synchronized void clearGpuStarts() { o.remove("gpu_starts"); }
+    synchronized int startGpuAttempt() {
+        int n = gpuStarts() + 1;
+        try { o.put("gpu_starts", n); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        return n;
+    }
+
     private ComputeProgress.Pass pass;
     synchronized void beginGpu(Context c) { pass = new ComputeProgress.Pass(c, titleId(), buildKey()); }
 
@@ -896,7 +907,7 @@ final class Job {
 
     private void resetProgress() {
         pass = null;
-        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting"}) o.remove(key);
+        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting", "gpu_starts"}) o.remove(key);
     }
 
     /** Only save a driver sample when the scale or percentage changes. Forced saves also carry state changes. */
@@ -917,6 +928,7 @@ final class Job {
                 o.put("gpu_from", from).put("gpu_at", at).put("gpu_done", p.done).put("gpu_total", p.total)
                         .put("gpu_skipped", p.skipped).put("gpu_counting", p.uncounted);
                 if (old != null && !recount && next <= before) return;
+                if (next > before && gpuStarts() > 1) o.put("gpu_starts", 1);   // the resumed pass made progress
             }
             if (!"done".equals(state())) o.put("percent", Math.max(before, Math.min(99, next)));
             save();

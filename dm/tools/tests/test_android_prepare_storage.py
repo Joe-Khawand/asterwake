@@ -236,6 +236,7 @@ class Check {
         String buildKey() { return o.has("generated_build") ? o.optString("generated_build") : null; }
         ''' + part(j, 'synchronized void state(String state,', '/** Failed, with') + '''
         void resetProgress() {}
+        void clearGpuStarts() {}
         void save() throws IOException { jobs.put(file.getPath(), this); }
         static Job read(File f) throws IOException {
             Job j = jobs.get(f.getPath());
