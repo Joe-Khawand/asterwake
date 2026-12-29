@@ -118,7 +118,10 @@ class Fixture {
         check(ThorProfile.defaultRecommendation(c)==null);
         java.nio.file.Files.write(model.toPath(), "garbage".getBytes()); check(ThorProfile.mainDefault().equals(ThorProfile.DRIVER)); model.delete();   // a name it cannot read counts
         File meta = new File(new File(c.dir, ThorProfile.OQ), "meta.json");
+        File backup = new File(c.dir, ".replaced-Selected");
+        check(backup.mkdir() && new File(backup, ".bundled").createNewFile());
         meta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==7);   // but the picker's builds, a removed one back
+        check(backup.isDirectory());   // a stamped backup is still recoverable
         new File(new File(c.dir, ThorProfile.DRIVER), "meta.json").delete();
         check(ThorProfile.defaultRecommendation(c)==null);
         kgsl.delete(); meta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==7 && !ThorProfile.staleBundled(c));   // phones without an Adreno get none

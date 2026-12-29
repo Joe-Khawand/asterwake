@@ -62,7 +62,7 @@ final class GpuDriver {
     /** The installed drivers, by folder name */
     static List<Info> installed(Context c) {
         List<Info> out = new ArrayList<>();
-        File[] l = root(c).listFiles(d -> d.isDirectory() && !d.getName().startsWith("."));   // never .installing or .replaced-<name> (DriverZip)
+        File[] l = DriverZip.installed(root(c));
         if (l == null) return out;
         Arrays.sort(l);
         for (File d : l) {

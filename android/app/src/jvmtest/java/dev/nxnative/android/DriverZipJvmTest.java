@@ -91,6 +91,10 @@ public final class DriverZipJvmTest {
 
     public static void main(String[] args) throws Exception {
         File t = new File(args[0]), root = new File(t, "gpu_drivers");
+        if (args.length > 1) {
+            DriverZip.installed(root);
+            return;
+        }
         // a good zip, with a folder in it (dropped) and a dot file (skipped)
         File d = install(root, zip(new String[][] {{"Turnip/meta.json", metaJson("Turnip v32", "libvulkan_freedreno.so", "v32")},
                 {"Turnip/libvulkan_freedreno.so", "v32 lib"}, {"__MACOSX/.hidden", "x"}}), "fallback");
@@ -153,7 +157,15 @@ public final class DriverZipJvmTest {
 
         File old = new File(root, DriverZip.REPLACED + d.getName());
         check(d.renameTo(old), "stopped after moving the selected driver aside");
+        check(stale.mkdir(), "interrupted update still staged");
+        Files.writeString(new File(stale, "meta.json").toPath(), "unfinished");
+        check(Arrays.asList(DriverZip.installed(root)).equals(List.of(d)), "first lookup restores the saved folder without another install");
+        check(read(new File(d, "libvulkan_freedreno.so")).equals("v32 lib"), "the selected library is the previous version");
+        check(stale.isDirectory(), "listing never cleans the staging folder");
+        check(d.renameTo(old), "second interrupted update");
         Files.createSymbolicLink(d.toPath(), new File(t, "missing").toPath());
+        DriverZip.installed(root);
+        check(old.isDirectory() && Files.isSymbolicLink(d.toPath()), "lookup respects an occupied name");
         DriverZip.recover(root);
         check(old.isDirectory(), "failed recovery deleted the selected driver");
         refused(root, good, "retry while the old name is blocked");
@@ -167,6 +179,7 @@ public final class DriverZipJvmTest {
         check(d.mkdir() && meta.createNewFile(), "empty metadata after an interrupted replacement");
         DriverZip.recover(root);
         check(old.isDirectory(), "empty metadata is no replacement");
+        check(DriverZip.remove(root, List.of(d)).isEmpty() && old.isDirectory(), "a stale removal cannot discard the only backup");
         Files.delete(meta.toPath());
         Files.createSymbolicLink(meta.toPath(), new File(old, "meta.json").toPath());
         DriverZip.recover(root);
@@ -183,7 +196,25 @@ public final class DriverZipJvmTest {
         check(game.isFile() && read(game).equals("game"), "rollback cleanup followed a link");
 
         // a good zip of the same name replaces it, with nothing left beside it
-        d = install(root, good, "fallback");
+        d = DriverZip.install(root, new ByteArrayInputStream(good), "fallback", json -> {
+            // Pause a real install with the old name moved aside. Neither a UI reader nor another process owns the rename.
+            File pick = new File(root, "Turnip_v32");
+            check(pick.renameTo(old), "move the active install aside");
+            try {
+                java.util.concurrent.FutureTask<File[]> lookup = new java.util.concurrent.FutureTask<>(() -> DriverZip.installed(root));
+                new Thread(lookup).start();
+                lookup.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                check(old.isDirectory() && stale.isDirectory(), "a concurrent lookup changed the install");
+                Process child = new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").getPath(),
+                        "-cp", System.getProperty("java.class.path"), DriverZipJvmTest.class.getName(), args[0], "lookup").inheritIO().start();
+                try {
+                    check(child.waitFor(10, java.util.concurrent.TimeUnit.SECONDS) && child.exitValue() == 0, "lookup in another process");
+                } finally { if (child.isAlive()) child.destroyForcibly(); }
+                check(old.isDirectory() && stale.isDirectory(), "another process changed the install");
+            } catch (Exception e) { throw new AssertionError(e); }
+            check(old.renameTo(pick), "resume install");
+            return meta(json);
+        });
         check(d.getName().equals("Turnip_v32") && read(new File(d, "libvulkan_freedreno.so")).equals("v33 lib"), "replaced by the new version");
         String[] l = root.list();
         check(l != null && l.length == 1, "nothing beside the replaced driver");
@@ -207,7 +238,11 @@ public final class DriverZipJvmTest {
         check(!d.exists() && !other.exists() && stale.isDirectory() && source.isFile(), "only installed copies removed");
         check(new File(unexpected, "meta.json").isFile() && new File(unexpected, "n.so").isFile(), "failed removal keeps the driver intact");
         check(new File(keep, "meta.json").isFile(), "unmarked driver remains installed");
+        check(old.mkdir(), "stopped after publishing the new driver");
+        Files.writeString(new File(old, "meta.json").toPath(), "previous");
+        check(Arrays.asList(DriverZip.installed(root)).contains(keep) && old.exists(), "lookup leaves the published driver and defers cleanup");
         check(DriverZip.remove(root, Collections.singletonList(keep)).contains(keep) && !keep.exists(), "another removal in the same session");
+        check(!Arrays.asList(DriverZip.installed(root)).contains(keep) && !old.exists(), "a removed driver stays removed");
         System.out.println("ok " + n);
     }
 }
