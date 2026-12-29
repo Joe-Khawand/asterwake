@@ -123,6 +123,10 @@ final class PrepareFacts {
         else if (line.contains("zstd made no progress")) category = "zstd-stalled";
         else if (line.contains("zstd extent")) category = "zstd-extent";
         else if (line.contains("The .nup is damaged")) category = "damaged-package";
+        // The tool prints its private header path before the reason. Never copy that line into the summary.
+        else if (line.contains("dmsh_chain_vk.h does not hold the current Vulkan library version")) category = "vulkan-version-mismatch";
+        else if (line.contains("dmsh_chain.h does not hold the current chain version")) category = "chain-version-mismatch";
+        else if (line.contains("result files are still cut short after translating them again")) category = "truncated-results";
         else if (line.contains("control section or code area differs")) category = "shader-conflict";
         else if (line.contains("thread group is 0")) category = "shader-thread-group";
         else if (line.contains("cannot publish a complete shader survey")) category = "incomplete-survey";
