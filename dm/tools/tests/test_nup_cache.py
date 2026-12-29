@@ -247,6 +247,60 @@ class Readers(unittest.TestCase):
                     self.assertEqual(f.read(4), data[3:7])
             make.assert_not_called()
 
+    def test_closed_range_reader_does_not_pin_a_copy(self):
+        name = f"{self.archive('Z')}:base/romfs/a"
+        with patch.object(nup, 'SMALL', BLOCK), romfs.open(name, 'rb', buffering=0) as live, romfs.byte_ranges(live):
+            closed = romfs.open(name, 'rb', buffering=0)
+            closed.close()
+            with self.assertRaises(ValueError): romfs.byte_ranges(closed)
+            self.assertEqual(live.member.users, 1)
+            self.assertIsNone(closed.tmp)
+
+    def test_small_ranges_do_not_displace_a_large_copy(self):
+        first, second = [f'{self.archive(tag)}:base/romfs/a' for tag in ('A', 'B')]
+        for middle in (second, self.path + 'b'):
+            romfs.refresh_mounts()
+            with self.subTest(middle=middle), patch.object(nup, 'SMALL', BLOCK), patch.object(tempfile, 'TemporaryFile', wraps=tempfile.TemporaryFile) as make:
+                with self.reader() as f, romfs.byte_ranges(f) as view: self.assertEqual(view[-4:], DATA[-4:])
+                for path in (first, middle):
+                    with romfs.open(path, 'rb') as f, romfs.byte_ranges(f) as view: self.assertGreater(len(view), 0)
+                with self.reader() as f, romfs.byte_ranges(f) as view: self.assertEqual(view[:4], DATA[:4])
+                self.assertEqual(make.call_count, 3)
+
+    def completed_frames(self):
+        read = nup._Zstd._read_frame
+        checked = []
+        def count(reader, frame, size):
+            data = read(reader, frame, size)
+            if frame.pos == reader.length: checked.append(reader.member)
+            return data
+        self.enterContext(patch.object(nup._Zstd, '_read_frame', count))
+        return checked
+
+    def test_range_validation_survives_a_decoder_switch(self):
+        checked = self.completed_frames()
+        with patch.object(nup, '_free', return_value=0):
+            for name in ('a', 'b', 'alias'):
+                with self.reader(name) as f, romfs.byte_ranges(f) as view:
+                    self.assertEqual(view[:4], DATA[-4:] if name == 'b' else DATA[:4])
+            self.assertEqual(len(checked), 2)
+
+    def test_range_refresh_does_not_hide_frame_damage(self):
+        path = self.archive('A')
+        name = f'{path}:base/romfs/a'
+        with patch.object(nup, '_free', return_value=0), romfs.open(name, 'rb', buffering=0) as f:
+            with romfs.byte_ranges(f) as view: self.assertEqual(view[:4], b'AAAA')
+            with tempfile.TemporaryFile() as damaged:
+                damaged.write(path.read_bytes())
+                damaged.seek(f.start)
+                damaged.write(bytes(4))
+                damaged.flush()
+                # A new provider descriptor with the same stat and table. An open reader keeps the original.
+                with patch.object(nup, 'fd_of', return_value=damaged.fileno()), patch.object(os, 'fstat', return_value=path.stat()):
+                    romfs.refresh_mounts()
+                    with self.assertRaises(nup.Error), romfs.open(name, 'rb') as new, romfs.byte_ranges(new) as view: view[:4]
+                self.assertEqual(f.read(4), b'AAAA')
+
     def test_range_quota_recovery(self):
         with patch.object(tempfile, 'TemporaryFile', side_effect=OSError(errno.EDQUOT, 'quota')) as make:
             for i in range(8):
@@ -282,13 +336,21 @@ class Readers(unittest.TestCase):
             self.assertEqual(f.read(), data[BLOCK + 11:])
 
     def test_ranges_follow_a_copy_made_during_the_scan(self):
-        with patch.object(nup, '_free', return_value=0) as space, self.reader() as f, romfs.byte_ranges(f) as view:
-            self.assertEqual(view[-4:], DATA[-4:])
-            space.return_value = 1 << 40
-            self.assertTrue(f.stage())
-            self.assertEqual(view[:BLOCK], DATA[:BLOCK])
+        for other in (False, True):
+            with self.subTest(other=other), patch.object(nup, '_free', return_value=0) as space, self.reader() as f, romfs.byte_ranges(f) as view:
+                self.assertEqual(view[-4:], DATA[-4:])
+                space.return_value = 1 << 40
+                with self.reader('alias') as alias:
+                    self.assertTrue((alias if other else f).stage())
+                read = nup.pread
+                with patch.object(nup, 'pread', lambda fd, n, off: read(fd, min(n, 3333), off)):
+                    self.assertEqual(view[BLOCK - 1:2 * BLOCK + 1], DATA[BLOCK - 1:2 * BLOCK + 1])
+                with patch.object(nup, 'pread', return_value=b''), self.assertRaises(OSError):
+                    view[:4]
+                space.return_value = 0
 
     def test_range_read_failure_does_not_move_the_saved_probe(self):
+        checked = self.completed_frames()
         with patch.object(nup, '_free', return_value=0):
             with self.reader() as f, romfs.byte_ranges(f) as view:
                 self.assertEqual(view[:4], DATA[:4])
@@ -301,9 +363,11 @@ class Readers(unittest.TestCase):
                     view[4:BLOCK + 4]
             with self.reader() as f, romfs.byte_ranges(f) as view:
                 self.assertEqual(view[BLOCK:BLOCK + 4], DATA[BLOCK:BLOCK + 4])
+            self.assertEqual(len(checked), 2)  # Check again after a source read failed.
 
     def test_interleaved_ranges(self):
         both = threading.Barrier(2, timeout=5)
+        checked = self.completed_frames()
         def read(order):
             with self.reader() as f, romfs.byte_ranges(f) as view:
                 for i in order:
@@ -316,6 +380,8 @@ class Readers(unittest.TestCase):
                  patch.object(tempfile, 'TemporaryFile', wraps=tempfile.TemporaryFile) as make:
                 list(pool.map(read, [(1, 1, 5, 2), (3, 0, 2, 2)]))
                 self.assertEqual(make.call_count, int(bool(free)))
+                self.assertEqual(len(checked), 1)
+                checked.clear()
 
     def test_a_copy_in_the_spare_room_goes_at_close(self):
         with patch('shutil.disk_usage') as usage:

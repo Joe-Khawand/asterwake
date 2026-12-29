@@ -83,26 +83,37 @@ def fd_of(path):
 HOLD = 1.0      # seconds a held .nup goes without a look at whether its path still names the same file
 _held = None    # {path: [when it was looked at, its stat, a descriptor of it]} inside held(), else None
 _held_lock = threading.Lock()   # a replaced file's descriptor is closed: not while another thread duplicates it
+_mount = object()
 
 
 @contextlib.contextmanager
 def held():
     """Keep each .nup open for a step that opens its files by the ten thousand. Every open of a file inside one looked up the .nup's own path several times over (with
     DM_NUP_FD, dozens of lstat calls through the phone's shared storage). A replaced .nup is noticed within HOLD seconds; until then the old one is read whole"""
-    global _held, _ranges
+    global _held
     if _held is not None: yield; return
     _held = {}
     try: yield
     finally:
         kept, _held = _held, None
         for _, _, fd in kept.values(): os.close(fd)
-        with _members_lock:
-            _ranges = None
-            for m in list(_members.values()): m.drop_idle()
+        _forget_members()
 
 
 def look_again():
-    for k in (_held or {}).values(): k[0] = float('-inf')
+    # Even the same provider stat and directory can hide damage to a frame.
+    with _held_lock:
+        if _held is not None:
+            for _, _, fd in _held.values(): os.close(fd)
+            _held.clear()
+    _forget_members()
+
+
+def _forget_members():
+    global _mount, _ranges
+    with _members_lock:
+        _mount, _ranges = object(), None
+        for m in list(_members.values()): m.drop_idle()
 
 
 def _identity(st):
@@ -662,10 +673,12 @@ _members_lock = threading.RLock()   # held while a file is unpacked: its other r
 
 
 class _Member:
-    """What all opens of one large zstd file share: the bytes decoded so far and, once unpacked, the unlinked temporary file. Archive readers open a file once for each
+    """What all opens of a streamed zstd file or archive share: the bytes decoded so far and, once unpacked, the unlinked temporary file. Archive readers open a file once for each
     entry or job and read it in the archive's order, not the file's, and each open and each step back starts the frame again: a phone searched a 7.9 GB container for
     34 minutes for its first 3 % (27 December 2026)"""
-    def __init__(self, key): self.key, self.users, self.decoded, self.told, self.tmp, self.full, self.failed = key, 0, 0, 0, None, False, False
+    def __init__(self, key):
+        self.key, self.users, self.decoded, self.told, self.tmp, self.full, self.failed = key, 0, 0, 0, None, False, False
+        self.checked, self.check_lock = False, threading.Lock()
     def drop_idle(self):
         if self.users: return
         if self.tmp is not None: self.tmp.close()
@@ -684,16 +697,20 @@ class _Ranges:
     KEEP = 1 << 20
     def __init__(self, reader, paused):
         self.reader = reader
+        # Check the whole frame before even a prefix. A second reader may need its own cursor, but the same mounted member needs only one check.
+        with reader.member.check_lock:
+            if not reader.member.checked:
+                check = _Frame(reader.raw)
+                while check.pos < reader.length: reader._read_frame(check, min(1 << 20, reader.length - check.pos))
+                reader.member.checked = True
+                paused = None
         if paused is None:
-            # A mapping checked the entire frame before yielding even a prefix. Preserve this on a full volume.
-            check = _Frame(reader.raw)
-            while check.pos < reader.length: reader._read_frame(check, min(1 << 20, reader.length - check.pos))
             self.frame, self.tail = _Frame(reader.raw), b''
         else:
             self.frame, self.tail = paused
             self.frame.raw = reader.raw
     def pause(self):
-        if self.frame is None or self.reader.tmp is not None: return None
+        if self.frame is None or self.reader.member.tmp is not None: return None
         self.frame.raw = None
         frame, self.frame = self.frame, None
         return frame, self.tail
@@ -704,8 +721,17 @@ class _Ranges:
         if not isinstance(key, slice) or key.step not in (None, 1): raise ValueError('expected a byte range')
         start, end, _ = key.indices(len(self))
         if start >= end: return b''
-        # An ordinary read may have switched this open to a copy since the last slice.
-        if self.reader.tmp is not None: return pread(self.reader.tmp.fileno(), end - start, start)
+        # Another read may have made the copy since the last slice. This open pins it.
+        tmp = self.reader.tmp or self.reader.member.tmp
+        if tmp is not None:
+            out = bytearray()
+            while start < end:
+                data = pread(tmp.fileno(), min(1 << 20, end - start), start)
+                if not data: raise OSError(errno.EIO, 'short read from unpacked file')
+                if not out and len(data) == end - start: return data
+                out.extend(data)
+                start += len(data)
+            return bytes(out)
         frame = self.frame
         if frame is None or start < frame.pos - len(self.tail):
             frame = _Frame(self.reader.raw)
@@ -715,8 +741,12 @@ class _Ranges:
         if end <= frame.pos: return prefix
         self.frame = None   # a failed entry may have advanced the decoder only partway
         if start > frame.pos: self.tail = b''
-        while frame.pos < start: self.reader._read_frame(frame, min(1 << 20, start - frame.pos))
-        data = self.reader._read_frame(frame, end - frame.pos)
+        try:
+            while frame.pos < start: self.reader._read_frame(frame, min(1 << 20, start - frame.pos))
+            data = self.reader._read_frame(frame, end - frame.pos)
+        except BaseException:
+            with self.reader.member.check_lock: self.reader.member.checked = False
+            raise
         result = prefix + data
         # Keep the latest payload for aliases. Many consecutive tiny probes must not copy a MiB apiece.
         self.tail = result[-self.KEEP:] if len(result) >= 64 << 10 else self.tail[-(64 << 10):] + data
@@ -738,10 +768,10 @@ class _Zstd(_Reader):
         zstd()   # fails here, at open, when there is no zstd module
         # Rewinds and delayed reads must follow this open even if the path is replaced.
         self.raw = _Raw(path, start, stored)
-        self.identity = identity
+        self.mount, self.identity = _mount, identity
         if size > SMALL: self._register()
     def _register(self):
-        key = self.identity or _identity(os.fstat(self.raw.fd)), self.start, self.stored, self.length
+        key = self.mount, self.identity or _identity(os.fstat(self.raw.fd)), self.start, self.stored, self.length
         with _members_lock:
             self.member = _members[key] = _members.pop(key, None) or _Member(key)
             self.member.users += 1
@@ -844,7 +874,9 @@ class _Zstd(_Reader):
             if m.tmp is None:
                 room = lambda: _free() >= self.length + spare
                 idle = [x for x in _members.values() if x.tmp is not None and not x.users]
-                for x in idle[:-1]: x.drop_idle()   # copies do not pile up: the one opened last stays, where there is room
+                # Keep one idle copy where there is room. Prefer the last large file, as before small archives shared this cache.
+                idle.sort(key=lambda x: x.key[-1] > SMALL)
+                for x in idle[:-1]: x.drop_idle()
                 if idle and not room(): idle[-1].drop_idle()
                 m.full = not room()
                 if m.full and spare: return None
@@ -866,6 +898,7 @@ class _Zstd(_Reader):
         return self.tmp.fileno()
     def ranges(self):
         """None for a normal mapping. A PAK opens once per range of entries, including ones below SMALL."""
+        if self.closed: raise ValueError('closed range reader')
         if _held is None or not share or self.tmp is not None: return None
         if self.member is None: self._register()
         if self.stage(): return None
@@ -874,14 +907,14 @@ class _Zstd(_Reader):
     def _stream_ranges(self):
         global _ranges
         # Lend the decoder to one open at a time. It can resume only on the same member of the same mounted package.
-        held = _held
+        if self.closed: raise ValueError('closed range reader')
         with _members_lock:
             paused = _ranges[1] if _ranges and _ranges[0] is self.member else None
             _ranges = None
         view = _Ranges(self, paused)
         yield view
         with _members_lock:
-            if held is not None and held is _held: _ranges = self.member, view.pause()
+            if _held is not None and self.mount is _mount: _ranges = self.member, view.pause()
     def close(self):
         if not self.closed:
             self._stop()
@@ -894,7 +927,7 @@ class _Zstd(_Reader):
                 with _members_lock:
                     self.member.users -= 1
                     # Inside held() the next open of the file may follow. A mapping's copy may have taken the spare room: that one goes, the search writes its results there
-                    if _held is None or self.member.tmp is not None and _free() < STAGE_SPARE: self.member.drop_idle()
+                    if _held is None or self.mount is not _mount or self.member.tmp is not None and _free() < STAGE_SPARE: self.member.drop_idle()
         super().close()
 
 
