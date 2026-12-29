@@ -969,14 +969,22 @@ final class Prefs {
     }
 
     /** The old default save folder whose save was copied into app storage (SaveMigrate), null when none was. Written by the game's process (GameActivity) */
-    static String migratedFrom(Context c, String titleId) { return of(c).getString(gameKey("save_migrated", titleId), null); }
-    static void migratedFrom(Context c, String titleId, String path) { put(c, gameKey("save_migrated", titleId), path); }
+    static String migratedFrom(Context c, String id) {
+        String path = of(c).getString("save_migrated_owner@" + id, null);
+        if (path != null) return path;
+        // Older versions shared a settings key across programs. Only the source folder names the actual save owner.
+        String shared = of(c).getString(gameKey("save_migrated", id), null);
+        if (shared != null && shared.endsWith("/" + id)) return shared;
+        // Before shared settings, a standalone program recorded its own migration.
+        return id.equals(settingsId(id)) ? null : of(c).getString("save_migrated@" + id, null);
+    }
+    static void migratedFrom(Context c, String id, String path) { put(c, "save_migrated_owner@" + id, path); }
 
     /** An empty folder alone is no evidence. It might be the first start with the old save offline. */
     static boolean saveInitialized(Context c, String id) {
-        return of(c).getBoolean(gameKey("save_initialized", id), false) || migratedFrom(c, id) != null;
+        return of(c).getBoolean("save_initialized@" + id, false) || migratedFrom(c, id) != null;
     }
-    static boolean markSaveInitialized(Context c, String id) { return of(c).edit().putBoolean(gameKey("save_initialized", id), true).commit(); }
+    static boolean markSaveInitialized(Context c, String id) { return of(c).edit().putBoolean("save_initialized@" + id, true).commit(); }
 
     /** Where a game's save backups go (SaveStore): <Switch2 root>/save-backups/<id>, the root being the game folder's parent, for the play and the test app alike
      *  (each backup's manifest says which save folder it came from) */

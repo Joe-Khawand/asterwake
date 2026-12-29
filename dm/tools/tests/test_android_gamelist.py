@@ -647,8 +647,15 @@ class EditionSave {
     }
     static class Prefs {
         static String folder(Context c, String key) { return prefs.get(key); }
-        static String migratedFrom(Context c, String id) { return prefs.get("migrated_" + id); }
-        static boolean saveInitialized(Context c, String id) { return migratedFrom(c, id) != null; }
+        static Prefs of(Context c) { return new Prefs(); }
+        Prefs edit() { return this; }
+        boolean commit() { return true; }
+        Prefs putBoolean(String key, boolean value) { prefs.put(key, String.valueOf(value)); return this; }
+        boolean getBoolean(String key, boolean fallback) { return Boolean.parseBoolean(prefs.getOrDefault(key, String.valueOf(fallback))); }
+        String getString(String key, String fallback) { return prefs.getOrDefault(key, fallback); }
+        static void put(Context c, String key, String value) { prefs.put(key, value); }
+        ''' + part('Prefs', 'static String gameKey(', '/** Game settings › Console mode') + '''
+        ''' + part('Prefs', '/** The old default save folder whose', '/** Where a game\'s save backups') + '''
         static File oldSaveDefault(File dir, String id) { return new File(dir.getParent(), "old/" + id); }
         static File backupsDir(File dir, String id) { return new File(dir.getParent(), "save-backups/" + id); }
     }
@@ -691,7 +698,33 @@ class EditionSave {
         File earlier = Prefs.oldSaveDefault(game, APP);
         write(new File(Users.saveDir(earlier, OTHER), "slot"), "earlier");
         assert Folders.save(c, card).equals(earlier);
-        prefs.put("migrated_" + APP, earlier.getPath());
+        String program = APP.substring(0, 14) + "01";
+        File soloPack = new File("solo-pack");
+        String owner = play(pack(soloPack, program, "0", "main=" + id(18)), program);
+        Game solo = new Game(program, soloPack);
+        solo.gameDir = new File("solo-dump").getAbsolutePath();
+        version(new File(solo.gameDir, "base"), program, 18, true);
+        File oldSolo = Prefs.oldSaveDefault(new File(solo.gameDir), program);
+        write(new File(oldSolo, "slot"), "solo");
+        assert owner.equals(program) && Prefs.settingsId(owner).equals(APP);
+        assert Prefs.markSaveInitialized(c, play(Pack.read(packDir), EDITION));
+        assert Folders.save(c, card).equals(save) && Folders.save(c, base).equals(save);
+        assert Folders.save(c, solo).equals(oldSolo) : "application marker hid the standalone save";
+        prefs.clear();
+        assert Prefs.markSaveInitialized(c, owner);
+        assert Folders.save(c, card).equals(earlier) : "standalone marker hid the application save";
+        prefs.clear();
+        prefs.put("save_migrated@" + APP, oldSolo.getPath());
+        assert Folders.save(c, solo).equals(AppStorage.save(c, owner)) && Folders.save(c, card).equals(earlier);
+        Prefs.migratedFrom(c, APP, earlier.getPath());
+        assert oldSolo.getPath().equals(Prefs.migratedFrom(c, owner));
+        prefs.clear();
+        prefs.put("save_migrated@" + APP, earlier.getPath());
+        assert Folders.save(c, solo).equals(oldSolo) && slot(oldSolo).equals("solo");
+        prefs.put("save_migrated@" + owner, oldSolo.getPath());
+        assert Folders.save(c, solo).equals(AppStorage.save(c, owner)) : "migration before shared settings";
+        Prefs.migratedFrom(c, owner, oldSolo.getPath());
+        assert earlier.getPath().equals(Prefs.migratedFrom(c, APP));
         assert Folders.save(c, card).equals(save);
         write(new File(save, "slot"), "first");
         write(new File(SaveStore.device(save), "slot"), "shared");
