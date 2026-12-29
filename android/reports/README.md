@@ -17,7 +17,16 @@ The app captures these details when available.
 | Crash or exit | Match the run’s exit record, signal, address, program counter or Java exception class and the Android exit reason with the first errors, stack and last completed stage. The collapsible digest uses the same rules as the launcher. Its line numbers refer to the uploaded excerpt. |
 | Prepare | Inspect the failing step, stage, counters, retry and interruption state, free space, input type, job build, error and current tool output. A failure before a job exists has only the available identification and error details. |
 
-The digest identifies the source of each game report. An in-game snapshot records what was happening while the game was alive. A previous run, startup error, exit prompt or automatic crash report uses the evidence available for that run. For memory, the launcher writes a baseline before startup, then samples every two seconds for the first minute and every ten seconds afterward. A sudden kill can leave a gap after the last sample.
+The digest identifies the source of each game report. An in-game snapshot records what was happening while the game was alive. A previous run, startup error, exit prompt or automatic crash report uses the evidence available for that run.
+
+The launcher records memory before startup, every two seconds for the first minute and every ten seconds afterward. A sudden kill can leave a gap after the last sample. Android may supply its own earlier RSS sample for an exited process (`androidSampleRssMiB`). Neither source measures the exact instant of death.
+
+When Prepare stops advancing, compare the following details.
+
+- Check the operation, error category, tool exit, signal and OS error first. The app extracts these from known patterns before filtering sensitive text. An error can survive as a code even if its entire line was removed.
+- Compare `quietSeconds` with the last changes to the active step or GPU counts. During the GPU pass, check the preceding samples and whether the total is still being counted. A saved percentage alone can hide progress.
+- `unfinishedStarts` tracks interrupted step attempts. `gpuRetries` counts replacement compiler processes during a pass. For an unexpected disconnect, the app includes Android's exit details only if one compiler exit matches that time window.
+- `preflightMinMiB` is the minimum free space needed to start. A large job can need more. Check the work, pack and app locations separately. They can share a volume. An unavailable reading is marked `unknown`.
 
 Automatic game crash reporting starts **off**. Opting in applies to future runs. A confirmed crash with a matching run log can send automatically without notes or pictures. A signal alone, a manual stop, a normal exit, a GPU loss or a low-memory kill does not trigger it. Turning it off removes waiting automatic reports. Canceling a queue cannot recall an upload already in progress.
 
@@ -64,7 +73,7 @@ Search issue titles for the player’s report ID. The helper checks the private 
 
 **Matching logs** on new issues searches this private repository for the SHA-256 of the sanitized, decompressed log. The relay calculates it independently of the submission ID, compression, note and pictures. Game reports with a crash verdict get the `crash` label whether sent manually or automatically.
 
-Use `--groups` to include older reports. It checks the newest open issues (100 by default) and reads each matching attachment once. **Identical log** lists every submission and flags extra notes and pictures. **Matching crash frames** highlights distinct logs with the same app build, game ID, game version, main binary, signal and relative game frames. Treat these as leads. Similar frames can have different causes. Neither command edits issues or files.
+Use `--groups` to include older reports. It checks the newest open issues (100 by default) and requests each matching log once. Invalid attachments are listed as skipped. A GitHub request failure stops the scan. **Identical log** lists each submission and flags notes and pictures. **Matching crash frames** highlights distinct logs with the same app build, game ID, game version, main binary, signal and relative game frames. Treat these as leads. Similar frames can have different causes. Neither command edits issues or files.
 
 Run the offline checks with a recent Node.js (with `Uint8Array.fromBase64`), Python 3 and JDK 17. They use synthetic inputs and a mock GitHub API.
 
