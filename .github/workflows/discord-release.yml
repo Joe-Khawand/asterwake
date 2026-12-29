@@ -1,0 +1,93 @@
+name: Announce releases in Discord
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  announce:
+    # Re-running a completed or partially delivered announcement must not ping twice.
+    if: github.repository == 'Link-248/asterwake' && !github.event.release.draft && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Post the release link and notes
+        shell: python
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          CHANNEL: ${{ vars.DISCORD_ANNOUNCEMENTS_CHANNEL_ID }}
+          MEMBER_ROLE: ${{ vars.DISCORD_MEMBER_ROLE_ID }}
+        run: |
+          import http.client
+          import json
+          import os
+          import re
+          import time
+
+          webhook = os.environ["WEBHOOK"]
+          channel = os.environ["CHANNEL"]
+          role = os.environ["MEMBER_ROLE"]
+          if not re.fullmatch(r"https://discord\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+", webhook):
+              raise SystemExit("Check the release webhook secret")
+          if not all(re.fullmatch(r"[0-9]{17,20}", value) for value in (channel, role)):
+              raise SystemExit("Check the announcement channel and member role variables")
+
+          def discord(payload=None):
+              path = webhook.removeprefix("https://discord.com")
+              headers = {"Content-Type": "application/json", "User-Agent": "Asterwake-Releases/1.0"}
+              for attempt in range(4):
+                  conn = http.client.HTTPSConnection("discord.com", timeout=20)
+                  try:
+                      if payload is None:
+                          conn.request("GET", path, headers=headers)
+                      else:
+                          conn.request("POST", path + "?wait=true&with_components=true", json.dumps(payload), headers)
+                      response = conn.getresponse()
+                      if response.status == 200:
+                          return json.load(response)
+                      # Only retry explicit rate limits. A timed-out POST may already have arrived.
+                      if response.status != 429 or attempt == 3:
+                          raise SystemExit(f"Discord returned HTTP {response.status}")
+                      time.sleep(float(json.load(response)["retry_after"]) + 0.1)
+                  finally:
+                      conn.close()
+
+          def parts(text):
+              # Text displays allow 4,000 characters. Keep paragraphs and emoji intact when possible.
+              while text:
+                  chunk = text.encode("utf-16-le")[:8000].decode("utf-16-le", "ignore")
+                  if len(chunk) < len(text):
+                      for separator in ("\n\n", "\n", " "):
+                          end = chunk.rfind(separator, len(chunk) // 2)
+                          if end >= 0:
+                              chunk = chunk[:end]
+                              break
+                  yield chunk.rstrip()
+                  text = text[len(chunk):].lstrip()
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
+              release = json.load(event)["release"]
+          title = release["name"] or release["tag_name"]
+          notes = (release["body"] or "").replace("\r\n", "\n").strip()
+          if notes.partition("\n")[0] == f"**{title}**":
+              notes = notes.partition("\n")[2].lstrip()
+          if release["prerelease"]:
+              title += " · Pre-release"
+          link = release["html_url"]
+          message = f"# {title}\n<@&{role}> · [View release on GitHub](<{link}>)\n\n{notes}"
+
+          if discord()["channel_id"] != channel:
+              raise SystemExit("The webhook no longer points to the announcements channel")
+          for index, text in enumerate(parts(message.strip())):
+              roles = [role] if index == 0 else []
+              posted = discord({
+                  "flags": (1 << 15) | (0 if index == 0 else 1 << 12),  # Components V2, silent continuations
+                  "components": [{"type": 10, "content": text}],
+                  "allowed_mentions": {"parse": [], "roles": roles},
+              })
+              if (posted["channel_id"] != channel or posted["mention_roles"] != roles
+                      or posted["mention_everyone"] or posted["mentions"] or not posted.get("components")):
+                  raise SystemExit("Check the posted announcement in Discord before taking further action")
+              print(f"Posted release notes part {index + 1}")
