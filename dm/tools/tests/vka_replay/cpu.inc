@@ -15,7 +15,6 @@ static int mode(int comp, int sampled, unsigned flags) {
 static void storage_test(int second) {
     nvn2 = second;
     static const unsigned pools[] = {UNCACHED, CACHED, NOACCESS};
-    static const unsigned blocked[] = {NVN_TEXTURE_FLAGS_IMAGE, NVN_TEXTURE_FLAGS_COMPRESSIBLE};
     for (int p = 0; p < 3; p++) for (int bits = 0; bits < 16; bits++) {
         test_pool_flags = pools[p]; storage[0] = bits & 1; flushed = bits >> 1 & 1; gpu_over = bits >> 2 & 1; int comp = bits >> 3;
         dirty_upload = 0; int off = mode(comp, 1, 0);
@@ -36,7 +35,14 @@ static void storage_test(int second) {
         int first = mode(comp, 0, 0);
         assert(first == (comp && storage[0] && test_pool_flags != NOACCESS ? ST_TRACK :
                          storage[0] && (comp || test_pool_flags != CACHED || flushed) ? ST_FILL : ST_ZERO));
-        for (int i = 0; i < 2; i++) assert(mode(comp, 1, blocked[i]) != ST_TRACK);
+        assert(mode(comp, 1, NVN_TEXTURE_FLAGS_COMPRESSIBLE) != ST_TRACK);
+        assert(mode(comp, 1, NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_IMAGE) != ST_TRACK);
+        // IMAGE permits a future store. A first read of coherent storage must see later CPU fills too.
+        int coherent = test_pool_flags == UNCACHED || (nvn2 && test_pool_flags == CACHED);
+        int image = mode(comp, 1, NVN_TEXTURE_FLAGS_IMAGE);
+        assert((image == ST_TRACK) == (coherent && !gpu_over));
+        if (image == ST_TRACK) assert(g_follow);
+        assert(mode(comp, 0, NVN_TEXTURE_FLAGS_IMAGE) != ST_TRACK);
         assert(mode(comp, 1, NVN_TEXTURE_FLAGS_SPARSE) == off);   // the flag alone, in an ordinary pool, says nothing (test_vka_sparse_flag.py)
     }
     // An evicted render target made again over empty storage has lost its content, tracked or not: the eviction rule must still learn from it
@@ -50,6 +56,9 @@ static void storage_test(int second) {
     assert(gpu_drawn_over(mem + 4096, 4096, NULL) == 9 && gpu_drawn_over(mem + 4096, 100, NULL) == 5 && gpu_drawn_over(mem + 4097, 100, NULL) == 0);
     in.refs = 0; assert(gpu_drawn_over(mem + 4096, 4096, NULL) == 5); in.refs = 1;
     tex_t o = {.mem = mem + 4096, .pool = &test_pool, .serial = 2, .d = {.target = NVN_TEXTURE_TARGET_2D, .samples = 1, .levels = 1}, .L = {.size = 4096}}; vka_fmt f = {.bw=1, .bh=1, .bpb=4};
+    o.d.flags = NVN_TEXTURE_FLAGS_IMAGE;
+    assert(storage_mode(&o, o.mem, &f, 0, 1) != ST_TRACK);
+    o.d.flags = 0;
     if (!nvn2) assert(storage_mode(&o, o.mem, &f, 0, 1) != ST_TRACK && !g_follow);
     // Followed since before a draw over its storage: the CPU's next write there is not uploaded and the following ends. Its own draws, older ones and the key's textures do not end it
     vka_img im = {.mem = mem + 4096, .refs = 1, .track = 1, .follow = 1, .mode = ST_TRACK, .up_rp = 10, .L = {4096}};
@@ -62,6 +71,7 @@ static void storage_test(int second) {
     if (!nvn2) { set_number("DM_VK_STORAGE_FIRST_USE", 2); test_pool_flags = CACHED; flushed = 0; over = (vka_img){.mem = o.mem, .gpu_owned = 1, .refs = 1, .gpu_last = 3, .L = {16}};
         assert(storage_mode(&o, o.mem, &f, 0, 1) == ST_TRACK && g_follow); gpr_add(&g_gpr, &over); assert(storage_mode(&o, o.mem, &f, 0, 1) != ST_TRACK); }
     first_use = 0; test_pool_flags = UNCACHED; storage[0] = flushed = gpu_over = 0;   // the switch turns the rule off
+    assert(mode(0, 1, NVN_TEXTURE_FLAGS_IMAGE) == ST_ZERO);
     assert(mode(1, 1, 0) == ST_ZERO);
 }
 
