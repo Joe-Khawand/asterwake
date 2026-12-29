@@ -316,7 +316,9 @@ class PrepareShared(unittest.TestCase):
         z = zlib.compressobj(level=0, wbits=-15)
         plain = z.compress(b'x' * 128) + z.flush()
         names = ['a.pak', 'b.ucas', 'c.ucas']
-        for name in names[:2]: (self.rom / name).write_bytes(plain)
+        # Two unpaired controls in the file itself accompany the exhausted marker search.
+        (self.rom / names[0]).write_bytes(b'x' * 127 + b'\0' + split.GFX_MAGIC + bytes(512) + g.nvn1('vs', 7)[0] * 2)
+        (self.rom / names[1]).write_bytes(plain)
         (self.rom / names[2]).write_bytes(g.record([g.nvn1('vs', 3)]))
         resume = self.root / 'resume'
         read, scanned = split.scan_file, []
@@ -329,12 +331,15 @@ class PrepareShared(unittest.TestCase):
                     raise KeyboardInterrupt
             return read(job, raw)
         def tables(): return [(self.profile / name).read_bytes() for name in split_android.TABLES]
-        with patch.object(split.unmarked, 'FILE_INPUT', 1), patch.object(split.ScanCache, 'EVERY', 0), patch.object(split, 'scan_file', scan):
+        with patch.object(split.unmarked, 'FILE_LENGTHS', 0), patch.object(split.unmarked, 'FILE_INPUT', 1), \
+             patch.object(split.ScanCache, 'EVERY', 0), patch.object(split, 'scan_file', scan):
             for i, stop in enumerate([*names[1:], None]):
                 scanned.clear()
                 with patch.object(split, 'PREPARE_SCAN', prepare_split.PrepareScan(None, 1, None)):
                     if stop:
                         with self.assertRaises(KeyboardInterrupt): self.publish()
+                        if i == 0: self.assertIn('(file LZ4 lengths); /a.pak: 2 control section(s) with no code area', self.log.getvalue())
+                        else: self.assertIn('/b.ucas: unmarked stream budget exhausted (file input)', self.log.getvalue())
                         self.assertFalse(self.marker.exists())
                         shutil.rmtree(resume)
                         (self.root / 'saved').rename(resume)

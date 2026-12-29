@@ -5973,6 +5973,7 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
         else: print(f'progress: {count}/{total}', flush=True)
         shown, displayed = time.monotonic(), count
     def progress(completed=0, handoff=False):
+        if handoff and cache.new: cache.flush()   # save the workers' last results before the first large file
         count = done + completed
         if (handoff and count != displayed) or count == start + len(jobs) or time.monotonic() - shown >= 0.5: show(count)
     if jobs and (after_archives or kept and not archive): show(done)
