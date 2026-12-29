@@ -69,6 +69,7 @@ public final class MainActivity extends Activity {
     private File pendingNsp;
     private String pendingNx;
     Bundle pendingSave;   // SaveUi: the system picker can outlive this process
+    Bundle pendingMod;
     private NspImport nspImport;
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
     private String pendingId;
@@ -103,6 +104,7 @@ public final class MainActivity extends Activity {
             settingsPage = saved.getBoolean("settings");
             pendingNx = saved.getString("nx_card");
             pendingSave = saved.getBundle("save_pick");
+            pendingMod = saved.getBundle("mod_pick");
         }
         if (saved != null && saved.getString("game_settings") != null)   // a fold or unfold makes the activity again: the game's settings page stays open
             for (Game g : Game.load(this)) if (g.gameDir.equals(saved.getString("game_settings"))) { settingsGame = g; break; }
@@ -141,6 +143,7 @@ public final class MainActivity extends Activity {
         if (pendingNsp != null) out.putString("nsp_input", pendingNsp.getPath());
         if (pendingNx != null) out.putString("nx_card", pendingNx);
         if (pendingSave != null) out.putBundle("save_pick", pendingSave);
+        if (pendingMod != null) out.putBundle("mod_pick", pendingMod);
         if (settingsGame != null) out.putString("game_settings", settingsGame.gameDir);
     }
 
@@ -402,6 +405,7 @@ public final class MainActivity extends Activity {
             keepSelected = ((TileInfo) selectedTile.getTag()).id;   // Home left: Back comes back to this game (refresh), not to the first one
         splitScroll = null;
         groupsPage = null;
+        modsRow = null;
         Ui.Setting.hush = false;
         // A wide window (a phone sideways, a tablet): Home, a game's page and Settings are full width and the page itself does not scroll; the two pages are a left column
         // (back, the game or "Settings", the list of sections) and a right pane that scrolls on its own (newPane). The Advanced switches page keeps the scrolling page
@@ -1383,6 +1387,7 @@ public final class MainActivity extends Activity {
         Ondevice.resume(this);
         Updater.resume(this);   // back from "Install unknown apps" with an update download waiting
         ExitWatch.resume(this);
+        modTick();
         sampleTick();
         updateTick();   // a game that ended unexpectedly: "The game stopped unexpectedly", once (and every 2 s while a game runs and Home shows)
     }
@@ -1403,10 +1408,19 @@ public final class MainActivity extends Activity {
         bananas.setRunning(false);
         Ondevice.pause(this);
         ExitWatch.pause();
+        updateUi.removeCallbacks(modRun);
         updateUi.removeCallbacks(updateRun);
         updateUi.removeCallbacks(sampleRun);
         updateUi.removeCallbacks(verifyRun);
         super.onPause();
+    }
+
+    Ui.Setting modsRow;
+    private final Runnable modRun = this::modTick;
+
+    void modTick() {
+        updateUi.removeCallbacks(modRun);
+        if (resumed && !isFinishing() && !isDestroyed() && ModsUi.tick(this, settingsGame)) updateUi.postDelayed(modRun, 500);
     }
 
     // ---- A game card whose shaders are updated in the background (Ondevice.autoUpdate) while it stays playable: its state line carries the update's count and time left,
@@ -2868,6 +2882,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (SaveUi.documentResult(this, request, result, data)) return;
+        if (ModsUi.documentResult(this, request, result, data)) return;
         if (request == PICK_NX) { nxPicked(result, data); return; }
         if (request == PICK_NSP_BASE) {
             File update = pendingNsp;
@@ -2915,7 +2930,6 @@ public final class MainActivity extends Activity {
         if (GameCopy.activityResult(this, request, data)) return;
         if (PackUi.documentResult(this, request, data.getData())) return;
         if (CheatsUi.documentResult(this, request, data.getData())) return;
-        if (ModsUi.documentResult(this, request, data.getData())) return;
         if (request == PICK_NUP_HERE) { nupHere(data.getData(), target); return; }
         if (request == PICK_NUP) {
             documentPicked(data.getData(), target);

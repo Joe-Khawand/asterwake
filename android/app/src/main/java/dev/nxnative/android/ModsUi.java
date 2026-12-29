@@ -5,7 +5,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.text.format.Formatter;
 import android.widget.Toast;
 
 import java.io.File;
@@ -28,17 +30,22 @@ final class ModsUi {
     private ModsUi() {}
 
     static final int PICK_MOD = 63;
-    private static Game pendingFor;
+    private static Import current;   // Home's main thread owns this slot, even when the activity is made again.
 
     static File root(Context c, String titleId) { return Mods.root(c.getFilesDir(), titleId); }
 
     /** The row, into Game settings' Game options */
     static void row(MainActivity a, Game g, java.util.function.Consumer<Ui.Setting> add, Runnable again) {
+        a.modsRow = new Ui.Setting(a, "🧩", Tx.s(R.string.game_mods), v -> sheet(a, g, again))
+                .value(summary(a, g)).badge(Tx.s(R.string.game_experimental)).note(Tx.s(R.string.game_mods_note)).chevron(a);
+        if (current != null && current.titleId.equals(g.titleId)) a.modsRow.status(current.progress(a));
+        add.accept(a.modsRow);
+    }
+
+    private static String summary(MainActivity a, Game g) {
         File root = root(a, g.titleId);
         int on = Mods.on(root, Prefs.modsOff(a, g.titleId)), all = Mods.list(root).size();
-        add.accept(new Ui.Setting(a, "🧩", Tx.s(R.string.game_mods), v -> sheet(a, g, again))
-                .value(all == 0 ? Tx.s(R.string.game_mods_none) : Tx.s(R.string.game_mods_on_of, on, all))
-                .badge(Tx.s(R.string.game_experimental)).note(Tx.s(R.string.game_mods_note)).chevron(a));
+        return all == 0 ? Tx.s(R.string.game_mods_none) : Tx.s(R.string.game_mods_on_of, on, all);
     }
 
     /** The Mods sheet: one line per mod, then Import */
@@ -58,11 +65,7 @@ final class ModsUi {
             if (Job.ModBuildService.log(a, g).isFile()) items.add(Tx.s(R.string.common_details));
         }
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_mods_title, g.name)).setItems(items.toArray(new String[0]), (d, w) -> {
-            if (w == mods.size()) {
-                pendingFor = g;
-                a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_MOD);
-                return;
-            }
+            if (w == mods.size()) { pick(a, g); return; }
             if (w >= build) {
                 if (w == build + 2) { a.launch(g); return; }
                 if (w == build + 3) { a.error(ExitWatch.tail(Job.ModBuildService.log(a, g), 4096)); return; }
@@ -90,22 +93,83 @@ final class ModsUi {
         }).setNegativeButton(Tx.s(R.string.common_close), null).show();
     }
 
-    /** MainActivity.onActivityResult: the zip of Import mod… */
-    static boolean documentResult(MainActivity a, int request, Uri doc) {
-        if (request != PICK_MOD) return false;
-        Game g = pendingFor;
-        pendingFor = null;
-        if (g == null || doc == null) return true;
-        ContentResolver cr = a.getContentResolver();
-        try (InputStream in = cr.openInputStream(doc)) {
-            if (in == null) throw new IOException("the file cannot be opened");
-            Mods.Imported r = Mods.importZip(in, root(a, g.titleId), name(cr, doc));
-            Toast.makeText(a, Tx.s(Mods.codeMod(r.dir) ? R.string.mods_imported : R.string.game_mods_imported, r.dir.getName(), r.files), Toast.LENGTH_LONG).show();
-        } catch (IOException | RuntimeException e) {
+    private static void pick(MainActivity a, Game g) {
+        if (a.pendingMod != null) return;
+        if (current != null) {
+            Toast.makeText(a, Tx.s(R.string.game_mods_title, current.game) + "\n" + current.progress(a), Toast.LENGTH_LONG).show();
+            return;
+        }
+        Bundle b = new Bundle();
+        b.putString("title", g.titleId);
+        b.putString("game", g.name);
+        a.pendingMod = b;
+        try {
+            a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_MOD);
+        } catch (RuntimeException e) {
+            a.pendingMod = null;
             a.error(Tx.s(R.string.game_mods_refused, String.valueOf(e.getMessage())));
         }
-        a.gameSettingsTop();
+    }
+
+    /** Consume the original game's pick once, including on cancellation. */
+    static boolean documentResult(MainActivity a, int request, int result, Intent data) {
+        if (request != PICK_MOD) return false;
+        Bundle b = a.pendingMod;
+        a.pendingMod = null;
+        Uri doc = data == null ? null : data.getData();
+        if (b == null || result != MainActivity.RESULT_OK || doc == null || current != null) return true;
+        Import job = new Import(b);
+        current = job;
+        Context app = a.getApplicationContext();
+        new Thread(() -> job.read(app, doc), "mod-import").start();
+        a.modTick();
         return true;
+    }
+
+    /** Only a resumed Home takes the result. Leave the current page, scroll and controller focus alone. */
+    static boolean tick(MainActivity a, Game g) {
+        Import job = current;
+        if (job == null) return false;
+        boolean here = g != null && job.titleId.equals(g.titleId) && a.modsRow != null;
+        String message = job.message;
+        if (message == null) {
+            if (here) a.modsRow.status(job.progress(a));
+            return true;
+        }
+        current = null;
+        if (here) a.modsRow.status(null).value(summary(a, g));
+        else message = Tx.s(R.string.game_mods_title, job.game) + "\n" + message;
+        if (here && job.failed) a.error(message);
+        else Toast.makeText(a, message, Toast.LENGTH_LONG).show();
+        return false;
+    }
+
+    private static final class Import {
+        final String titleId, game;
+        volatile long bytes;
+        boolean failed;
+        volatile String message;   // written last, once the stream has closed
+
+        Import(Bundle b) { titleId = b.getString("title"); game = b.getString("game"); }
+
+        String progress(Context c) {
+            return Tx.s(R.string.home_unpack_progress, Formatter.formatFileSize(c, bytes));
+        }
+
+        void read(Context app, Uri doc) {
+            try {
+                ContentResolver cr = app.getContentResolver();
+                Mods.Imported r;
+                try (InputStream in = cr.openInputStream(doc)) {
+                    if (in == null) throw new IOException("the file cannot be opened");
+                    r = Mods.importZip(in, root(app, titleId), name(cr, doc), n -> bytes = n);
+                }
+                message = Tx.s(Mods.codeMod(r.dir) ? R.string.mods_imported : R.string.game_mods_imported, r.dir.getName(), r.files);
+            } catch (IOException | RuntimeException e) {
+                failed = true;
+                message = Tx.s(R.string.game_mods_refused, String.valueOf(e.getMessage()));
+            }
+        }
     }
 
     private static String name(ContentResolver cr, Uri doc) {

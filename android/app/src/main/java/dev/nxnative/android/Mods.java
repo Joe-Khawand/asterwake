@@ -166,12 +166,16 @@ final class Mods {
 
     /** Extract a zip into root/<name> (a name already taken gets " 2", " 3" …); nothing stays behind when it fails */
     static Imported importZip(InputStream in, File root, String fileName) throws IOException {
+        return importZip(in, root, fileName, bytes -> {});
+    }
+
+    static Imported importZip(InputStream in, File root, String fileName, java.util.function.LongConsumer unpacked) throws IOException {
         String base = safeName(fileName);
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("the mods folder cannot be made");
         File tmp = new File(root, ".import-" + System.nanoTime());
         if (!tmp.mkdir()) throw new IOException("the mods folder cannot be written");
         try {
-            int files = extract(in, tmp);
+            int files = extract(in, tmp, unpacked);
             File top = importRoot(tmp, root.getName());
             if (top != null && codeMod(top)) {
                 Files.write(new File(top, ".installation").toPath(), java.util.UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
@@ -191,7 +195,7 @@ final class Mods {
         }
     }
 
-    private static int extract(InputStream in, File dir) throws IOException {
+    private static int extract(InputStream in, File dir, java.util.function.LongConsumer unpacked) throws IOException {
         int files = 0;
         long bytes = 0;
         byte[] buf = new byte[1 << 16];
@@ -212,6 +216,7 @@ final class Mods {
                         bytes += k;
                         if (bytes > MAX_BYTES) throw new IOException("more than " + (MAX_BYTES >> 30) + " GB");
                         o.write(buf, 0, k);
+                        unpacked.accept(bytes);
                     }
                 }
             }
