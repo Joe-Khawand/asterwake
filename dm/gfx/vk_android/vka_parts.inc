@@ -373,6 +373,11 @@ static void pt_layouts(void) {
 }
 static int pt_layout_key(uint64_t k) { for (uint32_t i = 0; i < g_layout_n; i++) if (g_layout[i] == k) return 1; return 0; }   // ponytail: a walk, 750 keys in the largest of 149 games; sort them if a game has thousands
 #include "vka_partjobs.inc"
+// A shared partner can supply the layout for thousands of jobs. PART_STORE only submits
+// stages with a cache of their own, including a stored part that may need a rebuild.
+static int pt_alone(const ptjob *j) {
+    return (j->need[0] && vka_pso_prep_heavy(j->p.vs)) || (j->need[1] && vka_pso_prep_heavy(j->p.fs));
+}
 static int pt_larger(const void *a, const void *b) { uint32_t x = ((const ptjob *)a)->bytes, y = ((const ptjob *)b)->bytes; return (x < y) - (x > y); }
 // Workers take the pairs one after the other. The crash record on disk names all that are being made and the next ones, and is written again before they run out, so no worker waits
 // for the slowest of a group or for the storage. mu holds next, open (the first pair the record does not name), noting (a worker writes the record) and at (the pair of each worker, -1 none)
@@ -609,12 +614,11 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         if (!slots) { rc = 1; break; }
         if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); pt_short(!pt_full()); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers with %u parts left", slots, left); last = slots; }
-        #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].p.vs) || vka_pso_prep_heavy(p[i].p.fs))   /* a shader known to take long, or one of a record that ended the process */
-        pt_group g = {.p = p + at, .n = 1, .alone = PT_ALONE(at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};
+        pt_group g = {.p = p + at, .n = 1, .alone = pt_alone(p + at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};
         for (int i = 0; i < VKPG_CAP_MAX; i++) g.at[i] = -1;
         uint32_t end = at < copies ? copies : todo;
         // Keep the original order, then the plain stages, then the other forms, even after the longest-first sort.
-        if (!g.alone) while (at + g.n < end && pt_order(p + at) == pt_order(p + at + g.n) && !PT_ALONE(at + g.n)) g.n++;
+        if (!g.alone) while (at + g.n < end && pt_order(p + at) == pt_order(p + at + g.n) && !pt_alone(p + at + g.n)) g.n++;
         uint64_t from = now_ns(), look = from;
         while (nt + 1 < slots && nt + 1 < g.n && !vka_compiler_thread(&th[nt], pt_main, &g)) nt++;
         // This thread works too, and looks each second whether the phone still allows as many workers: if not, the pairs begun are finished and the loop above decides

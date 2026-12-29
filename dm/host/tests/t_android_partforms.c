@@ -91,7 +91,9 @@ static void quiet(const char *fmt, ...) { (void)fmt; }
 #define vka_fp_host(name) ((void)0)
 #define vka_pso_prep_begin(keys, n) ((void)(keys))
 #define vka_pso_prep_end(keys, n) ((void)0)
-#define vka_pso_prep_heavy(k) 0
+static uint64_t heavy;
+static int isolated;
+static int vka_pso_prep_heavy(uint64_t k) { return k && k == heavy ? (k == 1 ? 1 : 2) : 0; }
 #define vkpg_slots(mb, n, max, limit) 1
 #define vka_compiler_thread(th, fn, arg) 1
 #define vka_load_sink_on() 0
@@ -158,6 +160,8 @@ static int gpl_shader_parts(pstate *p, gpl_parts *g, VkPipeline *part, uint32_t 
     }
     CHECK(mode == PART_STORE);
     for (int i = 0; i < 2; i++) if (t_part_pc[i]) {
+        if (p->sh[i]->key == heavy) CHECK(t_part_alone);
+        isolated += t_part_alone;
         if (t_part_try) { reads++; part[i] = !refuse && *t_part_pc[i] == g->word[i]; }
         else if (!refuse) { builds++; part[i] = 1; *t_part_pc[i] = g->word[i]; }
     }
@@ -370,7 +374,7 @@ static void inputs(void) {
 // forced shader in an old store. Keep those bytes at their old offset under the new name.
 static int passes(void *arg) { return (*(int *)arg)-- > 0; }
 static int prepare(int groups) {
-    reads = builds = 0;
+    reads = builds = isolated = 0;
     int rc = nxhost_vk_prepare_parts(passes, &groups);
     pt_close();
     CHECK(pt_open(1) == 1);
@@ -715,12 +719,27 @@ static void files(void) {
     char dir[1024]; snprintf(dir, sizeof dir, "%s/forms.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : ".");
     int cwd = open(".", O_RDONLY); CHECK(cwd >= 0 && mkdtemp(dir) && !chdir(dir));
     setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
+    // Two vertex-only jobs borrow pixel 3. Four pixel-only jobs borrow vertex 1 or 2.
+    // Isolate only the jobs that actually submit the slow vertex or interrupted pixel.
+    for (heavy = 1; heavy <= 3; heavy += 2) {
+        reset(); vka_free_parts = 1;
+        CHECK(!prepare(8) && builds == 6 && !reads);
+        CHECK(isolated == (heavy == 1 ? 1 : 2));
+        CHECK(!prepare(0) && !builds && !reads);
+        pt_close();
+        CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+        CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+    }
+    heavy = 0;
     FILE *f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 4 1\n", f) >= 0 && !fclose(f));
     reset(); typed = 1; vka_free_parts = 0;
     // Memory pressure is a pause. Do not record a permanent driver refusal, or drop a request.
     no_state = 1; CHECK(prepare(5) == 1 && !g_pt_n && !builds);
     no_state = 0;
-    CHECK(!prepare(5) && builds == 4 && !reads); progress(4, 4, 0);
+    heavy = 1;
+    CHECK(prepare(1) == 1 && builds == 2 && isolated == 2);   // both stages in a real pair
+    CHECK(!prepare(1) && builds == 2 && !isolated && !reads); progress(4, 4, 0);
+    heavy = 0;
     // A temporary failure to read the index says nothing about its contents.
     no_index = 1; pt_open_play(); progress(4, 4, 0);
     int groups = 5; CHECK(nxhost_vk_prepare_parts(passes, &groups) == 1); progress(4, 4, 0);
@@ -784,12 +803,14 @@ static void files(void) {
     // A refusal must not replace a good entry with a zero-length record.
     CHECK(vka_cache_replace("cache.parts.set", "changed\n", 8));
     old = stored(1, 3, plain); uint64_t sum = old->sum;
-    refuse = 1;
-    CHECK(!prepare(5)); CHECK(stored(1, 3, plain)->len && stored(1, 3, plain)->sum == sum);
-    refuse = 0;
+    refuse = 1; heavy = 3;   // the interrupted pixel must run alone even for a cache check and retry
+    CHECK(!prepare(5) && isolated); CHECK(stored(1, 3, plain)->len && stored(1, 3, plain)->sum == sum);
+    refuse = 0; heavy = 0;
     // Identical code under two names stays one blob, also after compaction.
     equal_modules = 1; shs[3].lib = 15;
-    CHECK(!prepare(5) && builds == 1);
+    heavy = 1;   // the vertex is already stored, the two pixel names share one compile
+    CHECK(!prepare(5) && builds == 1 && !isolated);
+    heavy = 0;
     vka_gkey u = {.fs_variant = 1}, mixed = {.fs_variant = 2};
     CHECK(stored(1, 3, u)->off == stored(1, 3, mixed)->off);
     // A refused name can still use the blob of a working equivalent.
