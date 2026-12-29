@@ -1072,6 +1072,12 @@ class ProgressTest {
         Files.writeString(why.toPath(), "1"); long need = ComputeProgress.partsRoom(roomy, "title", null);
         assert need > 3L << 30 && need < 4L << 30 : need;
         assert ComputeProgress.partsFitNow(roomy, "title", null); Room.free = need - 1; assert !ComputeProgress.partsFitNow(roomy, "title", null);
+        // pt_room checks whole MiB. Even one skipped part needs 2049 MiB free before the pass can make progress.
+        Files.writeString(left.toPath(), stamp+"50 50 1");
+        Room.free = (2049L << 20) - 4096;
+        assert !published.homeGpuPass(roomy) : "the next pass would skip the same part again";
+        Room.free = 2049L << 20;
+        assert published.homeGpuPass(roomy);
         Files.writeString(left.toPath(), stamp+"19235 19235 0"); assert ComputeProgress.partsRoom(roomy, "title", null) == 0;   // made since
         Files.delete(why.toPath()); Files.delete(left.toPath());
         // No share until the parts are counted, then one that never falls (Ocarina on the Pixel: 60 %, an hour later 38 %)

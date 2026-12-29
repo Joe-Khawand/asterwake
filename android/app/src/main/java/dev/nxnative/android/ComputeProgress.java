@@ -170,7 +170,9 @@ final class ComputeProgress {
         if (root == null || !partsWanted(c, title)) return 0;
         File record = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
         ComputeProgress parts = read(new File(record + ".parts"));
-        return parts != null && parts.skipped > 0 && new File(record + ".parts.short").isFile() ? PARTS_KEEP_FREE + parts.skipped * PART_ROOM : 0;
+        if (parts == null || parts.skipped == 0 || !new File(record + ".parts.short").isFile()) return 0;
+        // pt_room needs more than PT_FREE_MB in whole MiB even for a single part.
+        return PARTS_KEEP_FREE + Math.max(1L << 20, parts.skipped * PART_ROOM);
     }
 
     /** Whether that much is free now. A pass that ends short again leaves less than that, so it is not asked for twice in a row */
