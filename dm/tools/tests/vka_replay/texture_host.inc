@@ -50,7 +50,9 @@ int vka_ind_watch(void) { return 0; }
 void vka_late_host_tex(uint64_t serial, const void *mem, uint64_t size) {}
 int vka_later_running(void) { return 0; }
 void vka_mem_grew(uint64_t bytes) {}
-uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid) { abort(); }
+uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid) {
+    assert(sparse_device && bits == 1); return 0;
+}
 int vka_nan_on(void) { return 0; }
 int vka_ok(void) { return 1; }
 void vka_pso_kept_every(uint64_t ns) {}
@@ -84,13 +86,26 @@ VkCommandBuffer vka_up_point(VkCommandBuffer cb) { return cb; }
 void vka_up_throttle(void) {}
 void vks_free(vks_img *s) { abort(); }
 uint64_t vks_img_bytes(vks_img *s) { abort(); }
-vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t levels, uint32_t layers, uint32_t tw, uint32_t th, uint32_t tiled) { abort(); }
-int vks_on(void) { return 0; }
-void vks_stats(char *b, size_t n) { abort(); }
+vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t levels, uint32_t layers, uint32_t tw, uint32_t th, uint32_t tiled) {
+    assert(sparse_device && !type && tw && th && tiled);
+    return transient ? NULL : (vks_img *)img;
+}
+int vks_on(void) {
+    return sparse_device;
+}
+void vks_stats(char *b, size_t n) {
+    assert(sparse_device && n); *b = 0;
+}
 int vks_tile(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty, int want) { abort(); }
 int vks_tile_bound(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty) { abort(); }
-uint32_t vks_tiled(const vks_img *s) { abort(); }
+uint32_t vks_tiled(const vks_img *s) {
+    assert(sparse_device && s); return 1;
+}
 uint64_t vks_va_free(void) { abort(); }
-void vks_va_give(uint64_t bytes) { abort(); }
-int vks_va_take(uint64_t bytes) { abort(); }
+void vks_va_give(uint64_t bytes) {
+    assert(sparse_device && bytes == actual);
+}
+int vks_va_take(uint64_t bytes) {
+    assert(sparse_device && bytes == actual); reserved++; return 1;
+}
 vks_img *vks_zero(VkImage img, const VkMemoryRequirements *mr) { abort(); }

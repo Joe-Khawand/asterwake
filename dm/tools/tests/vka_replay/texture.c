@@ -80,6 +80,8 @@ int vka_rp_is_open(void) { return 0; }
 uint64_t vka_frame(void) { return frame; }
 uint64_t vka_rp_fence(void) { return fence; }
 static unsigned test_pool_flags;
+static int sparse_device, transient, reserved;
+static VkDeviceSize actual = 65536;
 int vka_nvn2(void) { return nvn2; }
 uint64_t now_ns(void) { return test_time; }
 uint64_t vka_mem_placed_nolock(void) { return 0; }
@@ -91,11 +93,14 @@ uint64_t dm_guest_unmapped(uintptr_t addr, size_t len) { return unmapped; }
 int nvn_flushed(const void *p, uint64_t size) { return flushed; }
 static uint64_t finalized, placed = UINT64_MAX, guest_base;
 static int pool_checks, reads;
+static vka_img *reregister;
 uint64_t nvn_pool_fin(void) { return finalized; }
 uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse) {
     pool_checks++;
+    // Simulate re-registration while write_tex has dropped the lock to take a view.
+    if (reregister && reregister->holds) g_tdflag[1] = 1;
     if (flags) *flags = test_pool_flags;
-    if (sparse) *sparse = 0;
+    if (sparse) *sparse = sparse_device;
     return pool_generation;
 }
 const void *nvn_dirty_span(const void *p, size_t size) { return tracked ? p : NULL; }
@@ -142,6 +147,8 @@ static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type
 #include "slots.inc"
 #include "publish.inc"
 #include "copies.inc"
+#include "refresh.inc"
+#include "sparse.inc"
 
 int main(int argc, char **argv) {
     assert(argc >= 2);
@@ -174,5 +181,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "soft_copy")) soft_copy();
     else if (!strcmp(argv[1], "region_writes")) region_writes();
     else if (!strcmp(argv[1], "reject_published")) reject_published();
+    else if (!strcmp(argv[1], "sparse_usage")) sparse_usage();
+    else if (!strcmp(argv[1], "sparse_floor")) sparse_floor();
+    else if (!strcmp(argv[1], "pooled_views")) pooled_views(argv[2]);
     else abort();
 }
