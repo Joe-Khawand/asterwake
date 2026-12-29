@@ -23,7 +23,18 @@ int nvn_sparse_mapped(const void *pool, uint64_t a, uint64_t n) { abort(); }
 int nvn_sparse_protect_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen) { abort(); }
 int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp) { abort(); }
 static int addr_queries;
-int vka_addr(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, VkDeviceAddress *bda) { addr_queries++; return 0; }
+static uint64_t addressable, addressable_bytes;
+static uint8_t staging[1 << 20];
+static int allow_scratch, fail_scratch;
+static VkDeviceSize scratch_offset;
+int vka_addr(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, VkDeviceAddress *bda) {
+    addr_queries++;
+    if (addr != addressable || len > addressable_bytes) return 0;
+    *buf = (VkBuffer)2;
+    *off = 0;
+    assert(!bda);
+    return 1;
+}
 uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     if (addr < placed) return 0;
     uint64_t rest = 0x10000 - ((addr - guest_base) & 0xffff);
@@ -31,7 +42,8 @@ uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *
 }
 void vka_enc_sync(void) {}
 uint64_t vka_fence_last(void) { return fence; }
-uint64_t vka_fence_queued(void) { return fence; }
+static uint64_t queued = UINT64_MAX, prep = UINT64_MAX;
+uint64_t vka_fence_queued(void) { return queued == UINT64_MAX ? fence : queued; }
 uint64_t vka_fence_use(void) { return fence; }
 void vka_gp_mark(VkCommandBuffer cb, const char *file, int line) {}
 int vka_ind_watch(void) { return 0; }
@@ -43,11 +55,24 @@ int vka_nan_on(void) { return 0; }
 int vka_ok(void) { return 1; }
 void vka_pso_kept_every(uint64_t ns) {}
 void vka_qtrace(int kind, uint64_t q, uint64_t fence, uint64_t x, uint32_t a, uint32_t b, uint32_t c, uint32_t d, const volatile void *w) {}
-void vka_retire(uint64_t fence, void (*fn)(void *), void *arg) { abort(); }
+static void *expect_retire;
+static uint64_t retired_at;
+void vka_retire(uint64_t submit, void (*fn)(void *), void *arg) {
+    assert(arg && arg == expect_retire && fn == img_retired);
+    retired_at = submit;
+    expect_retire = NULL;
+}
 void vka_rp_image_move(void) {}
-uint64_t vka_rp_prep_fence(void) { return fence; }
-int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) { abort(); }
-void vka_staging_gpu(uint64_t a, uint64_t n) { abort(); }
+uint64_t vka_rp_prep_fence(void) { return prep == UINT64_MAX ? fence : prep; }
+int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
+    assert(allow_scratch && n && n <= sizeof staging && align);
+    if (fail_scratch) return 0;
+    *out = (vka_span){.buf=(VkBuffer)1, .ptr=staging, .off=scratch_offset};
+    return 1;
+}
+void vka_staging_gpu(uint64_t a, uint64_t n) { assert(a && n); }
+void vka_late_gpu(uint64_t a, uint64_t n) { assert(a && n); }
+void vka_rc_transfer(uint64_t a, uint64_t n) { abort(); }
 int vka_texstats_on(void) { return 0; }
 uint64_t vka_tick_done(void) { return done; }
 uint64_t vka_tick_queued(void) { return fence; }

@@ -52,7 +52,7 @@ static vka_img mip_image(uintptr_t address) {
     return (vka_img){
         .mem = (uint8_t *)address, .pool = &test_pool, .pgen = 1, .span = &test_pool,
         .d = {.flags = NVN_TEXTURE_FLAGS_MINIMAL_LAYOUT, .target = NVN_TEXTURE_TARGET_2D,
-              .format = 13, .levels = 9, .width = 260, .height = 260},
+              .format = 13, .levels = 9, .width = 260, .height = 260, .depth = 1, .samples = 1},
         .L = {.size = 0x34600, .bpb = 2}, .f = {.bw = 1, .bh = 1, .bpb = 2},
         .w = 260, .h = 260, .depth = 1, .levels = 9, .layers = 1, .samples = 1,
         .track = 1, .from_mem = 1, .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,

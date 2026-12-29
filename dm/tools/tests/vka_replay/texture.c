@@ -56,6 +56,9 @@ static void *watch_copy(void *dest, const void *source, size_t n) {
 // The renderer passes const image pointers to two cache helpers.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincompatible-pointer-types-discards-qualifiers"
+static int renderer_errors;
+#undef VRED
+#define VRED(...) (void)(renderer_errors++)
 #include "vka_tex.c"
 #pragma clang diagnostic pop
 #undef open
@@ -120,6 +123,15 @@ static void format_properties(VkPhysicalDevice pd, VkFormat format, VkFormatProp
     *out = (VkFormatProperties){.optimalTilingFeatures=VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT};
 }
 
+static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type,
+                             VkImageTiling tiling, VkImageUsageFlags usage,
+                             VkImageCreateFlags flags, VkImageFormatProperties *out) {
+    *out = (VkImageFormatProperties){
+        .maxResourceSize = UINT64_MAX, .maxArrayLayers = 256, .maxMipLevels = 16,
+        .maxExtent = {16384, 16384, 1}, .sampleCounts = VK_SAMPLE_COUNT_1_BIT,
+    };
+    return VK_SUCCESS;
+}
 #include "texture_host.inc"
 #include "cpu.inc"
 #include "wide.inc"
@@ -128,11 +140,14 @@ static void format_properties(VkPhysicalDevice pd, VkFormat format, VkFormatProp
 #include "sampling.inc"
 #include "edges.inc"
 #include "slots.inc"
+#include "publish.inc"
+#include "copies.inc"
 
 int main(int argc, char **argv) {
     assert(argc >= 2);
     vk.vkCmdPipelineBarrier = barrier;
     vk.vkGetPhysicalDeviceFormatProperties = format_properties;
+    vk.vkGetPhysicalDeviceImageFormatProperties = format_dense;
     if (!strcmp(argv[1], "storage")) { assert(argc == 3); storage_test(atoi(argv[2])); }
     else if (!strcmp(argv[1], "flush")) flush_test();
     else if (!strcmp(argv[1], "wide")) { assert(argc == 3); wide_test(argv[2]); }
@@ -153,5 +168,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "pending_ids")) pending_ids();
     else if (!strcmp(argv[1], "destroyed_slots")) destroyed_slots();
     else if (!strcmp(argv[1], "bound_alias")) bound_alias();
+    else if (!strcmp(argv[1], "publish_draw")) publish_draw();
+    else if (!strcmp(argv[1], "mip_copy")) mip_copy();
+    else if (!strcmp(argv[1], "refresh_views")) refresh_views(atoi(argv[2]));
+    else if (!strcmp(argv[1], "soft_copy")) soft_copy();
+    else if (!strcmp(argv[1], "region_writes")) region_writes();
+    else if (!strcmp(argv[1], "reject_published")) reject_published();
     else abort();
 }
