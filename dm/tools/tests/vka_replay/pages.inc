@@ -39,7 +39,17 @@ static struct {
 
 int nvn_sparse_any(const void *pool, uint64_t a, uint64_t n) { return pages.im != NULL; }
 uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical) { abort(); }
+static uint8_t *region_data;
+static uint64_t region_size, region_gathered;
+static const uint64_t region_address = 0x100000000ull;
 uint64_t nvn_sparse_copy(const void *pool, void *dst, uint64_t a, uint64_t n) {
+    if (count_scratch) {
+        assert(a >= region_address && n <= region_size && a - region_address <= region_size - n);
+        region_gathered += n;
+        if (region_data) memcpy(dst, region_data + (a - region_address), n);
+        else { assert(a - region_address >= region_size / 68 * 67); memset(dst, 0x49, n); }
+        return 0;
+    }
     assert(pages.im);
     uint64_t off = a - (uintptr_t)pages.im->mem;
     assert(off + n <= pages.im->L.size);

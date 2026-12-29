@@ -60,6 +60,16 @@ static void *grow(void *old, size_t n) {
     return realloc(old, n);
 }
 #define realloc grow
+static int count_scratch;
+static size_t scratch_bytes;
+static void *track_scratch(size_t n) {
+    if (count_scratch) {
+        scratch_bytes += n;
+        if (n > (16u << 20)) return NULL;
+    }
+    return malloc(n);
+}
+#define malloc track_scratch
 // The renderer passes const image pointers to two cache helpers.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincompatible-pointer-types-discards-qualifiers"
@@ -68,6 +78,7 @@ static int renderer_errors;
 #define VRED(...) (void)(renderer_errors++)
 #include "vka_tex.c"
 #pragma clang diagnostic pop
+#undef malloc
 #undef realloc
 #undef open
 #undef memcpy
@@ -156,6 +167,7 @@ static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type
 #include "refresh.inc"
 #include "sparse.inc"
 #include "retry.inc"
+#include "readback.inc"
 
 int main(int argc, char **argv) {
     assert(argc >= 2);
@@ -193,5 +205,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "pooled_views")) pooled_views(argv[2]);
     else if (!strcmp(argv[1], "image_room")) image_room(argv[2]);
     else if (!strcmp(argv[1], "sparse_retry")) sparse_retry(atoi(argv[2]));
+    else if (!strcmp(argv[1], "linear_read")) linear_read();
+    else if (!strcmp(argv[1], "sparse_read")) sparse_read();
     else abort();
 }
