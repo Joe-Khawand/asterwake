@@ -16,9 +16,14 @@ import java.util.function.LongConsumer;
  */
 final class CopyPlan {
     // One worker copies the whole selection, including files reopened after a short read.
-    private final Pace pace = new Pace();
-    private final byte[] buf = new byte[1 << 20];
+    private final Pace pace;
+    private final byte[] buf;
     private byte[] kept;
+
+    CopyPlan() {
+        pace = new Pace();
+        buf = new byte[1 << 20];
+    }
 
     /** Space kept free on the volume after a copy (the packer's work files, the pack, the saves and the system need room too) */
     static final long RESERVE = 2L << 30;
