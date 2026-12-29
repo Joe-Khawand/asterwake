@@ -288,6 +288,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix** — When the launcher finds an account, device save or journal in the app's default folder, it records this under the save lock before recovery. The folder picker and game use the same decision. An earlier completed migration also counts. An empty first launch alone leaves the old folder eligible when it comes back online.
 - **Found on** synthetic saves in `test_android_save_stops.py`. The tests compare two users, shared data, originals and a loose backup through repeated restarts. They also interrupt recovery of a clear with a starting save available.
 
+### A save loses files after an interrupted move on Android
+
+- **Symptom:** A game can start with only some of its files after a storage error. If only a second player has progress, the game and its backup picker can also choose different folders.
+- **Cause** — After a failed check, the launcher deleted the new main save one file at a time. If stopped midway, it took the remaining files for newer progress. A separate error listing accounts could also hide a completed move when the launcher checked whether it could still use the old folder.
+- **Fix** — Move the main save back into staging in one rename before cleanup. After a failed move, allow the original folder only when the launcher can tell that no account or shared save is already in place.
+- **Found on** synthetic saves in `test_android_save_stops.py`. The tests stop cleanup after a failed read, retry with two players and shared data, and check which folder is used on each side of a move.
+
 ### Saves that look deleted after an update or a forced restart (Android, open)
 
 - **Symptom:** Android: after an app update every game starts with no save (Forgejo #428, Donkey Kong Bananza and others, v0.3.43), or after the game hung on a load and the phone was forced off, the game no longer sees its save, also after the player copied a backup into `Android/data/<app>/files/saves` by hand (#451, Ocarina of Time). Neither report has a log.

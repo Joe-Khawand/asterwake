@@ -63,6 +63,7 @@ def instrument(name, src, offset=0):
             line = line.replace(
                 op, op + ' Cut.tick("' + label + ' sync/open");')
         line = line.replace('dirSync(to);', 'Cut.sync(to);').replace('SaveStore.dirSync(app);', 'Cut.sync(app);')
+        line = line.replace('String[] names = dir.list();', 'String[] names = Cut.list(dir);')
         out.append(line)
     return '\n'.join(out)
 
@@ -197,10 +198,24 @@ public class Cut extends Context {
         }
     }
 
-    static File failSync;
+    static File failSync, failList;
+    static String fault;
+    static String[] list(File dir) {
+        if (!dir.equals(failList)) return dir.list();
+        failList = null;
+        if (fault.equals("failVerify")) at = count + 1;  // stop at the next file change after readback failed
+        return null;
+    }
+
     static void sync(File f) throws IOException {
         SaveStore.dirSync(f);
-        if (f.equals(failSync) && new File(f, "slot").exists()) throw new IOException("storage error after move");
+        if (!f.equals(failSync) || !SaveMigrate.hasSave(f)) return;
+        if (fault.equals("failVerify")) {
+            failList = f;    // cannot read back the published main save
+            return;
+        }
+        if (fault.equals("failParent")) failList = f.getParentFile();
+        throw new IOException("storage error after move");
     }
 
     String testSave;
@@ -220,7 +235,10 @@ public class Cut extends Context {
         File from = new File("input");
         String mode = args[0];
         at = Integer.parseInt(args[1]);
-        if (args.length > 2 && args[2].equals("failSync")) failSync = app;
+        if (args.length > 2 && args[2].startsWith("fail")) {
+            failSync = app;
+            fault = args[2];
+        }
         if ((args.length > 2 ? args[2] : mode).startsWith("user"))
             Prefs.user="@UID@";
 
@@ -601,18 +619,51 @@ class SaveStops(unittest.TestCase):
                 subprocess.run(cmd, cwd=r, check=True, capture_output=True)
                 self.assertEqual(tree(r/APP), {'slot': b'earlier'})
 
+    def test_failure_before_move(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+            r = Path(wd)
+            old = r/('games/saves-test/'+ID)
+            fill(old, {'slot': b'earlier'})
+            block = r/(APP+'.lock')
+            block.mkdir(parents=True)   # the destination cannot be locked yet
+            first = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+            self.assertEqual(Path(first.stdout.strip()), old)
+            (old/'slot').write_bytes(b'new progress')
+            block.rmdir()
+            again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+            self.assertEqual(Path(again.stdout.strip()), r/APP)
+            self.assertEqual(tree(r/APP), {'slot': b'new progress'})
+
     def test_sync_after_move(self):
         cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
-        for source in (PRIV, 'games/save-seed/'+ID):
-            with self.subTest(source=source), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+        for source, suffix, fault in ((PRIV, '', 'failSync'), ('games/save-seed/'+ID, '', 'failSync'),
+                                      (PRIV, D, 'failSync'), (PRIV, U, 'failSync'), (PRIV, U, 'failParent')):
+            with self.subTest(source=source, part=suffix, fault=fault), tempfile.TemporaryDirectory(dir=self.classes) as wd:
                 r = Path(wd)
-                fill(r/source, {'slot': b'earlier'})
-                first = subprocess.run(cmd+['failSync'], cwd=r, text=True, capture_output=True)
+                fill(r/(source+suffix), {'slot': b'earlier'})
+                first = subprocess.run(cmd+[fault], cwd=r, text=True, capture_output=True)
                 self.assertNotEqual(first.returncode, 0, 'playing a fallback after publication')
                 self.assertIn('storage error after move', first.stderr)
                 again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
                 self.assertEqual(Path(again.stdout.strip()), r/APP)
-                self.assertEqual(tree(r/APP), tree(r/source))
+                self.assertEqual(tree(r/(APP+suffix)), tree(r/(source+suffix)))
+
+    def test_interrupted_verification(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for parts in (('',), ('', U, D)):
+            with self.subTest(parts=parts), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                for suffix in parts:
+                    fill(r/(PRIV+suffix), {'slot': b'played'+suffix.encode(), 'index': b'earlier'})
+                files = [tree(r/(PRIV+s)) for s in parts]
+                first = subprocess.run(cmd+['failVerify'], cwd=r, text=True, capture_output=True)
+                self.assertEqual(first.returncode, 73, first.stderr)
+                for _ in range(2):
+                    again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+                    self.assertEqual(Path(again.stdout.strip()), r/APP)
+                    self.assertEqual([tree(r/(APP+s)) for s in parts], files)
+                    self.assertEqual([tree(r/(PRIV+s)) for s in parts], files)
 
     def test_private(self):
         self.check('private', 'privateClear')

@@ -654,7 +654,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /**
      * The default save: the app's saves/&lt;id&gt;, after the one-time copy of the old default's save into it (SaveMigrate: checked file by file, under both saves'
-     * locks, never over a save the app has, the old folder only read). When the copy fails, this start plays the old folder, as before, and says so; the next start
+     * locks, never over a save the app has, the old folder only read). If the copy fails and the app save is still empty, this start plays the old folder and the next start
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
      */
     private File defaultSave(File game, String id, File priv) throws IOException {
@@ -667,7 +667,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 Toast.makeText(this, Tx.s(R.string.game_save_copied_to_app, app, old), Toast.LENGTH_LONG).show();
                 return app;
             case FAILED:
-                if (SaveMigrate.hasSave(app)) throw new IOException(r.message);   // never play another copy after publication
+                if (SaveMigrate.hasSave(app, true)) throw new IOException(r.message);   // never play another copy after possible publication
                 saveNote = "not copied into the app's storage (" + r.message + "): this start plays the save in " + old + "; the next start tries again";
                 Toast.makeText(this, Tx.s(R.string.game_save_copy_failed, r.message, old), Toast.LENGTH_LONG).show();
                 return old;
