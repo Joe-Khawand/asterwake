@@ -99,8 +99,8 @@ final class Reports {
         return game(c, ExitWatch.logOf(c, rec), rec, null, failure == null ? Source.IN_GAME : Source.START_ERROR, failure);
     }
 
-    static ReportData game(Context c, File log, Map<String, String> rec, ExitWatch.End end, boolean auto) throws IOException {
-        return game(c, log, rec, end, auto ? Source.AUTOMATIC : Source.EXIT_PROMPT, null);
+    static ReportData game(Context c, File log, Map<String, String> rec, ExitWatch.End end, Source source) throws IOException {
+        return game(c, log, rec, end, source, null);
     }
 
     private static ReportData game(Context c, File log, Map<String, String> rec, ExitWatch.End end, Source source,

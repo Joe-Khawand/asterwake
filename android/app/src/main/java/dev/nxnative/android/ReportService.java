@@ -72,7 +72,7 @@ public final class ReportService extends JobService {
             try {
                 long started = Long.parseLong(record.get("start"));
                 if (!queue(c).optedIn(started)) return;
-                ReportData data = Reports.game(c, log, record, end, true);
+                ReportData data = Reports.game(c, log, record, end, ReportEvidence.Source.AUTOMATIC);
                 queue(c).add(data.id, data.encode("", Collections.emptyList()), true, started);
                 resume(c);
             } catch (IOException | JSONException | RuntimeException ignored) {

@@ -155,16 +155,30 @@ final class ReportLog {
             this.offset = Math.max(0, offset);
             this.previousCompiler = previousCompiler;
         }
+
+        // The checkpoint and the reader must agree on which files append and which replace.
+        static String tool(String step) { return "gpu".equals(step) ? "pack" : step; }
+
+        static String compiler(String step) {
+            return switch (step) {
+                case "shaders" -> "glslc";
+                case "gpu" -> "gpu";
+                default -> null;
+            };
+        }
     }
 
     String prepareLogs(File dir, String step, Window attempt, boolean running) throws IOException {
         StringBuilder out = new StringBuilder();
         // The last pack status can describe an earlier cancellation while a resumed pass is making progress.
-        String[] names = step.equals("shaders") ? new String[]{"shaders", "glslc"}
-                : step.equals("gpu") && !running ? new String[]{"gpu", "pack"} : new String[]{step};
+        String tool = Window.tool(step), compiler = Window.compiler(step);
+        String[] names;
+        if (compiler == null) names = new String[]{tool};
+        else if (step.equals("gpu")) names = running ? new String[]{compiler} : new String[]{compiler, tool};
+        else names = new String[]{tool, compiler};
         for (String name : names) {
             String lines = prepare(dir, name, attempt);
-            if (step.equals("gpu") && name.equals("pack")) {
+            if (step.equals("gpu") && name.equals(tool)) {
                 // The service records the outcome here even if Android never started the GPU process.
                 // Do not attach the preceding pack build or another pass's driver details.
                 int status = lines.lastIndexOf("[pack] ");

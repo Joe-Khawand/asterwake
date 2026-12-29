@@ -131,7 +131,7 @@ final class ReportUi {
             b.setView(actions);
         }
         button(actions, R.string.report_problem, Ui.Kind.SOFT,
-                () -> load(() -> Reports.game(a, log, record, end, false), R.string.report_error));
+                () -> load(() -> Reports.game(a, log, record, end, ReportEvidence.Source.EXIT_PROMPT), R.string.report_error));
     }
 
     private interface Source { ReportData read() throws IOException; }

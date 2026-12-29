@@ -521,14 +521,13 @@ final class Job {
 
     /** Checkpoint the log boundary before preflight or binding. Neither is guaranteed to start a tool. */
     synchronized void beginLogs(String stage) {
-        boolean gpu = "gpu".equals(stage);
         File logs = new File(dir(), "logs");
-        File tool = new File(logs, (gpu ? "pack" : stage) + ".log");
-        long compiler = gpu ? new File(logs, "gpu.log").lastModified()
-                : "shaders".equals(stage) ? new File(logs, "glslc.log").lastModified() : 0;
+        File tool = new File(logs, ReportLog.Window.tool(stage) + ".log");
+        String compiler = ReportLog.Window.compiler(stage);
+        long modified = compiler == null ? 0 : new File(logs, compiler + ".log").lastModified();
         try {
-            JSONObject checkpoint = gpu ? o : step0(stage);
-            checkpoint.put("log_offset", tool.length()).put("previous_compiler", compiler);
+            JSONObject checkpoint = "gpu".equals(stage) ? o : step0(stage);
+            checkpoint.put("log_offset", tool.length()).put("previous_compiler", modified);
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
