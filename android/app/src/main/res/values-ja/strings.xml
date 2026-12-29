@@ -1610,6 +1610,8 @@
     <string name="prepare_gpu_wait_game">ゲーム終了後に再開</string>
     <string name="prepare_wait_play">ゲーム終了後に再開</string>
     <string name="prepare_gpu_failed">描画の準備が停止しました。プレイするか再試行できます。</string>
+    <string name="prepare_missing_exit_record">準備が停止した理由は Android に記録されていません。</string>
+    <string name="prepare_gpu_interrupted">グラフィックの準備が進まないまま 2 回停止しました。</string>
     <string name="boot_hold_title">描画の準備中</string>
     <string name="boot_hold_step_recorded">使用済みの描画データ</string>
     <string name="boot_hold_step_compute">描画の計算</string>

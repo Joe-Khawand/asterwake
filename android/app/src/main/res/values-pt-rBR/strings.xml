@@ -1626,6 +1626,8 @@
     <string name="prepare_gpu_wait_game">Continua após jogar</string>
     <string name="prepare_wait_play">Continua após jogar</string>
     <string name="prepare_gpu_failed">Preparo gráfico interrompido. Jogue ou tente de novo.</string>
+    <string name="prepare_missing_exit_record">O Android não registrou por que a preparação parou.</string>
+    <string name="prepare_gpu_interrupted">A preparação dos gráficos parou duas vezes sem avançar.</string>
     <string name="boot_hold_title">Preparando gráficos</string>
     <string name="boot_hold_step_recorded">Gráficos já usados</string>
     <string name="boot_hold_step_compute">Cálculos gráficos</string>

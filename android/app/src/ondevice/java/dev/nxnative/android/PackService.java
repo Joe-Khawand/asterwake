@@ -977,7 +977,7 @@ public final class PackService extends Service {
                 save(j, true);
                 if (starts > MAX_STARTS) {   // twice interrupted inside this step: stop instead of looping
                     String crash = j.crash(s);   // the app's own fault is not called a lack of memory: closing other apps would not help
-                    String why = crash == null ? "Android has no matching exit record." : crash.isEmpty() ? "ended by Android (most likely for memory)" : crash;
+                    String why = crash == null ? getString(R.string.prepare_missing_exit_record) : crash.isEmpty() ? "ended by Android (most likely for memory)" : crash;
                     stepLog(j, "stopping: the pack process went " + (starts - 1) + " times inside the step, " + why + "; " + readings());
                     j.ended(s);
                     j.stepState(s, "pending");
@@ -1082,7 +1082,7 @@ public final class PackService extends Service {
             if (!started || j.gpuStarts() == 0) {   // a normal pause clears the count even if this service survives
                 started = true;
                 if (j.startGpuAttempt() > MAX_STARTS) {
-                    String detail = "Graphics setup was interrupted repeatedly without progress.";
+                    String detail = getString(R.string.prepare_gpu_interrupted);
                     stepLog(j, detail);
                     j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), detail, PrepareText.FIX_RETRY));
                     return false;

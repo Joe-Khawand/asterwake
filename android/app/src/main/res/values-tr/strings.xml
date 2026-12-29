@@ -1565,6 +1565,8 @@
     <string name="prepare_gpu_wait_game">Oyun bitince sürer</string>
     <string name="prepare_wait_play">Oyun bitince sürer</string>
     <string name="prepare_gpu_failed">Grafik hazırlığı durdu. Oynayabilir veya tekrar deneyebilirsin.</string>
+    <string name="prepare_missing_exit_record">Android, hazırlığın neden durduğunu kaydetmedi.</string>
+    <string name="prepare_gpu_interrupted">Grafik hazırlığı ilerleme kaydetmeden iki kez durdu.</string>
     <string name="prepare_imported_changed">Oyunun dosyası değişti. Yeniden ekle.</string>
     <string name="prepare_imported_incomplete_shader_scan">Bazı grafikler bulunamadı. Tekrar dene.</string>
     <string name="prepare_32bit">Bu 32 bitlik bir oyun. Bu oyunların desteği yeni ve deneyseldir: oyun başlamayabilir, hatalı görünebilir veya durabilir.</string>

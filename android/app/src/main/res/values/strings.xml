@@ -1701,6 +1701,8 @@
     <string name="prepare_gpu_wait_game">Resumes after play</string>
     <string name="prepare_wait_play">Resumes after play</string>
     <string name="prepare_gpu_failed">Graphics setup stopped. You can play or try again.</string>
+    <string name="prepare_missing_exit_record">Android has no record of why setup stopped.</string>
+    <string name="prepare_gpu_interrupted">Graphics setup stopped twice without making progress.</string>
     <!-- The compiling-shaders screen (PrepareScreen: the boot hold, DM_VK_PREPARE) -->
     <string name="boot_hold_title">Preparing graphics</string>
     <string name="boot_hold_step_recorded">Graphics used before</string>

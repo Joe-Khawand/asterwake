@@ -1610,6 +1610,8 @@
     <string name="prepare_gpu_wait_game">Berlanjut setelah bermain</string>
     <string name="prepare_wait_play">Berlanjut setelah bermain</string>
     <string name="prepare_gpu_failed">Penyiapan grafis terhenti. Kamu bisa bermain atau mencoba lagi.</string>
+    <string name="prepare_missing_exit_record">Android tidak mencatat alasan penyiapan berhenti.</string>
+    <string name="prepare_gpu_interrupted">Penyiapan grafis berhenti dua kali tanpa kemajuan.</string>
     <string name="boot_hold_title">Menyiapkan grafis</string>
     <string name="boot_hold_step_recorded">Grafis yang pernah dipakai</string>
     <string name="boot_hold_step_compute">Penghitungan grafis</string>

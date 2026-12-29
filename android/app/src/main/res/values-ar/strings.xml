@@ -1597,6 +1597,8 @@
     <string name="prepare_gpu_wait_game">يُستأنف بعد اللعب</string>
     <string name="prepare_wait_play">يُستأنف بعد اللعب</string>
     <string name="prepare_gpu_failed">توقف تجهيز الرسومات. يمكنك اللعب أو المحاولة مجددًا.</string>
+    <string name="prepare_missing_exit_record">لا يملك Android سجلاً يوضح سبب توقف الإعداد.</string>
+    <string name="prepare_gpu_interrupted">توقف إعداد الرسومات مرتين من دون إحراز تقدم.</string>
     <string name="prepare_imported_changed">تغيّر ملف اللعبة. أضفه مرة أخرى.</string>
     <string name="prepare_imported_incomplete_shader_scan">تعذر العثور على بعض الرسومات. حاول مجددًا.</string>
     <string name="prepare_32bit">هذه لعبة 32 بت. دعم هذه الألعاب جديد وتجريبي: قد لا تبدأ اللعبة أو تظهر بشكل خاطئ أو تتوقف.</string>

@@ -1573,6 +1573,8 @@
     <string name="prepare_gpu_wait_game">Se reanuda al salir del juego</string>
     <string name="prepare_wait_play">Se reanuda al salir del juego</string>
     <string name="prepare_gpu_failed">Se detuvo la preparación gráfica. Puedes jugar o volver a intentarlo.</string>
+    <string name="prepare_missing_exit_record">Android no registró por qué se detuvo la preparación.</string>
+    <string name="prepare_gpu_interrupted">La preparación de los gráficos se detuvo dos veces sin avanzar.</string>
     <string name="prepare_imported_changed">El archivo del juego ha cambiado. Añádelo de nuevo.</string>
     <string name="prepare_imported_incomplete_shader_scan">Faltan gráficos. Inténtalo de nuevo.</string>
     <string name="prepare_32bit">Este es un juego de 32 bits. Su compatibilidad es nueva y experimental: puede que no arranque, que se vea mal o que se cierre.</string>

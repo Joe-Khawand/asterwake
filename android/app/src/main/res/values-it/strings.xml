@@ -1573,6 +1573,8 @@
     <string name="prepare_gpu_wait_game">Riprende dopo il gioco</string>
     <string name="prepare_wait_play">Riprende dopo il gioco</string>
     <string name="prepare_gpu_failed">Preparazione grafica interrotta. Puoi giocare o riprovare.</string>
+    <string name="prepare_missing_exit_record">Android non ha registrato il motivo dell’interruzione della preparazione.</string>
+    <string name="prepare_gpu_interrupted">La preparazione della grafica si è interrotta due volte senza fare progressi.</string>
     <string name="prepare_imported_changed">Il file del gioco è cambiato. Aggiungilo di nuovo.</string>
     <string name="prepare_imported_incomplete_shader_scan">Grafica incompleta. Riprova.</string>
     <string name="prepare_32bit">Questo è un gioco a 32 bit. Il supporto è nuovo e sperimentale: potrebbe non avviarsi, apparire in modo errato o chiudersi.</string>

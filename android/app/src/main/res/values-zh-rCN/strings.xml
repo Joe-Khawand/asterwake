@@ -1557,6 +1557,8 @@
     <string name="prepare_gpu_wait_game">游戏结束后继续</string>
     <string name="prepare_wait_play">游戏结束后继续</string>
     <string name="prepare_gpu_failed">图形准备已停止。可以开始游戏或重试。</string>
+    <string name="prepare_missing_exit_record">Android 未记录准备工作停止的原因。</string>
+    <string name="prepare_gpu_interrupted">图形准备已停止两次，期间没有进展。</string>
     <string name="prepare_imported_changed">游戏文件已更改。请重新添加。</string>
     <string name="prepare_imported_incomplete_shader_scan">未找到部分图形。请重试。</string>
     <string name="prepare_32bit">这是一款 32 位游戏。对此类游戏的支持是新增的实验性功能：游戏可能无法启动、显示异常或停止运行。</string>

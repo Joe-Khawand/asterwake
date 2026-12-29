@@ -488,7 +488,7 @@ public class Handoff {
     void keepOlder(Job j) {}
     int dropped; void dropWork(Job j) { check("done".equals(j.state()) || j.publishedPack()); GpuPrepareService.dropped=true; dropped++; }
     void stepLog(Job j, String s) {}
-    static class R { static class string { static int prepare_gpu_wait_game=1, prepare_gpu=2, prepare_gpu_failed=3; } }
+    static class R { static class string { static int prepare_gpu_wait_game=1, prepare_gpu=2, prepare_gpu_failed=3, prepare_gpu_interrupted=4; } }
     static class Wake { boolean isHeld() { return true; } void release() {} void acquire(long ms) {} }
     static class GpuCacheLease {
         static File scope(File parent, String id, String key) { return parent; }

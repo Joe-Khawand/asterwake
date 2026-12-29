@@ -1546,6 +1546,8 @@
     <string name="prepare_gpu_wait_game">게임 종료 후 재개</string>
     <string name="prepare_wait_play">게임 종료 후 재개</string>
     <string name="prepare_gpu_failed">그래픽 준비가 중단됐어요. 플레이하거나 다시 시도하세요.</string>
+    <string name="prepare_missing_exit_record">Android에 준비가 중단된 이유가 기록되어 있지 않습니다.</string>
+    <string name="prepare_gpu_interrupted">그래픽 준비가 진전 없이 두 번 중단되었습니다.</string>
     <string name="prepare_imported_changed">게임 파일이 바뀌었습니다. 다시 추가하세요.</string>
     <string name="prepare_imported_incomplete_shader_scan">일부 그래픽을 찾지 못했어요. 다시 시도하세요.</string>
     <string name="prepare_32bit">32비트 게임입니다. 지원이 새로 추가된 실험적 기능이므로 시작되지 않거나 화면이 잘못 표시되거나 중단될 수 있습니다.</string>

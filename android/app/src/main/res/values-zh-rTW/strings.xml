@@ -1579,6 +1579,8 @@
     <string name="prepare_gpu_wait_game">遊戲結束後繼續</string>
     <string name="prepare_wait_play">遊戲結束後繼續</string>
     <string name="prepare_gpu_failed">圖形準備已停止。可以開始遊戲或重試。</string>
+    <string name="prepare_missing_exit_record">Android 未記錄準備作業停止的原因。</string>
+    <string name="prepare_gpu_interrupted">圖形準備作業已停止兩次，期間沒有進展。</string>
     <string name="boot_hold_title">正在準備圖形</string>
     <string name="boot_hold_step_recorded">先前用過的圖形</string>
     <string name="boot_hold_step_compute">圖形運算</string>

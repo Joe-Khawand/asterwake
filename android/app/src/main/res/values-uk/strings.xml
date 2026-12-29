@@ -1570,6 +1570,8 @@
     <string name="prepare_gpu_wait_game">Продовжиться після гри</string>
     <string name="prepare_wait_play">Продовжиться після гри</string>
     <string name="prepare_gpu_failed">Підготовку графіки зупинено. Можна грати або спробувати ще раз.</string>
+    <string name="prepare_missing_exit_record">Android не зафіксував причину зупинки підготовки.</string>
+    <string name="prepare_gpu_interrupted">Підготовка графіки двічі зупинилася без прогресу.</string>
     <string name="prepare_imported_changed">Файл гри змінився. Додайте його знову.</string>
     <string name="prepare_imported_incomplete_shader_scan">Частину графіки не знайдено. Спробуйте ще раз.</string>
     <string name="prepare_32bit">Це 32-бітна гра. Підтримка таких ігор нова й експериментальна: гра може не запуститися, відображатися неправильно або зупинитися.</string>

@@ -1634,6 +1634,8 @@
     <string name="prepare_gpu_wait_game">Продолжится после игры</string>
     <string name="prepare_wait_play">Продолжится после игры</string>
     <string name="prepare_gpu_failed">Подготовка графики остановлена. Можно играть или повторить попытку.</string>
+    <string name="prepare_missing_exit_record">Android не записал причину остановки подготовки.</string>
+    <string name="prepare_gpu_interrupted">Подготовка графики дважды остановилась без прогресса.</string>
     <string name="boot_hold_title">Подготовка графики</string>
     <string name="boot_hold_step_recorded">Ранее использованная графика</string>
     <string name="boot_hold_step_compute">Графические расчёты</string>
