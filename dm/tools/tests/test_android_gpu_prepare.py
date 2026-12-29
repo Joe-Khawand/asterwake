@@ -861,6 +861,7 @@ class Home {
         job = (SERVICE.parent / 'Job.java').read_text()
         weights = '\n'.join(l for l in job.splitlines() if any(key in l for key in ('String[] STEPS =', 'int[] WEIGHT =', 'int REWRITE =', 'double ARCHIVE_SHARE =', 'int FIRST_CHAIN_STEP =')))
         reset = job[job.index('    synchronized void resetChainSteps('):job.index('    synchronized void save()')]
+        reset += job[job.index('    synchronized boolean takeLibrary()'):].split('\n    }', 1)[0] + '\n    }'
         progress = job[job.index('    synchronized int percent()'):job.index('    synchronized long stepDone(')]
         state = job[job.index('    synchronized void state('):job.index('    /** Failed, with the card')]
         rewrite = job[job.index('        long d = stepDone(i), t = stepTotal(i);'):job.index('        if (i == PACK && part.equals("pack-mb")')]
@@ -949,6 +950,7 @@ class ProgressTest {
         JSONObject step(String s) { return steps.computeIfAbsent(s, k -> new JSONObject()); }
         String stepState(String s) { return step(s).optString("state"); }
         File dir() { return file.getParentFile(); }
+        File pack() { return new File(dir(), "pack"); }
         JSONObject apk() { return new JSONObject(); }
         static class Outputs { static boolean split; static boolean complete(File dir) { return split; } }
         { o.children = new JSONObject() {
@@ -1197,6 +1199,21 @@ class ProgressTest {
             assert changed.driverProgress() == null && !changed.o.has("gpu_from") && !changed.o.has("gpu_at");
             Files.delete(manifest.toPath());
         }
+        // Pause after publishing a reused library. A translator update requires a fresh scan,
+        // but the same tables can still match the pack's library under the same Vulkan chain.
+        Job update = new Job(manifest) { String buildKey() { return "generated"; } };
+        assert update.takeLibrary();
+        for (String name : Job.STEPS) update.step(name).put("state", "done");
+        update.state("paused", "user", null);
+        update.o.put("percent", 47);
+        Job.Outputs.split = true;
+        update.resetChainSteps();
+        assert update.percent() == 0 && update.stepState("split").equals("pending") && !update.o.has("shader_cache");
+        update.step("split").put("state", "done");
+        assert update.takeLibrary() : "a successful reuse before the scan blocked the matching library";
+        update.save();
+        assert !new Job(manifest).takeLibrary() : "a refusal in this run must still force translation on retry";
+        Files.delete(manifest.toPath());
         // A stale parts record must not drown out the current compute count. No edits to any driver record.
         File prior = new File(counting + ".logged");
         Files.writeString(prior.toPath(), stamp+"8600 9000 0");

@@ -312,6 +312,7 @@ final class Job {
         for (int i = 0; i < from; i++) if ("done".equals(stepState(STEPS[i]))) step(STEPS[i]).remove("started");   // kept, as in adopt
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.remove("shader_cache");
+        o.remove("took_library");
         o.put("translate", true);
         o.put("apk", apk());
         if ("done".equals(state())) o.put("state", "paused").put("reason", "apk");
@@ -850,7 +851,7 @@ final class Job {
         }
         return true;
     }
-    /** The shaders step has nothing to make: the pack's library is this version's own (ShaderLibs.current), and the pack step takes it from there. Once a job: one refused there is made again */
+    /** Try a matching pack library once until resetChainSteps. If the pack step refuses it, a retry translates the shaders. */
     synchronized boolean takeLibrary() {
         if (o.optBoolean("took_library")) return false;
         try { o.put("took_library", true).put("shader_cache", new File(pack(), "shaders").getPath()); }
