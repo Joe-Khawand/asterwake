@@ -53,6 +53,18 @@ public final class PrepareQueueJvmTest {
         line = List.of("/active", there.getPath(), gone.getPath());
         check(PrepareQueue.waiting(line, p -> false).equals(List.of(there.getPath())));   // Prepare makes the lost one's job anew
         check(PrepareQueue.waiting(line, p -> true).equals(List.of(there.getPath(), gone.getPath())));   // its storage is out
+        // This job still has work to do even though the previous pack is intact.
+        java.nio.file.Files.writeString(gone.toPath(), "update-v2");
+        PrepareQueue.write(f, List.of(gone.getPath()), null, path -> "update-v2");
+        java.nio.file.Files.delete(gone.toPath());
+        check(PrepareQueue.waiting(PrepareQueue.read(f), p -> false).equals(List.of(gone.getPath())));
+        // A second interruption, a reordering and a promotion preserve the original request.
+        PrepareQueue.write(f, List.of(there.getPath(), gone.getPath()), null, path -> "other");
+        PrepareQueue.write(f, List.of(there.getPath()), gone.getPath(), path -> "swapped");
+        check("update-v2".equals(PrepareQueue.read(f).requests.get(gone.getPath())));
+        check("other".equals(PrepareQueue.read(f).requests.get(there.getPath())));
+        PrepareQueue.write(f, List.of(), null);
+        check(PrepareQueue.read(f).requests.isEmpty());
         System.out.println("ok");
     }
 

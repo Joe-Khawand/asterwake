@@ -168,6 +168,7 @@ class Check {
     static class Job {
         static File remembered(Context c) { return null; } static List<String> receipts(Context c) { return List.of(); }
         static File fileOf(File w) { return new File(w, "ondevice/job.json"); }
+        static Job queued(File f, String request) throws IOException { return read(f); }
         static Job read(File f) throws IOException { if (!f.equals(job) || !f.isFile()) throw new IOException(); return new Job(); }
         static String status = "paused";
         String state() { return status; } String titleId() { return id; }

@@ -195,7 +195,7 @@ public final class PackService extends Service {
         if (ACTION_QUEUE_FIRST.equals(action)) {   // Do this first: only the order of the waiting games changes, the running job goes on
             List<String> waiting = queued(this);
             if (PrepareQueue.first(waiting, path) && storeQueue(waiting, active(this))) {
-                Job first = readJob(path);
+                Job first = readJob(waiting, path);
                 if (first != null && first.automatic()) {   // the player's choice from here on: nothing asked for later goes before it
                     first.automatic(false);
                     try { first.save(); } catch (IOException | SecurityException e) { writeFailed(first.file, e); }
@@ -244,9 +244,10 @@ public final class PackService extends Service {
         List<String> waiting = queued(this);
         if (worker == null && ACTION_RESUME_QUEUE.equals(action) && remembered != null) {
             // An app update cut a long preparation off, and prepared games wait for their new code. The old code may not even start on the new version: they go first, then it goes on
-            Job cut = readJob(remembered);
+            Job cut = readJob(waiting, remembered);
+            List<String> before = waiting;
             List<String> line = cut == null || cut.renewsCode() || cut.publishedPack() ? null
-                    : PrepareQueue.quickFirst(waiting, remembered, p -> { Job w = readJob(p); return w != null && w.renewsCode(); });
+                    : PrepareQueue.quickFirst(waiting, remembered, p -> { Job w = readJob(before, p); return w != null && w.renewsCode(); });
             if (line != null && storeQueue(line, null)) { waiting = line; remembered = null; }
         }
         File resuming = manual && intent.hasExtra(EXTRA_RESUME_REPLY) && remembered == null ? Job.remembered(this) : null;
@@ -254,7 +255,8 @@ public final class PackService extends Service {
             if ((worker == null || !job.file.getPath().equals(path)) && !waiting.contains(path)) {
                 Job queued = readJob(path);
                 if (queued != null) {
-                    PrepareQueue.add(waiting, path, p -> { Job w = readJob(p); return w != null && w.automatic(); });
+                    List<String> before = waiting;
+                    PrepareQueue.add(waiting, path, p -> { Job w = readJob(before, p); return w != null && w.automatic(); });
                     if (storeQueue(waiting, active(this)) && worker != null)
                         android.widget.Toast.makeText(this, Tx.s(R.string.prepare_name_queued, queued.name()), android.widget.Toast.LENGTH_SHORT).show();
                 }
@@ -279,7 +281,12 @@ public final class PackService extends Service {
         boolean fromQueue = resumeQueue || manual && path == null;
         File f = path != null ? new File(path) : recovering && remembered != null ? new File(remembered)
                 : intent == null ? Job.remembered(this) : null;
-        Job j = f == null ? null : readJob(f.getPath());
+        Job j = f == null ? null : readJob(waiting, f.getPath());
+        // An absent card must not cost the interrupted job its place when another game takes over.
+        if (recovering && remembered != null && j == null && !waiting.contains(remembered)) {
+            waiting.add(0, remembered);
+            storeQueue(waiting, null);
+        }
         long previousSave = j == null ? 0 : j.updated();
         // Before anything decides on apkChanged (go, the GPU recheck's eligibility, work()'s "translating them again"): a finished job whose shaders are of an older Vulkan
         // chain, in a pack whose library was kept for this one (a known transition or a sampled keep), is settled by that library; whatever the start was for goes on
@@ -311,7 +318,7 @@ public final class PackService extends Service {
             }
         }
         if (!go) {
-            if (writeError == null && (fromQueue || intent == null && !waiting.isEmpty())) {
+            if (writeError == null && (fromQueue || intent == null && (remembered != null || !waiting.isEmpty()))) {
                 if (j != null) Job.rememberCompleted(this, j);
                 if (startNext()) return restartWithQueue();
             }
@@ -365,8 +372,8 @@ public final class PackService extends Service {
     // The service's main thread is the only writer. Promote the next path and remove it from the waiting list in one step.
     private static File queueFile(Context c) { return new File(c.getNoBackupFilesDir(), "prepare_queue"); }
 
-    private static List<String> queue(Context c) {
-        List<String> lines = new ArrayList<>();
+    private static PrepareQueue.Line queue(Context c) {
+        PrepareQueue.Line lines = new PrepareQueue.Line();
         try {
             if (queueFile(c).isFile()) return PrepareQueue.read(queueFile(c));
             android.content.SharedPreferences old = Prefs.open(c, "prepare_queue");   // written by an app before 2026-12-22
@@ -389,6 +396,10 @@ public final class PackService extends Service {
         return PrepareQueue.waiting(queue(c), f -> AppStorage.away(c, f));
     }
 
+    static Job queuedJob(Context c, String path) throws IOException {
+        return Job.queued(new File(path), queue(c).requests.get(path));
+    }
+
     /** Settings' removal worker must see the service's queue change before deleting the pack. */
     static boolean removeQueued(Context c, String path) {
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
@@ -404,7 +415,10 @@ public final class PackService extends Service {
     private boolean storeQueue(List<String> paths, String active) {
         if (queueFailed) return false;
         try {
-            PrepareQueue.write(queueFile(this), paths, active);
+            PrepareQueue.write(queueFile(this), paths, active, path -> {
+                Job request = readJob(path);
+                return request == null ? null : request.json();
+            });
             return true;
         } catch (IOException | SecurityException e) {
             queueFailed = true;
@@ -414,8 +428,14 @@ public final class PackService extends Service {
     }
 
     private static Job readJob(String path) {
+        return readJob(null, path);
+    }
+
+    private static Job readJob(List<String> line, String path) {
         try {
-            return Job.read(new File(path));
+            Job j = Job.queued(new File(path), PrepareQueue.request(line, path));
+            if (line != null && (AppStorage.away(NxApp.app, j.file) || AppStorage.away(NxApp.app, j.dump()) || AppStorage.away(NxApp.app, j.pack()))) return null;
+            return j;
         } catch (IOException | SecurityException e) {
             Log.w(TAG, "job: " + e.getMessage());
             return null;
@@ -426,7 +446,7 @@ public final class PackService extends Service {
         List<String> waiting = queued(this);
         for (java.util.Iterator<String> it = waiting.iterator(); it.hasNext();) {
             String path = it.next();
-            Job next = readJob(path);
+            Job next = readJob(waiting, path);
             if (next == null) continue;   // it is there but can't be read now (its card is out): it keeps its place
             boolean done = "done".equals(next.state());
             if (done || "pending".equals(next.state()) && (!next.adopted().isEmpty() || next.next() < 0)) {
@@ -1100,8 +1120,8 @@ public final class PackService extends Service {
     private void finished() {
         Job j = job;
         if (writeError == null) publish(j, true);
+        if (writeError == null && j != null && recheckReply == null) Job.rememberCompleted(this, j);
         if (writeError == null && !"timeout".equals(stopReason) && (j == null || !"storage".equals(j.reason())) && !queued(this).isEmpty()) {
-            if (j != null) Job.rememberCompleted(this, j);
             if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
             if (startNext()) return;
         }

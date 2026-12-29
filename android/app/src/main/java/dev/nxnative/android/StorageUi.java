@@ -67,7 +67,8 @@ final class StorageUi {
 
     /** A stopped service can leave a resumable job, including a copied game with no card or queue entry yet. */
     private static void protectJobs(Context c, List<Game> games, StorageScan.Roots r) {
-        Set<String> paths = new LinkedHashSet<>(PackService.queued(c));
+        List<String> waiting = PackService.queued(c);
+        Set<String> paths = new LinkedHashSet<>(waiting);
         paths.add(PackService.active(c));
         paths.addAll(Job.receipts(c));
         File remembered = Job.remembered(c);
@@ -80,9 +81,9 @@ final class StorageUi {
             if (builds != null) for (File build : builds) paths.add(Job.fileOf(build).getPath());
         }
         for (String path : paths) {
-            if (path == null || !new File(path).isFile()) continue;
+            if (path == null || PrepareQueue.request(waiting, path) == null && !new File(path).isFile()) continue;
             try {
-                Job j = Job.read(new File(path));
+                Job j = Job.queued(new File(path), PrepareQueue.request(waiting, path));
                 if ("done".equals(j.state())) continue;
                 r.preparing.add(j.work());
                 r.preparing.add(j.dump());

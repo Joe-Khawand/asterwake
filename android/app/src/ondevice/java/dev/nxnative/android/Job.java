@@ -104,10 +104,14 @@ final class Job {
         try {
             if (pack().canRead() && (checkLibrary ? !lostPack() : Pack.read(pack()).unfinishedModule() == null)) return this;
         } catch (IOException | SecurityException e) { /* unreadable */ }
+        return restartPreparation();
+    }
+
+    private Job restartPreparation() {
         DumpCheck.Result r = new DumpCheck.Result();
         r.dump = dump(); r.work = work(); r.titleId = titleId(); r.version = version();
         r.buildKey = buildKey(); r.program = program(); r.untested = tryAnyway();
-        try { return new Job(file, create(r, pack()).o.put("own_pack", ownsPack()).put("automatic", automatic())); }
+        try { return new Job(file, create(r, pack()).o.put("created", created()).put("own_pack", ownsPack()).put("automatic", automatic())); }
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
@@ -157,14 +161,56 @@ final class Job {
     }
 
     static Job read(File f) throws IOException {
+        return parse(f, new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+    }
+
+    private static Job parse(File f, String text) throws IOException {
         try {
-            JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
+            JSONObject o = new JSONObject(text);
             notAnotherApps(f, o);
+            if (!o.has("format")) throw new java.io.StreamCorruptedException(f + ": missing job format");
+            if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
             return new Job(f, o);
         } catch (JSONException | java.nio.file.InvalidPathException e) {
-            throw new IOException(f + ": " + e.getMessage());
+            throw new java.io.StreamCorruptedException(f + ": " + e.getMessage());
         }
+    }
+
+    private boolean locatedAt(File f) {
+        return fileOf(work()).equals(f) && dump().isAbsolute() && pack().isAbsolute() && !titleId().isEmpty()
+                && o.has("version") && created() > 0 && !state().isEmpty() && o.optJSONObject("apk") != null && o.optJSONObject("steps") != null;
+    }
+
+    /** A current checkpoint wins, including completion before the service cleared the queue.
+     * Never take another request in the same work folder for this one. */
+    static Job queued(File file, String request) throws IOException {
+        if (request == null) return read(file);
+        Job original = parse(file, request);
+        if (!original.locatedAt(file)) throw new IOException(file + ": invalid queued preparation");
+        Job saved;
+        try {
+            saved = read(file);
+            if (!saved.locatedAt(file)) throw new java.io.StreamCorruptedException(file + ": misplaced job");
+        } catch (java.nio.file.NoSuchFileException | java.io.StreamCorruptedException e) {
+            // A missing checkpoint leaves no evidence that a different version of the pack can be reused.
+            if (!original.adopted().isEmpty() || original.next() < 0) {
+                Pack p;
+                try { p = Pack.read(original.pack()); }
+                catch (IOException missing) { return original.restartPreparation(); }
+                if (!original.titleId().equals(p.titleId)) throw new IOException(file + ": another game now uses this pack");
+                if (p.unfinishedModule() != null || original.program() != p.program
+                        || p.program == 0 && !p.version.equals(String.valueOf(original.version()))
+                        || original.buildKey() != null && !original.buildKey().equals(p.generatedKey())) return original.restartPreparation();
+            }
+            // Recheck the source before using an adopted pack, even for a short code update.
+            if (original.next() >= 0) original.stepState("identify", "pending");
+            return original;
+        }
+        if (saved.created() != original.created() || !saved.titleId().equals(original.titleId())
+                || !saved.dump().equals(original.dump()) || !saved.pack().equals(original.pack()) || saved.version() != original.version()
+                || saved.program() != original.program() || !java.util.Objects.equals(saved.buildKey(), original.buildKey()))
+            throw new IOException(file + ": a different preparation now uses this folder");
+        return saved;
     }
 
     /** A job as the service sends it (the same JSON) */

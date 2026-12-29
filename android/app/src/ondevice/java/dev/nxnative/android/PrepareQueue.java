@@ -6,7 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 
 /**
  * The line of games to prepare: the running job's file first (an empty line: none), then the waiting ones, one a line. The service writes it, Home reads it in a process of its
@@ -14,29 +18,61 @@ import java.util.List;
  * place with every other game waiting for it (Metroid Dread on the Thor, 2026-12-22)
  */
 final class PrepareQueue {
+    // Keep a copy of each request in the app-private queue. A job.json on shared storage can go missing
+    // even while the old pack still plays. Extra lines begin with ! so older readers ignore them.
+    static final class Line extends ArrayList<String> {
+        private static final long serialVersionUID = 1;
+        final Map<String, String> requests = new HashMap<>();
+    }
+
     /** Never empty: the first line is the running job's. What is no path counts as not there: after a sudden restart the file can hold only zero bytes, and the app closed at every start */
-    static List<String> read(File f) throws IOException {
+    static Line read(File f) throws IOException {
         String[] rows = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\\R", -1);
-        List<String> lines = new ArrayList<>();
+        Line lines = new Line();
         lines.add(path(rows[0]) ? rows[0] : "");
         for (int i = 1; i < rows.length; i++) if (path(rows[i])) lines.add(rows[i]);
+        for (String row : rows) if (row.startsWith("!")) {
+            int space = row.indexOf(' ');
+            if (space < 2) continue;
+            try {
+                String file = new String(Base64.getDecoder().decode(row.substring(1, space)), StandardCharsets.UTF_8);
+                if (lines.contains(file)) lines.requests.put(file, new String(Base64.getDecoder().decode(row.substring(space + 1)), StandardCharsets.UTF_8));
+            } catch (IllegalArgumentException e) { /* damaged row */ }
+        }
         return lines;
     }
 
-    /** The waiting games of read(): one whose job file is gone has nothing to go on with and is left out, unless its storage is out (away) */
+    /** The waiting games of read(): one whose job file is gone has nothing to go on with and is left out, unless its request survives or its storage is out */
     static List<String> waiting(List<String> lines, java.util.function.Predicate<File> away) {
-        List<String> left = new ArrayList<>(lines.subList(1, lines.size()));
-        left.removeIf(p -> Files.notExists(new File(p).toPath()) && !away.test(new File(p)));
+        Line left = new Line();
+        left.addAll(lines.subList(1, lines.size()));
+        if (lines instanceof Line) left.requests.putAll(((Line) lines).requests);
+        left.removeIf(p -> Files.notExists(new File(p).toPath()) && !left.requests.containsKey(p) && !away.test(new File(p)));
         return left;
+    }
+
+    static String request(List<String> paths, String file) {
+        return paths instanceof Line ? ((Line) paths).requests.get(file) : null;
     }
 
     private static boolean path(String row) { return row.startsWith("/") && row.indexOf('\0') < 0; }
 
     static void write(File f, List<String> waiting, String active) throws IOException {
+        write(f, waiting, active, path -> null);
+    }
+
+    static void write(File f, List<String> waiting, String active, Function<String, String> request) throws IOException {
         List<String> lines = new ArrayList<>(waiting);
         lines.add(0, active == null ? "" : active);
+        Line before = f.isFile() ? read(f) : new Line();
+        List<String> rows = new ArrayList<>(lines);
+        for (String file : lines) if (!file.isEmpty()) {
+            String json = before.requests.get(file);
+            if (json == null) json = request.apply(file);
+            if (json != null) rows.add("!" + Base64.getEncoder().encodeToString(file.getBytes(StandardCharsets.UTF_8)) + " " + Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8)));
+        }
         File tmp = new File(f.getPath() + ".tmp");
-        Streams.writeSynced(tmp, (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
+        Streams.writeSynced(tmp, (String.join("\n", rows) + "\n").getBytes(StandardCharsets.UTF_8));
         Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 

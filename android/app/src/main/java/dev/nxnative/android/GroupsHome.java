@@ -765,9 +765,10 @@ final class GroupsHome extends FrameLayout {
 
     /** Do this first: the game goes to the front of those that wait */
     private void doFirst(Item i) {
-        for (String path : PackService.queued(a)) {
+        List<String> paths = PackService.queued(a);
+        for (String path : paths) {
             try {
-                String id = Job.read(new File(path)).titleId();
+                String id = Job.queued(new File(path), PrepareQueue.request(paths, path)).titleId();
                 if (i.id.equals("queue" + id) || i.g != null && i.g.titleId.equals(id)) Ondevice.first(a, path);
             } catch (IOException e) { android.util.Log.w("nx", "Home: a queued job cannot be read: " + path, e); }
         }

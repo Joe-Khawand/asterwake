@@ -696,7 +696,7 @@ final class Ondevice {
 
     private static String active(Context c) {
         String path = PackService.active(c);
-        try { return path == null ? null : Job.read(new File(path)).dump().getPath(); } catch (IOException e) { return null; }
+        try { return path == null ? null : PackService.queuedJob(c, path).dump().getPath(); } catch (IOException e) { return null; }
     }
 
     private static boolean waiting(Context c, File dump) {
@@ -707,8 +707,9 @@ final class Ondevice {
     /** The games that wait, in the order they come: the service's line, then those whose shader parts are gone over after an app update (drainGpuQueue) */
     static List<Job> line(Context c) {
         List<Job> out = new ArrayList<>();
-        for (String path : PackService.queued(c)) {
-            try { out.add(Job.read(new File(path))); }
+        List<String> paths = PackService.queued(c);
+        for (String path : paths) {
+            try { out.add(Job.queued(new File(path), PrepareQueue.request(paths, path))); }
             catch (IOException e) { android.util.Log.w("nx", "a queued job cannot be read: " + path, e); }
         }
         if (panel != null) for (Job j : new ArrayList<>(panel.gpuQueue.values())) {
@@ -900,7 +901,7 @@ final class Ondevice {
     /** Whether a preparation of this game runs or waits in the queue */
     static boolean waits(Context c, Game g) {
         String path = PackService.active(c);
-        try { if (path != null && Job.read(new File(path)).titleId().equals(g.titleId)) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
+        try { if (path != null && PackService.queuedJob(c, path).titleId().equals(g.titleId)) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
         for (Job j : line(c)) if (j.titleId().equals(g.titleId)) return true;
         return false;
     }
@@ -1186,7 +1187,7 @@ final class Ondevice {
             if (paths.isEmpty()) { refreshQueue(); return; }
             String[] labels = new String[paths.size()];
             for (int i = 0; i < labels.length; i++) {
-                try { labels[i] = Job.read(new File(paths.get(i))).name(); }
+                try { labels[i] = Job.queued(new File(paths.get(i)), PrepareQueue.request(paths, paths.get(i))).name(); }
                 catch (IOException e) { labels[i] = paths.get(i); }
             }
             PadFocus.Builder dialog = new PadFocus.Builder(a);
@@ -1252,11 +1253,11 @@ final class Ondevice {
         void load() {
             String active = PackService.active(a);
             File f = active == null ? Job.remembered(a) : new File(active);
-            if (f == null || !f.isFile()) { job = null; return; }
+            if (f == null) { job = null; return; }
             try {
-                job = Job.read(f);
+                job = active == null ? Job.read(f) : PackService.queuedJob(a, active);
             } catch (IOException e) {
-                // being renamed over, or damaged: keep the last one
+                job = null;
             }
         }
 
