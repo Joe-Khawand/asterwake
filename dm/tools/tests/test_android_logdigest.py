@@ -97,6 +97,9 @@ class LauncherDigest(unittest.TestCase):
         self.assertEqual(v[:2], ['host_fatal', 'romfs-missing'])
 
     def test_gpu(self):
+        for delay in ('GPU: fence 1 not reached after 2.0 s', 'upload batch 3 not done in 6.0 s'):
+            _, v = self.same(start() + ['[dm] [RED] vk: ' + delay] + frames(2) + CRASH, RUN, CRASH_NATIVE, 11)
+            self.assertEqual(v[:2], ['crashed', 'crash-segv'])
         _, v = self.same(start() + frames(2) + ['[dm] [RED] vk: upload batch 12: the wait failed after 0.01 s (-4: the device is lost)',
                                                 '[dm] [RED] vk: GPU hang: queue; fence 9 not reached in 6.0 s: nothing more is submitted',
                                                 '[dm] received GPU hang: graceful exit'], RUN, 1, 0)

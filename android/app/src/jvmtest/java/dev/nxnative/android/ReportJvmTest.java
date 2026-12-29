@@ -277,6 +277,13 @@ public final class ReportJvmTest {
         check(game(rules, Source.AUTOMATIC, nativeCrash, "running", ExitNotice.NONE, 0).end.equals("crash"), "native block");
         check(game(rules, Source.AUTOMATIC, nativeCrash, "running", ExitNotice.EXIT_SELF, 139).end.equals("crash"), "signal exit");
         check(game(rules, Source.AUTOMATIC, javaCrash, "running", ExitNotice.NONE, 0).digest.contains("java-crash"), "Java block");
+        String delay = "[dm] [RED] vk: GPU: fence 1 not reached after 2.0 s\n" + ordinary;
+        check(game(rules, Source.AUTOMATIC, delay + javaCrash, "running", ExitNotice.CRASH, 0)
+                .digest.contains("java-crash"), "recovered fence hid Java crash");
+        check(game(rules, Source.AUTOMATIC, "[dm] CRASH sig=11 pc=0x71b3\n", "running", ExitNotice.NONE, 0)
+                .end.equals("crash"), "absolute fault PC");
+        check(game(rules, Source.AUTOMATIC, "[dm] CRASH sig=6\n[dm] bt: abort+0x30\n", "running", ExitNotice.NONE, 0)
+                .end.equals("crash"), "symbolicated backtrace");
         check(game(rules, Source.AUTOMATIC, ordinary, "java", ExitNotice.NONE, 0).end.equals("crash"), "Java record");
         check(game(rules, Source.AUTOMATIC, ordinary, "native", ExitNotice.NONE, 0).end.equals("crash"), "native record");
         check(game(rules, Source.AUTOMATIC, ordinary, "running", ExitNotice.CRASH_NATIVE, 11).end.equals("crash"), "Android crash");
@@ -293,6 +300,8 @@ public final class ReportJvmTest {
         reject(() -> game(rules, Source.AUTOMATIC, "quoted CRASH sig=11", "running", ExitNotice.SIGNALED, 11));
         reject(() -> game(rules, Source.AUTOMATIC, "[dm] CRASH sig=11xyz", "running", ExitNotice.SIGNALED, 11));
         reject(() -> game(rules, Source.AUTOMATIC, "[dm] CRASH sig=11", "running", ExitNotice.NONE, 0));
+        reject(() -> game(rules, Source.AUTOMATIC, "[dm] CRASH sig=11 pc=?", "running", ExitNotice.NONE, 0));
+        reject(() -> game(rules, Source.AUTOMATIC, "[dm] CRASH sig=11\n[dm] bt: unavailable", "running", ExitNotice.NONE, 0));
         reject(() -> game(rules, Source.AUTOMATIC, "quoted " + javaCrash, "running", ExitNotice.NONE, 0));
         reject(() -> game(rules, Source.AUTOMATIC, ExitNotice.crashBlock("main", "", 1), "running", ExitNotice.NONE, 0));
         check(game(rules, Source.PREVIOUS, ordinary, "host_exit", ExitNotice.NONE, 0).end.equals("normal exit"), "normal");

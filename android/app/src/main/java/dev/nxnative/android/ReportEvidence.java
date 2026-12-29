@@ -128,6 +128,16 @@ final class ReportEvidence {
         return v;
     }
 
+    // crash_off prints either an address or a module/symbol with its offset, including 0 at the base.
+    private static final Pattern FRAME = Pattern.compile("(?:[A-Za-z0-9_.$-]{1,256}\\+)?(?:0|0x[0-9a-fA-F]{1,16})");
+
+    private static boolean hasFrame(LogDigest.Crash crash) {
+        if (crash == null) return false;
+        if (crash.pc != null && FRAME.matcher(crash.pc).matches()) return true;
+        for (String frame : crash.bt) if (FRAME.matcher(frame).matches()) return true;
+        return false;
+    }
+
     // The host can write a full crash block before the process dies, leaving state=running.
     // A signal alone is not evidence of a crash. Match the handler's signal or _exit(128 + signal).
     private static boolean confirmed(LogDigest d, Map<String, String> record, int reason, int status, String description) {
@@ -139,7 +149,7 @@ final class ReportEvidence {
             case ExitNotice.CRASH, ExitNotice.CRASH_NATIVE -> { return true; }
             case ExitNotice.NONE, ExitNotice.UNKNOWN -> {
                 if (ExitNotice.selfExplained(record) || d.java != null && !d.java.trace.isEmpty()) return true;
-                if (d.crash == null || d.crash.pc == null && d.crash.bt.isEmpty()) return false;
+                if (!hasFrame(d.crash)) return false;
                 signal = d.crash.sig;
             }
             case ExitNotice.SIGNALED -> signal = status;
