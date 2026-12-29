@@ -79,7 +79,7 @@
 # Memory: the shaders are deduplicated by key as they are found (Shaders), and a large compressed container is inflated into a temporary file rather than memory (idrk_shaders); a file of
 #   RomFS over LARGE bytes prints 'progress: <done>/<total> <n>%' as it is read, when the scan runs in this process (J=1)
 # Pair table: (vertex key, pixel key) of every BNSH variation (every Unity program); dmsh_build uses it to give vertex shaders the outputs their pixel shaders read but they do not write (see dmsh_build.py vs_pad)
-import base64, collections, concurrent.futures as cf, contextlib, contextvars, errno, functools, glob, hashlib, heapq, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
+import base64, collections, concurrent.futures as cf, contextlib, contextvars, errno, functools, glob, hashlib, heapq, io, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 from typing import NoReturn
 from romfs import os, open, is_image, file_identity, refresh_mounts, content_identity, saved_heads   # noqa: F401   (exported to prepare_split)
@@ -3812,7 +3812,8 @@ def lz4_frame(f, limit=None, *, budget=None):
     if flg >> 6 != 1 or not 4 <= bd >> 4 & 7: raise ValueError(f'an LZ4 frame descriptor this reader does not know (FLG {flg:#04x}, BD {bd:#04x})')
     bmax = 1 << 8 + 2 * (bd >> 4 & 7)   # the block maximum: 4 = 64 KiB … 7 = 4 MiB
     linked = not flg & 0x20
-    o, out = 6 + (8 if flg & 8 else 0) + (4 if flg & 1 else 0) + 1, bytearray()   # after the content size and dictionary ID when present, and the header checksum
+    o = 6 + (8 if flg & 8 else 0) + (4 if flg & 1 else 0) + 1   # after the content size and dictionary ID when present, and the header checksum
+    out = bytearray() if budget else io.BytesIO()   # unmarked writes individual bytes; the ordinary reader returns the buffer as bytes without copying the whole frame
     while True:
         if o + 4 > len(f): raise ValueError('the LZ4 frame ends before its end mark')
         n = int.from_bytes(f[o:o + 4], 'little'); o += 4
@@ -3822,7 +3823,7 @@ def lz4_frame(f, limit=None, *, budget=None):
                 if o > len(f) or flg & 8 and len(out) != int.from_bytes(f[6:14], 'little'): return None
                 return out, o
             if limit is not None and o > len(f): raise ValueError('the LZ4 frame ends inside its content checksum')
-            return bytes(out) if limit is None else (bytes(out), o)
+            return out.getvalue() if limit is None else (out.getvalue(), o)
         stored, n = n >> 31, n & 0x7FFFFFFF
         if n > bmax or o + n > len(f): raise ValueError(f'an LZ4 block of {n} bytes (at most {bmax}, {len(f) - o} left)')
         b = f[o:o + n]; o += n + (4 if flg & 0x10 else 0)   # and its checksum when the frame has them
@@ -3836,10 +3837,15 @@ def lz4_frame(f, limit=None, *, budget=None):
                 elif not unmarked.lz4_append(b, out, start + room, budget, 0 if linked else start): return None
             finally: budget.charge(len(out) - start)
             if len(out) - start > bmax: return None
-        elif stored: out += b
-        elif linked and out: out += lz4.block.decompress(b, uncompressed_size=bmax, dict=bytes(out[-0x10000:]))
-        else: out += lz4.block.decompress(b, uncompressed_size=bmax)
-        if limit is not None and len(out) > limit: return bytes(out[:limit]), None
+            continue
+        if stored: out.write(b)
+        elif linked and out.tell():
+            out.seek(max(0, out.tell() - 0x10000))
+            out.write(lz4.block.decompress(b, uncompressed_size=bmax, dict=out.read()))
+        else: out.write(lz4.block.decompress(b, uncompressed_size=bmax))
+        if limit is not None and out.tell() > limit:
+            out.truncate(limit)
+            return out.getvalue(), None
 
 def unsized(d, where):
     """A size-prefixed frame (HAL's .cmp containers, Kirby and the Forgotten Land): a 4-byte little-endian uncompressed size, then a zstd frame (with a dictionary as for a zstd file)
@@ -4515,35 +4521,51 @@ def gen_decode(mv, limit):
             if did and did not in _ZD: _ZD[did] = zstd.ZstdDict(ZDICTS[did])
         new = (lambda: zstd.ZstdDecompressor(zstd_dict=_ZD[did]) if did else zstd.ZstdDecompressor()) if zs else lambda: zlib.decompressobj(31 if mv[0] == 0x1f else 15)
     except Exception: return None   # an LZ4 frame that does not decode, no zstd module: no stream this finder reads here
-    out = bytearray()
+    out = io.BytesIO()
     try: return gen_feed(new(), zs, mv, limit, 0x4000, out)
     except Exception as e:   # ZstdError, zlib.error: no stream this finder reads here, unless it showed programs
-        if len(out) < 0x80 and mv[0] != 0x78:   # the failing call's output is lost: a zstd or gzip stream fed again a byte at a time keeps all but its last byte's (a zlib header is too common by chance)
-            out = bytearray()
+        if out.tell() < 0x80 and mv[0] != 0x78:   # the failing call's output is lost: a zstd or gzip stream fed again a byte at a time keeps all but its last byte's (a zlib header is too common by chance)
+            out = io.BytesIO()
             try: gen_feed(new(), zs, mv[:0x8000], GEN_SNIFF, 1, out)
             except Exception: pass
-        return f'a stream that shows programs and stops decoding ({type(e).__name__}: {e})' if len(out) >= 0x80 and gen_sign(bytes(out[:GEN_SNIFF])) else None
+        return f'a stream that shows programs and stops decoding ({type(e).__name__}: {e})' if out.tell() >= 0x80 and gen_sign(out.getvalue()[:GEN_SNIFF]) else None
 
 def gen_feed(z, zs, mv, limit, step, out):
-    """gen_decode's loop: mv fed to the decompressor z (zstd when zs) in pieces of step bytes (doubling up to 1 MiB unless 1), its output into out → as gen_decode"""
+    """gen_decode's loop: mv fed to the decompressor z (zstd when zs) in pieces of step bytes (doubling up to 1 MiB unless 1), its output into out → as gen_decode.
+    Bound the output of one call too. A small piece can decode to hundreds of MiB. BytesIO gives us the finished bytes without a second copy of the stream."""
     o = 0
     while not z.eof:
-        if zs and not z.needs_input: piece = b''   # output it holds back for max_length
-        elif not zs and z.unconsumed_tail: piece = z.unconsumed_tail
-        elif o >= len(mv): return bytes(out), None
-        else: piece = mv[o:o + step]; o += len(piece); step = min(step * 2, 1 << 20) if step > 1 else 1
-        out += z.decompress(piece, max_length=limit + 1 - len(out)) if zs else z.decompress(piece, limit + 1 - len(out))
-        if len(out) > limit: return bytes(out[:limit]), None
-    return bytes(out), o - len(z.unused_data)
+        if o >= len(mv): return out.getvalue(), None
+        piece = mv[o:o + step]; o += len(piece); step = min(step * 2, 1 << 20) if step > 1 else 1
+        start = out.tell()
+        try:
+            while True:
+                room = min(1 << 20, limit + 1 - out.tell())
+                written = out.write(z.decompress(piece, max_length=room) if zs else z.decompress(piece, room))
+                if out.tell() > limit:
+                    out.truncate(limit)
+                    return out.getvalue(), None
+                # A final deflate match can still have output when it has consumed the entire input.
+                if z.eof or (z.needs_input if zs else written < room and not z.unconsumed_tail): break
+                piece = b'' if zs else z.unconsumed_tail
+        except Exception:   # gen_decode tests only the output of earlier, successful pieces
+            out.seek(start); out.truncate()
+            raise
+    return out.getvalue(), o - len(z.unused_data)
 
-def gen_chance(d, i, limit):
+def gen_chance(d, i, limit, attempt=None):
     """Whether what reads as a zlib stream at i inside d, and does not decode to an end, is two bytes that match by chance: the output shows no control section, or only ones
     that d holds as they are (what follows the two bytes can read as deflate's stored block, which copies the programs behind it)"""
-    mv, out = memoryview(d), bytearray()
-    if not i or mv[i] != 0x78: return False
-    try: gen_feed(zlib.decompressobj(), False, mv[i:], limit, 0x4000, out)
-    except zlib.error: pass
-    return all(next(finditer(re.escape(bytes(out[m.start():m.start() + 0x80])), d), None) for m in re.finditer(re.escape(CTL_MAGIC), out))
+    if not i or d[i] != 0x78: return False
+    if isinstance(attempt, tuple):
+        decoded = attempt[0]   # cut short: the bytes to check are already in memory
+        if len(decoded) >= limit: return False   # the budget ran out
+    else:
+        out = io.BytesIO()
+        try: gen_feed(zlib.decompressobj(), False, memoryview(d)[i:], limit, 0x4000, out)
+        except zlib.error: pass
+        decoded = out.getvalue()
+    return all(next(finditer(re.escape(decoded[m.start():m.start() + 0x80]), d), None) for m in re.finditer(re.escape(CTL_MAGIC), decoded))
 
 def gen_streams(d, label, state, depth):
     """The programs in d's streams (GEN_STREAMS): each sniffed (GEN_SNIFF bytes), decoded whole when it shows a sign of programs (gen_sign), and searched as a buffer of its
@@ -4570,7 +4592,7 @@ def gen_streams(d, label, state, depth):
                 # zlib's header is two bytes, which a program's code holds by chance, and what follows can decode for more than GEN_SNIFF and even start like an SPH (Metroid
                 # Prime 4: 13 times in 384,640 stages). So one inside a buffer whose end is missing is said only when it shows a control section of its own (gen_chance), also
                 # where every stream is read whole. A buffer that starts with the header is a stream
-                if not (isinstance(r, tuple) and len(r[0]) >= cap) and gen_chance(d, i, cap): continue
+                if gen_chance(d, i, cap, r): continue
                 state.short.append(f'{label}@{i:#x}: ' + (r if isinstance(r, str) else 'a stream that stops decoding' if r is None else 'a stream that ends before its end' if len(r[0]) < cap
                                                          else f'a stream that decodes to more than {GEN_STREAM >> 20} MiB' if cap == GEN_STREAM else over))
                 if state.left <= 0: break
