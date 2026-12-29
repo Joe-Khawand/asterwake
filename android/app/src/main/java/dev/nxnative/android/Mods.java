@@ -19,8 +19,8 @@ import java.util.zip.ZipInputStream;
  * the first folder that has a file wins, then the dump). Each mod is a folder of the player's own, &lt;files&gt;/mods/&lt;title ID&gt;/&lt;name&gt;/, made from a .zip
  * ({@link #importZip}); the dump and the save are never touched. No Android classes: ModsJvmTest runs it on the JVM.
  * <ul>
- * <li>A zip is laid out as the game's RomFS. One outer folder (the zip's own name, a version such as 2.0.1, or "romfs") is dropped, so the folder that holds the game's
- *     files is the mod's root; a zip with several top-level entries is taken as it is.</li>
+ * <li>A data zip is laid out as the game's RomFS. The zip's own name or a version such as 2.0.1 can wrap it.
+ *     A romfs folder on its own or beside a readme marks the root. Keep every path inside it.</li>
  * <li>Entries are written only inside the mod's folder (a path with "..", an absolute path or a drive is refused), at most {@link #MAX_FILES} files and {@link #MAX_BYTES} bytes.</li>
  * <li>A mod the player turned off stays on disk and out of the overlay; the order is by name.</li>
  * </ul>
@@ -144,9 +144,24 @@ final class Mods {
         Imported(File dir, int files) { this.dir = dir; this.files = files; }
     }
 
-    /** Whether a single top-level folder is only a wrapper: the zip's own name, a version number, or "romfs" */
-    private static boolean wrapper(String dir, String zipBase) {
-        return dir.equalsIgnoreCase("romfs") || dir.matches("[0-9][0-9.]*") || dir.equalsIgnoreCase(zipBase);
+    /** Stop at romfs. Any folder inside it is game data even if it also looks like a wrapper. */
+    private static Imported dataRoot(File top, String zipBase, int files) {
+        for (int depth = 0; depth < 4; depth++) {
+            File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
+            if (kids == null) break;
+            File folder = null;
+            for (File kid : kids) {
+                if (kid.isFile() && kid.getName().matches("(?i)readme(\\.(md|txt))?")) continue;
+                if (folder != null || !kid.isDirectory()) return new Imported(top, files);
+                folder = kid;
+            }
+            if (folder == null) break;
+            String name = folder.getName();
+            if (name.equalsIgnoreCase("romfs")) return new Imported(folder, files - (kids.length - 1));
+            if (kids.length != 1 || !(name.matches("[0-9][0-9.]*") || name.equalsIgnoreCase(zipBase))) break;
+            top = folder;
+        }
+        return new Imported(top, files);
     }
 
     /** Extract a zip into root/<name> (a name already taken gets " 2", " 3" …); nothing stays behind when it fails */
@@ -157,17 +172,15 @@ final class Mods {
         if (!tmp.mkdir()) throw new IOException("the mods folder cannot be written");
         try {
             int files = extract(in, tmp);
-            if (files == 0) throw new IOException("the zip has no files");
             File top = importRoot(tmp, root.getName());
             if (top != null && codeMod(top)) {
                 Files.write(new File(top, ".installation").toPath(), java.util.UUID.randomUUID().toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             } else if (top == null) {
-                top = tmp;
-                for (int i = 0; i < 4; i++) {
-                    File[] kids = top.listFiles(f -> !f.getName().equals("__MACOSX") && !f.getName().equals(".DS_Store"));
-                    if (kids != null && kids.length == 1 && kids[0].isDirectory() && wrapper(kids[0].getName(), base)) top = kids[0]; else break;
-                }
+                Imported data = dataRoot(tmp, base, files);
+                top = data.dir;
+                files = data.files;
             }
+            if (files == 0) throw new IOException("the zip has no files");
             String name = base;
             for (int n = 2; new File(root, name).exists(); n++) name = base + " " + n;
             File dest = new File(root, name);

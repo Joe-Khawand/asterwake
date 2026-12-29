@@ -28,6 +28,12 @@ public final class ModsJvmTest {
         return b.toByteArray();
     }
 
+    /** Each zip entry's name is also its payload. */
+    private static boolean hasEntry(File dir, String path, String entry) throws IOException {
+        File file = new File(dir, path);
+        return file.isFile() && Arrays.equals(Files.readAllBytes(file.toPath()), entry.getBytes(StandardCharsets.UTF_8));
+    }
+
     public static void main(String[] args) throws Exception {
         File tmp = Files.createTempDirectory("mods").toFile();
         File root = Mods.root(tmp, "0400A3A01EE4C000");
@@ -119,6 +125,32 @@ public final class ModsJvmTest {
         } catch (IOException expected) {
             check(Mods.list(data).size() == 1, "foreign title leaves no mod");
         }
+        File overlays = Mods.root(new File(tmp, "overlays"), root.getName());
+        Mods.importZip(new ByteArrayInputStream(zip("romfs/Tex/texture.bin")), overlays, "Tex.zip");
+        File tex = new File(Mods.overlay(overlays, Set.of()));
+        check(new File(tex, "Tex/texture.bin").isFile(), "folders inside romfs survive a matching zip name");
+        String texture = "Tex/grass.bin", table = "System/Resource/ResourceSizeTable.Product.100";
+        String prefix = "Graphics/romfs/";
+        Mods.Imported pair = Mods.importZip(new ByteArrayInputStream(zip("Graphics/README.md", prefix + texture, prefix + table)), overlays, "Graphics.zip");
+        File enabled = new File(Mods.overlay(overlays, Set.of(tex.getName())));
+        check(enabled.equals(pair.dir) && hasEntry(enabled, texture, prefix + texture) && hasEntry(enabled, table, prefix + table),
+                "a readme beside romfs leaves the texture and size table at their game paths");
+        check(pair.files == 2 && Mods.countFiles(pair.dir) == pair.files, "the imported file count excludes the readme outside romfs");
+        try {
+            Mods.importZip(new ByteArrayInputStream(zip("README.txt", "romfs/")), overlays, "Empty.zip");
+            check(false, "a readme alone is no payload");
+        } catch (IOException expected) {
+            check(Mods.list(overlays).size() == 2, "an empty romfs leaves no mod");
+        }
+        Mods.Imported small = Mods.importZip(new ByteArrayInputStream(zip(texture, table)), overlays, "Flat pair.zip");
+        check(hasEntry(small.dir, texture, texture) && hasEntry(small.dir, table, table)
+                && new File(small.dir, texture).length() < new File(enabled, texture).length(), "same paths in a flat zip keep smaller payloads");
+        Mods.Imported flat = Mods.importZip(new ByteArrayInputStream(zip("README.txt", "romfs/a", "extra/b")), overlays, "Both.zip");
+        check(hasEntry(flat.dir, "romfs/a", "romfs/a") && hasEntry(flat.dir, "extra/b", "extra/b") && flat.files == 3,
+                "a second data folder keeps the entire zip");
+        Mods.Imported inside = Mods.importZip(new ByteArrayInputStream(zip("RomFS/README", "RomFS/100/a")), overlays, "Numbers.zip");
+        check(hasEntry(inside.dir, "README", "RomFS/README") && hasEntry(inside.dir, "100/a", "RomFS/100/a"),
+                "a readme inside romfs is game data");
         Mods.deleteTree(tmp);
         System.out.println(fails == 0 ? "ok" : fails + " failures");
         System.exit(fails == 0 ? 0 : 1);
