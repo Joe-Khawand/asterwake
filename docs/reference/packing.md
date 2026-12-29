@@ -258,6 +258,13 @@ The physical `.ucas` reader and generic recovery scan require a continuous buffe
 
 ## Launcher metadata
 
+### Home rechecks earlier updates as each card arrives
+
+- **Symptom:** Home can slow down while many games report shader checks or automatic updates.
+- **Cause** — Each result ran the full progress poll on the main thread and restarted its two-second timer. Earlier cards repeated their job checks, which can read the queue from storage.
+- **Fix** — Check the arriving card immediately and keep the existing timer. Resume and periodic polls still check all watched cards.
+- **Found on** — A synthetic launcher test with 64 cards arriving before the first poll. It counts card visits and timer posts, not device latency.
+
 ### Home reads unrelated builds when a preparation finishes
 
 - **Symptom:** Adding a finished game on Home can hold up the screen while it checks other games' files.

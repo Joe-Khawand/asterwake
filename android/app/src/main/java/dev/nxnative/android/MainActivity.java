@@ -1469,9 +1469,19 @@ public final class MainActivity extends Activity {
 
     private void updateTick() {
         updateUi.removeCallbacks(updateRun);
-        if (!resumed || updating.isEmpty()) return;
+        updateCards(updating);
+    }
+
+    /** A check just finished for one tile. Show its progress now without rereading earlier jobs or delaying their next poll. */
+    private void watchUpdate(TextView st, Game g) {
+        updating.put(st, g);
+        updateCards(java.util.Map.of(st, g));
+    }
+
+    private void updateCards(java.util.Map<TextView, Game> cards) {
+        if (!resumed || cards.isEmpty()) return;
         boolean done = false;
-        for (java.util.Map.Entry<TextView, Game> e : updating.entrySet()) {
+        for (java.util.Map.Entry<TextView, Game> e : cards.entrySet()) {
             if (e.getKey().getParent() == null) continue;   // a card of an older list
             Game g = e.getValue();
             shaderProgress.remove(e.getKey());
@@ -1518,7 +1528,7 @@ public final class MainActivity extends Activity {
             state(e.getKey(), GroupsHome.playNow(line), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT);
         }
         if (done) { refresh(); return; }   // the new library is in: the cards' states are checked again ("Ready")
-        updateUi.postDelayed(updateRun, 2000);
+        if (!updateUi.hasCallbacks(updateRun)) updateUi.postDelayed(updateRun, 2000);
     }
 
     private void pickSound() {
@@ -2225,11 +2235,10 @@ public final class MainActivity extends Activity {
                 }
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
                 else if (problem.playable && !problem.prepare) state(st, PrepareText.READY_OLDER(), R.color.bn_leaf, ST_SOFT);   // not a dump: nothing is updated on the phone (the page says where new ones come from)
-                else if (problem.playable && Ondevice.sampling(new File(g.packDir))) { state(st, PrepareText.CHECKING_SHADERS(), R.color.bn_leaf, ST_SOFT | ST_WORKING); updating.put(st, g); updateTick(); updateUi.removeCallbacks(sampleRun); updateUi.postDelayed(sampleRun, 2000); }   // the quick check of the older library (Ondevice.sampledKeep): the card follows it
+                else if (problem.playable && Ondevice.sampling(new File(g.packDir))) { state(st, PrepareText.CHECKING_SHADERS(), R.color.bn_leaf, ST_SOFT | ST_WORKING); watchUpdate(st, g); updateUi.removeCallbacks(sampleRun); updateUi.postDelayed(sampleRun, 2000); }   // the quick check of the older library (Ondevice.sampledKeep): the card follows it
                 else if (problem.playable && !held && Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {
                     state(st, Tx.s(R.string.home_ready_updating_shaders), R.color.bn_leaf, ST_SOFT | ST_WORKING);
-                    updating.put(st, g);
-                    updateTick();
+                    watchUpdate(st, g);
                 } else if (problem.playable) {
                     File pack = new File(g.packDir);
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
@@ -2305,7 +2314,7 @@ public final class MainActivity extends Activity {
                 if (own) {
                     if (Ondevice.autoCodeUpdate(this, new File(g.gameDir), new File(g.packDir))) {
                         state(st, GroupsHome.queued(true, false), R.color.bn_leaf, ST_SOFT | ST_UPDATE);
-                        updating.put(st, g); updateTick();
+                        watchUpdate(st, g);
                     } else {
                         boolean stopped = Ondevice.codeUpdateTried(new File(g.gameDir));   // started this run and the code is still not new (stopped, failed): nothing starts it again by itself
                         state(st, GroupsHome.playNow(Tx.s(stopped ? R.string.state_tap : R.string.state_after_game)), stopped ? R.color.bn_accent : R.color.bn_leaf, ST_SOFT | ST_UPDATE);

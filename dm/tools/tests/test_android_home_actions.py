@@ -34,6 +34,55 @@ class HomeActions(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     @unittest.skipUnless(JDK, 'no JDK')
+    def test_progress_checks_each_arriving_card_once(self):
+        # Run the real card registration and polling loop, counting visits in
+        # place of the per-card job and storage checks.
+        main = (SRC / 'MainActivity.java').read_text()
+        registration = between(main, 'state(st, Tx.s(R.string.home_ready_updating_shaders)', '} else if (problem.playable)').split(';', 1)[1]
+        poll = between(main, 'private void updateTick()', 'private void pickSound()')
+        body = between(poll, 'shaderProgress.remove(e.getKey());', '\n        }\n        if (done)')
+        self.run_java('''
+class Check {
+    static class TextView { Object getParent() { return this; } }
+    static class Game { int visits; }
+    static class Handler {
+        int posts;
+        boolean pending;
+        boolean hasCallbacks(Runnable r) { return pending; }
+        void removeCallbacks(Runnable r) { pending = false; }
+        void postDelayed(Runnable r, long delay) {
+            if (pending || delay != 2000) throw new AssertionError();
+            posts++;
+            pending = true;
+        }
+    }
+    Handler updateUi = new Handler();
+    Runnable updateRun = this::updateTick;
+    boolean resumed = true;
+    Map<TextView, Game> updating = new HashMap<>();
+    void refresh() { throw new AssertionError(); }
+    void add(TextView st, Game g) { %s }
+    %s
+    public static void main(String[] args) {
+        Check c = new Check();
+        for (int i = 0; i < 64; i++) c.add(new TextView(), new Game());
+        int visits = c.updating.values().stream().mapToInt(g -> g.visits).sum();
+        if (visits != 64 || c.updateUi.posts != 1) throw new AssertionError(visits + " visits, " + c.updateUi.posts + " timers");
+        c.updateRun.run();
+        for (Game g : c.updating.values()) if (g.visits != 2) throw new AssertionError();
+        c.resumed = false;
+        c.updateTick();
+        Game later = new Game();
+        c.add(new TextView(), later);
+        if (later.visits != 0 || c.updateUi.pending) throw new AssertionError();
+        c.resumed = true;
+        c.updateTick();
+        if (later.visits != 1 || !c.updateUi.pending) throw new AssertionError();
+    }
+}
+''' % (registration, poll.replace(body, 'g.visits++;')))
+
+    @unittest.skipUnless(JDK, 'no JDK')
     def test_prepared_card_only_reads_its_own_title(self):
         # Home receives finished jobs on the main thread. Exercise Game.put's selection
         # under its list lock, counting build lookups instead of timing storage.
