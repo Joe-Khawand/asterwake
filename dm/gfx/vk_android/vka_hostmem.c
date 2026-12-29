@@ -4,6 +4,7 @@
 // The maps thread (vka_mem.c) logs both lines with its memory maps line: vka_hostmem_log
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vk_android.h"
 #include "vka_hostmem.h"
 #include <malloc.h>
 #include <dlfcn.h>
@@ -57,6 +58,20 @@ static dms_site g_dms[DMS_N];
 static int g_dms_n;
 static vka_modmap g_dmh;   // handle -> (site + 1) << 48 | size
 static pthread_mutex_t g_dmu = PTHREAD_MUTEX_INITIALIZER;
+
+// The launcher samples the existing counters. Skip a busy tracker, a full site table (some calls may be missing)
+// or a mismatch with the live handles (e.g. the map could not grow).
+int64_t nxhost_vk_allocated_bytes(void) {
+    if (pthread_mutex_trylock(&g_dmu)) return -1;
+    int64_t bytes = 0, handles = 0;
+    for (int i = 0; i < g_dms_n; i++) {
+        bytes += g_dms[i].bytes;
+        handles += g_dms[i].n;
+    }
+    int known = g_dms_n > 0 && g_dms_n < DMS_N && handles == (int64_t)g_dmh.n;
+    pthread_mutex_unlock(&g_dmu);
+    return known ? bytes : -1;
+}
 
 static VkResult VKAPI_CALL w_vkAllocateMemory(VkDevice d, const VkMemoryAllocateInfo *ai, const VkAllocationCallbacks *a, VkDeviceMemory *o) {
     uintptr_t ra = (uintptr_t)__builtin_return_address(0);

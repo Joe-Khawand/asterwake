@@ -73,25 +73,58 @@ static inline void vkrs_text(vkrs_t *s, uint64_t glo, uint64_t ghi, const char *
     for (size_t i = 0; i < n; i++) if (t[i] == '\n') { vkrs_line(s, glo, ghi, t + st, i - st); st = i + 1; }
     if (st < n) vkrs_line(s, glo, ghi, t + st, n - st);
 }
-// The value of "Key:" (kB) at the start of a line of /proc/meminfo, /proc/self/status or /proc/self/smaps_rollup; 0 = not there
-static inline uint64_t vkrs_kb(const char *t, const char *key) {
+// The value of "Key:" at the start of a line in /proc/meminfo, /proc/self/status or /proc/self/smaps_rollup.
+static inline const char *vkrs_field(const char *t, const char *key) {
     size_t kl = strlen(key);
     for (const char *p = t; *p; ) {
-        if (!strncmp(p, key, kl) && p[kl] == ':') return strtoull(p + kl + 1, NULL, 10);
+        if (!strncmp(p, key, kl) && p[kl] == ':') return p + kl + 1;
         while (*p && *p != '\n') p++;
         if (*p) p++;
     }
-    return 0;
+    return NULL;
+}
+static inline uint64_t vkrs_kb(const char *t, const char *key) {
+    const char *v = vkrs_field(t, key);
+    return v ? strtoull(v, NULL, 10) : 0;
+}
+// For reports keep a missing or truncated reading distinct from a measured zero.
+static inline int64_t vkrs_bytes(const char *text, const char *key) {
+    const char *v = vkrs_field(text, key);
+    if (!v) return -1;
+    v += strspn(v, " \t");
+    if (*v < '0' || *v > '9') return -1;
+    char *end;
+    uint64_t kb = strtoull(v, &end, 10);
+    if (kb > INT64_MAX / 1024 || strncmp(end, " kB", 3)) return -1;
+    return (int64_t)kb * 1024;
+}
+static inline const char *vkrs_mib(char b[24], int64_t bytes) {
+    if (bytes < 0) return "?";
+    if (bytes && bytes < 1048576) return "<1MiB";
+    snprintf(b, 24, "%lldMiB", (long long)(bytes / 1048576));
+    return b;
+}
+static inline void vkrs_sample(char *line, size_t n, uint64_t ms, const char *status, const char *meminfo, int64_t vk_bytes) {
+    char rss[24], peak[24], avail[24], vk[24];
+    snprintf(line, n, "[nxlaunch] memory: t=%llums rss=%s peak=%s avail=%s vkAlloc=%s",
+             (unsigned long long)ms, vkrs_mib(rss, vkrs_bytes(status, "VmRSS")), vkrs_mib(peak, vkrs_bytes(status, "VmHWM")),
+             vkrs_mib(avail, vkrs_bytes(meminfo, "MemAvailable")), vkrs_mib(vk, vk_bytes));
+}
+static inline int vkrs_read(const char *path, char *buf, size_t size) {
+    if (!size) return 0;
+    buf[0] = 0;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, buf, size - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    return 1;
 }
 // Anonymous resident and swapped bytes from one status read. File-backed pages can be reclaimed.
 static inline int vkrs_status(uint64_t *anon, uint64_t *swap) {
     char buf[2048];
-    int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return 0;
-    ssize_t n = read(fd, buf, sizeof buf - 1);
-    close(fd);
-    if (n <= 0) return 0;
-    buf[n] = 0;
+    if (!vkrs_read("/proc/self/status", buf, sizeof buf)) return 0;
     *anon = vkrs_kb(buf, "RssAnon") << 10;
     *swap = vkrs_kb(buf, "VmSwap") << 10;
     return 1;

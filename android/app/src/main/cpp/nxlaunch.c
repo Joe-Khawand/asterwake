@@ -29,6 +29,7 @@ int nxhost_main(int argc, char **argv);
 // ---- The host's launcher interface: the headers are the host's own, so a signature change there fails here at compile time; every entry point is weak ----
 #include "input_android.h"
 #include "vk_android.h"
+#include "vka_rsslog.h"
 #pragma weak nxhost_env_changed
 void nxhost_env_changed(void);
 #pragma weak nxhost_set_window
@@ -59,6 +60,7 @@ void nxhost_motion_sens(float factor);
 #pragma weak nxhost_audio_volume
 #pragma weak nxhost_fps
 #pragma weak nxhost_game_present
+#pragma weak nxhost_vk_allocated_bytes
 #pragma weak nxhost_overlay_set
 #pragma weak nxhost_overlay_state
 #pragma weak nxhost_framegen_set
@@ -204,11 +206,44 @@ static void *test_crash_thread(void *p) {
     return NULL;
 }
 
+// The game's unbuffered log survives a sudden kill. Take a baseline before running guest code, then sample
+// on a worker even before the first frame. Slow down after startup to keep the log small during long games.
+static uint64_t memory_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static void memory_sample(uint64_t ms) {
+    char status[2048], info[512], line[160];
+    vkrs_read("/proc/self/status", status, sizeof status);
+    vkrs_read("/proc/meminfo", info, sizeof info);
+    vkrs_sample(line, sizeof line, ms, status, info, nxhost_vk_allocated_bytes ? nxhost_vk_allocated_bytes() : -1);
+    fprintf(stderr, "%s\n", line);
+}
+static void *memory_thread(void *p) {
+    prctl(PR_SET_NAME, "nxmem");
+    uint64_t start = *(uint64_t *)p, ms = 0;
+    for (;;) {
+        struct timespec wait = {ms < 60000 ? 2 : 10, 0};
+        while (nanosleep(&wait, &wait)) if (errno != EINTR) return NULL;
+        ms = memory_ms() - start;
+        memory_sample(ms);
+    }
+}
+static void memory_start(void) {
+    static uint64_t start;   // one run per process
+    start = memory_ms();
+    memory_sample(0);
+    pthread_t t;
+    if (!pthread_create(&t, NULL, memory_thread, &start)) pthread_detach(t);
+}
+
 // ---- The host thread ----
 static struct { int argc; char **argv; } g_run;
 static _Atomic int g_started;
 static void *host_thread(void *p) {
     (void)p; prctl(PR_SET_NAME, "nxhost");
+    if (g_log_fd >= 0) memory_start();   // the decoder has no game log
     if (launch_log_on()) fprintf(stderr, "[nxlaunch] nxhost_main starts on its own thread (%u MiB stack)\n", HOST_STACK >> 20);
     int rc = nxhost_main(g_run.argc, g_run.argv);
     if (rc || launch_log_on()) fprintf(stderr, "[nxlaunch] nxhost_main returned %d: the game ended\n", rc);
