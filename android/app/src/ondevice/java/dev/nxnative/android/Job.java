@@ -278,16 +278,19 @@ final class Job {
      * that stopped in its steps under the older APK) is to end with what its pack already holds: the pack plays a library kept for this chain. job.json does not keep the apk
      * it had before the reset, so the narrowest signs that are safe stand in for it: the job records this APK (apkChanged false) and is not code-only, its next step is the
      * split, the shaders or the pack (identify and rewrite done), its pack's library of this version passes ShaderLibs.keptFor, the job was created before that library was
-     * kept (the marker's time: a full build the player starts after the keep is not cut short), and its pack is complete as Play judges it (publishedPack). A first Prepare
-     * (no complete pack) or a pack with no kept library never qualifies
+     * kept, and its pack is complete as Play judges it (publishedPack). A keep cannot settle a generated scan, a code update or a new pair list. For a full Prepare,
+     * pack.tsv must also have been published after the job started. An older playable pack can still be there while the new one is being made.
      */
     boolean keptLibraryEndsReset() {
         synchronized (this) {
             int n = next();
             if (codeOnly() || apkChanged() || n < SHADERS - 1) return false;
+            if (buildKey() != null || o.optBoolean("redo_code") || redoesPairs()) return false;
         }
         File keep = new File(pack(), "shaders/v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/" + ShaderLibs.KEEP_FILE);
         if (!keep.isFile() || keep.lastModified() <= created()) return false;
+        // redoesCode() also covers a full Prepare. Its rewrite leaves pack.tsv untouched until the pack step.
+        if (redoesCode() && new File(pack(), "pack.tsv").lastModified() <= created()) return false;
         return ShaderLibs.keptFor(pack(), titleId(), BuildConfig.NX_DMSH_VK_CHAIN) && publishedPack();
     }
 
