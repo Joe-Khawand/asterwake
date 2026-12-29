@@ -80,6 +80,7 @@ static const char g_pc_path[] = "cache";
 static void quiet(const char *fmt, ...) { (void)fmt; }
 #define VK_NULL_HANDLE 0
 #define VLOG quiet
+#define prep_limit(...) quiet("", __VA_ARGS__)
 #define VLOGQ(group, ...) quiet(__VA_ARGS__)
 #define VRED quiet
 #define VKA_ENV(k, d) (getenv(k) ? atoi(getenv(k)) : (d))
