@@ -148,7 +148,10 @@ final class ComputeProgress {
     /** Whether both shader parts of every graphics program are made before this game's first play (DM_VK_PARTS) */
     static boolean partsWanted(Context c, String title) {
         String v = AdvancedSettings.effective(c, "DM_VK_PARTS", title);
-        return v == null ? RendererEnv.partsByDefault(c, title) : !v.equals("0");
+        // Like the pass, take the last override. With parts off it writes no .parts record for Home to find.
+        for (String line : RendererEnv.extraLines(c, title))
+            if (line.startsWith("DM_VK_PARTS=")) v = line.substring("DM_VK_PARTS=".length());
+        return v == null ? RendererEnv.partsByDefault(c, title) : Prefs.textureNumber(v) != 0;
     }
 
     /** Whether they all are, or were once (builtOnce): every pipeline is then joined at its draw, and a start needs no list of an earlier play's pipelines */

@@ -866,6 +866,16 @@ class Home {
         rewrite = job[job.index('        long d = stepDone(i), t = stepTotal(i);'):job.index('        if (i == PACK && part.equals("pack-mb")')]
         append = next(line for line in job.splitlines() if 'static String append(String text,' in line)
         save = job[job.index('    synchronized void save()'):job.index('    synchronized String json()')]
+        recheck = job[job.index('    boolean needsPublishedGpuPass('):job.index('    synchronized boolean gpuRecheck()')]
+        recheck += job[job.index('    synchronized void finishGpu(Context context)'):job.index('    /** The step to show:')]
+        recheck += job[job.index('    boolean homeGpuPass('):job.index('    synchronized void startGpuRecheck()')]
+        renderer = (src.parent / 'RendererEnv.java').read_text()
+        lines = renderer[renderer.index('    static List<String> lines('):renderer.index('    /** What the pass before play')]
+        activity = (src.parent / 'GameActivity.java').read_text()
+        prefs = (src.parent / 'Prefs.java').read_text()
+        number = prefs[prefs.index('    static int textureNumber('):].split('\n    }', 1)[0] + '\n    }'
+        env = ''.join(activity[activity.index('    static List<String> ' + name + '('):].split('\n    }', 1)[0] + '\n    }\n'
+                      for name in ('envLines', 'quietEnv'))
         home = (src.parent / 'GroupsHome.java').read_text()
         main = (src.parent / 'MainActivity.java').read_text()
         detail = main[main.index('    private String computeDetail('):main.index('    /** What is not built yet')]
@@ -880,14 +890,28 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.Context;
 class Prefs {
     static String driver = "driver";
+    static String extra = "";
+    static String gameEnv(Context c, String t) { return extra; }
+    ''' + number + '''
     static String driverChoice(Context c, String t) { return driver; }
     static boolean fp16(Context c, String t) { return false; }
 }
-class AdvancedSettings { static String parts; static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; } }
-class RendererEnv { static boolean on; static boolean partsByDefault(Context c, String title) { return on; } }
+class AdvancedSettings {
+    static String parts;
+    static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; }
+    static List<String> lines(Context c, String title, Object keys) { return parts == null ? List.of() : List.of("DM_VK_PARTS=" + parts); }
+}
+class GameActivity { static Object PROTECTED; ''' + env + ''' }
+class RendererEnv {
+    static boolean on;
+    static boolean partsByDefault(Context c, String title) { return on; }
+    ''' + lines + '''
+}
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_tile, compute_empty, compute_skipped; } }
 class Room extends File { static long free; Room(String p) { super(p); } public long getUsableSpace() { return free; } }
@@ -912,6 +936,7 @@ class ProgressTest {
         boolean optBoolean(String k) { return Boolean.parseBoolean(getProperty(k)); }
         String optString(String k) { return getProperty(k, ""); }
         long optLong(String k) { return Long.parseLong(getProperty(k, "0")); }
+        long optLong(String k, long fallback) { return Long.parseLong(getProperty(k, "" + fallback)); }
         int optInt(String k, int fallback) { return Integer.parseInt(getProperty(k, "" + fallback)); }
         int optInt(String k) { return optInt(k, 0); }
         String toString(int n) throws IOException { StringWriter w = new StringWriter(); store(w, null); return w.toString(); }
@@ -937,6 +962,14 @@ class ProgressTest {
         boolean gpuPhase() { return gpu && driver && !"done".equals(state()); }
         boolean preparesGpu() { return driver; }
         boolean outdated() { return false; }
+        boolean gpuUserPaused() { return false; }
+        boolean interruptedGpuPass() { return false; }
+        static long install = 1;
+        long installed(Context c) { return install; }
+        boolean publishedPack() { return true; }
+        boolean apkChanged() { return false; }
+        int next() { return -1; }
+        ''' + recheck + '''
         String titleId() { return "title"; }
         String buildKey() { return null; }
         String stepText(int i) { return STEPS[i]; }
@@ -993,6 +1026,42 @@ class ProgressTest {
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // full while a pass runs: the screen may not say 100%
         AdvancedSettings.parts = "1";   // a game prepared before the parts were asked for: not complete until their pass ran
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // only the uncounted parts are left
+        // A successful pass with parts switched off writes no .parts file. Home must agree with the pass on each return from play.
+        Job published = new Job(new File(cache, "published"));
+        published.finishGpu(context);
+        published.state("done", null, null);
+        published.save();
+        assert published.homeGpuPass(context);
+        Prefs.extra = "DM_VK_PARTS=0";
+        assert RendererEnv.lines(context, "title").equals(List.of("DM_VK_PARTS=1", "DM_VK_PARTS=0"));
+        assert !published.homeGpuPass(context) : "requeued a successful pass with parts disabled";
+        AdvancedSettings.parts = null;
+        RendererEnv.on = true;
+        published = new Job(published.file);
+        assert !published.homeGpuPass(context) : "ignored the override after reopening the job";
+        Job.install++;
+        assert published.homeGpuPass(context) : "an app update still needs a pass";
+        Job.install--;
+        RendererEnv.on = false;
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8091 8092 0");
+        assert published.homeGpuPass(context) : "unfinished compute work still needs a pass";
+        Files.writeString(ComputeProgress.file(context, cache, "title").toPath(), stamp+"8092 8092 0");
+        Path global = cache.toPath().resolve("env.txt"), local = cache.toPath().resolve("env-title.txt");
+        Files.writeString(global, "DM_VK_PARTS=1");
+        assert !published.homeGpuPass(context);
+        Files.writeString(local, "DM_VK_PARTS=1 # build parts");
+        assert published.homeGpuPass(context);
+        Files.delete(local);
+        AdvancedSettings.parts = "0";
+        Prefs.extra = "DM_VK_PARTS=1";
+        Files.delete(global);
+        assert published.homeGpuPass(context);
+        Prefs.extra = "";
+        AdvancedSettings.parts = "1";
+        Files.writeString(global, "DM_VK_PARTS=1\\nDM_VK_PARTS=0 # skip parts");
+        assert !published.homeGpuPass(context);
+        Files.delete(global);
+        assert published.homeGpuPass(context);
         // Parts the pass left out: worth another pass only when the storage was the reason and has room now (Kirby Air Riders on the Thor: all 19,235, and the game counted as done)
         Context roomy = new Context() { public File getExternalFilesDir(String unused) { return new Room(args[0]); } };
         File left = new File(ComputeProgress.file(roomy, cache, "title") + ".parts"), why = new File(left + ".short");
