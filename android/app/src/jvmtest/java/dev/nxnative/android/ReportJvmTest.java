@@ -60,6 +60,8 @@ public final class ReportJvmTest {
         }
         check(f.clean("12:34:56 write /storage/ABCD-1234/My Game: No space left on device").equals(
                 "12:34:56 write [path]: No space left on device"), "storage cause lost");
+        String driver = "[vk] driver: test, conformance 1.3.7 patch 2, host ";
+        check(f.clean(driver + address).equals(driver + "[address]"), "driver version and host address");
         check(f.clean("VK_ERROR_DEVICE_LOST\nMax FPS\n[dm] bt: main+0x8109d0\n" + TITLE).equals(
                 "VK_ERROR_DEVICE_LOST\nMax FPS\n[dm] bt: main+0x8109d0\n" + TITLE), "diagnostic lost");
         check(f.field("x\ud83d\ude00xy", 3).equals("x…"), "split surrogate");
