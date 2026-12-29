@@ -100,7 +100,7 @@ int android_message(int kind, const char *title, const char *text);   // host-in
 typedef void (*nxhost_ctrl_fn)(void *ctx, int open);
 NXHOST_API void nxhost_ctrl_callback(nxhost_ctrl_fn fn, void *ctx);
 // The screen's state as text, one line each, fields by tabs: "open\t<min>\t<max>\t<single>\t<can end>\t<touch can join>" (or "closed"), then for each player up to max
-// "<player>\t<device, -1 open, -2 the on-screen controls>\t<name>\t<colour RRGGBBAA or ->\t<the game's text>"; returns the length (cut to n - 1)
+// "<player>\t<device, -1 open, -2 the on-screen controls>\t<name>\t<colour RRGGBBAA or ->\t<the game's text>\t<OK key>\t<Cancel key>"; returns the length (cut to n - 1)
 NXHOST_API int nxhost_ctrl_state(char *buf, int n);
 enum { NXHOST_CTRL_CANCEL = 0, NXHOST_CTRL_OK = 1, NXHOST_CTRL_JOIN_TOUCH = 2 };
 NXHOST_API void nxhost_ctrl_button(int what);

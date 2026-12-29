@@ -751,7 +751,7 @@
     <string name="game_whole_frames">Este jogo avança em quadros inteiros. A opção de %1$d fps resulta em %2$d fps na velocidade total do jogo.</string>
     <string name="game_now_status">Agora: %1$s</string>
     <string name="game_n_players">%1$s jogadores</string>
-    <string name="game_press_lr_hint">%1$s. Pressione L + R em um controle por vez. O primeiro será o jogador 1. Quando todos entrarem, pressione A em um dos controles conectados. B no controle do jogador 1 cancela.</string>
+    <string name="game_press_lr_hint">%1$s. Pressione L + R em um controle por vez. O primeiro será o jogador 1.</string>
     <string name="game_player_n">Jogador %1$s</string>
     <string name="err_turn_on_all_files_access">Ative o acesso a todos os arquivos para %1$s e inicie o jogo novamente.</string>
     <plurals name="game_own_and_imported">
@@ -1196,9 +1196,8 @@
     <string name="game_phone_1440p_2560x1440">Celular 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (tamanho do próprio jogo)</string>
     <string name="common_copy_details">Copiar detalhes</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Entrar com os controles na tela</string>
-    <string name="game_cancel_b">Cancelar (B)</string>
     <string name="game_the_game_stays_in_your">O jogo continua na lista. Para jogar, será preciso usar Preparar novamente (ou Importar pacote…). Os dados salvos serão mantidos.</string>
     <string name="game_a_copy_into_the_app">Aguarde a conclusão da cópia para o app.</string>
     <string name="game_prepare_or_a_shader_build">Aguarde a conclusão da preparação ou da compilação de shaders (ou pause a preparação) e tente novamente.</string>

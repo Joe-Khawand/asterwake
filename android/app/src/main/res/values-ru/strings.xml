@@ -754,7 +754,7 @@
     <string name="game_whole_frames">Игра движется целыми кадрами. При выборе %1$d кадр/с фактическая частота на полной скорости составит %2$d кадр/с.</string>
     <string name="game_now_status">Сейчас: %1$s</string>
     <string name="game_n_players">Игроков: %1$s</string>
-    <string name="game_press_lr_hint">%1$s. По очереди нажмите L + R на каждом геймпаде. Первый станет геймпадом игрока 1. Когда все подключатся, нажмите A на любом подключённом геймпаде. Для отмены нажмите B на геймпаде игрока 1.</string>
+    <string name="game_press_lr_hint">%1$s. По очереди нажмите L + R на каждом геймпаде. Первый станет геймпадом игрока 1.</string>
     <string name="game_player_n">Игрок %1$s</string>
     <string name="err_turn_on_all_files_access">Разрешите доступ ко всем файлам для %1$s и перезапустите игру.</string>
     <plurals name="game_own_and_imported">
@@ -1203,9 +1203,8 @@
     <string name="game_phone_1440p_2560x1440">Телефон 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Исходное (размер самой игры)</string>
     <string name="common_copy_details">Копировать подробности</string>
-    <string name="game_ok_a">ОК (A)</string>
+    <string name="game_ok">ОК</string>
     <string name="game_join_with_on_screen_controls">Подключиться с экранными кнопками</string>
-    <string name="game_cancel_b">Отмена (B)</string>
     <string name="game_the_game_stays_in_your">Игра останется в списке. Для запуска потребуется «Подготовить заново» или «Импортировать пакет…». Сохранения останутся.</string>
     <string name="game_a_copy_into_the_app">Идёт копирование в приложение. Дождитесь завершения.</string>
     <string name="game_prepare_or_a_shader_build">Идёт подготовка или компиляция шейдеров. Дождитесь завершения или приостановите подготовку и повторите попытку.</string>

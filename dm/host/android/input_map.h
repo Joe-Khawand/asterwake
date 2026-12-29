@@ -43,6 +43,7 @@ typedef struct {
 } nxin_pad;
 int nxin_pad_key(nxin_pad *p, int keycode, int down, int labelled);   // 1 when the key is a pad button or a mapped source (the launcher then consumes the event)
 uint64_t nxin_pad_button(const nxin_pad *p, int keycode, int labelled);   // the Switch button a key presses on this pad (its map first), 0 for none
+const char *nxin_pad_label(const nxin_pad *p, uint64_t button, int labelled);   // first key that presses button, "" when unmapped
 int nxin_pad_axis(nxin_pad *p, int axis, float v);                     // 1 when the axis is used
 // One MotionEvent's axes (only those the device has: InputDevice.getMotionRange). A device that has Z / RZ has its right stick there (Android's key layouts put it there,
 // with the triggers on LTRIGGER / RTRIGGER), and its RX / RY are left out, so a pad that also reports RX / RY as idle or as triggers does not pull the stick back. Returns 1 when any is used

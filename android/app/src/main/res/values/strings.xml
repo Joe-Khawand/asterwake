@@ -787,7 +787,7 @@
     <string name="game_whole_frames">This game moves in whole frames: %1$d fps runs at %2$d fps, at full game speed.</string>
     <string name="game_now_status">Now: %1$s</string>
     <string name="game_n_players">%1$s players</string>
-    <string name="game_press_lr_hint">%1$s. Press L + R on each controller in turn: the first is player 1. A on a joined controller when everyone is in; B on player 1 cancels.</string>
+    <string name="game_press_lr_hint">%1$s. Press L + R on each controller in turn: the first is player 1.</string>
     <string name="game_player_n">Player %1$s</string>
     <string name="err_turn_on_all_files_access">Turn on All files access for %1$s, then start the game again.</string>
     <plurals name="game_own_and_imported">
@@ -1250,9 +1250,8 @@
     <string name="game_phone_1440p_2560x1440">Phone 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (the game\'s own size)</string>
     <string name="common_copy_details">Copy details</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Join with on-screen controls</string>
-    <string name="game_cancel_b">Cancel (B)</string>
     <string name="game_the_game_stays_in_your">The game stays in your list; Play then needs Prepare again (or Import pack…). Your saves stay.</string>
     <string name="game_a_copy_into_the_app">A copy into the app is running: wait for it.</string>
     <string name="game_prepare_or_a_shader_build">Prepare or a shader build is running: wait for it (or pause Prepare), then try again.</string>

@@ -713,7 +713,7 @@
     <string name="game_whole_frames">Dieses Spiel arbeitet in ganzen Bildern: %1$d fps läuft mit %2$d fps, bei voller Spielgeschwindigkeit.</string>
     <string name="game_now_status">Jetzt: %1$s</string>
     <string name="game_n_players">%1$s Spieler</string>
-    <string name="game_press_lr_hint">%1$s. Drücke nacheinander an jedem Controller L + R: Der erste ist Spieler 1. A an einem beigetretenen Controller, wenn alle dabei sind; B an Spieler 1 bricht ab.</string>
+    <string name="game_press_lr_hint">%1$s. Drücke nacheinander an jedem Controller L + R: Der erste ist Spieler 1.</string>
     <string name="game_player_n">Spieler %1$s</string>
     <string name="err_turn_on_all_files_access">Schalte den Zugriff auf alle Dateien für %1$s ein und starte das Spiel dann erneut.</string>
     <plurals name="game_own_and_imported">
@@ -1154,9 +1154,8 @@
     <string name="game_phone_1440p_2560x1440">Handy 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (die eigene Größe des Spiels)</string>
     <string name="common_copy_details">Details kopieren</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Mit Bildschirmsteuerung beitreten</string>
-    <string name="game_cancel_b">Abbrechen (B)</string>
     <string name="game_the_game_stays_in_your">Das Spiel bleibt in deiner Liste; danach muss „Spielen“ erneut vorbereitet werden (oder „Paket importieren…“). Deine Spielstände bleiben.</string>
     <string name="game_a_copy_into_the_app">Ein Kopiervorgang in die App läuft: Warte darauf.</string>
     <string name="game_prepare_or_a_shader_build">„Vorbereiten“ oder ein Shader-Build läuft: Warte darauf (oder pausiere „Vorbereiten“) und versuche es dann erneut.</string>

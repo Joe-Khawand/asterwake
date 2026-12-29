@@ -716,7 +716,7 @@
     <string name="game_whole_frames">Questo gioco procede per fotogrammi interi: %1$d fps gira a %2$d fps, a velocità di gioco piena.</string>
     <string name="game_now_status">Ora: %1$s</string>
     <string name="game_n_players">%1$s giocatori</string>
-    <string name="game_press_lr_hint">%1$s. Premi L + R su ogni controller a turno: il primo è il giocatore 1. A su un controller già collegato quando tutti sono dentro; B sul giocatore 1 annulla.</string>
+    <string name="game_press_lr_hint">%1$s. Premi L + R su ogni controller a turno: il primo è il giocatore 1.</string>
     <string name="game_player_n">Giocatore %1$s</string>
     <string name="err_turn_on_all_files_access">Attiva l\'accesso a tutti i file per %1$s, poi avvia di nuovo il gioco.</string>
     <plurals name="game_own_and_imported">
@@ -1161,9 +1161,8 @@
     <string name="game_phone_1440p_2560x1440">Telefono 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Originale (la dimensione del gioco stesso)</string>
     <string name="common_copy_details">Copia dettagli</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Unisciti con i comandi su schermo</string>
-    <string name="game_cancel_b">Annulla (B)</string>
     <string name="game_the_game_stays_in_your">Il gioco resta nel tuo elenco; poi «Gioca» richiede di nuovo Prepara (o «Importa pacchetto…»). I tuoi salvataggi restano.</string>
     <string name="game_a_copy_into_the_app">Una copia nell\'app è in corso: aspetta che finisca.</string>
     <string name="game_prepare_or_a_shader_build">Prepara o una creazione di shader è in corso: aspetta che finisca (o metti in pausa Prepara), poi riprova.</string>

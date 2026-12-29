@@ -710,7 +710,7 @@
     <string name="game_whole_frames">此遊戲以整影格執行：%1$d fps 將以 %2$d fps 執行，保持完整遊戲速度。</string>
     <string name="game_now_status">當前：%1$s</string>
     <string name="game_n_players">%1$s 名玩家</string>
-    <string name="game_press_lr_hint">%1$s。請依次在每個控制器上按 L + R：第一個是玩家 1。所有人加入後，在已加入的控制器上按 A；在玩家 1 上按 B 取消。</string>
+    <string name="game_press_lr_hint">%1$s。請依次在每個控制器上按 L + R：第一個是玩家 1。</string>
     <string name="game_player_n">玩家 %1$s</string>
     <string name="err_turn_on_all_files_access">請為 %1$s 開啟“所有檔案”存取權限，然後重新啟動遊戲。</string>
     <plurals name="game_own_and_imported">
@@ -1145,9 +1145,8 @@
     <string name="game_phone_1440p_2560x1440">手機 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">原始（遊戲自己的大小）</string>
     <string name="common_copy_details">複製詳情</string>
-    <string name="game_ok_a">確定 (A)</string>
+    <string name="game_ok">確定</string>
     <string name="game_join_with_on_screen_controls">用螢幕控制加入</string>
-    <string name="game_cancel_b">取消 (B)</string>
     <string name="game_the_game_stays_in_your">遊戲會保留在你的列表中；之後遊玩需要重新準備（或匯入遊戲包…）。你的存檔會保留。</string>
     <string name="game_a_copy_into_the_app">正在複製到應用程式中：請等待完成。</string>
     <string name="game_prepare_or_a_shader_build">“準備”或著色器生成正在進行：請等待完成（或暫停“準備”），然後重試。</string>

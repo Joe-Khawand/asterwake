@@ -719,7 +719,7 @@
     <string name="game_whole_frames">Ta gra porusza się w pełnych klatkach: %1$d fps działa jako %2$d fps, z pełną prędkością gry.</string>
     <string name="game_now_status">Teraz: %1$s</string>
     <string name="game_n_players">Graczy: %1$s</string>
-    <string name="game_press_lr_hint">%1$s. Naciśnij L + R na każdym kontrolerze po kolei: pierwszy to gracz 1. A na dołączonym kontrolerze, gdy wszyscy są; B na graczu 1 anuluje.</string>
+    <string name="game_press_lr_hint">%1$s. Naciśnij L + R na każdym kontrolerze po kolei: pierwszy to gracz 1.</string>
     <string name="game_player_n">Gracz %1$s</string>
     <string name="err_turn_on_all_files_access">Włącz dostęp do wszystkich plików dla: %1$s, potem uruchom grę ponownie.</string>
     <plurals name="game_own_and_imported">
@@ -1168,9 +1168,8 @@
     <string name="game_phone_1440p_2560x1440">Telefon 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Oryginał (własny rozmiar gry)</string>
     <string name="common_copy_details">Kopiuj szczegóły</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Dołącz ze sterowaniem na ekranie</string>
-    <string name="game_cancel_b">Anuluj (B)</string>
     <string name="game_the_game_stays_in_your">Gra zostaje na twojej liście; Graj będzie potem wymagać ponownego przygotowania (lub Importuj pakiet…). Twoje zapisy zostają.</string>
     <string name="game_a_copy_into_the_app">Trwa kopiowanie do aplikacji: poczekaj na koniec.</string>
     <string name="game_prepare_or_a_shader_build">Trwa Przygotuj lub budowanie shaderów: poczekaj na koniec (lub wstrzymaj Przygotuj), potem spróbuj ponownie.</string>

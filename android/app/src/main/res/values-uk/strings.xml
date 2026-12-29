@@ -719,7 +719,7 @@
     <string name="game_whole_frames">Ця гра рухається цілими кадрами: %1$d fps працює як %2$d fps із повною швидкістю гри.</string>
     <string name="game_now_status">Зараз: %1$s</string>
     <string name="game_n_players">Гравців: %1$s</string>
-    <string name="game_press_lr_hint">%1$s. По черзі натисніть L + R на кожному геймпаді: перший стане гравцем 1. Натисніть A на приєднаному геймпаді, коли всі готові; B на геймпаді гравця 1 скасовує.</string>
+    <string name="game_press_lr_hint">%1$s. По черзі натисніть L + R на кожному геймпаді: перший стане гравцем 1.</string>
     <string name="game_player_n">Гравець %1$s</string>
     <string name="err_turn_on_all_files_access">Увімкніть доступ до всіх файлів для %1$s, а потім запустіть гру знову.</string>
     <plurals name="game_own_and_imported">
@@ -1168,9 +1168,8 @@
     <string name="game_phone_1440p_2560x1440">Телефон 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Оригінал (власний розмір гри)</string>
     <string name="common_copy_details">Копіювати подробиці</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Приєднатися з екранним керуванням</string>
-    <string name="game_cancel_b">Скасувати (B)</string>
     <string name="game_the_game_stays_in_your">Гра залишиться у вашому списку; для запуску потім знадобиться «Підготувати знову» (або «Імпортувати пак…»). Ваші збереження залишаться.</string>
     <string name="game_a_copy_into_the_app">Триває копіювання в додаток: дочекайтеся завершення.</string>
     <string name="game_prepare_or_a_shader_build">Триває підготовка або збірка шейдерів: дочекайтеся завершення (або поставте підготовку на паузу), а потім спробуйте знову.</string>

@@ -745,7 +745,7 @@
     <string name="game_whole_frames">Game ini bergerak dalam frame utuh. Pilihan %1$d fps berjalan pada %2$d fps dengan kecepatan penuh game.</string>
     <string name="game_now_status">Sekarang: %1$s</string>
     <string name="game_n_players">%1$s pemain</string>
-    <string name="game_press_lr_hint">%1$s. Tekan L + R di setiap pengontrol secara bergantian. Yang pertama adalah pemain 1. Setelah semua bergabung, tekan A di salah satu pengontrol yang terhubung. Tekan B pada pengontrol pemain 1 untuk membatalkan.</string>
+    <string name="game_press_lr_hint">%1$s. Tekan L + R di setiap pengontrol secara bergantian. Yang pertama adalah pemain 1.</string>
     <string name="game_player_n">Pemain %1$s</string>
     <string name="err_turn_on_all_files_access">Aktifkan akses ke semua file untuk %1$s, lalu mulai ulang game.</string>
     <plurals name="game_own_and_imported">
@@ -1182,9 +1182,8 @@
     <string name="game_phone_1440p_2560x1440">Ponsel 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Asli (ukuran bawaan game)</string>
     <string name="common_copy_details">Salin detail</string>
-    <string name="game_ok_a">Oke (A)</string>
+    <string name="game_ok">Oke</string>
     <string name="game_join_with_on_screen_controls">Gabung dengan kontrol di layar</string>
-    <string name="game_cancel_b">Batal (B)</string>
     <string name="game_the_game_stays_in_your">Game tetap ada di daftar. Untuk bermain, gunakan Siapkan ulang (atau Impor paket…). Data simpanan tetap ada.</string>
     <string name="game_a_copy_into_the_app">Penyalinan ke aplikasi sedang berlangsung. Tunggu hingga selesai.</string>
     <string name="game_prepare_or_a_shader_build">Persiapan atau kompilasi shader sedang berjalan. Tunggu hingga selesai (atau jeda persiapan), lalu coba lagi.</string>

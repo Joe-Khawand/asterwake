@@ -710,7 +710,7 @@
     <string name="game_whole_frames">此游戏以整帧运行：%1$d fps 将以 %2$d fps 运行，保持完整游戏速度。</string>
     <string name="game_now_status">当前：%1$s</string>
     <string name="game_n_players">%1$s 名玩家</string>
-    <string name="game_press_lr_hint">%1$s。请依次在每个手柄上按 L + R：第一个是玩家 1。所有人加入后，在已加入的手柄上按 A；在玩家 1 上按 B 取消。</string>
+    <string name="game_press_lr_hint">%1$s。请依次在每个手柄上按 L + R：第一个是玩家 1。</string>
     <string name="game_player_n">玩家 %1$s</string>
     <string name="err_turn_on_all_files_access">请为 %1$s 开启“所有文件”访问权限，然后重新启动游戏。</string>
     <plurals name="game_own_and_imported">
@@ -1147,9 +1147,8 @@
     <string name="game_phone_1440p_2560x1440">手机 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">原始（游戏自己的大小）</string>
     <string name="common_copy_details">复制详情</string>
-    <string name="game_ok_a">确定 (A)</string>
+    <string name="game_ok">确定</string>
     <string name="game_join_with_on_screen_controls">用屏幕控制加入</string>
-    <string name="game_cancel_b">取消 (B)</string>
     <string name="game_the_game_stays_in_your">游戏会保留在你的列表中；之后游玩需要重新准备（或导入游戏包…）。你的存档会保留。</string>
     <string name="game_a_copy_into_the_app">正在复制到应用中：请等待完成。</string>
     <string name="game_prepare_or_a_shader_build">“准备”或着色器生成正在进行：请等待完成（或暂停“准备”），然后重试。</string>

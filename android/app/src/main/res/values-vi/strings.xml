@@ -745,7 +745,7 @@
     <string name="game_whole_frames">Trò chơi này chạy theo từng khung hình nguyên. Khi đặt %1$d fps, trò chơi chạy ở %2$d fps với tốc độ đầy đủ.</string>
     <string name="game_now_status">Hiện tại: %1$s</string>
     <string name="game_n_players">%1$s người chơi</string>
-    <string name="game_press_lr_hint">%1$s. Lần lượt nhấn L + R trên từng tay cầm. Người đầu tiên là người chơi 1. Khi mọi người đã tham gia, nhấn A trên tay cầm đã kết nối. Nhấn B trên tay cầm của người chơi 1 để hủy.</string>
+    <string name="game_press_lr_hint">%1$s. Lần lượt nhấn L + R trên từng tay cầm. Người đầu tiên là người chơi 1.</string>
     <string name="game_player_n">Người chơi %1$s</string>
     <string name="err_turn_on_all_files_access">Bật quyền truy cập tất cả các tệp cho %1$s rồi khởi động lại trò chơi.</string>
     <plurals name="game_own_and_imported">
@@ -1182,9 +1182,8 @@
     <string name="game_phone_1440p_2560x1440">Điện thoại 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Gốc (kích thước riêng của trò chơi)</string>
     <string name="common_copy_details">Sao chép chi tiết</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Tham gia bằng nút điều khiển trên màn hình</string>
-    <string name="game_cancel_b">Hủy (B)</string>
     <string name="game_the_game_stays_in_your">Trò chơi vẫn trong danh sách. Để chơi, cần Chuẩn bị lại (hoặc Nhập gói…). Dữ liệu lưu được giữ lại.</string>
     <string name="game_a_copy_into_the_app">Đang sao chép vào ứng dụng. Hãy đợi hoàn tất.</string>
     <string name="game_prepare_or_a_shader_build">Đang chuẩn bị hoặc tạo shader. Hãy đợi hoàn tất (hoặc tạm dừng Chuẩn bị) rồi thử lại.</string>

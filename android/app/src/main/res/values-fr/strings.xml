@@ -716,7 +716,7 @@
     <string name="game_whole_frames">Ce jeu avance par images entières : %1$d ips tourne à %2$d ips, à pleine vitesse de jeu.</string>
     <string name="game_now_status">Maintenant : %1$s</string>
     <string name="game_n_players">%1$s joueurs</string>
-    <string name="game_press_lr_hint">%1$s. Appuyez sur L + R sur chaque manette à tour de rôle : la première est le joueur 1. A sur une manette déjà ajoutée quand tout le monde est prêt ; B sur le joueur 1 annule.</string>
+    <string name="game_press_lr_hint">%1$s. Appuyez sur L + R sur chaque manette à tour de rôle : la première est le joueur 1.</string>
     <string name="game_player_n">Joueur %1$s</string>
     <string name="err_turn_on_all_files_access">Activez l\'accès à Tous les fichiers pour %1$s, puis relancez le jeu.</string>
     <plurals name="game_own_and_imported">
@@ -1161,9 +1161,8 @@
     <string name="game_phone_1440p_2560x1440">Téléphone 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (la taille propre du jeu)</string>
     <string name="common_copy_details">Copier les détails</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Rejoindre avec les commandes à l\'écran</string>
-    <string name="game_cancel_b">Annuler (B)</string>
     <string name="game_the_game_stays_in_your">Le jeu reste dans votre liste ; jouer demandera ensuite Préparer à nouveau (ou Importer un pack…). Vos sauvegardes de jeu sont conservées.</string>
     <string name="game_a_copy_into_the_app">Une copie dans l\'app est en cours : attendez qu\'elle se termine.</string>
     <string name="game_prepare_or_a_shader_build">Une préparation ou une création de shaders est en cours : attendez qu\'elle se termine (ou mettez Préparer en pause), puis réessayez.</string>

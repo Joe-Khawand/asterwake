@@ -84,9 +84,9 @@ final class CtrlScreen {
         cards = new LinearLayout(a); cards.setOrientation(LinearLayout.HORIZONTAL); cards.setGravity(Gravity.CENTER);
         box.addView(row(a, cards), lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
         LinearLayout buttons = new LinearLayout(a); buttons.setGravity(Gravity.CENTER);
-        Button cancel = button(a, Tx.s(R.string.game_cancel_b), v -> Native.ctrlButton(0));
+        Button cancel = button(a, Tx.s(R.string.common_cancel), v -> Native.ctrlButton(0));
         touchJoin = button(a, Tx.s(R.string.game_join_with_on_screen_controls), v -> Native.ctrlButton(2));
-        ok = button(a, Tx.s(R.string.game_ok_a), v -> Native.ctrlButton(1));
+        ok = button(a, Tx.s(R.string.game_ok), v -> Native.ctrlButton(1));
         buttons.addView(cancel); buttons.addView(touchJoin); buttons.addView(ok);
         box.addView(row(a, buttons), lp(LinearLayout.LayoutParams.MATCH_PARENT, 20));
         FrameLayout root = a.rootView();
@@ -119,15 +119,16 @@ final class CtrlScreen {
         int p = Math.round(12 * dp); c.setPadding(p, p, p, p);
         c.addView(text(a, "", 18, Color.WHITE));   // Player n
         c.addView(text(a, "", 14, Color.WHITE));   // the controller, or Press L + R
+        c.addView(text(a, "", 13, Color.WHITE));   // the joined controller's own buttons
         c.addView(text(a, "", 12, 0xFFB8C4CC));    // the game's text
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Math.round(150 * dp), Math.round(130 * dp));
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Math.round(160 * dp), Math.round(130 * dp));
         l.setMargins(Math.round(6 * dp), 0, Math.round(6 * dp), 0);
         c.setLayoutParams(l);
         if (skin != null) skin.letters(c, null);
         return c;
     }
 
-    private static void fill(LinearLayout c, String[] f) {   // "<player>\t<device>\t<name>\t<colour>\t<text>"
+    private static void fill(LinearLayout c, String[] f) {   // "<player>\t<device>\t<name>\t<colour>\t<text>\t<ok>\t<cancel>"
         if (f.length < 5) return;
         boolean joined = !"-1".equals(f[1]);
         int col = 0xFF2E3A44;
@@ -143,7 +144,18 @@ final class CtrlScreen {
         ((TextView) c.getChildAt(0)).setText(Tx.s(R.string.game_player_n, f[0]));
         ((TextView) c.getChildAt(1)).setText(joined ? f[2] : Tx.s(R.string.game_press_l_r));
         ((TextView) c.getChildAt(1)).setAlpha(joined ? 1f : 0.6f);
-        ((TextView) c.getChildAt(2)).setText(f[4]);
+        String keys = buttons(f);
+        TextView actions = (TextView) c.getChildAt(2);
+        actions.setVisibility(keys.isEmpty() ? View.GONE : View.VISIBLE);
+        actions.setText(keys);
+        ((TextView) c.getChildAt(3)).setText(f[4]);
+    }
+
+    private static String buttons(String[] f) {
+        if (f.length < 7) return "";
+        String accept = f[5].isEmpty() ? "" : Tx.s(R.string.game_ok) + " (" + f[5] + ")";
+        String cancel = f[6].isEmpty() ? "" : Tx.s(R.string.common_cancel) + " (" + f[6] + ")";
+        return accept.isEmpty() || cancel.isEmpty() ? accept + cancel : accept + "  ·  " + cancel;
     }
 
     private static int num(String[] f, int i) { try { return i < f.length ? Integer.parseInt(f[i].trim()) : 0; } catch (NumberFormatException e) { return 0; } }

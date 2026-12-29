@@ -713,7 +713,7 @@
     <string name="game_whole_frames">Bu oyun tam karelerle ilerler: %1$d fps, tam oyun hızında %2$d fps olarak çalışır.</string>
     <string name="game_now_status">Şimdi: %1$s</string>
     <string name="game_n_players">%1$s oyuncu</string>
-    <string name="game_press_lr_hint">%1$s. Her kumandada sırayla L + R\'ye basın: ilki oyuncu 1\'dir. Herkes katılınca katılmış bir kumandada A; oyuncu 1\'de B iptal eder.</string>
+    <string name="game_press_lr_hint">%1$s. Her kumandada sırayla L + R\'ye basın: ilki oyuncu 1\'dir.</string>
     <string name="game_player_n">Oyuncu %1$s</string>
     <string name="err_turn_on_all_files_access">%1$s için Tüm dosyalara erişimi açın, sonra oyunu yeniden başlatın.</string>
     <plurals name="game_own_and_imported">
@@ -1154,9 +1154,8 @@
     <string name="game_phone_1440p_2560x1440">Telefon 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Orijinal (oyunun kendi boyutu)</string>
     <string name="common_copy_details">Ayrıntıları kopyala</string>
-    <string name="game_ok_a">Tamam (A)</string>
+    <string name="game_ok">Tamam</string>
     <string name="game_join_with_on_screen_controls">Ekran kontrolleriyle katıl</string>
-    <string name="game_cancel_b">İptal (B)</string>
     <string name="game_the_game_stays_in_your">Oyun listenizde kalır; Oyna sonra yeniden hazırlama (veya Paketi içe aktar…) gerektirir. Kayıtlarınız kalır.</string>
     <string name="game_a_copy_into_the_app">Uygulamaya bir kopyalama sürüyor: bitmesini bekleyin.</string>
     <string name="game_prepare_or_a_shader_build">Hazırla veya bir gölgelendirici oluşturma sürüyor: bitmesini bekleyin (veya Hazırla\'yı duraklatın), sonra yeniden deneyin.</string>

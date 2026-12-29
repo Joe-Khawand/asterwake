@@ -745,7 +745,7 @@
     <string name="game_whole_frames">このゲームはフレーム単位で動作するため、%1$d fpsに設定すると%2$d fpsで等速動作します。</string>
     <string name="game_now_status">現在：%1$s</string>
     <string name="game_n_players">%1$s人プレイ</string>
-    <string name="game_press_lr_hint">%1$s。各コントローラで順にL + Rを押してください。最初の人がプレイヤー1です。全員参加したら参加済みのコントローラでAを押してください。プレイヤー1のBでキャンセルします。</string>
+    <string name="game_press_lr_hint">%1$s。各コントローラで順にL + Rを押してください。最初の人がプレイヤー1です。</string>
     <string name="game_player_n">プレイヤー%1$s</string>
     <string name="err_turn_on_all_files_access">%1$sの「すべてのファイルへのアクセス」をオンにしてからゲームを再起動してください。</string>
     <plurals name="game_own_and_imported">
@@ -1182,9 +1182,8 @@
     <string name="game_phone_1440p_2560x1440">端末 1440p（2560x1440）</string>
     <string name="game_original_the_game_s_own">オリジナル（ゲーム本来のサイズ）</string>
     <string name="common_copy_details">詳細をコピー</string>
-    <string name="game_ok_a">OK（A）</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">画面上のコントローラで参加</string>
-    <string name="game_cancel_b">キャンセル（B）</string>
     <string name="game_the_game_stays_in_your">ゲームは一覧に残ります。プレイするには再準備または「パックをインポート…」が必要です。セーブは残ります。</string>
     <string name="game_a_copy_into_the_app">アプリへのコピー中です。完了までお待ちください。</string>
     <string name="game_prepare_or_a_shader_build">準備またはシェーダーのビルド中です。完了を待つか準備を一時停止してから再試行してください。</string>

@@ -725,7 +725,7 @@
     <string name="game_whole_frames">تتحرك هذه اللعبة بإطارات كاملة: %1$d fps تعمل بمعدل %2$d fps، بسرعة اللعبة الكاملة.</string>
     <string name="game_now_status">الآن: %1$s</string>
     <string name="game_n_players">%1$s لاعبين</string>
-    <string name="game_press_lr_hint">%1$s. اضغط L + R على كل ذراع تحكم بالتتابع: الأولى هي اللاعب 1. اضغط A على ذراع منضمّة عندما ينضم الجميع؛ وB على اللاعب 1 للإلغاء.</string>
+    <string name="game_press_lr_hint">%1$s. اضغط L + R على كل ذراع تحكم بالتتابع: الأولى هي اللاعب 1.</string>
     <string name="game_player_n">اللاعب %1$s</string>
     <string name="err_turn_on_all_files_access">فعّل «الوصول إلى كل الملفات» لـ %1$s، ثم شغّل اللعبة مرة أخرى.</string>
     <plurals name="game_own_and_imported">
@@ -1182,9 +1182,8 @@
     <string name="game_phone_1440p_2560x1440">الهاتف 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">أصلية (حجم اللعبة نفسه)</string>
     <string name="common_copy_details">نسخ التفاصيل</string>
-    <string name="game_ok_a">موافق (A)</string>
+    <string name="game_ok">موافق</string>
     <string name="game_join_with_on_screen_controls">الانضمام بعناصر التحكم على الشاشة</string>
-    <string name="game_cancel_b">إلغاء (B)</string>
     <string name="game_the_game_stays_in_your">تبقى اللعبة في قائمتك؛ ويحتاج «تشغيل» حينها إلى إعادة التجهيز (أو استيراد حزمة…). وتبقى ملفات الحفظ.</string>
     <string name="game_a_copy_into_the_app">عملية نسخ إلى التطبيق جارية: انتظر انتهاءها.</string>
     <string name="game_prepare_or_a_shader_build">عملية «تجهيز» أو بناء مُظلِّلات جارية: انتظر انتهاءها (أو أوقف «تجهيز» مؤقتًا) ثم حاول مجددًا.</string>
