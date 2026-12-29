@@ -217,6 +217,7 @@ final class ReportEvidence {
         int at = rendered.indexOf("-- verdict");
         if (at < 0) return out + rendered;
         out.append(ReportLog.limit(rendered.substring(at), 1850)).append('\n');
+        if (d.ramSaver != null) out.append(d.ramSaver).append('\n');
         fact(out, log, "[vk] fps: ");
         fact(out, log, "[nvn] timing up to frame ");
         fact(out, log, "[nvn] on-screen up to frame ");

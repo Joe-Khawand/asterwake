@@ -277,6 +277,11 @@ public final class ReportJvmTest {
                 && !longGpu.contains("private") && longGpu.length() < 512, "early GPU driver displaced");
     }
 
+    private static final String SAVER = "[dm] [vk] RAM saver: budget 7680 MiB, total 8000.5 MiB "
+            + "(anon 900.5, swap 3200.0, GPU 2400.0 MiB via KGSL), allocated cache 1500.5 MiB, "
+            + "cap 1180.0 MiB, bound no, 0.0 MiB free in blocks, drain freed 0.0 MiB of live images, "
+            + "saver evicted 7 images (11.0 MiB)";
+
     private static void large(Path dir) throws IOException {
         // The fault is more than 4 MiB from either end. Make a credential straddle a read boundary.
         Path file = dir.resolve(RUN);
@@ -287,6 +292,7 @@ public final class ReportJvmTest {
             out.write("[dm] [vk] driver: actual\nlast successful draw\n[RED] VK_ERROR_DEVICE_LOST\nfirst cause\n");
             out.write(noise.repeat(4096));
             out.write("[dm] [vk] fps: 20.0\n[dm] [vk] fps: 30.0\n" + noise.repeat(4096));
+            out.write(SAVER + "\n" + noise.repeat(4096));
             for (int i = 1; i <= 6; i++) out.write("[nxlaunch] memory: t=" + i + "ms rss=800MiB\n" + noise.repeat(2048));
             out.write("[dm] CRASH sig=11 pc=main+0x100\n[dm] bt: main+0x2 sdk+0x1\n");
             for (int i = 7; i <= 10; i++) out.write("[nxlaunch] memory: t=" + i + "ms rss=400MiB\n");
@@ -296,7 +302,7 @@ public final class ReportJvmTest {
         ReportLog f = new ReportLog();
         String log = ReportLog.snapshot(f.game(dir.toFile(), file.toFile(), TITLE));
         for (String marker : new String[]{"version=65536", "driver: actual", "last successful draw",
-                "VK_ERROR_DEVICE_LOST", "first cause", "fps: 30.0", "CRASH sig=11", "bt: main+0x2", "final state"})
+                "VK_ERROR_DEVICE_LOST", "first cause", "fps: 30.0", SAVER, "CRASH sig=11", "bt: main+0x2", "final state"})
             check(log.contains(marker), "missing " + marker);
         check(!log.contains("hidden"), "credential");
         for (int i = 3; i <= 6; i++) check(log.contains("t=" + i + "ms rss=800MiB"), "pre-crash sample " + i);
@@ -445,6 +451,12 @@ public final class ReportJvmTest {
                 "running", ExitNotice.SIGNALED, 11).digest;
         check(digest.contains(samples.substring(samples.indexOf('\n') + 1)) && !digest.contains("t=1ms")
                 && !digest.contains("t=6ms"), "last four pre-crash samples");
+        String saver = SAVER.replace("8000.5", "1000.5") + "\n" + SAVER + "\n";
+        String low = game(rules, Source.PREVIOUS, saver, "running", ExitNotice.LOW_MEMORY, 0).digest;
+        check(low.contains(SAVER) && !low.contains("1000.5"), "latest RAM saver reading");
+        String after = SAVER.replace("8000.5", "2000.5") + "\n";
+        String saved = game(rules, Source.PREVIOUS, saver + nativeCrash + after, "running", ExitNotice.SIGNALED, 11).digest;
+        check(saved.contains(SAVER) && !saved.contains("2000.5"), "pre-crash RAM saver reading");
         String noise = "line\n".repeat(4096);
         for (String crash : new String[]{"[dm] CRASH sig=11 pc=main+0x123\n", javaCrash.replace("\n", "\r\n")}) {
             String raw = noise + "[dm] CRASH sig=0\n" + ExitNotice.JAVA_CRASH + "truncated\n" + noise

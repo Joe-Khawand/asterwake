@@ -217,6 +217,8 @@ final class LogDigest {
     static final String MEMORY = "[nxlaunch] memory: ";
     static final int MEMORY_SAMPLES = 4;
     final ArrayDeque<String> memory = new ArrayDeque<>();
+    static final String RAM_SAVER = "[dm] [vk] RAM saver: budget ";
+    String ramSaver;
     /** The player's overrides: the run log's [adv] lines (GameActivity, AdvancedSettings.notes); advSeen without entries means "none" */
     final List<String> adv = new ArrayList<>();
     boolean advSeen;
@@ -242,9 +244,11 @@ final class LogDigest {
             h.count++; h.last = ln;
         }
         if (errorLine(line)) error(ln, line);
-        if (line.startsWith(MEMORY) && crash == null && java == null) {
-            if (memory.size() == MEMORY_SAMPLES) memory.removeFirst();
-            memory.addLast(cut(line, 128));
+        if (crash == null && java == null) {
+            if (line.startsWith(MEMORY)) {
+                if (memory.size() == MEMORY_SAMPLES) memory.removeFirst();
+                memory.addLast(cut(line, 128));
+            } else if (line.startsWith(RAM_SAVER)) ramSaver = cut(line, 384);
         }
         if (line.startsWith(NATIVE_CRASH)) crash(ln, line);
         else if (line.startsWith(ExitNotice.JAVA_CRASH) && java == null) {

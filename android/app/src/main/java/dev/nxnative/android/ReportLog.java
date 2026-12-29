@@ -265,12 +265,13 @@ final class ReportLog {
 
     // Reserve the latest samples before the crash, even when the crash handler keeps logging.
     private static int[] recentMetrics(String raw, int before) {
-        int[] at = new int[4 + LogDigest.MEMORY_SAMPLES];
+        int[] at = new int[5 + LogDigest.MEMORY_SAMPLES];
         at[0] = raw.lastIndexOf("[vk] fps: ");
         at[1] = raw.lastIndexOf("[vk] memory: ");
         at[2] = raw.lastIndexOf("[nvn] timing up to frame ");
         at[3] = raw.lastIndexOf("[nvn] on-screen up to frame ");
-        for (int i = 4; i < at.length; i++) {
+        at[4] = raw.lastIndexOf(LogDigest.RAM_SAVER, before - 1);
+        for (int i = 5; i < at.length; i++) {
             before = raw.lastIndexOf(LogDigest.MEMORY, before - 1);
             at[i] = before;
         }
