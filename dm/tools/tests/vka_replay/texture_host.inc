@@ -11,13 +11,7 @@ int nvn_pool_try_use(void) {
     return 1;
 }
 void nvn_pool_use(int on) { uses += on ? 1 : -1; }
-int nvn_sparse_any(const void *pool, uint64_t a, uint64_t n) { return 0; }
-uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical) { abort(); }
-uint64_t nvn_sparse_copy(const void *pool, void *dst, uint64_t a, uint64_t n) { abort(); }
-uint64_t nvn_sparse_gen(void) { return generation; }
-int nvn_sparse_mapped(const void *pool, uint64_t a, uint64_t n) { abort(); }
-int nvn_sparse_protect_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen) { abort(); }
-int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp) { abort(); }
+#include "pages.inc"
 static int addr_queries;
 static uint64_t addressable, addressable_bytes;
 static uint8_t staging[1 << 20];
@@ -54,6 +48,11 @@ static int pruning;
 static void *expect_retire;
 static uint64_t retired_at;
 void vka_retire(uint64_t submit, void (*fn)(void *), void *arg) {
+    if (pages.im) {
+        assert(fn == img_retired && submit == vka_fence_last() + 1);
+        free(arg);
+        return;
+    }
     if (pruning) {
         vka_img *im = arg;
         assert(fn == img_retired && !im->refs && !im->live_ix && !map_get(im->serial));
@@ -67,8 +66,8 @@ void vka_rp_image_move(void) {}
 uint64_t vka_rp_prep_fence(void) { return prep == UINT64_MAX ? fence : prep; }
 int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     assert(allow_scratch && n && n <= sizeof staging && align);
-    if (fail_scratch) return 0;
-    *out = (vka_span){.buf=(VkBuffer)1, .ptr=staging, .off=scratch_offset};
+    if (fail_scratch || (pages.im && !begin_sparse_upload())) return 0;
+    *out = (vka_span){.buf=(VkBuffer)1, .ptr=staging + (pages.im ? 4 * TILE : 0), .off=scratch_offset};
     return 1;
 }
 void vka_staging_gpu(uint64_t a, uint64_t n) { assert(a && n); }
@@ -81,10 +80,12 @@ VkCommandBuffer vka_up_begin(void) { abort(); }
 VkCommandBuffer vka_up_cur(VkCommandBuffer cb) { return cb; }
 void vka_up_end(void) { abort(); }
 int vka_up_on(void) { return 0; }
-VkCommandBuffer vka_up_point(VkCommandBuffer cb) { return cb; }
+VkCommandBuffer vka_up_point(VkCommandBuffer cb) {
+    return pages.fail == COMMAND_FAIL && pages.count == pages.at ? VK_NULL_HANDLE : cb;
+}
 void vka_up_throttle(void) {}
-void vks_free(vks_img *s) { abort(); }
-uint64_t vks_img_bytes(vks_img *s) { abort(); }
+void vks_free(vks_img *s) { assert(pages.im && s); }
+uint64_t vks_img_bytes(vks_img *s) { assert(pages.im && s); return actual; }
 vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t levels, uint32_t layers, uint32_t tw, uint32_t th, uint32_t tiled) {
     assert(sparse_device && !type && tw && th && tiled);
     return transient ? NULL : (vks_img *)img;
@@ -95,16 +96,27 @@ int vks_on(void) {
 void vks_stats(char *b, size_t n) {
     assert(sparse_device && n); *b = 0;
 }
-int vks_tile(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty, int want) { abort(); }
-int vks_tile_bound(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty) { abort(); }
+int vks_tile(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty, int want) {
+    assert(pages.im && want && !lv && !tx && ty < 3);
+    pages.binds++;
+    return pages.fail != EACH_BIND && ((pages.fail != FIRST_SCAN_BIND && pages.fail != FIRST_BIND) || pages.binds != 1);
+}
+int vks_tile_bound(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty) { assert(pages.im); return 1; }
 uint32_t vks_tiled(const vks_img *s) {
     assert(sparse_device && s); return 1;
 }
-uint64_t vks_va_free(void) { abort(); }
+uint64_t vks_va_free(void) { assert(pages.im); pages.queries++; return pages.space; }
 void vks_va_give(uint64_t bytes) {
+    if (pages.im) { pages.space += bytes; return; }
     assert(sparse_device && bytes == actual);
 }
 int vks_va_take(uint64_t bytes) {
-    assert(sparse_device && bytes == actual); reserved++; return 1;
+    assert(sparse_device && bytes == actual);
+    if (pages.im) {
+        if (pages.space < bytes) return 0;
+        pages.space -= bytes;
+    }
+    reserved++;
+    return 1;
 }
 vks_img *vks_zero(VkImage img, const VkMemoryRequirements *mr) { abort(); }

@@ -20,9 +20,10 @@ static int proc_open(const char *path, int flags, ...) {
 }
 #include "../../../gfx/tex/nvn_deswizzle.h"
 static _Atomic int visits[8];
+static int fail_rows;
 static int upload_rows(const nvn_texdesc *desc, unsigned level, unsigned layer, const void *source,
                        void *dest, size_t pitch, uint32_t y0, uint32_t y1) {
-    if (desc) return nvn_deswizzle_rows(desc, level, layer, source, dest, pitch, y0, y1);
+    if (desc) return nvn_deswizzle_rows(desc, level, layer, source, dest, pitch, y0, y1) || fail_rows;
     assert(y0 < 8);
     visits[y0]++;
     return 0;
@@ -154,6 +155,7 @@ static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type
 #include "room.inc"
 #include "refresh.inc"
 #include "sparse.inc"
+#include "retry.inc"
 
 int main(int argc, char **argv) {
     assert(argc >= 2);
@@ -190,5 +192,6 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sparse_floor")) sparse_floor();
     else if (!strcmp(argv[1], "pooled_views")) pooled_views(argv[2]);
     else if (!strcmp(argv[1], "image_room")) image_room(argv[2]);
+    else if (!strcmp(argv[1], "sparse_retry")) sparse_retry(atoi(argv[2]));
     else abort();
 }
