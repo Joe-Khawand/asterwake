@@ -328,6 +328,13 @@ The physical `.ucas` reader and generic recovery scan require a continuous buffe
 
 ## Packing on the phone
 
+### An interrupted copy loses its place when the source is offline
+
+- **Symptom:** After an interruption, opening Home without the original file or folder available makes Copy into the app start over on the next pick. The partial copy still takes space.
+- **Cause:** The provider can refuse access or fail to list the source before the worker opens its recorded partial copy. Reporting the error cleared the record. A new copy chose another free name.
+- **Fix:** Keep a usable interrupted copy while waiting for the player to pick the original again. Home reports the problem once. A matching source and file list still require a byte comparison, even on the same boot. Stop during the lookup and confirmed removal in Settings → Storage retire the partial copy.
+- **Found on:** Synthetic provider interruptions in `dm/tools/tests/test_android_gamecopy.py`.
+
 ### Stopping a resumed copy can wait for the entire saved prefix
 
 - **Symptom:** Copy into the app can keep reading a stream after Stop. A folder of small files can miss every pacing pause.

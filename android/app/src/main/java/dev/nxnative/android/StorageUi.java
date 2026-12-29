@@ -213,6 +213,7 @@ final class StorageUi {
                 }
                 StorageScan.Result res = StorageScan.delete(now, l);
                 a.runOnUiThread(() -> {
+                    for (StorageScan.Item it : l) if (it.file.equals(now.unfinished)) GameCopy.forgetRemoved(a, it.file);
                     wait.dismiss();
                     if (gone(a)) return;
                     a.refresh();

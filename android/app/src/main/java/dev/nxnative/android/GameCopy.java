@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>
  * The cost: the copy takes the dump's size a second time (the original can then be deleted), and Android deletes app storage with the app unless the user keeps
  * its data on uninstall (hasFragileUserData). The copy is written as &lt;name&gt;.part and renamed when complete; a copy the end of the
- * app cut off goes on where it stopped when Home opens again (resume).
+ * app cut off goes on where it stopped when Home opens again (resume). If its provider is unavailable, pick the original again.
  * Remove from list deletes a copy on request (MainActivity.confirmRemove). All files access stays the way to read a dump in place.
  */
 final class GameCopy {
@@ -64,7 +64,10 @@ final class GameCopy {
     static File unfinished(Context c) {
         SharedPreferences s = state(c);
         if (!s.contains("uri") || !s.contains("what") || s.contains("done")) return null;
-        return CopyPlan.recordedPart(CopyPlan.games(AppStorage.root(c)), s.getString("part", null));
+        File part = CopyPlan.recordedPart(CopyPlan.games(AppStorage.root(c)), s.getString("part", null));
+        // A file in place of the recorded directory, or vice versa, belongs to someone else.
+        if (part != null && part.exists() && !(s.getBoolean("tree", false) ? part.isDirectory() : part.isFile())) return null;
+        return part;
     }
 
     // A stale record never takes a game that was added since, one of its files, or a picked save.
@@ -77,13 +80,29 @@ final class GameCopy {
 
     private static int boots(Context c) { return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1); }
 
+    /** A completed Storage cleanup must also retire the record, even if a file with that name appears later. */
+    static void forgetRemoved(Context c, File part) {
+        if (!running && part != null && part.equals(unfinished(c)) && Files.notExists(part.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            state(c).edit().clear().commit();
+    }
+
+    private static void reportFailure(MainActivity a, SharedPreferences s, String why) {
+        if (s.getBoolean("pick", false)) {
+            s.edit().remove("failed").commit();   // report once, keep the interrupted copy
+            String name = new File(s.getString("part", "")).getName().replaceFirst("\\.part$", "");
+            a.error(Tx.s(R.string.prepare_paused_name, name) + "\n" + Tx.s(R.string.home_add_game) + " › " + Tx.s(R.string.home_pick_it_again));
+        } else {
+            s.edit().clear().commit();
+            a.error(Tx.s(R.string.err_not_copied, why));
+        }
+    }
+
     /** Goes on with a copy that the end of the app cut off, and lists one that was finished while no Home was there */
     static void resume(MainActivity a) {
         SharedPreferences s = state(a);
         String uri = s.getString("uri", null), failed = s.getString("failed", null);
         if (failed != null && !running) {   // while no Home was there to say it
-            s.edit().clear().commit();
-            a.error(Tx.s(R.string.err_not_copied, failed));
+            reportFailure(a, s, failed);
             return;
         }
         if (uri == null) return;
@@ -91,6 +110,7 @@ final class GameCopy {
             a.getWindow().getDecorView().postDelayed(() -> { if (!a.isDestroyed()) resume(a); }, 1000);
             return;
         }
+        if (s.getBoolean("pick", false)) return;   // wait for the picker, without spending retries on each Home
         String done = s.getString("done", null);
         if (done != null) {
             File games = CopyPlan.games(AppStorage.root(a)), dest = new File(done);
@@ -144,9 +164,10 @@ final class GameCopy {
         boolean goOn = u.toString().equals(state.getString("uri", null)) && tree == state.getBoolean("tree", false);
         boolean sure = goOn && boots(a) >= 0 && state.getInt("boots", -2) == boots(a);
         if (!goOn) state.edit().clear().putString("uri", u.toString()).putBoolean("tree", tree).commit();
-        state.edit().putInt("boots", sure ? boots(a) : -2).commit();   // not sure stays so until all that was there has been compared
+        state.edit().remove("pick").remove("failed").putInt("boots", sure ? boots(a) : -2).commit();   // not sure stays so until all that was there has been compared
         new Thread(() -> {
             String err = null; File done = null, partF = null;
+            boolean reading = true;
             try {
                 List<Item> items = new ArrayList<>();
                 String name;
@@ -155,6 +176,7 @@ final class GameCopy {
                     name = CopyPlan.safeName(displayName(cr, DocumentsContract.buildDocumentUriUsingTree(u, root)));
                     if (name == null) throw new IOException("the folder has no name the app can use");
                     list(cr, u, root, "", items, cancel);
+                    if (items.isEmpty()) throw new IOException(Tx.s(R.string.err_no_game_in_folder, name));
                 } else {
                     name = CopyPlan.safeName(displayName(cr, u));
                     if (name == null) throw new IOException("the file has no name the app can use");
@@ -162,6 +184,7 @@ final class GameCopy {
                         throw new IOException(Tx.s(R.string.home_pick_dump_archive));
                     items.add(new Item(u, "", size(cr, u), changed(cr, u)));
                 }
+                reading = false;
                 StringBuilder all0 = new StringBuilder();
                 java.util.Set<String> names = new java.util.HashSet<>();
                 for (Item i : items) {
@@ -225,19 +248,25 @@ final class GameCopy {
                 done = dest;
                 Prefs.of(a).edit().putString("copied_from_" + dest.getName(), u.toString()).commit();   // where the copy came from (a later copy can read it again)
             } catch (IOException | RuntimeException e) {
-                err = e.getMessage();
-                if (partF != null && partF.equals(unfinished(a))) deleteTree(partF);
-                state.edit().clear().putString("failed", String.valueOf(err)).commit();
+                err = e.getMessage() != null ? e.getMessage() : Tx.s(R.string.home_cannot_use_this_file);
+                File previous = reading && goOn ? usable(a, unfinished(a)) : null;
+                if (previous != null && !cancel.get()) {
+                    // The card or its grant can disappear. Even on the same boot, compare every byte before using it again.
+                    state.edit().putBoolean("pick", true).putInt("boots", -2).remove("best").remove("tries").putString("failed", err).commit();
+                } else {
+                    if (previous != null) deleteTree(previous);   // Stop during the first lookup
+                    if (partF != null && partF.equals(unfinished(a))) deleteTree(partF);
+                    state.edit().clear().putString("failed", err).commit();
+                }
             }
             File game = done; String why = err;
             a.runOnUiThread(() -> {
                 a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 running = false;   // here, so that no other Home takes the same copy meanwhile
                 if (a.isDestroyed()) return;   // the next Home lists it (resume)
-                state.edit().clear().commit();
                 d.dismiss();
-                if (game != null) a.copied(game);
-                else a.error(Tx.s(R.string.err_not_copied, why));
+                if (game != null) { state.edit().clear().commit(); a.copied(game); }
+                else reportFailure(a, state, why);
             });
         }, "game-copy").start();
     }
