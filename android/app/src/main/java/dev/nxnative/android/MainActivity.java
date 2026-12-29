@@ -2794,11 +2794,12 @@ public final class MainActivity extends Activity {
     private void convertNx(Game g, NxPlayback.Conversion mode, Runnable after) {
         String why = StorageUi.busy(this, Game.load(this), mode == NxPlayback.Conversion.RESTORE ? g : null);
         if (why != null) { error(why); return; }
-        nxConversion = NxConvertService.start(this, g, mode, () -> {
+        nxConversion = NxConvertService.start(this, g, mode, success -> {
             nxConversion = null;
             refresh();
             if (settingsGame != null) gameSettingsAgain();
-            after.run();
+            // An interrupted restore can leave a readable file even when verification fails.
+            if (success) after.run();
         });
     }
 

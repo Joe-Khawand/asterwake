@@ -84,6 +84,98 @@ class Check {
 }
 ''' % (method(home, 'private void track('), method(home, 'private void focus('), '\n        '.join(bindings)))
 
+    def test_restore_can_share_only_another_games_preparation(self):
+        storage = (HOME / 'StorageUi.java').read_text()
+        panel = (PACK / 'Ondevice.java').read_text()
+        self.run_java('''
+class Check {
+    static class Context {
+        static String ACTIVITY_SERVICE = "activity";
+        Object getSystemService(String name) { return new ActivityManager(); }
+    }
+    static class ActivityManager {
+        static class RunningAppProcessInfo {
+            static int IMPORTANCE_CACHED = 400;
+            int importance = 100;
+            String processName = "app:pack";
+        }
+        List<RunningAppProcessInfo> getRunningAppProcesses() { return List.of(new RunningAppProcessInfo()); }
+    }
+    static class Game { String gameDir = "/game.nup", titleId, name; String saveId() { return titleId; } }
+    static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
+    static class GameCopy { static boolean running() { return false; } }
+    static class SaveUi { static boolean busy(String id) { return false; } }
+    static class PackUi extends SaveUi {}
+    static class R { static class string { static int game_prepare_or_a_shader_build, game_backup_or_export_running, game_a_copy_into_the_app; } }
+    static class Tx { static String s(int key, Object... args) { return "busy"; } }
+    record Job(File dump) {}
+    static class PackService {
+        static Job job;
+        static String active(Context c) { return "/work/ondevice/job.json"; }
+        static Job queuedJob(Context c, String path) throws IOException {
+            if (job == null) throw new IOException();
+            return job;
+        }
+    }
+    static class Ondevice {
+        %s
+    }
+    %s
+    public static void main(String[] args) {
+        Context c = new Context();
+        Game g = new Game();
+        PackService.job = new Job(new File("/other.nup"));
+        assert busy(c, List.of(g), g) == null;
+        assert busy(c, List.of(g), null) != null;
+        PackService.job = new Job(new File(g.gameDir));
+        assert busy(c, List.of(g), g) != null : "restore allowed while the same game was preparing";
+        PackService.job = null;
+        assert busy(c, List.of(g), g) != null : "could not identify the running job";
+    }
+}''' % (method(panel, 'static String active(Context c)'), method(storage, 'static String busy(Context c, List<Game> games, Game back)')))
+
+    def test_prepare_after_restore_waits_for_success(self):
+        home = (HOME / 'MainActivity.java').read_text()
+        service = (PACK / 'NxConvertService.java').read_text()
+        finish = service[service.index('void finish(String error)'):service.index('else if (mode == Conversion.VERIFY_EXTERNAL)')]
+        self.run_java('''
+class Check {
+    static class Game { static List<Game> load(Check c) { return List.of(); } }
+    static class NxPlayback { enum Conversion { RESTORE } }
+    static class StorageUi { static String busy(Check c, List<Game> games, Game g) { return null; } }
+    static class R { static class string { static int nx_read_failed; } }
+    static class Tx { static String s(int key, String error) { return error; } }
+    static class NxConvertService {
+        static Session start(Check a, Game g, NxPlayback.Conversion mode, java.util.function.Consumer<Boolean> refresh) { return new Session(a, refresh); }
+        record Session(Check activity, java.util.function.Consumer<Boolean> refresh) {
+            static boolean closed, publishing;
+            void close() {}
+            %s
+            }
+        }
+    }
+    int errors, updates, starts;
+    Game settingsGame;
+    NxConvertService.Session nxConversion;
+    boolean isFinishing() { return false; }
+    boolean isDestroyed() { return false; }
+    void error(String message) { errors++; }
+    void refresh() { updates++; }
+    void gameSettingsAgain() {}
+    %s
+    public static void main(String[] args) {
+        Check a = new Check();
+        // After an interrupted rename even a rejected restore can leave a readable NUP.
+        a.convertNx(new Game(), NxPlayback.Conversion.RESTORE, () -> a.starts++);
+        a.nxConversion.finish("different file");
+        assert a.nxConversion == null && a.errors == 1 && a.updates == 1;
+        assert a.starts == 0 : "resumed Prepare after a failed restore";
+        a.convertNx(new Game(), NxPlayback.Conversion.RESTORE, () -> a.starts++);
+        a.nxConversion.finish(null);
+        assert a.starts == 1 && a.updates == 2 && a.errors == 1;
+    }
+}''' % (finish, method(home, 'private void convertNx(')))
+
     def test_pause_keeps_the_selected_row_during_refresh(self):
         home = (HOME / 'GroupsHome.java').read_text()
         self.run_java('''

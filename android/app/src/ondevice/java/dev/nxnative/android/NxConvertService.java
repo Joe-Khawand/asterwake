@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.text.NumberFormat;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** A user-requested conversion in its own process, bound to the screen showing its progress. */
 public final class NxConvertService extends Service {
@@ -206,7 +207,7 @@ public final class NxConvertService extends Service {
 
     private static native String verify(String nup, String archive, String index, boolean restore, long token);
 
-    static Session start(MainActivity activity, Game game, Conversion mode, Runnable refresh) {
+    static Session start(MainActivity activity, Game game, Conversion mode, Consumer<Boolean> refresh) {
         if (!NxPlayback.beginCheck()) return null;
         Session session = new Session(activity, refresh, mode);
         Intent intent = new Intent(activity, NxConvertService.class)
@@ -234,7 +235,7 @@ public final class NxConvertService extends Service {
         final File scratch;
         final MainActivity activity;
         final AlertDialog dialog;
-        final Runnable refresh;
+        final Consumer<Boolean> refresh;
         final ProgressBar bar;
         final TextView status, percent;
         final NumberFormat format = NumberFormat.getPercentInstance();
@@ -242,7 +243,7 @@ public final class NxConvertService extends Service {
         boolean bound, closed, publishing;
         long freed;
 
-        Session(MainActivity activity, Runnable refresh, Conversion mode) {
+        Session(MainActivity activity, Consumer<Boolean> refresh, Conversion mode) {
             this.mode = mode;
             scratch = new File(work(activity), id);
             this.activity = activity;
@@ -319,7 +320,7 @@ public final class NxConvertService extends Service {
             if (closed) return;
             close();
             if (activity.isFinishing() || activity.isDestroyed()) return;
-            refresh.run();
+            refresh.accept(error == null);
             if (error != null) activity.error(Tx.s(R.string.nx_read_failed, error));
             else if (mode == Conversion.VERIFY_EXTERNAL)
                 Ui.explain(activity, Tx.s(R.string.nx_only), Tx.s(R.string.nx_only_move), null)

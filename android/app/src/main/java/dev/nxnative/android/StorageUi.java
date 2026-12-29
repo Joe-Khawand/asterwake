@@ -28,7 +28,7 @@ final class StorageUi {
 
     /** back: the game whose NX copy is turned back into its file, null for anything else. Another game's preparation reads none of its files, so that one does not refuse it */
     static String busy(Context c, List<Game> games, Game back) {
-        String preparing = back == null ? null : PackService.active(c);
+        String preparing = back == null ? null : Ondevice.active(c);
         boolean others = preparing != null && !GameList.samePath(preparing, back.gameDir);
         ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();

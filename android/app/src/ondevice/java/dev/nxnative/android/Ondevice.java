@@ -708,7 +708,8 @@ final class Ondevice {
     /** Whether this file's update is looked at now, on its way into the line, or waits there */
     static boolean liningUp(Context c, File dump) { return lining.contains(dump.getPath()) || waiting(c, dump); }
 
-    private static String active(Context c) {
+    /** The game file the active job reads. PackService.active returns the path to job.json. */
+    static String active(Context c) {
         String path = PackService.active(c);
         try { return path == null ? null : PackService.queuedJob(c, path).dump().getPath(); } catch (IOException e) { return null; }
     }
