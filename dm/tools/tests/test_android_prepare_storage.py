@@ -38,6 +38,7 @@ class Check {
         for (long n : sizes) items.add(new Item(null, "" + items.size(), n, 0));
         File part = new File(games, "partial");
         boolean tree = true;
+        java.util.concurrent.atomic.AtomicBoolean cancel = new java.util.concurrent.atomic.AtomicBoolean();
         ''' + part(s, 'long total =', 'if (Files.isSymbolicLink(games') + part(s, 'long there =', 'for (Item i : items) {\n                    File out') + '''
         return progress("game", done, all, "file");
     }
@@ -57,11 +58,11 @@ class Check {
         byte[] data = new byte[chunk + 1];
         for (long size : new long[]{0, data.length}) {
             Volume f = new Volume(root, "game-" + size, chunk);
-            try { CopyPlan.copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, n -> {}); bad.add("copied " + size); }
+            try { new CopyPlan().copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, n -> {}); bad.add("copied " + size); }
             catch (IOException expected) { assert expected.getMessage().contains("space"); }
             if (f.length() != chunk) bad.add("at reserve wrote " + f.length());
             f.room++;
-            long n = CopyPlan.copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, wrote -> {});
+            long n = new CopyPlan().copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, wrote -> {});
             assert n == data.length && Arrays.equals(data, Files.readAllBytes(f.toPath()));
         }
         assert bad.isEmpty() : bad;

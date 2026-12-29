@@ -12,7 +12,7 @@ public final class CopyPlanJvmTest {
         File from = new File(a[1]);
         int[] left = {Integer.parseInt(a[5])};
         long drop = Long.parseLong(a[6]);
-        CopyPlan.copy(() -> new java.io.FilterInputStream(new java.io.FileInputStream(from)) {
+        new CopyPlan().copy(() -> new java.io.FilterInputStream(new java.io.FileInputStream(from)) {
             long given;
             @Override public long skip(long n) throws java.io.IOException { return super.skip(n); }
             @Override public int read(byte[] b, int off, int n) throws java.io.IOException {
@@ -29,7 +29,7 @@ public final class CopyPlanJvmTest {
             log.enable("jdk.FileForce").withoutThreshold();
             log.start();
             long size = out.length();
-            long copied = CopyPlan.copy(() -> { throw new AssertionError("reopened the source"); }, out, size, true, () -> false, n -> {});
+            long copied = new CopyPlan().copy(() -> { throw new AssertionError("reopened the source"); }, out, size, true, () -> false, n -> {});
             log.stop();
             java.nio.file.Path events = out.toPath().resolveSibling("resume.jfr");
             log.dump(events);
@@ -89,7 +89,7 @@ public final class CopyPlanJvmTest {
         File alias = new File(mine, "link");
         Files.createSymbolicLink(alias.toPath(), slot.toPath());
         try {
-            CopyPlan.copy(() -> new java.io.ByteArrayInputStream(new byte[4]), alias, 4, false, () -> false, n -> {});
+            new CopyPlan().copy(() -> new java.io.ByteArrayInputStream(new byte[4]), alias, 4, false, () -> false, n -> {});
             check(false, "resuming a file cannot write through a link");
         } catch (java.io.IOException expected) { check(alias.delete(), "the link was left alone"); }
         check(Files.readString(slot.toPath()).equals("mine"), "neither taken nor cleared");

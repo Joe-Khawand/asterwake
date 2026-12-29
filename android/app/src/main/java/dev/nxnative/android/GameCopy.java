@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Add game › Copy into the app: the dump folder (a Storage Access Framework tree) the user picks, or a .nup the app cannot use where it is (a provider that only
@@ -135,8 +136,8 @@ final class GameCopy {
         File games = CopyPlan.games(AppStorage.root(a));
         TextView t = Ui.small(a, Tx.s(R.string.prepare_reading_the_list_of_files));
         t.setTextSize(15);
-        boolean[] cancel = {false};
-        AlertDialog d = Ui.sheet(a, Tx.s(R.string.prepare_copy_into_the_app), t).setNegativeButton(Tx.s(R.string.common_stop), (x, w) -> cancel[0] = true).setCancelable(false).show();
+        AtomicBoolean cancel = new AtomicBoolean();
+        AlertDialog d = Ui.sheet(a, Tx.s(R.string.prepare_copy_into_the_app), t).setNegativeButton(Tx.s(R.string.common_stop), (x, w) -> cancel.set(true)).setCancelable(false).show();
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         running = here = true;
         SharedPreferences state = state(a);
@@ -193,19 +194,21 @@ final class GameCopy {
                 partF = part;
                 long there = 0;
                 for (Item i : items) if (i.size > 0) {
+                    if (cancel.get()) throw new IOException("stopped");
                     long have = (tree ? new File(part, i.rel) : part).length();
                     if (have <= i.size) there += have;
                 }
                 String fit = CopyPlan.fits(Math.max(0, total - there), games.getUsableSpace());
                 if (fit != null) throw new IOException(fit);
                 long all = known ? total : 0; long[] copied = {0}, shown = {0};
+                CopyPlan plan = new CopyPlan();
                 for (Item i : items) {
                     File out = tree ? new File(part, i.rel) : part;
                     File parent = out.getParentFile();
                     if (same && tree) for (File p = parent; !part.equals(p); p = p.getParentFile())
                         if (Files.isSymbolicLink(p.toPath())) throw new IOException("cannot copy through a link: " + p);
                     if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("cannot make " + parent);
-                    long wrote = CopyPlan.copy(() -> cr.openInputStream(i.uri), out, i.size, !same || sure, () -> cancel[0], n -> {
+                    long wrote = plan.copy(() -> cr.openInputStream(i.uri), out, i.size, !same || sure, cancel::get, n -> {
                         copied[0] += n;
                         if (copied[0] >= state.getLong("best", 0) + FURTHER) state.edit().putLong("best", copied[0]).remove("tries").apply();
                         if (copied[0] - shown[0] <= (64L << 20)) return;
@@ -216,6 +219,7 @@ final class GameCopy {
                     String cut = CopyPlan.shortBy(i.size, wrote, i.rel.isEmpty() ? name : i.rel);   // a stream that ended early is not a copy
                     if (cut != null) throw new IOException(cut);
                 }
+                if (cancel.get()) throw new IOException("stopped");
                 state.edit().putString("done", dest.getPath()).commit();
                 Files.move(part.toPath(), dest.toPath());
                 done = dest;
@@ -245,14 +249,14 @@ final class GameCopy {
     }
 
     /** The tree's files below doc, with their paths relative to the tree's root */
-    private static void list(ContentResolver cr, Uri tree, String doc, String rel, List<Item> out, boolean[] cancel) throws IOException {
+    private static void list(ContentResolver cr, Uri tree, String doc, String rel, List<Item> out, AtomicBoolean cancel) throws IOException {
         Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc);
         String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
                 DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
         try (Cursor c = cr.query(kids, cols, null, null, null)) {
             if (c == null) throw new IOException("cannot list " + (rel.isEmpty() ? "the folder" : rel));
             while (c.moveToNext()) {
-                if (cancel[0]) throw new IOException("stopped");
+                if (cancel.get()) throw new IOException("stopped");
                 String id = c.getString(0), n = CopyPlan.safeName(c.getString(1)), mime = c.getString(2);
                 if (n == null) throw new IOException("a file in " + (rel.isEmpty() ? "the folder" : rel) + Tx.s(R.string.prepare_has_a_name_the_app) + c.getString(1));
                 String r = rel.isEmpty() ? n : rel + "/" + n;

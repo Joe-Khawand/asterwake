@@ -14,6 +14,81 @@ TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/CopyPlanJvmTest
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class CopyPlanJvm(unittest.TestCase):
+    def test_tree_retry_and_stop(self):
+        # Count pacing calls without depending on the speed of the test volume.
+        with tempfile.TemporaryDirectory() as d:
+            probe = Path(d) / 'Probe.java'
+            probe.write_text('''
+package dev.nxnative.android;
+import java.io.*;
+import java.nio.file.Files;
+import java.util.*;
+class Pace {
+    static int runs;
+    static long bytes;
+    Pace() { runs++; }
+    void did(long n) { bytes += n; }
+}
+class Probe {
+    static Set<byte[]> buffers = new HashSet<>();
+    static byte[] data = {1, 2, 3};
+    static InputStream shortStream() {
+        return new ByteArrayInputStream(data) {
+            boolean sent;
+            public int read(byte[] b, int off, int len) {
+                buffers.add(b);
+                if (sent) return -1;
+                sent = true;
+                return super.read(b, off, 1);
+            }
+        };
+    }
+    public static void main(String[] args) throws IOException {
+        List<String> faults = new ArrayList<>();
+        File root = new File(args[0]);
+        CopyPlan plan = new CopyPlan();
+        for (int i = 0; i < 2; i++) {
+            File out = new File(root, "part" + i);
+            plan.copy(Probe::shortStream, out, data.length, true, () -> false, n -> {});
+            assert Arrays.equals(data, Files.readAllBytes(out.toPath()));
+        }
+        if (Pace.runs != 1 || buffers.size() != 1 || Pace.bytes != 12)
+            faults.add(Pace.runs + " pacing windows, " + buffers.size() + " data buffers, " + Pace.bytes + "/12 stream bytes counted");
+        File partial = new File(root, "partial");
+        long have = 8L << 20;
+        try (RandomAccessFile f = new RandomAccessFile(partial, "rw")) { f.setLength(have); }
+        long[] skipped = {0};
+        try {
+            plan.copy(() -> new InputStream() {
+                public long skip(long n) { skipped[0] += n; return n; }
+                public int read() { return -1; }
+            }, partial, have + 1, true, () -> skipped[0] > 0, n -> {});
+            faults.add("resumed after Stop");
+        } catch (IOException e) { assert "stopped".equals(e.getMessage()); }
+        if (skipped[0] > (1 << 20)) faults.add("skipped " + skipped[0] + " bytes before checking Stop");
+        assert partial.length() == have;
+        try {
+            plan.copy(Probe::shortStream, partial, have, true, () -> true, n -> {});
+            faults.add("accepted full part after Stop");
+        } catch (IOException e) { assert "stopped".equals(e.getMessage()); }
+        File source = new File(root, "source");
+        try (RandomAccessFile f = new RandomAccessFile(source, "rw")) { f.seek(have); f.write(7); }
+        long before = Pace.bytes;
+        boolean[] stop = {false};
+        try {
+            plan.copy(() -> new FileInputStream(source), partial, have + 1, true, () -> stop[0], n -> stop[0] = partial.length() > have);
+            faults.add("accepted last write after Stop");
+        } catch (IOException e) { assert "stopped".equals(e.getMessage()); }
+        assert Pace.bytes == before + 1 : "a real file seek counted as a read";
+        try (RandomAccessFile f = new RandomAccessFile(partial, "r")) { f.seek(have); assert f.read() == 7; }
+        assert faults.isEmpty() : faults;
+    }
+}
+''', encoding='utf-8')
+            for cmd in (['javac', '-d', d, str(SRC), str(probe)], ['java', '-ea', '-cp', d, 'dev.nxnative.android.Probe', d]):
+                r = subprocess.run(cmd, text=True, capture_output=True)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(PACE), str(TEST)], check=True, capture_output=True, text=True)

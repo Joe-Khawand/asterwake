@@ -319,6 +319,13 @@
 
 ## Packing on the phone
 
+### Stopping a resumed copy can wait for the entire saved prefix
+
+- **Symptom:** Copy into the app can keep reading a stream after Stop. A folder of small files can miss every pacing pause.
+- **Cause:** A provider may implement `skip` by reading the whole request. The worker requested the full saved length at once. Each file and retry also started a fresh 64 MiB pacing interval and allocated two 1 MiB arrays.
+- **Fix:** Share the pacing interval and buffers across the selection. Allocate the comparison buffer only for a resumed file that needs checking. Limit each skip to 1 MiB and count streamed skips toward pacing. Check the shared Stop flag between chunks and before accepting the copy. A blocked provider call can still delay Stop.
+- **Found on:** Synthetic streams in `dm/tools/tests/test_android_copyplan.py`. The effect on Android process survival remains unmeasured.
+
 ### A preparation of more than seven hours stopped with the screen off
 
 - **Symptom:** none reported; found by reading the code for builds of 8 hours and more.
