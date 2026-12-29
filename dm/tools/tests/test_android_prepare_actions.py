@@ -347,7 +347,23 @@ class Check {
         Game(String title, String dir) { titleId = title; gameDir = dir; packDir = dir + "/pack"; }
     }
     static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
-    static class Tile { Game g; Job workJob; boolean work; }
+    static class Tile { Game g; Job workJob; boolean work; Cover st; }
+    static class Cover {
+        java.util.function.Consumer<Cover> click;
+        void setOnClickListener(java.util.function.Consumer<Cover> listener) { click = listener; }
+        void performClick() { click.accept(this); }
+    }
+    Item now;
+    Cover main = new Cover();
+    void choose(Item i, boolean focus) { now = i; }
+    boolean tapUpdates(Item i) { throw new AssertionError("started update"); }
+    Cover cover(Item i, float room) {
+        Cover c = new Cover();
+        %s
+        return c;
+    }
+    %s
+    %s
     static class GameSettings { static void openWork(Context a, Game g) { throw new AssertionError(); } }
     static class Item {
         Game g;
@@ -355,7 +371,7 @@ class Check {
         String id = "chosen";
         Job queued;
         int turn = -1;
-        boolean first;
+        boolean first, ready;
     }
     static class PackService {
         static List<String> paths = new ArrayList<>(List.of("/a", "/b"));
@@ -414,7 +430,15 @@ class Check {
         assert waiting("/a", false).queued == a && !waiting("/a", false).first;
         assert waiting("/c", false).queued == null;
         assert waiting("/b", true).queued == null;
-        home.details(item);
+        home.now = waiting("/a", false);
+        Cover row = home.cover(item, 200);
+        row.performClick();  // touch on another waiting game
+        assert home.now == item && PadFocus.dialog.message.endsWith("/b");
+        assert Ondevice.taps.isEmpty();
+        PadFocus.dialog = null;
+        item.ready = true;  // focused Getting ready cover of a playable update
+        row.performClick();
+        assert home.now == item && Ondevice.taps.isEmpty();
         PadFocus.Builder dialog = PadFocus.dialog;
         assert dialog.title.equals(b.name()) && dialog.message.equals("waiting  2 / 2\\n\\n/b");
         dialog.positive.click(0,0);
@@ -450,7 +474,10 @@ class Check {
         assert Ondevice.taps.equals(List.of("resume"));
     }
 }
-''' % (method(panel, 'static boolean waits('), method(panel, 'static List<Job> line(').replace('android.util.Log', 'Log'),
+''' % (home[home.index('c.setOnClickListener(', home.index('private Cover cover(')):home.index('c.setOnLongClickListener(', home.index('private Cover cover('))],
+       next(line for line in home.splitlines() if 'private static boolean inWork(' in line),
+       next(line for line in home.splitlines() if 'private static boolean leads(' in line),
+       method(panel, 'static boolean waits('), method(panel, 'static List<Job> line(').replace('android.util.Log', 'Log'),
        panel[panel.index('    static int queuedTurn('):panel.index('    private static final class Panel ')].replace('android.util.Log', 'Log').replace('MainActivity', 'Context'),
        panel[panel.index('        void showQueued('):panel.index('        private void resumeQueue(')],
        method(home, 'private void doFirst('),
@@ -882,7 +909,7 @@ class Check {
 class Check {
     record KeyEvent(int code, int repeat) {
         static final int KEYCODE_DPAD_LEFT=1, KEYCODE_DPAD_RIGHT=2, KEYCODE_DPAD_UP=3, KEYCODE_DPAD_DOWN=4,
-            KEYCODE_BUTTON_X=5, KEYCODE_BUTTON_Y=6, KEYCODE_BUTTON_START=7, KEYCODE_BUTTON_SELECT=8, ACTION_DOWN=0;
+            KEYCODE_BUTTON_A=96, KEYCODE_BUTTON_X=5, KEYCODE_BUTTON_Y=6, KEYCODE_BUTTON_START=7, KEYCODE_BUTTON_SELECT=8, ACTION_DOWN=0;
         int getKeyCode() { return code; } int getAction() { return ACTION_DOWN; } int getRepeatCount() { return repeat; }
     }
     static class Item { boolean ready=true, first; int turn=-1; String id="a"; }
@@ -910,6 +937,7 @@ class Check {
         p.now.first = true;
         assert !p.key(y);
         p.now.ready = false; p.now.turn = 2; p.now.first = true;
+        assert !p.key(new KeyEvent(KeyEvent.KEYCODE_BUTTON_A, 0)) : "intercepted the focused cover click";
         assert p.key(y) && p.taps == 2;
         p.now.first = false;
         assert !p.key(y) && p.taps == 2;
