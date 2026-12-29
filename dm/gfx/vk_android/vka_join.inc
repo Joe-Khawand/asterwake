@@ -76,8 +76,9 @@ static void join_record(join_row *J) {
     if ((n > 1 || V.cs_join == 2) && !g->no) {
         uint64_t same = g->same;
         for (uint32_t k = 0; k < J->nw; k++) if (J->w[k].pBufferInfo) for (int i = 1; i < n; i++) if (memcmp(&J->bi[k][i], &J->bi[k][0], sizeof J->bi[k][0])) { same &= ~(1ull << J->w[k].dstBinding); break; }
-        if ((same == g->same && g->cs) || (g->same = same, join_make(g, J->sh))) p = V.cs_join == 2 ? vka_cs_pipeline(g->cs, &g->lay) : vka_cs_pipeline_spare(g->cs, &g->lay);
+        if ((same == g->same && g->cs) || (g->same = same, join_make(g, J->sh))) p = V.cs_join == 2 ? vka_cs_pipeline_frame(g->cs, &g->lay) : vka_cs_pipeline_spare(g->cs, &g->lay);
     }
+    if (vka_hung()) return;   // device lost during the probe or compile
     vka_crumb(g_cb, CR_DISPATCH, J->sh->key);
     if (vka_gp_active) vka_gp_note('c', J->sh->key, 0, (uint64_t)J->x * J->y * (uint64_t)n);
     if (p) {
@@ -85,9 +86,11 @@ static void join_record(join_row *J) {
             for (int i = n; i < VKA_MEMU_MANY_MAX; i++) J->bi[k][i] = J->bi[k][0];   // (every element is a valid buffer)
             J->w[k].descriptorCount = VKA_MEMU_MANY_MAX;
         }
-        if (join_bind(J, &g->lay, p)) { vk.vkCmdDispatch(g_cb, J->x, J->y, (uint32_t)n); vka_join_jobs += (uint64_t)n; vka_join_disp++; } else COUNT_SKIP(VKS_BIND);
-    } else for (int i = 0; i < n; i++) {
-        for (uint32_t k = 0; k < J->nw; k++) if (J->w[k].pBufferInfo) J->w[k].pBufferInfo = &J->bi[k][i];
+        if (join_bind(J, &g->lay, p)) { vk.vkCmdDispatch(g_cb, J->x, J->y, (uint32_t)n); vka_join_jobs += (uint64_t)n; vka_join_disp++; return; }
+    }
+    // A joined layout may need an allocation even when the originals can push descriptors. Restore their single-buffer writes.
+    for (int i = 0; i < n && !vka_hung(); i++) {
+        for (uint32_t k = 0; k < J->nw; k++) if (J->w[k].pBufferInfo) { J->w[k].descriptorCount = 1; J->w[k].pBufferInfo = &J->bi[k][i]; }
         if (join_bind(J, &J->lay, J->p)) vk.vkCmdDispatch(g_cb, J->x, J->y, 1); else COUNT_SKIP(VKS_BIND);
     }
 }
@@ -95,7 +98,7 @@ void vka_join_flush(void) {
     int n = g_jr_n; if (!vka_join_n) return;
     vka_join_n = g_jr_n = g_jrd.n = g_jwr.n = 0;   // first: the commands below come through vka_gbar.c's net
     if (g_join_cb != g_cb) return;   // (a recording given up after a hang)
-    for (int i = 0; i < n; i++) join_record(&g_jr[i]);
+    for (int i = 0; i < n && !vka_hung(); i++) join_record(&g_jr[i]);
 }
 static int join_hit(const join_mem *t, uint64_t lo, uint64_t hi, int but_same) {   // but_same: the very same range does not count
     int hit = 0; for (int i = 0; i < t->n; i++) hit |= (lo < t->hi[i]) & (t->lo[i] < hi) & !(but_same & (lo == t->lo[i]) & (hi == t->hi[i]));
