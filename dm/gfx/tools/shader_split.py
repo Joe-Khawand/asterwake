@@ -6053,6 +6053,18 @@ def finish_decoder(interrupted):
 
 class UnverifiedCheckpoints(Exception): pass
 
+def verify_decoder(rd):
+    pending = os.path.join(rd, 'decoder.pending') if rd and sys.platform == 'android' and _OODLE else None
+    if rd and sys.platform == 'android':
+        active = os.path.join(rd, 'decoder.active')
+        if pending: os.replace(active, pending)
+        elif os.path.isfile(active):
+            # Killed after the last checkpoint but before the handshake. A partial resume
+            # with more decoder work can finish normally. A wholly cached session cannot.
+            raise UnverifiedCheckpoints('the decoder did not verify its completed checkpoints')
+    finish_decoder(interrupted=False)
+    return pending
+
 def restart_decoder(error):
     """Try anyway drops the decoder that lost this stream. The next request opens a new one."""
     global _decoder_restarts
@@ -6294,15 +6306,7 @@ def split(require_complete):
         if _OOZ and _OOZ.used:
             why = profile_differs(out, pairsout, psopairsout)
             if why: raise DecoderServiceError('the native split ' + why)
-    pending = os.path.join(rd, 'decoder.pending') if rd and sys.platform == 'android' and _OODLE else None
-    if rd and sys.platform == 'android':
-        active = os.path.join(rd, 'decoder.active')
-        if pending: os.replace(active, pending)
-        elif os.path.isfile(active):
-            # Killed after the last checkpoint but before the handshake. A partial resume
-            # with more decoder work can finish normally. A wholly cached session cannot.
-            raise UnverifiedCheckpoints('the decoder did not verify its completed checkpoints')
-    finish_decoder(interrupted=False)
+    pending = verify_decoder(rd)
     # A search of last resort that reached its limit without one program is no unreadable file: in Mario Kart World one model of 206,202 files had enough chance matches,
     # and the stop had every file's checksum read and the split run again. It is named and left at that
     limits = [b for b in out['bad'] if f'{UNMARKED_LIMIT} budget exhausted (' in b]
@@ -6550,6 +6554,10 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         has_archives = archive_sizes and any(archive_sizes.get(id(j), 0) for j in big)
         results += pooled(ex, big, n, cache=cache, archive_sizes=archive_sizes)
         close_paks()   # file workers run in other interpreters and cannot release the last archive held here
+        # Verify a clean archive session before a stop in the loose files could force a full replay.
+        # A later request opens a new session. Native and restarted decoders still need the final checks.
+        if files and PREPARE_SCAN and sys.platform == 'android' and _OODLE and not _OOZ and not _decoder_restarts and (rd := os.environ.get('DM_SPLIT_RESUME')):
+            os.unlink(verify_decoder(rd))
         workers = PREPARE_SCAN.file_workers(files, common, zdicts) if PREPARE_SCAN and isinstance(ex, InProcess) else None
         with workers or contextlib.nullcontext(ex) as fx:
             loose = pooled(fx, files, n, len(big), chunk=16, cache=cache, after_archives=has_archives)

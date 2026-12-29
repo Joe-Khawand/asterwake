@@ -497,6 +497,44 @@ class PrepareShared(unittest.TestCase):
         self.enterContext(patch.object(split, 'oodle', self.strict_decode))
         return services
 
+    def test_verify_before_loose_scan_reuses_only_matching_archive_checkpoints(self):
+        import prepare_split
+        a, b = inline(pixel(1)), inline(pixel(2))
+        services = self.decoder_replies([[a], [a], [b]])
+        archive = self.rom / 'Game.pak'
+        pak_file(archive, [('A.uexp', a)], compressed=['A.uexp'])
+        (self.rom / 'loose.bin').write_bytes(b'plain')
+        scan = prepare_split.PrepareScan(None, 1, None)
+        with patch.object(split, 'PREPARE_SCAN', scan), patch.dict(os.environ, DM_PACKER_COMMIT='first'):
+            with patch.object(scan, 'file_workers', side_effect=KeyboardInterrupt):
+                for version, expected in [('first', 1), ('first', 1), ('second', 2), ('second', 3)]:
+                    os.environ['DM_PACKER_COMMIT'] = version
+                    if expected == 3: pak_file(archive, [('A.uexp', b)], compressed=['A.uexp'])
+                    with self.assertRaises(KeyboardInterrupt): self.publish()
+                    self.assertFalse(self.marker.exists())
+                    self.assertFalse(list((self.root / 'resume').glob('decoder.*')))
+                    self.assertEqual([p.requests for p in services], [1] * expected)
+            self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
+        self.assertEqual(len(services), 3)
+
+    def test_verify_before_loose_scan_rejects_an_extra_reply(self):
+        import prepare_split
+        a, b = inline(pixel(1)), inline(pixel(2))
+        pak_file(self.rom / 'Game.pak', [('A.uexp', a)], compressed=['A.uexp'])
+        # The loose package needs the decoder again after the archive is verified.
+        (self.rom / 'Cache.xxx').write_bytes(split.UE3_TAG + struct.pack('<I', 1) + split.UE3_TAG + struct.pack('<5I', 16, 3, 8, 3, 8) + b'zip')
+        services = self.decoder_replies([[a, a], [b], [bytes(8)]])
+        scan = prepare_split.PrepareScan(None, 1, None)
+        with patch.object(split, 'PREPARE_SCAN', scan):
+            with patch.object(scan, 'file_workers', wraps=scan.file_workers) as workers:
+                with self.assertRaisesRegex(split.DecoderServiceError, 'unexpected data'): self.publish()
+                workers.assert_not_called()
+            self.assertFalse(self.marker.exists())
+            self.assertTrue((self.root / 'resume/decoder.pending').exists())
+            self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
+        self.assertEqual([p.requests for p in services], [1, 1, 1])
+        self.assertTrue(all(p.log.closed for p in services))
+
     def test_decoder_exit_then_a_fresh_service(self):
         raw = inline(pixel(2))
         container(self.rom, 'PJ045-Sage.utoc', [(chunk_id(1, 1), inline(pixel(1))), (chunk_id(2, 1), raw)], compressed=True, names=['A.uexp', 'B.uexp'])
