@@ -124,7 +124,7 @@ final class GroupsHome extends FrameLayout {
     private final Map<String, Slab.Btn> touch = new HashMap<>();   // the button on each row of those that wait
     private Item now;
     private TextView title, line;
-    private Slab.Btn main, more, sort, add, settings, users;
+    private Slab.Btn main, more, sort, add, settings, users, tileBtn;
 
     GroupsHome(MainActivity a) {
         super(a);
@@ -392,6 +392,7 @@ final class GroupsHome extends FrameLayout {
         shelf = null;
         charging = null;
         card = null;
+        tileBtn = null;
         now = null;
         tabs = null;
         hero = null;
@@ -474,6 +475,7 @@ final class GroupsHome extends FrameLayout {
         charging = null;
         touch.clear();
         card = null;
+        tileBtn = null;
         float side = SHELF_SIDE, top = shelfTop(), room = room();
         if (g.key.equals("ready")) {
             float tall = CHARGING * s.text;
@@ -527,7 +529,7 @@ final class GroupsHome extends FrameLayout {
             int at = first ? 0 : HomeWork.at(n, per, s.wide ? 2 : per);
             card = new Shelf.Card(s);
             card.setOnClickListener(v -> ready());
-            track(card, "cover");
+            track(card, "card");
             shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, (s.wide ? tile : CARD) * s.text);
             card();
             if (first && s.wide) from = 2;
@@ -540,10 +542,10 @@ final class GroupsHome extends FrameLayout {
             at = HomeWork.at(n, per, s.wide ? 2 : per) + (s.wide ? 2 : 0);
             if (!s.wide) down = CARD * s.text + gap;
         }
-        Slab.Btn tileBtn = new Slab.Btn(s, Tx.s(R.string.home_add_game), Skin.Kind.DASHED, 15, 6, v -> a.addGame());
+        tileBtn = new Slab.Btn(s, Tx.s(R.string.home_add_game), Skin.Kind.DASHED, 15, 6, v -> a.addGame());
         tileBtn.setBackground(new Skin(s, Skin.Kind.DASHED, Cover.RADIUS).lean(0));
         tileBtn.setMaxLines(3);
-        track(tileBtn, "cover");
+        track(tileBtn, "tileBtn");
         shelf.add(tileBtn, at % per * (tile + gap), at / per * step + down, tile, tile);
     }
 
@@ -958,7 +960,7 @@ final class GroupsHome extends FrameLayout {
     private void sideways(int by) {
         View at = findFocus();
         switch (spot) {
-            case "cover" -> {
+            case "cover", "card", "tileBtn" -> {
                 View next = shelf.next(at, s.rtl ? -by : by, 0);
                 if (next != null) next.requestFocus();
                 else if (by > 0 && s.wide) main.requestFocus();
@@ -991,7 +993,7 @@ final class GroupsHome extends FrameLayout {
     private void vertical(int by) {
         boolean top = spot.equals("tab") || top().contains(findFocus());
         switch (spot) {
-            case "cover" -> {
+            case "cover", "card", "tileBtn" -> {
                 View next = shelf.next(findFocus(), 0, by);
                 if (next != null) next.requestFocus();
                 else if (by < 0) (charging != null ? charging : tabs.at(open)).requestFocus();
@@ -1012,6 +1014,8 @@ final class GroupsHome extends FrameLayout {
             case "main" -> main;
             case "more" -> more;
             case "add" -> add;
+            case "tileBtn" -> tileBtn;
+            case "card" -> card;
             case "settings" -> settings;
             case "users" -> users;
             case "sort" -> sort;

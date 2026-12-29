@@ -25,6 +25,65 @@ class Actions(unittest.TestCase):
                 result = subprocess.run(command, cwd=tmp, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_home_refresh_restores_the_focused_shelf_action(self):
+        home = (HOME / 'GroupsHome.java').read_text()
+        covers = method(home, 'private void covers(')
+        bindings = [line.strip() for line in covers.splitlines() if line.strip().startswith('track(')]
+        self.run_java('''
+class Check {
+    static final int VISIBLE = 0;
+    View focused, main = new View(), more, add, settings, users, sort, charging, card, tileBtn;
+    Check tabs, shelf;
+    int open;
+    String spot;
+    Item now = new Item();
+    class Item { Cover cover = new Cover(); }
+    class Cover extends View { Item item; }
+    class View {
+        java.util.function.BiConsumer<View, Boolean> listener;
+        void setOnFocusChangeListener(java.util.function.BiConsumer<View, Boolean> l) { listener = l; }
+        int getVisibility() { return VISIBLE; }
+        boolean isFocused() { return focused == this; }
+        void requestFocus() {
+            focused = this;
+            if (listener != null) listener.accept(this, true);
+        }
+    }
+    boolean isInTouchMode() { return false; }
+    void away(boolean away) {}
+    void choose(Item i, boolean animate) { throw new AssertionError(); }
+    View at(int index) { return null; }
+    %s
+    %s
+    void populate() {
+        card = new View();
+        tileBtn = new View();
+        %s
+    }
+    public static void main(String[] args) {
+        Check p = new Check();
+        p.populate();
+        p.tileBtn.requestFocus();
+        p.populate();
+        p.focus(p.spot);
+        assert p.focused == p.tileBtn : "Add game lost focus during refresh";
+        p.card.requestFocus();
+        p.populate();
+        p.focus(p.spot);
+        assert p.focused == p.card : "setup card lost focus during refresh";
+        p.card = null;
+        p.focus(p.spot);
+        assert p.focused == p.now.cover : "finished setup";
+        p.focus("cover");
+        assert p.focused == p.now.cover : "ordinary game";
+        p.now = null;
+        p.tileBtn = null;
+        p.focus("tileBtn");
+        assert p.focused == p.main : "empty library";
+    }
+}
+''' % (method(home, 'private void track('), method(home, 'private void focus('), '\n        '.join(bindings)))
+
     def test_pause_keeps_the_selected_row_during_refresh(self):
         home = (HOME / 'GroupsHome.java').read_text()
         self.run_java('''
