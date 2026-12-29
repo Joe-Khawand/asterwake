@@ -51,6 +51,7 @@ final class GroupsHome extends FrameLayout {
     /** Whether Play asks first because not everything is built (MainActivity.buildsFirst) */
     private static final Map<String, Boolean> ASKS = new HashMap<>();
     private Set<String> updates = Set.of();   // the games that can be played and are listed as getting ready too
+    private MainActivity.TileInfo checking;
 
     /** One game in one group */
     static final class Item {
@@ -169,7 +170,11 @@ final class GroupsHome extends FrameLayout {
 
     private void changed(MainActivity.TileInfo ti) {
         if (!ready || now == null) return;
-        if (ti.g != null && ti.prep != null && !ti.prep.equals(PREP.put(ti.g.orderId(), ti.prep))) { removeCallbacks(regroup); postDelayed(regroup, REGROUP_MS); }
+        if (ti.g != null && ti.prep != null && (!ti.prep.equals(PREP.put(ti.g.orderId(), ti.prep)) || ti == checking)) {
+            if (ti == checking) checking = null;
+            removeCallbacks(regroup);
+            postDelayed(regroup, REGROUP_MS);
+        }
         else if (ti.g != null && updating(ti, -1) && !updates.contains(ti.g.orderId())) { removeCallbacks(regroup); postDelayed(regroup, REGROUP_MS); }   // (one that ended: Home is built anew)
         if (shelf != null) for (View v : shelf.cells) if (v instanceof Cover c && c.item.ti == ti) { say(c.item); c.invalidate(); }
         card();
@@ -324,6 +329,12 @@ final class GroupsHome extends FrameLayout {
 
     /** Whether a game that can be played gets an update: it runs, is paused, failed, or waits */
     private boolean updating(MainActivity.TileInfo ti, int turn) {
+        // The worker may move on before a playable game's new card finds its paused update.
+        // Keep the selected row through that check unless the player leaves the page.
+        if (ti.prep == null && !ti.work && turn < 0 && HomeWork.READY.equals(openKey) && ti.id != null && ti.id.equals(chosen)) {
+            checking = ti;
+            return true;
+        }
         return HomeWork.lists(true, ti.work && Ondevice.tileState() != Ondevice.TILE_DONE, turn, a.updating(ti.st));
     }
 

@@ -25,6 +25,108 @@ class Actions(unittest.TestCase):
                 result = subprocess.run(command, cwd=tmp, text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_pause_keeps_the_selected_row_during_refresh(self):
+        home = (HOME / 'GroupsHome.java').read_text()
+        self.run_java('''
+class Ondevice {
+    static final int TILE_RUNNING = 0, TILE_QUEUED = 1, TILE_PAUSED = 2, TILE_FAILED = 3, TILE_DONE = 4;
+    static int state;
+    static int tileState() { return state; }
+    static TextView go = new TextView();
+    static TextView goButton(Object job) { return go; }
+}
+class TextView {
+    int state, clicks;
+    void performClick() { clicks++; }
+}
+class MainActivity {
+    static final int ST_PAUSED = 1, ST_UPDATE = 2;
+    static class TileInfo {
+        Game g;
+        boolean work;
+        Object workJob;
+        Boolean prep;
+        TextView st = new TextView();
+        String id;
+    }
+    static int kindOf(TextView st) { return st.state; }
+    boolean updating(TextView st) { return (kindOf(st) & ST_UPDATE) != 0; }
+}
+class Game {
+    String titleId, id;
+    Game(String titleId, String id) { this.titleId = titleId; this.id = id; }
+    String orderId() { return id; }
+}
+class Check {
+    static class Job { String titleId() { return "game"; } }
+    static class Item {
+        String id;
+        Game g;
+        Job queued;
+        int turn = -1;
+        MainActivity.TileInfo ti = new MainActivity.TileInfo();
+        Item(String copy) { ti.id = id = copy; ti.g = g = new Game("game", copy); }
+    }
+    record Group(String key, List<Item> items) {}
+    MainActivity a = new MainActivity();
+    MainActivity.TileInfo checking;
+    List<Group> groups = new ArrayList<>();
+    static Map<String, Boolean> PREP = new HashMap<>();
+    String openKey = HomeWork.READY, chosen = "b", coming;
+    Item item(Group group, String id) {
+        for (Item i : group.items) if (i.id.equals(id)) return i;
+        return null;
+    }
+    boolean tapUpdates(Item i) { return false; }
+    void doFirst(Item i) { throw new AssertionError(); }
+    %s
+    %s
+    %s
+    %s
+    %s
+    void refresh(Item target, String expected, String stage) {
+        Item other = new Item("a");
+        List<Item> rows = new ArrayList<>(List.of(other));
+        if (waiting(target) || updating(target.ti, target.turn)) rows.add(target);
+        groups = List.of(new Group(HomeWork.RECENT, List.of(other)),
+                         new Group(HomeWork.READY, rows),
+                         new Group(HomeWork.ALL, List.of(other, target)));
+        Group opened = groups.get(home());
+        openKey = opened.key;
+        assert openKey.equals(expected) : stage + " opened " + openKey;
+        assert item(opened, chosen) == target : stage + " selected another copy";
+    }
+    public static void main(String[] args) {
+        Check home = new Check();
+        Item target = new Item("b");
+        target.ti.work = true;
+        target.ti.prep = false;
+        home.refresh(target, HomeWork.READY, "running");
+        home.work(target);
+        assert Ondevice.go.clicks == 1;
+        home.refresh(target, HomeWork.READY, "pause tapped");
+        Ondevice.state = Ondevice.TILE_PAUSED;
+        home.refresh(target, HomeWork.READY, "stopping");
+        home.refresh(target, HomeWork.READY, "idle");
+        target = new Item("b");
+        home.refresh(target, HomeWork.READY, "next worker, checking the card");
+        target.ti.prep = false;
+        target.ti.st.state = MainActivity.ST_PAUSED | MainActivity.ST_UPDATE;
+        home.refresh(target, HomeWork.READY, "checked");
+        assert paused(target);
+        home.work(target);
+        assert target.ti.st.clicks == 1 && Ondevice.go.clicks == 1 : "Resume operated another game";
+        home.openKey = HomeWork.ALL;
+        home.refresh(target, HomeWork.ALL, "manual navigation");
+        home.openKey = HomeWork.READY;
+        target.ti.st.state = 0;
+        home.refresh(target, HomeWork.ALL, "finished");
+    }
+}
+''' % (method(home, 'private boolean updating('), method(home, 'private static boolean waiting('),
+       method(home, 'private int home('), method(home, 'private void work('),
+       next(line for line in home.splitlines() if 'private static boolean paused(' in line)), HOME / 'HomeWork.java')
+
     def test_handover_keeps_controls_with_their_game(self):
         home = (HOME / 'GroupsHome.java').read_text()
         page = (HOME / 'GroupsWork.java').read_text()
