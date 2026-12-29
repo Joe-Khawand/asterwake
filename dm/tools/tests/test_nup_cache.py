@@ -343,7 +343,7 @@ class Readers(unittest.TestCase):
                 with self.reader('alias') as alias:
                     self.assertTrue((alias if other else f).stage())
                 read = nup.pread
-                with patch.object(nup, 'pread', lambda fd, n, off: read(fd, min(n, 3333), off)):
+                with patch.object(nup, 'pread', lambda fd, n, off, read=read: read(fd, min(n, 3333), off)):
                     self.assertEqual(view[BLOCK - 1:2 * BLOCK + 1], DATA[BLOCK - 1:2 * BLOCK + 1])
                 with patch.object(nup, 'pread', return_value=b''), self.assertRaises(OSError):
                     view[:4]
