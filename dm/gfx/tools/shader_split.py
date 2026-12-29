@@ -4129,9 +4129,14 @@ def may_hold_shaders(d):
     list of the readers' own magics, which scan_blob's readers outgrew: sead's NVN2 primitive drawer, PlatinumGames' shader objects and DAT archives, a '.tfxo file'
     and Star Fox's VIPR containers were read inside an archive and left out as files of their own, with no line saying so. A file with one of those magics and no
     control section is still passed on, so that its reader says what is wrong with it (an XNB effect without NVN shaders, mgfx_shaders)"""
-    if holds(d, CTL_MAGIC) or d[:4] == b'NARC' or d[:8] in (PACX4, SUMO_MUX) or d[:4] == b'SARC' and b'Yaz0' in d: return True
-    return (holds(d, b'BNSH\0\0\0\0') or holds(d, b'BAHS') or d[:4] in (b'MSHD', b'NDSR', b'NDVE', b'ROUL') or holds(d, b'\x91\x68\x86\x19') or holds(d, MGFX) or holds(d, NEEDLE)
-            or holds(d, SUMO_NX) or holds(d, NVNSH))
+    if d[:4] in (b'NARC', b'MSHD', b'NDSR', b'NDVE', b'ROUL') or d[:8] in (PACX4, SUMO_MUX): return True
+    markers = (CTL_MAGIC, b'BNSH\0\0\0\0', b'BAHS', b'\x91\x68\x86\x19', MGFX, NEEDLE, SUMO_NX, NVNSH)
+    if d[:4] == b'SARC': markers += (b'Yaz0',)
+    if len(d) < LARGE_FILE or not hasattr(getattr(d, 'mapping', d), 'madvise'): return any(m in d for m in markers)
+    # Check all the markers before giving a window back. A file with none used to walk the mapping eight times.
+    for a, b in search_windows(d):
+        if any(d.find(m, a, min(b + len(m) - 1, len(d))) >= 0 for m in markers): return True
+    return False
 
 # The generic program finder: NVN and NVN2 programs found by their own structure (control sections and the code areas the layout around them gives) in files and in the
 # compressed streams inside them, where no reader knows the container. The format readers stay first and exact; the finder covers what they cannot read, so a new engine's
@@ -4567,13 +4572,22 @@ def gen_chance(d, i, limit, attempt=None):
         decoded = out.getvalue()
     return all(next(finditer(re.escape(decoded[m.start():m.start() + 0x80]), d), None) for m in re.finditer(re.escape(CTL_MAGIC), decoded))
 
+def gen_stream_starts(d):
+    """Merge the four searches within each window so none reads pages the others have already given back.
+    A stream magic is at most four bytes long and never overlaps itself. Count it where it starts."""
+    for a, b in search_windows(d):
+        end = min(b + 3, len(d))
+        for i in heapq.merge(*(map(re.Match.start, r.finditer(d, a, end)) for r in GEN_STREAMS)):
+            if i >= b: break
+            yield i
+
 def gen_streams(d, label, state, depth):
     """The programs in d's streams (GEN_STREAMS): each sniffed (GEN_SNIFF bytes), decoded whole when it shows a sign of programs (gen_sign), and searched as a buffer of its
     own (gen_buffer), against the file's budget (state.left): every decode is charged, and a stream is decoded whole only within what is left of it. A candidate inside a
     stream already decoded is skipped"""
     out, past, mv = Held(), 0, memoryview(d)
     over = f'its streams decode to more than {GEN_SPACE} times the file'
-    for i in heapq.merge(*(map(re.Match.start, finditer(r, d)) for r in GEN_STREAMS)):
+    for i in gen_stream_starts(d):
         if i < past: continue
         r = gen_decode(mv[i:], GEN_SNIFF)
         if r is None: continue
@@ -4645,7 +4659,7 @@ def gen_unmarked(d, label, state, depth, marks, nested=False):
         past = previous = 0
         found = False
         if nested:   # wrapped streams in the trial also pay for their failures or output
-            for i in heapq.merge(*(map(re.Match.start, finditer(r, d)) for r in GEN_STREAMS)):
+            for i in gen_stream_starts(d):
                 if i < past: continue
                 where = trial(i)
                 if d[i:i + 4] == LZ4_FRAME_MAGIC:

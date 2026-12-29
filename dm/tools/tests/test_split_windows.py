@@ -31,6 +31,42 @@ class Windows(unittest.TestCase):
             self.assertTrue(split.holds(d, b'BNSH\0\0\0\0')); self.assertFalse(split.holds(d, b'nowhere'))
             self.assertTrue(split.holds(d, self.data[self.window - 3:self.window + 20]))   # over a window's end
 
+    def test_shared_windows_release_each_range_once(self):
+        class Data(bytes):
+            def madvise(self, how, start, n): released.append((start, start + n))
+        d = Data(self.window * 3 + 57)
+        expected = [(a, min(a + self.window, len(d))) for a in range(0, len(d), self.window)]
+        released = []
+        self.assertFalse(split.may_hold_shaders(d))
+        self.assertEqual(released, expected)
+        released.clear()
+        self.assertFalse(split.gen_streams(d, '/empty', split.GenState(len(d), False), 0))
+        self.assertEqual(released, expected)
+
+    def test_shared_windows_keep_crossing_markers(self):
+        class Data(bytearray):
+            def madvise(self, *args): pass
+        for m in (split.CTL_MAGIC, b'BNSH\0\0\0\0', b'BAHS', b'\x91\x68\x86\x19', split.MGFX, split.NEEDLE, split.SUMO_NX, split.NVNSH, b'Yaz0'):
+            for shift in range(len(m)):
+                d = Data(self.window + 32)
+                if m == b'Yaz0': d[:4] = b'SARC'
+                pos = self.window - shift
+                d[pos:pos + len(m)] = m
+                self.assertTrue(split.may_hold_shaders(d), (m, shift))
+
+    def test_shared_windows_merge_streams_in_order(self):
+        markers = [b'\x78\x01', b'\x78\x5e', b'\x78\x9c', b'\x78\xda', b'\x1f\x8b\x08', split.ZSTD_MAGIC, split.LZ4_FRAME_MAGIC]
+        data = bytearray(1 + self.window * (len(markers) * 4 + 1))
+        for i, marker in enumerate(markers):
+            for shift in range(4):
+                pos = (1 + i * 4 + shift) * self.window - shift
+                data[pos:pos + len(marker)] = marker
+        expected = sorted(m.start() for r in split.GEN_STREAMS for m in r.finditer(data))
+        with tempfile.TemporaryFile() as f:
+            f.write(b'abc' + data); f.flush()
+            with romfs._Map(f.fileno(), 3, len(data)) as d:
+                self.assertEqual(list(split.gen_stream_starts(d)), expected)
+
     def test_gives_every_page_back(self):
         for d in self.maps():
             gone, real = [], getattr(d, 'mapping', d)
