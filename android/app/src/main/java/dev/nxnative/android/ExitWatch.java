@@ -205,6 +205,14 @@ final class ExitWatch {
     // ---- The log's digest (LogDigest, with dm/tools/log_rules.tsv and log_noise.tsv from the APK's assets) ----
     private static List<LogDigest.Row> rules, noise;
 
+    static synchronized LogDigest newDigest(Context c) throws IOException {
+        if (rules == null || noise == null) {
+            rules = LogDigest.rules(asset(c, LogDigest.RULES_ASSET));
+            noise = LogDigest.noise(asset(c, LogDigest.NOISE_ASSET));
+        }
+        return new LogDigest(rules, noise);
+    }
+
     private static String asset(Context c, String name) throws IOException {
         try (InputStream in = c.getAssets().open(name); ByteArrayOutputStream o = new ByteArrayOutputStream()) {
             byte[] b = new byte[16384];
@@ -217,10 +225,7 @@ final class ExitWatch {
     static LogDigest.Verdict digest(Context c, File log, Map<String, String> rec, End end) {
         if (log == null) return null;
         try {
-            synchronized (ExitWatch.class) {
-                if (rules == null) { rules = LogDigest.rules(asset(c, LogDigest.RULES_ASSET)); noise = LogDigest.noise(asset(c, LogDigest.NOISE_ASSET)); }
-            }
-            LogDigest d = new LogDigest(rules, noise);
+            LogDigest d = newDigest(c);
             d.readTail(log, LogDigest.TAIL_BYTES);
             LogDigest.Verdict v = d.verdict(rec, end.reason, end.status, end.desc, end.background);
             Files.write(digestOf(log).toPath(), d.render(v).getBytes(StandardCharsets.UTF_8));
@@ -296,13 +301,15 @@ final class ExitWatch {
                 digesting = false;
                 if (a.isFinishing() || a.isDestroyed()) return;
                 shown(a);
+                ReportService.automatic(a, log, rec, end);
                 File dg = log == null ? null : digestOf(log);
                 String url = v == null ? null : v.docUrl();
                 String likely = LogDigest.likely(v, end.why);
                 FixFinder.Fix fix = FixOffer.find(a, v, rec);   // "Try: <row>" for this end (FixFinder), on the notice and on What it means
-                AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE()).setMessage(ExitNotice.message(rec.get("name"), end.why, likely))
+                AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE()).setMessage(ExitNotice.message(rec.get("name"), end.why, likely, log != null))
                         .setPositiveButton(android.R.string.ok, null);
-                FixOffer.add(a, b, fix, rec);
+                android.widget.LinearLayout actions = FixOffer.add(a, b, fix, rec);
+                a.reports.crash(b, actions, log, rec, end);
                 if (log != null) b.setNeutralButton(Tx.s(R.string.common_share_log), (d, w) -> a.shareLog(log, dg != null && dg.isFile() ? dg : null));
                 if (v != null && v.rule != null) {
                     b.setNegativeButton(Tx.s(R.string.err_what_it_means), (d, w) -> {
@@ -330,8 +337,11 @@ final class ExitWatch {
     /** The game's screen restored into a new process (GameActivity.onCreate): the cause of the end before, when the record has one, else null; marked shown */
     static String restoredCause(Activity a) {
         Map<String, String> rec = read(a);
-        String why = cause(a, rec, false);
-        if (ExitNotice.pending(rec)) shown(a);
-        return why;
+        End end = end(a, rec, false);
+        if (ExitNotice.pending(rec)) {
+            shown(a);
+            ReportService.automatic(a, logOf(a, rec), rec, end);
+        }
+        return end == null ? null : end.why;
     }
 }

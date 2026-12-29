@@ -1954,4 +1954,21 @@
     <string name="dlc_needs_update">يحتاج هذا الـ DLC للعبة %1$s إلى تحديث أحدث للعبة. أضف ذلك التحديث وجهّزه ليصبح الـ DLC متاحاً.</string>
     <string name="dlc_needs_prepare">يحتاج هذا الـ DLC للعبة %1$s إلى التحديث المضاف الذي لم يُجهَّز بعد. جهّز التحديث لاستخدامه.</string>
     <string name="prepare_sheet">يحوّل التطبيق شيفرة اللعبة (بضع دقائق) ويترجم مظلّلاتها في الخلفية، ويفضّل أثناء الشحن. يمكنك الإيقاف المؤقت في أي وقت.\n\nيحتاج إلى نحو 1.5 غيغابايت من المساحة الحرة (المتاح الآن %1$s غيغابايت).</string>
+    <string name="report_problem">الإبلاغ عن مشكلة</string>
+    <string name="report_game">آخر جلسة لعب</string>
+    <string name="report_privacy">يتلقى فريق Asterwake سجلًا منقحًا وإعدادات اللعبة ومدة اللعب ومعلومات الجهاز وبرنامج التشغيل في بلاغ خاص على GitHub. لا تُرسل ملفات الحفظ أو اللعبة. تأكد من خلو ملاحظتك وصورك من المعلومات الشخصية. عند انقطاع الاتصال تبقى البلاغات على هذا الجهاز بانتظار الإرسال.</string>
+    <string name="report_auto">إرسال بلاغات تلقائية عن أعطال اللعبة مستقبلًا دون ملاحظات أو صور</string>
+    <string name="report_preview">مراجعة البلاغ</string>
+    <string name="report_note">أين كنت في اللعبة أو في أي مرحلة من التحضير؟ ماذا فعلت وماذا حدث وماذا توقعت؟</string>
+    <string name="report_send">إرسال</string>
+    <string name="report_queued">البلاغ %1$s في قائمة الانتظار. تحقق من حالة الإرسال في المساعدة.</string>
+    <string name="report_pending">بلاغات قيد الانتظار · %1$s</string>
+    <string name="report_sent">آخر بلاغ تم تسليمه · %1$s</string>
+    <string name="report_failed">آخر بلاغ تعذر إرساله · %1$s</string>
+    <string name="report_clear">إلغاء البلاغات المعلقة</string>
+    <string name="report_confirm">هل تريد حذف جميع البلاغات المعلقة من هذا الجهاز؟ قد تصل البلاغات التي بدأ رفعها بالفعل.</string>
+    <string name="report_error">تعذر إعداد البلاغ أو إضافته إلى قائمة الانتظار. تحقق من مساحة التخزين والبلاغات المعلقة.</string>
+    <string name="report_preparing">جارٍ إعداد البلاغ…</string>
+    <string name="report_previous">الصفحة السابقة</string>
+    <string name="report_next">الصفحة التالية</string>
 </resources>

@@ -2023,4 +2023,21 @@
     <string name="dlc_needs_update">This DLC for %1$s needs a newer update of the game. Add that update and prepare it, and the DLC is there.</string>
     <string name="dlc_needs_prepare">This DLC for %1$s needs the update that is already added but not prepared yet. Prepare the update to use it.</string>
     <string name="prepare_sheet">The app converts the game\'s code (a few minutes) and translates its shaders in the background, best on the charger. You can pause any time.\n\nNeeds about 1.5 GB of free space (%1$s GB free now).</string>
+    <string name="report_problem">Report a problem</string>
+    <string name="report_game">Latest game session</string>
+    <string name="report_privacy">Asterwake maintainers receive a filtered log, game settings, play time, device and driver details in a private GitHub issue. No saves or game files. Check your note and pictures for personal details. Offline reports wait on this device.</string>
+    <string name="report_auto">Automatically send future game crash reports without notes or pictures</string>
+    <string name="report_preview">Review report</string>
+    <string name="report_note">Where were you in the game or in Prepare? What did you do, what happened and what did you expect?</string>
+    <string name="report_send">Send</string>
+    <string name="report_queued">Report %1$s queued. Check delivery in Help.</string>
+    <string name="report_pending">Queued reports · %1$s</string>
+    <string name="report_sent">Last delivered · %1$s</string>
+    <string name="report_failed">Last failed · %1$s</string>
+    <string name="report_clear">Cancel queued reports</string>
+    <string name="report_confirm">Remove all waiting reports from this device? Reports already uploading may still arrive.</string>
+    <string name="report_error">Could not prepare or queue this report. Check storage and queued reports.</string>
+    <string name="report_preparing">Preparing report…</string>
+    <string name="report_previous">Previous page</string>
+    <string name="report_next">Next page</string>
 </resources>

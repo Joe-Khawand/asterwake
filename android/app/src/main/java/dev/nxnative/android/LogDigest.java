@@ -170,6 +170,7 @@ final class LogDigest {
     static final class Group { int count, first, last; String example; }
     static final class Crash {
         int line; String text; Integer sig; String pc, lr, addr;
+        String backtrace = "";  // Keep module offsets beyond the short preview for private reports.
         final List<Object[]> before = new ArrayList<>();   // {Integer line, String text}
         List<String> bt = new ArrayList<>(), stackScan = new ArrayList<>();
     }
@@ -283,7 +284,8 @@ final class LogDigest {
         Crash c = crash;
         if (c == null) { crashWait = 0; return; }
         if (line.startsWith("[dm] bt:") && c.bt.isEmpty()) {
-            for (String s : line.substring(8).trim().split("\\s+")) if (!s.isEmpty() && c.bt.size() < 8) c.bt.add(s);
+            c.backtrace = line.substring(8).trim();
+            for (String s : c.backtrace.split("\\s+")) if (!s.isEmpty() && c.bt.size() < 8) c.bt.add(s);
         } else if (line.startsWith("[dm] stack scan") && c.stackScan.isEmpty()) {
             Matcher m = STACK_SCAN.matcher(line);
             while (m.find() && c.stackScan.size() < 6) c.stackScan.add(m.group(1));

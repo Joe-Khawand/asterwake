@@ -1929,4 +1929,21 @@
     <string name="dlc_needs_update">Este DLC de %1$s precisa de uma atualização mais recente do jogo. Adicione e prepare essa atualização, e o DLC estará disponível.</string>
     <string name="dlc_needs_prepare">Este DLC de %1$s precisa da atualização que já foi adicionada, mas ainda não preparada. Prepare a atualização para usá-lo.</string>
     <string name="prepare_sheet">O aplicativo converte o código do jogo (alguns minutos) e traduz os shaders em segundo plano, de preferência carregando. Você pode pausar quando quiser.\n\nPrecisa de cerca de 1,5 GB livres (%1$s GB livres agora).</string>
+    <string name="report_problem">Relatar um problema</string>
+    <string name="report_game">Última sessão de jogo</string>
+    <string name="report_privacy">A equipe do Asterwake recebe um registro filtrado, configurações do jogo, tempo de jogo e dados do dispositivo e do driver em uma issue privada no GitHub. Nenhum arquivo de jogo ou de salvamento é enviado. Confira se há dados pessoais nas anotações e imagens. Sem conexão, os relatórios aguardam neste dispositivo.</string>
+    <string name="report_auto">Enviar automaticamente relatórios de futuras falhas do jogo sem anotações ou imagens</string>
+    <string name="report_preview">Revisar relatório</string>
+    <string name="report_note">Em que parte do jogo ou da preparação você estava? O que fez, o que aconteceu e o que esperava?</string>
+    <string name="report_send">Enviar</string>
+    <string name="report_queued">Relatório %1$s na fila. Confira a entrega em Ajuda.</string>
+    <string name="report_pending">Relatórios na fila · %1$s</string>
+    <string name="report_sent">Último entregue · %1$s</string>
+    <string name="report_failed">Última falha · %1$s</string>
+    <string name="report_clear">Cancelar relatórios na fila</string>
+    <string name="report_confirm">Remover todos os relatórios pendentes deste dispositivo? Os que já estão sendo enviados ainda podem chegar.</string>
+    <string name="report_error">Não foi possível preparar ou enfileirar o relatório. Confira o armazenamento e a fila.</string>
+    <string name="report_preparing">Preparando relatório…</string>
+    <string name="report_previous">Página anterior</string>
+    <string name="report_next">Próxima página</string>
 </resources>

@@ -1922,4 +1922,21 @@
     <string name="dlc_needs_update">Dieser DLC für %1$s braucht ein neueres Update des Spiels. Füge es hinzu und bereite es vor, dann ist der DLC da.</string>
     <string name="dlc_needs_prepare">Dieser DLC für %1$s braucht das Update, das schon hinzugefügt, aber noch nicht vorbereitet ist. Bereite das Update vor, um ihn zu nutzen.</string>
     <string name="prepare_sheet">Die App wandelt den Code des Spiels um (ein paar Minuten) und übersetzt seine Shader im Hintergrund, am besten am Ladegerät. Du kannst jederzeit pausieren.\n\nBenötigt etwa 1,5 GB freien Speicher (jetzt %1$s GB frei).</string>
+    <string name="report_problem">Problem melden</string>
+    <string name="report_game">Letzte Spielsitzung</string>
+    <string name="report_privacy">Das Asterwake-Team erhält ein gefiltertes Protokoll, Spieleinstellungen, Spielzeit sowie Geräte- und Treiberdaten in einem privaten GitHub-Issue. Spielstände und Spieldateien werden nie mitgeschickt. Prüfe Text und Bilder auf persönliche Daten. Offline bleiben Berichte auf diesem Gerät, bis sie gesendet werden können.</string>
+    <string name="report_auto">Künftige Spielabstürze automatisch ohne Text oder Bilder melden</string>
+    <string name="report_preview">Bericht prüfen</string>
+    <string name="report_note">Wo im Spiel oder bei der Vorbereitung warst du? Was hast du getan, was ist passiert und was hast du erwartet?</string>
+    <string name="report_send">Senden</string>
+    <string name="report_queued">Bericht %1$s ist vorgemerkt. Den Status findest du unter Hilfe.</string>
+    <string name="report_pending">Ausstehende Berichte · %1$s</string>
+    <string name="report_sent">Zuletzt zugestellt · %1$s</string>
+    <string name="report_failed">Zuletzt fehlgeschlagen · %1$s</string>
+    <string name="report_clear">Ausstehende Berichte abbrechen</string>
+    <string name="report_confirm">Alle ausstehenden Berichte von diesem Gerät löschen? Laufende Übertragungen können noch ankommen.</string>
+    <string name="report_error">Der Bericht konnte nicht erstellt oder vorgemerkt werden. Prüfe den Speicher und ausstehende Berichte.</string>
+    <string name="report_preparing">Bericht wird erstellt…</string>
+    <string name="report_previous">Vorige Seite</string>
+    <string name="report_next">Nächste Seite</string>
 </resources>

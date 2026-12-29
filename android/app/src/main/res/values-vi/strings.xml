@@ -1913,4 +1913,21 @@
     <string name="dlc_needs_update">DLC này của %1$s cần bản cập nhật mới hơn của trò chơi. Hãy thêm và chuẩn bị bản cập nhật đó, DLC sẽ có sẵn.</string>
     <string name="dlc_needs_prepare">DLC này của %1$s cần bản cập nhật đã được thêm nhưng chưa chuẩn bị. Hãy chuẩn bị bản cập nhật để dùng.</string>
     <string name="prepare_sheet">Ứng dụng chuyển đổi mã của trò chơi (vài phút) và dịch shader ở chế độ nền, tốt nhất là khi đang sạc. Bạn có thể tạm dừng bất cứ lúc nào.\n\nCần khoảng 1,5 GB dung lượng trống (hiện còn %1$s GB).</string>
+    <string name="report_problem">Báo cáo sự cố</string>
+    <string name="report_game">Phiên chơi gần nhất</string>
+    <string name="report_privacy">Nhóm phát triển Asterwake nhận nhật ký đã lọc, cài đặt trò chơi, thời gian chơi, thông tin thiết bị và trình điều khiển qua một báo cáo riêng tư trên GitHub. Không gửi bản lưu hay tệp trò chơi. Hãy kiểm tra xem ghi chú và ảnh có thông tin cá nhân không. Khi ngoại tuyến, báo cáo sẽ chờ trên thiết bị này.</string>
+    <string name="report_auto">Tự động gửi báo cáo khi trò chơi gặp sự cố trong tương lai mà không kèm ghi chú hoặc ảnh</string>
+    <string name="report_preview">Xem lại báo cáo</string>
+    <string name="report_note">Bạn đang ở đâu trong trò chơi hoặc bước chuẩn bị nào? Bạn đã làm gì, chuyện gì xảy ra và bạn mong đợi điều gì?</string>
+    <string name="report_send">Gửi</string>
+    <string name="report_queued">Đã xếp báo cáo %1$s vào hàng đợi. Kiểm tra trạng thái gửi trong phần Trợ giúp.</string>
+    <string name="report_pending">Báo cáo đang chờ · %1$s</string>
+    <string name="report_sent">Đã gửi gần nhất · %1$s</string>
+    <string name="report_failed">Lần gửi thất bại gần nhất · %1$s</string>
+    <string name="report_clear">Hủy các báo cáo đang chờ</string>
+    <string name="report_confirm">Xóa tất cả báo cáo đang chờ khỏi thiết bị này? Báo cáo đang tải lên vẫn có thể được gửi.</string>
+    <string name="report_error">Không thể tạo hoặc xếp hàng báo cáo. Hãy kiểm tra dung lượng lưu trữ và các báo cáo đang chờ.</string>
+    <string name="report_preparing">Đang tạo báo cáo…</string>
+    <string name="report_previous">Trang trước</string>
+    <string name="report_next">Trang sau</string>
 </resources>

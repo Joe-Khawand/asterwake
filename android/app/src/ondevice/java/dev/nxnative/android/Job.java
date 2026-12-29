@@ -85,6 +85,9 @@ final class Job {
         JSONObject o = new JSONObject().put("format", FORMAT).put("title_id", r.titleId).put("name", Profile.of(r.titleId) != null ? Profile.of(r.titleId).name : r.titleId).put("version", r.version)
                 .put("dump", r.dump.getPath()).put("work", r.work.getPath()).put("apk", apk()).put("state", "pending").put("reason", "").put("error", "")
                 .put("step", STEPS[0]).put("created", System.currentTimeMillis()).put("try_anyway", r.untested);
+        String main = r.buildIds.get("main");
+        if (main != null && main.matches("[0-9a-fA-F]{16,64}")) o.put("main_build", main.substring(0, 16));
+        o.put("dlc_count", r.dlc);
         if (r.buildKey != null) o.put("generated_build", r.buildKey);
         if (r.program > 0) o.put("program", r.program);   // kept in job.json: a resumed job checks and packs the same program
         // the fake engine never writes over a real pack: its pack is a placeholder in ondevice/
@@ -111,8 +114,13 @@ final class Job {
         DumpCheck.Result r = new DumpCheck.Result();
         r.dump = dump(); r.work = work(); r.titleId = titleId(); r.version = version();
         r.buildKey = buildKey(); r.program = program(); r.untested = tryAnyway();
-        try { return new Job(file, create(r, pack()).o.put("created", created()).put("own_pack", ownsPack()).put("automatic", automatic())); }
-        catch (JSONException e) { throw new IllegalStateException(e); }
+        try {
+            Job fresh = create(r, pack());
+            // A restart has no new dump inspection. Keep its original identity, including unknown fields on older jobs.
+            fresh.o.put("main_build", o.opt("main_build")).put("dlc_count", o.opt("dlc_count"));
+            fresh.o.put("created", created()).put("own_pack", ownsPack()).put("automatic", automatic());
+            return fresh;
+        } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
     /**
@@ -511,9 +519,49 @@ final class Job {
     /** What a failed job's card offers (PrepareText.FIX_*): an older job, which had no "fix", gets Retry */
     synchronized String fix() { return o.optString("fix", PrepareText.FIX_RETRY); }
 
+    synchronized long attemptAt() {
+        long at = step(STEPS[current()]).optLong("attempt_at", created());
+        return gpuPhase() ? o.optLong("gpu_attempt_at", at) : at;
+    }
+
+    /** Allowlisted checkpoint fields only. A report must never include the job file or its paths. */
+    synchronized String diagnostics() {
+        String main = o.optString("main_build");
+        StringBuilder out = new StringBuilder("version=" + version() + " program=" + program()
+                + " main=" + (main.matches("[0-9a-fA-F]{16}") ? main : "unknown") + " generated=" + (buildKey() != null)
+                + (o.has("dlc_count") ? " dlc=" + o.optInt("dlc_count") : "")
+                + " codeOnly=" + codeOnly() + " tryAnyway=" + tryAnyway() + " automatic=" + automatic()
+                + " progress=" + percent() + "% gpuStarts=" + gpuStarts() + " apkChanged=" + apkChanged());
+        ComputeProgress gpu = driverProgress();
+        if (gpu != null) out.append("\ngpu ").append(gpu.done).append('/').append(gpu.total)
+                .append(" skipped=").append(gpu.skipped).append(" stillCounting=").append(gpu.uncounted);
+        JSONObject apk = o.optJSONObject("apk");
+        if (apk != null) out.append("\njob code=").append(apk.optInt("version_code"))
+                .append(" engine=").append(apk.optString("engine")).append(" dmsh=").append(apk.optString("dmsh_chain"))
+                .append(" vk=").append(apk.optString("dmsh_vk_chain")).append(" xlate=").append(apk.optString("xlate_source"));
+        for (int i = 0; i < STEPS.length; i++) {
+            String s = STEPS[i];
+            out.append('\n').append(s).append(' ').append(stepState(s)).append(' ').append(stepDone(i))
+                    .append('/').append(stepTotal(i)).append(" unfinishedStarts=").append(starts(s));
+            if (i == current()) {
+                out.append(" stage=").append(step(s).optString("stage"));
+                if (crash(s) != null) out.append(" crash=").append(crash(s));
+                long seen = step(s).optLong("seen"), now = System.currentTimeMillis();
+                if ("running".equals(state()) && seen > 0 && seen <= now) out.append(" quietSeconds=").append((now - seen) / 1000);
+            }
+        }
+        if (!reason().isEmpty()) out.append("\nreason=").append(reason()).append(' ').append(reasonDetail());
+        if ("failed".equals(state())) out.append("\nfix=").append(fix()).append("\n").append(error()).append('\n').append(failureDetail());
+        return out.toString();
+    }
+
+    private String failureDetail() {
+        return "failed".equals(state()) ? PrepareText.failedDetail(error(), o.optString("error_detail"), o.has("fix")) : "";
+    }
+
     /** Details of a failed job: the technical part of why (an older job's whole message), and the game, version and folders */
     synchronized String errorDetail() {
-        String d = "failed".equals(state()) ? PrepareText.failedDetail(error(), o.optString("error_detail"), o.has("fix")) : "";
+        String d = failureDetail();
         return (d.isEmpty() ? "" : d + "\n\n") + "Game: " + name() + " (" + titleId() + "), " + Profile.versionName(version()) + (tryAnyway() ? ", Try anyway" : "")
                 + "\nDump: " + dump() + "\nPack: " + pack() + "\nWorking files: " + dir() + "\nLogs: " + new File(dir(), "logs");
     }
@@ -572,6 +620,7 @@ final class Job {
             if (state.equals("running")) {   // a step that starts again: what an earlier run of it last said is not what this one does
                 o.put("step", s);
                 j.remove("note"); j.remove("note_at"); j.put("seen", System.currentTimeMillis());
+                j.put("attempt_at", j.getLong("seen"));
                 j.remove("progress_at"); j.remove("progress_detail"); j.remove("rewrite_phase");
                 j.put("started", SystemClock.elapsedRealtime()).put("stage", "").put("done", 0)
                         .put("total", s.equals("identify") ? 1 : 0).put("eta", -1);
@@ -896,7 +945,7 @@ final class Job {
     synchronized void clearGpuStarts() { o.remove("gpu_starts"); }
     synchronized int startGpuAttempt() {
         int n = gpuStarts() + 1;
-        try { o.put("gpu_starts", n); }
+        try { o.put("gpu_starts", n).put("gpu_attempt_at", System.currentTimeMillis()); }
         catch (JSONException e) { throw new IllegalStateException(e); }
         return n;
     }
@@ -911,7 +960,7 @@ final class Job {
 
     private void resetProgress() {
         pass = null;
-        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting", "gpu_starts"}) o.remove(key);
+        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting", "gpu_starts", "gpu_attempt_at"}) o.remove(key);
     }
 
     /** Only save a driver sample when the scale or percentage changes. Forced saves also carry state changes. */

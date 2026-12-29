@@ -1938,4 +1938,21 @@
     <string name="dlc_needs_update">Для цього DLC до гри %1$s потрібне новіше оновлення. Додайте й підготуйте його, і DLC стане доступним.</string>
     <string name="dlc_needs_prepare">Для цього DLC до гри %1$s потрібне оновлення, яке вже додано, але ще не підготовлено. Підготуйте його, щоб користуватися DLC.</string>
     <string name="prepare_sheet">Застосунок перетворює код гри (кілька хвилин) і перекладає її шейдери у фоні, краще на зарядці. Можна призупинити будь-коли.\n\nПотрібно близько 1,5 ГБ вільного місця (зараз вільно %1$s ГБ).</string>
+    <string name="report_problem">Повідомити про проблему</string>
+    <string name="report_game">Останній сеанс гри</string>
+    <string name="report_privacy">Команда Asterwake отримає очищений журнал, налаштування гри, час гри й відомості про пристрій і драйвер у приватному зверненні на GitHub. Збереження й файли гри не надсилаються. Перевірте, чи немає особистих даних у тексті та на знімках. Без мережі звіти чекають на цьому пристрої.</string>
+    <string name="report_auto">Автоматично надсилати звіти про майбутні збої гри без тексту й знімків</string>
+    <string name="report_preview">Переглянути звіт</string>
+    <string name="report_note">Де в грі або на якому етапі підготовки ви були? Що ви зробили, що сталося й чого ви очікували?</string>
+    <string name="report_send">Надіслати</string>
+    <string name="report_queued">Звіт %1$s у черзі. Перевірте доставку в розділі «Довідка».</string>
+    <string name="report_pending">Звіти в черзі · %1$s</string>
+    <string name="report_sent">Останній доставлений · %1$s</string>
+    <string name="report_failed">Остання помилка надсилання · %1$s</string>
+    <string name="report_clear">Скасувати надсилання звітів у черзі</string>
+    <string name="report_confirm">Видалити з пристрою всі звіти в черзі? Звіти, що вже надсилаються, можуть надійти.</string>
+    <string name="report_error">Не вдалося підготувати звіт або додати його до черги. Перевірте вільне місце та чергу звітів.</string>
+    <string name="report_preparing">Підготовка звіту…</string>
+    <string name="report_previous">Назад</string>
+    <string name="report_next">Далі</string>
 </resources>

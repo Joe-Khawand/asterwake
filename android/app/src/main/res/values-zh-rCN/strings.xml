@@ -1914,4 +1914,21 @@
     <string name="dlc_needs_update">%1$s 的此 DLC 需要更新版本的游戏更新。添加并准备该更新后，即可使用 DLC。</string>
     <string name="dlc_needs_prepare">%1$s 的此 DLC 需要已添加但尚未准备的更新。准备该更新后即可使用。</string>
     <string name="prepare_sheet">应用会转换游戏代码（几分钟），并在后台翻译着色器，最好在充电时进行。你可以随时暂停。\n\n需要约 1.5 GB 可用空间（当前可用 %1$s GB）。</string>
+    <string name="report_problem">报告问题</string>
+    <string name="report_game">最近一次游戏</string>
+    <string name="report_privacy">Asterwake 维护者将通过 GitHub 私密议题收到过滤后的日志、游戏设置、游戏时长、设备和驱动信息。不会发送存档或游戏文件。请检查说明和图片中是否有个人信息。离线时，报告会留在此设备上等待发送。</string>
+    <string name="report_auto">今后游戏崩溃时自动发送报告，不附带说明或图片</string>
+    <string name="report_preview">查看报告</string>
+    <string name="report_note">当时玩到哪里或准备到哪一步？你做了什么？实际结果和预期有什么区别？</string>
+    <string name="report_send">发送</string>
+    <string name="report_queued">报告 %1$s 已加入队列。可在帮助中查看发送状态。</string>
+    <string name="report_pending">排队中的报告 · %1$s</string>
+    <string name="report_sent">上次送达 · %1$s</string>
+    <string name="report_failed">上次发送失败 · %1$s</string>
+    <string name="report_clear">取消排队中的报告</string>
+    <string name="report_confirm">要从此设备移除所有待发送的报告吗？正在上传的报告仍可能送达。</string>
+    <string name="report_error">无法生成报告或将其加入队列。请检查存储空间和排队中的报告。</string>
+    <string name="report_preparing">正在生成报告…</string>
+    <string name="report_previous">上一页</string>
+    <string name="report_next">下一页</string>
 </resources>

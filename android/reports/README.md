@@ -1,0 +1,66 @@
+# Private reports from Asterwake
+
+**Report a problem** sends one report to a private GitHub repository. Players need no GitHub account. The in-game menu uses the current run. A game’s page uses that game’s newest run. The crash notice uses the run that ended. An early failure can include the startup error or exit record even before the game writes a log. The Prepare card uses its current attempt, and an error before Prepare starts can be reported without a title ID. **Settings → Help** also offers the latest game session, the current job when available, delivery IDs, queue cancellation and the automatic crash setting. **Share log** still uses Android’s share sheet separately.
+
+## What arrives
+
+The player can enter reproduction steps, add up to two pictures, review the filtered text and tap **Send**. Ask for the scene, actions leading up to the problem, what was expected and how often it happens. A screenshot is particularly useful for graphics problems. The app scales and re-encodes selected pictures as JPEG. It drops original metadata. Players should check the visible pixels and their notes for personal information.
+
+The app captures these details when available.
+
+| Evidence | How to use it |
+| --- | --- |
+| Game | Title ID, version, program, main build prefix, generated profile, input type, DLC count, shader chain and ABI identify the run. The reporter build can differ from the build at launch. |
+| Graphics | Prefer the driver actually loaded. A selected driver is labeled when Vulkan never got that far. Check resolution, texture detail, frame generation, active overrides, overlays and cheats before reproducing. |
+| Performance | Compare frame rate, timings, dropped frames, p99, memory footprint and thermal state near the failure. A short session may end before the first sample. Played time is cumulative for the title. Logged seconds cover the recorded run. |
+| Crash or exit | Match the run’s exit record, signal, address, program counter or Java exception class and the Android exit reason with the first errors, stack and last completed stage. The collapsible digest uses the same rules as the launcher. Its line numbers refer to the uploaded excerpt. |
+| Prepare | Inspect the failing step, stage, counters, retry and interruption state, free space, input type, job build, error and current tool output. A failure before a job exists has only the available identification and error details. |
+
+Automatic game crash reporting starts **off**. Opting in applies to future runs. When the launcher detects a crash, it prepares a report without notes or pictures. Stopping a game, ordinary exits and low-memory kills alone do not trigger it. Turning it off removes waiting automatic reports. Canceling a queue cannot recall an upload already in progress.
+
+Only the selected run log or known Prepare step logs and allowlisted checkpoint fields are collected. No save directory, game archive, key file, full job file or device-wide log is attached. Filtering covers player names, storage paths and volume IDs, email and IP addresses, credentials and key-like lines. Filtering is best effort. Treat reports and screenshots as private, untrusted user content. Keep access limited and never repost a report publicly without consent.
+
+The app scans at most 32 MiB of a log. Oversized game logs retain the beginning and end of the scan, with space for the first error, crash context, driver and recent samples. Prepare reads the newest windows and drops earlier attempts at a tool header. `[log excerpt]` marks gaps. The final UTF-8 log fits 512 KiB before gzip and 192 KiB after it. Each JPEG fits 192 KiB. Version 1 JSON fits 800 KiB, with up to 1,200 characters of notes and 4,096 of digest.
+
+## Set up a relay
+
+1. Create a dedicated **private** repository with Issues enabled and an initial README on `main`. Pre-create the labels `bug`, `game`, `prepare` and `crash`. Use a fine-grained token scoped to that one repository with only Contents and Issues read/write plus the required metadata access.
+2. From this directory use Wrangler 4 with an account that can deploy Workers. The config creates one SQLite-backed Durable Object binding named `INBOX`. Choose a unique Worker name for your deployment. Keep the endpoint paused while configuring it.
+
+```sh
+npx wrangler@4 login
+npx wrangler@4 deploy --keep-vars --var REPO:OWNER/REPOSITORY --var BRANCH:main --var PAUSED:1
+npx wrangler@4 secret put GITHUB_TOKEN
+```
+
+3. Enter the token only at the secret prompt or in the Worker's secret editor. Never put it in the Android build, source tree, command arguments, ordinary variables or logs. Set `PAUSED` to `0` in the Worker settings and deploy the change. Keep `REPO` set to that private repository. `BRANCH` defaults to `main`. Keep the destination stable across retries. Use `--keep-vars` on subsequent deploys. To rotate the token, replace the secret and verify delivery before revoking the old token.
+4. `GET /` returns `Asterwake reports`. This is a liveness check. It does not use GitHub or prove credentials are valid. A deliberate test submission creates a real private issue and commits attachments. Use synthetic data only with the repository owner’s approval.
+
+Use a separate repository because GitHub’s write permission applies to its contents. The append-only interface is enforced by the relay. It checks repository visibility before writing, chooses each path itself and never supplies a previous file SHA. It exposes no file or issue retrieval, edit or delete operation. Internally it can compare an existing file on a duplicate and look for an issue after an interrupted request.
+
+## Configure the app
+
+Put the deployed HTTPS origin alone in `android/app/url.txt` (ignored by Git) and rebuild. The origin is public and extractable from the APK. Build input priority runs from `-PnxReportUrl` to `NX_REPORT_URL` to that file. Clean `nxLive` builds also check `$GRADLE_USER_HOME/asterwake-reports/url.txt` last. A missing or explicitly empty value disables the feature. Only 2.x.y versions, including `-preview`, enable it. Use `-PnxVersion=2.0.4` for a local test build.
+
+The app saves at most eight filtered submissions in private, backup-excluded storage per endpoint. Android schedules uploads when online and the launcher resumes pending work on startup. Only an acknowledgement with the matching report ID counts as delivered. Pauses, throttling and transient failures keep the same bytes and ID for retry. Invalid requests and ID conflicts show a failed ID in Help.
+
+`POST /` accepts the app's JSON only. Its response gives no issue number or repository contents. The inbox serializes writes, retries GitHub conflicts and stores a payload fingerprint, original UTC day and progress for each ID. Completed receipts retain only the ID and fingerprint. In-memory limits are eight attempts per IP and approximately 100 new writes per hour across the inbox. They reset on eviction. The endpoint is public. Monitor usage and set `PAUSED=1` if necessary. The app respects `Retry-After`.
+
+## Triage and test
+
+With a GitHub CLI account that has access, from the source root set `REPO` to the private owner/repository and `NUMBER` to an issue number.
+
+```sh
+gh issue list -R "$REPO" --label prepare
+gh issue view -R "$REPO" "$NUMBER"
+python3 scripts/reports.py -R "$REPO" "$NUMBER"
+```
+
+Search issue titles for the player’s report ID. The helper checks the private repository and issue marker, then reads only the associated `reports/YYYY/MM/DD/<id>.log.gz` attachment. Screenshots have `-1.jpg` and `-2.jpg` suffixes. Closing an issue leaves its files in repository history.
+
+Run the offline checks with a recent Node.js (with `Uint8Array.fromBase64`), Python 3 and JDK 17. They use synthetic inputs and a mock GitHub API.
+
+```sh
+node --test android/reports/worker.test.js
+python3 -m unittest discover -s dm/tools/tests -p 'test*reports*.py'
+```

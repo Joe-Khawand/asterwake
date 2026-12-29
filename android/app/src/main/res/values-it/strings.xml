@@ -1930,4 +1930,21 @@
     <string name="dlc_needs_update">Questo DLC per %1$s richiede un aggiornamento più recente del gioco. Aggiungilo e preparalo, e il DLC sarà disponibile.</string>
     <string name="dlc_needs_prepare">Questo DLC per %1$s richiede l\'aggiornamento già aggiunto ma non ancora preparato. Prepara l\'aggiornamento per usarlo.</string>
     <string name="prepare_sheet">L\'app converte il codice del gioco (pochi minuti) e traduce i suoi shader in background, meglio se in carica. Puoi mettere in pausa quando vuoi.\n\nServono circa 1,5 GB di spazio libero (%1$s GB liberi ora).</string>
+    <string name="report_problem">Segnala un problema</string>
+    <string name="report_game">Ultima sessione di gioco</string>
+    <string name="report_privacy">Il team di Asterwake riceve un registro filtrato, le impostazioni e il tempo di gioco e i dati del dispositivo e del driver in una segnalazione privata su GitHub. Non vengono inviati salvataggi o file di gioco. Controlla che note e immagini non contengano dati personali. Senza connessione i rapporti rimangono in attesa sul dispositivo.</string>
+    <string name="report_auto">Invia automaticamente i rapporti sugli arresti anomali futuri del gioco senza note o immagini</string>
+    <string name="report_preview">Controlla rapporto</string>
+    <string name="report_note">A che punto del gioco o della preparazione eri? Cosa hai fatto, cosa è successo e cosa ti aspettavi?</string>
+    <string name="report_send">Invia</string>
+    <string name="report_queued">Rapporto %1$s in coda. Verifica la consegna in Aiuto.</string>
+    <string name="report_pending">Rapporti in coda · %1$s</string>
+    <string name="report_sent">Ultimo consegnato · %1$s</string>
+    <string name="report_failed">Ultimo invio non riuscito · %1$s</string>
+    <string name="report_clear">Annulla rapporti in coda</string>
+    <string name="report_confirm">Rimuovere dal dispositivo tutti i rapporti in attesa? Quelli già in fase di invio potrebbero comunque arrivare.</string>
+    <string name="report_error">Impossibile preparare o accodare il rapporto. Verifica lo spazio disponibile e i rapporti in coda.</string>
+    <string name="report_preparing">Preparazione del rapporto…</string>
+    <string name="report_previous">Pagina precedente</string>
+    <string name="report_next">Pagina successiva</string>
 </resources>

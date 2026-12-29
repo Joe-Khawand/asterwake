@@ -30,7 +30,7 @@ final class GroupsSettings {
                     R.string.settings_controller_in_game_panel, R.string.settings_show_hide_button},
             {R.string.common_users, R.string.settings_backup_before_update, R.string.common_folders, R.string.settings_storage, R.string.home_import_keys_file,
                     R.string.settings_online_details, R.string.settings_keep_the_screen_on_while},
-            {R.string.common_check_for_updates, R.string.common_readiness_check, R.string.settings_graphics_self_test, R.string.common_share_log, R.string.settings_project_page,
+            {R.string.common_check_for_updates, R.string.common_readiness_check, R.string.settings_graphics_self_test, R.string.report_problem, R.string.common_share_log, R.string.settings_project_page,
                     R.string.settings_discord, R.string.settings_update_channel},
             {R.string.game_advanced_switches, R.string.settings_shader_workers, R.string.settings_debug_logs, R.string.settings_startup_log, R.string.settings_tester_settings,
                     R.string.settings_adb_control_debug, R.string.settings_sample_games}

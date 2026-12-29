@@ -1913,4 +1913,21 @@
     <string name="dlc_needs_update">DLC untuk %1$s ini memerlukan pembaruan game yang lebih baru. Tambahkan dan siapkan pembaruan itu, lalu DLC tersedia.</string>
     <string name="dlc_needs_prepare">DLC untuk %1$s ini memerlukan pembaruan yang sudah ditambahkan tetapi belum disiapkan. Siapkan pembaruan itu untuk memakainya.</string>
     <string name="prepare_sheet">Aplikasi mengubah kode game (beberapa menit) dan menerjemahkan shadernya di latar belakang, sebaiknya sambil diisi daya. Kamu bisa menjeda kapan saja.\n\nPerlu sekitar 1,5 GB ruang kosong (sekarang %1$s GB kosong).</string>
+    <string name="report_problem">Laporkan masalah</string>
+    <string name="report_game">Sesi game terakhir</string>
+    <string name="report_privacy">Tim Asterwake menerima log yang difilter, pengaturan game, waktu bermain, serta detail perangkat dan driver melalui laporan privat di GitHub. Data simpanan dan file game tidak dikirim. Periksa apakah catatan dan gambar berisi informasi pribadi. Saat offline, laporan menunggu di perangkat ini.</string>
+    <string name="report_auto">Kirim otomatis laporan jika game mengalami crash di kemudian hari tanpa catatan atau gambar</string>
+    <string name="report_preview">Tinjau laporan</string>
+    <string name="report_note">Di bagian game atau tahap persiapan mana Anda berada? Apa yang Anda lakukan, apa yang terjadi, dan apa yang Anda harapkan?</string>
+    <string name="report_send">Kirim</string>
+    <string name="report_queued">Laporan %1$s masuk antrean. Periksa status pengiriman di Bantuan.</string>
+    <string name="report_pending">Laporan dalam antrean · %1$s</string>
+    <string name="report_sent">Terakhir terkirim · %1$s</string>
+    <string name="report_failed">Terakhir gagal · %1$s</string>
+    <string name="report_clear">Batalkan laporan dalam antrean</string>
+    <string name="report_confirm">Hapus semua laporan yang menunggu dari perangkat ini? Laporan yang sedang diunggah mungkin tetap terkirim.</string>
+    <string name="report_error">Tidak dapat menyiapkan atau mengantrekan laporan. Periksa penyimpanan dan antrean laporan.</string>
+    <string name="report_preparing">Menyiapkan laporan…</string>
+    <string name="report_previous">Sebelumnya</string>
+    <string name="report_next">Berikutnya</string>
 </resources>

@@ -332,6 +332,7 @@ final class SidePanel extends FrameLayout {
         }
         String[] names = Tx.arr(R.array.arr_panel_tabs);
         for (int i = 0; i < TAB_NAMES.length; i++) { int k = i; menuRow(TAB_ICONS[i], names[i], k, () -> showPage(k)); }
+        if (ga != null && Reports.enabled()) menuRow(R.drawable.ic_edit, Tx.s(R.string.report_problem), -1, ga::reportGame);
         menuRow(R.drawable.ic_exit, Tx.s(R.string.game_stop_the_game), -1, this::stopDialog);
         paintMenu();
     }

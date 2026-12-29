@@ -39,6 +39,17 @@ def mesaGlSha = '6bcf77be9ac0d39ad704f01c5498793c99e62b66c10bdb0188c9e9d2a8b3d3f
 if (nxLive && !mesaGlPath) throw new GradleException('Set nxMesaGl or NX_MESA_GL to the zip that android/tools/mesa-gl/build.sh made (ASTERWAKE.md)')
 if (mesaGlPath && !file(mesaGlPath).isFile()) throw new GradleException('The requested Mesa OpenGL archive is missing.')
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
+// Only the public HTTPS endpoint belongs in an APK. A local checkout can leave reporting off.
+def endpoint = providers.gradleProperty('nxReportUrl').orElse(providers.environmentVariable('NX_REPORT_URL'))
+        .orElse(providers.fileContents(layout.projectDirectory.file('url.txt')).asText)
+if (nxLive) {
+    // Release builds use clean checkouts. Keep the same input outside the checkout for those builds.
+    def sharedUrl = new File(gradle.gradleUserHomeDir, 'asterwake-reports/url.txt')
+    endpoint = endpoint.orElse(providers.fileContents(layout.projectDirectory.file(sharedUrl.absolutePath)).asText)
+}
+def reportUrl = endpoint.getOrElse('').trim()
+if (reportUrl && !(reportUrl ==~ /https:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}\/?/))
+    throw new GradleException('nxReportUrl must be an HTTPS origin without credentials, query or path')
 // -PnxReleaseKind=major|hotfix|critical|preview says which kind of release this build is (the release notes' "Update type" line; preview for a vX.Y.Z-preview tag). The launcher shows a
 // Preview or Hotfix chip on Home and a line in Settings › Updates for it, and the logs name it. Empty (the default) is a test build of unknown kind; a versionName ending in "-preview" is a preview
 def nxReleaseKind = providers.gradleProperty('nxReleaseKind').getOrElse('')
@@ -286,6 +297,7 @@ android {
         versionName nxVersion
         ndk { abiFilters 'arm64-v8a' }
         // The games this APK runs, with what the launcher needs of their profiles (Profile.java)
+        buildConfigField 'String', 'NX_REPORT_URL', "\"$reportUrl\""
         buildConfigField 'String', 'NX_PROFILES', "\"$nxProfiles\""
         buildConfigField 'String', 'NX_FPS_PLANS', "\"$nxFpsPlans\""
         buildConfigField 'String', 'NX_COMMIT', "\"${commit ?: 'unknown'}\""

@@ -129,9 +129,11 @@ final class ExitNotice {
     static String message(String name, String cause) { return message(name, cause, null); }
 
     /** The same with the log's likely cause (LogDigest.likely: what a line of the log means, from dm/tools/log_rules.tsv), when one was found */
-    static String message(String name, String cause, String likely) {
+    static String message(String name, String cause, String likely) { return message(name, cause, likely, true); }
+
+    static String message(String name, String cause, String likely, boolean hasLog) {
         String n = name == null || name.isEmpty() || name.equals("null") ? "The game" : name;
-        return n + ": " + cause + (likely == null || likely.isEmpty() ? "" : "\n\nLikely cause: " + likely) + Words.s("err_n_nshare_log_sends_the", "\n\nShare a log sends the log of that run, which says more.");
+        return n + ": " + cause + (likely == null || likely.isEmpty() ? "" : "\n\nLikely cause: " + likely) + (hasLog ? Words.s("err_n_nshare_log_sends_the", "\n\nShare a log sends the log of that run, which says more.") : "");
     }
 
     /** The "What it means" dialog text: the plain-words meaning, with the technical cause below it */

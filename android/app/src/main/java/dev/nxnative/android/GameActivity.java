@@ -77,6 +77,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private final HashMap<Integer, HashSet<Integer>> gameKeys = new HashMap<>();
     private final HashSet<Integer> panelKeys = new HashSet<>();
     private final Runnable comboHeld = () -> { if (panel != null && combo.fire(android.os.SystemClock.uptimeMillis())) panel.padToggle(); };
+    private final ReportUi reports = new ReportUi(this);
     private File log;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private PadMotion padMotion;   // a gamepad's own gyroscope and accelerometer as its player's six-axis sensor (PadMotion), the phone's own sensors stay the host's
@@ -1150,6 +1151,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ReportUi.PICK) {
+            reports.picked(result == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if ((request == HELPER_REQUEST || request == NpuSetup.REQUEST) && awaitingHelper) {
             awaitingHelper = false;
             prepareAccelerator(false);
@@ -1373,6 +1378,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             controls.setAspect(picAspect);
             controls.setPicture(runStretch = stretch, runPictureSize = picSize);
             String[] args = {"nxhost", packDir.getPath()};
+            // Write the run identity before the game thread starts, including when it crashes during startup.
+            String format = nxOnly ? "nx" : Nup.isNup(game) ? "package" : "folder";
+            env.add("NX_RUN_TAG=" + Reports.launch(pack, format, runProfileKey != null) + " texture=" + runDetail
+                    + " cheats=" + (cheatList.isEmpty() ? 0 : Prefs.cheatsOn(this, id).size()) + ReportEvidence.options(env));
             nativeStartAttempted = true;
             int r = Native.start(args, env.toArray(new String[0]), log.getPath(), files.getPath());
             if (r != 0) throw new IOException("the host did not start (" + r + (r == -1 ? ": a start was already tried in this process" : "") + ")");
@@ -1579,9 +1588,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     private void fail(String why) {
         releaseUnstartedGpu();
-        new PadFocus.Builder(this).setTitle(Tx.s(R.string.err_cannot_start_name, getIntent().getStringExtra("name"))).setMessage(why)
-                .setPositiveButton(android.R.string.ok, (d, w) -> end()).setCancelable(false).show();
+        AlertDialog.Builder b = new PadFocus.Builder(this).setTitle(Tx.s(R.string.err_cannot_start_name, getIntent().getStringExtra("name"))).setMessage(why)
+                .setPositiveButton(android.R.string.ok, (d, w) -> end()).setCancelable(false);
+        boolean canReport = Reports.enabled() && Reports.validTitle(titleId());
+        if (canReport) b.setNeutralButton(Tx.s(R.string.report_problem), null);
+        AlertDialog dialog = b.show();
+        // Keep OK available. Ending the game process here would also close the report editor.
+        if (canReport) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
+                v -> reports.current(titleId(), why == null ? "" : why));
     }
+
+    void reportGame() { reports.current(titleId(), null); }
 
     void end() {
         trackPlayTime(false);

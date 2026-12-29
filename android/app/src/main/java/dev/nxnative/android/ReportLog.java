@@ -1,0 +1,269 @@
+package dev.nxnative.android;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPOutputStream;
+
+/** Read only run logs or a known Prepare stage. No directory archives, command output or digest sidecars. */
+final class ReportLog {
+    private static final Pattern RUN = Pattern.compile("[0-9A-F]{16}-[0-9]{8}-[0-9]{6}\\.log");
+    private static final Pattern STEP = Pattern.compile("(?:identify|rewrite|split|shaders|pack|glslc|gpu)\\.log");
+    private static final Pattern ATTEMPT = Pattern.compile(
+            "(?m)^== \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} [^\\n]{0,256}, engine ");
+    private static final int CHUNK = 1024 * 1024;
+    private static final int SCAN = 32 * CHUNK;
+    private static final String GAP = "\n[log excerpt]\n";
+    // Native crash output includes bytes read from pointers and a raw stack dump.
+    // Keep the fault registers, backtrace and named stack scan, never those memory contents.
+    private static final Pattern MEMORY = Pattern.compile(
+            "^\\[dm\\]\\s+(?:\\*x\\d+:.*|fp=\\S+\\s+0x100 bytes below sp:|[0-9a-fA-F]{1,16}(?: [0-9a-fA-F]{1,16}){3})$");
+    private static final Pattern SECRET = Pattern.compile(
+            "(?i)(?:dm_(?:user\\w*|nick|display_name|coop\\w*|keys|oodle_adb_serial)\\b|\\b(?:password|passwd|authorization|bearer|secret|token|cookie|private key)\\b|"
+            + "(?:keys?|kek|rights_id|token|secret|cookie|authorization|passwd|password|passphrase|credential)[\\w.-]*[\\s\"']*[:=]|"
+            + "(?:prod|title)\\.keys|[a-f0-9]{32,}|(?:github_pat_|gh[pousr]_)[\\w]+|"
+            + "(?:\\b[0-9a-f]{2}[ ,:-]+){15}[0-9a-f]{2}\\b)");
+    private static final Pattern OWNER = Pattern.compile(
+            "(?i)\\b(?:user(?:[ _-]?name)?|nick(?:name)?|account|serial(?:[ _-]?number)?|ssid|android_id)\\s*[\"']?\\s*[:=].*");
+    // Paths can contain whitespace. Do not try to guess which part of an absolute path is public.
+    private static final Pattern PATH = Pattern.compile(
+            "(?i)(?:\\b(?:content|file|https?)(?:://|%3a)|\\b(?:primary:|fd:\\d+/)|[a-z]:[\\\\/]|\\\\\\\\|%(?:25)*(?:2f|5c)|"
+            + "/(?:storage|mnt|sdcard\\d*|extsdcard|data|Users|home|private|var|media|Android|storage_emulated)(?:[/\\\\]|$)).*");
+    // Retain a known OS error after the path, never arbitrary trailing text (file names can contain spaces).
+    private static final Pattern OS_ERROR = Pattern.compile(
+            "(?i)(?:[: (]|^)(Permission denied|Operation not permitted|No space left on device|No such file or directory|"
+            + "Read-only file system|Input/output error|Too many open files|File exists|Not a directory|Is a directory|"
+            + "Invalid argument|Cannot allocate memory|ENOSPC|EACCES|EPERM|EROFS|EIO|ENOENT|ENOMEM|EMFILE)\\)?$");
+    private static final Pattern EMAIL = Pattern.compile("[^\\s<>]+@[^\\s<>]+");
+    private static final String IPV4 = "(?:\\d{1,3}\\.){3}\\d{1,3}";
+    private static final Pattern ADDRESS = Pattern.compile(
+            "(?i)(?<![0-9a-f])(?:[0-9a-f]{4}-[0-9a-f]{4}(?![0-9a-f])|" + IPV4 + "|"
+            + "(?=[0-9a-f:]{0,39}[0-9a-f])(?:[0-9a-f]{0,4}:){2,7}(?:" + IPV4
+            + "|[0-9a-f]{0,4})(?:%[\\w.-]+)?(?![a-z0-9_:]))");
+    private static final Pattern CONTROLS = Pattern.compile("[\\p{Cc}\\u202a-\\u202e\\u2066-\\u2069]");
+    private final List<Pattern> names = new ArrayList<>();
+
+    void hide(String name) {
+        if (name == null || name.isEmpty()) return;
+        String quoted = Pattern.quote(name);
+        if (name.length() < 3) quoted = "(?<![\\p{L}\\d])" + quoted + "(?![\\p{L}\\d])";
+        names.add(Pattern.compile(quoted, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
+    }
+
+    private String line(String raw) {
+        if (raw.length() > 4096) return "[long line removed]";
+        String s = CONTROLS.matcher(raw).replaceAll(" ").replace("\\/", "/");
+        if (s.startsWith("[dm]") && MEMORY.matcher(s).matches()) return "[memory omitted]";
+        if (SECRET.matcher(s).find()) return "[sensitive line removed]";
+        Matcher path = PATH.matcher(s);
+        if (path.find()) {
+            Matcher reason = OS_ERROR.matcher(path.group());
+            s = s.substring(0, path.start()) + "[path]" + (reason.find() ? ": " + reason.group(1) : "");
+        }
+        s = OWNER.matcher(s).replaceAll("[private]");
+        if (s.contains("@")) s = EMAIL.matcher(s).replaceAll("[email]");
+        Matcher address = ADDRESS.matcher(s);
+        if (address.find()) {
+            StringBuffer clean = new StringBuffer();
+            do {
+                String value = address.group();
+                // Timestamps in Prepare and native traces are useful for stalls and interrupted attempts.
+                if (!value.matches("[0-2]?\\d:[0-5]\\d:[0-5]\\d")) address.appendReplacement(clean, "[address]");
+            } while (address.find());
+            s = address.appendTail(clean).toString();
+        }
+        for (Pattern name : names) s = name.matcher(s).replaceAll("[user]");
+        return s;
+    }
+
+    String clean(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        StringBuilder out = new StringBuilder();
+        for (String row : raw.split("\\r\\n?|\\n")) out.append(line(row)).append('\n');
+        return out.toString().trim();
+    }
+
+    String field(String raw, int max) {
+        String s = clean(raw).replace('\n', ' ');
+        return limit(s, max);
+    }
+
+    // Fit both limits before computing a digest or asking the user to review. Redaction and
+    // UTF-8 encoding can each expand text. The final fallback fits even at 3 bytes per UTF-16 unit.
+    static String snapshot(String sanitized) throws IOException {
+        for (int limit : new int[]{480, 176, 60}) {
+            String s = compact(sanitized, limit * 1024);
+            if (s.getBytes(StandardCharsets.UTF_8).length <= 512 * 1024 && gzip(s).length <= 192 * 1024) return s;
+        }
+        throw new IOException();
+    }
+
+    static byte[] gzip(String log) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (GZIPOutputStream gz = new GZIPOutputStream(bytes)) {
+            gz.write(log.getBytes(StandardCharsets.UTF_8));
+        }
+        return bytes.toByteArray();
+    }
+
+    static String limit(String s, int max) {
+        if (s.length() <= max) return s;
+        int end = max - 1;
+        if (Character.isHighSurrogate(s.charAt(end - 1))) end--;
+        return s.substring(0, end) + "…";
+    }
+
+    static File newest(File dir, String title) {
+        File[] logs = dir.listFiles((d, n) -> RUN.matcher(n).matches() && (title == null || n.startsWith(title + "-")));
+        File newest = null;
+        if (logs != null) for (File f : logs) {
+            if (Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+                    && (newest == null || f.lastModified() > newest.lastModified())) newest = f;
+        }
+        return newest;
+    }
+
+    String game(File dir, File file, String title) throws IOException {
+        if (file == null || !dir.equals(file.getParentFile()) || !RUN.matcher(file.getName()).matches()
+                || !file.getName().startsWith(title + "-")) throw new IOException();
+        return read(file, false);
+    }
+
+    String prepareLogs(File dir, String step, long attempt) throws IOException {
+        StringBuilder out = new StringBuilder();
+        String[] names = step.equals("shaders") ? new String[]{"shaders", "glslc"}
+                : step.equals("gpu") ? new String[]{"gpu", "pack"} : new String[]{step};
+        for (String name : names) {
+            String lines = prepare(dir, name, attempt);
+            if (step.equals("gpu") && name.equals("pack")) {
+                // The service records the outcome here even if Android never started the GPU process.
+                // Do not attach the preceding pack build or another pass's driver details.
+                int status = lines.lastIndexOf("[pack] ");
+                if (status < 0) continue;
+                lines = lines.substring(status);
+            }
+            if (!lines.isEmpty()) out.append("\n[report] ").append(name).append(".log\n").append(lines);
+        }
+        return out.toString();
+    }
+
+    String prepare(File dir, String step, long created) throws IOException {
+        String leaf = step + ".log";
+        if (!STEP.matcher(leaf).matches()) throw new IOException();
+        File file = new File(new File(dir, "logs"), leaf);
+        if (!file.exists() || file.lastModified() + 2000 < created) return "";
+        return read(file, true);
+    }
+
+    private String read(File file, boolean prepare) throws IOException {
+        if (!file.toPath().toAbsolutePath().equals(file.toPath().toRealPath())
+                || !Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException();
+        try (FileChannel ch = FileChannel.open(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            // Scan in bounded windows so a long spam burst cannot push the first failure out of
+            // memory. Never start an excerpt halfway through a line (it might contain a key).
+            // Prepare appends attempts to the same file. A previous failure, even in the
+            // same job, is misleading. Scan the newest windows for the last tool header.
+            long n = ch.size(), offset = prepare ? Math.max(0, n - SCAN) : 0;
+            boolean partial = offset != 0;
+            String excerpt = partial ? GAP : "";
+            ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(CHUNK, n));
+            while (offset < n) {
+                if (!prepare && offset >= SCAN - 4 * CHUNK && n > SCAN && offset < n - 4 * CHUNK) {
+                    offset = n - 4 * CHUNK;
+                    excerpt += GAP;
+                    partial = true;
+                }
+                int count = (int) Math.min(CHUNK, n - offset);
+                buffer.clear();
+                buffer.limit(count);
+                ch.position(offset);
+                while (buffer.hasRemaining()) if (ch.read(buffer) <= 0) throw new IOException();
+                byte[] bytes = buffer.array();
+                for (int i = 0; i < count; i++) if (bytes[i] == 0) throw new IOException();
+                int start = 0, end = count;
+                if (partial) while (start < count && bytes[start++] != '\n') { }
+                if (offset + count < n) while (end > 0 && bytes[end - 1] != '\n') end--;
+                if (end > start) {
+                    String block = new String(bytes, start, end - start, StandardCharsets.UTF_8);
+                    if (prepare) {
+                        Matcher headers = ATTEMPT.matcher(block);
+                        int last = -1;
+                        while (headers.find()) last = headers.start();
+                        if (last >= 0) {
+                            excerpt = "";
+                            block = block.substring(last);
+                        }
+                    }
+                    excerpt = compact(excerpt + block, 480 * 1024);
+                }
+                partial = end == 0;
+                offset += partial ? count : end;
+            }
+            return clean(excerpt);
+        }
+    }
+
+    // Preserve whole lines around the first failure and a crash even when a repeating message
+    // fills the tail. Keep the launch settings, loaded driver and last stage in chronological order.
+    static String compact(String raw, int budget) {
+        if (raw.length() <= budget) return raw;
+        int head = raw.lastIndexOf('\n', budget / 5);
+        int tail = raw.indexOf('\n', raw.length() - budget / 2);
+        int from = head + 1, to = tail < 0 ? raw.length() : tail + 1;
+        StringBuilder out = new StringBuilder(raw.substring(0, from));
+        int prev = from, context = 0, first = budget / 16, crash = budget / 10, facts = budget / 16;
+        boolean failed = false, crashed = false;
+        int[] latest = {raw.lastIndexOf("[vk] fps: "), raw.lastIndexOf("[vk] memory: "),
+                raw.lastIndexOf("[nvn] timing up to frame "), raw.lastIndexOf("[nvn] on-screen up to frame ")};
+        int metrics = budget / 48;
+        for (int i = from; i < to; ) {
+            int e = raw.indexOf('\n', i);
+            if (e < 0) break;
+            if (e - i <= 4096) {
+                String line = raw.substring(i, e);
+                boolean fatal = line.contains("CRASH sig=") || line.contains("uncaught exception on thread")
+                        || line.contains("Fatal signal") || line.contains("Traceback (most recent call last)");
+                boolean error = line.contains("[RED]") || line.contains("FATAL") || line.contains("failed")
+                        || line.contains("Error:") || line.contains("VK_ERROR_") || line.contains("error:");
+                boolean setup = line.contains("[vk] driver:") || line.contains("[adv] ") || line.contains("[readiness]")
+                        || line.startsWith("[nxlaunch] nxnative ") || line.startsWith("[nxlaunch] run ");
+                if ((!crashed && fatal) || (!failed && error)) {
+                    int start = Math.max(prev, i - Math.min(budget / 32, 2048));
+                    if (start > prev) start = raw.indexOf('\n', start) + 1;
+                    if (prev < start) out.append(GAP);
+                    out.append(raw, start, i);
+                    prev = i;
+                    context = fatal ? 65 : 12;
+                    crashed |= fatal;
+                    failed = true;
+                }
+                int cost = e + 1 - i + (prev < i ? GAP.length() : 0);
+                boolean metric = false;
+                for (int at : latest) if (at >= i && at < e) metric = true;
+                if (context > 0 ? (crashed ? crash : first) >= cost : metric ? metrics >= cost : setup && facts >= cost) {
+                    if (prev < i) out.append(GAP);
+                    out.append(raw, i, e + 1);
+                    prev = e + 1;
+                    if (context > 0 && crashed) crash -= cost;
+                    else if (context > 0) first -= cost;
+                    else if (metric) metrics -= cost;
+                    else facts -= cost;
+                }
+                if (context > 0) context--;
+            }
+            i = e + 1;
+        }
+        if (prev < to) out.append(GAP);
+        return out.append(raw, to, raw.length()).toString();
+    }
+}

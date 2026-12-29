@@ -1040,7 +1040,7 @@ final class Ondevice {
         final LinearLayout view, card;
         final TextView head, title, status, detail, tile;
         final ProgressBar bar;
-        final Button go, anyway, update, skip;
+        final Button go, anyway, update, skip, report;
         final Ui.Details why;   // a failed job's technical part (the tool's error, the folders, the logs), closed by default
         final Ui.Action play;
         final View more;
@@ -1118,8 +1118,11 @@ final class Ondevice {
             update = Ui.button(a, Tx.s(R.string.common_check_for_updates), Ui.Kind.SOFT, v -> Updater.checkNow(a));
             update.setVisibility(View.GONE);
             Ui.add(card, update, 8);
+            report = Ui.button(a, Tx.s(R.string.report_problem), Ui.Kind.SOFT, v -> a.reports.prepare(job));
+            report.setVisibility(View.GONE);
+            Ui.add(card, report, 8);
             queueButton = Ui.button(a, Tx.s(R.string.prepare_queue), Ui.Kind.SOFT, v -> showQueue());
-            for (TextView label : new TextView[]{go, anyway, skip, update, queueButton, why.toggle, why.copy}) {
+            for (TextView label : new TextView[]{go, anyway, skip, update, report, queueButton, why.toggle, why.copy}) {
                 label.setEllipsize(null);
                 label.setMaxLines(Integer.MAX_VALUE);
             }
@@ -1458,6 +1461,7 @@ final class Ondevice {
             bar.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
             detail.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
             why.set(failed || notIncluded != null ? job.errorDetail() : "");
+            report.setVisibility(Reports.enabled() && !"done".equals(st) ? View.VISIBLE : View.GONE);
             boolean running = pausable(job, alive);
             boolean noFix = notIncluded != null || failed && PrepareText.FIX_NONE.equals(job.fix());   // nothing in this app can make it work: no Retry that cannot succeed
             boolean broken = failed && !alive && job.brokenApk(Job.installed(a));   // this app build cannot do it: no Retry until another install; an older pack may still play
@@ -1740,7 +1744,8 @@ final class Ondevice {
             if (!r.ok()) {
                 if (card) return;
                 if (r.otherBuild) untested(r, start, packOverride, again);   // a build this app does not list: say so, and offer Try anyway
-                else Ui.explain(a, Tx.s(R.string.prepare_cannot_prepare_this_dump), r.error, r.detail).setPositiveButton(android.R.string.ok, null).show();
+                else a.reports.beforeJob(r, Tx.s(R.string.prepare_cannot_prepare_this_dump), "identify", r.error, r.detail)
+                        .setPositiveButton(android.R.string.ok, null).show();
                 show();
                 return;
             }
@@ -1858,7 +1863,8 @@ final class Ondevice {
                     startService(j, card);
                 } catch (Exception e) {
                     if (r.turned && !Job.fileOf(r.work).isFile()) Profile.back(r.titleId);
-                    a.error(Tx.s(R.string.err_cannot_start_reason, e.getMessage()));
+                    a.reports.beforeJob(r, Tx.s(R.string.game_error), "start", Tx.s(R.string.err_cannot_start_reason, e.getMessage()),
+                            e.getClass().getName()).setPositiveButton(android.R.string.ok, null).show();
                 }
             };
             if (start || !r.untested && prof.prepareOnImport(r.build)) go.accept(true);   // everything before the first play
@@ -1934,7 +1940,9 @@ final class Ondevice {
                 show();
                 new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_ready_to_play)).setMessage(Tx.s(R.string.prepare_pack_fits, packDir.toString())).setPositiveButton(android.R.string.ok, null).show();
             } catch (Exception e) {
-                a.error(Tx.s(R.string.err_cannot_use_pack, packDir.toString(), e.getMessage()));
+                a.reports.beforeJob(r, Tx.s(R.string.game_error), "adopt",
+                        Tx.s(R.string.err_cannot_use_pack, packDir.toString(), e.getMessage()), e.toString())
+                        .setPositiveButton(android.R.string.ok, null).show();
             }
         }
 
@@ -1944,7 +1952,7 @@ final class Ondevice {
          */
         void untested(DumpCheck.Result r, boolean start, File packOverride, boolean again) {
             Profile p = Profile.of(r.titleId);
-            Ui.explain(a, p != null ? p.name : r.titleId, r.error, r.detail)
+            a.reports.beforeJob(r, p != null ? p.name : r.titleId, "identify", r.error, r.detail)
                     .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> picked(r.dump, start, null, again, false, true))
                     .setNeutralButton(Tx.s(R.string.prepare_use_a_pack), (d, w) -> a.pickPackFor(r.dump, r.titleId))
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();

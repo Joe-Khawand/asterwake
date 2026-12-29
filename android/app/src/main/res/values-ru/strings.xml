@@ -1937,4 +1937,21 @@
     <string name="dlc_needs_update">Для этого DLC к игре %1$s нужно более новое обновление. Добавьте и подготовьте его, и DLC станет доступно.</string>
     <string name="dlc_needs_prepare">Для этого DLC к игре %1$s нужно обновление, которое уже добавлено, но ещё не подготовлено. Подготовьте его, чтобы использовать DLC.</string>
     <string name="prepare_sheet">Приложение преобразует код игры (несколько минут) и переводит её шейдеры в фоне, лучше на зарядке. Можно приостановить в любой момент.\n\nНужно около 1,5 ГБ свободного места (сейчас свободно %1$s ГБ).</string>
+    <string name="report_problem">Сообщить о проблеме</string>
+    <string name="report_game">Последний сеанс игры</string>
+    <string name="report_privacy">Команда Asterwake получит очищенный журнал, настройки игры, время игры и сведения об устройстве и драйвере в закрытой задаче на GitHub. Сохранения и файлы игры не отправляются. Проверьте, нет ли личных данных в тексте и на снимках. Без сети отчёты ждут отправки на этом устройстве.</string>
+    <string name="report_auto">Автоматически отправлять отчёты о будущих сбоях игры без текста и снимков</string>
+    <string name="report_preview">Проверить отчёт</string>
+    <string name="report_note">Где в игре или на каком этапе подготовки вы были? Что вы сделали, что произошло и чего вы ожидали?</string>
+    <string name="report_send">Отправить</string>
+    <string name="report_queued">Отчёт %1$s в очереди. Статус доставки доступен в разделе «Помощь».</string>
+    <string name="report_pending">Отчёты в очереди · %1$s</string>
+    <string name="report_sent">Последний доставленный · %1$s</string>
+    <string name="report_failed">Последняя ошибка отправки · %1$s</string>
+    <string name="report_clear">Отменить отправку отчётов в очереди</string>
+    <string name="report_confirm">Удалить с устройства все ожидающие отчёты? Уже отправляемые отчёты всё ещё могут быть доставлены.</string>
+    <string name="report_error">Не удалось подготовить отчёт или добавить его в очередь. Проверьте свободное место и очередь отчётов.</string>
+    <string name="report_preparing">Подготовка отчёта…</string>
+    <string name="report_previous">Назад</string>
+    <string name="report_next">Далее</string>
 </resources>

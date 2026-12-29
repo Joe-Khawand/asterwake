@@ -1922,4 +1922,21 @@
     <string name="dlc_needs_update">%1$s için olan bu DLC, oyunun daha yeni bir güncellemesini ister. O güncellemeyi ekleyip hazırla, DLC kullanılabilir olur.</string>
     <string name="dlc_needs_prepare">%1$s için olan bu DLC, eklenmiş ama henüz hazırlanmamış güncellemeyi ister. Kullanmak için güncellemeyi hazırla.</string>
     <string name="prepare_sheet">Uygulama oyunun kodunu dönüştürür (birkaç dakika) ve shader\'larını arka planda çevirir, en iyisi şarjdayken. İstediğin zaman duraklatabilirsin.\n\nYaklaşık 1,5 GB boş alan gerekir (şu an %1$s GB boş).</string>
+    <string name="report_problem">Sorun bildir</string>
+    <string name="report_game">Son oyun oturumu</string>
+    <string name="report_privacy">Asterwake ekibi, GitHub’da özel bir sorun kaydı üzerinden filtrelenmiş günlüğü, oyun ayarlarını, oynama süresini, cihaz ve sürücü bilgilerini alır. Oyun dosyaları ve kayıtları gönderilmez. Not ve görüntülerde kişisel bilgi olup olmadığını kontrol edin. Çevrimdışıyken raporlar bu cihazda bekler.</string>
+    <string name="report_auto">Gelecekteki oyun çökmelerini not veya görüntü olmadan otomatik bildir</string>
+    <string name="report_preview">Raporu incele</string>
+    <string name="report_note">Oyunun veya hazırlığın hangi aşamasındaydınız? Ne yaptınız, ne oldu ve ne bekliyordunuz?</string>
+    <string name="report_send">Gönder</string>
+    <string name="report_queued">%1$s raporu sıraya alındı. Teslim durumunu Yardım’dan kontrol edin.</string>
+    <string name="report_pending">Sıradaki raporlar · %1$s</string>
+    <string name="report_sent">Son teslim edilen · %1$s</string>
+    <string name="report_failed">Son başarısız gönderim · %1$s</string>
+    <string name="report_clear">Sıradaki raporları iptal et</string>
+    <string name="report_confirm">Bekleyen tüm raporlar bu cihazdan silinsin mi? Gönderilmekte olan raporlar yine de ulaşabilir.</string>
+    <string name="report_error">Rapor hazırlanamadı veya sıraya alınamadı. Depolama alanını ve sıradaki raporları kontrol edin.</string>
+    <string name="report_preparing">Rapor hazırlanıyor…</string>
+    <string name="report_previous">Önceki sayfa</string>
+    <string name="report_next">Sonraki sayfa</string>
 </resources>

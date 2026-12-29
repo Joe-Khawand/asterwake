@@ -1,0 +1,215 @@
+package dev.nxnative.android;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.Random;
+import java.util.zip.GZIPInputStream;
+
+/** All inputs are synthetic. No Android device, network or player data. */
+public final class ReportJvmTest {
+    private static final String TITLE = "0100AAAA0000B000";
+    private static final String RUN = TITLE + "-20260101-000000.log";
+
+    public static void main(String[] args) throws IOException {
+        Path dir = Path.of(args[1]).toRealPath();
+        switch (args[0]) {
+            case "redact": redact(); break;
+            case "scope": scope(dir); break;
+            case "large": large(dir); break;
+            case "evidence": evidence(Path.of(args[2])); break;
+            case "queue": queue(dir); break;
+            default: throw new AssertionError(args[0]);
+        }
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+
+    private interface Operation { void run() throws IOException; }
+    private static void reject(Operation op) {
+        try { op.run(); throw new AssertionError("expected failure"); } catch (IOException expected) { }
+    }
+
+    private static void redact() {
+        ReportLog f = new ReportLog();
+        f.hide("Test Player");
+        f.hide("Test%20Player");
+        f.hide("Ax");
+        String address = String.join(".", "192", "0", "2", "20");
+        for (String sensitive : new String[]{"TEST PLAYER", "Test%20Player", "Ax", "username=Named Player",
+                "DM_NICK=Alias", "DM_USERS=Alias", "DM_COOP_ROOM=room", "/storage/emulated/0/My Title",
+                "/mnt/media_rw/AAAA-2222/My Title", "\\/storage\\/My Title", "content://test/abc",
+                "content%3A%2F%2Ftest", "C:\\private\\My Title", "primary:Documents/My Title", "fd:45/My Title.nup", "abcd-1234",
+                "note@example.invalid", address, "::ffff:" + address, "2001:db8::1", "fe80::4%wlan0", "::1",
+                "2001:db8:a:b:c:d:e:f", "password=example", "session_token=test", "client_secret:test", "AUTHORIZATION: test", "api_key = hidden",
+                "key_area_key_application_00 = hidden", "01234567".repeat(4), "01 ".repeat(16).trim()}) {
+            String clean = f.clean(sensitive);
+            check(clean.matches("\\[[a-z ]+\\]"), sensitive + " => " + clean);
+        }
+        check(f.clean("12:34:56 write /storage/ABCD-1234/My Game: No space left on device").equals(
+                "12:34:56 write [path]: No space left on device"), "storage cause lost");
+        check(f.clean("VK_ERROR_DEVICE_LOST\nMax FPS\n[dm] bt: main+0x8109d0\n" + TITLE).equals(
+                "VK_ERROR_DEVICE_LOST\nMax FPS\n[dm] bt: main+0x8109d0\n" + TITLE), "diagnostic lost");
+        check(f.field("x\ud83d\ude00xy", 3).equals("x…"), "split surrogate");
+        String crash = f.clean("[dm] *x11: 0x454d414e 0x6f666e69\n[dm] fp=0x1  0x100 bytes below sp:\n"
+                + "[dm]   4161 5252 1313144 0\nx1=0xcafe\n[dm] stack scan sp=0xb: [+4]main+0x01\n[dm] bt: main+0x88");
+        check(!crash.contains("454d") && !crash.contains("1313144") && !crash.contains("below sp")
+                && crash.contains("x1=0xcafe") && crash.contains("main+0x01") && crash.contains("main+0x88"), "stack privacy");
+        check(!f.clean("z".repeat(4097)).contains("zzz"), "overlong line");
+    }
+
+    private static void scope(Path dir) throws IOException {
+        ReportLog f = new ReportLog();
+        File root = dir.toFile();
+        File file = Files.writeString(dir.resolve(RUN), "run log\n").toFile();
+        File stray = Files.writeString(dir.resolve("save.dat"), "never sent").toFile();
+        check(file.equals(ReportLog.newest(root, TITLE)), "newest");
+        check(ReportLog.newest(root, "1111111111111111") == null, "wrong title");
+        check(f.game(root, file, TITLE).equals("run log"), "run log");
+        reject(() -> f.game(root, stray, TITLE));
+        reject(() -> f.game(root, file, "1111111111111111"));
+        Path logs = Files.createDirectory(dir.resolve("logs"));
+        File other = Files.writeString(logs.resolve(RUN), "not this run").toFile();
+        reject(() -> f.game(root, other, TITLE));
+        Path stage = Files.writeString(logs.resolve("shaders.log"), "failed translating\n");
+        check(f.prepare(root, "shaders", 1).equals("failed translating"), "stage");
+        check(f.prepare(root, "shaders", stage.toFile().lastModified() + 5000).isEmpty(), "stale stage");
+        check(f.prepare(root, "pack", 1).isEmpty(), "missing stage");
+        Path pack = Files.writeString(logs.resolve("pack.log"),
+                "[pack] earlier attempt\nold tool output\n[pack] GPU service failed to bind\n/storage/card/path\n");
+        String bind = f.prepareLogs(root, "gpu", 1);
+        check(bind.contains("pack.log") && bind.contains("failed to bind") && !bind.contains("earlier")
+                && !bind.contains("storage") && !bind.contains("old tool"), "GPU failed before log");
+        check(f.prepareLogs(root, "gpu", pack.toFile().lastModified() + 5000).isEmpty(), "stale GPU status");
+        Files.writeString(logs.resolve("gpu.log"), "compiler failed\n");
+        check(f.prepareLogs(root, "gpu", 1).contains("compiler failed"), "GPU log");
+        Files.writeString(logs.resolve("glslc.log"), "compiler message\n");
+        String shader = f.prepareLogs(root, "shaders", 1);
+        check(shader.contains("translating") && shader.contains("compiler message") && !shader.contains("bind"), "shader logs");
+        String retry = "== 2026-04-16 01:02:03 test, engine native: tool ";
+        Files.writeString(stage, retry + "old\nold error\n" + "~".repeat(1024 * 1024 - 88)
+                + "\n" + retry + "next\nnew failure\n" + retry + "current\nlatest cause\n");
+        String attempt = f.prepare(root, "shaders", 1);
+        check(attempt.contains("latest cause") && !attempt.contains("old") && !attempt.contains("new failure"), "old retry");
+        reject(() -> f.prepare(root, "../shaders", 1));
+        Path alias = Files.createSymbolicLink(dir.resolve("alias"), dir);
+        reject(() -> f.prepare(alias.toFile(), "shaders", 1));
+        Files.createSymbolicLink(logs.resolve("rewrite.log"), stray.toPath());
+        reject(() -> f.prepare(root, "rewrite", 1));
+        Files.write(file.toPath(), new byte[]{1, 0, 3});
+        reject(() -> f.game(root, file, TITLE));
+    }
+
+    private static void large(Path dir) throws IOException {
+        // The fault is more than 4 MiB from either end. Make a credential straddle a read boundary.
+        Path file = dir.resolve(RUN);
+        String noise = "-".repeat(127) + "\n";
+        try (var out = Files.newBufferedWriter(file)) {
+            out.write("[nxlaunch] run version=65536\n");
+            out.write(noise.repeat(40960));
+            out.write("[dm] [vk] driver: actual\nlast successful draw\n[RED] VK_ERROR_DEVICE_LOST\nfirst cause\n");
+            out.write(noise.repeat(4096));
+            out.write("[dm] [vk] fps: 20.0\n[dm] [vk] fps: 30.0\n" + noise.repeat(4096));
+            out.write("[dm] CRASH sig=11 pc=main+0x100\n[dm] bt: main+0x2 sdk+0x1\n");
+            out.write(noise.repeat(40960));
+            out.write("password=" + "hidden".repeat(33) + "\nfinal state\n");
+        }
+        ReportLog f = new ReportLog();
+        String log = ReportLog.snapshot(f.game(dir.toFile(), file.toFile(), TITLE));
+        for (String marker : new String[]{"version=65536", "driver: actual", "last successful draw",
+                "VK_ERROR_DEVICE_LOST", "first cause", "fps: 30.0", "CRASH sig=11", "bt: main+0x2", "final state"})
+            check(log.contains(marker), "missing " + marker);
+        check(!log.contains("hidden"), "credential");
+        int boundary = 1024 * 1024;
+        Files.writeString(file, noise.repeat(boundary / noise.length() - 1)
+                + " ".repeat(116) + "password=abc" + "private-value\n[RED] actual exception\n");
+        String cut = f.game(dir.toFile(), file.toFile(), TITLE);
+        check(!cut.contains("private-value") && cut.contains("actual exception"), "boundary");
+        StringBuilder random = new StringBuilder();
+        Random r = new Random(0);
+        for (int i = 0; i < 300000; i++) random.append(i % 80 == 0 ? '\n' : (char) (0x4e00 + r.nextInt(19000)));
+        String snapshot = ReportLog.snapshot(random.toString());
+        byte[] gz = ReportLog.gzip(snapshot);
+        check(gz.length <= 192 * 1024 && snapshot.getBytes(StandardCharsets.UTF_8).length <= 512 * 1024, "bounds");
+        try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(gz))) {
+            check(snapshot.equals(new String(in.readAllBytes(), StandardCharsets.UTF_8)), "gzip round trip");
+        }
+    }
+
+    private static void evidence(Path tools) throws IOException {
+        String opts = ReportEvidence.options(java.util.List.of("DM_VK_DRIVER=/private/location", "DM_USER=Test Player",
+                "DM_FPS_LIMIT=60", "DM_FPS_LIMIT=30", "DM_AUTO_MODE=fast", "DM_OPMODE=personal", "DM_SAVE=personal"));
+        check(opts.equals(" VK_DRIVER=set FPS_LIMIT=30 AUTO_MODE=fast OPMODE=custom"), "launch choices " + opts);
+        String choice = "[nxlaunch] GPU driver: first (picked in the launcher)\n";
+        String actual = "[dm] [vk] driver: actual driver ID 18\n";
+        check(ReportEvidence.driver(choice).equals("Selected at launch: first"), "selection");
+        check(ReportEvidence.driver(choice + actual).equals("actual driver ID 18"), "runtime");
+        check(ReportEvidence.crashed(Map.of("state", "java"), ExitNotice.NONE), "Java crash");
+        check(ReportEvidence.crashed(Map.of("state", "running"), ExitNotice.CRASH_NATIVE), "native exit");
+        check(!ReportEvidence.crashed(Map.of("state", "stopped"), ExitNotice.CRASH), "Stop");
+        check(!ReportEvidence.crashed(Map.of("state", "host_exit"), ExitNotice.NONE), "normal");
+        check(!ReportEvidence.crashed(Map.of("state", "running"), ExitNotice.LOW_MEMORY), "OOM");
+        check(ReportEvidence.exitDetails(Map.of("state", "native", "sig", "11", "addr", "0x000a",
+                "pc", "0xabcd", "extra", "private")).equals(" sig=11 addr=0x000a pc=0xabcd"), "early native failure");
+        check(ReportEvidence.exitDetails(Map.of("state", "java", "exception", "java.io.IOException: private"))
+                .equals(" exception=java.io.IOException"), "Java exception details");
+        LogDigest d = new LogDigest(LogDigest.rules(Files.readString(tools.resolve("log_rules.tsv"))),
+                LogDigest.noise(Files.readString(tools.resolve("log_noise.tsv"))));
+        String text = "[nxlaunch] run version=65536 main=1234 program=0\n" + choice + actual
+                + "[dm] [vk] fps: 55.0 game frames a second\n[dm] [nvn] on-screen up to frame 300: footprint 2000 MiB\n"
+                + "[dm] CRASH sig=11 addr=0x100 pc=main+0x8109d8 lr=main+0x8109d0 sp=0x7a8d5de3b0\n[dm] bt: main+0x100\n";
+        String digest = ReportEvidence.game(d, TITLE, text, Map.of("state", "native"), ExitNotice.NONE, 0, "", false);
+        for (String fact : new String[]{"version=65536", "-- verdict", "main+0x8109d8", "55.0", "footprint 2000 MiB"})
+            check(digest.contains(fact), "missing " + fact + " in " + digest);
+        check(digest.contains("Native frames: main+0x8109d8 main+0x8109d0 main+0x100"), "game frames");
+        String host = "[dm] CRASH sig=6 addr=main+0xbeef pc=abort+0x30 lr=0x1 (libdriver.so+0x1a)\n"
+                + "[dm] bt: 0x1 (libdriver.so+0x1a) 0x2 0x3 0x4 0x5 0x6 0x7 0x8 (libnxhost_" + TITLE + ".so+0x8109d0)\n"
+                + "[dm] stack scan sp=0x1: [-4]sdk+0x900";
+        String nativeDigest = ReportEvidence.game(new LogDigest(d.rules, d.noise), TITLE, host,
+                Map.of("state", "native"), ExitNotice.NONE, 0, "", false);
+        check(nativeDigest.contains("Native frames: libdriver.so+0x1a libnxhost_" + TITLE + ".so+0x8109d0\n"),
+                "stripped driver and host frames");
+        String stage = ReportEvidence.prepare("Prepare rewrite failed\n" + "line\n".repeat(1500)
+                + "Error: cause here\n" + "line\n".repeat(1500) + "terminal error\n");
+        check(stage.length() <= 4096 && stage.contains("rewrite failed") && stage.contains("cause here")
+                && stage.contains("terminal error"), "Prepare");
+    }
+
+    private static void queue(Path dir) throws IOException {
+        ReportQueue q = new ReportQueue(dir.toFile());
+        String manual = "ABCD-EFGH", auto = "JKLM-NPQR";
+        byte[] bytes = "reviewed".getBytes(StandardCharsets.UTF_8);
+        check(!q.optedIn(Long.MAX_VALUE), "default consent");
+        reject(() -> q.add(auto, bytes, true, 0));
+        q.add(manual, bytes, false, 0);
+        reject(() -> q.add(manual, bytes, false, 0));
+        reject(() -> q.add("bad/path", bytes, false, 0));
+        reject(() -> q.add(auto, new byte[ReportQueue.MAX_BYTES + 1], false, 0));
+        q.optIn(true);
+        reject(() -> q.add(auto, bytes, true, 0));
+        q.add(auto, bytes, true, Long.MAX_VALUE);
+        check(q.pending().length == 2, "opted in");
+        q.defer(1000, "900");
+        ReportQueue after = new ReportQueue(dir.toFile());
+        check(after.delay(2000) == 899000 && after.delay(901000) == 0 && after.pending().length == 2, "persisted delay");
+        for (int code : new int[]{429, 500, 503, 504}) check(!ReportQueue.permanent(code), "transient");
+        for (int code : new int[]{400, 409, 413, 415}) check(ReportQueue.permanent(code), "permanent");
+        after.optIn(false);
+        check(after.pending().length == 1 && Arrays.equals(bytes, Files.readAllBytes(after.pending()[0].toPath())), "manual survives");
+        after.finish(after.pending()[0], true);
+        check(manual.equals(q.last(true)) && q.pending().length == 0, "sent");
+        for (int i = 0; i < ReportQueue.MAX_REPORTS; i++) q.add("ABCD-EFG" + (char) ('A' + i), bytes, false, 0);
+        reject(() -> q.add(auto, bytes, false, 0));
+        q.finish(q.pending()[0], false);
+        check(!q.last(false).isEmpty(), "failed");
+        q.clear();
+        check(q.pending().length == 0, "cancel");
+    }
+}

@@ -35,3 +35,11 @@ linux/build/
 linux/sysroot/
 dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate-linux
 dm/tools/libnxarm32.dylib
+
+# Local report endpoint and Worker configuration
+/android/app/url.txt
+/android/reports/.wrangler/
+/android/reports/.dev.vars*
+/android/reports/.env*
+/android/reports/wrangler.local.jsonc
+/android/reports/node_modules/

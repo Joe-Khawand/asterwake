@@ -1913,4 +1913,21 @@
     <string name="dlc_needs_update">%1$sのこのDLCには、ゲームのより新しいアップデートが必要です。追加して準備すると、DLCが使えます。</string>
     <string name="dlc_needs_prepare">%1$sのこのDLCには、追加済みでまだ準備していないアップデートが必要です。使うにはアップデートを準備してください。</string>
     <string name="prepare_sheet">アプリがゲームのコードを変換し(数分)、シェーダーをバックグラウンドで翻訳します。充電中がおすすめです。いつでも一時停止できます。\n\n約1.5 GBの空き容量が必要です(現在の空き:%1$s GB)。</string>
+    <string name="report_problem">問題を報告</string>
+    <string name="report_game">直近のゲームプレイ</string>
+    <string name="report_privacy">フィルター済みのログ、ゲーム設定、プレイ時間、端末とドライバーの情報が、GitHub の非公開 Issue として Asterwake の開発チームに届きます。セーブデータやゲームファイルは送信されません。メモや画像に個人情報がないか確認してください。オフライン中はこの端末で送信を待ちます。</string>
+    <string name="report_auto">今後ゲームがクラッシュしたら、メモや画像なしで自動的に報告する</string>
+    <string name="report_preview">報告内容を確認</string>
+    <string name="report_note">ゲーム中のどの場面、または準備のどの段階でしたか？操作内容、実際の結果、期待した結果を教えてください。</string>
+    <string name="report_send">送信</string>
+    <string name="report_queued">報告 %1$s が送信待ちになりました。ヘルプで送信状況を確認できます。</string>
+    <string name="report_pending">送信待ちの報告 · %1$s</string>
+    <string name="report_sent">前回の送信成功 · %1$s</string>
+    <string name="report_failed">前回の送信失敗 · %1$s</string>
+    <string name="report_clear">送信待ちの報告をキャンセル</string>
+    <string name="report_confirm">送信待ちの報告をすべてこの端末から削除しますか？アップロード中の報告は届く場合があります。</string>
+    <string name="report_error">報告を作成または送信待ちにできませんでした。空き容量と送信待ちの報告を確認してください。</string>
+    <string name="report_preparing">報告を作成中…</string>
+    <string name="report_previous">前のページ</string>
+    <string name="report_next">次のページ</string>
 </resources>

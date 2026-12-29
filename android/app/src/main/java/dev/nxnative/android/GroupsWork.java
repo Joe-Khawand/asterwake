@@ -21,7 +21,7 @@ final class GroupsWork extends GroupsPage {
     private final Runnable options;
     private Steps steps;
     private TextView percent, state, once, leave;
-    private View charging;
+    private View charging, report;
     private boolean done, left, focused, offered;
 
     /** @param options shows the game's page instead; also once the job is gone (forgotten, or its files were deleted) */
@@ -95,6 +95,18 @@ final class GroupsWork extends GroupsPage {
         sl.height = s.px(9);
         pane.addView(steps, sl);
         pane.addView(state, under(10));
+        if (Reports.enabled()) {
+            Slab.Btn b = new Slab.Btn(s, Tx.s(R.string.report_problem), Skin.Kind.PLAIN, 15, 12, v -> {
+                if (Ondevice.current(shown)) a.reports.prepare(Ondevice.currentJob());
+            });
+            b.setMinHeight(s.px(44));
+            b.setMaxLines(2);
+            b.setEllipsize(null);
+            s.shrink(b);
+            report = b;
+            report.setVisibility(GONE);
+            pane.addView(report, under(8));
+        }
         pane.addView(once = lines(s.words(onceWords(), 15, Slab.SEMI, 9)), under(6));
         pane.addView(leave = lines(s.words(Tx.s(R.string.groups_work_leave), 15, Slab.SEMI, 9)), under(4));
         charging = Slab.charging(s);
@@ -139,6 +151,7 @@ final class GroupsWork extends GroupsPage {
         say(once, onceWords());
         boolean stopped = Ondevice.paused() || now == Ondevice.TILE_PAUSED || now == Ondevice.TILE_FAILED;
         once.setVisibility(done || stopped ? GONE : VISIBLE);
+        if (report != null) report.setVisibility(!done && now == Ondevice.TILE_FAILED ? VISIBLE : GONE);
         charging.setVisibility(done ? GONE : VISIBLE);
         leave.setVisibility(done || stopped || now == Ondevice.TILE_QUEUED ? GONE : VISIBLE);
         if (done && !offered) {

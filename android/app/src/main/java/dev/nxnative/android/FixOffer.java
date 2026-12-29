@@ -49,10 +49,10 @@ final class FixOffer {
     }
 
     /** The line and the button under a dialog's message, for a fix find returned; nothing when there is none, or the row is no longer Auto (set on the other dialog) */
-    static void add(Context c, AlertDialog.Builder b, FixFinder.Fix f, Map<String, String> rec) {
+    static LinearLayout add(Context c, AlertDialog.Builder b, FixFinder.Fix f, Map<String, String> rec) {
         String id = rec.get("title");
         AdvancedTable.Row r = f == null ? null : FixFinder.row(AdvancedSettings.table(c, id), f, id);
-        if (r == null || !FixFinder.applicable(state(c, rec), f, id)) return;
+        if (r == null || !FixFinder.applicable(state(c, rec), f, id)) return null;
         String target = FixFinder.target(f, id);
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -68,5 +68,6 @@ final class FixOffer {
             btn[0].setText(set[0] ? Tx.s(R.string.err_undo) : FixFinder.button(r));
         }), 8);
         b.setView(box);
+        return box;
     }
 }

@@ -1930,4 +1930,21 @@
     <string name="dlc_needs_update">Este DLC de %1$s necesita una actualización más reciente del juego. Añádela y prepárala, y tendrás el DLC.</string>
     <string name="dlc_needs_prepare">Este DLC de %1$s necesita la actualización que ya está añadida pero aún no preparada. Prepara la actualización para usarlo.</string>
     <string name="prepare_sheet">La aplicación convierte el código del juego (unos minutos) y traduce sus shaders en segundo plano, mejor con el cargador. Puedes pausar cuando quieras.\n\nNecesita unos 1,5 GB de espacio libre (%1$s GB libres ahora).</string>
+    <string name="report_problem">Informar de un problema</string>
+    <string name="report_game">Última sesión de juego</string>
+    <string name="report_privacy">El equipo de Asterwake recibe un registro filtrado, ajustes del juego, tiempo de juego y datos del dispositivo y del controlador en una incidencia privada de GitHub. No se envían partidas guardadas ni archivos del juego. Revisa que tus notas e imágenes no contengan datos personales. Sin conexión, los informes esperan en este dispositivo.</string>
+    <string name="report_auto">Enviar automáticamente informes de futuros cierres inesperados del juego sin notas ni imágenes</string>
+    <string name="report_preview">Revisar informe</string>
+    <string name="report_note">¿En qué parte del juego o de la preparación estabas? ¿Qué hiciste, qué pasó y qué esperabas?</string>
+    <string name="report_send">Enviar</string>
+    <string name="report_queued">Informe %1$s en cola. Consulta la entrega en Ayuda.</string>
+    <string name="report_pending">Informes en cola · %1$s</string>
+    <string name="report_sent">Último entregado · %1$s</string>
+    <string name="report_failed">Último fallido · %1$s</string>
+    <string name="report_clear">Cancelar informes en cola</string>
+    <string name="report_confirm">¿Eliminar de este dispositivo todos los informes pendientes? Es posible que los que se estén enviando lleguen igualmente.</string>
+    <string name="report_error">No se pudo preparar o poner en cola el informe. Comprueba el espacio y los informes en cola.</string>
+    <string name="report_preparing">Preparando informe…</string>
+    <string name="report_previous">Página anterior</string>
+    <string name="report_next">Página siguiente</string>
 </resources>

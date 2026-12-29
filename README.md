@@ -186,9 +186,11 @@ If two versions of a game are prepared, Home shows the newer one. To go back, re
 ## Problems
 
 - **Settings › Help › Can this phone run it?** shows what your device is missing and links to the fix.
-- After a problem, open the game's **Options › Files and mods › Share a log** before you start the game again.
-- Report it in an [issue](https://github.com/Link-248/asterwake/issues/new/choose) with the app version, device,
-  graphics driver and log. More: [Troubleshooting](docs/guides/troubleshooting.md).
+- In 2.0.4, tap **Report a problem** in the game menu, on a crash notice or on the Prepare screen.
+  You can also open **Settings › Help › Report a problem**. Review the details and tap **Send** to open
+  a private issue without a GitHub account. Automatic crash reports are off by default.
+- To open a [public issue](https://github.com/Link-248/asterwake/issues/new/choose), check the log for personal
+  details before attaching it. See [Troubleshooting](docs/guides/troubleshooting.md).
 
 > [!IMPORTANT]
 > Download Asterwake only from its [release page](https://github.com/Link-248/asterwake/releases). Nobody from the

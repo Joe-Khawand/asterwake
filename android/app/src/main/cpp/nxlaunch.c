@@ -453,6 +453,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
     for (jsize i = 0, n = (*env)->GetArrayLength(env, envs); i < n; i++) {   // the build first: every log says which build it came from
         char *kv = jstr(env, (jstring)(*env)->GetObjectArrayElement(env, envs, i));
         if (!strncmp(kv, "NX_BUILD_TAG=", 13)) fprintf(stderr, "[nxlaunch] build %s\n", kv + 13);
+        else if (!strncmp(kv, "NX_RUN_TAG=", 11)) fprintf(stderr, "[nxlaunch] %s\n", kv + 11);
         else if (!strncmp(kv, "DM_LOG=", 7)) setenv("DM_LOG", kv + 7, 1);   // before the env lines below, which launch_log_on gates
         free(kv);
     }

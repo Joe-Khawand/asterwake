@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
     Bundle pendingSave;   // SaveUi: the system picker can outlive this process
     Bundle pendingMod;
     private NspImport nspImport;
+    final ReportUi reports = new ReportUi(this);
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
     private String pendingId;
     private static boolean bundledCompanions;   // CompanionFile.installBundled started in this process
@@ -82,6 +83,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         Logs.init(this);   // DM_LOG in env.txt: the launcher's info lines in logcat (default none)
         if (saved == null && ThorLowerScreen.moveToTop(this)) return;   // the Thor: opened on the lower screen, Home starts again on the top one
+        ReportService.resume(this);
         NxConvertService.cleanInterrupted(this);
         if (!bundledCompanions && ThorLowerScreen.presentationDisplay(this) != null) {   // once per process, two screens only: the APK's companion packages
             bundledCompanions = true;
@@ -1184,6 +1186,7 @@ public final class MainActivity extends Activity {
         help.addView(new Ui.Setting(this, "📋", Tx.s(R.string.common_readiness_check), v -> startActivityForResult(new Intent(this, ReadinessActivity.class), ReadinessActivity.REQUEST))
                 .value(Tx.s(R.string.settings_can_this_phone_run_your)).chevron(this).view);   // (ReadinessActivity.java)
         help.addView(new Ui.Setting(this, "🧪", Tx.s(R.string.settings_graphics_self_test), v -> startActivity(new Intent(this, SelftestActivity.class))).value(Tx.s(R.string.settings_needs_no_game)).chevron(this).view);
+        if (Reports.enabled()) help.addView(new Ui.Setting(this, "🐞", Tx.s(R.string.report_problem), v -> reports.help()).chevron(this).view);
         help.addView(new Ui.Setting(this, "📨", Tx.s(R.string.common_share_log), v -> shareLog()).value(Tx.s(R.string.settings_the_newest_log)).chevron(this).view);
         help.addView(new Ui.Setting(this, "🧰", Tx.s(R.string.settings_tester_settings), null).toggle(this, Prefs.testerRows(this), (b, on) -> Prefs.testerRows(this, on))
                 .says(Tx.s(R.string.settings_showing_the_rows_made_for), Tx.s(R.string.settings_hidden_a_game_with_resolution)).view);   // (Prefs.simpleRes)
@@ -2405,6 +2408,7 @@ public final class MainActivity extends Activity {
         LinearLayout more = Ui.add(content, Ui.listCard(this), 6);
         if (noProfile == null && Shortcuts.supported(this))
             more.addView(new Ui.Setting(this, "🏠", Tx.s(R.string.home_add_to_home_screen), v -> Shortcuts.pin(this, g)).value(Tx.s(R.string.home_a_shortcut_that_starts_this)).chevron(this).view);
+        if (Reports.enabled()) more.addView(new Ui.Setting(this, "🐞", Tx.s(R.string.report_problem), v -> reports.newest(g.titleId)).chevron(this).view);
         more.addView(new Ui.Setting(this, "📨", Tx.s(R.string.common_share_log), v -> shareLog(g.titleId)).value(Tx.s(R.string.home_this_game_s_newest_log)).chevron(this).view);
         String lp = Pack.libraryProblem(new File(g.packDir), g.titleId);
         File save = Folders.save(this, g);
@@ -2878,6 +2882,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ReportUi.PICK) {
+            reports.picked(result == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (request == NpuSetup.FEATURE) {
             if (settingsGame != null) gameSettingsAgain();
             return;

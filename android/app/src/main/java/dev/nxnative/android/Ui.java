@@ -229,10 +229,15 @@ final class Ui {
      * A message with its details apart: the plain text (what happened, what to do) and Details below it (closed). The caller adds the buttons; with none it gets OK
      */
     static AlertDialog.Builder explain(Activity a, CharSequence title, CharSequence message, CharSequence detail) {
+        return explain(a, title, message, detail, null);
+    }
+
+    static AlertDialog.Builder explain(Activity a, CharSequence title, CharSequence message, CharSequence detail, View action) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(body(a, message));
         if (detail != null && detail.length() > 0) add(box, details(a, detail), 8);
+        if (action != null) add(box, action, 8);
         return sheet(a, title, box);
     }
 

@@ -1915,4 +1915,21 @@
     <string name="dlc_needs_update">%1$s 的此 DLC 需要較新的遊戲更新。加入並準備該更新後，即可使用 DLC。</string>
     <string name="dlc_needs_prepare">%1$s 的此 DLC 需要已加入但尚未準備的更新。準備該更新後即可使用。</string>
     <string name="prepare_sheet">應用程式會轉換遊戲程式碼（幾分鐘），並在背景翻譯著色器，最好在充電時進行。你可以隨時暫停。\n\n需要約 1.5 GB 可用空間（目前可用 %1$s GB）。</string>
+    <string name="report_problem">回報問題</string>
+    <string name="report_game">最近一次遊戲</string>
+    <string name="report_privacy">Asterwake 維護者會透過 GitHub 私密議題收到篩選後的記錄、遊戲設定、遊玩時間、裝置和驅動程式資訊。不會傳送存檔或遊戲檔案。請確認說明和圖片中沒有個人資訊。離線時，報告會保留在這部裝置上等待傳送。</string>
+    <string name="report_auto">日後遊戲當機時自動傳送報告，不附上說明或圖片</string>
+    <string name="report_preview">檢視報告</string>
+    <string name="report_note">當時玩到哪裡或準備到哪個步驟？你做了什麼？實際結果和預期有何不同？</string>
+    <string name="report_send">傳送</string>
+    <string name="report_queued">報告 %1$s 已排入佇列。請在說明中查看傳送狀態。</string>
+    <string name="report_pending">佇列中的報告 · %1$s</string>
+    <string name="report_sent">上次送達 · %1$s</string>
+    <string name="report_failed">上次傳送失敗 · %1$s</string>
+    <string name="report_clear">取消佇列中的報告</string>
+    <string name="report_confirm">要從這部裝置移除所有待傳送的報告嗎？正在上傳的報告仍可能送達。</string>
+    <string name="report_error">無法建立報告或將其排入佇列。請檢查儲存空間和佇列中的報告。</string>
+    <string name="report_preparing">正在建立報告…</string>
+    <string name="report_previous">上一頁</string>
+    <string name="report_next">下一頁</string>
 </resources>

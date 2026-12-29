@@ -1914,4 +1914,21 @@
     <string name="dlc_needs_update">%1$s의 이 DLC에는 더 새로운 게임 업데이트가 필요합니다. 그 업데이트를 추가하고 준비하면 DLC를 쓸 수 있습니다.</string>
     <string name="dlc_needs_prepare">%1$s의 이 DLC에는 이미 추가했지만 아직 준비하지 않은 업데이트가 필요합니다. 사용하려면 업데이트를 준비하세요.</string>
     <string name="prepare_sheet">앱이 게임 코드를 변환하고(몇 분) 셰이더를 백그라운드에서 번역합니다. 충전 중에 하는 것이 좋습니다. 언제든지 일시 중지할 수 있습니다.\n\n약 1.5GB의 여유 공간이 필요합니다(현재 %1$sGB).</string>
+    <string name="report_problem">문제 신고</string>
+    <string name="report_game">최근 게임 세션</string>
+    <string name="report_privacy">필터링된 로그, 게임 설정, 플레이 시간, 기기 및 드라이버 정보가 GitHub 비공개 이슈를 통해 Asterwake 관리팀에 전달됩니다. 저장 데이터와 게임 파일은 전송되지 않습니다. 메모와 사진에 개인 정보가 없는지 확인하세요. 오프라인에서는 보고서가 이 기기에서 전송을 기다립니다.</string>
+    <string name="report_auto">앞으로 게임이 비정상 종료되면 메모나 사진 없이 보고서 자동 전송</string>
+    <string name="report_preview">보고서 검토</string>
+    <string name="report_note">게임의 어느 부분 또는 준비 중 어느 단계였나요? 무엇을 했고 어떤 결과가 나왔으며 어떤 결과를 예상했나요?</string>
+    <string name="report_send">전송</string>
+    <string name="report_queued">보고서 %1$s 전송 대기 중입니다. 도움말에서 전송 상태를 확인하세요.</string>
+    <string name="report_pending">대기 중인 보고서 · %1$s</string>
+    <string name="report_sent">최근 전송 성공 · %1$s</string>
+    <string name="report_failed">최근 전송 실패 · %1$s</string>
+    <string name="report_clear">대기 중인 보고서 취소</string>
+    <string name="report_confirm">대기 중인 보고서를 이 기기에서 모두 삭제할까요? 이미 업로드 중인 보고서는 전달될 수 있습니다.</string>
+    <string name="report_error">보고서를 작성하거나 대기열에 추가할 수 없습니다. 저장 공간과 대기 중인 보고서를 확인하세요.</string>
+    <string name="report_preparing">보고서 작성 중…</string>
+    <string name="report_previous">이전 페이지</string>
+    <string name="report_next">다음 페이지</string>
 </resources>

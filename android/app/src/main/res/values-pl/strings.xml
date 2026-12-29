@@ -1938,4 +1938,21 @@
     <string name="dlc_needs_update">To DLC do gry %1$s wymaga nowszej aktualizacji gry. Dodaj ją i przygotuj, a DLC będzie dostępne.</string>
     <string name="dlc_needs_prepare">To DLC do gry %1$s wymaga aktualizacji, która jest już dodana, ale jeszcze nieprzygotowana. Przygotuj ją, aby z niego skorzystać.</string>
     <string name="prepare_sheet">Aplikacja przekształca kod gry (kilka minut) i tłumaczy jej shadery w tle, najlepiej pod ładowarką. W każdej chwili możesz wstrzymać.\n\nPotrzeba około 1,5 GB wolnego miejsca (teraz wolne: %1$s GB).</string>
+    <string name="report_problem">Zgłoś problem</string>
+    <string name="report_game">Ostatnia sesja gry</string>
+    <string name="report_privacy">Zespół Asterwake otrzyma przefiltrowany dziennik, ustawienia gry, czas gry oraz dane urządzenia i sterownika w prywatnym zgłoszeniu na GitHubie. Zapisy i pliki gry nie są wysyłane. Sprawdź, czy notatka i obrazy nie zawierają danych osobowych. Bez połączenia raporty czekają na tym urządzeniu.</string>
+    <string name="report_auto">Automatycznie wysyłaj raporty o kolejnych awariach gry bez notatek i obrazów</string>
+    <string name="report_preview">Sprawdź raport</string>
+    <string name="report_note">W którym miejscu gry lub na którym etapie przygotowania wystąpił problem? Opisz swoje działania, rezultat i oczekiwania.</string>
+    <string name="report_send">Wyślij</string>
+    <string name="report_queued">Raport %1$s jest w kolejce. Sprawdź stan wysyłki w Pomocy.</string>
+    <string name="report_pending">Raporty w kolejce · %1$s</string>
+    <string name="report_sent">Ostatnio dostarczony · %1$s</string>
+    <string name="report_failed">Ostatnie niepowodzenie · %1$s</string>
+    <string name="report_clear">Anuluj raporty w kolejce</string>
+    <string name="report_confirm">Usunąć z urządzenia wszystkie oczekujące raporty? Raporty już wysyłane mogą nadal dotrzeć.</string>
+    <string name="report_error">Nie udało się przygotować raportu lub dodać go do kolejki. Sprawdź wolne miejsce i kolejkę raportów.</string>
+    <string name="report_preparing">Przygotowywanie raportu…</string>
+    <string name="report_previous">Poprzednia strona</string>
+    <string name="report_next">Następna strona</string>
 </resources>
