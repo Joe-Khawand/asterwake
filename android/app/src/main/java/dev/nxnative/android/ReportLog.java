@@ -19,8 +19,15 @@ import java.util.zip.GZIPOutputStream;
 final class ReportLog {
     private static final Pattern RUN = Pattern.compile("[0-9A-F]{16}-[0-9]{8}-[0-9]{6}\\.log");
     private static final Pattern STEP = Pattern.compile("(?:identify|rewrite|split|shaders|pack|glslc|gpu)\\.log");
-    private static final Pattern ATTEMPT = Pattern.compile(
-            "(?m)^== \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} [^\\n]{0,256}, engine ");
+    // The Java tools append records. Native.openLog replaces the whole run or compiler file.
+    private enum LogKind {
+        RUN(null), COMPILER(null),
+        TOOL("(?m)^== \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} [^\\n]{0,256}, engine "),
+        GPU_STATUS("(?m)^\\[pack\\] ");
+
+        final Pattern header;
+        LogKind(String header) { this.header = header == null ? null : Pattern.compile(header); }
+    }
     private static final int CHUNK = 1024 * 1024;
     private static final int SCAN = 32 * CHUNK;
     private static final String GAP = "\n[log excerpt]\n";
@@ -136,7 +143,7 @@ final class ReportLog {
     String game(File dir, File file, String title) throws IOException {
         if (file == null || !dir.equals(file.getParentFile()) || !RUN.matcher(file.getName()).matches()
                 || !file.getName().startsWith(title + "-")) throw new IOException();
-        return read(file, false, 0);
+        return read(file, LogKind.RUN, 0);
     }
 
     String prepareText(String raw) {
@@ -161,7 +168,7 @@ final class ReportLog {
 
         static String compiler(String step) {
             return switch (step) {
-                case "shaders" -> "glslc";
+                case "split" -> "glslc";
                 case "gpu" -> "gpu";
                 default -> null;
             };
@@ -169,54 +176,43 @@ final class ReportLog {
     }
 
     String prepareLogs(File dir, String step, Window attempt, boolean running) throws IOException {
-        StringBuilder out = new StringBuilder();
-        // The last pack status can describe an earlier cancellation while a resumed pass is making progress.
         String tool = Window.tool(step), compiler = Window.compiler(step);
-        String[] names;
-        if (compiler == null) names = new String[]{tool};
-        else if (step.equals("gpu")) names = running ? new String[]{compiler} : new String[]{compiler, tool};
-        else names = new String[]{tool, compiler};
-        for (String name : names) {
-            String lines = prepare(dir, name, attempt);
-            if (step.equals("gpu") && name.equals(tool)) {
-                // The service records the outcome here even if Android never started the GPU process.
-                // Do not attach the preceding pack build or another pass's driver details.
-                int status = lines.lastIndexOf("[pack] ");
-                if (status < 0) continue;
-                lines = lines.substring(status);
-            }
-            if (!lines.isEmpty()) out.append("\n[report] ").append(name).append(".log\n").append(lines);
+        if (step.equals("gpu")) {
+            // A failed bind has only the final pack status. While running, that status may be a prior cancellation.
+            String gpu = section(dir, compiler, attempt, LogKind.COMPILER);
+            return running ? gpu : gpu + section(dir, tool, attempt, LogKind.GPU_STATUS);
         }
-        return out.toString();
+        String lines = section(dir, tool, attempt, LogKind.TOOL);
+        return compiler == null ? lines : lines + section(dir, compiler, attempt, LogKind.COMPILER);
     }
 
-    String prepare(File dir, String step, Window attempt) throws IOException {
+    private String section(File dir, String step, Window attempt, LogKind kind) throws IOException {
         String leaf = step + ".log";
         if (!STEP.matcher(leaf).matches()) throw new IOException();
         File file = new File(new File(dir, "logs"), leaf);
         long modified = file.lastModified();
         if (modified == 0 || modified + 2000 < attempt.start) return "";
-        boolean compiler = step.equals("gpu") || step.equals("glslc");
+        boolean compiler = kind == LogKind.COMPILER;
         if (compiler && modified == attempt.previousCompiler) return "";
-        return read(file, true, compiler ? 0 : attempt.offset);
+        String lines = read(file, kind, compiler ? 0 : attempt.offset);
+        return lines.isEmpty() ? "" : "\n[report] " + leaf + "\n" + lines;
     }
 
-    private String read(File file, boolean prepare, long from) throws IOException {
+    private String read(File file, LogKind kind, long from) throws IOException {
         if (!file.toPath().toAbsolutePath().equals(file.toPath().toRealPath())
                 || !Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException();
         try (FileChannel ch = FileChannel.open(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             // Scan in bounded windows so a long spam burst cannot push the first failure out of
             // memory. Never start an excerpt halfway through a line (it might contain a key).
             // Tools append attempts, so scan the newest windows for their last header.
-            // Native.openLog truncates gpu.log like a run log. Keep its early driver details too.
-            boolean appended = prepare && !file.getName().equals("gpu.log");
+            boolean appended = kind.header != null;
             long n = ch.size();
             if (from >= n) return "";
             // Include the delimiter, never a partial line if the file changed under a saved offset.
             long offset = appended ? Math.max(Math.max(0, from - 1), n - SCAN) : 0;
             boolean partial = from > 0 || offset > 0;
             String excerpt = offset > from ? GAP : "";
-            PrepareFacts facts = prepare ? new PrepareFacts() : null;
+            PrepareFacts facts = kind == LogKind.RUN || kind == LogKind.GPU_STATUS ? null : new PrepareFacts();
             ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(CHUNK, n - offset));
             while (offset < n) {
                 if (!appended && offset >= SCAN - 4 * CHUNK && n > SCAN && offset < n - 4 * CHUNK) {
@@ -236,8 +232,8 @@ final class ReportLog {
                 if (offset + count < n) while (end > 0 && bytes[end - 1] != '\n') end--;
                 if (end > start) {
                     String block = new String(bytes, start, end - start, StandardCharsets.UTF_8);
-                    if (prepare) {
-                        Matcher headers = ATTEMPT.matcher(block);
+                    if (appended) {
+                        Matcher headers = kind.header.matcher(block);
                         int last = -1;
                         while (headers.find()) last = headers.start();
                         if (last >= 0) {
@@ -245,14 +241,16 @@ final class ReportLog {
                             facts = new PrepareFacts();
                             block = block.substring(last);
                         }
-                        block = facts.scan(block);
                     }
-                    excerpt = compact(excerpt + block, 480 * 1024);
+                    // Never treat the preceding pack build as evidence of a GPU failure.
+                    if (facts != null) block = facts.scan(block);
+                    if (facts != null || kind == LogKind.RUN) excerpt = compact(excerpt + block, 480 * 1024);
                 }
                 partial = end == 0;
                 offset += partial ? count : end;
             }
-            return clean(prepare ? facts.summary() + excerpt : excerpt);
+            if (kind == LogKind.GPU_STATUS && facts == null) return "";
+            return clean(facts == null ? excerpt : facts.summary() + excerpt);
         }
     }
 
