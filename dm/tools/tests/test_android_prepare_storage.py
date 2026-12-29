@@ -165,7 +165,8 @@ import java.nio.charset.StandardCharsets;
 class Check {
     static class JSONException extends RuntimeException {}
     static class JSONObject extends HashMap<String, Object> {
-        public JSONObject put(String k, Object v) { super.put(k, v); return this; }
+        public JSONObject put(String k, Object v) { if (v == null) remove(k); else super.put(k, v); return this; }
+        Object opt(String k) { return get(k); }
         JSONObject optJSONObject(String k) { return (JSONObject)get(k); }
         String optString(String k, String d) { return getOrDefault(k, d).toString(); }
         String optString(String k) { return optString(k, ""); }
@@ -304,6 +305,8 @@ class Check {
         DumpCheck.Result r = new DumpCheck.Result();
         r.titleId = name.toUpperCase(Locale.ROOT); r.version = 42; r.program = 1; r.untested = true;
         r.buildKey = name.equals("computer") ? null : "build";
+        r.buildIds.put("main", "0123456789abcdef1234567890abcdef");
+        r.dlc = 2;
         r.dump = new File(root, name + ".nup"); r.work = new File(root, name + "-work");
         assert r.dump.createNewFile();
         Job j = Job.create(r, new File(root, "packs/" + name));
@@ -351,6 +354,8 @@ class Check {
                 "code", "adopted", "away", "unmounted", "jobAway", "cancelled", "missingKey", "missingModule", "folder", "completeButGone", "playable", "codeGone")) {
             Check c = new Check();
             Job j = done(name), later = done(name + "-later");
+            // Jobs queued before report metadata was recorded have neither field.
+            if (name.equals("both")) { j.o.remove("main_build"); j.o.remove("dlc_count"); }
             later.state("pending", null, null); later.step("identify").put("state", "pending");
             List<File> kept = new ArrayList<>();
             File temp = GpuCacheLease.cacheDirectory(root, j.titleId(), j.buildKey());
@@ -425,6 +430,11 @@ class Check {
             if (Set.of("pack", "adopted", "both", "badPack", "changed").contains(name)) {
                 for (String step : Job.STEPS) if (!"pending".equals(actual.stepState(step))) bad.add("still done " + step);
                 if (readJob(j.file.getPath()) != actual || !"running".equals(actual.state())) bad.add("no restart checkpoint " + name);
+                if (name.equals("both")) {
+                    assert !actual.o.has("main_build") && !actual.o.has("dlc_count");
+                } else {
+                    assert actual.o.optString("main_build").equals("0123456789abcdef") && actual.o.optInt("dlc_count") == 2;
+                }
             }
         }
         // First setup and a short update both keep their source after a second interruption.
