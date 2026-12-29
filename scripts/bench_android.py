@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare fresh and reused Android Vulkan pipeline data on a fixed route."""
+"""Compare cold and warm Android runs or inspect saved game and preparation evidence."""
 
 import argparse
 from contextlib import contextmanager
@@ -19,14 +19,116 @@ from bench import frame_rows, pct, routes
 
 TEST_PACKAGE = "dev.nxnative.android"
 TITLE = re.compile(r"[0-9A-F]{16}")
-MARK = re.compile(r"\[mark\] frame (\d+):.*?, ([\d.]+) s from process start")
-LONG = re.compile(r"\[longframe\] frame (\d+) \(([\d.]+) s\) whole frame ([\d.]+) ms")
+MARK = re.compile(r"\[mark\] frame (\d+):.*?, (\d+(?:\.\d+)?) s from process start")
+LONG = re.compile(r"\[longframe\] frame (\d+) \((\d+(?:\.\d+)?) s\) whole frame (\d+(?:\.\d+)?) ms")
+LAUNCH = re.compile(r"\[nxlaunch\] nxnative (\S+) \(([^)]+)\)(?:, (\w+) build)?, host \S+; .*? ([0-9A-F]{16}) version (\d+)")
+SCENE = re.compile(r"(?:replaced by SGSR 1: |DLSS stand-in: GSR2 depth VkFormat \d+ )(\d+x\d+)")
+RSS = re.compile(r"\[mem\] rss: total (\d+) MiB \(pss (\d+), in swap (\d+)\)")
+MEMINFO = re.compile(r"TOTAL PSS:\s+(\d+)\s+TOTAL RSS:\s+(\d+)\s+TOTAL SWAP PSS:\s+(\d+)")
+GPU_PASS = re.compile(r"shader parts before play: (\d+) parts made in (\d+(?:\.\d+)?) s .*?, "
+                      r"(\d+) the driver refused, (\d+) left, result (-?\d+)")
 FAILURE = re.compile(r"\[dm\] (?:\[RED\] )?(?:CRASH sig=|FATAL\b)|Fatal signal \d+|fence .* not reached|VK_ERROR_DEVICE_LOST")
 GRAPHICS = re.compile(r"\[vk\] driver:|\[RED\].*(?:shader|pipeline|GPU hang)|(?:draws|dispatches) [^;]*skipped|skipped (?:draws|dispatches)", re.I)
 CACHE = re.compile(r"\[vk\] pipeline cache (.+?): (\d+) bytes read")
 RECIPES = re.compile(r"\[vk\] prewarm list (.+?): \d+ pipeline keys \((\d+) of earlier runs on this device, (\d+) more")
 PNG = b"\x89PNG\r\n\x1a\n"
 DRAINED = "[nvn] graphics suspended: in-flight GPU work drained"
+
+
+def game_info(log):
+    # A restart can repeat even the same build, title and frame numbers.
+    if any(log.count(f"[nxlaunch] {field} ") > 1 for field in ("build", "nxnative", "device")):
+        raise ValueError("multiple game launches in one log, report each launch separately")
+    tag = re.search(r"\[nxlaunch\] build (.+)", log)
+    device = re.search(r"\[nxlaunch\] device ([^;\n]+)", log)
+    home = re.search(r"\[nxlaunch\] env HOME=[^\n]+/Android/data/([\w.]+)/files\b", log)
+    launch = LAUNCH.search(log)
+    return {
+        "build_tag": tag[1].partition(" · signer ")[0] if tag else None,
+        "version": launch[1] if launch else None,
+        "commit": launch[2] if launch else None,
+        "build_kind": launch[3] if launch else None,
+        "title_id": launch[4] if launch else None,
+        "game_version": int(launch[5]) if launch else None,
+        "device": device[1] if device else None,
+        "package": home[1] if home else None,
+        "window_crops": list(dict.fromkeys(re.findall(r"\[nvn\] WindowCrop \d+,\d+ (\d+x\d+)", log))),
+        "scene_sizes": list(dict.fromkeys(SCENE.findall(log))),
+    }
+
+
+def preparation(path, game, gpu_log):
+    job = json.loads(path.read_text())
+    if not isinstance(job, dict) or job.get("format") != 2:
+        raise ValueError("expected an on-device job.json in format 2")
+    title, version, state = job.get("title_id"), job.get("version"), job.get("state")
+    if not (isinstance(title, str) and TITLE.fullmatch(title) and type(version) is int and version >= 0
+            and state in ("pending", "running", "paused", "failed", "done")):
+        raise ValueError("invalid job title, version or state")
+    apk = job.get("apk", {})
+    if not (isinstance(apk, dict) and type(apk.get("version_code", 0)) is int
+            and all(isinstance(job.get(key, False), bool) for key in ("code_only", "gpu_complete"))):
+        raise ValueError("invalid job build or preparation flags")
+    if game.get("title_id") and (title, version) != (game["title_id"], game["game_version"]):
+        raise ValueError("preparation and game log refer to different titles or versions")
+    # Job.save updates this wall clock again on resume or recheck. A step's 'started'
+    # uses elapsedRealtime, so it cannot be subtracted from either timestamp.
+    start, end = job.get("created"), job.get("updated")
+    complete = state == "done" and type(start) is int and type(end) is int and 0 < start <= end
+    passes = []
+    if gpu_log:
+        for made, seconds, refused, left, status in GPU_PASS.findall(gpu_log.read_text(errors="replace")):
+            passes.append({"parts": int(made), "seconds": float(seconds), "refused": int(refused),
+                           "left": int(left), "result": int(status)})
+    return {
+        "title_id": title, "game_version": version, "state": state,
+        "apk_version_code": apk.get("version_code"),
+        "code_only": job.get("code_only", False), "gpu_complete": job.get("gpu_complete", False),
+        "created_to_updated_s": (end - start) / 1000 if complete else None,
+        "gpu_passes": passes,
+    }
+
+
+def peaks(rows, fields):
+    return {"samples": len(rows), **{key: max(column) for key, column in zip(fields, zip(*rows))}}
+
+
+def dumpsys_memory(snapshots, package):
+    if not snapshots:
+        return None
+    dumps = []
+    process = None
+    for path in snapshots:
+        text = path.read_text(errors="replace")
+        processes = re.findall(r"MEMINFO in pid (\d+) \[([^\]]+)\]", text)
+        totals = MEMINFO.findall(text)
+        if (len(processes) != 1 or len(totals) != 1 or (process and process != processes[0])
+                or not re.fullmatch(r"[\w.]+:game", processes[0][1])):
+            raise ValueError(f"expected snapshots of a single game process: {path}")
+        process = processes[0]
+        dumps.append([int(value) / 1024 for value in totals[0]])
+    pid, name = process
+    app = name.partition(":")[0]
+    if package and app != package:
+        raise ValueError("memory snapshot and game log refer to different packages")
+    return {
+        "package": app, "pid": int(pid), "log_match": "package_only" if package else "unverified",
+        **peaks(dumps, ("max_pss_mib", "max_rss_mib", "max_swap_pss_mib")),
+    }
+
+
+def memory(log, package, physical_gb, simulated_gb, snapshots):
+    # Android's TOTAL PSS can include swap. Keep dumpsys and smaps peaks separate.
+    samples = [list(map(int, row)) for row in RSS.findall(log)]
+    total = re.search(r"MemTotal (\d+) MiB", log) or re.search(r"MemAvailable \d+ of (\d+) MiB", log)
+    return {
+        "mode": "simulated" if simulated_gb else "physical" if physical_gb else "unknown",
+        "ram_gb": simulated_gb or physical_gb,
+        "mem_total_mib": int(total[1]) if total else None,
+        "min_available_mib": min(map(int, re.findall(r"MemAvailable (\d+)(?: of \d+)? MiB", log)), default=None),
+        "smaps": peaks(samples, ("max_rss_mib", "max_pss_mib", "max_swap_mib")) if samples else None,
+        "dumpsys": dumpsys_memory(snapshots, package),
+    }
 
 
 def timing(rows, start, end):
@@ -43,7 +145,7 @@ def timing(rows, start, end):
     if covered:
         window = ([before] if before else []) + inside + [after]
         covered = all(b == a + 1 and sa <= sb for (a, sa), (b, sb) in zip(window, window[1:]))
-    metrics = None
+    metrics = pauses = None
     if covered:
         metrics = {
             "frames": len(inside),
@@ -55,32 +157,39 @@ def timing(rows, start, end):
             "frames_over_33_3_ms": sum(value > 33.3 for value in values),
             "frames_over_66_7_ms": sum(value > 66.7 for value in values),
         }
+        pauses = {}
+        for threshold in (50, 100):
+            count = sum(value >= threshold for value in values)
+            pauses[f"frames_ge_{threshold}_ms"] = count
+            pauses[f"frames_ge_{threshold}_ms_per_min"] = round(count * 60 / (end - start), 2)
     return {
         "metrics": metrics,
+        "pauses": pauses,
         "timed_frames_seen": len(inside),
         "first_timing_s": stamps[0][1] if stamps else None,
         "last_timing_s": stamps[-1][1] if stamps else None,
     }
 
 
-def report(tsv, log_file, shot, exit_file, offset, duration, anchor, observed=None):
+def report(tsv, log_file, shot, exit_file, offset, duration, anchor, observed=None, *,
+           route=None, physical_gb=None, simulated_gb=None, meminfo=(), job=None, gpu_log=None):
     log = log_file.read_text(errors="replace") if log_file else ""
+    game = game_info(log)
     lines = log.splitlines()
     rows = frame_rows(tsv) if tsv else {}
     mark = MARK.search(log)
     longframes = LONG.findall(log)
-    origin = 0
-    if anchor == "scene_mark":
-        origin = rows.get(int(mark[1]), {}).get("@t_s", float(mark[2])) if mark else None
-    elif anchor == "first_timed_frame":
-        origin = rows.get(1, {}).get("@t_s")
-        if origin is None:
-            origin = next((float(stamp) for frame, stamp, _ in longframes if frame == "1"), None)
-    if origin is not None and not math.isfinite(origin):
-        origin = None
+
+    def frame_time(frame, fallback):
+        value = rows.get(frame, {}).get("@t_s", fallback)
+        return value if value is not None and math.isfinite(value) and value >= 0 else None
+
+    first = frame_time(1, next((float(t) for frame, t, _ in longframes if frame == "1"), None))
+    scene = frame_time(int(mark[1]), float(mark[2])) if mark else None
+    origin = {"first_timed_frame": first, "scene_mark": scene, "process_start": 0}[anchor]
     start = round(origin + offset, 9) if origin is not None else None
     end = round(start + duration, 9) if start is not None else None
-    result = timing(rows, start, end) if start is not None else {"metrics": None}
+    result = timing(rows, start, end) if start is not None else {"metrics": None, "pauses": None}
     observed_frames = {}
     for frame, stamp, ms in longframes:
         if start is not None and start <= float(stamp) < end:
@@ -88,6 +197,10 @@ def report(tsv, log_file, shot, exit_file, offset, duration, anchor, observed=No
     samples = list(observed_frames.values())
     failures = [line for line in lines if FAILURE.search(line)]
     return {
+        "game": game, "route": route,
+        "startup": {"first_timed_frame_s": first, "scene_mark_s": scene},
+        "memory": memory(log, game["package"], physical_gb, simulated_gb, meminfo),
+        "preparation": preparation(job, game, gpu_log) if job else None,
         "window": {"anchor": anchor,
                    "offset_s": offset, "duration_s": duration, "start_s": start, "end_s": end},
         "source": "per-frame TSV" if tsv else "sampled log" if log_file else None,
@@ -298,7 +411,8 @@ def run_once(adb, a, game, files, root, side, route, out):
             log_file = adb.pull(log_path, out / "game.log")
         tsv_file = adb.pull(tsv, out / "frames.tsv")
 
-    row = report(tsv_file, log_file, shot, exit_file, route["from"], route["secs"], anchor, result)
+    row = report(tsv_file, log_file, shot, exit_file, route["from"], route["secs"], anchor, result,
+                 route=a.route, physical_gb=a.physical_ram_gb, simulated_gb=a.simulated_ram_gb)
     reads = [entry["bytes"] for entry in row["cache_reads"] if entry["path"] == cache]
     row["game_pid"] = int(process) if process.isdigit() else None
     row["cache_flush"] = flush
@@ -317,6 +431,9 @@ def run_once(adb, a, game, files, root, side, route, out):
 def window_args(parser):
     parser.add_argument("--from", dest="offset", type=float, help="seconds from the selected anchor")
     parser.add_argument("--seconds", type=float, help="measurement window duration")
+    ram = parser.add_mutually_exclusive_group()
+    ram.add_argument("--physical-ram-gb", type=int, help="label an unmodified run with the device capacity")
+    ram.add_argument("--simulated-ram-gb", type=int, choices=(8, 12), help="label an externally simulated capacity")
 
 
 def main():
@@ -350,15 +467,27 @@ def main():
     ingest.add_argument("--log", type=Path)
     ingest.add_argument("--screenshot", type=Path)
     ingest.add_argument("--exit-info", type=Path)
+    ingest.add_argument("--route", help="name of the recorded route")
+    ingest.add_argument("--meminfo", type=Path, action="append", default=[], help="saved dumpsys meminfo for the game PID (repeatable)")
+    ingest.add_argument("--job", type=Path, help="saved preparation job.json, also accepted on its own")
+    ingest.add_argument("--gpu-log", type=Path, help="GPU preparation log from the same job")
     anchors = ingest.add_mutually_exclusive_group()
     anchors.add_argument("--from-mark", action="store_true")
     anchors.add_argument("--from-first-frame", action="store_true")
     window_args(ingest)
     a = parser.parse_args()
     try:
+        if a.physical_ram_gb is not None and a.physical_ram_gb <= 0:
+            parser.error("--physical-ram-gb must be positive")
         if a.mode == "report":
+            if a.gpu_log and not a.job:
+                parser.error("--gpu-log requires --job")
             if not (a.tsv or a.log):
-                parser.error("report needs --tsv or --log")
+                if not a.job or any((a.route, a.screenshot, a.exit_info, a.meminfo, a.from_mark, a.from_first_frame,
+                                     a.offset is not None, a.seconds is not None, a.physical_ram_gb, a.simulated_ram_gb)):
+                    parser.error("report needs --tsv or --log, or --job for preparation only")
+                print(json.dumps({"preparation": preparation(a.job, {}, a.gpu_log)}, indent=2))
+                return 0
             route = {}
         else:
             if not (TITLE.fullmatch(a.title) and re.fullmatch(r"dev\.nxnative\.android(?:\.[a-z][a-z0-9]*)?", a.package)
@@ -379,7 +508,10 @@ def main():
                 if evidence and not evidence.is_file():
                     parser.error(f"no such evidence file: {evidence}")
             anchor = "scene_mark" if a.from_mark else "first_timed_frame" if a.from_first_frame else "process_start"
-            print(json.dumps(report(a.tsv, a.log, a.screenshot, a.exit_info, route["from"], route["secs"], anchor), indent=2))
+            result = report(a.tsv, a.log, a.screenshot, a.exit_info, route["from"], route["secs"], anchor,
+                            route=a.route, physical_gb=a.physical_ram_gb, simulated_gb=a.simulated_ram_gb,
+                            meminfo=a.meminfo, job=a.job, gpu_log=a.gpu_log)
+            print(json.dumps(result, indent=2))
             return 0
 
         if a.mark_draws < 0 or (a.stop_keys_at_mark and not a.mark_draws):

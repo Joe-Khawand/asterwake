@@ -356,6 +356,19 @@ python3 scripts/bench_android.py report --tsv "$RUN/frames.tsv" --log "$RUN/game
 
 The half-open window uses the host frame timestamp. Exact host FPS, worst frame and counts strictly above 33.3 and 66.7 ms require continuous frame rows covering both ends of the window. With only `--log`, the report shows the observed `[longframe]` entries and their maximum. A log can anchor on frame 1 when it recorded that frame. Use `--screenshot` and `--exit-info` to link saved evidence.
 
+For a release build, use `report` with one saved game log per launch. The live runner is for debuggable test apps only. Record the same save, route, driver, graphics settings, recording state and cache condition for both runs. Check the screenshots at the same spot and compare the logged scene sizes and window crops before comparing speed.
+
+```sh
+python3 scripts/bench_android.py report --log "$RUN/game.log" --route idle \
+    --seconds 120 --physical-ram-gb 16 --meminfo "$RUN/meminfo.txt" --screenshot "$RUN/screen.png"
+python3 scripts/bench_android.py report --job "$JOB/job.json" --gpu-log "$JOB/logs/gpu.log"
+```
+
+- `game` records the logged build tag, version, commit, device and game identity when available. `startup` gives seconds from process start to frame 1 and to the first scene mark. A later sampled frame leaves the first time unknown. Only a fully covered TSV window gives `pauses` counts and rates per minute for frames at least 50 or 100 ms long.
+- On either command mode, label RAM with `--physical-ram-gb N` or use `--simulated-ram-gb 8` or `12` for an externally constrained run. These labels leave the device unchanged. Without one the condition is unknown, even when the kernel reports total memory.
+- Memory covers the whole log and any supplied samples. The minimum available system memory and peak process readings are observations. Repeat `--meminfo` for saved `dumpsys meminfo` snapshots of one game PID. Check the package, PID and capture times against the run. The log can confirm at most the package. Android total PSS can include swap, so the report keeps it separate from the game's optional `[mem] rss:` samples.
+- `--job` accepts an on-device preparation snapshot alone or alongside a run. Check the preparation APK version code separately. A completed job's creation-to-last-update span can include pauses, retries and later checks. The optional `--gpu-log` gives each recorded shader part pass, its duration and its result. Use the log from that same job.
+
 ### Bookmarks and teleport (Donkey Kong Bananza)
 
 With `DM_DEVTOOLS=1`, `android/tools/dkpose save|load <name>` keeps DK's position and facing as a bookmark (`DM_POSE_GET`, `DM_POSE_SET`), `nxrun -p <name>` puts him back there before the steps, and `DM_TELEPORT=<stage>,<arrival GUID>` enters a stage the way a door does (`DM_TELEPORT=?` logs the last door's pair). They work only on the main build named in the game profile's `devtools` row, which also holds the code offsets they use (`dm/games/040074A01BF12000/game.tsv`); another build gets a `[RED]` line.
