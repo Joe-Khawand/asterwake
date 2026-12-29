@@ -141,7 +141,7 @@ class Check {
         Intent putExtra(String k, ResultReceiver r) { assert k.equals(PackService.EXTRA_RESUME_REPLY); reply = r; return this; }
     }
     static class Context {
-        boolean refuseStart, promoted;
+        boolean refuseStart, promoted, cardOut;
         void startService(Intent i) {
             if (refuseStart) throw new IllegalStateException("service unavailable");
             assert pack.exists() : "removed before asking the service";
@@ -158,14 +158,22 @@ class Check {
         Context getApplicationContext() { return this; }
     }
     static class Game { String titleId, gameDir, packDir; String saveId() { return titleId; } }
-    static class GameCopy { static File unfinished(Context c) { return null; } }
+    static class GameCopy {
+        static File ready;
+        static File unfinished(Context c) { return null; }
+        static File waitingForHome(Context c) { return ready; }
+    }
     static class Profile { String titleId; static List<Profile> all() { return List.of(); } }
     static class Prefs {
         static Prefs of(Context c) { return new Prefs(); }
         java.util.Map<String, ?> getAll() { return java.util.Map.of("folder_save_gone", new File(ext,"games/gone/progress").getPath()); }
         static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
     static class Folders { static File save(Context c, Game g) { return null; } }
-    static class AppStorage { static File root(Context c) { return ext; } static File save(Context c, String t) { return null; } }
+    static class AppStorage {
+        static File root(Context c) { return ext; }
+        static File save(Context c, String t) { return null; }
+        static boolean away(Context c, File f) { return CopyPlan.unseen(f, !c.cardOut || CopyPlan.inApp(ext, f.getPath())); }
+    }
     static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
     static class PackService extends Context {
         static final String ACTION_CANCEL_QUEUED = "cancel", EXTRA_JOB = "job", EXTRA_RESUME_REPLY = "reply";
@@ -200,7 +208,10 @@ class Check {
         File file = job;
         String buildKey() { return ""; } long created() { return 1; }
         int program() { return 0; } int version() { return 1; }
-        static File remembered(Context c) { return null; } static List<String> receipts(Context c) { return List.of(); }
+        static File last;
+        static List<String> pending = List.of();
+        static File remembered(Context c) { return last; }
+        static List<String> receipts(Context c) { return pending; }
         static File fileOf(File w) { return new File(w, "ondevice/job.json"); }
         static Job queued(File f, String request) throws IOException { return read(f); }
         static Job read(File f) throws IOException { if (!f.equals(job) || !f.isFile()) throw new IOException(); return new Job(); }
@@ -226,8 +237,64 @@ class Check {
         return res;
     }
     static File put(File f) throws IOException { f.getParentFile().mkdirs(); Files.writeString(f.toPath(), "keep"); return f; }
+    static void cardOut(Context c, File root, String key) throws IOException {
+        ext = new File(root, "app");
+        File card = new File(root, "card");
+        dump = put(new File(card, "game.nup"));
+        String name = key.isEmpty() ? id : id + "-" + key;
+        pack = put(new File(ext, "packs/" + name + "/main.patched.bin")).getParentFile();
+        File temp = put(new File(ext, "temp/" + id + "/shader")).getParentFile();
+        File save = put(new File(ext, "saves/" + id + "/progress"));
+        Game g = new Game(); g.titleId = id; g.gameDir = dump.getPath(); g.packDir = pack.getPath();
+        List<Game> games = List.of(g);
+        StorageScan.Listed listed = new StorageScan.Listed(id, dump.getPath(), pack.getPath());
+        StorageScan.Roots old = before(c, games);
+        List<StorageScan.Item> stale = StorageScan.gameData(old, listed, List.of(listed));
+        assert stale.size() == 2;
+        // Pause frees the queue. Home remembers the path, or keeps a receipt when another job took its place.
+        job = put(Job.fileOf(new File(new File(card, id + "-work"), key)));
+        if (key.isEmpty()) Job.last = job;
+        else Job.pending = List.of(job.getPath());
+        assert card.renameTo(new File(root, "ejected"));
+        c.cardOut = true;
+        StorageScan.Roots now = before(c, games);
+        StorageScan.Result removed = after(c, games, old, stale);
+        assert pack.exists() && temp.exists() && removed.problems.size() == 2 : "card out: pack=" + pack.exists() + " temp=" + temp.exists();
+        assert Files.readString(save.toPath()).equals("keep");
+        assert StorageScan.gameData(now, listed, List.of(listed)).isEmpty();
+        assert StorageScan.scan(now, List.of(), "", null).isEmpty();
+        assert StorageScan.refuse(now, new File(pack, "shaders/layer")) != null;
+        File other = new File(ext, "packs/" + id + "-42-" + "b".repeat(64));
+        assert StorageScan.refuse(now, other) == null;
+        c.cardOut = false;
+        assert StorageScan.gameData(before(c, games), listed, List.of(listed)).size() == 2 : "job gone on accessible storage";
+        Job.last = null;
+        Job.pending = List.of();
+        c.cardOut = true;
+        PrepareQueue.write(PackService.file(), List.of(), job.getPath());
+        assert StorageScan.gameData(before(c, games), listed, List.of(listed)).isEmpty() : "active job without request";
+        c.cardOut = false;
+    }
+    static void copyReady(Context c, File root) throws IOException {
+        ext = root;
+        File copy = put(new File(ext, "games/finished.nup")), unused = put(new File(ext, "games/unused.nup"));
+        StorageScan.Roots old = before(c, List.of());
+        List<StorageScan.Item> stale = StorageScan.scan(old, List.of(), "", null);
+        assert stale.size() == 2;
+        // The old Home finished the copy. The new Home has yet to take it.
+        GameCopy.ready = copy;
+        List<StorageScan.Item> now = StorageScan.scan(before(c, List.of()), List.of(), "", null);
+        assert now.size() == 1 && now.get(0).file.equals(unused);
+        assert after(c, List.of(), old, stale).problems.size() == 1;
+        assert Files.readString(copy.toPath()).equals("keep") && !unused.exists();
+        GameCopy.ready = null;
+        assert !StorageScan.copyInUse(before(c, List.of()), copy);
+    }
     public static void main(String[] args) throws IOException {
         Context c = new Context();
+        cardOut(c, new File(args[0], "paused"), "");
+        cardOut(c, new File(args[0], "receipt"), "65536-" + "a".repeat(64));
+        copyReady(c, new File(args[0], "ready"));
         for (String build : List.of("", "65536-abc")) {
             Build.VERSION.SDK_INT = build.isEmpty() ? 31 : 34;
             ext = new File(args[0], "root" + build);

@@ -48,6 +48,8 @@ final class StorageUi {
     static StorageScan.Roots roots(Context c, List<Game> games) {
         StorageScan.Roots r = new StorageScan.Roots(AppStorage.root(c), c.getFilesDir(), c.getCacheDir(), c.getNoBackupFilesDir());
         r.unfinished = GameCopy.unfinished(c);
+        File ready = GameCopy.waitingForHome(c);
+        if (ready != null) r.parts.add(ready);
         Set<String> ids = new LinkedHashSet<>();
         for (Profile p : Profile.all()) ids.add(p.titleId);
         for (Game g : games) {
@@ -70,6 +72,18 @@ final class StorageUi {
         return r;
     }
 
+    /** With the card out, the job's path still names the default pack (DumpCheck.workOf, AppStorage.pack). */
+    private static final java.util.regex.Pattern JOB_PATH = java.util.regex.Pattern.compile(
+            "/(" + StorageScan.TITLE + ")-work(?:/([0-9]+-[0-9a-f]{64}))?/ondevice/job\\.json\\z");
+
+    private static void protectAway(StorageScan.Roots r, String path) {
+        java.util.regex.Matcher m = JOB_PATH.matcher(path);
+        if (!m.find()) return;
+        String id = m.group(1), build = m.group(2);
+        r.preparing.add(new File(r.ext, "packs/" + id + (build == null ? "" : "-" + build)));
+        r.preparing.add(new File(r.ext, "temp/" + id));
+    }
+
     /** A stopped service can leave a resumable job, including a copied game with no card or queue entry yet. */
     private static void protectJobs(Context c, List<Game> games, StorageScan.Roots r) {
         List<String> waiting = PackService.queued(c);
@@ -86,16 +100,24 @@ final class StorageUi {
             if (builds != null) for (File build : builds) paths.add(Job.fileOf(build).getPath());
         }
         for (String path : paths) {
-            if (path == null || PrepareQueue.request(waiting, path) == null && !new File(path).isFile()) continue;
+            if (path == null) continue;
+            File file = new File(path);
+            String request = PrepareQueue.request(waiting, path);
             try {
-                Job j = Job.queued(new File(path), PrepareQueue.request(waiting, path));
+                if (request == null && !file.isFile()) {
+                    if (!CopyPlan.inApp(r.ext, path) && AppStorage.away(c, file)) protectAway(r, path);
+                    continue;
+                }
+                Job j = Job.queued(file, request);
                 if ("done".equals(j.state())) continue;
                 r.preparing.add(j.work());
                 r.preparing.add(j.dump());
                 r.preparing.add(j.pack());
                 r.preparing.add(new File(r.ext, "temp/" + j.titleId()));
                 for (Nup n : Nup.companions(j.dump())) r.preparing.add(n.file);
-            } catch (java.io.IOException e) { /* the work folder itself stays protected even with an unreadable job */ }
+            } catch (java.io.IOException | SecurityException e) {
+                if (e instanceof SecurityException || AppStorage.away(c, file)) protectAway(r, path);
+            }
         }
     }
 

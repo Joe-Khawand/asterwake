@@ -58,6 +58,15 @@ final class GameCopy {
     private static final long FURTHER = 256L << 20;
     private static boolean here;   // a copy ran in this process
 
+    /** A new Home can still be waiting for its retry when the old Home finishes the copy. */
+    static File waitingForHome(Context c) {
+        SharedPreferences s = state(c);
+        String done = s.getString("done", null);
+        if (done == null || !s.contains("uri")) return null;
+        File dest = new File(done);
+        return CopyPlan.games(AppStorage.root(c)).equals(dest.getParentFile()) ? dest : null;
+    }
+
     /** The copy that is not on the list yet: its source, how far it came, and the finished copy that no Home took */
     private static SharedPreferences state(Context c) { return Prefs.open(c, "game_copy"); }
 
