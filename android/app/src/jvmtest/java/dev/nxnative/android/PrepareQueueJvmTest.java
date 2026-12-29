@@ -41,6 +41,7 @@ public final class PrepareQueueJvmTest {
         check(!PrepareQueue.first(line, "/c") && !PrepareQueue.first(line, "/x") && line.equals(List.of("/c", "/a", "/b"))); // next already, or not waiting
         line = new java.util.ArrayList<>(List.of("/a", "/auto1", "/auto2"));
         PrepareQueue.add(line, "/b", p -> p.startsWith("/auto")); // what the player asks for goes before the updates
+        PrepareQueue.add(line, "/b", p -> p.startsWith("/auto")); // another tap on the same game keeps its place
         check(line.equals(List.of("/a", "/b", "/auto1", "/auto2")));
         check(PrepareQueue.first(line, "/auto2"));
         List<String> wait = List.of("/shaders", "/code1", "/new", "/code2");
@@ -51,6 +52,8 @@ public final class PrepareQueueJvmTest {
         File there = new File(a[0], "there.json"), gone = new File(a[0], "gone.json");
         java.nio.file.Files.write(there.toPath(), new byte[] {0});   // no job can be read from it now
         line = List.of("/active", there.getPath(), gone.getPath());
+        List<String> repeated = List.of("/active", there.getPath(), "/active", gone.getPath(), there.getPath());
+        check(PrepareQueue.waiting(repeated, p -> true).equals(line.subList(1, 3)));
         check(PrepareQueue.waiting(line, p -> false).equals(List.of(there.getPath())));   // Prepare makes the lost one's job anew
         check(PrepareQueue.waiting(line, p -> true).equals(List.of(there.getPath(), gone.getPath())));   // its storage is out
         // This job still has work to do even though the previous pack is intact.

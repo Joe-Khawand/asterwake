@@ -250,7 +250,12 @@ public final class PackService extends Service {
                     : PrepareQueue.quickFirst(waiting, remembered, p -> { Job w = readJob(before, p); return w != null && w.renewsCode(); });
             if (line != null && storeQueue(line, null)) { waiting = line; remembered = null; }
         }
-        File resuming = manual && intent.hasExtra(EXTRA_RESUME_REPLY) && remembered == null ? Job.remembered(this) : null;
+        File resuming = manual && path != null && worker == null && remembered == null
+                && !waiting.isEmpty() && !waiting.contains(path) ? Job.remembered(this) : null;
+        if (resuming != null && !intent.hasExtra(EXTRA_RESUME_REPLY)) {
+            Job held = resuming.getPath().equals(path) ? readJob(path) : null;
+            if (held == null || !"paused".equals(held.state()) || !"storage".equals(held.reason())) resuming = null;
+        }
         if (manual && path != null && PackPolicy.queueManual(worker != null, !waiting.isEmpty(), remembered, path, resuming == null ? null : resuming.getPath())) {
             if ((worker == null || !job.file.getPath().equals(path)) && !waiting.contains(path)) {
                 Job queued = readJob(path);
@@ -276,9 +281,10 @@ public final class PackService extends Service {
             else if (promote(job)) leaveJob();   // (the app is open again: the service's own time counts from here)
             return restartWithQueue();
         }
-        boolean resumeQueue = ACTION_RESUME_QUEUE.equals(action);
-        boolean recovering = intent == null || resumeQueue;
-        boolean fromQueue = resumeQueue || manual && path == null;
+        // A tap for a different game joined the line. Pick up the interrupted job first,
+        // with the same pause and retry rules as reopening Home.
+        boolean fromQueue = ACTION_RESUME_QUEUE.equals(action) || manual && path == null;
+        boolean recovering = intent == null || fromQueue;
         File f = path != null ? new File(path) : recovering && remembered != null ? new File(remembered)
                 : intent == null ? Job.remembered(this) : null;
         Job j = f == null ? null : readJob(waiting, f.getPath());
@@ -342,7 +348,7 @@ public final class PackService extends Service {
             return START_NOT_STICKY;
         }
         // Home recovers a cut-off job with an intent too: only the player's own start forgets how often the step was ended
-        prepareWorker(j, intent != null && !receiptOnly && (manual || !died || intent.hasExtra(EXTRA_RESUME_REPLY)), receiptOnly, reply);
+        prepareWorker(j, intent != null && !receiptOnly && (manual && path != null || !died || intent.hasExtra(EXTRA_RESUME_REPLY)), receiptOnly, reply);
         worker.start();
         return restartWithQueue();
     }

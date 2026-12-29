@@ -769,7 +769,12 @@ class Home {
         Intent setAction(String a) { action=a; return this; }
         Intent putExtra(String s, Object v) { if (v instanceof ResultReceiver) reply=(ResultReceiver)v; return this; }
     }
-    static class PackService { static String ACTION_GPU_RECHECK="gpu", ACTION_RESUME_QUEUE="queue", EXTRA_JOB="job", EXTRA_RECHECK_REPLY="reply", active; static String active(Context c) { return active; } }
+    static class PackService {
+        static String ACTION_GPU_RECHECK="gpu", ACTION_RESUME_QUEUE="queue", EXTRA_JOB="job", EXTRA_RECHECK_REPLY="reply", active;
+        static String active(Context c) { return active; }
+        static List<String> waiting=new ArrayList<>();
+        static List<String> queued(Context c) { return waiting; }
+    }
     static Set<String> autoTried=new HashSet<>();
     static class Environment { static boolean manager; static boolean isExternalStorageManager() { return manager; } }
     static class CopyPlan { static boolean inApp(File root, String s) { return new File(s).getParentFile().equals(root); } }
@@ -854,6 +859,8 @@ class Home {
         g.gameDir=j.dump.getPath(); queueGpuRecheck(p.a,j); queueGpuRecheck(p.a,j); assert p.gpuQueue.size()==1;
         assert p.h.due!=null;  // a new request wakes the idle launcher once
         p.job=new Job(); p.job.state="paused"; p.drainGpuQueue(); p.job=null;
+        PackService.waiting.add("manual"); p.drainGpuQueue(); PackService.waiting.clear();
+        assert p.a.starts==0 && p.gpuQueue.size()==1 : "do not drop a deferred pass while another game waits";
         ActivityManager.process.pid=100; ExitWatch.run.put("pid","100"); ExitWatch.run.put("state","running");
         p.drainGpuQueue(); ActivityManager.process.pid=0; p.running=true; p.drainGpuQueue(); p.running=false;
         p.a.home=false; p.drainGpuQueue(); p.a.home=true; p.sampleNotBefore=2; p.drainGpuQueue(); p.sampleNotBefore=0;

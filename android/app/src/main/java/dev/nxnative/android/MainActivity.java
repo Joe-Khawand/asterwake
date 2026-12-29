@@ -536,6 +536,7 @@ public final class MainActivity extends Activity {
         android.widget.ProgressBar pb;   // its moving bar
         ProgressRing badge, ring;   // the small corner ring (something checked or updated in the background), the big ring (the game is being prepared)
         boolean work;   // the game is being prepared (workTile): the ring shows the job's progress
+        Job workJob;
         TextView sub;   // the grid's and the list's second line (HomeLayout.caption)
         String version, workLine;   // the game's version once read; the step of the job being prepared
         String id;   // the game's Game.orderId (gameCard; null on the tile of a game being added)
@@ -1697,8 +1698,9 @@ public final class MainActivity extends Activity {
     private void workTile(View c) {
         TileInfo ti = (TileInfo) c.getTag();
         ti.work = true;
+        ti.workJob = Ondevice.currentJob();
         ti.ov.setTag(Boolean.TRUE);
-        View.OnClickListener sheet = Ui.clickFeedback(v -> Ondevice.sheet(this));
+        View.OnClickListener sheet = Ui.clickFeedback(v -> { if (Ondevice.current(ti.workJob)) Ondevice.sheet(this); });
         c.setOnClickListener(sheet);
         c.setOnLongClickListener(v -> { sheet.onClick(v); return true; });
         ti.ov.setBackground(Ui.round(0xB3000000, dp(22), 0, 0));
@@ -1721,6 +1723,7 @@ public final class MainActivity extends Activity {
         String line = demo ? Tx.s(R.string.common_preparing) : Ondevice.progressLine();
         int state = demo ? Ondevice.TILE_RUNNING : Ondevice.tileState();
         for (TileInfo ti : workTiles) {   // the job's state on the ring: running (the arc), waiting (it goes round), paused (the arc stays, II), failed (full, red, !), done
+            if (!demo && !Ondevice.current(ti.workJob)) continue;
             ti.ring.set(state == Ondevice.TILE_QUEUED ? -1f : state == Ondevice.TILE_FAILED || state == Ondevice.TILE_DONE ? 1f : p);
             ti.ring.look(state == Ondevice.TILE_FAILED ? Ui.col(this, R.color.bn_danger) : state == Ondevice.TILE_PAUSED ? 0xFFFFFFFF : ti.ring.baseColor(),
                     state == Ondevice.TILE_FAILED ? "!" : state == Ondevice.TILE_PAUSED ? "II" : null);

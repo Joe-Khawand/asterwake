@@ -706,22 +706,20 @@ final class Ondevice {
     }
 
     private static boolean waiting(Context c, File dump) {
-        for (Job j : line(c)) if (GameList.samePath(j.dump().getPath(), dump.getPath())) return true;
+        for (Job j : line(PackService.queued(c))) if (GameList.samePath(j.dump().getPath(), dump.getPath())) return true;
         return false;
     }
 
     /** The games that wait, in the order they come: the service's line, then those whose shader parts are gone over after an app update (drainGpuQueue) */
-    static List<Job> line(Context c) {
+    static List<Job> line(List<String> paths) {
         List<Job> out = new ArrayList<>();
-        List<String> paths = PackService.queued(c);
         for (String path : paths) {
             try { out.add(Job.queued(new File(path), PrepareQueue.request(paths, path))); }
             catch (IOException e) { android.util.Log.w("nx", "a queued job cannot be read: " + path, e); }
         }
         if (panel != null) for (Job j : new ArrayList<>(panel.gpuQueue.values())) {
-            boolean listed = false;
-            for (Job x : out) listed |= x.titleId().equals(j.titleId());
-            if (!listed) out.add(j);
+            String path = j.file.getPath();
+            if (!path.equals(panel.activeSeen) && !paths.contains(path)) out.add(j);
         }
         return out;
     }
@@ -841,13 +839,13 @@ final class Ondevice {
 
     /** Which state the job's tile shows: from the job's own state, never from the words */
     static int tileState() {
-        Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
+        Job j = currentJob();
         if (j == null) return TILE_RUNNING;
         String st = j.state();
         boolean alive = panel.alive();
         if ("failed".equals(st)) return TILE_FAILED;
         if ("done".equals(st)) return j.outdated() ? TILE_PAUSED : TILE_DONE;
-        if ("paused".equals(st) && (!alive || "thermal".equals(j.reason()))) return TILE_PAUSED;
+        if ("paused".equals(st)) return TILE_PAUSED;
         if ("pending".equals(st) || !alive && "running".equals(st)) return TILE_QUEUED;
         return TILE_RUNNING;
     }
@@ -870,8 +868,20 @@ final class Ondevice {
         return job.summary(false);
     }
 
+    /** The service may hand the card to the next game before the old page or tile is replaced. */
+    static Job currentJob() { return panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null; }
+
+    static boolean current(Job shown) {
+        Job j = currentJob();
+        return shown != null && j != null && j.sameRequest(shown);
+    }
+
+    static boolean finished(Job shown) {
+        return shown != null && panel != null && panel.finished != null && panel.finished.sameRequest(shown);
+    }
+
     /** The card's button that pauses, resumes, starts or retries the job, or null while the card offers none */
-    static TextView goButton() { return panel != null && panel.job != null && panel.go.getVisibility() == View.VISIBLE && panel.go.isEnabled() ? panel.go : null; }
+    static TextView goButton(Job shown) { return current(shown) && panel.go.getVisibility() == View.VISIBLE && panel.go.isEnabled() ? panel.go : null; }
 
     /** The job's game name */
     static String jobName() { return panel != null && panel.job != null ? panel.job.name() : ""; }
@@ -908,7 +918,7 @@ final class Ondevice {
     static boolean waits(Context c, Game g) {
         String path = PackService.active(c);
         try { if (path != null && PackService.queuedJob(c, path).titleId().equals(g.titleId)) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
-        for (Job j : line(c)) if (j.titleId().equals(g.titleId)) return true;
+        for (Job j : line(PackService.queued(c))) if (j.titleId().equals(g.titleId)) return true;
         return false;
     }
 
@@ -959,7 +969,7 @@ final class Ondevice {
 
     /** Whether the progress card shows this game: its card in the list is then the progress card, one card per game. An update of the game goes into a pack of its own, so the pack may differ */
     static boolean shows(Game g) {
-        Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
+        Job j = currentJob();
         return j != null && j.titleId().equals(g.titleId) && GameList.samePath(g.gameDir, j.dump().getPath());
     }
 
@@ -986,9 +996,24 @@ final class Ondevice {
         if (i.getBooleanExtra("ondevice_go_on", false) && panel != null) panel.goOnAnyway("adb");
     }
 
-    /** Do this first: the waiting game comes before the others in the queue */
-    static void first(android.app.Activity a, String path) {
-        a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_QUEUE_FIRST).putExtra(PackService.EXTRA_JOB, path));
+    /** Recheck the selected request after a dialog or a queue handover. Even the same file may now hold another job. */
+    static int queuedTurn(Context c, Job selected) {
+        List<String> paths = PackService.queued(c);
+        String path = selected.file.getPath();
+        int at = paths.indexOf(path);
+        if (at >= 0) try {
+            if (selected.sameRequest(Job.queued(selected.file, PrepareQueue.request(paths, path)))) return at;
+        } catch (IOException e) { android.util.Log.w("nx", "a queued job cannot be read: " + path, e); }
+        return -1;
+    }
+
+    static void first(MainActivity a, Job selected) {
+        if (queuedTurn(a, selected) > 0) a.startService(new Intent(a, PackService.class)
+                .setAction(PackService.ACTION_QUEUE_FIRST).putExtra(PackService.EXTRA_JOB, selected.file.getPath()));
+    }
+
+    static void queuedDetails(MainActivity a, Job selected) {
+        if (panel != null && panel.a == a) panel.showQueued(selected);
     }
 
     private static final class Panel implements ServiceConnection {
@@ -1008,11 +1033,11 @@ final class Ondevice {
         Messenger service;
         boolean bound, resumed, offerNotify;
         long resumedAt;
-        Job job;
+        Job job, finished;
         final java.util.Map<File, Job> gpuQueue = new java.util.LinkedHashMap<>();
         private String activeSeen;   // the job the service worked on at the last look
         File gpuSent, silentGpu;
-        private String placedFor;   // which job (dump and pack) the list was last built for
+        private String placedFor;   // which job the list was last built for
         private String metaLine;   // the game's version and publisher from its .nup, shown before the state
         boolean notIncluded;
         boolean jobAlive;   // the service said its worker runs this job
@@ -1177,7 +1202,7 @@ final class Ondevice {
             if (activeSeen != null && !activeSeen.equals(active)) worked(new File(activeSeen));
             activeSeen = active;
             queueButton.setVisibility(waiting.isEmpty() ? View.GONE : View.VISIBLE);
-            String now = waiting + " " + gpuQueue.keySet();
+            String now = active + " " + waiting + " " + gpuQueue.keySet();
             if (!now.equals(lineSeen)) { lineSeen = now; a.lineChanged(); }
         }
 
@@ -1192,29 +1217,62 @@ final class Ondevice {
             List<String> paths = PackService.queued(a);
             if (paths.isEmpty()) { refreshQueue(); return; }
             String[] labels = new String[paths.size()];
+            Job[] jobs = new Job[paths.size()];
             for (int i = 0; i < labels.length; i++) {
-                try { labels[i] = Job.queued(new File(paths.get(i)), PrepareQueue.request(paths, paths.get(i))).name(); }
+                try {
+                    jobs[i] = Job.queued(new File(paths.get(i)), PrepareQueue.request(paths, paths.get(i)));
+                    labels[i] = jobs[i].name();
+                }
                 catch (IOException e) { labels[i] = paths.get(i); }
             }
             PadFocus.Builder dialog = new PadFocus.Builder(a);
             dialog.setTitle(Tx.s(R.string.prepare_queue))
                     .setItems(labels, (d, i) -> {
-                        PadFocus.Builder one = new PadFocus.Builder(a);
-                        one.setTitle(labels[i]).setMessage(Tx.s(R.string.prepare_cancel_queued_name, labels[i]))
-                                .setPositiveButton(Tx.s(R.string.common_remove), (q, w) -> a.startService(new Intent(a, PackService.class)
-                                        .setAction(PackService.ACTION_CANCEL_QUEUED).putExtra(PackService.EXTRA_JOB, paths.get(i))))
-                                .setNegativeButton(Tx.s(R.string.common_cancel), null);
-                        if (i > 0) one.setNeutralButton(Tx.s(R.string.groups_first), (q, w) -> first(a, paths.get(i)));
-                        one.show();
+                        if (jobs[i] != null) showQueued(jobs[i]);
+                        else removeQueued(null, paths.get(i));
                     })
                     .setNegativeButton(Tx.s(R.string.common_close), null);
-            if (!alive()) dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> {
-                // A timed-out service can leave only the queue, with no active job to tell us why it stopped.
-                if (android.os.Build.VERSION.SDK_INT >= 35)
-                    a.startActivity(new Intent(a, PrepareResumeActivity.class).setAction(PackService.ACTION_RESUME_QUEUE));
-                else a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE));
-            });
+            if (!alive()) dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> resumeQueue());
             dialog.show();
+        }
+
+        void showQueued(Job selected) {
+            List<String> paths = PackService.queued(a);
+            List<Job> waiting = line(paths);
+            int at = 0;
+            while (at < waiting.size() && !selected.sameRequest(waiting.get(at))) at++;
+            if (at == waiting.size()) { refreshQueue(); return; }
+            String path = selected.file.getPath();
+            String turn = Tx.s(at == 0 ? R.string.groups_next : R.string.groups_waiting);
+            PadFocus.Builder dialog = new PadFocus.Builder(a);
+            dialog.setTitle(selected.name())
+                    .setMessage(turn + "  " + (at + 1) + " / " + waiting.size() + "\n\n" + selected.dump())
+                    .setNegativeButton(Tx.s(R.string.common_close), null);
+            if (paths.contains(path)) {
+                dialog.setNeutralButton(Tx.s(R.string.common_remove), (d, w) -> removeQueued(selected, path));
+                if (at > 0) dialog.setPositiveButton(Tx.s(R.string.groups_first), (d, w) -> first(a, selected));
+                else if (!alive() && PackService.active(a) == null)
+                    dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> {
+                        if (queuedTurn(a, selected) == 0 && PackService.active(a) == null) resumeQueue();
+                    });
+            }
+            dialog.show();
+        }
+
+        private void removeQueued(Job selected, String path) {
+            String name = selected != null ? selected.name() : path;
+            confirm(name, Tx.s(R.string.prepare_cancel_queued_name, name), Tx.s(R.string.common_remove), () -> {
+                if (selected != null && queuedTurn(a, selected) < 0) return;
+                a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_CANCEL_QUEUED).putExtra(PackService.EXTRA_JOB, path));
+            });
+        }
+
+        private void resumeQueue() {
+            if (alive()) return;
+            // A timed-out service can leave only the queue, with no active job to tell us why it stopped.
+            if (android.os.Build.VERSION.SDK_INT >= 35)
+                a.startActivity(new Intent(a, PrepareResumeActivity.class).setAction(PackService.ACTION_RESUME_QUEUE));
+            else a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE));
         }
 
         void collectCompleted() {
@@ -1236,7 +1294,7 @@ final class Ondevice {
         /** Look only at queued work. The service rereads the job and receipt before taking ownership. */
         void drainGpuQueue() {
             if (gpuQueue.isEmpty() || gpuSent != null || !a.homeForeground() || !resumed || alive()
-                    || sampleAny() || GameCopy.running()
+                    || !PackService.queued(a).isEmpty() || sampleAny() || GameCopy.running()
                     || SystemClock.elapsedRealtime() < sampleNotBefore || gameRunning(a)) return;
             Job j = job != null && !"done".equals(job.state()) && !job.stopped()
                     ? (job.interruptedGpuPass() ? gpuQueue.get(job.file) : null) : gpuQueue.values().iterator().next();
@@ -1293,9 +1351,11 @@ final class Ondevice {
             if (m.what != PackService.MSG_STATE) return false;
             Bundle d = m.getData();
             Job j = Job.of(new File(d.getString("file", "")), d.getString("job", "{}"));
+            boolean changed = j != null && (job == null || !j.sameRequest(job));
             if (j != null) job = j;
             boolean ran = jobAlive;
             jobAlive = d.getBoolean("alive");
+            if (changed) refreshQueue();
             if (ran && !jobAlive && silentGpu == null) h.postDelayed(a::refresh, 1500);   // done, paused or failed: the line is free, the cards whose update waited are checked again
             scheduleTick();   // also pick up the final receipt when the service announces completion
             show();
@@ -1331,6 +1391,8 @@ final class Ondevice {
         void show() {
             boolean alive = job != null && alive();
             boolean ready = job != null && ready(job);
+            if (ready && !job.gpuPhase()) finished = job;
+            else if (job != null && finished != null && job.sameRequest(finished)) finished = null;
             // A finished job: its game goes into the list with its pack (once), and the card goes: Play is on the game's card
             // (also one that ended while Home was closed and whose shaders an app update has made old since: playable)
             if (job != null && (job.gpuPhase() || !alive) && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", "")) && (ready || playable(job))) addGame(job);
@@ -1340,9 +1402,11 @@ final class Ondevice {
             // The list puts this card where its game's card would be. When the card switches to another game's job, the list has to be rebuilt too.
             // That happens after an APK update: the card first shows another game's finished job, then a background shader update takes it over,
             // and without a rebuild the card stays in the first game's spot, hiding that game's card while the updated game shows twice
-            String key = job.dump().getPath() + "\n" + job.pack().getPath();
+            String key = addedKey(job);
             if (!was || !key.equals(placedFor)) {
+                if (was) closeSheet();
                 placedFor = key;
+                oldAt = 0;
                 a.refresh();   // this also hides the "no games yet" card while this one shows
                 Ui.tileIcon(tile, null);   // the picture the game's card shows (the player's cover, its own, else the kept or online one), and its version and publisher before the state
                 metaLine = null;
@@ -1378,7 +1442,7 @@ final class Ondevice {
             bar.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
             detail.setVisibility(notIncluded != null || outdated ? View.GONE : View.VISIBLE);
             why.set(failed || notIncluded != null ? job.errorDetail() : "");
-            boolean running = alive && ("running".equals(st) || "paused".equals(st) && !"user".equals(job.reason()) && !"timeout".equals(job.reason()) && !"storage".equals(job.reason()));
+            boolean running = pausable(job, alive);
             boolean noFix = notIncluded != null || failed && PrepareText.FIX_NONE.equals(job.fix());   // nothing in this app can make it work: no Retry that cannot succeed
             boolean broken = failed && !alive && job.brokenApk(Job.installed(a));   // this app build cannot do it: no Retry until another install; an older pack may still play
             go.setText(running ? Tx.s(R.string.prepare_pause) : outdated ? Tx.s(R.string.settings_update) : "done".equals(st) && !job.apkChanged() ? Tx.s(R.string.common_prepare_again) : failed ? Tx.s(R.string.prepare_retry) : "pending".equals(st) ? Tx.s(R.string.prepare_start) : Tx.s(R.string.prepare_resume));
@@ -1420,7 +1484,7 @@ final class Ondevice {
         private long oldAt; private boolean oldOk;
         boolean playsOld(Job j) {
             long now = android.os.SystemClock.uptimeMillis();
-            if (now - oldAt > 5000) { oldAt = now; oldOk = listedGame(j) != null && (Pack.playableLibrary(j.pack(), j.titleId()) != null || Pack.legacyLibrary(j.pack(), j.titleId()) != null || playsOnLayer(j)); }
+            if (oldAt == 0 || now - oldAt > 5000) { oldAt = now; oldOk = listedGame(j) != null && (Pack.playableLibrary(j.pack(), j.titleId()) != null || Pack.legacyLibrary(j.pack(), j.titleId()) != null || playsOnLayer(j)); }
             return oldOk;
         }
 
@@ -1557,6 +1621,7 @@ final class Ondevice {
             wantShaders = false;
             if (a.backToOriginal(dump, !card)) return;
             if (a.needAccess(dump)) return;
+            if (resume != null && !acceptTap(resume)) return;
             userAsked = !card && resume == null;
             if (card) lining.add(dump.getPath());
             else android.widget.Toast.makeText(a, Tx.s(R.string.home_checking_name, dump.getName()), android.widget.Toast.LENGTH_SHORT).show();
@@ -1603,6 +1668,7 @@ final class Ondevice {
                     if (f.r.error != null && f.r.turned) Profile.back(f.r.titleId);
                 }
                 h.post(() -> {
+                    if (resume != null && panel != this) return;
                     if (resume != null && f.r.ok()) resumeChecked(f, resume);
                     else checked(f, start, packOverride, again, card);   // an update behind another job: the service puts it in its line
                     if (card) sent.postDelayed(() -> lining.remove(dump.getPath()), SENT_MS);
@@ -1930,9 +1996,25 @@ final class Ondevice {
             a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_GO_ON).putExtra(PackService.EXTRA_FROM, from));
         }
 
+        private Job tapped;
+        private long tappedAt;
+
+        /** A second tap can arrive before the service replies or just as Resume changes to Pause. */
+        private boolean acceptTap(Job j) {
+            long now = SystemClock.elapsedRealtime();
+            if (tapped != null && j.sameRequest(tapped) && now - tappedAt < 500) return false;
+            tapped = j;
+            tappedAt = now;
+            return true;
+        }
+
+        private static boolean pausable(Job j, boolean alive) {
+            return alive && ("running".equals(j.state()) || "paused".equals(j.state()) && !"user".equals(j.reason()) && !"timeout".equals(j.reason()) && !"storage".equals(j.reason()));
+        }
+
         void goOrPause() {
-            if (job == null) return;
-            if (go.getText().toString().equals(Tx.s(R.string.prepare_pause))) { pauseJob("launcher"); return; }
+            if (job == null || !acceptTap(job)) return;
+            if (pausable(job, alive())) { pauseJob("launcher"); return; }
             String missing = Profile.missing(job.titleId(), job.name());
             if (missing != null) { a.error(missing); return; }   // the button is hidden then; a click queued before it was is answered the same way
             if (a.needAccess(job.dump())) return;
@@ -1962,7 +2044,7 @@ final class Ondevice {
         void manage() {
             if (job == null) return;
             Job j = job;
-            boolean running = alive() && ("running".equals(j.state()) || "paused".equals(j.state()) && !"user".equals(j.reason()) && !"timeout".equals(j.reason()) && !"storage".equals(j.reason()));
+            boolean running = pausable(j, alive());
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             TextView info = Ui.small(a, j.statusText(alive()) + "\n\nDump: " + j.dump() + "\nWorking files: " + j.dir() + "\nPack: " + j.pack() + "\nLogs: " + new File(j.dir(), "logs"));

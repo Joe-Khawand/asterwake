@@ -571,6 +571,7 @@ class Check {
     int activate() {
         class Intent { boolean hasExtra(String name) { return false; } }
         Intent intent = new Intent(); String EXTRA_RESUME_REPLY = "reply";
+        String path = job.file.getPath();
         boolean receiptOnly = false, manual = true, died = false;
         Job j = job;
         int startId = 1;

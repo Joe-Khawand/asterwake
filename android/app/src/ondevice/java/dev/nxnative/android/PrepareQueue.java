@@ -45,7 +45,10 @@ final class PrepareQueue {
     /** The waiting games of read(): one whose job file is gone has nothing to go on with and is left out, unless its request survives or its storage is out */
     static List<String> waiting(List<String> lines, java.util.function.Predicate<File> away) {
         Line left = new Line();
-        left.addAll(lines.subList(1, lines.size()));
+        for (int i = 1; i < lines.size(); i++) {
+            String path = lines.get(i);
+            if (!path.equals(lines.get(0)) && !left.contains(path)) left.add(path);
+        }
         if (lines instanceof Line) left.requests.putAll(((Line) lines).requests);
         left.removeIf(p -> Files.notExists(new File(p).toPath()) && !left.requests.containsKey(p) && !away.test(new File(p)));
         return left;
@@ -86,6 +89,7 @@ final class PrepareQueue {
 
     /** Puts a game the player asked for behind the others but before the updates that joined by themselves at the end of the line */
     static void add(List<String> waiting, String path, java.util.function.Predicate<String> automatic) {
+        if (waiting.contains(path)) return;
         int at = waiting.size();
         while (at > 0 && automatic.test(waiting.get(at - 1))) at--;
         waiting.add(at, path);

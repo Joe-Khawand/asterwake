@@ -34,10 +34,11 @@ final class PackPolicy {
         return sdk >= 35 && "running".equals(state) || resumeInPack(sdk, false, state, reason);
     }
 
-    /** A timeout clears the active slot but leaves the last job on Home. Its explicit Resume stays ahead of the waiting jobs. */
+    /** A timeout or storage stop clears the active slot. Its explicit Resume stays ahead of the waiting jobs. */
     static boolean queueManual(boolean busy, boolean waiting, String active, String requested, String resuming) {
         if (busy) return true;
-        return waiting && !requested.equals(active != null ? active : resuming);
+        if (active != null) return !requested.equals(active);   // interrupted, even if nothing else waits yet
+        return waiting && !requested.equals(resuming);
     }
 
     /** Whether an update that starts by itself waits in the line: something runs, waits, or was cut off and goes on first */

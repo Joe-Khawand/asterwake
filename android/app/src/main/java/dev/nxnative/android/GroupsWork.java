@@ -16,6 +16,7 @@ final class GroupsWork extends GroupsPage {
     private static final float ART = 420, INFO = 432, PHONE_ART = 420;   // in design units
 
     private final Game g;
+    private final Job shown;
     private final boolean ready;   // it can be played meanwhile: the work is an update
     private final Runnable options;
     private Steps steps;
@@ -25,13 +26,18 @@ final class GroupsWork extends GroupsPage {
 
     /** @param options shows the game's page instead; also once the job is gone (forgotten, or its files were deleted) */
     GroupsWork(MainActivity a, Game g, boolean ready, Runnable options, Runnable back) {
-        super(a, List.of(), 0, null, g.name, () -> line(g, ready), back);
+        this(a, g, ready, options, back, Ondevice.shows(g) ? Ondevice.currentJob() : null);
+    }
+
+    private GroupsWork(MainActivity a, Game g, boolean ready, Runnable options, Runnable back, Job shown) {
+        super(a, List.of(), 0, null, g.name, () -> line(g, ready, shown), back);
         this.g = g;
+        this.shown = shown;
         this.ready = ready;
         this.options = options;
         act(this::mainWords, "X", KeyEvent.KEYCODE_BUTTON_X, v -> { if (done || ready) a.launch(g.listed(a)); else press(); });
         act(() -> ready && !done ? jobWords() : null, "Y", KeyEvent.KEYCODE_BUTTON_Y, v -> press());
-        act(() -> done ? null : Tx.s(Ondevice.tileState() == Ondevice.TILE_FAILED ? R.string.common_details : R.string.home_more), "", KeyEvent.KEYCODE_UNKNOWN, v -> Ondevice.sheet(a));
+        act(() -> done ? null : Tx.s(Ondevice.tileState() == Ondevice.TILE_FAILED ? R.string.common_details : R.string.home_more), "", KeyEvent.KEYCODE_UNKNOWN, v -> { if (Ondevice.current(shown)) Ondevice.sheet(a); });
         if (!ready) act(() -> Tx.s(R.string.groups_options), "", KeyEvent.KEYCODE_UNKNOWN, v -> options.run());
     }
 
@@ -46,10 +52,10 @@ final class GroupsWork extends GroupsPage {
         return Tx.s(Ondevice.paused() || Ondevice.tileState() == Ondevice.TILE_PAUSED ? R.string.groups_paused : ready ? R.string.groups_updating : R.string.groups_getting_ready, part);
     }
 
-    private static String line(Game g, boolean ready) {
+    private static String line(Game g, boolean ready, Job shown) {
         if (ready && !GroupsHome.asks(g)) return Tx.s(R.string.state_play);
-        int now = Ondevice.tileState();
-        if (now == Ondevice.TILE_DONE) return Tx.s(R.string.groups_ready_to_play);
+        if (!Ondevice.current(shown)) return Ondevice.finished(shown) ? Tx.s(R.string.groups_ready_to_play) : "";
+        if (Ondevice.tileState() == Ondevice.TILE_DONE) return Tx.s(R.string.groups_ready_to_play);
         return Ondevice.progressLine();
     }
 
@@ -57,13 +63,13 @@ final class GroupsWork extends GroupsPage {
 
     private String onceWords() { return Tx.s(ready && !GroupsHome.asks(g) ? R.string.groups_work_play : R.string.groups_work_once); }
 
-    private static String jobWords() {
-        TextView go = Ondevice.goButton();
+    private String jobWords() {
+        TextView go = Ondevice.goButton(shown);
         return go == null ? null : go.getText().toString();
     }
 
-    private static void press() {
-        TextView go = Ondevice.goButton();
+    private void press() {
+        TextView go = Ondevice.goButton(shown);
         if (go != null) go.performClick();
     }
 
@@ -118,10 +124,9 @@ final class GroupsWork extends GroupsPage {
     }
 
     @Override void tick() {
-        if (!done && Ondevice.shows(g)) done = Ondevice.tileState() == Ondevice.TILE_DONE;
-        else if (!done && !left) {
-            left = true;
-            post(options);
+        if (!done) done = Ondevice.current(shown) ? Ondevice.tileState() == Ondevice.TILE_DONE : Ondevice.finished(shown);
+        if (!done && !Ondevice.current(shown)) {
+            if (!left) { left = true; post(options); }
             return;
         }
         super.tick();

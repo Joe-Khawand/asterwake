@@ -68,9 +68,11 @@ class Attempts {
     }
     void recover(String action) {
         Attempts j = this, intent = action == null ? null : this;
+        String path = enqueued ? null : "job";
         Object reply = null;
         ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('prepareWorker(j,') + '''
     }
+    boolean enqueued;
     int workers(String s) {
         Attempts j = this; int requestedSplitWorkers = 4;
         ''' + statement('if (j.starts(s) > 1)') + '''
@@ -78,13 +80,14 @@ class Attempts {
     }
     public static void main(String[] args) {
         List<String> failures = new ArrayList<>();
-        for (String a : new String[]{null, "home", "auto", "retry", "updated", "resume"}) {
+        for (String a : new String[]{null, "home", "auto", "retry", "updated", "resume", "queued"}) {
             Attempts j = new Attempts();
+            j.enqueued = "queued".equals(a);
             j.automatic = "auto".equals(a); j.died = !"updated".equals(a); j.reply = "resume".equals(a);
             String s = "split";
             j.start(s); j.crash(s, "native crash");
             for (int i = 2; i <= MAX_STARTS + 1; i++) {
-                j.recover(j.automatic || "retry".equals(a) ? ACTION_START : a == null ? null : ACTION_RESUME_QUEUE);
+                j.recover(j.automatic || "retry".equals(a) || j.enqueued ? ACTION_START : a == null ? null : ACTION_RESUME_QUEUE);
                 int n = j.start(s);
                 boolean retry = a != null && List.of("retry", "updated", "resume").contains(a);   // asked for, or not ended by the step itself
                 if (n != (retry ? 1 : i) || j.crash(s).isEmpty() != retry || j.workers(s) != (retry ? 4 : 1))
@@ -150,7 +153,8 @@ class Attempts {
     def test_timed_out_job_keeps_its_place_ahead_of_the_queue(self):
         # Busy, waiting, active, requested, remembered for Resume. Only the interrupted job can reclaim its place.
         cases = [('0 1 - A A', False), ('0 1 - C A', True), ('0 1 - C -', True),
-                 ('0 1 B A A', True), ('0 1 A A -', False), ('1 1 - A A', True), ('0 0 - A -', False)]
+                 ('0 1 B A A', True), ('0 1 A A -', False), ('1 1 - A A', True), ('0 0 - A -', False),
+                 ('0 0 B A -', True), ('0 0 B B -', False)]   # interrupted before the second game arrived
         out = self.run_on(*(f'queue {args}' for args, _ in cases))
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
 

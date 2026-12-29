@@ -259,7 +259,16 @@ class Check {
 class Check {
     Object a = new Object();
     void lineChanged() {}
-    record Job(String titleId, String name, File dump, File pack) {}
+    static class Job {
+        String id, name;
+        File dump, pack, file;
+        Job(String id, String name, File dump, File pack) {
+            this.id = id; this.name = name; this.dump = dump; this.pack = pack; this.file = new File(dump, "job");
+        }
+        File dump() { return dump; } File pack() { return pack; }
+        String titleId() { return id; } String name() { return name; }
+        long created() { return 1; }
+    }
     record Game(String titleId, String name, String gameDir, String packDir) { %s }
     static class TextView {
         String title, icon;
@@ -280,7 +289,7 @@ class Check {
     public static void main(String[] args) {
         Check home = new Check();
         Job one = new Job("01", "Application", new File("One"), new File("p1"));
-        Job two = new Job("02", "Application", new File("Two"), new File("p2"));
+        Job two = new Job("01", "Application", new File("Two"), new File("p2"));
         TextView first = home.waiting(one), second = home.waiting(two);
         while (!reads.isEmpty()) reads.pop().run();   // the second file finishes first
         if (!first.card().equals("One/One.png") || !second.card().equals("Two/Two.png"))
@@ -299,21 +308,22 @@ class Check {
         refresh = between(home, 'Set<String> cards =', 'for (int n = 0; n < queue.size(); n++)')
         self.run_java('''
 class Check {
-    record Game(String titleId) {}
+    record Game(String titleId, String orderId) {}
     record Tile(Boolean prep, boolean work) {}
     record Item(Game g, Tile ti, int turn) {}
     %s
     %s
     static void refresh(List<Item> all) { %s }
     public static void main(String[] args) {
-        Game gone = new Game("01"), kept = new Game("02");
+        Game gone = new Game("01", "first"), kept = new Game("01", "second");
         Item other = new Item(kept, new Tile(false, false), -1);
         waiting(new Item(gone, new Tile(false, false), -1));
         waiting(other);
         asks(gone, true);
+        if (asks(kept)) throw new AssertionError("shared another copy's prompt");
         if (needsPreparing(gone)) throw new AssertionError("was ready");
         refresh(List.of(other));
-        Game added = new Game("01");
+        Game added = new Game("01", "first");
         Item queued = new Item(added, new Tile(null, false), 1);
         if (!waiting(queued)) throw new AssertionError("the readded game looked ready while waiting for setup");
         if (!needsPreparing(added) || asks(added)) throw new AssertionError("reused the removed game's status");
