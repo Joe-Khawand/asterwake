@@ -49,6 +49,38 @@ static int signal_of(const char *function) {   // how a call that must not come 
     return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
 }
 
+void arm32_svc_dispatch(uint32_t num, arm32_ctx_t *ctx);
+static int break_report(int notify) {
+    int fd[2]; assert(!pipe(fd));
+    pid_t pid = fork(); assert(pid >= 0);
+    if (!pid) {
+        alarm(5); close(fd[0]); assert(dup2(fd[1], STDERR_FILENO) >= 0); close(fd[1]);
+        // A worker stack ending between 64 KiB boundaries, with 600 bytes left to the guard.
+        uint32_t top = ARM32_STACK_START + 0x804000;
+        assert(!mprotect(arm32_ptr(top - 0x4000), 0x4000, PROT_READ | PROT_WRITE));
+        *(uint32_t *)arm32_ptr(top - 380) = 0xe401;
+        *(uint32_t *)arm32_ptr(top - 4) = address("run");
+        arm32_ctx_t ctx = *arm32_thread_ctx();
+        ctx.r[0] = notify ? 0x80000000u : 0;
+        ctx.r[1] = notify ? top : top - 380;
+        ctx.r[2] = 4; ctx.r[13] = top - 600;
+        arm32_svc_dispatch(0x26, &ctx);
+        _exit(0);
+    }
+    close(fd[1]);
+    char log[4096] = {0}; FILE *f = fdopen(fd[0], "r"); assert(f);
+    fread(log, 1, sizeof log - 1, f); fclose(f);
+    int status; assert(waitpid(pid, &status, 0) == pid);
+    if (WIFSIGNALED(status)) {
+        fprintf(stderr, "arm32 Break (notify=%d) died with signal %d\n%s", notify, WTERMSIG(status), log);
+        return 1;
+    }
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == (notify ? 0 : 42));
+    assert(strstr(log, "arm32 stack: [+0x254]main+"));
+    assert(strstr(log, notify ? "reason=0x80000000" : "reason=0 Result=0xe401"));
+    return 0;
+}
+
 static void tokens(void) {   // what the game holds for host pointers and 64-bit handles
     static char block[8]; uint64_t handle = 0x1234567800000001ull;
     uint32_t a = arm32_out((uint64_t)(uintptr_t)block), b = arm32_out(handle);
@@ -168,6 +200,9 @@ int main(int argc, char **argv) {
     guest_thread_init(); svc_thread_main_init();
     arm32_thread_init(ARM32_STACK_START + 0x100000);
     run_module_inits();
+    int failed = break_report(0);
+    failed |= break_report(1);
+    assert(!failed);
     uint32_t bad = arm32_call(address("run"), arm32_thread_ctx()->tls32, 0, 0, 0);
     if (bad) { fprintf(stderr, "t_arm32_load: failed checks, one bit each (main.c): %#x\n", bad); return 1; }
     alarm(60);

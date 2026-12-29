@@ -156,21 +156,24 @@ static void dispatch(uint32_t num, arm32_ctx_t *ctx, uint64_t *r) {
         g[0] = (uint32_t)r[0]; g[1] = (uint32_t)r[1]; g[2] = (uint32_t)(r[1] >> 32);
         return;
     case 0x26: { // Break(reason, ptr, size)
-        uint32_t poff = 0, loff = 0, val = (g[1] && g[2] == 4) ? *(const uint32_t *)arm32_ptr(g[1]) : 0;
+        // Both logs use the same snapshot. The payload and the end of a worker stack can be unreadable.
+        uint32_t poff = 0, loff = 0, val = 0;
+        int have = g[1] && g[2] >= 4 && g[1] <= UINT32_MAX - 3 && !plat_mem_read(g32_to_host(g[1]), &val, sizeof val);
         const char *pm = arm32_pc_desc(ctx->r[15], &poff), *lm = arm32_pc_desc(ctx->r[14], &loff);
-        LOG("arm32 Break at %s+%#x lr=%s+%#x r0=%#x r1=%#x(*=%#x) r2=%#x fp=%#x sp=%#x", pm, poff, lm, loff, g[0], g[1], val, g[2], g[11], g[13]);
-        // Walk ARM32 stack up to next 64 KiB boundary (never cross stack top guard page)
+        LOG("arm32 Break at %s+%#x lr=%s+%#x r0=%#x r1=%#x(*=%#x) r2=%#x fp=%#x sp=%#x", pm, poff, lm, loff, g[0], g[1], have ? val : 0, g[2], g[11], g[13]);
+        // Keep the scan bounded. A worker stack's guard can precede the next 64 KiB boundary.
         char bt[512] = {0}; int pos = 0;
         uint32_t sp = g[13], sp_lim = (sp + 0x10000u) & ~0xffffu;
         if (sp_lim - sp > 0x400) sp_lim = sp + 0x400;
         for (uint32_t a = sp; a + 4 <= sp_lim && pos < 440; a += 4) {
             if (a < ARM32_MOD_START || a >= ARM32_HEAP_START + ARM32_HEAP_SIZE) break;
-            uint32_t w = *(const uint32_t *)arm32_ptr(a);
+            uint32_t w;
+            if (plat_mem_read(g32_to_host(a), &w, sizeof w)) break;
             uint32_t moff = 0; const char *mn = arm32_pc_desc(w, &moff);
             if (mn && mn[0] != '?') pos += snprintf(bt + pos, sizeof bt - (size_t)pos, " [+0x%x]%s+%#x", a - sp, mn, moff);
         }
         if (pos) LOG("arm32 stack:%s", bt);
-        r[0] = g[0]; r[1] = g32_to_host(g[1]); r[2] = g[2];
+        r[0] = g[0]; r[1] = have ? (uintptr_t)&val : 0; r[2] = have ? sizeof val : 0;
         svc_dispatch(0x26, r, pc);
         return;
     }
