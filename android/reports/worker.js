@@ -82,6 +82,10 @@ async function parse(bytes) {
     const log = await bounded(stream, 512 * 1024);
     if (!log.length || log.includes(0)) throw new Invalid();
     new TextDecoder("utf-8", {fatal: true}).decode(log);
+    // Group the actual log, independently of its gzip header, report ID, note or pictures.
+    // The retry receipt still covers the entire original request.
+    const hash = await crypto.subtle.digest("SHA-256", log);
+    p.logHash = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
     return p;
 }
 
@@ -98,11 +102,14 @@ function issue(p, path, repo, branch, marker) {
     ];
     const link = `https://github.com/${repo}/blob/${branch}/${path}`;
     const files = [`[Log](${link}.log.gz)`, ...p.pictures.map((_, i) => `[Screenshot ${i+1}](${link}-${i+1}.jpg)`)];
+    const matches = `https://github.com/${repo}/issues?q=is%3Aissue+in%3Abody+%22${p.logHash}%22`;
+    files.push(`[Matching logs](${matches})`);
     return {
         title: `[${kind}] ${clean(p.game.trim() || p.title || "Asterwake")} · ${clean(p.end)} · ${p.id}`,
-        labels: ["bug", p.what, ...(p.auto ? ["crash"] : [])],
+        labels: ["bug", p.what, ...(p.what === "game" && p.end === "crash" ? ["crash"] : [])],
         body: [marker, p.note && block(p.note), block(facts.join("\n")), files.join(" · "),
-            "<details><summary>Diagnostic summary</summary>", block(p.digest), "</details>"].filter(Boolean).join("\n\n")
+            "<details><summary>Diagnostic summary</summary>", block(p.digest),
+            `Log SHA-256: \`${p.logHash}\``, "</details>"].filter(Boolean).join("\n\n")
     };
 }
 

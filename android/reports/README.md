@@ -54,9 +54,14 @@ With a GitHub CLI account that has access, from the source root set `REPO` to th
 gh issue list -R "$REPO" --label prepare
 gh issue view -R "$REPO" "$NUMBER"
 python3 android/reports/reports.py -R "$REPO" "$NUMBER"
+python3 android/reports/reports.py -R "$REPO" --groups 100
 ```
 
 Search issue titles for the player’s report ID. The helper checks the private repository and issue marker, then reads only the associated `reports/YYYY/MM/DD/<id>.log.gz` attachment. Screenshots have `-1.jpg` and `-2.jpg` suffixes. Closing an issue leaves its files in repository history.
+
+**Matching logs** on new issues searches this private repository for the SHA-256 of the sanitized, decompressed log. The relay calculates it independently of the submission ID, compression, note and pictures. Game reports with a crash verdict get the `crash` label whether sent manually or automatically.
+
+Use `--groups` to include older reports. It checks the newest open issues (100 by default) and reads each matching attachment once. **Identical log** lists every submission and flags extra notes and pictures. **Matching crash frames** highlights distinct logs with the same app build, game ID, game version, main binary, signal and relative game frames. Treat these as leads. Similar frames can have different causes. Neither command edits issues or files.
 
 Run the offline checks with a recent Node.js (with `Uint8Array.fromBase64`), Python 3 and JDK 17. They use synthetic inputs and a mock GitHub API.
 

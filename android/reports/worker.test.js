@@ -71,10 +71,38 @@ test("only append operations, private file links, literal note, digest and devic
     assert.match([...files.keys()][0], /^\/contents\/reports\/\d{4}\/\d\d\/\d\d\/ABCD-EFGH\.log\.gz$/);
     assert.equal(issues.length, 1);
     const {labels, body} = issues[0];
-    assert.deepEqual(labels, ["bug", "game"]);
+    assert.deepEqual(labels, ["bug", "game", "crash"]);
     for (const text of ["Phone", "4096", "System", "<details>", "One line", "ABCD-EFGH-2.jpg"])
         assert.ok(body.includes(text));
     assert.ok(!body.includes("@someone") && !body.includes(report.log));
+});
+
+test("only a game crash receives the crash label, regardless of how it was sent", async () => {
+    const {post, issues} = fixture();
+    for (const [id, what, end] of [
+        ["ABCD-ABCD", "game", "in-game snapshot"], ["ABCD-ABCE", "game", "low memory"],
+        ["ABCD-ABCF", "prepare", "crash"], ["ABCD-ABCG", "game", "GPU loss"]
+    ]) {
+        assert.equal((await post({id, what, end})).status, 200);
+        assert.deepEqual(issues.at(-1).labels, ["bug", what]);
+    }
+});
+
+test("matching logs keep their own notes and pictures across report IDs and gzip settings", async () => {
+    const {post, issues, files} = fixture();
+    const sha = "aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d";
+    const link = "https://github.com/owner/inbox/issues?q=is%3Aissue+in%3Abody+%22" + sha + "%22";
+    assert.equal((await post()).status, 200);
+    const log = gzipSync("sample\n", {level: 0}).toString("base64");
+    assert.notEqual(log, report.log);
+    const second = {id: "TEST-TEST", log, note: "After the pause menu", pictures: [jpg]};
+    assert.deepEqual(await (await post(second)).json(), {ok: true, id: second.id});
+    assert.equal(files.size, 5);
+    for (const {body} of issues) assert.ok(body.includes(link));
+    assert.ok(issues[1].body.includes(second.note) && issues[1].body.includes("TEST-TEST-1.jpg"));
+    assert.ok(!issues[0].body.includes(second.note));
+    assert.equal((await post({id: "MORE-DATA", log: encode("different\n")})).status, 200);
+    assert.ok(!issues[2].body.includes(sha));
 });
 
 test("Prepare may fail before identification, preview releases and opted-in crashes", async () => {
@@ -123,7 +151,7 @@ test("reject bad inputs before GitHub, including oversize chunks and expanded gz
     for (const patch of [{v: 2}, {app: "2x0x4"}, {title: "../log"}, {game: "a\nb"}, {gz: false}, {log: "AAAA"},
         {log: encode("\0")}, {log: encode("a".repeat(524289))}, {id: "../AB-ABCD"}, {auto: true}, {auto: 1},
         {note: "x".repeat(1201)}, {pictures: [jpg, jpg, jpg]}, {pictures: [report.log]},
-        {ram: -1}, {what: "edit"}, {path: "/foo"}, {repo: "other"}]) {
+        {ram: -1}, {what: "edit"}, {path: "/foo"}, {repo: "other"}, {logHash: "forged"}]) {
         const {post, calls} = fixture();
         assert.ok([400, 413].includes((await post(patch)).status));
         assert.equal(calls.length, 0);
