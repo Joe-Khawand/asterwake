@@ -1401,7 +1401,7 @@ final class Ondevice {
             // (also one that ended while Home was closed and whose shaders an app update has made old since: playable)
             if (job != null && (job.gpuPhase() || !alive) && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", "")) && (ready || playable(job))) addGame(job);
             boolean was = view.getVisibility() == View.VISIBLE;
-            if (job == null || (ready && !job.gpuPhase() || !alive && job.lostPack()) && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; needSeen = null; needBase = false; closeSheet(); if (was) a.refresh(); return; }
+            if (job == null || onGameCard(job, ready, alive)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; needSeen = null; needBase = false; closeSheet(); if (was) a.refresh(); return; }
             view.setVisibility(View.VISIBLE);
             // The list puts this card where its game's card would be. When the card switches to another game's job, the list has to be rebuilt too.
             // That happens after an APK update: the card first shows another game's finished job, then a background shader update takes it over,
@@ -1539,6 +1539,22 @@ final class Ondevice {
         /** Whether the list has this job's game with its pack (listedGame) */
         boolean listed(Job j) { return listedGame(j) != null; }
 
+        private boolean onGameCard(Job j, boolean ready, boolean alive) {
+            if (ready && !j.gpuPhase()) return listed(j) || relinked(j);
+            return !alive && j.lostPack() && listed(j);
+        }
+
+        /** A relink can keep the playable pack while the finished job still names the old file.
+         * Editions, repairs and work in progress still need the original source match. */
+        private boolean relinked(Job j) {
+            if (j.program() != 0 || !"done".equals(j.state()) || j.version() < 0) return false;
+            for (Game g : Game.load(a)) {
+                if (!g.titleId.equalsIgnoreCase(j.titleId()) || !GameList.samePath(g.packDir, j.pack().getPath())) continue;
+                if (GameList.version(Game.key(g)) == j.version() && Game.ready(g)) return true;
+            }
+            return false;
+        }
+
         /** The finished job's game into the list (its dump and pack); a picked pack folder (Folders) follows to the new pack */
         void addGame(Job j) {
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
@@ -1548,7 +1564,7 @@ final class Ondevice {
                 if (c != null && Edition.offered(c)) android.widget.Toast.makeText(a, Tx.s(R.string.groups_ready_to_play) + " · " + Edition.name(c), android.widget.Toast.LENGTH_LONG).show();
                 return;
             }
-            if (listed(j)) return;
+            if (listed(j) || !j.dump().exists() && relinked(j)) return;   // a late receipt must not restore a missing file
             Pack p;
             try { p = Pack.read(j.pack()); } catch (IOException e) { return; }
             if (p.simulated) return;
@@ -1587,7 +1603,7 @@ final class Ondevice {
 
         /** Play needs the pack (Pack.read: pack.tsv and its modules) and its shader library of this APK's version; a code-only job (Job.codeOnly) needs no library: the game builds its shaders while it plays */
         boolean ready(Job j) {
-            return ("done".equals(j.state()) || j.gpuPhase()) && !j.apkChanged() && j.publishedPack();
+            return ("done".equals(j.state()) ? !j.outdated() : j.gpuPhase() && !j.apkChanged()) && j.publishedPack();
         }
 
         /** What a background check found beside a picked dump */

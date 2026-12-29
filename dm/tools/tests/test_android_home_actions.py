@@ -333,6 +333,167 @@ class Check {
 }
 ''' % (cache, between(home, 'private static boolean waiting(Item i)', '// ---- The screen'), refresh))
 
+    @unittest.skipUnless(JDK, 'no JDK')
+    def test_completed_preparation_after_relink(self):
+        """Run the panel and Home's placement again with the same pack under a relinked game."""
+        panel = (APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
+        main = (SRC / 'MainActivity.java').read_text()
+        methods = '\n'.join(line for line in panel.splitlines() if any(key in line for key in
+                            ('static boolean showing()', 'static Job currentJob()', 'static String addedKey(Job j)')))
+        self.run_java('''
+class Check {
+    static class View {
+        static final int VISIBLE=0, GONE=8;
+        int visibility = GONE;
+        int getVisibility() { return visibility; }
+        void setVisibility(int v) { visibility = v; }
+    }
+    static List<Game> games;
+    record Game(String titleId, String gameDir, String packDir, boolean playable) {
+        static List<Game> load(Object a) { return games; }
+        static boolean ready(Game g) { return g.playable; }
+        static String key(Game g) {
+            if (g.gameDir.equals("away")) return null;
+            return g.titleId + (g.gameDir.equals("update") ? ":2:other" : ":1:main");
+        }
+    }
+    static class Job {
+        File file = new File("job");
+        String state = "done";
+        boolean gpu, changed, kept, lost;
+        int program;
+        String titleId() { return "01"; }
+        File dump() { return new File("old"); }
+        File pack() { return new File("/sdcard/pack"); }
+        long created() { return 10; }
+        long version() { return 1; }
+        int program() { return program; }
+        String state() { return state; }
+        boolean sameRequest(Job j) { return j == this; }
+        boolean gpuPhase() { return gpu; }
+        boolean apkChanged() { return changed; }
+        boolean outdated() { return changed && !kept; }
+        boolean publishedPack() { return !lost; }
+        boolean lostPack() { return lost; }
+    }
+    static class Prefs {
+        static String added;
+        static Prefs open(Object a, String name) { return new Prefs(); }
+        String getString(String k, String def) { return added; }
+    }
+    static class Ondevice {
+        static Ondevice panel;
+        Check a = new Check();
+        Job job, finished;
+        View view = new View();
+        String placedFor, needSeen;
+        boolean needBase;
+        boolean alive() { return "running".equals(job.state()); }
+        void closeSheet() {}
+        void keepScreen(boolean b) {}
+        boolean playable(Job j) { return false; }
+        int writes;
+        void receive(Job done) { %s }
+        void addGame(Job j) {
+            Prefs.added = addedKey(j);
+            %s
+            writes++;
+            games = List.of(new Game(j.titleId(), j.dump().getPath(), j.pack().getPath(), true));
+        }
+        %s
+        %s
+        %s
+        %s
+        %s }
+    }
+    int count;
+    View row;
+    View prepTile() { return new View(); }
+    void addTile(View row, View t) { count++; }
+    void workTile(View t) {}
+    void refresh() {
+        count = games.size();
+        %s
+    }
+    static List<String> wrong = new ArrayList<>();
+    static void check(String name, Job j, boolean work, int cards, Game... listed) {
+        games = List.of(listed);
+        Prefs.added = Ondevice.addedKey(j);
+        for (int i = 0; i < 2; i++) {
+            Ondevice p = Ondevice.panel = new Ondevice();
+            p.job = j;
+            if (i == 0) p.view.setVisibility(View.VISIBLE);
+            p.show();
+            if (i == 0 && !work && p.a.count != cards)
+                wrong.add(name + " did not refresh the cards on completion");
+            p.a.refresh();
+            if (p.writes != 0 || p.a.count != cards || Ondevice.showing() != work) {
+                wrong.add(name + " got " + p.a.count + " cards, progress " + Ondevice.showing());
+                return;
+            }
+        }
+    }
+    public static void main(String[] args) throws Exception {
+        Job j = new Job();
+        Game old = new Game("01", "old", "/sdcard/pack", true);
+        Game moved = new Game("01", "new", "/storage/emulated/0/pack", true);
+        Game copy = new Game("01", "copy", "/sdcard/other", true);
+        check("normal", j, false, 1, old);
+        check("distinct pack", j, true, 2, copy);
+        check("other game", j, true, 2, new Game("02", "new", moved.packDir, true));
+        check("incompatible build", j, true, 2, new Game("01", "new", moved.packDir, false));
+        check("different version", j, true, 2, new Game("01", "update", moved.packDir, true));
+        check("detached card", j, true, 2, new Game("01", "away", moved.packDir, true));
+        j.program = 1;
+        check("edition", j, true, 2, moved);
+        check("edition with base", j, false, 1, old);
+        j.program = 0;
+        for (String state : List.of("queued", "pending", "running", "paused", "failed")) {
+            j.state = state;
+            check(state, j, true, 2, moved);
+            j.gpu = true;
+            check(state + " graphics", j, true, 2, moved);
+            j.gpu = false;
+        }
+        j.state = "done";
+        j.lost = true;
+        check("repair", j, true, 2, moved);
+        check("repair on card", j, false, 1, old);
+        j.lost = false;
+        j.changed = true;
+        check("update", j, true, 2, moved);
+        j.changed = false;
+        check("relinked", j, false, 1, moved);
+        check("two installs", j, false, 2, moved, copy);
+        j.changed = j.kept = true;
+        check("library kept after upgrade", j, false, 1, moved);
+        j.changed = j.kept = false;
+        Ondevice p = Ondevice.panel;
+        Prefs.added = "other job";
+        p.receive(j);
+        p.show();
+        if (p.writes != 0 || games.get(0) != moved || Ondevice.showing())
+            wrong.add("late receipt tried to restore the missing source");
+        games = List.of(moved);
+        p.writes = 0;
+        if (!j.dump().createNewFile()) throw new AssertionError();
+        Prefs.added = "other job";
+        p.receive(j);
+        p.receive(j);
+        p.show();
+        if (p.writes != 1 || !games.get(0).gameDir.equals("old") || Ondevice.showing())
+            wrong.add("a new preparation must publish exactly once");
+        if (!wrong.isEmpty()) throw new AssertionError(wrong);
+    }
+}
+''' % (between(panel, 'if (done != null && (ready(done)', 'else if (done != null'),
+       between(panel[panel.index('void addGame(Job j)'):], 'if (listed(j)', 'Pack p;'),
+       methods, between(panel, 'static boolean shows(Game g)', 'static boolean activityResult'),
+       between(panel, 'Game listedGame(Job j)', '/** The finished job'),
+       between(panel, 'boolean ready(Job j)', '/** What a background check'),
+       between(panel, 'void show() {', 'view.setVisibility(View.VISIBLE);') + 'view.setVisibility(View.VISIBLE);',
+       between(main, 'boolean prep = Ondevice.showing()', 'View keep = null;')), 'GameList.java', 'Frontend.java')
+
     def test_final_step_names_graphics_before_and_after_the_count(self):
         labels = words(RES / 'values/strings.xml')
         for key in ('compute_tile', 'compute_checkpoint'):

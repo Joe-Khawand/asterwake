@@ -590,6 +590,7 @@ public class Handoff {
         int nextStep=-1;
         int next() { return nextStep; } String state() { return stage; }
         boolean publishedPack() { return packOk; } boolean apkChanged() { return !fresh; }
+        boolean outdated() { return "done".equals(state()) && apkChanged(); }
         String buildKey() { return generated ? "key" : null; } String titleId() { return "id"; } int program() { return 0; }
         void finishGpu(Handoff c) { completed=true; recheck=false; }
         void stepNote(String step, String text) { if (!"pack".equals(step)) throw new AssertionError(step); }
@@ -1425,7 +1426,7 @@ public class Lost { String state, name; boolean code; boolean codeOnly() { retur
             out = subprocess.run(['java', '-cp', d, 'Lost'], check=True, capture_output=True, text=True).stdout
         self.assertEqual(out, 'true true false false true false false', 'no library: lost, unless an older one plays or the shaders were left out')
         screen = (android / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
-        self.assertIn('(ready && !job.gpuPhase() || !alive && job.lostPack()) && listed(job)', screen, "the game's own card shows, which says what it needs")
+        self.assertIn('!alive && j.lostPack() && listed(j)', screen, "the game's own card shows, which says what it needs")
         checked = screen[screen.index('        void checked('):screen.index('        void askPrepare(')]
         for line in checked.splitlines():   # an automatic look still never starts a whole Prepare, but for a pack that is lost
             if 'if (card &&' in line and ('f.pack == null' in line or 'CODE_AND_SHADERS' in line):

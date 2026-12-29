@@ -248,6 +248,13 @@
 
 ## Launcher metadata
 
+### A finished preparation appears beside its playable game
+
+- **Symptom:** Home shows a playable game and a second card at 100% with Details. Getting ready still counts one job.
+- **Cause** — Relinking a game can keep its pack while the finished job still names the old file. Home then adds a separate preparation card on every resume.
+- **Fix** — For a completed base game, hide the preparation if the listed game uses the same pack, title and version and can play with that pack. Keep the new link if a late completion notice names a missing file. Active work, editions and repairs still use the original file match.
+- **Found on** — A [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) report. The launcher test reproduces the symptoms after relinking. The player's paths are unknown.
+
 ### A Mac front end's default settings change Metal execution paths
 
 - **Symptom:** starting a Mac app through a front end with unchanged settings enables the encode thread, and can disable Metal 4 pipelines and the pipeline archive; starting the same app from Finder keeps the host's defaults.
