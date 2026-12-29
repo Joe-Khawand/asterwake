@@ -53,7 +53,7 @@ With a GitHub CLI account that has access, from the source root set `REPO` to th
 ```sh
 gh issue list -R "$REPO" --label prepare
 gh issue view -R "$REPO" "$NUMBER"
-python3 scripts/reports.py -R "$REPO" "$NUMBER"
+python3 android/reports/reports.py -R "$REPO" "$NUMBER"
 ```
 
 Search issue titles for the player’s report ID. The helper checks the private repository and issue marker, then reads only the associated `reports/YYYY/MM/DD/<id>.log.gz` attachment. Screenshots have `-1.jpg` and `-2.jpg` suffixes. Closing an issue leaves its files in repository history.
