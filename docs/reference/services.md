@@ -412,6 +412,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Check:** `t_mii_sysdata` (host tests): every part of every texture file has a texture whose data inflates to its size, no more than its texels (one check fails without the change). The crash itself needs a second player, which a scripted run cannot be: a player's 11-minute session with the blank texture (2026-11-12), two-player skate among it (the practice zone, then leaving it), did not crash ([the game note](../../dm/games/04008E001F098000/README.md#miis)).
 - **Found on:** [Nintendo Switch Sports Resort](../../dm/games/04008E001F098000/README.md).
 
+### An Android sync loses the old save or leaves the shared folder behind
+
+- **Symptom:** With `DM_SAVE_SYNC` set to a folder, the account can show the incoming save while the device still has the previous one. The backup can be empty. Android leaves sync off by default.
+- **Cause** — Sync exchanged the two folders separately and expected each exchange to leave the old save in the source. Android shared storage can only move the files, emptying the source. A failed second move left the account and shared data out of step.
+- **Fix** — The Android host checks the incoming files, keeps and verifies the old save, then moves both parts with the same journal as a list commit. A pending move blocks mounting and sending an incomplete pair. Sends copy both parts under one lock. Unrecognized sync files and loose backups stay in place. Dated backups on Android need manual cleanup.
+- **Found on** synthetic saves in `t_android_save_sync`. The test stops the second move, reloads twice, checks both copies and a separate user's slot, and changes a local slot during a download. The bundle still covers the first user and the shared device save.
+
 ### Save-sync metadata errors close the temporary file
 
 - **Symptom:** a failed write of `<DM_SAVE>.sync.tmp` leaks its stream, and the diagnostic can report a cleanup error instead of the write error.

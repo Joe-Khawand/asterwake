@@ -409,7 +409,10 @@ static romfs_img *mount_archive(mount_t *slot, const char *spec) {
 // soft: game files that cannot be opened answer "target not found" with a [RED] line instead of stopping the host (add-on content: the game runs without that DLC)
 static Result mount_ex(const char *name, const char *dir, int ro, int txn, int soft) {
     pthread_once(&g_txn_lock_once, txn_locks_init);
-    PATH_LOCK(); pthread_mutex_lock(&g_lock);
+    PATH_LOCK();
+    // A first-mount sync can leave a pair to finish after save_set_mount ran.
+    if (txn && commit_pending && finish_commit_set()) return RES_FAIL;
+    pthread_mutex_lock(&g_lock);
     for (int i = 0; i < g_nmnt; i++)
         if (mnt_named(&g_mnt[i], name)) {
             // A save name stays taken until its Unmount, as on Horizon. Games run their save jobs one at a time by it: DOOM Eternal's each mount "savedir", try again every
@@ -1370,16 +1373,96 @@ HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv; transactional save: the whole work d
     if (notify_error) front_save_failed(notify_error);
     return r;
 }
+// Once this rename succeeds, recovery owns all the copies, even on a failed move.
+static int journal_copies(const char *base, const char *const *paths, int n) {
+    char set[1100], tmp[1100], buf[SET_BYTES]; int err = 0;
+    size_t len = strlen(base), used = snprintf(buf, sizeof buf, "commit\t%d\n", n);
+    for (int j = 0; j < n; j++)
+        used += snprintf(buf + used, sizeof buf - used, "%s\n", paths[j][len] ? paths[j] + len : "main");
+    snprintf(set, sizeof set, "%s.commit-set", base);
+    snprintf(tmp, sizeof tmp, "%s.commit-XXXXXX", base);
+    int fd = mkstemp(tmp);
+    if (fd < 0) return -1;
+    if (write(fd, buf, used) != (ssize_t)used || fsync(fd)) err = errno ?: EIO;
+    if (close(fd) && !err) err = errno;
+    if (!err && (sync_dir_of(set) || rename(tmp, set))) err = errno;
+    if (err) { unlink(tmp); errno = err; return -1; }
+    return 0;
+}
+
+#if PLAT_ANDROID
+// The two copies for a send or a backup must come from the same commit.
+static int clone_pair(const char *save, const char *copy) {
+    char from[1100], to[1200];
+    // A sender running after a restart has no in-memory record of a pair still moving.
+    if (snprintf(from, sizeof from, "%s.commit-move", save) >= (int)sizeof from) { errno = ENAMETOOLONG; return -1; }
+    if (commit_pending || set_present(from) || restore_left(save)) { errno = EBUSY; return -1; }
+    snprintf(from, sizeof from, "%s.commit-set", save);
+    if (set_present(from)) { errno = EBUSY; return -1; }
+    for (int i = 0; i < 2; i++) {
+        const char *suffix = i ? "_device" : "";
+        if (snprintf(from, sizeof from, "%s%s", save, suffix) >= (int)sizeof from ||
+                snprintf(to, sizeof to, "%s%s", copy, suffix) >= (int)sizeof to) { errno = ENAMETOOLONG; return -1; }
+        if (swap_journal_left(from)) { errno = EBUSY; return -1; }
+        struct stat st;
+        if (lstat(from, &st)) { if (errno == ENOENT) continue; return -1; }
+        if (!S_ISDIR(st.st_mode)) { errno = ENOTDIR; return -1; }
+        if (plat_clone_tree(from, to)) return -1;
+    }
+    return 0;
+}
+int dm_fs_sync_pair(const char *save, const char *copy) { PATH_LOCK(); return clone_pair(save, copy); }
+
+// A file-by-file swap empties its source. Save sync keeps a verified copy first, then uses Commit's own journal.
+int dm_fs_install_sync(const char *save, const char *incoming, const char *backup, const char *hash) {
+    PATH_LOCK();
+    char base[1024], device[1100], src[2][1200], neu[2][1100], old[1200];
+    ss_meta check;
+    if (commit_base(base) || strcmp(save, base) || finish_commit_set()) return -1;
+    snprintf(device, sizeof device, "%s_device", base);
+    const char *paths[] = {base, device};
+    if (snprintf(src[1], sizeof src[1], "%s_device", incoming) >= (int)sizeof src[1]) { errno = ENAMETOOLONG; return -1; }
+    strlcpy(src[0], incoming, sizeof src[0]);
+    int n = set_present(device) || set_present(src[1]) ? 2 : 1, copied = 0, r = -1;
+    for (int i = 0; i < n; i++) {
+        struct stat st;
+        snprintf(neu[i], sizeof neu[i], "%s.new", paths[i]);
+        if (swap_journal_left(paths[i]) || set_present(neu[i])) { errno = EBUSY; goto out; }
+        if (mkdir(paths[i], 0755) && (errno != EEXIST || lstat(paths[i], &st) || !S_ISDIR(st.st_mode))) goto out;
+        if (set_present(src[i]) ? rename(src[i], neu[i]) : mkdir(neu[i], 0755)) goto out;
+        copied++;
+        if (sync_tree(neu[i])) goto out;
+    }
+    if (*backup) {
+        if (snprintf(old, sizeof old, "%s/save", backup) >= (int)sizeof old || clone_pair(save, old)
+                || sync_tree(backup) || sync_dir_of(backup)) goto out;
+    }
+    // Do not replace a save that changed during the fetch, even if it started empty.
+    if (ss_scan(*backup ? old : save, &check)) goto out;
+    if (strcmp(check.hash, hash)) { errno = EBUSY; goto out; }
+    if (n == 1) {
+        if (plat_rename_swap(neu[0], base)) { if (swap_journal_left(base)) copied = 0; goto out; }
+        r = sync_dir_of(base);
+    } else {
+        if (journal_copies(base, paths, n)) goto out;
+        copied = 0;
+        r = finish_commit_set();
+    }
+out:
+    for (int i = 0; i < copied; i++) { int err = errno; rm_tree(neu[i]); errno = err; }
+    return r;
+}
+#endif
+
 // The path and mount locks serialize commits. Hold every transaction's write lock too, so fd writes cannot change a copy or poison it after the check.
 static Result commit_list_locked(const int *target, int n, int *notify_error) {
-    char base[1024], set[1100], tmp[1100], neu[1100], buf[SET_BYTES];
+    char base[1024], neu[1100]; const char *paths[MAX_MOUNT];
     int copied = 0, err = 0;
     if (commit_base(base) || finish_commit_set()) { *notify_error = EBUSY; return RES_FAIL; }
-    size_t len = strlen(base), used = snprintf(buf, sizeof buf, "commit\t%d\n", n);
+    size_t len = strlen(base);
     for (int j = 0; j < n; j++) {
-        const char *b = g_mnt[target[j]].commit;
+        const char *b = paths[j] = g_mnt[target[j]].commit;
         if (strncmp(b, base, len) || (b[len] && !commit_suffix(b + len))) return RES_FAIL;
-        used += snprintf(buf + used, sizeof buf - used, "%s\n", b[len] ? b + len : "main");
     }
     for (int j = 0; j < n; j++) pthread_rwlock_wrlock(&g_txn_lock[g_mnt[target[j]].txn_root]);
     for (int j = 0; j < n; j++) {
@@ -1392,14 +1475,7 @@ static Result commit_list_locked(const int *target, int n, int *notify_error) {
         copied++;
         if (plat_clone_tree(m->dir, neu) || dm_fs_test_fail("commitsync") || sync_tree(neu)) { err = errno ?: EIO; goto out; }
     }
-    snprintf(set, sizeof set, "%s.commit-set", base);
-    snprintf(tmp, sizeof tmp, "%s.commit-XXXXXX", base);
-    int fd = mkstemp(tmp);
-    if (fd < 0) { err = errno; goto out; }
-    if (write(fd, buf, used) != (ssize_t)used || fsync(fd)) err = errno ?: EIO;
-    if (close(fd) && !err) err = errno;
-    if (!err && (sync_dir_of(set) || rename(tmp, set))) err = errno;
-    if (err) { unlink(tmp); goto out; }
+    if (journal_copies(base, paths, n)) { err = errno; goto out; }
     copied = 0;   // the record owns every copy from here on, including on a failed move
     if (finish_commit_set()) { err = errno ?: EIO; goto out; }
     for (int j = 0; j < n; j++) atomic_store(&g_mnt[g_mnt[target[j]].txn_root].first_write_ns, 0);

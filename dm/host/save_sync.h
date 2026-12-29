@@ -6,7 +6,8 @@
 // seconds after a Commit, on a thread of its own (the game never waits), when the iPhone app goes to the background, and from the Mac launcher once the host has exited.
 // Which way: <DM_SAVE>.sync keeps the hash of the save last known to be the same here and in the cloud. Only the cloud's changed: it comes in; only this one changed: it goes out;
 // both changed (played on both without syncing in between, or the first sync of a device that has a save of its own): the newer one wins and the other is kept.
-// Every save this replaces, here or in the cloud, is kept first in <DM_SAVE>-backups/<date> <side>; the newest 10 of each side stay.
+// Every save this replaces, here or in the cloud, is kept first in <DM_SAVE>-backups/<date> <side>. On Apple platforms the newest 10 of each side stay.
+// On Android a dated folder may be the player's own backup. Leave the player to remove old copies.
 #pragma once
 #include <stdint.h>
 
@@ -36,6 +37,9 @@ void save_sync_mount(const char *save, const char *title);   // the game's first
 void save_sync_committed(void);           // a Commit went through (hle_fs.c, under its locks: it only wakes the sender)
 int save_sync_flush(int timeout_ms);      // sends now what was committed and not sent (the iPhone app going to the background): 1 = in step with the cloud, 0 = not (yet)
 int save_sync_after_exit(const char *save, const char *title);   // the Mac launcher once the host has exited (a crash included): 1 = in step, 0 = not
+// The Android host snapshots both siblings under one path lock. Installation verifies the local backup and uses the same journal as a game commit.
+int dm_fs_sync_pair(const char *save, const char *copy);
+int dm_fs_install_sync(const char *save, const char *incoming, const char *backup, const char *hash);
 
 // ---- what the platform provides (weak defaults in save_sync.c: plain file copies, which the Mac's iCloud Drive takes) ----
 // Copies the cloud's file to a local one; the iPhone app goes through NSFileCoordinator, which downloads a file iCloud has only listed (SaveSync.m).
