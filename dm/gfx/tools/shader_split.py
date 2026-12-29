@@ -4665,7 +4665,7 @@ def gen_unmarked(d, label, state, depth, marks, nested=False):
                     past, found = end, True
                     break
         # gen_headers switched to ordinary controls only, even if some of the marks were inside a chain.
-        if len(marks) > unmarked.FILE_MARKS: raise unmarked.Limit('file LZ4 marker search')
+        if len(marks) > unmarked.FILE_MARKS: raise unmarked.FileLimit('file LZ4 marker search')
         if not found:
             past = 0
             for at in unmarked.offsets(d):
@@ -4677,6 +4677,8 @@ def gen_unmarked(d, label, state, depth, marks, nested=False):
         if nested: raise
         # Programs found before the limit say that more may follow: that counts as an unreadable part. Without one it is a chance match (split)
         budget.short = f'{label}: {"shader" if budget.programs < unmarked.FILE_PROGRAMS else UNMARKED_LIMIT} budget exhausted ({e})'
+        if isinstance(e, unmarked.FileLimit) and not state.short and budget.programs == unmarked.FILE_PROGRAMS:
+            budget.file_limit = label
 
 def gen_buffer(d, label, state, depth, readers=True, loose=True, known=()):
     """The programs the generic finder finds in d: the readers that go by a magic anywhere (scan_blob, whole GLSLC outputs) when readers, then the control sections
@@ -5336,13 +5338,18 @@ class Lost:
 def scan_file(args, decoded=None):
     if not GENERIC: return _scan_file(args, decoded)
     with unmarked.for_file(args[0]) as budget:
+        fresh = budget.path is not None
         rel, uniq, pairs, extra = _scan_file(args, decoded)
         if budget.parts and not uniq:
             found = gen_add(Shaders(), budget.parts)
             uniq, pairs = found.uniq, var_pairs(found)
         budget.parts = None
         if (budget.short or budget.issue) and not (isinstance(extra, tuple) and extra[0] == 'unreadable'):
-            extra = ('unreadable', budget.short or budget.issue)
+            # A whole loose file with no hits at its own limit gets the same warning on resume.
+            # Always retry a shared limit, a partial read, or a file whose earlier jobs spent part of its allowance.
+            limited = (PREPARE_SCAN and fresh and len(args) == 2 and not uniq and not pairs and extra == {}
+                       and not budget.issue and budget.file_limit == '/' + rel)
+            extra = ('file-limit' if limited else 'unreadable', budget.short or budget.issue)
         return rel, uniq, pairs, extra
 
 def _scan_file(args, decoded=None):
@@ -5658,8 +5665,8 @@ def posix_rel(path, root):   # a file's path in the RomFS, with '/' on every sys
 
 PREPARE_SCAN = None   # scoped to the full Prepare split
 
-def scan_batch(jobs, progress=None):   # scan_file over a batch of jobs, in a pool worker
-    if PREPARE_SCAN is not None: return PREPARE_SCAN.batch(jobs, progress)
+def scan_batch(jobs):   # scan_file over a batch of jobs, in a pool worker
+    if PREPARE_SCAN is not None: return PREPARE_SCAN.batch(jobs)
     return [scan_file(j) for j in jobs]
 
 SPILL = int(os.environ.get('DM_SPLIT_SPILL', 32 << 20))   # bytes: a worker's pickled result larger than this comes back through a file (scan_batch_spilled)
@@ -5793,6 +5800,8 @@ class ScanCache:
         # DM_SPLIT_MISSING can carry results across tool changes. Rescan a job
         # whose saved signatures still include the assembly listing.
         def current(result):
+            # A newer reader or different settings may find shaders before the limit.
+            if isinstance(result[3], tuple) and result[3][0] == 'file-limit': return False
             return all(shader_sig(v[2], v[3]) == v[4][0] for v in result[1].values()
                        if len(v[2]) > 0x880 and not nvn2_ctl(v[2]))
         for f in os.listdir(d):
@@ -5941,9 +5950,17 @@ def share_bytes(results):
 def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, after_archives=False):
     """scan_file over jobs in the pool, the results in job order, with a 'progress: <done>/<total>' line at most twice a second (the NSP script shows it as
     the stage's count). The count is of the jobs finished in any order: counted in order it would stall behind one slow archive range while the others finish.
-    start is the index of the first job among all the split's jobs (the count's start and ScanCache's keys); batches the cache holds whole are not scanned again"""
+    start is the index of the first job among all the split's jobs (the count's start and ScanCache's keys)"""
     cache = cache or ScanCache(None)
-    batches = [(start + i, jobs[i:i + chunk]) for i in range(0, len(jobs), chunk)]
+    batches = []
+    for i in range(0, len(jobs), chunk):
+        end = min(i + chunk, len(jobs))
+        if PREPARE_SCAN and cache.have:   # a stop or unreadable file can leave holes inside one batch
+            for j in range(i + 1, end):
+                if (start + j in cache.have) != (start + i in cache.have):
+                    batches.append((start + i, jobs[i:j]))
+                    i = j
+        batches.append((start + i, jobs[i:end]))
     kept = {first: share_bytes(r) for first, b in batches if (r := cache.cached(first, len(b))) is not None}
     done, shown = start + sum(len(r) for r in kept.values()), 0.0
     todo = [(first, b) for first, b in batches if first not in kept]
@@ -5956,25 +5973,30 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
         else: print(f'progress: {count}/{total}', flush=True)
         shown, displayed = time.monotonic(), count
     def progress(completed=0, handoff=False):
-        # Count files already searched even when their batch is still incomplete and cannot be cached.
         count = done + completed
         if (handoff and count != displayed) or count == start + len(jobs) or time.monotonic() - shown >= 0.5: show(count)
     if jobs and (after_archives or kept and not archive): show(done)
     global AT, _archive_progress
     try:
         if isinstance(ex, InProcess):
+            def completed(n, result):
+                cache.add(first + n - 1, share_bytes([result]))
+                if after_archives and n < len(b): progress(n)
             for first, b in todo:
                 AT = None if archive or after_archives else (done, total)
                 if archive and id(b[0]) in archive.sizes:   # the archive pass uses one job per batch
                     _archive_progress = archive
                     archive.begin(b[0])
-                batch = scan_batch(b, progress) if after_archives else scan_batch(b)
-                kept[first] = r = share_bytes(batch); cache.add(first, r); done += len(b)
+                if PREPARE_SCAN and len(b) > 1:
+                    kept[first] = PREPARE_SCAN.batch(b, completed)
+                else:
+                    kept[first] = r = share_bytes(scan_batch(b)); cache.add(first, r)
+                done += len(b)
                 if _archive_progress:
                     archive.advance(archive.end - archive.done)
                     _archive_progress = None
                 if not archive: progress()
-        elif hasattr(ex, 'scan'):   # prepare_split.py counts individual files but returns whole batches
+        elif hasattr(ex, 'scan'):
             for first, results in ex.scan(todo, progress):
                 kept[first] = r = share_bytes(results); cache.add(first, r)
         else:
@@ -5996,7 +6018,7 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
     finally:
         AT = _archive_progress = None
         cache.flush()   # also on an interrupt (KeyboardInterrupt): what finished is kept
-    return [r for first, _ in batches for r in kept[first]]
+    return [r for first in sorted(kept) for r in kept[first]]
 
 
 # A list argument (RomFS, main, DLC) whose paths may hold a comma. The lists were parted at every ',', so one game file named with a comma ("Yoru, Tomosu
@@ -6569,7 +6591,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         dumps = [d for d in dumps if (k := skey(d[2], d[3])) not in have
                  or (k in layouts and d[1] == 'cs' and compute_layout(d[2]) not in layouts[k])]
         results.append(('nvn_shdump', last_entries(dumps), pairs, {}))
-    bad = [extra[1] for *_, extra in results if isinstance(extra, tuple) and extra[0] == 'unreadable' for _ in range(extra[2] if len(extra) > 2 else 1)]
+    bad = [extra[1] for *_, extra in results if isinstance(extra, tuple) and extra[0] in ('unreadable', 'file-limit') for _ in range(extra[2] if len(extra) > 2 else 1)]
     generic = [extra[1] for *_, extra in results if isinstance(extra, tuple) and extra[0] == 'generic']   # files whose reader stopped, read by the generic finder instead (scan_file)
     scanned = {r for _, r, *_ in big + files}
     holding = list(dict.fromkeys(rel for rel, uniq, pr, _ in results if (uniq or pr) and rel in scanned))   # the files any shader was found in (DM_SPLIT_FILES), in scan order

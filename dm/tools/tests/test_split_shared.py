@@ -308,6 +308,46 @@ class PrepareShared(unittest.TestCase):
         uepak.finish(str(work), str(out))
         return entries
 
+    @patch.object(split, 'GENERIC', True)
+    def test_resume_inside_loose_batch_after_archive_scan(self):
+        import prepare_split
+        import test_split_generic as g
+        self.global_and_inline()
+        z = zlib.compressobj(level=0, wbits=-15)
+        plain = z.compress(b'x' * 128) + z.flush()
+        names = ['a.pak', 'b.ucas', 'c.ucas']
+        for name in names[:2]: (self.rom / name).write_bytes(plain)
+        (self.rom / names[2]).write_bytes(g.record([g.nvn1('vs', 3)]))
+        resume = self.root / 'resume'
+        read, scanned = split.scan_file, []
+        def scan(job, raw=None):
+            if len(job) == 2 and job[1] in names:
+                scanned.append(job[1])
+                if job[1] == stop:
+                    # Only the files on disk at the next read survive a process exit.
+                    shutil.copytree(resume, self.root / 'saved')
+                    raise KeyboardInterrupt
+            return read(job, raw)
+        def tables(): return [(self.profile / name).read_bytes() for name in split_android.TABLES]
+        with patch.object(split.unmarked, 'FILE_INPUT', 1), patch.object(split.ScanCache, 'EVERY', 0), patch.object(split, 'scan_file', scan):
+            for i, stop in enumerate([*names[1:], None]):
+                scanned.clear()
+                with patch.object(split, 'PREPARE_SCAN', prepare_split.PrepareScan(None, 1, None)):
+                    if stop:
+                        with self.assertRaises(KeyboardInterrupt): self.publish()
+                        self.assertFalse(self.marker.exists())
+                        shutil.rmtree(resume)
+                        (self.root / 'saved').rename(resume)
+                    else:
+                        self.assertEqual(len(self.publish()), 3)
+                        self.assertIn('2 file(s) not searched to the end for unmarked shaders', self.log.getvalue())
+                        self.assertNotIn('unreadable', self.marker.read_text())
+                self.assertEqual(scanned, names[i:i + 2])
+            resumed = tables()
+            with patch.dict(os.environ, DM_SPLIT_RESUME=str(self.root / 'fresh')), patch.object(split, 'PREPARE_SCAN', prepare_split.PrepareScan(None, 1, None)):
+                self.publish()
+            self.assertEqual(tables(), resumed)
+
     def test_partial_and_complete_predecoded_set(self):
         second = chunk_id(4, uepak.IO_SHADER_LIBRARY)
         raw1, raw2 = pixel(1), pixel(2)

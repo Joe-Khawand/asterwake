@@ -89,6 +89,26 @@ class Workers(unittest.TestCase):
         for fast in (False, True):
             with self.subTest(fast=fast): self.check_file_progress(fast)
 
+    def test_worker_handoff_saves_the_first_large_file_before_the_second(self):
+        files = list(self.files)
+        files[2] = files[4] = files.pop()
+        expected, _, _ = self.scan(1, files)
+        scan = prepare_split.PrepareScan(None, 2, None)
+        batch, folder = scan.batch, str(self.cache / 'resume')
+        saved = []
+        def here(jobs):
+            saved.append(split.ScanCache(folder, 'same'))
+            return batch(jobs)
+        with patch.object(split, 'PREPARE_SCAN', scan), contextlib.redirect_stdout(io.StringIO()), patch.object(split.ScanCache, 'EVERY', 0):
+            with scan.file_workers(files, None, {}) as ex, patch.object(scan, 'batch', here):
+                got = split.pooled(ex, files, len(files), chunk=16, cache=split.ScanCache(folder, 'same'))
+            self.assertEqual(got, expected)
+            self.assertEqual([set(range(len(files))) - c.have.keys() for c in saved], [{2, 4}, {4}])
+            with patch.object(split, 'scan_file', wraps=split.scan_file) as read:
+                again = split.pooled(split.InProcess(lambda: None, ()), files, len(files), chunk=16, cache=saved[1])
+            read.assert_called_once_with(files[4], None)
+            self.assertEqual(again, expected)
+
     def check_file_progress(self, fast):
         # Two batches each need the main interpreter. The other 29 files in them are already done.
         large = {16, 17, 32}

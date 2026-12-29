@@ -409,7 +409,7 @@ class Prepare(unittest.TestCase):
         folder = str(self.tmp / 'resume')
         scan = prepare_split.PrepareScan(None, 1, self.tmp / 'empty')
         scan.may_hold(jobs, None, {})
-        with mock.patch.object(ss.unmarked, 'SEARCH_BYTES', len(g.record(Unmarked.ONE)) + 1):
+        with mock.patch.object(ss, 'PREPARE_SCAN', scan), mock.patch.object(ss.unmarked, 'SEARCH_BYTES', len(g.record(Unmarked.ONE)) + 1):
             res = ss.pooled(ss.InProcess(ss._pool_init, (None, {})), jobs, 2, cache=ss.ScanCache(folder, 'same'))
         self.assertEqual(res[0][3], {})
         self.assertEqual(res[1][3][0], 'unreadable')
@@ -420,6 +420,24 @@ class Prepare(unittest.TestCase):
         self.assertEqual(list(cache.have), [0])
         again = ss.pooled(ss.InProcess(ss._pool_init, (None, {})), jobs, 2, cache=cache)
         self.assertEqual([set(r[1]) for r in again], [g.keys(Unmarked.ONE)] * 2)
+
+    def test_file_limit_is_neither_an_empty_file_nor_a_result_for_another_search(self):
+        import prepare_split
+        jobs = [self.job('compressed', raw_deflate(g.record(Unmarked.ONE)))]
+        scan = prepare_split.PrepareScan(None, 1, self.tmp / 'empty')
+        scan.may_hold(jobs, None, {})
+        folder, names = str(self.tmp / 'resume'), ['compressed']
+        cache = ss.ScanCache(folder, 'same', jobs=names)
+        with mock.patch.object(ss, 'PREPARE_SCAN', scan), mock.patch.object(ss.unmarked, 'FILE_INPUT', 1):
+            results = ss.pooled(ss.InProcess(ss._pool_init, (None, {})), jobs, 1, cache=cache)
+        self.assertEqual(ss.ScanCache(folder, 'same').have, {0: results[0]})
+        scan.remember(jobs, results)
+        self.assertEqual(scan.may_hold(jobs, None, {}), jobs)
+        with mock.patch.dict(os.environ, DM_SPLIT_MISSING='1'):
+            cache = ss.ScanCache(folder, 'changed', jobs=names)
+        self.assertFalse(cache.have)
+        again = ss.pooled(ss.InProcess(ss._pool_init, (None, {})), jobs, 1, cache=cache)
+        self.assertEqual(set(again[0][1]), g.keys(Unmarked.ONE))
 
     def test_a_second_job_for_the_same_file_spends_what_remains(self):
         a, b = g.nvn2('cs', 1, n=256), g.nvn2('cs', 2, n=256)
