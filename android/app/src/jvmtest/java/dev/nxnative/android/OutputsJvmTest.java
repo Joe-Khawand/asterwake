@@ -63,6 +63,14 @@ public final class OutputsJvmTest {
         check(Outputs.codeModules(pack).equals(mods), "codeModules lists the modules with code and key");
         check(Outputs.codeComplete(pack, mods) && Outputs.codeComplete(pack, java.util.Collections.singletonList("main")), "the rewrite's outputs are complete");
         check(!Outputs.codeComplete(pack, java.util.Collections.<String>emptyList()), "no module named is not complete");
+        // Another preparation of the same title stopped after installing the last key, before clearing the swap marker.
+        File marker = new File(pack, ".swapping");
+        write(marker, "");
+        boolean[] available = flags(0, 2, SHADERS, PACK);
+        available[REWRITE] = Outputs.codeComplete(pack, mods);
+        check(names(Outputs.redo(flags(0, REWRITE, 2, SHADERS), available, USES)).equals("rewrite"),
+                "resume finishes the interrupted swap before --keep-code and keeps completed shaders");
+        check(marker.delete() && Outputs.codeComplete(pack, mods), "after the swap the same modules can be kept");
         new File(pack, "sdk" + Outputs.CODE_KEY).delete();
         check(!Outputs.codeComplete(pack, mods) && Outputs.codeModules(pack).equals(java.util.Collections.singletonList("main")), "a module without its key is not complete (a rewrite cut short)");
         write(new File(lib, "v-abc/dmsh_vk.lib"), "lib");
