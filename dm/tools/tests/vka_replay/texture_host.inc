@@ -1,0 +1,67 @@
+// External renderer services. An unexpected allocation or GPU operation fails the test.
+_Atomic int vka_hang_declared;
+_Thread_local int vka_scr_up;
+_Atomic(VkCommandBuffer) vka_disp_pend;
+uint64_t vka_disp_cleared;
+int vka_gp_active;
+void dm_guest_write_prep_register(void (*fn)(void *addr, size_t len)) {}
+void mtl_pool_add(const void *mem, uint64_t size) { abort(); }
+int nvn_dirty_bounds_since(const void *span, const void *addr, size_t len, uint64_t stamp, size_t *lo, size_t *hi) { return 0; }
+void nvn_dirty_debug(const void *span, const void *addr, size_t len, uint64_t stamp, char *out, size_t n) { abort(); }
+static int pool_busy;
+int nvn_pool_try_use(void) {
+    if (pool_busy) return 0;
+    uses++;
+    return 1;
+}
+void nvn_pool_use(int on) { uses += on ? 1 : -1; }
+int nvn_sparse_any(const void *pool, uint64_t a, uint64_t n) { return 0; }
+uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical) { abort(); }
+uint64_t nvn_sparse_copy(const void *pool, void *dst, uint64_t a, uint64_t n) { abort(); }
+uint64_t nvn_sparse_gen(void) { return generation; }
+int nvn_sparse_mapped(const void *pool, uint64_t a, uint64_t n) { abort(); }
+int nvn_sparse_protect_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen) { abort(); }
+int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp) { abort(); }
+static int addr_queries;
+int vka_addr(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, VkDeviceAddress *bda) { addr_queries++; return 0; }
+uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) { return 0; }
+void vka_enc_sync(void) {}
+uint64_t vka_fence_last(void) { return fence; }
+uint64_t vka_fence_queued(void) { return fence; }
+uint64_t vka_fence_use(void) { return fence; }
+void vka_gp_mark(VkCommandBuffer cb, const char *file, int line) {}
+int vka_ind_watch(void) { return 0; }
+void vka_late_host_tex(uint64_t serial, const void *mem, uint64_t size) {}
+int vka_later_running(void) { return 0; }
+void vka_mem_grew(uint64_t bytes) {}
+uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid) { abort(); }
+int vka_nan_on(void) { return 0; }
+int vka_ok(void) { return 1; }
+void vka_pso_kept_every(uint64_t ns) {}
+void vka_qtrace(int kind, uint64_t q, uint64_t fence, uint64_t x, uint32_t a, uint32_t b, uint32_t c, uint32_t d, const volatile void *w) {}
+void vka_retire(uint64_t fence, void (*fn)(void *), void *arg) { abort(); }
+void vka_rp_image_move(void) {}
+uint64_t vka_rp_prep_fence(void) { return fence; }
+int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) { abort(); }
+void vka_staging_gpu(uint64_t a, uint64_t n) { abort(); }
+int vka_texstats_on(void) { return 0; }
+uint64_t vka_tick_done(void) { return done; }
+uint64_t vka_tick_queued(void) { return fence; }
+VkCommandBuffer vka_up_begin(void) { abort(); }
+VkCommandBuffer vka_up_cur(VkCommandBuffer cb) { return cb; }
+void vka_up_end(void) { abort(); }
+int vka_up_on(void) { return 0; }
+VkCommandBuffer vka_up_point(VkCommandBuffer cb) { return cb; }
+void vka_up_throttle(void) {}
+void vks_free(vks_img *s) { abort(); }
+uint64_t vks_img_bytes(vks_img *s) { abort(); }
+vks_img *vks_new(VkImage img, uint32_t type, uint32_t w, uint32_t h, uint32_t levels, uint32_t layers, uint32_t tw, uint32_t th, uint32_t tiled) { abort(); }
+int vks_on(void) { return 0; }
+void vks_stats(char *b, size_t n) { abort(); }
+int vks_tile(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty, int want) { abort(); }
+int vks_tile_bound(vks_img *s, uint32_t lv, uint32_t ly, uint32_t tx, uint32_t ty) { abort(); }
+uint32_t vks_tiled(const vks_img *s) { abort(); }
+uint64_t vks_va_free(void) { abort(); }
+void vks_va_give(uint64_t bytes) { abort(); }
+int vks_va_take(uint64_t bytes) { abort(); }
+vks_img *vks_zero(VkImage img, const VkMemoryRequirements *mr) { abort(); }

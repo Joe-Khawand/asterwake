@@ -28,6 +28,30 @@ static int upload_rows(const nvn_texdesc *desc, unsigned level, unsigned layer, 
     return 0;
 }
 #define nvn_deswizzle_rows upload_rows
+// Count only reads of the selected guest allocation. The race case changes
+// its first byte just after that word has been copied into the hash.
+static uintptr_t watch_lo, watch_hi, dirty_at;
+static size_t hashed, block_size;
+static int hash_race, protect_race, protections, uses;
+static uint64_t generation = 1;
+static void wrote(uintptr_t p) {
+    dirty_at = p & ~(block_size - 1);
+    generation++;
+}
+static void *watch_copy(void *dest, const void *source, size_t n) {
+    void *out = memcpy(dest, source, n);
+    uintptr_t a = (uintptr_t)source;
+    if (a >= watch_lo && a < watch_hi) {
+        hashed += n;
+        if (hash_race && a == watch_lo) {
+            (*(uint8_t *)watch_lo)++;
+            wrote(watch_lo);
+        }
+    }
+    return out;
+}
+#undef memcpy
+#define memcpy watch_copy
 #define open proc_open
 // The renderer passes const image pointers to two cache helpers.
 #pragma clang diagnostic push
@@ -35,16 +59,21 @@ static int upload_rows(const nvn_texdesc *desc, unsigned level, unsigned layer, 
 #include "vka_tex.c"
 #pragma clang diagnostic pop
 #undef open
+#undef memcpy
 #undef nvn_deswizzle_rows
 
 static int nvn2, flushed, test_dirty, tracked = 1, unmapped;
 static uint64_t frame = 42, fence = 100, test_time = 20;
 int vka_direct_pools = 1;
-static uint64_t done, generation = 1;
+static uint64_t done, pool_generation = 1;
 uint64_t vka_done(void) { return done; }
-size_t nvn_dirty_block_bytes(void) { return 0; }
+size_t nvn_dirty_block_bytes(void) { return block_size; }
 uint64_t nvn_dirty_now(void) { return generation; }
 int nvn_dirty_since_span(const void *span, const void *p, size_t len, uint64_t stamp) { return nvn_dirty_since(p, len, stamp); }
+unsigned vka_shader_lib_differs(void) { return 0; }
+int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return 0; }
+VkCommandBuffer vka_rp_cb(void) { return (VkCommandBuffer)(uintptr_t)1; }
+int vka_rp_is_open(void) { return 0; }
 uint64_t vka_frame(void) { return frame; }
 uint64_t vka_rp_fence(void) { return fence; }
 static unsigned test_pool_flags;
@@ -54,32 +83,50 @@ uint64_t vka_mem_placed_nolock(void) { return 0; }
 uint64_t vka_fileback_bytes(void) { return 0; }
 void vka_scratch_pressure(int pressed, uint64_t quiet_frame) {}
 uint64_t vka_fp_host(const char *who) { return 0; }
-void nvn_dirty_protect(const void *p, size_t len) {}
+void nvn_dirty_protect(const void *p, size_t len) { protections++; if (protect_race) generation++; }
 uint64_t dm_guest_unmapped(uintptr_t addr, size_t len) { return unmapped; }
 int nvn_flushed(const void *p, uint64_t size) { return flushed; }
 uint64_t nvn_pool_fin(void) { return 1; }
 uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse) {
     if (flags) *flags = test_pool_flags;
     if (sparse) *sparse = 0;
-    return 1;
+    return pool_generation;
 }
 const void *nvn_dirty_span(const void *p, size_t size) { return tracked ? p : NULL; }
-int nvn_dirty_since(const void *addr, size_t len, uint64_t stamp) { return test_dirty; }
+static int track_writes;
+int nvn_dirty_since(const void *addr, size_t len, uint64_t stamp) {
+    if (watch_hi) {
+        uintptr_t a = (uintptr_t)addr;
+        return generation > stamp && a < dirty_at + block_size && dirty_at < a + len;
+    }
+    return track_writes ? generation > stamp : test_dirty;
+}
 uint64_t dm_guest_read_mapped(void *dst, uintptr_t addr, size_t len) {
     if (unmapped) { memset(dst, 0, len); return len; }
     memcpy(dst, (const void *)addr, len);
     return 0;
 }
+static void barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStageFlags dst,
+                    VkDependencyFlags flags, uint32_t n, const VkMemoryBarrier *mem,
+                    uint32_t nb, const VkBufferMemoryBarrier *buf,
+                    uint32_t ni, const VkImageMemoryBarrier *img) {
+    assert(cb && (n || nb || ni));
+}
 static void format_properties(VkPhysicalDevice pd, VkFormat format, VkFormatProperties *out) {
     *out = (VkFormatProperties){.optimalTilingFeatures=VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT};
 }
 
+#include "texture_host.inc"
 #include "cpu.inc"
 #include "wide.inc"
 #include "history.inc"
+#include "mip.inc"
+#include "sampling.inc"
+#include "edges.inc"
 
 int main(int argc, char **argv) {
     assert(argc >= 2);
+    vk.vkCmdPipelineBarrier = barrier;
     vk.vkGetPhysicalDeviceFormatProperties = format_properties;
     if (!strcmp(argv[1], "storage")) { assert(argc == 3); storage_test(atoi(argv[2])); }
     else if (!strcmp(argv[1], "flush")) flush_test();
@@ -90,5 +137,12 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "gpu_regret")) gpu_regret();
     else if (!strcmp(argv[1], "keep_windows")) keep_windows();
     else if (!strcmp(argv[1], "batch_claims")) batch_claims();
+    else if (!strcmp(argv[1], "mip_bitmap")) mip_bitmap();
+    else if (!strcmp(argv[1], "restore_current")) restore_current();
+    else if (!strcmp(argv[1], "sampler_startup")) sampler_startup(atoi(argv[2]));
+    else if (!strcmp(argv[1], "dirty_edges")) dirty_edges();
+    else if (!strcmp(argv[1], "late_skip_matrix")) late_skip_matrix();
+    else if (!strcmp(argv[1], "mip_exclusive")) mip_exclusive();
+    else if (!strcmp(argv[1], "park_contents")) park_contents();
     else abort();
 }
