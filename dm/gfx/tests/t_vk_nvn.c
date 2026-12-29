@@ -16,6 +16,7 @@ extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
 #include "t_vk_nvn_spv.h"
 #include "vka_pwlist.h"
 #include "vka_partid.h"
+#include "t_vk_nvn_modules.h"
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <math.h>
@@ -1268,8 +1269,7 @@ static void g_answers(void) {   // calls that only answer
     submit();
 }
 // Shader modules made for the draws, without the optimizer's thread, which makes the whole pipeline after a join
-static PFN_vkCreateShaderModule g_mkmod; static _Atomic int g_drawmods; static char g_modby[32];
-static void count_mod(void) { char n[32] = ""; pthread_getname_np(pthread_self(), n, sizeof n); if (strcmp(n, "vk-psopt")) { g_drawmods++; memcpy(g_modby, n, sizeof n); } }
+static PFN_vkCreateShaderModule g_mkmod;
 static VKAPI_ATTR VkResult VKAPI_CALL c_mod(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) { count_mod(); return g_mkmod(d, ci, a, m); }
 static void g_joins(void) {
     if (!V.gpl) { printf("LIMIT joins: no pipeline libraries on this driver\n"); g_limits++; return; }
@@ -1280,9 +1280,10 @@ static void g_joins(void) {
     setenv("DM_VK_PSO_JOIN", "0", 1); nxhost_env_changed();
     n = join_first(b, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == 0, "joins: DM_VK_PSO_JOIN=0 and a new target format: %d pixels at once, expected 0", n);
     unsetenv("DM_VK_PSO_JOIN"); nxhost_env_changed();
-    int mods = g_drawmods;
+    int mods = mod_snapshot().count;
     n = join_first(d, S_VS, S_FSF, NVN_POLYGON_MODE_FILL, at); T(n == W * H, "joins: a new target format, both shader parts made: %d pixels at once, expected %d", n, W * H);
-    T(g_drawmods == mods, "joins: %d shader modules made for a draw that only joins, the last by thread %s, expected none", g_drawmods - mods, g_modby);
+    mod_snapshot_t latest = mod_snapshot();
+    T(latest.count == mods, "joins: %d shader modules made for a draw that only joins, the last by thread %s, expected none", latest.count - mods, latest.by);
     n = join_first(a, S_VS, S_FSF, NVN_POLYGON_MODE_LINE, at); T(n > 0 && n < W * H, "joins: outlines, the shader in the driver's cache under another part: %d pixels at once, expected some of %d", n, W * H);
     n = join_first(a, S_VS, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n == 0, "joins: a new pixel shader covers %d pixels at once, expected 0 (left out)", n);
     n = join_until(a, S_VS, S_FS2, at); T(n == W * H, "joins: %d pixels once its part was made, expected %d", n, W * H);
@@ -1432,8 +1433,9 @@ static void g_parts(void) {
         uint64_t k[2] = {KEY(S_VSV), KEY(S_FS2)}; vka_pso_libs_ahead(2, k, 2); for (int i = 0; i < 500; i++) { usleep(10000); vka_gpl_line(l, sizeof l); if (strstr(l, "2 loaded from the store")) break; }
     }
     usleep(20000);
-    int mods = g_drawmods; n = join_first(a, S_VSV, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n > 0, "parts: a pair the list lacks, its parts made for others, covers %d pixels, expected some", n);
-    T(g_drawmods == mods, "parts: %d shader modules made for the draw of a program set before, expected none", g_drawmods - mods);
+    int mods = mod_snapshot().count; n = join_first(a, S_VSV, S_FS2, NVN_POLYGON_MODE_FILL, at); T(n > 0, "parts: a pair the list lacks, its parts made for others, covers %d pixels, expected some", n);
+    mod_snapshot_t latest = mod_snapshot();
+    T(latest.count == mods, "parts: %d shader modules made for the draw of a program set before, expected none", latest.count - mods);
     g_slow = 1; n = join_first(a, S_VS, S_FSI, NVN_POLYGON_MODE_FILL, at); T(n == 0, "parts: a pixel shader the list lacks covers %d pixels, expected 0 (left out)", n);
     for (int i = 0; i < 100 && !g_compiling; i++) usleep(1000);
     n = join_first(a, S_VS, S_FS1, NVN_POLYGON_MODE_FILL, at); for (int i = 0; i < 100 && !n && g_compiling; i++) n = join_frame(a, S_VS, S_FS1, NVN_POLYGON_MODE_FILL, at);
