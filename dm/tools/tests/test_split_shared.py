@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+import weakref
 import zlib
 
 REPO = Path(__file__).resolve().parents[3]
@@ -469,11 +470,20 @@ class PrepareShared(unittest.TestCase):
         shared(self.rom, 'Game.utoc', LIB, pixel(1), compressed=True)
         profile = self.profile / 'game.tsv'
         profile.write_text(profile.read_text().replace('graphics\tunknown', 'graphics\tnvn'))
-        self.publish()
+        expected = self.publish()
         # On disk at the kill point: every part persisted, session started, no final handshake.
         (self.root / 'resume/decoder.active').touch()
         self.decode.reset_mock()
-        self.publish()
+        class Tables(dict): pass
+        previous, sort = [], split.split_tables
+        def check(*args, **kwargs):
+            if previous: self.assertIsNone(previous[-1](), 'unverified shader tables still live during retry')
+            tables = Tables(sort(*args, **kwargs))
+            previous.append(weakref.ref(tables))
+            return tables
+        with patch.object(split, 'split_tables', check):
+            self.assertEqual(self.publish(), expected)
+        self.assertEqual(len(previous), 2)
         self.assertEqual(self.decode.call_count, 3)
 
     def decoder_replies(self, replies):

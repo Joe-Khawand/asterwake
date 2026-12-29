@@ -6171,8 +6171,11 @@ def resume_split(require_complete, rd):
     try: return split(require_complete)
     except UnverifiedCheckpoints:
         if _OOZ and _OOZ.used: raise
-        drop_decoder_checkpoints(rd)
-        return split(require_complete)
+    # A retry inside the handler retains the first split's tables and restored
+    # libraries through the traceback. Release its interned shader bytes too.
+    _BYTES.clear()
+    drop_decoder_checkpoints(rd)
+    return split(require_complete)
 
 
 def program_romfs(roots, mains):
