@@ -567,13 +567,14 @@ class Check {
                       PACK / 'PrepareQueue.java', HOME / 'Streams.java')
 
     def test_daily_limit_keeps_selected_request(self):
-        service = (PACK / 'PackService.java').read_text().replace('android.os.Build.VERSION.SDK_INT', '35')
+        service = (PACK / 'PackService.java').read_text().replace('android.os.Build.VERSION.SDK_INT', 'sdk')
         panel = (PACK / 'Ondevice.java').read_text()
         send = panel.index('boolean joining = PackService.joinsChargingQueue(')
         start = service[service.index('boolean manual = ACTION_START'):service.index('// An absent card')]
         start = start.replace('android.os.ResultReceiver', 'PackService').replace('android.widget.Toast', 'Toast')
         self.run_java('''
 class Check {
+    static int sdk = 35;
     static class Intent {
         String path, id, action;
         Map<String, Boolean> flags = new HashMap<>();
@@ -614,6 +615,10 @@ class Check {
         boolean automatic() { return false; } boolean stopped() { return false; }
         boolean renewsCode() { return false; } boolean publishedPack() { return false; }
         String name() { return request; }
+        void save() throws IOException {} void endedAll() {}
+        boolean apkChanged() { return false; } boolean needsPublishedGpuPass(PackService s) { return false; }
+        int next() { return 0; } String adopted() { return ""; }
+        Job forTurn(boolean ready) { return this; }
         boolean gpu, paused;
         boolean gpuPhase() { return gpu; } boolean gpuUserPaused() { return paused; }
         boolean interruptedGpuPass() { return gpu && !paused && (state.equals("running") || "game".equals(reason)); }
@@ -644,8 +649,9 @@ class Check {
         int promotions, foregroundStarts, resumes;
         static class PrepareResumeActivity {}
         void startActivity(Intent i) { resumes++; }
-        boolean promote(Job j) { promotions++; visible = j; return true; }
-        boolean startForeground(Job j) { return promote(j); }
+        boolean refused;
+        boolean promote(Job j) { promotions++; if (refused) return false; visible = j; return true; }
+        %s
         void startForegroundService(Intent i) { foregroundStarts++; startService(i); }
         void startService(Intent intent) {
             handleStart(intent, 1);
@@ -695,7 +701,9 @@ class Check {
             job = j; worker = this; stopReason = null; shuttingDown = false;
         }
         void publish(Job j, boolean force) {} void showWritePause(Job j) { throw new AssertionError(); }
-        boolean startNext() { throw new AssertionError("skipped the stopped job"); }
+        File getExternalFilesDir(String type) { return new File("."); }
+        void settleKept(Job j) {}
+        %s
         %s
         %s
         %s
@@ -822,11 +830,54 @@ class Check {
         s.join(c, false);
         assert s.foregroundStarts == 1 && s.promotions == 1 && PackService.visible == a;
         assert PackService.queued(s).equals(List.of("/c"));
+
+        List<String> failures = new ArrayList<>();
+        for (String state : List.of("done", "failed")) for (String event : List.of("death", "limit", "unplug", "normal")) {
+            s = PackService.live = new PackService();
+            s.storeQueue(List.of("/c", "/d"), "/a", !event.equals("limit"));
+            a.state("running", null, null);
+            if (event.equals("limit")) s.prepareWorker(a, false, false, null);
+            else if (!event.equals("death")) assert PackService.goOnInJob(owner);
+            a.state(state, null, null);
+            if (event.equals("limit")) s.onTimeout(1, 0);
+            if (event.equals("unplug")) s.scheduled = PackService.stopInJob(owner);
+            if (!event.equals("death")) { s.worker = null; s.finished(); }
+            if (!event.equals("normal")) {
+                if (!event.equals("death") && !s.scheduled) failures.add(event + " unscheduled " + state);
+                s = PackService.live = new PackService();
+                PackService.goOnInJob(owner);
+            }
+            if (s.job != c || s.inJob != owner || !PackService.queued(s).equals(List.of("/d"))
+                    || !state.equals(a.state())) failures.add(event + " stranded " + state);
+        }
+        s = PackService.live = new PackService();
+        s.storeQueue(List.of("/c"), "/a", true);
+        a.state("paused", "timeout", null);
+        PackService.visible = a;
+        s.startForegroundService(new Intent(d).setAction(PackService.ACTION_START).setIdentifier("stale"));
+        if (PackService.visible != a) failures.add("stale action removed held notification");
+        s.pauseSelected(new Intent(a), "/a");
+        assert "user".equals(a.reason()) && !PackService.goOnInJob(owner);
+        assert PackService.queued(s).equals(List.of("/c"));
+        s.refused = true; PackService.visible = null;
+        if (s.startForeground(a) || PackService.visible != a || !s.scheduled) failures.add("refused start lost notification");
+        sdk = 34;
+        s = PackService.live = new PackService();
+        s.storeQueue(List.of("/c"), "/a", false);
+        a.state("paused", "charger", null);
+        s.refused = true;
+        assert !s.startForeground(a);
+        if (!PackService.recoverable(a, true)) failures.add("older system lost automatic wait");
+        a.state("running", null, null);
+        s.pauseSelected(new Intent(a), "/a");
+        if (!"user".equals(a.reason())) failures.add("older system dropped Pause");
+        assert failures.isEmpty() : failures;
     }
 }
-''' % (start, method(service, 'private int ignoreStart(').replace('android.os.ResultReceiver', 'PackService'),
+''' % (method(service, 'private boolean startForeground('), start, method(service, 'private int ignoreStart(').replace('android.os.ResultReceiver', 'PackService'),
        method(service, 'static boolean joinsChargingQueue(').replace('Context c', 'PackService c'),
        panel[send:panel.index('scheduleTick();', send)].replace('android.os.Build.VERSION.SDK_INT', '35'),
+       method(service, 'private boolean startNext('),
        service[service.index('    private boolean storeQueue('):service.index('    private static Job readJob(')],
        method(service, 'static String identifier('), method(service, 'private static boolean matches('),
        method(service, 'private void pauseSelected('), method(service, 'private boolean checkpoint('),
@@ -1049,6 +1100,8 @@ class Check {
         p.worker = new Object();
         assert p.waits("/a");
         p.worker = null;
+        p.job.reason = "user";
+        assert !p.waits("/a") && p.waits("/d") : "Resume queued the paused request at the back";
         p.job.reason = "timeout"; p.reply = true;
         assert !p.waits("/a") && p.waits("/d");
         p.reply = false; p.job.state = "done";

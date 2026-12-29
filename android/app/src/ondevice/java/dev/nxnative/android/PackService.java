@@ -247,7 +247,7 @@ public final class PackService extends Service {
                 && !waiting.isEmpty() && !waiting.contains(path) ? Job.remembered(this) : null;
         if (resuming != null && !intent.hasExtra(EXTRA_RESUME_REPLY)) {
             Job held = resuming.getPath().equals(path) ? readJob(path) : null;
-            if (held == null || !"paused".equals(held.state()) || !"storage".equals(held.reason())) resuming = null;
+            if (held == null || !"paused".equals(held.state()) || !("storage".equals(held.reason()) || "user".equals(held.reason()))) resuming = null;
         }
         if (manual && path != null && PackPolicy.queueManual(worker != null, !waiting.isEmpty(), remembered, path, resuming == null ? null : resuming.getPath())) {
             if ((worker == null || !job.file.getPath().equals(path)) && !waiting.contains(path)) {
@@ -359,8 +359,13 @@ public final class PackService extends Service {
                 if (reply != null) reply.send(0, null);
             }
             if (!intent.getBooleanExtra(EXTRA_PLAIN_START, false) && (worker == null || inJob != null)) {
-                promote(job);
-                stopForeground(job == null ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
+                // A foreground request sent before the charging handoff can arrive after a restart.
+                Job shown = job;
+                if (worker == null) {
+                    PrepareQueue.Line line = queue(this);
+                    if (line.charging) shown = readJob(line, line.get(0));
+                }
+                if (promote(shown)) stopForeground(shown == null ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
             }
         }
         if (worker == null) stopSelf(startId);
@@ -371,7 +376,7 @@ public final class PackService extends Service {
         Job j = worker == null ? readJob(queued(this), path) : job;
         if (!matches(intent, j)) return;
         boolean head = path.equals(active(this));
-        if (worker == null && !(head && canCharge(j)) && !(active(this) == null && j.interruptedGpuPass())) return;
+        if (worker == null && !(head && (recoverable(j, true) || canCharge(j))) && !(active(this) == null && j.interruptedGpuPass())) return;
         synchronized (j) {
             if ("done".equals(j.state()) || "failed".equals(j.state()) || "storage".equals(j.reason())) return;
             if (j.gpuPhase()) j.pauseGpuByUser();
@@ -546,18 +551,27 @@ public final class PackService extends Service {
 
     /** Persist the selected request before letting the worker or the service disappear. */
     private boolean holdForCharge(Job j, String reason) {
-        if (j == null || writeError != null) return false;
+        if (android.os.Build.VERSION.SDK_INT < 35 || j == null || writeError != null) return false;
+        boolean terminal;
         synchronized (j) {
-            if (worker != null && (stopReason != null || "done".equals(j.state()) || "failed".equals(j.state()) || "storage".equals(j.reason()))) return false;
-            if (worker == null) j.resumeGpuByUser();   // an accepted Resume was refused before prepareWorker
-            j.state("paused", reason, null);
+            if (worker != null && (stopReason != null || "storage".equals(j.reason()))) return false;
+            // Android can withdraw the worker after its last checkpoint but before finished().
+            terminal = worker != null && ("done".equals(j.state()) || "failed".equals(j.state()));
+            if (!terminal) {
+                if (worker == null) j.resumeGpuByUser();   // an accepted Resume was refused before prepareWorker
+                j.state("paused", reason, null);
+            }
         }
         shuttingDown = true;
-        if (worker != null) requestStop("timeout");
+        if (worker != null && !terminal) requestStop("timeout");
         save(j, true);
-        if (writeError != null || recheckReply != null || !PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, j.state(), j.reason())) return false;
+        if (writeError != null || recheckReply != null) return false;
         List<String> waiting = queued(this);
         waiting.remove(j.file.getPath());
+        // Keep a completed head only as a handoff to the next game. Never restart it.
+        if ("done".equals(j.state()) || "failed".equals(j.state())) {
+            if (waiting.isEmpty()) return false;
+        } else if (!PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, j.state(), j.reason())) return false;
         if (!storeQueue(waiting, j.file.getPath(), true, j)) return false;
         job = j;   // a refusal can come just as the next game takes over
         return true;
@@ -593,6 +607,13 @@ public final class PackService extends Service {
         if (j == null) return false;   // storage may be away
         s.clearWriteError();
         if (!canCharge(j)) {
+            if (("done".equals(j.state()) || "failed".equals(j.state())) && !waiting.isEmpty()) {
+                Job.rememberCompleted(s, j);
+                s.inJob = ended;
+                if (s.startNext()) return true;
+                s.inJob = null;   // the caller releases its own binding on a failed start
+                return false;
+            }
             s.storeQueue(waiting, null);
             return false;
         }
@@ -634,7 +655,10 @@ public final class PackService extends Service {
         if (inJob != null || promote(j)) return true;
         if (j != null) {
             stepLog(j, "pausing: refused: no foreground service now");
-            if (holdForCharge(j, "timeout".equals(j.reason()) ? "timeout" : "refused")) ChargingPrepare.schedule(this);
+            if (holdForCharge(j, "timeout".equals(j.reason()) ? "timeout" : "refused")) {
+                nm.notify(NOTE, note(j));
+                ChargingPrepare.schedule(this);
+            }
         }
         return false;
     }
@@ -1220,7 +1244,9 @@ public final class PackService extends Service {
             if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
             if (startNext()) return;
         }
-        if (job == null || !PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, job.state(), job.reason()) || !awaitingCharge(this))
+        boolean handoff = shuttingDown && job != null && ("done".equals(job.state()) || "failed".equals(job.state())) && !queued(this).isEmpty();
+        boolean held = job != null && PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, job.state(), job.reason());
+        if (!(handoff || held) || !awaitingCharge(this))
             storeQueue(queued(this), null);
         if (writeError != null && j != null && j == job) showWritePause(j);   // a failed startNext already showed its own pause
         stopForeground(recheckReply == null ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
