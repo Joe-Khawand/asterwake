@@ -274,6 +274,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Open:** a `.stale-<n>` folder is not removed with its save (`SaveStore.java` `SIBLINGS`).
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) on the AYN Thor, builds 0.3.44-aw6 and 0.3.44-aw18.
 
+### Clearing all save slots fails after a stopped clear on Android shared storage
+
+- **Symptom:** Clearing every slot fails again while `<save>.re` exists. A save that still has files can commit.
+- **Cause** — To distinguish a full clear from an older swap that had already moved its last file, the host moved the old slots into `<save>.re`. A stop after the decision could leave that folder in place. It may also contain a player's own files. The next full clear needed the same name.
+- **Fix** — The host prefixes the source path with `clear\t` in the journal for an intentionally empty copy. The host and launcher check the copy before resuming the clear. A path alone in `.pend1` with an empty copy still preserves live files. Earlier versions refuse the new marker if a clear is still pending. Finish recovery with the newer app before downgrading.
+- **Found on** synthetic saves on the Mac. `t_swap_tree` stops the writer on both sides of a directory exchange and between shared-storage changes. `test_android_saves.py` compares both readers. `test_android_save_stops.py` restarts the launcher during recovery.
+
 ### Saves that look deleted after an update or a forced restart (Android, open)
 
 - **Symptom:** Android: after an app update every game starts with no save (Forgejo #428, Donkey Kong Bananza and others, v0.3.43), or after the game hung on a load and the phone was forced off, the game no longer sees its save, also after the player copied a backup into `Android/data/<app>/files/saves` by hand (#451, Ocarina of Time). Neither report has a log.

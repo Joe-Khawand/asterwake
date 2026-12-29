@@ -125,6 +125,26 @@ def scenarios(root):
         s = base(r); s.rename(Path(str(s) + '.re')); s.mkdir()
         a = Path(str(s) + '.new'); (a / 'empty').mkdir(parents=True); Path(str(s) + '.pend2').write_text(str(a)); return s
 
+    def clear_slots(r, case):
+        s = base(r)
+        copy(s, '.re', {'keep': 'earlier'})
+        a = Path(str(s) + ('.restore' if case in ('restore', 'trailing') else '.new'))
+        if case == 'link':
+            (r / 'other').mkdir()
+            a.symlink_to(r / 'other')
+        elif case != 'missing':
+            (a / 'empty').mkdir(parents=True)
+        if case == 'occupied':
+            (a / 'unexpected').write_text('keep')
+        if case in ('deleting', 'moving'):
+            (s / 'slot0.bin').unlink()
+        if case == 'moving':
+            (s / 'stale.bin').unlink()
+        marker = '.pend2' if case == 'moving' else '.pend1'
+        tail = {'trailing': '/', 'nul': '\0damaged', 'padding': '\0', 'space': ' '}.get(case, '')
+        Path(str(s) + marker).write_text('clear\t' + ('' if case == 'short' else str(a) + tail))
+        return s
+
     def user_restore(r):
         s = r / 'saves/040074A01BF12000_user_00000000000000000000000000000002'; s.mkdir(parents=True)
         (s / 'first').write_text('moved')
@@ -166,6 +186,7 @@ def scenarios(root):
         return s
 
     return {'clear_back': clear_back, 'clear_done': clear_done,
+            **{'slots_' + c: lambda r, c=c: clear_slots(r, c) for c in ('start', 'deleting', 'moving', 'missing', 'occupied', 'link', 'restore', 'trailing', 'nul', 'padding', 'short', 'space')},
             'own_old': own_old, 'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
             'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'emptied_restore': emptied_restore, 'clear': clear, 'user_restore': user_restore,
             **{'group_' + c: lambda r, c=c: group(r, c) for c in ('start', 'deleting', 'moving', 'short', 'duplicate', 'foreign', 'missing', 'link', 'nested_link', 'conflict')}}
@@ -535,6 +556,7 @@ public class Pick {
             (d / 'recover.c').write_text(HARNESS % swap_code())
             subprocess.run(['cc', '-std=gnu11', '-w', '-I', str(PLAT.parent), '-o', str(d / 'recover'), str(d / 'recover.c')], check=True, capture_output=True, text=True)
             refused = {'pend1_gone', 'foreign', 'foreign_dir', 'group_short', 'group_duplicate', 'group_foreign', 'group_missing', 'group_link', 'group_nested_link', 'group_conflict'}
+            refused.update({'slots_missing', 'slots_occupied', 'slots_link', 'slots_restore', 'slots_trailing', 'slots_nul', 'slots_padding', 'slots_short', 'slots_space'})
             for name, make in scenarios(d).items():
                 with self.subTest(name):
                     host, app = d / 'host' / name, d / 'app' / name
@@ -560,6 +582,10 @@ public class Pick {
                         if name == 'clear_done':
                             self.assertEqual(tree(sh), {'empty': None})
                             self.assertEqual(tree(str(sh) + '.re'), {'slot0.bin': b'slot0 old', 'stale.bin': b'stale'})
+                        if name.startswith('slots_'):
+                            self.assertEqual(tree(sh), {'empty': None})
+                            self.assertEqual(tree(str(sh) + '.re'), {'keep': b'earlier'})
+                            self.assertEqual(self.java('recover', sa).stdout.strip(), 'nothing')
                         if name == 'user_restore': self.assertEqual(tree(sh), {'first': b'moved', 'second': b'next'})
                         if name == 'both_markers': self.assertEqual((sh / 'slot0.bin').read_text(), 'new')
                         if name == 'own_old': self.assertEqual(tree(host), before); continue

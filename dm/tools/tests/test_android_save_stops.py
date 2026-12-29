@@ -204,7 +204,7 @@ public class Cut extends Context {
         if ((args.length > 2 ? args[2] : mode).startsWith("user"))
             Prefs.user="@UID@";
 
-        if (mode.equals("boot") || mode.startsWith("copy") || mode.equals("recover")) {
+        if (mode.equals("boot") || mode.startsWith("copy") || mode.startsWith("recover")) {
             File base = c.saveDir(
                 AppStorage.root(c),dump,g.titleId);
 
@@ -328,13 +328,17 @@ def fixture(r, mode):
     m, d, u = map(old, (b'M', b'D', b'U'))
     a, b, c = map(new, (b'M', b'D', b'U'))
     copying = mode.startswith('copy')
-    base = PRIV if copying or mode == 'private' else APP
+    base = PRIV if copying or mode.startswith('private') else APP
 
     # Automatic undo of a pair that added an account to a device-only save.
     if mode == 'clearMain':
         a = {}
     if mode == 'userClearMain':
         c = {}
+    if mode == 'userMissing':
+        u = {}
+    if mode == 'userMissingDevice':
+        d = {}
 
     if mode == 'private':
         d, u = {}, {}
@@ -374,6 +378,14 @@ def fixture(r, mode):
 
     if copying or mode.startswith('backup'):
         goal = (m, d, u)
+    elif mode == 'recoverClear':
+        # A host clear was published. Stop again while the launcher finishes it.
+        stage = r/(APP+'.new')
+        (stage/'empty').mkdir(parents=True)
+        (r/(APP+'.pend1')).write_text('clear\t' + str(stage))
+        fill(r/(APP+'.re'), {'slot': b'earlier'})
+        fill(r/(APP+'.old'), {'slot': b'other'})
+        goal = ({'empty': None}, d, u)
     elif mode == 'recover':
         # Stop a second time, while finishing an older set with a
         # .pend1 for main and an intentionally empty device copy.
@@ -391,13 +403,13 @@ def fixture(r, mode):
         fill(r/'input', c)
         if mode == 'userClear':
             b = {}
-        if mode in ('userDevice', 'userClear', 'userClearMain'):
+        if mode != 'user':
             fill(r/'input_device', b)
         goal = (m, d if mode == 'user' else b, c)
     else:
         fill(r/'input', a)
-        if mode in ('pair', 'clear', 'clearMain'):
-            if mode == 'clear':
+        if mode in ('pair', 'clear', 'clearMain', 'privateClear'):
+            if mode in ('clear', 'privateClear'):
                 b = {}
             fill(r/'input_device', b)
         else:
@@ -444,7 +456,7 @@ class SaveStops(unittest.TestCase):
                 self.assertEqual(tree(r/APP), tree(r/source))
 
     def test_private(self):
-        self.check('private')
+        self.check('private', 'privateClear')
 
     def test_copy(self):
         self.check('copy', 'copyDevice', 'copyRetry', 'copyDone', 'copyUsers')
@@ -453,10 +465,10 @@ class SaveStops(unittest.TestCase):
         self.check('pair', 'clear', 'clearMain')
 
     def test_restart(self):
-        self.check('single', 'recover', 'copyOnlyUser', 'copyPrevious')
+        self.check('single', 'recover', 'recoverClear', 'copyOnlyUser', 'copyPrevious')
 
     def test_user(self):
-        self.check('user', 'userDevice', 'userClear', 'userClearMain')
+        self.check('user', 'userDevice', 'userClear', 'userClearMain', 'userMissing', 'userMissingDevice')
 
     def test_backup_and_swap(self):
         self.check('backup', 'backupStale', 'swap')
@@ -481,7 +493,7 @@ class SaveStops(unittest.TestCase):
                     # A game commit supersedes the old revision. A stale
                     # partial is not a finished backup. Check the point
                     # at which each may go, below.
-                    if mode == 'swap':
+                    if mode in ('swap', 'recoverClear'):
                         keep.difference_update(before[0].values())
                     if mode == 'backupStale':
                         keep.discard(b'previous-revision')
@@ -531,7 +543,7 @@ class SaveStops(unittest.TestCase):
                             tree(Path(root+x))
                             for x in ('', D, U))
 
-                        allowed = [goal] if done or pending or mode == 'recover' else [before, goal]
+                        allowed = [goal] if done or pending or mode.startswith('recover') else [before, goal]
                         wrong = [
                             k for k, x, y in zip('MDU', live, goal)
                             if x != y
@@ -574,12 +586,18 @@ class SaveStops(unittest.TestCase):
                                      tree(p/'device')),
                                     before[:2])
 
-                        if mode in ('pair', 'clear', 'clearMain', 'single', 'private') or mode.startswith('user'):
+                        if mode == 'recoverClear':
+                            self.assertEqual(tree(r/(APP+'.re')), {'slot': b'earlier'})
+                            self.assertEqual(tree(r/(APP+'.old')), {'slot': b'other'})
+
+                        if mode in ('pair', 'clear', 'clearMain', 'single') or mode.startswith(('private', 'user')):
                             if pending or live != before or done:
                                 p = r/'bk/one-before-restore'
                                 self.assertTrue((r/'bk/one-before-restore.manifest.tsv').is_file())
                                 self.assertEqual(tree(p/'main'), before[2 if mode.startswith('user') else 0])
                                 self.assertEqual(tree(p/'device'), before[1])
+                                if mode in ('userMissing', 'userMissingDevice'):
+                                    self.assertTrue((p/'main').is_dir() and (p/'device').is_dir())
 
                     # The first run that reaches return proves
                     # that every preceding stop was exercised.
