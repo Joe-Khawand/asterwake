@@ -64,6 +64,7 @@ def pak(tag, key, codec=0):
 
 class Source(unittest.TestCase):
     def setUp(self):
+        self.enterContext(mock.patch.object(ss, 'COMMON', None))   # no Unity table in this source, even after another test ran split_tables
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.exe = self.root / 'stage/exefs'
         self.exe.mkdir(parents=True)

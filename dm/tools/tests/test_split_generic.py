@@ -672,6 +672,20 @@ class ScanFile(unittest.TestCase):
         self.assertEqual(set(uniq), keys(self.prog)); self.assertEqual(extra[0], 'generic'); self.assertIn('none of 36, 52 or 60 bytes each', extra[1])
         self.assertIn('(read by the generic program finder instead: 2 program stage(s))', out)
 
+    def test_fallback_releases_the_first_mapping(self):
+        import weakref
+        first, overlap, read = [], [], ss.generic_file
+        def stop(data, *args):
+            first.append(weakref.ref(data))
+            raise ValueError('unrecognized layout')
+        def retry(*args):
+            overlap.append(first[0]() is not None)
+            return read(*args)
+        with mock.patch.object(ss, 'scan_buffer', stop), mock.patch.object(ss, 'generic_file', retry):
+            (_, uniq, pairs, extra), _ = self.scan(record(self.prog), 'part.ucas', True)
+        self.assertEqual(overlap, [False])
+        self.assertEqual((set(uniq), pairs, extra[0]), (keys(self.prog), {tuple(ss.skey(*p) for p in self.prog)}, 'generic'))
+
     def test_reader_stops_curated_profile_as_before(self):
         (rel, uniq, pairs, extra), out = self.scan(self.bad_pak(), 'a.pak', False)
         self.assertEqual((uniq, extra[0]), ({}, 'unreadable')); self.assertTrue(out.endswith('(its shaders are left out)\n'))

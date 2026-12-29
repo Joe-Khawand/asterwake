@@ -672,6 +672,7 @@ def glslc_section(d, h, size):
     → [(control, code)] of each GPU code section, or None"""
     _, n, first, stride = glslc_layout(d, h); secs = []
     if not 0 < n <= 16 or h + first + stride * n > len(d): return None
+    d = memoryview(d)   # only an output that passes the stage and length checks is copied
     for i in range(n):
         s = h + first + stride * i
         ssz, soff, typ = struct.unpack_from('<3I', d, s)
@@ -687,21 +688,22 @@ def glslc_program(d, h, size, label):
     secs = glslc_section(d, h, size) or []
     sts = [glslc_stage(ctl, code) for ctl, code in secs]
     if len(secs) < 2 or len(set(sts)) < len(sts) or any(not st or check(label, st, ctl, code) for st, (ctl, code) in zip(sts, secs)): return []
-    return [(f'{label}#GLSLC@{h:#x}#var', st, ctl, code) for st, (ctl, code) in zip(sts, secs)]
+    return [(f'{label}#GLSLC@{h:#x}#var', st, bytes(ctl), bytes(code)) for st, (ctl, code) in zip(sts, secs)]
 
 SCAN_WINDOW = 64 << 20   # bytes of a mapped file a search leaves in the process at a time (search_windows)
 
-def search_windows(d):
+def search_windows(d, start=0, end=None):
     """The parts [a, b) a search of d goes through: d at once, or a mapped file of LARGE_FILE bytes or more in windows, each given back to the system when the search has passed it.
     Every page a search touches counts as the process's until then: Red Dead Redemption's 6 GB archive did so whole, and Android ended the preparation for lack of memory"""
     n, m, delta = len(d), getattr(d, 'mapping', d), getattr(d, 'delta', 0)   # romfs.py's map of a file inside a .nup starts delta bytes into its mapping
-    if n < LARGE_FILE or not hasattr(m, 'madvise'): yield 0, n; return
+    if end is None: end = n
+    if n < LARGE_FILE or not hasattr(m, 'madvise'): yield start, end; return
     import mmap
-    for a in range(0, n, SCAN_WINDOW):
-        b = min(a + SCAN_WINDOW, n)
+    for a in range(start, end, SCAN_WINDOW):
+        b = min(a + SCAN_WINDOW, end)
         yield a, b
-        start = (delta + a) // mmap.PAGESIZE * mmap.PAGESIZE
-        with contextlib.suppress(OSError): m.madvise(mmap.MADV_DONTNEED, start, delta + b - start)   # only a hint: the search goes on without it
+        page = (delta + a) // mmap.PAGESIZE * mmap.PAGESIZE
+        with contextlib.suppress(OSError): m.madvise(mmap.MADV_DONTNEED, page, delta + b - page)   # only a hint: the search goes on without it
 
 def finditer(rx, d, start=0):
     """re.finditer(rx, d) by search_windows. Patterns can read at most 64 bytes beyond their start."""
@@ -715,10 +717,18 @@ def finditer(rx, d, start=0):
             if m.start() >= b: break
             end = m.end(); yield m
 
+def find_magic(d, magic, start, end):
+    """d.find(magic, start, end) within a file range. A chance GLSLC marker can name several GiB."""
+    if end - start <= SCAN_WINDOW: return d.find(magic, start, end)
+    for a, b in search_windows(d, start, end):
+        pos = d.find(magic, a, min(b + len(magic) - 1, end))
+        if pos >= 0: return pos
+    return -1
+
 def holds(d, magic):
     """magic in d by search_windows"""
     if len(d) < LARGE_FILE or not hasattr(getattr(d, 'mapping', d), 'madvise'): return magic in d
-    return any(d.find(magic, a, min(b + len(magic) - 1, len(d))) >= 0 for a, b in search_windows(d))
+    return find_magic(d, magic, 0, len(d)) >= 0
 
 def glslc_shaders(d, label, need=True, skip=(), sink=None):
     """GLSLC compiler outputs (838 in 13 Sentinels' main read-only segment, one stage each): from the magic 0x19866891, +0x44 = the whole output's length; an output of one stage holds exactly one control section with the code area right after it (control +0x20 = control length),
@@ -739,15 +749,18 @@ def glslc_shaders(d, label, need=True, skip=(), sink=None):
             if not 0 < size <= len(d) - h: continue
             secs = glslc_section(d, h, size) or []
             if len(secs) > 1: out += glslc_program(d, h, size, label)
-            elif secs and (st := glslc_stage(*secs[0])) and not check(label, st, *secs[0]): out.append((f'{label}#GLSLC@{h:#x}', st, *secs[0]))
+            elif secs and (st := glslc_stage(*secs[0])) and not check(label, st, *secs[0]): out.append((f'{label}#GLSLC@{h:#x}', st, *map(bytes, secs[0])))
             continue
-        c = d.find(CTL_MAGIC, h, h + size) if 0x760 < size <= len(d) - h else -1
+        c = find_magic(d, CTL_MAGIC, h, h + size) if 0x760 < size <= len(d) - h else -1
         if c < 0: continue
-        if d.find(CTL_MAGIC, c + 4, h + size) >= 0:
+        if find_magic(d, CTL_MAGIC, c + 4, h + size) >= 0:
             out += glslc_program(d, h, size, label); continue
         nctl, ncode = (struct.unpack_from('<I', d, c + 0x20)[0], struct.unpack_from('<I', d, c + 0x704)[0]) if c + 0x708 <= h + size else (0, 0)   # 0: a control section the output does not hold
-        ctl, code = d[c:c + nctl], d[c + nctl:c + nctl + ncode]
-        st = glslc_stage(ctl, code) if nctl >= 0x760 and not nctl & 3 and c + nctl + ncode <= h + size else None
+        st = None
+        if nctl >= 0x760 and not nctl & 3 and c + nctl + ncode <= h + size:
+            view = memoryview(d)
+            ctl, code = view[c:c + nctl], view[c + nctl:c + nctl + ncode]
+            st = glslc_stage(ctl, code)
         if not st or check(label, st, ctl, code):
             # SDK 4's GLSLC (output version 0x20.4, Dark Souls Remastered: 44 of main's 72 outputs and the pixel shaders in its archives) writes control sections whose +0x20 is
             # 12 bytes short of their length, so the code area is not right after it; the output's own section header says where both are (glslc_section). Only outputs the rule
@@ -756,7 +769,7 @@ def glslc_shaders(d, label, need=True, skip=(), sink=None):
             if not sec or len(sec) != 1: continue
             (ctl, code), = sec; st = glslc_stage(ctl, code)
             if not st or check(label, st, ctl, code): continue
-        out.append((f'{label}#GLSLC@{h:#x}', st, ctl, code))
+        out.append((f'{label}#GLSLC@{h:#x}', st, bytes(ctl), bytes(code)))
     if not out and need: red(f'{label}: no GLSLC output')
     return out
 
@@ -3833,7 +3846,7 @@ def unsized(d, where):
     or an LZ4 frame (its ubin/ map data) → the frame decompressed. Bytes whose frame header records another size are not such a container and are returned as they are (Tears of the
     Kingdom's 1,202 Cave/…/C.crbin.<hash>/*.quad files: the word before the frame is that hash). A frame that records none must decompress to exactly the prefix's size; one that does not,
     or does not decompress, is reported and returned as it is. So is a dictionary ZDICTS does not have, rather than stopping the split as for a zstd file: the ID may be any bytes after a magic at +4"""
-    n, f = struct.unpack_from('<I', d)[0], d[4:]
+    n, f = struct.unpack_from('<I', d)[0], memoryview(d)[4:]   # a frame may start a much larger mapped partition
     if frame_size(f) not in (None, n): return d
     did = zs_dict_id(f)
     try:
@@ -5344,23 +5357,25 @@ def _scan_file(args, decoded=None):
     except MemoryError: raise   # out of memory is no file format: left out as unreadable, the scan went on short of its shaders
     except (Exception, SystemExit) as e:   # red() is a SystemExit
         why = unreadable_why(e, args[1])
-        if isinstance(e, DecoderServiceError): restart_decoder(e)
-        elif GENERIC and len(args) == 2:   # a whole file (not a range of an archive's entries): the generic finder reads it instead, and it counts as read when the finder finished it
-            try: progs, short = generic_file(*args)
-            except (Exception, SystemExit) as g:
-                if isinstance(g, DecoderServiceError): restart_decoder(g)
-                progs, short = [], unreadable_why(g, args[1])
-            if not short:
-                print(f'[RED] {why} (read by the generic program finder instead: {len(progs)} program stage(s))', flush=True)
-                found = gen_add(Shaders(), progs)
-                return args[1], uniq_keys(found), var_pairs(found), ('generic', why)
-            why += f'; the generic program finder did not finish it either: {short}'
-            if progs:   # what it found stays: one bad part costs itself, not a whole pack of materials
-                print(f'[RED] {why} ({len(progs)} program stage(s) found, the rest left out)', flush=True)
-                found = gen_add(Shaders(), progs)
-                return args[1], uniq_keys(found), var_pairs(found), ('unreadable', why)
-        print(f'[RED] {why} (its shaders are left out)', flush=True)
-        return args[1], {}, set(), ('unreadable', why)
+        decoder_error = isinstance(e, DecoderServiceError)
+        if decoder_error: restart_decoder(e)
+    # Leave the handler first. Its traceback can hold the first reader's mapping and decoded data throughout the second scan.
+    if GENERIC and len(args) == 2 and not decoder_error:
+        try: progs, short = generic_file(*args)
+        except (Exception, SystemExit) as g:
+            if isinstance(g, DecoderServiceError): restart_decoder(g)
+            progs, short = [], unreadable_why(g, args[1])
+        if not short:
+            print(f'[RED] {why} (read by the generic program finder instead: {len(progs)} program stage(s))', flush=True)
+            found = gen_add(Shaders(), progs)
+            return args[1], uniq_keys(found), var_pairs(found), ('generic', why)
+        why += f'; the generic program finder did not finish it either: {short}'
+        if progs:   # what it found stays: one bad part costs itself, not a whole pack of materials
+            print(f'[RED] {why} ({len(progs)} program stage(s) found, the rest left out)', flush=True)
+            found = gen_add(Shaders(), progs)
+            return args[1], uniq_keys(found), var_pairs(found), ('unreadable', why)
+    print(f'[RED] {why} (its shaders are left out)', flush=True)
+    return args[1], {}, set(), ('unreadable', why)
 
 def scan_file_in(args):
     path, rel = args[:2]
