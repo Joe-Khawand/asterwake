@@ -519,9 +519,26 @@ final class Job {
     /** What a failed job's card offers (PrepareText.FIX_*): an older job, which had no "fix", gets Retry */
     synchronized String fix() { return o.optString("fix", PrepareText.FIX_RETRY); }
 
-    synchronized long attemptAt() {
-        long at = step(STEPS[current()]).optLong("attempt_at", created());
-        return gpuPhase() ? o.optLong("gpu_attempt_at", at) : at;
+    /** Checkpoint the log boundary before preflight or binding. Neither is guaranteed to start a tool. */
+    synchronized void beginLogs(String stage) {
+        boolean gpu = "gpu".equals(stage);
+        File logs = new File(dir(), "logs");
+        File tool = new File(logs, (gpu ? "pack" : stage) + ".log");
+        long compiler = gpu ? new File(logs, "gpu.log").lastModified()
+                : "shaders".equals(stage) ? new File(logs, "glslc.log").lastModified() : 0;
+        try {
+            JSONObject checkpoint = gpu ? o : step0(stage);
+            checkpoint.put("log_offset", tool.length()).put("previous_compiler", compiler);
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    synchronized ReportLog.Window logWindow() {
+        JSONObject jobStep = step(STEPS[current()]);
+        long at = jobStep.optLong("attempt_at", created());
+        boolean gpu = gpuPhase();
+        JSONObject checkpoint = gpu ? o : jobStep;
+        return new ReportLog.Window(gpu ? o.optLong("gpu_attempt_at", at) : at,
+                checkpoint.optLong("log_offset"), checkpoint.optLong("previous_compiler"));
     }
 
     /** Allowlisted checkpoint fields only. A report must never include the job file or its paths. */
@@ -955,6 +972,8 @@ final class Job {
 
     private static final String[] GPU_SAMPLE = {"gpu_done", "gpu_total", "gpu_seen"};
     private void resetGpuReport() {
+        o.remove("log_offset");
+        o.remove("previous_compiler");
         o.remove("gpu_retries");
         o.remove("gpu_seen");
         for (String key : GPU_SAMPLE) {

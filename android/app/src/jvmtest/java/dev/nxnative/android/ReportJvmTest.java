@@ -69,6 +69,8 @@ public final class ReportJvmTest {
         check(!f.clean("z".repeat(4097)).contains("zzz"), "overlong line");
     }
 
+    private static final ReportLog.Window LEGACY = new ReportLog.Window(1, 0, 0);
+
     private static void scope(Path dir) throws IOException {
         ReportLog f = new ReportLog();
         File root = dir.toFile();
@@ -91,30 +93,47 @@ public final class ReportJvmTest {
         File other = Files.writeString(logs.resolve(RUN), "not this run").toFile();
         reject(() -> f.game(root, other, TITLE));
         Path stage = Files.writeString(logs.resolve("shaders.log"), "failed translating\n");
-        check(f.prepare(root, "shaders", 1).equals("failed translating"), "stage");
-        check(f.prepare(root, "shaders", stage.toFile().lastModified() + 5000).isEmpty(), "stale stage");
-        check(f.prepare(root, "pack", 1).isEmpty(), "missing stage");
+        check(f.prepare(root, "shaders", LEGACY).equals("failed translating"), "stage");
+        check(f.prepare(root, "shaders", new ReportLog.Window(stage.toFile().lastModified() + 5000, 0, 0)).isEmpty(), "stale stage");
+        check(f.prepare(root, "pack", LEGACY).isEmpty(), "missing stage");
         Path pack = Files.writeString(logs.resolve("pack.log"),
                 "[pack] earlier attempt\nold tool output\n[pack] GPU service failed to bind\n/storage/card/path\n");
-        String bind = f.prepareLogs(root, "gpu", 1, false);
+        String bind = f.prepareLogs(root, "gpu", LEGACY, false);
         check(bind.contains("pack.log") && bind.contains("failed to bind") && !bind.contains("earlier")
                 && !bind.contains("storage") && !bind.contains("old tool"), "GPU failed before log");
-        check(f.prepareLogs(root, "gpu", pack.toFile().lastModified() + 5000, false).isEmpty(), "stale GPU status");
+        check(f.prepareLogs(root, "gpu", new ReportLog.Window(pack.toFile().lastModified() + 5000, 0, 0), false).isEmpty(), "stale GPU status");
         Files.writeString(logs.resolve("gpu.log"), "compiler failed\n");
-        check(f.prepareLogs(root, "gpu", 1, true).contains("compiler failed"), "GPU log");
+        check(f.prepareLogs(root, "gpu", LEGACY, true).contains("compiler failed"), "GPU log");
         Files.writeString(logs.resolve("glslc.log"), "compiler message\n");
-        String shader = f.prepareLogs(root, "shaders", 1, false);
+        String shader = f.prepareLogs(root, "shaders", LEGACY, false);
         check(shader.contains("translating") && shader.contains("compiler message") && !shader.contains("bind"), "shader logs");
+        // A new attempt can fail without opening a tool or compiler log. An append updates
+        // the timestamp of the old file, even if the last tool was killed midway through a line.
+        Files.writeString(stage, "[RED] OSError: [Errno 28] No space left on device");
+        long from = Files.size(stage);
+        long previousCompiler = logs.resolve("glslc.log").toFile().lastModified();
+        Files.writeString(stage, "\n[pack] preflight failed\n", java.nio.file.StandardOpenOption.APPEND);
+        String preflight = f.prepareLogs(root, "shaders", new ReportLog.Window(1, from, previousCompiler), false);
+        check(preflight.contains("preflight failed") && !preflight.contains("ENOSPC")
+                && !preflight.contains("compiler message"), "reused old tool and compiler failure");
+        long previousGpu = logs.resolve("gpu.log").toFile().lastModified();
+        long gpuFrom = Files.size(pack);
+        Files.writeString(pack, "\n[pack] bind error\n", java.nio.file.StandardOpenOption.APPEND);
+        String failedBind = f.prepareLogs(root, "gpu", new ReportLog.Window(1, gpuFrom, previousGpu), false);
+        check(failedBind.contains("bind error") && !failedBind.contains("compiler failed"), "reused earlier GPU attempt");
+        Files.writeString(stage, "token=private-fragment\ncurrent failure\n");
+        String changed = f.prepare(root, "shaders", new ReportLog.Window(1, 6, 0));
+        check(!changed.contains("private-fragment") && changed.contains("current failure"), "partial line at checkpoint");
         String retry = "== 2026-04-16 01:02:03 test, engine native: tool ";
         Files.writeString(stage, retry + "old\nold error\n" + "~".repeat(1024 * 1024 - 88)
                 + "\n" + retry + "next\nnew failure\n" + retry + "current\nlatest cause\n");
-        String attempt = f.prepare(root, "shaders", 1);
+        String attempt = f.prepare(root, "shaders", LEGACY);
         check(attempt.contains("latest cause") && !attempt.contains("old") && !attempt.contains("new failure"), "old retry");
-        reject(() -> f.prepare(root, "../shaders", 1));
+        reject(() -> f.prepare(root, "../shaders", LEGACY));
         Path alias = Files.createSymbolicLink(dir.resolve("alias"), dir);
-        reject(() -> f.prepare(alias.toFile(), "shaders", 1));
+        reject(() -> f.prepare(alias.toFile(), "shaders", LEGACY));
         Files.createSymbolicLink(logs.resolve("rewrite.log"), stray.toPath());
-        reject(() -> f.prepare(root, "rewrite", 1));
+        reject(() -> f.prepare(root, "rewrite", LEGACY));
         Files.write(file.toPath(), new byte[]{1, 0, 3});
         reject(() -> f.game(root, file, TITLE));
     }
@@ -131,7 +150,7 @@ public final class ReportJvmTest {
                 + "[RED] key " + secret + " is the same but the control section or code area differs (private)\n"
                 + noise + "dump check: no SHA-256 mismatch in the .nup files checked\n");
         String split = ReportLog.snapshot(f.prepareText("Prepare split failed\nSplitting: exit code 1\n" + noise)
-                + f.prepareLogs(root, "split", 1, false));
+                + f.prepareLogs(root, "split", LEGACY, false));
         for (String text : new String[]{split, ReportEvidence.prepare(split)}) {
             check(text.contains("exit=1") && text.contains("tool=split_android.py") && text.contains("category=shader-conflict")
                     && text.contains("dumpCheck=no-mismatch"), "split reason lost");
@@ -142,7 +161,7 @@ public final class ReportJvmTest {
         Files.writeString(pack, header + "pack_android.py " + secret + "\nstage: checking the rewritten code\n"
                 + "[RED] patch_nso.py exit code 1 on /storage/card/" + secret + "\n"
                 + "OSError: [Errno 28] No space left on device: /storage/card/" + secret + "\n");
-        String code = f.prepareLogs(root, "pack", 1, false);
+        String code = f.prepareLogs(root, "pack", LEGACY, false);
         check(code.contains("operation=check-code") && code.contains("exit=1") && code.contains("errno=ENOSPC")
                 && !code.contains(secret), "code-only failure");
         // The checkpoint keeps the last tool reason without its [RED] prefix.
@@ -152,7 +171,7 @@ public final class ReportJvmTest {
         check(denied.contains("errno=EACCES") && !denied.contains("private"), "native errno");
         Files.writeString(pack, "nup.Error: /storage/card/private: zstd extent at 0xcafe: the extent holds "
                 + "zeros, not a zstd frame. The .nup is damaged: /storage/card/private\n");
-        String damaged = f.prepareLogs(root, "pack", 1, false);
+        String damaged = f.prepareLogs(root, "pack", LEGACY, false);
         check(damaged.contains("category=zstd-zeroes") && !damaged.contains("private"), "zstd diagnosis");
         String early = f.prepareText("nup.Error: /storage/card/private: the extent holds a zstd frame damaged after its start. "
                 + "The .nup is damaged: " + secret + "\n");
@@ -161,14 +180,14 @@ public final class ReportJvmTest {
         check(!f.prepareText("token=private status 123 signal 12 exit code 45").contains("[prepare]"), "unrelated numbers");
         Files.writeString(pack, "[pack] pack process 123 ended (native crash, status 11, token=private)\n"
                 + "Fatal signal 11 (SIGSEGV) token=private\n[RED] token=private exit code 12345678\n");
-        String crash = f.prepareLogs(root, "pack", 1, false);
+        String crash = f.prepareLogs(root, "pack", LEGACY, false);
         check(crash.contains("processExit=native") && crash.contains("status=11") && crash.contains("signal=11")
                 && !crash.contains("private") && !crash.contains("exit="), "process exit");
         Files.writeString(pack, "[pack] GPU preparation cancelled\n");
         Files.writeString(logs.resolve("gpu.log"), "[vk] driver: test\n"
                 + ("libc: Access denied finding property \"vendor.mesa.private\"\n").repeat(20000)
                 + "[vk] prepare limit: memory\ncompiler stopped\n");
-        String gpu = f.prepareLogs(root, "gpu", 1, true);
+        String gpu = f.prepareLogs(root, "gpu", LEGACY, true);
         check(gpu.contains("propertyWarnings=20000") && !gpu.contains("private") && !gpu.contains("cancelled") && gpu.length() < 512
                 && gpu.contains("driver: test") && gpu.contains("prepare limit: memory")
                 && gpu.contains("compiler stopped"), "property warnings displaced evidence");
@@ -184,7 +203,7 @@ public final class ReportJvmTest {
             for (int i = 0; i < 600; i++) out.write(warnings);
             out.write("[vk] prepare limit: memory\n");
         }
-        String longGpu = f.prepareLogs(root, "gpu", 1, true);
+        String longGpu = f.prepareLogs(root, "gpu", LEGACY, true);
         check(longGpu.contains("driver: active") && longGpu.contains("prepare limit: memory")
                 && !longGpu.contains("private") && longGpu.length() < 512, "early GPU driver displaced");
     }

@@ -748,7 +748,8 @@ public final class PackService extends Service {
         File logs = new File(j.dir(), "logs");
         try {
             logs.mkdirs();
-            Files.write(new File(logs, Job.STEPS[i] + ".log").toPath(), (line + "\n").getBytes(StandardCharsets.UTF_8),
+            // A terminated tool can leave an unfinished line, including the last bytes of a private path.
+            Files.write(new File(logs, Job.STEPS[i] + ".log").toPath(), ("\n" + line + "\n").getBytes(StandardCharsets.UTF_8),
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
         } catch (IOException e) {
             Log.w(TAG, "step log: " + e);
@@ -1006,6 +1007,7 @@ public final class PackService extends Service {
                 }
                 j.stepState(s, "running");
                 int starts = j.start(s);
+                if (starts <= MAX_STARTS) j.beginLogs(s);
                 save(j, true);
                 if (starts > MAX_STARTS) {   // twice interrupted inside this step: stop instead of looping
                     String crash = j.crash(s);   // the app's own fault is not called a lack of memory: closing other apps would not help
@@ -1121,6 +1123,7 @@ public final class PackService extends Service {
                 }
             }
             j.stepNote("pack", getString(R.string.prepare_gpu));
+            j.beginLogs("gpu");
             save(j, true);
             j.beginGpu(this);
             GpuPrepareService.Result gpu = GpuPrepareService.run(this, j, () -> {
@@ -1489,7 +1492,7 @@ public final class PackService extends Service {
         File logs = new File(od, "logs");
         logs.mkdirs();
         File log = new File(logs, s + ".log");
-        String head = "== " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()) + " " + Prefs.buildTag(this) + ", engine " + BuildConfig.NX_PACK_ENGINE + ": "
+        String head = "\n== " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()) + " " + Prefs.buildTag(this) + ", engine " + BuildConfig.NX_PACK_ENGINE + ": "
                 + tool + " " + (selected == null ? String.join(" ", argv)
                         : String.join(" ", java.util.Arrays.copyOf(argv, argv.length - selected.size())) + " <" + selected.size() + " keys of " + keysFrom + ">") + "\n";
         Files.write(log.toPath(), head.getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);

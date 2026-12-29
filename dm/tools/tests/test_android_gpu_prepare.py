@@ -499,6 +499,8 @@ public class Handoff {
     static class PrepareText { static String FIX_RETRY="retry"; static class Failure { Failure(String message, String detail, String fix) {} } }
     static class Job {
         void beginGpu(Handoff h) {}
+        void beginLogs(String stage) { check(stage.equals("gpu")); launches++; }
+        int launches;
         int owners, retries;
         void gpuRetry() { retries++; }
         int gpuStarts() { return owners; }
@@ -580,10 +582,10 @@ public class Handoff {
         // a compile that ends the process (issue 28): the next process goes on, and a driver that ends every one fails the job after GPU_AGAIN more
         j = new Job(); j.stage="running"; GpuPrepareService.mode="dies once"; GpuPrepareService.calls=0;
         check(service.finishGpu(j) && j.completed && GpuPrepareService.calls==2);
-        check(j.retries==1);
+        check(j.retries==1 && j.launches==2);
         j = new Job(); j.stage="running"; GpuPrepareService.mode="dies"; GpuPrepareService.calls=0;
         check(!service.finishGpu(j) && j.state().equals("failed") && !j.completed && GpuPrepareService.calls==1+GPU_AGAIN);
-        check(j.retries==GPU_AGAIN);
+        check(j.retries==GPU_AGAIN && j.launches==1+GPU_AGAIN);
         j = new Job(); GpuPrepareService.mode="progress";
         check(service.finishGpu(j) && j.completed);
         GpuPrepareService.calls=4;

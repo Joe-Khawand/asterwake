@@ -136,7 +136,7 @@ final class ReportLog {
     String game(File dir, File file, String title) throws IOException {
         if (file == null || !dir.equals(file.getParentFile()) || !RUN.matcher(file.getName()).matches()
                 || !file.getName().startsWith(title + "-")) throw new IOException();
-        return read(file, false);
+        return read(file, false, 0);
     }
 
     String prepareText(String raw) {
@@ -145,7 +145,19 @@ final class ReportLog {
         return clean(facts.summary() + body);
     }
 
-    String prepareLogs(File dir, String step, long attempt, boolean running) throws IOException {
+    /** Tools append. Native compilers replace their log only after a successful bind and setup.
+     * Older checkpoints have only a start time, with zero for both file measurements. */
+    static final class Window {
+        final long start, offset, previousCompiler;
+
+        Window(long start, long offset, long previousCompiler) {
+            this.start = start;
+            this.offset = Math.max(0, offset);
+            this.previousCompiler = previousCompiler;
+        }
+    }
+
+    String prepareLogs(File dir, String step, Window attempt, boolean running) throws IOException {
         StringBuilder out = new StringBuilder();
         // The last pack status can describe an earlier cancellation while a resumed pass is making progress.
         String[] names = step.equals("shaders") ? new String[]{"shaders", "glslc"}
@@ -164,15 +176,18 @@ final class ReportLog {
         return out.toString();
     }
 
-    String prepare(File dir, String step, long created) throws IOException {
+    String prepare(File dir, String step, Window attempt) throws IOException {
         String leaf = step + ".log";
         if (!STEP.matcher(leaf).matches()) throw new IOException();
         File file = new File(new File(dir, "logs"), leaf);
-        if (!file.exists() || file.lastModified() + 2000 < created) return "";
-        return read(file, true);
+        long modified = file.lastModified();
+        if (modified == 0 || modified + 2000 < attempt.start) return "";
+        boolean compiler = step.equals("gpu") || step.equals("glslc");
+        if (compiler && modified == attempt.previousCompiler) return "";
+        return read(file, true, compiler ? 0 : attempt.offset);
     }
 
-    private String read(File file, boolean prepare) throws IOException {
+    private String read(File file, boolean prepare, long from) throws IOException {
         if (!file.toPath().toAbsolutePath().equals(file.toPath().toRealPath())
                 || !Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException();
         try (FileChannel ch = FileChannel.open(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
@@ -181,11 +196,14 @@ final class ReportLog {
             // Tools append attempts, so scan the newest windows for their last header.
             // Native.openLog truncates gpu.log like a run log. Keep its early driver details too.
             boolean appended = prepare && !file.getName().equals("gpu.log");
-            long n = ch.size(), offset = appended ? Math.max(0, n - SCAN) : 0;
-            boolean partial = offset != 0;
-            String excerpt = partial ? GAP : "";
+            long n = ch.size();
+            if (from >= n) return "";
+            // Include the delimiter, never a partial line if the file changed under a saved offset.
+            long offset = appended ? Math.max(Math.max(0, from - 1), n - SCAN) : 0;
+            boolean partial = from > 0 || offset > 0;
+            String excerpt = offset > from ? GAP : "";
             PrepareFacts facts = prepare ? new PrepareFacts() : null;
-            ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(CHUNK, n));
+            ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(CHUNK, n - offset));
             while (offset < n) {
                 if (!appended && offset >= SCAN - 4 * CHUNK && n > SCAN && offset < n - 4 * CHUNK) {
                     offset = n - 4 * CHUNK;

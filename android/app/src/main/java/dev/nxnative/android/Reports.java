@@ -165,7 +165,7 @@ final class Reports {
         if (dir.toPath().startsWith(root.toPath())) {
             dir = root.toPath().toRealPath().resolve(root.toPath().relativize(dir.toPath())).toFile();
         }
-        String text = ReportLog.snapshot(f.prepareText(facts) + f.prepareLogs(dir, step, job.attemptAt(), "running".equals(state)));
+        String text = ReportLog.snapshot(f.prepareText(facts) + f.prepareLogs(dir, step, job.logWindow(), "running".equals(state)));
         return report(c, f, title, "prepare", text, ReportEvidence.prepare(text), end, false);
     }
 
