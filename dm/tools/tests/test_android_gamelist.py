@@ -235,7 +235,7 @@ class ProgramsCheck extends Context {
         void startService(Job j, boolean automatic) { check(automatic, "manual start"); starts.add(j.program()); }
         static boolean gameRunning(Context c) { return playing; }
         static boolean ownPack(File d, File p, String id) throws IOException { return Pack.read(p).madeByApp(); }
-        static boolean unreadOld(File d, File p, String id) { return Profile.program(id) == 3; }
+        static boolean unreadOld(Context c, File d, File p, String id) { return Profile.program(id) == 3; }
         static boolean pairsOld(Context c, File d, File p, String id) { return Profile.program(id) == 2 || Profile.program(id) == 4; }
         ''' + refresh.replace('org.json.', '').replace('android.util.Log', 'Log') + r'''
     }

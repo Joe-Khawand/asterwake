@@ -62,8 +62,10 @@ def publish(g, pkg, sources, unreadable=0):
                 raise ValueError(f'invalid shader map entry {row}')
             if key in keys or not re.fullmatch('[0-9a-f]{16}', key): raise ValueError(f'invalid or repeated shader key {key}')
             keys.add(key); indices[file] += 1
-        if not keys:   # its shaders lie in a container no reader knows: the game starts without a library and the shader layer makes what it hands to NVN (Profile.asksAll)
-            unreadable = max(unreadable, 1)   # a later app version, which may have the reader, searches again
+        reader = os.environ.get('DM_PACKER_COMMIT', '')
+        if not keys:   # Profile.asksAll starts without a library. A new reader gets another chance even when every file was read.
+            if not unreadable and (version := os.environ.get('NX_SPLIT_READER')): reader = 'empty-' + version
+            unreadable = max(unreadable, 1)
             print(f'[RED] no shader found in the files of {g.id} (detected graphics {g.get("graphics")}): it builds its shaders while it plays', flush=True)
         for file in indices:
             if (pkg / file).stat().st_size == 0: raise ValueError(f'empty split package {file}')
@@ -76,7 +78,7 @@ def publish(g, pkg, sources, unreadable=0):
         for name in TABLES: os.replace(tmp / name, g.table(name))
         if g.get('graphics') == 'unknown': android_profile.replace_value(g, 'graphics', 'nvn')
         stamp = f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n'
-        if unreadable: stamp += f'unreadable\t{unreadable}\nreader\t{os.environ.get("DM_PACKER_COMMIT", "")}\n'   # which app version could not read them: a later one tries again
+        if unreadable: stamp += f'unreadable\t{unreadable}\nreader\t{reader}\n'
         (tmp / marker.name).write_text(stamp, encoding='utf-8')
         android_profile.pack_dump.settle()   # the tables are in place on storage before the marker says so
         os.replace(tmp / marker.name, marker)

@@ -642,13 +642,21 @@ final class Ondevice {
         return lib != null && ShaderLibs.pairsOld(lib) && ComputeProgress.partsWanted(c, titleId) && DumpLayout.Split.from(dump) == null && ownPack(dump, packDir, titleId);
     }
 
+    /** A complete search can find no shaders. Retry it when the reader changes. Actual omissions and older profiles still retry on each app update. */
+    static boolean retrySearch(Context c, Profile p) {
+        if (p == null || !p.generated || p.unreadable <= 0 || p.reader.equals(BuildConfig.NX_COMMIT)) return false;
+        if (!p.asksAll || !p.reader.startsWith("empty-")) return true;
+        String key = PackNative.reader(c);
+        return key.isEmpty() || !p.reader.equals("empty-" + key);
+    }
+
     /**
      * Whether an older app version left files of this game out of its search (Pack.incomplete) and this one has not tried them: the search runs again, over those files alone
      * where its results were kept (PackService.dropScan), and only shaders the pack lacks are made. Reads files: off the main thread
      */
-    static boolean unreadOld(File dump, File packDir, String titleId) {
+    static boolean unreadOld(Context c, File dump, File packDir, String titleId) {
         Profile p = Pack.profileFor(packDir, titleId);
-        return p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && DumpLayout.Split.from(dump) == null && ownPack(dump, packDir, titleId);
+        return retrySearch(c, p) && DumpLayout.Split.from(dump) == null && ownPack(dump, packDir, titleId);
     }
 
     /** What to redo in a playable pack, for a card and for a program without one. Unknown code never starts an update. */
@@ -662,7 +670,7 @@ final class Ondevice {
 
         Refresh(Context c, File dump, File pack, String id, boolean code, boolean wanted) {
             this.code = code;
-            shaders = wanted || unreadOld(dump, pack, id);
+            shaders = wanted || unreadOld(c, dump, pack, id);
             pairs = !shaders && pairsOld(c, dump, pack, id);
         }
 

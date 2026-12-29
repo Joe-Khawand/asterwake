@@ -195,17 +195,28 @@ class PrepareShared(unittest.TestCase):
         (self.rom / 'data').mkdir()
         (self.rom / 'data/a.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'data/b.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'list').write_bytes(b'')
         log = io.StringIO()
-        with patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(log): split_android.main()
+        with patch.dict(os.environ, DM_PACKER_COMMIT='old', NX_SPLIT_READER='1234567890abcdef'), patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(log):
+            split_android.main()
         self.assertIn("no shaders: 2 .xyz files from 58595a31 b'XYZ1', 0.0 MB\nno shaders: 1 (no extension) files from  b'', 0.0 MB\n", log.getvalue())
         # the game is not lost: it starts with no library, the shader layer builds what it asks for, and an app with the reader searches again ("unreadable")
         stamp = dict(ln.split('\t', 1) for ln in self.marker.read_text().splitlines())
         self.assertEqual((stamp['count'], stamp['unreadable']), ('0', '1')); self.assertNotIn('none', stamp)
+        self.assertEqual(stamp['reader'], 'empty-1234567890abcdef')
         g = split_android.game.load()
         self.assertEqual(stamp['inputs'], split_android.dmsh_chain.inputs(g)); self.assertEqual(g.get('graphics'), 'nvn')   # the host refuses 'unknown'
         self.assertEqual(self.publish_after_reader(), 1)
 
     def none_found(self, why, **env):
         with patch.dict(os.environ, env), patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, why): split_android.main()
+
+    def test_zero_keys_with_omissions_or_without_a_reader_version(self):
+        (self.rom / 'data.txt').write_bytes(b'nothing here')
+        with patch.dict(os.environ, DM_PACKER_COMMIT='old', NX_SPLIT_READER=''):
+            self.assertEqual(self.publish(), [])
+            self.assertIn('reader\told\n', self.marker.read_text())
+        with patch.dict(os.environ, DM_PACKER_COMMIT='old', NX_SPLIT_READER='1234567890abcdef'):
+            split_android.publish(split_android.game.load(), self.pkg, [Path(p) for p in self.argv[4:8]], unreadable=1)
+            self.assertIn('reader\told\n', self.marker.read_text())
 
     def test_scan_without_shaders_names_the_files_inside_the_picked_package(self):
         import romfs
@@ -493,10 +504,10 @@ class PrepareShared(unittest.TestCase):
         # A loose Unreal 3 package with one compressed block reaches scan_file after the pak job.
         (self.rom / 'Cache.xxx').write_bytes(split.UE3_TAG + struct.pack('<I', 1) + split.UE3_TAG + struct.pack('<5I', 16, 3, 8, 3, 8) + b'zip')
         services = self.decoder_replies([[None]])
-        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'), patch.object(split, 'GENERIC', True):
+        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1', DM_PACKER_COMMIT='old', NX_SPLIT_READER='1234567890abcdef'), patch.object(split, 'GENERIC', True):
             self.assertEqual([r[3] for r in self.publish()], ['39bded2c92589b48'])
         self.assertEqual(len(services), 1)
-        self.assertIn('unreadable\t1\n', self.marker.read_text())
+        self.assertIn('unreadable\t1\nreader\told\n', self.marker.read_text())
         self.assertEqual(list((self.root / 'resume').iterdir()), [])
 
     def test_decoder_restart_limit(self):

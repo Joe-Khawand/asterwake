@@ -922,8 +922,9 @@ public final class PackService extends Service {
                     j.stepState("shaders", "pending");
                     j.stepState("pack", "pending");
                 }
-                if (p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && !j.codeOnly() && j.next() >= Job.SHADERS) {
-                    stepLog(j, "an older app version left " + p.unreadable + " file(s) out of the shader search: this one tries them before it goes on");
+                if (!j.codeOnly() && j.next() >= Job.SHADERS && Ondevice.retrySearch(this, p)) {
+                    stepLog(j, p.asksAll ? "the previous search found no shaders, checking again with this app's readers"
+                            : "an older app version left " + p.unreadable + " file(s) out of the shader search: this one tries them before it goes on");
                     j.stepState("split", "pending");
                     j.stepState("shaders", "pending");
                     j.stepState("pack", "pending");
@@ -1488,6 +1489,7 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_OODLE_STATS", "");
         PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);   // pack.tsv's packer: no repository on the phone to ask
+        PackEngine.setenv("NX_SPLIT_READER", s.equals("split") ? PackNative.reader(this) : "");
         PackEngine.setenv("NX_PACK_WORK", od.getPath());
         PackEngine.setenv("NX_PACK_VERSION", v);
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());

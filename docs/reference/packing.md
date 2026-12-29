@@ -20,7 +20,8 @@
 
 - **Symptom:** Prepare stops with `no supported NVN shaders found for <title ID>`, and the log names the kinds of file it read (`no shaders: <n> .<ext> files from <magic>`).
 - **Cause:** The game keeps its shaders in a container `shader_split.py` has no reader for. The empty scan was an error, although the shader layer can build every shader from what the game hands to NVN.
-- **Fix:** `split_android.py` publishes the empty scan (`count 0`, `unreadable 1`). `Profile.asksAll` skips the translation and Play's question, `pack_android.py --optional-shaders` packs without a library, and an app of another commit searches again. The first start stays black or half empty until the layer has the first shaders. Tested on the Mac with made-up files only.
+- **Fix:** `split_android.py` publishes the empty scan (`count 0`, `unreadable 1`). `Profile.asksAll` skips the translation and Play's question, and `pack_android.py --optional-shaders` packs without a library. The first start stays black or half empty until the layer has the first shaders. Tested on the Mac with made-up files only.
+- **Updates:** A search that read every file and found no shaders records `empty-<reader version>`. Home and interrupted jobs retry it when the bundled readers change. Older stamps and searches that left files out still retry on a new app commit. `dm/tools/split_reader.py` covers the packaged Python tools, file readers and native decoders. Keep its inputs and the Gradle task in sync when adding readers. If a change to the launcher's arguments alone expands the search, update the version inputs too.
 
 ### An update writes its files into another installed app's folder
 

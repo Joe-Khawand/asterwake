@@ -25,7 +25,7 @@ final class Profile {
     boolean noShaders;   // the scan found that the game draws with Vulkan or OpenGL and brings its own shaders: no library (split.tsv "none")
     boolean asksAll;   // the scan finished and found no shader (a container no reader knows): the game starts without a library and the layer builds everything it asks for
     boolean openGl;   // it draws with OpenGL (split.tsv "api"): the start unpacks Mesa for it (MesaGl)
-    String reader = "";   // the app version that could not read them (its commit)
+    String reader = "";   // app commit for omitted files, empty-<reader version> for a complete search that found no shaders
     int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
     boolean generated;
     static volatile File registry, packs;   // packs: where the prepared games are (AppStorage.packs)

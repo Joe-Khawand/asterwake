@@ -8,9 +8,11 @@ from contextlib import ExitStack
 import select
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from zipfile import ZipFile, ZipInfo
 
 REPO = Path(__file__).resolve().parents[3]
 SERVICE = REPO / 'android/app/src/ondevice/java/dev/nxnative/android/GpuPrepareService.java'
@@ -1311,29 +1313,97 @@ class ProgressTest {
         self.assertEqual(problem.count('s.converted = nx'), 2)
         self.assertEqual(problem.count('s.lost = dump && !nx &&'), 2)
 
+    def test_shader_reader_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for name in ('libpython3.14', 'libnxpack', 'libcra', 'libzbicdec', 'libnxaes'):
+                (root / (name + '.so')).write_bytes(b'first')
+            with ZipFile(root / 'python.zip', 'w') as z: z.writestr('module.py', 'first')
+            def reader(year, readme, archive='first'):
+                with ZipFile(root / 'tools.zip', 'w') as z:
+                    for path, data in [('dm/gfx/tools/shader_split.py', 'same'), ('dm/tools/nup.py', archive), ('dm/games/example/README.md', readme)]:
+                        z.writestr(ZipInfo(path, (year, 1, 1, 0, 0, 0)), data)
+                return subprocess.check_output([sys.executable, REPO / 'dm/tools/split_reader.py', root, root], text=True).strip()
+            version = reader(2025, 'old')
+            self.assertRegex(version, '^[0-9a-f]{16}$')
+            self.assertEqual(version, reader(2026, 'new'))
+            self.assertNotEqual(version, reader(2026, 'new', 'second'))
+            (root / 'libcra.so').write_bytes(b'second')
+            self.assertNotEqual(version, reader(2025, 'old'))
+
     def test_reader_update_retries_only_unfinished_work(self):
         service = (SERVICE.parent / 'PackService.java').read_text()
-        retry = service[service.index('                if (p != null && p.generated && p.unreadable'):service.index('            }\n            if (j.needsPublishedGpuPass(this))')]
+        panel = (SERVICE.parent / 'Ondevice.java').read_text()
+        engine = (SERVICE.parent / 'PackEngine.java').read_text()
+        stamp = engine[engine.index('    static String reader(Context c)'):engine.index('    static void packInterrupt()')]
+        home = panel[panel.index('\n    }', panel.index('static boolean pairsOld(')) + 6:panel.index('        Job adopt(DumpCheck.Result r, File pack)')]
+        missing = service.index('                if (p == null || p.shaderInputs.isEmpty())')
+        retry = service[service.index('                if (', service.index('\n                }', missing)):service.index('            }\n            if (j.needsPublishedGpuPass(this))')]
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'Reader.java'
-            src.write_text("""class BuildConfig { static String NX_COMMIT = "new"; }
-class Profile { boolean generated = true; int unreadable; String reader; }
+            src.write_text("""import java.io.*;
+import java.nio.charset.StandardCharsets;
+class BuildConfig { static String NX_COMMIT = "new"; }
+class Profile { boolean generated = true, asksAll; int unreadable; String reader; }
+class Context {
+    String stamp = "1234567890abcdef";
+    Context getAssets() { return this; }
+    InputStream open(String file) throws IOException {
+        if (stamp == null || !file.equals("pack/reader.txt")) throw new IOException();
+        return new ByteArrayInputStream(stamp.getBytes(StandardCharsets.UTF_8));
+    }
+}
+class PackNative {
+""" + stamp + """
+}
+class Pack {
+    static Profile profile;
+    File dir; String titleId;
+    static Profile profileFor(File dir, String id) { return profile; }
+}
+class DumpLayout { static class Split { static Split from(File f) { return null; } } }
+class PackCheck { static Boolean code(Context c, Pack p, File dump) { return true; } }
+class Ondevice {
+    static boolean ownPack(File d, File p, String id) { return true; }
+    static boolean pairsOld(Context c, File d, File p, String id) { return false; }
+""" + home + """
+    }
+}
 class Job {
     static final int SHADERS = 3;
     int next; boolean code; String pending = "";
     int next() { return next; } boolean codeOnly() { return code; }
     void stepState(String step, String state) { pending += step + " " + state + " "; }
 }
-public class Reader {
+public class Reader extends Context {
     static void stepLog(Job j, String text) {}
-    static void check(int next, int unreadable, String reader, boolean code, boolean expect) {
+    void check(int next, int unreadable, String reader, boolean code, boolean expect) {
         Profile p = new Profile(); p.unreadable = unreadable; p.reader = reader;
+        p.asksAll = reader.startsWith("empty-");
         Job j = new Job(); j.next = next; j.code = code;
 """ + retry + """
         String want = expect ? "split pending shaders pending pack pending " : "";
         if (!j.pending.equals(want)) throw new AssertionError(j.pending);
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) { new Reader().run(); }
+    void run() {
+        Profile p = Pack.profile = new Profile(); p.unreadable = 1; p.asksAll = true;
+        p.reader = "empty-1234567890abcdef";
+        if (Ondevice.refresh(this, null, new Pack()).needed()) throw new AssertionError("same reader searched again");
+        if (!new Ondevice.Refresh(this, null, null, "", false, true).shaders) throw new AssertionError("explicit search");
+        if (!new Ondevice.Refresh(this, null, null, "", true, false).needed()) throw new AssertionError("code update");
+        stamp = null;
+        if (!Ondevice.refresh(this, null, new Pack()).shaders) throw new AssertionError("missing reader version");
+        stamp = "1234567890abcdef";
+        p.asksAll = false;
+        if (!Ondevice.refresh(this, null, new Pack()).shaders) throw new AssertionError("partial result");
+        p.asksAll = true;
+        p.reader = "empty-aaaaaaaaaaaaaaaa";
+        if (!Ondevice.refresh(this, null, new Pack()).shaders) throw new AssertionError("changed reader");
+        p.reader = "old";
+        if (!Ondevice.refresh(this, null, new Pack()).shaders) throw new AssertionError("legacy scan");
+        Pack.profile = null;
+        if (Ondevice.refresh(this, null, new Pack()).needed()) throw new AssertionError("no profile");
         check(-1, 0, "old", false, false);
         check(-1, 1, "old", false, false);
         check(3, 0, "old", false, false);
@@ -1341,6 +1411,8 @@ public class Reader {
         check(3, 1, "old", true, false);
         check(3, 1, "old", false, true);
         check(4, 1, "old", false, true);
+        check(3, 1, "empty-1234567890abcdef", false, false);
+        check(3, 1, "empty-aaaaaaaaaaaaaaaa", false, true);
     }
 }
 """)
