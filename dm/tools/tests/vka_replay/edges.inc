@@ -1,5 +1,6 @@
 static void check_edges(uintptr_t pg) {
     block_size = pg;
+    uint64_t skips = mtl_pkg_edge_skips();
     static uint8_t pool[5 * 262144];
     uint8_t *p = pool + pg - (uintptr_t)pool % pg + 512;
     vka_img im = {.mem=p, .span=&generation, .stamp=generation, .L={.size=2 * pg}};
@@ -34,6 +35,19 @@ static void check_edges(uintptr_t pg) {
     img_edges_take(&im);
     assert(!im.edged);
     hash_race = 0;
+    assert(mtl_pkg_edge_skips() == skips + 1);  // only the neighbour's write
+    im.L.size = 32; watch_hi = watch_lo + im.L.size;
+    im.stamp = generation;
+    img_edges_take(&im);
+    for (int i = 0; i < 9; i++) {
+        p[-1]++;
+        wrote((uintptr_t)p - 1);
+        assert(img_edges_clean(&im));
+    }
+    p[31]++;
+    wrote((uintptr_t)p + 31);
+    assert(!img_edges_clean(&im));
+    assert(mtl_pkg_edge_skips() == skips + 10);  // logging stops at eight
 }
 static void dirty_edges(void) {
     check_edges(4096);

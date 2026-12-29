@@ -166,7 +166,10 @@ typedef struct {
 enum { NVN_TEXTURE_FLAGS_LINEAR=1, NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET=2, NVN_TEXTURE_TARGET_3D=3 };
 typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
 static uint8_t *out;
-static size_t g_rows_up, requested;
+static size_t requested;
+static uint64_t tick;
+#define now_ns() (++tick)
+enum { ST_ZERO, ST_FILL, ST_TRACK, ST_SPARSE };
 static VkBufferImageCopy sent;
 static int vka_scratch(size_t n, int align, vka_span *span) {
     assert(n<=page*4); requested=n; *span=(vka_span){.ptr=out}; return 1;
@@ -186,6 +189,8 @@ static void *allocate(size_t n) { allocated+=n; return malloc(n); }
 """
         code += "static struct { void (*vkCmdCopyBufferToImage)(VkCommandBuffer,VkBuffer,VkImage,VkImageLayout,int,const VkBufferImageCopy *); } vk;\n"
         code += section("static uint8_t *unmapped_content(", "static uint64_t ft_hash(")
+        code += section("static uint64_t g_st_up[", "// New images (vka_tex_get:")
+        code += section("void mtl_pkg_stats(", "// The CPU wrote the texture's storage:")
         code += section("static int upload_rows_tracked(", "// A dense block-linear 2D texture")
         code += section("static int upload_bands_tracked(", "    // Only a full upload can acknowledge")
         code += r"""
@@ -218,11 +223,17 @@ int main(int argc, char **argv) {
         im.h=6; t.d.stride=page/2;
         uint8_t *ref=unmapped_content(&t);
         assert(ref && ref[0]==0x35 && !ref[page] && ref[2*page]==0x79);
+        uint64_t total=0, first, again;
+        g_reup=3;  // whole or band uploads already recorded
         for (int i=0;i<5;i++) {
             if (i==2) { assert(!mprotect(mem+page,page,PROT_READ)); hole=0; memset(ref+page,0x35,page); }
             if (i==4) hole=(uintptr_t)mem+size; // no edge hash, still fully mapped
             copied=allocated=0; im.w=t.d.stride-(i%2?16:0);
             assert(upload_rows_tracked(&im,&t,0,page/2,5*page/2,7));
+            total+=4*im.w;
+            mtl_pkg_stats(&first,&again);
+            assert(!first && again==4+i && mtl_upload_bytes()==total);
+            assert(mtl_upload_ns_take()>0 && !mtl_upload_ns_take());
             assert(im.stamp==7 && sent.imageOffset.y==1 && sent.imageExtent.height==4);
             assert(requested==4*im.w && !allocated && copied==(i<2 ? 2*im.w : 0));
             for (int y=0;y<4;y++) assert(!memcmp(out+y*im.w, ref+(y+1)*t.d.stride, im.w));

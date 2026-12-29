@@ -841,7 +841,6 @@ int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uin
 int nvn_sparse_protect_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen);
 int nvn_sparse_any(const void *pool, uint64_t a, uint64_t n); int nvn_sparse_mapped(const void *pool, uint64_t a, uint64_t n);
 static int upload(vka_img *im, const tex_t *t, VkCommandBuffer cb);
-static uint64_t g_rows_up;   // bytes of partial row re-uploads (upload_rows_tracked)
 
 // ---------- Sparse textures: images of their mapped levels ----------
 // A sampled texture of a sparse virtual pool holds what the physical pages mapped behind it hold (hle_nvn.c), and games map only part of it: Mario Kart World's 8192x8192 x 68-layer
@@ -1206,7 +1205,7 @@ static int mem_any(const uint8_t *p, uint64_t n) { uint64_t i = 0, v; for (; i +
 static uint64_t g_st_up[4], g_reup;
 // Time and bytes of uploads from guest memory (deswizzle / row copy into scratch and the copy commands), on the replay thread: the [longframe] line's "texture uploads ... MB / ms"
 // (hle_nvn.c mtl_upload_ns_take, mtl_upload_bytes; stubs that said 0 until 2026-11-03)
-static _Atomic uint64_t g_up_ns, g_up_bytes;
+static _Atomic uint64_t g_up_ns, g_up_bytes, g_row_reups;
 uint64_t mtl_upload_ns_take(void) { return atomic_exchange(&g_up_ns, 0); }
 uint64_t mtl_upload_bytes(void) { return atomic_load(&g_up_bytes); }
 // New images (vka_tex_get: the search for one to share, the cache's prune, the image, its memory and its first content, the uploads above included), cumulative: the
@@ -2003,6 +2002,8 @@ static int mip_cpu_clean(vka_img *im) {
     nvn_dirty_protect(im->mem, n);
     return ft_hash(a, a + n) == im->edge_h[0] && !nvn_dirty_since_span(im->span, im->mem, n, stamp);
 }
+static _Atomic uint64_t g_edge_skips;
+uint64_t mtl_pkg_edge_skips(void) { return atomic_load_explicit(&g_edge_skips, memory_order_relaxed); }
 static int img_edges_clean(vka_img *im) {
     if (im) up_settle(im, 1);
     if (!im || !im->edged || im->vpool || !im->span || !im->mem) return 0;
@@ -2022,9 +2023,9 @@ static int img_edges_clean(vka_img *im) {
     // if the comparison did not race a write.
     if (nvn_dirty_since_span(im->span, im->mem, im->L.size, st)) return 0;
     im->stamp = st;
-    static uint64_t g_edge_skips;
-    if (++g_edge_skips <= 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: only shared pages written beside it, re-upload skipped (%llu so far)",
-                                  (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)g_edge_skips);
+    uint64_t skips = atomic_fetch_add_explicit(&g_edge_skips, 1, memory_order_relaxed) + 1;
+    if (skips <= 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x: only shared pages written beside it, re-upload skipped (%llu so far)",
+                         (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)skips);
     return 1;
 }
 static inline void block_changed(vka_img *im) {
@@ -2114,6 +2115,7 @@ static int upload_rows_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, 
     if (st < pitch) return 0;
     uint32_t r0 = (uint32_t)(lo / st), r1 = (uint32_t)((hi + st - 1) / st); if (r1 > by) r1 = by;
     if (r0 >= r1) r0 = 0, r1 = by;
+    uint64_t start = now_ns();
     im->stamp = stamp; nvn_dirty_protect(t->mem, t->L.size);
     img_edges_take(im);
     vka_span s; if (!vka_scratch(pitch * (r1 - r0), 16, &s)) return 1;
@@ -2137,7 +2139,10 @@ static int upload_rows_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, 
     if (vka_atlas_on()) atlas_event(im->serial, AO_UPLOAD);
     if (vka_picture_trace(im->w)) VLOG("[codec-trace] rows frame=%llu tex=%llu mem=%p rows=%u..%u pitch=%zu ns=%llu",
         (unsigned long long)vka_frame(), (unsigned long long)t->serial, (const void *)t->mem, r0, r1, st, (unsigned long long)now_ns());
-    g_rows_up += pitch * (r1 - r0);
+    // This path returns before the whole-image and band counters. Count only rows recorded, without stride padding.
+    atomic_fetch_add_explicit(&g_up_ns, now_ns() - start, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_up_bytes, pitch * rows, memory_order_relaxed);
+    atomic_fetch_add_explicit(&g_row_reups, 1, memory_order_relaxed);
     return 1;
 }
 // A dense block-linear 2D texture whose pages the CPU wrote since im->stamp (old): only the bands (one row of GOB blocks, one range of the storage) with a written page
@@ -5355,7 +5360,10 @@ int mtl_tex_gpu_owned(uint64_t serial) {   // hle_nvn.c nvn_ft_poll: the GPU has
 unsigned mtl_cpu_tex_count(void) {   // live images whose content follows their storage
     pthread_mutex_lock(&g_tmu); unsigned n = 0; for (int i = 0; i < g_nlive; i++) n += g_live[i]->track && !g_live[i]->gpu_owned; pthread_mutex_unlock(&g_tmu); return n;
 }
-void mtl_pkg_stats(uint64_t *uploads, uint64_t *reuploads) { if (uploads) *uploads = g_st_up[ST_TRACK] + g_st_up[ST_FILL] + g_st_up[ST_SPARSE]; if (reuploads) *reuploads = g_reup; }
+void mtl_pkg_stats(uint64_t *uploads, uint64_t *reuploads) {
+    if (uploads) *uploads = g_st_up[ST_TRACK] + g_st_up[ST_FILL] + g_st_up[ST_SPARSE];
+    if (reuploads) *reuploads = g_reup + atomic_load_explicit(&g_row_reups, memory_order_relaxed);
+}
 // The CPU wrote the texture's storage: uploaded at its first use, or again at the next submission unless the GPU has written it since (then the GPU's content wins)
 static uint64_t *g_redo; static int g_nredo, g_redocap;
 static void redo_add_locked(vka_img *im) {   // (g_tmu held) its guest storage holds a write the next prepare must read again
