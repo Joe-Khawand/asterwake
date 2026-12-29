@@ -127,6 +127,8 @@ class Launch extends Context {
     }
     static class Prefs {
         static Map<String,Boolean> choices = new HashMap<>();
+        static Map<String,Long> times = new HashMap<>();
+        static long playedMs(Context c, String id) { return times.getOrDefault(id, 0L); }
         static String gameNames(Context c, String... data) { return ""; }
         static Prefs of(Context c) { return new Prefs(); }
         static String gameKey(String k, String id) { return k + id; }
@@ -191,6 +193,21 @@ class Launch extends Context {
         ''' + part('FrontendLaunch', 'if (i.getComponent()', '        Game pg') + '''
     }
     static List<String> failures = new ArrayList<>();
+    record Tile(Game g, long editionMs) {}
+    record Item(Game g, Tile ti, boolean ready) {}
+    Launch a = this;
+    ''' + part('GroupsHome', 'private long playedMs(Item i)', '\n') + '''
+    void history(Game card, long expected) {
+        Game g = Edition.shown(this, card);
+        ''' + part('MainActivity', 'long editionMs = Edition.extraPlayedMs', '// An APK update') + '''
+        Tile ti = new Tile(card, editionMs);
+        Item i = new Item(card, ti, true);
+        List<Item> waiting = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>();
+        ''' + part('GroupsHome', 'if (!i.ready) waiting.add(i);', 'if (i.ready && updating') + '''
+        ''' + part('GroupsHome', 'long played = i.g == null', 'return played > 0') + '''
+        if (played != expected || recent.isEmpty() != (expected == 0))
+            failures.add(card.gameDir + " expected " + expected + " got " + played + " recent " + recent.size());
+    }
     void expect(File d, String wanted, boolean startImport) throws Exception {
         result = null;
         dispatch(ready(this, d, Pack.playableIdOf(d), true), d, null);
@@ -239,6 +256,21 @@ class Launch extends Context {
         a.verify("home " + p1 + " pair");
         a.recent("0100000000000000");
         a.verify("library");
+        Game edition = Edition.forPlay(a, g);
+        new MainActivity().start(edition, g);
+        if (games.get(0).used == 0) failures.add("edition did not touch its application card");
+        Prefs.times.put(edition.titleId, 53000L);
+        a.history(g, 53000);
+        a.history(edition, 53000);
+        a.history(new Game(FIX_TID, "Other", plain.getPath(), packDir.getPath()), 0);
+        a.history(new Game(FIX_TID, "Collection", collection.getPath(), packDir.getPath()), 0);
+        Prefs.times.put(FIX_TID, 29000L);
+        Edition.set(a, FIX_TID, false);
+        a.history(g, 82000);
+        a.history(edition, 53000);
+        a.history(new Game(FIX_TID, "Other", plain.getPath(), packDir.getPath()), 29000);
+        Edition.set(a, FIX_TID, true);
+        if (!Prefs.times.equals(Map.of(FIX_TID, 29000L, p1, 53000L))) failures.add("duration was rewritten");
         File basePack = packDir;
         packDir = new File(root, "not-made");
         games.set(0, new Game(FIX_TID, "Fixture", pair.getPath(), packDir.getPath()));

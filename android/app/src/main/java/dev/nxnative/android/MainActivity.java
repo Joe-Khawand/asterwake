@@ -537,6 +537,7 @@ public final class MainActivity extends Activity {
         ProgressRing badge, ring;   // the small corner ring (something checked or updated in the background), the big ring (the game is being prepared)
         boolean work;   // the game is being prepared (workTile): the ring shows the job's progress
         Job workJob;
+        long editionMs;
         TextView sub;   // the grid's and the list's second line (HomeLayout.caption)
         String version, workLine;   // the game's version once read; the step of the job being prepared
         String id;   // the game's Game.orderId (gameCard; null on the tile of a game being added)
@@ -2148,6 +2149,7 @@ public final class MainActivity extends Activity {
         checks++;
         new Thread(() -> {
             Game g = Folders.repack(this, Edition.shown(this, card));   // a remembered pack folder that is gone: the usual search instead (app storage first)
+            long editionMs = Edition.extraPlayedMs(this, card, g);
             // An APK update whose shaders did not change: the pack's older library becomes this version's by its header (Pack.restamp), before anything else is decided
             String restamped = CopyPlan.otherApp(g.packDir, BuildConfig.APPLICATION_ID) != null ? null : Pack.restamp(new File(g.packDir), g.titleId);   // (another app's pack is only read)
             if (restamped != null) Logs.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
@@ -2179,6 +2181,10 @@ public final class MainActivity extends Activity {
             boolean renews = !inside && problem != null && problem.playable && problem.prepare && !Boolean.FALSE.equals(ok) && Ondevice.shadersRenew(this, new File(g.gameDir), new File(g.packDir), g.titleId);
             runOnUiThread(() -> {
                 if (info.getParent() == null) return;
+                if (editionMs > 0 && groups != null) {
+                    tile.editionMs = editionMs;
+                    groups.regroupSoon();
+                }
                 tile.prep = problem != null && problem.prepare && !problem.playable && !problem.legacy;
                 if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);
                 // An APK update's new shaders: made in the background with no question when the pack's older library is one the delta manifest knows (Ondevice.autoUpdate)
@@ -3536,7 +3542,7 @@ public final class MainActivity extends Activity {
     private void start(Game g, Game artCard) {
         returningFromPlay = true;
         Ondevice.playTakesLead(this);   // a running shader check stops and waits at the front of the line; the game does not wait for it
-        Game.touch(this, g);   // the entry played last is the one kept if the list ever holds this game twice
+        Game.touch(this, g.titleId.equals(artCard.titleId) ? g : artCard);   // a paired edition starts its own pack from the application's card
         Intent intent = new Intent(this, GameActivity.class).putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir);
         if (ThorLowerScreen.presentationDisplay(this) != null && Prefs.lowerScreen(this) == Prefs.LOWER_COVER) {
             intent.putExtra(ThorLowerScreen.COVER_TITLE, artCard.titleId).putExtra(ThorLowerScreen.COVER_PACK, artCard.packDir);

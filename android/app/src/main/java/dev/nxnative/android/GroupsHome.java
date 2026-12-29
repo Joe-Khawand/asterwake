@@ -170,14 +170,18 @@ final class GroupsHome extends FrameLayout {
         arrange();
     }
 
+    void regroupSoon() {
+        removeCallbacks(regroup);
+        postDelayed(regroup, REGROUP_MS);
+    }
+
     private void changed(MainActivity.TileInfo ti) {
         if (!ready || now == null) return;
         if (ti.g != null && ti.prep != null && (!ti.prep.equals(PREP.put(ti.g.orderId(), ti.prep)) || ti == checking)) {
             if (ti == checking) checking = null;
-            removeCallbacks(regroup);
-            postDelayed(regroup, REGROUP_MS);
+            regroupSoon();
         }
-        else if (ti.g != null && updating(ti, -1) && !updates.contains(ti.g.orderId())) { removeCallbacks(regroup); postDelayed(regroup, REGROUP_MS); }   // (one that ended: Home is built anew)
+        else if (ti.g != null && updating(ti, -1) && !updates.contains(ti.g.orderId())) regroupSoon();   // (one that ended: Home is built anew)
         if (shelf != null) for (View v : shelf.cells) if (v instanceof Cover c && c.item.ti == ti) { say(c.item); c.invalidate(); }
         card();
         if (now.ti != ti) return;
@@ -252,7 +256,7 @@ final class GroupsHome extends FrameLayout {
             i.ready = !waiting(i);
             if (ti.g != null) all.add(i);
             if (!i.ready) waiting.add(i);
-            else (Prefs.playedMs(a, ti.g.titleId) > 0 ? recent : fresh).add(i);
+            else (playedMs(i) > 0 ? recent : fresh).add(i);
             if (i.ready && updating(ti, i.turn)) { waiting.add(i.copy()); updated.add(ti.g.orderId()); }   // an update: the game keeps its place and is on the page of the work as well
         }
         updates = updated;
@@ -354,7 +358,7 @@ final class GroupsHome extends FrameLayout {
 
     private Comparator<Item> by(Comparator<Item> name) {
         return switch (order) {
-            case MOST_PLAYED -> Comparator.comparingLong((Item i) -> Prefs.playedMs(a, i.g.titleId)).reversed().thenComparing(name);
+            case MOST_PLAYED -> Comparator.comparingLong((Item i) -> playedMs(i)).reversed().thenComparing(name);
             case LAST_PLAYED -> Comparator.comparingLong((Item i) -> i.g.used).reversed().thenComparing(name);
             case NEWEST -> {
                 Map<String, Long> since = new HashMap<>();   // read once: a file's date must not change while they are being sorted
@@ -363,6 +367,8 @@ final class GroupsHome extends FrameLayout {
             default -> name;
         };
     }
+
+    private long playedMs(Item i) { return Prefs.playedMs(a, i.g.titleId) + i.ti.editionMs; }
 
     /** Whether a game that can be played gets an update: it runs, is paused, failed, or waits */
     private boolean updating(MainActivity.TileInfo ti, int turn) {
@@ -880,7 +886,7 @@ final class GroupsHome extends FrameLayout {
         SAID.remove(i.id);
         if (!hidden && !said.isEmpty()) { SAID.put(i.id, said); return said; }
         if (i.ti.prep == null && !i.ready) return Tx.s(R.string.home_needs_preparing);   // as its last check said, until this one is done
-        long played = i.g == null ? 0 : Prefs.playedMs(a, i.g.titleId);
+        long played = i.g == null ? 0 : playedMs(i);
         return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : Tx.s(R.string.groups_ready_to_play);
     }
 

@@ -85,7 +85,7 @@ class Check {
     static class R { static class string { static int groups_yours, groups_recent, groups_new, groups_ready, groups_all; } }
     static class Prefs { static long playedMs(Object a, String id) { return Long.parseLong(id); } }
     record Game(String titleId, String gameDir, long used) {}
-    static class Info { boolean work; }
+    static class Info { boolean work; long editionMs; }
     record Item(Game g, String id, String name, Info ti, int turn) { Item copy() { return this; } }
     record Group(String key, int label, List<Item> items) {}
     Object a;
@@ -110,8 +110,9 @@ class Check {
                 File f = new File(id);
                 f.createNewFile();
                 if (!f.setLastModified(1000000000L + 5000L * (i == 1 ? 20 : i))) throw new AssertionError();
-                p.all.add(new Item(new Game(id, id, i == 0 ? 20 : i), id, "ZABCDXY".substring(i, i+1), null, -1));
+                p.all.add(new Item(new Game(id, id, i == 0 ? 20 : i), id, "ZABCDXY".substring(i, i+1), new Info(), -1));
             }
+            if (count == 7) p.all.get(0).ti.editionMs = 100;
             p.waiting.add(new Item(null, "queue", "first", null, 0));
             p.arrange();
             for (int w : new int[]{NAME, MOST_PLAYED, LAST_PLAYED, NEWEST}) {
@@ -119,7 +120,7 @@ class Check {
                 chosen = "0";
                 p.pick(w);
                 List<Item> sorted = p.groups.stream().filter(g -> g.key.equals(page)).findFirst().orElseThrow().items;
-                int first = w == NAME || w == NEWEST ? 1 : w == MOST_PLAYED ? count-1 : 0;
+                int first = w == NAME || w == NEWEST ? 1 : w == MOST_PLAYED && count != 7 ? count-1 : 0;
                 if (!Integer.toString(first).equals(sorted.get(0).id) || !page.equals(openKey)
                         || LAST.containsKey(page) || chosen != null || sorted.size() != count + (count <= 6 ? 1 : 0)
                         || count <= 6 && sorted.get(count).g != null || p.waiting.get(0).g != null)
