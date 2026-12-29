@@ -292,7 +292,8 @@ public class Notify {
         Intent putExtra(String k, Object v) { return this; }
     }
     static class PackService {
-        static String ACTION_START, EXTRA_JOB, EXTRA_AUTOMATIC;
+        static String ACTION_START, EXTRA_JOB, EXTRA_AUTOMATIC, EXTRA_PLAIN_START;
+        static boolean joinsChargingQueue(App a, Job j, boolean automatic) { return a.joining; }
         static String identifier(Job j) { return j.file.getPath(); }
     }
     static class PrepareResumeActivity {}
@@ -318,10 +319,12 @@ public class Notify {
     }
     static class App {
         final SharedPreferences prefs = new SharedPreferences();
-        int starts, requests, grant = -1;
+        boolean joining;
+        int starts, requests, queued, grant = -1;
         int checkSelfPermission(String p) { return grant; }
         void startActivity(Intent i) {}
         void startForegroundService(Intent i) { starts++; }
+        void startService(Intent i) { starts++; queued++; }
         boolean bindService(Intent i, Object c, int f) { return true; }
         void requestPermissions(String[] p, int code) {
             if (starts == 0 || code != ASK_NOTIFY || !p[0].equals("notifications")) throw new AssertionError("permission before work");
@@ -354,6 +357,10 @@ public class Notify {
         if (!n.offerNotify || n.a.requests != 0 || n.a.starts != 1) throw new AssertionError("background request");
         n.resume();
         if (n.offerNotify || n.a.requests != 1) throw new AssertionError("deferred offer");
+        android.os.Build.VERSION.SDK_INT = 35;
+        n = new Notify(); n.a.joining = true;
+        n.startService(new Job(), true);
+        if (n.a.requests != 1 || n.a.queued != 1 || n.a.starts != 1) throw new AssertionError("queued offer");
     }
 }
 """
