@@ -5616,8 +5616,8 @@ def posix_rel(path, root):   # a file's path in the RomFS, with '/' on every sys
 
 PREPARE_SCAN = None   # scoped to the full Prepare split
 
-def scan_batch(jobs):   # scan_file over a batch of jobs, in a pool worker
-    if PREPARE_SCAN is not None: return PREPARE_SCAN.batch(jobs)
+def scan_batch(jobs, progress=None):   # scan_file over a batch of jobs, in a pool worker
+    if PREPARE_SCAN is not None: return PREPARE_SCAN.batch(jobs, progress)
     return [scan_file(j) for j in jobs]
 
 SPILL = int(os.environ.get('DM_SPLIT_SPILL', 32 << 20))   # bytes: a worker's pickled result larger than this comes back through a file (scan_batch_spilled)
@@ -5907,10 +5907,17 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
     todo = [(first, b) for first, b in batches if first not in kept]
     archive = ArchiveProgress(jobs, archive_sizes, (j for first, b in batches if first in kept for j in b)) if archive_sizes else None
     if archive and not archive.total: archive = None
-    def show():
-        if after_archives: print(f'progress {done - start} {len(jobs)} archive-files', flush=True)
-        else: print(f'progress: {done}/{total}', flush=True)
-    if jobs and (after_archives or kept and not archive): show(); shown = time.monotonic()
+    displayed = None
+    def show(count):
+        nonlocal shown, displayed
+        if after_archives: print(f'progress {count - start} {len(jobs)} archive-files', flush=True)
+        else: print(f'progress: {count}/{total}', flush=True)
+        shown, displayed = time.monotonic(), count
+    def progress(completed=0, handoff=False):
+        # Count files already searched even when their batch is still incomplete and cannot be cached.
+        count = done + completed
+        if (handoff and count != displayed) or count == start + len(jobs) or time.monotonic() - shown >= 0.5: show(count)
+    if jobs and (after_archives or kept and not archive): show(done)
     global AT, _archive_progress
     try:
         if isinstance(ex, InProcess):
@@ -5919,16 +5926,15 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
                 if archive and id(b[0]) in archive.sizes:   # the archive pass uses one job per batch
                     _archive_progress = archive
                     archive.begin(b[0])
-                kept[first] = r = share_bytes(scan_batch(b)); cache.add(first, r); done += len(b)
+                batch = scan_batch(b, progress) if after_archives else scan_batch(b)
+                kept[first] = r = share_bytes(batch); cache.add(first, r); done += len(b)
                 if _archive_progress:
                     archive.advance(archive.end - archive.done)
                     _archive_progress = None
-                if not archive and (done == start + len(jobs) or time.monotonic() - shown >= 0.5): show(); shown = time.monotonic()
-        elif hasattr(ex, 'scan'):   # prepare_split.py's file workers: (first, results) in the order they finish, None between them so that the count goes on
-            for got in ex.scan(todo):
-                if got:
-                    kept[got[0]] = r = share_bytes(got[1]); cache.add(got[0], r); done += len(r)
-                if done == start + len(jobs) or time.monotonic() - shown >= 0.5: show(); shown = time.monotonic()
+                if not archive: progress()
+        elif hasattr(ex, 'scan'):   # prepare_split.py counts individual files but returns whole batches
+            for first, results in ex.scan(todo, progress):
+                kept[first] = r = share_bytes(results); cache.add(first, r)
         else:
             here = []
             futures = {ex.submit(scan_batch_spilled, b, defer=GENERIC): (first, b) for first, b in todo}
@@ -5940,11 +5946,11 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, archive_sizes=None, af
                     r = share_bytes(unspill(f.result()))
                     if None in r: here.append((first, b, r)); continue
                     kept[first] = r; cache.add(first, r); done += len(r)
-                if not pending or time.monotonic() - shown >= 0.5: show(); shown = time.monotonic()
+                if not pending or time.monotonic() - shown >= 0.5: show(done)
             for first, b, r in sorted(here):   # one allowance, spent in input order even when the workers finished out of order
                 kept[first] = r = share_bytes([x if x is not None else scan_file(j) for j, x in zip(b, r)])
                 cache.add(first, r); done += len(r)
-                if done == start + len(jobs) or time.monotonic() - shown >= 0.5: show(); shown = time.monotonic()
+                progress()
     finally:
         AT = _archive_progress = None
         cache.flush()   # also on an interrupt (KeyboardInterrupt): what finished is kept

@@ -73,7 +73,8 @@ class FileWorkers:
 
     def __exit__(self, *exc): self.ex.shutdown(cancel_futures=True)
 
-    def scan(self, todo):
+    def scan(self, todo, progress=lambda n, handoff=False: None):
+        completed = 0   # files, including those in a batch still waiting for the main interpreter
         futures, here, why, todo, pending = {}, [], None, collections.deque(todo), set()
         while todo or pending:
             while todo and len(pending) < self.ahead:   # not all at once: results the workers finish before this interpreter takes them would pile up in memory
@@ -96,15 +97,25 @@ class FileWorkers:
                 if text: print(text, end='', flush=True)
                 self.scan_here.decoded += decoded
                 self.scan_here.hits += hits
-                if None in results: here.append((first, jobs, results))
+                deferred = results.count(None)
+                completed += len(results) - deferred
+                if deferred: here.append((first, jobs, results))
                 else: yield first, results
                 f = results = None
             finished = None
-            yield None
+            progress(completed)
         self.ex.shutdown()   # the workers' memory goes back before the large files, which are scanned here
         if why: print(f'split: the file workers stopped ({type(why).__name__}: {str(why)[:200]}); the rest is scanned by one', flush=True)
+        handoff = True   # show the count before the first large file, which can take minutes
         for first, jobs, results in sorted(here):   # spend the shared allowance for unmarked streams in file order
-            yield first, [r if r is not None else self.scan_here.batch([job])[0] for job, r in zip(jobs, results)]
+            for i, job in enumerate(jobs):
+                if results[i] is None:
+                    progress(completed, handoff)
+                    handoff = False
+                    results[i] = self.scan_here.batch([job])[0]
+                    completed += 1
+            yield first, results   # only complete batches enter the resume cache
+        if here: progress(completed)
 
 
 @functools.lru_cache(maxsize=8)
@@ -260,7 +271,7 @@ class PrepareScan:
             os.replace(tmp, self.cache / self.EMPTY)
         except OSError as e: print(f'split cache: {e}', flush=True)
 
-    def batch(self, jobs):
+    def batch(self, jobs, progress=None):
         results = []
         # A batch may contain many more files than workers. Bound outstanding input and output buffers.
         for i in range(0, len(jobs), self.width):
@@ -272,6 +283,7 @@ class PrepareScan:
                 if raw is not None: self.decoded += 1
                 results.append(split.scan_file(job, raw))
                 del item, raw
+                if progress and len(results) < len(jobs): progress(len(results))
         return results
 
 
