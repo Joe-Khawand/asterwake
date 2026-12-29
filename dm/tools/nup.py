@@ -666,8 +666,14 @@ class _Member:
         _members.pop(self.key, None)
 
 
+class _Frame:
+    """One forward pass over the extent, shared by prefix reads, normal reads and staging."""
+    def __init__(self, raw):
+        self.raw, self.decoder, self.pos = raw, zstd().ZstdDecompressor(), 0
+
+
 class _Zstd(_Reader):
-    """A zstd file (codec 1: one frame of the whole file). Up to SMALL: decompressed into memory at the first read. Larger: streamed through the module's ZstdFile
+    """A zstd file (codec 1: one frame of the whole file). Up to SMALL: decompressed into memory at the first read. Larger: streamed with ZstdDecompressor
     over the extent (a seek back starts the frame again). fileno(), stage() and too many bytes decoded again (REPLAY) decompress it into an unlinked temporary file
     ($DM_TEMP, else the system's) and read from there from then on, a larger file's one for all its opens (_Member). A read that ends within PEEK of the start and
     before the end (a tool reading a file's magic: shader_split.py zip_jobs opens every RomFS file for 4 bytes) decompresses only up to its end, not the whole file
@@ -684,12 +690,11 @@ class _Zstd(_Reader):
                 self.member.users += 1
     def streamed(self): return self.member is not None and self.tmp is None and self.member.tmp is None   # a seek back starts the frame again
     def _bad(self, got): return Error(f'{self.path}: zstd extent at {self.start:#x} gives {got} bytes, its record says {self.length}')
-    def _refused(self, e):
+    def _refused(self, raw, e):
         """The Error for an extent zstd refuses, saying what the extent holds, as the file's TOC (checked by its SHA-256) records it as one zstd frame: zeros
         (a copy that did not finish writing the file, its size still right), other bytes (not a frame: written raw while recorded as zstd, or overwritten), or a frame
         damaged after its start (docs/reference/packing.md, A .nup whose zstd extent is not a zstd frame)"""
-        try:
-            with _Raw(self.path, self.start, min(self.stored, 16)) as r: head = r.readall()
+        try: head = pread(raw.fd, min(self.stored, 16), self.start)
         except OSError: head = b''
         if head[:4] == ZSTD_MAGIC: held = 'a zstd frame damaged after its start'
         elif head and not head.strip(b'\0'): held = 'zeros, not a zstd frame'
@@ -698,31 +703,37 @@ class _Zstd(_Reader):
         return Error(f'{self.path}: {what}zstd extent at {self.start:#x} ({self.stored} bytes): {e}: the extent holds {held}. The .nup is damaged: '
                      'copy it again from the computer that made it (check it there with `nup verify`), or make it again')
     def _load(self):
-        with _Raw(self.path, self.start, self.stored) as r: comp = r.readall()
-        try: self.data = zstd().decompress(comp)
-        except Exception as e: raise self._refused(e) from None
-        if len(self.data) != self.length: raise self._bad(len(self.data))
+        self.data = self._prefix(self.length)
         self.head = None
     def _prefix(self, n):
-        """The file's first n bytes (n below its length), decompressed from as much of the extent as they need"""
-        z = zstd(); d, out, got = z.ZstdDecompressor(), [], 0
+        """The file's first n bytes, decompressed from as much of the extent as they need"""
+        with _Raw(self.path, self.start, self.stored) as raw: return self._read_frame(_Frame(raw), n)
+    def _read_frame(self, frame, n):
+        """At the final byte drain the trailer and require exactly one complete frame of the declared length."""
+        d, raw, end, out = frame.decoder, frame.raw, frame.pos + n, []
+        final = end == self.length
         try:
-            with _Raw(self.path, self.start, self.stored) as r:
-                while got < n and not d.eof:
-                    if d.needs_input:
-                        c = r.read(64 << 10)
-                        if not c: break
-                    else: c = b''
-                    b = d.decompress(c, n - got); out.append(b); got += len(b)
-        except z.ZstdError as e: raise self._refused(e) from None
-        if got < n: raise self._bad(got)
+            while not d.eof and (frame.pos < end or final):
+                chunk = b''
+                if d.needs_input:
+                    chunk = raw.read(64 << 10)
+                    if not chunk: raise EOFError('the zstd frame ends early')
+                b = d.decompress(chunk, min(1 << 20, end - frame.pos + int(final)))
+                if not b and not chunk and not d.needs_input and not d.eof: raise EOFError('zstd made no progress')
+                frame.pos += len(b)
+                if frame.pos > self.length: raise self._bad(frame.pos)
+                if b: out.append(b)
+        except (zstd().ZstdError, EOFError) as e: raise self._refused(raw, e) from None
+        if d.eof:
+            if frame.pos != self.length: raise self._bad(frame.pos)
+            if d.unused_data or raw.tell() != self.stored: raise self._refused(raw, 'extra data after the frame')
         return b''.join(out)
     def readinto(self, buffer):
         want = min(len(buffer), max(0, self.length - self.pos))
         if not want: return 0
         m = self.member
         if m is not None and self.tmp is None:
-            back = self.stream is None or self.stream.tell() > self.pos
+            back = self.stream is None or self.stream.pos > self.pos
             if back: self._stop()
             if m.tmp is not None or m.decoded + self.pos + want > self.length + REPLAY and (back or not m.full): self.stage()
         if self.tmp is not None: data = pread(self.tmp.fileno(), want, self.pos)
@@ -733,12 +744,9 @@ class _Zstd(_Reader):
             if self.data is None: self._load()
             data = self.data[self.pos:self.pos + want]
         else:
-            if self.stream is None: self.stream = zstd().ZstdFile(_Raw(self.path, self.start, self.stored), 'rb')
-            try:
-                if self.stream.tell() < self.pos: self.stream.seek(self.pos)
-                data = self.stream.read(want)
-            except zstd().ZstdError as e: raise self._refused(e) from None
-            if len(data) < want: raise self._bad(self.pos + len(data))
+            if self.stream is None: self.stream = _Frame(_Raw(self.path, self.start, self.stored))
+            while self.stream.pos < self.pos: self._read_frame(self.stream, min(1 << 20, self.pos - self.stream.pos))
+            data = self._read_frame(self.stream, want)
         buffer[:len(data)] = data; self.pos += len(data)
         return len(data)
     def readall(self):
@@ -748,8 +756,8 @@ class _Zstd(_Reader):
         return super().readall()
     def _stop(self):
         if self.stream is None: return
-        m = self.member; m.decoded += self.stream.tell()
-        self.stream.close(); self.stream = None
+        m = self.member; m.decoded += self.stream.pos
+        self.stream.raw.close(); self.stream = None
         if m.decoded > max(4 * self.length, m.told):   # the record of a search that hardly moves
             m.told = 2 * m.decoded
             print(f'{self.name}: {m.decoded:,} bytes unpacked so far of a file of {self.length:,}, which is read again and again'
@@ -757,13 +765,12 @@ class _Zstd(_Reader):
     def _unpack(self, raw):
         tmp = tempfile.TemporaryFile(dir=os.environ.get('DM_TEMP') or None)
         try:
-            with zstd().ZstdFile(raw, 'rb') as src:
-                while tmp.tell() <= self.length and (b := src.read(8 << 20)): tmp.write(b)
+            frame = _Frame(raw)
+            while frame.pos < self.length: tmp.write(self._read_frame(frame, min(1 << 20, self.length - frame.pos)))
             tmp.flush()
             if tmp.tell() != self.length: raise self._bad(tmp.tell())
-        except BaseException as e:
+        except BaseException:
             tmp.close()
-            if isinstance(e, (zstd().ZstdError, EOFError)): raise self._refused(e) from None
             raise
         return tmp
     def _use(self, tmp):

@@ -22,7 +22,7 @@ import java.util.Map;
  * <li>{@code equal <file.nup>}: every file of every package: Nup.hashTo gives the digest of Nup.read(node, -1) (and the file's SHA-256 is checked)</li>
  * <li>{@code damaged <file.nup> <package selector> <path>}: a copy with 100 KB of the file's extent flipped: hashTo refuses it with an IOException naming the file</li>
  * <li>{@code stream <file.nup> <package selector> <path> <sha256 hex>}: run under a small -Xmx: hashTo gives the digest, its peak heap is printed, and the
- *     whole-buffer Nup.read of the same file runs out of memory at that heap</li>
+ *     whole-buffer Nup.read of the same file refuses the allocation</li>
  * <li>{@code collapse <a.nup> <b.nup>}: under a small -Xmx, two list entries of one big game: BuildCheck.gameKey (what Game.key gives GameList.collapse) is told from the TOC and
  *     the first extent pieces, equal for both, the list collapses to one entry, and Nup.read(main, 0x60) fits where the whole extent (larger than the heap) does not</li>
  * <li>{@code frames <folder>}: every {@code <name>.zst} against {@code <name>.raw}: Zstd.decodeTo (frames with a window as small as 1 KiB slide many times) equals
@@ -52,6 +52,7 @@ public final class PackCheckJvmTest {
             case "stream": stream(new File(a[1]), a[2], a[3], a[4]); break;
             case "collapse": collapse(new File(a[1]), new File(a[2])); break;
             case "frames": frames(new File(a[1])); break;
+            case "window": window(new File(a[1])); break;
             default: throw new IllegalArgumentException(a[0]);
         }
         System.out.println("ok " + n);
@@ -180,12 +181,12 @@ public final class PackCheckJvmTest {
         check(hex(h.digest()).equals(want), "the streamed digest is the file's SHA-256");
         System.out.println("peak heap above the idle heap (upper bound): " + (peak >> 20) + " MiB for a " + (f.size >> 20) + " MiB module (" + (f.extentSize >> 20) + " MiB stored), -Xmx"
                 + (Runtime.getRuntime().maxMemory() >> 20) + "m");
-        check(peak < f.extentSize + (24L << 20), "the peak is the stored extent plus the window and young-generation slack, not the module: " + (peak >> 20) + " MiB");
+        check(peak < (24L << 20), "the peak fits the decoding window and young-generation slack: " + (peak >> 20) + " MiB");
         try {
             x.read(f, -1);
-            check(false, "the whole-buffer read fitted in this heap: the test proves nothing");
-        } catch (OutOfMemoryError e) {
-            check(true, "the old whole-buffer read runs out of memory at this heap");
+            check(false, "the whole-buffer read should be refused");
+        } catch (IOException e) {
+            check(e.getMessage().contains("too large to read into memory"), "the whole-buffer read was refused before allocating: " + e);
         }
     }
 
@@ -203,12 +204,6 @@ public final class PackCheckJvmTest {
         Nup.Node main = find(x, up.selector(), "exefs/main");
         long heap = Runtime.getRuntime().maxMemory();
         check(main.codec != 0 && main.extentSize > heap, "the newest main (" + (main.extentSize >> 20) + " MiB stored) is larger than the heap (" + (heap >> 20) + " MiB)");
-        try {
-            byte[] whole = new byte[(int) main.extentSize];
-            check(false, "the stored extent fitted in this heap: the test proves nothing " + whole.length);
-        } catch (OutOfMemoryError e) {
-            check(true, "the whole stored extent does not fit in this heap");
-        }
         byte[] head = x.read(main, 0x60);
         check(head.length >= 0x60 && head[0] == 'N' && head[1] == 'S' && head[2] == 'O', "the head of the module is read");
         String ka = BuildCheck.gameKey(a, "040074A01BF12000"), kb = BuildCheck.gameKey(b, "040074A01BF12000");
@@ -219,6 +214,20 @@ public final class PackCheckJvmTest {
         check(out.size() == 1, "two entries of one game collapse to one: " + out.size());
         // a key function that runs out of memory is the caller's to catch: BuildCheck.gameKey itself answers null (a card kept), never an Error
         check(BuildCheck.gameKey(new File(a.getParentFile(), "missing.nup"), "040074A01BF12000") == null, "an unreadable dump has no key");
+    }
+
+    static void window(File path) throws Exception {
+        byte[] src = Files.readAllBytes(path.toPath());
+        long size = Zstd.contentSize(src);
+        check(size > Zstd.MAX_BUFFER, "the test frame exceeds the heap budget");
+        Zstd.Input input = (at, b, off, len) -> System.arraycopy(src, (int) at, b, off, len);
+        check(Zstd.decode(input, src.length, size, 96).length >= 96, "the prefix still fits");
+        try {
+            Zstd.decodeTo(input, src.length, size, (b, off, len) -> { throw new AssertionError("output before refusal"); });
+            check(false, "a window above the heap budget was accepted");
+        } catch (IOException e) {
+            check(e.getMessage().contains(Zstd.WINDOW_TOO_LARGE), "the window is refused before allocating");
+        }
     }
 
     static void frames(File dir) throws Exception {
@@ -232,6 +241,25 @@ public final class PackCheckJvmTest {
             long got = Zstd.decodeTo(src, 0, src.length, 1L << 30, (b, off, len) -> { h.update(b, off, len); pieces[0]++; });
             check(got == raw.length && Arrays.equals(h.digest(), sha().digest(raw)), z.getName() + ": decodeTo equals the source (" + got + " bytes in " + pieces[0] + " pieces)");
             check(Arrays.equals(Zstd.decode(src, 0, src.length, -1), raw), z.getName() + ": decode equals the source");
+            Zstd.Input input = (at, b, off, len) -> System.arraycopy(src, (int) at, b, off, len);
+            check(Arrays.equals(Zstd.decode(input, src.length, raw.length, -1), raw), z.getName() + ": block reads equal the source");
+            Zstd.decodeTo(input, src.length, raw.length, h::update);
+            check(Arrays.equals(h.digest(), sha().digest(raw)), z.getName() + ": streamed blocks equal the source");
+            for (int cut : new int[] {5, src.length - 1}) {
+                try {
+                    Zstd.decodeTo(input, cut, raw.length, h::update);
+                    check(false, z.getName() + ": incomplete frame accepted");
+                } catch (IOException expected) {
+                    check(expected.getMessage().contains("zstd"), "incomplete frame refused");
+                }
+            }
+            byte[] extra = Arrays.copyOf(src, src.length + 1);
+            try {
+                Zstd.decodeTo((at, b, off, len) -> System.arraycopy(extra, (int) at, b, off, len), extra.length, raw.length, h::update);
+                check(false, z.getName() + ": trailing bytes accepted");
+            } catch (IOException expected) {
+                check(expected.getMessage().contains("extra bytes"), "trailing bytes refused");
+            }
             if (z.getName().contains("wlog10")) { tiny++; check(pieces[0] > 4, z.getName() + ": a 1 KiB window slid many times"); }
             try {
                 Zstd.decodeTo(src, 0, src.length, 100, (b, off, len) -> { throw new AssertionError("output before the window was refused"); });

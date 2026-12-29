@@ -249,6 +249,29 @@ class Damaged(Fixture):
         p = self.root / name; p.write_bytes(data); self.addCleanup(p.unlink)
         return p
 
+    def test_one_complete_frame_per_extent(self):
+        z = nup.zstd()
+        data = z.compress(BIG, options={z.CompressionParameter.checksum_flag: 1})
+        for name, frame, size in (('cut', data[:-1], len(BIG)), ('longer', data, len(BIG) - 1),
+                                  ('shorter', data, len(BIG) + 1), ('extra', data + z.compress(b''), len(BIG))):
+            path = self.bad(frame, name)
+            for small in (0, nup.SMALL):
+                with self.subTest(name=name, small=small), mock.patch.object(nup, 'SMALL', small):
+                    with nup._Zstd(path, 0, len(frame), size) as r, self.assertRaisesRegex(nup.Error, 'zstd extent'):
+                        r.seek(size - 1)
+                        r.read(1)
+                    with nup._Zstd(path, 0, len(frame), size) as r, self.assertRaisesRegex(nup.Error, 'zstd extent'):
+                        r.fileno()
+
+    def test_frame_without_content_size(self):
+        z = nup.zstd()
+        data = z.compress(BIG, options={z.CompressionParameter.content_size_flag: 0})
+        path = self.bad(data, 'stream')
+        for small in (0, nup.SMALL):
+            with self.subTest(small=small), mock.patch.object(nup, 'SMALL', small), nup._Zstd(path, 0, len(data), len(BIG)) as r:
+                self.assertEqual(r.read(4), BIG[:4])
+                self.assertEqual(r.read(), BIG[4:])
+
     def toc_fixed(self, d):   # the TOC's SHA-256 written again after a change to it, so the check after the hash is the one that refuses
         toc_size = struct.unpack_from('<Q', d, 0x10)[0]
         d[0x18:0x38] = hashlib.sha256(d[0x80:0x80 + toc_size]).digest()

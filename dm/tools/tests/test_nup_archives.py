@@ -249,7 +249,6 @@ class Archives(unittest.TestCase):
             s.kpka_blocks.cache_clear()
 
     def check_archive(self, root, name, files, jobs):
-        from compression.zstd._zstdfile import _streams
         rom = root / 'base/romfs'
         rom.mkdir(parents=True)
         for rel, data in files.items(): (rom / rel).write_bytes(data)
@@ -258,15 +257,15 @@ class Archives(unittest.TestCase):
         image, node = nup.resolve(path)
         length, offset, stored, _, codec = image.record(node)
         self.assertEqual(codec, nup.ZSTD)
-        read = _streams.DecompressReader.read
-        def counted(stream, size=-1):
+        read = nup._Zstd._read_frame
+        def counted(reader, frame, size):
             nonlocal decoded
-            data = read(stream, size)
-            if size >= 0 and isinstance(stream._fp, nup._Raw) and stream._fp.start == offset: decoded += len(data)
+            data = read(reader, frame, size)
+            if frame.raw.start == offset: decoded += len(data)
             return data
         for room in (True, False):
             decoded = 0
-            with self.subTest(room=room), nup.held(), patch.object(_streams.DecompressReader, 'read', counted), \
+            with self.subTest(room=room), nup.held(), patch.object(nup._Zstd, '_read_frame', counted), \
                     patch('shutil.disk_usage', return_value=SimpleNamespace(free=1<<40 if room else 0)):
                 self.assertEqual(self.scan(path, name, jobs), expected)
                 self.assertGreater(decoded, 0)

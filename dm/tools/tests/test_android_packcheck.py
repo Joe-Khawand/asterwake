@@ -2,8 +2,7 @@
 launch every game card decoded a whole ~105 MB .nup module into the heap, in parallel, until the 512 MB cap gave an OutOfMemoryError; the verdict was only kept in
 memory, so the crash came back at every start). The JVM part (PackCheckJvmTest with Nup, Zstd, Verdict) checks:
  - Nup.hashTo (the streaming decode into the hash) gives the digest of Nup.read(f, -1) for every file of a .nup, raw and zstd;
- - a ~105 MB module (generated here, compressible) is hashed under -Xmx64m with a peak of the stored extent plus a few MiB, where the old whole-buffer read runs out
-   of memory at the same heap;
+ - a 105 MiB module is hashed under -Xmx40m, and a 60 MiB module stored in 30 MiB under -Xmx24m. Whole reads are refused before allocation;
  - Zstd.decodeTo equals Zstd.decode on frames with windows from 1 KiB (many slides) up, at several levels, and refuses a window above the limit before any output;
  - the second path, Game.collapse at every start (GameList.collapse over BuildCheck.gameKey): the build ID of a big .nup module is read from the first pieces of its stored
    extent, not the whole extent, so two copies of a big game collapse under -Xmx24m where the extent (30 MB or more) does not fit;
@@ -67,7 +66,7 @@ class Jvm(unittest.TestCase):
 
     def java(self, *args, xmx=None):
         cmd = ['java'] + ([f'-Xmx{xmx}', '-XX:+UseSerialGC'] if xmx else []) + ['-cp', str(self.t / 'classes'), 'dev.nxnative.android.PackCheckJvmTest', *map(str, args)]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-3000:])
         self.assertRegex(r.stdout, r'ok \d+')
         return r.stdout
@@ -101,6 +100,17 @@ class Jvm(unittest.TestCase):
         b = self.t / 'DupB.nup'; shutil.copyfile(a, b)
         out = self.java('collapse', a, b, xmx='24m')
         self.assertIn('ok', out)
+        with (d / 'base/exefs/main').open('rb') as module:
+            want = hashlib.file_digest(module, 'sha256').hexdigest()
+        out = self.java('stream', a, 'base', 'exefs/main', want, xmx='24m')
+        print('\n' + out.strip().splitlines()[0])
+
+    @unittest.skipUnless(pyzstd, 'no zstd module (Python 3.14)')
+    def test_window_larger_than_heap_budget(self):
+        f = self.t / 'large-window.zst'
+        P = pyzstd.CompressionParameter
+        f.write_bytes(pyzstd.compress(bytes(12 * MIB), options={P.compression_level: 1, P.window_log: 24}))
+        self.java('window', f, xmx='24m')
 
     @unittest.skipUnless(pyzstd, 'no zstd module (Python 3.14)')
     def test_frames_with_small_windows(self):
@@ -117,7 +127,8 @@ class Jvm(unittest.TestCase):
         data = bytes(data[:3_000_000])
         P = pyzstd.CompressionParameter
         for name, opts in {'l1': {P.compression_level: 1}, 'l3': {P.compression_level: 3}, 'l19': {P.compression_level: 19}, 'l3-wlog10': {P.compression_level: 3, P.window_log: 10},
-                           'l19-wlog10': {P.compression_level: 19, P.window_log: 10}, 'l1-wlog14-nocheck': {P.compression_level: 1, P.window_log: 14, P.checksum_flag: 0}}.items():
+                           'l19-wlog10': {P.compression_level: 19, P.window_log: 10}, 'l1-wlog14-nocheck': {P.compression_level: 1, P.window_log: 14, P.checksum_flag: 0},
+                           'unknown-size': {P.content_size_flag: 0, P.checksum_flag: 1}}.items():
             (f / f'{name}.zst').write_bytes(pyzstd.compress(data, options=opts)); (f / f'{name}.raw').write_bytes(data)
         (f / 'small.zst').write_bytes(pyzstd.compress(b'tiny single segment frame ' * 5)); (f / 'small.raw').write_bytes(b'tiny single segment frame ' * 5)
         self.java('frames', f, xmx='64m')

@@ -130,6 +130,7 @@ final class Nup {
             while (bb.hasRemaining()) {
                 int k = ch.read(bb, pos + (bb.position() - off));
                 if (k < 0) throw new EOFException("the file ends at byte " + (pos + bb.position() - off) + ", before byte " + (pos + n));
+                if (k == 0) throw new IOException("no progress reading the file at byte " + (pos + bb.position() - off));
             }
         }
 
@@ -767,7 +768,7 @@ final class Nup {
         if (f.dir) throw new IOException(f.name + " is a directory");
         if (f.size == 0) return new byte[0];
         long want = max < 0 ? f.size : Math.min(f.size, max);
-        if (want > Integer.MAX_VALUE - 16 || (f.codec == 1 && f.extentSize > Integer.MAX_VALUE - 16))
+        if (want > Zstd.MAX_BUFFER)
             throw new IOException(f.name + " is too large to read into memory");
         byte[] out;
         try (Source r = source(file)) {
@@ -781,21 +782,8 @@ final class Nup {
                 lz4b(r, f, want, ByteBuffer.wrap(out)::put);
                 if (max >= 0) return out;
             } else {
-                if (max >= 0) {   // a head (an NSO's build ID, 0x60 bytes of a module of tens of MiB): only the extent's first pieces, not the whole compressed file (Forgejo #214, second path)
-                    for (long take = Math.min(f.extentSize, HEAD_EXTENT); ; take = Math.min(f.extentSize, take * 4)) {
-                        byte[] z = new byte[(int) take];
-                        r.read(f.extentOffset, z, 0, z.length);
-                        try {
-                            return Zstd.decode(z, 0, z.length, max);
-                        } catch (IOException e) {
-                            if (take >= f.extentSize || e.getMessage() == null || !e.getMessage().contains("past the end")) throw e;
-                        }
-                    }
-                }
-                byte[] z = new byte[(int) f.extentSize];
-                r.read(f.extentOffset, z, 0, z.length);
-                out = Zstd.decode(z, 0, z.length, max);
-                if (out.length != f.size) throw new IOException(f.name + ": decompressed to " + out.length + " bytes, the TOC says " + f.size);
+                out = Zstd.decode(extent(r, f), f.extentSize, f.size, max);
+                if (max >= 0) return out;
             }
         } catch (IOException e) {
             throw new IOException(file.getName() + ": " + f.name + ": " + e.getMessage(), e);
@@ -804,23 +792,16 @@ final class Nup {
         return out;
     }
 
-    /** How much of a zstd extent {@link #read} takes first for a head (it takes four times more while the blocks reach past it) */
-    static final long HEAD_EXTENT = 256L << 10;
+    private static Zstd.Input extent(Source r, Node f) {
+        return (at, b, off, count) -> r.read(f.extentOffset + at, b, off, count);
+    }
 
-    /** The largest zstd window {@link #hashTo} keeps in memory; a frame with a larger one (a single-segment frame's window is its whole file) is read whole */
-    static final long STREAM_WINDOW = 32L << 20;
-
-    /**
-     * A file's bytes into h (and checked against its SHA-256), like {@code h.update(read(f, -1))} without holding the content: a raw file in 1 MiB pieces, LZ4B block by block, a zstd
-     * file through a window of the frame's own size (Zstd.decodeTo). The zstd extent is still read whole (the decoder indexes it). Only the content, the
-     * big part, is not kept. A frame with a window above STREAM_WINDOW falls back to read.
-     */
+    /** Hash and check a file in pieces. For zstd only one compressed block and the decoding window need to fit in memory. */
     void hashTo(Node f, MessageDigest h) throws IOException {
         if (f.dir) throw new IOException(f.name + " is a directory");
         if (f.size == 0) return;
         MessageDigest own = sha256();
-        long[] n = {0};
-        Zstd.Sink sink = (b, off, len) -> { own.update(b, off, len); h.update(b, off, len); n[0] += len; };
+        Zstd.Sink sink = (b, off, len) -> { own.update(b, off, len); h.update(b, off, len); };
         try (Source r = source(file)) {
             if (f.codec == 0) {
                 if (f.extentSize != f.size) throw new IOException(f.name + ": a raw extent of another size than the file");
@@ -833,17 +814,7 @@ final class Nup {
             } else if (f.codec == 2) {
                 lz4b(r, f, f.size, sink);
             } else {
-                if (f.extentSize > Integer.MAX_VALUE - 16) throw new IOException(f.name + " is too large to read into memory");
-                byte[] z = new byte[(int) f.extentSize];
-                r.read(f.extentOffset, z, 0, z.length);
-                try {
-                    Zstd.decodeTo(z, 0, z.length, STREAM_WINDOW, sink);
-                } catch (IOException e) {
-                    if (n[0] != 0 || e.getMessage() == null || !e.getMessage().contains(Zstd.WINDOW_TOO_LARGE)) throw e;
-                    h.update(read(f, -1));   // nothing was given out yet: the whole-file way (the SHA-256 is checked in it)
-                    return;
-                }
-                if (n[0] != f.size) throw new IOException(f.name + ": decompressed to " + n[0] + " bytes, the TOC says " + f.size);
+                Zstd.decodeTo(extent(r, f), f.extentSize, f.size, sink);
             }
         } catch (IOException e) {
             throw new IOException(file.getName() + ": " + f.name + ": " + e.getMessage(), e);
