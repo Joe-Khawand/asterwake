@@ -174,7 +174,8 @@ final class Game implements GameList.View {
             int at = -1;
             for (Game x : list) {
                 boolean chosen = replace != null && replace.contains(x.gameDir);
-                boolean drop = chosen || GameList.same(x, key(x), g, k);
+                // Home adds finished jobs here. Compare every path, but never open unrelated builds under the list lock.
+                boolean drop = chosen || GameList.same(x, x.titleId.equalsIgnoreCase(g.titleId) ? key(x) : null, g, k);
                 // Replacing another dump must not orphan an app-owned archive.
                 if (drop && !x.gameDir.equals(g.gameDir) && x.nxOnly(c)) drop = false;
                 if (!drop) { out.add(x); continue; }

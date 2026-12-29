@@ -34,6 +34,41 @@ class HomeActions(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     @unittest.skipUnless(JDK, 'no JDK')
+    def test_prepared_card_only_reads_its_own_title(self):
+        # Home receives finished jobs on the main thread. Exercise Game.put's selection
+        # under its list lock, counting build lookups instead of timing storage.
+        game = (SRC / 'Game.java').read_text()
+        selection = between(game, 'String k = key(g);', '            Game n = new Game(')
+        self.run_java('''
+class Check {
+    record Game(String titleId, String gameDir, long used) implements GameList.View {
+        boolean nxOnly(Object c) { return false; }
+    }
+    static List<Game> cards = new ArrayList<>();
+    static List<Game> load(Object c) { return cards; }
+    static int unrelated;
+    static String key(Game x) {
+        if (!x.titleId.equalsIgnoreCase("ab")) unrelated++;
+        return x.gameDir.equals("offline") ? null : x.gameDir;
+    }
+    static void put(Object c, Game g, List<String> replace) {
+        %s
+            if (out.size() != 65 || !out.contains(cards.get(64)) || used != 9
+                    || !mine.equals(List.of(cards.get(65)))) throw new AssertionError(out);
+            if (unrelated != 0) throw new AssertionError("unrelated build reads: " + unrelated);
+        }
+    }
+    public static void main(String[] args) {
+        for (int i = 0; i < 64; i++) cards.add(new Game("other" + i, "file" + i, 0));
+        cards.add(new Game("AB", "offline", 0));
+        cards.add(new Game("AB", "old", 3));
+        cards.add(new Game("different", "/sdcard/new", 9));
+        put(null, new Game("ab", "/storage/emulated/0/new", 0), null);
+    }
+}
+''' % selection, 'GameList.java', 'Frontend.java')
+
+    @unittest.skipUnless(JDK, 'no JDK')
     def test_sort_the_page_that_exists(self):
         # Run the real menu callback, comparators and page construction, with one
         # queued file (no Game) and with the Android resource locale fixed.

@@ -256,6 +256,13 @@
 
 ## Launcher metadata
 
+### Home reads unrelated builds when a preparation finishes
+
+- **Symptom:** Adding a finished game on Home can hold up the screen while it checks other games' files.
+- **Cause** — The completion handler calls `Game.put` on the main thread. It evaluated every card's build key under the list lock before checking the title. A cache miss can open the game's files.
+- **Fix** — Look up builds for matching titles only. Still compare paths for every card so a file replaced in place or reached by a storage alias keeps its place and play history.
+- **Found on** — A synthetic launcher test with 64 unrelated cards, a storage alias and an unavailable build. This measures lookups, not device latency.
+
 ### A finished preparation appears beside its playable game
 
 - **Symptom:** Home shows a playable game and a second card at 100% with Details. Getting ready still counts one job.
