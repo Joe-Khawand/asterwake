@@ -43,8 +43,10 @@ class Policy(unittest.TestCase):
 
         counters = job[job.index('synchronized int start(String s)'):job.index('/** A step\'s count')]
         prepare = service[service.index('if (userStart)'):service.index('if (!receiptOnly || otherDone(j))')]
-        source = '''import java.util.*;
-class Attempts {
+        report = service[service.index('private boolean reportPackExit('):service.index('private ApplicationExitInfo packExit(')]
+        source = '''package dev.nxnative.android;
+import java.util.*;
+class Job {
     static final String ACTION_START = "start", ACTION_RESUME_QUEUE = "home", ACTION_GPU_RECHECK = "gpu", EXTRA_AUTOMATIC = "auto", EXTRA_RESUME_REPLY = "reply";
     static final String[] STEPS = {"split"};
     static class JSONException extends RuntimeException {}
@@ -52,54 +54,72 @@ class Attempts {
         Map<String,Object> values = new HashMap<>();
         int optInt(String k, int d) { return (int)values.getOrDefault(k,d); }
         String optString(String k, String d) { return (String)values.getOrDefault(k,d); }
-        JSONObject put(String k, Object v) { values.put(k,v); return this; } void remove(String k) { values.remove(k); }
+        JSONObject put(String k, Object v) { if (v == null) remove(k); else values.put(k,v); return this; } void remove(String k) { values.remove(k); }
     }
     JSONObject step = new JSONObject();
     JSONObject step0(String s) { return step; } JSONObject step(String s) { return step; }
     ''' + counters + statement('private static final int MAX_STARTS') + '''
-    boolean automatic, died = true, reply;
+    boolean automatic, missing, updated, reply;
+    int next() { return 0; }
+    static long installed(Job j) { return j.updated ? 400L : 100L; }
+    static class ApplicationExitInfo {
+        static final int REASON_CRASH_NATIVE = 5, REASON_CRASH = 4, REASON_LOW_MEMORY = 3;
+        int getPid() { return 1; } int getStatus() { return 0; } String getDescription() { return ""; }
+        int getReason() { return REASON_CRASH_NATIVE; }
+    }
+    ApplicationExitInfo packExit(Job j, long saved) { return missing ? null : new ApplicationExitInfo(); }
+    void stepLog(Job j, String message) {}
+    ''' + report + '''
     boolean hasExtra(String name) { return reply; }
     String state() { return "running"; }
     boolean getBooleanExtra(String name, boolean fallback) { return automatic; }
     void resumeGpuByUser() {}
-    void prepareWorker(Attempts j, boolean userStart, boolean receiptOnly, Object reply) {
+    void prepareWorker(Job j, boolean userStart, boolean receiptOnly, Object reply) {
         ''' + prepare + '''
     }
     void recover(String action) {
-        Attempts j = this, intent = action == null ? null : this;
+        Job j = this, intent = action == null ? null : this;
         String path = enqueued ? null : "job";
         Object reply = null;
-        ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('prepareWorker(j,') + '''
+        boolean go = true;
+        long previousSave = 300L;
+        ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('boolean died =') + statement('prepareWorker(j,') + '''
     }
     boolean enqueued;
     int workers(String s) {
-        Attempts j = this; int requestedSplitWorkers = 4;
+        Job j = this; int requestedSplitWorkers = 4;
         ''' + statement('if (j.starts(s) > 1)') + '''
         return requestedSplitWorkers;
     }
     public static void main(String[] args) {
         List<String> failures = new ArrayList<>();
-        for (String a : new String[]{null, "home", "auto", "retry", "updated", "resume", "queued"}) {
-            Attempts j = new Attempts();
+        for (String a : new String[]{null, "home", "auto", "retry", "updated", "resume", "queued", "missing"}) {
+            Job j = new Job();
             j.enqueued = "queued".equals(a);
-            j.automatic = "auto".equals(a); j.died = !"updated".equals(a); j.reply = "resume".equals(a);
+            j.automatic = "auto".equals(a); j.updated = "updated".equals(a); j.reply = "resume".equals(a);
+            j.missing = j.updated || "missing".equals(a) || j.automatic || j.reply;
             String s = "split";
             j.start(s); j.crash(s, "native crash");
             for (int i = 2; i <= MAX_STARTS + 1; i++) {
                 j.recover(j.automatic || "retry".equals(a) || j.enqueued ? ACTION_START : a == null ? null : ACTION_RESUME_QUEUE);
                 int n = j.start(s);
                 boolean retry = a != null && List.of("retry", "updated", "resume").contains(a);   // asked for, or not ended by the step itself
-                if (n != (retry ? 1 : i) || j.crash(s).isEmpty() != retry || j.workers(s) != (retry ? 4 : 1))
+                if (n != (retry ? 1 : i) || (j.crash(s) == null) != (retry || j.missing) || j.workers(s) != (retry ? 4 : 1))
                     failures.add(a + " attempt " + i + " saw " + n + ", crash=" + j.crash(s) + ", workers=" + j.workers(s));
+            }
+            if ("missing".equals(a)) {
+                j.ended(s);
+                j.recover(ACTION_START);
+                if (j.start(s) != 1 || j.workers(s) != 4) failures.add("Retry after the stop");
             }
         }
         if (!failures.isEmpty()) throw new AssertionError(failures);
     }
 }'''
-        p = self.tmp / 'Attempts.java'
+        p = self.tmp / 'Job.java'
         p.write_text(source)
-        subprocess.run(['javac', '-d', self.tmp, p], check=True)
-        subprocess.run(['java', '-cp', self.tmp, 'Attempts'], check=True)
+        subprocess.run(['javac', '-cp', self.tmp, '-d', self.tmp, p], check=True)
+        subprocess.run(['java', '-cp', self.tmp, 'dev.nxnative.android.Job'], check=True)
 
     def test_which_ends_count(self):
         src = SRC.read_text()

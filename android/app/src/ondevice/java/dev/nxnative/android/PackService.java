@@ -653,17 +653,44 @@ public final class PackService extends Service {
     }
 
     private boolean reportPackExit(Job j, long previousSave) {
+        ApplicationExitInfo exit = packExit(j, previousSave);
+        if (exit == null) {
+            // A reboot can leave no exit record. Home must keep an unfinished step's attempts
+            // unless a newer install interrupted it. The player's Retry or Resume still starts fresh.
+            int i = j.next();
+            if (i < 0 || j.starts(Job.STEPS[i]) == 0 || previousSave <= 0 || Job.installed(this) > previousSave) return false;
+            j.crash(Job.STEPS[i], null);
+            stepLog(j, "the build was interrupted, Android has no matching exit record");
+            return true;
+        }
+        String reason;
+        switch (exit.getReason()) {
+            case ApplicationExitInfo.REASON_CRASH_NATIVE: reason = "native crash"; break;
+            case ApplicationExitInfo.REASON_CRASH: reason = "Java crash"; break;
+            case ApplicationExitInfo.REASON_LOW_MEMORY: reason = "low memory"; break;
+            default: reason = "reason " + exit.getReason(); break;
+        }
+        String description = exit.getDescription();
+        String ended = "pack process " + exit.getPid() + " ended (" + reason + ", status " + exit.getStatus()
+                + (description == null || description.isEmpty() ? "" : ", " + description) + ")";
+        stepLog(j, ended);
+        boolean own = exit.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.getReason() == ApplicationExitInfo.REASON_CRASH;
+        if (j.next() >= 0) j.crash(Job.STEPS[j.next()], own ? ended : "");
+        return PackPolicy.exitCounts(exit.getReason());
+    }
+
+    private ApplicationExitInfo packExit(Job j, long previousSave) {
         AtomicFile file = packProcessFile(j);
-        if (!file.getBaseFile().isFile()) return false;
+        if (!file.getBaseFile().isFile()) return null;
         try {
             String[] record = new String(file.readFully(), StandardCharsets.US_ASCII).split(" ", 2);
-            if (record.length != 2) return false;
+            if (record.length != 2) return null;
             long started = Long.parseLong(record[0]);
             int pid = Integer.parseInt(record[1]);
             // The saved job must belong to the run that wrote this record.
-            if (started <= 0 || started < j.created() || started > previousSave || pid <= 0) return false;
+            if (started <= 0 || started < j.created() || started > previousSave || pid <= 0) return null;
             ActivityManager am = getSystemService(ActivityManager.class);
-            if (am == null) return false;
+            if (am == null) return null;
             String process = Application.getProcessName();
             ApplicationExitInfo exit = null;
             // A PID can be reused. Take its first matching exit after the job's last save.
@@ -671,27 +698,10 @@ public final class PackService extends Service {
                 if (e.getPid() == pid && process.equals(e.getProcessName()) && e.getTimestamp() >= previousSave
                         && (exit == null || e.getTimestamp() < exit.getTimestamp())) exit = e;
             }
-            if (exit == null) {
-                stepLog(j, "the build was interrupted; Android has no matching exit record for pack process " + pid);
-                return false;
-            }
-            String reason;
-            switch (exit.getReason()) {
-                case ApplicationExitInfo.REASON_CRASH_NATIVE: reason = "native crash"; break;
-                case ApplicationExitInfo.REASON_CRASH: reason = "Java crash"; break;
-                case ApplicationExitInfo.REASON_LOW_MEMORY: reason = "low memory"; break;
-                default: reason = "reason " + exit.getReason(); break;
-            }
-            String description = exit.getDescription();
-            String ended = "pack process " + pid + " ended (" + reason + ", status " + exit.getStatus()
-                    + (description == null || description.isEmpty() ? "" : ", " + description) + ")";
-            stepLog(j, ended);
-            boolean own = exit.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.getReason() == ApplicationExitInfo.REASON_CRASH;
-            if (j.next() >= 0) j.crash(Job.STEPS[j.next()], own ? ended : "");
-            return PackPolicy.exitCounts(exit.getReason());
+            return exit;
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "read pack process exit", e);
-            return false;
+            return null;
         }
     }
 
@@ -963,12 +973,14 @@ public final class PackService extends Service {
                 j.stepState(s, "running");
                 int starts = j.start(s);
                 save(j, true);
-                if (starts > MAX_STARTS) {   // twice ended by Android inside this step (START_STICKY brought it back): stop instead of looping
+                if (starts > MAX_STARTS) {   // twice interrupted inside this step: stop instead of looping
                     String crash = j.crash(s);   // the app's own fault is not called a lack of memory: closing other apps would not help
-                    stepLog(j, "stopping: the pack process went " + (starts - 1) + " times inside the step, " + (crash.isEmpty() ? "ended by Android (most likely for memory)" : crash) + "; " + readings());
+                    String why = crash == null ? "Android has no matching exit record." : crash.isEmpty() ? "ended by Android (most likely for memory)" : crash;
+                    stepLog(j, "stopping: the pack process went " + (starts - 1) + " times inside the step, " + why + "; " + readings());
                     j.ended(s);
                     j.stepState(s, "pending");
-                    j.fail(crash.isEmpty() ? PrepareText.killed(Job.stepText(i), starts - 1, s.equals("rewrite") ? "2.7" : "1.5") : PrepareText.crashed(Job.stepText(i), crash));
+                    if (crash == null) j.fail(new PrepareText.Failure(PrepareText.failedText(Job.stepText(i), "", false), why, PrepareText.FIX_RETRY));
+                    else j.fail(crash.isEmpty() ? PrepareText.killed(Job.stepText(i), starts - 1, s.equals("rewrite") ? "2.7" : "1.5") : PrepareText.crashed(Job.stepText(i), crash));
                     save(j, true);
                     break;
                 }

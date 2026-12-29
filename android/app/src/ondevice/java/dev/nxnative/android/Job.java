@@ -594,8 +594,8 @@ final class Job {
 
     synchronized int starts(String s) { return step(s).optInt("starts", 0); }
 
-    /** How the app itself crashed inside the step the last time the pack process went, "" when Android ended it (reportPackExit) */
-    synchronized String crash(String s) { return step(s).optString("crash", ""); }
+    /** The last crash inside the step, "" for an Android stop, null without a matching exit record (reportPackExit). */
+    synchronized String crash(String s) { return step(s).optString("crash", null); }
     synchronized void crash(String s, String how) { try { step0(s).put("crash", how); } catch (JSONException e) { throw new IllegalStateException(e); } }
 
     /** The step ended in this process (done, failed, paused): its unfinished starts are forgotten. All steps' when the user starts the job again (Retry, Resume) */
