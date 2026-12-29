@@ -144,6 +144,11 @@ final class Mods {
         Imported(File dir, int files) { this.dir = dir; this.files = files; }
     }
 
+    /** Only a version or the archive name can wrap the data root. */
+    private static boolean wrapper(String dir, String zipBase) {
+        return dir.matches("[0-9][0-9.]*") || dir.equalsIgnoreCase(zipBase);
+    }
+
     /** Stop at romfs. Any folder inside it is game data even if it also looks like a wrapper. */
     private static Imported dataRoot(File top, String zipBase, int files) {
         for (int depth = 0; depth < 4; depth++) {
@@ -158,7 +163,7 @@ final class Mods {
             if (folder == null) break;
             String name = folder.getName();
             if (name.equalsIgnoreCase("romfs")) return new Imported(folder, files - (kids.length - 1));
-            if (kids.length != 1 || !(name.matches("[0-9][0-9.]*") || name.equalsIgnoreCase(zipBase))) break;
+            if (kids.length != 1 || !wrapper(name, zipBase)) break;
             top = folder;
         }
         return new Imported(top, files);
