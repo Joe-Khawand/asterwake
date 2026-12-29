@@ -240,22 +240,31 @@ def locate(keys, loc, files, skey):
     numbers its records otherwise: the map depends on what was scanned (base, update and DLC RomFS), so a package from another split gives every shader another shader's
     code when read by the map's numbers. files: {file name: [records]} of the package (a record = bytes, or a callable giving them). → ({key: (file, record)}, [problems]):
     a key whose record is at the map's place is kept there; otherwise it is taken from any package file of its stage that holds it; a key no file of its stage holds is a problem"""
-    want = {k: loc[k] for k in keys}
-    found, bad, index = {}, [], None
-    for k, (name, i) in want.items():
-        recs = files.get(name)
-        if recs is not None and 0 <= i < len(recs):
-            r = recs[i]
-            if record_key(r() if callable(r) else r, skey) == k: found[k] = (name, i); continue
-        if index is None:   # the whole package by key, once: only when a record is not where the map says
-            index = {}
-            for n in sorted(files):
-                for j, r in enumerate(files[n]):
-                    rk = record_key(r() if callable(r) else r, skey)
-                    if rk: index.setdefault((n[:2], rk), (n, j))
-        hit = index.get((name[:2], k))
-        if hit: found[k] = hit
-        else: bad.append(f'{k}: not in the package (the map has it as {name}#{i})')
+    def key_at(name, i):
+        r = files[name][i]
+        return record_key(r() if callable(r) else r, skey)
+
+    found = dict.fromkeys(keys)   # keep request order, including when a scan finds the keys in a different order
+    for k in found:
+        name, i = loc[k]
+        if name not in files or not 0 <= i < len(files[name]) or key_at(name, i) != k: break
+        found[k] = loc[k]
+    else:
+        return found, []
+
+    # Another split. Scan once for the remaining keys, preferring the map's copy when a key occurs twice.
+    checked = {pos for pos in found.values() if pos is not None}
+    for n in sorted(files):
+        for j in range(len(files[n])):
+            if (n, j) in checked: continue
+            rk = key_at(n, j)
+            if rk not in found or loc[rk][0][:2] != n[:2]: continue
+            if found[rk] is None or loc[rk] == (n, j): found[rk] = (n, j)
+    bad = []
+    for k in [key for key, pos in found.items() if pos is None]:
+        name, i = loc[k]
+        bad.append(f'{k}: not in the package (the map has it as {name}#{i})')
+        del found[k]
     return found, bad
 
 
@@ -383,9 +392,6 @@ if not WORKER:   # Pool.submit sends each worker the map entries for its batch, 
 PAIRS = NS['load_pairs'](GAME, dm_dir)
 _dw = GAME.table('dual_want.tsv')   # pixel shaders a pipeline blends with output 1 as the second source (dmsh_build.py DUAL_WANT, from the Mac host's DM_NVN_DUAL_WANT)
 DUAL_WANT = {l.split()[0] for l in open(_dw) if l.strip() and not l.lstrip().startswith('#')} if _dw.exists() else set()
-VS_OF = collections.defaultdict(set)
-for _v, _ps in PAIRS.items():
-    for _p in _ps: VS_OF[_p].add(_v)
 
 STAGE = {'vs': VK['STAGE_VS'], 'hs': VK['STAGE_TCS'], 'ds': VK['STAGE_TES'], 'gs': VK['STAGE_GS'], 'ps': VK['STAGE_FS'], 'cs': VK['STAGE_CS'], 'ts': VK['STAGE_TS'], 'ms': VK['STAGE_MS']}
 BIND_RANGE = {**STAGE, 'cs': VK['STAGE_VS'], 'ts': VK['STAGE_TCS'], 'ms': VK['STAGE_VS']}   # the stage whose set-0 binding range a stage's bindings use (dmsh_abi_vk.h)
@@ -401,10 +407,12 @@ for _k, _f in FACTS.items():
         _e = _l.index(-2, _l.index(-1, 3)) if -2 in _l[_l.index(-1, 3):] else len(_l)
         _s = {(c - 4) // 4 for c in _l[_l.index(-1, 3) + 1:_e] if c >= 4}
     for _p in _f.get('pair', ()): MESH_PRIM[_p] |= _s; _prim_of[_p][_k] = _s
+# Only mesh partners need to know whether a vertex shader also uses them. Avoid a reverse index of every pair in every interpreter.
+_mesh_with_vs = {p for pixels in PAIRS.values() for p in pixels if p in _prim_of} if _prim_of else set()
 for _p, _m in _prim_of.items():   # every mesh program drawn with one pixel shader must write the same inputs per primitive, or one of them mismatches its decorations
-    if not VS_OF.get(_p) and len({frozenset(s) for s in _m.values()}) > 1: print(f'[RED] pixel shader {_p}: its mesh programs write different inputs per primitive ' + ', '.join(f'{k} {sorted(s)}' for k, s in sorted(_m.items())), flush=True)
+    if _p not in _mesh_with_vs and len({frozenset(s) for s in _m.values()}) > 1: print(f'[RED] pixel shader {_p}: its mesh programs write different inputs per primitive ' + ', '.join(f'{k} {sorted(s)}' for k, s in sorted(_m.items())), flush=True)
 MESH_PRIM = collections.defaultdict(set, {p: s for p, s in MESH_PRIM.items() if s})
-MESH_SHARED = {p: _prim_of[p] for p in MESH_PRIM if VS_OF.get(p)}
+MESH_SHARED = {p: _prim_of[p] for p in MESH_PRIM if p in _mesh_with_vs}
 for _p in MESH_SHARED: del MESH_PRIM[_p]
 KIND = {abi.KIND_CBUF: 'CBUF', abi.KIND_C1: 'C1', abi.KIND_DRVCB: 'DRVCB', abi.KIND_SUPPORT: 'SUPPORT', abi.KIND_SBUF: 'SBUF', abi.KIND_SBUF_UBO: 'SBUF_UBO', abi.KIND_UBO_PTR: 'UBO_PTR',
         abi.KIND_TEX: 'TEX', abi.KIND_TBUF: 'TBUF', abi.KIND_IMG: 'IMG', abi.KIND_SAMP: 'SAMP', abi.KIND_SAMP_TEX: 'SAMP_TEX', abi.KIND_SAMP_ID: 'SAMP_ID', abi.KIND_TEX_UBO: 'TEX_UBO',
@@ -1135,7 +1143,13 @@ def open_packs(ks):
     a game version the profile's map was not made from, which the player was warned may not draw everything): it is left out of this build, as a shader that did not
     build is left out of the library, and counted in one [RED] line"""
     index_packs()
-    _files = {n: [(lambda n=n, j=j: _rec(n, j)) for j in range(len(offs) - 1)] for n, (_, offs) in packs.items()}
+    # A partial build can need just one record. Keep one view per file instead of a closure per record.
+    class Records:
+        def __init__(self, name): self.name = name
+        def __len__(self): return len(packs[self.name][1]) - 1
+        def __getitem__(self, i): return _rec(self.name, i)
+
+    _files = {n: Records(n) for n in packs}
     _found, _bad = locate(ks, loc, _files, borrow_key(tuple(int(x, 0) for x in GAME.get('shader_key_skip', '0+0').split('+'))))
     if _bad and os.environ.get('DMSH_VK_REQUIRE_ALL') != '0':
         close_packs()
