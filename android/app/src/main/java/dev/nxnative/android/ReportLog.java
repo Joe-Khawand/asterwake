@@ -221,8 +221,8 @@ final class ReportLog {
         at[2] = raw.lastIndexOf("[nvn] timing up to frame ");
         at[3] = raw.lastIndexOf("[nvn] on-screen up to frame ");
         int before = raw.length();
-        for (String marker : new String[]{"\n[dm] CRASH sig=", "\n[RED] crash: uncaught exception on thread "}) {
-            int crash = raw.indexOf(marker);
+        for (String marker : new String[]{LogDigest.NATIVE_CRASH, ExitNotice.JAVA_CRASH}) {
+            int crash = raw.startsWith(marker) ? 0 : raw.indexOf("\n" + marker);
             if (crash >= 0) before = Math.min(before, crash);
         }
         for (int i = 4; i < at.length; i++) {

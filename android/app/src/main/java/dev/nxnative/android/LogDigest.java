@@ -153,11 +153,12 @@ final class LogDigest {
     };
     private static final Pattern ERROR_RX = Pattern.compile("\\[RED\\]|\\bFATAL |CRASH sig=|terminating due to|Abort message|Fatal signal", FLAGS);
     private static final Pattern EXPECTED_RX = Pattern.compile("not yet on (?:Android|Vulkan)", FLAGS);
-    private static final Pattern CRASH_RX = Pattern.compile("^\\[dm\\] CRASH sig=([1-9][0-9]?)(?=\\s|$)(.*)$", FLAGS);
+    static final String NATIVE_CRASH = "[dm] CRASH sig=";
+    private static final Pattern CRASH_RX = Pattern.compile("^" + Pattern.quote(NATIVE_CRASH) + "([1-9][0-9]?)(?=\\s|$)(.*)$", FLAGS);
     private static final Pattern CRASH_FIELD = Pattern.compile("\\b(addr|pc|lr|sp)=(\\S+)", FLAGS);
     private static final Pattern STACK_SCAN = Pattern.compile("\\[[+-]\\d+\\](\\S+)", FLAGS);
     private static final Pattern GAME_MOD = Pattern.compile("^(main|sdk|subsdk\\d*|rtld)\\+0x[0-9a-f]+$", FLAGS);
-    private static final Pattern JAVA_CRASH_RX = Pattern.compile("^\\[RED\\] crash: uncaught exception on thread (.+?), the game process ends$", FLAGS);
+    private static final Pattern JAVA_CRASH_RX = Pattern.compile("^" + Pattern.quote(ExitNotice.JAVA_CRASH) + "(.+?), the game process ends$", FLAGS);
 
     static boolean errorLine(String line) {
         return (line.contains("[RED]") || line.contains("FATAL") || line.contains("CRASH") || line.contains("terminating") || line.contains("Abort") || line.contains("Fatal"))
@@ -229,8 +230,8 @@ final class LogDigest {
             if (memory.size() == MEMORY_SAMPLES) memory.removeFirst();
             memory.addLast(cut(line, 128));
         }
-        if (line.startsWith("[dm] CRASH sig=")) crash(ln, line);
-        else if (line.contains("uncaught exception on thread") && java == null) {
+        if (line.startsWith(NATIVE_CRASH)) crash(ln, line);
+        else if (line.startsWith(ExitNotice.JAVA_CRASH) && java == null) {
             Matcher m = JAVA_CRASH_RX.matcher(line);
             if (m.find()) { java = new Java(); java.line = ln; java.thread = m.group(1); }
         } else if (java != null && java.trace.size() < 8 && line.contains("[RED] crash: ") && ln > java.line)

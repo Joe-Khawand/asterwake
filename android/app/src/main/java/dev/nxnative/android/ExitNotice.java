@@ -147,9 +147,11 @@ final class ExitNotice {
     static String meaningMessage(String meaning) { return meaningMessage(meaning, null); }
     static String meaning(String meaning, String cause) { return meaningMessage(meaning, cause); }
 
+    static final String JAVA_CRASH = "[RED] crash: uncaught exception on thread ";
+
     /** The log's block for an uncaught Java exception: "[RED] crash: " before every line of the trace, at most maxLines lines */
     static String crashBlock(String thread, String trace, int maxLines) {
-        StringBuilder b = new StringBuilder("[RED] crash: uncaught exception on thread ").append(thread).append(Words.s("err_the_game_process_ends_n", ", the game process ends\n"));
+        StringBuilder b = new StringBuilder(JAVA_CRASH).append(thread).append(Words.s("err_the_game_process_ends_n", ", the game process ends\n"));
         String[] l = trace == null ? new String[0] : trace.replace("\r", "").split("\n");
         int n = 0;
         for (String s : l) {
