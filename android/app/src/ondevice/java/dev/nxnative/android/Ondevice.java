@@ -212,6 +212,10 @@ final class Ondevice {
      * verdict), false when there is none to make (done, skipped, or given up)
      */
     static boolean sampledKeep(Context c, File dump, File packDir, String titleId) {
+        return sampledKeep(c, dump, packDir, titleId, false);
+    }
+
+    private static boolean sampledKeep(Context c, File dump, File packDir, String titleId, boolean again) {
         Profile p = Profile.of(titleId);
         if (p == null || !isDump(dump) || CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return false;
         if (new File(packDir, "shaders/" + ShaderLibs.KNOWN_DIR + BuildConfig.NX_DMSH_VK_CHAIN).isDirectory())   // a known-transition move a crash left half done: finished, or put back
@@ -219,10 +223,16 @@ final class Ondevice {
         File old = Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(c, titleId));
         if (old == null) return false;
         String key = packDir.getPath();
+        if (again) {
+            // Only a current skip authorizes a fresh attempt. A stale tap must leave a later verdict alone.
+            if (SAMPLES.active(key) || !sampleSkipHolds(packDir) || !SampleQueue.skipFile(packDir, BuildConfig.NX_DMSH_VK_CHAIN).delete()) return false;
+            SAMPLES.clearSkip(key);
+        }
         if (knownKeep(c, packDir, old)) return true;   // a known transition of the tools (vka_known_transitions.tsv): kept with no check, no card
         // a check's marker counts only while its process lives: a force-stopped app left one that would hold the pack as "checking" for minutes (LayerPending.building, own pid)
         if (LayerPending.selfPackage == null) LayerPending.selfPackage = c.getPackageName();
-        if (LayerPending.building(sampleWork(packDir), System.currentTimeMillis()) && !SAMPLES.active(key)) return true;   // (a run of an earlier process of the app)
+        // A manual retry joins the line even while the skipped worker stops. sampleStep waits for its marker to clear.
+        if (!again && LayerPending.building(sampleWork(packDir), System.currentTimeMillis()) && !SAMPLES.active(key)) return true;   // (a run of an earlier process of the app)
         if (SAMPLES.tried(key) || SAMPLES.cancelled(key)) return false;
         if (SampleQueue.skipped(packDir, BuildConfig.NX_DMSH_VK_CHAIN, sampleApk(), System.currentTimeMillis())) return false;   // (skipped, or given up, by an earlier start: for 7 days or until the APK changes)
         sampleItems.put(key, new SampleItem(dump, packDir, titleId));
@@ -533,8 +543,7 @@ final class Ondevice {
 
     /** Lifts the skip record and puts the pack in the line again (what the check translated before stays: it resumes) */
     static void sampleAgain(Context c, File dump, File packDir, String titleId) {
-        SampleQueue.skipFile(packDir, BuildConfig.NX_DMSH_VK_CHAIN).delete();
-        sampledKeep(c, dump, packDir, titleId);
+        sampledKeep(c, dump, packDir, titleId, true);
     }
 
     /**

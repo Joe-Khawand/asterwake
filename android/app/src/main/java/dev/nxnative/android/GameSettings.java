@@ -83,12 +83,15 @@ final class GameSettings {
         if (shadersNeeded(new File(g.packDir), g.titleId)) { shadersNeededRow(a, content, g, again); return; }
         // an older library the layer fills: nothing is "old" to the player, the game plays and builds what it lacks; the same row as a game with no library (Build all, the switch)
         // (not when this version's sample declined that library and a dump can rebuild it: then the update card below if no automatic delta starts)
-        boolean stale = NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir)) && Pack.shadersKnownStale(new File(g.packDir), g.titleId);
+        boolean canPrepare = NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir));
+        boolean stale = canPrepare && Pack.shadersKnownStale(new File(g.packDir), g.titleId);
+        // A candidate normally plays through the layer. Offer Check again before that row ends the card.
+        if (canPrepare && !stale && Ondevice.sampleSkipHolds(new File(g.packDir))
+                && Pack.sampledKeepCandidate(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId)) != null) shaderCheckSkippedRow(a, content, g, again);
         if (!stale && Pack.shaderLayerFills(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) { shadersOnDemandRow(a, content, g, again); return; }
         if (Ondevice.verifyText(new File(g.packDir)) != null) { keptVerifyRow(a, content, g, again); return; }   // a kept library whose played shaders the launcher verifies, or verified
-        if (!NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir))) { olderShadersRow(a, content, g, again); return; }   // the update is made on the phone from a dump only
+        if (!canPrepare) { olderShadersRow(a, content, g, again); return; }   // the update is made on the phone from a dump only
         if (!Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) return;
-        if (NxPlayback.canPrepare(a, g.titleId, new File(g.gameDir)) && Ondevice.sampleSkipHolds(new File(g.packDir)) && Pack.sampledKeepCandidate(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId)) != null) shaderCheckSkippedRow(a, content, g, again);
         boolean optional = Pack.shaderUpdateOptional(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId));
         // one small row for every older library the game plays on (same ABI and inputs, or another ABI or tables the host still plays): never a big card that stays on top.
         // Not now hides the offer on the page and tile for this shader library version. Storage › Prepare again can still build it.

@@ -136,6 +136,13 @@ final class SampleQueue {
         return was;
     }
 
+    /** Check again lifts a player skip or a failed start limit for this pack only. */
+    synchronized void clearSkip(String key) {
+        cancelled.remove(key);
+        tried.remove(key);
+        failures.remove(key);
+    }
+
     /** Holds the line: nothing starts until {@link #resume} (a running check is not touched) */
     synchronized void pause() { paused = true; }
 
