@@ -57,6 +57,7 @@ class Check {
     String made;
     List<Group> groups;
     List<Item> all = new ArrayList<>(), waiting = new ArrayList<>();
+    void distinguish(List<Item> rows) { assert rows == waiting; }
     List<Group> sorted() {
         List<Item> recent = new ArrayList<>(all), fresh = new ArrayList<>();
         %s

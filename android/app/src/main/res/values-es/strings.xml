@@ -663,6 +663,8 @@
     <string name="home_import_parts_left_out">No se pudo leer algo que pertenece a este juego (una actualización, un DLC o un programa adicional) y se dejó fuera.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Este juego tiene otra parte que aún no está preparada. Vuelve a iniciar el juego cuando esté lista.</string>
     <string name="game_program_missing">Al archivo del juego le falta la parte que el juego quiere iniciar. Vuelve a añadir el juego desde su archivo original.</string>
     <string name="game_title_for">%1$s · %2$s</string>

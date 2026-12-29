@@ -669,6 +669,8 @@
     <string name="home_import_parts_left_out">تعذرت قراءة جزء تابع لهذه اللعبة (تحديث أو محتوى إضافي أو برنامج إضافي) وتم تجاوزه.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">لهذه اللعبة جزء آخر لم يتم تجهيزه بعد. شغّل اللعبة مرة أخرى عندما يصبح جاهزًا.</string>
     <string name="game_program_missing">ملف اللعبة لا يحتوي على الجزء الذي تريد اللعبة تشغيله. أضف اللعبة مرة أخرى من ملفها الأصلي.</string>
     <string name="game_title_for">%1$s · %2$s</string>

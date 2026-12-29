@@ -659,6 +659,8 @@
     <string name="home_import_parts_left_out">屬於此遊戲的某些內容（更新、DLC 或附加程式）無法讀取，已略過。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">此遊戲還有另一部分尚未準備好。準備完成後，請重新啟動遊戲。</string>
     <string name="game_program_missing">遊戲檔案缺少遊戲要啟動的部分。請從原始檔案重新新增遊戲。</string>
     <string name="game_title_for">%1$s · %2$s</string>

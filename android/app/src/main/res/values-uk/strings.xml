@@ -665,6 +665,8 @@
     <string name="home_import_parts_left_out">Не вдалося прочитати частину цієї гри (оновлення, DLC або додаткову програму), її пропущено.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Ця гра має ще одну частину, яку поки не підготовлено. Запустіть гру знову, коли вона буде готова.</string>
     <string name="game_program_missing">У файлі гри немає частини, яку гра хоче запустити. Додайте гру знову з її оригінального файлу.</string>
     <string name="game_title_for">%1$s · %2$s</string>

@@ -661,6 +661,8 @@
     <string name="home_import_parts_left_out">Bu oyuna ait bir şey (güncelleme, DLC veya ek program) okunamadı ve dışarıda bırakıldı.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Bu oyunun henüz hazırlanmamış başka bir bölümü var. Hazır olduğunda oyunu yeniden başlat.</string>
     <string name="game_program_missing">Oyunun dosyasında oyunun başlatmak istediği bölüm yok. Oyunu özgün dosyasından yeniden ekle.</string>
     <string name="game_title_for">%1$s · %2$s</string>

@@ -694,6 +694,8 @@
     <string name="home_import_parts_left_out">Sesuatu yang termasuk dalam game ini (pembaruan, DLC, atau program tambahan) tidak dapat dibaca dan dilewati.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Game ini memiliki bagian lain yang belum disiapkan. Mulai lagi game ini setelah bagian itu siap.</string>
     <string name="game_program_missing">File game tidak memiliki bagian yang ingin dijalankan game. Tambahkan lagi game ini dari file aslinya.</string>
     <string name="game_title_for">%1$s · %2$s</string>

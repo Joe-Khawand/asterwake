@@ -59,6 +59,7 @@ final class GroupsHome extends FrameLayout {
         final MainActivity.TileInfo ti;
         final Game g;
         final String name, id;
+        String suffix = "";   // only on Getting ready, when the name alone is ambiguous
         boolean ready = true;
         int turn = -1;   // its place among those that wait
         Job queued;   // the request this row was drawn for, also for files with no game card yet
@@ -74,6 +75,7 @@ final class GroupsHome extends FrameLayout {
         }
 
         boolean ready() { return ready; }
+        String displayName() { return name + suffix; }
 
         /** The game's picture once it is read, or null */
         Drawable picture() {
@@ -283,6 +285,7 @@ final class GroupsHome extends FrameLayout {
         List<Item> yours = new ArrayList<>();
         for (Item i : ordered ? every : all) yours.add(i.copy());
         for (Item i : waiting) if (i.g == null) yours.add(i.copy());   // files still being added have no game to sort by
+        distinguish(waiting);
         List<Group> out = new ArrayList<>();
         for (String page : HomeWork.pages(all.size(), yours.size(), recent.size(), fresh.size(), waiting.size())) out.add(switch (page) {
             case HomeWork.YOURS -> new Group(page, R.string.groups_yours, yours);
@@ -292,6 +295,40 @@ final class GroupsHome extends FrameLayout {
             default -> new Group(page, R.string.groups_all, every);
         });
         return out;
+    }
+
+    /** Keep the name and the order. Distinguish editions, then title IDs, then copies of the same game. */
+    private static void distinguish(List<Item> waiting) {
+        Map<String, List<Item>> names = new HashMap<>();
+        for (Item i : waiting) names.computeIfAbsent(i.name.replace('\n', ' ').trim(), k -> new ArrayList<>()).add(i);
+        for (List<Item> same : names.values()) {
+            if (same.size() < 2) continue;
+            Map<String, List<Item>> ids = new HashMap<>();
+            for (Item i : same) {
+                Job job = i.queued != null ? i.queued : i.ti != null ? i.ti.workJob : null;
+                String id = job != null ? job.titleId() : i.g != null ? i.g.titleId : "";
+                ids.computeIfAbsent(id, k -> new ArrayList<>()).add(i);
+            }
+            if (ids.containsKey("")) { ids.clear(); ids.put("", same); }   // a new job may still be identifying its game
+            boolean editions = ids.size() == 2 && ids.keySet().stream().anyMatch(id -> id.startsWith("01"))
+                    && ids.keySet().stream().anyMatch(id -> id.startsWith("04"));
+            for (String id : ids.keySet()) {
+                String label = "";
+                if (editions) label = Tx.s(id.startsWith("04") ? R.string.groups_switch_2 : R.string.groups_switch);
+                else if (ids.size() > 1) {
+                    int from = Math.max(0, id.length() - 4);
+                    for (String other : ids.keySet()) if (!id.equals(other))
+                        while (from > 0 && other.endsWith(id.substring(from))) from--;
+                    label = id.substring(from);
+                }
+                List<Item> copies = ids.get(id);
+                copies.sort(Comparator.comparing(i -> i.id));   // changing queue order must not renumber copies
+                for (int n = 0; n < copies.size(); n++) {
+                    String number = copies.size() > 1 ? "#" + (n + 1) : "";
+                    copies.get(n).suffix = " · " + (label + " " + number).trim();
+                }
+            }
+        }
     }
 
     private final Map<String, TextView> files = new HashMap<>();
@@ -736,7 +773,7 @@ final class GroupsHome extends FrameLayout {
     /** Says the chosen game's name and state and sets what the two buttons do */
     private void foot() {
         if (main == null) return;
-        String name = now == null ? Tx.s(R.string.groups_empty) : now.name;
+        String name = now == null ? Tx.s(R.string.groups_empty) : now.displayName();
         set(title, name);
         set(line, now == null ? Tx.s(R.string.home_add_a_game_to_start) : line(now));
         boolean blocked = now == null ? a.lacksAccess(null) : now.g != null && a.lacksAccess(now.g);
@@ -817,12 +854,12 @@ final class GroupsHome extends FrameLayout {
         if (work && !Ondevice.current(i.ti.workJob)) return;
         float done = work ? Ondevice.progress() : -1;
         String state = line(i), tag = i.ready ? "" : work && done >= 0 ? percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
-        i.cover.say(state, tag, i.ready ? -1 : done, i.name + ", " + state);
+        i.cover.say(state, tag, i.ready ? -1 : done, i.displayName() + ", " + state);
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
         TextView go = work ? Ondevice.goButton(i.ti.workJob) : null;
         set(b, go != null ? go.getText() : i.first ? Tx.s(R.string.groups_first) : paused(i) ? Tx.s(R.string.prepare_resume) : tapUpdates(i) ? Tx.s(R.string.settings_update) : "");
-        if (i.ready) b.setContentDescription(i.name + ", " + b.getText());
+        if (i.ready) b.setContentDescription(i.displayName() + ", " + b.getText());
         b.setVisibility(b.length() == 0 ? GONE : VISIBLE);
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }

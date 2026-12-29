@@ -665,6 +665,8 @@
     <string name="home_import_parts_left_out">Nie udało się odczytać czegoś, co należy do tej gry (aktualizacji, DLC lub dodatkowego programu), więc zostało to pominięte.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Ta gra ma jeszcze jedną część, która nie jest przygotowana. Uruchom grę ponownie, gdy będzie gotowa.</string>
     <string name="game_program_missing">W pliku gry brakuje części, którą gra chce uruchomić. Dodaj grę ponownie z jej oryginalnego pliku.</string>
     <string name="game_title_for">%1$s · %2$s</string>

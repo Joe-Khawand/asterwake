@@ -694,6 +694,8 @@
     <string name="home_import_parts_left_out">Không đọc được một phần của trò chơi này (bản cập nhật, DLC hoặc chương trình bổ sung) nên đã bỏ qua.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Trò chơi này có một phần khác chưa được chuẩn bị. Hãy khởi động lại trò chơi khi phần đó sẵn sàng.</string>
     <string name="game_program_missing">Tệp trò chơi thiếu phần mà trò chơi muốn khởi động. Hãy thêm lại trò chơi từ tệp gốc.</string>
     <string name="game_title_for">%1$s · %2$s</string>

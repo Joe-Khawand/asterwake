@@ -694,6 +694,8 @@
     <string name="home_import_parts_left_out">このゲームに属するもの（更新データ、DLC、または追加プログラム）を読み取れなかったため、除外しました。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">このゲームには、まだ準備されていない別のパートがあります。準備ができたら、ゲームをもう一度起動してください。</string>
     <string name="game_program_missing">ゲームのファイルに、ゲームが起動しようとしているパートが含まれていません。元のファイルからゲームをもう一度追加してください。</string>
     <string name="game_title_for">%1$s · %2$s</string>

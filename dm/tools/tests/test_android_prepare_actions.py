@@ -150,6 +150,49 @@ class Check {
        method(home, 'private int home('), method(home, 'private void work('),
        next(line for line in home.splitlines() if 'private static boolean paused(' in line)), HOME / 'HomeWork.java')
 
+    def test_same_name_rows_keep_distinct_labels(self):
+        home = (HOME / 'GroupsHome.java').read_text()
+        self.run_java('''
+class Check {
+    static class R { static class string { static int groups_switch = 1, groups_switch_2 = 2; } }
+    static class Tx { static String s(int id) { return id == 1 ? "Switch" : "Switch 2"; } }
+    record Job(String titleId) {}
+    record Game(String titleId) {}
+    static class Tile { Job workJob; }
+    static class Item {
+        String id, name = "The same title", suffix = "";
+        Game g;
+        Tile ti;
+        Job queued;
+        Item(String id, String title) { this.id = id; g = new Game(title); }
+    }
+    %s
+    public static void main(String[] args) {
+        Item a = new Item("pack-a", "010019A01E2F2000"), b = new Item("pack-b", "040019A01E2F2001");
+        Item other = new Item("pack-c", "040019A01E2F2001");
+        other.name = "Other title";
+        List<Item> rows = List.of(b, other, a);
+        distinguish(rows);
+        assert a.suffix.equals(" · Switch") && b.suffix.equals(" · Switch 2");
+        assert other.suffix.isEmpty() && rows.get(0) == b && a.name.equals(b.name);
+        b.g = null;
+        b.queued = new Job("010019A01E2A2000");
+        distinguish(rows);
+        assert a.suffix.equals(" · F2000") && b.suffix.equals(" · A2000");
+        b.queued = null;
+        b.ti = new Tile();
+        b.ti.workJob = new Job("010019A01E2F2001");
+        distinguish(rows);
+        assert a.suffix.equals(" · 2000") && b.suffix.equals(" · 2001");
+        b.ti.workJob = new Job(a.g.titleId);
+        distinguish(rows);
+        assert a.suffix.equals(" · #1") && b.suffix.equals(" · #2");
+        distinguish(List.of(a, b));
+        assert a.suffix.equals(" · #1") && b.suffix.equals(" · #2");
+    }
+}
+''' % method(home, 'private static void distinguish('))
+
     def test_handover_keeps_controls_with_their_game(self):
         home = (HOME / 'GroupsHome.java').read_text()
         page = (HOME / 'GroupsWork.java').read_text()
