@@ -182,6 +182,30 @@ class PrepareShared(unittest.TestCase):
     def none_found(self, why, **env):
         with patch.dict(os.environ, env), patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, why): split_android.main()
 
+    def test_scan_without_shaders_names_the_files_inside_the_picked_package(self):
+        import romfs
+        from test_nup import write_nup
+        dump = self.root / 'dump/base'
+        (self.rom / 'data').mkdir()
+        for name in ('a', 'b'): (self.rom / f'data/{name}.xyz').write_bytes(b'XYZ1' + bytes(996))
+        shutil.copytree(self.rom, dump / 'romfs')
+        shutil.copytree(self.main.parent, dump / 'exefs')
+        package = write_nup(dump.parent, self.root / 'Game.nup', '--raw')
+        picked = self.root / 'picked.nup'
+        self.argv[1:3] = [f'{picked}:base/romfs', f'{picked}:base/exefs/main']
+        addon = self.root / 'addon'
+        addon.mkdir(); (addon / 'list.abc').write_bytes(b'ABCD')
+        group = "no shaders: 2 .xyz files from 58595a31 b'XYZ1', 0.0 MB"
+        with package.open('rb') as fd, patch.dict(os.environ, DM_NUP_FD=f'{fd.fileno()}:{picked}', DM_PREPARE_HEADS=str(self.root / 'heads')):
+            self.assertEqual(self.publish(addon), [])
+            self.assertIn(group, self.log.getvalue())
+            self.assertIn("no shaders: 1 .abc files from 41424344 b'ABCD'", self.log.getvalue())
+            romfs.save_heads(self.argv[1], {f'data/{name}.xyz': (1000, (b'XYZ1' + bytes(28)).hex()) for name in ('a', 'b')})
+            with patch.object(romfs, 'open', side_effect=AssertionError('reread surveyed file')), contextlib.redirect_stdout(io.StringIO()) as log:
+                split_android.census([self.argv[1]])
+            self.assertIn(group, log.getvalue())
+        self.assertIn('count\t0\nunreadable\t1\n', self.marker.read_text())
+
     def test_no_shader_in_a_file_that_did_not_read_stops(self):   # its shaders may all lie in it (an SD card's EIO, a cut copy)
         (self.rom / 'big.pak').write_bytes(b'XYZ1' + bytes(996))
         real = split.scan_open
@@ -198,14 +222,16 @@ class PrepareShared(unittest.TestCase):
 
     def test_no_shader_in_a_damaged_nup_stops(self):
         (self.rom / 'big.pak').write_bytes(b'XYZ1' + bytes(996))
-        with patch.object(split_android, 'damaged_file', lambda paths: 'game.nup:romfs/big.pak'): self.none_found('The .nup is damaged: game.nup:romfs/big.pak')
+        with patch.object(split_android, 'damaged_file', lambda paths: 'game.nup:romfs/big.pak'), patch.object(split_android, 'census', side_effect=OSError('card removed')):
+            self.none_found('The .nup is damaged: game.nup:romfs/big.pak')
         self.assertFalse(self.marker.exists())
 
     def test_a_search_that_finds_nothing_leaves_an_earlier_result(self):
         toc = shared(self.rom, 'Game.utoc', LIB, pixel(1))
         rows = self.publish(); before = self.marker.read_bytes()
         toc.unlink(); toc.with_suffix('.ucas').unlink(missing_ok=True); (self.rom / 'a.xyz').write_bytes(b'XYZ1' + bytes(996))
-        self.none_found('an earlier search')
+        with patch.object(split_android, 'census', side_effect=OSError('card removed')):
+            self.none_found('an earlier search')
         self.assertEqual(self.marker.read_bytes(), before)
         self.assertEqual(list(split_android.records(self.profile / 'shader_map.tsv'))[1:], rows)
         (self.profile / 'shader_map.tsv').write_text(split_android.MAP_HEADER); self.marker.unlink()   # a new survey emptied the list (android_profile.discover)
