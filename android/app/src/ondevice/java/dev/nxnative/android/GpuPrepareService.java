@@ -43,6 +43,7 @@ public final class GpuPrepareService extends Service {
         }
         new Thread(() -> {
             String result, outcome = "failed";
+            Bundle data = new Bundle();
             try {
                 String title = request.getString("title");
                 if (capture) {
@@ -82,6 +83,7 @@ public final class GpuPrepareService extends Service {
                 int requested = Prefs.shaderWorkers(this);
                 importing = true;
                 int rc = Native.prepareCompute(() -> Prefs.shaderWorkerLimit(this, requested));
+                if (rc < 0) data.putInt("nativeError", rc);
                 outcome = rc == 0 ? "complete" : rc == 1 ? "again" : "failed";
                 result = "GPU import preparation returned " + rc + "; graphics pipelines require recorded draw state; log: " + log;
             } catch (Exception | LinkageError e) {
@@ -89,7 +91,7 @@ public final class GpuPrepareService extends Service {
             }
             try {
                 Message done = Message.obtain(null, 1);
-                Bundle data = new Bundle(); data.putString("result", result); data.putString("outcome", outcome); done.setData(data);
+                data.putString("result", result); data.putString("outcome", outcome); done.setData(data);
                 reply.send(done);
             } catch (RemoteException ignored) { /* the importing process ended */ }
         }, "nx-gpu-import").start();
@@ -251,9 +253,12 @@ public final class GpuPrepareService extends Service {
     static final class Result {
         final String message;
         private final boolean disconnected;
+        private final int nativeError;
         final boolean cancelled, complete, again;   // again: the process ended, or stopped at its memory limit: a new one goes on
-        Result(String message, String outcome) {
+        Result(String message, String outcome) { this(message, outcome, 0); }
+        private Result(String message, String outcome, int nativeError) {
             this.message = message;
+            this.nativeError = nativeError;
             cancelled = "cancelled".equals(outcome) || "busy".equals(outcome);
             complete = "complete".equals(outcome);
             disconnected = "disconnected".equals(outcome);
@@ -270,6 +275,8 @@ public final class GpuPrepareService extends Service {
         Result result = run(context, data, cancelled, null);
         // Query Android's exit history only when building a report, after it has had time to arrive.
         if (result.disconnected) job.gpuDisconnected(started, System.currentTimeMillis());
+        // On a full volume the step log itself can fail. Keep the native result in the next job checkpoint.
+        if (result.nativeError < 0) job.gpuError(result.nativeError);
         if (result.complete || result.cancelled) return result;
         return new Result(result.message + "\nGPU preparation log: " + log, result.again ? "again" : "failed");
     }
@@ -291,7 +298,7 @@ public final class GpuPrepareService extends Service {
         };
         Messenger reply = new Messenger(new Handler(Looper.getMainLooper(), message -> {
             Bundle data = message.getData();
-            result.set(new Result(data.getString("result"), data.getString("outcome")));
+            result.set(new Result(data.getString("result"), data.getString("outcome"), data.getInt("nativeError")));
             done.countDown(); return true;
         }));
         ServiceConnection connection = new ServiceConnection() {

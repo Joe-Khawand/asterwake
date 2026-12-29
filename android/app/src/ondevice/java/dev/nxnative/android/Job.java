@@ -526,7 +526,9 @@ final class Job {
         String compiler = ReportLog.Window.compiler(stage);
         long modified = compiler == null ? 0 : new File(logs, compiler + ".log").lastModified();
         try {
-            JSONObject checkpoint = "gpu".equals(stage) ? o : step0(stage);
+            boolean gpu = "gpu".equals(stage);
+            JSONObject checkpoint = gpu ? o : step0(stage);
+            if (gpu) o.remove("gpu_error");
             checkpoint.put("log_offset", tool.length()).put("previous_compiler", modified);
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
@@ -978,6 +980,11 @@ final class Job {
     synchronized long gpuLossStart() { return o.optLong("gpu_loss_start"); }
     synchronized long gpuLossEnd() { return o.optLong("gpu_loss_end"); }
 
+    synchronized void gpuError(int code) {
+        try { o.put("gpu_error", code); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
     private static final String[] GPU_SAMPLE = {"gpu_done", "gpu_total", "gpu_seen"};
     private void resetGpuReport() {
         o.remove("log_offset");
@@ -985,6 +992,7 @@ final class Job {
         o.remove("gpu_retries");
         o.remove("gpu_loss_start");
         o.remove("gpu_loss_end");
+        o.remove("gpu_error");
         o.remove("gpu_seen");
         for (String key : GPU_SAMPLE) {
             o.remove(key + "_1");
@@ -1021,6 +1029,7 @@ final class Job {
                 out.append(' ').append(gpu.done).append('/').append(gpu.total)
                         .append(" skipped=").append(gpu.skipped).append(" stillCounting=").append(gpu.uncounted);
             if (o.has("gpu_retries")) out.append(" gpuRetries=").append(o.optInt("gpu_retries"));
+            if (o.has("gpu_error")) out.append(" gpuStatus=").append(o.optInt("gpu_error"));
             for (int i = 1; i <= 2; i++) {
                 long at = o.optLong("gpu_seen_" + i);
                 if (at > 0 && at <= now) out.append(" previous").append(i).append('=').append(o.optInt("gpu_done_" + i)).append('/')

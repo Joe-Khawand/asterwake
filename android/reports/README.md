@@ -27,6 +27,7 @@ When Prepare stops advancing, compare the following details.
 - Compare `quietSeconds` with the last changes to the active step or GPU counts. During the GPU pass, check the preceding samples and whether the total is still being counted. A saved percentage alone can hide progress.
 - `profileShaders` counts the shaders in the game profile. The translator can stop before it reports a total or translate only the shaders it cannot reuse.
 - `unfinishedStarts` tracks interrupted step attempts. `gpuRetries` counts replacement compiler processes during a pass. For an unexpected disconnect, the app includes Android's exit details only if one compiler exit matches that time window.
+- `gpuStatus` records a negative native return code in the job checkpoint. This can survive a missing step log if the device still has room to save the checkpoint. A new compiler attempt clears it.
 - `preflightMinMiB` is the minimum free space needed to start. A large job can need more. Check the work, pack and app locations separately. They can share a volume. An unavailable reading is marked `unknown`.
 
 Automatic game crash reporting starts **off**. Opting in applies to future runs. A confirmed crash with a matching run log can send automatically without notes or pictures. A signal alone, a manual stop, a normal exit, a GPU loss or a low-memory kill does not trigger it. Turning it off removes waiting automatic reports. Canceling a queue cannot recall an upload already in progress.

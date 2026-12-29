@@ -42,6 +42,8 @@ class Handler {
 class Bundle extends HashMap<String, String> {
     void putString(String k, String v) { put(k, v); }
     String getString(String k) { return get(k); }
+    void putInt(String k, int v) { put(k, Integer.toString(v)); }
+    int getInt(String k) { return Integer.parseInt(getOrDefault(k, "0")); }
 }
 class Message {
     Messenger replyTo;
@@ -65,7 +67,9 @@ class IBinder {
     }
     synchronized void die() { dead = true; if (recipient != null) recipient.binderDied(); }
     void finish(String outcome) throws RemoteException {
-        Message m = new Message(); Bundle b = new Bundle(); b.putString("result", "compiled"); b.putString("outcome", outcome); m.setData(b);
+        Message m = new Message(); Bundle b = new Bundle(); b.putString("result", "compiled"); b.putString("outcome", outcome);
+        if (outcome.equals("failed") || outcome.equals("storage")) b.putInt("nativeError", -28);
+        m.setData(b);
         reply.send(m);
     }
 }
@@ -130,6 +134,8 @@ class TestProcess {
 }
 class Job {
     static int disconnects;
+    static int error;
+    void gpuError(int code) { error = code; }
     void gpuDisconnected(long from, long to) {
         if (from <= 0 || from > to) throw new AssertionError("invalid compiler interval");
         disconnects++;
@@ -145,6 +151,7 @@ METHOD
     static void check(boolean b, String message) { if (!b) throw new AssertionError(message); }
     static void await(CountDownLatch l) throws Exception { check(l.await(3, TimeUnit.SECONDS), "callback did not arrive"); }
     static FutureTask<Result> start(Context c, AtomicBoolean cancel) {
+        Job.error = 0;
         FutureTask<Result> f = new FutureTask<>(() -> run(c, new Job(), cancel::get));
         new Thread(f).start(); return f;
     }
@@ -172,6 +179,8 @@ METHOD
             c.binder.die(); r = f.get(3, TimeUnit.SECONDS);
             check(!r.complete && r.cancelled == mode.equals("busy"), "wrong resume/failure semantics for " + mode);
             check(r.again == mode.equals("again"), "lost retry policy for " + mode);
+            boolean nativeFailure = mode.equals("failed") || mode.equals("storage");
+            check(Job.error == (nativeFailure ? -28 : 0), "wrong checkpoint status for " + mode);
         }
         check(Job.disconnects == 0, "a planned restart or cancellation is not a compiler loss");
         c = new Context(); f = start(c, new AtomicBoolean());
@@ -213,8 +222,10 @@ def client_source(service):
     String prepare(int code) {
         Native.rc = code; int requested = 3;
         String outcome;
+        Bundle data = new Bundle();
 ''' + native + '''
         check(Native.limit == requested, "wrong checkpoint limit");
+        check(data.getInt("nativeError") == Math.min(code, 0), "wrong native error in reply");
         return outcome;
     }
 '''
@@ -1158,8 +1169,11 @@ class ProgressTest {
         job.gpuRetry();
         job.gpuDisconnected(12000L, 18000L);
         job.gpuRetry();
+        job.gpuError(-28);
         job.saveProgress(context, true);
         job = new Job(manifest);
+        job.state("paused", "storage", null);
+        assert job.progressReport(0).contains("gpuStatus=-28") : "storage pause lost native error without a log";
         job.state("failed", null, "failed");
         assert job.progressReport(0).contains("gpuRetries=2") : "failed pass lost retries";
         assert job.gpuLossStart() == 12000L && job.gpuLossEnd() == 18000L : "failed pass lost disconnect";
@@ -1169,6 +1183,7 @@ class ProgressTest {
         String resumed = job.progressReport(System.currentTimeMillis());
         assert !resumed.contains("/44901") && resumed.contains("gpuRetries=0") : "stale attempt: " + resumed;
         assert job.gpuLossStart() == 0 && job.gpuLossEnd() == 0 : "stale disconnect";
+        assert !resumed.contains("gpuStatus=") : "stale compiler error";
         job.beginGpu(context);
         Files.writeString(laterParts.toPath(), stamp+"34111 62357 0");
         ComputeProgress more = ComputeProgress.forBuild(context, "title", null);
