@@ -24,7 +24,7 @@ static void end(list_t *l) { put(l, T_END, NULL, 0); }
 static qs sc;
 static uint64_t g_done, g_now, g_want;
 static uint32_t g_order[256]; static int g_norder;                       // the work the stand-in replay recorded, in GPU order
-static struct { uint64_t fence; int final; } g_commit[64]; static int g_ncommit;
+static struct { uint64_t fence; int final; } g_commit[QS_NMARK + 8]; static int g_ncommit;
 static uint32_t g_effects[256]; static int g_neffects;                   // signals' values in the order their commits complete
 static int g_timeouts;
 static const uint8_t *g_xret[QS_NRET]; static int g_nxret;
@@ -247,10 +247,88 @@ static void test_valves(void) {
     submit1(5, &c);
     for (int i = 0; i < 60; i++) submit1(1, &o);
     CHECK(qs_parked(&sc) && g_norder == 61, "still parked behind 60 submissions of another queue");
+    qs_force_all(&sc, QS_WHY_FORGET);
     // The park time
     reset(); g_fence = 0; e = 0;
     submit1(5, &c); g_now = 100000000; qs_poll(&sc); CHECK(qs_parked(&sc) && !g_timeouts, "within the park time");
     g_now = 300000000; qs_poll(&sc); CHECK(!qs_parked(&sc) && g_timeouts == 1 && sc.n_force[QS_WHY_TIMEOUT] == 1 && g_norder == 2, "past it: logged and released");
+}
+static int t_pending(void *ctx) { return *(int *)ctx; }
+static void test_slow_producer(void) {
+    reset(); g_fence = 0;
+    volatile uint32_t e = 0, f = 0;
+    list_t c = {0}, p = {0};
+    work(&c, 50); ev(&c, T_WAIT, &e, 0, 1); work(&c, 51); end(&c);
+    work(&p, 10); ev(&p, T_WAIT, &f, 0, 1); work(&p, 11); ev(&p, T_SIGNAL, &e, 0, 1); end(&p);
+    submit1(5, &c); submit1(1, &p);
+    // A slow replay returns with the second queue ready. Polling the first queue must let the second one run first.
+    g_now = 300000000; f = 1; qs_poll(&sc);
+    const uint32_t want[] = {50, 10, 11, 51};
+    CHECK(order_is(want, 4) && !g_timeouts && sc.n_release == 2 && sc.lo == 2, "ready producer before expired consumer");
+    if (!order_is(want, 4)) print_order();
+    // The replay worker polls after the slow job and again before taking the next one, with the producer still in its input.
+    reset(); g_fence = 0;
+    int pending = 1; sc.pending = t_pending; sc.ctx = &pending;
+    submit1(5, &c); g_now = 300000000;
+    qs_poll(&sc); qs_poll(&sc);
+    CHECK(g_norder == 1 && qs_parked(&sc) && !g_timeouts, "wait for producer in worker input");
+    submit1(1, &p);
+    CHECK(order_is(want, 4) && !g_timeouts && !qs_parked(&sc) && sc.lo == 2, "producer taken before consumer, no extra poll");
+    // An actual missing signal still times out when the worker runs out of input.
+    reset(); g_fence = 0; sc.pending = t_pending; sc.ctx = &pending;
+    submit1(5, &c); g_now = 300000000; qs_poll(&sc); pending = 0; qs_poll(&sc);
+    CHECK(!qs_parked(&sc) && g_timeouts == 1 && sc.lo == 1, "release once idle");
+    // Even a continuous stream of independent work must not overflow the out-of-order fence table.
+    reset(); g_fence = 0; pending = 1; sc.pending = t_pending; sc.ctx = &pending;
+    list_t empty = {0}; end(&empty);
+    submit1(5, &c);
+    for (int i = 0; i < QS_NMARK; i++) submit1(1, &empty);
+    CHECK(!qs_parked(&sc) && sc.lo == g_fence && sc.n_force[QS_WHY_BACKLOG] == 1, "bound the backlog across queues");
+    qs_force_all(&sc, QS_WHY_FORGET);
+}
+static void test_next_wait(void) {
+    // Passing one missing signal must not pass the next wait, even on the same word.
+    for (int whole = 0; whole <= 1; whole++) {
+        reset(); g_fence = 0;
+        volatile uint32_t e = 0;
+        list_t l = {0};
+        ev(&l, T_WAIT, &e, 0, 1); work(&l, 1); ev(&l, T_WAIT, &e, 0, 1); work(&l, 2); end(&l);
+        qs_sub *s = calloc(1, sizeof *s); s->serial = 1; s->fence = ++g_fence; s->nh = 1;
+        s->h = malloc(sizeof *s->h); s->h[0] = l.b;
+        s->w0kind = whole; s->w0word = &e; s->w0value = 1;
+        qs_submit(&sc, s);
+        CHECK(g_ncommit == !whole && !g_norder && qs_parked(&sc), "first wait (whole %d)", whole);
+        g_now = 300000000; qs_poll(&sc);
+        CHECK(g_norder == 1 && qs_parked(&sc) && !sc.lo && g_timeouts == 1, "second wait still needed (whole %d)", whole);
+        e = 1; qs_poll(&sc);
+        CHECK(g_norder == 2 && sc.lo == 1 && sc.n_release == 1 && g_timeouts == 1, "second signal releases (whole %d)", whole);
+    }
+    reset(); g_fence = 1;
+    list_t part = {0}, twice = {0};
+    const uint8_t *rec = wsync(&part); work(&part, 9); end(&part);
+    call(&twice, &part); call(&twice, &part); end(&twice);
+    // A missing fence, then the same list after the sync was fenced again in this submission.
+    const list_t *l = &twice;
+    qs_wsnap ws[] = {{rec, 1}, {rec, 2}};
+    submit(5, 1, &l, ws, 2); g_now = 300000000; qs_poll(&sc);
+    CHECK(g_norder == 2 && !qs_parked(&sc) && g_timeouts == 1, "a cut consumes its wait snapshot");
+    qs_force_all(&sc, QS_WHY_FORGET);
+
+    reset(); g_fence = 1;
+    qs_sub *qw = calloc(1, sizeof *qw); qw->serial = 7; qw->wait_fence = 1; qs_submit(&sc, qw);
+    submit1(7, &part); g_now = 300000000; qs_poll(&sc);
+    CHECK(g_norder == 1 && !qs_parked(&sc) && g_timeouts == 1, "a missing queue-level fence still times out");
+
+    // A changed or absent first wait cannot grant a pass to a different one.
+    reset();
+    volatile uint32_t a = 0, b = 0;
+    qs_sub s = {.fence = 4, .expired = 1, .word = &a, .value = 1}; sc.cur = &s;
+    CHECK(!qs_wait_event(&sc, &b, 0, 1), "different event after preflight");
+    s.expired = 2; s.wfence = 1;
+    CHECK(!qs_fence_wait(&sc, 2), "different fence after preflight");
+    s.expired = 2; s.wfence = 1;
+    CHECK(qs_wait_sync(&sc, rec) && !qs_fence_wait(&sc, 1), "absent snapshot consumes the pass");
+    sc.cur = NULL;
 }
 // A present waits behind its own queue's park and passes the others'
 static void present(uint64_t serial, uint32_t id) { qs_sub *s = calloc(1, sizeof *s); s->serial = serial; s->job = (void *)(uintptr_t)id; qs_submit(&sc, s); }
@@ -420,6 +498,7 @@ static void test_pass_sources(void) {
     reset();
 }
 int main(void) {
+    test_slow_producer(); test_next_wait();
     test_many_words(); test_pred(); test_wait_event(); test_whole(); test_queued_values(); test_backlog(); test_nested(); test_wait_sync(); test_valves(); test_present(); test_pingpong(); test_gate(); test_gate_landed(); test_pass_sources();
     if (g_fail) { printf("t_android_qsched: %d FAILED\n", g_fail); return 1; }
     printf("PASS: GPU waits across NVN queues (vka_qsched.h): parks, producers, predicates, syncs, commits, presents, valves, gates\n");

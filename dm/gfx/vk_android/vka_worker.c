@@ -248,6 +248,14 @@ static uint64_t qs_done_cb(void *c) {
     return g_landed;
 }
 static uint64_t qs_now_cb(void *c) { (void)c; return wns(); }
+static int qs_pending_cb(void *c) {
+    // A picked job stays at g_qout until replayed. New work can also arrive during a poll or wake the worker from its timed wait.
+    (void)c; pthread_mutex_lock(&g_mu);
+    int have = 0;   // only submissions can supply a signal. Unrelated presents and queue-level waits must not defer a timeout indefinitely.
+    for (uint64_t i = g_qout; i != g_qin; i++) if (g_q[i % NJOB].kind == J_SUB) { have = 1; break; }
+    pthread_mutex_unlock(&g_mu);
+    return have;
+}
 static void qs_timeout_cb(void *c, const qs_sub *s) {
     (void)c; static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
     if (k > 8 && (k & (k - 1))) return;
@@ -403,7 +411,7 @@ static int qs_on(void) {
     if (g_qs_on < 0) {
         const char *e = getenv("DM_VK_EVENT_WAIT"); g_qs_on = e ? atoi(e) != 0 : DM_GAME_EVENT_WAIT; int by_prof = !e;
         e = getenv("DM_VK_EVENT_PARK_MS"); double ms = e ? atof(e) : 200; if (!(ms >= 0)) ms = 200;
-        g_qs.run = qs_run_cb; g_qs.job = qs_job_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = (uint64_t)(ms * 1e6);
+        g_qs.run = qs_run_cb; g_qs.job = qs_job_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.pending = qs_pending_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = (uint64_t)(ms * 1e6);
         e = getenv("DM_VK_EVENT_LOG"); g_evlog = e ? atoi(e) : 0; if (g_evlog > 0 || vka_qtrace_on()) g_qs.note = qs_note_cb;
         e = getenv("DM_VK_EVENT_GATE"); g_gate_on = !e || atoi(e); if (g_gate_on) g_qs.gate = qs_gate_cb;
         VLOGQ(sync, "GPU waits across NVN queues: %s%s", g_qs_on ? "a wait parks its queue until its producer is replayed (DM_VK_EVENT_WAIT=0: every wait passes)" : by_prof ? "every wait passes (profile event_wait off; DM_VK_EVENT_WAIT=1 honours them)" : "every wait passes (DM_VK_EVENT_WAIT=0)",
@@ -426,7 +434,8 @@ int vka_wait_pass(uint32_t op, const void *a, const uint8_t *rec) {
         // Consume the first check's translation once, including a hole. Later waits can name a new mapping.
         if (s->w0kind == 1) { w.val = s->w0word; s->w0kind = 0; }
         else if (w.val) w.val = wait_word(w.val);
-        return !w.val || qs_wait_event(&g_qs, w.val, w.mode, w.value);
+        if (!w.val) { s->expired = 0; return 1; }
+        return qs_wait_event(&g_qs, w.val, w.mode, w.value);
     }
     return qs_wait_sync(&g_qs, rec);
 }
@@ -472,7 +481,7 @@ static void qs_step(int have) {   // the parked queues whose waits hold now; wit
     uint64_t want = vka_worker_cpu_blocked();
     if (moved || have || !qs_parked(&g_qs) || !want || want < qs_park_min(&g_qs)) g_stuck_t = 0;
     else if (!g_stuck_t) g_stuck_t = wns();
-    else if (wns() - g_stuck_t >= QS_STUCK_NS) { qs_force_all(&g_qs, QS_WHY_CPU_WAIT); g_stuck_t = 0; }
+    else if (wns() - g_stuck_t >= QS_STUCK_NS) { if (!qs_pending_cb(NULL)) qs_force_all(&g_qs, QS_WHY_CPU_WAIT); g_stuck_t = 0; }
 }
 static void qs_stats(uint64_t ticket) {
     static uint64_t p0, w0, r0, f0[QS_NWHY], g0, gw0, gc0, gt0, gn0, gi0, pq0, po0, pm0;
