@@ -245,6 +245,7 @@ final class SaveUi {
         Bundle b = new Bundle();
         b.putInt("request", request);
         b.putString("title", g.titleId);
+        b.putString("owner", g.saveId());
         b.putString("game", g.gameDir);
         b.putString("pack", g.packDir);
         b.putString("user", Users.defaultUid(a));
@@ -264,7 +265,7 @@ final class SaveUi {
             for (Game g : Game.load(a)) {
                 if (!g.titleId.equals(b.getString("title")) || !g.gameDir.equals(b.getString("game")) || !g.packDir.equals(b.getString("pack"))) continue;
                 File main = Folders.userSave(a, g).main;
-                if (main == null || !main.getPath().equals(b.getString("save"))) continue;
+                if (main == null || !g.saveId().equals(b.getString("owner")) || !main.getPath().equals(b.getString("save"))) continue;
                 if (request == CREATE_EXPORT) exportTo(a, g, doc);
                 else stage(a, g, doc, request == PICK_IMPORT_DIR);
                 return true;
@@ -277,6 +278,7 @@ final class SaveUi {
     /** The picked zip unpacked (or folder copied) into a staging folder in app storage, then restored from (confirm); the staging folder goes afterwards */
     private static void stage(MainActivity a, Game g, Uri doc, boolean tree) {
         if (!ready(a, g, "import")) return;
+        SaveStore.Target target = Folders.userSave(a, g);
         ContentResolver cr = a.getContentResolver();
         File base = new File(AppStorage.root(a), "save-import");
         File[] staged = new File[1];
@@ -291,16 +293,19 @@ final class SaveUi {
                     if (in == null) throw new IOException("the zip cannot be opened");
                     SaveZip.unpack(in, st);
                 }
-                return SaveZip.importRoot(st);
+                return SaveZip.importRoot(st, g.saveId());
             } catch (SaveStore.EmptySave e) { return null; }
+            catch (SaveZip.ImportError e) { return e; }
         }, (r, err) -> {
             File st = staged[0];
-            if (r == null) {
+            if (r == null || r instanceof SaveZip.ImportError) {
                 if (st != null) SaveStore.deleteTree(st);
-                String why = err == null ? Tx.s(R.string.game_no_save_files) : tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save);
+                String why = r instanceof SaveZip.ImportError ? ((SaveZip.ImportError) r).getMessage()
+                        : err == null ? Tx.s(R.string.game_no_save_files) : tree ? Tx.s(R.string.game_folder_not_a_save) : Tx.s(R.string.game_zip_not_a_save);
                 Ui.explain(a, Tx.s(R.string.game_not_imported), why, err == null ? doc.toString() : err + "\n" + doc).setPositiveButton(android.R.string.ok, null).show();
                 return;
             }
+            if (!ready(a, g, "import", target)) { SaveStore.deleteTree(st); return; }
             confirm(a, g, (File) r, tree ? Tx.s(R.string.game_the_picked_folder) : Tx.s(R.string.game_the_picked_zip), () -> SaveStore.deleteTree(st));
         });
     }

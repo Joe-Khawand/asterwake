@@ -292,18 +292,26 @@ import java.nio.file.*;
 import java.util.function.*;
 class Import {
     static File app;
+    static String mode = "unreadable", reason;
+    static int confirmations;
     static class MainActivity { ContentResolver getContentResolver() { return new ContentResolver(); } }
-    static class Game {}
+    static class Game { String saveId() { return "owner"; } }
+    static class Folders { static SaveStore.Target userSave(MainActivity a, Game g) { return new SaveStore.Target(app, app); } }
     static class Uri {}
     static class AppStorage { static File root(MainActivity a) { return app; } }
-    static class ContentResolver { InputStream openInputStream(Uri doc) throws IOException { throw new IOException("read failed"); } }
+    static class ContentResolver {
+        InputStream openInputStream(Uri doc) throws IOException {
+            if (mode.equals("unreadable")) throw new IOException("read failed");
+            return new ByteArrayInputStream(new byte[0]);
+        }
+    }
     static class R { static class string {
         static int game_reading_the_save, game_no_save_files, game_folder_not_a_save, game_zip_not_a_save,
                    game_not_imported, game_the_picked_folder, game_the_picked_zip;
     } }
     static class Tx { static String s(int id) { return ""; } }
     static class Ui {
-        static Ui explain(Object... args) { return new Ui(); }
+        static Ui explain(Object... args) { reason = args[2].toString(); return new Ui(); }
         Ui setPositiveButton(int id, Object o) { return this; }
         void show() {}
     }
@@ -312,26 +320,37 @@ class Import {
         static Uri buildDocumentUriUsingTree(Uri tree,String id) { return tree; }
     }
     static class SaveZip {
+        static class ImportError extends IOException { ImportError(String owner) { super("expected " + owner); } }
         static void unpack(InputStream in, File to) {}
-        static File importRoot(File st) { return st; }
+        static File importRoot(File st, String owner) throws IOException {
+            if (mode.equals("different game")) throw new ImportError(owner);
+            return st;
+        }
     }
     interface Work { Object run() throws IOException; }
     static void run(MainActivity a, Game g, String msg, Work work, BiConsumer<Object,String> done) {
-        try { work.run(); throw new AssertionError("accepted unreadable import"); }
+        try { done.accept(work.run(), null); }
         catch (IOException e) { done.accept(null, e.getMessage()); }
     }
     static boolean ready(MainActivity a, Game g,String what) { return true; }
+    static boolean ready(MainActivity a, Game g,String what, SaveStore.Target target) { return !mode.equals("player changed"); }
     static String stamp() { return "first"; }
     static String name(ContentResolver cr, Uri u,String or) { return or; }
     static void copyTree(ContentResolver cr, Uri u, File to) {}
-    static void confirm(MainActivity a, Game g, File from, String what, Runnable after) {}
+    static void confirm(MainActivity a, Game g, File from, String what, Runnable after) { confirmations++; after.run(); }
     public static void main(String[] args) throws IOException {
         app = new File(args[0]);
         for (String dir : new String[]{"first", "other"}) {
             File live = new File(app, "save-import/"+dir+"/slot");
             live.getParentFile().mkdirs();
             Files.writeString(live.toPath(), "mine");
-            stage(new MainActivity(), new Game(), new Uri(), false);
+            for (String pick : new String[]{"unreadable", "different game", "player changed", "same player"}) {
+                mode = pick;
+                confirmations = 0;
+                stage(new MainActivity(), new Game(), new Uri(), false);
+                if (confirmations != (mode.equals("same player") ? 1 : 0)) throw new AssertionError(mode);
+                if (mode.equals("different game") && !"expected owner".equals(reason)) throw new AssertionError("hidden reason");
+            }
             if (!live.isFile() || !"mine".equals(Files.readString(live.toPath()))) throw new AssertionError("cleared "+dir);
             for (String name : live.getParentFile().getParentFile().list())
                 if (!name.equals("first") && !name.equals("other")) throw new AssertionError("left an import "+name);

@@ -8,12 +8,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -220,45 +222,134 @@ final class SaveZip {
     }
 
     /**
-     * What Import restores from in an unpacked staging folder (see the class comment): a backup folder beside its manifest; else the one save folder at its top
-     * (with &lt;folder&gt;_device beside it); else the staging folder itself. A folder holding only main/ (and device/) is a backup copied without its manifest: it
-     * is laid out as &lt;save&gt; and &lt;save&gt;_device (renames inside stage)
+     * Only strip an unlabelled wrapper. A backup has its manifest beside it. A title folder must match the game's save owner,
+     * and everything inside is game data, even main/ or device/. Otherwise keep the ordinary save and loose backup layouts.
      */
-    static File importRoot(File stage) throws IOException {
+    static File importRoot(File stage, String owner) throws IOException {
         List<File> top = list(stage);
         File from = top.size() == 1 && top.get(0).isDirectory() ? top.get(0) : stage;
+        boolean title = from != stage && part(from);
+        if (title && !from.getName().equalsIgnoreCase(owner)) throw wrongSave(owner);
         if (from != stage) top = list(from);
         // Only an exact pair, possibly inside one wrapper, can select a backup.
         if (top.size() == 2 && top.get(0).isDirectory()) {
             File d = top.get(0);
             if (new File(d + SaveStore.MANIFEST).isFile()) {
+                if (part(d) && !d.getName().equalsIgnoreCase(owner)) throw wrongSave(owner);
                 if (!SaveStore.hasFiles(d)) throw new SaveStore.EmptySave();
                 return d;
             }
-            if (SaveStore.device(d).isDirectory()) from = d;
         }
-        try (java.util.stream.Stream<java.nio.file.Path> records = Files.find(stage.toPath(), Integer.MAX_VALUE,
-                (p, a) -> a.isRegularFile() && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(SaveStore.MANIFEST))) {
-            for (java.util.Iterator<java.nio.file.Path> i = records.iterator(); i.hasNext(); ) try (InputStream in = Files.newInputStream(i.next())) {
-                byte[] head = Streams.readUpTo(in, SaveStore.HEAD.length());
-                if (head.length > 0 && SaveStore.HEAD.startsWith(new String(head, java.nio.charset.StandardCharsets.UTF_8))) throw new IOException("unmatched backup manifest in " + stage);
-            }
+        File selected = title ? from : labelled(from, top, owner);
+        if (selected != null) {
+            checkContents(stage, selected, owner);
+            if (!SaveStore.hasFiles(selected)) throw new SaveStore.EmptySave();
+            return selected;
         }
+        if (top.size() == 2 && top.get(0).isDirectory() && SaveStore.device(top.get(0)).isDirectory()) from = top.get(0);
         if (from.equals(stage) && (SaveStore.device(stage).exists() || new File(stage + SaveStore.MANIFEST).exists()))
             throw new IOException("unexpected file beside " + stage);
+        boolean paired = SaveStore.device(from).isDirectory(), backup = !paired && looseBackup(top);
+        checkContents(stage, paired || backup ? from : null, owner);
         if (!SaveStore.hasFiles(from) && !SaveStore.hasFiles(SaveStore.device(from))) throw new SaveStore.EmptySave();
-        return SaveStore.device(from).isDirectory() ? from : backupLayout(from, stage);
+        return backup ? backupLayout(from, stage) : from;
     }
 
-    /** A folder with only main/ (and device/): its parts moved out beside it as a save and its device save; anything else as it is */
-    private static File backupLayout(File from, File stage) throws IOException {
-        List<File> l = list(from);
-        boolean main = false, other = false;
-        for (File f : l) {
-            if (f.isDirectory() && f.getName().equals(SaveStore.MAIN)) main = true;
-            else if (!(f.isDirectory() && f.getName().equals(SaveStore.DEVICE))) other = true;
+    private static final Pattern PART = Pattern.compile("(?i)[0-9a-f]{16}(_device|_user_[0-9a-f]{32})?");
+    private static final Pattern SCRATCH = Pattern.compile("(?i)[0-9a-f]{16}(_device)?\\.(lock|work)");
+    private static boolean part(File f) { return PART.matcher(f.getName()).matches() && f.isDirectory(); }
+
+    static final class ImportError extends IOException {
+        private static final long serialVersionUID = 1L;
+        ImportError(String message) { super(message); }
+    }
+
+    private static ImportError wrongSave(String owner) {
+        return new ImportError(Words.s("game_pick_save_for_owner", "Choose one complete save for %1$s. Include its _device folder if present.", owner));
+    }
+
+    private static ImportError unsupportedNames(String owner) {
+        return new ImportError(Words.s("game_save_needs_attributes", "The save for %1$s needs file attributes that Import cannot preserve.", owner));
+    }
+
+    // A damaged backup or several nested exports must never fall through as one loose save.
+    private static void checkContents(File stage, File selected, String owner) throws IOException {
+        try (java.util.stream.Stream<Path> files = Files.walk(stage.toPath())) {
+            for (java.util.Iterator<Path> i = files.iterator(); i.hasNext(); ) {
+                Path p = i.next();
+                String name = p.getFileName().toString();
+                if (selected == null && part(p.toFile())) throw wrongSave(owner);
+                if (name.startsWith(".dm-case-") && (selected == null || p.startsWith(selected.toPath()) || p.startsWith(SaveStore.device(selected).toPath())))
+                    throw unsupportedNames(owner);
+                if (!name.toLowerCase(Locale.ROOT).endsWith(SaveStore.MANIFEST) || !Files.isRegularFile(p)) continue;
+                try (InputStream in = Files.newInputStream(p)) {
+                    byte[] head = Streams.readUpTo(in, SaveStore.HEAD.length());
+                    if (head.length > 0 && SaveStore.HEAD.startsWith(new String(head, java.nio.charset.StandardCharsets.UTF_8))) throw new IOException("unmatched backup manifest in " + stage);
+                }
+            }
         }
-        if (!main || other) return from;
+    }
+
+    /** A single title and optional sibling, or one game's pair in a saves/ collection. Never choose by folder order. */
+    private static File labelled(File root, List<File> top, String owner) throws IOException {
+        File saves = new File(root, "saves"), attrs = new File(root, "xattrs.tsv");
+        boolean nested = saves.isDirectory(), collection = nested || root.getName().equals("saves");
+        List<File> parts = nested ? list(saves) : top;
+        if (parts.stream().noneMatch(SaveZip::part)) {
+            if (!top.isEmpty() && top.stream().allMatch(SaveZip::sidecar)) throw wrongSave(owner);
+            if (collection && (attrs.exists() || parts.stream().anyMatch(f -> SCRATCH.matcher(f.getName()).matches()))) throw wrongSave(owner);
+            return null;
+        }
+        if (nested) for (File f : top)
+            if (!f.equals(saves) && !sidecar(f) && !f.getName().matches("save(_device)?(\\.work)?")) throw wrongSave(owner);
+        File main = null, device = null;
+        for (File f : parts) {
+            String name = f.getName();
+            if (!nested && sidecar(f)) continue;
+            if (collection && SCRATCH.matcher(name).matches()) continue;
+            if (!part(f)) throw wrongSave(owner);
+            if (name.equalsIgnoreCase(owner) && main == null) main = f;
+            else if (name.equalsIgnoreCase(owner + SaveStore.DEVICE_SUFFIX) && device == null) device = f;
+            else if (!collection || name.regionMatches(true, 0, owner, 0, owner.length())) throw wrongSave(owner);
+        }
+        if (main == null || device != null && (!SaveStore.device(main).isDirectory() || !SaveStore.hasFiles(device)))
+            throw wrongSave(owner);
+        if (attrs.exists()) checkAttributes(attrs, owner);
+        return main;
+    }
+
+    private static boolean sidecar(File f) {
+        return f.isFile() && (f.getName().equals("xattrs.tsv") || f.getName().equals("README.txt"));
+    }
+
+    // The host can list a save without its optional entry order. A case alias without its guest name would lose a file.
+    private static void checkAttributes(File attrs, String owner) throws IOException {
+        if (attrs.length() > (16L << 20)) throw new IOException("xattrs.tsv is too large to check");
+        try (java.io.BufferedReader in = Files.newBufferedReader(attrs.toPath())) {
+            for (String line; (line = in.readLine()) != null; ) {
+                if (line.isEmpty()) continue;
+                String[] row = line.split("\\t", 4);
+                if (row.length != 3 || row[1].isEmpty()) throw new IOException("incomplete xattrs.tsv");
+                if (!row[1].startsWith("user.") || row[1].equals("user.org.d2rmobile.linked")) continue;
+                String[] path = safeName(row[0]).split("/", 3);
+                if (path.length < 2 || !path[0].equals("saves") || !PART.matcher(path[1]).matches()
+                        || path[1].equalsIgnoreCase(owner) || path[1].equalsIgnoreCase(owner + SaveStore.DEVICE_SUFFIX)) throw unsupportedNames(owner);
+            }
+        }
+    }
+
+    private static boolean looseBackup(List<File> top) {
+        boolean main = false;
+        for (File f : top) {
+            if (!f.isDirectory()) return false;
+            if (f.getName().equals(SaveStore.MAIN)) main = true;
+            else if (!f.getName().equals(SaveStore.DEVICE)) return false;
+        }
+        return main;
+    }
+
+    /** Move main/ and optional device/ beside one another inside staging. */
+    private static File backupLayout(File from, File stage) throws IOException {
         File save = new File(stage, from.getName() + ".save"), dev = SaveStore.device(save);
         if (save.exists() || dev.exists()) throw new IOException("cannot lay out " + from);
         if (!new File(from, SaveStore.MAIN).renameTo(save)) throw new IOException("cannot move " + new File(from, SaveStore.MAIN));

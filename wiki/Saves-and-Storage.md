@@ -36,6 +36,7 @@ A game's save is in `Android/data/<app>/files/saves/<title ID>` (and its device 
 
 ## Moving saves
 
+- **From a title folder:** Select the player who should receive the save, then open the game’s **Import save**. Pick the complete ZIP or the folder containing `<title ID>/` and its `<title ID>_device/` sibling if present. A backup with `saves/<title ID>/` can include other games. Only the matching game is imported. Keep all subfolders intact. A loose `.bin` file is insufficient.
 - **To another phone:** Back up saves, copy the backup folder or `.zip` over, and use **Import save** there.
 - **To a new app version:** an update keeps the app's storage, so the save stays. Only a save from version 0.1.0 or older, in `Switch2/saves/<title ID>/`, is copied in once at the game's next start.
 - **Between two apps on one phone** (each has its own storage): Back up in one, Import in the other.

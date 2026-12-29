@@ -41,6 +41,8 @@ Moving objects get their ambient light from eight values per object in a storage
 
 ## Found on this game
 
+- [Import puts the export folder inside a save](../../../docs/reference/services.md#import-puts-the-export-folder-inside-a-save). Covered by synthetic saves. The player’s archive remains unverified.
+
 - [Missing NVN2 compute layouts in the Android shader layer](../../../docs/reference/shaders.md#missing-nvn2-compute-layouts-in-the-android-shader-layer). With the scan table withheld, 9 of 10 sampled requests produced different SPIR-V. After the change all 10 matched the full scan. The real scan had all 1,066 requested compute layouts. No link to a gameplay failure was established.
 
 - [Compute texture handles after GPU writes](../../../docs/reference/rendering.md#compute-texture-handles-after-gpu-writes). Compute shader `f59db619b5c0be33` reads a dynamic table. The connection to dark outdoor courses or a timeout remains open.

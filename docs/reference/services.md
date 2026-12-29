@@ -115,6 +115,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `Pack.saveId` checks the selected title, program and application. A matching dump can identify the owner during a repack. If both sources fail the launcher stops save operations. The owner selects the folder, player saves, shared device save, lock and backup destination. Restore also lists earlier backups filed under the card ID.
 - **Found on:** A synthetic [Wonder edition](../../dm/games/040015100B514001/README.md) folder and pack in `test_android_gamelist.py`. The JVM test also checks a standalone dump of the same program.
 
+### Import puts the export folder inside a save
+
+- **Symptom:** Import can put a whole export in the selected player’s folder while leaving the shared device save untouched. A game folder called `main` can also lose a level.
+- **Cause:** The importer inferred the save root from folder counts and names. It could treat a title ID as a wrapper or miss the account and device folders under `saves/`.
+- **Fix:** `SaveZip` matches a labelled folder to the game’s save owner before interpreting loose backup layouts. It keeps the entire tree below that ID, pairs only its `_device` sibling and excludes export metadata. Ambiguous choices and required file attributes that cannot be preserved stop the import. `SaveUi` rechecks the owner and player across the picker and staging.
+- **Found on:** A [Kirby Air Riders](../../dm/games/040077201BE50000/README.md) import report. `SaveZipJvmTest` reproduces the layout errors with synthetic ZIPs and folders. The reported archive was unavailable.
+
 ### Directory handle allocation failure
 
 - **Symptom:** the host crashes in `h_fs_OpenDirectory` when its folder-backed directory handle allocation fails.
