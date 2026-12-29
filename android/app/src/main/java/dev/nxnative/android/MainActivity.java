@@ -1316,7 +1316,11 @@ public final class MainActivity extends Activity {
         for (Game g : Game.load(this)) if (g.titleId.equalsIgnoreCase(id)) others.add(g.gameDir);
         if (!addWithPack(dir, id, pack, others)) return;   // a command names its file: that one takes the card, whatever version the card has
         String save = i.getStringExtra("save");
-        if (save != null) Prefs.folder(this, "save_" + id, new File(save).getPath());
+        if (save != null) {
+            String owner = Pack.saveId(dir, pack, id);
+            if (owner == null) { error(Tx.s(R.string.err_cannot_be_read, dir.toString())); return; }
+            Prefs.folder(this, "save_" + owner, new File(save).getPath());
+        }
         if (i.getBooleanExtra("run", false)) for (Game g : games) if (GameList.samePath(g.gameDir, dir.getPath())) { startEarly.add(g.gameDir); launch(g); break; }   // (a test's start, never a question)
     }
 
@@ -3353,7 +3357,7 @@ public final class MainActivity extends Activity {
         }
         String why = Profile.missing(g.titleId, g.name);
         if (why != null) { error(why); return; }
-        if (SaveUi.busy(g.titleId)) { error(Tx.s(R.string.err_save_busy, g.name)); return; }
+        if (SaveUi.busy(g.saveId())) { error(Tx.s(R.string.err_save_busy, g.name)); return; }
         if (PackUi.busy(g.titleId)) { error(Tx.s(R.string.err_pack_busy, g.name)); return; }
         File gd = new File(g.gameDir);
         boolean dump = NxPlayback.canPrepare(this, g.titleId, gd);

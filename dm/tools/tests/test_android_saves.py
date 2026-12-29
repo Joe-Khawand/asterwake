@@ -361,20 +361,24 @@ public class Pick {
         @busy@
     }
     static Game current = new Game();
-    static class Game { String titleId = "test", name = "Game"; }
+    static class Game {
+        String titleId = "test", name = "Game";
+        String saveId() { return "application"; }
+        String currentSaveId() { return saveId(); }
+    }
     static File save(MainActivity a, Game g) { return old; }
     static class MainActivity {
         CountDownLatch end = new CountDownLatch(1);
         boolean asked;
         void runOnUiThread(Runnable r) {
-            check(SaveUi.busy() && SaveUi.busy(current.titleId), "update could start before the copy returned");
+            check(SaveUi.busy() && SaveUi.busy(current.saveId()), "update could start before the copy returned");
             r.run();
         }
         void error(String s) { end.countDown(); }
     }
-    static class Prefs { static void folder(MainActivity a, String k, String path) { picked = new File(path); } }
+    static class Prefs { static void folder(MainActivity a, String k, String path) { check(k.equals("save_application"), "wrong save key"); picked = new File(path); } }
     static void dialog(MainActivity a, Game g) { a.end.countDown(); }
-    static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, err_save_still_working, prepare_use_it_empty, common_cancel; } }
+    static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, err_save_still_working, prepare_use_it_empty, common_cancel, err_cannot_be_read; } }
     static class Tx { static String s(int id, Object... args) { return Arrays.toString(args); } }
     interface Click { void run(Object x, int w); }
     static class PadFocus { static class Builder {
@@ -434,10 +438,10 @@ public class Pick {
             if (mode.equals("record")) put(record, "mine");
             if (mode.equals("all")) {
                 MainActivity busy = new MainActivity();
-                check(SaveUi.take(current.titleId), "start another save operation");
+                check(SaveUi.take(current.saveId()), "start another save operation");
                 savePicked(busy, to);
-                check(busy.asked && busy.end.getCount() == 0 && picked == null && SaveUi.busy(current.titleId), "busy copy button gave no answer or changed the save");
-                SaveUi.give(current.titleId);
+                check(busy.asked && busy.end.getCount() == 0 && picked == null && SaveUi.busy(current.saveId()), "busy copy button gave no answer or changed the save");
+                SaveUi.give(current.saveId());
             }
             MainActivity a = new MainActivity();
             try (SaveStore.Lock lock = mode.equals("locked") ? SaveStore.lock(from) : null) {

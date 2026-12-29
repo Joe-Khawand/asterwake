@@ -22,6 +22,7 @@ class UpdateCheck {
     static class Activity extends Context {}
     static class Game {
         String name = "Game", titleId = "id";
+        String saveId() { return titleId; }
         static List<Game> load(Context c) { return List.of(new Game()); }
     }
     static class Users {
@@ -38,7 +39,7 @@ class UpdateCheck {
         static class plurals { static int settings_update_saves_backed_up; }
         static class string {
             static int prepare_retry = 1, settings_update_game_user, settings_update_skipped_running, settings_update_backup_failed_title,
-                    settings_update_reason_in_app, settings_update_reason_no_access,
+                    settings_update_reason_in_app, settings_update_reason_no_access, prepare_the_pack_cannot_be_read,
                     settings_update_backup_failed_message, settings_update_anyway, common_cancel, settings_update_saves_unchanged;
         }
     }

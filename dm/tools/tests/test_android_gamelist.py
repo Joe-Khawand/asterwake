@@ -316,6 +316,184 @@ class ProgramsCheck extends Context {
 
     def test_program_update_guards(self): self.programs('guards')
 
+    def test_edition_saves(self):
+        """A program card and its base share Play's folder, including the picked save, every user and the device."""
+        def part(name, start, end):
+            s = (SRC / (name + '.java')).read_text()
+            i = s.index(start)
+            return s[i:s.index(end, i)]
+
+        code = r'''
+package dev.nxnative.android;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import static dev.nxnative.android.GameListJvmTest.*;
+class EditionSave {
+    static final String APP = "010015100B514000", EDITION = "040015100B514001";
+    static final String OTHER = "2".repeat(32), REMOVED = "3".repeat(32);
+    static final File root = new File("app").getAbsoluteFile(), game = new File("dump").getAbsoluteFile();
+    static final Map<String,String> prefs = new HashMap<>();
+    static class Context {}
+    static class MainActivity extends Context {
+        boolean needAccess() { return false; }
+        void error(String s) {}
+    }
+    static class Tx { static String s(int key, Object... args) { return ""; } }
+    static class R { static class string {
+        static int err_cannot_be_read, game_not_restored, err_save_still_working, err_game_running_holds_save;
+    } }
+    static class Game {
+        String titleId, gameDir = game.getPath(), packDir, name = "Edition";
+        Game(String id, File pack) { titleId = id; packDir = pack.getPath(); }
+        ''' + part('Game', 'private String saveId;', '/** True when the card') + '''
+        static List<Game> cards;
+        static List<Game> load(Context c) { return cards; }
+    }
+    static class AppStorage {
+        static File root(Context c) { return root; }
+        static File save(Context c, String id) { return new File(root, "saves/" + id); }
+        static File firstSave(Context c, String id) { return new File(root, "private/" + id); }
+    }
+    static class Prefs {
+        static String folder(Context c, String key) { return prefs.get(key); }
+        static String migratedFrom(Context c, String id) { return prefs.get("migrated_" + id); }
+        static File oldSaveDefault(File dir, String id) { return new File(dir.getParent(), "old/" + id); }
+        static File backupsDir(File dir, String id) { return new File(dir.getParent(), "save-backups/" + id); }
+    }
+    static class Environment { static boolean isExternalStorageManager() { return true; } }
+    static class Users {
+        static final String FIRST = "1".repeat(32);
+        static String uid = FIRST;
+        static String defaultUid(Context c) { return uid; }
+        static class User { String uid; User(String id) { uid = id; } }
+        static List<User> list(Context c) { return List.of(new User(FIRST), new User(OTHER)); }
+        ''' + part('Users', 'static java.io.File saveDir(', '/** The host\'s lines') + '''
+    }
+    static class Folders {
+        ''' + part('Folders', 'static File save(Context', '/** The default save folder') + '''
+        ''' + part('Folders', 'private static boolean isEmpty(', '\n}') + '''
+    }
+    static class SaveUi {
+        static boolean busy(String id) { return false; }
+        ''' + part('SaveUi', 'static File backups(', '/** Whether Back up saves') + '''
+        ''' + part('SaveUi', 'private static boolean ready(', '/** Runs work') + '''
+    }
+    static class SaveZip {
+        ''' + part('SaveZip', 'static File appBackups(', '/** The zip\'s file name') + '''
+    }
+    ''' + part('UpdateBackupUi', 'static List<UpdateBackup.Item> items(', 'private static String label(') + '''
+    static String play(Pack pack, String id) throws IOException {
+        ''' + part('GameActivity', 'String saveId = ', '\n') + '''
+        return saveId;
+    }
+    static String slot(File dir) throws IOException { return Files.readString(new File(dir, "slot").toPath()); }
+    public static void main(String[] args) throws Exception {
+        MainActivity c = new MainActivity();
+        version(new File(game, "base/program/0"), APP, 16, true);
+        version(new File(game, "updates/65536/program/1"), EDITION, 17, true);
+        File packDir = new File("edition-pack");
+        pack(packDir, EDITION, "65536", "main=" + id(17));
+        Files.writeString(new File(packDir, "pack.tsv").toPath(), "program\\t1\\napplication\\t" + APP + "\\n", StandardOpenOption.APPEND);
+        Game card = new Game(EDITION, packDir), base = new Game(APP, new File("base-pack"));
+        File save = AppStorage.save(c, play(Pack.read(packDir), EDITION));
+        File earlier = Prefs.oldSaveDefault(game, APP);
+        write(new File(Users.saveDir(earlier, OTHER), "slot"), "earlier");
+        assert Folders.save(c, card).equals(earlier);
+        prefs.put("migrated_" + APP, earlier.getPath());
+        assert Folders.save(c, card).equals(save);
+        write(new File(save, "slot"), "first");
+        write(new File(SaveStore.device(save), "slot"), "shared");
+        for (String uid : List.of(OTHER, REMOVED)) write(new File(Users.saveDir(save, uid), "slot"), uid);
+        File stale = new File("old-pick").getAbsoluteFile();
+        write(new File(stale, "slot"), "unrelated");
+        prefs.put("save_" + EDITION, stale.getPath());
+        assert save.equals(Folders.save(c, card)) : "Play uses " + save + ", card uses " + Folders.save(c, card);
+        File copy = new File("copy").getAbsoluteFile();
+        Files.createDirectory(copy.toPath());
+        Folders.copyTree(Folders.save(c, card), copy);
+        prefs.put("save_" + APP, copy.getPath());
+        assert Folders.save(c, card).equals(copy) && Folders.save(c, base).equals(copy);
+        assert SaveUi.backups(card).equals(SaveUi.backups(base)) && SaveUi.backups(card).getName().equals(APP);
+        assert SaveUi.appBackups(c, card).equals(SaveUi.appBackups(c, base));
+        SaveStore.backup(stale, Prefs.backupsDir(game, EDITION), "earlier");
+        SaveStore.backup(stale, SaveZip.appBackups(root, EDITION), "local");
+        assert SaveUi.copies(c, card).size() == 2 && SaveUi.copies(c, base).isEmpty();
+        assert SaveUi.copies(c, card).stream().allMatch(b -> b.source.equals(stale.getPath()));
+        Game.cards = List.of(card, base);
+        List<UpdateBackup.Item> all = items(c);
+        assert all.size() == 2 && all.stream().allMatch(it -> it.lock.equals(copy) && it.titleId.equals(APP));
+        SaveStore.Target expected = Folders.userSave(c, card);
+        try (SaveStore.Lock lock = SaveStore.lock(copy)) {
+            assert UpdateBackup.inUse(all) && !SaveUi.ready(c, card, "restore", expected);
+        }
+        assert SaveUi.ready(c, card, "restore", expected);
+        Users.uid = OTHER;
+        assert !SaveUi.ready(c, card, "restore", expected) : "player changed during confirmation";
+        Users.uid = Users.FIRST;
+        List<UpdateBackup.Result> results = UpdateBackup.run(all, root, "update", null, null);
+        assert results.size() == 3 && results.stream().allMatch(r -> r.outcome == UpdateBackup.Outcome.BACKED_UP);
+        assert SaveUi.copies(c, card).size() == 5 && SaveUi.copies(c, base).size() == 3;
+        assert slot(new File(results.get(0).detail, "device")).equals("shared");
+        for (UpdateBackup.Result r : results) {
+            assert slot(new File(r.detail, "main")).equals(slot(r.item.save));
+            Users.uid = r.item.user.isEmpty() ? Users.FIRST : r.item.user.equals("22222222") ? OTHER : REMOVED;
+            SaveStore.Target target = Folders.userSave(c, card);
+            assert target.base.equals(copy) && target.main.equals(r.item.save);
+            SaveStore.Backup b = SaveStore.backup(target, r.item.backups, "manual");
+            assert slot(new File(b.dir, "device")).equals("shared");
+            write(new File(target.main, "slot"), "changed");
+            write(new File(SaveStore.device(copy), "slot"), "changed");
+            SaveStore.restore(b.dir, target, r.item.backups, "undo");
+            assert slot(target.main).equals(slot(Users.saveDir(save, Users.uid))) && slot(SaveStore.device(copy)).equals("shared");
+        }
+        File manifest = new File(packDir, "pack.tsv");
+        String rows = Files.readString(manifest.toPath());
+        Files.move(manifest.toPath(), new File(packDir, "backup.tsv").toPath());
+        assert Folders.save(c, new Game(EDITION, packDir)).equals(copy) : "missing pack";
+        for (String bad : List.of(rows.replace(EDITION, "040015100B514002"), rows.replace(APP, "010015100B515000"),
+                rows.replace("program\\t1", "program\\t2"))) {
+            write(manifest, bad);
+            try { play(Pack.read(packDir), EDITION); throw new AssertionError("wrong pack accepted"); }
+            catch (IOException rejected) {}
+            assert Folders.save(c, new Game(EDITION, packDir)).equals(copy) : "replaced pack";
+        }
+        Game missing = new Game(EDITION, packDir);
+        missing.gameDir = "offline";
+        assert Folders.save(c, missing) == null && Folders.userSave(c, missing).main == null;
+        Game.cards = List.of(missing, base);
+        List<UpdateBackup.Item> mixed = items(c);
+        assert !UpdateBackup.inUse(mixed) && UpdateBackup.blocked(mixed, root).isEmpty();
+        List<UpdateBackup.Result> attempted = UpdateBackup.run(mixed, root, "mixed", null, null);
+        assert attempted.size() == 4 && UpdateBackup.with(attempted, UpdateBackup.Outcome.FAILED).size() == 1;
+        assert UpdateBackup.with(attempted, UpdateBackup.Outcome.FAILED).get(0).item.titleId.equals(EDITION);
+        write(manifest, rows);
+        assert Folders.save(c, missing).equals(copy) : "pack back";
+        Pack single = pack(packDir, EDITION, "65536", "main=" + id(17));
+        assert play(single, EDITION).equals(EDITION);
+        assert Folders.save(c, card) == null : "pack changed while dialog open";
+        assert !SaveUi.ready(c, card, "restore", expected);
+        Game standalone = new Game(EDITION, packDir);
+        standalone.gameDir = "standalone";
+        version(new File(standalone.gameDir, "base"), EDITION, 17, true);
+        assert Folders.save(c, standalone).equals(stale);
+        Files.delete(manifest.toPath());
+        assert Folders.save(c, standalone).equals(stale) : "standalone without pack";
+        assert Folders.save(c, card).equals(copy) : "program card without pack";
+        assert slot(stale).equals("unrelated") && slot(save).equals("first");
+    }
+}
+'''
+        run = self.tmp / 'save'
+        run.mkdir()
+        src = run / 'EditionSave.java'
+        src.write_text(code)
+        classes = str(self.tmp / 'classes')
+        files = [SRC / f'{name}.java' for name in ('SaveStore', 'SaveMigrate', 'UpdateBackup', 'CopyPlan')]
+        subprocess.run(['javac', '-cp', classes, '-d', classes, *files, src], check=True)
+        r = subprocess.run(['java', '-ea', '-cp', classes, 'dev.nxnative.android.EditionSave'], cwd=run, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_list_and_build_check(self):
         run = self.tmp / 'run'
         run.mkdir()

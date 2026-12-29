@@ -108,6 +108,13 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ## File system and save data
 
+### An edition card backs up the wrong save
+
+- **Symptom:** Progress appears in Play but a separate edition card backs up an empty or older folder. Copy and use changes a folder that Play ignores.
+- **Cause:** Play used the program pack's application ID for the save. The launcher looked up the card's program ID, including any folder picked under it.
+- **Fix:** `Pack.saveId` checks the selected title, program and application. A matching dump can identify the owner during a repack. If both sources fail the launcher stops save operations. The owner selects the folder, player saves, shared device save, lock and backup destination. Restore also lists earlier backups filed under the card ID.
+- **Found on:** A synthetic [Wonder edition](../../dm/games/040015100B514001/README.md) folder and pack in `test_android_gamelist.py`. The JVM test also checks a standalone dump of the same program.
+
 ### Directory handle allocation failure
 
 - **Symptom:** the host crashes in `h_fs_OpenDirectory` when its folder-backed directory handle allocation fails.

@@ -86,7 +86,9 @@ final class Folders {
 
     /** A picked save folder that is gone (GameFile.saveGone), else null */
     static File goneSave(Context a, Game g) {
-        String s = Prefs.folder(a, "save_" + g.titleId);
+        String id = g.currentSaveId();
+        if (id == null) return null;
+        String s = Prefs.folder(a, "save_" + id);
         boolean readable = android.os.Environment.isExternalStorageManager() || (s != null && CopyPlan.inApp(AppStorage.root(a), s));
         return GameFile.saveGone(s, s != null && new File(s).isDirectory(), readable) ? new File(s) : null;
     }
@@ -94,7 +96,7 @@ final class Folders {
     /** The picked save folder that is gone: the app's own save from now on (the picked one is forgotten), or the folder picker */
     static void saveGoneDialog(MainActivity a, Game g, File gone) {
         Ui.explain(a, Tx.s(R.string.prepare_save_folder_gone), GameFile.saveGoneText(gone.getName()), gone.getPath())
-                .setPositiveButton(Tx.s(R.string.prepare_use_the_app_s_save), (x, w) -> { Prefs.folder(a, "save_" + g.titleId, null); a.refresh(); })
+                .setPositiveButton(Tx.s(R.string.prepare_use_the_app_s_save), (x, w) -> { if (gone.equals(goneSave(a, g))) Prefs.folder(a, "save_" + g.saveId(), null); a.refresh(); })
                 .setNeutralButton(Tx.s(R.string.prepare_pick_the_folder), (x, w) -> { current = g; a.pickFolder(PICK_SAVE, Tx.s(R.string.prepare_pick_folder_for_save, g.name)); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
@@ -129,8 +131,9 @@ final class Folders {
      * The next start's DM_SAVE (GameActivity.saveDir). Until an earlier save beside the game or in the private folder is copied, Back up and Restore use it too.
      */
     static File save(Context a, Game g) {
-        if (g == null) return null;
-        String id = g.titleId, s = Prefs.folder(a, "save_" + id);
+        String id = g == null ? null : g.currentSaveId();
+        if (id == null) return null;
+        String s = Prefs.folder(a, "save_" + id);
         if (s != null) return new File(s);
         File app = AppStorage.save(a, id), old = SaveMigrate.source(Prefs.oldSaveDefault(new File(g.gameDir), id), AppStorage.firstSave(a, id), app, Prefs.migratedFrom(a, id) != null);
         return old == null ? app : old;
@@ -147,9 +150,9 @@ final class Folders {
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */
     static String saveState(Context a, Game g, File save) {
-        File app = AppStorage.save(a, g.titleId);
+        File app = AppStorage.save(a, g.saveId());
         if (!SaveStore.same(save, app)) return Tx.s(R.string.prepare_save_default_earlier, app.toString());
-        String from = Prefs.migratedFrom(a, g.titleId);
+        String from = Prefs.migratedFrom(a, g.saveId());
         return Tx.s(from != null ? R.string.prepare_save_default_in_app_copied : R.string.prepare_save_default_in_app, from) + (SaveUi.exports(a, g) ? " " + Tx.s(R.string.prepare_backup_makes_zip)
                 : " " + Tx.s(R.string.prepare_backup_puts_copies, SaveUi.backups(g).toString()));
     }
@@ -175,7 +178,6 @@ final class Folders {
         String packState = "\n" + (lp == null ? "Shader library " + BuildConfig.NX_DMSH_VK_CHAIN + ": present." : lp
                 + (Pack.shadersOnDemand(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId)) ? " The game plays anyway and builds its shaders as you play." : ""));
         File save = save(a, g);
-        String saveKey = "save_" + g.titleId;
 
         row(a, box, Nup.isNup(new File(g.gameDir)) ? "Game (.nup file)" : "Game folder", g.gameDir, Tx.s(R.string.prepare_pick), v -> { d[0].dismiss(); a.addGame(); }, null, null);
         boolean inApp = SaveStore.inside(new File(g.packDir), AppStorage.packs(a));
@@ -189,10 +191,15 @@ final class Folders {
                     if (f != null) setPack(a, g.titleId, f);
                     dialog(a, g);
                 });
-        boolean savePicked = Prefs.folder(a, saveKey) != null;
-        row(a, box, Tx.s(R.string.prepare_save_folder), save.getPath() + (savePicked ? Tx.s(R.string.prepare_picked_paren) : saveState(a, g, save)),
-                Tx.s(R.string.prepare_pick), v -> { d[0].dismiss(); a.pickFolder(PICK_SAVE, Tx.s(R.string.prepare_pick_folder_for_save, g.name)); },
-                savePicked ? Tx.s(R.string.home_default) : null, v -> { d[0].dismiss(); Prefs.folder(a, saveKey, null); dialog(a, g); });
+        if (save == null) {
+            Ui.add(box, Ui.small(a, Tx.s(R.string.err_cannot_be_read, Tx.s(R.string.prepare_save_folder))), 12);
+        } else {
+            String saveKey = "save_" + g.saveId();
+            boolean savePicked = Prefs.folder(a, saveKey) != null;
+            row(a, box, Tx.s(R.string.prepare_save_folder), save.getPath() + (savePicked ? Tx.s(R.string.prepare_picked_paren) : saveState(a, g, save)),
+                    Tx.s(R.string.prepare_pick), v -> { d[0].dismiss(); a.pickFolder(PICK_SAVE, Tx.s(R.string.prepare_pick_folder_for_save, g.name)); },
+                    savePicked ? Tx.s(R.string.home_default) : null, v -> { d[0].dismiss(); useSave(a, g, null); });
+        }
         Ui.add(box, Ui.small(a, Tx.s(R.string.prepare_these_are_kept_when_the)), 16);
         d[0] = Ui.sheet(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_folders), g.name), box).setPositiveButton(Tx.s(R.string.common_done), null).show();
     }
@@ -265,12 +272,12 @@ final class Folders {
     private static void savePicked(MainActivity a, File dir) {
         Game g = current;
         if (g == null) return;
-        String key = "save_" + g.titleId;
         File old = save(a, g);
-        if (old != null && SaveStore.same(old, dir)) { dialog(a, g); return; }
+        if (old == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
+        if (SaveStore.same(old, dir)) { dialog(a, g); return; }
         boolean copy;
         try {
-            copy = isEmpty(dir) && old != null && hasSave(old);
+            copy = isEmpty(dir) && hasSave(old);
         } catch (IOException | RuntimeException e) {
             a.error(Tx.s(R.string.err_copy_failed_save_unchanged, e.getMessage()));
             return;
@@ -287,22 +294,28 @@ final class Folders {
                         }
                         String fe = err;
                         a.runOnUiThread(() -> {
-                            SaveUi.give(g.titleId);
+                            SaveUi.give(g.saveId());
                             if (fe != null) { a.error(Tx.s(R.string.err_copy_failed_save_unchanged, fe)); return; }
-                            Prefs.folder(a, key, dir.getPath());
-                            dialog(a, g);
+                            useSave(a, g, dir);
                         });
                     }))
-                    .setNeutralButton(Tx.s(R.string.prepare_use_it_empty), (x, w) -> { Prefs.folder(a, key, dir.getPath()); dialog(a, g); })
+                    .setNeutralButton(Tx.s(R.string.prepare_use_it_empty), (x, w) -> useSave(a, g, dir))
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
             return;
         }
-        Prefs.folder(a, key, dir.getPath());
+        useSave(a, g, dir);
+    }
+
+    private static void useSave(MainActivity a, Game g, File dir) {
+        String id = g.currentSaveId();
+        if (id == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
+        Prefs.folder(a, "save_" + id, dir == null ? null : dir.getPath());
         dialog(a, g);
     }
 
     private static void copySave(MainActivity a, Game g, Runnable copy) {
-        if (!SaveUi.take(g.titleId)) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return; }
+        if (g.currentSaveId() == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
+        if (!SaveUi.take(g.saveId())) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return; }
         new Thread(copy, "nx-save-copy").start();
     }
 

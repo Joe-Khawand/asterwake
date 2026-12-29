@@ -132,11 +132,10 @@ public final class FrontendLaunch extends Activity {
 
     /** The pack when title id can start now on it (ready, ProgramLaunch), else null */
     static Pack playable(android.content.Context c, File game, String id, File packDir) {
-        if (SaveUi.busy(id)) return null;
         Pack p;
         try {
             p = Pack.read(packDir);
-            if (!p.titleId.equalsIgnoreCase(id)) return null;
+            if (SaveUi.busy(p.saveId(id))) return null;
             if (!NxPlayback.only(c, id, game) && (Nup.isNup(game) ? p.romfsPath(game) == null : p.romfs(game) == null)) return null;
         } catch (IOException e) {
             return null;

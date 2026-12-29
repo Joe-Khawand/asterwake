@@ -27,6 +27,9 @@ final class UpdateBackup {
 
     /** One save the launcher knows: a game's save folder for one user */
     static final class Item {
+        /** A program card whose save cannot be identified must reach the failure dialog, even without a path. */
+        static Item unavailable(String titleId, String name) { return new Item(titleId, name, "", null, null, null, false); }
+
         final String titleId, name, user;   // user: "" for the first user, else the start of its uid (the backup's name says it)
         final File save, lock, backups;   // the user's save; the game's own save folder, whose lock a running game holds; the shared backups folder
         final boolean writable;   // the app may write the backups folder (All files access, and the folder or the one above it is writable)
@@ -53,6 +56,7 @@ final class UpdateBackup {
     static boolean inUse(List<Item> items) {
         java.util.Set<File> saves = new java.util.LinkedHashSet<>();
         for (Item it : items) {
+            if (it.save == null) continue;
             if (saves.add(it.lock)) try {
                 saves.addAll(SaveStore.users(it.lock, true));
             } catch (IOException e) { /* unavailable saves go through the usual backup question */ }
@@ -82,7 +86,7 @@ final class UpdateBackup {
     static List<Result> blocked(List<Item> items, File appRoot) {
         List<Result> out = new ArrayList<>();
         for (Item it : items) {
-            if (empty(it.save)) continue;
+            if (it.save == null || empty(it.save)) continue;
             String why = refuse(it, appRoot);
             if (why != null) out.add(new Result(it, Outcome.REFUSED, why));
         }
@@ -127,6 +131,7 @@ final class UpdateBackup {
     }
 
     private static Result one(Item it, File appRoot, String stamp, Busy busy, List<Item> work) {
+        if (it.save == null) return new Result(it, Outcome.FAILED, null);
         if (busy != null && busy.busy(it)) return new Result(it, Outcome.IN_USE, null);
         File parent = it.lock.getAbsoluteFile().getParentFile();
         if (parent != null && java.nio.file.Files.notExists(parent.toPath()))
@@ -141,7 +146,7 @@ final class UpdateBackup {
                 SaveStore.recoverLocked(s);
             }
             if (first) for (File u : SaveStore.users(it.lock, true)) {   // removed profiles keep their files
-                if (work.stream().anyMatch(item -> SaveStore.same(item.save, u))) continue;
+                if (work.stream().anyMatch(item -> item.save != null && SaveStore.same(item.save, u))) continue;
                 String uid = u.getName().substring(it.lock.getName().length() + "_user_".length());
                 work.add(new Item(it.titleId, it.name, uid.substring(0, 8), u, it.lock, it.backups, it.writable));
             }

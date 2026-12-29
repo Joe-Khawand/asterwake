@@ -1991,11 +1991,12 @@ final class Ondevice {
         void deleteWork(Job j, boolean pack) {
             File dir = j.dir(), pk = pack ? ownPack(j) : null;
             File save = Folders.save(a, new Game(j.titleId(), j.name(), j.dump().getPath(), j.pack().getPath()));
+            if (save == null) { a.error(Tx.s(R.string.err_cannot_be_read, j.name())); return; }
             java.util.List<File> gone = new java.util.ArrayList<>();
             gone.add(dir);
             if (pk != null && !inside(pk, dir)) gone.add(pk);
             for (File g : gone) {
-                if (inside(g, j.dump()) || save != null && inside(g, save)) {
+                if (inside(g, j.dump()) || inside(g, save)) {
                     a.error(Tx.s(R.string.err_not_deleted_holds, g.toString(), inside(g, j.dump()) ? Tx.s(R.string.prepare_your_dump) : Tx.s(R.string.prepare_your_save_folder)));
                     return;
                 }

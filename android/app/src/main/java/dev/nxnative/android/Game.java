@@ -34,6 +34,19 @@ final class Game implements GameList.View {
 
     @Override public String titleId() { return titleId; }
 
+    /** Keep the same owner through the picker, confirmation and background work, including release of the busy flag. */
+    private String saveId;
+    synchronized String saveId() {
+        return saveId == null ? currentSaveId() : saveId;
+    }
+
+    /** A pack can change while the sheet is open. Never switch owners under an existing selection. */
+    synchronized String currentSaveId() {
+        String id = Pack.saveId(new File(gameDir), new File(packDir), titleId);
+        if (saveId == null) saveId = id;
+        return saveId != null && saveId.equals(id) ? id : null;
+    }
+
     /** True when the card has no real name: its title ID, or the SDK's default program name */
     boolean unnamed() { return name.isEmpty() || name.equalsIgnoreCase(titleId) || name.equals("Application"); }
 

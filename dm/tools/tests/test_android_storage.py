@@ -129,7 +129,7 @@ class Check {
         File getNoBackupFilesDir() { return new File(ext,"private"); }
         Context getApplicationContext() { return this; }
     }
-    static class Game { String titleId, gameDir, packDir; }
+    static class Game { String titleId, gameDir, packDir; String saveId() { return titleId; } }
     static class GameCopy { static File unfinished(Context c) { return null; } }
     static class Profile { String titleId; static List<Profile> all() { return List.of(); } }
     static class Prefs {

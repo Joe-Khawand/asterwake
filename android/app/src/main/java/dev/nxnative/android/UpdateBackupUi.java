@@ -51,14 +51,17 @@ final class UpdateBackupUi {
         List<Users.User> users = Users.list(c);
         for (Game g : Game.load(c)) {
             File save = Folders.save(c, g);
-            if (save == null) continue;
+            if (save == null) {
+                out.add(UpdateBackup.Item.unavailable(g.titleId, g.name));
+                continue;
+            }
             File backups = SaveUi.backups(g);
             boolean writable = access && SaveZip.writable(backups);
             for (Users.User u : users) {
                 File s = Users.saveDir(save, u.uid);
                 if (!seen.add(SaveStore.canon(s))) continue;
                 String tag = u.uid.equals(Users.FIRST) ? "" : u.uid.substring(0, 8);
-                out.add(new UpdateBackup.Item(g.titleId, g.name, tag, s, save, backups, writable));
+                out.add(new UpdateBackup.Item(g.saveId(), g.name, tag, s, save, backups, writable));
             }
         }
         return out;
@@ -140,7 +143,8 @@ final class UpdateBackupUi {
         List<UpdateBackup.Result> refused = UpdateBackup.with(res, UpdateBackup.Outcome.REFUSED);
         if (!failed.isEmpty() || !running.isEmpty() || !refused.isEmpty()) {
             StringBuilder why = new StringBuilder();
-            for (UpdateBackup.Result r : failed) why.append(why.length() > 0 ? "\n" : "").append(label(r.item)).append(": ").append(r.detail);
+            for (UpdateBackup.Result r : failed) why.append(why.length() > 0 ? "\n" : "").append(label(r.item)).append(": ")
+                    .append(r.item.save == null ? Tx.s(R.string.prepare_the_pack_cannot_be_read) : r.detail);
             for (UpdateBackup.Result r : refused)
                 why.append(why.length() > 0 ? "\n" : "").append(Tx.s(UpdateBackup.IN_APP.equals(r.detail) ? R.string.settings_update_reason_in_app : R.string.settings_update_reason_no_access, label(r.item)));
             if (!runLine.isEmpty()) why.append(why.length() > 0 ? "\n" : "").append(runLine);
