@@ -241,6 +241,7 @@ class Check {
         String action, path;
         Intent(Context c, Class<?> cls) {}
         Intent setAction(String s) { action = s; return this; }
+        Intent setIdentifier(String id) { return this; }
         Intent putExtra(String k, String v) { path = v; return this; }
     }
     static class R { static class string {
@@ -271,10 +272,14 @@ class Check {
         String titleId() { return "same game"; }
         String name() { return titleId(); }
         File dump() { return file; }
+        File pack() { return new File(file, "pack"); }
         static Job queued(File file, String json) throws IOException { return jobs.get(file.getPath()); }
         boolean sameRequest(Job j) { return this == j; }
     }
-    record Game(String titleId, String gameDir) {}
+    static class Game {
+        String titleId, gameDir, packDir;
+        Game(String title, String dir) { titleId = title; gameDir = dir; packDir = dir + "/pack"; }
+    }
     static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
     static class Tile { Game g; Job workJob; boolean work; }
     static class GameSettings { static void openWork(Context a, Game g) { throw new AssertionError(); } }
@@ -289,7 +294,10 @@ class Check {
     static class PackService {
         static List<String> paths = new ArrayList<>(List.of("/a", "/b"));
         static List<String> queued(Context c) { return paths; }
-        static String active(Context c) { return null; }
+        static String active;
+        static String active(Context c) { return active; }
+        static String identifier(Job j) { return j.file.getPath(); }
+        static Job queuedJob(Context c, String path) throws IOException { return Job.jobs.get(path); }
         static String ACTION_QUEUE_FIRST = "first", ACTION_CANCEL_QUEUED = "remove", EXTRA_JOB = "job";
     }
     static class Log { static void w(String tag, String text, Exception e) {} }
@@ -300,12 +308,13 @@ class Check {
         Context a;
         Runnable confirmed;
         void confirm(String title, String body, String yes, Runnable action) { confirmed = action; }
-        void resumeQueue() { taps.add("resume"); }
+        void resumeQueue(Job j) { taps.add("resume"); }
         void refreshQueue() {}
         boolean alive() { return false; }
         static Map<File, Job> gpuQueue = new LinkedHashMap<>();
         static Ondevice panel = new Ondevice();
         String activeSeen;
+        %s
         %s
         %s
         %s
@@ -326,6 +335,14 @@ class Check {
         Check home = new Check();
         Ondevice.panel.a = home.a;
         Job a = new Job("/a"), b = new Job("/b"), c = new Job("/c");
+        Game other = new Game(a.titleId(), "/c");
+        assert !Ondevice.waits(home.a, other) : "a queued copy blocked deletion of a separate copy";
+        assert Ondevice.waits(home.a, new Game(b.titleId(), "/b"));
+        PackService.active = "/a";
+        assert !Ondevice.waits(home.a, other) : "the active copy blocked a separate copy";
+        other.packDir = a.pack().getPath();
+        assert Ondevice.waits(home.a, other) : "a shared pack must stay protected";
+        PackService.active = null;
         Item item = waiting("/b", false);
         assert item.queued == b && item.first && item.turn == 1;
         assert waiting("/a", false).queued == a && !waiting("/a", false).first;
@@ -367,13 +384,350 @@ class Check {
         assert Ondevice.taps.equals(List.of("resume"));
     }
 }
-''' % (method(panel, 'static List<Job> line(').replace('android.util.Log', 'Log'),
+''' % (method(panel, 'static boolean waits('), method(panel, 'static List<Job> line(').replace('android.util.Log', 'Log'),
        panel[panel.index('    static int queuedTurn('):panel.index('    private static final class Panel ')].replace('android.util.Log', 'Log').replace('MainActivity', 'Context'),
-       panel[panel.index('        void showQueued('):panel.index('        private void resumeQueue()')],
+       panel[panel.index('        void showQueued('):panel.index('        private void resumeQueue(')],
        method(home, 'private void doFirst('),
        method(home, 'private void details('),
        home[home.index('if (ti.g != null && !ti.work) for'):home.index('i.ready = !waiting(i)')]),
                       PACK / 'PrepareQueue.java', HOME / 'Streams.java')
+
+    def test_daily_limit_keeps_selected_request(self):
+        service = (PACK / 'PackService.java').read_text().replace('android.os.Build.VERSION.SDK_INT', '35')
+        self.run_java('''
+class Check {
+    static class Intent {
+        String path, id;
+        Intent(Job j) { path = j.file.getPath(); id = PackService.identifier(j); }
+        String getStringExtra(String key) { return path; }
+        String getIdentifier() { return id; }
+    }
+    static class Nup {
+        static java.security.MessageDigest sha256() {
+            try { return java.security.MessageDigest.getInstance("SHA-256"); }
+            catch (Exception e) { throw new AssertionError(e); }
+        }
+    }
+    static class AppStorage { static boolean away(PackService s, File f) { return false; } }
+    static class SystemClock { static long elapsedRealtime() { return 0; } }
+    static class Job {
+        static Job home;
+        static File remembered(PackService s) { return home.file; }
+        static Map<String, Job> disk = new HashMap<>();
+        final File file;
+        final String request;
+        String state = "running", reason;
+        Job(String path, String request) {
+            file = new File(path); this.request = request; disk.put(path, this);
+        }
+        String state() { return state; } String reason() { return reason; }
+        String json() { return request; }
+        String titleId() { return "game"; } String buildKey() { return request; }
+        long created() { return 1; } int version() { return 2; } int program() { return 0; }
+        File dump() { return file; } File pack() { return new File(file, "pack"); }
+        boolean gpu, paused;
+        boolean gpuPhase() { return gpu; } boolean gpuUserPaused() { return paused; }
+        boolean interruptedGpuPass() { return gpu && !paused && (state.equals("running") || "game".equals(reason)); }
+        void pauseGpuByUser() { paused = true; state("paused", "user", null); }
+        void resumeGpuByUser() { paused = false; }
+        void saveProgress(PackService s, boolean force) throws IOException {}
+        void state(String value, String why, String details) { state = value; reason = why; }
+        static void rememberCompleted(PackService s, Job j) {}
+    }
+    static class ChargingPrepare { static void schedule(PackService s) { s.scheduled = true; } }
+    static class PackService {
+        static PackService live;
+        static final String EXTRA_JOB = "job";
+        static final int NOTE = 1, STOP_FOREGROUND_DETACH = 2, STOP_FOREGROUND_REMOVE = 3;
+        static final File file = new File("queue");
+        static File queueFile(PackService s) { return file; }
+        static PrepareQueue.Line queue(PackService s) {
+            try { return PrepareQueue.read(file); } catch (IOException e) { throw new AssertionError(e); }
+        }
+        static String active(PackService s) { String path = queue(s).get(0); return path.isEmpty() ? null : path; }
+        static List<String> queued(PackService s) { return PrepareQueue.waiting(queue(s), f -> false); }
+        static Job readJob(String path) { return Job.disk.get(path); }
+        static Job readJob(List<String> waiting, String path) {
+            Job j = readJob(path);
+            String saved = PrepareQueue.request(waiting, path);
+            return saved == null || j != null && saved.equals(j.request) ? j : null;
+        }
+        static boolean awaitingCharge(PackService s) { return queue(s).charging; }
+        void writeFailed(File file, Exception e) { throw new AssertionError(e); }
+        long lastSave;
+        boolean shuttingDown, queueFailed;
+        PackService main = this;
+        void post(Runnable r) { r.run(); }
+        Runnable inJob;
+        PackService nm = this, worker, recheckReply;
+        Job job;
+        boolean scheduled;
+        String stopReason, writeError;
+        void send(int code, Object data) {} void notify(int code, Job j) {} Job note(Job j) { return j; }
+        void start() {} void save(Job j, boolean force) { assert checkpoint(j, force); }
+        void stopForeground(int n) {} void stopSelf() {}
+        void stepLog(Job j, String text) {} String readings() { return ""; }
+        void clearWriteError() {} void requestStop(String why) { stopReason = why; }
+        void prepareWorker(Job j, boolean user, boolean receipt, Object reply) {
+            job = j; worker = this; stopReason = null; shuttingDown = false;
+        }
+        void publish(Job j, boolean force) {} void showWritePause(Job j) { throw new AssertionError(); }
+        boolean startNext() { throw new AssertionError("skipped the stopped job"); }
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+        %s
+    }
+    public static void main(String[] args) {
+        Job a = Job.home = new Job("/a", "copy one"), b = new Job("/b", "copy two");
+        PackService s = PackService.live = new PackService();
+        s.storeQueue(List.of("/a"), "/b");
+        s.prepareWorker(b, false, false, null);
+        s.onTimeout(1, 0);
+        assert s.scheduled && PackService.awaitingCharge(s);
+        b.state("running", null, null);
+        s.save(b, true);
+        assert b.reason.equals("timeout") : "late worker undid timeout";
+        s.storeQueue(PackService.queued(s), "/b");
+        s.worker = null; s.finished();
+        s = PackService.live = new PackService();
+        Runnable owner = () -> {};
+        assert PackService.goOnInJob(owner);
+        assert s.job == b : "charging resumed " + s.job.file + " instead of /b";
+        assert PackService.queued(s).equals(List.of("/a"));
+        assert !PackService.stopInJob(() -> {}) && s.stopReason == null;
+        assert PackService.stopInJob(owner);
+        s.worker = null; s.finished();
+        b.state("running", null, null);
+        assert PackService.goOnInJob(owner) && s.job == b : "interrupted charging job";
+        s.pauseSelected(new Intent(a), "/a");
+        assert s.stopReason == null && a.state.equals("running");
+        s.pauseSelected(new Intent(b), "/b");
+        b.state("running", null, null);
+        s.save(b, true);
+        assert b.reason.equals("user") : "late save undid Pause";
+        assert !PackService.stopInJob(owner) : "scheduler stop undid Pause";
+        s.onTimeout(1, 0);
+        assert b.reason.equals("user");
+        s.worker = null; s.finished();
+        assert !PackService.goOnInJob(owner) && !PackService.awaitingCharge(s);
+
+        s.storeQueue(List.of("/b"), "/a");
+        b.state("pending", null, null);
+        assert s.holdForCharge(b, "refused") : "foreground refused at handover";
+        assert PackService.active(s).equals("/b") && PackService.queued(s).isEmpty();
+        s.finished();
+        assert PackService.goOnInJob(owner) && s.job == b;
+        s.onTimeout(1, 0);
+        s.pauseSelected(new Intent(b), "/b");
+        assert b.reason.equals("user") : "Pause just after timeout";
+        s.worker = null; s.finished();
+        assert !PackService.goOnInJob(owner);
+
+        assert s.holdForCharge(b, "refused");
+        s.pauseSelected(new Intent(b), "/b");
+        assert b.reason.equals("user") && !PackService.goOnInJob(owner) : "Pause after worker stopped";
+        assert s.holdForCharge(b, "refused");
+        s.storeQueue(List.of(), "/b", false);
+        assert !PackService.goOnInJob(owner) : "foreground already took over";
+        for (String wait : List.of("battery", "thermal", "play", "charger", "game")) {
+            s.storeQueue(List.of(), "/b", true);
+            b.gpu = wait.equals("game");
+            b.state("paused", wait, null);
+            assert PackService.goOnInJob(owner) && s.job == b : wait;
+            assert PackService.stopInJob(owner);
+            s.worker = null; s.finished();
+        }
+        b.pauseGpuByUser();
+        assert s.holdForCharge(b, "refused") && PackService.goOnInJob(owner) : "a requested GPU resume was refused";
+        s.pauseSelected(new Intent(b), "/b");
+        s.worker = null; s.finished();
+        assert !PackService.goOnInJob(owner);
+        b.gpu = false; b.resumeGpuByUser();
+        for (String end : List.of("done", "failed")) {
+            s.storeQueue(List.of(), "/b", false);
+            s.prepareWorker(b, false, false, null);
+            b.state(end, null, null);
+            s.scheduled = false;
+            s.onTimeout(1, 0);
+            assert b.state().equals(end) && !s.scheduled : end;
+            s.worker = null; s.finished();
+        }
+        for (String state : List.of("done", "failed", "user", "storage")) {
+            s.storeQueue(List.of(), "/b", true);
+            b.state(List.of("user", "storage").contains(state) ? "paused" : state, state, null);
+            assert !PackService.goOnInJob(owner) && !PackService.awaitingCharge(s) : state;
+        }
+        s.storeQueue(List.of(), "/b", true);
+        Job newer = new Job("/b", "different request");
+        assert !PackService.goOnInJob(owner) : "a replacement checkpoint inherited a charging job";
+        s.prepareWorker(newer, false, false, null);
+        s.pauseSelected(new Intent(b), "/b");
+        assert s.stopReason == null && newer.state.equals("running") : "stale notification";
+        newer.gpu = true;
+        s.pauseSelected(new Intent(newer), "/b");
+        assert newer.paused && newer.reason.equals("user");
+    }
+}
+''' % (service[service.index('    private boolean storeQueue('):service.index('    private static Job readJob(')],
+       method(service, 'static String identifier('), method(service, 'private static boolean matches('),
+       method(service, 'private void pauseSelected('), method(service, 'private boolean checkpoint('),
+       method(service, 'private static boolean recoverable('), method(service, 'private static boolean canCharge('),
+       method(service, 'private boolean holdForCharge('), method(service, 'public void onTimeout('), method(service, 'static boolean goOnInJob('),
+       method(service, 'static boolean stopInJob('), method(service, 'private void leaveJob('),
+       method(service, 'private void finished()')), PACK / 'PackPolicy.java', PACK / 'PrepareQueue.java', HOME / 'Streams.java')
+
+    def test_stopped_charging_bindings_do_not_control_the_next_run(self):
+        charging = (PACK / 'ChargingPrepare.java').read_text()
+        self.run_java('''
+class Check {
+    interface ServiceConnection {
+        void onServiceConnected(ComponentName name, IBinder binder);
+        void onServiceDisconnected(ComponentName name);
+    }
+    interface ComponentName {} interface IBinder {}
+    record JobParameters(int getJobId) {}
+    static class Intent { Intent(Context app, Class<?> service) {} }
+    static class Context {
+        Set<ServiceConnection> bindings = new HashSet<>();
+        boolean bindService(Intent i, ServiceConnection run, int flags) { return bindings.add(run); }
+        void unbindService(ServiceConnection run) { assert bindings.remove(run); }
+    }
+    static class PackService {
+        static Runnable owner;
+        static boolean pending = true;
+        static boolean awaitingCharge(Context app) { return pending; }
+        static boolean goOnInJob(Runnable run) { if (!pending) return false; owner = run; return true; }
+        static boolean stopInJob(Runnable run) { assert owner == run; return true; }
+    }
+    static final int BIND_AUTO_CREATE = 1;
+    Context app = new Context();
+    Context getApplicationContext() { return app; }
+    int rescheduled, finished;
+    void schedule(Context app, int id) { rescheduled++; }
+    void jobFinished(JobParameters p, boolean retry) { finished++; assert !retry; }
+    Run current;
+    %s
+    public static void main(String[] args) {
+        Check c = new Check();
+        JobParameters one = new JobParameters(1), two = new JobParameters(2);
+        assert c.onStartJob(one);
+        Run delayed = c.current;
+        c.onStopJob(one);
+        assert c.app.bindings.isEmpty() && c.rescheduled == 1;
+        assert c.onStartJob(two);
+        delayed.onServiceConnected(null, null);
+        assert PackService.owner == null;
+        Run old = c.current;
+        old.onServiceConnected(null, null);
+        assert PackService.owner == old;
+        c.onStopJob(two);
+        assert c.rescheduled == 2 && c.onStartJob(one);
+        Run next = c.current;
+        old.run();
+        assert c.current == next && c.app.bindings.equals(Set.of(next)) && c.finished == 0;
+        next.onServiceConnected(null, null);
+        next.run();
+        assert c.finished == 1 && c.app.bindings.isEmpty();
+        PackService.pending = false;
+        assert c.onStartJob(two);
+        c.current.onServiceConnected(null, null);
+        assert c.finished == 2 && c.app.bindings.isEmpty();
+    }
+}
+''' % charging[charging.index('    @Override public boolean onStartJob('):charging.rindex('}')].replace('@Override public boolean', 'public boolean'))
+
+    def test_delete_confirmation_checks_the_retry_again(self):
+        panel = (PACK / 'Ondevice.java').read_text()
+        confirm = panel.index('if (!current(j) || alive() || !idle(j)')
+        worker = panel.index('if (!idle(j))', confirm)
+        self.run_java('''
+class Check {
+    static class Job {
+        File file = new File("/b");
+        long changed;
+        String state = "failed";
+        static File remembered;
+        static Job disk;
+        static File remembered(Check a) { return remembered; }
+        static void remember(Check a, File f) { remembered = f; }
+        static Job read(File f) throws IOException { if (disk == null) throw new IOException(); return disk; }
+        int request;
+        boolean sameRequest(Job j) { return request == j.request && file.equals(j.file); }
+        String state() { return state; } String reason() { return ""; }
+        long updated() { return changed; }
+    }
+    static class PackService {
+        static String active;
+        static List<String> paths = new ArrayList<>();
+        static String active(Check a) { return active; }
+        static List<String> queued(Check a) { return paths; }
+    }
+    static class Tx { static int s(int id) { return id; } }
+    static class R { static class string { static int prepare_pause_first_to_forget_or; } }
+    Check a = this, h = this, wait = this;
+    Job job = new Job();
+    int refused, deleted;
+    boolean busy;
+    boolean alive() { return busy; }
+    boolean current(Job j) { return job != null && job.sameRequest(j); }
+    void post(Runnable work) { work.run(); }
+    void error(int id) { refused++; }
+    void dismiss() {} void show() {}
+    File ownPack(Job j) { return null; }
+    %s
+    void confirm(Job j, Runnable beforeWorker) {
+        File pk = null;
+        %s
+        beforeWorker.run();
+        %s
+        deleted++;
+        clearCard(j);
+    }
+    public static void main(String[] args) {
+        Check c = new Check();
+        Job selected = c.job;
+        Job.remembered = selected.file;
+        Job.disk = new Job();
+        c.busy = true;
+        c.confirm(selected, () -> {});
+        c.busy = false;
+        PackService.paths.add("/b");
+        c.confirm(selected, () -> {});
+        PackService.paths.clear();
+        c.confirm(selected, () -> PackService.active = "/b");
+        PackService.active = null;
+        c.confirm(selected, () -> Job.disk.state = "running");
+        Job.disk.state = "failed";
+        Job.disk.changed++;
+        c.confirm(selected, () -> {});
+        Job.disk = new Job(); Job.disk.request++;
+        c.confirm(selected, () -> {});
+        c.job = Job.disk;
+        c.clearCard(selected);
+        assert c.job != null && Job.remembered != null;
+        c.job = selected;
+        Job.disk = null;
+        c.confirm(selected, () -> {});
+        assert c.refused == 7 && c.deleted == 0 && c.job == selected;
+        Job.disk = new Job();
+        PackService.paths.add("/a");
+        c.confirm(selected, () -> {});
+        assert c.deleted == 1 && c.job == null && Job.remembered == null;
+    }
+}
+''' % (panel[panel.index('private boolean idle(Job'):panel.index('void forget(Job')],
+       panel[confirm:panel.index('android.app.AlertDialog wait', confirm)],
+       panel[worker:panel.index('for (File g : gone)', worker)]))
 
     def test_repeated_resume_and_pause(self):
         panel = (PACK / 'Ondevice.java').read_text()

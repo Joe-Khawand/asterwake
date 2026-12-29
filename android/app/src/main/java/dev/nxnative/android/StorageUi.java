@@ -203,9 +203,10 @@ final class StorageUi {
                 now.jobs.addAll(r.jobs);
                 protectJobs(a, current, now);
                 for (String path : PackService.queued(a)) try {
-                    File pack = Job.read(new File(path)).pack();
+                    Job selected = PackService.queuedJob(a, path);
+                    File pack = selected.pack();
                     if (l.stream().anyMatch(it -> GameList.samePath(it.file.getPath(), pack.getPath())) && StorageScan.refuse(now, pack) == null
-                            && !PackService.removeQueued(a, path)) now.preparing.add(pack);
+                            && !PackService.removeQueued(a, selected)) now.preparing.add(pack);
                 } catch (java.io.IOException | SecurityException e) {   // The job's card may be out. Keep that title's local packs until we can check.
                     for (StorageScan.Item it : l) if (new File(now.ext, "packs").equals(it.file.getParentFile())
                             && path.contains("/" + it.file.getName().split("-", 2)[0] + "-work/")) now.preparing.add(it.file);

@@ -18,8 +18,7 @@ final class GameDelete {
 
     static void ask(MainActivity a, Game g) {
         List<Game> games = Game.load(a);
-        String why = StorageUi.busy(a, games);
-        if (why == null && (Ondevice.shows(g) || Ondevice.waits(a, g))) why = Tx.s(R.string.game_delete_prepare_running, g.name);
+        String why = busy(a, g, games);
         if (why != null) { a.error(why); return; }
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_looking_at_the_app_s)).setCancelable(false).show();
         android.content.Context app = a.getApplicationContext();
@@ -55,8 +54,14 @@ final class GameDelete {
         }, "nx-delete-scan").start();
     }
 
+    private static String busy(MainActivity a, Game g, List<Game> games) {
+        String why = StorageUi.busy(a, games);
+        if (why == null && (Ondevice.shows(g) || Ondevice.waits(a, g))) why = Tx.s(R.string.game_delete_prepare_running, g.name);
+        return why;
+    }
+
     private static void run(MainActivity a, Game g, List<StorageScan.Item> items, List<File> jobs, boolean takeCopy, boolean nxOnly, long nxBytes) {
-        String why = StorageUi.busy(a, Game.load(a));   // something may have started while the question showed
+        String why = busy(a, g, Game.load(a));   // something may have started while the question showed
         if (why != null) { a.error(why); return; }
         List<Game> before = Game.load(a);   // with this game: its save folders stay protected for the deletion
         synchronized (Game.class) {

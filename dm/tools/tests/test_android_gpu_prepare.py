@@ -318,7 +318,7 @@ class GpuPrepareClient(unittest.TestCase):
     boolean otherDone(Job j) { return true; } void endForPlay(Job j, String r) {}
     final CountDownLatch paused = new CountDownLatch(1);
     void save(Job j, boolean force) { if ("thermal".equals(j.reason)) paused.countDown(); }
-    boolean continued;
+    boolean continued, shuttingDown;
     void work() {
         Job j = job;
         try {
@@ -528,7 +528,7 @@ public class Left {
         job = (java / 'Job.java').read_text()
         phase = next(line for line in job.splitlines() if 'synchronized boolean gpuPhase()' in line)
         eligibility = job[job.index('    synchronized boolean interruptedGpuPass()'):job.index('    synchronized void startGpuRecheck()')]
-        restart = worker[worker.index('    private int restartMode()'):worker.index('    @Override public void onTimeout(', worker.index('    private int restartMode()'))]
+        restart = worker[worker.index('    private int restartMode()'):worker.index('    private boolean holdForCharge(')]
         accept = worker[worker.index('    private boolean acceptGpuRecheck'):worker.index('    private void work()')]
         recheck = worker[worker.index('    private void runGpuRecheck'):worker.index('    /** Only an acknowledged')]
         self.assertIn('if (missing == null) runGpuRecheck(j);\n                return;', worker)
@@ -767,10 +767,13 @@ class Home {
     static class Intent {
         String action; ResultReceiver reply; Intent(Context c, Class<?> cls) {}
         Intent setAction(String a) { action=a; return this; }
+        Intent setIdentifier(String id) { return this; }
         Intent putExtra(String s, Object v) { if (v instanceof ResultReceiver) reply=(ResultReceiver)v; return this; }
     }
     static class PackService {
         static String ACTION_GPU_RECHECK="gpu", ACTION_RESUME_QUEUE="queue", EXTRA_JOB="job", EXTRA_RECHECK_REPLY="reply", active;
+        static String identifier(Job j) { return j.file.getPath(); }
+        static boolean awaitingCharge(Context c) { return false; }
         static String active(Context c) { return active; }
         static List<String> waiting=new ArrayList<>();
         static List<String> queued(Context c) { return waiting; }

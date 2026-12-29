@@ -31,6 +31,7 @@ public final class PrepareResumeActivity extends Activity {
         sent = true;
         boolean queue = PackService.ACTION_RESUME_QUEUE.equals(getIntent().getAction());
         Intent start = new Intent(this, PackService.class).setAction(queue ? PackService.ACTION_RESUME_QUEUE : PackService.ACTION_START)
+                .setIdentifier(getIntent().getIdentifier())
                 .putExtra(PackService.EXTRA_JOB, getIntent().getStringExtra(PackService.EXTRA_JOB))
                 .putExtra(PackService.EXTRA_RESUME_REPLY, new ResultReceiver(new Handler(getMainLooper())) {
                     @Override protected void onReceiveResult(int code, Bundle data) { finish(); }

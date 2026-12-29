@@ -916,9 +916,11 @@ final class Ondevice {
 
     /** Whether a preparation of this game runs or waits in the queue */
     static boolean waits(Context c, Game g) {
+        java.util.function.Predicate<Job> uses = j -> GameList.samePath(g.gameDir, j.dump().getPath())
+                || GameList.samePath(g.packDir, j.pack().getPath());
         String path = PackService.active(c);
-        try { if (path != null && PackService.queuedJob(c, path).titleId().equals(g.titleId)) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
-        for (Job j : line(PackService.queued(c))) if (j.titleId().equals(g.titleId)) return true;
+        try { if (path != null && uses.test(PackService.queuedJob(c, path))) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
+        for (Job j : line(PackService.queued(c))) if (uses.test(j)) return true;
         return false;
     }
 
@@ -1009,7 +1011,7 @@ final class Ondevice {
 
     static void first(MainActivity a, Job selected) {
         if (queuedTurn(a, selected) > 0) a.startService(new Intent(a, PackService.class)
-                .setAction(PackService.ACTION_QUEUE_FIRST).putExtra(PackService.EXTRA_JOB, selected.file.getPath()));
+                .setAction(PackService.ACTION_QUEUE_FIRST).setIdentifier(PackService.identifier(selected)).putExtra(PackService.EXTRA_JOB, selected.file.getPath()));
     }
 
     static void queuedDetails(MainActivity a, Job selected) {
@@ -1150,7 +1152,7 @@ final class Ondevice {
         /** Home first looks at every game, as long as that takes no more than the seconds left: the updates it finds are in the line then, and the service puts the short ones first */
         private void resumeCutOff(int left) {
             String active = PackService.active(a);
-            if (active == null || alive() || gameRunning(a)) return;
+            if (active == null || alive() || gameRunning(a) || PackService.awaitingCharge(a)) return;
             if (left > 0 && (MainActivity.checks > 0 || !lining.isEmpty())) { h.postDelayed(() -> resumeCutOff(left - 1), 1000); return; }
             if (!autoTried.add("cut:" + active)) return;
             try { a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE)); }
@@ -1232,7 +1234,7 @@ final class Ondevice {
                         else removeQueued(null, paths.get(i));
                     })
                     .setNegativeButton(Tx.s(R.string.common_close), null);
-            if (!alive()) dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> resumeQueue());
+            if (!alive()) dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> resumeQueue(null));
             dialog.show();
         }
 
@@ -1253,7 +1255,7 @@ final class Ondevice {
                 if (at > 0) dialog.setPositiveButton(Tx.s(R.string.groups_first), (d, w) -> first(a, selected));
                 else if (!alive() && PackService.active(a) == null)
                     dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> {
-                        if (queuedTurn(a, selected) == 0 && PackService.active(a) == null) resumeQueue();
+                        if (queuedTurn(a, selected) == 0 && PackService.active(a) == null) resumeQueue(selected);
                     });
             }
             dialog.show();
@@ -1263,16 +1265,18 @@ final class Ondevice {
             String name = selected != null ? selected.name() : path;
             confirm(name, Tx.s(R.string.prepare_cancel_queued_name, name), Tx.s(R.string.common_remove), () -> {
                 if (selected != null && queuedTurn(a, selected) < 0) return;
-                a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_CANCEL_QUEUED).putExtra(PackService.EXTRA_JOB, path));
+                a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_CANCEL_QUEUED)
+                        .setIdentifier(selected == null ? null : PackService.identifier(selected)).putExtra(PackService.EXTRA_JOB, path));
             });
         }
 
-        private void resumeQueue() {
+        private void resumeQueue(Job selected) {
             if (alive()) return;
-            // A timed-out service can leave only the queue, with no active job to tell us why it stopped.
-            if (android.os.Build.VERSION.SDK_INT >= 35)
-                a.startActivity(new Intent(a, PrepareResumeActivity.class).setAction(PackService.ACTION_RESUME_QUEUE));
-            else a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE));
+            boolean inPack = android.os.Build.VERSION.SDK_INT >= 35;
+            Intent start = new Intent(a, inPack ? PrepareResumeActivity.class : PackService.class).setAction(PackService.ACTION_RESUME_QUEUE);
+            if (selected != null) start.setIdentifier(PackService.identifier(selected)).putExtra(PackService.EXTRA_JOB, selected.file.getPath());
+            if (inPack) a.startActivity(start);
+            else a.startForegroundService(start);
         }
 
         void collectCompleted() {
@@ -1294,14 +1298,14 @@ final class Ondevice {
         /** Look only at queued work. The service rereads the job and receipt before taking ownership. */
         void drainGpuQueue() {
             if (gpuQueue.isEmpty() || gpuSent != null || !a.homeForeground() || !resumed || alive()
-                    || !PackService.queued(a).isEmpty() || sampleAny() || GameCopy.running()
+                    || PackService.awaitingCharge(a) || !PackService.queued(a).isEmpty() || sampleAny() || GameCopy.running()
                     || SystemClock.elapsedRealtime() < sampleNotBefore || gameRunning(a)) return;
             Job j = job != null && !"done".equals(job.state()) && !job.stopped()
                     ? (job.interruptedGpuPass() ? gpuQueue.get(job.file) : null) : gpuQueue.values().iterator().next();
             if (j == null || PackUi.busy(j.titleId())) return;
             gpuQueue.remove(j.file);
             if (!listed(j) || !gpuAccess(a, j.dump().getPath(), j.pack().getPath())) return;
-            Intent i = new Intent(a, PackService.class).setAction(PackService.ACTION_GPU_RECHECK).putExtra(PackService.EXTRA_JOB, j.file.getPath())
+            Intent i = new Intent(a, PackService.class).setAction(PackService.ACTION_GPU_RECHECK).setIdentifier(PackService.identifier(j)).putExtra(PackService.EXTRA_JOB, j.file.getPath())
                     .putExtra(PackService.EXTRA_RECHECK_REPLY, new android.os.ResultReceiver(h) {
                         @Override protected void onReceiveResult(int result, Bundle data) {
                             if (j.file.equals(gpuSent)) gpuSent = null;
@@ -1513,6 +1517,7 @@ final class Ondevice {
 
         /** Finish without the shader set: the job goes on with its pack step, packing with no library (Job.codeOnly); the game then builds its shaders as it plays */
         void skipShaders(Job j) {
+            if (!current(j) || !canSkip(j) || !idle(j)) return;
             if (a.needAccess(j.dump())) return;
             try {
                 j.codeOnly(true);
@@ -1961,11 +1966,11 @@ final class Ondevice {
                 if (!sheetShowing() && job != null && job.file.equals(j.file)) h.post(() -> reveal(a));
             }
             if (PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, automatic, j.state(), j.reason())) {
-                a.startActivity(new Intent(a, PrepareResumeActivity.class).putExtra(PackService.EXTRA_JOB, j.file.getPath()));
+                a.startActivity(new Intent(a, PrepareResumeActivity.class).setIdentifier(PackService.identifier(j)).putExtra(PackService.EXTRA_JOB, j.file.getPath()));
                 return;   // resume() rebinds and reads the job when the progress dialog closes
             }
             Intent start = new Intent(a, PackService.class).setAction(PackService.ACTION_START)
-                    .putExtra(PackService.EXTRA_JOB, j.file.getPath()).putExtra(PackService.EXTRA_AUTOMATIC, automatic);
+                    .setIdentifier(PackService.identifier(j)).putExtra(PackService.EXTRA_JOB, j.file.getPath()).putExtra(PackService.EXTRA_AUTOMATIC, automatic);
             a.startForegroundService(start);
             scheduleTick();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, Context.BIND_AUTO_CREATE);
@@ -1987,13 +1992,14 @@ final class Ondevice {
 
         /** from: who asked (PackService.EXTRA_FROM: launcher or adb), for the logs */
         void pauseJob(String from) {
-            a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_PAUSE).putExtra(PackService.EXTRA_FROM, from)
-                    .putExtra(PackService.EXTRA_JOB, job == null ? null : job.file.getPath()));
+            if (job != null) a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_PAUSE).putExtra(PackService.EXTRA_FROM, from)
+                    .setIdentifier(PackService.identifier(job)).putExtra(PackService.EXTRA_JOB, job.file.getPath()));
         }
 
         /** Go on anyway (PackService.ACTION_GO_ON): the heat pause is lifted while the service runs this job; from: launcher or adb, for the logs */
         void goOnAnyway(String from) {
-            a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_GO_ON).putExtra(PackService.EXTRA_FROM, from));
+            if (job != null) a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_GO_ON).putExtra(PackService.EXTRA_FROM, from)
+                    .setIdentifier(PackService.identifier(job)).putExtra(PackService.EXTRA_JOB, job.file.getPath()));
         }
 
         private Job tapped;
@@ -2044,7 +2050,7 @@ final class Ondevice {
         void manage() {
             if (job == null) return;
             Job j = job;
-            boolean running = pausable(j, alive());
+            boolean running = alive() || j.file.getPath().equals(PackService.active(a)) || PackService.queued(a).contains(j.file.getPath());
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             TextView info = Ui.small(a, j.statusText(alive()) + "\n\nDump: " + j.dump() + "\nWorking files: " + j.dir() + "\nPack: " + j.pack() + "\nLogs: " + new File(j.dir(), "logs"));
@@ -2055,11 +2061,15 @@ final class Ondevice {
             line.setBackgroundColor(Ui.col(a, R.color.bn_card_stroke));
             Ui.add(box, line, 20, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
             if (running) Ui.add(box, Ui.small(a, Tx.s(R.string.prepare_pause_first_to_forget_or)), 14);
-            if (canSkip(j)) {   // stopped in the shader translation of a game the layer covers: finish with the code only, play now
+            if (!alive() && j.file.getPath().equals(PackService.active(a)) && PackService.awaitingCharge(a)) Ui.add(box, Ui.button(a, Tx.s(R.string.prepare_pause), Ui.Kind.TONAL, v -> {
+                d[0].dismiss();
+                if (current(j)) pauseJob("launcher");
+            }), 8, Ui.wrap());
+            if (!running && canSkip(j)) {   // stopped in the shader translation of a game the layer covers: finish with the code only, play now
                 Ui.add(box, Ui.small(a, PrepareText.SKIP_SHADERS_TEXT()), 14);
                 Ui.add(box, Ui.button(a, PrepareText.SKIP_SHADERS(), Ui.Kind.TONAL, v -> { d[0].dismiss(); skipShaders(j); }), 8, Ui.wrap());
             }
-            Button f = Ui.button(a, Tx.s(R.string.prepare_forget_this_job), Ui.Kind.QUIET, v -> { d[0].dismiss(); forget(); });
+            Button f = Ui.button(a, Tx.s(R.string.prepare_forget_this_job), Ui.Kind.QUIET, v -> { d[0].dismiss(); forget(j); });
             f.setEnabled(!running);
             Ui.add(box, f, 10, Ui.wrap());
             Button w = Ui.button(a, Tx.s(R.string.prepare_delete_working_files), Ui.Kind.DANGER, v -> { d[0].dismiss(); deleteWork(j, false); });
@@ -2073,12 +2083,25 @@ final class Ondevice {
             d[0] = Ui.sheet(a, Tx.s(R.string.prepare_preparing_name, j.name()), box).setPositiveButton(Tx.s(R.string.common_done), null).show();
         }
 
-        void forget() {
-            if (job == null) return;
-            Ui.confirmDanger(a, Tx.s(R.string.prepare_forget_this_job_2), Tx.s(R.string.prepare_forget_message, job.dir().toString()), Tx.s(R.string.prepare_forget), () -> {
-                Job.remember(a, null);
-                job = null;
-                show();
+        private boolean idle(Job j) {
+            String path = j.file.getPath();
+            if (path.equals(PackService.active(a)) || PackService.queued(a).contains(path)) return false;
+            try {
+                Job saved = Job.read(j.file);
+                return j.sameRequest(saved) && j.updated() == saved.updated() && j.state().equals(saved.state()) && j.reason().equals(saved.reason());
+            } catch (IOException | SecurityException e) { return false; }
+        }
+
+        private void clearCard(Job j) {
+            if (job != null && job.file.equals(j.file) && !job.sameRequest(j)) return;
+            if (j.file.equals(Job.remembered(a))) Job.remember(a, null);
+            if (current(j)) { job = null; show(); }
+        }
+
+        void forget(Job j) {
+            Ui.confirmDanger(a, Tx.s(R.string.prepare_forget_this_job_2), Tx.s(R.string.prepare_forget_message, j.dir().toString()), Tx.s(R.string.prepare_forget), () -> {
+                if (current(j) && !alive() && idle(j)) clearCard(j);
+                else a.error(Tx.s(R.string.prepare_pause_first_to_forget_or));
             });
         }
 
@@ -2116,16 +2139,22 @@ final class Ondevice {
                     .append(pk == null ? Tx.s(R.string.prepare_and_the_pack) + j.pack() + ")" : "").append(Tx.s(R.string.prepare_saves_are_never_deleted_here));
             m.append(pk != null ? Tx.s(R.string.prepare_n_nthe_game_will_not) : Tx.s(R.string.prepare_n_na_new_prepare_starts));
             Ui.confirmDanger(a, pk != null ? Tx.s(R.string.prepare_delete_the_prepared_pack) : Tx.s(R.string.prepare_delete_working_files_2), m, Tx.s(R.string.prepare_delete), () -> {
+                if (!current(j) || alive() || !idle(j) || pk != null && !pk.equals(ownPack(j))) {
+                    a.error(Tx.s(R.string.prepare_pause_first_to_forget_or));
+                    return;
+                }
                 android.app.AlertDialog wait = new android.app.AlertDialog.Builder(a).setMessage(Tx.s(R.string.prepare_deleting)).setCancelable(false).show();
                 new Thread(() -> {
+                    if (!idle(j)) {
+                        h.post(() -> { wait.dismiss(); a.error(Tx.s(R.string.prepare_pause_first_to_forget_or)); });
+                        return;
+                    }
                     for (File g : gone) Job.deleteTree(g);
                     Job.deleteTree(j.splitScan(a));   // the split's kept scan results, in the app's own storage
                     j.deleteResults(a);   // the shaders step's results, in the app's own storage
                     h.post(() -> {
                         wait.dismiss();
-                        Job.remember(a, null);
-                        job = null;
-                        show();
+                        clearCard(j);
                         a.refresh();
                         android.widget.Toast.makeText(a, Tx.s(R.string.prepare_deleted_your_dump_and_saves), android.widget.Toast.LENGTH_LONG).show();
                     });

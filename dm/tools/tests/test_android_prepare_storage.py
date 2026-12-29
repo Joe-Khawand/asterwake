@@ -118,6 +118,7 @@ class Check {
         void reasonDetail(String text, boolean go) { detail = text; }
     }
     boolean started, saved;
+    String stopReason;
     void save(Job j, boolean force) { saved = force; }
     void resume(Job j) {
         ''' + part(s, 'if (ownsPython) PackLock.beginJob();', 'recordPackProcess(j);').split('try {', 1)[1] + '''
@@ -278,7 +279,10 @@ class Check {
     void showWritePause(Job j) { throw new AssertionError(); }
     boolean startForeground(Job j) { return true; }
     String active(Check c) { return null; }
+    static class Intent { String getIdentifier() { return null; } }
+    boolean matches(Intent i, Job selected) { return selected != null; }
     void cancel(String path) {
+        Intent intent = new Intent();
         ''' + part(s, 'if (ACTION_CANCEL_QUEUED.equals(action)) {', 'if (worker == null) stopSelf(startId);').split('{', 1)[1] + '''
     }
     Job started;
@@ -483,10 +487,10 @@ class Check {
     static class Job {
         File file = new File(root, "job.json");
         int progress;
-        String state = "running", detail = "";
-        void state(String s, String why, String error) { state = s; }
+        String state = "running", detail = "", reason = "";
+        void state(String s, String why, String error) { state = s; reason = why; }
         String state() { return state; }
-        String reason() { return ""; }
+        String reason() { return reason; }
         void reasonDetail(String s, boolean go) { detail = s; }
         static void rememberCompleted(Check c, Job j) { c.receipt = j; }
         static class JSONException extends RuntimeException {}
@@ -532,6 +536,8 @@ class Check {
     Thread worker;
     Check main = this, nm = this, recheckReply;
     String stopReason;
+    Runnable inJob;
+    boolean shuttingDown;
     int runs, next;
     long lastSave;
     List<String> messages = new ArrayList<>();
@@ -548,7 +554,7 @@ class Check {
     void postDelayed(Runnable r, long delay) { timeout = r; }
     void stepLog(Job j, String s) {} String readings() { return ""; }
     void stopDecoder() {} void interrupt() {}
-    ''' + part(s, 'private void requestStop(', '// ---- Battery') + part(s, 'public void onTimeout(', '/** ChargingPrepare') + '''
+    ''' + part(s, 'private void requestStop(', '// ---- Battery') + part(s, 'private boolean holdForCharge(', 'private static boolean canCharge(').replace('@Override ', '').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
     boolean startForeground(Job j) { return true; }
     static class AppStorage { static boolean away(Check c, File f) { return false; } }
     File getExternalFilesDir(String type) { return root; }
@@ -560,6 +566,10 @@ class Check {
     String note(Job j) { return j == null ? "unavailable" : j.state + "-" + j.progress; }
     void notify(int id, String text) { messages.add(text); }
     static File queueFile(Check c) { return new File(root, "queue"); }
+    static boolean awaitingCharge(Check c) {
+        try { return PrepareQueue.read(queueFile(c)).charging; }
+        catch (IOException e) { return false; }
+    }
     static String active(Check c) { return c.job.file.getPath(); }
     Job receipt;
     boolean last;
@@ -567,7 +577,7 @@ class Check {
     ''' + part(s, 'private boolean storeQueue(', 'private static Job readJob(').replace('android.widget.Toast', 'Toast') + '''
     ''' + part(s, 'private boolean startNext()', '// A waiting queue').replace('startNext()', 'promoteNext()') + '''
     ''' + part(s, '// ---- State out:', 'private void publish(').replace('android.widget.Toast', 'Toast') + '''
-    ''' + part(s, 'private void finished(Thread completed)', '/** Ends this process') + '''
+    ''' + part(s, 'private void finished(Thread completed)', '/** Ends this process').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
     int activate() {
         class Intent { boolean hasExtra(String name) { return false; } }
         Intent intent = new Intent(); String EXTRA_RESUME_REPLY = "reply";
@@ -577,7 +587,7 @@ class Check {
         int startId = 1;
         List<String> waiting = queued(this);
         Check reply = null;
-        ''' + part(s, 'if (!startForeground(receiptOnly ? null : j))', 'private static android.os.ResultReceiver') + '''
+        ''' + part(s, 'if (!startForeground(receiptOnly ? null : j))', '/** Answer a foreground start') + '''
     public static void main(String[] args) throws Exception {
         root = new File(args[0]);
         List<String> bad = new ArrayList<>();
@@ -656,7 +666,7 @@ class Check {
         assert bad.isEmpty() : bad;
     }
 }
-''', OD / 'PrepareQueue.java', MAIN / 'Streams.java')
+''', OD / 'PackPolicy.java', OD / 'PrepareQueue.java', MAIN / 'Streams.java')
 
 
 if __name__ == '__main__':

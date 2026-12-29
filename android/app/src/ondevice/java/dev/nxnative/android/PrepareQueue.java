@@ -23,6 +23,7 @@ final class PrepareQueue {
     static final class Line extends ArrayList<String> {
         private static final long serialVersionUID = 1;
         final Map<String, String> requests = new HashMap<>();
+        boolean charging;
     }
 
     /** Never empty: the first line is the running job's. What is no path counts as not there: after a sudden restart the file can hold only zero bytes, and the app closed at every start */
@@ -32,6 +33,7 @@ final class PrepareQueue {
         lines.add(path(rows[0]) ? rows[0] : "");
         for (int i = 1; i < rows.length; i++) if (path(rows[i])) lines.add(rows[i]);
         for (String row : rows) if (row.startsWith("!")) {
+            if (row.equals("!charging")) { lines.charging = !lines.get(0).isEmpty(); continue; }
             int space = row.indexOf(' ');
             if (space < 2) continue;
             try {
@@ -65,10 +67,16 @@ final class PrepareQueue {
     }
 
     static void write(File f, List<String> waiting, String active, Function<String, String> request) throws IOException {
+        write(f, waiting, active, request, null);
+    }
+
+    /** A reorder keeps the charging handoff with the same head. A foreground start takes it back. */
+    static void write(File f, List<String> waiting, String active, Function<String, String> request, Boolean charging) throws IOException {
         List<String> lines = new ArrayList<>(waiting);
         lines.add(0, active == null ? "" : active);
         Line before = f.isFile() ? read(f) : new Line();
         List<String> rows = new ArrayList<>(lines);
+        if (active != null && (charging != null ? charging : before.charging && active.equals(before.get(0)))) rows.add("!charging");
         for (String file : lines) if (!file.isEmpty()) {
             String json = before.requests.get(file);
             if (json == null) json = request.apply(file);

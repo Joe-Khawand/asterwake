@@ -105,6 +105,9 @@ class Check {
         ResultReceiver reply;
         Intent(Context c, Class<?> service) { assert service == PackService.class; }
         Intent setAction(String a) { action = a; return this; }
+        String identifier;
+        Intent setIdentifier(String id) { identifier = id; return this; }
+        String getIdentifier() { return identifier; }
         String getAction() { return action; }
         String getStringExtra(String k) { return k.equals(PackService.EXTRA_JOB) ? path : null; }
         boolean hasExtra(String k) { return k.equals(PackService.EXTRA_RESUME_REPLY) && reply != null; }
@@ -138,7 +141,6 @@ class Check {
         static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
     static class Folders { static File save(Context c, Game g) { return null; } }
     static class AppStorage { static File root(Context c) { return ext; } static File save(Context c, String t) { return null; } }
-    static class Nup { File file = update; static List<Nup> companions(File f) { return f.equals(dump) ? List.of(new Nup()) : List.of(); } }
     static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
     static class PackService extends Context {
         static final String ACTION_CANCEL_QUEUED = "cancel", EXTRA_JOB = "job", EXTRA_RESUME_REPLY = "reply";
@@ -150,6 +152,10 @@ class Check {
         }
         static List<String> queued(Context c) { List<String> q = queue(c); q.remove(0); return q; }
         static String active(Context c) { return queue(c).get(0); }
+        static Job queuedJob(Context c, String path) throws IOException { return Job.read(new File(path)); }
+        static Job readJob(List<String> q, String path) {
+            try { return Job.read(new File(path)); } catch (IOException e) { return null; }
+        }
         boolean storeQueue(List<String> waiting, String active) {
             try { PrepareQueue.write(file(), waiting, active); return true; }
             catch (IOException e) { return false; }
@@ -166,6 +172,9 @@ class Check {
     }
     static class Ondevice { static List<File> jobsOf(Game g) { return List.of(); } }
     static class Job {
+        File file = job;
+        String buildKey() { return ""; } long created() { return 1; }
+        int program() { return 0; } int version() { return 1; }
         static File remembered(Context c) { return null; } static List<String> receipts(Context c) { return List.of(); }
         static File fileOf(File w) { return new File(w, "ondevice/job.json"); }
         static Job queued(File f, String request) throws IOException { return read(f); }
@@ -173,6 +182,14 @@ class Check {
         static String status = "paused";
         String state() { return status; } String titleId() { return id; }
         File dump() { return dump; } File pack() { return pack; } File work() { return job.getParentFile().getParentFile(); }
+    }
+    static class Nup {
+        File file = update;
+        static List<Nup> companions(File f) { return f.equals(dump) ? List.of(new Nup()) : List.of(); }
+        static java.security.MessageDigest sha256() {
+            try { return java.security.MessageDigest.getInstance("SHA-256"); }
+            catch (Exception e) { throw new AssertionError(e); }
+        }
     }
     ''' + roots + '''
     static StorageScan.Roots before(Context app, List<Game> games) {

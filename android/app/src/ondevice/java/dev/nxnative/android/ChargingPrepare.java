@@ -16,11 +16,10 @@ import android.util.Log;
  * the foreground service's; a job has none while charging, but Android may stop it at any time. PackService then pauses the preparation as for the limit, and a fresh job goes on
  * from what was kept. Its process is PackService's (:pack), which it only binds: a job may not start a service.
  */
-public final class ChargingPrepare extends JobService implements ServiceConnection {
+public final class ChargingPrepare extends JobService {
     private static final long GAP_MS = 60_000;   // the service before it has ended by then (PackService.requestStop: 20 s at most)
 
-    private JobParameters params;
-    private Context app;
+    private Run current;
 
     static void schedule(Context c) { schedule(c, 1); }
 
@@ -30,26 +29,45 @@ public final class ChargingPrepare extends JobService implements ServiceConnecti
     }
 
     @Override public boolean onStartJob(JobParameters p) {
-        params = p;
-        app = getApplicationContext();   // (the service stays bound until it has stopped cleanly, also after this job's end)
-        return app.bindService(new Intent(app, PackService.class), this, BIND_AUTO_CREATE);
-    }
-
-    @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-        if (!PackService.goOnInJob(this::ended)) ended();
-    }
-
-    @Override public void onServiceDisconnected(ComponentName name) {}
-
-    private void ended() {
-        app.unbindService(this);
-        if (params != null) jobFinished(params, false);
-        params = null;
+        if (current != null) return false;
+        Run run = new Run(p);
+        if (!run.app.bindService(new Intent(run.app, PackService.class), run, BIND_AUTO_CREATE)) {
+            schedule(run.app, 3 - p.getJobId());
+            return false;
+        }
+        current = run;
+        return true;
     }
 
     @Override public boolean onStopJob(JobParameters p) {
-        params = null;
-        if (PackService.stopInJob()) schedule(app, 3 - p.getJobId());   // (the other number: this one is still being stopped. Not the system's own retry, whose wait doubles)
+        Run run = current;
+        if (run == null || run.params.getJobId() != p.getJobId()) return false;
+        current = null;
+        if (!run.started) run.run();   // stopped before the service connected
+        if (!run.started || PackService.stopInJob(run)) schedule(run.app, 3 - p.getJobId());
         return false;
+    }
+
+    // Each binding owns its callback. A delayed connection or completion cannot start or unbind the next job.
+    private final class Run implements ServiceConnection, Runnable {
+        final Context app = getApplicationContext();
+        final JobParameters params;
+        boolean started;
+        Run(JobParameters p) { params = p; }
+
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (current != this || started) return;
+            started = PackService.goOnInJob(this);
+            if (!started) run();
+        }
+
+        @Override public void onServiceDisconnected(ComponentName name) {}
+
+        @Override public void run() {
+            app.unbindService(this);
+            if (current != this) return;
+            current = null;
+            jobFinished(params, !started && PackService.awaitingCharge(app));
+        }
     }
 }

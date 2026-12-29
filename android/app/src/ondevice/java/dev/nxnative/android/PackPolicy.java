@@ -34,7 +34,7 @@ final class PackPolicy {
         return sdk >= 35 && "running".equals(state) || resumeInPack(sdk, false, state, reason);
     }
 
-    /** A timeout or storage stop clears the active slot. Its explicit Resume stays ahead of the waiting jobs. */
+    /** An explicit Resume after a storage stop or an older timeout stays ahead of the waiting jobs. */
     static boolean queueManual(boolean busy, boolean waiting, String active, String requested, String resuming) {
         if (busy) return true;
         if (active != null) return !requested.equals(active);   // interrupted, even if nothing else waits yet

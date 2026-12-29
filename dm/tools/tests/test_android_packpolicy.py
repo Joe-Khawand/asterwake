@@ -307,9 +307,13 @@ public class Notify {
     static class Intent {
         Intent(Object a, Class<?> c) {}
         Intent setAction(String s) { return this; }
+        Intent setIdentifier(String id) { return this; }
         Intent putExtra(String k, Object v) { return this; }
     }
-    static class PackService { static String ACTION_START, EXTRA_JOB, EXTRA_AUTOMATIC; }
+    static class PackService {
+        static String ACTION_START, EXTRA_JOB, EXTRA_AUTOMATIC;
+        static String identifier(Job j) { return j.file.getPath(); }
+    }
     static class PrepareResumeActivity {}
     static class Context { static int BIND_AUTO_CREATE = 1; }
     static class SystemClock { static long elapsedRealtime() { return 1; } }
