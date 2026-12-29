@@ -521,6 +521,13 @@
 - **Check:** `test_nup.py`, `NupJvmTest.java` and `t_fs.c` exercise synthetic data, malformed indexes, block errors and reads from sparse files larger than 4 GiB.
 - **Found on:** A report for The Adventures of Elliot. The report identifies the codec number only. The LZ4B case was reproduced with a synthetic archive.
 
+### A stopped import leaves an incomplete folder or accepts damaged bytes
+
+- **Symptom:** A retry of a plaintext NSP extraction finds an existing version after a later program failed to copy. A damaged ZIP entry can pass the launcher’s pack import. A streamed zstd file in a NUP can appear complete with a truncated trailer.
+- **Cause** — The extractor published programs individually. The ZIP reader relied on the platform to check each CRC. A zstd read stopped after the expected output length, before reaching the end of the frame.
+- **Fix** — `scripts/nsp_extract.py` checks space for all programs and stages them together in a fresh directory. The launcher checks the size and CRC of each ZIP entry while copying it. Both paths reject linked destinations and check available space before copying. In `dm/tools/nup.py`, prefix reads, full reads and temporary copies share a bounded decoder. Reading the last byte requires one complete frame of the recorded size.
+- **Found on** — Local synthetic imports in `test_nsp.py`, `PackZipJvmTest.java` and `test_nup.py`. The tests include interrupted copies and retries, low space, linked folders and ordinary compressed files with and without a content size.
+
 ### A .nup whose zstd extent is not a zstd frame
 
 - **Symptom:** Prepare stops at "Finding the shaders" with `zstd extent at 0x8f8da8b0: Unable to decompress Zstandard data: Unknown frame descriptor (nup.py:398)`. The `.nup` passed every check at open: its size matches the superblock, and its TOC matches its SHA-256.
