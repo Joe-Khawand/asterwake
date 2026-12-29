@@ -7,10 +7,16 @@ void vka_tbuf_wrote(uint64_t addr, uint64_t n) {
     last_range = addr;
     last_size = n;
 }
-void vka_compute_push_invalidate(void) {}
-VkDescriptorSet vka_set_alloc(VkDescriptorSetLayout layout) {
-    assert(layout && layout == mip_dsl);
-    return (VkDescriptorSet)1;
+static VkResult make_pool(VkDevice dev, const VkDescriptorPoolCreateInfo *ci,
+                          const VkAllocationCallbacks *alloc, VkDescriptorPool *out) {
+    assert(ci->maxSets && ci->poolSizeCount);
+    *out = (VkDescriptorPool)1;
+    return VK_SUCCESS;
+}
+static VkResult allocate_set(VkDevice dev, const VkDescriptorSetAllocateInfo *ai, VkDescriptorSet *out) {
+    assert(ai->descriptorSetCount == 1 && ai->pSetLayouts[0] == mip_dsl);
+    *out = (VkDescriptorSet)1;
+    return VK_SUCCESS;
 }
 static void update_set(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *writes,
                        uint32_t m, const VkCopyDescriptorSet *copies) {
@@ -66,6 +72,8 @@ static vka_img publishing_image(uintptr_t destination) {
     mip_pipe = (VkPipeline)1;
     V.sb_align = 4;
     V.ub_join = 1;
+    vk.vkCreateDescriptorPool = make_pool;
+    vk.vkAllocateDescriptorSets = allocate_set;
     vk.vkUpdateDescriptorSets = update_set;
     vk.vkCmdCopyImageToBuffer = readback;
     vk.vkCmdCopyBuffer = read_mask;

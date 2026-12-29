@@ -34,8 +34,6 @@ uint64_t vka_fence_last(void) { return fence; }
 static uint64_t queued = UINT64_MAX, prep = UINT64_MAX;
 uint64_t vka_fence_queued(void) { return queued == UINT64_MAX ? fence : queued; }
 uint64_t vka_fence_use(void) { return fence; }
-int vka_ind_watch(void) { return 0; }
-void vka_late_host_tex(uint64_t serial, const void *mem, uint64_t size) {}
 int vka_later_running(void) { return 0; }
 void vka_mem_grew(uint64_t bytes) {}
 uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid) {
@@ -71,7 +69,6 @@ int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     return 1;
 }
 void vka_staging_gpu(uint64_t a, uint64_t n) { assert(a && n); }
-void vka_late_gpu(uint64_t a, uint64_t n) { assert(a && n); }
 void vka_rc_transfer(uint64_t a, uint64_t n) { abort(); }
 int vka_texstats_on(void) { return 0; }
 uint64_t vka_tick_done(void) { return done; }

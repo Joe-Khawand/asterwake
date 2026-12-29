@@ -23,8 +23,9 @@ def _build_dir():
     # The host's platform header requires Bionic or Mach. Only portable memory
     # and timing declarations are needed by the replay on a host test machine.
     (out / "platform.json").write_text(json.dumps({
-        "version": 0, "roots": [{"type": "file", "name": str(DM / "host/plat/plat.h"),
-                                 "external-contents": str(HERE / "platform.h")}]}))
+        "version": 0, "roots": [{"type": "file", "name": str(DM / "host/plat" / header),
+                                 "external-contents": str(HERE / "platform.h")}
+                                for header in ("plat.h", "plat_load.h")]}))
     return out
 
 
@@ -37,7 +38,8 @@ def _compile(name, sources):
         "-fno-sanitize-recover=all", "-ffunction-sections", "-fdata-sections", "-pthread",
         "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections",
         "-D__ANDROID__=1", "-D_GNU_SOURCE", "-ivfsoverlay", out / "platform.json",
-        "-I", DM.parent / "android/host/generic", "-I", HERE, "-I", out, "-I", VKA, "-I", DM / "gfx/nvn", "-I", DM / "gfx/nvn/include",
+        "-I", DM.parent / "android/host/generic", "-I", HERE, "-I", out,
+        "-I", VKA, "-I", DM / "gfx/nvn", "-I", DM / "gfx/nvn/include",
         "-I", DM / "third_party/vulkan-headers/include", "-I", DM / "host",
         HERE / (name + ".c"), VKA / "vka_ctl.c", *sources, "-lm", "-o", exe,
     ], check=True)
@@ -51,4 +53,7 @@ def run_replay(name, *args, sources=()):
 
 
 def run_texture(*args):
-    run_replay("texture", *args, sources=(VKA / "vka_imgmem.c", DM / "gfx/nvn/nvn_tex.c", DM / "gfx/tex/nvn_deswizzle.c"))
+    run_replay("texture", *args, sources=(
+        HERE / "sample_draw.c", VKA / "vka_imgmem.c",
+        DM / "gfx/nvn/nvn_tex.c", DM / "gfx/tex/nvn_deswizzle.c",
+    ))

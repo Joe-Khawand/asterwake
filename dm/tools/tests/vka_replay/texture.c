@@ -95,13 +95,12 @@ uint64_t nvn_dirty_now(void) { return generation; }
 int nvn_dirty_since_span(const void *span, const void *p, size_t len, uint64_t stamp) { return nvn_dirty_since(p, len, stamp); }
 unsigned vka_shader_lib_differs(void) { return 0; }
 int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return 0; }
-int vka_rp_is_open(void) { return 0; }
 uint64_t vka_frame(void) { return frame; }
 uint64_t vka_rp_fence(void) { return fence; }
 static unsigned test_pool_flags;
 static int sparse_device, transient, reserved;
 static VkDeviceSize actual = 65536;
-int vka_nvn2(void) { return nvn2; }
+int dm_sdk_ounce(void) { return nvn2; }
 uint64_t now_ns(void) { return test_time; }
 uint64_t vka_mem_placed_nolock(void) { return 0; }
 uint64_t vka_fileback_bytes(void) { return 0; }
@@ -165,6 +164,8 @@ static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type
 #include "copies.inc"
 #include "room.inc"
 #include "refresh.inc"
+#include "paired.inc"
+#include "paint.inc"
 #include "sparse.inc"
 #include "retry.inc"
 #include "readback.inc"
@@ -207,5 +208,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sparse_retry")) sparse_retry(atoi(argv[2]));
     else if (!strcmp(argv[1], "linear_read")) linear_read();
     else if (!strcmp(argv[1], "sparse_read")) sparse_read();
+    else if (!strcmp(argv[1], "paired")) paired();
+    else if (!strcmp(argv[1], "takeover")) takeover(atoi(argv[2]));
     else abort();
 }
