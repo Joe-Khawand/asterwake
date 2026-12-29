@@ -413,10 +413,13 @@ def mapped_bytes(f):
     # interpreter where _Map cannot supply a buffer to struct and re.
     raw = getattr(f, 'raw', f)
     split = sys.modules.get('split_romfs')
-    if split and isinstance(raw, split.Reader) and len(raw.parts) == 1 and sys.version_info >= (3, 12):
-        path, start, size = raw.parts[0]
-        with path.open('rb') as part:
-            return _Map(part.fileno(), start, size)
+    if split and isinstance(raw, split.Reader) and sys.version_info >= (3, 12):
+        fd, start, size = raw.mapping_range()
+        try: return _Map(fd, start, size)
+        except ValueError:
+            if start + size > _os.fstat(fd).st_size:
+                raise OSError('short split read') from None
+            raise
     fd = f.fileno()
     if fd in _fd_ranges: return mmap.mmap(fd, 0, access=_mmap.ACCESS_READ)
     return _BytesMap(fd, 0, access=_mmap.ACCESS_READ)

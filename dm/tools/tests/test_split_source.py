@@ -418,6 +418,42 @@ class Source(unittest.TestCase):
                     self.assertEqual(len(expected[1]), 2)
                     self.assertEqual(ss.scan_file((path, name)), expected)
 
+    @unittest.skipUnless(sys.version_info >= (3, 12) and os.name != 'nt', 'requires replacement of an open volume')
+    def test_split_mapping_uses_open_volume(self):
+        name = 'natives/test/runtime.args'
+        with romfs.open(self.virtual / name, 'rb', buffering=0) as f:
+            self.assertEqual(f.read(1), self.tree[name][:1])
+            (volume, start, size), = f.parts
+            replacement = self.root / 'new'
+            replacement.write_bytes(b'x' * (start + size))
+            replacement.replace(volume)
+            with romfs.mapped_bytes(f) as d:
+                self.assertEqual(d[:], self.tree[name])
+            self.assertEqual(f.read(), self.tree[name][1:])
+        with self.assertRaises(ValueError):
+            romfs.mapped_bytes(f)
+
+    def test_empty_split_file(self):
+        self.tree['empty.dat'] = b''
+        self.archive()
+        path = str(self.virtual / 'empty.dat')
+        self.assertEqual(ss.whole(path), b'')
+        with romfs.open(path, 'rb') as f, split_romfs.Reader([(self.first, 0, 0)]) as empty:
+            self.assertEqual(f.raw.parts, ())
+            for source in (f, empty):
+                with self.assertRaises(io.UnsupportedOperation):
+                    romfs.mapped_bytes(source)
+
+    def test_truncated_split_mapping(self):
+        with romfs.open(self.virtual / 'natives/test/runtime.args', 'rb') as f:
+            (volume, start, size), = f.raw.parts
+            with volume.open('r+b') as out:
+                out.truncate(start + size - 1)
+            with self.assertRaises(OSError):
+                romfs.mapped_bytes(f)
+            with self.assertRaisesRegex(OSError, 'short split read'):
+                f.read()
+
     def test_split_mapping_fallback(self):
         with mock.patch.object(ss, 'LARGE_FILE', 4):
             # The first PAK spans three ranges in two volumes.
