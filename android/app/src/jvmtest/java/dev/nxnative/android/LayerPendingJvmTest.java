@@ -9,7 +9,7 @@ import java.io.File;
  * drop &lt;layer&gt; &lt;library&gt; &lt;title ID&gt; → "drop &lt;n&gt;" (LayerGuard.dropCovered); quota &lt;used&gt; &lt;usable&gt; &lt;library bytes&gt; → "quota &lt;bytes&gt;"; usage &lt;folder&gt; [version] → "usage &lt;bytes&gt;";
  * full &lt;layer&gt; &lt;version&gt; &lt;usable&gt; → "full &lt;used&gt; &lt;quota&gt;" or "full -" (LayerGuard.full; notefull &lt;layer&gt; &lt;used&gt; &lt;quota&gt; writes the note); storage &lt;used&gt; &lt;quota&gt; &lt;library&gt; &lt;dump&gt; → the page's words;
  * structure &lt;library&gt; → "structure ok|&lt;problem&gt;" (ShaderLibs.structureProblem); host &lt;pack&gt; &lt;title ID&gt; &lt;current&gt; &lt;abi&gt; → "host &lt;library path&gt;|-" (ShaderLibs.hostLibrary);
- * lock → "lock ok" (PackLock's rules, checked in place); pause &lt;thermal&gt; &lt;battery&gt; &lt;charging&gt; → "pause &lt;label or -&gt;"; pace &lt;thermal&gt; &lt;headroom&gt; &lt;battery&gt; &lt;charging&gt; &lt;pending&gt; &lt;uptime ms&gt; → "pace &lt;label or -&gt; | &lt;note&gt;"; label2 &lt;n&gt; &lt;reason|-&gt; &lt;started&gt; &lt;busy&gt; &lt;retry s&gt; &lt;note|-&gt;; building-own / clear-stale &lt;layer&gt; &lt;now ms&gt; &lt;package&gt; &lt;alive|dead&gt; (marker "pid\tpackage"); procs &lt;cores&gt; &lt;thermal&gt; → "procs &lt;n&gt;"</pre>
+ * lock → "lock ok" (PackLock's rules, checked in place); pause &lt;battery&gt; &lt;charging&gt; → "pause &lt;label or -&gt;"; label2 &lt;n&gt; &lt;reason|-&gt; &lt;started&gt; &lt;busy&gt; &lt;retry s&gt;; building-own / clear-stale &lt;layer&gt; &lt;now ms&gt; &lt;package&gt; &lt;alive|dead&gt; (marker "pid\tpackage"); procs &lt;cores&gt; &lt;pending&gt; → "procs &lt;n&gt;"</pre>
  */
 public final class LayerPendingJvmTest {
     public static void main(String[] a) {
@@ -61,29 +61,28 @@ public final class LayerPendingJvmTest {
                 break;
             }
             case "lock": lock(); System.out.println("lock ok"); break;
-            case "pause": { String r = LayerGuard.pauseReason(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Boolean.parseBoolean(a[3])); System.out.println("pause " + (r == null ? "-" : LayerGuard.pausedText(r))); break; }
+            case "pause": { String r = LayerGuard.pauseReason(Integer.parseInt(a[1]), Boolean.parseBoolean(a[2])); System.out.println("pause " + (r == null ? "-" : LayerGuard.pausedText(r))); break; }
             case "label": { String l = LayerStatus.label(Integer.parseInt(a[1]), a[2].equals("-") ? null : a[2], Boolean.parseBoolean(a[3])); System.out.println("label " + (l == null ? "-" : l)); break; }
             case "line": System.out.println("line " + LayerStatus.panelLine(Boolean.parseBoolean(a[1]), Boolean.parseBoolean(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]), a[5].equals("-") ? null : a[5], Boolean.parseBoolean(a[6]), 0, true)); break;
-            case "pace": { LayerGuard.Pace r = LayerGuard.pace(Integer.parseInt(a[1]), Float.parseFloat(a[2]), Integer.parseInt(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]), Long.parseLong(a[6])); System.out.println("pace " + (r.pause == null ? "-" : LayerGuard.pausedText(r.pause)) + " | " + r.note); break; }
-            case "shown": { String l = LayerStatus.shown(Integer.parseInt(a[1]), Integer.parseInt(a[2]), a[3].equals("-") ? null : a[3], Boolean.parseBoolean(a[4]), Boolean.parseBoolean(a[5]), 0, a[6].equals("-") ? null : a[6]); System.out.println("shown " + (l == null ? "-" : l)); break; }
+            case "shown": { String l = LayerStatus.shown(Integer.parseInt(a[1]), Integer.parseInt(a[2]), a[3].equals("-") ? null : a[3], Boolean.parseBoolean(a[4]), Boolean.parseBoolean(a[5]), 0); System.out.println("shown " + (l == null ? "-" : l)); break; }
             case "due": System.out.println("due " + LayerStatus.buildDue(Integer.parseInt(a[1]), Boolean.parseBoolean(a[2]), Boolean.parseBoolean(a[3]), a[4].equals("-") ? null : a[4], Boolean.parseBoolean(a[5]), Long.parseLong(a[6]), Long.parseLong(a[7]), Long.parseLong(a[8]))); break;
             case "runcounts": { int[] c = LayerStatus.runCounts(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Boolean.parseBoolean(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]), Integer.parseInt(a[6])); System.out.println("runcounts " + c[0] + " " + c[1]); break; }
             case "retrywait": System.out.println("retrywait " + LayerStatus.retryWait(Integer.parseInt(a[1]), Integer.parseInt(a[2]), 5000, 30000)); break;
-            case "label2": System.out.println("label2 " + LayerStatus.label(Integer.parseInt(a[1]), a[2].equals("-") ? null : a[2], Boolean.parseBoolean(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]), a[6].equals("-") ? null : a[6])); break;
+            case "label2": System.out.println("label2 " + LayerStatus.label(Integer.parseInt(a[1]), a[2].equals("-") ? null : a[2], Boolean.parseBoolean(a[3]), Boolean.parseBoolean(a[4]), Integer.parseInt(a[5]))); break;
             case "building-own": { LayerPending.selfPackage = a[3]; LayerPending.alive = pid -> a[4].equals("alive"); System.out.println("building-own " + LayerPending.building(new File(a[1]), Long.parseLong(a[2]))); break; }
             case "clear-stale": { LayerPending.selfPackage = a[3]; LayerPending.alive = pid -> a[4].equals("alive"); System.out.println("clear-stale " + LayerPending.clearStale(new File(a[1]), Long.parseLong(a[2]))); break; }
             case "idlestop": { String w = LayerGuard.idleVerifyStop(Boolean.parseBoolean(a[1]), Boolean.parseBoolean(a[2]), Boolean.parseBoolean(a[3]), a[4].equals("-") ? null : a[4], Boolean.parseBoolean(a[5]), Integer.parseInt(a[6]), Boolean.parseBoolean(a[7])); System.out.println("idlestop " + (w == null ? "-" : w)); break; }
             case "checkpause": {
                 String why = LayerGuard.checkPause(Boolean.parseBoolean(a[1]), Boolean.parseBoolean(a[2]), Boolean.parseBoolean(a[3]),
-                        Boolean.parseBoolean(a[4]), Boolean.parseBoolean(a[5]), Integer.parseInt(a[6]), Float.parseFloat(a[7]),
-                        Boolean.parseBoolean(a[8]), Long.parseLong(a[9]) << 20, Long.parseLong(a[10]) << 20);
+                        Boolean.parseBoolean(a[4]), Boolean.parseBoolean(a[5]),
+                        Boolean.parseBoolean(a[6]), Long.parseLong(a[7]) << 20, Long.parseLong(a[8]) << 20);
                 System.out.println("checkpause " + (why == null ? "-" : why)); break;
             }
             case "toverify": {   // toverify <layer> <library> <title ID> <version>: what is still to verify (LayerKept.toVerify: verify-only less what built.tsv settles)
                 try (LayerKept k = new LayerKept(new File(a[2]), a[3])) { System.out.println("toverify " + String.join(",", new java.util.TreeSet<>(k.toVerify(new File(a[1]), a[4])))); }
                 break;
             }
-            case "procs":System.out.println("procs " + LayerGuard.procs(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]), a.length > 4 ? Float.parseFloat(a[4]) : Float.NaN)); break;
+            case "procs":System.out.println("procs " + LayerGuard.procs(Integer.parseInt(a[1]), Integer.parseInt(a[2]))); break;
             default: throw new IllegalArgumentException(a[0]);
         }
     }

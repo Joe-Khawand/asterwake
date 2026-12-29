@@ -497,6 +497,8 @@ typedef struct {
 static struct {
     int on, classic; VkRect2D area; uint32_t full_w, full_h, layers, samples; int area_cut, half;   // half: over a half-size shadow map alone (vka_img.half); classic: begun as a VkRenderPass (DM_VK_CLASSIC_RP); area_cut: area narrowed by DM_VK_RP_AREA
     uint32_t ncolor; VkFormat cf[8]; uint8_t ckind[8]; VkFormat df, sf;
+    uint8_t repeated[4], nrepeated, detached;             // masks of slots sharing a colour view, and those left unattached
+    uint8_t amask, umask;                                // original attachments and UINT subset for shader variant selection
     vka_img *cim[8]; uint32_t clv[8], cl0[8]; int nci;   // the colour attachments (DM_VK_NANSCAN)
     unsigned grid_slots;
     uint32_t zdraws, zlayer;                             // draws of a pass over one depth layer alone, and that layer's bit (0: another kind of pass): vka_img.zfew (DM_VK_ZCLEAR_DRAW)
@@ -1002,11 +1004,42 @@ static void pass_redrawn(vka_img *const *im, int n) {
     for (int i = 0; i < n && ok; i++) if (!(ok = im[i] && im[i]->wr_prev && f - im[i]->wr_prev <= 2)) vka_pso_kept_im = im[i];
     vka_pso_redrawn = ok;
 }
+static unsigned adv_mask(const blend_st *b);
+static int uses_src1(const blend_st *b);
+// A tile store from an unwritten slot can overwrite a draw to the same view.
+// Keep the original locations of all possible writers. A group with no writer
+// keeps one attachment for clears. Each group takes at least two of eight slots.
+static unsigned rp_detached(const vka_dstate *d, const vka_shader *fs) {
+    unsigned drop = 0;
+    for (int g = 0; g < R.nrepeated; g++) {
+        unsigned group = R.repeated[g], writers = 0;
+        // With dual-source blending, output 1 can feed slot 0. Keep that pair intact.
+        if ((group & 3) && V.dual_src && (d->color.blend_en & 1) && uses_src1(&d->blend[0])) continue;
+        if (fs && !d->rast_discard) for (unsigned m = group & fs->e->fout_mask; m; m &= m - 1) {
+            unsigned i = __builtin_ctz(m);
+            unsigned mask = (d->chmask.mask >> (4 * i)) & fs->fcomp[i] & 0xf;
+            if (!R.ckind[i] && (d->color.blend_en & (1u << i))) mask &= adv_mask(&d->blend[i]);
+            if (mask) writers |= 1u << i;
+        }
+        drop |= writers ? group & ~writers : group & (group - 1);
+    }
+    return drop;
+}
+static int rp_clear_slot(int ci) {
+    if (ci >= 0 && ci < 8 && (R.detached & (1u << ci)))
+        for (int g = 0; g < R.nrepeated; g++) if (R.repeated[g] & (1u << ci))
+            return __builtin_ctz(R.repeated[g] & ~R.detached);
+    return ci;
+}
 // Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged; -1 = no pass needed: the draw has no target and no other effect
 static int draw_idle(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d);
 #include "vka_ratelog.inc"
 static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d, int capture, vka_shader *const sh[VKA_NSTAGE]) {
-    if (R.on) { if (!g_pass_keep || (rt_same(rt, has_rt, &R.rt, R.has_rt) && rp_area_fits(sc, has_sc, d, rt, has_rt))) return 1; vka_rp_end(); }   // a new SET_RT of other targets ends the pass at its first draw (exec does not)   // a new SET_RT of other targets ends the pass at its first draw (exec does not)
+    if (R.on) {
+        if ((!g_pass_keep || (rt_same(rt, has_rt, &R.rt, R.has_rt) && rp_area_fits(sc, has_sc, d, rt, has_rt))) &&
+            (!R.nrepeated || R.detached == rp_detached(d, sh[1]))) return 1;
+        vka_rp_end();
+    }
     if (vka_ind_split()) { void vka_part_split(void); vka_part_split(); }   // DM_VK_IND_PEEK=4: the work before this pass in a part of its own (ind_peek)
     if (d->shading.tex) rate_log(d, rt, has_rt);
     if (PC.n && !rt_same(rt, has_rt, &PC.rt, 1)) pc_flush();                             // clears of other targets: done before
@@ -1059,6 +1092,24 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         if (!im->gpu_first || (im->mip_pgen && im->gpu_last != vka_rp_fence())) R.undrawn |= 1u << i;
     }
     R.ncolor = (uint32_t)n;
+    unsigned grouped = 0;
+    for (int i = 0; i < n; i++) if (ca[i].imageView) {
+        R.amask |= 1u << i;
+        if (R.ckind[i] == 1) R.umask |= 1u << i;
+        if (grouped & (1u << i)) continue;
+        unsigned group = 1u << i;
+        for (int j = i + 1; j < n; j++) if (ca[j].imageView == ca[i].imageView) group |= 1u << j;
+        if (group != (1u << i)) R.repeated[R.nrepeated++] = group;
+        grouped |= group;
+    }
+    if (R.nrepeated) {
+        R.detached = rp_detached(d, sh[1]);
+        for (unsigned m = R.detached; m; m &= m - 1) {
+            unsigned i = __builtin_ctz(m);
+            ca[i].imageView = VK_NULL_HANDLE;
+            R.cf[i] = VK_FORMAT_UNDEFINED;
+        }
+    }
     VkRenderingAttachmentInfo *dp = NULL, *sp = NULL; uint32_t z_l0 = 0;
     if (has_rt && rt->depth) {
         vka_img *im = vka_tex_get(rt->depth, g_cb);
@@ -1114,7 +1165,8 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     int nlate = 0; vka_pclear *late[NPC];
     sa = da;
     for (int k = 0; k < PC.n; k++) {
-        vka_pclear *c = &PC.c[k]; int ci = c->ci;
+        vka_pclear *c = &PC.c[k]; int ci = rp_clear_slot(c->ci);
+        c->ci = ci;
         int att = ci >= 0 ? ci < n && ca[ci].imageView && R.cnl[ci] == layers && R.cnl[ci] == c->nl
                           : R.dnl == layers && R.dnl == c->nl && (!(c->asp & VK_IMAGE_ASPECT_DEPTH_BIT) || dp) && (!(c->asp & VK_IMAGE_ASPECT_STENCIL_BIT) || sp);
         VkExtent2D e = ci >= 0 ? (ci < 8 ? R.cext[ci] : (VkExtent2D){0, 0}) : R.dext;
@@ -1283,7 +1335,7 @@ int vka_rp_clear(const p_set_rt *rt, int has_rt, const vka_dstate *d, const vka_
         PC.c[PC.n++] = *c;
         return 1;
     }
-    int ci = c->ci; uint32_t nl = c->nl; VkRect2D rc = c->rc;
+    int ci = rp_clear_slot(c->ci); uint32_t nl = c->nl; VkRect2D rc = c->rc;
     if (ci >= 0 ? ci >= 8 || !R.cf[ci] || R.cnl[ci] != nl || nl != R.layers : ((c->asp & VK_IMAGE_ASPECT_DEPTH_BIT) && !R.df) || ((c->asp & VK_IMAGE_ASPECT_STENCIL_BIT) && !R.sf) || R.dnl != nl || nl != R.layers) return 0;
     if ((uint32_t)rc.offset.x + rc.extent.width > R.area.extent.width || (uint32_t)rc.offset.y + rc.extent.height > R.area.extent.height) return 0;
     VkClearAttachment ca = {c->asp, ci >= 0 ? (uint32_t)ci : 0, c->in}; VkClearRect cr = {rc, 0, nl};
@@ -1368,6 +1420,7 @@ static VkBlendFactor bfac(int f) {
 }
 static VkBlendOp bop(int e) { return e >= 1 && e <= 5 ? (VkBlendOp)(e - 1) : VK_BLEND_OP_ADD; }
 static int is_src1(int f) { return f >= NVN_BLEND_FUNC_SRC1_COLOR && f <= NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA; }
+static int uses_src1(const blend_st *b) { return is_src1(b->src_rgb) || is_src1(b->dst_rgb) || is_src1(b->src_a) || is_src1(b->dst_a); }
 // DM_NVN_DUAL_WANT=<file>, as on the Mac host (nvn_mtl.m want_note): appends the key of each pixel shader a pipeline blends with a SRC1 factor
 // while it has no MOD_DUAL module, once per key in this run, for the profile's dual_want.tsv
 // ponytail: a linear scan of up to 1024 keys, and no reading of the file's earlier keys (a key listed twice is harmless); a set if a game needs more
@@ -5168,8 +5221,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     const vka_shader *fs = d->rast_discard ? NULL : sh[1];
     // The pixel shader's module (android/SHADERS.md "Variants"): MOD_UINT when every target it writes is a UINT attachment, MOD_UINT_MIXED when the UINT ones are exactly its
     // uint_mask, MOD_DUAL when target 0 blends with a SRC1 factor; else the base. The alpha test is the base's specialization constant in every variant
-    uint32_t umask = 0, amask = 0;
-    for (uint32_t i = 0; i < R.ncolor; i++) if (R.cf[i]) { amask |= 1u << i; if (R.ckind[i] == 1) umask |= 1u << i; }
+    uint32_t umask = R.umask, amask = R.amask;
     int variant = DMSH_VK_MOD_BASE;
     if (fs && !g_fs_sub) {   // (prepass_draw's pixel shader has only its base module, moved inputs; it writes no colour)
         uint32_t fm = fs->e->fout_mask;
@@ -5177,7 +5229,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         else if ((umask & fm) && fs->e->uint_mask == (umask & fm) && vka_shlib_module(fs->lib, fs->e, DMSH_VK_MOD_UINT_MIXED)) variant = DMSH_VK_MOD_UINT_MIXED;
         else if ((d->color.blend_en & 1) && V.dual_src && vka_shader_dual(fs)) {
             blend_st b0 = adv_blend(d->blend[0]);
-            if (is_src1(b0.src_rgb) || is_src1(b0.dst_rgb) || is_src1(b0.src_a) || is_src1(b0.dst_a)) variant = DMSH_VK_MOD_DUAL;
+            if (uses_src1(&b0)) variant = DMSH_VK_MOD_DUAL;
         }
     }
     if (fs && (fs->e->flags & DMSH_VK_F_ALPHA_TEST) && d->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS) k.alpha_func = (uint8_t)d->color.alpha_func;
@@ -5208,7 +5260,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         k.att[i].mask = written ? (uint8_t)(m & fs->fcomp[i]) : 0;   // outputs, and components of an output, the shader does not write leave the target as it was (Maxwell writes only the shader's outputs)
         if (written && (d->color.blend_en >> i & 1) && att_cls == DMSH_VK_TYPE_FLOAT) {
             blend_st b = adv_blend(d->blend[i]);
-            if (variant != DMSH_VK_MOD_DUAL && (is_src1(b.src_rgb) || is_src1(b.dst_rgb) || is_src1(b.src_a) || is_src1(b.dst_a))) {   // no second source: it reads as zero
+            if (variant != DMSH_VK_MOD_DUAL && uses_src1(&b)) {   // no second source: it reads as zero
                 src1_used = 1; b.src_rgb = zero_src1(b.src_rgb); b.dst_rgb = zero_src1(b.dst_rgb); b.src_a = zero_src1(b.src_a); b.dst_a = zero_src1(b.dst_a); }
             k.att[i] = (typeof(k.att[i])){1, (uint8_t)bfac(b.src_rgb), (uint8_t)bfac(b.dst_rgb), (uint8_t)bop(b.eq_rgb), (uint8_t)bfac(b.src_a), (uint8_t)bfac(b.dst_a), (uint8_t)bop(b.eq_a), (uint8_t)(k.att[i].mask & adv_mask(&b))};
         }
@@ -5775,13 +5827,13 @@ static VkPipeline cs_pipe(vka_shader *cs, const vka_layout *lay) {
         }
         uint64_t mixed = (um & sm) | ((um | sm) & fm); um &= ~mixed; sm &= ~mixed;   // (an array binding with elements of more than one class keeps its float type)
     }
-    if (um | sm) {
+    if ((um | sm) && vka_shader_img_ok(cs, um, sm)) {
         VkPipeline q = vka_cs_pipeline_img(cs, lay, um, sm);
         if (q) {
             for (int i = 0; i < g_wk.n[5]; i++) if ((r[i].what == VKA_R_IMG || r[i].what == VKA_R_TEX) && r[i].binding < 64 && ((um | sm) >> r[i].binding & 1)) r[i].dim |= um >> r[i].binding & 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT;
-            g_cs_typed = 1; return q;
+            g_cs_typed = 1;
         }
-        if (vka_pso_wait) return VK_NULL_HANDLE;   // being made in the background: the dispatch skipped, not run with the base pipeline
+        return q;   // A pending or refused pipeline cannot be replaced by one that reads integer bits as floats.
     }
     return vka_cs_pipeline_frame(cs, lay);   // (VK_NULL_HANDLE while being made in the background, DM_VK_CS_ASYNC: the dispatch skipped)
 }

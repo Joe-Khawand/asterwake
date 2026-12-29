@@ -72,6 +72,9 @@ public final class PackZipJvmTest {
         slip(new File(t, "slip"));
         wrongTitle(new File(t, "title"));
         damaged(new File(t, "damaged"));
+        interrupted(new File(t, "interrupted"));
+        linked(new File(t, "linked"));
+        full(new File(t, "full"));
         loaderFiles(new File(t, "loader"));
         swap(new File(t, "swap"));
         layerLeftOut(new File(t, "layer"));
@@ -194,6 +197,64 @@ public final class PackZipJvmTest {
         e = error(() -> PackZip.stage(junk, packs, ID));
         check(e != null && e.contains("not a zip"), "not a zip refused: " + e);
         check(!new File(packs, ID + ".partial").exists(), "nothing staged");
+    }
+
+    static void interrupted(File t) throws Exception {
+        File src = pack(new File(t, "src"), ID, "c0ffee", "a"), packs = new File(t, "app/packs");
+        File target = pack(new File(packs, ID), ID, "c0ffee", "b");
+        String text = "ordinary copy test payload";
+        write(new File(src, "note.txt"), text);
+        File zipped = PackZip.export(src, new File(t, "out"));
+        byte[] bytes = Files.readAllBytes(zipped.toPath());
+        int note = new String(bytes, StandardCharsets.ISO_8859_1).indexOf(text);
+        check(note >= 0, "stored text in the export");
+        File cut = new File(t, "cut.zip");
+        Files.write(cut.toPath(), java.util.Arrays.copyOf(bytes, bytes.length - 10));
+        check(error(() -> PackZip.stage(cut, packs, ID)) != null, "a cut-off zip is refused");
+        bytes[note] ^= 1;
+        Files.write(zipped.toPath(), bytes);
+        String e = error(() -> PackZip.stage(zipped, packs, ID));
+        check(e != null && e.contains("note.txt"), "damaged entry named: " + e);
+        check(!new File(packs, ID + ".partial").exists(), "the failed copy was removed");
+        check(read(new File(target, "main.patched.bin")).equals(image("b")), "the installed pack was kept");
+        bytes[note] ^= 1;
+        Files.write(zipped.toPath(), bytes);
+        PackZip.swapIn(PackZip.stage(zipped, packs, ID).dir, target);
+        check(read(new File(target, "note.txt")).equals(text), "retry with a complete copy");
+    }
+
+    static void linked(File t) throws Exception {
+        File src = pack(new File(t, "src"), ID, "c0ffee", "a"), other = new File(t, "other");
+        File packs = new File(t, "packs");
+        check(other.mkdirs(), "other folder created");
+        try { Files.createSymbolicLink(packs.toPath(), other.getAbsoluteFile().toPath()); }
+        catch (UnsupportedOperationException | IOException e) { return; }
+        check(error(() -> PackZip.stage(src, packs, ID)) != null, "linked output refused");
+        check(other.list().length == 0, "nothing written through the link");
+        File linked = new File(t, "linked-source");
+        Files.createSymbolicLink(linked.toPath(), src.getAbsoluteFile().toPath());
+        check(error(() -> PackZip.stage(linked, other, ID)) != null, "linked source refused");
+        check(other.list().length == 0, "nothing staged from a link");
+        File app = new File(t, "app");
+        check(app.mkdir(), "app folder created");
+        File part = new File(app, ID + ".partial");
+        Files.createSymbolicLink(part.toPath(), other.getAbsoluteFile().toPath());
+        check(error(() -> PackZip.stage(src, app, ID)) != null, "linked staging folder refused");
+        check(Files.isSymbolicLink(part.toPath()) && other.list().length == 0, "the linked folder was left alone");
+    }
+
+    static void full(File t) throws Exception {
+        File src = pack(new File(t, "src"), ID, "c0ffee", "a");
+        File packs = new File(t, "packs") {
+            private static final long serialVersionUID = 1L;
+            @Override public long getUsableSpace() { return 1; }
+        };
+        check(packs.mkdirs(), "packs created");
+        for (File source : new File[] {src, PackZip.export(src, new File(t, "out"))}) {
+            String e = error(() -> PackZip.stage(source, packs, ID));
+            check(e != null && e.contains("space"), "space checked for " + source + ": " + e);
+            check(packs.list().length == 0, "no partial copy");
+        }
     }
 
     static void loaderFiles(File t) throws Exception {

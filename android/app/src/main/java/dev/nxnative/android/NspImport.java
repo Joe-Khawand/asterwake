@@ -181,10 +181,12 @@ final class NspImport {
                 String path = originals.getString(id, null);
                 if (path != null) {
                     File file = new File(path);
-                    if (file.canRead() || Nup.picked(file)) return file;
+                    if (readableBase(file)) return file;
                 }
-                for (Game g : Game.load(a)) if (id.equalsIgnoreCase(g.titleId) && g.gameDir.endsWith(".nsp"))
-                    return PickedNup.real(a, new File(g.gameDir));
+                for (Game g : Game.load(a)) if (id.equalsIgnoreCase(g.titleId) && g.gameDir.endsWith(".nsp")) {
+                    File file = PickedNup.real(a, new File(g.gameDir));
+                    if (readableBase(file)) return file;
+                }
                 return null;
             }, app -> listed(a, app), output, () -> stopped, new Nsp.Progress() {
                 long checked, written, unpacked, shown;
@@ -211,6 +213,13 @@ final class NspImport {
                 (id == built.externalApplication && built.baseSource != null ? built.baseSource : input).getPath());
         edit.apply();
         return built;
+    }
+
+    /** A picker entry survives a move or loss of permission. Let the importer try the next base in that case. */
+    private static boolean readableBase(File file) {
+        if (!Nup.picked(file)) return file.canRead();
+        try (Nup.Source source = Nup.source(file)) { return source.size > 0; }
+        catch (IOException e) { return false; }
     }
 
     /** Whether the game of an application has a card: its update or DLC is then made as a file of its own, which the game finds (Nup.companions) */

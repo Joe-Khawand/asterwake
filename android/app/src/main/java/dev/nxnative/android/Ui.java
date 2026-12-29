@@ -1212,7 +1212,7 @@ final class Ui {
     /**
      * Asks before something is deleted or forgotten: what goes and what stays, in the message; the yes button in the danger color, Cancel the default.
      */
-    static void confirmDanger(Activity a, String title, CharSequence message, String yes, Runnable r) {
+    static AlertDialog confirmDanger(Activity a, String title, CharSequence message, String yes, Runnable r) {
         AlertDialog d = new PadFocus.Builder(a).setTitle(title).setMessage(message)
                 .setPositiveButton(yes, (x, w) -> r.run()).setNegativeButton(Tx.s(R.string.common_cancel), null).create();
         boolean groups = GroupsDialog.theme(a) != 0;
@@ -1224,5 +1224,6 @@ final class Ui {
             if (n != null) n.requestFocus();
         });
         d.show();
+        return d;
     }
 }

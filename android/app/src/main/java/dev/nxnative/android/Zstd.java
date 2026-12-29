@@ -15,6 +15,32 @@ final class Zstd {
     private static final int MAGIC = 0xFD2FB528;
     private static final int BLOCK_MAX = 128 << 10;
 
+    // Leave space for the launcher, other readers and transient copies when growing a buffer.
+    static final long MAX_BUFFER = Math.min(128L << 20, Runtime.getRuntime().maxMemory() / 3);
+
+    /** A single frame on disk. Pull full blocks without buffering the entire compressed extent. */
+    interface Input { void read(long at, byte[] b, int off, int count) throws IOException; }
+
+    private static Frame extent(Input in, long stored, long size) throws IOException {
+        if (stored < 6 || size < 0) throw bad("invalid extent size");
+        byte[] buf = new byte[(int) Math.min(stored, BLOCK_MAX + 18)];
+        in.read(0, buf, 0, buf.length);
+        Frame f = new Frame(buf, 0, buf.length);
+        if (f.fcs >= 0 && f.fcs != size) throw bad("content size does not match the table");
+        f.fcs = size;   // the table also bounds a frame without an embedded size
+        f.input = in;
+        f.remaining = stored - buf.length;
+        return f;
+    }
+
+    static byte[] decode(Input in, long stored, long size, long max) throws IOException {
+        return extent(in, stored, size).run(max);
+    }
+
+    static void decodeTo(Input in, long stored, long size, Sink sink) throws IOException {
+        extent(in, stored, size).runTo(sink);
+    }
+
     /** The frame's content size from its header, or -1 when the header does not say */
     static long contentSize(byte[] src) throws IOException {
         return new Frame(src, 0, src.length).fcs;
@@ -32,7 +58,7 @@ final class Zstd {
     /**
      * Decodes the frame in src[off, off+len) into sink without keeping the content: memory is the frame's window (plus two blocks), not its size. A frame whose
      * window is larger than maxWindow (a single-segment frame's window is its whole content) is refused with an IOException before any output
-     * ({@link #WINDOW_TOO_LARGE}); the caller then reads it whole (decode). Returns the content's size.
+     * ({@link #WINDOW_TOO_LARGE}). Returns the content's size.
      */
     static long decodeTo(byte[] src, int off, int len, long maxWindow, Sink sink) throws IOException {
         Frame f = new Frame(src, off, len);
@@ -144,6 +170,7 @@ final class Zstd {
                 else { count = v & (2 * threshold - 1); if (count >= threshold) count -= max; bit += nb; }
                 count--;
                 remaining -= Math.abs(count);
+                if (remaining < 1) throw bad("FSE counts exceed the table");
                 norm[s++] = (short) count;
                 prev0 = count == 0;
                 while (remaining < threshold) { nb--; threshold >>= 1; }
@@ -268,13 +295,14 @@ final class Zstd {
 
     private static final class Frame {
         final byte[] src;
-        final int end;
-        int pos;
-        final long fcs;
+        int pos, end;
+        Input input;
+        long remaining, next;
+        long fcs;
         final boolean checksum;
         long window;        // the bytes a match may reach back (RFC 8878 3.1.1.1.2); a single-segment frame's is its content size
         Sink sink;          // streaming (runTo): out holds the window and the newest blocks, the rest has gone to the sink
-        long done;          // bytes already given to the sink
+        long done, blockStart;   // bytes given to the sink, start of this block in the output
         byte[] out;
         int op;
         Huf huf;
@@ -285,7 +313,9 @@ final class Zstd {
 
         Frame(byte[] src, int off, int len) throws IOException {
             this.src = src;
+            if (off < 0 || len < 0 || off > src.length - len) throw bad("incomplete frame");
             this.end = off + len;
+            next = len;
             pos = off;
             if (len < 6 || le32(src, pos) != MAGIC) throw bad("not a zstd frame");
             pos += 4;
@@ -297,15 +327,16 @@ final class Zstd {
             long wd = 0;
             if (!single) { wd = src[pos++] & 0xff; }   // window descriptor: exponent in the top 5 bits, mantissa in the low 3
             int dictSize = dictFlag == 0 ? 0 : dictFlag == 1 ? 1 : dictFlag == 2 ? 2 : 4;
+            int fcsSize = fcsFlag == 0 ? (single ? 1 : 0) : fcsFlag == 1 ? 2 : fcsFlag == 2 ? 4 : 8;
+            if (dictSize + fcsSize > end - pos) throw bad("frame header past the end");
             long dict = 0;
             for (int i = 0; i < dictSize; i++) dict |= (src[pos + i] & 0xffL) << (8 * i);
             pos += dictSize;
             if (dict != 0) throw bad("needs a dictionary");
-            int fcsSize = fcsFlag == 0 ? (single ? 1 : 0) : fcsFlag == 1 ? 2 : fcsFlag == 2 ? 4 : 8;
             long v = 0;
             for (int i = 0; i < fcsSize; i++) v |= (src[pos + i] & 0xffL) << (8 * i);
             pos += fcsSize;
-            if (pos > end) throw bad("frame header past the end");
+            if (v < 0) throw bad("invalid content size");
             fcs = fcsSize == 0 ? -1 : fcsSize == 2 ? v + 256 : v;
             if (single) window = fcs;
             else { long base = 1L << (10 + (wd >> 3)); window = base + base / 8 * (wd & 7); }
@@ -314,9 +345,9 @@ final class Zstd {
         /** The same loop as run, for a sink: the buffer is window + 2 blocks, filled, then all but the last window bytes go out and the window slides to the front */
         long runTo(Sink s) throws IOException {
             sink = s;
-            long cap = Math.min(window, fcs >= 0 ? fcs : window) + 2L * BLOCK_MAX;
-            if (cap > Integer.MAX_VALUE - 16) throw bad(WINDOW_TOO_LARGE);
-            out = new byte[(int) cap];
+            long history = fcs >= 0 ? Math.min(window, fcs) : window;
+            if (history > MAX_BUFFER) throw bad(WINDOW_TOO_LARGE + " (" + history + " bytes)");
+            out = new byte[(int) history + 2 * BLOCK_MAX];
             body(-1);
             sink.accept(out, 0, op);
             done += op;
@@ -326,46 +357,64 @@ final class Zstd {
 
         byte[] run(long max) throws IOException {
             long want = fcs >= 0 ? fcs : -1;
-            if (max >= 0 && (want < 0 || max + BLOCK_MAX < want)) want = max + BLOCK_MAX;
+            if (max >= 0 && max <= MAX_BUFFER && (want < 0 || max + BLOCK_MAX < want)) want = max + BLOCK_MAX;
             if (want < 0) want = 1 << 20;
-            if (want > Integer.MAX_VALUE - 16) throw bad("content too large to read into memory");
+            if (want > MAX_BUFFER) throw bad("content too large to read into memory");
             out = new byte[(int) want];
             return body(max);
         }
 
+        /** A block needs contiguous bytes for its backwards bit streams. Keep any unread tail when refilling. */
+        private void require(int n) throws IOException {
+            if (end - pos >= n) return;
+            if (n - (end - pos) > remaining) throw bad("block past the end");
+            end -= pos;
+            System.arraycopy(src, pos, src, 0, end);
+            pos = 0;
+            int count = (int) Math.min(remaining, src.length - end);
+            input.read(next, src, end, count);
+            next += count;
+            remaining -= count;
+            end += count;
+        }
+
         private byte[] body(long max) throws IOException {
             while (true) {
-                if (pos + 3 > end) throw bad("block header past the end");
+                require(3);
                 int h = (src[pos] & 0xff) | (src[pos + 1] & 0xff) << 8 | (src[pos + 2] & 0xff) << 16;
                 pos += 3;
                 boolean last = (h & 1) != 0;
                 int type = (h >> 1) & 3, size = h >>> 3;
+                if (size > BLOCK_MAX) throw bad("block too large");
+                blockStart = done + op;
+                require(type == 1 ? 1 : size);
                 if (type == 0) {
-                    if (pos + size > end) throw bad("raw block past the end");
                     room(size);
                     System.arraycopy(src, pos, out, op, size);
                     op += size;
                     pos += size;
                 } else if (type == 1) {
-                    if (pos + 1 > end) throw bad("RLE block past the end");
                     room(size);
                     Arrays.fill(out, op, op + size, src[pos]);
                     op += size;
                     pos += 1;
                 } else if (type == 2) {
-                    if (size > BLOCK_MAX || pos + size > end) throw bad("compressed block too large or past the end");
                     block(pos, pos + size);
                     pos += size;
                 } else throw bad("reserved block type");
                 if (last) break;
                 if (max >= 0 && op >= max) return Arrays.copyOf(out, op);
             }
+            if (end - pos + remaining != (checksum ? 4 : 0)) throw bad("incomplete checksum or extra bytes after the frame");
+            if (checksum) require(4);   // Nup checks the SHA-256 of the decoded file
             if (sink != null) return null;
             if (fcs >= 0 && op != fcs) throw bad("content is " + op + " bytes, the header says " + fcs);
             return op == out.length ? out : Arrays.copyOf(out, op);
         }
 
         private void room(int n) throws IOException {
+            if (done + op - blockStart + n > BLOCK_MAX) throw bad("decoded block too large");
+            if (fcs >= 0 && fcs - done - op < n) throw bad("content larger than the header says");
             if ((long) op + n <= out.length) return;
             if (sink != null) {   // out is full: the part older than the window goes out, the window moves to the front (a match then never reaches before out[0])
                 int keep = (int) Math.min(op, window);
@@ -373,14 +422,12 @@ final class Zstd {
                 done += op - keep;
                 System.arraycopy(out, op - keep, out, 0, keep);
                 op = keep;
-                if (fcs >= 0 && done + op + n > fcs) throw bad("content larger than the header says");
                 if ((long) op + n > out.length) throw bad("a block larger than the buffer");
                 return;
             }
-            if (fcs >= 0 && (long) op + n > fcs) throw bad("content larger than the header says");
             long size = Math.max((long) out.length * 2, (long) op + n);
             if (fcs >= 0) size = Math.min(size, fcs);
-            if (size > Integer.MAX_VALUE - 16) throw bad("content too large to read into memory");
+            if (size > MAX_BUFFER) throw bad("content too large to read into memory");
             out = Arrays.copyOf(out, (int) size);
         }
 
@@ -393,6 +440,8 @@ final class Zstd {
         private int literals(int a, int b) throws IOException {
             if (a >= b) throw bad("empty block");
             int b0 = src[a] & 0xff, type = b0 & 3, sf = (b0 >> 2) & 3;
+            int header = type < 2 ? ((sf & 1) == 0 ? 1 : sf == 1 ? 2 : 3) : (sf <= 1 ? 3 : sf + 2);
+            if (header > b - a) throw bad("short literals header");
             if (type == 0 || type == 1) {
                 int hl, size;
                 if ((sf & 1) == 0) { hl = 1; size = b0 >> 3; }
@@ -480,6 +529,7 @@ final class Zstd {
         private void sequences(int a, int b) throws IOException {
             if (a >= b) throw bad("no sequences section");
             int b0 = src[a++] & 0xff, nseq;
+            if (b0 >= 128 && b - a < (b0 == 255 ? 2 : 1)) throw bad("short sequence count");
             if (b0 < 128) nseq = b0;
             else if (b0 < 255) { nseq = ((b0 - 128) << 8) + (src[a++] & 0xff); }
             else { nseq = (src[a] & 0xff) + ((src[a + 1] & 0xff) << 8) + 0x7F00; a += 2; }

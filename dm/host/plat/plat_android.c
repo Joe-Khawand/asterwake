@@ -499,7 +499,7 @@ int plat_clone_tree(const char *from, const char *to) {
 }
 // RENAME_EXCHANGE where the filesystem has it (app-private ext4/f2fs). Shared storage (/sdcard, a FUSE mount) answers EINVAL, and renaming a DIRECTORY there costs
 // about 1.2 s each (measured on the phone; a file rename is 10 ms), so three directory renames made a commit take 4 s. There b is brought to a's content by FILE
-// operations under a roll-forward journal instead: marker b.pend1 (holds a's path) is written once a is complete; stage 1 deletes what b has and a lacks; b.pend2
+// operations under a roll-forward journal instead: marker b.pend1 (a's path, prefixed with "clear\t" for a full clear) is written once a is complete; stage 1 deletes what b has and a lacks; b.pend2
 // replaces b.pend1; stage 2 renames a's files over b's (each rename atomic), and the markers go. A crash after the marker is finished at the next mount
 // (plat_swap_recover), a crash before it leaves b untouched, so b ends as the old version or the new one, never a mix. a is left empty (the callers delete it).
 // A marker that could not be written whole goes again: half a folder name would be refused at every later start
@@ -511,6 +511,7 @@ static int swap_marker(const char *m, const char *a) {
     if (r) unlink(m);
     errno = e; return r;
 }
+static const char clear_marker[] = "clear\t";
 // Whether a folder holds a file anywhere below it (folders alone do not count): stage 2 leaves a as empty folders
 static int swap_has_files(const char *a) {
     DIR *d = opendir(a); if (!d) return -1;
@@ -538,29 +539,23 @@ int plat_rename_swap(const char *a, const char *b) {
     if (!syscall(SYS_renameat2, AT_FDCWD, a, AT_FDCWD, b, 2 /* RENAME_EXCHANGE */)) return 0;
     if (errno != EINVAL && errno != ENOSYS && errno != EXDEV && errno != ENOTSUP) return -1;
     char m1[4200]; if (snprintf(m1, sizeof m1, "%s.pend1", b) >= (int)sizeof m1) { errno = ENAMETOOLONG; return -1; }
-    if (swap_marker(m1, a)) return -1;
+    // A path alone and an empty copy could be an older move that already finished. Mark a deliberate
+    // clear before deleting any slots. A previous clear may have left the old slots in b.re.
     int files = swap_has_files(a);
-    if (files) return files < 0 ? -1 : swap_apply(a, b, 1);
-    // A path-only .pend1 and a copy without files can also mean an older move finished. Move the old files
-    // aside under .pend2 instead. Both readers put them back until .pend1 replaces .pend2 in one rename.
-    char undo[4200], m2[4200];
-    snprintf(m2, sizeof m2, "%s.pend2", b);
-    snprintf(undo, sizeof undo, "%s.re", b);
-    if (!strcmp(a, undo)) snprintf(undo, sizeof undo, "%s.new", b);   // recloning a work folder
-    if (mkdir(undo, 0700)) return -1;
-    if (swap_marker(m2, undo)) { rmdir(undo); return -1; }
-    if (sync_dir_of(m2) || swap_stage2(b, undo, sync_one) || sync_one(b) || rename(m1, m2) || sync_dir_of(m2)) return -1;
-    swap_rm_tree(undo);
-    return swap_apply(a, b, 0);
+    if (files < 0) return -1;
+    char record[4096 + sizeof clear_marker - 1];
+    if (!files && snprintf(record, sizeof record, "%s%s", clear_marker, a) >= (int)sizeof record) { errno = ENAMETOOLONG; return -1; }
+    if (swap_marker(m1, files ? a : record)) return -1;
+    return swap_apply(a, b, 1);
 }
 // The folder a marker of b may name: only b's own siblings b.new (a commit), b.re (a work directory's reclone) and b.restore (the Android launcher's save restore,
 // SaveStore.java, which keeps this journal's format and rules). Anything else is refused: the swap deletes from b what a lacks and then deletes a, so a marker naming another
 // folder (damaged, or written by hand) must never run. Compared by name and by the real path of the two parents
-static int swap_marker_ok(const char *a, const char *b) {
+static int swap_marker_ok(const char *a, const char *b, int clear) {
     const char *sa = strrchr(a, '/'), *sb = strrchr(b, '/');
     const char *na = sa ? sa + 1 : a, *nb = sb ? sb + 1 : b;
     size_t lb = strlen(nb);
-    if (strncmp(na, nb, lb) || (strcmp(na + lb, ".new") && strcmp(na + lb, ".re") && strcmp(na + lb, ".restore"))) return 0;
+    if (strncmp(na, nb, lb) || (strcmp(na + lb, ".new") && strcmp(na + lb, ".re") && (clear || strcmp(na + lb, ".restore")))) return 0;
     char pa[4096], pb[4096], ra[PATH_MAX], rb[PATH_MAX];
     snprintf(pa, sizeof pa, "%.*s", sa ? (int)(sa - a) : 1, sa ? a : ".");
     snprintf(pb, sizeof pb, "%.*s", sb ? (int)(sb - b) : 1, sb ? b : ".");
@@ -572,7 +567,7 @@ static int swap_marker_ok(const char *a, const char *b) {
 // is dropped and the next one looked at; a marker naming anything but b.new / b.re / b.restore is refused; .pend1 (stage 1 to come) with its folder gone is refused (stage 1
 // would delete everything in b); both leave b and the marker as they are, with a [RED] line
 void plat_swap_recover(const char *b) {
-    char m[4200], a[4096];
+    char m[4200], record[4096 + sizeof clear_marker - 1];
     {   // b.old: left by the earlier three-directory-rename scheme (b -> b.old, a -> b): b missing -> the old version comes back; both present -> b is the new one, b.old stays: beside a folder the player picked it can be the player's own backup
         char o[4200]; struct stat st; snprintf(o, sizeof o, "%s.old", b);
         if (!lstat(o, &st) && lstat(b, &st)) rename(o, b);
@@ -580,17 +575,22 @@ void plat_swap_recover(const char *b) {
     for (int k = 2; k >= 1; k--) {
         snprintf(m, sizeof m, "%s.pend%d", b, k);
         int fd = open(m, O_RDONLY | O_CLOEXEC); if (fd < 0 && errno == ENOENT) continue;
-        ssize_t n = fd < 0 ? -1 : read(fd, a, sizeof a - 1); int er = errno; if (fd >= 0) close(fd);
+        char *a = record;
+        ssize_t n = fd < 0 ? -1 : read(fd, a, sizeof record); int er = errno; if (fd >= 0) close(fd);
         if (n < 0) { LOG("[RED] save swap journal %s cannot be read (errno %d): the save and the journal are left for the next start", m, er); return; }
         if (!n) { unlink(m); continue; }   // written but empty: that stage had not started; the other marker may still hold the swap
+        if ((size_t)n == sizeof record || memchr(a, 0, n)) { LOG("[RED] save swap: invalid record in %s, the save is left as it is", m); return; }
         a[n] = 0;
-        while (n > 0 && (a[n - 1] == '\n' || a[n - 1] == '\r' || a[n - 1] == ' ')) a[--n] = 0;
+        int clear = !strncmp(a, clear_marker, sizeof clear_marker - 1);
+        if (clear) a += sizeof clear_marker - 1;
+        else while (n > 0 && (a[n - 1] == '\n' || a[n - 1] == '\r' || a[n - 1] == ' ')) a[--n] = 0;
         struct stat st;
-        if (!swap_marker_ok(a, b)) { LOG("[RED] save swap journal %s names %s, not %s.new / .re / .restore: refused, the save is left as it is", m, a, b); return; }
-        if (k == 1 && (lstat(a, &st) || !S_ISDIR(st.st_mode))) { LOG("[RED] save swap journal %s names %s, which is gone: stage 1 refused (it would empty the save), the save is left as it is", m, a); return; }
-        int files = k == 1 ? swap_has_files(a) : 1;
-        int live = files || (access(b, F_OK) && errno == ENOENT) ? 0 : swap_has_files(b);
+        if (!swap_marker_ok(a, b, clear)) { LOG("[RED] save swap journal %s names %s: refused, the save is left as it is", m, a); return; }
+        if ((k == 1 || clear) && (lstat(a, &st) || !S_ISDIR(st.st_mode))) { LOG("[RED] save swap journal %s names %s, which is gone: the save is left as it is", m, a); return; }
+        int files = k == 1 || clear ? swap_has_files(a) : 1;
+        int live = clear || files || (access(b, F_OK) && errno == ENOENT) ? 0 : swap_has_files(b);
         if (files < 0 || live < 0) { LOG("[RED] save swap: cannot list %s (errno=%d)", files < 0 ? a : b, errno); return; }
+        if (clear && files) { LOG("[RED] save swap: invalid clear in %s, the save is left as it is", m); return; }
         if (live) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
             LOG("[RED] save swap journal %s names %s, which holds no files while %s does: stage 1 refused (it would empty the save); the marker and the empty folder go, the save stays", m, a, b);
             if (unlink(m)) return;

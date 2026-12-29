@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+import weakref
 import zlib
 
 REPO = Path(__file__).resolve().parents[3]
@@ -150,6 +151,31 @@ class PrepareShared(unittest.TestCase):
             split_android.main()
         return list(split_android.records(self.profile / 'shader_map.tsv'))[1:]
 
+    def test_program_image_released_before_reading_archive_tables(self):
+        shared(self.rom, 'Game.utoc', LIB, pixel(1))
+        released, checks = [], []
+        class Image(bytes):
+            def __del__(self): released.append(True)
+        read, scan = split.nso_image, split.shared_shaders
+        def check(*args):
+            checks.append(bool(released))
+            return scan(*args)
+        with patch.object(split, 'nso_image', lambda p: Image(read(p))), patch.object(split, 'shared_shaders', check):
+            self.assertEqual(len(self.publish()), 1)
+        self.assertEqual(checks, [True])
+
+    def test_last_archive_closed_before_file_workers(self):
+        import prepare_split
+        self.global_and_inline()
+        (self.rom / 'loose.bin').write_bytes(b'plain')
+        scan = prepare_split.PrepareScan(None, 1, None)
+        still_open = []
+        def workers(files, common, zdicts):
+            still_open.append(len(split._PAKS))
+        with patch.object(split, 'PREPARE_SCAN', scan), patch.object(scan, 'file_workers', workers):
+            self.assertEqual(len(self.publish()), 2)
+        self.assertEqual(still_open, [0])
+
     def test_recognized_broken_patch_blocks_base_publication(self):
         shared(self.rom, 'Game.utoc', LIB, pixel(1))
         bad = shared(self.rom, 'Game_0_P.utoc', LIB, pixel(2))
@@ -170,17 +196,52 @@ class PrepareShared(unittest.TestCase):
         (self.rom / 'data').mkdir()
         (self.rom / 'data/a.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'data/b.xyz').write_bytes(b'XYZ1' + bytes(996)); (self.rom / 'list').write_bytes(b'')
         log = io.StringIO()
-        with patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(log): split_android.main()
+        with patch.dict(os.environ, DM_PACKER_COMMIT='old', NX_SPLIT_READER='1234567890abcdef'), patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(log):
+            split_android.main()
         self.assertIn("no shaders: 2 .xyz files from 58595a31 b'XYZ1', 0.0 MB\nno shaders: 1 (no extension) files from  b'', 0.0 MB\n", log.getvalue())
         # the game is not lost: it starts with no library, the shader layer builds what it asks for, and an app with the reader searches again ("unreadable")
         stamp = dict(ln.split('\t', 1) for ln in self.marker.read_text().splitlines())
         self.assertEqual((stamp['count'], stamp['unreadable']), ('0', '1')); self.assertNotIn('none', stamp)
+        self.assertEqual(stamp['reader'], 'empty-1234567890abcdef')
         g = split_android.game.load()
         self.assertEqual(stamp['inputs'], split_android.dmsh_chain.inputs(g)); self.assertEqual(g.get('graphics'), 'nvn')   # the host refuses 'unknown'
         self.assertEqual(self.publish_after_reader(), 1)
 
     def none_found(self, why, **env):
         with patch.dict(os.environ, env), patch.object(sys, 'argv', self.argv), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, why): split_android.main()
+
+    def test_zero_keys_with_omissions_or_without_a_reader_version(self):
+        (self.rom / 'data.txt').write_bytes(b'nothing here')
+        with patch.dict(os.environ, DM_PACKER_COMMIT='old', NX_SPLIT_READER=''):
+            self.assertEqual(self.publish(), [])
+            self.assertIn('reader\told\n', self.marker.read_text())
+        with patch.dict(os.environ, DM_PACKER_COMMIT='old', NX_SPLIT_READER='1234567890abcdef'):
+            split_android.publish(split_android.game.load(), self.pkg, [Path(p) for p in self.argv[4:8]], unreadable=1)
+            self.assertIn('reader\told\n', self.marker.read_text())
+
+    def test_scan_without_shaders_names_the_files_inside_the_picked_package(self):
+        import romfs
+        from test_nup import write_nup
+        dump = self.root / 'dump/base'
+        (self.rom / 'data').mkdir()
+        for name in ('a', 'b'): (self.rom / f'data/{name}.xyz').write_bytes(b'XYZ1' + bytes(996))
+        shutil.copytree(self.rom, dump / 'romfs')
+        shutil.copytree(self.main.parent, dump / 'exefs')
+        package = write_nup(dump.parent, self.root / 'Game.nup', '--raw')
+        picked = self.root / 'picked.nup'
+        self.argv[1:3] = [f'{picked}:base/romfs', f'{picked}:base/exefs/main']
+        addon = self.root / 'addon'
+        addon.mkdir(); (addon / 'list.abc').write_bytes(b'ABCD')
+        group = "no shaders: 2 .xyz files from 58595a31 b'XYZ1', 0.0 MB"
+        with package.open('rb') as fd, patch.dict(os.environ, DM_NUP_FD=f'{fd.fileno()}:{picked}', DM_PREPARE_HEADS=str(self.root / 'heads')):
+            self.assertEqual(self.publish(addon), [])
+            self.assertIn(group, self.log.getvalue())
+            self.assertIn("no shaders: 1 .abc files from 41424344 b'ABCD'", self.log.getvalue())
+            romfs.save_heads(self.argv[1], {f'data/{name}.xyz': (1000, (b'XYZ1' + bytes(28)).hex()) for name in ('a', 'b')})
+            with patch.object(romfs, 'open', side_effect=AssertionError('reread surveyed file')), contextlib.redirect_stdout(io.StringIO()) as log:
+                split_android.census([self.argv[1]])
+            self.assertIn(group, log.getvalue())
+        self.assertIn('count\t0\nunreadable\t1\n', self.marker.read_text())
 
     def test_no_shader_in_a_file_that_did_not_read_stops(self):   # its shaders may all lie in it (an SD card's EIO, a cut copy)
         (self.rom / 'big.pak').write_bytes(b'XYZ1' + bytes(996))
@@ -198,14 +259,16 @@ class PrepareShared(unittest.TestCase):
 
     def test_no_shader_in_a_damaged_nup_stops(self):
         (self.rom / 'big.pak').write_bytes(b'XYZ1' + bytes(996))
-        with patch.object(split_android, 'damaged_file', lambda paths: 'game.nup:romfs/big.pak'): self.none_found('The .nup is damaged: game.nup:romfs/big.pak')
+        with patch.object(split_android, 'damaged_file', lambda paths: 'game.nup:romfs/big.pak'), patch.object(split_android, 'census', side_effect=OSError('card removed')):
+            self.none_found('The .nup is damaged: game.nup:romfs/big.pak')
         self.assertFalse(self.marker.exists())
 
     def test_a_search_that_finds_nothing_leaves_an_earlier_result(self):
         toc = shared(self.rom, 'Game.utoc', LIB, pixel(1))
         rows = self.publish(); before = self.marker.read_bytes()
         toc.unlink(); toc.with_suffix('.ucas').unlink(missing_ok=True); (self.rom / 'a.xyz').write_bytes(b'XYZ1' + bytes(996))
-        self.none_found('an earlier search')
+        with patch.object(split_android, 'census', side_effect=OSError('card removed')):
+            self.none_found('an earlier search')
         self.assertEqual(self.marker.read_bytes(), before)
         self.assertEqual(list(split_android.records(self.profile / 'shader_map.tsv'))[1:], rows)
         (self.profile / 'shader_map.tsv').write_text(split_android.MAP_HEADER); self.marker.unlink()   # a new survey emptied the list (android_profile.discover)
@@ -245,6 +308,51 @@ class PrepareShared(unittest.TestCase):
         self.assertEqual(n, 0)
         uepak.finish(str(work), str(out))
         return entries
+
+    @patch.object(split, 'GENERIC', True)
+    def test_resume_inside_loose_batch_after_archive_scan(self):
+        import prepare_split
+        import test_split_generic as g
+        self.global_and_inline()
+        z = zlib.compressobj(level=0, wbits=-15)
+        plain = z.compress(b'x' * 128) + z.flush()
+        names = ['a.pak', 'b.ucas', 'c.ucas']
+        # Two unpaired controls in the file itself accompany the exhausted marker search.
+        (self.rom / names[0]).write_bytes(b'x' * 127 + b'\0' + split.GFX_MAGIC + bytes(512) + g.nvn1('vs', 7)[0] * 2)
+        (self.rom / names[1]).write_bytes(plain)
+        (self.rom / names[2]).write_bytes(g.record([g.nvn1('vs', 3)]))
+        resume = self.root / 'resume'
+        read, scanned = split.scan_file, []
+        def scan(job, raw=None):
+            if len(job) == 2 and job[1] in names:
+                scanned.append(job[1])
+                if job[1] == stop:
+                    # Only the files on disk at the next read survive a process exit.
+                    shutil.copytree(resume, self.root / 'saved')
+                    raise KeyboardInterrupt
+            return read(job, raw)
+        def tables(): return [(self.profile / name).read_bytes() for name in split_android.TABLES]
+        with patch.object(split.unmarked, 'FILE_LENGTHS', 0), patch.object(split.unmarked, 'FILE_INPUT', 1), \
+             patch.object(split.ScanCache, 'EVERY', 0), patch.object(split, 'scan_file', scan):
+            for i, stop in enumerate([*names[1:], None]):
+                scanned.clear()
+                with patch.object(split, 'PREPARE_SCAN', prepare_split.PrepareScan(None, 1, None)):
+                    if stop:
+                        with self.assertRaises(KeyboardInterrupt): self.publish()
+                        if i == 0: self.assertIn('(file LZ4 lengths); /a.pak: 2 control section(s) with no code area', self.log.getvalue())
+                        else: self.assertIn('/b.ucas: unmarked stream budget exhausted (file input)', self.log.getvalue())
+                        self.assertFalse(self.marker.exists())
+                        shutil.rmtree(resume)
+                        (self.root / 'saved').rename(resume)
+                    else:
+                        self.assertEqual(len(self.publish()), 3)
+                        self.assertIn('2 file(s) not searched to the end for unmarked shaders', self.log.getvalue())
+                        self.assertNotIn('unreadable', self.marker.read_text())
+                self.assertEqual(scanned, names[i:i + 2])
+            resumed = tables()
+            with patch.dict(os.environ, DM_SPLIT_RESUME=str(self.root / 'fresh')), patch.object(split, 'PREPARE_SCAN', prepare_split.PrepareScan(None, 1, None)):
+                self.publish()
+            self.assertEqual(tables(), resumed)
 
     def test_partial_and_complete_predecoded_set(self):
         second = chunk_id(4, uepak.IO_SHADER_LIBRARY)
@@ -362,11 +470,20 @@ class PrepareShared(unittest.TestCase):
         shared(self.rom, 'Game.utoc', LIB, pixel(1), compressed=True)
         profile = self.profile / 'game.tsv'
         profile.write_text(profile.read_text().replace('graphics\tunknown', 'graphics\tnvn'))
-        self.publish()
+        expected = self.publish()
         # On disk at the kill point: every part persisted, session started, no final handshake.
         (self.root / 'resume/decoder.active').touch()
         self.decode.reset_mock()
-        self.publish()
+        class Tables(dict): pass
+        previous, sort = [], split.split_tables
+        def check(*args, **kwargs):
+            if previous: self.assertIsNone(previous[-1](), 'unverified shader tables still live during retry')
+            tables = Tables(sort(*args, **kwargs))
+            previous.append(weakref.ref(tables))
+            return tables
+        with patch.object(split, 'split_tables', check):
+            self.assertEqual(self.publish(), expected)
+        self.assertEqual(len(previous), 2)
         self.assertEqual(self.decode.call_count, 3)
 
     def decoder_replies(self, replies):
@@ -394,6 +511,44 @@ class PrepareShared(unittest.TestCase):
         self.enterContext(patch.object(android_oodle.Decoder, '__init__', connect))
         self.enterContext(patch.object(split, 'oodle', self.strict_decode))
         return services
+
+    def test_verify_before_loose_scan_reuses_only_matching_archive_checkpoints(self):
+        import prepare_split
+        a, b = inline(pixel(1)), inline(pixel(2))
+        services = self.decoder_replies([[a], [a], [b]])
+        archive = self.rom / 'Game.pak'
+        pak_file(archive, [('A.uexp', a)], compressed=['A.uexp'])
+        (self.rom / 'loose.bin').write_bytes(b'plain')
+        scan = prepare_split.PrepareScan(None, 1, None)
+        with patch.object(split, 'PREPARE_SCAN', scan), patch.dict(os.environ, DM_PACKER_COMMIT='first'):
+            with patch.object(scan, 'file_workers', side_effect=KeyboardInterrupt):
+                for version, expected in [('first', 1), ('first', 1), ('second', 2), ('second', 3)]:
+                    os.environ['DM_PACKER_COMMIT'] = version
+                    if expected == 3: pak_file(archive, [('A.uexp', b)], compressed=['A.uexp'])
+                    with self.assertRaises(KeyboardInterrupt): self.publish()
+                    self.assertFalse(self.marker.exists())
+                    self.assertFalse(list((self.root / 'resume').glob('decoder.*')))
+                    self.assertEqual([p.requests for p in services], [1] * expected)
+            self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
+        self.assertEqual(len(services), 3)
+
+    def test_verify_before_loose_scan_rejects_an_extra_reply(self):
+        import prepare_split
+        a, b = inline(pixel(1)), inline(pixel(2))
+        pak_file(self.rom / 'Game.pak', [('A.uexp', a)], compressed=['A.uexp'])
+        # The loose package needs the decoder again after the archive is verified.
+        (self.rom / 'Cache.xxx').write_bytes(split.UE3_TAG + struct.pack('<I', 1) + split.UE3_TAG + struct.pack('<5I', 16, 3, 8, 3, 8) + b'zip')
+        services = self.decoder_replies([[a, a], [b], [bytes(8)]])
+        scan = prepare_split.PrepareScan(None, 1, None)
+        with patch.object(split, 'PREPARE_SCAN', scan):
+            with patch.object(scan, 'file_workers', wraps=scan.file_workers) as workers:
+                with self.assertRaisesRegex(split.DecoderServiceError, 'unexpected data'): self.publish()
+                workers.assert_not_called()
+            self.assertFalse(self.marker.exists())
+            self.assertTrue((self.root / 'resume/decoder.pending').exists())
+            self.assertEqual([r[3] for r in self.publish()], ['e90e3cb8c17e5da5'])
+        self.assertEqual([p.requests for p in services], [1, 1, 1])
+        self.assertTrue(all(p.log.closed for p in services))
 
     def test_decoder_exit_then_a_fresh_service(self):
         raw = inline(pixel(2))
@@ -442,10 +597,10 @@ class PrepareShared(unittest.TestCase):
         # A loose Unreal 3 package with one compressed block reaches scan_file after the pak job.
         (self.rom / 'Cache.xxx').write_bytes(split.UE3_TAG + struct.pack('<I', 1) + split.UE3_TAG + struct.pack('<5I', 16, 3, 8, 3, 8) + b'zip')
         services = self.decoder_replies([[None]])
-        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1'), patch.object(split, 'GENERIC', True):
+        with patch.dict(os.environ, DM_SPLIT_INCOMPLETE='1', DM_PACKER_COMMIT='old', NX_SPLIT_READER='1234567890abcdef'), patch.object(split, 'GENERIC', True):
             self.assertEqual([r[3] for r in self.publish()], ['39bded2c92589b48'])
         self.assertEqual(len(services), 1)
-        self.assertIn('unreadable\t1\n', self.marker.read_text())
+        self.assertIn('unreadable\t1\nreader\told\n', self.marker.read_text())
         self.assertEqual(list((self.root / 'resume').iterdir()), [])
 
     def test_decoder_restart_limit(self):

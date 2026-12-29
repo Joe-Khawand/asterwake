@@ -153,9 +153,10 @@
     <string name="big_pages_text">Điện thoại dùng trang bộ nhớ 16 KB chưa được hỗ trợ. Trò chơi có thể hiện sai hình, dừng lại hoặc không khởi động. Tệp trò chơi và dữ liệu lưu của bạn vẫn giữ nguyên.</string>
     <string name="big_pages_prepare">Vẫn chuẩn bị</string>
     <string name="home_start_anyway">Vẫn khởi động</string>
-    <string name="home_update_then_start">Trò chơi này đang được cập nhật. Trò chơi sẽ tự khởi động khi xong.</string>
+    <string name="home_update_then_start">Trò chơi đang được cập nhật. Hãy giữ cửa sổ này mở để trò chơi bắt đầu khi cập nhật xong.</string>
     <string name="home_not_all_built">Chưa tạo xong tất cả</string>
-    <string name="home_build_first">Shader của trò chơi này được tạo trước lần chơi đầu tiên để hình ảnh đầy đủ và trò chơi chạy mượt. Nếu bắt đầu ngay, một số phần hình ảnh có thể bị thiếu và trò chơi có thể bị giật.</string>
+    <string name="home_built_so_far">Đã chuẩn bị: %1$s</string>
+    <string name="home_build_first">Đồ họa của trò chơi chưa được chuẩn bị đầy đủ. Nếu bắt đầu ngay, trò chơi có thể bị giật và hình ảnh có thể thiếu một số phần. Nếu đang chuẩn bị, quá trình này sẽ tạm dừng khi bạn chơi và tiếp tục sau đó.</string>
     <string name="home_that_file_is_not_a">Ứng dụng không đọc được tệp này dưới dạng hình ảnh.</string>
     <string name="home_that_sound_could_not_be">Không đọc được âm thanh này (hãy chọn tệp âm thanh ngắn, tối đa 2 MB).</string>
     <string name="home_the_app_needs_all_files">Ứng dụng cần quyền truy cập tất cả các tệp để đọc bản trích xuất trò chơi. Hãy cấp quyền rồi quay lại.</string>
@@ -387,20 +388,18 @@
     <string name="game_not_now">Để sau</string>
     <string name="game_building_shaders_label">Nhãn tạo shader</string>
     <string name="settings_building_shaders_label">Nhãn tạo shader</string>
-    <string name="settings_building_shaders_label_note">Trò chơi tạo shader còn thiếu trong khi chơi sẽ hiện bộ đếm nhỏ, bán trong suốt ở đầu màn hình. Khi cần đợi điện thoại nguội hoặc pin được sạc thêm, ứng dụng luôn thông báo. Ẩn nhãn không dừng việc tạo shader.</string>
+    <string name="settings_building_shaders_label_note">Trò chơi tạo shader còn thiếu trong khi chơi sẽ hiện bộ đếm nhỏ, bán trong suốt ở đầu màn hình. Khi cần đợi pin được sạc thêm, ứng dụng luôn thông báo. Ẩn nhãn không dừng việc tạo shader.</string>
     <string name="settings_startup_log">Nhật ký khởi động</string>
     <string name="settings_startup_log_note">Hiện nhật ký khởi động trên màn hình đen đến khi trò chơi vẽ khung hình đầu tiên. Sự cố vẫn được hiển thị và nhật ký luôn được lưu vào đĩa.</string>
     <string name="settings_debug_logs">Nhật ký chi tiết</string>
     <string name="settings_debug_logs_note">Ghi mọi nhóm nhật ký vào nhật ký trò chơi (DM_LOG=all) như khi chạy thử. Tải nặng hơn, chỉ dùng để thử nghiệm. Áp dụng từ lần khởi động trò chơi tiếp theo.</string>
     <string name="settings_shader_workers">Số nhân được dùng</string>
-    <string name="settings_shader_workers_note">Chế độ Tự động dựa vào số nhân CPU khả dụng, bộ nhớ trống và nhiệt độ. Chọn thủ công để đặt giới hạn trên. Ứng dụng kiểm tra lại khi bắt đầu hoặc tiếp tục chuẩn bị shader.</string>
+    <string name="settings_shader_workers_note">Chế độ Tự động dựa vào số nhân CPU khả dụng và bộ nhớ trống. Chọn thủ công để đặt giới hạn trên. Ứng dụng kiểm tra lại khi bắt đầu hoặc tiếp tục chuẩn bị shader.</string>
     <string-array name="arr_layer_label">
         <item>Tắt</item>
         <item>Chỉ hiện số</item>
         <item>Toàn bộ văn bản</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">điện thoại đang ấm</string>
-    <string name="game_layer_phone_is_hot_1_worker">điện thoại nóng: 1 luồng</string>
     <string name="game_check_title">Đang kiểm tra shader</string>
     <string name="game_check_text">Bạn vẫn chơi như bình thường. Ứng dụng kiểm tra xem shader còn phù hợp với phiên bản này không. Nếu có, ứng dụng sẽ không tạo lại.</string>
     <string name="game_check_skip">Bỏ qua</string>
@@ -495,7 +494,6 @@
     <string name="prepare_deleting">Đang xóa</string>
     <string name="prepare_folders_of_which_game">Thư mục của trò chơi nào?</string>
     <string name="prepare_forget_this_job">Bỏ tác vụ này khỏi danh sách</string>
-    <string name="prepare_go_on_anyway">Vẫn tiếp tục</string>
     <string name="prepare_have_a_pack_made_elsewhere">Bạn có gói được tạo ở nơi khác (trên máy tính hoặc xuất từ điện thoại khác) không?</string>
     <string name="prepare_it_builds_shaders_while_you">" Shader được tạo trong khi chơi."</string>
     <string name="prepare_pack_exported">Đã xuất gói</string>
@@ -694,6 +692,8 @@
     <string name="home_import_parts_left_out">Không đọc được một phần của trò chơi này (bản cập nhật, DLC hoặc chương trình bổ sung) nên đã bỏ qua.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Trò chơi này có một phần khác chưa được chuẩn bị. Hãy khởi động lại trò chơi khi phần đó sẵn sàng.</string>
     <string name="game_program_missing">Tệp trò chơi thiếu phần mà trò chơi muốn khởi động. Hãy thêm lại trò chơi từ tệp gốc.</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -724,6 +724,7 @@
     <string name="prepare_forget_message">Không xóa gì cả. Tác vụ sẽ biến mất khỏi màn hình.\n\nGiữ lại các tệp trong %1$s, gói, bản trích xuất và dữ liệu lưu. Chọn lại cùng bản trích xuất để tìm lại tác vụ.\n\nTiến trình chia tách đã lưu (bản sao trong bộ nhớ của ứng dụng) sẽ bị xóa khi bắt đầu tác vụ của trò chơi khác. Trước đó, bạn có thể tiếp tục chia tách từ chỗ đã dừng.</string>
     <string name="err_not_deleted_holds">Chưa xóa: %1$s chứa hoặc nằm trong %2$s.</string>
     <string name="game_save_copied_to_app">Đã sao chép dữ liệu lưu vào bộ nhớ của ứng dụng (%1$s). Thư mục cũ %2$s được giữ nguyên.</string>
+    <string name="err_save_record">Không thể ghi nhận bản lưu trong %1$s.</string>
     <string name="game_save_copy_failed">Không sao chép được dữ liệu lưu vào bộ nhớ của ứng dụng (%1$s). Lần này trò chơi sẽ dùng dữ liệu tại chỗ ở %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: đang kiểm tra GPU của điện thoại…</string>
     <string name="game_details_also_in_readiness">Bạn cũng có thể xem chi tiết trong Cài đặt › Máy này chạy được không?.</string>
@@ -742,7 +743,7 @@
     <string name="game_whole_frames">Trò chơi này chạy theo từng khung hình nguyên. Khi đặt %1$d fps, trò chơi chạy ở %2$d fps với tốc độ đầy đủ.</string>
     <string name="game_now_status">Hiện tại: %1$s</string>
     <string name="game_n_players">%1$s người chơi</string>
-    <string name="game_press_lr_hint">%1$s. Lần lượt nhấn L + R trên từng tay cầm. Người đầu tiên là người chơi 1. Khi mọi người đã tham gia, nhấn A trên tay cầm đã kết nối. Nhấn B trên tay cầm của người chơi 1 để hủy.</string>
+    <string name="game_press_lr_hint">%1$s. Lần lượt nhấn L + R trên từng tay cầm. Người đầu tiên là người chơi 1.</string>
     <string name="game_player_n">Người chơi %1$s</string>
     <string name="err_turn_on_all_files_access">Bật quyền truy cập tất cả các tệp cho %1$s rồi khởi động lại trò chơi.</string>
     <plurals name="game_own_and_imported">
@@ -758,6 +759,8 @@
     <string name="game_import_save_from">Nhập dữ liệu lưu của %1$s từ</string>
     <string name="game_folder_not_a_save">Không đọc được thư mục đó dưới dạng dữ liệu lưu. Không có gì thay đổi.</string>
     <string name="game_no_save_files">Không tìm thấy tệp lưu trò chơi. Dữ liệu đã lưu của bạn không thay đổi.</string>
+    <string name="game_pick_save_for_owner">Chọn một bản lưu đầy đủ cho %1$s. Hãy thêm cả thư mục có đuôi _device nếu có.</string>
+    <string name="game_save_needs_attributes">Bản lưu của %1$s cần các thuộc tính tệp không thể giữ lại khi nhập.</string>
     <string name="game_zip_not_a_save">Không đọc được tệp zip đó dưới dạng dữ liệu lưu. Không có gì thay đổi.</string>
     <string name="err_not_restored">Chưa khôi phục: %1$s.</string>
     <string name="game_restore_save_question">Khôi phục dữ liệu lưu của %1$s?</string>
@@ -963,7 +966,7 @@
     <string name="prepare_ready_to_play_it_builds">Đã sẵn sàng. Đồ họa được chuẩn bị khi chơi.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Chưa được chuẩn bị. Chuẩn bị sẽ làm việc đó từ tệp trò chơi của bạn.</string>
     <string name="prepare_the_pack_cannot_be_read">Không đọc được phần đã chuẩn bị cho trò chơi này. Chuẩn bị sẽ tạo lại.</string>
-    <string name="prepare_the_pack_s_game_code">Bản cập nhật của trò chơi này bị dừng giữa chừng. Chuẩn bị sẽ hoàn tất trong vài phút; shader được giữ lại.</string>
+    <string name="prepare_the_pack_s_game_code">Quá trình cập nhật trò chơi bị gián đoạn. Chọn “Chuẩn bị lại” để hoàn tất cập nhật và giữ các shader đã chuẩn bị. Việc này có thể mất một lúc.</string>
     <string name="prepare_preparing_was_not_finished_tap">Chưa chuẩn bị xong. Chạm Tiếp tục để tiếp tục từ chỗ đã dừng.</string>
     <string name="game_the_base_game_version_0">trò chơi gốc, phiên bản 0</string>
     <string name="game_the_base_game">trò chơi gốc</string>
@@ -1177,9 +1180,8 @@
     <string name="game_phone_1440p_2560x1440">Điện thoại 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Gốc (kích thước riêng của trò chơi)</string>
     <string name="common_copy_details">Sao chép chi tiết</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Tham gia bằng nút điều khiển trên màn hình</string>
-    <string name="game_cancel_b">Hủy (B)</string>
     <string name="game_the_game_stays_in_your">Trò chơi vẫn trong danh sách. Để chơi, cần Chuẩn bị lại (hoặc Nhập gói…). Dữ liệu lưu được giữ lại.</string>
     <string name="game_a_copy_into_the_app">Đang sao chép vào ứng dụng. Hãy đợi hoàn tất.</string>
     <string name="game_prepare_or_a_shader_build">Đang chuẩn bị hoặc tạo shader. Hãy đợi hoàn tất (hoặc tạm dừng Chuẩn bị) rồi thử lại.</string>
@@ -1460,7 +1462,6 @@
     <string name="prepare_rewriting_the_game_s_code">Đang viết lại mã trò chơi (mất vài phút, chạy trong nền). Shader đã cập nhật, không cần chuyển đổi.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Đồ họa đã cập nhật</string>
     <string name="prepare_tap_resume_to_go_on">. Chạm Tiếp tục để làm tiếp.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nNếu điện thoại không nóng, hãy chạm Vẫn tiếp tục."</string>
     <string name="prepare_ready_to_play_2">Sẵn sàng chơi.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Đồ họa đã cập nhật</string>
     <string name="prepare_under_a_minute_left">còn chưa đến một phút</string>
@@ -1590,8 +1591,8 @@
     <string name="prepare_imported_changed">Tệp trò chơi đã thay đổi. Hãy thêm lại.</string>
     <string name="prepare_imported_incomplete_shader_scan">Không tìm thấy một số đồ họa. Hãy thử lại.</string>
     <string name="prepare_32bit">Đây là trò chơi 32-bit. Tính năng hỗ trợ còn mới và đang thử nghiệm: trò chơi có thể không khởi động, hiển thị sai hoặc dừng lại.</string>
-    <string name="prepare_incomplete">Trò chơi này khởi động chưa đầy đủ. Tệp không đọc được: %1$d (shader của chúng vẫn có thể được tạo trong khi bạn chơi). Shader không dịch được: %2$d (sẽ thiếu cho đến khi ứng dụng được cập nhật). Một số phần hình ảnh có thể bị thiếu.</string>
-    <string name="prepare_incomplete_later">Bản cập nhật ứng dụng tiếp theo sẽ tự đọc lại các tệp còn thiếu và giữ nguyên phần còn lại.</string>
+    <string name="prepare_incomplete">Số shader không chuyển đổi được: %1$d. Hình ảnh có thể thiếu một số phần.</string>
+    <string name="prepare_unread_files">Số tệp không đọc được khi chuẩn bị: %1$d. Đồ họa trong các tệp này vẫn có thể được chuẩn bị khi bạn chơi.</string>
     <string name="prepare_gpu">Đang chuẩn bị đồ họa</string>
     <string name="compute_cache_report">Pipeline tính toán tạo trong khi xử lý khung hình · %1$s lần tìm thấy trong bộ nhớ đệm · %2$s lần không tìm thấy · %3$s không rõ · %4$s biến thể hình ảnh · %5$s ms để tạo · %6$s thất bại</string>
     <string name="compute_tile">Tính toán ngoại tuyến · %1$s</string>
@@ -1610,6 +1611,8 @@
     <string name="prepare_gpu_wait_game">Tiếp tục sau khi chơi</string>
     <string name="prepare_wait_play">Tiếp tục sau khi chơi</string>
     <string name="prepare_gpu_failed">Đã dừng chuẩn bị đồ họa. Bạn có thể chơi hoặc thử lại.</string>
+    <string name="prepare_missing_exit_record">Android không ghi lại lý do quá trình chuẩn bị dừng lại.</string>
+    <string name="prepare_gpu_interrupted">Quá trình chuẩn bị đồ họa đã dừng hai lần mà không có tiến triển.</string>
     <string name="boot_hold_title">Đang chuẩn bị đồ họa</string>
     <string name="boot_hold_step_recorded">Đồ họa từng dùng</string>
     <string name="boot_hold_step_compute">Tính toán đồ họa</string>
@@ -1824,7 +1827,6 @@
     <string name="job_by_you">Bạn đã tạm dừng</string>
     <string name="job_battery">Pin dưới 20 %. Hãy cắm sạc</string>
     <string name="job_charger">Cắm sạc để tiếp tục</string>
-    <string name="job_hot">Quá nóng. Tiếp tục khi nguội</string>
     <string name="job_limit">Đã hết thời gian Android cho phép. Cắm sạc hoặc nhấn Tiếp tục</string>
     <string name="job_refused">Android đã chặn khởi động. Mở ứng dụng và nhấn Tiếp tục</string>
     <string name="job_tools">Ứng dụng đã cập nhật. Cần chuẩn bị lại đồ họa</string>
@@ -1895,7 +1897,7 @@
     <string name="err_version_gone">%1$s đã được chuẩn bị là “%2$s”, nhưng tệp không còn chứa phiên bản đó. Hãy thêm lại phiên bản đó, hoặc chạm Chuẩn bị lại để chơi phiên bản trong tệp.</string>
     <string name="err_other_version">%1$s đã được chuẩn bị từ phiên bản khác với phiên bản hiện có trong tệp. Chạm Chuẩn bị lại: mất vài phút và dữ liệu lưu vẫn còn.</string>
     <string name="err_version_unsupported">%1$s đã được chuẩn bị là “%2$s”. Ứng dụng này chỉ hỗ trợ %3$s.</string>
-    <string name="err_being_updated">%1$s đang được cập nhật. Sẽ sẵn sàng sau vài phút.</string>
+    <string name="err_being_updated">Đang cập nhật %1$s. Hãy đợi cập nhật xong.</string>
     <string name="update_name_plain">Bản cập nhật</string>
     <string name="update_name">Bản cập nhật %1$s</string>
     <string name="dlc_none">Không có DLC</string>

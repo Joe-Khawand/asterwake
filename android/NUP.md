@@ -13,6 +13,19 @@ blob region. A package is `base` (kind 0), `update` (1, one per version) or `add
 frame for the whole file, content size in the frame header). Equal files may share one extent. An update package holds a
 full RomFS (as `updates/<version>/romfs` does in a folder dump): no layering is needed.
 
+### LZ4B extension
+
+The draft reserves codec 2. The readers also support a specific use of that number for nonempty files with zero codec
+flags. The extent starts with `LZ4B` and three little-endian 32-bit fields giving the block shift (12 through 16), block
+count (file size rounded up in blocks) and zero flags. The next count + 1 little-endian 64-bit offsets run from the
+end of this table to the end of the extent, relative to the start of the extent. Each block takes one or more bytes.
+Its stored length equals its logical length for a verbatim copy, or is smaller for an independent LZ4 block.
+The final block can be partial. Its own logical length determines which case applies.
+
+The readers check the entire index in bounded pieces and decode just the requested blocks. The file digest still
+covers the logical bytes. For another use of codec 2, make a raw or zstd archive and retry. For a damaged index or
+block, check the original archive and copy it again.
+
 ## Naming a package: `<file>.nup:<selector>`
 
 Everywhere a path to a RomFS (or an ExeFS) is given, a `.nup` package is named as the file's path, a colon, and:
@@ -73,12 +86,13 @@ chosen). When the game starts another program, the app [starts it in a new proce
 - `DM_ROMFS` may be `<file>.nup` or `<file>.nup:<selector>`. The mount reads the TOC, checks it, and maps the chosen
   package's `romfs_dir` subtree onto the same in-memory index a RomFS image (DMROMFS1) uses, so lookups, listings and
   sizes are shared code.
-- Raw files use `pread` at the file extent. The host decompresses a zstd file on first open. Files that expand to
+- Raw files use `pread` at the file extent. LZ4B reads use at most two blocks of scratch space per request.
+  The host decompresses a zstd file on first open. Files that expand to
   at least `DM_NUP_DISK_MB` (default 64 MiB, 0 disables it) can stream into an unlinked temporary file mapped
   read-only for the image's lifetime. In-memory buffers stay while open and then share a least-recently-used
   cache (`DM_NUP_CACHE_MB`, default 128 MiB).
 - zstd: `DM_NUP_ZSTD` (android/host/CMakeLists.txt, the unit tests) links dm/third_party/zstd. The Mac and iOS hosts are
-  built without it: raw files read, a compressed file fails to open with a red line.
+  built without it. They read raw and LZ4B files and report an error on opening a zstd file.
 - Tests: `make -C dm/host/tests GAME=<id> run` (t_fs "NUP container": a .nup written in C from the spec). Against a real
   dump: `build/t_nup_dump <file>.nup:<selector>/romfs <that package's RomFS folder>` reads every file through hle_fs.c and
   compares it (DKB update 458752: 77,342 files, 8.55 GiB, all equal; base and DLC too).
@@ -119,7 +133,7 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
   no code of their own. `<file>.nup:` with an empty selector is the container root (folders `base`, `program/<n>`, `update/<v>`,
   `addon/<tid>`); a path naming a missing package is not found.
 - zstd module: `compression.zstd` (Python 3.14: bananative-env on the Mac, the phone's CPython 3.14.6), else
-  `backports.zstd`; imported at the first compressed file, so a raw-only `.nup` needs none.
+  `backports.zstd`. LZ4B uses `lz4.block` and keeps one decoded block per stream. Both modules load on demand.
 - The rewriter reads plain files: `pack_android.py` copies a NUP module into the pack's `.nup-src/<module>/` for
   `patch_nso.py` and deletes it after (`rewriter_src`). `nso.py` and the other `REWRITER` files are unchanged, so the rewrite
   key is the same for a folder and a `.nup` of it, and packs made before this branch keep their modules.
@@ -141,7 +155,8 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
   the app resolves a storage path when possible. Otherwise it uses the [picked file](#a-nup-used-where-it-is)
   or offers to copy the dump folder. For adb, use `--es game <file.nup>` or `--es add_game <file.nup or folder>`.
   `PackFind` looks for packs beside the game and in `<title ID>-work/<any name>` up to three levels above it.
-- `Nup.java` checks the superblock and TOC hash. `Zstd.java` decodes zstd frames without dictionaries for
+- `Nup.java` checks the superblock and TOC hash. It shares its LZ4 block decoder with `NcaSections.java`
+  and hashes LZ4B files one block at a time. `Zstd.java` decodes zstd frames without dictionaries for
   `main.npdm`, NSO build IDs and the rewrite key check.
 - `GameActivity` resolves `DM_ROMFS` from the pack selector and the current NUP path, so a renamed file still
   works. `Pack.romfsProgramPaths` resolves the indexed mounts of every program against the current NUP.

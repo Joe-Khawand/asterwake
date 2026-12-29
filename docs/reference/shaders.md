@@ -209,7 +209,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 ### SDF definitions in RE Engine PAKs
 
 - **How it is stored:** shader definitions (`SDF\0`, 2,685 files in the PAK view, [01](../agents/01-extract.md)): u16 version 1, u16 entry count, u64, then 0x108-byte entries from +0x10. Entry +0x10 holds six u64 offsets (vertex, hull, domain, geometry, pixel, compute; 0 = none), each to `{u32 control length, u32 code length}` followed by the control section (0x880 bytes) and the code area; compute code has no header. An entry's stages are one program, so its vertex / pixel stages are a pair. Empty definitions are 16 bytes of version 0.
-- **Reader:** `kpka_jobs` maps the PAKs, takes the newest copy of each path, peeks at 4 decompressed bytes and inflates only SDF entries (`sdf_shaders`).
+- `kpka_jobs` takes the newest copy of each path. `kpka_shaders` probes four decompressed bytes and reads the full entry for SDF or OCIO. During a phone search, jobs on the same Zstandard member of a NUP map one shared temporary file. If that would leave less than 2 GiB free or the volume fills, the reader checks the frame through its trailer and carries a forward decoder between jobs. A backward read beyond its retained bytes (up to 1 MiB) restarts the frame. Entry and shader order stay the same.
 - **PAK header features:** each bit of the u16 at +6 adds a table after the entry table, in this order: 0x10 a u32, 4 nine bytes, 0x40 `{u32 count, u32, count 16-byte records}`, 8 the 128-byte key of an encrypted entry table, 0x20 the block table (`kpka_blocks`). The entries locate every file without the first three, so `kpka_head` only steps over them to reach the block table. An encrypted entry table (8) and any other bit are refused by name. The layout of 4, 0x10 and 0x40 comes from two public readers of the PC releases (Ekey's REE.PAK.Tool, eigeen's ree-pak-rs). It is checked on made-up PAKs, not yet on a Switch 2 game's.
 - **Found on:** [Monster Hunter Rise](../../dm/games/0100B04011742000/README.md): 63,111 shaders (30,233 vertex, 21,475 pixel, 11,271 compute, 53 geometry, 33 hull, 46 domain) and 102,345 pairs, in 5 s with 12 jobs.
 
@@ -409,7 +409,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix (`uepak.py`, `shader_split.py`):** the decoder gets only bytes whose block headers form one whole stream of the expected length (`oodle_stream`). Each shader, library, group, PAK and PAK entry is read on its own (`Lost`): what does not read is named in an `unreadable: ` line, counted, and never kept as a finished result. An unknown shader record is reported with its frequency, size, first bytes and the places of its control sections (`ue_unknown`), so that its layout can be learnt from a player's log. Unreal's frequencies 6 to 9 are ray tracing stages, which the host does not run: one of those in an unknown layout is no gap.
 - **Fix (launcher):** the first pass stays strict, so a damaged dump is still found by its checksums and the player decides. When the dump is whole and the game can build shaders in play (`ShaderLibs.layerCovers`), `PackService` runs the scan a second time with `DM_SPLIT_INCOMPLETE=1`. It starts from the kept results, so only what did not read is read again. The count goes into `split.tsv` (`unreadable`). The card and a notice at each start of the game say that it starts incomplete (`Pack.incomplete`).
 - **What is missing then:** the host hands the layer the full control section and code of every shader the game uses. A shader the scan missed can therefore still be built in play, late and with a possible gap on first sight. One the translator cannot translate stays missing.
-- **A scan that finds no shader at all** still stops. It now lists the kinds of file it read (extension, first four bytes, count, size), largest first.
+- **A scan that finds no shader at all** [leaves translation to play](packing.md#a-game-whose-shaders-no-reader-finds-could-not-be-prepared) if the dump reads cleanly and no earlier search of this build found shaders. After these checks, the log lists the largest groups of RomFS files by extension and first four bytes, including files inside a picked `.nup`.
 - **Checked:** made-up files only (`test_split_shared.py`, `test_split_source.py`, `test_split_oodle.py`). No game file and no device run yet.
 - **Reported on:** GitHub Link-248/asterwake#49, #55, #59, #79, #83, #84 and #91.
 
@@ -431,7 +431,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 ### Unreal Engine 5.6 IoStore shader libraries
 
 - **How it is stored:** the desktop renderer (`SF_GLSL_SWITCH`) with the same `LSLG` records, but no archive in the pak: the two libraries are IoStore shader libraries in `FFRS-Switch.ucas`, whose shader groups are Oodle-compressed as a whole ([01](../agents/01-extract.md)). Each shader entry packs its frequency (bits 0–3), group (4–33) and offset in the group's decoded bytes (from bit 34), and a shader runs to the next one's offset.
-- **Reader:** `uepak.py` writes them out as version 2 archives, so the split reads them as any other.
+- **Reader:** `uepak.py` writes them out as version 2 archives, so the split reads them as any other. Shader discovery opens all the containers together to resolve patch dependencies. To limit memory use it keeps each compression block record packed in 12 bytes until needed, releases the expanded program before opening the archives and closes the last archive before scanning loose files.
 - **Found on:** [FINAL FANTASY RESONANCE](../../dm/games/0100606026F12000/README.md) (Unreal Engine 5.6.1): 73,496 unique shaders (9,253 vertex, 61,305 pixel, 2,934 compute, 4 geometry).
 
 ### Images whose handle is in the game's uniform buffer
@@ -462,6 +462,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** the translator's SPIR-V generator reuses an identical type, so a shared (or local) memory of 8 words took the support buffer's `uint[8]`, which carries `ArrayStride 16`; Workgroup and Private variables may have no explicit layout.
 - **Fix:** shared and local memory arrays get a type of their own (`CodeGen/Spirv/Declarations.cs` `DeclareMemories`, `TypeArray(…, forceIdAllocation: true)`).
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md): 24 compute shaders.
+
+### IoStore compression names with different capitalization
+
+- **Symptom:** `compression method oodle is not read` while reading a chunk from an IoStore container.
+- **Cause:** `Toc.read_range` compared the method name from the container table to the exact spelling `Oodle`, so it rejected `oodle` before calling the decoder.
+- **Fix:** Match Oodle, Zlib and LZ4 without regard to case at dispatch. Preserve the original spelling in container metadata and errors for unsupported methods.
+- **Found on:** Synthetic IoStore containers in `test_uepak_iostore.py`. The Oodle tests use a stand-in decoder.
 
 ### IoStore patch containers keep their shader groups in the base container
 
@@ -2067,6 +2074,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Symptom:** on the Android replay, a black or wrong picture from a pack whose shader library loads without a `[RED]` line: every pipeline gets shaders, but the wrong ones. `pack_android.py` printed `[RED] the dump's shader_map.tsv differs from the profile's` when it split, or was given a package (`--shader-pkg`, or one already in `<work>/android-shaders/pkg`) made by another split.
 - **Cause:** a profile's `shader_map.tsv` names each key's record by file and number, as the split that made it numbered them; `shader_split.py` numbers records in the order it finds them, so the map depends on what it scanned (DKB: the update's RomFS gives 22,852 shaders; base, update and DLC RomFS together 28,932, with 22,151 of the profile's keys at other numbers). `vk_android_build.py` read each record by the map's number and never checked its hash, so a library built from another split's package filed each shader under another shader's key.
 - **Fix:** `vk_android_build.py` checks every record it is about to build against its key (`shader_split.py` `skey`, taken from that file's source) and, when the record at the map's place is another shader, takes the key's record from any package file of its stage (`locate`); a key the package does not hold stops the build before any translation. `pack_android.py` splits into a missing `--shader-pkg` folder too, and stops when the dump's split lacks any of the profile's shaders (another version, or incomplete); a split with more shaders than the profile's map builds the same library. The phone's Prepare still requires the split's map to equal the profile's byte for byte (`PackService`), and builds with the same `vk_android_build.py`. `dmsh_build.py` (the Apple chain) reads records by the map's number the same way: open (a `DMSH_CHAIN` change).
+- **Lookup cost.** `open_packs` reads records on demand through the file offsets. On the first mismatch, `locate` skips verified positions and scans for the requested keys of each stage. A duplicate at the map's position wins over the first match in package order. Each interpreter checks vertex pair membership only for pixel shaders used by mesh programs, avoiding a reverse table of every pairing.
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game): the 0.1.0 release pack's library was built from a base + update + DLC split with the profile's map.
 
 ### Shaders in a loose file that only an archive's reader was reached for

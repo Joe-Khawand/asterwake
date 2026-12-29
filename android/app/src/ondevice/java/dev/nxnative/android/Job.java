@@ -32,7 +32,7 @@ import java.util.Locale;
  * <pre>
  * { "format": 1, "title_id", "name", "version", "dump", "work", "pack": the pack folder the job writes,
  *   "apk": { "engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source", "version_code" }: what the outputs depend on (a change restarts the translation, unless the pack's library was kept for the new Vulkan chain: settleKeptChain, "kept_from"),
- *   "state": "pending" | "running" | "paused" | "done" | "failed", "reason": why paused (user, battery, play, thermal, timeout) or "", "error": why failed,
+ *   "state": "pending" | "running" | "paused" | "done" | "failed", "reason": why paused (user, battery, play, charger, timeout) or "", "error": why failed,
  *   "step": the current step, "steps": { "&lt;step&gt;": { "state": "pending" | "running" | "done", "done", "total", "stage" } }, "code_only": true for a job with no shader translation (create / adopt codeOnly), "redo_code": an adopted job that rewrites the code (adopt; redoesCode), "updated": ms,
  *   "program": n &gt; 0 for a job of program n of the dump instead of the game (a Switch 2 Edition's program 1 without a profile: DumpCheck, pack_android.py --program; absent for the game) }
  * </pre>
@@ -104,10 +104,14 @@ final class Job {
         try {
             if (pack().canRead() && (checkLibrary ? !lostPack() : Pack.read(pack()).unfinishedModule() == null)) return this;
         } catch (IOException | SecurityException e) { /* unreadable */ }
+        return restartPreparation();
+    }
+
+    private Job restartPreparation() {
         DumpCheck.Result r = new DumpCheck.Result();
         r.dump = dump(); r.work = work(); r.titleId = titleId(); r.version = version();
         r.buildKey = buildKey(); r.program = program(); r.untested = tryAnyway();
-        try { return new Job(file, create(r, pack()).o.put("own_pack", ownsPack()).put("automatic", automatic())); }
+        try { return new Job(file, create(r, pack()).o.put("created", created()).put("own_pack", ownsPack()).put("automatic", automatic())); }
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
@@ -157,14 +161,59 @@ final class Job {
     }
 
     static Job read(File f) throws IOException {
+        return parse(f, new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+    }
+
+    private static Job parse(File f, String text) throws IOException {
         try {
-            JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
+            JSONObject o = new JSONObject(text);
             notAnotherApps(f, o);
+            if (!o.has("format")) throw new java.io.StreamCorruptedException(f + ": missing job format");
+            if (o.optInt("format") != FORMAT) throw new IOException(f + ": job format " + o.optInt("format") + ", this app writes " + FORMAT);
             return new Job(f, o);
         } catch (JSONException | java.nio.file.InvalidPathException e) {
-            throw new IOException(f + ": " + e.getMessage());
+            throw new java.io.StreamCorruptedException(f + ": " + e.getMessage());
         }
+    }
+
+    private boolean locatedAt(File f) {
+        return fileOf(work()).equals(f) && dump().isAbsolute() && pack().isAbsolute() && !titleId().isEmpty()
+                && o.has("version") && created() > 0 && !state().isEmpty() && o.optJSONObject("apk") != null && o.optJSONObject("steps") != null;
+    }
+
+    /** A current checkpoint wins, including completion before the service cleared the queue.
+     * Never take another request in the same work folder for this one. */
+    static Job queued(File file, String request) throws IOException {
+        if (request == null) return read(file);
+        Job original = parse(file, request);
+        if (!original.locatedAt(file)) throw new IOException(file + ": invalid queued preparation");
+        Job saved;
+        try {
+            saved = read(file);
+            if (!saved.locatedAt(file)) throw new java.io.StreamCorruptedException(file + ": misplaced job");
+        } catch (java.nio.file.NoSuchFileException | java.io.StreamCorruptedException e) {
+            // A missing checkpoint leaves no evidence that a different version of the pack can be reused.
+            if (!original.adopted().isEmpty() || original.next() < 0) {
+                Pack p;
+                try { p = Pack.read(original.pack()); }
+                catch (IOException missing) { return original.restartPreparation(); }
+                if (!original.titleId().equals(p.titleId)) throw new IOException(file + ": another game now uses this pack");
+                if (p.unfinishedModule() != null || original.program() != p.program
+                        || p.program == 0 && !p.version.equals(String.valueOf(original.version()))
+                        || original.buildKey() != null && !original.buildKey().equals(p.generatedKey())) return original.restartPreparation();
+            }
+            // Recheck the source before using an adopted pack, even for a short code update.
+            if (original.next() >= 0) original.stepState("identify", "pending");
+            return original;
+        }
+        if (!saved.sameRequest(original)) throw new IOException(file + ": a different preparation now uses this folder");
+        return saved;
+    }
+
+    boolean sameRequest(Job original) {
+        return file.equals(original.file) && created() == original.created() && titleId().equals(original.titleId())
+                && dump().equals(original.dump()) && pack().equals(original.pack()) && version() == original.version()
+                && program() == original.program() && java.util.Objects.equals(buildKey(), original.buildKey());
     }
 
     /** A job as the service sends it (the same JSON) */
@@ -229,16 +278,19 @@ final class Job {
      * that stopped in its steps under the older APK) is to end with what its pack already holds: the pack plays a library kept for this chain. job.json does not keep the apk
      * it had before the reset, so the narrowest signs that are safe stand in for it: the job records this APK (apkChanged false) and is not code-only, its next step is the
      * split, the shaders or the pack (identify and rewrite done), its pack's library of this version passes ShaderLibs.keptFor, the job was created before that library was
-     * kept (the marker's time: a full build the player starts after the keep is not cut short), and its pack is complete as Play judges it (publishedPack). A first Prepare
-     * (no complete pack) or a pack with no kept library never qualifies
+     * kept, and its pack is complete as Play judges it (publishedPack). A keep cannot settle a generated scan, a code update or a new pair list. For a full Prepare,
+     * pack.tsv must also have been published after the job started. An older playable pack can still be there while the new one is being made.
      */
     boolean keptLibraryEndsReset() {
         synchronized (this) {
             int n = next();
             if (codeOnly() || apkChanged() || n < SHADERS - 1) return false;
+            if (buildKey() != null || o.optBoolean("redo_code") || redoesPairs()) return false;
         }
         File keep = new File(pack(), "shaders/v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/" + ShaderLibs.KEEP_FILE);
         if (!keep.isFile() || keep.lastModified() <= created()) return false;
+        // redoesCode() also covers a full Prepare. Its rewrite leaves pack.tsv untouched until the pack step.
+        if (redoesCode() && new File(pack(), "pack.tsv").lastModified() <= created()) return false;
         return ShaderLibs.keptFor(pack(), titleId(), BuildConfig.NX_DMSH_VK_CHAIN) && publishedPack();
     }
 
@@ -263,6 +315,7 @@ final class Job {
         for (int i = 0; i < from; i++) if ("done".equals(stepState(STEPS[i]))) step(STEPS[i]).remove("started");   // kept, as in adopt
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.remove("shader_cache");
+        o.remove("took_library");
         o.put("translate", true);
         o.put("apk", apk());
         if ("done".equals(state())) o.put("state", "paused").put("reason", "apk");
@@ -409,6 +462,7 @@ final class Job {
     synchronized void state(String state, String reason, String error) {
         try {
             if ("done".equals(state)) resetProgress();   // a later driver pass can reuse this job
+            else if (!"running".equals(state)) clearGpuStarts();
             o.put("state", state).put("reason", reason == null ? "" : reason).put("error", error == null ? "" : error);
             o.remove("reason_detail");
             o.remove("go_on");
@@ -492,19 +546,16 @@ final class Job {
         }
     }
 
-    /** What the service read when it paused by itself (PackPolicy.readings), and whether Go on anyway lifts this pause; cleared by the next state */
-    synchronized void reasonDetail(String readings, boolean goOn) {
+    /** What the service read when it paused by itself (PackPolicy.readings); cleared by the next state */
+    synchronized void reasonDetail(String readings) {
         try {
-            o.put("reason_detail", readings).put("go_on", goOn);
+            o.put("reason_detail", readings);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
     }
 
     synchronized String reasonDetail() { return o.optString("reason_detail"); }
-
-    /** A pause Go on anyway lifts: the service's heat pause below CRITICAL (PackPolicy.canOverride) */
-    synchronized boolean canGoOn() { return "paused".equals(state()) && o.optBoolean("go_on", false); }
 
     private JSONObject step(String s) {
         JSONObject steps = o.optJSONObject("steps");
@@ -548,8 +599,8 @@ final class Job {
 
     synchronized int starts(String s) { return step(s).optInt("starts", 0); }
 
-    /** How the app itself crashed inside the step the last time the pack process went, "" when Android ended it (reportPackExit) */
-    synchronized String crash(String s) { return step(s).optString("crash", ""); }
+    /** The last crash inside the step, "" for an Android stop, null without a matching exit record (reportPackExit). */
+    synchronized String crash(String s) { return step(s).optString("crash", null); }
     synchronized void crash(String s, String how) { try { step0(s).put("crash", how); } catch (JSONException e) { throw new IllegalStateException(e); } }
 
     /** The step ended in this process (done, failed, paused): its unfinished starts are forgotten. All steps' when the user starts the job again (Retry, Resume) */
@@ -740,12 +791,6 @@ final class Job {
      *  after each update (it compiles nothing when all still fit), so that the first play does not find them old */
     synchronized boolean gpuPassOf(long installed) { return o.optLong("gpu_app", 0) == installed; }
     synchronized boolean gpuComplete() { return o.optBoolean("gpu_complete"); }
-    /** A scan keeps finished files and translation keeps finished shaders. Let a rewrite or library write finish. */
-    synchronized boolean canInterruptForHeat() {
-        int i = current();
-        return "split".equals(STEPS[i]) || i == SHADERS && "translate".equals(step(STEPS[i]).optString("stage")) && stepDone(i) < stepTotal(i);
-    }
-
     synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
     synchronized boolean interruptedGpuPass() {
         return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
@@ -777,7 +822,7 @@ final class Job {
         catch (JSONException e) { throw new IllegalStateException(e); }
         state("paused", "user", null);
     }
-    synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); }
+    synchronized void resumeGpuByUser() { o.remove("gpu_user_pause"); clearGpuStarts(); }
     /** The older shader library (its folder's name) whose driver shaders were all built when the pass for the new one began, else null: it plays until that pass is done */
     /** An update Home started by itself: games the player asks for go before it in the line */
     synchronized boolean automatic() { return o.optBoolean("automatic"); }
@@ -809,7 +854,7 @@ final class Job {
         }
         return true;
     }
-    /** The shaders step has nothing to make: the pack's library is this version's own (ShaderLibs.current), and the pack step takes it from there. Once a job: one refused there is made again */
+    /** Try a matching pack library once until resetChainSteps. If the pack step refuses it, a retry translates the shaders. */
     synchronized boolean takeLibrary() {
         if (o.optBoolean("took_library")) return false;
         try { o.put("took_library", true).put("shader_cache", new File(pack(), "shaders").getPath()); }
@@ -846,6 +891,16 @@ final class Job {
         return Math.min(99, Math.max(0, saved));
     }
 
+    /** Count starts of the driver's pass across service restarts, independently of child processes the service can replace. */
+    synchronized int gpuStarts() { return o.optInt("gpu_starts"); }
+    synchronized void clearGpuStarts() { o.remove("gpu_starts"); }
+    synchronized int startGpuAttempt() {
+        int n = gpuStarts() + 1;
+        try { o.put("gpu_starts", n); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+        return n;
+    }
+
     private ComputeProgress.Pass pass;
     synchronized void beginGpu(Context c) { pass = new ComputeProgress.Pass(c, titleId(), buildKey()); }
 
@@ -856,7 +911,7 @@ final class Job {
 
     private void resetProgress() {
         pass = null;
-        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting"}) o.remove(key);
+        for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting", "gpu_starts"}) o.remove(key);
     }
 
     /** Only save a driver sample when the scale or percentage changes. Forced saves also carry state changes. */
@@ -877,6 +932,7 @@ final class Job {
                 o.put("gpu_from", from).put("gpu_at", at).put("gpu_done", p.done).put("gpu_total", p.total)
                         .put("gpu_skipped", p.skipped).put("gpu_counting", p.uncounted);
                 if (old != null && !recount && next <= before) return;
+                if (next > before && gpuStarts() > 1) o.put("gpu_starts", 1);   // the resumed pass made progress
             }
             if (!"done".equals(state())) o.put("percent", Math.max(before, Math.min(99, next)));
             save();
@@ -1034,7 +1090,6 @@ final class Job {
                     default -> reasonText(reason());
                 };
         }
-        if ("thermal".equals(reason())) return reasonText(reason());   // the step under way ends first
         int i = current();
         if (PackLock.WAITING.equals(note(i))) return Tx.s(R.string.groups_waiting);
         if (gpuPhase()) return Tx.s(R.string.prepare_gpu);
@@ -1066,8 +1121,7 @@ final class Job {
                 return (Pack.filesMissing(pack(), titleId()) ? Tx.s(R.string.home_ready_lacks) + "." : codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
             case "failed": return failureText();
             case "pending": return Tx.s(R.string.job_not_started);
-            case "paused": return reasonText(reason()) + "\n" + stepText() + (reasonDetail().isEmpty() ? "" : "\n" + reasonDetail())
-                    + (canGoOn() && serviceAlive ? Tx.s(R.string.prepare_nif_the_phone_is_not) : "");
+            case "paused": return reasonText(reason()) + "\n" + stepText() + (reasonDetail().isEmpty() ? "" : "\n" + reasonDetail());
             case "running": if (gpuPhase()) return gpuStepText();   // Home runs this pass and goes on with it by itself: never "Interrupted"
                 return serviceAlive ? stepText() + " (" + step + ")" + quietText()
                     : Tx.s(R.string.job_interrupted, stepText()) + Tx.s(R.string.prepare_tap_resume_to_go_on);
@@ -1084,7 +1138,6 @@ final class Job {
             case "play": return Tx.s(R.string.prepare_wait_play);
             case "battery": return Tx.s(R.string.job_battery);
             case "charger": return Tx.s(R.string.job_charger);
-            case "thermal": return Tx.s(R.string.job_hot);
             case "timeout": return Tx.s(R.string.job_limit);
             case "refused": return Tx.s(R.string.job_refused);
             case "apk": return Tx.s(R.string.job_tools);

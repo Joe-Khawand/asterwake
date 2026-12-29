@@ -39,15 +39,17 @@ class MainActivity {
     }
     static class Game {
         String titleId = "title", name = "name", gameDir = "game", packDir = "pack";
+        String owner = "owner";
+        String saveId() { return owner; }
         static List<Game> list = new ArrayList<>();
         static List<Game> load(MainActivity a) { return list; }
     }
-    static class Folders { static class Save { File main = new File(folder); } static Save userSave(MainActivity a, Game g) { return new Save(); } }
+    static class Folders { static class Save { File main = folder == null ? null : new File(folder); } static Save userSave(MainActivity a, Game g) { return new Save(); } }
     static class Users { static String defaultUid(MainActivity a) { return uid; } }
     static class Toast { static int LENGTH_LONG; static Toast makeText(Object... args) { return new Toast(); } void show() {} }
     static class R { static class string {
         static int game_pick_where_the_backup_goes, game_import_save_from, game_a_zip_from_back_up, game_a_save_folder,
-            game_pick_the_save_folder_the, common_cancel, game_backup_not_exported = 1, game_not_imported = 2;
+            game_pick_the_save_folder_the, common_cancel, err_cannot_be_read, game_backup_not_exported = 1, game_not_imported = 2;
     } }
     static class Tx { static String s(int key, Object... args) { return "" + key; } }
     static class PadFocus { static class Builder {
@@ -116,7 +118,7 @@ class MainActivity {
     public static void main(String[] args) throws Exception {
         List<String> bad = new ArrayList<>();
         for (int op : new int[]{SaveUi.CREATE_EXPORT, SaveUi.PICK_IMPORT_ZIP, SaveUi.PICK_IMPORT_DIR}) {
-            for (int mode = 0; mode <= 9; mode++) {
+            for (int mode = 0; mode <= 11; mode++) {
                 MainActivity a = pick(op);
                 if (mode == 0) a = recreate(a);
                 if (mode == 1) a = new MainActivity();
@@ -128,6 +130,8 @@ class MainActivity {
                 if (mode == 7) a.result(999, RESULT_OK, new Intent(0));
                 if (mode == 8) Game.list.get(0).gameDir = "other";
                 if (mode == 9) Game.list.get(0).titleId = "other";
+                if (mode == 10) folder = null;
+                if (mode == 11) Game.list.get(0).owner = "changed";
                 a.result(op, RESULT_OK, new Intent(0));
                 boolean valid = mode == 0 || mode == 7;
                 if (valid ? a.action != op || a.error != null : a.action != 0 || a.error == null)

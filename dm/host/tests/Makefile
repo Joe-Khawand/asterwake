@@ -36,6 +36,7 @@ run: $(B)/t_android_share $(B)/t_android_used $(B)/t_oodle_stream $(B)/t_languag
 	TMPDIR="$(abspath $(B))" $(B)/t_swap_tree $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync_metadata $(QUIET)
+	TMPDIR="$(abspath $(B))" $(B)/t_android_save_sync $(QUIET)
 	$(B)/t_audio
 	$(B)/t_output_stream
 	$(B)/t_opus_hw
@@ -305,10 +306,10 @@ $(B)/t_thread_leak: t_thread_leak.c ../thread.c ../dm.h $(GAME_H) | $(B)
 # zstd's decompressor for the NUP container tests (nup_image.h, built with DM_NUP_ZSTD as the Android host is; the Mac host is built without it)
 $(B)/zstddec.o: ../../third_party/zstd/zstddeclib.c | $(B)
 	$(CLANG) -O2 -w -c -o $@ $<
-$(B)/t_fs: t_fs.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h ../nup_image.h ../nsp_toc.h nup_fixture_zst.h $(B)/zstddec.o $(GAME_H) | $(B)
+$(B)/t_fs: t_fs.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h ../nup_image.h ../lz4_block.h ../nsp_toc.h nup_fixture_zst.h $(B)/zstddec.o $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -DDM_NUP_ZSTD -I.. $(GINC) -o $@ t_fs.c t_fs_stub.c ../hle_bigstack.c ../save_sync.c $(B)/zstddec.o
 # Manual check of the NUP reader against a real dump (not in run): build/t_nup_dump <file>.nup:<selector> <RomFS folder>
-$(B)/t_nup_dump: t_nup_dump.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../hle_bigstack.c ../nup_image.h ../nsp_toc.h ../romfs_image.h $(B)/zstddec.o $(GAME_H) | $(B)
+$(B)/t_nup_dump: t_nup_dump.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../hle_bigstack.c ../nup_image.h ../lz4_block.h ../nsp_toc.h ../romfs_image.h $(B)/zstddec.o $(GAME_H) | $(B)
 	$(CLANG) -O2 -Wno-unused-function -DDM_NUP_ZSTD -I.. $(GINC) -o $@ t_nup_dump.c t_fs_stub.c ../hle_bigstack.c ../save_sync.c $(B)/zstddec.o
 # Inject only the folder handle allocation; directory I/O remains real.
 $(B)/t_fs_directory: t_fs_directory.c t_fs_stub.c ../hle_fs.c ../romfs_image.h ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
@@ -341,15 +342,18 @@ $(B)/swap_tree.inc: ../plat/plat_android.c | $(B)
 	sed -n '/^static int copy_file(/,/^\/\/ Linux keeps an application/p' $< > $@
 $(B)/t_swap_tree: t_swap_tree.c $(B)/swap_tree.inc ../plat/swap_tree.h
 	$(CLANG) -O1 -Wall -Wno-unused-function -I$(B) -I../plat -o $@ t_swap_tree.c
-run: $(B)/t_save_sync $(B)/t_save_sync_metadata
+run: $(B)/t_save_sync $(B)/t_save_sync_metadata $(B)/t_android_save_sync
 $(B)/t_save_sync: t_save_sync.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../save_sync.h ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_save_sync.c t_fs_stub.c ../hle_bigstack.c ../save_sync.c
 $(B)/t_save_sync_metadata: t_save_sync_metadata.c ../save_sync.c ../save_sync.h | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. -o $@ t_save_sync_metadata.c
+$(B)/t_android_save_sync: t_android_save_sync.c t_fs_stub.c ../hle_fs.c ../save_sync.c ../save_sync.h ../plat/swap_tree.h ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_android_save_sync.c t_fs_stub.c ../hle_bigstack.c
 .PHONY: save-sync
-save-sync: $(B)/t_save_sync $(B)/t_save_sync_metadata
+save-sync: $(B)/t_save_sync $(B)/t_save_sync_metadata $(B)/t_android_save_sync
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync_metadata $(QUIET)
+	TMPDIR="$(abspath $(B))" $(B)/t_android_save_sync $(QUIET)
 $(B)/t_audio: t_audio.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_audio.c ../hle_bigstack.c -framework AudioToolbox
 $(B)/t_output_stream: t_output_stream.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
@@ -1063,7 +1067,7 @@ $(B)/t_companion: t_companion.c ../companion.c ../companion.h ../companion_servi
 run: $(B)/t_arm32_xlate $(B)/arm32_xlate $(B)/t_arm32_suspend
 $(B)/t_arm32_suspend: t_arm32_suspend.c ../arm32_run.c ../arm32_svc.c ../arm32.h ../hle_os.c ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O2 -g -Wall -Werror -Wno-unused-function -Wl,-dead_strip -I.. $(GINC) -o $@ t_arm32_suspend.c ../arm32_run.c ../arm32_svc.c ../hle_os.c
-$(B)/arm32_xlate: ../../tools/arm32_xlate.c ../../tools/arm32_dsp.h ../../tools/arm32_neon.h ../../tools/arm32_thumb.h ../arm32.h | $(B)
+$(B)/arm32_xlate: ../../tools/arm32_xlate.c ../../tools/arm32_dsp.h ../../tools/arm32_neon.h ../../tools/arm32_thumb.h ../arm32.h ../lz4_block.h | $(B)
 	$(CLANG) -O2 -Wall -Werror -Wno-unused-function -I.. -o $@ $<
 $(B)/t_arm32_xlate: t_arm32_xlate.c ../arm32_entry.S ../arm32.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. -o $@ t_arm32_xlate.c ../arm32_entry.S
@@ -1091,6 +1095,6 @@ $(B)/t_arm32_draw: t_arm32_load.c arm32_program/draw.c arm32_program/draw.h arm3
 	for f in $(ARM32_GFX); do $(CLANG) $(ARM32_GFX_FLAGS) -c -o $(B)/arm32_gfx/`basename $$f`.o $$f || exit 1; done
 	python3 arm32_program/no_backend.py $(B)/arm32_gfx
 	$(CLANG) $(ARM32_GFX_FLAGS) -o $@ t_arm32_load.c arm32_program/draw.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S $(B)/arm32_gfx/*.o $(B)/arm32_gfx/no_backend.s -framework CoreFoundation
-$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../hle_ro.c ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h arm32_program/film.c ../hle_movie.c ../gen/vpx/libvpx.a $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
+$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../hle_ro.c ../hle_sf.c ../audren_service.h ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h arm32_program/film.c ../hle_movie.c ../gen/vpx/libvpx.a $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/arm32_program $(GINC) -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis -Wno-tautological-compare -Wl,-dead_strip -o $@ t_arm32_load.c arm32_program/film.c ../hle_movie_avc.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../gen/vpx/libvpx.a \
 		-framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreFoundation

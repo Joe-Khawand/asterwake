@@ -169,7 +169,7 @@ final class NcaSections implements Nsp.Layers {
                         cachedMap = null;
                         byte[] src = new byte[(int)u32(map.nodes, at + 20)];
                         level.read(map.physical(i), src, 0, src.length);
-                        cachedBlock = lz4(src, (int)(map.start(i + 1) - map.start(i)));
+                        cachedBlock = Nup.lz4(src, (int)(map.start(i + 1) - map.start(i)), false);
                         cachedMap = map;
                         cachedIndex = i;
                     }
@@ -182,45 +182,4 @@ final class NcaSections implements Nsp.Layers {
     private Table cachedMap;
     private int cachedIndex;
     private byte[] cachedBlock;
-
-    private static byte[] lz4(byte[] src, int size) throws IOException {
-        byte[] out = new byte[size];
-        int p = 0, q = 0;
-        while (p < src.length) {
-            int token = src[p++] & 255;
-            for (int part = 0; part < 2; part++) {
-                int distance = 0, len = part == 0 ? token >>> 4 : token & 15;
-                if (part == 1) {
-                    need(p + 2 <= src.length, "Truncated LZ4 match");
-                    distance = Nup.u16(src, p);
-                    p += 2;
-                    need(distance > 0 && distance <= q, "Invalid LZ4 match offset");
-                }
-                if (len == 15) {
-                    int extra;
-                    do {
-                        need(p < src.length && len <= size, "Invalid LZ4 length");
-                        extra = src[p++] & 255;
-                        len += extra;
-                    } while (extra == 255);
-                }
-                if (part == 0) {
-                    range(p, len, src.length, "LZ4 literals");
-                    range(q, len, size, "LZ4 output");
-                    System.arraycopy(src, p, out, q, len);
-                    p += len;
-                    q += len;
-                    if (p == src.length) {
-                        need(q == size, "LZ4 output size mismatch");
-                        return out;
-                    }
-                } else {
-                    len += 4;
-                    range(q, len, size, "LZ4 match");
-                    for (int k = 0; k < len; k++, q++) out[q] = out[q - distance];
-                }
-            }
-        }
-        throw new IOException("Truncated LZ4 block");
-    }
 }

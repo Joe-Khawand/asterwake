@@ -90,7 +90,8 @@ final class ThorProfile {
         if (dirs == null) return;
         java.util.Set<Object> keep = new java.util.HashSet<>(Prefs.of(c).getAll().values());
         for (String[] b : bundled()) keep.add(b[0]);
-        for (File d : dirs) if (!keep.contains(d.getName()) && new File(d, BUNDLED_STAMP).isFile()) DriverZip.deleteTree(d);
+        // A moved driver keeps its stamp until replacement completes or the next lookup restores it.
+        for (File d : dirs) if (!d.getName().startsWith(".") && !keep.contains(d.getName()) && new File(d, BUNDLED_STAMP).isFile()) DriverZip.deleteTree(d);
     }
     /** The builds this APK bundles: folder, asset */
     private static java.util.List<String[]> bundled() {

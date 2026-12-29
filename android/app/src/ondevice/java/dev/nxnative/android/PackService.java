@@ -55,7 +55,7 @@ import java.util.regex.Pattern;
  * <li>Pause (the notification or the launcher): the tool is interrupted (the translation stops after the shader in hand), the job is written paused, the service
  *     stops and leaves a notification with Resume.</li>
  * <li>Battery below 20 % and not charging (PackPolicy): the tool is interrupted, the job waits (paused, wake lock released) and goes on by itself when charging. Each pause and
- *     each going on is a line in the step's log with the thermal status, the thermal headroom and the battery. A heat pause keeps the wake lock for the five-second checks.</li>
+ *     each going on is a line in the step's log with the thermal status, the thermal headroom and the battery.</li>
  * <li>One of this app's games runs (Ondevice.gameRunning, looked at every 5 s, so also a game started from elsewhere and one whose process died): the tool is interrupted and
  *     the job waits like the battery pause, reason "play", so the game has the memory; it goes on by itself when the game ends. A sticky restart while a game runs does not
  *     count the ended start toward the step's failure (PackPolicy.killCounts), and a job that waits for a game is restarted like a running one.</li>
@@ -68,11 +68,10 @@ public final class PackService extends Service {
     static final String ACTION_START = "dev.nxnative.android.pack.START", ACTION_PAUSE = "dev.nxnative.android.pack.PAUSE";
     static final String ACTION_RESUME_QUEUE = "dev.nxnative.android.pack.RESUME_QUEUE", ACTION_CANCEL_QUEUED = "dev.nxnative.android.pack.CANCEL_QUEUED";
     static final String ACTION_QUEUE_FIRST = "dev.nxnative.android.pack.QUEUE_FIRST";
+    static final String EXTRA_PLAIN_START = "plain_start";
     static final String EXTRA_AUTOMATIC = "automatic";
     static final String EXTRA_RESUME_REPLY = "resume_reply";
     static final String ACTION_GPU_RECHECK = "dev.nxnative.android.pack.GPU_RECHECK", EXTRA_RECHECK_REPLY = "recheck_reply";
-    /** Go on anyway: the heat pause is lifted (PackPolicy) until the job stops in this service; EXTRA_FROM says who asked */
-    static final String ACTION_GO_ON = "dev.nxnative.android.pack.GO_ON";
     static final String EXTRA_JOB = "job";
     /** ACTION_PAUSE's sender, for the logs (a job paused with reason "user"): notification, launcher or adb; missing = an intent from elsewhere */
     static final String EXTRA_FROM = "from";
@@ -103,7 +102,7 @@ public final class PackService extends Service {
     /** A Prepare job is running in this process (the engine takes one tool at a time: LayerService and the job share PackLock, which is what decides) */
     static boolean busy() { PackService s = live; return s != null && s.worker != null && s.worker.isAlive(); }
     private volatile String stopReason;   // user, timeout: the job pauses and the service stops
-    private volatile String autoReason;   // battery, play, charger, thermal: the job waits and goes on by itself
+    private volatile String autoReason;   // battery, play, charger: the job waits and goes on by itself
     private volatile OodleService.Session decoder;
     private java.util.function.Supplier<OodleService.Session> decoderSession;   // used on the split's worker thread
 
@@ -127,11 +126,10 @@ public final class PackService extends Service {
         if (session != null) session.stop("split interrupted");
     }
 
-    private volatile boolean inTool, heatInterrupted;
+    private volatile boolean inTool;
     private Runnable inJob;   // ChargingPrepare runs this job, not a foreground service; told when it ended (main thread)
+    private boolean shuttingDown;   // Android is withdrawing this service or job. Do not promote a waiting game.
     private PrepareText.Failure failure;   // what the last step that failed said for the card (step() sets it with its reason; the worker thread only)
-    private long coolUntil;
-    private volatile int thermal, translating;
     private int batteryPct = 100;
     private boolean charging = true;
     private long lastNote, lastSave, lastSend;
@@ -163,7 +161,6 @@ public final class PackService extends Service {
         stopDecoder();
         main.removeCallbacks(playPoll);
         unregisterReceiver(batteryReceiver);
-        if (stopReason == null && job != null && "thermal".equals(job.reason())) requestStop("thermal");
         if (wake.isHeld()) wake.release();
         super.onDestroy();
     }
@@ -182,20 +179,34 @@ public final class PackService extends Service {
         }
     }
 
+    // Extras do not distinguish notification actions. Use the immutable parts of Job.sameRequest
+    // so an old action cannot take on a different target when this notification is replaced.
+    static String identifier(Job j) {
+        String key = j.file + "\0" + j.created() + "\0" + j.titleId() + "\0" + j.dump() + "\0" + j.pack()
+                + "\0" + j.version() + "\0" + j.program() + "\0" + j.buildKey();
+        return java.util.Base64.getEncoder().encodeToString(Nup.sha256().digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    private static boolean matches(Intent intent, Job j) {
+        return j != null && j.file.getPath().equals(intent.getStringExtra(EXTRA_JOB)) && identifier(j).equals(intent.getIdentifier());
+    }
+
     private int handleStart(Intent intent, int startId) {
         if (worker == null) clearWriteError();
         String action = intent == null ? null : intent.getAction();
         String path = intent == null ? null : intent.getStringExtra(EXTRA_JOB);
         if (ACTION_CANCEL_QUEUED.equals(action)) {
             List<String> waiting = queued(this);
-            if (waiting.remove(path)) storeQueue(waiting, active(this));
+            Job selected = path == null ? null : readJob(waiting, path);
+            if ((matches(intent, selected) || selected == null && intent.getIdentifier() == null)
+                    && waiting.remove(path)) storeQueue(waiting, active(this));
             if (worker == null) stopSelf(startId);
             return worker == null ? START_NOT_STICKY : restartWithQueue();
         }
         if (ACTION_QUEUE_FIRST.equals(action)) {   // Do this first: only the order of the waiting games changes, the running job goes on
             List<String> waiting = queued(this);
-            if (PrepareQueue.first(waiting, path) && storeQueue(waiting, active(this))) {
-                Job first = readJob(path);
+            Job first = path == null ? null : readJob(waiting, path);
+            if (matches(intent, first) && PrepareQueue.first(waiting, path) && storeQueue(waiting, active(this))) {
                 if (first != null && first.automatic()) {   // the player's choice from here on: nothing asked for later goes before it
                     first.automatic(false);
                     try { first.save(); } catch (IOException | SecurityException e) { writeFailed(first.file, e); }
@@ -204,36 +215,12 @@ public final class PackService extends Service {
             if (worker == null) stopSelf(startId);
             return worker == null ? START_NOT_STICKY : restartWithQueue();
         }
-        if (ACTION_GO_ON.equals(action)) {
-            String from = intent.getStringExtra(EXTRA_FROM);
-            boolean running = worker != null && worker.isAlive();
-            if (running && PackPolicy.canOverride(autoReason, thermal)) {
-                stepLog(job, "going on anyway: the heat pause is lifted (from " + (from != null ? from : "an intent without \"from\"") + "; " + readings() + ")");
-                policy();
-            }
-            else if (worker == null) stopSelf(startId);
-            return restartWithQueue();
-        }
         if (ACTION_PAUSE.equals(action)) {
             String from = intent.getStringExtra(EXTRA_FROM);
             boolean running = worker != null && worker.isAlive();
             logPause(job, (from != null ? from : "an intent without \"from\"") + (running ? "" : ", nothing running"));
-            if (running && (path == null || job.file.getPath().equals(path))) {
-                requestStop("user");
-                if (job != null && job.gpuPhase()) {
-                    job.pauseGpuByUser();
-                    save(job, true);
-                }
-            }
-            else if (worker == null) {
-                File remembered = Job.remembered(this);
-                if (remembered != null && remembered.getPath().equals(intent.getStringExtra(EXTRA_JOB))) try {
-                    Job saved = Job.read(remembered);
-                    if (saved.interruptedGpuPass()) {
-                        saved.pauseGpuByUser();
-                        save(saved, true);
-                    }
-                } catch (IOException e) { Log.w(TAG, "pause: " + e.getMessage()); }
+            if (path != null) pauseSelected(intent, path);
+            if (worker == null) {
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
@@ -242,27 +229,37 @@ public final class PackService extends Service {
         boolean manual = ACTION_START.equals(action) && !intent.getBooleanExtra(EXTRA_AUTOMATIC, false);
         String remembered = active(this);
         List<String> waiting = queued(this);
+        Job selected = path == null ? null : readJob(waiting, path);
+        if (ACTION_START.equals(action) || ACTION_GPU_RECHECK.equals(action) || path != null) {
+            if (!matches(intent, selected) || ACTION_START.equals(action) && !manual && selected.stopped() || ACTION_RESUME_QUEUE.equals(action)
+                    && (remembered != null || waiting.isEmpty() || !path.equals(waiting.get(0)))) return ignoreStart(intent, startId);
+            if (ACTION_RESUME_QUEUE.equals(action)) path = null;
+        }
         if (worker == null && ACTION_RESUME_QUEUE.equals(action) && remembered != null) {
             // An app update cut a long preparation off, and prepared games wait for their new code. The old code may not even start on the new version: they go first, then it goes on
-            Job cut = readJob(remembered);
-            List<String> line = cut == null || cut.renewsCode() || cut.publishedPack() ? null
-                    : PrepareQueue.quickFirst(waiting, remembered, p -> { Job w = readJob(p); return w != null && w.renewsCode(); });
+            Job cut = readJob(waiting, remembered);
+            List<String> before = waiting;
+            List<String> line = cut == null || !recoverable(cut, true) || awaitingCharge(this) || cut.renewsCode() || cut.publishedPack() ? null
+                    : PrepareQueue.quickFirst(waiting, remembered, p -> { Job w = readJob(before, p); return w != null && w.renewsCode(); });
             if (line != null && storeQueue(line, null)) { waiting = line; remembered = null; }
         }
-        File resuming = manual && intent.hasExtra(EXTRA_RESUME_REPLY) && remembered == null ? Job.remembered(this) : null;
+        File resuming = manual && path != null && worker == null && remembered == null
+                && !waiting.isEmpty() && !waiting.contains(path) ? Job.remembered(this) : null;
+        if (resuming != null && !intent.hasExtra(EXTRA_RESUME_REPLY)) {
+            Job held = resuming.getPath().equals(path) ? readJob(path) : null;
+            if (held == null || !"paused".equals(held.state()) || !("storage".equals(held.reason()) || "user".equals(held.reason()))) resuming = null;
+        }
         if (manual && path != null && PackPolicy.queueManual(worker != null, !waiting.isEmpty(), remembered, path, resuming == null ? null : resuming.getPath())) {
             if ((worker == null || !job.file.getPath().equals(path)) && !waiting.contains(path)) {
-                Job queued = readJob(path);
-                if (queued != null) {
-                    PrepareQueue.add(waiting, path, p -> { Job w = readJob(p); return w != null && w.automatic(); });
-                    if (storeQueue(waiting, active(this)) && worker != null)
-                        android.widget.Toast.makeText(this, Tx.s(R.string.prepare_name_queued, queued.name()), android.widget.Toast.LENGTH_SHORT).show();
-                }
+                List<String> before = waiting;
+                PrepareQueue.add(waiting, path, p -> { Job w = readJob(before, p); return w != null && w.automatic(); });
+                if (storeQueue(waiting, remembered, null, selected) && worker != null)
+                    android.widget.Toast.makeText(this, Tx.s(R.string.prepare_name_queued, selected.name()), android.widget.Toast.LENGTH_SHORT).show();
             }
             path = null;
         }
         else if (ACTION_START.equals(action) && !manual && path != null && PackPolicy.queueAutomatic(worker != null, !waiting.isEmpty(), remembered, path)) {
-            if (!waiting.contains(path) && readJob(path) != null) { waiting.add(path); storeQueue(waiting, remembered); }   // an update waits its turn here, so that it also comes with the app closed
+            if (!waiting.contains(path)) { waiting.add(path); storeQueue(waiting, remembered, null, selected); }   // an update waits its turn here, so that it also comes with the app closed
             path = null;
         }
         if (worker != null) {
@@ -270,16 +267,29 @@ public final class PackService extends Service {
                 android.os.ResultReceiver reply = replyReceiver(intent, EXTRA_RECHECK_REPLY);
                 if (reply != null) reply.send(0, null);
             }
+            if (intent != null && intent.getBooleanExtra(EXTRA_PLAIN_START, false)) return restartWithQueue();
             if (inJob == null) startForeground(job);
-            else if (promote(job)) leaveJob();   // (the app is open again: the service's own time counts from here)
+            else if (!shuttingDown && promote(job) && storeQueue(waiting, job.file.getPath(), false)) leaveJob();
             return restartWithQueue();
         }
-        boolean resumeQueue = ACTION_RESUME_QUEUE.equals(action);
-        boolean recovering = intent == null || resumeQueue;
-        boolean fromQueue = resumeQueue || manual && path == null;
+        // A tap for a different game joined the line. Pick up the interrupted job first,
+        // with the same pause and retry rules as reopening Home.
+        boolean fromQueue = ACTION_RESUME_QUEUE.equals(action) || manual && path == null;
+        boolean recovering = intent == null || fromQueue;
         File f = path != null ? new File(path) : recovering && remembered != null ? new File(remembered)
                 : intent == null ? Job.remembered(this) : null;
-        Job j = f == null ? null : readJob(f.getPath());
+        Job j = path != null ? selected : f == null ? null : readJob(waiting, f.getPath());
+        // A queue scan or a second game joining must not jump past the job Android stopped.
+        // The player's Resume (including Resume queue in the service process) can take it back.
+        boolean held = remembered != null && awaitingCharge(this);
+        boolean resumeHeld = held && j != null && remembered.equals(j.file.getPath())
+                && (manual && path != null || ACTION_RESUME_QUEUE.equals(action) && intent.hasExtra(EXTRA_RESUME_REPLY));
+        if (held && !resumeHeld) return ignoreStart(intent, startId);
+        // An absent card must not cost the interrupted job its place when another game takes over.
+        if (recovering && remembered != null && j == null && !waiting.contains(remembered)) {
+            waiting.add(0, remembered);
+            storeQueue(waiting, null);
+        }
         long previousSave = j == null ? 0 : j.updated();
         // Before anything decides on apkChanged (go, the GPU recheck's eligibility, work()'s "translating them again"): a finished job whose shaders are of an older Vulkan
         // chain, in a pack whose library was kept for this one (a known transition or a sampled keep), is settled by that library; whatever the start was for goes on
@@ -288,12 +298,13 @@ public final class PackService extends Service {
         android.os.ResultReceiver reply = receiptOnly ? replyReceiver(intent, EXTRA_RECHECK_REPLY) : null;
         // A queued home tile can be stale by the time the service receives it.
         boolean go = receiptOnly ? acceptGpuRecheck(j) && waiting.isEmpty() : j != null && (recovering
-                ? recoverable(j, remembered != null)
+                ? recoverable(j, remembered != null) || resumeHeld && canCharge(j)
                 : !"done".equals(j.state()) || j.apkChanged() || j.needsPublishedGpuPass(this));
         if (ACTION_START.equals(action) && !manual && !waiting.isEmpty()) go = false;
         if (writeError != null) go = false;
         if (reply != null && !go) reply.send(0, null);
         boolean died = go && "running".equals(j.state()) && reportPackExit(j, previousSave);
+        if (go && receiptOnly && !died) j.clearGpuStarts();   // e.g. the app was updated during an earlier pass
         // A full import originally started sticky can be killed just after publishing its pack.
         // Keep its GPU checkpoint for Home even if Android already scheduled that first restart.
         if (go && intent == null && j.gpuPhase() && !j.apkChanged() && Ondevice.gameRunning(this)) {
@@ -311,12 +322,12 @@ public final class PackService extends Service {
             }
         }
         if (!go) {
-            if (writeError == null && (fromQueue || intent == null && !waiting.isEmpty())) {
+            if (writeError == null && (fromQueue || intent == null && (remembered != null || !waiting.isEmpty()))) {
                 if (j != null) Job.rememberCompleted(this, j);
                 if (startNext()) return restartWithQueue();
             }
             // startForegroundService must be answered by startForeground even when there is nothing to do
-            if (intent != null) startForeground(receiptOnly ? null : j);
+            if (intent != null) promote(receiptOnly ? null : j);
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf(startId);
             return START_NOT_STICKY;
@@ -327,7 +338,7 @@ public final class PackService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (!receiptOnly && !storeQueue(waiting, j.file.getPath())) {
+        if (!receiptOnly && !storeQueue(waiting, j.file.getPath(), false, j)) {
             showWritePause(j);
             stopForeground(STOP_FOREGROUND_DETACH);
             nm.notify(NOTE, note(job));
@@ -335,9 +346,48 @@ public final class PackService extends Service {
             return START_NOT_STICKY;
         }
         // Home recovers a cut-off job with an intent too: only the player's own start forgets how often the step was ended
-        prepareWorker(j, intent != null && !receiptOnly && (manual || !died || intent.hasExtra(EXTRA_RESUME_REPLY)), receiptOnly, reply);
+        prepareWorker(j, intent != null && !receiptOnly && (manual && path != null || !died || intent.hasExtra(EXTRA_RESUME_REPLY)), receiptOnly, reply);
         worker.start();
         return restartWithQueue();
+    }
+
+    /** Answer a foreground start that lost its target, without starting or pausing any other request. */
+    private int ignoreStart(Intent intent, int startId) {
+        if (intent != null) {
+            if (intent.hasExtra(EXTRA_RECHECK_REPLY)) {
+                android.os.ResultReceiver reply = replyReceiver(intent, EXTRA_RECHECK_REPLY);
+                if (reply != null) reply.send(0, null);
+            }
+            if (!intent.getBooleanExtra(EXTRA_PLAIN_START, false) && (worker == null || inJob != null)) {
+                // A foreground request sent before the charging handoff can arrive after a restart.
+                Job shown = job;
+                if (worker == null) {
+                    PrepareQueue.Line line = queue(this);
+                    if (line.charging) shown = readJob(line, line.get(0));
+                }
+                if (promote(shown)) stopForeground(shown == null ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
+            }
+        }
+        if (worker == null) stopSelf(startId);
+        return worker == null ? START_NOT_STICKY : restartWithQueue();
+    }
+
+    private void pauseSelected(Intent intent, String path) {
+        Job j = worker == null ? readJob(queued(this), path) : job;
+        if (!matches(intent, j)) return;
+        boolean head = path.equals(active(this));
+        if (worker == null && !(head && (recoverable(j, true) || canCharge(j))) && !(active(this) == null && j.interruptedGpuPass())) return;
+        synchronized (j) {
+            if ("done".equals(j.state()) || "failed".equals(j.state()) || "storage".equals(j.reason())) return;
+            if (j.gpuPhase()) j.pauseGpuByUser();
+            else j.state("paused", "user", null);
+        }
+        if (worker != null) requestStop("user");
+        save(j, true);
+        if (worker == null && writeError == null) {
+            if (head) storeQueue(queued(this), null);
+            nm.notify(NOTE, note(j));
+        }
     }
 
     private static android.os.ResultReceiver replyReceiver(Intent intent, String key) {
@@ -352,8 +402,8 @@ public final class PackService extends Service {
 
     private void prepareWorker(Job j, boolean userStart, boolean receiptOnly, android.os.ResultReceiver reply) {
         job = j;
+        shuttingDown = false;
         stopReason = null;
-        coolUntil = "thermal".equals(j.reason()) ? Long.MAX_VALUE : 0;
         if (userStart) { j.resumeGpuByUser(); j.endedAll(); }
         if (!receiptOnly || otherDone(j)) Job.remember(this, j.file);   // a stopped job of another game keeps its card and its Resume
         recheckReply = reply;
@@ -365,8 +415,8 @@ public final class PackService extends Service {
     // The service's main thread is the only writer. Promote the next path and remove it from the waiting list in one step.
     private static File queueFile(Context c) { return new File(c.getNoBackupFilesDir(), "prepare_queue"); }
 
-    private static List<String> queue(Context c) {
-        List<String> lines = new ArrayList<>();
+    private static PrepareQueue.Line queue(Context c) {
+        PrepareQueue.Line lines = new PrepareQueue.Line();
         try {
             if (queueFile(c).isFile()) return PrepareQueue.read(queueFile(c));
             android.content.SharedPreferences old = Prefs.open(c, "prepare_queue");   // written by an app before 2026-12-22
@@ -385,15 +435,27 @@ public final class PackService extends Service {
         return first.isEmpty() ? null : first;
     }
 
+    static boolean awaitingCharge(Context c) { return queue(c).charging; }
+
+    static boolean joinsChargingQueue(Context c, Job j, boolean automatic) {
+        PrepareQueue.Line line = queue(c);
+        return line.charging && (automatic || !j.file.getPath().equals(line.get(0)));
+    }
+
     static List<String> queued(Context c) {
         return PrepareQueue.waiting(queue(c), f -> AppStorage.away(c, f));
     }
 
+    static Job queuedJob(Context c, String path) throws IOException {
+        return Job.queued(new File(path), queue(c).requests.get(path));
+    }
+
     /** Settings' removal worker must see the service's queue change before deleting the pack. */
-    static boolean removeQueued(Context c, String path) {
+    static boolean removeQueued(Context c, Job selected) {
+        String path = selected.file.getPath();
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         try {
-            c.startService(new Intent(c, PackService.class).setAction(ACTION_CANCEL_QUEUED).putExtra(EXTRA_JOB, path)
+            c.startService(new Intent(c, PackService.class).setAction(ACTION_CANCEL_QUEUED).setIdentifier(identifier(selected)).putExtra(EXTRA_JOB, path)
                     .putExtra(EXTRA_RESUME_REPLY, new android.os.ResultReceiver(null) {
                         @Override protected void onReceiveResult(int code, Bundle data) { done.countDown(); }
                     }));
@@ -402,9 +464,21 @@ public final class PackService extends Service {
     }
 
     private boolean storeQueue(List<String> paths, String active) {
+        return storeQueue(paths, active, inJob == null ? null : Boolean.TRUE);
+    }
+
+    private boolean storeQueue(List<String> paths, String active, Boolean charging) {
+        return storeQueue(paths, active, charging, null);
+    }
+
+    private boolean storeQueue(List<String> paths, String active, Boolean charging, Job selected) {
         if (queueFailed) return false;
         try {
-            PrepareQueue.write(queueFile(this), paths, active);
+            PrepareQueue.write(queueFile(this), paths, active, path -> {
+                if (selected != null && selected.file.getPath().equals(path)) return selected.json();
+                Job request = readJob(path);
+                return request == null ? null : request.json();
+            }, charging);
             return true;
         } catch (IOException | SecurityException e) {
             queueFailed = true;
@@ -414,8 +488,14 @@ public final class PackService extends Service {
     }
 
     private static Job readJob(String path) {
+        return readJob(null, path);
+    }
+
+    private static Job readJob(List<String> line, String path) {
         try {
-            return Job.read(new File(path));
+            Job j = Job.queued(new File(path), PrepareQueue.request(line, path));
+            if (line != null && (AppStorage.away(NxApp.app, j.file) || AppStorage.away(NxApp.app, j.dump()) || AppStorage.away(NxApp.app, j.pack()))) return null;
+            return j;
         } catch (IOException | SecurityException e) {
             Log.w(TAG, "job: " + e.getMessage());
             return null;
@@ -426,7 +506,7 @@ public final class PackService extends Service {
         List<String> waiting = queued(this);
         for (java.util.Iterator<String> it = waiting.iterator(); it.hasNext();) {
             String path = it.next();
-            Job next = readJob(path);
+            Job next = readJob(waiting, path);
             if (next == null) continue;   // it is there but can't be read now (its card is out): it keeps its place
             boolean done = "done".equals(next.state());
             if (done || "pending".equals(next.state()) && (!next.adopted().isEmpty() || next.next() < 0)) {
@@ -469,34 +549,76 @@ public final class PackService extends Service {
                 ? START_NOT_STICKY : START_STICKY;
     }
 
+    /** Persist the selected request before letting the worker or the service disappear. */
+    private boolean holdForCharge(Job j, String reason) {
+        if (android.os.Build.VERSION.SDK_INT < 35 || j == null || writeError != null) return false;
+        boolean terminal;
+        synchronized (j) {
+            if (worker != null && (stopReason != null || "storage".equals(j.reason()))) return false;
+            // Android can withdraw the worker after its last checkpoint but before finished().
+            terminal = worker != null && ("done".equals(j.state()) || "failed".equals(j.state()));
+            if (!terminal) {
+                if (worker == null) j.resumeGpuByUser();   // an accepted Resume was refused before prepareWorker
+                j.state("paused", reason, null);
+            }
+        }
+        shuttingDown = true;
+        if (worker != null && !terminal) requestStop("timeout");
+        save(j, true);
+        if (writeError != null || recheckReply != null) return false;
+        List<String> waiting = queued(this);
+        waiting.remove(j.file.getPath());
+        // Keep a completed head only as a handoff to the next game. Never restart it.
+        if ("done".equals(j.state()) || "failed".equals(j.state())) {
+            if (waiting.isEmpty()) return false;
+        } else if (!PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, j.state(), j.reason())) return false;
+        if (!storeQueue(waiting, j.file.getPath(), true, j)) return false;
+        job = j;   // a refusal can come just as the next game takes over
+        return true;
+    }
+
     /** Android 15+'s daily dataSync limit (6 h): pause cleanly and stop within the seconds Android gives (else it ends the app) */
     @Override public void onTimeout(int startId, int fgsType) {
         Job j = job;
+        shuttingDown = true;
         stepLog(j, "pausing: timeout: Android's daily limit for background work (6 h of dataSync) is reached; " + readings());
-        if (j != null) {
-            j.state("paused", "timeout", null);
-            save(j, true);
-        }
-        requestStop(writeError == null ? "timeout" : "storage");
+        boolean held = worker != null && holdForCharge(j, "timeout");
         stopForeground(STOP_FOREGROUND_DETACH);
         if (j != null) {
             nm.notify(NOTE, note(writeError == null ? j : null));
-            if (writeError == null) ChargingPrepare.schedule(this);
+            if (held) ChargingPrepare.schedule(this);
         }
         stopSelf();
+    }
+
+    private static boolean canCharge(Job j) {
+        return android.os.Build.VERSION.SDK_INT >= 35 && !j.gpuUserPaused() && (PackPolicy.goOnInJob(android.os.Build.VERSION.SDK_INT, j.state(), j.reason())
+                || recoverable(j, true) || j.interruptedGpuPass());
     }
 
     /** ChargingPrepare's start: the job the limit stopped (or one Android ended while such a job ran it) goes on with this service only bound. False: nothing to go on with */
     static boolean goOnInJob(Runnable ended) {
         PackService s = live;
-        File f = s == null ? null : Job.remembered(s);
-        if (f == null || s.worker != null) return false;
-        Job j = readJob(f.getPath());
-        if (j == null || !PackPolicy.goOnInJob(android.os.Build.VERSION.SDK_INT, j.state(), j.reason())) return false;
+        if (s == null || s.worker != null) return false;
+        PrepareQueue.Line line = queue(s);
+        if (!line.charging) return false;
+        List<String> waiting = PrepareQueue.waiting(line, f -> AppStorage.away(s, f));
+        Job j = readJob(waiting, line.get(0));
+        if (j == null) return false;   // storage may be away
         s.clearWriteError();
-        if (!s.storeQueue(queued(s), j.file.getPath())) return false;
+        if (!canCharge(j)) {
+            if (("done".equals(j.state()) || "failed".equals(j.state())) && !waiting.isEmpty()) {
+                Job.rememberCompleted(s, j);
+                s.inJob = ended;
+                if (s.startNext()) return true;
+                s.inJob = null;   // the caller releases its own binding on a failed start
+                return false;
+            }
+            s.storeQueue(waiting, null);
+            return false;
+        }
         s.inJob = ended;
-        s.prepareWorker(j, "paused".equals(j.state()), false, null);
+        s.prepareWorker(j, PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, j.state(), j.reason()), false, null);
         s.stepLog(j, "going on while charging, after Android's daily limit for background work; " + s.readings());
         s.nm.notify(NOTE, s.note(j));
         s.worker.start();
@@ -504,12 +626,12 @@ public final class PackService extends Service {
     }
 
     /** Android ends the charging job: the preparation pauses as at the limit. True: a new job is to go on with it */
-    static boolean stopInJob() {
+    static boolean stopInJob(Runnable owner) {
         PackService s = live;
-        if (s == null || s.inJob == null) return false;
+        if (s == null || s.inJob != owner) return false;
+        s.shuttingDown = true;
         s.stepLog(s.job, "pausing: Android ended the charging job; " + s.readings());
-        s.requestStop("timeout");
-        return true;
+        return s.holdForCharge(s.job, "timeout");
     }
 
     private void leaveJob() {
@@ -531,11 +653,12 @@ public final class PackService extends Service {
 
     private boolean startForeground(Job j) {
         if (inJob != null || promote(j)) return true;
-        if (j != null && !"done".equals(j.state())) {
+        if (j != null) {
             stepLog(j, "pausing: refused: no foreground service now");
-            j.state("paused", "timeout".equals(j.reason()) ? "timeout" : "refused", null);
-            save(j, true);
-            if (PackPolicy.goOnInJob(android.os.Build.VERSION.SDK_INT, j.state(), j.reason())) ChargingPrepare.schedule(this);
+            if (holdForCharge(j, "timeout".equals(j.reason()) ? "timeout" : "refused")) {
+                nm.notify(NOTE, note(j));
+                ChargingPrepare.schedule(this);
+            }
         }
         return false;
     }
@@ -562,17 +685,45 @@ public final class PackService extends Service {
     }
 
     private boolean reportPackExit(Job j, long previousSave) {
+        ApplicationExitInfo exit = packExit(j, previousSave);
+        if (exit == null) {
+            // A reboot can leave no exit record. Home must keep an unfinished step's attempts
+            // unless a newer install interrupted it. The player's Retry or Resume still starts fresh.
+            int i = j.next();
+            int starts = i < 0 ? j.gpuStarts() : j.starts(Job.STEPS[i]);
+            if (starts == 0 || previousSave <= 0 || Job.installed(this) > previousSave) return false;
+            if (i >= 0) j.crash(Job.STEPS[i], null);
+            stepLog(j, "the build was interrupted, Android has no matching exit record");
+            return true;
+        }
+        String reason;
+        switch (exit.getReason()) {
+            case ApplicationExitInfo.REASON_CRASH_NATIVE: reason = "native crash"; break;
+            case ApplicationExitInfo.REASON_CRASH: reason = "Java crash"; break;
+            case ApplicationExitInfo.REASON_LOW_MEMORY: reason = "low memory"; break;
+            default: reason = "reason " + exit.getReason(); break;
+        }
+        String description = exit.getDescription();
+        String ended = "pack process " + exit.getPid() + " ended (" + reason + ", status " + exit.getStatus()
+                + (description == null || description.isEmpty() ? "" : ", " + description) + ")";
+        stepLog(j, ended);
+        boolean own = exit.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.getReason() == ApplicationExitInfo.REASON_CRASH;
+        if (j.next() >= 0) j.crash(Job.STEPS[j.next()], own ? ended : "");
+        return PackPolicy.exitCounts(exit.getReason());
+    }
+
+    private ApplicationExitInfo packExit(Job j, long previousSave) {
         AtomicFile file = packProcessFile(j);
-        if (!file.getBaseFile().isFile()) return false;
+        if (!file.getBaseFile().isFile()) return null;
         try {
             String[] record = new String(file.readFully(), StandardCharsets.US_ASCII).split(" ", 2);
-            if (record.length != 2) return false;
+            if (record.length != 2) return null;
             long started = Long.parseLong(record[0]);
             int pid = Integer.parseInt(record[1]);
             // The saved job must belong to the run that wrote this record.
-            if (started <= 0 || started < j.created() || started > previousSave || pid <= 0) return false;
+            if (started <= 0 || started < j.created() || started > previousSave || pid <= 0) return null;
             ActivityManager am = getSystemService(ActivityManager.class);
-            if (am == null) return false;
+            if (am == null) return null;
             String process = Application.getProcessName();
             ApplicationExitInfo exit = null;
             // A PID can be reused. Take its first matching exit after the job's last save.
@@ -580,27 +731,10 @@ public final class PackService extends Service {
                 if (e.getPid() == pid && process.equals(e.getProcessName()) && e.getTimestamp() >= previousSave
                         && (exit == null || e.getTimestamp() < exit.getTimestamp())) exit = e;
             }
-            if (exit == null) {
-                stepLog(j, "the build was interrupted; Android has no matching exit record for pack process " + pid);
-                return false;
-            }
-            String reason;
-            switch (exit.getReason()) {
-                case ApplicationExitInfo.REASON_CRASH_NATIVE: reason = "native crash"; break;
-                case ApplicationExitInfo.REASON_CRASH: reason = "Java crash"; break;
-                case ApplicationExitInfo.REASON_LOW_MEMORY: reason = "low memory"; break;
-                default: reason = "reason " + exit.getReason(); break;
-            }
-            String description = exit.getDescription();
-            String ended = "pack process " + pid + " ended (" + reason + ", status " + exit.getStatus()
-                    + (description == null || description.isEmpty() ? "" : ", " + description) + ")";
-            stepLog(j, ended);
-            boolean own = exit.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.getReason() == ApplicationExitInfo.REASON_CRASH;
-            if (j.next() >= 0) j.crash(Job.STEPS[j.next()], own ? ended : "");
-            return PackPolicy.exitCounts(exit.getReason());
+            return exit;
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "read pack process exit", e);
-            return false;
+            return null;
         }
     }
 
@@ -633,7 +767,6 @@ public final class PackService extends Service {
                 Job j = job;
                 stepLog(j, "the tool did not stop within 20 s of the " + reason + " pause: ending the process (the step runs again on Resume)");
                 if (j != null) {
-                    j.state("paused", reason, null);
                     save(j, true);
                     stopForeground(STOP_FOREGROUND_DETACH);
                     nm.notify(NOTE, note(writeError == null ? j : null));
@@ -643,7 +776,7 @@ public final class PackService extends Service {
         }, 20_000);
     }
 
-    // ---- Battery and heat ----
+    // ---- Automatic pauses and diagnostic readings ----
 
     private void battery(Intent i) {
         if (i == null) return;
@@ -661,34 +794,27 @@ public final class PackService extends Service {
         }
     }
 
-    private String readings() { return PackPolicy.readings(batteryPct, charging, thermal, headroom()); }
+    private String readings() {
+        int thermal;
+        try { thermal = pm.getCurrentThermalStatus(); }
+        catch (RuntimeException e) { thermal = -1; }
+        return PackPolicy.readings(batteryPct, charging, thermal, headroom());
+    }
 
     /** The GPU pass handles play itself. All steps share the other automatic pauses. */
     private void policy() {
         Job j = job;
         boolean playing = !gpuRecheckOnly && (j == null || !j.gpuPhase()) && Ondevice.gameRunning(this);
-        if (worker != null && !playing && !"game".equals(j.reason())) {
-            thermal = Prefs.prepareThermal(this);
-            coolUntil = PackPolicy.coolUntil(thermal, coolUntil, SystemClock.elapsedRealtime());
-        }
-        String r = PackPolicy.reason(batteryPct, charging, coolUntil != 0, playing, Prefs.onlyCharging(this));
+        String r = PackPolicy.reason(batteryPct, charging, playing, Prefs.onlyCharging(this));
         String was = autoReason;
         autoReason = r;
         boolean working = worker != null && worker.isAlive();
         if (r != null && !r.equals(was)) {
             String why = r.equals("battery") ? "battery below " + PackPolicy.BATTERY_MIN + " % and not charging"
                     : r.equals("play") ? "a game of this app runs, so it has the memory; the job goes on when it ends"
-                    : r.equals("charger") ? "set to prepare only while charging" : "thermal status " + PackPolicy.thermalName(thermal);
+                    : "onlyCharging=true";
             if (working) stepLog(j, "pausing: " + r + ": " + why + "; " + readings());
             else Log.i(TAG, "pausing: " + r + " (no job running): " + readings());
-        }
-        // Translation fixes its pool at launch. Reopen from kept results when the limit drops.
-        int workers = translating;
-        boolean hot = "thermal".equals(r);
-        boolean resize = r == null && thermal == PackPolicy.MODERATE && workers > 1   // for the heat alone: the pool itself uses the memory the usual limit counts
-                && PackPolicy.shaderWorkers(workers, Runtime.getRuntime().availableProcessors(), Long.MAX_VALUE, 0, false, thermal) < workers;
-        if ((hot || resize) ? inTool && !heatInterrupted && j.canInterruptForHeat() : r != null && !r.equals(was)) {
-            heatInterrupted = true;
             stopDecoder();
             if (inTool) engine.interrupt();
         }
@@ -699,7 +825,7 @@ public final class PackService extends Service {
         if (was != null && !was.equals(r)) synchronized (lock) { lock.notifyAll(); }
         // Renewed at every look (PLAY_POLL_MS): a step can take longer than one term, and with the screen off the phone would sleep in the middle of it. The term ends a lock
         // whose process hung. A lock the worker let go meanwhile ends with the service (onDestroy)
-        if ((r == null || hot) && working && wake.isHeld()) wake.acquire(WAKE_MS);
+        if (r == null && working && wake.isHeld()) wake.acquire(WAKE_MS);
     }
 
     // ---- The job ----
@@ -782,11 +908,12 @@ public final class PackService extends Service {
         boolean ownsPython = !gpuRecheckOnly;
         if (ownsPython) PackLock.beginJob();
         try {
+            if (stopReason != null) return;
             // A queued job can start long after the picker checked the dump. One that has steps done holds most of what it needs, and a write that fails stops it
             String low = j.next() != 0 || j.codeOnly() ? null : DumpCheck.room(null, true, j.dir(), j.pack(), AppStorage.root(this), getCacheDir(), getNoBackupFilesDir());
             if (low != null) {
                 j.state("paused", "storage", null);
-                j.reasonDetail(low, false);
+                j.reasonDetail(low);
                 save(j, true);
                 return;
             }
@@ -826,8 +953,9 @@ public final class PackService extends Service {
                     j.stepState("shaders", "pending");
                     j.stepState("pack", "pending");
                 }
-                if (p != null && p.generated && p.unreadable > 0 && !p.reader.equals(BuildConfig.NX_COMMIT) && !j.codeOnly() && j.next() >= Job.SHADERS) {
-                    stepLog(j, "an older app version left " + p.unreadable + " file(s) out of the shader search: this one tries them before it goes on");
+                if (!j.codeOnly() && j.next() >= Job.SHADERS && Ondevice.retrySearch(this, p)) {
+                    stepLog(j, p.asksAll ? "the previous search found no shaders, checking again with this app's readers"
+                            : "an older app version left " + p.unreadable + " file(s) out of the shader search: this one tries them before it goes on");
                     j.stepState("split", "pending");
                     j.stepState("shaders", "pending");
                     j.stepState("pack", "pending");
@@ -879,12 +1007,14 @@ public final class PackService extends Service {
                 j.stepState(s, "running");
                 int starts = j.start(s);
                 save(j, true);
-                if (starts > MAX_STARTS) {   // twice ended by Android inside this step (START_STICKY brought it back): stop instead of looping
+                if (starts > MAX_STARTS) {   // twice interrupted inside this step: stop instead of looping
                     String crash = j.crash(s);   // the app's own fault is not called a lack of memory: closing other apps would not help
-                    stepLog(j, "stopping: the pack process went " + (starts - 1) + " times inside the step, " + (crash.isEmpty() ? "ended by Android (most likely for memory)" : crash) + "; " + readings());
+                    String why = crash == null ? getString(R.string.prepare_missing_exit_record) : crash.isEmpty() ? "ended by Android (most likely for memory)" : crash;
+                    stepLog(j, "stopping: the pack process went " + (starts - 1) + " times inside the step, " + why + "; " + readings());
                     j.ended(s);
                     j.stepState(s, "pending");
-                    j.fail(crash.isEmpty() ? PrepareText.killed(Job.stepText(i), starts - 1, s.equals("rewrite") ? "2.7" : "1.5") : PrepareText.crashed(Job.stepText(i), crash));
+                    if (crash == null) j.fail(new PrepareText.Failure(PrepareText.failedText(Job.stepText(i), "", false), why, PrepareText.FIX_RETRY));
+                    else j.fail(crash.isEmpty() ? PrepareText.killed(Job.stepText(i), starts - 1, s.equals("rewrite") ? "2.7" : "1.5") : PrepareText.crashed(Job.stepText(i), crash));
                     save(j, true);
                     break;
                 }
@@ -895,7 +1025,7 @@ public final class PackService extends Service {
                 if (stopReason != null && !published) { j.stepState(s, "pending"); break; }
                 // interrupted by the policy (which may have cleared since): wait if it still holds, then run the step again
                 String pause = autoReason;
-                if (fail != null && (pause != null && !"thermal".equals(pause) || fail.equals("interrupted"))) { j.stepState(s, "pending"); continue; }
+                if (fail != null && (pause != null || fail.equals("interrupted"))) { j.stepState(s, "pending"); continue; }
                 if (fail != null) {
                     j.stepState(s, "pending");
                     stepLog(j, "failed: " + fail);
@@ -963,6 +1093,7 @@ public final class PackService extends Service {
     /** Only an acknowledged native success completes the optional pass. The published pack stays playable through every outcome. */
     private boolean finishGpu(Job j) throws InterruptedException {
         int again = 0;
+        boolean started = false;
         File scope = GpuCacheLease.scope(getNoBackupFilesDir(), j.titleId(), j.buildKey());
         keepOlder(j);
         if (j.publishedPack()) dropWork(j);   // before the pass, whose store needs the room: the library lies in the pack too, 2 GB of a big game's (Kirby Air Riders on the Thor: no shader part was made)
@@ -980,15 +1111,23 @@ public final class PackService extends Service {
                 continue;
             }
             if (!wake.isHeld()) wake.acquire(WAKE_MS);
+            if (!started || j.gpuStarts() == 0) {   // a normal pause clears the count even if this service survives
+                started = true;
+                if (j.startGpuAttempt() > MAX_STARTS) {
+                    String detail = getString(R.string.prepare_gpu_interrupted);
+                    stepLog(j, detail);
+                    j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), detail, PrepareText.FIX_RETRY));
+                    return false;
+                }
+            }
             j.stepNote("pack", getString(R.string.prepare_gpu));
             save(j, true);
             j.beginGpu(this);
             GpuPrepareService.Result gpu = GpuPrepareService.run(this, j, () -> {
-                String reason = autoReason;
-                if (stopReason != null || reason != null && !"thermal".equals(reason) || gameNeedsGpu(j, scope)) return true;
+                if (stopReason != null || autoReason != null || gameNeedsGpu(j, scope)) return true;
                 if (SystemClock.elapsedRealtime() - lastSave >= 2000) save(j, false);
                 return false;
-            }, () -> "thermal".equals(autoReason));
+            });
             stepLog(j, gpu.message);
             if (stopReason != null) break;
             if (gpu.complete) { j.finishGpu(this); return true; }
@@ -1100,12 +1239,15 @@ public final class PackService extends Service {
     private void finished() {
         Job j = job;
         if (writeError == null) publish(j, true);
-        if (writeError == null && !"timeout".equals(stopReason) && (j == null || !"storage".equals(j.reason())) && !queued(this).isEmpty()) {
-            if (j != null) Job.rememberCompleted(this, j);
+        if (writeError == null && j != null && recheckReply == null) Job.rememberCompleted(this, j);
+        if (writeError == null && !shuttingDown && (j == null || !"storage".equals(j.reason())) && !queued(this).isEmpty()) {
             if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
             if (startNext()) return;
         }
-        storeQueue(queued(this), null);
+        boolean handoff = shuttingDown && job != null && ("done".equals(job.state()) || "failed".equals(job.state())) && !queued(this).isEmpty();
+        boolean held = job != null && PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, job.state(), job.reason());
+        if (!(handoff || held) || !awaitingCharge(this))
+            storeQueue(queued(this), null);
         if (writeError != null && j != null && j == job) showWritePause(j);   // a failed startNext already showed its own pause
         stopForeground(recheckReply == null ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
         if ((job != null || writeError != null) && recheckReply == null) nm.notify(NOTE, note(job));
@@ -1139,12 +1281,11 @@ public final class PackService extends Service {
                 while ((r = autoReason) != null && stopReason == null) {
                     if (!yielded) endForPlay(j, r);
                     if (!yielded && "play".equals(r)) { PackLock.yieldJob(); yielded = true; }   // also when the game starts during another pause
-                    if ("thermal".equals(r)) wake.acquire(WAKE_MS);   // another wait may have released it
-                    else if (wake.isHeld()) wake.release();
-                    if (!r.equals(shown)) {   // the card and the notification: why, the readings, and whether Go on anyway applies
+                    if (wake.isHeld()) wake.release();
+                    if (!r.equals(shown)) {   // the card and the notification: why and the readings
                         shown = r;
                         j.state("paused", r, null);
-                        j.reasonDetail(readings(), PackPolicy.canOverride(r, thermal));
+                        j.reasonDetail(readings());
                         save(j, true);
                     }
                     lock.wait(30_000);
@@ -1355,10 +1496,10 @@ public final class PackService extends Service {
             if (b.length() > 0) Files.write(log.toPath(), b.toString().getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
         }
         int cores = Runtime.getRuntime().availableProcessors();
-        int workers = PackPolicy.workers(cores - 2, thermal);
+        int workers = Math.max(1, cores - 2);
         PackEngine.setenv("DM_GAME", j.titleId());
         PackEngine.setenv("NX_GAME_RECORD", ExitWatch.record(this).getPath());   // the rewrite puts its new code in when no game runs (pack_android.py swap_in)
-        PackEngine.setenv("DM_REWRITE_J", String.valueOf(PackPolicy.workers(Math.min(4, cores), thermal)));   // native scan threads, one on a hot start
+        PackEngine.setenv("DM_REWRITE_J", String.valueOf(Math.min(4, cores)));   // native scan threads
         PackEngine.setenv("NX_PACK_JOBS", String.valueOf(workers));
         PackEngine.setenv("J", s.equals("split") ? "1" : String.valueOf(workers));   // the split's J is its process pool: 1 = in this process
         File lists = Pack.libraryOf(pack);   // (a list of shader pairs by an older rule needs every file read again)
@@ -1381,6 +1522,7 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_OODLE_STATS", "");
         PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);   // pack.tsv's packer: no repository on the phone to ask
+        PackEngine.setenv("NX_SPLIT_READER", s.equals("split") ? PackNative.reader(this) : "");
         PackEngine.setenv("NX_PACK_WORK", od.getPath());
         PackEngine.setenv("NX_PACK_VERSION", v);
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
@@ -1407,9 +1549,8 @@ public final class PackService extends Service {
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
         // Re-evaluate at each shader step, including Resume. Limit the thread pool too:
         // one interpreter can otherwise fan out to all the threads in J.
-        int shaderWorkers = 0;
         if (s.equals("shaders")) {
-            shaderWorkers = Prefs.shaderWorkerLimit(this, Prefs.shaderWorkers(this));
+            int shaderWorkers = Prefs.shaderWorkerLimit(this, Prefs.shaderWorkers(this));
             PackEngine.setenv("J", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf((shaderWorkers + 1) / 2));
@@ -1507,8 +1648,6 @@ public final class PackService extends Service {
         Tail tail = new Tail(j, s, log);
         int code;
         tail.start();
-        heatInterrupted = false;
-        translating = shaderWorkers;
         inTool = true;
         try {
             if (s.equals("split") && !engine.simulated()) {
@@ -1525,7 +1664,6 @@ public final class PackService extends Service {
             decoderSession = null;
             decoder = null;
             inTool = false;
-            translating = 0;
             try {
                 if (s.equals("split")) {
                     PackEngine.setenv("DM_GLSLC_CAPTURE", "");
@@ -2007,7 +2145,7 @@ public final class PackService extends Service {
         if (saved == null) return;   // storage went away: the notification shows only the error
         if (!"done".equals(saved.state())) {
             saved.state("paused", "storage", null);
-            saved.reasonDetail(writeError, false);
+            saved.reasonDetail(writeError);
             if (queueFailed) try { saved.save(); }
             catch (IOException | SecurityException e) { Log.w(TAG, "Cannot record the pause: " + e); }
         }
@@ -2030,7 +2168,13 @@ public final class PackService extends Service {
             if (writeError != null) return false;
             if (force || now - lastSave >= 2000) {
                 try {
-                    j.saveProgress(this, force);
+                    synchronized (j) {
+                        // A late step update, including the 20-second stop timer, cannot undo Pause.
+                        if (worker != null && j == job && ("user".equals(stopReason) || "timeout".equals(stopReason))
+                                && !"done".equals(j.state()) && !"failed".equals(j.state()) && !"storage".equals(j.reason()))
+                            j.state("paused", stopReason, null);
+                        j.saveProgress(this, force);
+                    }
                     lastSave = now;
                 } catch (IOException | SecurityException e) {
                     writeFailed(j.file, e);
@@ -2114,16 +2258,12 @@ public final class PackService extends Service {
         }   // The sheet keeps storage paths and device readings.
         b.setContentText(shortText).setSubText(Tx.s(R.string.prepare_progress_percent, pct))
                 .setStyle(new Notification.BigTextStyle().bigText(full));
-        Intent pause = new Intent(this, PackService.class).setAction(ACTION_PAUSE).putExtra(EXTRA_FROM, "notification").putExtra(EXTRA_JOB, j.file.getPath());
+        String target = identifier(j);
+        Intent pause = new Intent(this, PackService.class).setAction(ACTION_PAUSE).setIdentifier(target).putExtra(EXTRA_FROM, "notification").putExtra(EXTRA_JOB, j.file.getPath());
         Notification.Action pauseAction = new Notification.Action.Builder(null, Tx.s(R.string.prepare_pause),
                 PendingIntent.getService(this, 1, pause, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build();
         if (waiting) {
             b.setOngoing(true).addAction(pauseAction);
-            if (j.canGoOn()) {
-                Intent goOn = new Intent(this, PackService.class).setAction(ACTION_GO_ON).putExtra(EXTRA_FROM, "notification");
-                b.addAction(new Notification.Action.Builder(null, Tx.s(R.string.prepare_go_on_anyway),
-                        PendingIntent.getService(this, 3, goOn, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
-            }
             return b.build();
         }
         if (running) {
@@ -2132,7 +2272,8 @@ public final class PackService extends Service {
         } else {
             b.setOngoing(false);
             boolean inPack = PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, state, j.reason());
-            Intent resume = new Intent(this, inPack ? PrepareResumeActivity.class : PackService.class).setAction(ACTION_START).putExtra(EXTRA_JOB, j.file.getPath());
+            if (inPack) b.addAction(pauseAction);
+            Intent resume = new Intent(this, inPack ? PrepareResumeActivity.class : PackService.class).setAction(ACTION_START).setIdentifier(target).putExtra(EXTRA_JOB, j.file.getPath());
             int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
             PendingIntent action = inPack ? PendingIntent.getActivity(this, 2, resume, flags) : PendingIntent.getForegroundService(this, 2, resume, flags);
             b.addAction(new Notification.Action.Builder(null, Tx.s(state.equals("failed") ? R.string.prepare_retry : R.string.prepare_resume), action).build());

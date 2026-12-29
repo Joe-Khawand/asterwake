@@ -5,11 +5,10 @@ import java.util.Locale;
 /**
  * PackService's automatic pause (ONDEVICE.md "The service and the screen"), with no Android classes so PackPolicyJvmTest runs it:
  * <ul>
- * <li>battery below 20 % and not charging: the job waits (the card says battery, never heat);</li>
+ * <li>battery below 20 % and not charging: the job waits;</li>
  * <li>one of this app's games runs: the job waits ("play") and goes on when the game ends, so the game has the memory; Android ending the job's process while a game runs
  *     does not count toward the step's failure ({@link #killCounts});</li>
- * <li>the player chose Only while charging and the phone is not on a charger: the job waits ("charger"), and goes on by itself once it is;</li>
- * <li>from SEVERE the job waits for LIGHT or ten minutes at MODERATE. A missing reading lets it run.</li>
+ * <li>the player chose Only while charging and the phone is not on a charger: the job waits ("charger"), and goes on by itself once it is.</li>
  * </ul>
  */
 final class PackPolicy {
@@ -34,10 +33,11 @@ final class PackPolicy {
         return sdk >= 35 && "running".equals(state) || resumeInPack(sdk, false, state, reason);
     }
 
-    /** A timeout clears the active slot but leaves the last job on Home. Its explicit Resume stays ahead of the waiting jobs. */
+    /** An explicit Resume after a storage stop or an older timeout stays ahead of the waiting jobs. */
     static boolean queueManual(boolean busy, boolean waiting, String active, String requested, String resuming) {
         if (busy) return true;
-        return waiting && !requested.equals(active != null ? active : resuming);
+        if (active != null) return !requested.equals(active);   // interrupted, even if nothing else waits yet
+        return waiting && !requested.equals(resuming);
     }
 
     /** Whether an update that starts by itself waits in the line: something runs, waits, or was cut off and goes on first */
@@ -49,18 +49,11 @@ final class PackPolicy {
     static final int NONE = 0, LIGHT = 1, MODERATE = 2, SEVERE = 3, CRITICAL = 4, EMERGENCY = 5, SHUTDOWN = 6;
     static final int BATTERY_MIN = 20;
 
-    /** Zero runs. After severe heat the ten minutes start at the first moderate reading, even during another wait. */
-    static long coolUntil(int thermal, long until, long now) {
-        if (thermal >= SEVERE) return Long.MAX_VALUE;
-        if (thermal != MODERATE || now >= until) return 0;
-        return until == Long.MAX_VALUE ? now + 600_000 : until;
+    static String reason(int batteryPct, boolean charging, boolean gameRunning, boolean onlyCharging) {
+        return batteryPct < BATTERY_MIN && !charging ? "battery" : gameRunning ? "play" : onlyCharging && !charging ? "charger" : null;
     }
 
-    static String reason(int batteryPct, boolean charging, boolean cooling, boolean gameRunning, boolean onlyCharging) {
-        return batteryPct < BATTERY_MIN && !charging ? "battery" : gameRunning ? "play" : onlyCharging && !charging ? "charger" : cooling ? "thermal" : null;
-    }
-
-    /** Whether the job waits for something that ends by itself, so it comes back after Android ended its process */
+    /** Whether the job waits for something that ends by itself, including a thermal pause saved by an older version */
     static boolean waits(String reason) { return "battery".equals(reason) || "play".equals(reason) || "charger".equals(reason) || "thermal".equals(reason); }
 
     /** A step that a game interrupted leaves up to 1.8 GB in this process (Metroid Prime 4's shaders on the Thor; whose it is was not found, Python's own goes back on the Mac), against 50 to 100 MB of one that only waits */
@@ -95,18 +88,11 @@ final class PackPolicy {
         return total > 0 && done <= total && (left < 0 || left - (total - done) >= Math.max(1, total / 50));
     }
 
-    /** Go on anyway cannot lift a heat pause. */
-    static boolean canOverride(String reason, int thermal) { return false; }
-
-    /** The workers a step uses: what it would (wanted), one from SEVERE heat, never fewer than one */
-    static int workers(int wanted, int thermal) { return thermal >= SEVERE ? 1 : Math.max(1, wanted); }
-
     // Settings uses requested=0 for Auto. Leave a CPU for the launcher and system, a GiB
     // above the system reserve for the packer, and budget 512 MiB per shader interpreter.
-    static int shaderWorkers(int requested, int cores, long available, long threshold, boolean low, int thermal) {
-        if (low || thermal >= SEVERE) return 1;
+    static int shaderWorkers(int requested, int cores, long available, long threshold, boolean low) {
+        if (low) return 1;
         int cpu = Math.max(1, cores - 1);
-        if (thermal >= MODERATE) cpu = Math.max(1, cpu / 2);
         long room = available - threshold - (1L << 30);
         int limit = (int) Math.max(1L, Math.min(cpu, room / (512L << 20)));
         return requested <= 0 ? limit : Math.min(requested, limit);

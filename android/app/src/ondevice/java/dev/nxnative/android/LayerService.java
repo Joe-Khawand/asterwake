@@ -17,7 +17,7 @@ import java.io.File;
  * nothing, and a game's start does not take the build's half-written library for a stopped build's (LayerDir.tidy); a killed process leaves a marker whose pid is gone: the game's watcher removes it at its start, and it counts at most
  * {@link LayerPending#BUILDING_MS} for an other app's. No build while the phone
  * has its battery under 15 % and not charging (LayerGuard.pauseReason, checked here too: the watcher's last look may be seconds old), and none past the layer's quota
- * (--max-bytes). Workers: the watcher's (LayerGuard.procs: 2 on 6 or more cores when the phone is not warm, else 1).
+ * (--max-bytes). Workers: the watcher's (LayerGuard.procs: up to 3 on 6 or more cores, else 1).
  * A sampled-keep check ({@link #EXTRA_SAMPLE_OLD}) runs with no game in front, so it runs as a foreground service (dataSync, as PackService; Ondevice starts it with
  * startForegroundService): a plain started service of an app in the background is stopped by Android about a minute later ("Stopping service due to app idle"), the
  * :pack process is then cached and the freezer stops it with the tool mid-run, holding the packer's lock (2026-11-16 phone test: the check "hung" with its CPU time frozen
@@ -63,7 +63,7 @@ public final class LayerService extends Service {
         String game = intent == null ? null : intent.getStringExtra(EXTRA_GAME), root = intent == null ? null : intent.getStringExtra(EXTRA_ROOT);
         if (game == null || root == null || !game.matches("[0-9A-F]{16}")) { end(startId); return START_NOT_STICKY; }
         String paused = isSample || idle ? LayerWatch.checkPause(this, idle, false)
-                : LayerWatch.pauseReason(this, intent.getBooleanExtra(LayerWatch.EXTRA_WARM_OK, false));
+                : LayerWatch.pauseReason(this);
         if ((idle || isSample) && Ondevice.gameRunning(this)) paused = "a game runs";
         if (paused != null) { refused(intent, root, "calm"); Log.i(TAG, "layer build waits: " + paused); end(startId); return START_NOT_STICKY; }
         if (!PackLock.tryLayer()) { refused(intent, root, "busy"); Log.i(TAG, "layer build waits: " + (PackLock.jobRunning() ? "a Prepare job runs" : "a build runs")); end(startId); return START_NOT_STICKY; }
@@ -334,7 +334,7 @@ public final class LayerService extends Service {
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
         PackEngine.setenv("DMSH_VK_ROWS", "0");   // as Prepare (PackService)
         PackEngine.setenv("J", Integer.toString(procs));   // a previous Prepare step may have left a larger thread count
-        PackEngine.setenv("DMSH_VK_XLATE_J", Integer.toString(procs));     // the game is running: one or two translator calls at a time and as many workers (LayerGuard.procs)
+        PackEngine.setenv("DMSH_VK_XLATE_J", Integer.toString(procs));     // the game is running: up to three translator calls at a time and as many workers (LayerGuard.procs)
         PackEngine.setenv("DMSH_VK_PROCS", Integer.toString(procs));
         PackEngine.setenv("TMPDIR", getCacheDir().getPath());
         PackEngine.setenv("DM_NUP_IMPORTS", Nup.imports == null ? "" : Nup.imports.getPath());   // an update or DLC the app imported belongs to a game outside its folder too

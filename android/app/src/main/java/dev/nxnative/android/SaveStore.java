@@ -43,13 +43,14 @@ import java.util.TreeMap;
  *     as in plat_android.c plat_rename_swap). A stop before the set leaves the save untouched. After it, recovery finishes both parts before the save is used.</li>
  * <li><b>Journal rules</b>, the same as plat_swap_recover's: a legacy &lt;b&gt;.old comes back when b is missing and stays untouched when b is there; an empty marker is dropped
  *     and the next looked at; a marker naming anything but b's own b.new / b.re / b.restore is refused, and so is .pend1 whose folder is gone (stage 1 would empty
- *     b): b and the marker are then left as they are.</li>
+ *     b): b and the marker are then left as they are. Only an explicit clear can replace live files with an empty copy in stage 1.</li>
  * </ul>
  */
 final class SaveStore {
     static final String MANIFEST = ".manifest.tsv", PARTIAL = ".partial-", BEFORE_RESTORE = "-before-restore", RESTORE_SUFFIX = ".restore", DEVICE_SUFFIX = "_device",
             SET_SUFFIX = ".restore-set", LOCK_SUFFIX = ".lock", COMMIT_SET = ".commit-set", COMMIT_MOVE = ".commit-move";
     static final String MAIN = "main", DEVICE = "device";
+    private static final String CLEAR_MARKER = "clear\t";
     /** b's siblings a marker may name (plat_android.c swap_marker_ok) */
     static final String[] SWAP_SOURCES = {".new", ".re", RESTORE_SUFFIX};
     /** The working folders beside a save (the host's transaction, the journal, the launcher's copy): never a source to restore from */
@@ -778,13 +779,17 @@ final class SaveStore {
         for (int k = 2; k >= 1; k--) {
             File m = marker(b, k);
             if (Files.notExists(m.toPath())) continue;
-            String a = new String(Files.readAllBytes(m.toPath()), StandardCharsets.UTF_8).trim();
-            if (a.isEmpty()) { m.delete(); did = true; continue; }   // written but empty: that stage had not started; the other marker may hold the swap
+            String record = new String(Files.readAllBytes(m.toPath()), StandardCharsets.UTF_8);
+            if (record.indexOf('\0') >= 0) throw new IOException("invalid record in " + m);
+            boolean clear = record.startsWith(CLEAR_MARKER);
+            String a = clear ? record.substring(CLEAR_MARKER.length()) : record.trim();
+            if (!clear && a.isEmpty()) { m.delete(); did = true; continue; }   // written but empty: that stage had not started; the other marker may hold the swap
             File af = new File(a);
             if (!markerOk(af, b)) throw new IOException(m + " names " + a + ", not " + b.getName() + ".new / .re / .restore: the save is left as it is; move that marker away to use the save");
             // stage 1 deletes from b whatever a lacks: with a gone it would empty b, so it is never run then
-            if (k == 1 && !af.isDirectory()) throw new IOException(m + " names " + a + ", which is gone: the save is left as it is; move that marker away to use the save");
-            if (k == 1 && !checkedFiles(af) && !Files.notExists(b.toPath()) && checkedFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
+            if ((k == 1 || clear) && !Files.isDirectory(af.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException(m + " names " + a + ", which is gone: the save is left as it is; move that marker away to use the save");
+            if (clear && (a.endsWith("/") || a.endsWith(RESTORE_SUFFIX) || checkedFiles(af))) throw new IOException("invalid clear in " + m);
+            if (k == 1 && !clear && !checkedFiles(af) && !Files.notExists(b.toPath()) && checkedFiles(b)) {   // a .pend1 left by an older recovery after its stage 2 emptied a: the swap was done, b is the new version
                 if (!m.delete()) throw new IOException("cannot remove " + m);
                 dirSync(b);
                 deleteTree(af);

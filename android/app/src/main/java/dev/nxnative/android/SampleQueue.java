@@ -12,7 +12,7 @@ import java.util.Set;
 /**
  * The launcher's queue of sampled-keep checks (android/SHADERS.md "Sampled keep", Ondevice.sampledKeep): one process-wide line of the packs whose older shader library
  * wants the quick check, one check at a time. A pack enters when its card is evaluated and has a candidate; the front one runs when the launcher says nothing holds it
- * ({@link #holdReason}: a game, a Prepare job, the first seconds of the app, a hot or low phone); a check that ends with any verdict, or that failed to start
+ * ({@link #holdReason}: a game, a Prepare job, the first seconds of the app, a low battery); a check that ends with any verdict, or that failed to start
  * {@link #MAX_START_FAILURES} times, marks the pack as tried for this process; a start the lock refused ("busy": another job or build holds it) marks nothing. The player
  * taking Play stops the running check, which goes back to the FRONT ({@link #playTakesLead}); a check the player skips ({@link #cancel}) leaves and is not asked again.
  * What outlives the process (Ondevice keeps it on disk with the helpers below): a skip, or a check given up, is a record (shaders/.sample-skip-&lt;V&gt;.json, {@link #skipHolds}:
@@ -94,7 +94,7 @@ final class SampleQueue {
     }
 
     /**
-     * The running check did not start (the service refused or never ran it): back to the front. counts false when the lock or the phone refused it (busy, hot): no mark, no count.
+     * The running check did not start (the service refused or never ran it): back to the front. counts false when the lock or the phone refused it (busy, low battery): no mark, no count.
      * counts true: after {@link #MAX_START_FAILURES} the pack is marked tried (given up for this process). → whether it was given up
      */
     synchronized boolean startFailed(String key, boolean counts) {
@@ -136,6 +136,13 @@ final class SampleQueue {
         return was;
     }
 
+    /** Check again lifts a player skip or a failed start limit for this pack only. */
+    synchronized void clearSkip(String key) {
+        cancelled.remove(key);
+        tried.remove(key);
+        failures.remove(key);
+    }
+
     /** Holds the line: nothing starts until {@link #resume} (a running check is not touched) */
     synchronized void pause() { paused = true; }
 
@@ -145,7 +152,7 @@ final class SampleQueue {
 
     /**
      * Why no check may start now, null when one may: the app is young (sinceStartMs under {@link #SETTLE_MS}), a game runs, a Prepare job or another build holds the packer, the
-     * battery low (not calm: heat does not hold it, it runs with one worker), or an earlier refusal is still cooling (nowMs before notBeforeMs)
+     * battery low, or an earlier refusal is still cooling (nowMs before notBeforeMs)
      */
     static String holdReason(long sinceStartMs, boolean gameRunning, boolean packerBusy, boolean calm, long nowMs, long notBeforeMs) {
         if (gameRunning) return "a game runs";

@@ -43,6 +43,7 @@ static int logged;
 // take arbitrarily long to return from even a single 100 ms timed wait.
 static uint64_t now;
 static uint64_t ns(void) { return now; }
+static uint64_t now_ns(void) { return now; }
 static int test_clock(clockid_t clock, struct timespec *t) {
     assert(clock == CLOCK_REALTIME);
     t->tv_sec = now / 1000000000; t->tv_nsec = now % 1000000000; return 0;
@@ -67,13 +68,33 @@ static void observe(void *data) { seen = writes; }
 static pthread_t th;
 static struct replay { uint64_t fence, record, submit, complete; } replay;
 static void *finish(void *data) { vka_fence_cpu(*(uint64_t *)data, NULL, 1, effect); return NULL; }
+static int parallel, entered;
+static pthread_cond_t barrier = PTHREAD_COND_INITIALIZER;
+static void *waiter(void *p) { assert(!wait_done(*(uint64_t *)p, 300000000, VKA_WAIT_SYNC)); return NULL; }
+static void advance(int expected, uint64_t t) {
+    pthread_mutex_lock(&g_fmu);
+    while (entered < expected) pthread_cond_wait(&barrier, &g_fmu);
+    now = t; pthread_cond_broadcast(&barrier);
+    pthread_mutex_unlock(&g_fmu);
+}
 static int test_wait(pthread_cond_t *cv, pthread_mutex_t *mu, const struct timespec *dl) {
     assert(cv == &g_fcv && mu == &g_fmu);
     uint64_t until = (uint64_t)dl->tv_sec * 1000000000 + dl->tv_nsec;
-    assert(until > now); now = until;
+    assert(until > now);
+    if (parallel) {
+        entered++; pthread_cond_broadcast(&barrier);
+        while (now < until) pthread_cond_wait(&barrier, mu);
+        return ETIMEDOUT;
+    }
+    // A complete recording can begin and end between successive checks.
+    if (replay.complete) {
+        pthread_mutex_unlock(mu);
+        if (now < replay.record && replay.record <= until) { now = replay.record; vka_recording(replay.fence); }
+        if (now < replay.submit && replay.submit <= until) { now = replay.submit; vka_recording(0); }
+        pthread_mutex_lock(mu);
+    }
+    now = until;
     if (!replay.complete) return ETIMEDOUT;
-    if (now >= replay.record) vka_recording_fence = replay.fence;
-    if (now >= replay.submit) vka_recording_fence = 0;
     if (now < replay.complete) return ETIMEDOUT;
     // Complete on a separate thread. It needs g_fmu and must wake this waiter.
     now = replay.complete; replay.complete = 0;
@@ -104,26 +125,51 @@ int main(void) {
     }
     // A game's limit of 0.3 s counts from when the GPU has the work: recorded for 0.7 s, ended 0.2 s after that
     uint64_t f = vka_done() + 1, t = ns();
-    vka_recording_fence = f - 1; replay = (struct replay){f, t + 300000000, t + 700000000, t + 900000000};
+    vka_recording(f - 1); replay = (struct replay){f, t + 300000000, t + 700000000, t + 900000000};
     assert(wait_done(f, 300000000, VKA_WAIT_SYNC) && logged == 1); t = ns() - t; assert(t > 850000000 && t < 1500000000); pthread_join(th, NULL);
     // Parked, or behind the one being recorded: the limit stands. So do a poll's, and a wait of ours for everything
     for (int k = 0; k < 4; k++) {
-        vka_recording_fence = k == 1 ? f + 2 : k ? f + 1 : 0; t = ns();
+        vka_recording(k == 1 ? f + 2 : k ? f + 1 : 0); t = ns();
         uint64_t limit = k == 2 ? 200000000 : 300000000;
         assert(!wait_done(f + 1, limit, k == 3 ? VKA_WAIT_ALL : VKA_WAIT_SYNC)); t = ns() - t; assert(t == limit);
     }
     assert(logged == 1);
     // The driver has fence b whole while the older a, parked before, is recorded: b is timed by the GPU alone
     uint64_t a = vka_done() + 1, b = a + 1;
-    vka_tick_post(++V.tl_queued, b, NULL, 1, effect); vka_recording_fence = a; t = ns();
+    vka_tick_post(++V.tl_queued, b, NULL, 1, effect); vka_recording(a); t = ns();
     assert(vka_fence_queued() < b && !wait_done(b, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t == 300000000);
-    vka_recording_fence = 0; step(); assert(vka_fence_ended(b) && !vka_fence_ended(a) && logged == 1);
+    vka_recording(0); step(); assert(vka_fence_ended(b) && !vka_fence_ended(a) && logged == 1);
     // A replay that never gets done with one submission: the wait ends with the game's own answer (after a minute; here a second)
-    vka_recording_fence = b + 1; t = ns(); assert(!wait_done(b + 1, 300000000, VKA_WAIT_SYNC) && logged == 2); t = ns() - t; assert(t > 1000000000 && t < 2000000000);
+    vka_recording(b + 1); t = ns(); assert(!wait_done(b + 1, 300000000, VKA_WAIT_SYNC) && logged == 2); t = ns() - t; assert(t > 1000000000 && t < 2000000000);
     // One that gets on, slowly: waited for, however long it takes in all
-    f = b + 3; vka_recording_fence = f - 1; t = ns();
+    f = b + 3; vka_recording(f - 1); t = ns();
     replay = (struct replay){f, t + 800000000, t + 1600000000, t + 1600000000};
     assert(wait_done(f, 300000000, VKA_WAIT_SYNC)); t = ns() - t; assert(t > 1500000000 && t < 2500000000); pthread_join(th, NULL);
+    // Both fences left the worker input and parked. Only the first one resumes.
+    a = f + 1; b = a + 1; vka_taken_fence = b; vka_recording(a); t = ns();
+    assert(!wait_done(b, 300000000, VKA_WAIT_SYNC));
+    uint64_t parked = ns() - t;
+    // The 95 ms recording ends before the first 100 ms check, then the GPU needs another 200 ms.
+    f = b + 1; vka_taken_fence = f; vka_recording(f); t = ns();
+    replay = (struct replay){f, t, t + 95000000, t + 295000000};
+    int ready = wait_done(f, 250000000, VKA_WAIT_ACQ);
+    if (ready) pthread_join(th, NULL);
+    if (parked != 300000000 || !ready) fprintf(stderr, "parked %llu ms, 295 ms completion %s at %llu ms\n",
+        (unsigned long long)(parked / 1000000), ready ? "observed" : "missed", (unsigned long long)((ns() - t) / 1000000));
+    assert(parked == 300000000 && ready && ns() - t == 295000000);
+    // Only recording time counts. This wait stands parked for 30 ms, records for 65, then times out after 315 ms.
+    f++; vka_taken_fence = f; t = ns(); replay = (struct replay){f, t + 30000000, t + 95000000, t + 400000000};
+    assert(!wait_done(f, 250000000, VKA_WAIT_SYNC) && ns() - t == 315000000);
+    // Two simultaneous waits. B stays parked, A records, then hands off while the worker is still in commit.
+    pthread_t wa, wb; parallel = 1; a = f + 1; b = a + 1; vka_taken_fence = b; vka_recording(a); t = ns();
+    assert(!pthread_create(&wb, NULL, waiter, &b)); advance(1, t);
+    assert(!pthread_create(&wa, NULL, waiter, &a));
+    advance(2, t + 100000000); advance(4, t + 200000000); advance(6, t + 300000000);
+    pthread_join(wb, NULL);
+    vka_tick_post(++V.tl_queued, a, NULL, 1, effect);
+    advance(7, t + 400000000); advance(8, t + 500000000); advance(9, t + 600000000);
+    pthread_join(wa, NULL);
+    assert(!g_record_waits && !g_watching); vka_recording(0); step();
 }
 """
         self.run_fixture(code)

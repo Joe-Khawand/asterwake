@@ -279,8 +279,16 @@ static void read_base(const char *save, char *out) {   // <save>.sync: the hash 
 
 static void write_base(const char *save, const char *hash) {   // written beside it and renamed over it: a cut-off write must not read as another base
     char p[PATH_MAX], t[PATH_MAX + 8];
-    snprintf(p, sizeof p, "%s.sync", save); snprintf(t, sizeof t, "%s.tmp", p);
+    snprintf(p, sizeof p, "%s.sync", save);
+#if PLAT_ANDROID
+    snprintf(t, sizeof t, "%s.XXXXXX", p);
+    int fd = mkstemp(t);
+    FILE *f = fd < 0 ? NULL : fdopen(fd, "w");
+    if (!f && fd >= 0) { int e = errno; close(fd); unlink(t); errno = e; }
+#else
+    snprintf(t, sizeof t, "%s.tmp", p);
     FILE *f = fopen(t, "w");
+#endif
     int err = f ? 0 : errno;
     if (f) {
         if (fprintf(f, "# save sync (dm/host/save_sync.h): the save last known to be the same here and in the cloud\nbase\t%s\n", hash) < 0) err = errno;
@@ -292,6 +300,7 @@ static void write_base(const char *save, const char *hash) {   // written beside
     if (err) SRED("cannot write %s (errno=%d): the next start compares with the sync before", p, err);
 }
 
+#if !PLAT_ANDROID
 // A backup this file made for `side`: "YYYY-MM-DD HH.MM.SS <side>", or with " <k>" after it (backup_dir); anything else in <save>-backups is the player's
 static int is_backup(const char *name, const char *side) {
     static const char form[] = "0000-00-00 00.00.00 ";
@@ -317,15 +326,29 @@ static void prune_backups(const char *save, const char *side, const char *made) 
     if (gone) SLOGQ("removed %zu old %s backup%s (the newest %d stay)", gone, side, gone == 1 ? "" : "s", KEEP_BACKUPS);
     free_names(v, k);
 }
+#endif
 
 // A folder for a save about to be replaced: <save>-backups/<date> <side> (local: this device's, cloud: the cloud's); the oldest of that side beyond KEEP_BACKUPS go
 static int backup_dir(const char *save, const char *side, char *out, size_t n) {
     char stamp[32]; time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); strftime(stamp, sizeof stamp, "%Y-%m-%d %H.%M.%S", &tm);
+#if PLAT_ANDROID
+    char dir[PATH_MAX]; struct stat st;
+    if (snprintf(dir, sizeof dir, "%s-backups", save) >= (int)sizeof dir) { errno = ENAMETOOLONG; return -1; }
+    if (mkdir(dir, 0700) && (errno != EEXIST || lstat(dir, &st) || !S_ISDIR(st.st_mode))) return -1;
+    // A picked save can have dated backups belonging to the player. Reserve a fresh name and leave the rest alone.
+    for (int k = 1; ; k++) {
+        int len = k == 1 ? snprintf(out, n, "%s/%s %s", dir, stamp, side) : snprintf(out, n, "%s/%s %s %d", dir, stamp, side, k);
+        if (len >= (int)n) { errno = ENAMETOOLONG; return -1; }
+        if (!mkdir(out, 0700)) return 0;
+        if (errno != EEXIST) return -1;
+    }
+#else
     snprintf(out, n, "%s-backups/%s %s", save, stamp, side);
     for (int k = 2; !access(out, F_OK); k++) snprintf(out, n, "%s-backups/%s %s %d", save, stamp, side, k);
     if (mkdirs(out)) return -1;
     prune_backups(save, side, out);
     return 0;
+#endif
 }
 
 // DM_SAVE_SYNC → <folder>/<title ID>/save.dmsync; 0 when sync is off
@@ -389,12 +412,21 @@ static int fetch_timed(const char *cloud, const char *local, int ms) {   // fron
 }
 
 // ---------- the two directions ----------
-// The cloud's save replaces this one. It is unpacked beside it first, so a pull that fails leaves this save as it was; then each folder is swapped in at once
-// (renamex_np, as a Commit swaps), and the one it replaced goes to the backups. kept: that backup, "" when this device had no save
-static int pull(const char *save, const char *bundle, ss_meta *r, char *kept, size_t kn) {
-    char tmp[PATH_MAX]; snprintf(tmp, sizeof tmp, "%s.sync-tmp/in", save);
+// Unpack the incoming save beside the local one. kept names the backup, or "" if there was no local save.
+static int pull(const char *save, const char *space, const char *bundle, ss_meta *r, char *kept, size_t kn, const char *local_hash) {
+    char tmp[PATH_MAX];
+    if (snprintf(tmp, sizeof tmp, "%s/in", space) >= (int)sizeof tmp) { errno = ENAMETOOLONG; return -1; }
     kept[0] = 0;
     if (rm_tree(tmp) || mkdirs(tmp) || ss_read(bundle, tmp, r)) { rm_tree(tmp); return -1; }
+#if PLAT_ANDROID
+    // Shared storage has no exchange. The host backs up the live files before it installs both parts.
+    char incoming[PATH_MAX]; ss_meta check;
+    if (snprintf(incoming, sizeof incoming, "%s/save", tmp) >= (int)sizeof incoming
+            || ss_scan(incoming, &check) || strcmp(check.hash, r->hash)
+            || (*local_hash && backup_dir(save, "local", kept, kn))) return -1;
+    return dm_fs_install_sync(save, incoming, kept, local_hash);
+#else
+    (void)local_hash;
     for (int i = 0; i < 2; i++) {
         char here[PATH_MAX], incoming[PATH_MAX], old[PATH_MAX];
         folder_path(save, i, here, sizeof here); snprintf(incoming, sizeof incoming, "%s/%s", tmp, FOLDERS[i]);
@@ -408,6 +440,21 @@ static int pull(const char *save, const char *bundle, ss_meta *r, char *kept, si
     }
     rm_tree(tmp);
     return 0;
+#endif
+}
+
+// On Android the siblings of a picked save are not reserved. Refuse a conflict before touching either copy.
+static int sync_space(const char *save, char *tmp, size_t n) {
+    if (snprintf(tmp, n, PLAT_ANDROID ? "%s.sync-tmp-XXXXXX" : "%s.sync-tmp", save) >= (int)n - 16) { errno = ENAMETOOLONG; return -1; }
+    if (!PLAT_ANDROID) return rm_tree(tmp) || mkdirs(tmp);
+    char p[PATH_MAX], base[SS_HASH + 1]; struct stat st;
+    snprintf(p, sizeof p, "%s.sync", save);
+    if (!lstat(p, &st)) {
+        if (!S_ISREG(st.st_mode)) { errno = EEXIST; return -1; }
+        read_base(save, base);
+        if (!*base) { errno = EEXIST; return -1; }
+    } else if (errno != ENOENT) return -1;
+    return mkdtemp(tmp) ? 0 : -1;
 }
 
 // What this device committed goes to the cloud, unless the cloud already has it. A cloud save changed since this device's last sync (another device sent it) is kept first.
@@ -415,19 +462,31 @@ static int pull(const char *save, const char *bundle, ss_meta *r, char *kept, si
 static int send_save(const char *save, const char *title, const char *cloud) {
     char tmp[PATH_MAX], snap[PATH_MAX], packed[PATH_MAX], theirs[PATH_MAX], base[SS_HASH + 1], dir[PATH_MAX], kept[PATH_MAX], t[32];
     ss_meta mine, other; int ok = 0, got;
-    snprintf(tmp, sizeof tmp, "%s.sync-tmp/out", save); snprintf(snap, sizeof snap, "%s/s", tmp);
+    if (PLAT_ANDROID) {
+        if (sync_space(save, tmp, sizeof tmp)) { SRED("cannot reserve sync files beside %s (errno=%d)", save, errno); return 0; }
+    } else {
+        snprintf(tmp, sizeof tmp, "%s.sync-tmp/out", save);
+        if (rm_tree(tmp) || mkdirs(tmp)) { SRED("cannot make %s (errno=%d)", tmp, errno); goto done; }
+    }
+    snprintf(snap, sizeof snap, "%s/s", tmp);
     snprintf(packed, sizeof packed, "%s/save.dmsync", tmp); snprintf(theirs, sizeof theirs, "%s/cloud.dmsync", tmp);
-    if (rm_tree(tmp) || mkdirs(tmp)) { SRED("cannot make %s (errno=%d)", tmp, errno); goto done; }
-    // A clone of the committed folders, taken while no Commit can swap them: the game may commit again while this packs
+    // The game may commit again while this packs.
+#if PLAT_ANDROID
+    if (dm_fs_sync_pair(save, snap)) { SRED("cloning %s failed (errno=%d)", save, errno); goto done; }
+#else
     for (int i = 0; i < 2; i++) {
         char from[PATH_MAX], to[PATH_MAX]; folder_path(save, i, from, sizeof from); folder_path(snap, i, to, sizeof to);
         if (has_entries(from) && dm_fs_clone_committed(from, to)) { SRED("cloning %s failed (errno=%d)", from, errno); goto done; }
     }
+#endif
     if (ss_pack(snap, title, packed, &mine)) { SRED("packing %s failed (errno=%d)", save, errno); goto done; }
     read_base(save, base);
     if (!mine.files || !strcmp(mine.hash, base)) { ok = 1; goto done; }   // no save yet, or the one already in step
     if ((got = fetch_timed(cloud, theirs, FETCH_MS)) < 0) { SLOG("the cloud's save %s cannot be read now; sending later", cloud); goto done; }
-    if (got && ss_read(theirs, NULL, &other)) SRED("the cloud's save %s is damaged; this device's replaces it", cloud);
+    if (got && (ss_read(theirs, NULL, &other) || (PLAT_ANDROID && strcasecmp(other.title, title)))) {
+        if (PLAT_ANDROID) { SRED("unknown save at %s, not sent", cloud); goto done; }
+        SRED("the cloud's save %s is damaged; this device's replaces it", cloud);
+    }
     else if (got && !strcmp(other.hash, mine.hash)) { write_base(save, mine.hash); ok = 1; goto done; }
     else if (got && other.files && strcmp(other.hash, base)) {
         if (backup_dir(save, "cloud", kept, sizeof kept) || ss_read(theirs, kept, &other)) { SRED("cannot keep the cloud's save before replacing it (errno=%d); not sent", errno); goto done; }
@@ -440,7 +499,8 @@ static int send_save(const char *save, const char *title, const char *cloud) {
     when(mine.saved, t, sizeof t);
     SLOGQ("sent: %d files, saved %s, to %s", mine.files, t, cloud);
 done:
-    rm_tree(tmp); *strrchr(tmp, '/') = 0; rmdir(tmp);   // <save>.sync-tmp too, once nothing else is in it (a fetch that came too late may still be)
+    rm_tree(tmp);
+    if (!PLAT_ANDROID) { *strrchr(tmp, '/') = 0; rmdir(tmp); }
     return ok;
 }
 
@@ -479,18 +539,25 @@ static void mount_once(const char *save, const char *title) {
     ss_meta mine, other; memset(&other, 0, sizeof other);
     if (!cloud_file(title, cloud, sizeof cloud)) return;
     SLOGQ("on: %s", cloud);
-    snprintf(tmp, sizeof tmp, "%s.sync-tmp", save); snprintf(theirs, sizeof theirs, "%s/in.dmsync", tmp);
-    if (rm_tree(tmp) || mkdirs(tmp)) { SRED("cannot make %s (errno=%d): off", tmp, errno); return; }   // rm_tree: what an earlier session left
-    if (ss_scan(save, &mine)) { SRED("this device's save %s cannot be read (errno=%d): off", save, errno); return; }
+    if (sync_space(save, tmp, sizeof tmp)) { SRED("cannot reserve sync files beside %s (errno=%d): off", save, errno); return; }
+    snprintf(theirs, sizeof theirs, "%s/in.dmsync", tmp);
+    if (ss_scan(save, &mine)) { SRED("this device's save %s cannot be read (errno=%d): off", save, errno); rm_tree(tmp); return; }
     read_base(save, base);
     int got = fetch_timed(cloud, theirs, FETCH_MS), both = 0, failed = 0;
-    if (got > 0 && ss_read(theirs, NULL, &other)) { SRED("the cloud's save %s is damaged: playing on with this device's, which replaces it", cloud); got = 0; }
+    if (got > 0 && ss_read(theirs, NULL, &other)) {
+        if (PLAT_ANDROID) { SRED("unknown save at %s: off", cloud); rm_tree(tmp); return; }
+        SRED("the cloud's save %s is damaged: playing on with this device's, which replaces it", cloud); got = 0;
+    }
     else if (got > 0 && strcasecmp(other.title, title)) { SRED("the cloud's save %s is %s's, not %s's: not used", cloud, other.title, title); got = -1; }
     if (got < 0) { SLOG("playing on with this device's save; it is sent after the game saves, unless the cloud's has changed meanwhile (then that one is kept)"); failed = 1; }
     switch (got < 0 ? SS_KEEP : ss_decide(mine.hash, base, got ? other.hash : "", mine.saved, other.saved, &both)) {
     case SS_PULL:
         when(other.saved, t, sizeof t);
-        if (pull(save, theirs, &other, kept, sizeof kept)) { SRED("bringing the cloud's save in failed (errno=%d): playing on with this device's", errno); failed = 1; break; }
+        if (pull(save, tmp, theirs, &other, kept, sizeof kept, mine.hash)) {
+            SRED("bringing the cloud's save in failed (errno=%d)", errno);
+            if (PLAT_ANDROID) { rm_tree(tmp); return; }
+            failed = 1; break;
+        }
         write_base(save, other.hash);
         SLOGQ("brought in the cloud's save (from %s, saved %s%s)%s%s", other.device, t, both ? ", the newer of two that both changed" : "", *kept ? "; this device's is kept in " : "", kept);
         break;
@@ -554,9 +621,10 @@ __attribute__((weak)) int front_save_sync_fetch(const char *cloud, const char *l
 
 // Written beside the cloud file under a .nosync name (iCloud Drive does not upload those) and renamed over it: iCloud sees one whole new file
 __attribute__((weak)) int front_save_sync_store(const char *local, const char *cloud) {
-    char part[PATH_MAX]; snprintf(part, sizeof part, "%s.%d.nosync", cloud, (int)getpid());
+    char part[PATH_MAX];
+    if (snprintf(part, sizeof part, "%s.%d.nosync", cloud, (int)getpid()) >= (int)sizeof part) { errno = ENAMETOOLONG; return 0; }
     int in = open(local, O_RDONLY); if (in < 0) return 0;
-    int out = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0644); if (out < 0) { close(in); return 0; }
+    int out = open(part, O_WRONLY | O_CREAT | (PLAT_ANDROID ? O_EXCL : O_TRUNC), 0644); if (out < 0) { close(in); return 0; }
     int r = copy_fd(in, out);
     if (!r && fsync(out)) r = -1;
     close(in);

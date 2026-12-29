@@ -640,18 +640,27 @@ class JSONException extends Exception { private static final long serialVersionU
 class JSONObject {
     final HashMap<String, Object> m = new HashMap<>();
     JSONObject put(String k, Object v) throws JSONException { m.put(k, v); return this; }
+    void remove(String k) { m.remove(k); }
+    boolean has(String k) { return m.containsKey(k); }
+    JSONObject getJSONObject(String k) { return (JSONObject) m.get(k); }
     JSONObject optJSONObject(String k) { Object v = m.get(k); return v instanceof JSONObject ? (JSONObject) v : null; }
     String optString(String k) { Object v = m.get(k); return v == null ? "" : v.toString(); }
     boolean optBoolean(String k) { return Boolean.TRUE.equals(m.get(k)); }
+    boolean optBoolean(String k, boolean fallback) { return has(k) ? optBoolean(k) : fallback; }
 }
 class BuildConfig { static String NX_PACK_ENGINE = "real", NX_DMSH_CHAIN = "c87c663335cf", NX_DMSH_VK_CHAIN = "a0229957fa6d", NX_XLATE_SOURCE = "x1"; static int VERSION_CODE = 45; }
 public class JobKeptFixture {
     static final String[] STEPS = {"identify", "rewrite", "split", "shaders", "pack"};
-    static final int SHADERS = 3;
-    JSONObject o = new JSONObject(); File pack; String[] st = {"done", "done", "done", "done", "done"}; long created; boolean published;
+    static final int SHADERS = 3, FIRST_CHAIN_STEP = SHADERS;
+    JSONObject o = new JSONObject(); File pack; long created; boolean published;
+    static class Outputs { static boolean complete(File split) { return false; } }
+    File dir() { return pack; }
+    String state() { return "paused"; }
+    void resetProgress() {}
     boolean codeOnly() { return o.optBoolean("code_only"); }
-    int next() { for (int i = 0; i < st.length; i++) if (!st[i].equals("done")) return i; return -1; }
-    void stepState(String s, String v) { st[java.util.Arrays.asList(STEPS).indexOf(s)] = v; }
+    JSONObject step(String s) { return o.getJSONObject("steps").getJSONObject(s); }
+    String stepState(String s) { return step(s).optString("state"); }
+    void stepState(String s, String v) { step(s).m.put("state", v); }
     long created() { return created; }
     boolean publishedPack() { return published; }
     File pack() { return pack; }
@@ -660,9 +669,23 @@ METHODS
     public static void main(String[] a) throws Exception {
         JobKeptFixture j = new JobKeptFixture(); j.pack = new File(a[0]);
         j.o.put("apk", apk().put("dmsh_vk_chain", a[1]).put("dmsh_chain", a[2]));
-        for (int i = Integer.parseInt(a[3]); i >= 0 && i < STEPS.length; i++) j.st[i] = "pending";
+        j.o.put("steps", new JSONObject());
+        for (String s : STEPS) j.o.getJSONObject("steps").put(s, new JSONObject().put("state", "done"));
+        for (int i = Integer.parseInt(a[3]); i >= 0 && i < STEPS.length; i++) j.stepState(STEPS[i], "pending");
         if (a.length > 4) {   // a job reset for the chain: created at a[4], its pack complete as Play judges it when a[5] is 1
             j.created = Long.parseLong(a[4]); j.published = a[5].equals("1");
+            if (a.length > 6) {
+                if (a[6].equals("generated_build")) j.o.put("generated_build", "scan");
+                else j.o.put("adopted", j.pack.getPath());
+                if (a[6].equals("retry")) {
+                    j.retryRewrite(true);
+                    j.stepState("rewrite", "done");
+                } else if (a[6].startsWith("redo_")) {
+                    j.o.put(a[6], true);
+                    j.stepState("shaders", "done");
+                }
+                if (j.apkChanged()) j.resetChainSteps();
+            }
             boolean ends = j.keptLibraryEndsReset();
             if (ends) j.endWithKeptLibrary();
             System.out.println(ends + " " + j.next());
@@ -677,10 +700,13 @@ METHODS
     def test_kept_library_settles_the_job(self):
         """A finished Prepare job made under an older Vulkan chain, in a pack whose library a known transition kept for this chain, is settled by that library (it records this
         APK and no longer counts as changed, so PackService does not translate its shaders again); without the kept marker, with the result declined, with DMSH_CHAIN moved
-        too, or with steps still to run, it still counts as changed. A job an earlier APK already reset for the chain ends from its complete pack (Job.keptLibraryEndsReset),
-        never with no complete pack, a full build started after the keep, another DMSH_CHAIN or no kept marker"""
+        too, or with steps still to run, it still counts as changed. A shader-only reset ends from its complete pack (Job.keptLibraryEndsReset). A required scan or
+        pack still runs, even if the job was paused after recording this APK."""
         job = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Job.java').read_text()
-        methods = job[job.index("    /** What this APK's outputs depend on"):job.index("    /** Starts the chain's steps over")]
+        methods = job[job.index("    /** What this APK's outputs depend on"):job.index('    synchronized void save()')]
+        methods += job[job.index('    synchronized boolean redoesCode('):job.index('    synchronized void codeOnly(')]
+        methods += job[job.index('    synchronized int next()'):job.index('    /** The game brings its own shaders')]
+        methods += '\n'.join(line for line in job.splitlines() if 'synchronized String buildKey()' in line or 'synchronized boolean redoesPairs()' in line)
         service = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java').read_text()
         start = service[service.index('    @Override public int onStartCommand'):service.index('    private int restartMode()')]
         self.assertLess(start.index('settleKept(j)'), start.index('boolean go ='), 'settled before go, the GPU recheck and work() look at apkChanged')
@@ -700,6 +726,7 @@ METHODS
         pack = self.tmp / 'kept-job'
         write_lib(pack / 'shaders/v-5059bb97119b/dmsh_vk.lib', '5059bb97119b', abi=abi, shaders=sh)
         self.assertEqual(run(pack), 'true null true -', 'no library of this version: translate')
+        self.assertEqual(self.java('samplecand', pack, GAME, cur, abi, '5dd843bed8d1'), 'v-5059bb97119b')
         self.assertEqual(self.java('known', pack, pack / 'shaders/v-5059bb97119b/dmsh_vk.lib', cur, abi, chain, '5059bb97119b'), '5059bb97119b')
         self.assertEqual(run(pack), 'true 5059bb97119b false 5059bb97119b', 'the kept library settles the shader step')
         self.assertEqual(run(pack, vk=cur), 'false null false -', 'a job of this chain is not touched')
@@ -707,8 +734,19 @@ METHODS
         self.assertEqual(run(pack, nxt=3), 'true null true -', 'a job still in its steps: not settled')
         # a job an earlier APK already reset for the chain (apk this APK's, split on pending), created before the keep: ended from its complete pack, nothing translated
         kept_at = int((pack / f'shaders/v-{cur}/sampled-keep.json').stat().st_mtime * 1000)
+        (pack / 'pack.tsv').touch()
         self.assertEqual(run(pack, cur, chain, 2, kept_at - 60000, 1), 'true -1', 'reset job, complete pack, kept library: the remaining steps are done')
         self.assertEqual(run(pack, cur, chain, 3, kept_at - 60000, 1), 'true -1', 'stopped in its shader step: the same')
+        os.utime(pack / 'pack.tsv', (kept_at / 1000 - 120,) * 2)
+        self.assertEqual(run(pack, cur, chain, 2, kept_at - 60000, 1), 'false 2', 'a full Prepare has not yet replaced the older pack')
+        old = '5059bb97119b'
+        self.assertEqual(run(pack, old, chain, 2, kept_at - 60000, 1, 'adopted'), 'true -1', 'a shader update alone can still finish from the keep')
+        # The launcher only offers keeps for curated profiles. Also exercise a generated job with a marker already on disk.
+        for reason, nxt in (('redo_pairs', 2), ('redo_code', 4), ('generated_build', 2), ('retry', 4)):
+            with self.subTest(reason=reason):
+                self.assertEqual(run(pack, old, chain, nxt, kept_at - 60000, 1, reason), 'false 2', 'a keep cannot publish a pending scan or pack')
+                self.assertEqual(run(pack, cur, chain, nxt, kept_at - 60000, 1, reason), 'false 4' if reason == 'redo_code' else 'false 2',
+                                 'resuming after a stop must preserve the outstanding work')
         self.assertEqual(run(pack, cur, chain, 2, kept_at - 60000, 0), 'false 2', 'no complete pack (a first Prepare): translate')
         self.assertEqual(run(pack, cur, chain, 2, kept_at + 60000, 1), 'false 2', 'a full build started after the keep: translate')
         self.assertEqual(run(pack, cur, chain, 1, kept_at - 60000, 1), 'false 1', 'its rewrite still to run: not this case')

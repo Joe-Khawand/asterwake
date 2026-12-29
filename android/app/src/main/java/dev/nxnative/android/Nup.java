@@ -23,10 +23,13 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static dev.nxnative.android.Nsp.need;
+import static dev.nxnative.android.NspCrypto.range;
+
 /**
  * A .nup game dump (android/NUP.md; the format's SPEC.md, 1.0-draft), read only, never written. {@link #open} checks the superblock and the TOC's SHA-256 (the TOC
  * is streamed through the hash, not kept) and keeps the package records; a package's tree (exefs/main, main.npdm, whether romfs/ has files) is then read from the
- * TOC by position. Files are read whole or by their first bytes, raw or zstd (Zstd); a whole read is checked against the file's SHA-256.
+ * TOC by position. Files are read whole or by their first bytes, raw, zstd (Zstd) or indexed LZ4B; a whole read is checked against the file's SHA-256.
  * <p>
  * Naming (NUP.md "Naming a package"): {@code <file>.nup:<selector>[/<path>]}, split at the last ".nup:", with the selector {@code base}, {@code program/<n>}, {@code update/<version>}
  * or {@code addon/<16 hex digits>}. {@link #parse} reads one, {@link #spec} writes one. No Android classes: the JVM test runs it on the Mac.
@@ -127,6 +130,7 @@ final class Nup {
             while (bb.hasRemaining()) {
                 int k = ch.read(bb, pos + (bb.position() - off));
                 if (k < 0) throw new EOFException("the file ends at byte " + (pos + bb.position() - off) + ", before byte " + (pos + n));
+                if (k == 0) throw new IOException("no progress reading the file at byte " + (pos + bb.position() - off));
             }
         }
 
@@ -567,9 +571,14 @@ final class Nup {
         byte[] b = toc(r, offFile + 0x50 * fi, 0x50);
         long size = u64(b, 8), eo = u64(b, 0x10), es = u64(b, 0x18);
         int codec = b[0x40] & 0xff;
-        if (codec > 1) throw new IOException(file.getName() + ": a file of codec " + codec + ", which this app does not read");
-        if (es > 0 && (eo < blobOffset || eo + es > fileSize || eo + es < eo)) throw new IOException(file.getName() + ": a file's extent is outside the blob region");
-        return new Node(false, fi, name(r, u32(b, 0), u32(b, 4)), size, eo, es, codec, Arrays.copyOfRange(b, 0x20, 0x40), 0, 0);
+        if (codec > 2) throw new IOException(file.getName() + ": a file of codec " + codec + ", which this app does not read");
+        if (b[0x41] != 0) throw new IOException(file.getName() + ": unknown codec flags. Make a raw or Zstandard .nup and retry");
+        if (size < 0 || es < 0 || (size == 0 ? es != 0 || codec != 0 : es == 0) ||
+                (es > 0 && (eo < blobOffset || eo > fileSize || es > fileSize - eo || (codec == 2 && (eo & 15) != 0))))
+            throw new IOException(file.getName() + ": invalid file extent");
+        Node f = new Node(false, fi, name(r, u32(b, 0), u32(b, 4)), size, eo, es, codec, Arrays.copyOfRange(b, 0x20, 0x40), 0, 0);
+        if (codec == 2) lz4b(r, f, 0, null);
+        return f;
     }
 
     private String name(Source r, long off, long len) throws IOException {
@@ -678,35 +687,103 @@ final class Nup {
         return at;
     }
 
+    /** A raw LZ4 block. Enforce standard block endings for LZ4B as in the packer, retaining NcaSections' existing checks. */
+    static byte[] lz4(byte[] src, int size, boolean strict) throws IOException {
+        byte[] out = new byte[size];
+        int p = 0, q = 0;
+        while (p < src.length) {
+            int token = src[p++] & 255;
+            for (int part = 0; part < 2; part++) {
+                int distance = 0, len = part == 0 ? token >>> 4 : token & 15;
+                if (part == 1) {
+                    need(p + 2 <= src.length, "Truncated LZ4 match");
+                    distance = u16(src, p);
+                    p += 2;
+                    need(distance > 0 && distance <= q, "Invalid LZ4 match offset");
+                    need(!strict || size - q >= 12, "Invalid LZ4 final match");
+                }
+                if (len == 15) {
+                    int extra;
+                    do {
+                        need(p < src.length && len <= size, "Invalid LZ4 length");
+                        extra = src[p++] & 255;
+                        len += extra;
+                    } while (extra == 255);
+                }
+                if (part == 0) {
+                    range(p, len, src.length, "LZ4 literals");
+                    range(q, len, size, "LZ4 output");
+                    System.arraycopy(src, p, out, q, len);
+                    p += len;
+                    q += len;
+                    if (p == src.length) {
+                        need(q == size, "LZ4 output size mismatch");
+                        need(!strict || len >= 5 || len == q, "Invalid LZ4 final literals");
+                        return out;
+                    }
+                } else {
+                    len += 4;
+                    range(q, len, size, "LZ4 match");
+                    for (int k = 0; k < len; k++, q++) out[q] = out[q - distance];
+                }
+            }
+        }
+        throw new IOException("Truncated LZ4 block");
+    }
+
+    /** Codec 2 is reserved. Accept only the LZ4B extension. Check the entire index in pages, including for a prefix read.
+     * Equal lengths denote a stored block, shorter ones a raw LZ4 block. Never allocate the whole compressed extent. */
+    private static void lz4b(Source r, Node f, long take, Zstd.Sink sink) throws IOException {
+        byte[] head = new byte[(int) Math.min(f.extentSize, 24)];
+        r.read(f.extentOffset, head, 0, head.length);
+        need(head.length >= 4 && u32(head, 0) == 0x42345a4c, f.name + " has unsupported codec 2 data. Make a raw or Zstandard .nup and retry");
+        String bad = f.name + " has a damaged LZ4B index. Copy the .nup again or remake it and retry";
+        need(head.length == 24, bad);
+        long shift = u32(head, 4), count = u32(head, 8), begin = u64(head, 16);
+        need(shift >= 12 && shift <= 16 && count == ((f.size - 1) >> shift) + 1 && u32(head, 12) == 0, bad);
+        need(begin == 16 + 8 * (count + 1) && begin + count <= f.extentSize && f.extentSize <= begin + f.size, bad);
+        long block = 1L << shift;
+        byte[] page = new byte[(int) Math.min(65536, count * 8)];
+        for (long i = 0; i < count; ) {
+            int bytes = (int) Math.min(page.length, (count - i) * 8);
+            r.read(f.extentOffset + 24 + 8 * i, page, 0, bytes);
+            for (int p = 0; p < bytes; p += 8, i++) {
+                long end = u64(page, p), logical = i * block;
+                int size = (int) Math.min(block, f.size - logical);
+                need(end > begin && end <= f.extentSize && end - begin <= size, bad);
+                if (logical < take) {
+                    byte[] data = new byte[(int) (end - begin)];
+                    r.read(f.extentOffset + begin, data, 0, data.length);
+                    if (data.length < size) data = lz4(data, size, true);
+                    sink.accept(data, 0, (int) Math.min(size, take - logical));
+                }
+                begin = end;
+            }
+        }
+        need(begin == f.extentSize, bad);
+    }
+
     /** A file's bytes: max &lt; 0 all of them (checked against its SHA-256), else at least its first max bytes (fewer when it is shorter) */
     byte[] read(Node f, long max) throws IOException {
         if (f.dir) throw new IOException(f.name + " is a directory");
         if (f.size == 0) return new byte[0];
-        if (f.extentSize > Integer.MAX_VALUE - 16 || (max < 0 && f.size > Integer.MAX_VALUE - 16)) throw new IOException(f.name + " is too large to read into memory");
+        long want = max < 0 ? f.size : Math.min(f.size, max);
+        if (want > Zstd.MAX_BUFFER)
+            throw new IOException(f.name + " is too large to read into memory");
         byte[] out;
         try (Source r = source(file)) {
             if (f.codec == 0) {
                 if (f.extentSize != f.size) throw new IOException(f.name + ": a raw extent of another size than the file");
-                int n = (int) (max < 0 ? f.size : Math.min(f.size, max));
-                out = new byte[n];
-                r.read(f.extentOffset, out, 0, n);
+                out = new byte[(int) want];
+                r.read(f.extentOffset, out, 0, out.length);
+                if (max >= 0) return out;
+            } else if (f.codec == 2) {
+                out = new byte[(int) want];
+                lz4b(r, f, want, ByteBuffer.wrap(out)::put);
                 if (max >= 0) return out;
             } else {
-                if (max >= 0) {   // a head (an NSO's build ID, 0x60 bytes of a module of tens of MiB): only the extent's first pieces, not the whole compressed file (Forgejo #214, second path)
-                    for (long take = Math.min(f.extentSize, HEAD_EXTENT); ; take = Math.min(f.extentSize, take * 4)) {
-                        byte[] z = new byte[(int) take];
-                        r.read(f.extentOffset, z, 0, z.length);
-                        try {
-                            return Zstd.decode(z, 0, z.length, max);
-                        } catch (IOException e) {
-                            if (take >= f.extentSize || e.getMessage() == null || !e.getMessage().contains("past the end")) throw e;
-                        }
-                    }
-                }
-                byte[] z = new byte[(int) f.extentSize];
-                r.read(f.extentOffset, z, 0, z.length);
-                out = Zstd.decode(z, 0, z.length, max);
-                if (out.length != f.size) throw new IOException(f.name + ": decompressed to " + out.length + " bytes, the TOC says " + f.size);
+                out = Zstd.decode(extent(r, f), f.extentSize, f.size, max);
+                if (max >= 0) return out;
             }
         } catch (IOException e) {
             throw new IOException(file.getName() + ": " + f.name + ": " + e.getMessage(), e);
@@ -715,23 +792,16 @@ final class Nup {
         return out;
     }
 
-    /** How much of a zstd extent {@link #read} takes first for a head (it takes four times more while the blocks reach past it) */
-    static final long HEAD_EXTENT = 256L << 10;
+    private static Zstd.Input extent(Source r, Node f) {
+        return (at, b, off, count) -> r.read(f.extentOffset + at, b, off, count);
+    }
 
-    /** The largest zstd window {@link #hashTo} keeps in memory; a frame with a larger one (a single-segment frame's window is its whole file) is read whole */
-    static final long STREAM_WINDOW = 32L << 20;
-
-    /**
-     * A file's bytes into h (and checked against its SHA-256), like {@code h.update(read(f, -1))} without holding the content: a raw file in 1 MiB pieces, a zstd
-     * file through a window of the frame's own size (Zstd.decodeTo). The compressed extent is still read whole (the decoder indexes it); only the content, the
-     * big part, is not kept. A frame with a window above STREAM_WINDOW falls back to read.
-     */
+    /** Hash and check a file in pieces. For zstd only one compressed block and the decoding window need to fit in memory. */
     void hashTo(Node f, MessageDigest h) throws IOException {
         if (f.dir) throw new IOException(f.name + " is a directory");
         if (f.size == 0) return;
         MessageDigest own = sha256();
-        long[] n = {0};
-        Zstd.Sink sink = (b, off, len) -> { own.update(b, off, len); h.update(b, off, len); n[0] += len; };
+        Zstd.Sink sink = (b, off, len) -> { own.update(b, off, len); h.update(b, off, len); };
         try (Source r = source(file)) {
             if (f.codec == 0) {
                 if (f.extentSize != f.size) throw new IOException(f.name + ": a raw extent of another size than the file");
@@ -741,18 +811,10 @@ final class Nup {
                     r.read(f.extentOffset + at, buf, 0, k);
                     sink.accept(buf, 0, k);
                 }
+            } else if (f.codec == 2) {
+                lz4b(r, f, f.size, sink);
             } else {
-                if (f.extentSize > Integer.MAX_VALUE - 16) throw new IOException(f.name + " is too large to read into memory");
-                byte[] z = new byte[(int) f.extentSize];
-                r.read(f.extentOffset, z, 0, z.length);
-                try {
-                    Zstd.decodeTo(z, 0, z.length, STREAM_WINDOW, sink);
-                } catch (IOException e) {
-                    if (n[0] != 0 || e.getMessage() == null || !e.getMessage().contains(Zstd.WINDOW_TOO_LARGE)) throw e;
-                    h.update(read(f, -1));   // nothing was given out yet: the whole-file way (the SHA-256 is checked in it)
-                    return;
-                }
-                if (n[0] != f.size) throw new IOException(f.name + ": decompressed to " + n[0] + " bytes, the TOC says " + f.size);
+                Zstd.decodeTo(extent(r, f), f.extentSize, f.size, sink);
             }
         } catch (IOException e) {
             throw new IOException(file.getName() + ": " + f.name + ": " + e.getMessage(), e);

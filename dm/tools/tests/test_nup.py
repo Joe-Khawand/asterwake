@@ -249,6 +249,29 @@ class Damaged(Fixture):
         p = self.root / name; p.write_bytes(data); self.addCleanup(p.unlink)
         return p
 
+    def test_one_complete_frame_per_extent(self):
+        z = nup.zstd()
+        data = z.compress(BIG, options={z.CompressionParameter.checksum_flag: 1})
+        for name, frame, size in (('cut', data[:-1], len(BIG)), ('longer', data, len(BIG) - 1),
+                                  ('shorter', data, len(BIG) + 1), ('extra', data + z.compress(b''), len(BIG))):
+            path = self.bad(frame, name)
+            for small in (0, nup.SMALL):
+                with self.subTest(name=name, small=small), mock.patch.object(nup, 'SMALL', small):
+                    with nup._Zstd(path, 0, len(frame), size) as r, self.assertRaisesRegex(nup.Error, 'zstd extent'):
+                        r.seek(size - 1)
+                        r.read(1)
+                    with nup._Zstd(path, 0, len(frame), size) as r, self.assertRaisesRegex(nup.Error, 'zstd extent'):
+                        r.fileno()
+
+    def test_frame_without_content_size(self):
+        z = nup.zstd()
+        data = z.compress(BIG, options={z.CompressionParameter.content_size_flag: 0})
+        path = self.bad(data, 'stream')
+        for small in (0, nup.SMALL):
+            with self.subTest(small=small), mock.patch.object(nup, 'SMALL', small), nup._Zstd(path, 0, len(data), len(BIG)) as r:
+                self.assertEqual(r.read(4), BIG[:4])
+                self.assertEqual(r.read(), BIG[4:])
+
     def toc_fixed(self, d):   # the TOC's SHA-256 written again after a change to it, so the check after the hash is the one that refuses
         toc_size = struct.unpack_from('<Q', d, 0x10)[0]
         d[0x18:0x38] = hashlib.sha256(d[0x80:0x80 + toc_size]).digest()
@@ -561,6 +584,152 @@ class Descriptor(Fixture):
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+def block_fixtures(root):
+    """Small, unencrypted fixtures for both readers. The writer itself stays raw or zstd."""
+    data = b'A' * 4096 + bytes(range(256)) * 16 + b'C' * 197
+    files = {'romfs/entry.utoc': data, 'romfs/tail': b'A' * 4096 + b'end',
+             'exefs/main': module(b'blocks'), 'exefs/main.npdm': npdm(TID)}
+    for name, content in files.items():
+        path = root / 'src/base' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    raw = write_nup(root / 'src', root / 'raw.nup', '--raw')
+    a = nup.open_nup(raw)
+    b = bytearray(raw.read_bytes()[:a.blob])
+    for name, content in files.items():
+        parts = []
+        for at in range(0, len(content), 4096):
+            part = content[at:at + 4096]
+            if part == b'A' * 4096 or part == b'C' * 197:
+                # One literal, match at distance 1, five final literals.
+                n, extra = divmod(len(part) - 25, 255)
+                part = b'\x1f' + part[:1] + b'\1\0' + b'\xff' * n + bytes([extra, 0x50]) + part[:5]
+            elif len(part) >= 26 and part[2:] == part[:-2]:   # the module's data segment, distance 2
+                n, extra = divmod(len(part) - 26, 255)
+                part = b'\x2f' + part[:2] + b'\2\0' + b'\xff' * n + bytes([extra, 0x50]) + part[-5:]
+            parts.append(part)
+        offsets = [16 + 8 * (len(parts) + 1)]
+        for part in parts: offsets.append(offsets[-1] + len(part))
+        b.extend(bytes(-len(b) % 16))
+        r = 0x80 + a.o_file + 0x50 * (a.node('base/' + name) - a.nd)
+        struct.pack_into('<QQ', b, r + 16, len(b), offsets[-1])
+        b[r + 64] = 2
+        if name == 'romfs/entry.utoc': rec, start, ends = r, len(b), offsets
+        b.extend(struct.pack('<4sIII', b'LZ4B', 12, len(parts), 0))
+        b.extend(struct.pack(f'<{len(offsets)}Q', *offsets))
+        b.extend(b''.join(parts))
+    struct.pack_into('<Q', b, 64, len(b))
+    write_toc(root / 'blocks.nup', b)
+    for name, pos, fmt, value in [
+        ('unsupported', start, '4s', b'OTH2'), ('shift', start + 4, 'I', 11), ('shift-high', start + 4, 'I', 17),
+        ('count', start + 8, 'I', 0xffffffff), ('flags', start + 12, 'I', 1), ('codec-flags', rec + 65, 'B', 1),
+        ('first', start + 16, 'Q', ends[0] - 1), ('repeat', start + 24, 'Q', ends[0]),
+        ('back', start + 32, 'Q', ends[1] - 1), ('overflow', start + 32, 'Q', 1 << 63),
+        ('last', start + 40, 'Q', ends[3] - 1), ('partial', rec + 8, 'Q', 8193),
+        ('empty', rec + 8, 'Q', 0), ('short', rec + 24, 'Q', 16), ('oversize', rec + 8, 'Q', (1 << 64) - 1),
+        ('broken', start + ends[2] + 2, 'H', 0), ('short-output', start + ends[2] + 4, 'B', 1),
+        ('short-tail', start + ends[2], '11s', b'\x2fCC\1\0\xac\x40CCCC'),   # correct size and digest, but only four final literals
+        ('digest', start + ends[1], 'B', 42)]:
+        bad = b.copy()
+        struct.pack_into('<' + fmt, bad, pos, value)
+        write_toc(root / (name + '.nup'), bad)
+    # Over 4 GiB, including an offset beyond 32 bits. Only prefix and tail reads, so no digest of the hole is needed.
+    count, size = 65537, (1 << 32) + 4
+    first = 16 + 8 * (count + 1)
+    b.extend(bytes(-len(b) % 16))
+    start = len(b)
+    struct.pack_into('<QQQ', b, rec + 8, size, start, first + size)
+    struct.pack_into('<Q', b, 64, start + first + size)
+    b.extend(struct.pack('<4sIII', b'LZ4B', 16, count, 0))
+    for i in range(count): b.extend(struct.pack('<Q', first + i * 65536))
+    b.extend(struct.pack('<Q', first + size) + b'head')
+    sparse = root / 'sparse.nup'
+    write_toc(sparse, b)
+    with sparse.open('r+b') as f:
+        f.seek(start + first + size - 4)
+        f.write(b'tail')
+
+
+class Lz4b(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        block_fixtures(cls.root)
+
+    def test_seek_mmap_and_verify(self):
+        path = self.root / 'blocks.nup'
+        a = nup.open_nup(path)
+        for k in range(a.nd, a.nd + a.nf): self.assertTrue(a.verify(k))
+        for name in ('entry.utoc', 'tail'):
+            data = (self.root / 'src/base/romfs' / name).read_bytes()
+            with romfs.open(f'{path}:base/romfs/{name}', 'rb') as f:
+                for off in (4093, 0, 8189, len(data) - 2, len(data) + 1):
+                    f.seek(off)
+                    self.assertEqual(f.read(17), data[off:off + 17])
+                f.seek(-3, 2)
+                with romfs.mmap.mmap(f.fileno(), 0, access=romfs.mmap.ACCESS_READ) as m:
+                    self.assertEqual(m[:], data)
+                self.assertEqual(f.read(), data[-3:])
+
+    def test_large_random_reads(self):
+        with mock.patch.object(nup, 'pread', wraps=nup.pread) as read:
+            a = nup.Nup(self.root / 'sparse.nup')
+            with a.open(a.node('base/romfs/entry.utoc')) as f:
+                self.assertEqual(f.read(4), b'head')
+                f.seek(-6, 2)
+                self.assertEqual(f.read(12), b'\0\0tail')
+                f.seek(0)
+                self.assertEqual(f.read(4), b'head')
+            self.assertLessEqual(max(call.args[1] for call in read.call_args_list), 65536)
+            self.assertLess(sum(call.args[1] for call in read.call_args_list), 1 << 20)
+        with romfs.open(f'{self.root}/sparse.nup:base/romfs/entry.utoc', 'rb') as f, \
+                mock.patch.object(nup.tempfile, 'TemporaryFile', side_effect=AssertionError('staged a sparse file')), \
+                romfs.byte_ranges(f) as data:
+            self.assertEqual(data[2**32 - 2:2**32 + 4], b'\0\0tail')
+            self.assertEqual(f.read(4), b'head')
+
+    def test_picked_file(self):
+        stand = self.root / 'picked.nup'
+        with (self.root / 'blocks.nup').open('rb') as picked, \
+                mock.patch.dict(os.environ, {'DM_NUP_FD': f'{picked.fileno()}:{stand}'}):
+            with romfs.open(f'{stand}:base/romfs/entry.utoc', 'rb') as f:
+                f.seek(8189)
+                self.assertEqual(f.read(8), b'\xfd\xfe\xffCCCCC')
+            self.assertEqual(picked.tell(), 0)
+
+    def test_damaged(self):
+        for path in self.root.glob('*.nup'):
+            if path.stem in ('blocks', 'raw', 'sparse', 'unsupported'): continue
+            with self.subTest(path.stem):
+                if path.stem in ('broken', 'short-output', 'short-tail', 'digest'):
+                    a = nup.Nup(path)
+                    k = a.node('base/romfs/entry.utoc')
+                    if path.stem == 'digest': self.assertFalse(a.verify(k))
+                    else:
+                        with a.open(k) as f:
+                            self.assertEqual(f.read(4), b'AAAA')
+                            f.seek(-1, 2)
+                            with self.assertRaisesRegex(nup.Error, 'LZ4B block'): f.read()
+                else:
+                    with self.assertRaises(nup.Error): nup.Nup(path)
+
+    def test_prepare_after_replacement(self):
+        import pack_android
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = tmp / 'game.nup'
+        shutil.copyfile(self.root / 'unsupported.nup', path)
+        with self.assertRaisesRegex(pack_dump.Error, 'unsupported codec 2.*retry'): pack_dump.scan(path)
+        shutil.copyfile(self.root / 'blocks.nup', path)
+        self.assertEqual(pack_dump.scan(path)[0], TID)
+        for src, dest in ((path, 'out-lz4b'), (self.root / 'raw.nup', 'out-raw')):
+            pack_dump.pack_version(pack_dump.version_dir(src, {}, 0), TID, tmp / dest, lambda message: None)
+        for name in ('ExeFS/main', 'ExeFS/main.npdm', 'RomFS.img'):
+            self.assertEqual((tmp / 'out-lz4b' / name).read_bytes(), (tmp / 'out-raw' / name).read_bytes())
+        src = romfs.Path(f'{path}:base/exefs/main')
+        plain = pack_android.rewriter_src(src, tmp / 'out', 'main')
+        self.assertEqual(nso.read(plain).image, nso.read(self.root / 'src/base/exefs/main').image)
+
+
 class Launcher(unittest.TestCase):
     """The launcher's side on the JVM: android/app/src/jvmtest NupJvmTest (its header) with Nup, Zstd, Pack, Profile and ShaderLibs and a stub BuildConfig: the reader,
     DM_ROMFS / DM_AOC_DIR rows, and which folders and .nup files Prepare starts from (Pack.isDump: an update, or the base game alone). The zstd fixtures need a Python with zstd"""
@@ -580,7 +749,7 @@ public final class BuildConfig {
         t = Path(tempfile.mkdtemp(prefix='nupjvm_'))
         try:
             (t / 'BuildConfig.java').write_text(self.STUB)
-            subprocess.run(['javac', '-d', str(t / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'Pace', 'NspCrypto', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Frontend', 'Profile', 'VersionExtras', 'Streams', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'Words')]
+            subprocess.run(['javac', '-d', str(t / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'Pace', 'NspCrypto', 'NcaSections', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Frontend', 'Profile', 'VersionExtras', 'Streams', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'Words')]
                            + [str(REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/NupJvmTest.java'), str(t / 'BuildConfig.java')], check=True, capture_output=True, text=True)
             (t / 'run').mkdir()
             two_bases(t / 'run/pair', reverse=True)
@@ -594,6 +763,9 @@ public final class BuildConfig {
             two_bases(t / 'run/collection', second=SWITCH + 1, record=SWITCH + 1)
             two_bases(t / 'run/mislabeled', second=SWITCH, record=EDITION)
             jvm = ['java', '-cp', str(t / 'classes'), 'dev.nxnative.android.NupJvmTest']
+            block_fixtures(t / 'blocks')
+            r = subprocess.run(['java', '-Xmx96m', *jvm[1:], 'blocks', str(t / 'blocks')], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
             r = subprocess.run(jvm + ['editions', str(t / 'run')], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
             r = subprocess.run(jvm + [str(REPO), str(t / 'run')] + ([sys.executable] if have_zstd() else []),

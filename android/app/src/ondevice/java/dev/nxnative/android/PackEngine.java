@@ -115,6 +115,15 @@ final class PackNative {
     /** The repository's tools as unpacked from the APK (starts the packer when it has not started in this process) */
     static File repo() throws IOException { return new File(start(), "repo"); }
 
+    /** Home can check a finished empty search without unpacking the tools or starting Python. Older packages have only the app commit. */
+    static String reader(Context c) {
+        try (BufferedReader b = new BufferedReader(new InputStreamReader(c.getAssets().open("pack/reader.txt"), StandardCharsets.UTF_8))) {
+            String key = b.readLine();
+            if (key != null && key.matches("[0-9a-f]{16}")) return key;
+        } catch (IOException e) { /* no reader stamp */ }
+        return "";
+    }
+
     static void packInterrupt() {
         if (!loaded) return;
         Thread t = new Thread(() -> Log.i(TAG, "interrupt: " + (interrupt0() > 0 ? "sent" : "no tool running")), "nxpack-interrupt");

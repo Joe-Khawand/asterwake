@@ -121,6 +121,14 @@ final class Edition {
     /** The game whose state the card shows: what Play starts (forPlay), the card's own while the Edition has no pack */
     static Game shown(Context c, Game g) { Game e = forPlay(c, g); return e == null ? g : e; }
 
+    /** Home shows both programs' time on their shared card. Keep each program's counter intact.
+     * The card check already resolved a selected edition. After switching back, verify the file still has it. */
+    static long extraPlayedMs(Context c, Game card, Game shown) {
+        if (card.titleId.startsWith("04") || !chosen(c, card.titleId)) return 0;
+        String id = shown.titleId.equals(card.titleId) ? program1(new File(card.gameDir)) : shown.titleId;
+        return id == null ? 0 : Prefs.playedMs(c, id);
+    }
+
     /** Program 1's name on the card: the game's with the edition */
     static String name(Game g) { return Nup.plain(g.name) + " - Nintendo Switch 2 Edition"; }
 }

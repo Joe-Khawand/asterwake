@@ -156,7 +156,10 @@ class PrepareTexts(unittest.TestCase):
         self.assertIn('says.setEllipsize(null)', SHELF)
         self.assertIn('line.setEllipsize(null)', HOME)
         self.assertIn('lineText.setEllipsize(null)', PAGE)
-        self.assertIn('TextUtils.ellipsize(item.name', COVER)
+        title = between(COVER, 'private CharSequence rowTitle(', 'return title;')
+        self.assertIn('String name = item.name', title)
+        self.assertIn('TextUtils.ellipsize(name,', title)
+        self.assertIn('TextUtils.ellipsize(item.suffix,', title)
         self.assertIn('if (!line) setEllipsize(', COVER)
         self.assertIn('paint.setTextSize(paint.getTextSize() * room / width)', COVER)
         self.assertNotIn('j.reasonDetail()', NOTE)
@@ -242,10 +245,10 @@ class PrepareTexts(unittest.TestCase):
         detail |= keys((MAIN/'PrepareText.java').read_text().split('static String needsPreparing')[0])
         detail |= keys(between(PANEL, 'boolean failed = "failed".equals(st), outdated', 'autoSheet(needsTap'))
         detail |= set('compute_empty compute_checkpoint compute_tile compute_skipped prepare_gpu_failed prepare_imported_changed prepare_imported_incomplete_shader_scan prepare_generated_split_missing prepare_ready_to_play_it_builds err_could_not_save_job prepare_progress_step prepare_try_anyway_3'.split())
-        detail |= set('prepare_incomplete prepare_incomplete_later prepare_32bit common_not_in_this_app_version prepare_finish_without_shaders prepare_pause_first_to_forget_or game_details common_copy_details prepare_forget_this_job prepare_delete_working_files prepare_delete_the_prepared_pack_too'.split())
+        detail |= set('prepare_incomplete prepare_unread_files prepare_32bit common_not_in_this_app_version prepare_finish_without_shaders prepare_pause_first_to_forget_or game_details common_copy_details prepare_forget_this_job prepare_delete_working_files prepare_delete_the_prepared_pack_too'.split())
         detail |= keys(between((MAIN/'PrepareText.java').read_text(), 'static String needsPreparing', 'private static final Pattern MISSING'))
-        detail |= set('prepare_queue prepare_cancel_queued_name prepare_name_queued common_check_for_updates common_hide_details common_details prepare_go_on_anyway common_play prepare_try_anyway common_prepare_again prepare_resume prepare_retry prepare_pause prepare_start settings_update'.split())
-        detail |= set('prepare_deleting prepare_starting prepare_shaders_up_to_date prepare_shaders_up_to_date_nothing_2 game_update_shaders_2 prepare_update_shaders_builds_the_whole prepare_the_game_plays_now_on prepare_the_ones_it_has_stay game_older_shaders_update_text home_update_then_start home_build_first home_not_all_built'.split())
+        detail |= set('prepare_queue prepare_cancel_queued_name prepare_name_queued common_check_for_updates common_hide_details common_details common_play prepare_try_anyway common_prepare_again prepare_resume prepare_retry prepare_pause prepare_start settings_update'.split())
+        detail |= set('prepare_deleting prepare_starting prepare_shaders_up_to_date prepare_shaders_up_to_date_nothing_2 game_update_shaders_2 prepare_update_shaders_builds_the_whole prepare_the_game_plays_now_on prepare_the_ones_it_has_stay game_older_shaders_update_text home_update_then_start home_built_so_far home_build_first home_not_all_built'.split())
         for lang, d in RES.items():
             pct = '١٠٠٪' if lang == 'values-ar' else '100 %'
 
@@ -289,7 +292,7 @@ class PrepareTexts(unittest.TestCase):
             check('chosen', chosen, words(HOME, 'line', wide), home)
             check('chosen action', min(chosen, num(HOME, r'main.setMinWidth\(s.px\((\d+)')) - 2*num(HOME, r'main = new Slab.Btn\(s, "", Skin.Kind.MAIN, 20, (\d+)') - 32,
                   (num(SLAB, r'Configuration\(Math.min\(px\((\d+)'), 'HEAVY', num(between(HOME, 'for (Slab.Btn b :', 'LinearLayout.LayoutParams rl'), r'b.setMaxLines\((\d+)')),
-                  [d[k] for k in actions + ['groups_first', 'home_allow_file_access', 'common_details', 'common_prepare', 'common_prepare_shaders', 'home_continue_preparing']], 1)
+                  [d[k] for k in actions + ['groups_first', 'home_allow_file_access', 'common_details', 'common_prepare', 'common_prepare_again', 'common_prepare_shaders', 'home_continue_preparing']], 1)
             check('page', page, words(PAGE, 'lineText', wide), [fmt('groups_played', '1,234 h 59 min')])
             check('percent', work, words(WORK, 'percent', wide), [pct])
             # Slab.shrink buttons have a minimum auto-size, even on a controller with a letter chip.

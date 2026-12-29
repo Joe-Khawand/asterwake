@@ -13,7 +13,7 @@ There are two kinds, and they apply differently:
 
 1. Get the mod as a **.zip** from its author. No mods come with the app.
 2. Open the game's **Options** > **Files and mods**, row **Mods**.
-3. Tap **Import mod (.zip)...** and pick the file. The app unpacks it into its own storage. One outer folder (the zip's own name, a version such as `2.0.1`, or `romfs`) is dropped, so the files inside sit as the game's data folders do. A code mod laid out as `atmosphere/contents/<title ID>/` works too.
+3. Tap **Import mod (.zip)...** and pick the file. The app unpacks it into its own storage. A folder named after the zip or a version such as `2.0.1` can wrap the files. A `romfs/` folder can sit alone or beside a `README`, `README.txt` or `README.md`. Everything inside `romfs/` keeps its path, even when a folder has the same name as the zip. A code mod laid out as `atmosphere/contents/<title ID>/` works too.
 4. The message after the import says what to do next:
    - "Applies at the next start": a data mod. Start the game.
    - "Choose Build with mods to apply the code changes": a code mod. Open the **Mods** row again, tap **Build with mods** and wait for it to finish (a notification shows progress), then tap **Play with mods**. **Play normal game** starts the game without them.

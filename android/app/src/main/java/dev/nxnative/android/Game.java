@@ -34,6 +34,19 @@ final class Game implements GameList.View {
 
     @Override public String titleId() { return titleId; }
 
+    /** Keep the same owner through the picker, confirmation and background work, including release of the busy flag. */
+    private String saveId;
+    synchronized String saveId() {
+        return saveId == null ? currentSaveId() : saveId;
+    }
+
+    /** A pack can change while the sheet is open. Never switch owners under an existing selection. */
+    synchronized String currentSaveId() {
+        String id = Pack.saveId(new File(gameDir), new File(packDir), titleId);
+        if (saveId == null) saveId = id;
+        return saveId != null && saveId.equals(id) ? id : null;
+    }
+
     /** True when the card has no real name: its title ID, or the SDK's default program name */
     boolean unnamed() { return name.isEmpty() || name.equalsIgnoreCase(titleId) || name.equals("Application"); }
 
@@ -161,7 +174,8 @@ final class Game implements GameList.View {
             int at = -1;
             for (Game x : list) {
                 boolean chosen = replace != null && replace.contains(x.gameDir);
-                boolean drop = chosen || GameList.same(x, key(x), g, k);
+                // Home adds finished jobs here. Compare every path, but never open unrelated builds under the list lock.
+                boolean drop = chosen || GameList.same(x, x.titleId.equalsIgnoreCase(g.titleId) ? key(x) : null, g, k);
                 // Replacing another dump must not orphan an app-owned archive.
                 if (drop && !x.gameDir.equals(g.gameDir) && x.nxOnly(c)) drop = false;
                 if (!drop) { out.add(x); continue; }
@@ -222,9 +236,11 @@ final class Game implements GameList.View {
             List<Game> list = load(c);
             for (int i = 0; i < list.size(); i++) {
                 Game x = list.get(i);
-                if (x.gameDir.equals(g.gameDir) && x.packDir.equals(g.packDir)) list.set(i, new Game(x.titleId, x.name, x.gameDir, x.packDir, System.currentTimeMillis()));
+                if (!x.titleId.equals(g.titleId) || !x.gameDir.equals(g.gameDir) || !x.packDir.equals(g.packDir)) continue;
+                list.set(i, new Game(x.titleId, x.name, x.gameDir, x.packDir, System.currentTimeMillis()));
+                save(c, list);
+                return;
             }
-            save(c, list);
         }
     }
 
@@ -266,11 +282,12 @@ final class Game implements GameList.View {
         return true;
     }
 
-    private static boolean sameList(List<Game> a, List<Game> b) {
+    /** A shortcut can change last played without adding a card, even during a duplicate merge. */
+    static boolean sameList(List<Game> a, List<Game> b) {
         if (a.size() != b.size()) return false;
         for (int i = 0; i < a.size(); i++) {
             Game x = a.get(i), y = b.get(i);
-            if (!x.gameDir.equals(y.gameDir) || !x.packDir.equals(y.packDir) || !x.titleId.equals(y.titleId)) return false;
+            if (x.used != y.used || !x.gameDir.equals(y.gameDir) || !x.packDir.equals(y.packDir) || !x.titleId.equals(y.titleId)) return false;
         }
         return true;
     }

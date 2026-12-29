@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -57,11 +58,37 @@ class UsersSaves(unittest.TestCase):
         ui = (d / 'SaveUi.java').read_text(encoding='utf-8')
         body = ui[ui.index('static void backup('):]
         self.assertNotIn('Folders.save(a, g)', body)   # only ready() and gameRunning (the game's own lock) keep the game's save folder
-        self.assertEqual(body.count('Folders.userSave(a, g)'), 5)   # backup, exportTo, confirm (Restore and Import both end in confirm), and the save a pick belongs to (remember, documentResult)
+        # A new call in one action must not hide a missing check in another.
+        for action in ('backup', 'exportTo', 'remember', 'documentResult', 'stage', 'confirm'):
+            with self.subTest(action=action):
+                method = re.search(r'\b(?:void|boolean) ' + action + r'\(.*?\n    \}', body, re.S)
+                self.assertIsNotNone(method)
+                self.assertIn('Folders.userSave(a, g)', method.group())
         self.assertIn('Users.activeSave', (d / 'Folders.java').read_text(encoding='utf-8'))
 
 
 class UsersScreen(unittest.TestCase):
+    def test_mii_editor_fields(self):
+        # Opening a new or existing Mii builds every slider, including those below the fold.
+        ui = (SRC.parent / 'MiiActivity.java').read_text(encoding='utf-8')
+        rows = re.search(r'LABELS = \{(.*?)\};', ui, re.S).group(1)
+        fields = [tuple(map(int, row)) for row in re.findall(r'\{(\d+), (\d+), (-?\d+)\}', rows)]
+        res = REPO / 'android/app/src/main/res'
+        for path in res.glob('values*/strings.xml'):
+            with self.subTest(language=path.parent.name):
+                xml = ET.parse(path)
+                parts = xml.findall('string-array[@name="mii_parts"]/item')
+                props = xml.findall('string-array[@name="mii_properties"]/item')
+                labels = [(parts[p].text, props[k].text if k >= 0 else None) for _, p, k in fields]
+                self.assertEqual(len(set(labels)), 46)
+                if path.parent.name == 'values':
+                    # CharInfo skips the font region, type and region fields in the editor.
+                    sliders = {38 + row[0]: label for row, label in zip(fields, labels)}
+                    self.assertEqual(set(sliders), set(range(39, 87)) - {43, 44})
+                    self.assertEqual([sliders[i][0] for i in range(39, 43)], ['Favourite colour', 'Gender', 'Height', 'Build'])
+                    self.assertEqual(sliders[79], ('Glasses', 'Style'))
+                    self.assertEqual(sliders[85], ('Mole', 'Horizontal position'))
+
     def test_profile_pictures(self):   # the picker offers as many round pictures as Users counts, each an emoji on a colour
         ui = (SRC.parent / 'UsersUi.java').read_text(encoding='utf-8')
         n = int(re.search(r'AVATARS = (\d+)', SRC.read_text(encoding='utf-8')).group(1))

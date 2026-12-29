@@ -52,8 +52,15 @@ final class RendererEnv {
 
     /** The player's own lines, the later one wins: Advanced, env.txt, the game's own lines, env-<title ID>.txt. A file that cannot be read gives none (the start logs why) */
     static List<String> lines(Context c, String id) {
-        File files = c.getExternalFilesDir(null);
         List<String> out = new ArrayList<>(AdvancedSettings.lines(c, id, GameActivity.PROTECTED));
+        out.addAll(extraLines(c, id));
+        return out;
+    }
+
+    /** The lines after Advanced, also read when checking a single switch without walking the whole Advanced table. */
+    static List<String> extraLines(Context c, String id) {
+        File files = c.getExternalFilesDir(null);
+        List<String> out = new ArrayList<>();
         out.addAll(GameActivity.quietEnv(new File(files, "env.txt")));
         out.addAll(GameActivity.envLines(Prefs.gameEnv(c, id)));
         out.addAll(GameActivity.quietEnv(new File(files, "env-" + id + ".txt")));

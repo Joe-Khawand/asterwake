@@ -153,9 +153,10 @@
     <string name="big_pages_text">Celulares com páginas de memória de 16 KB ainda não são compatíveis. Um jogo pode mostrar imagens erradas, parar ou não iniciar. Seus arquivos de jogo e saves ficam como estão.</string>
     <string name="big_pages_prepare">Preparar mesmo assim</string>
     <string name="home_start_anyway">Iniciar mesmo assim</string>
-    <string name="home_update_then_start">Este jogo está sendo atualizado. Ele inicia sozinho quando terminar.</string>
+    <string name="home_update_then_start">Este jogo está sendo atualizado. Deixe esta janela aberta para o jogo iniciar ao terminar a atualização.</string>
     <string name="home_not_all_built">Ainda falta compilar shaders</string>
-    <string name="home_build_first">Os shaders deste jogo são compilados antes da primeira partida, para que a imagem fique completa e o jogo rode sem travadinhas. Se você iniciar agora, partes da imagem podem faltar e o jogo pode dar travadinhas.</string>
+    <string name="home_built_so_far">Preparado até agora: %1$s</string>
+    <string name="home_build_first">Os gráficos deste jogo ainda não estão totalmente preparados. Se começar agora, o jogo pode engasgar e partes da imagem podem faltar. Se houver uma preparação em andamento, ela será pausada enquanto você joga e retomada depois.</string>
     <string name="home_that_file_is_not_a">O app não consegue ler esse arquivo como imagem.</string>
     <string name="home_that_sound_could_not_be">Não foi possível ler o som (use um arquivo de áudio curto de até 2 MB).</string>
     <string name="home_the_app_needs_all_files">O app precisa de acesso a todos os arquivos para ler o dump do jogo. Conceda a permissão e volte.</string>
@@ -389,20 +390,18 @@
     <string name="game_not_now">Agora não</string>
     <string name="game_building_shaders_label">Indicador de compilação de shaders</string>
     <string name="settings_building_shaders_label">Indicador de compilação de shaders</string>
-    <string name="settings_building_shaders_label_note">Quando o jogo compila os shaders que faltam enquanto você joga, um pequeno contador semitransparente aparece no topo da tela. O app sempre avisa se a compilação estiver aguardando o celular esfriar ou a bateria carregar. Ocultar o indicador não interrompe a compilação.</string>
+    <string name="settings_building_shaders_label_note">Quando o jogo compila os shaders que faltam enquanto você joga, um pequeno contador semitransparente aparece no topo da tela. O app sempre avisa se a compilação estiver aguardando a bateria carregar. Ocultar o indicador não interrompe a compilação.</string>
     <string name="settings_startup_log">Registro de início</string>
     <string name="settings_startup_log_note">Exibe o log de inicialização sobre a tela preta até o jogo renderizar o primeiro quadro. As falhas continuam visíveis e o log é sempre salvo em disco.</string>
     <string name="settings_debug_logs">Registros detalhados</string>
     <string name="settings_debug_logs_note">Grava todos os grupos no log do jogo (DM_LOG=all), como nos testes. Consome mais recursos. Use para testar, não para jogar. Vale a partir da próxima inicialização do jogo.</string>
     <string name="settings_shader_workers">Núcleos usados</string>
-    <string name="settings_shader_workers_note">O modo automático considera os núcleos de CPU disponíveis, a memória livre e a temperatura. A escolha manual define um limite máximo. O app verifica de novo ao iniciar ou retomar a preparação dos shaders.</string>
+    <string name="settings_shader_workers_note">O modo automático considera os núcleos de CPU disponíveis e a memória livre. A escolha manual define um limite máximo. O app verifica de novo ao iniciar ou retomar a preparação dos shaders.</string>
     <string-array name="arr_layer_label">
         <item>Desativado</item>
         <item>Apenas número</item>
         <item>Texto completo</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">celular morno</string>
-    <string name="game_layer_phone_is_hot_1_worker">celular quente: 1 thread</string>
     <string name="game_check_title">Verificando shaders</string>
     <string name="game_check_text">O jogo funciona normalmente. O app verifica se os shaders ainda são compatíveis com esta versão. Se forem, nada será recompilado.</string>
     <string name="game_check_skip">Pular</string>
@@ -497,7 +496,6 @@
     <string name="prepare_deleting">Excluindo</string>
     <string name="prepare_folders_of_which_game">Pastas de qual jogo?</string>
     <string name="prepare_forget_this_job">Esquecer esta tarefa</string>
-    <string name="prepare_go_on_anyway">Continuar mesmo assim</string>
     <string name="prepare_have_a_pack_made_elsewhere">Já tem um pacote criado em outro lugar (em um computador ou exportado de outro celular)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Compila shaders enquanto você joga."</string>
     <string name="prepare_pack_exported">Pacote exportado</string>
@@ -698,6 +696,8 @@
     <string name="home_import_parts_left_out">Algo que pertence a este jogo (uma atualização, DLC ou programa extra) não pôde ser lido e foi deixado de fora.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Este jogo tem outra parte que ainda não foi preparada. Inicie o jogo novamente quando ela estiver pronta.</string>
     <string name="game_program_missing">Falta no arquivo do jogo a parte que o jogo quer iniciar. Adicione o jogo novamente a partir do arquivo original.</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -730,6 +730,7 @@
     <string name="prepare_forget_message">Nada será excluído. A tarefa deixará de aparecer na tela.\n\nSerão mantidos os arquivos em %1$s, o pacote, o dump e os dados salvos. Escolha o mesmo dump novamente para localizar a tarefa.\n\nO progresso da divisão (uma cópia no armazenamento do app) será excluído quando uma tarefa de outro jogo começar. Até lá, uma divisão incompleta poderá ser retomada desse ponto.</string>
     <string name="err_not_deleted_holds">Nada excluído: %1$s contém %2$s ou está dentro dessa pasta.</string>
     <string name="game_save_copied_to_app">Os dados salvos foram copiados para o armazenamento do app (%1$s). A pasta antiga %2$s foi mantida intacta.</string>
+    <string name="err_save_record">Não foi possível registrar o jogo salvo em %1$s.</string>
     <string name="game_save_copy_failed">Não foi possível copiar os dados salvos para o armazenamento do app (%1$s). Desta vez, o jogo os usará no local atual, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: verificando a GPU deste celular…</string>
     <string name="game_details_also_in_readiness">Os detalhes também estão em Configurações › Este celular dá conta?.</string>
@@ -748,7 +749,7 @@
     <string name="game_whole_frames">Este jogo avança em quadros inteiros. A opção de %1$d fps resulta em %2$d fps na velocidade total do jogo.</string>
     <string name="game_now_status">Agora: %1$s</string>
     <string name="game_n_players">%1$s jogadores</string>
-    <string name="game_press_lr_hint">%1$s. Pressione L + R em um controle por vez. O primeiro será o jogador 1. Quando todos entrarem, pressione A em um dos controles conectados. B no controle do jogador 1 cancela.</string>
+    <string name="game_press_lr_hint">%1$s. Pressione L + R em um controle por vez. O primeiro será o jogador 1.</string>
     <string name="game_player_n">Jogador %1$s</string>
     <string name="err_turn_on_all_files_access">Ative o acesso a todos os arquivos para %1$s e inicie o jogo novamente.</string>
     <plurals name="game_own_and_imported">
@@ -766,6 +767,8 @@
     <string name="game_import_save_from">Importar dados salvos de %1$s a partir de</string>
     <string name="game_folder_not_a_save">Não foi possível ler a pasta como dados salvos. Nada foi alterado.</string>
     <string name="game_no_save_files">Nenhum arquivo de jogo salvo foi encontrado. Seu jogo salvo não foi alterado.</string>
+    <string name="game_pick_save_for_owner">Escolha um único jogo salvo completo para %1$s. Inclua a pasta com o sufixo _device se ela existir.</string>
+    <string name="game_save_needs_attributes">O jogo salvo de %1$s precisa de atributos de arquivo que não podem ser preservados na importação.</string>
     <string name="game_zip_not_a_save">Não foi possível ler o .zip como dados salvos. Nada foi alterado.</string>
     <string name="err_not_restored">Restauração não realizada: %1$s.</string>
     <string name="game_restore_save_question">Restaurar dados salvos de %1$s?</string>
@@ -973,7 +976,7 @@
     <string name="prepare_ready_to_play_it_builds">Tudo pronto. Os gráficos são preparados ao jogar.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Ainda não preparado. Preparar faz isso a partir do arquivo do jogo.</string>
     <string name="prepare_the_pack_cannot_be_read">O que foi preparado para este jogo não pode ser lido. Preparar refaz tudo.</string>
-    <string name="prepare_the_pack_s_game_code">Uma atualização deste jogo parou no meio. Preparar a conclui em alguns minutos; os shaders são mantidos.</string>
+    <string name="prepare_the_pack_s_game_code">A atualização do jogo foi interrompida. “Preparar novamente” conclui a atualização e mantém os shaders já prontos. Isso pode demorar um pouco.</string>
     <string name="prepare_preparing_was_not_finished_tap">A preparação não terminou. Toque em Continuar para retomar de onde parou.</string>
     <string name="game_the_base_game_version_0">o jogo base, versão 0</string>
     <string name="game_the_base_game">o jogo base</string>
@@ -1191,9 +1194,8 @@
     <string name="game_phone_1440p_2560x1440">Celular 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (tamanho do próprio jogo)</string>
     <string name="common_copy_details">Copiar detalhes</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Entrar com os controles na tela</string>
-    <string name="game_cancel_b">Cancelar (B)</string>
     <string name="game_the_game_stays_in_your">O jogo continua na lista. Para jogar, será preciso usar Preparar novamente (ou Importar pacote…). Os dados salvos serão mantidos.</string>
     <string name="game_a_copy_into_the_app">Aguarde a conclusão da cópia para o app.</string>
     <string name="game_prepare_or_a_shader_build">Aguarde a conclusão da preparação ou da compilação de shaders (ou pause a preparação) e tente novamente.</string>
@@ -1476,7 +1478,6 @@
     <string name="prepare_rewriting_the_game_s_code">Reescrevendo o código do jogo (leva alguns minutos, em segundo plano). Shaders atualizados: nada para traduzir.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Gráficos em dia</string>
     <string name="prepare_tap_resume_to_go_on">. Toque em Retomar para continuar.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nSe o celular não estiver quente, toque em Continuar mesmo assim."</string>
     <string name="prepare_ready_to_play_2">Pronto para jogar.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Gráficos em dia</string>
     <string name="prepare_under_a_minute_left">resta menos de um minuto</string>
@@ -1606,8 +1607,8 @@
     <string name="prepare_imported_changed">O arquivo do jogo mudou. Adicione-o de novo.</string>
     <string name="prepare_imported_incomplete_shader_scan">Faltam gráficos. Tente de novo.</string>
     <string name="prepare_32bit">Este é um jogo de 32 bits. O suporte a eles é novo e experimental: ele pode não iniciar, aparecer com erros ou fechar.</string>
-    <string name="prepare_incomplete">Este jogo inicia incompleto. Arquivos não lidos: %1$d (os shaders deles ainda podem ser criados enquanto você joga). Shaders não traduzidos: %2$d (vão faltar até uma atualização do app). Partes da imagem podem faltar.</string>
-    <string name="prepare_incomplete_later">A próxima atualização do app lê de novo os arquivos que faltam por conta própria e mantém o resto.</string>
+    <string name="prepare_incomplete">Shaders que não puderam ser convertidos: %1$d. Partes da imagem podem faltar.</string>
+    <string name="prepare_unread_files">Arquivos que não puderam ser lidos durante a preparação: %1$d. Os gráficos desses arquivos ainda podem ser preparados enquanto você joga.</string>
     <string name="prepare_gpu">Preparando gráficos</string>
     <string name="compute_cache_report">Pipelines de computação criados durante os quadros · %1$s acertos no cache · %2$s ausências · %3$s desconhecidos · %4$s variantes de imagem · %5$s ms de criação · %6$s falhas</string>
     <string name="compute_tile">Computação offline · %1$s</string>
@@ -1626,6 +1627,8 @@
     <string name="prepare_gpu_wait_game">Continua após jogar</string>
     <string name="prepare_wait_play">Continua após jogar</string>
     <string name="prepare_gpu_failed">Preparo gráfico interrompido. Jogue ou tente de novo.</string>
+    <string name="prepare_missing_exit_record">O Android não registrou por que a preparação parou.</string>
+    <string name="prepare_gpu_interrupted">A preparação dos gráficos parou duas vezes sem avançar.</string>
     <string name="boot_hold_title">Preparando gráficos</string>
     <string name="boot_hold_step_recorded">Gráficos já usados</string>
     <string name="boot_hold_step_compute">Cálculos gráficos</string>
@@ -1840,7 +1843,6 @@
     <string name="job_by_you">Você pausou o preparo</string>
     <string name="job_battery">Menos de 20 %. Conecte o carregador</string>
     <string name="job_charger">Conecte o carregador</string>
-    <string name="job_hot">Muito quente. Continua ao esfriar</string>
     <string name="job_limit">Limite do Android atingido. Carregue o aparelho ou toque em Retomar</string>
     <string name="job_refused">O Android bloqueou o início. Abra o app e toque em Retomar</string>
     <string name="job_tools">App atualizado. É preciso preparar os gráficos de novo</string>
@@ -1911,7 +1913,7 @@
     <string name="err_version_gone">%1$s foi preparado como “%2$s”, mas o arquivo não contém mais essa versão. Adicione-a de novo ou toque em Preparar novamente para jogar a que está no arquivo.</string>
     <string name="err_other_version">%1$s foi preparado a partir de outra versão, diferente da que está agora no arquivo. Toque em Preparar novamente: leva alguns minutos e seus saves permanecem.</string>
     <string name="err_version_unsupported">%1$s foi preparado como “%2$s”. Este aplicativo só é compatível com %3$s.</string>
-    <string name="err_being_updated">%1$s está sendo atualizado. Ficará pronto em alguns minutos.</string>
+    <string name="err_being_updated">%1$s está sendo atualizado. Aguarde o fim da atualização.</string>
     <string name="update_name_plain">Atualização</string>
     <string name="update_name">Atualização %1$s</string>
     <string name="dlc_none">Sem DLC</string>

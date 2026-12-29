@@ -64,15 +64,21 @@ static qs g_qs;
 static int t_worker = 1, ran;
 static uint64_t zero(void *c) { return 0; }
 #define qs_done_cb zero
-#define wns() 1
+static uint64_t clock_ns = 1, g_stuck_t;
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+#define wns() clock_ns
+#define vka_worker_cpu_blocked() 1
 #define vka_qtrace_on() 1
 #define VLOG(...) ((void)0)
 #define vka_qtrace(kind,q,f,x,a,b,c,d,w) ((void)(c), (void)(d))
 enum { QT_PARK, QT_PASS, QT_RELEASE };
 """
     code += section(worker, "static void qt_wait(", "static int g_npres;")
+    code += section(worker, "enum { J_SUB", "static pthread_mutex_t g_mu =")
+    code += section(worker, "enum { QS_STUCK_NS =", "uint64_t vka_worker_cpu_blocked(")
+    code += section(worker, "static uint64_t qs_now_cb(", "static void qs_timeout_cb(")
+    code += function(worker, "static void qs_step(")
     code += section(worker, "// Waits asked by the replay", "// A CPU thread blocks on fence")
-    code += section(worker, "enum { J_SUB", "enum { NJOB")
     code += r"""
 #define vka_as_note(...) ((void)0)
 #define stg_copy(...) ((void)0)
@@ -215,6 +221,17 @@ int main(int argc, char **argv) {
         if (IS("remap")) { vpt_set(vp, 0, 4096, physical + 4096); pa += 1024; }
         qs_submit(&g_qs, s);
         assert(!ran && g_qs.n_whole == 1 && s->word == pa);
+        if (IS("queued")) {
+            g_qs.now = qs_now_cb; g_qs.pending = qs_pending_cb; g_qs.park_ns = 200000000;
+            qs_step(0);
+            // Either a timed wait woke before the input was picked, or the worker picked it and polls before replay.
+            g_qout = NJOB - 2; g_qin = NJOB + 1;
+            g_q[NJOB - 2].kind = J_PRESENT; g_q[NJOB - 1].kind = J_WAIT;
+            assert(!qs_pending_cb(NULL));
+            g_q[0].kind = J_SUB; clock_ns += 300000000;
+            qs_step(0); qs_step(1);
+            assert(!ran && !g_qs.n_force[QS_WHY_CPU_WAIT] && !g_qs.n_force[QS_WHY_TIMEOUT]);
+        }
         qs_submit(&g_qs, submission(sig, 2, 2));
         assert(ran == 1 && *pa != 42 && qs_poll(&g_qs) == 1);
         assert(ran == 2 && !qs_parked(&g_qs) && g_qs.n_release == 1);
@@ -237,7 +254,7 @@ class SparseEvents(unittest.TestCase):
                 subprocess.run(["cc", "-std=gnu11", "-O2", "-Werror", "-fsanitize=address,undefined", *flags, "-I", VK,
                                 "-I", NVN, "-I", NVN / "include", src, "-o", exe], check=True)
                 for case in ("signal", "report", "add", "order", "virtual", "physical_wait", "physical_signal",
-                             "later", "remap", "backlog", "missing_signal", "missing_wait", "last", "ordinary", "unplaced", "off"):
+                             "queued", "later", "remap", "backlog", "missing_signal", "missing_wait", "last", "ordinary", "unplaced", "off"):
                     with self.subTest(flags=flags, case=case):
                         env = {"DM_VK_EVENT_SPARSE": "0"} if case == "off" else {}
                         result = subprocess.run([exe, case], env=env, capture_output=True, text=True)

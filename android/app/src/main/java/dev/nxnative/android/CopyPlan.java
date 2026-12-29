@@ -1,6 +1,7 @@
 package dev.nxnative.android;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
@@ -14,7 +15,15 @@ import java.util.function.LongConsumer;
  * No Android classes, so the JVM test (CopyPlanJvmTest) checks it.
  */
 final class CopyPlan {
-    private CopyPlan() {}
+    // One worker copies the whole selection, including files reopened after a short read.
+    private final Pace pace;
+    private final byte[] buf;
+    private byte[] kept;
+
+    CopyPlan() {
+        pace = new Pace();
+        buf = new byte[1 << 20];
+    }
 
     /** Space kept free on the volume after a copy (the packer's work files, the pack, the saves and the system need room too) */
     static final long RESERVE = 2L << 30;
@@ -100,12 +109,17 @@ final class CopyPlan {
 
     interface Source { InputStream open() throws IOException; }
 
+    private static void checkStop(BooleanSupplier stop) throws IOException {
+        if (stop.getAsBoolean()) throw new IOException("stopped");
+    }
+
     /**
      * Copies from (size bytes, 0 when its provider does not say) to out, going on after what an earlier copy left in out. sure: the phone has not restarted since, so
      * what out holds is what was written; else it is compared with the source first, because a file can keep its length and lose its bytes. A source that ends early is
      * opened again as long as that gets further. written: the bytes that out has more. Returns out's length
      */
-    static long copy(Source from, File out, long size, boolean sure, BooleanSupplier stop, LongConsumer written) throws IOException {
+    long copy(Source from, File out, long size, boolean sure, BooleanSupplier stop, LongConsumer written) throws IOException {
+        checkStop(stop);
         if (Files.isSymbolicLink(out.toPath())) throw new IOException("cannot copy through a link: " + out);
         if (size > 0 && out.length() > size && !out.delete()) throw new IOException("cannot write " + out);
         long[] told = {0};
@@ -119,6 +133,7 @@ final class CopyPlan {
                     }
                     if (size > told[0]) written.accept(size - told[0]);
                 }
+                checkStop(stop);
                 if (size <= 0 || out.length() >= size || out.length() <= before) return out.length();
             } catch (IOException e) {
                 if (stop.getAsBoolean() || size <= 0 || out.length() <= before) throw e;
@@ -126,20 +141,32 @@ final class CopyPlan {
         }
     }
 
-    private static void once(Source from, File out, boolean sure, BooleanSupplier stop, LongConsumer reached) throws IOException {
-        byte[] buf = new byte[1 << 20], kept = new byte[1 << 20];
-        Pace pace = new Pace();
+    // A file seek only moves the cursor. A pipe or generic stream may read and discard the prefix.
+    private static boolean seekable(InputStream in) {
+        if (!(in instanceof FileInputStream)) return false;
+        try { ((FileInputStream) in).getChannel().position(); return true; }
+        catch (IOException e) { return false; }
+    }
+
+    private void once(Source from, File out, boolean sure, BooleanSupplier stop, LongConsumer reached) throws IOException {
         try (InputStream in = from.open(); RandomAccessFile o = new RandomAccessFile(out, "rw")) {
             if (in == null) throw new IOException("cannot open the original of " + out.getName());
             long have = o.length(), at = 0;
+            boolean seek = sure && have > 0 && seekable(in);
+            boolean skip = sure && (seek || !(in instanceof FileInputStream));
             while (at < have) {
-                if (stop.getAsBoolean()) throw new IOException("stopped");
-                long left = have - at, n = sure ? in.skip(left) : 0;
-                if (n <= 0) {
+                checkStop(stop);
+                long left = have - at, n = skip ? in.skip(Math.min(left, buf.length)) : 0;
+                if (n > 0) {
+                    if (!seek) pace.did(n);
+                } else {
+                    checkStop(stop);
                     int k = in.read(buf, 0, (int) Math.min(buf.length, left));
                     if (k <= 0) break;
+                    checkStop(stop);
                     pace.did(k);
                     if (!sure) {
+                        if (kept == null) kept = new byte[buf.length];
                         o.seek(at);
                         o.readFully(kept, 0, k);
                         if (!same(buf, kept, k)) {
@@ -151,12 +178,17 @@ final class CopyPlan {
                     }
                     n = k;
                 }
-                reached.accept(at += n);
+                at += n;
+                if (!seek || at == have) reached.accept(at);   // a fast seek only needs one progress update
             }
+            checkStop(stop);
             o.setLength(at);
             o.seek(at);
-            for (int n; (n = in.read(buf)) > 0;) {
-                if (stop.getAsBoolean()) throw new IOException("stopped");
+            while (true) {
+                checkStop(stop);
+                int n = in.read(buf);
+                checkStop(stop);
+                if (n <= 0) break;
                 checkSpace(out, n);
                 o.write(buf, 0, n);
                 pace.did(n);

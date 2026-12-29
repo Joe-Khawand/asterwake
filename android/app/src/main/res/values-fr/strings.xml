@@ -153,9 +153,10 @@
     <string name="big_pages_text">Les téléphones avec des pages mémoire de 16 Ko ne sont pas encore pris en charge. Un jeu peut afficher des images incorrectes, s’arrêter ou ne pas démarrer. Vos fichiers de jeu et vos sauvegardes restent tels quels.</string>
     <string name="big_pages_prepare">Préparer quand même</string>
     <string name="home_start_anyway">Lancer quand même</string>
-    <string name="home_update_then_start">Ce jeu est en cours de mise à jour. Il démarrera tout seul ensuite.</string>
+    <string name="home_update_then_start">Mise à jour du jeu en cours. Laissez cette fenêtre ouverte pour que le jeu démarre à la fin de la mise à jour.</string>
     <string name="home_not_all_built">Tout n\'est pas encore créé</string>
-    <string name="home_build_first">Les shaders de ce jeu sont créés avant la première partie, pour que l\'image soit complète et le jeu fluide. Si vous lancez le jeu maintenant, des parties de l\'image peuvent manquer et le jeu peut saccader.</string>
+    <string name="home_built_so_far">Déjà préparé : %1$s</string>
+    <string name="home_build_first">Les graphismes de ce jeu ne sont pas tous prêts. Si vous démarrez maintenant, le jeu peut saccader et des parties de l’image peuvent manquer. Si une préparation est en cours, elle se met en pause pendant la partie et reprend ensuite.</string>
     <string name="home_that_file_is_not_a">Ce fichier n\'est pas une image que l\'app peut lire.</string>
     <string name="home_that_sound_could_not_be">Ce son n\'a pas pu être lu (un court fichier audio, 2 Mo au maximum).</string>
     <string name="home_the_app_needs_all_files">L\'app a besoin de l\'accès à Tous les fichiers pour lire votre dump du jeu. Autorisez-le, puis revenez.</string>
@@ -389,20 +390,18 @@
     <string name="game_not_now">Pas maintenant</string>
     <string name="game_building_shaders_label">Étiquette « Construction des shaders »</string>
     <string name="settings_building_shaders_label">Étiquette « Construction des shaders »</string>
-    <string name="settings_building_shaders_label_note">Un jeu qui construit pendant que vous jouez les shaders qui lui manquent affiche un petit compteur translucide en haut de l\'écran. Une construction en attente d\'un téléphone plus frais ou de plus de batterie est toujours signalée. Masquer l\'étiquette n\'arrête pas la construction.</string>
+    <string name="settings_building_shaders_label_note">Un jeu qui construit pendant que vous jouez les shaders qui lui manquent affiche un petit compteur translucide en haut de l\'écran. Une construction en attente de plus de batterie est toujours signalée. Masquer l\'étiquette n\'arrête pas la construction.</string>
     <string name="settings_startup_log">Journal de démarrage</string>
     <string name="settings_startup_log_note">Affiche le journal de démarrage sur l\'écran noir jusqu\'à ce que le jeu dessine sa première image. Les plantages restent affichés et le journal est toujours enregistré sur le disque.</string>
     <string name="settings_debug_logs">Journaux détaillés</string>
     <string name="settings_debug_logs_note">Écrit tous les groupes de journal dans le journal du jeu (DM_LOG=all), comme les tests. Plus lourd : pour les tests, pas pour jouer. S’applique au prochain lancement du jeu.</string>
     <string name="settings_shader_workers">Cœurs utilisés</string>
-    <string name="settings_shader_workers_note">Le mode automatique tient compte des cœurs disponibles, de la RAM libre et de la température. La valeur manuelle fixe un maximum. La limite est recalculée au démarrage ou à la reprise de la préparation des shaders.</string>
+    <string name="settings_shader_workers_note">Le mode automatique tient compte des cœurs disponibles et de la RAM libre. La valeur manuelle fixe un maximum. La limite est recalculée au démarrage ou à la reprise de la préparation des shaders.</string>
     <string-array name="arr_layer_label">
         <item>Désactivée</item>
         <item>Nombre seul</item>
         <item>Texte complet</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">le téléphone est chaud</string>
-    <string name="game_layer_phone_is_hot_1_worker">le téléphone est très chaud : 1 tâche</string>
     <string name="game_check_title">Vérification des shaders</string>
     <string name="game_check_text">Le jeu fonctionne comme d\'habitude. L\'app vérifie que ses shaders sont toujours corrects pour cette version ; s\'ils le sont, rien n\'est reconstruit.</string>
     <string name="game_check_skip">Passer</string>
@@ -497,7 +496,6 @@
     <string name="prepare_deleting">Suppression</string>
     <string name="prepare_folders_of_which_game">Dossiers de quel jeu ?</string>
     <string name="prepare_forget_this_job">Oublier cette tâche</string>
-    <string name="prepare_go_on_anyway">Continuer quand même</string>
     <string name="prepare_have_a_pack_made_elsewhere">Vous avez un pack fait ailleurs (sur un ordinateur, ou exporté depuis un autre téléphone) ?</string>
     <string name="prepare_it_builds_shaders_while_you">" Il crée des shaders pendant que vous jouez."</string>
     <string name="prepare_pack_exported">Pack exporté</string>
@@ -663,6 +661,8 @@
     <string name="home_import_parts_left_out">Un élément de ce jeu (une mise à jour, un DLC ou un programme supplémentaire) n’a pas pu être lu et a été laissé de côté.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Ce jeu a une autre partie qui n\'est pas encore préparée. Relancez le jeu quand elle sera prête.</string>
     <string name="game_program_missing">Il manque au fichier du jeu la partie que le jeu veut lancer. Ajoutez de nouveau le jeu depuis son fichier d\'origine.</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -695,6 +695,7 @@
     <string name="prepare_forget_message">Supprimé : rien. L\'écran cesse d\'afficher la tâche.\n\nConservé : ses fichiers dans %1$s, le pack, votre dump et vos sauvegardes de jeu. Choisir à nouveau le même dump retrouve la tâche.\n\nLa progression conservée du découpage (une copie dans le stockage propre de l\'app) est supprimée au démarrage d\'une tâche d\'un autre jeu ; d\'ici là, un découpage inachevé reprend à partir de là.</string>
     <string name="err_not_deleted_holds">Non supprimé : %1$s contient %2$s ou se trouve dedans.</string>
     <string name="game_save_copied_to_app">Votre sauvegarde de jeu a été copiée dans le stockage de l\'app (%1$s). L\'ancien dossier %2$s est conservé tel quel.</string>
+    <string name="err_save_record">Impossible d’enregistrer la sauvegarde dans %1$s.</string>
     <string name="game_save_copy_failed">Votre sauvegarde de jeu n\'a pas pu être copiée dans le stockage de l\'app (%1$s). Ce démarrage la lit sur place, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s : vérification du GPU de ce téléphone…</string>
     <string name="game_details_also_in_readiness">Les détails sont aussi dans Paramètres › Ce téléphone convient-il ?.</string>
@@ -713,7 +714,7 @@
     <string name="game_whole_frames">Ce jeu avance par images entières : %1$d ips tourne à %2$d ips, à pleine vitesse de jeu.</string>
     <string name="game_now_status">Maintenant : %1$s</string>
     <string name="game_n_players">%1$s joueurs</string>
-    <string name="game_press_lr_hint">%1$s. Appuyez sur L + R sur chaque manette à tour de rôle : la première est le joueur 1. A sur une manette déjà ajoutée quand tout le monde est prêt ; B sur le joueur 1 annule.</string>
+    <string name="game_press_lr_hint">%1$s. Appuyez sur L + R sur chaque manette à tour de rôle : la première est le joueur 1.</string>
     <string name="game_player_n">Joueur %1$s</string>
     <string name="err_turn_on_all_files_access">Activez l\'accès à Tous les fichiers pour %1$s, puis relancez le jeu.</string>
     <plurals name="game_own_and_imported">
@@ -731,6 +732,8 @@
     <string name="game_import_save_from">Importer la sauvegarde de jeu de %1$s depuis</string>
     <string name="game_folder_not_a_save">Ce dossier n\'a pas pu être lu comme une sauvegarde de jeu. Rien n\'a été modifié.</string>
     <string name="game_no_save_files">Aucun fichier de sauvegarde trouvé. Votre sauvegarde reste intacte.</string>
+    <string name="game_pick_save_for_owner">Sélectionnez une seule sauvegarde complète pour %1$s. Incluez le dossier dont le nom se termine par _device s’il existe.</string>
+    <string name="game_save_needs_attributes">La sauvegarde de %1$s nécessite des attributs de fichier que l’importation ne peut pas conserver.</string>
     <string name="game_zip_not_a_save">Ce zip n\'a pas pu être lu comme une sauvegarde de jeu. Rien n\'a été modifié.</string>
     <string name="err_not_restored">Non restauré : %1$s.</string>
     <string name="game_restore_save_question">Restaurer la sauvegarde de jeu de %1$s ?</string>
@@ -938,8 +941,8 @@
     <string name="prepare_ready_to_play_it_builds">Prêt. Les graphismes se préparent en jeu.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Pas encore préparé. « Préparer » le fait à partir du fichier de votre jeu.</string>
     <string name="prepare_the_pack_cannot_be_read">Ce qui a été préparé pour ce jeu est illisible. « Préparer » le refait.</string>
-    <string name="prepare_the_pack_s_game_code">Une mise à jour de ce jeu s\'est arrêtée en cours de route. « Préparer » la termine en quelques minutes ; ses shaders sont conservés.</string>
-    <string name="prepare_preparing_was_not_finished_tap">La préparation n\'a pas été terminée. Touchez Poursuivre pour reprendre là où elle s\'est arrêtée.</string>
+    <string name="prepare_the_pack_s_game_code">La mise à jour du jeu a été interrompue. « Préparer à nouveau » la termine en conservant les shaders déjà prêts. Cela peut prendre du temps.</string>
+    <string name="prepare_preparing_was_not_finished_tap">La préparation n\'a pas été terminée. Touchez « Continuer » pour reprendre là où elle s\'est arrêtée.</string>
     <string name="game_the_base_game_version_0">le jeu de base, version 0</string>
     <string name="game_the_base_game">le jeu de base</string>
     <string name="game_handheld">Portable</string>
@@ -1156,9 +1159,8 @@
     <string name="game_phone_1440p_2560x1440">Téléphone 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Original (la taille propre du jeu)</string>
     <string name="common_copy_details">Copier les détails</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Rejoindre avec les commandes à l\'écran</string>
-    <string name="game_cancel_b">Annuler (B)</string>
     <string name="game_the_game_stays_in_your">Le jeu reste dans votre liste ; jouer demandera ensuite Préparer à nouveau (ou Importer un pack…). Vos sauvegardes de jeu sont conservées.</string>
     <string name="game_a_copy_into_the_app">Une copie dans l\'app est en cours : attendez qu\'elle se termine.</string>
     <string name="game_prepare_or_a_shader_build">Une préparation ou une création de shaders est en cours : attendez qu\'elle se termine (ou mettez Préparer en pause), puis réessayez.</string>
@@ -1441,7 +1443,6 @@
     <string name="prepare_rewriting_the_game_s_code">Réécriture du code du jeu (quelques minutes, en arrière-plan). Shaders à jour : rien à traduire.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Graphismes à jour</string>
     <string name="prepare_tap_resume_to_go_on">. Touchez Reprendre pour continuer.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nSi le téléphone n'est pas chaud, touchez Continuer quand même."</string>
     <string name="prepare_ready_to_play_2">Prêt à jouer.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Graphismes à jour</string>
     <string name="prepare_under_a_minute_left">moins d\'une minute restante</string>
@@ -1573,11 +1574,13 @@
     <string name="prepare_gpu_wait_game">Reprise après le jeu</string>
     <string name="prepare_wait_play">Reprise après le jeu</string>
     <string name="prepare_gpu_failed">Préparation graphique arrêtée. Vous pouvez jouer ou réessayer.</string>
+    <string name="prepare_missing_exit_record">Android n’a pas enregistré la raison de l’arrêt de la préparation.</string>
+    <string name="prepare_gpu_interrupted">La préparation graphique s’est arrêtée deux fois sans avancer.</string>
     <string name="prepare_imported_changed">Le fichier du jeu a changé. Ajoutez-le de nouveau.</string>
     <string name="prepare_imported_incomplete_shader_scan">Graphismes manquants. Réessayez.</string>
     <string name="prepare_32bit">Ceci est un jeu 32 bits. Leur prise en charge est nouvelle et expérimentale : il peut ne pas démarrer, s\'afficher mal ou s\'arrêter.</string>
-    <string name="prepare_incomplete">Ce jeu démarre incomplet. Fichiers non lus : %1$d (leurs shaders peuvent encore être créés pendant que vous jouez). Shaders non traduits : %2$d (ils manqueront jusqu\'à une mise à jour de l\'application). Des parties de l\'image peuvent manquer.</string>
-    <string name="prepare_incomplete_later">La prochaine mise à jour de l’app relit d’elle-même les fichiers manquants et garde le reste.</string>
+    <string name="prepare_incomplete">Shaders non convertis : %1$d. Des parties de l’image peuvent manquer.</string>
+    <string name="prepare_unread_files">Fichiers non lus pendant la préparation : %1$d. Leurs graphismes peuvent encore être préparés en jeu.</string>
     <string name="compute_cache_report">Pipelines de calcul créés pendant le rendu des images · %1$s trouvés dans le cache · %2$s absents du cache · %3$s résultats inconnus · %4$s variantes d’image · %5$s ms de création · %6$s échecs</string>
     <string name="compute_tile">Calcul hors jeu · %1$s</string>
     <string name="source_ready">Préchauffage des shaders · 100 %</string>
@@ -1841,7 +1844,6 @@
     <string name="job_by_you">Vous avez mis en pause</string>
     <string name="job_battery">Moins de 20 %. Branchez l’appareil</string>
     <string name="job_charger">Branchez l’appareil</string>
-    <string name="job_hot">Trop chaud. Reprend une fois refroidi</string>
     <string name="job_limit">Limite Android atteinte. Branchez l’appareil ou appuyez sur Reprendre</string>
     <string name="job_refused">Android a bloqué le démarrage. Ouvrez l’appli et appuyez sur Reprendre</string>
     <string name="job_tools">Appli mise à jour. Les graphismes doivent être préparés à nouveau</string>
@@ -1912,7 +1914,7 @@
     <string name="err_version_gone">%1$s a été préparé en tant que « %2$s », mais son fichier ne contient plus cette version. Ajoutez-la de nouveau, ou touchez « Préparer à nouveau » pour jouer à celle du fichier.</string>
     <string name="err_other_version">%1$s a été préparé à partir d\'une autre version que celle de son fichier actuel. Touchez « Préparer à nouveau » : cela prend quelques minutes et vos sauvegardes restent.</string>
     <string name="err_version_unsupported">%1$s a été préparé en tant que « %2$s ». Cette application prend en charge seulement %3$s.</string>
-    <string name="err_being_updated">%1$s est en cours de mise à jour. Il sera prêt dans quelques minutes.</string>
+    <string name="err_being_updated">Mise à jour de %1$s en cours. Attendez la fin de la mise à jour.</string>
     <string name="update_name_plain">Mise à jour</string>
     <string name="update_name">Mise à jour %1$s</string>
     <string name="dlc_none">Aucun DLC</string>

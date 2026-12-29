@@ -2,6 +2,15 @@
 
 ## Build tools
 
+### Shader discovery reads an entire file from a split ZIP into memory
+
+- **Symptom:** A loose file in a two-volume ZIP logs `read whole, not mapped (fileno)`. The scan allocates memory proportional to the file size.
+- **Cause:** The split reader has no single file descriptor for its sequence of byte ranges. Even files contained in one range fell back to a full read.
+- **Fix:** On Python 3.12 and newer, map a single range at its physical offset and restrict the view to the file's length. When a file spans ranges or a compressed NUP member cannot be staged, scan for the existing loose-file markers in overlapping chunks on curated profiles. A whole BNTX texture can also be checked by its header and length on either profile. Read to the end before recording an empty result. Marker hits, earlier format probes, generic stream searches and readers requiring a contiguous buffer keep their full read.
+- **Found on:** Synthetic two-volume archives in `dm/tools/tests/test_split_source.py`.
+
+The physical `.ucas` reader and generic recovery scan require a continuous buffer. A file crossing a member or volume boundary could stop preparation with `UnsupportedOperation: fileno`. These two readers can map a temporary copy of that file up to 64 MiB. They copy in 64 KiB chunks and check for 2 GiB of free space beyond the copy. Larger crossings and short reads still count as unreadable.
+
 ### Prepare keeps stale shaders after a same-size rebuild
 
 - **Symptom:** Prepare finishes but the packed shader library still contains the previous shader after a rebuild of the same size.
@@ -13,7 +22,8 @@
 
 - **Symptom:** Prepare stops with `no supported NVN shaders found for <title ID>`, and the log names the kinds of file it read (`no shaders: <n> .<ext> files from <magic>`).
 - **Cause:** The game keeps its shaders in a container `shader_split.py` has no reader for. The empty scan was an error, although the shader layer can build every shader from what the game hands to NVN.
-- **Fix:** `split_android.py` publishes the empty scan (`count 0`, `unreadable 1`). `Profile.asksAll` skips the translation and Play's question, `pack_android.py --optional-shaders` packs without a library, and an app of another commit searches again. The first start stays black or half empty until the layer has the first shaders. Tested on the Mac with made-up files only.
+- **Fix:** `split_android.py` publishes the empty scan (`count 0`, `unreadable 1`). `Profile.asksAll` skips the translation and Play's question, and `pack_android.py --optional-shaders` packs without a library. The first start stays black or half empty until the layer has the first shaders. Tested on the Mac with made-up files only.
+- **Updates:** A search that read every file and found no shaders records `empty-<reader version>`. Home and interrupted jobs retry it when the bundled readers change. Older stamps and searches that left files out still retry on a new app commit. `dm/tools/split_reader.py` covers the packaged Python tools, file readers and native decoders. Keep its inputs and the Gradle task in sync when adding readers. If a change to the launcher's arguments alone expands the search, update the version inputs too.
 
 ### An update writes its files into another installed app's folder
 
@@ -248,6 +258,27 @@
 
 ## Launcher metadata
 
+### Home rechecks earlier updates as each card arrives
+
+- **Symptom:** Home can slow down while many games report shader checks or automatic updates.
+- **Cause** — Each result ran the full progress poll on the main thread and restarted its two-second timer. Earlier cards repeated their job checks, which can read the queue from storage.
+- **Fix** — Check the arriving card immediately and keep the existing timer. Resume and periodic polls still check all watched cards.
+- **Found on** — A synthetic launcher test with 64 cards arriving before the first poll. It counts card visits and timer posts, not device latency.
+
+### Home reads unrelated builds when a preparation finishes
+
+- **Symptom:** Adding a finished game on Home can hold up the screen while it checks other games' files.
+- **Cause** — The completion handler calls `Game.put` on the main thread. It evaluated every card's build key under the list lock before checking the title. A cache miss can open the game's files.
+- **Fix** — Look up builds for matching titles only. Still compare paths for every card so a file replaced in place or reached by a storage alias keeps its place and play history.
+- **Found on** — A synthetic launcher test with 64 unrelated cards, a storage alias and an unavailable build. This measures lookups, not device latency.
+
+### A finished preparation appears beside its playable game
+
+- **Symptom:** Home shows a playable game and a second card at 100% with Details. Getting ready still counts one job.
+- **Cause** — Relinking a game can keep its pack while the finished job still names the old file. Home then adds a separate preparation card on every resume.
+- **Fix** — For a completed base game, hide the preparation if the listed game uses the same pack, title and version and can play with that pack. Keep the new link if a late completion notice names a missing file. Active work, editions and repairs still use the original file match.
+- **Found on** — A [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) report. The launcher test reproduces the symptoms after relinking. The player's paths are unknown.
+
 ### A Mac front end's default settings change Metal execution paths
 
 - **Symptom:** starting a Mac app through a front end with unchanged settings enables the encode thread, and can disable Metal 4 pipelines and the pipeline archive; starting the same app from Finder keeps the host's defaults.
@@ -297,6 +328,20 @@
 
 ## Packing on the phone
 
+### An interrupted copy loses its place when the source is offline
+
+- **Symptom:** After an interruption, opening Home without the original file or folder available makes Copy into the app start over on the next pick. The partial copy still takes space.
+- **Cause:** The provider can refuse access or fail to list the source before the worker opens its recorded partial copy. Reporting the error cleared the record. A new copy chose another free name.
+- **Fix:** Keep a usable interrupted copy while waiting for the player to pick the original again. Home reports the problem once. A matching source and file list still require a byte comparison, even on the same boot. Stop during the lookup and confirmed removal in Settings → Storage retire the partial copy.
+- **Found on:** Synthetic provider interruptions in `dm/tools/tests/test_android_gamecopy.py`.
+
+### Stopping a resumed copy can wait for the entire saved prefix
+
+- **Symptom:** Copy into the app can keep reading a stream after Stop. A folder of small files can miss every pacing pause.
+- **Cause:** A provider may implement `skip` by reading the whole request. The worker requested the full saved length at once. Each file and retry also started a fresh 64 MiB pacing interval and allocated two 1 MiB arrays.
+- **Fix:** Share the pacing interval and buffers across the selection. Allocate the comparison buffer only for a resumed file that needs checking. Limit each skip to 1 MiB and count streamed skips toward pacing. Check the shared Stop flag between chunks and before accepting the copy. A blocked provider call can still delay Stop.
+- **Found on:** Synthetic streams in `dm/tools/tests/test_android_copyplan.py`. The effect on Android process survival remains unmeasured.
+
 ### A preparation of more than seven hours stopped with the screen off
 
 - **Symptom:** none reported; found by reading the code for builds of 8 hours and more.
@@ -308,7 +353,8 @@
 
 - **Symptom:** none reported; found by reading the code. A large game prepared overnight stops after six hours, although the phone is charging.
 - **Cause:** Android 15 and later allow the preparation's kind of foreground service six hours per 24 hours. Only bringing the app to the front starts them again.
-- **Fix:** at the limit, or when Android refuses a start because of it, `PackService` schedules `ChargingPrepare`, a job that runs only while the phone charges. Android sets [no execution limit for jobs while charging](https://developer.android.com/topic/performance/power/power-details) outside the restricted bucket, but may stop one at any time. The job binds `PackService` and the preparation goes on from its kept results, with the same notification, the battery, heat and game rules, and the queue. When Android stops the job, the preparation pauses as at the limit and a new job goes on a minute later. Opening the app and starting the preparation again makes it a foreground service as before. Test: `test_android_packpolicy.py`.
+- **Fix:** at the limit, or when Android refuses a start because of it, `PackService` schedules `ChargingPrepare`, a job that runs only while the phone charges. Android sets [no execution limit for jobs while charging](https://developer.android.com/topic/performance/power/power-details) outside the restricted bucket, but may stop one at any time. The job binds `PackService` and the preparation goes on from its kept results, with the same notification, the battery and game rules, and the queue. When Android stops the job, the preparation pauses as at the limit and a new job goes on a minute later. While the job waits for power or runs on the charger, Home sends queue additions with a plain service start. A foreground start for a different game could remove the paused notification after a restart or take over a running charging job. Explicit Resume still requests the foreground. Tests in `test_android_packpolicy.py` and `test_android_prepare_actions.py` cover these decisions.
+- **Queue recovery:** If the worker finished or failed before the service could advance the queue, the next charging callback takes the first available waiting request. A stale action arriving after a restart uses the held request for the notification. After a manual pause with an idle queue, Resume on the remembered job keeps it ahead of waiting requests. A storage pause still waits for player action.
 - **Open:** not run on a phone with Android 15 or later. A step that Android stops in the middle runs again from what it kept, so many short jobs cost some time.
 
 ### Resume stays paused after the Android background time limit
@@ -372,7 +418,7 @@
 
 - **Symptom:** Prepare goes straight to its last step, "Finishing the pack", and stops there: `pack_android.py --keep-code` says the rewrite step has not finished for `main` (`main.patched.bin and main.android.key missing`), "no complete main (patched.bin and its key)" on the card; Retry stops the same way. The job's earlier steps say done.
 - **Cause:** the job and its pack live in different places. `job.json` and the working files (`split/`, `xlate/`, `lib/`) are in the work folder beside the dump on shared storage (`<dump>/../<id>-work/ondevice/`, `Job.fileOf`), which outlives the app; the pack the job writes, rewritten code included, is in the app's own storage (`files/packs/<id>/`, `AppStorage.pack`), which Android deletes when the app is uninstalled (for example to move from an unofficial build to the official one). A job paused or stopped after its rewrite step, resumed by the newly installed app, still recorded the rewrite done: `PackService.work` ran the first step not done (`Job.next`, by `job.json` alone), finished the shaders, and the pack step found no code.
-- **Fix:** a step recorded done is checked against its outputs while a later step still needs them (`Job.dropMissing`, `Outputs.redo`): the rewrite's `<module>.patched.bin` and `<module>.android.key` in the pack folder for every module it wrote (`code_modules` in `job.json`, recorded when the step is done; `main` for an older job), the shaders step's library `v-<V>/dmsh_vk.lib` in the folder the pack step copies from. A step whose outputs went is set pending, with the steps made from it, and runs again: when the job starts or resumes, and again in the pack step before `--keep-code`, which goes back to the missing step instead of stopping (a step whose outputs vanish right after it ran in the same run fails with Retry instead of looping). Finished shader results in `xlate/` stay, so the shaders are kept. The simulated engine writes the module keys too. Tests: `OutputsJvmTest` (`dm/tools/tests/test_android_outputs.py`).
+- **Fix:** a step recorded done is checked against its outputs while a later step still needs them (`Job.dropMissing`, `Outputs.redo`): the rewrite's `<module>.patched.bin` and `<module>.android.key` in the pack folder for every module it wrote (`code_modules` in `job.json`, recorded when the step is done; `main` for an older job), the shaders step's library `v-<V>/dmsh_vk.lib` in the folder the pack step copies from. Jobs beside different dumps of a bundled title can share one pack. If another job stopped with `.swapping` present, the rewrite must finish the swap before `--keep-code`, even if all module keys are present. A step whose outputs went is set pending, with the steps made from it, and runs again: when the job starts or resumes, and again in the pack step before `--keep-code`, which goes back to the missing step instead of stopping (a step whose outputs vanish right after it ran in the same run fails with Retry instead of looping). Finished shader results in `xlate/` stay, so the shaders are kept. The simulated engine writes the module keys too. Tests: `OutputsJvmTest` (`dm/tools/tests/test_android_outputs.py`).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game) on an AYN Odin 2 Pro (Snapdragon 8 Gen 2, Android 13; Forgejo issue #3): code rewritten on 0.1.5, shaders finished on v0.2.1 after a reinstall. Applies to every game prepared on the phone (current: JVM tests only, not yet run on a phone).
 
 ### Prepare stops at "Rewriting the game's code" with EPERM on `android-nro.partial` (Android)
@@ -394,13 +440,14 @@
 - **Symptom:** (Android) a completely prepared game stutters in its first play after an app update. The game's log says `shader parts made before play: with other settings than this start's`, and only after that play does Home make them again.
 - **Cause:** which switches the stored shader parts were made with (`<cache>.parts.set`) is compared by the native side alone: at the game's first start, or in the GPU pass. Home saw a complete record and ran no pass.
 - **Fix:** general: `Job.finishGpu` notes the app's install time (`gpu_app` in `job.json`), and a complete record counts only for that install (`Job.gpuPassOf`). After an update Home runs the GPU pass once for each prepared game, in the background; the pass tries the stored parts and compiles only those that no longer fit. Play during it starts at once with the old parts. Test: `test_android_gpu_prepare.py`.
+- **Storage limits.** A pass that runs out of space while replacing shader parts keeps the older `.parts.set`. Reopening the completed count on every settings mismatch made Home repeat the same skips after each play. `pt_open_play` leaves that count alone while the store or disk is full. For a disk shortage Home waits for at least 2,049 MiB free because `pt_room` counts whole MiB. The host tests in `test_vka_parts_queue.py` and `test_android_gpu_prepare.py` cover both cases.
 - **Found on:** Ocarina of Time; applies to every prepared game whose shader parts are made before play.
 
 ### The first start after an app update waits minutes on "Compiling pipelines" (Android)
 
 - **Symptom:** (Android) after an app update that changes a game's shaders, the first start stays on "Compiling pipelines" for minutes, although Home had finished the update (Ocarina of Time: 2,488 pipelines, 188 made after about 50 s).
 - **Cause:** the pipelines earlier runs recorded (`<cache>.keys`) were made only by the game itself, in the hold at its start. The background pass made the compute pipelines and the shader parts, not these. A start during that pass also set its count of made shader parts back to 0.
-- **Fix:** general: after the shader parts, the pass makes the recorded pipelines into the driver's cache (`nxhost_vk_prepare_logged`), within the same limits for memory and heat, and saves every 30 s, so a pass ended by Play keeps its work. The next start finds them in the cache. A first start with nothing recorded waits as before, and what the pass did not reach is made at the start. `pt_open_play` leaves the count of an open pass alone. The pass counts these pipelines from its beginning in a record of their own (`<progress>.logged`), which `ComputeProgress` adds to the other two: before that the count was full when they began (Ocarina of Time on Dev 763: 39,558 of 39,558 with 2,796 pipelines still to make), and a game started then waited about 5 minutes. Tests: `t_vk_nvn.c`, groups `logged` and `parts`; `test_android_gpu_prepare.py`. The count has not run on a phone yet.
+- **Fix:** general: after the shader parts, the pass makes the recorded pipelines into the driver's cache (`nxhost_vk_prepare_logged`), within the same memory limits, and saves every 30 s, so a pass ended by Play keeps its work. The next start finds them in the cache. A first start with nothing recorded waits as before, and what the pass did not reach is made at the start. `pt_open_play` leaves the count of an open pass alone. The pass counts these pipelines from its beginning in a record of their own (`<progress>.logged`), which `ComputeProgress` adds to the other two: before that the count was full when they began (Ocarina of Time on Dev 763: 39,558 of 39,558 with 2,796 pipelines still to make), and a game started then waited about 5 minutes. Tests: `t_vk_nvn.c`, groups `logged` and `parts`; `test_android_gpu_prepare.py`. The count has not run on a phone yet.
 - **Found on:** Ocarina of Time; applies to every game that has been played before.
 
 ### Play asks "Not everything is built yet" while an update renews a complete game (Android)
@@ -428,8 +475,8 @@
 
 - **Symptom:** Prepare shows `Paused: the phone is too hot. it goes on when it has cooled. Checking the dump.` at 1 % and never goes on, although the device reads about 45 °C; no step log is written, since the job waits before its first step.
 - **Cause:** The handheld may have reported severe heat even when cool. Its sensor readings were unavailable. A later rule kept working with one worker at severe heat. A charging phone then reached 46.4 °C during preparation.
-- **Fix:** `PackService` checks the thermal status every five seconds. At severe heat, translation keeps its results and the driver finishes and saves its current batch. The service stays in the foreground with its wake lock. The card and notification show the reason. `PackPolicy` resumes at light heat or below, or after ten consecutive minutes at moderate heat with fewer workers. An unavailable reading permits work. A player's Pause still requires Resume. A sensor stuck at severe can still hold a job. Tests in `dm/tools/tests/test_android_packpolicy.py` and `test_android_gpu_prepare.py`.
-- **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#found-on-this-game) on an Ayaneo Pocket DS (Snapdragon G3x Gen 2, Android 13; GitHub issue #38). The cause on that device is open (the HAL's readings); the pause rule applies to every game.
+- **Fix:** Android manages temperature. Preparation no longer pauses or reduces worker counts based on thermal readings. The service rechecks battery, charging and play when recovering an older automatic heat pause. A player's Pause still requires Resume. Tests in `dm/tools/tests/test_android_packpolicy.py` and `test_android_gpu_prepare.py` cover both paths.
+- **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#found-on-this-game) on an Ayaneo Pocket DS (Snapdragon G3x Gen 2, Android 13; GitHub issue #38). The cause on that device is open (the HAL's readings); the old pause rule applied to every game.
 
 ### Preparing GPU uses only one core
 
@@ -443,6 +490,7 @@
 - **Symptom:** Prepare's "Translating shaders" is far slower than the cores allow: Pokémon Pokopia's step reached about 225 of 8,161 shaders in 10 minutes on the phone. The step's threads (`J`, cores less two) are busy, but the process uses about one core.
 - **Cause:** most of each shader's time in `vk_android_build.py` is Python that holds the GIL (`finish`: `promote_locals`, `int_outputs`, SPIR-V parsing, `strip_unused_caps`; about 70 % of a Pokopia shader's time on the Mac, 110 ms of it, three times a DKB shader's), so the build's threads take turns on one core; only the translator, the validator and zstd run beside it. Processes would give the other cores, but the app may neither fork nor start programs, and Android's CPython has no `multiprocessing` (ONDEVICE.md).
 - **Fix:** worker sub-interpreters of the build's own process (`DMSH_VK_PROCS`, `concurrent.interpreters`, each with its own GIL; [SHADERS.md](../../android/SHADERS.md#build)); `PackService` takes the count from Settings › Shader workers (`Prefs.shaderWorkers`: 1 to 8, 7 by default, every game; translator calls at once half that, rounded up; until 0.3.51-aw209 the big and mid cores, at most 4). The library is byte-identical for any count and to the tree before the workers (subset builds on the old chain); merged onto the newer chain the tools digest became the library version, without a `vk_android_same.tsv` row (no full build compared there). On the Mac at 4 workers: Pokopia subsets 1.5-3.4x faster (the Mac shared with other jobs and half its cores efficiency cores), a DKB subset 1.8x; 6 workers 2.4x (DKB) and 3.5-3.9x (Pokopia sample) ([measured](../../android/SHADERS.md#worker-interpreters-2026-11-07)). Open: not yet run on the phone; the phone's time a Pokopia shader (about 2.7 s) is far more than the Mac's (0.1 s) times CPython's usual phone factor, which the workers alone do not explain.
+- **Memory on large builds.** Every worker used to index and sort the full shader map and retain earlier batches' offsets and pixel inputs. The [worker protocol](../../android/SHADERS.md#build) now lets the phone discard that state after each batch.
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#found-on-this-game) and [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game); applies to every game prepared on the phone.
 
 ### The Linux packer's shader build runs on about one core
@@ -513,6 +561,28 @@
 - **Check:** `dm/tools/tests/test_nup.py` (`test_magic_read_decodes_a_prefix`: a 4-byte read and a read at offset 100 load nothing whole, a read to the end loads once, chunked reads across `PEEK` give the same bytes); `dm/tools/tests/test_split_targeted.py` (`test_the_full_zip_probe_prints_progress`). Not timed on the phone or on a real `.nup`.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game); applies to every game prepared from a `.nup`.
 
+### A replaced .nup returns stale zstd data
+
+- **Symptom:** After a package replacement, a new read during Prepare can return bytes from the previous package. An existing stream can also switch files on a rewind.
+- **Cause:** The shared unpacked copy omitted the file change time and the member digest from its identity. A rewrite preserving length and modification time could reuse that copy even after the directory was refreshed. Delayed reads and rewinds reopened the path.
+- **Fix:** `nup.py` matches copies by the same file identity as the directory, the recorded member digest and the extent. Each zstd reader keeps its source descriptor until it switches to an unpacked file or closes. This preserves an open stream across an atomic replacement. A descriptor cannot preserve the original bytes during an in-place write.
+- **Found on:** Synthetic packages in `dm/tools/tests/test_nup_cache.py`, including an unchanged provider stat after a mount refresh.
+
+### A .nup file with unknown codec 2
+
+- **Symptom:** Prepare stops at “Adapting game code” with `file b'entry.utoc' has unknown codec 2`.
+- **Cause:** The reader checked every file record and refused codec 2, a reserved number also used by the [LZ4B extension](../../android/NUP.md#lz4b-extension).
+- **Fix:** The preparation tools, launcher and host check the block index and read independent blocks on demand. Other uses of codec 2 remain unsupported. A raw or zstd archive works with the same game files.
+- **Check:** `test_nup.py`, `NupJvmTest.java` and `t_fs.c` exercise synthetic data, malformed indexes, block errors and reads from sparse files larger than 4 GiB.
+- **Found on:** A report for The Adventures of Elliot. The report identifies the codec number only. The LZ4B case was reproduced with a synthetic archive.
+
+### A stopped import leaves an incomplete folder or accepts damaged bytes
+
+- **Symptom:** A retry of a plaintext NSP extraction finds an existing version after a later program failed to copy. A damaged ZIP entry can pass the launcher’s pack import. A streamed zstd file in a NUP can appear complete with a truncated trailer.
+- **Cause** — The extractor published programs individually. The ZIP reader relied on the platform to check each CRC. A zstd read stopped after the expected output length, before reaching the end of the frame.
+- **Fix** — `scripts/nsp_extract.py` checks space for all programs and stages them together in a fresh directory. The launcher checks the size and CRC of each ZIP entry while copying it. Both paths reject linked destinations and check available space before copying. In `dm/tools/nup.py`, prefix reads, full reads and temporary copies share a bounded decoder. Reading the last byte requires one complete frame of the recorded size.
+- **Found on** — Local synthetic imports in `test_nsp.py`, `PackZipJvmTest.java` and `test_nup.py`. The tests include interrupted copies and retries, low space, linked folders and ordinary compressed files with and without a content size.
+
 ### A .nup whose zstd extent is not a zstd frame
 
 - **Symptom:** Prepare stops at "Finding the shaders" with `zstd extent at 0x8f8da8b0: Unable to decompress Zstandard data: Unknown frame descriptor (nup.py:398)`. The `.nup` passed every check at open: its size matches the superblock, and its TOC matches its SHA-256.
@@ -534,6 +604,7 @@
 - **Symptom:** players report Prepare "stuck" while the card shows a step's name and nothing changes: "Rewriting the game's code (a few minutes)" with only a percentage, "Finding the shaders" while main is read or the package is written, "Writing the shader library" for the whole library write, "Finishing the pack" while the library is copied into the pack. Found by reading the code with the reports of [A magic read of a .nup file decompressed all of it](#a-magic-read-of-a-nup-file-decompressed-all-of-it) and [A delta update writes its kept shaders with an fsync each](#a-delta-update-writes-its-kept-shaders-with-an-fsync-each).
 - **Cause:** the card had only the tools' `progress` lines to go on, and those count one phase of each step (the split's files, the shaders translated, the rewriter's code). Every other phase printed nothing the card read, so a long one looked like a stall.
 - **Fix:** general, for every step and game. The tools print `stage: <what it does now>` at each phase, and inside a long phase with a count at most twice a second: `pack_android.py` (reading the game's code, rewriting each module "(1 of 3)", checking the rewritten code and the shader library, copying the library into the pack by MB, writing the pack's list), `shader_split.py` (listing the files, reading and searching the game's program, reading the files that hold shaders or every file, comparing with the app's list, sorting, writing), `vk_android_build.py` (the older library's shaders, saving the kept shaders, the pixel shaders' inputs, reading the translated shaders, writing the library by MB, its index, checking it). `PackService` passes them to `Job.stepNote`. The card shows the step's name and the stage (`PrepareText.withNote`), with the step's count after it once `progress` lines follow ("Finding the shaders: reading the 1,442 files that hold shaders · 203 of 1,442 files"). The rewrite keeps its module next to its percentage. After the translation the stage stands alone ("Writing the shader library: 120 of 672 MB"). When the running step has printed nothing for a minute, the card and the notification add "still working, last update 3 min ago" (`PrepareText.quietText`, from the step's last line time). The library's bytes do not change: `vk_android_same.tsv` maps the new tools digest to `6257cc4482ac`.
+- **File counts:** In the loose file scan, one large file sent back to the main interpreter held up the count for its entire batch of 16. `FileWorkers.scan` now reports finished files before the main interpreter takes over and between large files. When the scan runs with one interpreter, it also reports files within each batch after the archive scan. Only complete batches go into the resume cache. In `test_split_workers.py`, three large files in two batches leave 352 of 355 files counted at handoff, up from 323. A long scan of a single file can still keep that number steady.
 - **Check:** `PrepareTextJvmTest` (`withNote`, `countText`, `quietText`); `Job.java` and `PackService.java` compile against `android.jar`; an OoT delta build with the new tools prints the stages (reading the translated shaders by count, writing the library by MB) and writes `dmsh_vk.lib` byte for byte. Not seen on a phone yet.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game); applies to every game prepared on the phone.
 
@@ -665,9 +736,9 @@
 
 - **Symptom:** the launcher closes within seconds of every start, with `FATAL EXCEPTION: nx-pack-check`, `java.lang.OutOfMemoryError: Failed to allocate a 105294414 byte allocation` and a stack `Zstd$Frame.run` ← `Zstd.decode` ← `Nup.read` ← `BuildCheck$Mod.hash` ← `RewriteKey.keys` ← `PackCheck.codeNow`, heap `467MB/512MB`. Reinstalling the APK does not help; only deleting the app's data (the games and packs it remembers) does.
 - **Cause:** at start every game card runs `PackCheck.code` on its own thread, which hashes the game's modules for the rewriter's key. For a `.nup` it decoded the whole module into one `byte[]` (about 105 MB, with its 33 MB compressed copy) to feed `MessageDigest`, so a few cards at once passed the 512 MB heap of the app. The verdict was kept in a `HashMap` only, so it was recomputed at every start; the crash came before a verdict was kept, and the cards come back with the remembered games, which is why only deleting the data helped.
-- **Fix:** three layers, general for every `.nup`. `Zstd.decodeTo` decodes a frame into a sink through a sliding buffer of the frame's own window (plus two blocks) and `Nup.hashTo` feeds the hash and the file's SHA-256 from it (a raw file in 1 MiB pieces; a frame whose window is above 32 MiB, which is a single-segment frame's whole content, is read whole as before); the heap per module is the stored extent plus a few MiB, not the module. `Verdict` keeps the true/false verdict of `PackCheck.code` across launches in the `packcheck` preferences, stamped with the SHA-256 of the pack's key files, the module files (size and time, or the `.nup`'s identity) and the APK's version and install time: a changed file or a new APK checks again, a damaged store reads as "not stored", unknown is never kept. Checks run one at a time (`CODE_LOCK`), and an `OutOfMemoryError` in one is "cannot judge" (a net for a very small heap, not cached).
-- **Second path (nx-list-merge):** after that fix the app still closed at every start with `FATAL EXCEPTION: nx-list-merge` and `Failed to allocate a 62196220 byte allocation` (`Game.collapse` from `MainActivity.refresh`, which tells a `.nup`'s build with `BuildCheck.gameKey` and `Game.ready`). Cause: both read the first 0x60 bytes of `exefs/main` through `Nup.read(node, 0x60)`, which decoded only the first zstd block but first read the whole stored extent (62 MB of the module, at once per entry) into a `byte[]`. Fix: for a head `Nup.read` takes the first 256 KiB of the extent and four times more only while the frame's blocks reach past it (`HEAD_EXTENT`), so a build ID costs a few hundred KiB, not the module; the other whole-file read at start, `RomfsCheck.line` (a text line of a RomFS file), takes at most its first MiB. `Game.collapse`, `Game.ready` and `BuildCheck.gameKey` treat an `OutOfMemoryError` as "cannot tell" (the list stays, the next start tries again), so no merge can end the app. The merge runs on one thread, one entry at a time. `hashTo` still reads the stored extent of one module at a time (the decoder indexes it); that is the pack check's, serialised by `CODE_LOCK`.
-- **Check:** `dm/tools/tests/test_android_packcheck.py`: two copies of a `.nup` whose newest main stores about 30 MB collapse to one entry under `-Xmx24m` (the old head read runs out of memory there); a generated 105 MiB module in a `.nup` is hashed under `-Xmx40m` with a peak around 20 MiB (an upper bound: the sum of the heap pools' peaks) and the old whole-buffer read runs out of memory at that heap; `hashTo` equals the digest of `Nup.read` for every file of a `.nup`; `Zstd.decodeTo` equals `Zstd.decode` on frames with windows from 1 KiB at several levels; a damaged extent is refused with the file's name; the verdict is read back and is invalid after another size, time, APK version or install time. Not run on a phone: the multi-card start on a 512 MB heap and the second start without a check.
+- **Fix** — `Nup.hashTo` feeds both digests from a 1 MiB buffer for raw data, one block at a time for LZ4B, and a sliding window for zstd. The first streaming implementation still allocated one byte array for the entire compressed input. A 60 MiB file stored in 30 MiB failed there on a 24 MiB heap. The zstd reader now keeps one compressed block with room for the frame header and retains the decoding window plus two blocks of output. Whole reads and decoding windows above one third of the heap or 128 MiB are refused before allocation. A large window no longer triggers a whole-file retry.
+- **Library refresh** — `Game.collapse` and `Game.ready` read 0x60 bytes of `exefs/main` through `Nup.read` for the build ID. They use the same block reader and stop once enough bytes are available. `RomfsCheck.line` reads at most the first MiB of a text file. The pack checks run one at a time under `CODE_LOCK`. `Verdict` persists a completed result across launches until the pack, game or APK changes. An unknown result is retried.
+- **Check** — `dm/tools/tests/test_android_packcheck.py` hashes a 60 MiB module with 30 MiB stored under `-Xmx24m`, collapses its two copies to one listing, and hashes a 105 MiB module under `-Xmx40m`. It compares digests with whole reads of small files and exercises truncated frames, unknown content sizes and windows from 1 KiB up. The JVM tests do not cover simultaneous card refreshes on a phone.
 - **Found on:** Forgejo issue 214 and its hotfix round (an AYN Thor Max, Android 13, v0.3.14, Turnip); the log names no game, the module is a `.nup` file of about 105 MB. Applies to every game from a `.nup`.
 
 ## Diagnostic reports

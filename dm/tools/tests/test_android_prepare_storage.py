@@ -38,6 +38,7 @@ class Check {
         for (long n : sizes) items.add(new Item(null, "" + items.size(), n, 0));
         File part = new File(games, "partial");
         boolean tree = true;
+        java.util.concurrent.atomic.AtomicBoolean cancel = new java.util.concurrent.atomic.AtomicBoolean();
         ''' + part(s, 'long total =', 'if (Files.isSymbolicLink(games') + part(s, 'long there =', 'for (Item i : items) {\n                    File out') + '''
         return progress("game", done, all, "file");
     }
@@ -57,11 +58,11 @@ class Check {
         byte[] data = new byte[chunk + 1];
         for (long size : new long[]{0, data.length}) {
             Volume f = new Volume(root, "game-" + size, chunk);
-            try { CopyPlan.copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, n -> {}); bad.add("copied " + size); }
+            try { new CopyPlan().copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, n -> {}); bad.add("copied " + size); }
             catch (IOException expected) { assert expected.getMessage().contains("space"); }
             if (f.length() != chunk) bad.add("at reserve wrote " + f.length());
             f.room++;
-            long n = CopyPlan.copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, wrote -> {});
+            long n = new CopyPlan().copy(() -> new ByteArrayInputStream(data), f, size, true, () -> false, wrote -> {});
             assert n == data.length && Arrays.equals(data, Files.readAllBytes(f.toPath()));
         }
         assert bad.isEmpty() : bad;
@@ -115,9 +116,10 @@ class Check {
         int next; boolean code;
         int next() { return next; } boolean codeOnly() { return code; }
         void state(String s, String reason, String error) { state = s; }
-        void reasonDetail(String text, boolean go) { detail = text; }
+        void reasonDetail(String text) { detail = text; }
     }
     boolean started, saved;
+    String stopReason;
     void save(Job j, boolean force) { saved = force; }
     void resume(Job j) {
         ''' + part(s, 'if (ownsPython) PackLock.beginJob();', 'recordPackProcess(j);').split('try {', 1)[1] + '''
@@ -222,7 +224,7 @@ class Check {
         ''' + part(j, 'private JSONObject step(String s)', 'synchronized void stepState(') + '''
         ''' + part(j, 'synchronized int next()', '/** The game brings') + '''
         ''' + part(j, 'synchronized boolean automatic()', '/** An app update') + '''
-        ''' + part(j, 'boolean needsPublishedGpuPass(', '/** A scan keeps finished files').replace('Context', 'Check') + '''
+        ''' + part(j, 'boolean needsPublishedGpuPass(', 'synchronized boolean gpuRecheck()').replace('Context', 'Check') + '''
         boolean preparesGpu() { return !codeOnly(); }
         ''' + part(j, 'boolean publishedPack()', 'synchronized String gpuStepText()') + '''
         static long installed(Check c) { return 42; }
@@ -235,11 +237,24 @@ class Check {
         String buildKey() { return o.has("generated_build") ? o.optString("generated_build") : null; }
         ''' + part(j, 'synchronized void state(String state,', '/** Failed, with') + '''
         void resetProgress() {}
+        void clearGpuStarts() {}
         void save() throws IOException { jobs.put(file.getPath(), this); }
-        static Job read(File f) throws IOException { return readJob(f.getPath()); }
+        static Job read(File f) throws IOException {
+            Job j = jobs.get(f.getPath());
+            if (j == null && jobs.containsKey(f.getPath())) throw new StreamCorruptedException();
+            if (j == null) throw new NoSuchFileException(f.getPath());
+            return j;
+        }
+        static Job parse(File f, String key) { return originals.get(key); }
+        void stepState(String step, String state) { step(step).put("state", state); }
+        ''' + part(j, 'private boolean locatedAt(', '/** A job as the service sends') + '''
     }
-    static Map<String, Job> jobs = new HashMap<>();
+    static Map<String, Job> jobs = new HashMap<>(), originals = new HashMap<>();
     static Job readJob(String path) { return jobs.get(path); }
+    Job readJob(List<String> line, String path) {
+        try { return Job.queued(new File(path), PrepareQueue.request(line, path)); }
+        catch (IOException e) { return null; }
+    }
     static File root;
     File away;
     boolean unmounted;
@@ -250,7 +265,15 @@ class Check {
         catch (IOException e) { throw new AssertionError(e); }
     }
     boolean storeQueue(List<String> l, String path) {
-        try { PrepareQueue.write(queue, l, path); return true; }
+        try {
+            PrepareQueue.write(queue, l, path, p -> {
+                if (!jobs.containsKey(p)) return null;
+                String key = UUID.randomUUID().toString();
+                originals.put(key, jobs.get(p));
+                return key;
+            });
+            return true;
+        }
         catch (IOException e) { throw new AssertionError(e); }
     }
     String writeError;
@@ -258,7 +281,10 @@ class Check {
     void showWritePause(Job j) { throw new AssertionError(); }
     boolean startForeground(Job j) { return true; }
     String active(Check c) { return null; }
+    static class Intent { String getIdentifier() { return null; } }
+    boolean matches(Intent i, Job selected) { return selected != null; }
     void cancel(String path) {
+        Intent intent = new Intent();
         ''' + part(s, 'if (ACTION_CANCEL_QUEUED.equals(action)) {', 'if (worker == null) stopSelf(startId);').split('{', 1)[1] + '''
     }
     Job started;
@@ -273,7 +299,7 @@ class Check {
     }
     static class Worker { void start() {} }
     Worker worker = new Worker();
-    ''' + part(s, 'private static Job readJob(', '// A waiting queue').split('\n    }', 1)[1] + '''
+    ''' + part(s, 'private boolean startNext()', '// A waiting queue') + '''
     static Job done(String name) throws Exception {
         DumpCheck.Result r = new DumpCheck.Result();
         r.titleId = name.toUpperCase(Locale.ROOT); r.version = 42; r.program = 1; r.untested = true;
@@ -314,6 +340,7 @@ class Check {
         assert !wait.startNext() && wait.started == null && wait.queued(wait).equals(justOne) && "done".equals(absent.state());
         wait.away = null;
         assert wait.startNext() && wait.started.next() == 0 && wait.queued(wait).isEmpty() : "mounted but missing";
+        wait.storeQueue(List.of(), null);   // old queue with only paths and no saved request
         jobs.remove(absent.file.getPath());
         wait.storeQueue(justOne, null);
         wait.unmounted = true;
@@ -400,6 +427,42 @@ class Check {
                 if (readJob(j.file.getPath()) != actual || !"running".equals(actual.state())) bad.add("no restart checkpoint " + name);
             }
         }
+        // First setup and a short update both keep their source after a second interruption.
+        for (String name : List.of("first", "Dread", "Prime4")) {
+            Check c = new Check();
+            Job j = done(name);
+            String path = j.file.getPath();
+            j.o.put("program", 0);
+            if (!name.equals("first")) {
+                pack(j);
+                j.o.put("adopted", j.pack().getPath()).put("redo_code", true);
+            }
+            boolean old = name.equals("Dread");
+            if (old) j.o.put("version", 43);
+            j.state("pending", null, null);
+            j.step("rewrite").put("state", "pending");
+            j.step("pack").put("state", "pending");
+            c.storeQueue(List.of(path), null);
+            if (name.equals("Prime4")) jobs.put(path, null);   // unreadable checkpoint
+            else jobs.remove(path);
+            assert c.startNext() && c.started.next() == 0 && c.started.version() == (old ? 43 : 42);
+            assert old ? c.started.adopted().isEmpty() : c.started == j;
+            assert c.started.dump().equals(j.dump()) && c.started.pack().equals(j.pack());
+            // A different game's checkpoint copied into this slot must never run.
+            jobs.put(path, done(name + "-swapped"));
+            Job recovered = c.readJob(c.queued(c), path);
+            assert recovered.dump().equals(j.dump()) && recovered.next() == 0 && recovered.version() == j.version();
+            Job newer = new Job(j.file, new JSONObject());
+            newer.o.putAll(j.o);
+            newer.o.put("created", j.created() + 1);
+            newer.save();
+            assert c.readJob(c.queued(c), path) == null;
+            newer.o.put("created", j.created()).put("state", "done");
+            assert c.readJob(c.queued(c), path) == newer : "completion before queue cleanup";
+            newer.o.put("pack", new File(root, "other").getPath());
+            assert c.readJob(c.queued(c), path) == null;
+            c.storeQueue(List.of(), null);
+        }
         assert bad.isEmpty() : bad;
     }
 }
@@ -426,14 +489,15 @@ class Check {
     static class Job {
         File file = new File(root, "job.json");
         int progress;
-        String state = "running", detail = "";
-        void state(String s, String why, String error) { state = s; }
+        String state = "running", detail = "", reason = "";
+        void state(String s, String why, String error) { state = s; reason = why; }
         String state() { return state; }
-        String reason() { return ""; }
-        void reasonDetail(String s, boolean go) { detail = s; }
-        static void rememberCompleted(Check c, Job j) {}
+        String reason() { return reason; }
+        void reasonDetail(String s) { detail = s; }
+        static void rememberCompleted(Check c, Job j) { c.receipt = j; }
         static class JSONException extends RuntimeException {}
         Job o = this;
+        String json() { return toString(1); }
         void put(String k, long v) {}
         String toString(int n) { return queuedJob ? state + "-" + progress : "" + progress; }
         boolean queuedJob;
@@ -448,6 +512,7 @@ class Check {
         void saveProgress(Check c, boolean force) throws IOException { save(); }
         ''' + part(j, 'synchronized void save()', 'synchronized String json()') + '''
     }
+    static Job readJob(List<String> line, String path) { return readJob(path); }
     static Job readJob(String path) {
         Job j = new Job();
         try {
@@ -473,6 +538,8 @@ class Check {
     Thread worker;
     Check main = this, nm = this, recheckReply;
     String stopReason;
+    Runnable inJob;
+    boolean shuttingDown;
     int runs, next;
     long lastSave;
     List<String> messages = new ArrayList<>();
@@ -489,7 +556,7 @@ class Check {
     void postDelayed(Runnable r, long delay) { timeout = r; }
     void stepLog(Job j, String s) {} String readings() { return ""; }
     void stopDecoder() {} void interrupt() {}
-    ''' + part(s, 'private void requestStop(', '// ---- Battery') + part(s, 'public void onTimeout(', '/** ChargingPrepare') + '''
+    ''' + part(s, 'private void requestStop(', 'private void battery(Intent') + part(s, 'private boolean holdForCharge(', 'private static boolean canCharge(').replace('@Override ', '').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
     boolean startForeground(Job j) { return true; }
     static class AppStorage { static boolean away(Check c, File f) { return false; } }
     File getExternalFilesDir(String type) { return root; }
@@ -501,21 +568,28 @@ class Check {
     String note(Job j) { return j == null ? "unavailable" : j.state + "-" + j.progress; }
     void notify(int id, String text) { messages.add(text); }
     static File queueFile(Check c) { return new File(root, "queue"); }
+    static boolean awaitingCharge(Check c) {
+        try { return PrepareQueue.read(queueFile(c)).charging; }
+        catch (IOException e) { return false; }
+    }
     static String active(Check c) { return c.job.file.getPath(); }
-    static List<String> queued(Check c) { return new ArrayList<>(List.of(new File(root, "waiting").getPath())); }
+    Job receipt;
+    boolean last;
+    static List<String> queued(Check c) { return c.last ? new ArrayList<>() : new ArrayList<>(List.of(new File(root, "waiting").getPath())); }
     ''' + part(s, 'private boolean storeQueue(', 'private static Job readJob(').replace('android.widget.Toast', 'Toast') + '''
     ''' + part(s, 'private boolean startNext()', '// A waiting queue').replace('startNext()', 'promoteNext()') + '''
     ''' + part(s, '// ---- State out:', 'private void publish(').replace('android.widget.Toast', 'Toast') + '''
-    ''' + part(s, 'private void finished(Thread completed)', '/** Ends this process') + '''
+    ''' + part(s, 'private void finished(Thread completed)', '/** Ends this process').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
     int activate() {
         class Intent { boolean hasExtra(String name) { return false; } }
         Intent intent = new Intent(); String EXTRA_RESUME_REPLY = "reply";
+        String path = job.file.getPath();
         boolean receiptOnly = false, manual = true, died = false;
         Job j = job;
         int startId = 1;
         List<String> waiting = queued(this);
         Check reply = null;
-        ''' + part(s, 'if (!startForeground(receiptOnly ? null : j))', 'private static android.os.ResultReceiver') + '''
+        ''' + part(s, 'if (!startForeground(receiptOnly ? null : j))', '/** Answer a foreground start') + '''
     public static void main(String[] args) throws Exception {
         root = new File(args[0]);
         List<String> bad = new ArrayList<>();
@@ -586,10 +660,15 @@ class Check {
         assert ok.messages.contains("running-3") && Files.readString(ok.job.file.toPath()).equals("3");
         ok.onTimeout(1, 0);
         assert ok.messages.contains("paused-3") && ok.scheduled;
+        Check last = new Check();
+        last.last = true;
+        last.job.state = "done";
+        last.finished();
+        assert last.receipt == last.job && last.next == 0 && PrepareQueue.read(queueFile(last)).equals(List.of(""));
         assert bad.isEmpty() : bad;
     }
 }
-''', OD / 'PrepareQueue.java', MAIN / 'Streams.java')
+''', OD / 'PackPolicy.java', OD / 'PrepareQueue.java', MAIN / 'Streams.java')
 
 
 if __name__ == '__main__':

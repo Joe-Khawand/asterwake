@@ -6,16 +6,13 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
@@ -187,17 +184,26 @@ final class PackZip {
         return top;
     }
 
+    private static byte[] manifest(InputStream in, long size) throws IOException {
+        final int max = 4 << 20;
+        if (size > max) throw new IOException("pack.tsv is larger than 4 MiB");
+        byte[] data = Streams.readUpTo(in, max + 1);
+        if (data.length != size) throw new IOException("pack.tsv is incomplete or damaged");
+        return data;
+    }
+
     /** The title ID pack.tsv names (upper case), of a zip or a pack folder */
     static String titleOf(File source) throws IOException {
         byte[] tsv;
         if (source.isDirectory()) {
+            if (Files.isSymbolicLink(source.toPath())) throw new IOException(source + " is a linked folder");
             File f = new File(source, "pack.tsv");
-            if (!f.isFile()) throw new IOException(source + " has no pack.tsv: not a pack folder");
-            tsv = Files.readAllBytes(f.toPath());
+            if (!Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new IOException(source + " has no regular pack.tsv");
+            try (InputStream in = new FileInputStream(f)) { tsv = manifest(in, f.length()); }
         } else {
             try (ZipFile zf = new ZipFile(source)) {
                 ZipEntry e = zf.getEntry(prefix(zf) + "pack.tsv");
-                try (InputStream in = zf.getInputStream(e)) { tsv = Streams.readAll(in); }
+                try (InputStream in = zf.getInputStream(e)) { tsv = manifest(in, e.getSize()); }
             } catch (java.util.zip.ZipException e) {
                 throw new IOException(source.getName() + " is not a zip file (" + e.getMessage() + ")");
             }
@@ -208,17 +214,26 @@ final class PackZip {
         throw new IOException("pack.tsv has no title_id");
     }
 
-    /** Unpacks a zip into to (which must not exist), every entry checked by safeName */
-    static void extract(File zip, File to) throws IOException {
+    private static long room(long free, long size) throws IOException {
+        if (size < 0) throw new IOException("the zip has an entry without a known size");
+        if (size > free) throw new IOException("not enough space to import this pack");
+        return free - size;
+    }
+
+    /** Check every name and the total size before creating the staging folder. */
+    private static void extract(File zip, File to, long free) throws IOException {
         try (ZipFile zf = new ZipFile(zip)) {
             String prefix = prefix(zf);
-            List<ZipEntry> all = new ArrayList<>();
-            for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) all.add(en.nextElement());
-            for (ZipEntry e : all) safeName(e.getName(), prefix);   // the whole zip first: nothing is written from a zip with one bad name
+            for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+                ZipEntry e = en.nextElement();
+                safeName(e.getName(), prefix);
+                if (!e.isDirectory()) free = room(free, e.getSize());
+            }
             if (!to.mkdirs()) throw new IOException("cannot create " + to);
             String root = to.getCanonicalPath() + File.separator;
             byte[] b = new byte[1 << 16];
-            for (ZipEntry e : all) {
+            for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+                ZipEntry e = en.nextElement();
                 String n = safeName(e.getName(), prefix);
                 if (n == null) continue;
                 File f = new File(to, n);
@@ -227,10 +242,17 @@ final class PackZip {
                 File parent = f.getParentFile();
                 if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("cannot create " + parent);
                 if (f.exists()) throw new IOException("the zip has " + n + " twice");
-                try (InputStream in = zf.getInputStream(e); OutputStream out = new FileOutputStream(f)) {   // ZipFile checks each entry's CRC as it reads
-                    int k;
-                    while ((k = in.read(b)) > 0) out.write(b, 0, k);
-                    ((FileOutputStream) out).getFD().sync();
+                try (InputStream in = zf.getInputStream(e); FileOutputStream out = new FileOutputStream(f)) {
+                    CRC32 crc = new CRC32();
+                    long left = e.getSize();
+                    for (int k; (k = in.read(b)) != -1; ) {
+                        if (k == 0 || k > left) throw new IOException(n + " is damaged");
+                        out.write(b, 0, k);
+                        crc.update(b, 0, k);
+                        left -= k;
+                    }
+                    if (left != 0 || crc.getValue() != e.getCrc()) throw new IOException(n + " is incomplete or damaged");
+                    out.getFD().sync();
                 }
             }
         } catch (java.util.zip.ZipException e) {
@@ -359,19 +381,24 @@ final class PackZip {
         String why = Profile.missing(id, null);
         if (why != null) throw new IOException(why);
         if (want != null && !want.equals(id)) throw new IOException("that pack is for " + id + ", not " + want);
-        File target = new File(packs, id), part = new File(packs, id + PARTIAL);
+        File part = new File(packs, id + PARTIAL);
+        if (Files.isSymbolicLink(packs.toPath()) || Files.isSymbolicLink(part.toPath())) throw new IOException("the pack destination is a link");
         if (SaveStore.inside(source, packs) || SaveStore.inside(packs, source)) throw new IOException(source + " is the app's own pack folder (or holds it): nothing to import");
         if (part.exists()) SaveStore.deleteTree(part);   // an import that stopped: only this code writes there
         if (part.exists()) throw new IOException("cannot clear " + part);
+        if (!packs.isDirectory() && !packs.mkdirs()) throw new IOException("cannot create " + packs);
+        long free = packs.getUsableSpace();
         try {
             if (source.isDirectory()) {
+                Map<String, File> all = files(source);
+                for (File f : all.values()) free = room(free, f.length());
                 if (!part.mkdirs()) throw new IOException("cannot create " + part);
-                for (java.util.Map.Entry<String, File> e : files(source).entrySet()) {
+                for (Map.Entry<String, File> e : all.entrySet()) {
                     File f = new File(part, e.getKey());
                     if (!f.getParentFile().isDirectory() && !f.getParentFile().mkdirs()) throw new IOException("cannot create " + f.getParentFile());
                     SaveStore.copyTree(e.getValue(), f);
                 }
-            } else extract(source, part);
+            } else extract(source, part, free);
             Pack p = Pack.read(part);
             if (!p.titleId.equals(id)) throw new IOException("pack.tsv names " + p.titleId);
             if (p.simulated) throw new IOException("that pack is a placeholder of the simulated engine, not a pack to play");

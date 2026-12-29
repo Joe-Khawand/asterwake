@@ -42,7 +42,7 @@ class GameSettingsPage(unittest.TestCase):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         cleared = set(re.findall(r'"(\w+)"', prefs.split('GAME_SETTINGS = {')[1].split('};')[0]))
         kept = {'env', 'lp_mode', 'opt_', 'ndsr_seen', 'layer_build', 'layer_explained', 'big_pages', 'save_migrated', 'shader_update_dismissed',   # reset by a line of its own, or a note of the app's
-                'companion_screen', 'scene_hold', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_', 'mode'}
+                'save_initialized', 'companion_screen', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_', 'mode'}
         self.assertEqual(sorted(set(re.findall(r'gameKey\("(\w+)"', prefs)) - cleared - kept), [])
         self.assertIn('TouchControls.mode(c, titleId, null);', prefs.split('static void resetGame')[1].split('\n    }')[0])
 
@@ -89,8 +89,8 @@ class GameSettingsPage(unittest.TestCase):
             self.assertNotRegex(g.read_text(encoding='utf-8'), r'(?m)^tex_soft\s+on', f'{g}: no game needs softer textures set for it')
 
     @unittest.skipUnless(shutil.which('java'), 'no JDK')
-    def test_texture_at_first_commit(self):
-        """End each action at its first durable edit. The two Advanced values must describe the same choice."""
+    def test_texture_and_reset_at_first_commit(self):
+        """End each action at its first durable edit. Texture settings must agree and a reset must clear this game's picture choices together."""
         p = (SRC / 'Prefs.java').read_text()
         a = (SRC / 'AdvancedSettings.java').read_text()
         code = '''import java.util.*;
@@ -156,7 +156,16 @@ class Prefs {
         prefs.disk.put("ram_saver_strong@g", true);
         cut(() -> strongMoved(null, "g"), "1", "2");
         if (prefs.contains("ram_saver_strong@g") || !prefs.getBoolean("ram_saver2@g", false)) throw new AssertionError("migration");
-        cut(() -> resetGame(null, "g"), null, null);
+        for (int hold : new int[]{0, 1}) {
+            prefs.disk.put("scene_hold@g", hold);
+            prefs.disk.put("scene_hold@other", 1 - hold);
+            prefs.disk.put("op_mode@g", hold + 1);
+            prefs.disk.put("dlss_mode@g", 2);
+            cut(() -> resetGame(null, "g"), null, null);
+            if (prefs.contains("scene_hold@g") || prefs.contains("op_mode@g") || prefs.contains("dlss_mode@g") ||
+                    !Objects.equals(prefs.disk.get("scene_hold@other"), 1 - hold))
+                throw new AssertionError("picture after reset " + prefs.disk);
+        }
         if (prefs.contains("ram_saver2@g")) throw new AssertionError("reset");
         cut(() -> texDetail(null, "g", 0), "0", null);
         saver = 2;

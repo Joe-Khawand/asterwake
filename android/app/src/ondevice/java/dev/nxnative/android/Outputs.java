@@ -78,6 +78,8 @@ final class Outputs {
     /** Whether the pack folder holds the rewritten code of every module named (pack_android.py --keep-code needs each one's code and key); false for none named */
     static boolean codeComplete(File pack, java.util.List<String> modules) {
         if (modules == null || modules.isEmpty()) return false;
+        // Jobs beside different dumps can share a pack. Only swap_in can finish a stopped swap, even after the last key went in.
+        if (new File(pack, ".swapping").exists()) return false;
         for (String m : modules) if (!new File(pack, m + CODE).isFile() || !new File(pack, m + CODE_KEY).isFile()) return false;
         return true;
     }

@@ -235,6 +235,11 @@ static void pt_tried_close(int through) {
 }
 static void pt_line(char *s) { for (; *s; s++) if (*s == '\n') *s = s[1] ? ' ' : 0; }   // a switch a line, as one line
 static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped);
+static int pt_full(void) { uint64_t mb = (uint32_t)VKA_ENV("DM_VK_PARTS_MB", PT_MB); return mb && g_pt_end >> 20 >= mb; }   // the store at its own size
+static int pt_room(void) {   // the store under its size and the disk not nearly full
+    struct statvfs v;
+    return !pt_full() && !fstatvfs(g_pt_fd, &v) && (uint64_t)v.f_bavail * v.f_frsize >> 20 > PT_FREE_MB;
+}
 static void pt_open_play(void) {
     char made[2048], now[2048];
     const char *base = getenv("DM_VK_IMPORT_PROGRESS"); char path[1100]; unsigned done = 0, all = 0, left = 0; FILE *f = NULL;
@@ -249,6 +254,9 @@ static void pt_open_play(void) {
     }
     const int typed = vka_pass_typed(TYPED_PLAY), same = pt_set_same(made, sizeof made, now, sizeof now);
     if (same && typed) return;
+    // A full store keeps its old .set until the replacements fit. Reopening that completed pass
+    // on every start would ask Home to repeat the same skips after every play.
+    if (!same && read && done == all && left && !pt_room()) return;
     pt_line(made); pt_line(now);
     if (same) VLOG("shader parts before play: this game was prepared without whole-number textures: the pass after this play makes the missing ones");
     else VRED("shader parts made before play: with other settings than this start's, so some are not found and are compiled during play. Made with: %s. Now: %s. The next preparation makes those again",
@@ -373,6 +381,11 @@ static void pt_layouts(void) {
 }
 static int pt_layout_key(uint64_t k) { for (uint32_t i = 0; i < g_layout_n; i++) if (g_layout[i] == k) return 1; return 0; }   // ponytail: a walk, 750 keys in the largest of 149 games; sort them if a game has thousands
 #include "vka_partjobs.inc"
+// A shared partner can supply the layout for thousands of jobs. PART_STORE only submits
+// stages with a cache of their own, including a stored part that may need a rebuild.
+static int pt_alone(const ptjob *j) {
+    return (j->need[0] && vka_pso_prep_heavy(j->p.vs)) || (j->need[1] && vka_pso_prep_heavy(j->p.fs));
+}
 static int pt_larger(const void *a, const void *b) { uint32_t x = ((const ptjob *)a)->bytes, y = ((const ptjob *)b)->bytes; return (x < y) - (x > y); }
 // Workers take the pairs one after the other. The crash record on disk names all that are being made and the next ones, and is written again before they run out, so no worker waits
 // for the slowest of a group or for the storage. mu holds next, open (the first pair the record does not name), noting (a worker writes the record) and at (the pair of each worker, -1 none)
@@ -470,11 +483,6 @@ static int pt_slots(int limit) {
     int max = 0, maps = plat_maps_count(&max); uint64_t mb = mem_avail_mb();
     if (limit <= 0 || (max > 0 && maps >= max / 2) || (mb && mb < (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048))) return 0;
     return vkpg_slots(mb, maps, max, limit);
-}
-static int pt_full(void) { uint64_t mb = (uint32_t)VKA_ENV("DM_VK_PARTS_MB", PT_MB); return mb && g_pt_end >> 20 >= mb; }   // the store at its own size
-static int pt_room(void) {   // the store under its size and the disk not nearly full
-    struct statvfs v;
-    return !pt_full() && !fstatvfs(g_pt_fd, &v) && (uint64_t)v.f_bavail * v.f_frsize >> 20 > PT_FREE_MB;
 }
 static uint32_t pt_pairs(ptpair **out) {
     const char *lib = vka_shader_lib_path(), *slash = strrchr(lib, '/'); char path[1100], line[96]; uint32_t n = 0, cap = 0; ptpair *p = NULL;
@@ -609,12 +617,11 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         if (!slots) { rc = 1; break; }
         if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); pt_short(!pt_full()); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers with %u parts left", slots, left); last = slots; }
-        #define PT_ALONE(i) (vka_pso_prep_heavy(p[i].p.vs) || vka_pso_prep_heavy(p[i].p.fs))   /* a shader known to take long, or one of a record that ended the process */
-        pt_group g = {.p = p + at, .n = 1, .alone = PT_ALONE(at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};
+        pt_group g = {.p = p + at, .n = 1, .alone = pt_alone(p + at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};
         for (int i = 0; i < VKPG_CAP_MAX; i++) g.at[i] = -1;
         uint32_t end = at < copies ? copies : todo;
         // Keep the original order, then the plain stages, then the other forms, even after the longest-first sort.
-        if (!g.alone) while (at + g.n < end && pt_order(p + at) == pt_order(p + at + g.n) && !PT_ALONE(at + g.n)) g.n++;
+        if (!g.alone) while (at + g.n < end && pt_order(p + at) == pt_order(p + at + g.n) && !pt_alone(p + at + g.n)) g.n++;
         uint64_t from = now_ns(), look = from;
         while (nt + 1 < slots && nt + 1 < g.n && !vka_compiler_thread(&th[nt], pt_main, &g)) nt++;
         // This thread works too, and looks each second whether the phone still allows as many workers: if not, the pairs begun are finished and the loop above decides
@@ -657,11 +664,12 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     pt_tried_close(!rc && !full);
     if (!rc && !full) pt_progress(total, total, 0);
     if (retry || kept) VLOG("shader parts before play: %u stored parts still fit and stay", kept);
+    uint64_t appended = g_pt_end - start;   // compaction can shrink the store below its initial size
     if (saved && live) pt_compact(live, 1);
     free(live);
     if (saved && trade) { VLOG("shader parts before play: the parts of the older order went to make room, %u are left for the next process", left); pt_progress(total - left, total, 0); rc = 1; }
     VLOG("shader parts before play: %u parts made in %.1f s (%.1f ms each), %llu bytes on disk each, %u the driver refused, %u left, result %d", made, s, made ? s * 1000 / made : 0.0,
-         (unsigned long long)(made ? (g_pt_end - start) / made : 0), none, left, rc);
+         (unsigned long long)(made ? appended / made : 0), none, left, rc);
     free(g_pt_stage); g_pt_stage = NULL;
     free(all); free(p); free(seen);
     return rc;

@@ -152,10 +152,14 @@ final class StorageScan {
         return n[0];
     }
 
-    private static void deleteTree(Path p) throws IOException {
-        if (Files.isSymbolicLink(p) || !Files.isDirectory(p)) { Files.deleteIfExists(p); return; }
+    // After the caller's path checks. Count logical bytes at removal, even if a later entry fails.
+    static void deleteTree(Path p, Result res) throws IOException {
+        if (Files.notExists(p, LinkOption.NOFOLLOW_LINKS)) return;
         Files.walkFileTree(p, new SimpleFileVisitor<Path>() {   // walkFileTree does not follow links: a link inside is visited as a file and removed itself
-            @Override public FileVisitResult visitFile(Path x, BasicFileAttributes a) throws IOException { Files.deleteIfExists(x); return FileVisitResult.CONTINUE; }
+            @Override public FileVisitResult visitFile(Path x, BasicFileAttributes a) throws IOException {
+                if (Files.deleteIfExists(x) && a.isRegularFile()) res.freed += a.size();
+                return FileVisitResult.CONTINUE;
+            }
             @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException { if (e != null) throw e; Files.deleteIfExists(d); return FileVisitResult.CONTINUE; }
         });
     }
@@ -178,8 +182,7 @@ final class StorageScan {
             }
             if (why != null) { res.problems.add("not removed (" + why + ")"); continue; }
             try {
-                if (job) deleteJob(it.file); else deleteTree(it.file.toPath());
-                res.freed += it.bytes;
+                if (job) deleteJob(it.file, res); else deleteTree(it.file.toPath(), res);
             } catch (IOException | SecurityException e) {
                 res.problems.add(Words.s("game_not_all_of", "not all of ") + it.label + Words.s("game_could_be_removed", " could be removed: ") + e.getMessage());
             }
@@ -246,6 +249,8 @@ final class StorageScan {
             for (Listed g : listed) used |= g.titleId.equalsIgnoreCase(n) || within(g.packDir, p);
             if (!used) { add(r, out, Kind.UNUSED_PACKS, p, r.ext); continue; }
             File sh = new File(p, "shaders");
+            // Never offer the same libraries again through a linked pack or shader folder.
+            if (Files.isSymbolicLink(p.toPath()) || Files.isSymbolicLink(sh.toPath())) continue;
             boolean haveCurrent = current != null && !current.isEmpty() && new File(new File(sh, "v-" + current), "dmsh_vk.lib").isFile();
             for (File v : list(sh)) {
                 String vn = v.getName();
@@ -389,8 +394,8 @@ final class StorageScan {
     }
 
     /** The job's own files, then its folder and the work folders above it (&lt;title ID&gt;-work/&lt;build&gt;) as far as nothing else is in them */
-    private static void deleteJob(File d) throws IOException {
-        for (String f : JOB_FILES) deleteTree(new File(d, f).toPath());
+    private static void deleteJob(File d, Result res) throws IOException {
+        for (String f : JOB_FILES) deleteTree(new File(d, f).toPath(), res);
         for (File f = d; f.delete() && !f.getName().endsWith("-work"); ) f = f.getParentFile();
     }
 

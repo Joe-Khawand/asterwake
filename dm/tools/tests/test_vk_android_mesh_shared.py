@@ -61,19 +61,27 @@ OpFunctionEnd
 '''
 
 
-def builder(*partners, vertex=True):
+def builder(*partners, vertex=True, pixels=(KEY,)):
     # The builder is a command-line script. Run its actual pair classification and finish functions.
     src = (TOOLS / 'vk_android_build.py').read_text()
     facts = {i: {'pair': [KEY], 'mesh': [3, 1, 0, -1, *codes, -2, 1]} for i, codes in enumerate(partners)}
     ns = dict(collections=collections, json=json, os=os, subprocess=subprocess, tempfile=tempfile, abi=abi, delta=delta, spv=spv,
-              FACTS=facts, PAIRS={'vs': [KEY]} if vertex else {}, VK=delta.VK, PS_INPUTS={},
+              FACTS=facts, PAIRS={'vs': pixels} if vertex else {}, VK=delta.VK, PS_INPUTS={},
               loc={KEY: ('ps.bin', 7)}, pc_of={KEY: 'pc'}, DUAL_WANT={KEY}, zstd=None)
-    exec(src[src.index('VS_OF ='):src.index('def sampler_half')], ns)
+    start = src.index('\n', src.index('DUAL_WANT = '))
+    exec(src[start:src.index('def sampler_half')], ns)
     nodes = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) or
              isinstance(n, ast.Assign) and any(getattr(t, 'id', None) == 'CAP_FLAGS' for t in n.targets)]
     exec(compile(ast.Module(body=nodes, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
     ns['VALIDATE'] = ns['spirv_validator']('spirv-val')
     return ns
+
+
+class MeshPairs(unittest.TestCase):
+    def test_without_mesh_programs_no_reverse_lookup_is_needed(self):
+        pixels = iter([KEY])
+        builder(pixels=pixels)
+        self.assertEqual(list(pixels), [KEY])
 
 
 @unittest.skipUnless(shutil.which('spirv-as') and shutil.which('spirv-val'), 'needs SPIRV-Tools')

@@ -12,7 +12,8 @@ def source(queued=False):
     draw = (VK / 'vka_draw.c').read_text()
     pso = (VK / 'vka_pso.c').read_text()
     state = pso[pso.index('typedef struct gval {'):pso.index('static kmap g_gfx')]
-    classify = draw[draw.index('static void pass_redrawn('):draw.index('// Opens the pass over')]
+    redraw = draw.index('static void pass_redrawn(')
+    classify = draw[redraw:draw.index('\n}\n', redraw) + 3]
     start = pso.rindex('static gval *gfx_obtain(')
     hit = pso[start:pso.index('    g = calloc(', start)] + '    abort();\n}\n'
     use = pso[pso.index('_Thread_local int vka_pso_wait;'):pso.index('// Successful calls to the Vulkan driver')]

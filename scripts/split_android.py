@@ -62,8 +62,10 @@ def publish(g, pkg, sources, unreadable=0):
                 raise ValueError(f'invalid shader map entry {row}')
             if key in keys or not re.fullmatch('[0-9a-f]{16}', key): raise ValueError(f'invalid or repeated shader key {key}')
             keys.add(key); indices[file] += 1
-        if not keys:   # its shaders lie in a container no reader knows: the game starts without a library and the shader layer makes what it hands to NVN (Profile.asksAll)
-            unreadable = max(unreadable, 1)   # a later app version, which may have the reader, searches again
+        reader = os.environ.get('DM_PACKER_COMMIT', '')
+        if not keys:   # Profile.asksAll starts without a library. A new reader gets another chance even when every file was read.
+            if not unreadable and (version := os.environ.get('NX_SPLIT_READER')): reader = 'empty-' + version
+            unreadable = max(unreadable, 1)
             print(f'[RED] no shader found in the files of {g.id} (detected graphics {g.get("graphics")}): it builds its shaders while it plays', flush=True)
         for file in indices:
             if (pkg / file).stat().st_size == 0: raise ValueError(f'empty split package {file}')
@@ -76,7 +78,7 @@ def publish(g, pkg, sources, unreadable=0):
         for name in TABLES: os.replace(tmp / name, g.table(name))
         if g.get('graphics') == 'unknown': android_profile.replace_value(g, 'graphics', 'nvn')
         stamp = f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n'
-        if unreadable: stamp += f'unreadable\t{unreadable}\nreader\t{os.environ.get("DM_PACKER_COMMIT", "")}\n'   # which app version could not read them: a later one tries again
+        if unreadable: stamp += f'unreadable\t{unreadable}\nreader\t{reader}\n'
         (tmp / marker.name).write_text(stamp, encoding='utf-8')
         android_profile.pack_dump.settle()   # the tables are in place on storage before the marker says so
         os.replace(tmp / marker.name, marker)
@@ -93,19 +95,29 @@ def empty_scan(g, had, reasons):
     none = f'no supported NVN shaders found for {g.id} (detected graphics {g.get("graphics")})'
     if had: raise ValueError(f'{none}, but an earlier search of this version found some: its result stays')
     if failed := [r for r in reasons if '[Errno ' in r or 'OSError' in r]: raise ValueError(f'{none}, and {len(failed)} file(s) could not be read, first: {failed[0]}')
-    if bad := dump_damage(): raise ValueError(damage_text(bad))
+    roots, mains = scan_paths()
+    if bad := damaged_file(roots + mains): raise ValueError(damage_text(bad))
+    census(roots)
 
 
 def census(roots, top=12):
     """The kinds of file a scan that found no shader went through, by bytes: extension, first four bytes, count. An unknown container is then named in the player's log"""
+    import nup, romfs
+    saved, heads = romfs.saved_heads() or (None, {})   # the survey already read this package
+    def headers(root):
+        if root == saved:
+            for name, (size, head) in heads.items(): yield name, bytes.fromhex(head[:8]), size
+            return
+        with nup.held():
+            for folder, _, names in romfs.walk(root):
+                for name in names:
+                    with romfs.open(os.path.join(folder, name), 'rb', buffering=4) as f:
+                        yield name, f.read(4), f.seek(0, 2)
     kinds = collections.defaultdict(lambda: [0, 0])
     for root in roots:
-        for folder, _, names in os.walk(root):
-            for name in names:
-                path = os.path.join(folder, name)
-                with open(path, 'rb') as f: head = f.read(4)
-                kind = kinds[os.path.splitext(name)[1], head]
-                kind[0] += os.path.getsize(path); kind[1] += 1
+        for name, head, size in headers(root):
+            kind = kinds[os.path.splitext(name)[1], head]
+            kind[0] += size; kind[1] += 1
     for (ext, head), (size, count) in sorted(kinds.items(), key=lambda k: -k[1][0])[:top]:
         print(f'no shaders: {count:,} {ext or "(no extension)"} files from {head.hex()} {head!r}, {size / 1e6:,.1f} MB', flush=True)
 
@@ -167,7 +179,6 @@ def main():
         parts = 'file or part' if unreadable == 1 else 'files or parts'
         print(f'[RED] The split left out {unreadable} unreadable {parts}. Publishing the shaders it found.', flush=True)
     if not has_rows(Path(sys.argv[4])):
-        census(shader_split.path_list(sys.argv[1]))
         try: empty_scan(g, had, reasons)
         except (Exception, SystemExit):
             if old is not None and has_rows(g.table(TABLES[0])): marker.write_bytes(old)   # the earlier search stands
@@ -204,14 +215,14 @@ def damaged_file(paths):
     return None
 
 
-def dump_damage():
-    """damaged_file over every .nup path this split reads"""
+def scan_paths():
+    """All the RomFS roots and programs the split reads, including add-ons and paired programs."""
     import nup, shader_split
     roots = shader_split.path_list(sys.argv[1])
     roots += shader_split.path_list(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else shader_split.dump_addons(os.environ.get('DM_SPLIT_DUMP'))
     roots = [nup.default_romfs(r) for r in roots]
     mains = shader_split.path_list(sys.argv[2])
-    return damaged_file([*roots, *shader_split.program_romfs(roots, mains), *mains])
+    return [*roots, *shader_split.program_romfs(roots, mains)], mains
 
 
 def damage_text(bad):
@@ -226,7 +237,8 @@ def stopped(why):
     if not reading or 'MemoryError' in why or f'[Errno {errno.ENOSPC}]' in why or DAMAGED in why: sys.exit(why)
     print(why if why.startswith('[RED] ') else '[RED] ' + why, file=sys.stderr, flush=True)
     try:
-        bad = dump_damage()
+        roots, mains = scan_paths()
+        bad = damaged_file(roots + mains)
     except (Exception, SystemExit) as e:   # the stop's own line stays the reason
         print(f'dump check: not finished ({type(e).__name__}: {str(e)!r})', flush=True); sys.exit(1)
     if not bad:

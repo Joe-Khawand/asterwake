@@ -53,23 +53,10 @@ final class Prefs {
     static int shaderWorkers(Context c) { return Math.max(0, of(c).getInt("shader_workers", 0)); }
     static void shaderWorkers(Context c, int n) { of(c).edit().putInt("shader_workers", n).commit(); }
 
-    // The driver can ask for a worker limit many times a second.
-    private static long nextThermal;
-    private static int heat;
-    static synchronized int prepareThermal(Context c) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (now < nextThermal) return heat;
-        nextThermal = now + 5000;
-        try { heat = LayerWatch.thermal(c); }
-        catch (RuntimeException e) { heat = -1; }
-        return heat;
-    }
-
     static int shaderWorkerLimit(Context c, int requested) {
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
-        return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold,
-                m.lowMemory, prepareThermal(c));
+        return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold, m.lowMemory);
     }
 
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */
@@ -119,7 +106,7 @@ final class Prefs {
 
     /**
      * The "Building shaders (N)" label over the game (LayerStatus.shown): Off, the count alone (default: tiny, it says the game is still filling its shaders and no more), or the full words.
-     * A build that is paused (hot phone, low battery, full storage) is always said, in every choice. A choice made before this setting existed (the Overlay's old "shaders" item switched
+     * A build that is paused (low battery, full storage) is always said, in every choice. A choice made before this setting existed (the Overlay's old "shaders" item switched
      * off) reads as Off. Hiding the label never stops the build
      */
     static int layerLabel(Context c) {
@@ -174,19 +161,30 @@ final class Prefs {
      *  game without a profile written by hand whose upscaler shows the scene's size (hle_oe.c dm_auto_hold) */
     static int sceneHold(Context c, String id) { return of(c).getInt(gameKey("scene_hold", id), -1); }
     static void sceneHold(Context c, String id, int v) { android.content.SharedPreferences.Editor e = of(c).edit(); (v < 0 ? e.remove(gameKey("scene_hold", id)) : e.putInt(gameKey("scene_hold", id), v)).commit(); autoNote(c, id).delete(); }
-    /** The picture a game without a choice starts with (hle_oe.c, the note "7 <hold> <Fast> <had room for Sharp> ..."): bit 0 Fast, bit 1 it had room for Sharp. Without a note, or with
-     *  an earlier build's: Fast for a Switch 2 game */
+    /** The picture a game without a choice starts with, as in GameActivity.settingsEnv and hle_oe.c: 0 Sharp, 1 Fast, 2 Handheld, 3 Fast with room for Sharp. */
     static int pictureNote(Context c, String id) {
         Profile p = Profile.of(id);
-        if (p != null && p.extras != null && !p.extras.window.isEmpty()) return 0;   // (starts docked, at that window)
+        VersionExtras t = p == null ? null : p.extras;
+        if (t != null && (t.inHand || t.hand60 && start60(c, p, id))) return 2;
+        if (id == null || !id.startsWith("04") || t != null && !t.window.isEmpty()) return 0;
+        boolean known = t != null && !t.sizes.isEmpty();   // every known pair starts Sharp unless the host already settled on a picture
         try (java.util.Scanner s = new java.util.Scanner(autoNote(c, id), "UTF-8")) {
-            if (s.nextInt() == 7) { s.nextInt(); int fast = s.nextInt(); return (fast & 1) | (s.nextInt() & 1) << 1; }
+            if (s.nextInt() == 7) {
+                s.nextInt();   // hold
+                int fast = s.nextInt(), room = s.nextInt();
+                s.nextLong(); s.nextLong(); s.nextInt(); s.nextInt();   // pixels, windows of play (earlier notes end here)
+                int settled = s.hasNextInt() ? s.nextInt() : 0;
+                if (fast == 0 || known && settled == 0) return 0;
+                if (s.hasNextInt() && s.nextInt() == 1) return 2;   // Fast at scale 0 is Handheld in the picker
+                return room == 1 ? 3 : 1;
+            }
         } catch (java.io.IOException | java.util.NoSuchElementException e) { /* no start yet */ }
-        if (p != null && p.extras != null && !p.extras.sizes.isEmpty()) return 0;   // (every such version draws less at Sharp)
-        return id != null && id.startsWith("04") ? 1 : 0;
+        return known ? 0 : 1;
     }
+    /** Whether the prepared game will use its 60 fps start, including any change of console mode that goes with it. */
+    static boolean start60(Context c, Profile p, String id) { return p != null && p.fps60Ready() && (!p.extras.fixed60 || wants60(c, id)); }
     /** What a start without a pick is, an index of GameSettings.pictureSizes: 0 Sharp, 1 Fast, 2 Handheld */
-    static int sizeDefault(Context c, String id) { Profile p = Profile.of(id); return p != null && p.extras != null && p.extras.inHand ? 2 : pictureNote(c, id) & 1; }
+    static int sizeDefault(Context c, String id) { int v = pictureNote(c, id); return v == 3 ? 1 : v; }
     /** What the host learned about a game (DM_AUTO_FILE): the sizes it draws and the automatic hold. Kept over game updates, begun anew when the player sets the hold */
     static java.io.File autoNote(Context c, String id) { java.io.File d = new java.io.File(c.getFilesDir(), "auto-mode"); d.mkdirs(); return new java.io.File(d, settingsId(id)); }
     /** Rumble (Rumble.java): the main screen's default (on), then each game's own */
@@ -364,7 +362,7 @@ final class Prefs {
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
     static final String[] GAME_SETTINGS = {"pad_deadzone", "stick_sens", "memory_notice", "npu_enabled", "npu_flow", "npu_fsr", "npu_mlfg", "window", "op_mode", "render_pct", "gfx_quality", "fps_cap", "fps_locker", "gpu_driver", "driver_features", "skip_query_waits", "gpu_ts", "gpu_diagnostics", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "ram_saver2", "ram_saver_level", "ram_saver_killed", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "quiet_lower_screen",
-            "app_volume", "rumble", "pad_map", "rotation_auto", "lang", "panel_pad", "motion_pct", "xbox_buttons", "stretch", "picture_size", "pin_threads",
+            "app_volume", "rumble", "pad_map", "rotation_auto", "lang", "panel_pad", "motion_pct", "xbox_buttons", "stretch", "picture_size", "scene_hold", "pin_threads",
             "vk_classic_rp", "vk_fp16", "vk_instance", "vk_pso_async", "vk_skip_layers", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
@@ -971,8 +969,22 @@ final class Prefs {
     }
 
     /** The old default save folder whose save was copied into app storage (SaveMigrate), null when none was. Written by the game's process (GameActivity) */
-    static String migratedFrom(Context c, String titleId) { return of(c).getString(gameKey("save_migrated", titleId), null); }
-    static void migratedFrom(Context c, String titleId, String path) { put(c, gameKey("save_migrated", titleId), path); }
+    static String migratedFrom(Context c, String id) {
+        String path = of(c).getString("save_migrated_owner@" + id, null);
+        if (path != null) return path;
+        // Older versions shared a settings key across programs. Only the source folder names the actual save owner.
+        String shared = of(c).getString(gameKey("save_migrated", id), null);
+        if (shared != null && shared.endsWith("/" + id)) return shared;
+        // Before shared settings, a standalone program recorded its own migration.
+        return id.equals(settingsId(id)) ? null : of(c).getString("save_migrated@" + id, null);
+    }
+    static void migratedFrom(Context c, String id, String path) { put(c, "save_migrated_owner@" + id, path); }
+
+    /** An empty folder alone is no evidence. It might be the first start with the old save offline. */
+    static boolean saveInitialized(Context c, String id) {
+        return of(c).getBoolean("save_initialized@" + id, false) || migratedFrom(c, id) != null;
+    }
+    static boolean markSaveInitialized(Context c, String id) { return of(c).edit().putBoolean("save_initialized@" + id, true).commit(); }
 
     /** Where a game's save backups go (SaveStore): <Switch2 root>/save-backups/<id>, the root being the game folder's parent, for the play and the test app alike
      *  (each backup's manifest says which save folder it came from) */

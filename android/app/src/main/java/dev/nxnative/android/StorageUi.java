@@ -28,7 +28,7 @@ final class StorageUi {
 
     /** back: the game whose NX copy is turned back into its file, null for anything else. Another game's preparation reads none of its files, so that one does not refuse it */
     static String busy(Context c, List<Game> games, Game back) {
-        String preparing = back == null ? null : PackService.active(c);
+        String preparing = back == null ? null : Ondevice.active(c);
         boolean others = preparing != null && !GameList.samePath(preparing, back.gameDir);
         ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
@@ -40,7 +40,7 @@ final class StorageUi {
                 return Tx.s(R.string.game_prepare_or_a_shader_build);
         }
         if (GameCopy.running()) return Tx.s(R.string.game_a_copy_into_the_app);
-        for (Game g : games) if (SaveUi.busy(g.titleId) || PackUi.busy(g.titleId)) return Tx.s(R.string.game_backup_or_export_running, g.name);
+        for (Game g : games) if (SaveUi.busy(g.saveId()) || PackUi.busy(g.titleId)) return Tx.s(R.string.game_backup_or_export_running, g.name);
         return null;
     }
 
@@ -48,6 +48,8 @@ final class StorageUi {
     static StorageScan.Roots roots(Context c, List<Game> games) {
         StorageScan.Roots r = new StorageScan.Roots(AppStorage.root(c), c.getFilesDir(), c.getCacheDir(), c.getNoBackupFilesDir());
         r.unfinished = GameCopy.unfinished(c);
+        File ready = GameCopy.waitingForHome(c);
+        if (ready != null) r.parts.add(ready);
         Set<String> ids = new LinkedHashSet<>();
         for (Profile p : Profile.all()) ids.add(p.titleId);
         for (Game g : games) {
@@ -57,6 +59,11 @@ final class StorageUi {
             for (Nup n : Nup.companions(new File(g.gameDir))) r.parts.add(n.file);
             r.save(Folders.save(c, g));
             r.save(Prefs.oldSaveDefault(new File(g.gameDir), g.titleId));
+            String owner = g.saveId();
+            if (owner != null && !owner.equals(g.titleId)) {
+                ids.add(owner);
+                r.save(Prefs.oldSaveDefault(new File(g.gameDir), owner));
+            }
         }
         // A picked save outlives a removed game, even when that game's profile is gone.
         for (java.util.Map.Entry<String, ?> e : Prefs.of(c).getAll().entrySet())
@@ -65,9 +72,22 @@ final class StorageUi {
         return r;
     }
 
+    /** With the card out, the job's path still names the default pack (DumpCheck.workOf, AppStorage.pack). */
+    private static final java.util.regex.Pattern JOB_PATH = java.util.regex.Pattern.compile(
+            "/(" + StorageScan.TITLE + ")-work(?:/([0-9]+-[0-9a-f]{64}))?/ondevice/job\\.json\\z");
+
+    private static void protectAway(StorageScan.Roots r, String path) {
+        java.util.regex.Matcher m = JOB_PATH.matcher(path);
+        if (!m.find()) return;
+        String id = m.group(1), build = m.group(2);
+        r.preparing.add(new File(r.ext, "packs/" + id + (build == null ? "" : "-" + build)));
+        r.preparing.add(new File(r.ext, "temp/" + id));
+    }
+
     /** A stopped service can leave a resumable job, including a copied game with no card or queue entry yet. */
     private static void protectJobs(Context c, List<Game> games, StorageScan.Roots r) {
-        Set<String> paths = new LinkedHashSet<>(PackService.queued(c));
+        List<String> waiting = PackService.queued(c);
+        Set<String> paths = new LinkedHashSet<>(waiting);
         paths.add(PackService.active(c));
         paths.addAll(Job.receipts(c));
         File remembered = Job.remembered(c);
@@ -80,16 +100,24 @@ final class StorageUi {
             if (builds != null) for (File build : builds) paths.add(Job.fileOf(build).getPath());
         }
         for (String path : paths) {
-            if (path == null || !new File(path).isFile()) continue;
+            if (path == null) continue;
+            File file = new File(path);
+            String request = PrepareQueue.request(waiting, path);
             try {
-                Job j = Job.read(new File(path));
+                if (request == null && !file.isFile()) {
+                    if (!CopyPlan.inApp(r.ext, path) && AppStorage.away(c, file)) protectAway(r, path);
+                    continue;
+                }
+                Job j = Job.queued(file, request);
                 if ("done".equals(j.state())) continue;
                 r.preparing.add(j.work());
                 r.preparing.add(j.dump());
                 r.preparing.add(j.pack());
                 r.preparing.add(new File(r.ext, "temp/" + j.titleId()));
                 for (Nup n : Nup.companions(j.dump())) r.preparing.add(n.file);
-            } catch (java.io.IOException e) { /* the work folder itself stays protected even with an unreadable job */ }
+            } catch (java.io.IOException | SecurityException e) {
+                if (e instanceof SecurityException || AppStorage.away(c, file)) protectAway(r, path);
+            }
         }
     }
 
@@ -197,15 +225,17 @@ final class StorageUi {
                 now.jobs.addAll(r.jobs);
                 protectJobs(a, current, now);
                 for (String path : PackService.queued(a)) try {
-                    File pack = Job.read(new File(path)).pack();
+                    Job selected = PackService.queuedJob(a, path);
+                    File pack = selected.pack();
                     if (l.stream().anyMatch(it -> GameList.samePath(it.file.getPath(), pack.getPath())) && StorageScan.refuse(now, pack) == null
-                            && !PackService.removeQueued(a, path)) now.preparing.add(pack);
+                            && !PackService.removeQueued(a, selected)) now.preparing.add(pack);
                 } catch (java.io.IOException | SecurityException e) {   // The job's card may be out. Keep that title's local packs until we can check.
                     for (StorageScan.Item it : l) if (new File(now.ext, "packs").equals(it.file.getParentFile())
                             && path.contains("/" + it.file.getName().split("-", 2)[0] + "-work/")) now.preparing.add(it.file);
                 }
                 StorageScan.Result res = StorageScan.delete(now, l);
                 a.runOnUiThread(() -> {
+                    for (StorageScan.Item it : l) if (it.file.equals(now.unfinished)) GameCopy.forgetRemoved(a, it.file);
                     wait.dismiss();
                     if (gone(a)) return;
                     a.refresh();

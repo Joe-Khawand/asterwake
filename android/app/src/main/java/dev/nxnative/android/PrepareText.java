@@ -220,7 +220,7 @@ final class PrepareText {
      */
     static String needsPreparing(boolean packThere, boolean unfinished, boolean jobStopped) {
         if (jobStopped) return Words.s("prepare_preparing_was_not_finished_tap", "Preparing was not finished. Tap Continue to go on where it stopped.");
-        if (unfinished) return Words.s("prepare_the_pack_s_game_code", "An update of this game stopped part way. Prepare finishes it in a few minutes; its shaders are kept.");
+        if (unfinished) return Words.s("prepare_the_pack_s_game_code", "An update of this game stopped part way. Prepare again finishes it and keeps the shaders that are done. This can take a while.");
         if (packThere) return Words.s("prepare_the_pack_cannot_be_read", "What was prepared for this game cannot be read. Prepare makes it again.");
         return Words.s("prepare_no_pack_yet_prepare_makes", "Not prepared yet. Prepare does it from your game file.");
     }

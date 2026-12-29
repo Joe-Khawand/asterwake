@@ -57,6 +57,9 @@ public final class SaveZipJvmTest {
         File t = new File(args[0]);
         where(t);
         roundTrip(t);
+        direct(new File(t, "direct"));
+        portable(new File(t, "portable"));
+        labelledRefusals(new File(t, "refused"));
         emptyImport(new File(t, "empty-import"));
         unpacking(t);
         transfers(new File(t, "transfers"));
@@ -65,6 +68,106 @@ public final class SaveZipJvmTest {
         complete(new File(t, "complete"));
         gone();
         System.out.println("ok " + n);
+    }
+
+    static final String ID = "040077201BE50000";
+    static final String OTHER = "040074A01BF12000";
+
+    static void direct(File t) throws IOException {
+        for (String layout : List.of("slot", "slot,system,other", "main", "main,device", "profile,profile_device", OTHER)) {
+            File root = new File(t, layout), stage = new File(root, "stage"), live = new File(root, "live");
+            String[] dirs = layout.split(",");
+            String[][] entries = new String[dirs.length][];
+            for (int i = 0; i < dirs.length; i++) entries[i] = new String[] {ID + "/" + dirs[i] + "/file.bin", "\0bytes " + i};
+            SaveZip.unpack(new ByteArrayInputStream(zip(entries)), stage);
+            SaveStore.Manifest original = SaveStore.scan(new File(stage, ID));
+            SaveStore.restore(SaveZip.importRoot(stage, ID), live, new File(root, "backups"), "now");
+            check(original.diff(SaveStore.scan(live)) == null && !SaveStore.device(live).exists(), "changed game folders " + layout);
+        }
+        File stage = new File(t, "picked"), live = new File(t, "first");
+        write(new File(stage, ID + "/sub/file.bin"), "account");
+        write(new File(stage, ID + "_device/sub/file.bin"), "shared");
+        write(new File(live, "slot"), "first player");
+        write(new File(SaveStore.device(live), "slot"), "device");
+        SaveStore.Restored r = SaveStore.restore(SaveZip.importRoot(stage, ID), live, new File(t, "backups"), "now");
+        check(read(new File(live, "sub/file.bin")).equals("account") && read(new File(SaveStore.device(live), "sub/file.bin")).equals("shared"),
+                "paired folder replaces both parts for the first player");
+        SaveStore.restore(r.before.dir, live, new File(t, "backups"), "undo");
+        check(read(new File(live, "slot")).equals("first player") && read(new File(SaveStore.device(live), "slot")).equals("device"), "undo restores both");
+        File raw = new File(t, "raw");
+        for (String name : List.of("slot", "README.txt", "xattrs.tsv")) write(new File(raw, name), "game data");
+        check(SaveStore.source(SaveZip.importRoot(raw, ID)).manifest.files == 3, "ordinary game files keep their names");
+    }
+
+    static void portable(File t) throws IOException {
+        String user = "_user_0123456789abcdef0123456789abcdef";
+        for (String kind : List.of("zip", "wrapped", "folder")) {
+            File root = new File(t, kind), stage = new File(root, "stage"), backups = new File(root, "backups");
+            File base = new File(root, "live/custom"), main = new File(base + user), device = SaveStore.device(base);
+            SaveStore.Target target = new SaveStore.Target(base, main);
+            String prefix = kind.equals("zip") ? "" : "20261228-120000/";
+            String attrs = "saves/" + ID + "\tsecurity.selinux\t00\n"
+                    + "saves/" + ID + "/main/slot.bin\tuser.org.d2rmobile.linked\t0100000000000000\n"
+                    + "saves/" + OTHER + "/slot\tuser.some-name\t01\n";
+            String[][] entries = {{prefix + "saves/" + ID + "/main/slot.bin", "progress"},
+                    {prefix + "saves/" + ID + "_device/shared.bin", "shared"},
+                    {prefix + "README.txt", "export"}, {prefix + "xattrs.tsv", kind.equals("zip") ? "" : attrs}};
+            if (kind.equals("folder")) {
+                // The folder picker copies the selected directory under its display name.
+                for (String[] e : entries) write(new File(stage, e[0]), e[1]);
+            } else SaveZip.unpack(new ByteArrayInputStream(zip(entries)), stage);
+            if (kind.equals("folder")) {
+                for (String extra : new String[]{"save", "save_device", "save.work", "save_device.work", "saves/" + ID + ".work", "saves/" + OTHER, "saves/" + OTHER + "_device"})
+                    write(new File(stage, prefix + extra + "/slot"), "unrelated");
+                write(new File(stage, prefix + "saves/" + ID + ".lock"), "");
+            }
+            write(new File(base, "slot"), "other player");
+            write(new File(main, "slot"), "mine");
+            write(new File(device, "shared.bin"), "ours");
+            SaveStore.Backup old = SaveStore.backup(target, backups, "old");
+            SaveStore.Manifest original = SaveStore.scan(backups);
+            SaveStore.Restored r = SaveStore.restore(SaveZip.importRoot(stage, ID), target, backups, "now");
+            check(read(new File(main, "main/slot.bin")).equals("progress") && read(new File(device, "shared.bin")).equals("shared")
+                    && r.now.files == 2, kind + " only the game files");
+            check(read(new File(base, "slot")).equals("other player"), "other account intact");
+            check(original.sub("old").diff(SaveStore.source(old.dir).manifest) == null, "earlier backup still verifies");
+            check(r.before != null && read(new File(r.before.dir, "main/slot")).equals("mine")
+                    && read(new File(r.before.dir, "device/shared.bin")).equals("ours"), "both parts backed up first");
+        }
+    }
+
+    static void labelledRefusals(File t) throws IOException {
+        File live = new File(t, "live"), backups = new File(t, "backups");
+        write(new File(live, "slot"), "mine");
+        write(new File(SaveStore.device(live), "shared"), "ours");
+        String a = ID + "/slot", b = OTHER + "/slot", main = "saves/" + a;
+        int n = 0;
+        for (String[][] bad : new String[][][] {
+                {{b, "wrong"}}, {{"saves/" + b, "wrong"}}, {{"saves/" + ID + "_device/shared", "only device"}},
+                {{a, "one"}, {b, "two"}}, {{a, "one"}, {OTHER + "_device/shared", "wrong device"}},
+                {{"yesterday/" + main, "one"}, {"today/" + main, "two"}},
+                {{"yesterday/" + a, "one"}, {"today/" + a, "two"}},
+                {{"saves/" + ID + ".lock", ""}}, {{"saves/" + ID + ".work/slot", "uncommitted"}},
+                {{main, "one"}, {"saves/" + ID + "_user_0123456789abcdef0123456789abcdef/slot", "another player"}},
+                {{main, "one"}, {"saves/" + ID + ".pend1", "unfinished"}},
+                {{"README.txt", "export"}, {"xattrs.tsv", ""}}, {{main, "slot"}, {"xattrs.tsv", "truncated"}},
+                {{main, "slot"}, {"xattrs.tsv", "saves/" + ID + "_device\tuser.org.d2rmobile.guest-name\t41\n"}},
+                {{main, "slot"}, {"xattrs.tsv", "saves/../elsewhere\tuser.other\t00\n"}},
+                {{ID + "/.dm-case-1", "alias"}}, {{main, "slot"}, {main + SaveStore.MANIFEST, SaveStore.HEAD}}
+        }) {
+            File stage = new File(t, "bad" + n++);
+            SaveZip.unpack(new ByteArrayInputStream(zip(bad)), stage);
+            try { SaveZip.importRoot(stage, ID); check(false, "accepted ambiguous save " + stage); }
+            catch (SaveZip.ImportError e) { check(e.getMessage().contains(ID), "explain which save is needed for " + stage); }
+            catch (IOException e) { check(e.getMessage().contains("xattrs") || e.getMessage().contains("manifest") || e.getMessage().contains("outside"), "unexpected refusal " + e); }
+        }
+        check(refused(new byte[] {1, 2, 3}, new File(t, "raw")) != null, "a loose binary file is not an archive");
+        File stage = new File(t, "unpaired");
+        write(new File(stage, main), "slot");
+        try { SaveStore.restore(SaveZip.importRoot(stage, ID), live, backups, "now"); check(false, "mismatched first player and device"); }
+        catch (IOException e) { check(e.getMessage().contains("no device save"), "reason for missing pair"); }
+        check(read(new File(live, "slot")).equals("mine") && read(new File(SaveStore.device(live), "shared")).equals("ours")
+                && !SaveStore.pending(live) && !backups.exists(), "refusal leaves both saves untouched");
     }
 
     static void where(File t) {
@@ -102,7 +205,7 @@ public final class SaveZipJvmTest {
         // import it into another save: unpacked, its manifest checked by SaveStore.source, restored
         File stage = new File(t, "rt/stage");
         SaveZip.unpack(new ByteArrayInputStream(zip), stage);
-        File from = SaveZip.importRoot(stage);
+        File from = SaveZip.importRoot(stage, ID);
         check(from.equals(new File(stage, "20261108-101010")), "a backup zip: its folder, beside its manifest " + from);
         File other = new File(t, "rt/other/040074A01BF12000");
         write(new File(other, "old.bin"), "old");
@@ -114,7 +217,7 @@ public final class SaveZipJvmTest {
         File stage2 = new File(t, "rt/stage2");
         SaveZip.unpack(new ByteArrayInputStream(bad), stage2);
         try {
-            SaveStore.restore(SaveZip.importRoot(stage2), other, new File(t, "rt/other-backups"), "20261108-121212");
+            SaveStore.restore(SaveZip.importRoot(stage2, ID), other, new File(t, "rt/other-backups"), "20261108-121212");
             check(false, "a damaged backup is restored");
         } catch (IOException e) {
             check(e.getMessage().contains("does not match its manifest") && read(new File(other, "user/slot0.bin")).equals("slot zero"), "a damaged backup is refused, the save unchanged: " + e.getMessage());
@@ -128,7 +231,7 @@ public final class SaveZipJvmTest {
         SaveStore.Manifest before = SaveStore.scan(live);
         List<String> accepted = new ArrayList<>();
         if (refused(zip(new String[][] {{"one/"}, {"one/two/"}}), new File(t, "zip")) == null) accepted.add("folders-only zip");
-        try { SaveZip.importRoot(stage); accepted.add("picked folder"); } catch (IOException e) { check(e.getMessage().contains("no save files"), "empty folder explained"); }
+        try { SaveZip.importRoot(stage, ID); accepted.add("picked folder"); } catch (IOException e) { check(e.getMessage().contains("no save files"), "empty folder explained"); }
         try { SaveStore.restore(empty, live, backups, "now"); accepted.add("restore"); } catch (IOException e) { check(e.getMessage().contains("no save files"), "restore explained"); }
         if (before.diff(SaveStore.scan(live)) != null) accepted.add("live save replaced");
         check(accepted.isEmpty(), "empty input reached " + accepted);
@@ -136,12 +239,12 @@ public final class SaveZipJvmTest {
         File blank = new File(t, "blank");
         check(blank.mkdir(), "empty backup source");
         File b = SaveStore.backup(blank, new File(t, "exports"), "empty").dir;
-        try { SaveZip.importRoot(b.getParentFile()); check(false, "the manifest alone is not a save"); } catch (IOException e) { n++; }
+        try { SaveZip.importRoot(b.getParentFile(), ID); check(false, "the manifest alone is not a save"); } catch (IOException e) { n++; }
         write(new File(SaveStore.device(empty), "flag"), "");
-        File from = SaveZip.importRoot(stage);
+        File from = SaveZip.importRoot(stage, ID);
         check(SaveStore.source(from).manifest.files == 1, "a zero-byte file in the device part counts");
         write(new File(empty, "one/two/flag"), "");
-        check(SaveStore.source(SaveZip.importRoot(stage)).manifest.files == 2, "a nested zero-byte file counts");
+        check(SaveStore.source(SaveZip.importRoot(stage, ID)).manifest.files == 2, "a nested zero-byte file counts");
     }
 
     // A complete first member alone is a legal stopping point for ZipInputStream.
@@ -176,7 +279,7 @@ public final class SaveZipJvmTest {
             write(new File(live, "slot"), "mine");
             try {
                 SaveZip.unpack(new ByteArrayInputStream(bad), stage);
-                SaveStore.restore(SaveZip.importRoot(stage), live, backups, "before");
+                SaveStore.restore(SaveZip.importRoot(stage, ID), live, backups, "before");
                 accepted.add(i);
             } catch (IOException e) {
                 check(read(new File(live, "slot")).equals("mine") && !backups.exists() && !SaveStore.pending(live), "the save stays intact");
@@ -185,32 +288,38 @@ public final class SaveZipJvmTest {
         check(accepted.isEmpty(), "accepted incomplete inputs " + accepted);
         File stage = new File(t, "pair");
         SaveZip.unpack(new ByteArrayInputStream(pair), stage);
-        File from = SaveZip.importRoot(stage);
+        File from = SaveZip.importRoot(stage, ID);
         check(from.toPath().startsWith(stage.toPath()) && read(new File(from, "save")).equals("progress")
                 && read(new File(SaveStore.device(from), "shared")).equals("device"), "both parts stay inside staging");
         File nested = new File(t, "wrapper");
         SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"dir/today.manifest.tsv", mf}, {"dir/today/main/slot", "progress"}})), nested);
-        check(SaveStore.source(SaveZip.importRoot(nested)).manifest.files == 1, "wrapped backup keeps its manifest");
+        check(SaveStore.source(SaveZip.importRoot(nested, ID)).manifest.files == 1, "wrapped backup keeps its manifest");
+        File title = new File(t, "title");
+        write(new File(title, ID + "/today.manifest.tsv"), mf);
+        write(new File(title, ID + "/today/main/slot"), "progress");
+        check(SaveStore.source(SaveZip.importRoot(title, ID)).manifest.files == 1, "a single backup inside its title folder still verifies");
+        try { SaveZip.importRoot(title, OTHER); check(false, "wrong title wrapped around a backup"); }
+        catch (SaveZip.ImportError expected) { check(expected.getMessage().contains(OTHER), "expected title in picker message"); }
         File top = new File(t, "stage");
         write(new File(top, "data"), "slot");
         write(new File(SaveStore.device(top), "notes"), "mine");
-        try { SaveZip.importRoot(top); check(false, "neighbour would be imported as the device"); }
+        try { SaveZip.importRoot(top, ID); check(false, "neighbour would be imported as the device"); }
         catch (IOException expected) { check(read(new File(SaveStore.device(top), "notes")).equals("mine"), "unrelated sibling stays"); }
         File raw = new File(t, "raw");
         SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"p/main/x", "slot"}, {"p_device/d", "paired"}})), raw);
-        File chosen = SaveZip.importRoot(raw);
+        File chosen = SaveZip.importRoot(raw, ID);
         check(chosen.equals(new File(raw, "p")) && read(new File(SaveStore.device(chosen), "d")).equals("paired"),
                 "an explicit pair survives a slot folder named main");
         File shared = new File(t, "case");
         SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"p/x", "slot"}, {"P_DEVICE/d", "paired"}})), shared);
         if (new File(shared, "p_device").isDirectory())
-            check(SaveZip.importRoot(shared).equals(new File(shared, "p")), "a case-insensitive device sibling");
+            check(SaveZip.importRoot(shared, ID).equals(new File(shared, "p")), "a case-insensitive device sibling");
         write(new File(nested, "dir/second/slot"), "another save");
-        try { SaveZip.importRoot(nested); check(false, "do not silently choose between two saves"); }
+        try { SaveZip.importRoot(nested, ID); check(false, "do not silently choose between two saves"); }
         catch (IOException expected) { check(read(new File(nested, "dir/second/slot")).equals("another save"), "the other save stays"); }
         File hand = new File(t, "hand");
         SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"backup/slot", "mine"}, {"backup/notes.manifest.tsv", "notes"}})), hand);
-        check(read(new File(SaveZip.importRoot(hand), "notes.manifest.tsv")).equals("notes"), "a hand backup can contain its own manifest");
+        check(read(new File(SaveZip.importRoot(hand, ID), "notes.manifest.tsv")).equals("notes"), "a hand backup can contain its own manifest");
     }
 
     // A ZIP64 footer can also describe a small archive. Keep this check small enough for every run.
@@ -258,7 +367,7 @@ public final class SaveZipJvmTest {
         }, s) == 2, "one byte per read");
         write(new File(s, "manual/notes.manifest.tsv"), "notes");
         write(new File(s, "manual/notes/text"), "keep");
-        check(SaveZip.importRoot(s).equals(s), "do not select a nested notes folder instead of the save");
+        check(SaveZip.importRoot(s, ID).equals(s), "do not select a nested notes folder instead of the save");
     }
 
     static void complete(File t) throws IOException {
@@ -281,7 +390,7 @@ public final class SaveZipJvmTest {
         write(new File(from, "slot"), "early");
         write(new File(first, "old.manifest.tsv"), "# nxnative save backup 1\nf\t" + SaveStore.sha256(new File(from, "slot")) + "\t5\tslot\n");
         File next = new File(t, "live");
-        SaveStore.restore(SaveZip.importRoot(first), next, new File(t, "backups"), "now");
+        SaveStore.restore(SaveZip.importRoot(first, ID), next, new File(t, "backups"), "now");
         check(read(new File(next, "slot")).equals("early"), "first layout complete without totals");
     }
 
@@ -297,18 +406,19 @@ public final class SaveZipJvmTest {
         // plain save zips
         File s1 = new File(t, "plain1");
         SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"slot0.bin", "a"}, {"sub/x", "b"}})), s1);
-        check(SaveZip.importRoot(s1).equals(s1), "files at the top: the zip is the save");
+        check(SaveZip.importRoot(s1, ID).equals(s1), "files at the top: the zip is the save");
         File s2 = new File(t, "plain2");
         SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"040074A01BF12000/slot0.bin", "a"}})), s2);
-        check(SaveZip.importRoot(s2).equals(new File(s2, "040074A01BF12000")), "one top folder: that folder");
+        check(SaveZip.importRoot(s2, "040074A01BF12000").equals(new File(s2, "040074A01BF12000")), "one top folder: that folder");
         File s3 = new File(t, "plain3");
         SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"040074A01BF12000/slot0.bin", "a"}, {"040074A01BF12000_device/d.bin", "d"}})), s3);
-        File r3 = SaveZip.importRoot(s3);
+        File r3 = SaveZip.importRoot(s3, "040074A01BF12000");
         check(r3.equals(new File(s3, "040074A01BF12000")) && SaveStore.device(r3).isDirectory(), "a save and its device save: the save, the device save beside it");
         File s4 = new File(t, "plain4");
-        SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"b/main/slot0.bin", "a"}, {"b/device/d.bin", "d"}})), s4);
-        File r4 = SaveZip.importRoot(s4);
+        SaveZip.unpack(new ByteArrayInputStream(zip(new String[][] {{"b/main/slot0.bin", "a"}, {"b/device/d.bin", "d"}, {"b/main/0000000000000001/slot", "slot"}})), s4);
+        File r4 = SaveZip.importRoot(s4, ID);
         check(read(new File(r4, "slot0.bin")).equals("a") && read(new File(SaveStore.device(r4), "d.bin")).equals("d"), "a backup folder without its manifest: main/ and device/ laid out as a save " + r4);
+        check(read(new File(r4, "0000000000000001/slot")).equals("slot"), "a slot within a backup is not another game");
     }
 
     static final class G implements GameList.View {

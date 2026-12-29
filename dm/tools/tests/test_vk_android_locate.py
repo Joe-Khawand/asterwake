@@ -88,6 +88,20 @@ class Locate(unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertEqual(found, {self.k[b'a']: ('ps_x.bin', 1), self.k[b'b']: ('ps_y.bin', 0)})
 
+    def test_scan_keeps_the_maps_copy_without_rereading_it(self):
+        # a has moved and occurs twice. b also occurs twice, with its second copy at the map's place.
+        tags, reads = [b'd', b'b', b'a', b'b', b'a', b'c'], []
+        def read(i):
+            reads.append(i)
+            return self.r[tags[i]][0]
+        files = {'ps.bin': [lambda i=i: read(i) for i in range(len(tags))]}
+        a, b, c = self.k[b'a'], self.k[b'b'], self.k[b'c']
+        loc = {self.k[b'd']: ('ps.bin', 0), a: ('ps.bin', 1), b: ('ps.bin', 3), c: ('ps.bin', 5)}
+        found, bad = NS['locate'](list(loc), loc, files, SKEY)
+        self.assertEqual((found, bad), ({**loc, a: ('ps.bin', 2)}, []))
+        self.assertEqual(list(found), list(loc))
+        self.assertLessEqual(len(reads), len(tags) + 1, 'only the initial mismatch can be read again')
+
     def test_a_shader_the_package_lacks_stops(self):
         files = {'ps_x.bin': [self.r[b'b'][0]], 'vs_x.bin': [self.r[b'a'][0]]}
         loc = {self.k[b'a']: ('ps_x.bin', 0)}   # another shader at the map's place, and its own record only under another stage

@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  * <li>Under both saves' locks (SaveStore.Lock), so no backup, restore or game of either runs beside the copy.</li>
  * <li>The copy goes into a staging folder beside the app save (&lt;saves&gt;/.&lt;id&gt;.migrate/main, device, _user_&lt;uid&gt;), is checked file by file (path, size, SHA-256) against
  *     the old save and the old save scanned again. The manifest beside the staging folder records which copy is in progress, even when an earlier migration is
- *     already in the preferences. The main save goes in last. On a retry a part already in place is checked and kept. On failure the caller plays the old folder.</li>
+ *     already in the preferences. The main save goes in last. On a retry a part already in place is checked and kept. The caller can fall back only if the app save is known to be empty.</li>
  * </ul>
  */
 final class SaveMigrate {
@@ -31,7 +31,7 @@ final class SaveMigrate {
         APP_HAS_SAVE,
         /** the old folder has no save: nothing copied, play the app save (empty: a new save) */
         NO_OLD_SAVE,
-        /** nothing usable was copied: play the old folder for this start (message says why) */
+        /** copy failed, possibly after a part reached the app folder */
         FAILED
     }
 
@@ -50,11 +50,14 @@ final class SaveMigrate {
     private SaveMigrate() {}
 
     /** An account can be the only save of a game. A journal can be all that tells us where it is. */
-    static boolean hasSave(File save) {
+    static boolean hasSave(File save) { return hasSave(save, false); }
+
+    /** An unreadable old folder cannot claim a new game. An unreadable destination cannot be ruled out after a failed move. */
+    static boolean hasSave(File save, boolean onListError) {
         if (SaveStore.pending(save) || SaveStore.hasFiles(save) || SaveStore.hasFiles(SaveStore.device(save))) return true;
         try {
             for (File u : SaveStore.users(save)) if (SaveStore.pending(u) || SaveStore.hasFiles(u)) return true;
-        } catch (IOException e) { /* the folder around it cannot be listed: main and device decide alone, or a new game would play from the old place */ }
+        } catch (IOException e) { return onListError; }
         return false;
     }
 
@@ -94,14 +97,14 @@ final class SaveMigrate {
                 if (from == null || !needed(from, app)) return null;
                 Map<String, File> live = siblings(app);
                 SaveStore.Manifest have = SaveStore.scanParts(live);
-                if (changed(m, have, live)) return null;
-                if (m.diff(have) != null) return from;
+                return changed(m, have, live) || m.diff(have) == null ? null : from;
             }
             File from = !done && needed(old, app) ? old : needed(priv, app) ? priv : null;
             if (from == null) return null;
             for (File u : SaveStore.users(app)) if (SaveStore.pending(u) || SaveStore.hasFiles(u)) return null;
             File mine = SaveStore.device(app);
-            if (!SaveStore.hasFiles(mine)) return from;
+            // After play, even an empty save is the player's. A missing app folder can still need the private fallback.
+            if (!SaveStore.hasFiles(mine)) return done && app.isDirectory() ? null : from;
             // Earlier copies had no record. A previous preference needs evidence of another copy stopped after the device rename.
             if (done) {
                 File stage = staging(app), main = new File(stage, SaveStore.MAIN);
@@ -195,9 +198,14 @@ final class SaveMigrate {
         if (!app.isDirectory() && !app.mkdirs()) throw new IOException("cannot create " + app);
         SaveStore.dirSync(app);
         String after;
-        try { after = want.diff(SaveStore.scanParts(now)); } catch (IOException e) { after = e.getMessage(); }
-        if (after != null) {   // this start plays the old save: the app's main save goes again, or it would win over the player's newer progress at the next start
-            SaveStore.deleteTree(app);
+        try { after = want.diff(SaveStore.scanParts(now)); } catch (IOException e) { after = e.toString(); }
+        if (after != null) {
+            // Undo the main rename as a unit. A stop during a file-by-file delete would look like a save played since the move.
+            if (now.containsKey(SaveStore.MAIN)) {
+                File main = new File(stage, SaveStore.MAIN);
+                if (!app.renameTo(main)) throw new IOException("cannot move " + app + " to " + main);
+                SaveStore.dirSync(app);
+            }
             throw new IOException("the app's copy does not match the save after the move (" + after + ")");
         }
         return new Result(State.COPIED, null, want);

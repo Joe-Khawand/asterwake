@@ -153,9 +153,10 @@
     <string name="big_pages_text">16KB 메모리 페이지를 쓰는 휴대전화는 아직 지원되지 않아요. 게임 화면이 잘못 나오거나, 게임이 멈추거나 시작되지 않을 수 있어요. 게임 파일과 세이브는 그대로 유지돼요.</string>
     <string name="big_pages_prepare">그래도 준비</string>
     <string name="home_start_anyway">그래도 시작</string>
-    <string name="home_update_then_start">이 게임을 업데이트하고 있습니다. 완료되면 자동으로 시작됩니다.</string>
+    <string name="home_update_then_start">게임을 업데이트하고 있습니다. 이 창을 열어 두면 업데이트가 끝난 후 게임이 시작됩니다.</string>
     <string name="home_not_all_built">아직 모두 빌드되지 않았어요</string>
-    <string name="home_build_first">화면이 온전하고 게임이 부드럽게 실행되도록 첫 플레이 전에 이 게임의 셰이더를 빌드해요. 지금 시작하면 화면 일부가 보이지 않거나 게임이 끊길 수 있어요.</string>
+    <string name="home_built_so_far">현재까지 준비된 양: %1$s</string>
+    <string name="home_build_first">게임 그래픽 준비가 아직 끝나지 않았습니다. 지금 시작하면 게임이 끊기거나 화면 일부가 보이지 않을 수 있습니다. 진행 중인 준비 작업은 플레이하는 동안 일시 중지되고 게임을 종료하면 재개됩니다.</string>
     <string name="home_that_file_is_not_a">이 앱에서 읽을 수 있는 그림 파일이 아니에요.</string>
     <string name="home_that_sound_could_not_be">소리 파일을 읽지 못했어요(최대 2MB의 짧은 오디오 파일).</string>
     <string name="home_the_app_needs_all_files">게임 덤프를 읽으려면 모든 파일 액세스 권한이 필요해요. 허용한 뒤 다시 돌아와 주세요.</string>
@@ -387,20 +388,18 @@
     <string name="game_not_now">나중에</string>
     <string name="game_building_shaders_label">셰이더 빌드 표시</string>
     <string name="settings_building_shaders_label">셰이더 빌드 표시</string>
-    <string name="settings_building_shaders_label_note">플레이 중에 부족한 셰이더를 빌드하는 게임은 화면 상단에 작고 반투명한 개수를 표시해요. 휴대폰이 식거나 배터리가 충분해질 때까지 기다리는 빌드는 항상 알려줘요. 표시를 숨겨도 빌드는 멈추지 않아요.</string>
+    <string name="settings_building_shaders_label_note">플레이 중에 부족한 셰이더를 빌드하는 게임은 화면 상단에 작고 반투명한 개수를 표시해요. 배터리가 충분해질 때까지 기다리는 빌드는 항상 알려줘요. 표시를 숨겨도 빌드는 멈추지 않아요.</string>
     <string name="settings_startup_log">시작 로그</string>
     <string name="settings_startup_log_note">게임이 첫 프레임을 그릴 때까지 검은 화면 위에 부팅 로그를 표시합니다. 충돌은 계속 표시되며 로그는 항상 디스크에 저장됩니다.</string>
     <string name="settings_debug_logs">자세한 로그</string>
     <string name="settings_debug_logs_note">모든 로그 그룹을 게임 로그에 기록합니다(DM_LOG=all). 테스트 실행과 같습니다. 더 무거우므로 플레이가 아닌 테스트용입니다. 다음 게임 시작부터 적용됩니다.</string>
     <string name="settings_shader_workers">사용할 프로세서 코어</string>
-    <string name="settings_shader_workers_note">자동 모드는 사용 가능한 코어 수와 여유 RAM, 온도에 맞춰 조절합니다. 직접 지정한 수는 상한입니다. 셰이더 준비를 시작하거나 재개할 때 다시 계산합니다.</string>
+    <string name="settings_shader_workers_note">자동 모드는 사용 가능한 코어 수와 여유 RAM에 맞춰 조절합니다. 직접 지정한 수는 상한입니다. 셰이더 준비를 시작하거나 재개할 때 다시 계산합니다.</string>
     <string-array name="arr_layer_label">
         <item>끔</item>
         <item>숫자만</item>
         <item>전체 텍스트</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">휴대폰이 따뜻함</string>
-    <string name="game_layer_phone_is_hot_1_worker">휴대폰이 뜨거움: 작업자 1개</string>
     <string name="game_check_title">셰이더 확인 중</string>
     <string name="game_check_text">게임은 평소처럼 플레이돼요. 앱이 셰이더가 이 버전에 여전히 맞는지 확인하고, 맞으면 아무것도 다시 빌드하지 않아요.</string>
     <string name="game_check_skip">건너뛰기</string>
@@ -495,7 +494,6 @@
     <string name="prepare_deleting">삭제하는 중</string>
     <string name="prepare_folders_of_which_game">어느 게임의 폴더인가요?</string>
     <string name="prepare_forget_this_job">이 작업 잊기</string>
-    <string name="prepare_go_on_anyway">그래도 계속</string>
     <string name="prepare_have_a_pack_made_elsewhere">다른 곳(컴퓨터나 다른 휴대폰에서 내보낸 것)에서 만든 팩이 있나요?</string>
     <string name="prepare_it_builds_shaders_while_you">" 플레이하는 동안 셰이더를 빌드해요."</string>
     <string name="prepare_pack_exported">팩을 내보냈어요</string>
@@ -659,6 +657,8 @@
     <string name="home_import_parts_left_out">이 게임에 속한 항목(업데이트, DLC 또는 추가 프로그램)을 읽을 수 없어 제외했습니다.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">이 게임에는 아직 준비되지 않은 다른 부분이 있습니다. 준비가 끝나면 게임을 다시 시작하세요.</string>
     <string name="game_program_missing">게임 파일에 게임이 시작하려는 부분이 없습니다. 원본 파일에서 게임을 다시 추가하세요.</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -689,6 +689,7 @@
     <string name="prepare_forget_message">삭제된 것: 없음. 화면에 이 작업이 더 이상 표시되지 않아요.\n\n유지되는 것: %1$s의 파일, 팩, 덤프, 세이브. 같은 덤프를 다시 선택하면 작업을 다시 찾아요.\n\n분할 작업의 저장된 진행 상황(앱 자체 저장 공간의 복사본)은 다른 게임의 작업이 시작될 때 삭제돼요. 그 전까지는 끝나지 않은 분할 작업을 거기서부터 재개해요.</string>
     <string name="err_not_deleted_holds">삭제하지 않음: %1$s이(가) %2$s을(를) 포함하거나 그 안에 있어요.</string>
     <string name="game_save_copied_to_app">세이브를 앱 저장 공간(%1$s)으로 복사했어요. 기존 폴더 %2$s은(는) 그대로 남아 있어요.</string>
+    <string name="err_save_record">%1$s의 저장 데이터를 등록할 수 없습니다.</string>
     <string name="game_save_copy_failed">세이브를 앱 저장 공간(%1$s)으로 복사하지 못했어요. 이번 실행에서는 원래 위치(%2$s)에서 플레이해요.</string>
     <string name="game_name_checking_gpu">%1$s: 이 휴대폰의 GPU 확인 중…</string>
     <string name="game_details_also_in_readiness">자세한 내용은 설정 › 이 휴대폰에서 될까요?에서도 볼 수 있어요.</string>
@@ -707,7 +708,7 @@
     <string name="game_whole_frames">이 게임은 정수 프레임 단위로 움직여요: %1$d fps는 정상 게임 속도로 %2$d fps로 실행돼요.</string>
     <string name="game_now_status">현재: %1$s</string>
     <string name="game_n_players">%1$s인 플레이</string>
-    <string name="game_press_lr_hint">%1$s. 각 컨트롤러에서 차례로 L + R을 누르세요. 처음 누른 컨트롤러가 플레이어 1이에요. 모두 참가하면 참가한 컨트롤러에서 A를 누르고, 플레이어 1이 B를 누르면 취소돼요.</string>
+    <string name="game_press_lr_hint">%1$s. 각 컨트롤러에서 차례로 L + R을 누르세요. 처음 누른 컨트롤러가 플레이어 1이에요.</string>
     <string name="game_player_n">플레이어 %1$s</string>
     <string name="err_turn_on_all_files_access">%1$s에 모든 파일 액세스 권한을 켠 뒤 게임을 다시 시작하세요.</string>
     <plurals name="game_own_and_imported">
@@ -723,6 +724,8 @@
     <string name="game_import_save_from">%1$s의 세이브 가져올 위치</string>
     <string name="game_folder_not_a_save">그 폴더를 세이브로 읽을 수 없었어요. 아무것도 바뀌지 않았어요.</string>
     <string name="game_no_save_files">저장 파일을 찾을 수 없습니다. 기존 저장 데이터는 변경되지 않았습니다.</string>
+    <string name="game_pick_save_for_owner">%1$s의 온전한 저장 데이터 하나를 선택하세요. 이름이 _device로 끝나는 폴더가 있다면 함께 포함하세요.</string>
+    <string name="game_save_needs_attributes">%1$s의 저장 데이터에는 가져올 때 유지할 수 없는 파일 속성이 필요합니다.</string>
     <string name="game_zip_not_a_save">그 zip을 세이브로 읽을 수 없었어요. 아무것도 바뀌지 않았어요.</string>
     <string name="err_not_restored">복원하지 않음: %1$s.</string>
     <string name="game_restore_save_question">%1$s의 세이브를 복원할까요?</string>
@@ -928,7 +931,7 @@
     <string name="prepare_ready_to_play_it_builds">준비 완료. 그래픽은 플레이 중 준비돼요.</string>
     <string name="prepare_no_pack_yet_prepare_makes">아직 준비되지 않았습니다. 준비를 누르면 게임 파일로 준비합니다.</string>
     <string name="prepare_the_pack_cannot_be_read">이 게임용으로 준비한 데이터를 읽을 수 없습니다. 준비를 누르면 다시 만듭니다.</string>
-    <string name="prepare_the_pack_s_game_code">이 게임의 업데이트가 도중에 멈췄습니다. 준비를 누르면 몇 분 안에 끝납니다. 셰이더는 유지됩니다.</string>
+    <string name="prepare_the_pack_s_game_code">게임 업데이트가 도중에 중단되었습니다. ‘다시 준비’를 선택하면 준비된 셰이더를 유지하면서 업데이트를 완료합니다. 시간이 걸릴 수 있습니다.</string>
     <string name="prepare_preparing_was_not_finished_tap">준비가 끝나지 않았어요. 계속을 탭하면 멈춘 곳부터 이어서 진행해요.</string>
     <string name="game_the_base_game_version_0">기본 게임, 버전 0</string>
     <string name="game_the_base_game">기본 게임</string>
@@ -1142,9 +1145,8 @@
     <string name="game_phone_1440p_2560x1440">휴대폰 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">원본(게임 자체 크기)</string>
     <string name="common_copy_details">세부 정보 복사</string>
-    <string name="game_ok_a">확인 (A)</string>
+    <string name="game_ok">확인</string>
     <string name="game_join_with_on_screen_controls">화면 컨트롤로 참가</string>
-    <string name="game_cancel_b">취소 (B)</string>
     <string name="game_the_game_stays_in_your">게임은 목록에 남아요. 플레이하려면 다시 준비(또는 팩 가져오기…)가 필요해요. 세이브는 남아요.</string>
     <string name="game_a_copy_into_the_app">앱으로 복사하는 중이에요. 끝날 때까지 기다려 주세요.</string>
     <string name="game_prepare_or_a_shader_build">준비 또는 셰이더 빌드가 진행 중이에요. 끝날 때까지 기다리거나(또는 준비를 일시 정지하고) 다시 시도하세요.</string>
@@ -1425,7 +1427,6 @@
     <string name="prepare_rewriting_the_game_s_code">게임 코드를 다시 작성하는 중(몇 분, 백그라운드에서 진행). 셰이더 최신 상태: 변환할 것 없음.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">그래픽이 최신 상태예요</string>
     <string name="prepare_tap_resume_to_go_on">. 계속하려면 재개를 탭하세요.</string>
-    <string name="prepare_nif_the_phone_is_not">"\n휴대폰이 뜨겁지 않다면 그래도 계속을 탭하세요."</string>
     <string name="prepare_ready_to_play_2">플레이 준비 완료.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">그래픽이 최신 상태예요</string>
     <string name="prepare_under_a_minute_left">1분 미만 남음</string>
@@ -1546,11 +1547,13 @@
     <string name="prepare_gpu_wait_game">게임 종료 후 재개</string>
     <string name="prepare_wait_play">게임 종료 후 재개</string>
     <string name="prepare_gpu_failed">그래픽 준비가 중단됐어요. 플레이하거나 다시 시도하세요.</string>
+    <string name="prepare_missing_exit_record">Android에 준비가 중단된 이유가 기록되어 있지 않습니다.</string>
+    <string name="prepare_gpu_interrupted">그래픽 준비가 진전 없이 두 번 중단되었습니다.</string>
     <string name="prepare_imported_changed">게임 파일이 바뀌었습니다. 다시 추가하세요.</string>
     <string name="prepare_imported_incomplete_shader_scan">일부 그래픽을 찾지 못했어요. 다시 시도하세요.</string>
     <string name="prepare_32bit">32비트 게임입니다. 지원이 새로 추가된 실험적 기능이므로 시작되지 않거나 화면이 잘못 표시되거나 중단될 수 있습니다.</string>
-    <string name="prepare_incomplete">이 게임은 불완전한 상태로 시작됩니다. 읽지 못한 파일: %1$d (해당 셰이더는 플레이하는 동안 만들어질 수 있습니다). 변환하지 못한 셰이더: %2$d (앱이 업데이트될 때까지 빠져 있습니다). 화면의 일부가 보이지 않을 수 있습니다.</string>
-    <string name="prepare_incomplete_later">다음 앱 업데이트에서 누락된 파일을 자동으로 다시 읽고 나머지는 그대로 유지합니다.</string>
+    <string name="prepare_incomplete">변환하지 못한 셰이더 수: %1$d. 화면 일부가 보이지 않을 수 있습니다.</string>
+    <string name="prepare_unread_files">준비 중 읽지 못한 파일 수: %1$d. 해당 그래픽은 플레이 중에 준비될 수도 있습니다.</string>
     <string name="compute_cache_report">프레임 렌더링 중 생성한 컴퓨트 파이프라인 · 캐시 적중 %1$s개 · 캐시 미적중 %2$s개 · 결과 미확인 %3$s개 · 이미지 변형 %4$s개 · 생성 시간 %5$sms · 생성 실패 %6$s개</string>
     <string name="compute_tile">게임 실행 전 컴퓨트 준비 · %1$s</string>
     <string name="source_ready">셰이더 예열 · 100%</string>
@@ -1825,7 +1828,6 @@
     <string name="job_by_you">직접 일시 중지함</string>
     <string name="job_battery">배터리 20% 미만. 충전하세요</string>
     <string name="job_charger">충전하면 계속돼요</string>
-    <string name="job_hot">너무 뜨거움. 식으면 계속됩니다</string>
     <string name="job_limit">Android 시간 제한에 도달했어요. 충전하거나 재개를 누르세요</string>
     <string name="job_refused">Android에서 시작을 차단했어요. 앱을 열고 재개를 누르세요</string>
     <string name="job_tools">앱이 업데이트되어 그래픽을 다시 준비해야 해요</string>
@@ -1896,7 +1898,7 @@
     <string name="err_version_gone">%1$s은(는) “%2$s”(으)로 준비되었지만 파일에 그 버전이 더 이상 없습니다. 그 버전을 다시 추가하거나, 다시 준비를 눌러 파일에 있는 버전을 플레이하세요.</string>
     <string name="err_other_version">%1$s은(는) 지금 파일에 있는 것과 다른 버전으로 준비되었습니다. 다시 준비를 누르세요. 몇 분 걸리며 저장 데이터는 유지됩니다.</string>
     <string name="err_version_unsupported">%1$s은(는) “%2$s”(으)로 준비되었습니다. 이 앱은 %3$s만 지원합니다.</string>
-    <string name="err_being_updated">%1$s을(를) 업데이트하는 중입니다. 몇 분 후에 준비됩니다.</string>
+    <string name="err_being_updated">%1$s 업데이트 중입니다. 업데이트가 끝날 때까지 기다려 주세요.</string>
     <string name="update_name_plain">업데이트</string>
     <string name="update_name">업데이트 %1$s</string>
     <string name="dlc_none">DLC 없음</string>

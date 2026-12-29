@@ -8,8 +8,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import javatext  # noqa: E402
 
 SRC = (Path(__file__).resolve().parents[3]
        / 'android/app/src/main/java/dev/nxnative/android')
@@ -59,6 +63,7 @@ def instrument(name, src, offset=0):
             line = line.replace(
                 op, op + ' Cut.tick("' + label + ' sync/open");')
         line = line.replace('dirSync(to);', 'Cut.sync(to);').replace('SaveStore.dirSync(app);', 'Cut.sync(app);')
+        line = line.replace('String[] names = dir.list();', 'String[] names = Cut.list(dir);')
         out.append(line)
     return '\n'.join(out)
 
@@ -70,11 +75,16 @@ import java.io.*;
 import java.nio.file.Files;
 
 class Context {}
+
+class Tx {
+    static String s(String format, Object... args) { return String.format(format, args); }
+}
 class BuildConfig { static final boolean NX_PLAY = false; }
 
 class Game {
     String gameDir = new File("games/dump").getAbsolutePath();
     String titleId = "@ID@";
+    String currentSaveId() { return titleId; }  // The fixture has one standalone application.
 }
 
 class Prefs {
@@ -95,6 +105,18 @@ class Prefs {
     void apply() {}
 
     static String folder(Context c,String k) { return null; }
+
+    static boolean saveInitialized(Context c, String id) {
+        return new File("initialized").isFile() || migratedFrom(c, id) != null;
+    }
+
+    static boolean markSaveInitialized(Context c, String id) {
+        try {
+            Files.writeString(new File("initialized").toPath(), id);
+            Cut.tick("save preference");
+            return true;
+        } catch (IOException e) { return false; }
+    }
 
     @old@
 
@@ -176,10 +198,24 @@ public class Cut extends Context {
         }
     }
 
-    static File failSync;
+    static File failSync, failList;
+    static String fault;
+    static String[] list(File dir) {
+        if (!dir.equals(failList)) return dir.list();
+        failList = null;
+        if (fault.equals("failVerify")) at = count + 1;  // stop at the next file change after readback failed
+        return null;
+    }
+
     static void sync(File f) throws IOException {
         SaveStore.dirSync(f);
-        if (f.equals(failSync) && new File(f, "slot").exists()) throw new IOException("storage error after move");
+        if (!f.equals(failSync) || !SaveMigrate.hasSave(f)) return;
+        if (fault.equals("failVerify")) {
+            failList = f;    // cannot read back the published main save
+            return;
+        }
+        if (fault.equals("failParent")) failList = f.getParentFile();
+        throw new IOException("storage error after move");
     }
 
     String testSave;
@@ -199,11 +235,19 @@ public class Cut extends Context {
         File from = new File("input");
         String mode = args[0];
         at = Integer.parseInt(args[1]);
-        if (args.length > 2 && args[2].equals("failSync")) failSync = app;
+        if (args.length > 2 && args[2].startsWith("fail")) {
+            failSync = app;
+            fault = args[2];
+        }
         if ((args.length > 2 ? args[2] : mode).startsWith("user"))
             Prefs.user="@UID@";
 
-        if (mode.equals("boot") || mode.startsWith("copy") || mode.equals("recover")) {
+        if (mode.equals("moved")) {
+            if (SaveMigrate.migrate(Prefs.oldSaveDefault(dump,g.titleId),app).state != SaveMigrate.State.COPIED)
+                throw new AssertionError("move failed");
+            return;  // last rename, before remembering the copy
+        }
+        if (mode.equals("boot") || mode.startsWith("copy") || mode.startsWith("recover")) {
             File base = c.saveDir(
                 AppStorage.root(c),dump,g.titleId);
 
@@ -286,7 +330,7 @@ def sources():
         j = j.replace('@' + key + '@',
                       instrument(name, code, offset))
 
-    yield 'Cut', j
+    yield 'Cut', javatext.inline(j)
     yield 'Users', read('Users').replace(
         'import android.content.Context;', '')
 
@@ -327,13 +371,17 @@ def fixture(r, mode):
     m, d, u = map(old, (b'M', b'D', b'U'))
     a, b, c = map(new, (b'M', b'D', b'U'))
     copying = mode.startswith('copy')
-    base = PRIV if copying or mode == 'private' else APP
+    base = PRIV if copying or mode.startswith('private') else APP
 
     # Automatic undo of a pair that added an account to a device-only save.
     if mode == 'clearMain':
         a = {}
     if mode == 'userClearMain':
         c = {}
+    if mode == 'userMissing':
+        u = {}
+    if mode == 'userMissingDevice':
+        d = {}
 
     if mode == 'private':
         d, u = {}, {}
@@ -373,6 +421,14 @@ def fixture(r, mode):
 
     if copying or mode.startswith('backup'):
         goal = (m, d, u)
+    elif mode == 'recoverClear':
+        # A host clear was published. Stop again while the launcher finishes it.
+        stage = r/(APP+'.new')
+        (stage/'empty').mkdir(parents=True)
+        (r/(APP+'.pend1')).write_text('clear\t' + str(stage))
+        fill(r/(APP+'.re'), {'slot': b'earlier'})
+        fill(r/(APP+'.old'), {'slot': b'other'})
+        goal = ({'empty': None}, d, u)
     elif mode == 'recover':
         # Stop a second time, while finishing an older set with a
         # .pend1 for main and an intentionally empty device copy.
@@ -390,13 +446,13 @@ def fixture(r, mode):
         fill(r/'input', c)
         if mode == 'userClear':
             b = {}
-        if mode in ('userDevice', 'userClear', 'userClearMain'):
+        if mode != 'user':
             fill(r/'input_device', b)
         goal = (m, d if mode == 'user' else b, c)
     else:
         fill(r/'input', a)
-        if mode in ('pair', 'clear', 'clearMain'):
-            if mode == 'clear':
+        if mode in ('pair', 'clear', 'clearMain', 'privateClear'):
+            if mode in ('clear', 'privateClear'):
                 b = {}
             fill(r/'input_device', b)
         else:
@@ -429,21 +485,188 @@ class SaveStops(unittest.TestCase):
             ['javac', '-encoding', 'UTF-8', '-d', str(t), *files],
             check=True)
 
+    def test_clear_with_seed(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut']
+        for n in itertools.count(1):
+            with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                fill(r/APP, {'slot': b'old'})
+                fill(r/('games/save-seed/'+ID), {'slot': b'seed'})
+                stage = r/(APP+'.restore')
+                stage.mkdir()
+                (r/(APP+'.restore-set')).write_text(f'clear\t1\n{r/APP}\t{stage}\n')
+                stop = subprocess.run(cmd+['recover', str(n)], cwd=r, capture_output=True, text=True)
+                self.assertIn(stop.returncode, (0, 73), stop.stderr)
+                subprocess.run(cmd+['boot', '0'], cwd=r, check=True, capture_output=True)
+                with self.subTest(step=n, cut=stop.stdout.strip()):
+                    self.assertEqual(tree(r/APP), {})
+                if stop.returncode == 0:
+                    self.assertGreater(n, 1)
+                    print('clear with seed', n-1, 'file steps')
+                    break
+
+    def test_unrecorded_clear(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+            r = Path(wd)
+            fill(r/APP, {'slot': b'played'})
+            fill(r/('games/save-seed/'+ID), {'slot': b'seed'})
+            stage, record = r/(APP+'.restore'), r/(APP+'.restore-set')
+            stage.mkdir()
+            record.write_text(f'clear\t1\n{r/APP}\t{stage}\n')
+            (r/'initialized').mkdir()  # preference write fails
+            out = subprocess.run(cmd, cwd=r, text=True, capture_output=True)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn(f'cannot record the save in {r/APP}', out.stderr)
+            self.assertTrue(record.is_file())
+            self.assertEqual(tree(r/APP), {'slot': b'played'})
+            (r/'initialized').rmdir()
+            subprocess.run(cmd, cwd=r, check=True, capture_output=True)
+            self.assertEqual(tree(r/APP), {})
+
+    def test_unrecorded_seed(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+            r = Path(wd)
+            fill(r/('games/save-seed/'+ID), {'slot': b'seed'})
+            (r/'initialized').mkdir()  # preference write fails after the copy
+            out = subprocess.run(cmd, cwd=r, text=True, capture_output=True)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn(f'cannot record the save in {r/APP}', out.stderr)
+            self.assertEqual(tree(r/APP), {'slot': b'seed'})
+            self.assertFalse((r/PRIV).exists())
+
+    def test_after_clear(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for start in ('private', 'seed', 'existing', 'previous', 'interrupted'):
+            with self.subTest(start=start), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                app, seed = r/APP, r/('games/save-seed/'+ID)
+                if start in ('private', 'previous'):
+                    fill(r/PRIV, {'slot': b'private'})
+                if start in ('existing', 'interrupted'):
+                    fill(app, {'slot': b'played'})
+                if start in ('seed', 'existing', 'interrupted'):
+                    fill(seed, {'slot': b'seed'})
+                if start == 'interrupted':
+                    stage = r/(APP+'.restore')
+                    stage.mkdir()
+                    (r/(APP+'.restore-set')).write_text(f'clear\t1\n{app}\t{stage}\n')
+                if start == 'previous':
+                    app.mkdir(parents=True)
+                    (r/'done').write_text(str(r/PRIV))
+                for launch in range(2):
+                    result = subprocess.run(cmd, cwd=r, text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(Path(result.stdout.strip()), app)
+                    if launch == 0 and start not in ('interrupted', 'previous'):
+                        expected = {'private': b'private', 'seed': b'seed', 'existing': b'played'}
+                        self.assertEqual(tree(app), {'slot': expected[start]})
+                        (app/'slot').unlink()   # the game committed an empty save
+                    else:
+                        self.assertEqual(tree(app), {}, 'resurrected a cleared slot')
+                if start in ('private', 'previous'):
+                    self.assertEqual(tree(r/PRIV), {'slot': b'private'})
+
+    def test_two_players_after_move(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut']
+        old_default = 'games/saves-test/'+ID
+        parts = ('', U, D)
+
+        def read_save(root, base):
+            return [tree(root/(base+s)) for s in parts]
+
+        def boot(root, mode='boot'):
+            out = subprocess.run(cmd+[mode, '0', 'user'], cwd=root, text=True, capture_output=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            if mode == 'boot':
+                self.assertEqual(Path(out.stdout.strip()), root/APP)
+
+        for origin, interrupted in ((old_default, False), (PRIV, False), (old_default, True)):
+            with self.subTest(origin=origin, interrupted=interrupted), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                for suffix in parts:
+                    fill(r/(origin+suffix), {'slot': (origin+suffix).encode()})
+                    if origin != PRIV:
+                        fill(r/(PRIV+suffix), {'slot': b'older'})
+                loose = r/(APP+'-backups/manual')
+                fill(loose, {'slot': b'loose'})
+
+                old, private = read_save(r, origin), read_save(r, PRIV)
+                boot(r, 'moved' if interrupted else 'boot')
+                self.assertEqual(read_save(r, APP), old)
+                (r/APP/'slot').unlink()
+                (r/(APP+U)/'slot').write_bytes(b'newer')
+                boot(r)
+                self.assertEqual(read_save(r, APP), [{}, {'slot': b'newer'}, old[2]])
+                for suffix in (U, D):
+                    (r/(APP+suffix)/'slot').unlink()
+                for _ in range(2):
+                    boot(r)
+                    self.assertEqual(read_save(r, APP), [{}, {}, {}])
+                self.assertEqual(read_save(r, origin), old)
+                self.assertEqual(read_save(r, PRIV), private)
+                self.assertEqual(tree(loose), {'slot': b'loose'})
+
+    def test_late_source(self):
+        # An empty first start cannot retire an earlier save that was offline.
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for path in (PRIV, 'games/saves-test/'+ID):
+            with self.subTest(path=path), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                subprocess.run(cmd, cwd=r, check=True, capture_output=True)
+                fill(r/path, {'slot': b'earlier'})
+                subprocess.run(cmd, cwd=r, check=True, capture_output=True)
+                self.assertEqual(tree(r/APP), {'slot': b'earlier'})
+
+    def test_failure_before_move(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+            r = Path(wd)
+            old = r/('games/saves-test/'+ID)
+            fill(old, {'slot': b'earlier'})
+            block = r/(APP+'.lock')
+            block.mkdir(parents=True)   # the destination cannot be locked yet
+            first = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+            self.assertEqual(Path(first.stdout.strip()), old)
+            (old/'slot').write_bytes(b'new progress')
+            block.rmdir()
+            again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+            self.assertEqual(Path(again.stdout.strip()), r/APP)
+            self.assertEqual(tree(r/APP), {'slot': b'new progress'})
+
     def test_sync_after_move(self):
         cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
-        for source in (PRIV, 'games/save-seed/'+ID):
-            with self.subTest(source=source), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+        for source, suffix, fault in ((PRIV, '', 'failSync'), ('games/save-seed/'+ID, '', 'failSync'),
+                                      (PRIV, D, 'failSync'), (PRIV, U, 'failSync'), (PRIV, U, 'failParent')):
+            with self.subTest(source=source, part=suffix, fault=fault), tempfile.TemporaryDirectory(dir=self.classes) as wd:
                 r = Path(wd)
-                fill(r/source, {'slot': b'earlier'})
-                first = subprocess.run(cmd+['failSync'], cwd=r, text=True, capture_output=True)
+                fill(r/(source+suffix), {'slot': b'earlier'})
+                first = subprocess.run(cmd+[fault], cwd=r, text=True, capture_output=True)
                 self.assertNotEqual(first.returncode, 0, 'playing a fallback after publication')
                 self.assertIn('storage error after move', first.stderr)
                 again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
                 self.assertEqual(Path(again.stdout.strip()), r/APP)
-                self.assertEqual(tree(r/APP), tree(r/source))
+                self.assertEqual(tree(r/(APP+suffix)), tree(r/(source+suffix)))
+
+    def test_interrupted_verification(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for parts in (('',), ('', U, D)):
+            with self.subTest(parts=parts), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                for suffix in parts:
+                    fill(r/(PRIV+suffix), {'slot': b'played'+suffix.encode(), 'index': b'earlier'})
+                files = [tree(r/(PRIV+s)) for s in parts]
+                first = subprocess.run(cmd+['failVerify'], cwd=r, text=True, capture_output=True)
+                self.assertEqual(first.returncode, 73, first.stderr)
+                for _ in range(2):
+                    again = subprocess.run(cmd, cwd=r, text=True, capture_output=True, check=True)
+                    self.assertEqual(Path(again.stdout.strip()), r/APP)
+                    self.assertEqual([tree(r/(APP+s)) for s in parts], files)
+                    self.assertEqual([tree(r/(PRIV+s)) for s in parts], files)
 
     def test_private(self):
-        self.check('private')
+        self.check('private', 'privateClear')
 
     def test_copy(self):
         self.check('copy', 'copyDevice', 'copyRetry', 'copyDone', 'copyUsers')
@@ -452,10 +675,10 @@ class SaveStops(unittest.TestCase):
         self.check('pair', 'clear', 'clearMain')
 
     def test_restart(self):
-        self.check('single', 'recover', 'copyOnlyUser', 'copyPrevious')
+        self.check('single', 'recover', 'recoverClear', 'copyOnlyUser', 'copyPrevious')
 
     def test_user(self):
-        self.check('user', 'userDevice', 'userClear', 'userClearMain')
+        self.check('user', 'userDevice', 'userClear', 'userClearMain', 'userMissing', 'userMissingDevice')
 
     def test_backup_and_swap(self):
         self.check('backup', 'backupStale', 'swap')
@@ -480,7 +703,7 @@ class SaveStops(unittest.TestCase):
                     # A game commit supersedes the old revision. A stale
                     # partial is not a finished backup. Check the point
                     # at which each may go, below.
-                    if mode == 'swap':
+                    if mode in ('swap', 'recoverClear'):
                         keep.difference_update(before[0].values())
                     if mode == 'backupStale':
                         keep.discard(b'previous-revision')
@@ -530,7 +753,7 @@ class SaveStops(unittest.TestCase):
                             tree(Path(root+x))
                             for x in ('', D, U))
 
-                        allowed = [goal] if done or pending or mode == 'recover' else [before, goal]
+                        allowed = [goal] if done or pending or mode.startswith('recover') else [before, goal]
                         wrong = [
                             k for k, x, y in zip('MDU', live, goal)
                             if x != y
@@ -573,12 +796,18 @@ class SaveStops(unittest.TestCase):
                                      tree(p/'device')),
                                     before[:2])
 
-                        if mode in ('pair', 'clear', 'clearMain', 'single', 'private') or mode.startswith('user'):
+                        if mode == 'recoverClear':
+                            self.assertEqual(tree(r/(APP+'.re')), {'slot': b'earlier'})
+                            self.assertEqual(tree(r/(APP+'.old')), {'slot': b'other'})
+
+                        if mode in ('pair', 'clear', 'clearMain', 'single') or mode.startswith(('private', 'user')):
                             if pending or live != before or done:
                                 p = r/'bk/one-before-restore'
                                 self.assertTrue((r/'bk/one-before-restore.manifest.tsv').is_file())
                                 self.assertEqual(tree(p/'main'), before[2 if mode.startswith('user') else 0])
                                 self.assertEqual(tree(p/'device'), before[1])
+                                if mode in ('userMissing', 'userMissingDevice'):
+                                    self.assertTrue((p/'main').is_dir() and (p/'device').is_dir())
 
                     # The first run that reaches return proves
                     # that every preceding stop was exercised.

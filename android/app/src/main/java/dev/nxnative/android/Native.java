@@ -45,14 +45,7 @@ final class Native {
     /** Validates a shared host's pack against its selected title before GPU readiness or opening a save. */
     static String configure(Pack pack) throws IOException {
         if (!GENERIC.equals(host)) return null;
-        if (!loaded.equals(pack.titleId)) throw new IOException("the pack title differs from the selected game");
-        if (!pack.application.isEmpty() || pack.program != 0) {
-            // A secondary program may share only its own application's save. Switch 2 editions can change the platform byte.
-            String app = pack.application;
-            if (!app.matches("(01|04)[0-9A-F]{12}00") || !app.regionMatches(2, loaded, 2, 12) ||
-                    pack.program == 0 || pack.program != Profile.program(loaded))
-                throw new IOException("the pack names an unrelated save application");
-        }
+        pack.saveId(loaded);
         Profile profile = Profile.forBuild(loaded, pack.generatedKey());
         if (profile == null || profile.buildKey == null) throw new IOException("the pack does not match an imported build");
         String error = configureGeneric(new File(pack.dir, "game.tsv").getPath(), loaded, String.join(" ", pack.modules),

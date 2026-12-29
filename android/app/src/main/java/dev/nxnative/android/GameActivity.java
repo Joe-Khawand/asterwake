@@ -230,6 +230,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // change while in the background) takes its window over; a screen restored into a new process (Android ended the old one while it was in the background)
         // has no game to show: the game was stopped, and the user starts it again
         if (hostRunning) {
+            // A replacement screen can have a new intent for the same title. Keep the running game's choice, as onNewIntent does.
+            if (runIntent != null) getIntent().putExtra(ProgramLaunch.RETURN_TO_FRONTEND, runIntent.getBooleanExtra(ProgramLaunch.RETURN_TO_FRONTEND, false));
             stats.offline = ComputeProgress.forBuild(this, id, runProfileKey);
             attach();
             if (otherAsked != null) otherRunning(otherAsked);
@@ -604,13 +606,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // The save's lock first (kept while the game runs), then a restore (Restore saves…) or swap stopped part way is finished (SaveStore's journal, the host's
         // rules); one that cannot be finished stops the start: never a half save
         holdLock(dir);
+        boolean own = testSave == null && chosen == null && dir.equals(AppStorage.save(this, id));
+        boolean used = own && Prefs.saveInitialized(this, id);
+        // A journal may be the last evidence of a clear. Remember it under the lock, before recovery removes it.
+        if (own && !used && SaveMigrate.hasSave(dir)) {
+            if (!Prefs.markSaveInitialized(this, id)) throw new IOException(Tx.s(R.string.err_save_record, dir));
+            used = true;
+        }
         try {
             if (SaveStore.recoverAll(dir)) saveNote = "a save restore or swap that was stopped was finished first";
         } catch (IOException e) {
             throw new IOException("The save folder has an unfinished restore that cannot be finished: " + e.getMessage());
         }
-        if (testSave == null && chosen == null && dir.equals(AppStorage.save(this, id)))
-            SaveMigrate.finish(dir, path -> Prefs.migratedFrom(this, id, path));
+        if (own) SaveMigrate.finish(dir, path -> Prefs.migratedFrom(this, id, path));
         if (testSave != null) {   // a test run's own save folder (env.txt, test app only): used as it is
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create the test save folder " + dir);
             saveHow = "DM_SAVE from env-" + id + ".txt (test app)";
@@ -625,13 +633,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (GameFile.saveLocked(dir.isDirectory(), dir.list() != null, dir.canWrite())) throw new SaveLocked(GameFile.saveLockedText(dir.getPath()));
             if (!dir.isDirectory() && !dir.mkdirs() || !dir.canWrite()) throw new IOException("cannot create " + dir);
             if (chosen != null) { saveHow = isEmpty(dir) ? "chosen, new" : "chosen"; return dir; }
-            if (!isEmpty(dir) || SaveMigrate.hasSave(dir)) { saveHow = "existing"; return dir; }
+            if (used || !isEmpty(dir) || SaveMigrate.hasSave(dir)) { saveHow = "existing"; return dir; }
             File seed = new File(root, "save-seed/" + id);
-            if (!isEmpty(seed)) { SaveStore.copyWhole(seed, dir); saveHow = "seeded"; return dir; }
+            if (!isEmpty(seed)) {
+                SaveStore.copyWhole(seed, dir);
+                if (own && !Prefs.markSaveInitialized(this, id)) throw new SaveLocked(Tx.s(R.string.err_save_record, dir));
+                saveHow = "seeded";
+            }
             return dir;
         } catch (IOException | RuntimeException e) {
             if (e instanceof SaveLocked) throw (SaveLocked) e;
-            if (dir.isDirectory() && SaveStore.hasFiles(dir)) throw new IOException(e);   // even a failed sync can leave the seed in place
+            if (used || SaveMigrate.hasSave(dir)) throw new IOException(e);   // even a failed sync can leave the seed in place
             holdLock(priv);
             SaveStore.recoverAll(priv);
             saveNote = "save folder " + dir + " unusable (" + e.getMessage() + "), using the app's private folder";
@@ -642,11 +654,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /**
      * The default save: the app's saves/&lt;id&gt;, after the one-time copy of the old default's save into it (SaveMigrate: checked file by file, under both saves'
-     * locks, never over a save the app has, the old folder only read). When the copy fails, this start plays the old folder, as before, and says so; the next start
+     * locks, never over a save the app has, the old folder only read). If the copy fails and the app save is still empty, this start plays the old folder and the next start
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
      */
     private File defaultSave(File game, String id, File priv) throws IOException {
-        File app = AppStorage.save(this, id), old = SaveMigrate.source(Prefs.oldSaveDefault(game, id), priv, app, Prefs.migratedFrom(this, id) != null);
+        File app = AppStorage.save(this, id), old = SaveMigrate.source(Prefs.oldSaveDefault(game, id), priv, app, Prefs.saveInitialized(this, id));
         if (old == null) return app;
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
         switch (r.state) {
@@ -655,7 +667,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 Toast.makeText(this, Tx.s(R.string.game_save_copied_to_app, app, old), Toast.LENGTH_LONG).show();
                 return app;
             case FAILED:
-                if (SaveMigrate.hasSave(app)) throw new IOException(r.message);   // never play another copy after publication
+                if (SaveMigrate.hasSave(app, true)) throw new IOException(r.message);   // never play another copy after possible publication
                 saveNote = "not copied into the app's storage (" + r.message + "): this start plays the save in " + old + "; the next start tries again";
                 Toast.makeText(this, Tx.s(R.string.game_save_copy_failed, r.message, old), Toast.LENGTH_LONG).show();
                 return old;
@@ -717,7 +729,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // Switch 2 game's graphics scale follows the mode
         VersionExtras tuned = prof == null ? null : prof.extras;   // how this exact version of a game without a profile starts, until the player picks
         int opMode = Prefs.opMode(this, id);
-        fps60Run = prof != null && prof.fps60Ready() && (!tuned.fixed60 || Prefs.wants60(this, id));
+        fps60Run = Prefs.start60(this, prof, id);
         boolean inHand = opMode < 0 && tuned != null && (tuned.inHand || fps60Run && tuned.hand60);
         if (inHand) opMode = 0;
         boolean picked = Prefs.picked(this, prof, id), live = picked && prof.resolutionLive();   // a size of the profile's, or of this exact version's that the player picked
@@ -1208,6 +1220,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         NxPlayback.Selection nx = null;
         try {
             Pack pack = Pack.read(packDir);
+            String saveId = pack.saveId(id);
             runProfileKey = Native.configure(pack);
             String romfs = nxOnly ? null : pack.romfsPath(game);   // a folder's RomFS folder, or <file>.nup:<selector>/romfs (NUP.md)
             if (!nxOnly && romfs == null) throw new IOException(Nup.isNup(game) ? game.getName() + " has no " + pack.romfsSelector() + " with a RomFS" : "no RomFS in " + game);
@@ -1237,7 +1250,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             user.addAll(guard(userEnv(new File(files, "env-" + id + ".txt")), "env-" + id + ".txt", testApp()));   // and env-<title ID>.txt (adb), the same for one game
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
-            String saveId = pack.application.isEmpty() ? id : pack.application;
             File save = saveDir(files, game, saveId), root = mkdirs(new File(files, "root"));
             // The DLC links live in internal app storage: the external files folder is shared storage (FUSE), which refuses symbolic links (errno not yet confirmed on a phone; a refused link is now a [RED] line), so
             // every link failed there and no game saw its DLC (docs/reference/packing.md "DLC links in shared storage"). Their targets stay where they are
@@ -1632,8 +1644,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     void stop() {
         Native.note("stopped by the user");
-        if (!started || stopping) { end(); return; }
+        boolean requestExit = started && !stopping;
         stopping = true;
+        if (!requestExit) { end(); return; }
         paused = false;   // the host lets a paused game run again for this
         ui.postDelayed(() -> {
             if (isFinishing()) return;
@@ -1690,7 +1703,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * Every game ends on Home's screen, a frontend's too (the user's choice, 2026-11-27: a frontend's game used to end on the frontend, which on the Thor's
+     * By default every game ends on Home's screen, a frontend's too (the user's choice, 2026-11-27: a frontend's game used to end on the frontend, which on the Thor's
      * own launcher looked as if the app had closed), started here by name before the game's task goes: the order of the tasks does not say so on a device whose second
      * screen takes the focus when the game starts. The Thor's ThorLowerScreen then brings the game's task forward the way Recents does (AppTask.moveToFront), which
      * puts the phone's home screen between the game's task and Home's, and Android trims Home's task (left out of Recents while the game shows,
@@ -1702,6 +1715,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void backToHome() {
         Intent wait = new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 .putExtra(ProgramLaunch.END, true).putExtra(Programs.OLD_PID, android.os.Process.myPid());
+        // Only Stop honours a direct launch's request. Back on a failed start still leads to Home.
+        if (stopping && getIntent().getBooleanExtra(ProgramLaunch.RETURN_TO_FRONTEND, false))
+            wait.putExtra(ProgramLaunch.RETURN_TO_FRONTEND, true);
         try { startActivity(wait); }
         catch (RuntimeException e) { android.util.Log.w("nxnative", "Home after the game: " + e); }
     }
@@ -2119,7 +2135,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onStart() {
         super.onStart();
         GameHold.stop();
-        if (audio != null) lowerScreen();   // (before the start: hostSetup shows it)
         if (!started) return;
         Native.audioVolume(AppVolume.gain(Prefs.volume(this, titleId())));   // a volume changed in the launcher meanwhile (the game's own, or the default)
         pauseAfterReturn();
@@ -2130,6 +2145,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         // Play with other apps' sound (no focus): the sound on the return follows the audio mode as it is now, only a call still going on keeps it interrupted
         if (audio != null && audioMode != null) Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));
+        if (audio != null) lowerScreen();   // As in hostSetup, request focus while the game is still in front on the Thor.
         Native.lifecycle(2);
     }
 

@@ -60,6 +60,13 @@ int nxin_map_parse(nxin_map *m, const char *spec, char *bad, size_t nbad) {
 }
 static uint64_t mapped(const nxin_map *m, int src, uint64_t def) { return m && src >= 0 && (m->set & (1u << src)) ? m->to[src] : def; }
 uint64_t nxin_pad_button(const nxin_pad *p, int k, int labelled) { return mapped(p->map, nxin_src_of_key(k), nxin_key_button(k, labelled)); }
+const char *nxin_pad_label(const nxin_pad *p, uint64_t button, int labelled) {
+    for (int i = 0; i < NXIN_SRC_N; i++) if (nxin_pad_button(p, src_keys[i], labelled) == button) {
+        const char *name = nxin_src_names[i];
+        return strncmp(name, "BUTTON_", 7) ? name : name + 7;
+    }
+    return "";
+}
 int nxin_pad_key(nxin_pad *p, int k, int down, int labelled) {
     int src = nxin_src_of_key(k);
     uint64_t b = nxin_pad_button(p, k, labelled);

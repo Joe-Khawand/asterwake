@@ -5,7 +5,7 @@
 # a DLC NSP becomes dlc/<DLC title ID>/<version>/romfs/ with its record in meta/. An existing folder is never overwritten (that package is refused, nothing is written for it).
 # Each NCA's SHA-256 is checked against its name and the metadata record unless --no-verify.
 # Usage: nsp_extract.py <file.nsp>... --out <dump folder> [--no-verify]   (exit 1 on error)
-import argparse, os, shutil, sys
+import argparse, os, shutil, sys, tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dm/tools'))
@@ -22,32 +22,49 @@ def target(out, pkg):
     return version / f'program{pkg.program}' if pkg.program else version   # another program of the application (pack_dump.program_dir)
 
 
+def check_destination(out, dest):
+    here = out
+    for part in ('', *dest.relative_to(out).parts):
+        here = here / part
+        if here.is_symlink() or hasattr(here, 'is_junction') and here.is_junction():
+            raise Error(f'{here}: a link in the output folder. Choose a folder on local storage.')
+        if here.exists() and not here.is_dir(): raise Error(f'{here}: expected a folder')
+    if dest.exists(): raise Error(f'{dest}: exists already. Remove it or choose another --out.')
+
+
+def output_file(folder, name):
+    rel = Path(name)
+    if rel.anchor or '..' in rel.parts or '\\' in name or '\0' in name: raise Error(f'Invalid package path {name!r}')
+    file = folder / rel
+    file.parent.mkdir(parents=True, exist_ok=True)
+    return file.open('xb')
+
+
 def extract(path, out, verify=True, say=print):
-    """Writes each package of the NSP under out; returns the folders made"""
-    made = []
+    """Stage all programs together so an interrupted copy can be retried."""
     with nsp.open_nsp(path, verify=verify) as n:
-        for pkg in n.packages:
-            dest = target(out, pkg)
-            if dest.exists(): raise Error(f'{dest}: exists already; nothing is overwritten (remove it or choose another --out)')
-            need = sum(s for _, s in pkg.files.values())
-            free = shutil.disk_usage(out if out.exists() else out.parent).free
-            if free < need + (64 << 20): raise Error(f'{out}: {need / 2**30:.2f} GiB to write, {free / 2**30:.2f} GiB free')
-            tmp = dest.with_name(dest.name + '.partial')
-            shutil.rmtree(tmp, ignore_errors=True)
-            try:
+        plan = {target(out, pkg): pkg for pkg in n.packages}
+        if len(plan) != len(n.packages): raise Error(f'{path}: two packages have the same output folder')
+        for dest in plan: check_destination(out, dest)
+        sizes = {d: len(p.cnmt) + sum(s for _, s in p.files.values()) for d, p in plan.items()}
+        need = sum(sizes.values())
+        out.mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(out).free
+        if free < need + (64 << 20): raise Error(f'{out}: {need / 2**30:.2f} GiB to write plus 64 MiB spare, {free / 2**30:.2f} GiB free')
+        with tempfile.TemporaryDirectory(prefix='.extract-', dir=out) as work:
+            for dest, pkg in plan.items():
+                tmp = Path(work) / dest.relative_to(out)
                 for rel, (off, size) in pkg.files.items():
-                    f = tmp / rel
-                    f.parent.mkdir(parents=True, exist_ok=True)
-                    with open(f, 'wb') as o: n.copy_to(off, size, o)
-                (tmp / 'meta').mkdir(parents=True, exist_ok=True)
-                (tmp / 'meta' / pkg.cnmt_name).write_bytes(pkg.cnmt)
+                    with output_file(tmp, rel) as o: n.copy_to(off, size, o)
+                with output_file(tmp / 'meta', pkg.cnmt_name) as o: o.write(pkg.cnmt)
+            for dest in plan: check_destination(out, dest)
+            for dest in plan:
+                if dest.parent in plan: continue   # program1, program2, ... move with their version
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(tmp, dest)
-            except BaseException:
-                shutil.rmtree(tmp, ignore_errors=True); raise
-            say(f'{path.name}: {cnmt.TYPES[pkg.kind]} {pkg.id:016X} v{pkg.version} → {dest} ({len(pkg.files):,} files, {need / 2**20:.1f} MiB)')
-            made.append(dest)
-    return made
+                os.rename(Path(work) / dest.relative_to(out), dest)
+        for dest, pkg in plan.items():
+            say(f'{path.name}: {cnmt.TYPES[pkg.kind]} {pkg.id:016X} v{pkg.version} → {dest} ({len(pkg.files):,} files, {sizes[dest] / 2**20:.1f} MiB)')
+        return list(plan)
 
 
 def main(argv=None):
@@ -57,8 +74,7 @@ def main(argv=None):
     ap.add_argument('--no-verify', action='store_true', help='skip the SHA-256 check of each NCA (one less read of the NSP)')
     a = ap.parse_args(argv)
     try:
-        a.out.mkdir(parents=True, exist_ok=True)
-        for p in a.nsp: extract(p, a.out.resolve(), verify=not a.no_verify)
+        for p in a.nsp: extract(p, a.out, verify=not a.no_verify)
         return 0
     except (Error, nsp.Error, OSError) as e:
         print(f'[RED] {e}', file=sys.stderr); return 1

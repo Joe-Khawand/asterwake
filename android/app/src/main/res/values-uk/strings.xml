@@ -153,9 +153,10 @@
     <string name="big_pages_text">Телефони зі сторінками пам’яті 16 КБ поки не підтримуються. Гра може показувати неправильне зображення, зупинитися або не запуститися. Файли ігор і збереження залишаться без змін.</string>
     <string name="big_pages_prepare">Усе одно підготувати</string>
     <string name="home_start_anyway">Усе одно запустити</string>
-    <string name="home_update_then_start">Гра оновлюється. Після цього вона запуститься сама.</string>
+    <string name="home_update_then_start">Гра оновлюється. Залиште це вікно відкритим, щоб гра запустилася після оновлення.</string>
     <string name="home_not_all_built">Ще не все зібрано</string>
-    <string name="home_build_first">Шейдери цієї гри збираються до першого запуску, щоб зображення було повним, а гра йшла плавно. Якщо почати зараз, частин зображення може бракувати, і можливі мікрофризи.</string>
+    <string name="home_built_so_far">Уже підготовлено: %1$s</string>
+    <string name="home_build_first">Графіка гри ще не повністю готова. Якщо почати зараз, гра може пригальмовувати, а частини зображення можуть бути відсутні. Якщо підготовка вже триває, вона призупиниться на час гри й відновиться після неї.</string>
     <string name="home_that_file_is_not_a">Цей файл не є зображенням, яке додаток може прочитати.</string>
     <string name="home_that_sound_could_not_be">Не вдалося прочитати цей звук (потрібен короткий аудіофайл до 2 МБ).</string>
     <string name="home_the_app_needs_all_files">Додатку потрібен доступ до всіх файлів, щоб прочитати дамп гри. Надайте його, а потім поверніться.</string>
@@ -390,20 +391,18 @@
     <string name="game_not_now">Не зараз</string>
     <string name="game_building_shaders_label">Індикатор збірки шейдерів</string>
     <string name="settings_building_shaders_label">Індикатор збірки шейдерів</string>
-    <string name="settings_building_shaders_label_note">Коли гра збирає відсутні шейдери під час гри, угорі екрана показується невеликий напівпрозорий лічильник. Якщо збірка чекає на охолодження телефона чи вищий заряд батареї, про це повідомляється завжди. Приховування напису не зупиняє збірку.</string>
+    <string name="settings_building_shaders_label_note">Коли гра збирає відсутні шейдери під час гри, угорі екрана показується невеликий напівпрозорий лічильник. Якщо збірка чекає на вищий заряд батареї, про це повідомляється завжди. Приховування напису не зупиняє збірку.</string>
     <string name="settings_startup_log">Журнал запуску</string>
     <string name="settings_startup_log_note">Показувати лог завантаження на чорному екрані, доки гра не намалює перший кадр. Збої все одно показуються, а лог завжди зберігається на диск.</string>
     <string name="settings_debug_logs">Докладні журнали</string>
     <string name="settings_debug_logs_note">Записує всі групи журналу в журнал гри (DM_LOG=all), як у тестах. Важче: для тестування, не для гри. Діє з наступного запуску гри.</string>
     <string name="settings_shader_workers">Використані ядра</string>
-    <string name="settings_shader_workers_note">Автоматичний режим враховує доступні ядра, вільну оперативну пам’ять і температуру. Вибране вручну число є верхньою межею. Ліміт перераховується на початку й після відновлення підготовки шейдерів.</string>
+    <string name="settings_shader_workers_note">Автоматичний режим враховує доступні ядра та вільну оперативну пам’ять. Вибране вручну число є верхньою межею. Ліміт перераховується на початку й після відновлення підготовки шейдерів.</string>
     <string-array name="arr_layer_label">
         <item>Вимкнено</item>
         <item>Лише число</item>
         <item>Повний текст</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">телефон теплий</string>
-    <string name="game_layer_phone_is_hot_1_worker">телефон гарячий: 1 потік</string>
     <string name="game_check_title">Перевірка шейдерів</string>
     <string name="game_check_text">Гра працює як зазвичай. Додаток перевіряє, чи досі підходять її шейдери для цієї версії; якщо так, нічого не перезбирається.</string>
     <string name="game_check_skip">Пропустити</string>
@@ -498,7 +497,6 @@
     <string name="prepare_deleting">Видалення</string>
     <string name="prepare_folders_of_which_game">Папки якої гри?</string>
     <string name="prepare_forget_this_job">Забути це завдання</string>
-    <string name="prepare_go_on_anyway">Усе одно продовжити</string>
     <string name="prepare_have_a_pack_made_elsewhere">Маєте пак, створений в іншому місці (на комп\'ютері або експортований з іншого телефона)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Вона збирає шейдери під час гри."</string>
     <string name="prepare_pack_exported">Пак експортовано</string>
@@ -665,6 +663,8 @@
     <string name="home_import_parts_left_out">Не вдалося прочитати частину цієї гри (оновлення, DLC або додаткову програму), її пропущено.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Ця гра має ще одну частину, яку поки не підготовлено. Запустіть гру знову, коли вона буде готова.</string>
     <string name="game_program_missing">У файлі гри немає частини, яку гра хоче запустити. Додайте гру знову з її оригінального файлу.</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -698,6 +698,7 @@
     <string name="prepare_forget_message">Видалено: нічого. Екран більше не показує це завдання.\n\nЗбережено: його файли в %1$s, пак, ваш дамп і ваші збереження. Повторний вибір цього ж дампа знову знайде це завдання.\n\nЗбережений прогрес розділення (копія у власному сховищі додатка) видаляється, коли починається завдання іншої гри; доти незавершене розділення продовжується з нього.</string>
     <string name="err_not_deleted_holds">Не видалено: %1$s містить або розташована всередині %2$s.</string>
     <string name="game_save_copied_to_app">Ваше збереження скопійовано у сховище додатка (%1$s). Стару папку %2$s залишено без змін.</string>
+    <string name="err_save_record">Не вдалося зареєструвати збереження в %1$s.</string>
     <string name="game_save_copy_failed">Не вдалося скопіювати ваше збереження у сховище додатка (%1$s). Цей запуск використовуватиме його з поточного місця: %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: перевірка GPU цього телефона…</string>
     <string name="game_details_also_in_readiness">Подробиці також є в Налаштування › Чи підійде цей телефон?.</string>
@@ -716,7 +717,7 @@
     <string name="game_whole_frames">Ця гра рухається цілими кадрами: %1$d fps працює як %2$d fps із повною швидкістю гри.</string>
     <string name="game_now_status">Зараз: %1$s</string>
     <string name="game_n_players">Гравців: %1$s</string>
-    <string name="game_press_lr_hint">%1$s. По черзі натисніть L + R на кожному геймпаді: перший стане гравцем 1. Натисніть A на приєднаному геймпаді, коли всі готові; B на геймпаді гравця 1 скасовує.</string>
+    <string name="game_press_lr_hint">%1$s. По черзі натисніть L + R на кожному геймпаді: перший стане гравцем 1.</string>
     <string name="game_player_n">Гравець %1$s</string>
     <string name="err_turn_on_all_files_access">Увімкніть доступ до всіх файлів для %1$s, а потім запустіть гру знову.</string>
     <plurals name="game_own_and_imported">
@@ -735,6 +736,8 @@
     <string name="game_import_save_from">Імпортувати збереження %1$s із</string>
     <string name="game_folder_not_a_save">Цю папку не вдалося прочитати як збереження. Нічого не змінено.</string>
     <string name="game_no_save_files">Файлів збереження не знайдено. Ваше збереження залишилося без змін.</string>
+    <string name="game_pick_save_for_owner">Виберіть одне повне збереження для %1$s. Якщо є папка із суфіксом _device, додайте і її.</string>
+    <string name="game_save_needs_attributes">Для збереження гри %1$s потрібні атрибути файлів, які неможливо зберегти під час імпорту.</string>
     <string name="game_zip_not_a_save">Цей zip-архів не вдалося прочитати як збереження. Нічого не змінено.</string>
     <string name="err_not_restored">Не відновлено: %1$s.</string>
     <string name="game_restore_save_question">Відновити збереження %1$s?</string>
@@ -943,7 +946,7 @@
     <string name="prepare_ready_to_play_it_builds">Готово. Графіка готується під час гри.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Ще не підготовлено. «Підготувати» зробить це з файлу гри.</string>
     <string name="prepare_the_pack_cannot_be_read">Не вдається прочитати те, що підготовлено для цієї гри. «Підготувати» створить це знову.</string>
-    <string name="prepare_the_pack_s_game_code">Оновлення цієї гри перервалося. «Підготувати» завершить його за кілька хвилин; шейдери збережуться.</string>
+    <string name="prepare_the_pack_s_game_code">Оновлення гри перервано. Кнопка «Підготувати знову» завершить оновлення та збереже готові шейдери. Це може зайняти деякий час.</string>
     <string name="prepare_preparing_was_not_finished_tap">Підготовку не було завершено. Натисніть «Продовжити», щоб іти далі з місця зупинки.</string>
     <string name="game_the_base_game_version_0">базова гра, версія 0</string>
     <string name="game_the_base_game">базова гра</string>
@@ -1163,9 +1166,8 @@
     <string name="game_phone_1440p_2560x1440">Телефон 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Оригінал (власний розмір гри)</string>
     <string name="common_copy_details">Копіювати подробиці</string>
-    <string name="game_ok_a">OK (A)</string>
+    <string name="game_ok">OK</string>
     <string name="game_join_with_on_screen_controls">Приєднатися з екранним керуванням</string>
-    <string name="game_cancel_b">Скасувати (B)</string>
     <string name="game_the_game_stays_in_your">Гра залишиться у вашому списку; для запуску потім знадобиться «Підготувати знову» (або «Імпортувати пак…»). Ваші збереження залишаться.</string>
     <string name="game_a_copy_into_the_app">Триває копіювання в додаток: дочекайтеся завершення.</string>
     <string name="game_prepare_or_a_shader_build">Триває підготовка або збірка шейдерів: дочекайтеся завершення (або поставте підготовку на паузу), а потім спробуйте знову.</string>
@@ -1449,7 +1451,6 @@
     <string name="prepare_rewriting_the_game_s_code">Перезапис коду гри (кілька хвилин, у фоновому режимі). Шейдери актуальні: перекладати нічого.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Графіку оновлено</string>
     <string name="prepare_tap_resume_to_go_on">. Натисніть «Продовжити», щоб іти далі.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nЯкщо телефон не гарячий, натисніть «Усе одно продовжити»."</string>
     <string name="prepare_ready_to_play_2">Готово до гри.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Графіку оновлено</string>
     <string name="prepare_under_a_minute_left">залишилося менше хвилини</string>
@@ -1570,11 +1571,13 @@
     <string name="prepare_gpu_wait_game">Продовжиться після гри</string>
     <string name="prepare_wait_play">Продовжиться після гри</string>
     <string name="prepare_gpu_failed">Підготовку графіки зупинено. Можна грати або спробувати ще раз.</string>
+    <string name="prepare_missing_exit_record">Android не зафіксував причину зупинки підготовки.</string>
+    <string name="prepare_gpu_interrupted">Підготовка графіки двічі зупинилася без прогресу.</string>
     <string name="prepare_imported_changed">Файл гри змінився. Додайте його знову.</string>
     <string name="prepare_imported_incomplete_shader_scan">Частину графіки не знайдено. Спробуйте ще раз.</string>
     <string name="prepare_32bit">Це 32-бітна гра. Підтримка таких ігор нова й експериментальна: гра може не запуститися, відображатися неправильно або зупинитися.</string>
-    <string name="prepare_incomplete">Ця гра запускається неповною. Непрочитані файли: %1$d (їхні шейдери ще можуть бути створені під час гри). Неперекладені шейдери: %2$d (їх бракуватиме до оновлення застосунку). Частин зображення може бракувати.</string>
-    <string name="prepare_incomplete_later">Наступне оновлення застосунку саме прочитає відсутні файли ще раз і збереже решту.</string>
+    <string name="prepare_incomplete">Не вдалося перетворити шейдерів: %1$d. Частини зображення можуть бути відсутні.</string>
+    <string name="prepare_unread_files">Не вдалося прочитати файлів під час підготовки: %1$d. Їхню графіку ще можна підготувати під час гри.</string>
     <string name="compute_cache_report">Обчислювальні конвеєри, створені під час рендерингу кадрів · влучань у кеш %1$s · промахів %2$s · невідомих результатів %3$s · варіантів зображення %4$s · створення %5$s мс · помилок %6$s</string>
     <string name="compute_tile">Обчислення поза грою · %1$s</string>
     <string name="source_ready">Прогрівання шейдерів · 100%</string>
@@ -1849,7 +1852,6 @@
     <string name="job_by_you">Ви призупинили підготовку</string>
     <string name="job_battery">Заряд нижче 20 %. Під’єднайте зарядку</string>
     <string name="job_charger">Під’єднайте зарядку</string>
-    <string name="job_hot">Охолоне й продовжить</string>
     <string name="job_limit">Час Android вичерпано. Під’єднайте зарядку або натисніть «Продовжити»</string>
     <string name="job_refused">Android заблокував запуск. Відкрийте програму й натисніть «Продовжити»</string>
     <string name="job_tools">Після оновлення програми потрібно знову підготувати графіку</string>
@@ -1920,7 +1922,7 @@
     <string name="err_version_gone">Гру %1$s підготовлено як «%2$s», але в її файлі цієї версії більше немає. Додайте цю версію знову або натисніть «Підготувати знову», щоб грати у версію з файлу.</string>
     <string name="err_other_version">Гру %1$s підготовлено з іншої версії, ніж та, що зараз у файлі. Натисніть «Підготувати знову»: це займе кілька хвилин, збереження залишаться.</string>
     <string name="err_version_unsupported">Гру %1$s підготовлено як «%2$s». Застосунок підтримує лише %3$s.</string>
-    <string name="err_being_updated">Гра %1$s оновлюється. Вона буде готова за кілька хвилин.</string>
+    <string name="err_being_updated">Триває оновлення %1$s. Зачекайте на його завершення.</string>
     <string name="update_name_plain">Оновлення</string>
     <string name="update_name">Оновлення %1$s</string>
     <string name="dlc_none">Немає DLC</string>

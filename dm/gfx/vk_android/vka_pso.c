@@ -561,7 +561,8 @@ int vka_pso_checkpoint(void) {
 void vka_gpl_line(char *out, size_t n);
 void vka_pso_async_line(char *out, size_t n);
 static int parts_line(char *out, size_t n);   // vka_parts.inc
-static int ca_wait(uint64_t key, int ms); static _Atomic int g_ca_busy; static int ca_line(char *out, size_t n);   // vka_csahead.inc
+struct csw_budget;
+static int ca_wait(uint64_t key, struct csw_budget *w); static _Atomic int g_ca_busy; static int ca_line(char *out, size_t n);   // vka_csahead.inc
 void mtl_pso_line(char *out, size_t n) {
     if (!n) return;
     int k = snprintf(out, n, "%llu graphics + %llu compute pipelines (%llu failed, %llu compute (program, layout) pairs not made for shared memory, %llu on the frame path), %llu set layouts, %.0f ms creating", (unsigned long long)g_ngfx, (unsigned long long)g_ncs,
@@ -588,7 +589,7 @@ void vka_pso_waits(uint64_t *save_ns, uint64_t *pw_wait_ns) { if (save_ns) *save
 // The map's value: the pipeline (VK_NULL_HANDLE = failed, its draws skipped), whether it is a fast-linked one, and whether a thread is still making it (busy: the frame path
 // waits for that thread instead of making it a second time). p and linked change in place when the optimized pipeline replaces the linked one
 typedef struct gval { VkPipeline p; uint8_t linked, busy, pw, late; pid_t tid; uint32_t drawn; uint64_t pw_hash;   // drawn: its draws while it is a linked one (opt_take)
-} gval;   // pw, tid: a prewarm thread is making it (busy), that thread (busy_wait); late: a dispatch has waited for it in vain (csw_wait)
+} gval;   // pw: prewarm, tid: its thread (busy_wait) or the compute worker, late: a dispatch has waited for it in vain (csw_wait)
 typedef struct { vka_shader *sh[VKA_NSTAGE]; VkPipelineLayout layout; vka_gkey k; } gkey_full;   // (sh[5], compute, stays NULL)
 // The graphics frame path can need a queued job after all. The worker only compares this hint to queued entries.
 static _Atomic(gval *) g_as_needed;
@@ -3947,15 +3948,36 @@ static void cs_queue(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
     atomic_fetch_add(&g_as_queued, 1);
     pthread_mutex_lock(&g_as_mu); *g_as_tail = j; g_as_tail = &j->next; pthread_cond_signal(&g_as_cv); pthread_mutex_unlock(&g_as_mu);
 }
-// DM_VK_CS_WAIT_MS (live; default 5000; 0 = no wait: the dispatch is skipped at once): with DM_VK_CS_ASYNC, a dispatch whose compute pipeline is still to be made waits up to
-// this long for it, whoever makes it, and is skipped only after that (then every later one at once, until the pipeline is there). A skipped dispatch is lost for good when the
+// DM_VK_CS_WAIT_MS (live; default 5000; 0 = no wait): with DM_VK_CS_ASYNC, one dispatch waits for the fetch and compile together (csw_sleep). At the limit it is
+// skipped, then every later one at once until the pipeline is there. A skipped dispatch is lost for good when the
 // game keeps what it wrote: Fire Emblem Fortune's Weave does compute work once as a scene loads, and on a cold start the first dialogue scene's sky stayed black until a restart.
 // And a later program may walk what it should have written: Kirby Air Riders' lists, which the GPU then follows without end (one hang of the chip on the Thor in a start without
 // the prepared pipelines, 274,528 dispatches skipped before it; likely the cause, not proven). Until 2026-12-26 the wait was 150 ms, one compile at a time, and a pipeline another
-// thread was making was not waited for at all. The limit is for a compile that never ends; the slowest known take 1-4.4 s. A prepared game has all of them before play, so this
+// thread was making was not waited for at all. A prepared game has all of them before play, so this
 // is a start after an interrupted preparation or with another driver: a stop there once is better than work left out.
 // The compile starts at once on a thread of its own, outside the queue and the gate (a queued job could wait behind a graphics compile of seconds on Turnip's one slot)
 enum { CSW_RUN_MAX = 2 };   // more than one only while a compile has outlived its wait: a further miss then goes to the queue, and is waited for there
+// One budget for time blocked, charged across both waits. A worker executing this job may use up to one more budget of CPU time. Even a spin
+// cannot pass the former combined bound (two full waits). Only the owner of the exact pipeline or fetch counts, never a different compile.
+typedef struct csw_budget { uint64_t limit, spent, cpu; int expired; } csw_budget;
+static int csw_sleep(csw_budget *w, pid_t tid, pthread_cond_t *cv, pthread_mutex_t *mu) {
+    if (!w->limit || vka_hung() || atomic_load_explicit(&g_pso_paused, memory_order_relaxed)) return 0;
+    if (w->spent >= w->limit + w->cpu) { w->expired = 1; return 0; }
+    uint64_t step = w->limit + w->cpu - w->spent;
+    if (step > 100000000) step = 100000000;   // check for loss, pause or a queued compile that has found a worker
+    uint64_t t0 = now_ns(), c0 = tid > 0 && w->cpu < w->limit ? vka_thread_cpu_ns(tid) : 0;
+    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
+    dl.tv_nsec += (long)step; if (dl.tv_nsec >= 1000000000l) { dl.tv_sec++; dl.tv_nsec -= 1000000000l; }
+    int r = pthread_cond_timedwait(cv, mu, &dl);
+    uint64_t dt = now_ns() - t0;
+    w->spent += dt;
+    if (c0) {
+        uint64_t cpu = vka_thread_cpu_ns(tid);
+        if (cpu > c0) w->cpu += cpu - c0 < dt ? cpu - c0 : dt;
+        if (w->cpu > w->limit) w->cpu = w->limit;
+    }
+    return !r || r == ETIMEDOUT;
+}
 typedef struct { gval *g; vka_shader *cs; vka_layout lay; uint64_t umask, smask; } csw_job;   // (no module: here cs_build makes and holds it, vka_modhold.h)
 static void *csw_main(void *a) {
     csw_job j = *(csw_job *)a; free(a);
@@ -3971,23 +3993,21 @@ static int csw_start(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t um
     pthread_detach(th);
     return 1;
 }
-// g_mu held (the wait lets go of it): 1 the pipeline is made or refused, 0 still being made after ms, or already waited for in vain: the dispatch is skipped
-static int csw_wait(gval *g, uint64_t key, int ms) {
+// g_mu held (the wait lets go of it): 1 the pipeline is made or refused, 0 still being made
+static int csw_wait(gval *g, uint64_t key, csw_budget *w) {
     if (!g->busy) return 1;
-    if (ms <= 0 || g->late) return 0;
+    if (!w->limit || g->late) return 0;
     uint64_t t0 = now_ns();
     if (g->pw && g->tid > 0) { errno = 0; int me = getpriority(PRIO_PROCESS, 0); if (!(me == -1 && errno)) setpriority(PRIO_PROCESS, (id_t)g->tid, me); }   // (as busy_wait)
-    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
-    dl.tv_sec += ms / 1000; dl.tv_nsec += ms % 1000 * 1000000l; if (dl.tv_nsec >= 1000000000l) { dl.tv_sec++; dl.tv_nsec -= 1000000000l; }
-    while (g->busy) if (pthread_cond_timedwait(&g_busy_cv, &g_mu, &dl)) break;
-    int done = !g->busy; g->late = !done;
+    while (g->busy && csw_sleep(w, __atomic_load_n(&g->tid, __ATOMIC_RELAXED), &g_busy_cv, &g_mu)) {}
+    int done = !g->busy; if (!done && w->expired) g->late = 1;
     uint64_t dt = now_ns() - t0;
     g_create_ns += dt;   // (the frame's time: the [longframe] line's pipelines)
     atomic_fetch_add(&g_csw_n, 1); atomic_fetch_add(&g_csw_ns, dt);
-    if (done) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx made in %.0f ms while its dispatch waited (DM_VK_CS_WAIT_MS)", (unsigned long long)key, dt / 1e6); }
-    else {
+    if (done && g->p) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx made in %.0f ms while its dispatch waited (DM_VK_CS_WAIT_MS)", (unsigned long long)key, dt / 1e6); }
+    else if (w->expired) {
         atomic_fetch_add(&g_csw_late, 1);
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx not made in %d ms (DM_VK_CS_WAIT_MS): its dispatches are skipped until it is", (unsigned long long)key, ms);
+        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx not made in %.0f ms (DM_VK_CS_WAIT_MS): its dispatches are skipped until it is", (unsigned long long)key, w->spent / 1e6);
     }
     return done;
 }
@@ -4049,17 +4069,20 @@ static int cs_shared_over(const vka_shader *cs) {
 static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, int *made, uint64_t umask, uint64_t smask, int frame) {
     *made = 0; vka_pso_wait = 0;
     if (VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(cs->key)) return VK_NULL_HANDLE;
-    if ((umask | smask) && !vka_shader_img_ok(cs, umask, smask)) return VK_NULL_HANDLE;   // (a retyped module that cannot be made: the caller takes the base pipeline)
+    if (!frame && (umask | smask) && !vka_shader_img_ok(cs, umask, smask)) return VK_NULL_HANDLE;   // cs_pipe checks before choosing the frame's pipeline
     ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask;
     uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
     int async = frame && !prewarm && cs_async_on(), wms = async ? VKA_ENV("DM_VK_CS_WAIT_MS", 5000) : 0;
-    int late = 0; gval *g = NULL;
-    if (!prewarm && !(umask | smask) && atomic_load(&g_ca_busy)) {   // (only the shader as it is gets fetched ahead)
-        pthread_mutex_lock(&g_mu); g = km_get(&g_cs, &k, h); int ready = g && !g->busy; pthread_mutex_unlock(&g_mu);
-        late = !ready && !ca_wait(cs->key, async ? wms : -1);   // (one that is there is used, whatever its fetch still does)
-    }
+    csw_budget wait = {.limit = wms > 0 ? (uint64_t)wms * 1000000 : 0};
+    int late = 0;
     pthread_mutex_lock(&g_mu);
-    g = km_get(&g_cs, &k, h);
+    gval *g = km_get(&g_cs, &k, h);
+    if (!g && !prewarm && !(umask | smask) && atomic_load(&g_ca_busy)) {   // a published entry owns the result even if its fetch hasn't signed off
+        pthread_mutex_unlock(&g_mu);
+        late = !ca_wait(cs->key, async ? &wait : NULL);
+        pthread_mutex_lock(&g_mu);
+        g = km_get(&g_cs, &k, h);
+    }
     if (late && (!g || g->busy)) {   // the driver is still at its fetch after the whole wait: skipped, as one that is still being made
         pthread_mutex_unlock(&g_mu);
         atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); vka_pso_wait = 1;
@@ -4067,7 +4090,7 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
     }
     if (g) {
         if (!prewarm) pw_used(g);
-        if (g->busy && (prewarm || (async && !csw_wait(g, cs->key, wms)))) {   // (a frame dispatch: skipped when it is still not made after the wait)
+        if (g->busy && (prewarm || (async && !csw_wait(g, cs->key, &wait)))) {   // (a frame dispatch: skipped when it is still not made after the wait)
             pthread_mutex_unlock(&g_mu);
             if (async) { atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); vka_pso_wait = 1; }
             return VK_NULL_HANDLE;
@@ -4094,7 +4117,7 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
             if (p) { pw_note_cs(cs, umask, smask, dns); return p; }
         }
         if (wms <= 0 || !csw_start(g, cs, lay, umask, smask)) cs_queue(g, cs, lay, umask, smask);
-        pthread_mutex_lock(&g_mu); int done = csw_wait(g, cs->key, wms); VkPipeline p = g->p; pthread_mutex_unlock(&g_mu);
+        pthread_mutex_lock(&g_mu); int done = csw_wait(g, cs->key, &wait); VkPipeline p = g->p; pthread_mutex_unlock(&g_mu);
         if (done) return p;   // (NULL: refused, cs_build logged it)
         atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); vka_pso_wait = 1;
         return VK_NULL_HANDLE;
@@ -4130,6 +4153,7 @@ static int cs_cached(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint
 }
 // A new compute entry g (busy) made and published. async: a frame-path miss made on an asynchronous thread (cs_queue), its time not the frame's
 static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask, int prewarm, int async) {
+    if (async) __atomic_store_n(&g->tid, gettid(), __ATOMIC_RELAXED);   // queued work has an owner only from here
     pc_open();
     uint64_t t0 = now_ns();
     cs_result built = {.result = VK_ERROR_FEATURE_NOT_PRESENT};

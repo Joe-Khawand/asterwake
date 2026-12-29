@@ -25,7 +25,7 @@ final class LayerWatch {
     /** Runs killed one after the other (each restarted after a longer wait: LayerStatus.retryWait, about 8 minutes for all) before the watcher stops starting them: a RAM saver that kills every run. A game's boot can take 2 to 5 (lmkd) */
     static final int MAX_KILLED_RUNS = 12;
     /** The intent extras: the layer's quota (LayerGuard.quota) and the packer's workers (LayerGuard.procs) */
-    static final String EXTRA_MAX_BYTES = "max_bytes", EXTRA_PROCS = "procs", EXTRA_WARM_OK = "warm_ok";
+    static final String EXTRA_MAX_BYTES = "max_bytes", EXTRA_PROCS = "procs";
     /** The game file and version the packer seeds the layer from at a first start with no library (LayerService.seed) */
     static final String EXTRA_SEED_DUMP = "seed_dump", EXTRA_SEED_VERSION = "seed_version";
     /** Missing programs still build during play. The launcher verifies requests covered by the kept library later. */
@@ -45,8 +45,6 @@ final class LayerWatch {
     private Handler work;
     private volatile boolean on;   // read by the work thread and the label posts
     private boolean quotaNoted;
-    private long startedAt;
-    private String nNote;
     private long lastPairBytes = -1;
     private long lastStart, quotaAt = -QUOTA_EVERY_MS;
     private int lastSettled = -1, emptyRuns, killedRuns;
@@ -104,7 +102,7 @@ final class LayerWatch {
         }
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
-        return LayerGuard.checkPause(idle, running, pm.isInteractive(), pm.isPowerSaveMode(), charging, thermal(c), headroom(c),
+        return LayerGuard.checkPause(idle, running, pm.isInteractive(), pm.isPowerSaveMode(), charging,
                 m.lowMemory, m.availMem, m.threshold);
     }
 
@@ -131,8 +129,8 @@ final class LayerWatch {
         seedAsked = true;
         try {
             ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
-                    .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), LayerGuard.MANY_PENDING, headroom(ctx)))
-                    .putExtra(EXTRA_WARM_OK, true).putExtra(EXTRA_SEED_DUMP, dump).putExtra(EXTRA_SEED_VERSION, gameVersion));
+                    .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, LayerGuard.procs(Runtime.getRuntime().availableProcessors(), LayerGuard.MANY_PENDING))
+                    .putExtra(EXTRA_SEED_DUMP, dump).putExtra(EXTRA_SEED_VERSION, gameVersion));
             lastStart = android.os.SystemClock.elapsedRealtime();   // (the clock tick() compares it with: the wall clock here kept every later run from ever being due)
         } catch (RuntimeException e) {
             Native.note("shader layer: the starter set cannot be asked for: " + e);
@@ -142,7 +140,6 @@ final class LayerWatch {
     void start() {
         if (on) return;
         on = true;
-        startedAt = android.os.SystemClock.elapsedRealtime();
         LayerPending.selfPackage = ctx.getPackageName();
         workThread = new HandlerThread("nxlayer-watch");
         workThread.start();
@@ -164,35 +161,10 @@ final class LayerWatch {
         } else if (kept != null) { kept.close(); kept = null; }
     }
 
-    /** PowerManager's thermal status (0 none … 6 shutdown) */
-    static int thermal(Context c) {
-        android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
-        return pm == null ? 0 : pm.getCurrentThermalStatus();
-    }
-
-    private static float lastHeadroom = Float.NaN;
-    private static long headroomAt = -1;
-
-    /** PowerManager.getThermalHeadroom(10 s): 1.0 is the severe limit; NaN when the phone gives none. Asked every 10 s at most (the system answers NaN to more than 10 calls a minute) */
-    static synchronized float headroom(Context c) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (headroomAt >= 0 && now - headroomAt < 10000) return lastHeadroom;
-        headroomAt = now;
-        android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
-        if (pm == null || android.os.Build.VERSION.SDK_INT < 30) return lastHeadroom = Float.NaN;
-        try { return lastHeadroom = pm.getThermalHeadroom(10); } catch (RuntimeException e) { return lastHeadroom = Float.NaN; }
-    }
-
-    /** The build's pace now (LayerGuard.pace: heat, battery under 15 % and not charging; pending requests and the game's age let a warm phone build with one worker) */
-    static LayerGuard.Pace pace(Context c, int pending, long uptimeMs) {
+    static String pauseReason(Context c) {
         android.os.BatteryManager bm = c.getSystemService(android.os.BatteryManager.class);
         int pct = bm == null ? -1 : bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);   // (Integer.MIN_VALUE when unknown)
-        return LayerGuard.pace(thermal(c), headroom(c), pct, bm != null && bm.isCharging(), pending, uptimeMs);
-    }
-
-    /** Why a build waits now when the watcher allows a warm phone (warmOk) or not (LayerService's own look: the watcher decided), null when it may run */
-    static String pauseReason(Context c, boolean warmOk) {
-        return pace(c, warmOk ? LayerGuard.MANY_PENDING : 0, warmOk ? 0 : Long.MAX_VALUE).pause;
+        return LayerGuard.pauseReason(pct, bm != null && bm.isCharging());
     }
 
     /**
@@ -221,9 +193,7 @@ final class LayerWatch {
         int n = scan.work();
         if (n > 0) measure(now);
         if (LayerPending.clearStale(root, System.currentTimeMillis())) lastKilled = true;   // (a build marker of a process that is gone: the last run was killed)
-        LayerGuard.Pace pace = n > 0 ? pace(ctx, n, now - startedAt) : null;
-        String paused = pace == null ? null : pace.pause;
-        nNote = pace == null ? null : pace.note;
+        String paused = n > 0 ? pauseReason(ctx) : null;
         boolean full = n > 0 && used > quota;
         if (full && !quotaNoted) {   // once a run: the request files stay (they are small); Storage › Shader cache built while playing frees the folder
             quotaNoted = true;
@@ -236,7 +206,7 @@ final class LayerWatch {
         long wait = LayerStatus.retryWait(emptyRuns, killedRuns, RETRY_MS, RETRY_SLOW_MS);
         int retryIn = busy || lastStart == 0 || emptyRuns == 0 ? 0 : (int) Math.max(1, (wait - (now - lastStart) + 999) / 1000);
         // (Off hides the label only: the build below goes on; a screen that throws while it draws the label must not take the tick, and so the build, with it)
-        String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n, nPaused, lastStart != 0 || busy, busy, retryIn, nNote);
+        String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n, nPaused, lastStart != 0 || busy, busy, retryIn);
         ui.post(() -> { if (!on) return; try { shown.show(label); } catch (RuntimeException e) { android.util.Log.w("nxnative", "shader label: " + e); } });   // the label is the main thread's
         if (n >= LayerGuard.MANY_PENDING) bindCores(true);   // (also while a run works: the first one starts with a handful and sees hundreds once it is set up)
         if (LayerStatus.buildDue(n, gaveUp, full, paused, busy, now, lastStart, wait)) {
@@ -246,10 +216,10 @@ final class LayerWatch {
             emptyRuns = c[0]; killedRuns = c[1]; lastKilled = false;
             lastStart = now; lastSettled = scan.settled; lastPairBytes = scan.pairBytes;
             if (emptyRuns < MAX_EMPTY_RUNS && killedRuns < MAX_KILLED_RUNS) {
-                int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), thermal(ctx), n, headroom(ctx));
+                int procs = LayerGuard.procs(Runtime.getRuntime().availableProcessors(), n);
                 try {
                     ctx.startService(new Intent().setComponent(new ComponentName(ctx, SERVICE)).putExtra(LayerPending.EXTRA_GAME, titleId).putExtra(LayerPending.EXTRA_ROOT, root.getPath()).putExtra(EXTRA_BUILD, buildKey)
-                            .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, procs).putExtra(EXTRA_WARM_OK, nNote != null)
+                            .putExtra(EXTRA_MAX_BYTES, quota).putExtra(EXTRA_PROCS, procs)
                             .putExtra(EXTRA_KEPT, keptFolder == null ? null : keptFolder.getPath()));
                     Native.note("shader layer: " + n + " requests, the packer is asked to build them (" + procs + (procs == 1 ? " worker)" : " workers)"));
                 } catch (RuntimeException e) {   // no service (a build without the packer), or the system refuses it: the list stays, the game goes on

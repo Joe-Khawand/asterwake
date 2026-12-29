@@ -470,7 +470,11 @@ int nxhost_ctrl_state(char *buf, int n) {
             const void *o = g_join.player[p]; char name[64], text[0x81], col[12] = "-";
             tabless(name, sizeof name, o ? name_of(o) : ""); tabless(text, sizeof text, g_join.a.text_on ? g_join.a.text[p] : "");
             if (g_join.a.color_on) snprintf(col, sizeof col, "%02x%02x%02x%02x", g_join.a.color[p][0], g_join.a.color[p][1], g_join.a.color[p][2], g_join.a.color[p][3]);
-            len += snprintf(buf + len, (size_t)(n - len), "%d\t%d\t%s\t%s\t%s\n", p + 1, device_of(o), name, col, text);
+            // Join order can differ from play order. Look up this device's mapping before the slots are reassigned.
+            int q = pad_slot_of(&g_slots, o);
+            const char *ok = q < 0 ? "" : nxin_pad_label(&g_pad[q], DM_BTN_A, g_labelled[q]);
+            const char *cancel = q < 0 || p != 0 ? "" : nxin_pad_label(&g_pad[q], DM_BTN_B, g_labelled[q]);
+            len += snprintf(buf + len, (size_t)(n - len), "%d\t%d\t%s\t%s\t%s\t%s\t%s\n", p + 1, device_of(o), name, col, text, ok, cancel);
         }
     }
     pthread_mutex_unlock(&g_mu);

@@ -1,5 +1,4 @@
-"""The on-device job's automatic pause (android/app/src/ondevice PackPolicy.java, used by PackService) on the JVM: battery below 20 % and not charging; thermal
-status SEVERE or worse, held until LIGHT or ten minutes at MODERATE.
+"""The on-device job's automatic pause (android/app/src/ondevice PackPolicy.java, used by PackService) on the JVM: battery below 20 % and not charging, charger preference and play.
 Also the readings each pause writes to the step's log. Skipped without a JDK."""
 import re
 import shutil
@@ -43,61 +42,96 @@ class Policy(unittest.TestCase):
             return service[pos:service.index(';', pos) + 1]
 
         counters = job[job.index('synchronized int start(String s)'):job.index('/** A step\'s count')]
+        gpu = job[job.index('synchronized int gpuStarts()'):job.index('private ComputeProgress.Pass pass;')]
+        resume = next(line for line in job.splitlines() if 'synchronized void resumeGpuByUser()' in line)
         prepare = service[service.index('if (userStart)'):service.index('if (!receiptOnly || otherDone(j))')]
-        source = '''import java.util.*;
-class Attempts {
+        report = service[service.index('private boolean reportPackExit('):service.index('private ApplicationExitInfo packExit(')]
+        source = '''package dev.nxnative.android;
+import java.util.*;
+class Job {
     static final String ACTION_START = "start", ACTION_RESUME_QUEUE = "home", ACTION_GPU_RECHECK = "gpu", EXTRA_AUTOMATIC = "auto", EXTRA_RESUME_REPLY = "reply";
     static final String[] STEPS = {"split"};
     static class JSONException extends RuntimeException {}
     static class JSONObject {
         Map<String,Object> values = new HashMap<>();
         int optInt(String k, int d) { return (int)values.getOrDefault(k,d); }
+        int optInt(String k) { return optInt(k,0); }
         String optString(String k, String d) { return (String)values.getOrDefault(k,d); }
-        JSONObject put(String k, Object v) { values.put(k,v); return this; } void remove(String k) { values.remove(k); }
+        JSONObject put(String k, Object v) { if (v == null) remove(k); else values.put(k,v); return this; } void remove(String k) { values.remove(k); }
     }
-    JSONObject step = new JSONObject();
+    JSONObject step = new JSONObject(), o = new JSONObject();
     JSONObject step0(String s) { return step; } JSONObject step(String s) { return step; }
     ''' + counters + statement('private static final int MAX_STARTS') + '''
-    boolean automatic, died = true, reply;
+    boolean automatic, missing, updated, reply, graphics;
+    int next() { return graphics ? -1 : 0; }
+    static long installed(Job j) { return j.updated ? 400L : 100L; }
+    static class ApplicationExitInfo {
+        static final int REASON_CRASH_NATIVE = 5, REASON_CRASH = 4, REASON_LOW_MEMORY = 3;
+        int getPid() { return 1; } int getStatus() { return 0; } String getDescription() { return ""; }
+        int getReason() { return REASON_CRASH_NATIVE; }
+    }
+    ApplicationExitInfo packExit(Job j, long saved) { return missing ? null : new ApplicationExitInfo(); }
+    void stepLog(Job j, String message) {}
+    ''' + report + '''
     boolean hasExtra(String name) { return reply; }
     String state() { return "running"; }
     boolean getBooleanExtra(String name, boolean fallback) { return automatic; }
-    void resumeGpuByUser() {}
-    void prepareWorker(Attempts j, boolean userStart, boolean receiptOnly, Object reply) {
+    ''' + gpu + resume + '''
+    void prepareWorker(Job j, boolean userStart, boolean receiptOnly, Object reply) {
         ''' + prepare + '''
     }
     void recover(String action) {
-        Attempts j = this, intent = action == null ? null : this;
+        Job j = this, intent = action == null ? null : this;
+        String path = enqueued ? null : "job";
         Object reply = null;
-        ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('prepareWorker(j,') + '''
+        boolean go = true;
+        long previousSave = 300L;
+        ''' + statement('boolean manual = ACTION_START') + statement('boolean receiptOnly = ACTION_GPU_RECHECK') + statement('boolean died =') + statement('if (go && receiptOnly && !died)') + statement('prepareWorker(j,') + '''
     }
+    boolean enqueued;
     int workers(String s) {
-        Attempts j = this; int requestedSplitWorkers = 4;
+        Job j = this; int requestedSplitWorkers = 4;
         ''' + statement('if (j.starts(s) > 1)') + '''
         return requestedSplitWorkers;
     }
     public static void main(String[] args) {
         List<String> failures = new ArrayList<>();
-        for (String a : new String[]{null, "home", "auto", "retry", "updated", "resume"}) {
-            Attempts j = new Attempts();
-            j.automatic = "auto".equals(a); j.died = !"updated".equals(a); j.reply = "resume".equals(a);
+        for (String a : new String[]{null, "home", "auto", "retry", "updated", "resume", "queued", "missing"}) {
+            Job j = new Job();
+            j.enqueued = "queued".equals(a);
+            j.automatic = "auto".equals(a); j.updated = "updated".equals(a); j.reply = "resume".equals(a);
+            j.missing = j.updated || "missing".equals(a) || j.automatic || j.reply;
             String s = "split";
             j.start(s); j.crash(s, "native crash");
             for (int i = 2; i <= MAX_STARTS + 1; i++) {
-                j.recover(j.automatic || "retry".equals(a) ? ACTION_START : a == null ? null : ACTION_RESUME_QUEUE);
+                j.recover(j.automatic || "retry".equals(a) || j.enqueued ? ACTION_START : a == null ? null : ACTION_RESUME_QUEUE);
                 int n = j.start(s);
                 boolean retry = a != null && List.of("retry", "updated", "resume").contains(a);   // asked for, or not ended by the step itself
-                if (n != (retry ? 1 : i) || j.crash(s).isEmpty() != retry || j.workers(s) != (retry ? 4 : 1))
+                if (n != (retry ? 1 : i) || (j.crash(s) == null) != (retry || j.missing) || j.workers(s) != (retry ? 4 : 1))
                     failures.add(a + " attempt " + i + " saw " + n + ", crash=" + j.crash(s) + ", workers=" + j.workers(s));
             }
+            if ("missing".equals(a)) {
+                j.ended(s);
+                j.recover(ACTION_START);
+                if (j.start(s) != 1 || j.workers(s) != 4) failures.add("Retry after the stop");
+            }
+        }
+        for (String a : List.of("gpu", "home", "updated", "retry", "resume", "crash")) {
+            Job j = new Job();
+            j.graphics = true; j.missing = !"crash".equals(a);
+            j.updated = "updated".equals(a); j.reply = "resume".equals(a);
+            j.startGpuAttempt();
+            j.recover("retry".equals(a) ? ACTION_START : j.reply || "home".equals(a) ? ACTION_RESUME_QUEUE : ACTION_GPU_RECHECK);
+            int expected = List.of("updated","retry","resume").contains(a) ? 1 : 2;
+            if (j.startGpuAttempt() != expected) failures.add("GPU recovery after " + a);
         }
         if (!failures.isEmpty()) throw new AssertionError(failures);
     }
 }'''
-        p = self.tmp / 'Attempts.java'
+        p = self.tmp / 'Job.java'
         p.write_text(source)
-        subprocess.run(['javac', '-d', self.tmp, p], check=True)
-        subprocess.run(['java', '-cp', self.tmp, 'Attempts'], check=True)
+        subprocess.run(['javac', '-cp', self.tmp, '-d', self.tmp, p], check=True)
+        subprocess.run(['java', '-cp', self.tmp, 'dev.nxnative.android.Job'], check=True)
 
     def test_which_ends_count(self):
         src = SRC.read_text()
@@ -150,7 +184,8 @@ class Attempts {
     def test_timed_out_job_keeps_its_place_ahead_of_the_queue(self):
         # Busy, waiting, active, requested, remembered for Resume. Only the interrupted job can reclaim its place.
         cases = [('0 1 - A A', False), ('0 1 - C A', True), ('0 1 - C -', True),
-                 ('0 1 B A A', True), ('0 1 A A -', False), ('1 1 - A A', True), ('0 0 - A -', False)]
+                 ('0 1 B A A', True), ('0 1 A A -', False), ('1 1 - A A', True), ('0 0 - A -', False),
+                 ('0 0 B A -', True), ('0 0 B B -', False)]   # interrupted before the second game arrived
         out = self.run_on(*(f'queue {args}' for args, _ in cases))
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
 
@@ -168,74 +203,26 @@ class Attempts {
         self.assertEqual(screen.get(android + 'process'), service.attrib[android + 'process'])
 
     def test_shader_workers_adapt_to_the_phone(self):
-        # request (0 = Auto), available CPUs, MiB available, Android's low-memory threshold, low flag, thermal status
-        cases = [('0 8 8192 512 0 0', 7), ('0 12 12000 512 0 0', 11), ('8 4 8192 512 0 0', 3),
-                 ('0 1 800 512 0 0', 1), ('3 12 12000 512 0 0', 3), ('8 8 2560 512 0 0', 2),
-                 ('8 8 2560 1024 0 0', 1), ('0 8 8000 512 1 0', 1), ('0 8 8192 512 0 2', 3),
-                 ('8 8 8192 512 0 3', 1), ('1 8 8192 512 0 0', 1), ('0 12 16384 512 0 6', 1)]
+        # request (0 = Auto), available CPUs, MiB available, Android's low-memory threshold, low flag
+        cases = [('0 8 8192 512 0', 7), ('0 12 12000 512 0', 11), ('8 4 8192 512 0', 3),
+                 ('0 1 800 512 0', 1), ('3 12 12000 512 0', 3), ('8 8 2560 512 0', 2),
+                 ('8 8 2560 1024 0', 1), ('0 8 8000 512 1', 1), ('1 8 8192 512 0', 1)]
         values = self.run_on(*(f'shaders {args}' for args, _ in cases))
         self.assertEqual(list(map(int, values[:len(cases)])), [expected for _, expected in cases])
 
     def reasons(self, *lines):
-        return [l.split('\t')[:2] for l in self.run_on(*lines)[:-1]]
+        return [l.split('\t')[0] for l in self.run_on(*lines)[:-1]]
 
-    def test_heat_waits_for_light_even_on_the_charger(self):
-        cases = [(th, was, ov) for th in range(-1, 7) for was in ('-', 'thermal') for ov in (0, 1)]
+    def test_temperature_does_not_pause_preparation(self):
         for plugged in (0, 1):
-            rows = self.reasons(*(f'80 {plugged} {th} {was} {ov}' for th, was, ov in cases))
-            self.assertEqual(rows, [['thermal' if th >= 3 or th == 2 and was == 'thermal' else '-', 'false']
-                                    for th, was, ov in cases])
-        self.assertEqual(self.run_on('workers 6 0', 'workers 6 2', 'workers 6 3', 'workers 6 4', 'workers 0 0', 'workers 6 6')[:6], ['6', '6', '1', '1', '1', '1'])
+            rows = self.run_on(*(f'80 {plugged} {th}' for th in range(-1, 7)))
+            for th, row in zip(range(-1, 7), rows[:-1], strict=True):
+                self.assertTrue(row.startswith(f'-\tthermal status {th} '), row)
 
-    def test_missing_or_failing_thermal_status_allows_work(self):
-        start = SERVICE.read_text().split('public void onCreate()', 1)[1].split('public void onDestroy()', 1)[0]
-        self.assertNotIn('getCurrentThermalStatus()', start)   # startup must survive the same failed reading
-        self.assertIn('playPoll.run()', start)
-        watch = (REPO / 'android/app/src/main/java/dev/nxnative/android/LayerWatch.java').read_text()
-        at = watch.index('    static int thermal(Context c)')
-        read = watch[at:watch.index('\n    }', at) + 6].replace('android.os.PowerManager', 'PowerManager')
-        prefs = (REPO / 'android/app/src/main/java/dev/nxnative/android/Prefs.java').read_text()
-        at = prefs.index('    private static long nextThermal;')
-        prepare = prefs[at:prefs.index('\n    }', at) + 6]
-        source = '''package dev.nxnative.android;
-class ReadHeat {
-    static class android { static class os { static class SystemClock { static long elapsedRealtime() { return now; } } } }
-    static long now;
-    static int calls;
-    static class PowerManager {
-        int getCurrentThermalStatus() { throw new IllegalStateException("unavailable"); }
-    }
-    static class Context {
-        PowerManager pm;
-        PowerManager getSystemService(Class<PowerManager> type) { return pm; }
-    }
-    static class LayerWatch {
-''' + read + '\n    }\n' + prepare + '''
-    public static void main(String[] args) {
-        Context c = new Context();
-        if (prepareThermal(c) > 0) throw new AssertionError("no service");
-        now += 5000; c.pm = new PowerManager();
-        if (prepareThermal(c) > 0) throw new AssertionError("failed call");
-        now += 5000; c.pm = new PowerManager() { int getCurrentThermalStatus() { calls++; return 3; } };
-        if (prepareThermal(c) != 3) throw new AssertionError("missed severe heat");
-        for (int i = 1; i < 5000; i++) { now++; prepareThermal(c); }
-        if (calls != 1) throw new AssertionError("polled the sensor for each batch");
-        now++; c.pm = new PowerManager();
-        if (prepareThermal(c) > 0) throw new AssertionError("stuck after a failed call");
-    }
-}
-'''
-        file = self.tmp / 'ReadHeat.java'
-        file.write_text(source)
-        subprocess.run(['javac', '-d', str(self.tmp), str(file)], check=True)
-        subprocess.run(['java', '-cp', str(self.tmp), 'dev.nxnative.android.ReadHeat'], check=True)
-
-    def test_cooling_explains_the_wait_and_hides_the_estimate(self):
+    def test_status_and_estimate(self):
         job = SERVICE.with_name('Job.java').read_text()
         service = SERVICE.read_text()
         screen = SERVICE.with_name('Ondevice.java').read_text()
-        self.assertIn('case "thermal": return Tx.s(R.string.job_hot);', job)
-        self.assertIn('if ("thermal".equals(reason())) return reasonText(reason());', job)
         self.assertIn('optionalGpu = job.gpuPhase() && "running".equals(st)', screen)
         self.assertIn('optionalGpu ? job.gpuStepText() : job.statusText(alive)', screen)
         self.assertIn('String full = j.summary(false);', service)
@@ -244,12 +231,12 @@ class ReadHeat {
         self.assertIn('return alive && "running".equals(state()) && started > 0', job)
 
     def test_battery(self):   # below 20 % on battery pauses, and says battery, whatever the heat
-        self.assertEqual(self.reasons('19 0 0 - 0', '19 1 0 - 0', '20 0 0 - 0', '10 0 3 - 1'),
-                         [['battery', 'false'], ['-', 'false'], ['-', 'false'], ['battery', 'false']])
+        self.assertEqual(self.reasons('19 0 0', '19 1 0', '20 0 0', '10 0 3'),
+                         ['battery', '-', '-', 'battery'])
 
     def test_a_game_pauses_and_its_kills_do_not_count(self):   # a game of this app runs: the job waits ("play"), and Android ending its process then does not count toward failure
-        out = [l.split('\t') for l in self.run_on('80 1 0 - 0 1', '80 1 0 - 0 0', '10 0 0 - 0 1')[:-1]]
-        self.assertEqual([(r[0], r[3]) for r in out], [('play', 'false'), ('-', 'true'), ('battery', 'false')])
+        out = [l.split('\t') for l in self.run_on('80 1 0 1', '80 1 0 0', '10 0 0 1')[:-1]]
+        self.assertEqual([(r[0], r[2]) for r in out], [('play', 'false'), ('-', 'true'), ('battery', 'false')])
         src = SERVICE.read_text(encoding='utf-8')
         self.assertRegex(src, r'if \(!PackPolicy\.killCounts\(playing\)\) \{[^}]*j\.endedAll\(\);')   # the sticky restart forgets the start a game's kill ended
         self.assertIn('"paused".equals(j.state()) && PackPolicy.waits(j.reason())', src)   # a job waiting for a game comes back after a kill too
@@ -264,27 +251,25 @@ class ReadHeat {
         self.assertIn('j.put("starts", 1)', job[at:at + 300])
 
     def test_only_while_charging(self):   # the player's choice: off the charger the job waits; a game or an empty battery is named first
-        self.assertEqual([r[0] for r in self.reasons('80 0 0 - 0 0 1', '80 1 0 - 0 0 1', '80 0 0 - 0 1 1', '10 0 0 - 0 0 1', '80 0 0 - 0 0 0')],
+        self.assertEqual(self.reasons('80 0 0 0 1', '80 1 0 0 1', '80 0 0 1 1', '10 0 0 0 1', '80 0 0 0 0'),
                          ['charger', '-', 'play', 'battery', '-'])
 
     def test_readings(self):
-        out = self.run_on('80 1 3 - 0')
-        self.assertEqual(out[0].split('\t')[2], 'thermal status 3 (severe), headroom 0.50, battery 80 %, charging')
+        out = self.run_on('80 1 3')
+        self.assertEqual(out[0].split('\t')[1], 'thermal status 3 (severe), headroom 0.50, battery 80 %, charging')
         self.assertEqual(out[-1], 'thermal status 1 (light), headroom not known, battery 50 %')
 
     def test_service_uses_policy(self):   # PackService decides with PackPolicy, and logs each pause and each going on to the step's log
         src = SERVICE.read_text(encoding='utf-8')
-        self.assertIn('coolUntil = PackPolicy.coolUntil(thermal, coolUntil, SystemClock.elapsedRealtime());', src)
-        self.assertIn('PackPolicy.reason(batteryPct, charging, coolUntil != 0, playing, Prefs.onlyCharging(this))', src)
+        self.assertIn('PackPolicy.reason(batteryPct, charging, playing, Prefs.onlyCharging(this))', src)
         self.assertIn('stepLog(j, "pausing: "', src)
         self.assertIn('stepLog(j, "going on after the "', src)
         self.assertNotIn('THERMAL_STATUS_SEVERE', src)
-        self.assertIn('PackPolicy.workers(', src)
 
     def test_every_pause_logged(self):   # every way the job pauses or stops by itself writes a [pack] line to the step's log (stepLog), not only logcat
         src = SERVICE.read_text(encoding='utf-8')
         for what in ('"pausing: timeout:', '"pausing: refused:', '"paused: " + stopReason', '"the tool did not stop within 20 s of the "', '"stopping: the pack process went "',
-                     '"going on after Android ended the job\'s process', '"pause asked (from "', '"going on anyway: the heat pause is lifted'):
+                     '"going on after Android ended the job\'s process', '"pause asked (from "'):
             self.assertIn('stepLog(', src[src.index(what) - 40:src.index(what)], what)
 
     def test_first_long_job_can_offer_notifications(self):
@@ -303,9 +288,14 @@ public class Notify {
     static class Intent {
         Intent(Object a, Class<?> c) {}
         Intent setAction(String s) { return this; }
+        Intent setIdentifier(String id) { return this; }
         Intent putExtra(String k, Object v) { return this; }
     }
-    static class PackService { static String ACTION_START, EXTRA_JOB, EXTRA_AUTOMATIC; }
+    static class PackService {
+        static String ACTION_START, EXTRA_JOB, EXTRA_AUTOMATIC, EXTRA_PLAIN_START;
+        static boolean joinsChargingQueue(App a, Job j, boolean automatic) { return a.joining; }
+        static String identifier(Job j) { return j.file.getPath(); }
+    }
     static class PrepareResumeActivity {}
     static class Context { static int BIND_AUTO_CREATE = 1; }
     static class SystemClock { static long elapsedRealtime() { return 1; } }
@@ -329,10 +319,12 @@ public class Notify {
     }
     static class App {
         final SharedPreferences prefs = new SharedPreferences();
-        int starts, requests, grant = -1;
+        boolean joining;
+        int starts, requests, queued, grant = -1;
         int checkSelfPermission(String p) { return grant; }
         void startActivity(Intent i) {}
         void startForegroundService(Intent i) { starts++; }
+        void startService(Intent i) { starts++; queued++; }
         boolean bindService(Intent i, Object c, int f) { return true; }
         void requestPermissions(String[] p, int code) {
             if (starts == 0 || code != ASK_NOTIFY || !p[0].equals("notifications")) throw new AssertionError("permission before work");
@@ -365,6 +357,10 @@ public class Notify {
         if (!n.offerNotify || n.a.requests != 0 || n.a.starts != 1) throw new AssertionError("background request");
         n.resume();
         if (n.offerNotify || n.a.requests != 1) throw new AssertionError("deferred offer");
+        android.os.Build.VERSION.SDK_INT = 35;
+        n = new Notify(); n.a.joining = true;
+        n.startService(new Job(), true);
+        if (n.a.requests != 1 || n.a.queued != 1 || n.a.starts != 1) throw new AssertionError("queued offer");
     }
 }
 """
@@ -389,7 +385,7 @@ public class Notify {
         prefs = (REPO / 'android/app/src/main/java/dev/nxnative/android/Prefs.java').read_text(encoding='utf-8')
         self.assertIn('getBoolean("keep_screen_preparing", true)', prefs)
         card = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
-        self.assertIn('keepScreen(running && !"thermal".equals(job.reason()) && Prefs.keepScreenPreparing(a));', card)
+        self.assertIn('keepScreen(running && Prefs.keepScreenPreparing(a));', card)
         self.assertIn('FLAG_KEEP_SCREEN_ON', card[card.index('void keepScreen('):])
 
 

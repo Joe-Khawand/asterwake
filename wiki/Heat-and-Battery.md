@@ -14,10 +14,10 @@ One log shows how it reads on a phone: on one handheld (Honor PNM-N49) a game ra
 
 ## What the app does about heat
 
-- When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat. Another severe reading restarts the wait. You can’t skip it. If you tapped **Pause** yourself, tap **Resume** when you’re ready. Heat does not pause a game you are playing. See [First start and Prepare](First-Start-and-Prepare) and [Troubleshooting](Troubleshooting).
+- Android manages temperature while you prepare and play. The app uses thermal readings for diagnostics. If you tapped **Pause** yourself, tap **Resume** when you’re ready. See [First start and Prepare](First-Start-and-Prepare) and [Troubleshooting](Troubleshooting).
 - **Keep the screen on while preparing** (Settings > Saves and files) is for phones that stop a background job when the screen goes off. Preparation heats the phone; keep it charged ([Installation](Installation)).
 - **A suspended game uses no game CPU.** **Pause the game** and **Pause on return** freeze the game's clock, graphics, threads and audio. A game left in the background is suspended the same way, so leaving a game to another app does not keep running it. The cost: a game that has not saved loses its progress if you stop it while it is paused or in the background.
-- The Mac and iPhone host caps games at 30 fps when the phone's thermal state is serious. Whether this applies on Android is **not confirmed** in the sources used for this wiki.
+- The Mac and iPhone host caps games at 30 fps when the phone's thermal state is serious. This cap does not apply to Android.
 
 ## What you can do
 

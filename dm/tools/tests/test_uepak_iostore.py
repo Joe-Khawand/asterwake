@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+import tracemalloc
 import unittest
 from unittest.mock import patch
 import zlib
@@ -34,7 +35,7 @@ def library(groups):
     return b + struct.pack(f'<I{n}I', n, *range(n))
 
 
-def container(root, name, chunks, encrypted=False, compressed=False, version=8, block_size=None, key=None, names=()):
+def container(root, name, chunks, encrypted=False, compressed=False, version=8, block_size=None, key=None, names=(), method=b'Oodle'):
     """A minimal TOC with each chunk in a separate 4 KB block. Oodle's test stand-in is zlib."""
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -60,11 +61,15 @@ def container(root, name, chunks, encrypted=False, compressed=False, version=8, 
         ranges += (len(blocks) // 12 * block_size).to_bytes(5, 'big') + len(raw).to_bytes(5, 'big')
         for at in range(0, len(raw), block_size):
             part = raw[at:at + block_size]
-            stored = zlib.compress(part) if compressed else part
+            if compressed and method.lower() == b'lz4':
+                import lz4.block
+                stored = lz4.block.compress(part, store_size=False)
+            else:
+                stored = zlib.compress(part) if compressed else part
             blocks += len(data).to_bytes(5, 'little') + len(stored).to_bytes(3, 'little') + len(part).to_bytes(3, 'little') + bytes([int(compressed)])
             data += physical(stored)
     struct.pack_into('<9I', head, 20, 144, len(chunks), len(blocks) // 12, 12, int(compressed), 32, block_size, len(directory), 1)
-    path.write_bytes(head + ids + ranges + blocks + (b'Oodle' + bytes(27) if compressed else b'') + directory)
+    path.write_bytes(head + ids + ranges + blocks + (method.ljust(32, b'\0') if compressed else b'') + directory)
     path.with_suffix('.ucas').write_bytes(data)
     return path
 
@@ -123,6 +128,27 @@ class IoStore(unittest.TestCase):
                 entries, _ = self.run_job()
                 self.assertEqual(self.shaders(entries[0]), [raw])
 
+    def test_compression_names_ignore_case(self):
+        raw = b'LSLG' * 64
+        for i, method in enumerate((b'oodle', b'OODLE', b'zLiB', b'lz4')):
+            with self.subTest(method=method):
+                path = container(self.romfs, f'Game{i}.utoc', [(GROUP, raw)], compressed=True, method=method)
+                toc = uepak.Toc(str(path))
+                self.addCleanup(uepak.close_partitions, [toc])
+                if method in (b'zLiB', b'lz4'):
+                    self.assertEqual(toc.read(0), raw)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'no decoder was given'):
+                        toc.read(0)
+                    self.assertEqual(toc.read(0, lambda data, n: zlib.decompress(data)), raw)
+
+    def test_unknown_compression_keeps_original_name(self):
+        path = container(self.romfs, 'Game.utoc', [(GROUP, b'data')], compressed=True, method=b'OodleX')
+        toc = uepak.Toc(str(path))
+        self.addCleanup(uepak.close_partitions, [toc])
+        with self.assertRaisesRegex(ValueError, 'compression method OodleX is not read'):
+            toc.read(0, lambda data, n: self.fail('unexpected decoder call'))
+
     def test_two_compression_layers_across_containers(self):
         raw = b'LSLG' + b'compressed shader' * 50; stored = zlib.compress(raw)
         self.assertLess(len(stored), len(raw))
@@ -155,6 +181,29 @@ class IoStore(unittest.TestCase):
         container(self.romfs, 'Game_0_P.utoc', [(LIB, library([(GROUP, b'missing', b'missing')]))])
         with self.assertRaisesRegex(ValueError, rf'Game_0_P.utoc: shader group 0 \({GROUP.hex()}\).*no container'):
             self.run_job()
+
+    def test_large_block_table_stays_packed(self):
+        # One large, mostly uninteresting container beside a shader library.
+        path = container(self.romfs, 'Game.utoc', [(GROUP, b'1234')])
+        b = bytearray(path.read_bytes())
+        count = 16384
+        struct.pack_into('<I', b, 28, count)
+        block = bytes.fromhex('0123456789 103254 98badc fe')
+        path.write_bytes(b + block * (count - 1))
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            self.addCleanup(tracemalloc.stop)
+        before = tracemalloc.get_traced_memory()[0]
+        toc = uepak.Toc(str(path))
+        retained = tracemalloc.get_traced_memory()[0] - before
+        self.assertLess(retained, 2 * path.stat().st_size)
+        self.assertEqual(len(toc.blocks), count)
+        self.addCleanup(uepak.close_partitions, [toc])
+        self.assertEqual(toc.read(0), b'1234')
+        self.assertEqual(toc.blocks[count - 1], (0x8967452301, 0x543210, 0xdcba98, 0xfe))
+        self.assertEqual(toc.blocks[-1], toc.blocks[count - 1])
+        with self.assertRaises(IndexError): _ = toc.blocks[count]
+        with self.assertRaises(IndexError): _ = toc.blocks[-count - 1]
 
     def test_block_and_chunk_lengths_are_independent(self):
         toc = container(self.romfs, 'Game.utoc', [(GROUP, b'1234')], compressed=True)

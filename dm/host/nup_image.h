@@ -6,6 +6,7 @@
 // package whose title ID's low 12 bits are the index (pack_android.py's index, tid - application - 0x1000).
 //
 // Files: a raw file (codec 0) is an image entry like a DMROMFS1 file (a = its extent's offset in the .nup, b = its size) and is read with pread.
+// An LZ4B file (codec 2) has IMG_ENT_LZ4B set. A read unpacks just the blocks it touches, with no whole-file cache.
 // A zstd file (codec 1, one frame for the whole file) has IMG_ENT_ZSTD set, a = its index in the image's nup_z table; it is decompressed whole
 // into memory when the game opens it and kept while it is open, then in a small least-recently-used cache (DM_NUP_CACHE_MB, default 128: memory is tight on the phone, MKW runs with under 700 MB free, and a file decompresses again in milliseconds).
 // The largest compressed file in Donkey Kong Bananza is 53 MiB and only 8 are over 16 MiB, so whole-file buffers stay small; a cache on disk
@@ -27,11 +28,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "romfs_image.h"
+#include "lz4_block.h"
 #include "nsp_toc.h"
 #include "plat/plat.h"
 
 // zstd's decompressor (dm/third_party/zstd/zstddeclib.c): DM_NUP_ZSTD is defined where it is linked (the Android host, android/host/CMakeLists.txt,
-// and the unit tests). Without it (the Mac and iOS hosts) a compressed file fails to open with a red line (nup_z_get); raw files read as usual
+// and the unit tests). Without it (the Mac and iOS hosts) a zstd file fails to open with a red line (nup_z_get). Raw and LZ4B files still read.
 #ifdef DM_NUP_ZSTD
 size_t ZSTD_decompress(void *dst, size_t dst_cap, const void *src, size_t src_size);
 unsigned ZSTD_isError(size_t code);
@@ -48,7 +50,13 @@ size_t ZSTD_decompressStream(ZSTD_DStream *zds, ZSTD_outBuffer *output, ZSTD_inB
 static inline uint64_t dm_now_ns_nup(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 
 #define IMG_ENT_ZSTD 4   // in memory only (a NUP image): a = index in nup_z
+#define IMG_ENT_LZ4B 8   // in memory only (a NUP image): a = index in blocks
 #define NUP_NONE 0xFFFFFFFFu
+
+typedef struct {
+    uint64_t off, stored, size;
+    uint32_t block;
+} nup_lz4b;
 
 typedef struct {
     uint64_t off, stored, size;
@@ -60,15 +68,16 @@ typedef struct {
 } nup_z;
 typedef struct {
     pthread_mutex_t lock; pthread_cond_t cv;
-    uint64_t nz, held, budget, clock, disk_min, ndec;   // disk_min: files of this size and more go to a temporary file (0: none); ndec: decompressions
+    uint64_t nz, nb, held, budget, clock, disk_min, ndec;   // disk_min: files of this size and more go to a temporary file (0: none); ndec: decompressions
     nup_z *z;
+    nup_lz4b *blocks;
     char what[160];        // "<file> package <selector>", for messages
 } nup_aux;
 
 static void nup_aux_free(void *p) {
     nup_aux *a = p; if (!a) return;
     for (uint64_t i = 0; i < a->nz; i++) { if (a->z[i].mapped) munmap(a->z[i].buf, a->z[i].size ? (size_t)a->z[i].size : 1); else free(a->z[i].buf); }
-    free(a->z); pthread_mutex_destroy(&a->lock); pthread_cond_destroy(&a->cv); free(a);
+    free(a->z); free(a->blocks); pthread_mutex_destroy(&a->lock); pthread_cond_destroy(&a->cv); free(a);
 }
 
 // "<file>.nup[:<selector>[/romfs]]" → the file's path in file (NUL-terminated) and the selector in sel ("" for none, "/romfs" dropped). 0 for a
@@ -115,6 +124,65 @@ static int nup_open_file(const char *file) {
 static uint32_t nup_u32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint64_t nup_u64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
 
+// 1: LZ4B, 0: damaged, -1: some other codec 2. The extent is already bounded by the file.
+// Validate the full index without keeping it resident. All offsets are relative to the extent.
+static int nup_lz4b_index(int fd, nup_lz4b *f) {
+    uint8_t h[24];
+    if (f->stored < 4) return -1;
+    if (!romfs_image_read(fd, h, f->stored < sizeof h ? (size_t)f->stored : sizeof h, (off_t)f->off)) return 0;
+    if (memcmp(h, "LZ4B", 4)) return -1;
+    if (f->stored < sizeof h || !f->size) return 0;
+    uint32_t shift = nup_u32(h + 4);
+    uint64_t count = nup_u32(h + 8), prev = nup_u64(h + 16);
+    if (shift < 12 || shift > 16 || nup_u32(h + 12) || count != ((f->size - 1) >> shift) + 1) return 0;
+    if (prev != 16 + 8 * (count + 1) || f->stored < prev + count || f->stored > prev + f->size) return 0;
+    f->block = 1u << shift;
+    uint64_t page[512];
+    for (uint64_t i = 0; i < count; ) {
+        size_t n = count - i < 512 ? (size_t)(count - i) : 512;
+        if (!romfs_image_read(fd, page, n * 8, (off_t)(f->off + 24 + 8 * i))) return 0;
+        for (size_t j = 0; j < n; j++, i++) {
+            uint64_t end = page[j];
+            if (end <= prev || end > f->stored || end - prev > f->block || end - prev > f->size - i * f->block) return 0;
+            prev = end;
+        }
+    }
+    return prev == f->stored;
+}
+
+// A request owns its scratch buffers, so independent reads need no lock. Recheck the offsets fetched for each block.
+static int nup_lz4b_read(int fd, const nup_lz4b *f, uint64_t pos, void *buf, size_t len) {
+    if (pos > f->size || len > f->size - pos) return 0;
+    uint64_t first = 16 + 8 * ((f->size - 1) / f->block + 2);
+    uint8_t *temp = malloc(2 * f->block), *dst = buf;
+    if (!temp) return 0;
+    while (len) {
+        uint64_t i = pos / f->block, left = f->size - i * f->block, pair[2];
+        size_t size = left < f->block ? (size_t)left : f->block, at = pos % f->block;
+        size_t take = len < size - at ? len : size - at;
+        if (!romfs_image_read(fd, pair, 16, (off_t)(f->off + 16 + 8 * i))) break;
+        if (pair[0] < first || pair[1] <= pair[0] || pair[1] > f->stored || pair[1] - pair[0] > size) break;
+        size_t stored = (size_t)(pair[1] - pair[0]);
+        off_t start = (off_t)(f->off + pair[0]);
+        if (stored == size) {
+            if (!romfs_image_read(fd, temp, take, start + (off_t)at)) break;
+            memcpy(dst, temp, take);
+        } else {
+            uint8_t *data = temp + f->block;
+            if (!romfs_image_read(fd, temp, stored, start) || lz4_block_decode(temp, stored, data, size, 1)) break;
+            memcpy(dst, data + at, take);
+        }
+        dst += take; pos += take; len -= take;
+    }
+    free(temp);
+    return len == 0;
+}
+
+static int nup_lz4b_entry(const romfs_img *m, const img_ent *e, uint64_t pos, void *buf, size_t len) {
+    const nup_aux *a = m->aux;
+    return nup_lz4b_read(m->fd, &a->blocks[e->a], pos, buf, len);
+}
+
 // A paired NUP can label both records with the same application ID. Resolve the two programs before selecting a RomFS.
 typedef struct {
     const uint8_t *dirs, *files, *kids, *pool;
@@ -150,12 +218,15 @@ static uint64_t nup_program_id(const nup_tables *t, int fd, uint32_t exe) {
     uint64_t size = nup_u64(r + 8), off = nup_u64(r + 0x10), stored = nup_u64(r + 0x18);
     uint8_t codec = r[0x40];
     if (size < 0x80 || size > (4u << 20) || !stored || stored > (4u << 20) || off < t->blob || off % 16 ||
-            off > t->fsize || stored > t->fsize - off || codec > 1 || (!codec && size != stored)) return 0;
+            off > t->fsize || stored > t->fsize - off || codec > 2 || r[0x41] || (!codec && size != stored)) return 0;
     uint64_t pid = 0;
-    uint8_t *data = malloc(size + (codec ? stored : 0)), hash[32];
+    uint8_t *data = malloc(size + (codec == 1 ? stored : 0)), hash[32];
     if (!data) return 0;
-    if (!romfs_image_read(fd, data + (codec ? size : 0), stored, (off_t)off)) goto done;
-    if (codec) {
+    if (codec == 2) {
+        nup_lz4b f = {off, stored, size, 0};
+        if (nup_lz4b_index(fd, &f) != 1 || !nup_lz4b_read(fd, &f, 0, data, size)) goto done;
+    } else if (!romfs_image_read(fd, data + (codec ? size : 0), stored, (off_t)off)) goto done;
+    if (codec == 1) {
 #ifdef DM_NUP_ZSTD
         if (ZSTD_decompress(data, size, data + size, stored) != size) goto done;
 #else
@@ -276,7 +347,7 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
     if (root >= nd) NUP_BAD("package romfs_dir out of range");
 
     // Breadth-first walk from the RomFS root: entry 0 is the root, each directory's children are one run of entries (romfs_image_open's shape)
-    uint64_t n = 1, names = 0, nz = 0;
+    uint64_t n = 1, names = 0, nz = 0, nb = 0;
     if (!(queue = malloc(sizeof *queue * (size_t)(nd + 1))) || !(seen = calloc((size_t)nd, 1))) { e = ENOMEM; NUP_BAD("out of memory"); }
     // pass 1: count entries, name bytes and compressed files, and check the tree
     { uint64_t qh = 0, qt = 0; queue[qt++] = root; seen[root] = 1;
@@ -298,10 +369,13 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
               if (id < nd) { if (seen[id]) NUP_BAD("a directory is reached twice"); seen[id] = 1; queue[qt++] = id; }
               else {
                   uint64_t size = nup_u64(r + 8), xo = nup_u64(r + 0x10), xs = nup_u64(r + 0x18); uint8_t codec = r[0x40];
-                  if (codec > 1) NUP_BAD("unknown codec %u", codec);
-                  if (size && (xo < blob || (xo % 16 && !nsp) || xs > fsize - xo || xo > fsize)) NUP_BAD("a file's extent is out of bounds");
+                  if (codec > 2) NUP_BAD("unknown codec %u", codec);
+                  if (r[0x41]) NUP_BAD("unknown codec flags, remake the .nup as raw or Zstandard and retry");
+                  if (!size && codec) NUP_BAD("an empty file must be raw");
+                  if (size && (xo < blob || (xo % 16 && !nsp) || xo > fsize || xs > fsize - xo)) NUP_BAD("a file's extent is out of bounds");
                   if (!codec && xs != size) NUP_BAD("a raw file's extent is not its size");
                   if (codec == 1) { if (!xs) NUP_BAD("an empty zstd extent"); nz++; }
+                  if (codec == 2) nb++;
               }
               n++; names += nl;
           }
@@ -315,12 +389,13 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
     if (!(m->e = malloc(isz ? isz : 1)) || !(aux = calloc(1, sizeof *aux))) { e = ENOMEM; NUP_BAD("out of memory"); }
     pthread_mutex_init(&aux->lock, NULL); pthread_cond_init(&aux->cv, NULL);
     if (nz && !(aux->z = calloc((size_t)nz, sizeof *aux->z))) { e = ENOMEM; NUP_BAD("out of memory"); }
-    m->n = n; m->names = (const char *)m->e + n * sizeof(img_ent); aux->nz = nz;
+    if (nb && !(aux->blocks = calloc((size_t)nb, sizeof *aux->blocks))) { e = ENOMEM; NUP_BAD("out of memory"); }
+    m->n = n; m->names = (const char *)m->e + n * sizeof(img_ent); aux->nz = nz; aux->nb = nb;
     { const char *mb = getenv("DM_NUP_CACHE_MB"); aux->budget = (uint64_t)(mb && *mb ? atoll(mb) : 128) << 20; }
     { const char *mb = getenv("DM_NUP_DISK_MB"); aux->disk_min = (uint64_t)((mb && *mb ? strtod(mb, NULL) : 64) * 1048576.0); }   // (a fraction of a MiB: the unit test)
     { const char *b = strrchr(file, '/'); snprintf(aux->what, sizeof aux->what, "%s package %s", b ? b + 1 : file, sel[0] ? sel : "(newest)"); }
     m->aux = aux; m->aux_free = nup_aux_free;
-    { char *np = (char *)m->names; uint64_t at = 0, k = 1, zi = 0, qh = 0, qt = 0;
+    { char *np = (char *)m->names; uint64_t at = 0, k = 1, zi = 0, bi = 0, qh = 0, qt = 0;
       memset(&m->e[0], 0, sizeof m->e[0]); queue[qt++] = root;
       // entry k of a directory is dequeued in entry order: the queue holds NUP dir ids and, in step, the image entries they became (entry 0, then each directory child in turn)
       uint64_t *ent_of = malloc(sizeof *ent_of * (size_t)(nd + 1)); if (!ent_of) { e = ENOMEM; NUP_BAD("out of memory"); }
@@ -339,7 +414,17 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
               else {
                   x->type = 1; x->b = nup_u64(r + 8);
                   if (r[0x40] == 1) { nup_z *z = &aux->z[zi]; z->off = nup_u64(r + 0x10); z->stored = nup_u64(r + 0x18); z->size = x->b; x->a = zi++; x->flags = IMG_ENT_ZSTD; }
-                  else x->a = nup_u64(r + 0x10);
+                  else if (r[0x40] == 2) {
+                      nup_lz4b *f = &aux->blocks[bi];
+                      *f = (nup_lz4b){nup_u64(r + 0x10), nup_u64(r + 0x18), x->b, 0};
+                      int ok = nup_lz4b_index(m->fd, f);
+                      if (ok <= 0) {
+                          free(ent_of);
+                          if (ok < 0) NUP_BAD("unsupported codec 2, remake the .nup as raw or Zstandard and retry");
+                          NUP_BAD("damaged LZ4B index, copy the .nup again or remake it and retry");
+                      }
+                      x->a = bi++; x->flags = IMG_ENT_LZ4B;
+                  } else x->a = nup_u64(r + 0x10);
               }
           }
       }
@@ -441,7 +526,7 @@ static const uint8_t *nup_z_get(romfs_img *m, uint64_t zi, char *why, size_t wn)
     if (e) { if (!mapped) free(out); out = NULL; }
     else {
         z->buf = out; z->mapped = mapped; z->refs++; z->used = ++a->clock; a->ndec++; if (!mapped) a->held += z->size; nup_z_trim(a);
-        if (!(a->ndec & 255)) LOGQ(fs, "fs NUP: %llu decompressions of the %llu compressed files of %s so far (a file the cache gave up is decompressed again at its next open)", (unsigned long long)a->ndec, (unsigned long long)a->nz, a->what);
+        if (!(a->ndec & 255)) LOGQ(fs, "fs NUP: %llu decompressions of the %llu zstd files of %s so far (a file the cache gave up is decompressed again at its next open)", (unsigned long long)a->ndec, (unsigned long long)a->nz, a->what);
     }
 #else
     if (e) { free(out); out = NULL; }

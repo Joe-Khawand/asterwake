@@ -88,13 +88,18 @@ static size_t nup_fixture(uint8_t *o) {   // returns the file's size; o has room
         uint8_t *r = toc + o_file + 0x50 * i; size_t size = F[i].zstd ? 102000 : strlen(F[i].data), stored = F[i].zstd ? nup_zst_len : size;
         if (i == 9 || i == 10) {   // paired fixture below, edition first
             size = stored = 0x100; xo[i] = at;
+            if (i == 10) {   // the original's NPDM in a single stored LZ4B block, its hash still over the NPDM
+                stored += 32;
+                memcpy(o + at, "LZ4B", 4); W32(o, at + 4, 12); W32(o, at + 8, 1); W32(o, at + 12, 0);
+                W64(o, at + 16, 32); W64(o, at + 24, stored); at += 32;
+            }
             uint8_t *m = o + at; memset(m, 0, size); memcpy(m, "META", 4);
             W32(m, 0x70, 0x80); W32(m, 0x74, 0x20); memcpy(m + 0x80, "ACI0", 4);
             W64(m, 0x90, i == 9 ? 0x040074A01BF12001ull : 0x010074A01BF12000ull);
             plat_sha256(m, size, r + 0x20); at += size;
         } else if (F[i].share) xo[i] = xo[F[i].share];
         else if (stored) { xo[i] = at; memcpy(o + at, F[i].zstd ? (const char *)nup_zst : F[i].data, stored); at = (at + stored + 15) & ~(size_t)15; }
-        W32(r, 0, no[NUP_ND + i]); W32(r, 4, strlen(F[i].name)); W64(r, 8, size); W64(r, 0x10, stored ? xo[i] : 0); W64(r, 0x18, stored); r[0x40] = (uint8_t)F[i].zstd;
+        W32(r, 0, no[NUP_ND + i]); W32(r, 4, strlen(F[i].name)); W64(r, 8, size); W64(r, 0x10, stored ? xo[i] : 0); W64(r, 0x18, stored); r[0x40] = i == 10 ? 2 : (uint8_t)F[i].zstd;
     }
     memcpy(toc + o_pool, pool, pl);
     size_t fsize = at;   // the last extent's padding is part of the file here (SPEC: gaps are zero padding)
@@ -106,6 +111,60 @@ static size_t nup_fixture(uint8_t *o) {   // returns the file's size; o has room
     return fsize;
 }
 static void nup_write(const char *p, const uint8_t *b, size_t n) { FILE *f = fopen(p, "wb"); fwrite(b, 1, n, f); fclose(f); }
+static void nup_block_tests(const char *root, const uint8_t *base, size_t n) {
+    char path[1100], spec[1200], why[256], got[20];
+    snprintf(path, sizeof path, "%s/blocks.nup", root);
+    snprintf(spec, sizeof spec, "%s:base", path);
+    uint8_t b[16384] = {0}; memcpy(b, base, n);
+    uint8_t *toc = b + 0x80, *r = toc + 0x30 + 4 * 0x40 + NUP_ND * 0x18, *ext = b + n;
+    // Replace top.txt with a .zs whose magic is inside LZ4B. Raw, compressed, then a partial raw block.
+    memcpy(toc + nup_u64(toc + 24) + nup_u32(r), "file.zs", 7);
+    uint64_t offsets[] = {48, 4144, 4170, 4173}, record[] = {8195, n, 4173}, total = n + 4173;
+    memcpy(r + 8, record, sizeof record); r[0x40] = 2;
+    memcpy(ext, "LZ4B", 4); ext[4] = 12; ext[8] = 3; memcpy(ext + 16, offsets, sizeof offsets);
+    memset(ext + 48, 'r', 4096); memcpy(ext + 48, "\x28\xb5\x2f\xfd", 4);
+    memcpy(ext + 4144, "\x1f" "A\1\0", 4); memset(ext + 4148, 255, 15);
+    memcpy(ext + 4163, "\xf6\x50" "AAAAAend", 10);
+    memcpy(b + 64, &total, 8); plat_sha256(toc, nup_u64(b + 16), b + 24);
+    ext[0] = 'X'; nup_write(path, b, total);
+    CHECK(!nup_image_open(spec, why, sizeof why) && strstr(why, "unsupported codec 2"), "a different codec 2 framing is refused");
+    ext[0] = 'L';
+    const int bad[] = {4, 8, 12, 16, 24, 32, 40};
+    for (int i = 0; i < 7; i++) {
+        ext[bad[i]] ^= 0x80; nup_write(path, b, total);
+        CHECK(!nup_image_open(spec, why, sizeof why) && strstr(why, "LZ4B"), "LZ4B index error at byte %d", bad[i]);
+        ext[bad[i]] ^= 0x80;
+    }
+    nup_write(path, b, total);
+    g_nmnt = 0; setenv("DM_ROMFS", spec, 1);
+    uint64_t h = 0; int64_t size = 0; size_t gotn = 0;
+    CHECK(!h_fs_MountRom("rom", NULL, 0) && !h_fs_OpenFile(&h, "rom:/file.zs", MODE_READ) &&
+          !h_fs_GetFileSize(&size, h) && size == 8195, "LZ4B replacement opens at its logical size, with the inner .zs header");
+    CHECK(!h_fs_ReadFile(&gotn, h, 8188, got, sizeof got) && gotn == 7 && !memcmp(got, "AAAAend", 7), "LZ4B compressed to raw, clipped to EOF");
+    CHECK(!h_fs_ReadFile(&gotn, h, 4092, got, 8) && gotn == 8 && !memcmp(got, "rrrrAAAA", 8), "LZ4B seek back, raw to compressed");
+    ext[4146] = 0; nup_write(path, b, total);
+    CHECK(!h_fs_ReadFile(&gotn, h, 8, got, 8) && gotn == 8 && h_fs_ReadFile(&gotn, h, 4096, got, 8) == RES_FAIL,
+          "LZ4B reads only selected blocks and rejects a bad match offset");
+    memcpy(ext + 4144, "\x2f" "AA\1\0", 5); memset(ext + 4149, 255, 15);
+    memcpy(ext + 4164, "\xf6\x40" "AAAA", 6); nup_write(path, b, total);
+    CHECK(h_fs_ReadFile(&gotn, h, 4096, got, 8) == RES_FAIL, "LZ4B rejects a match ending within the last five bytes");
+    h_fs_CloseFile(h); g_nmnt = 0;
+
+    // A block across the 32-bit boundary in a sparse extent. No whole-file decode or table allocation.
+    FILE *fp = tmpfile();
+    if (fp) {
+        uint32_t head[] = {0x42345a4c, 16, 65537, 0};
+        uint64_t first = 16 + 8 * (65537 + 1), logical = (1ull << 32) + 4, end = first + logical;
+        fwrite(head, sizeof head, 1, fp);
+        for (uint64_t i = 0; i <= 65536; i++) { uint64_t offset = first + i * 65536; fwrite(&offset, 8, 1, fp); }
+        fwrite(&end, 8, 1, fp); fseeko(fp, (off_t)end - 4, SEEK_SET); fwrite("tail", 4, 1, fp); fflush(fp);
+        nup_lz4b f = {0, end, logical, 0};
+        CHECK(nup_lz4b_index(fileno(fp), &f) == 1 && nup_lz4b_read(fileno(fp), &f, logical - 6, got, 6) &&
+              !memcmp(got, "\0\0tail", 6), "LZ4B sparse read beyond 4 GiB");
+        fclose(fp);
+    } else CHECK(0, "open a sparse LZ4B extent");
+}
+
 static void nup_tests(const char *root) {
     printf("NUP container\n");
     static uint8_t b[8192]; static char want[102001], got[102001];
@@ -262,6 +321,7 @@ static void nup_tests(const char *root) {
         nup_write(bp, b, n - 16); CHECK(!img_open(bp), "a cut-off .nup is refused (file size)");
         memcpy(c, b, n); c[0x4C] = 1; nup_write(bp, c, n); CHECK(!img_open(bp), "unknown superblock flags are refused");
     }
+    nup_block_tests(root, b, n);
     g_nmnt = 0; unsetenv("DM_ROMFS");
 }
 // A stand-in for the SDK's own mount table: one RAM disk, and what the host asks of it (Unmount of an SDK-owned mount, GitHub issue #1012)

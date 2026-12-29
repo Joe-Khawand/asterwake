@@ -153,9 +153,10 @@
     <string name="big_pages_text">16 KB bellek sayfası kullanan telefonlar henüz desteklenmiyor. Oyun yanlış görüntü gösterebilir, durabilir veya başlamayabilir. Oyun dosyaların ve kayıtların olduğu gibi kalır.</string>
     <string name="big_pages_prepare">Yine de hazırla</string>
     <string name="home_start_anyway">Yine de başlat</string>
-    <string name="home_update_then_start">Bu oyun güncelleniyor. Bitince kendiliğinden başlar.</string>
+    <string name="home_update_then_start">Bu oyun güncelleniyor. Güncelleme bitince oyunun başlaması için bu pencereyi açık tut.</string>
     <string name="home_not_all_built">Henüz her şey oluşturulmadı</string>
-    <string name="home_build_first">Görüntü eksiksiz olsun ve oyun akıcı çalışsın diye bu oyunun gölgelendiricileri ilk oynayıştan önce oluşturulur. Şimdi başlatırsanız görüntünün bazı parçaları eksik olabilir ve oyun takılabilir.</string>
+    <string name="home_built_so_far">Şimdiye kadar hazırlanan: %1$s</string>
+    <string name="home_build_first">Oyunun grafikleri henüz tam olarak hazır değil. Şimdi başlarsan oyun takılabilir ve görüntünün bazı kısımları eksik olabilir. Devam eden bir hazırlık varsa oyun sırasında duraklar ve sonrasında devam eder.</string>
     <string name="home_that_file_is_not_a">Bu dosya, uygulamanın okuyabildiği bir resim değil.</string>
     <string name="home_that_sound_could_not_be">Bu ses okunamadı (kısa bir ses dosyası, en fazla 2 MB).</string>
     <string name="home_the_app_needs_all_files">Uygulamanın oyun dökümünü okuması için Tüm dosyalara erişim gerekir. İzin verip geri dönün.</string>
@@ -388,20 +389,18 @@
     <string name="game_not_now">Şimdi değil</string>
     <string name="game_building_shaders_label">“Gölgelendiriciler oluşturuluyor” etiketi</string>
     <string name="settings_building_shaders_label">“Gölgelendiriciler oluşturuluyor” etiketi</string>
-    <string name="settings_building_shaders_label_note">Oynarken eksik gölgelendiricileri oluşturan bir oyun, ekranın üstünde küçük, yarı saydam bir sayı gösterir. Telefonun soğumasını ya da daha fazla pili bekleyen bir oluşturma her zaman bildirilir. Etiketi gizlemek oluşturmayı durdurmaz.</string>
+    <string name="settings_building_shaders_label_note">Oynarken eksik gölgelendiricileri oluşturan bir oyun, ekranın üstünde küçük, yarı saydam bir sayı gösterir. Pil az olduğu için derleme duraklatıldığında her zaman bildirim gösterilir. Etiketi gizlemek oluşturmayı durdurmaz.</string>
     <string name="settings_startup_log">Başlangıç günlüğü</string>
     <string name="settings_startup_log_note">Oyun ilk karesini çizene kadar siyah ekran üzerinde önyükleme günlüğünü gösterir. Çökmeler yine gösterilir ve günlük her zaman diske kaydedilir.</string>
     <string name="settings_debug_logs">Ayrıntılı günlükler</string>
     <string name="settings_debug_logs_note">Tüm günlük gruplarını oyunun günlüğüne yazar (DM_LOG=all), test çalışmalarındaki gibi. Daha ağır: oynamak için değil, test için. Bir sonraki oyun başlangıcında geçerli olur.</string>
     <string name="settings_shader_workers">Kullanılan çekirdekler</string>
-    <string name="settings_shader_workers_note">Otomatik mod kullanılabilir çekirdekleri, boş RAM miktarını ve sıcaklığı dikkate alır. Elle seçilen sayı üst sınırdır. Gölgelendirici hazırlığı başladığında veya sürdürüldüğünde sınır yeniden hesaplanır.</string>
+    <string name="settings_shader_workers_note">Otomatik mod kullanılabilir çekirdekleri ve boş RAM miktarını dikkate alır. Elle seçilen sayı üst sınırdır. Gölgelendirici hazırlığı başladığında veya sürdürüldüğünde sınır yeniden hesaplanır.</string>
     <string-array name="arr_layer_label">
         <item>Kapalı</item>
         <item>Yalnızca sayı</item>
         <item>Tam metin</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">telefon ısındı</string>
-    <string name="game_layer_phone_is_hot_1_worker">telefon çok sıcak: 1 işlem</string>
     <string name="game_check_title">Gölgelendiriciler denetleniyor</string>
     <string name="game_check_text">Oyun her zamanki gibi çalışır. Uygulama, gölgelendiricilerinin bu sürüm için hâlâ doğru olduğunu denetler; doğruysa hiçbir şey yeniden oluşturulmaz.</string>
     <string name="game_check_skip">Atla</string>
@@ -496,7 +495,6 @@
     <string name="prepare_deleting">Siliniyor</string>
     <string name="prepare_folders_of_which_game">Hangi oyunun klasörleri?</string>
     <string name="prepare_forget_this_job">Bu işi unut</string>
-    <string name="prepare_go_on_anyway">Yine de devam et</string>
     <string name="prepare_have_a_pack_made_elsewhere">Başka yerde yapılmış bir paketiniz var mı (bilgisayarda veya başka bir telefondan dışa aktarılmış)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Oynarken gölgelendiricileri oluşturur."</string>
     <string name="prepare_pack_exported">Paket dışa aktarıldı</string>
@@ -661,6 +659,8 @@
     <string name="home_import_parts_left_out">Bu oyuna ait bir şey (güncelleme, DLC veya ek program) okunamadı ve dışarıda bırakıldı.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Bu oyunun henüz hazırlanmamış başka bir bölümü var. Hazır olduğunda oyunu yeniden başlat.</string>
     <string name="game_program_missing">Oyunun dosyasında oyunun başlatmak istediği bölüm yok. Oyunu özgün dosyasından yeniden ekle.</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -692,6 +692,7 @@
     <string name="prepare_forget_message">Silinen: hiçbir şey. Ekran işi göstermeyi bırakır.\n\nKalan: %1$s içindeki dosyaları, paket, dökümünüz ve kayıtlarınız. Aynı dökümü yeniden seçmek işi bulur.\n\nBölmenin korunan ilerlemesi (uygulamanın kendi depolamasındaki bir kopya), başka bir oyunun işi başlayınca silinir; o zamana kadar bitmemiş bölme ondan devam eder.</string>
     <string name="err_not_deleted_holds">Silinmedi: %1$s, %2$s içeriyor veya onun içinde.</string>
     <string name="game_save_copied_to_app">Kaydınız uygulamanın depolamasına kopyalandı (%1$s). Eski klasör (%2$s) olduğu gibi kalır.</string>
+    <string name="err_save_record">%1$s konumundaki oyun kaydı kaydedilemedi.</string>
     <string name="game_save_copy_failed">Kaydınız uygulamanın depolamasına kopyalanamadı (%1$s). Bu başlangıçta bulunduğu yerde oynanır: %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: bu telefonun GPU\'su denetleniyor…</string>
     <string name="game_details_also_in_readiness">Ayrıntılar Ayarlar › Bu telefon yeterli mi?\'nde de var.</string>
@@ -710,7 +711,7 @@
     <string name="game_whole_frames">Bu oyun tam karelerle ilerler: %1$d fps, tam oyun hızında %2$d fps olarak çalışır.</string>
     <string name="game_now_status">Şimdi: %1$s</string>
     <string name="game_n_players">%1$s oyuncu</string>
-    <string name="game_press_lr_hint">%1$s. Her kumandada sırayla L + R\'ye basın: ilki oyuncu 1\'dir. Herkes katılınca katılmış bir kumandada A; oyuncu 1\'de B iptal eder.</string>
+    <string name="game_press_lr_hint">%1$s. Her kumandada sırayla L + R\'ye basın: ilki oyuncu 1\'dir.</string>
     <string name="game_player_n">Oyuncu %1$s</string>
     <string name="err_turn_on_all_files_access">%1$s için Tüm dosyalara erişimi açın, sonra oyunu yeniden başlatın.</string>
     <plurals name="game_own_and_imported">
@@ -727,6 +728,8 @@
     <string name="game_import_save_from">%1$s kaydını şuradan içe aktar</string>
     <string name="game_folder_not_a_save">Bu klasör kayıt olarak okunamadı. Hiçbir şey değişmedi.</string>
     <string name="game_no_save_files">Kayıt dosyası bulunamadı. Kaydınız değiştirilmedi.</string>
+    <string name="game_pick_save_for_owner">%1$s için tek bir eksiksiz kayıt seçin. Varsa _device ile biten klasörü de ekleyin.</string>
+    <string name="game_save_needs_attributes">%1$s kaydı, içe aktarılırken korunamayan dosya öznitelikleri gerektiriyor.</string>
     <string name="game_zip_not_a_save">Bu zip kayıt olarak okunamadı. Hiçbir şey değişmedi.</string>
     <string name="err_not_restored">Geri yüklenmedi: %1$s.</string>
     <string name="game_restore_save_question">%1$s kaydı geri yüklensin mi?</string>
@@ -933,8 +936,8 @@
     <string name="prepare_ready_to_play_it_builds">Hazır. Grafikler oynarken hazırlanır.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Henüz hazırlanmadı. Hazırla bunu oyun dosyandan yapar.</string>
     <string name="prepare_the_pack_cannot_be_read">Bu oyun için hazırlananlar okunamıyor. Hazırla bunları yeniden oluşturur.</string>
-    <string name="prepare_the_pack_s_game_code">Bu oyunun bir güncellemesi yarıda kaldı. Hazırla bunu birkaç dakikada tamamlar; shader\'ları kalır.</string>
-    <string name="prepare_preparing_was_not_finished_tap">Hazırlama bitmedi. Kaldığı yerden sürdürmek için Devam\'a dokunun.</string>
+    <string name="prepare_the_pack_s_game_code">Oyunun güncellemesi yarıda kaldı. “Yeniden hazırla” güncellemeyi tamamlar ve hazır gölgelendiricileri korur. Bu biraz sürebilir.</string>
+    <string name="prepare_preparing_was_not_finished_tap">Hazırlama bitmedi. Kaldığı yerden sürdürmek için “Devam et” seçeneğine dokunun.</string>
     <string name="game_the_base_game_version_0">temel oyun, sürüm 0</string>
     <string name="game_the_base_game">temel oyun</string>
     <string name="game_handheld">El modu</string>
@@ -1149,9 +1152,8 @@
     <string name="game_phone_1440p_2560x1440">Telefon 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Orijinal (oyunun kendi boyutu)</string>
     <string name="common_copy_details">Ayrıntıları kopyala</string>
-    <string name="game_ok_a">Tamam (A)</string>
+    <string name="game_ok">Tamam</string>
     <string name="game_join_with_on_screen_controls">Ekran kontrolleriyle katıl</string>
-    <string name="game_cancel_b">İptal (B)</string>
     <string name="game_the_game_stays_in_your">Oyun listenizde kalır; Oyna sonra yeniden hazırlama (veya Paketi içe aktar…) gerektirir. Kayıtlarınız kalır.</string>
     <string name="game_a_copy_into_the_app">Uygulamaya bir kopyalama sürüyor: bitmesini bekleyin.</string>
     <string name="game_prepare_or_a_shader_build">Hazırla veya bir gölgelendirici oluşturma sürüyor: bitmesini bekleyin (veya Hazırla\'yı duraklatın), sonra yeniden deneyin.</string>
@@ -1433,7 +1435,6 @@
     <string name="prepare_rewriting_the_game_s_code">Oyunun kodu yeniden yazılıyor (birkaç dakika, arka planda). Gölgelendiriciler güncel: çevrilecek bir şey yok.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Grafikler güncel</string>
     <string name="prepare_tap_resume_to_go_on">. Devam etmek için Sürdür\'e dokunun.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nTelefon sıcak değilse Yine de devam et'e dokunun."</string>
     <string name="prepare_ready_to_play_2">Oynamaya hazır.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafikler güncel</string>
     <string name="prepare_under_a_minute_left">bir dakikadan az kaldı</string>
@@ -1565,11 +1566,13 @@
     <string name="prepare_gpu_wait_game">Oyun bitince sürer</string>
     <string name="prepare_wait_play">Oyun bitince sürer</string>
     <string name="prepare_gpu_failed">Grafik hazırlığı durdu. Oynayabilir veya tekrar deneyebilirsin.</string>
+    <string name="prepare_missing_exit_record">Android, hazırlığın neden durduğunu kaydetmedi.</string>
+    <string name="prepare_gpu_interrupted">Grafik hazırlığı ilerleme kaydetmeden iki kez durdu.</string>
     <string name="prepare_imported_changed">Oyunun dosyası değişti. Yeniden ekle.</string>
     <string name="prepare_imported_incomplete_shader_scan">Bazı grafikler bulunamadı. Tekrar dene.</string>
     <string name="prepare_32bit">Bu 32 bitlik bir oyun. Bu oyunların desteği yeni ve deneyseldir: oyun başlamayabilir, hatalı görünebilir veya durabilir.</string>
-    <string name="prepare_incomplete">Bu oyun eksik başlıyor. Okunamayan dosyalar: %1$d (gölgelendiricileri siz oynarken yine de oluşturulabilir). Çevrilemeyen gölgelendiriciler: %2$d (uygulama güncellenene kadar eksik kalır). Görüntünün bazı bölümleri eksik olabilir.</string>
-    <string name="prepare_incomplete_later">Bir sonraki uygulama güncellemesi eksik dosyaları kendiliğinden yeniden okur ve kalanını korur.</string>
+    <string name="prepare_incomplete">Dönüştürülemeyen gölgelendirici sayısı: %1$d. Görüntünün bazı kısımları eksik olabilir.</string>
+    <string name="prepare_unread_files">Hazırlık sırasında okunamayan dosya sayısı: %1$d. Bu dosyalardaki grafikler oyun sırasında da hazırlanabilir.</string>
     <string name="compute_cache_report">Kareler işlenirken oluşturulan hesaplama hatları · %1$s önbellek isabeti · %2$s önbellek ıskalaması · %3$s bilinmeyen sonuç · %4$s görüntü çeşidi · %5$s ms oluşturma süresi · %6$s başarısız</string>
     <string name="compute_tile">Oyun dışında hesaplama · %1$s</string>
     <string name="source_ready">Gölgelendirici ön hazırlığı · %100</string>
@@ -1833,7 +1836,6 @@
     <string name="job_by_you">Hazırlığı duraklattın</string>
     <string name="job_battery">Pil %20 altında. Şarja tak</string>
     <string name="job_charger">Devam için şarja tak</string>
-    <string name="job_hot">Çok sıcak. Soğuyunca devam eder</string>
     <string name="job_limit">Android süre sınırına ulaşıldı. Şarja tak veya Sürdür’e dokun</string>
     <string name="job_refused">Android başlatmayı engelledi. Uygulamayı açıp Sürdür’e dokun</string>
     <string name="job_tools">Uygulama güncellendi. Grafikler yeniden hazırlanmalı</string>
@@ -1904,7 +1906,7 @@
     <string name="err_version_gone">%1$s, “%2$s” olarak hazırlandı ama dosyasında artık o sürüm yok. O sürümü yeniden ekle ya da dosyadaki sürümü oynamak için Yeniden hazırla\'ya dokun.</string>
     <string name="err_other_version">%1$s, şu an dosyasında olandan başka bir sürümden hazırlandı. Yeniden hazırla\'ya dokun: birkaç dakika sürer, kayıtların kalır.</string>
     <string name="err_version_unsupported">%1$s, “%2$s” olarak hazırlandı. Bu uygulama yalnızca şunu destekler: %3$s.</string>
-    <string name="err_being_updated">%1$s güncelleniyor. Birkaç dakika içinde hazır olur.</string>
+    <string name="err_being_updated">%1$s güncelleniyor. Güncellemenin bitmesini bekle.</string>
     <string name="update_name_plain">Güncelleme</string>
     <string name="update_name">Güncelleme %1$s</string>
     <string name="dlc_none">DLC yok</string>

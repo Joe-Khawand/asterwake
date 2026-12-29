@@ -89,6 +89,7 @@ int vka_env_str(const char *key, char *out, size_t n);   // a string switch as l
 enum { VKA_COMPILER_STACK = 8 << 20 };
 enum { VKA_NSLOT = 32 };   // submissions recorded ahead of the GPU: with 8, a frame of 23 submissions had the recorder wait for the GPU, then the GPU for the recorder
 int vka_off_top_cores(int on);   // vka_worker.c
+uint64_t vka_thread_cpu_ns(int tid);   // CPU time of a thread of this process, or 0 when unavailable
 static inline int vka_compiler_thread(pthread_t *th, void *(*fn)(void *), void *arg) {
     pthread_attr_t a; int r = -1;
     if (!pthread_attr_init(&a)) {
@@ -282,7 +283,8 @@ int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns);   // background 
 int vka_wait_done(uint64_t fence, uint64_t timeout_ns);
 int vka_wait_sync(uint64_t fence, uint64_t timeout_ns);   // vka_dev.c: the game's nvnSyncWait and QueueFinish: that submission alone, and a gate or park at it is not opened for it
 int vka_wait_acquire(uint64_t fence, uint64_t timeout_ns);   // the same for a window's acquire sync, which opens a gate
-extern _Atomic uint64_t vka_recording_fence;   // the submission the replay records now, 0 none
+extern _Atomic uint64_t vka_taken_fence;   // latest submission taken from the worker's input, including a park
+void vka_recording(uint64_t fence);         // the submission the replay records now, 0 none
 enum { VKA_WAIT_ALL = 1, VKA_WAIT_SYNC, VKA_WAIT_ACQ };   // every fence up to it (opens gates and parks); a game's sync (neither, but gates before it); an acquire (gates)
 int vka_worker_cpu_wait(uint64_t fence, int how);    // vka_worker.c: a CPU thread is about to block on fence
 uint64_t vka_worker_cpu_blocked_gate(void);   // vka_worker.c: the fence CPU threads block on, for the gates (the game's own sync waits count one fence back; 0: none)
@@ -898,7 +900,7 @@ int vka_prepare_mesh_pipeline(uint64_t key, int form);   // a task or mesh shade
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay);
 VkPipeline vka_cs_pipeline_spare(vka_shader *cs, const vka_layout *lay);   // one a dispatch can do without: from the driver's cache, else VK_NULL_HANDLE and made in the background (DM_VK_CS_ASYNC). Never compiled or waited for here
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a dispatch's: VK_NULL_HANDLE while the asynchronous threads make it (DM_VK_CS_ASYNC), the dispatch then skipped
-VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)
+VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // after vka_shader_img_ok. A null pipeline means pending or refused.
 uint64_t vka_compute_cache_id(int *accepted);
 size_t vka_build_switches(char *b, size_t n);   // the switches in force that change what the driver compiles (vka_ctl.c, vka_buildset.h)
 // An older pass counted skips without naming them. Account for skips that could not fit in the retained prefix first.

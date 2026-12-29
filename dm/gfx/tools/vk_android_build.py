@@ -240,22 +240,31 @@ def locate(keys, loc, files, skey):
     numbers its records otherwise: the map depends on what was scanned (base, update and DLC RomFS), so a package from another split gives every shader another shader's
     code when read by the map's numbers. files: {file name: [records]} of the package (a record = bytes, or a callable giving them). → ({key: (file, record)}, [problems]):
     a key whose record is at the map's place is kept there; otherwise it is taken from any package file of its stage that holds it; a key no file of its stage holds is a problem"""
-    want = {k: loc[k] for k in keys}
-    found, bad, index = {}, [], None
-    for k, (name, i) in want.items():
-        recs = files.get(name)
-        if recs is not None and 0 <= i < len(recs):
-            r = recs[i]
-            if record_key(r() if callable(r) else r, skey) == k: found[k] = (name, i); continue
-        if index is None:   # the whole package by key, once: only when a record is not where the map says
-            index = {}
-            for n in sorted(files):
-                for j, r in enumerate(files[n]):
-                    rk = record_key(r() if callable(r) else r, skey)
-                    if rk: index.setdefault((n[:2], rk), (n, j))
-        hit = index.get((name[:2], k))
-        if hit: found[k] = hit
-        else: bad.append(f'{k}: not in the package (the map has it as {name}#{i})')
+    def key_at(name, i):
+        r = files[name][i]
+        return record_key(r() if callable(r) else r, skey)
+
+    found = dict.fromkeys(keys)   # keep request order, including when a scan finds the keys in a different order
+    for k in found:
+        name, i = loc[k]
+        if name not in files or not 0 <= i < len(files[name]) or key_at(name, i) != k: break
+        found[k] = loc[k]
+    else:
+        return found, []
+
+    # Another split. Scan once for the remaining keys, preferring the map's copy when a key occurs twice.
+    checked = {pos for pos in found.values() if pos is not None}
+    for n in sorted(files):
+        for j in range(len(files[n])):
+            if (n, j) in checked: continue
+            rk = key_at(n, j)
+            if rk not in found or loc[rk][0][:2] != n[:2]: continue
+            if found[rk] is None or loc[rk] == (n, j): found[rk] = (n, j)
+    bad = []
+    for k in [key for key, pos in found.items() if pos is None]:
+        name, i = loc[k]
+        bad.append(f'{k}: not in the package (the map has it as {name}#{i})')
+        del found[k]
     return found, bad
 
 
@@ -374,16 +383,15 @@ out = os.path.join(cache_root, VK['DIR_PREFIX'] + VKV); os.makedirs(out, exist_o
 _g = dmsh_chain.read_stamp(out).get('game')
 if _g and _g != GAME.id: sys.exit(f'[RED] {out} holds the shader library of game {_g}, not {GAME.id}: give each game its own output directory')
 
-MAP = str(GAME.table('shader_map.tsv')); pc_of, loc = {}, {}
-for ln in open(MAP):
-    c = ln.rstrip('\n').split('\t')
-    if len(c) > 4 and c[0].endswith('.bin'): pc_of.setdefault(c[3], c[4]); loc.setdefault(c[3], (c[0], int(c[1])))
+pc_of, loc = {}, {}
+if not WORKER:   # Pool.submit sends each worker the map entries for its batch, including twins
+    with open(GAME.table('shader_map.tsv')) as rows:
+        for ln in rows:
+            c = ln.rstrip('\n').split('\t')
+            if len(c) > 4 and c[0].endswith('.bin'): pc_of.setdefault(c[3], c[4]); loc.setdefault(c[3], (c[0], int(c[1])))
 PAIRS = NS['load_pairs'](GAME, dm_dir)
 _dw = GAME.table('dual_want.tsv')   # pixel shaders a pipeline blends with output 1 as the second source (dmsh_build.py DUAL_WANT, from the Mac host's DM_NVN_DUAL_WANT)
 DUAL_WANT = {l.split()[0] for l in open(_dw) if l.strip() and not l.lstrip().startswith('#')} if _dw.exists() else set()
-VS_OF = collections.defaultdict(set)
-for _v, _ps in PAIRS.items():
-    for _p in _ps: VS_OF[_p].add(_v)
 
 STAGE = {'vs': VK['STAGE_VS'], 'hs': VK['STAGE_TCS'], 'ds': VK['STAGE_TES'], 'gs': VK['STAGE_GS'], 'ps': VK['STAGE_FS'], 'cs': VK['STAGE_CS'], 'ts': VK['STAGE_TS'], 'ms': VK['STAGE_MS']}
 BIND_RANGE = {**STAGE, 'cs': VK['STAGE_VS'], 'ts': VK['STAGE_TCS'], 'ms': VK['STAGE_VS']}   # the stage whose set-0 binding range a stage's bindings use (dmsh_abi_vk.h)
@@ -399,10 +407,12 @@ for _k, _f in FACTS.items():
         _e = _l.index(-2, _l.index(-1, 3)) if -2 in _l[_l.index(-1, 3):] else len(_l)
         _s = {(c - 4) // 4 for c in _l[_l.index(-1, 3) + 1:_e] if c >= 4}
     for _p in _f.get('pair', ()): MESH_PRIM[_p] |= _s; _prim_of[_p][_k] = _s
+# Only mesh partners need to know whether a vertex shader also uses them. Avoid a reverse index of every pair in every interpreter.
+_mesh_with_vs = {p for pixels in PAIRS.values() for p in pixels if p in _prim_of} if _prim_of else set()
 for _p, _m in _prim_of.items():   # every mesh program drawn with one pixel shader must write the same inputs per primitive, or one of them mismatches its decorations
-    if not VS_OF.get(_p) and len({frozenset(s) for s in _m.values()}) > 1: print(f'[RED] pixel shader {_p}: its mesh programs write different inputs per primitive ' + ', '.join(f'{k} {sorted(s)}' for k, s in sorted(_m.items())), flush=True)
+    if _p not in _mesh_with_vs and len({frozenset(s) for s in _m.values()}) > 1: print(f'[RED] pixel shader {_p}: its mesh programs write different inputs per primitive ' + ', '.join(f'{k} {sorted(s)}' for k, s in sorted(_m.items())), flush=True)
 MESH_PRIM = collections.defaultdict(set, {p: s for p, s in MESH_PRIM.items() if s})
-MESH_SHARED = {p: _prim_of[p] for p in MESH_PRIM if VS_OF.get(p)}
+MESH_SHARED = {p: _prim_of[p] for p in MESH_PRIM if p in _mesh_with_vs}
 for _p in MESH_SHARED: del MESH_PRIM[_p]
 KIND = {abi.KIND_CBUF: 'CBUF', abi.KIND_C1: 'C1', abi.KIND_DRVCB: 'DRVCB', abi.KIND_SUPPORT: 'SUPPORT', abi.KIND_SBUF: 'SBUF', abi.KIND_SBUF_UBO: 'SBUF_UBO', abi.KIND_UBO_PTR: 'UBO_PTR',
         abi.KIND_TEX: 'TEX', abi.KIND_TBUF: 'TBUF', abi.KIND_IMG: 'IMG', abi.KIND_SAMP: 'SAMP', abi.KIND_SAMP_TEX: 'SAMP_TEX', abi.KIND_SAMP_ID: 'SAMP_ID', abi.KIND_TEX_UBO: 'TEX_UBO',
@@ -937,7 +947,7 @@ GATHER_BIAS = 8
 
 
 ANSWERS = {'subgroup_size': VK['SUBGROUP_SIZE'], 'ssbo_align': VK['SSBO_ALIGN'], 'gs_passthrough': False, 'shared_max': VK['SHARED_MAX'], 'gather_bias': GATHER_BIAS}
-keys = NS['build_keys'](want, loc, PAIRS) if want else sorted(loc)
+keys = NS['build_keys'](want, loc, PAIRS) if want and not WORKER else sorted(loc)
 NJ = int(os.environ.get('J', '8')); BATCH = max(1, int(os.environ.get('DMSH_VK_BATCH', '64')))
 STAGE_OF = {k: loc[k][0][:2] for k in keys}   # the package file's name gives the stage (dmsh_build.py job_for)
 ORDER = [k for k in keys if STAGE_OF[k] != 'vs'] + [k for k in keys if STAGE_OF[k] == 'vs']   # pixel shaders first: their inputs pad their vertex shaders' outputs
@@ -1133,7 +1143,13 @@ def open_packs(ks):
     a game version the profile's map was not made from, which the player was warned may not draw everything): it is left out of this build, as a shader that did not
     build is left out of the library, and counted in one [RED] line"""
     index_packs()
-    _files = {n: [(lambda n=n, j=j: _rec(n, j)) for j in range(len(offs) - 1)] for n, (_, offs) in packs.items()}
+    # A partial build can need just one record. Keep one view per file instead of a closure per record.
+    class Records:
+        def __init__(self, name): self.name = name
+        def __len__(self): return len(packs[self.name][1]) - 1
+        def __getitem__(self, i): return _rec(self.name, i)
+
+    _files = {n: Records(n) for n in packs}
     _found, _bad = locate(ks, loc, _files, borrow_key(tuple(int(x, 0) for x in GAME.get('shader_key_skip', '0+0').split('+'))))
     if _bad and os.environ.get('DMSH_VK_REQUIRE_ALL') != '0':
         close_packs()
@@ -1297,9 +1313,9 @@ def run_batch(batch, count=True):
 # ---- worker interpreters (DMSH_VK_PROCS): the phone's app may not start programs or fork (android/ONDEVICE.md, No subprocesses), and the Python half holds the GIL, so
 # the build's other cores come from sub-interpreters of this process (concurrent.interpreters, PEP 734), each with its own GIL. Each worker runs this script as the parent
 # does, up to here (the same profile, tables and answers; no translator check, the parent made it), then serves batches: the parent's Pool sends each batch with every
-# shader's package record ([file, record, offset, length]: the worker reads it from its own descriptor) and, for vertex shaders, the inputs of their pixel shaders
+# shader's package record (the worker reads it from its own descriptor), its paired PC and, for vertex shaders, the inputs of their pixel shaders
 # (PS_INPUTS, which the parent takes from the result files as before); a worker writes the result files as a thread here does, so the library is the same.
-# Messages are JSON strings: jobs [n, batch, {key: [file, record, offset, length]}, {pixel shader: inputs} or None, {key: its twins}]; results ['ready' | 'ok' | 'stopped' | 'err' | 'fail', n, text]
+# Messages are JSON strings: jobs [n, batch, {key: [file, record, offset, length, pc]}, {pixel shader: inputs} or None, {key: its twins}]; results ['ready' | 'ok' | 'stopped' | 'err' | 'fail', n, text]
 class Stop(Exception):
     """The parent asked the workers to stop (Pool.close): raised in a worker that waits for the translator gate"""
 
@@ -1346,10 +1362,14 @@ if WORKER:
                 except QueueEmpty: continue
                 n, batch, where, ps_in, twins = json.loads(item)
                 try:
-                    for key, (name, k, off, ln) in where.items(): loc[key] = (name, k); at[(name, k)] = (off, ln)
+                    for key, (name, k, off, ln, pc) in where.items():
+                        loc[key] = (name, k); at[(name, k)] = (off, ln)
+                        pc_of[key] = pc; STAGE_OF[key] = name[:2]
                     if ps_in: PS_INPUTS.update((p, set(v)) for p, v in ps_in.items())
                     TWINS.update(twins)
                     run_batch(batch, count=False)
+                    if WORKER['threads'] == 1:   # the phone: no sibling thread needs this batch's tables during collection
+                        loc.clear(); at.clear(); pc_of.clear(); STAGE_OF.clear(); PS_INPUTS.clear(); TWINS.clear()
                     gc.collect()   # WORKER_RUN switched the collector off: a cycle in one shader's objects must not outlive its batch (8.8 GB with Mario Kart World's vertex shaders)
                     results.put(worker_message('stopped' if stopped() else 'ok', n))
                 except Stop: results.put(worker_message('stopped', n))
@@ -1609,7 +1629,7 @@ class Pool:
         where, twins = {}, {k: TWINS[k] for k in b if k in TWINS}
         for k in itertools.chain(b, *twins.values()):
             name, i = loc[k]; offs = packs[name][1]
-            where[k] = [name, i, offs[i], offs[i + 1] - offs[i]]
+            where[k] = [name, i, offs[i], offs[i + 1] - offs[i], pc_of[k]]
         ps_in = {p: sorted(PS_INPUTS[p]) for k in where for p in PAIRS.get(k, ()) if p in PS_INPUTS} if STAGE_OF[b[0]] == 'vs' else None   # (its twins' too: a failure leaves them on their own)
         n = self.sent; self.sent += 1; self.out[n] = b
         self.jobs.put(json.dumps([n, b, where, ps_in, twins]))

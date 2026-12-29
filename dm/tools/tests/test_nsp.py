@@ -289,6 +289,48 @@ class Extract(Base):
         with self.assertRaisesRegex(nsp_extract.Error, 'exists already'): self.run_extract(p, out=out)
         self.assertEqual((out / 'base/romfs/a.bin').read_bytes(), b'mine')
 
+    def test_linked_output(self):
+        dest = self.dir / 'dump'
+        dest.mkdir()
+        other = self.dir / 'other'
+        other.mkdir()
+        p = self.write('g.nsp', build('game', TID, 131072, GAME1))
+        try: (dest / 'updates').symlink_to(other, target_is_directory=True)
+        except OSError: self.skipTest('no directory links')
+        for root in (dest, dest / 'updates'):
+            with self.subTest(root=root), self.assertRaisesRegex(nsp_extract.Error, 'link'):
+                self.run_extract(p, out=root)
+        self.assertFalse(list(other.iterdir()))
+
+    def test_old_partial(self):
+        dest = self.dir / 'dump'
+        old = dest / 'base.partial'
+        old.mkdir(parents=True)
+        (old / 'keep').write_bytes(b'earlier copy')
+        self.run_extract(self.write('base.nsp', build('game', TID, 0, GAME0)))
+        self.assertEqual((old / 'keep').read_bytes(), b'earlier copy')
+
+    def test_all_programs_fit_before_writing(self):
+        p = self.write('g.nsp', build('game', TID, 0, GAME0, programs=PROGRAMS))
+        with nsp.open_nsp(p) as n:
+            first = sum(size for _, size in n.packages[0].files.values())
+        with mock.patch('shutil.disk_usage') as space:
+            space.return_value.free = first + (64 << 20)
+            with self.assertRaisesRegex(nsp_extract.Error, 'GiB free'): self.run_extract(p)
+        self.assertFalse(any((self.dir / 'dump').rglob('*')))
+
+    def test_copy_stopped_between_programs(self):
+        p = self.write('g.nsp', build('game', TID, 0, GAME0, programs=PROGRAMS))
+        copy = nsp.Nsp.copy_to
+        def interrupted(n, off, size, file):
+            if (off, size) in n.packages[1].files.values(): raise OSError('copy interrupted')
+            copy(n, off, size, file)
+        with mock.patch.object(nsp.Nsp, 'copy_to', interrupted), self.assertRaisesRegex(OSError, 'copy interrupted'):
+            self.run_extract(p)
+        self.assertFalse(any((self.dir / 'dump').rglob('*')))
+        out = self.run_extract(p)
+        self.assertEqual((out / 'base/program2/romfs/game/two.bin').read_bytes(), PROGRAMS[2]['game/two.bin'])
+
     def test_damaged_leaves_nothing(self):
         raw = bytearray(build('game', TID, 0, GAME0))
         raw[raw.index(b'hello' * 10)] ^= 1

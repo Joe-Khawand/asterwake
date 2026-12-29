@@ -503,6 +503,7 @@ if (companionsPath) {
 //   assets/pack/tools.zip    the repository's tools the job runs (scripts, dm/tools, dm/games/<game>, dm/gfx/tools without the Mac binaries, and the other sources DMSH_CHAIN
 //                            hashes), likewise
 //   assets/pack/version.txt  the two zips' digest: PackNative unpacks them again only when it changes
+//   assets/pack/reader.txt   when to repeat a completed shader search that found no shaders (split_reader.py)
 if (nxPackEngine == 'native') {
     def stageProp = providers.gradleProperty('nxPackStage').orElse(providers.environmentVariable('NX_PACK_STAGE')).getOrNull()
     if (!stageProp) throw new GradleException('The APK carries the on-device packer: pass -PnxPackStage=<android/ondevice/build.sh work dir>/stage (or set NX_PACK_STAGE); -PnxPackEngine=fake builds a simulated one instead')
@@ -594,6 +595,11 @@ if (nxPackEngine == 'native') {
         def zips = nxPack.map { it.dir('zips') }
         def out = nxPack.map { it.dir('assets/pack') }
         inputs.files(pyZip, toolsZip)
+        inputs.files(fileTree(new File(stage, 'lib')) { include '*.so' })
+        inputs.files(fileTree(repo) {
+            include 'dm/tools/split_reader.py', 'dm/third_party/ooz/*'
+            ['Nup', 'DumpLayout', 'DumpCheck', 'OodleService'].each { include "android/app/src/*/java/dev/nxnative/android/${it}.java" }
+        })
         outputs.dir out
         doLast {
             def o = out.get().asFile
@@ -605,6 +611,9 @@ if (nxPackEngine == 'native') {
                 java.nio.file.Files.copy(f.toPath(), new File(o, n).toPath())
             }
             new File(o, 'version.txt').text = md.digest().encodeHex().toString().substring(0, 16) + '\n'
+            new File(o, 'reader.txt').text = providers.exec {
+                commandLine 'python3', new File(repo, 'dm/tools/split_reader.py'), o, new File(stage, 'lib')
+            }.standardOutput.asText.get()
         }
     }
     android.sourceSets.main.jniLibs.srcDir(nxPack.map { it.dir('jni') })

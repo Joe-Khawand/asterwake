@@ -113,6 +113,7 @@ class Screen {
         """Build the real two horizontal rows. A row wider than the viewport must have a scroll parent."""
         s = (SRC / 'CtrlScreen.java').read_text()
         rows = s[s.index('cards = new LinearLayout'):s.index('FrameLayout root =')]
+        labels = s[s.index('    private static String buttons('):s.index('    private static int num(')]
         card = s[s.index('LinearLayout.LayoutParams l ='):s.index('c.setLayoutParams(l);')]
         self.run_ui('''
 import java.util.*;
@@ -139,20 +140,26 @@ class Screen {
         void setFillViewport(boolean b) { assert b; }
         void addView(LinearLayout v) { child = v; }
     }
-    static class Native { static void ctrlButton(int key) {} }
+    static class Native { static int action = -1; static void ctrlButton(int key) { action = key; } }
     static class Gravity { static int CENTER; }
-    static class Tx { static String s(int key) { return ""; } }
-    static class R { static class string { static int game_cancel_b, game_join_with_on_screen_controls, game_ok_a; } }
-    static class Button extends LinearLayout { Button(GameActivity a) { super(a); } }
-    static Button button(GameActivity a, String s, View.OnClickListener l) { return new Button(a); }
+    static class Tx { static String s(String key) { return key; } }
+    static class R { static class string { static String common_cancel="Cancel", game_join_with_on_screen_controls="Join", game_ok="OK"; } }
+    static class Button extends LinearLayout { View.OnClickListener action; Button(GameActivity a) { super(a); } }
+    static Button button(GameActivity a, String s, View.OnClickListener l) { Button b = new Button(a); b.action = l; return b; }
     static Set<LinearLayout> scrollable = new HashSet<>();
-    ''' + s[s.index('    private static LinearLayout.LayoutParams lp('):s.rindex('}')] + '''
+    ''' + labels + s[s.index('    private static LinearLayout.LayoutParams lp('):s.rindex('}')] + '''
     public static void main(String[] args) {
         GameActivity a = new GameActivity();
         Button touchJoin, ok;
         LinearLayout box = new LinearLayout(a), cards;
         ''' + rows + card + '''
         ''' + next(line for line in s.splitlines() if 'int pad = Math.round' in line) + '''
+        assert buttons(new String[]{"1","7","Pad","-","","B","A"}).equals("OK (B)  ·  Cancel (A)");
+        assert buttons(new String[]{"2","1","Pad","-","","A",""}).equals("OK (A)");
+        assert buttons(new String[]{"1","-2","Touch","-","","",""}).isEmpty();
+        touchJoin.action.click(touchJoin); assert Native.action == 2;
+        ok.action.click(ok); assert Native.action == 1;
+        cancel.action.click(cancel); assert Native.action == 0;
         List<Integer> hidden = new ArrayList<>();
         for (int n : new int[]{4, 8}) if (n * l.width + 2 * pad > 320 && !scrollable.contains(cards)) hidden.add(n * l.width + 2 * pad);
         assert hidden.isEmpty() && scrollable.contains(buttons) : "unreachable rows at 320dp: " + hidden;

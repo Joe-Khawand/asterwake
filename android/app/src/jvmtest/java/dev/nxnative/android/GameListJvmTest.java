@@ -622,13 +622,13 @@ public final class GameListJvmTest {
         check(Pack.libraryProblem(pack.dir, tid) != null && Pack.incomplete(pack.dir, tid) == null, "a library that lacks a shader of the scan with no word about it is refused");
         File tables = new File(pack.dir, "main.fixups.tsv"); byte[] had = tables.isFile() ? Files.readAllBytes(tables.toPath()) : null;
         write(tables, "# ARCH\t32\n# BUILD_ID\tab\n");
-        check(Pack.incomplete(pack.dir, tid).startsWith("This is a 32-bit game.") && !Pack.incomplete(pack.dir, tid).contains("Files not read"), "a 32-bit game says that it may not work");
+        check(Pack.incomplete(pack.dir, tid).startsWith("This is a 32-bit game.") && !Pack.incomplete(pack.dir, tid).contains("Files setup couldn't read"), "a 32-bit game says that it may not work");
         if (had == null) tables.delete(); else Files.write(tables.toPath(), had);
         write(lost, "00000000000000bb\tps\ttranslation failed\tbad code\n");
-        check(Pack.libraryProblem(pack.dir, tid) == null && Pack.incomplete(pack.dir, tid).contains("Files not read: 0") && Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 1"),
+        check(Pack.libraryProblem(pack.dir, tid) == null && !Pack.incomplete(pack.dir, tid).contains("Files setup couldn't read") && Pack.incomplete(pack.dir, tid).contains("Shaders that couldn't be converted: 1"),
                 "one that says which shader did not build plays, and the player is told: " + Pack.libraryProblem(pack.dir, tid));
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
-        check(Pack.incomplete(pack.dir, tid).contains("Files not read: 2"), "what the scan could not read is counted: " + Pack.incomplete(pack.dir, tid));
+        check(Pack.incomplete(pack.dir, tid).contains("Files setup couldn't read: 2") && Pack.incomplete(pack.dir, tid).contains("Shaders that couldn't be converted: 1"), "what the scan could not read is counted: " + Pack.incomplete(pack.dir, tid));
         check(Pack.filesMissing(pack.dir, tid) && Pack.profileFor(pack.dir, tid).reader.isEmpty(), "such a game is not called ready, also from before the app version was noted");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\nreader\tc0ffee\n");
         check(Pack.profileFor(pack.dir, tid).reader.equals("c0ffee"), "which app version left them out");
@@ -690,7 +690,7 @@ public final class GameListJvmTest {
         write(lib, library(tid, 2));
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\nunreadable\t2\n");
         Files.delete(lost.toPath()); Files.delete(lib.toPath());
-        check(Pack.incomplete(pack.dir, tid).contains("Shaders not translated: 0"), "a game that starts with no library still says what its scan could not read");
+        check(Pack.incomplete(pack.dir, tid).contains("Files setup couldn't read: 2") && !Pack.incomplete(pack.dir, tid).contains("Shaders that couldn't be converted"), "a game that starts with no library still says what its scan could not read");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t3\n");
         write(stamp, "game\t" + tid + "\ninputs\t123456abcdef\ncount\t0\n");
         check(Pack.libraryProblem(pack.dir, tid) != null && !Pack.profileFor(pack.dir, tid).noShaders, "a scan that found nothing is not complete");

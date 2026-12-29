@@ -180,7 +180,7 @@ static void aff_top_keep(void) {
 }
 // A lead thread that waits by spinning in the game's own code takes the core its workers need (measured: rounds twice as long), and one that loads for seconds would hold everything else up: a thread that
 // used more than half a core since the last look keeps its own priority until it is below a third again
-static uint64_t lead_cpu(int tid) {   // the processor time of one thread of this process, ns
+uint64_t vka_thread_cpu_ns(int tid) {
     struct timespec t; return clock_gettime((clockid_t)(~(unsigned)tid << 3 | 6), &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
 static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
@@ -190,7 +190,7 @@ static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
     for (int i = 0; i < n; i++) {
         if (core[i] || prio[i] > LEAD_PRIO) continue;
         int k = 0; while (k < nhad && had[k].tid != tid[i]) k++;
-        errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); uint64_t c = lead_cpu(tid[i]), t = wns(); if (errno) continue;
+        errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); uint64_t c = vka_thread_cpu_ns(tid[i]), t = wns(); if (errno) continue;
         int lent = now == nice + 1;   // the owner of a lock another lead thread waits for (hle_thread.c 0x1A), for the moment: not its own value
         if (k == nhad) { if (lent) continue;  if (nhad == AFF_THREADS) break; had[nhad++] = (struct lead){.tid = tid[i], .was = now, .cpu = c, .t = t, .seen = 1}; continue; }   // its share is known at the next look
         struct lead *h = &had[k]; double share = t > h->t ? (double)(c - h->cpu) / (double)(t - h->t) : 0; h->seen = 1; h->cpu = c; h->t = t;
@@ -248,6 +248,14 @@ static uint64_t qs_done_cb(void *c) {
     return g_landed;
 }
 static uint64_t qs_now_cb(void *c) { (void)c; return wns(); }
+static int qs_pending_cb(void *c) {
+    // A picked job stays at g_qout until replayed. New work can also arrive during a poll or wake the worker from its timed wait.
+    (void)c; pthread_mutex_lock(&g_mu);
+    int have = 0;   // only submissions can supply a signal. Unrelated presents and queue-level waits must not defer a timeout indefinitely.
+    for (uint64_t i = g_qout; i != g_qin; i++) if (g_q[i % NJOB].kind == J_SUB) { have = 1; break; }
+    pthread_mutex_unlock(&g_mu);
+    return have;
+}
 static void qs_timeout_cb(void *c, const qs_sub *s) {
     (void)c; static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
     if (k > 8 && (k & (k - 1))) return;
@@ -365,7 +373,7 @@ static void qs_present(const job_t *j) {
 static int g_cut;   // qs_gate_cb: the gate has to wait until the part before it is committed
 static int qs_run_cb(void *c, qs_sub *s) {
     (void)c; int parked;
-    atomic_store(&vka_recording_fence, s->fence);   // (the game's waits: vka_dev.c wait_done)
+    vka_recording(s->fence);   // (the game's waits: vka_dev.c wait_done)
     do {
         vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
         // (after a wait for the game's CPU also for the pools asked for since the submit: it may have passed an address of theirs before it went on)
@@ -381,7 +389,7 @@ static int qs_run_cb(void *c, qs_sub *s) {
         qs_commit(&g_qs, s->fence, !parked); g_ctick[g_qs.commits % (VKA_NSLOT * 2)] = vka_rp_tick(); qs_done_cb(NULL);
         vka_qtrace(QT_COMMIT, s->serial, s->fence, vka_rp_tick(), !parked, (uint32_t)vka_tick_done(), (uint32_t)vka_tick_queued(), 0, NULL);
     } while (parked && g_cut);
-    atomic_store(&vka_recording_fence, 0);
+    vka_recording(0);
     g_last_serial = s->serial; g_last_fence = s->fence;
     return parked;
 }
@@ -403,7 +411,7 @@ static int qs_on(void) {
     if (g_qs_on < 0) {
         const char *e = getenv("DM_VK_EVENT_WAIT"); g_qs_on = e ? atoi(e) != 0 : DM_GAME_EVENT_WAIT; int by_prof = !e;
         e = getenv("DM_VK_EVENT_PARK_MS"); double ms = e ? atof(e) : 200; if (!(ms >= 0)) ms = 200;
-        g_qs.run = qs_run_cb; g_qs.job = qs_job_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = (uint64_t)(ms * 1e6);
+        g_qs.run = qs_run_cb; g_qs.job = qs_job_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.pending = qs_pending_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = (uint64_t)(ms * 1e6);
         e = getenv("DM_VK_EVENT_LOG"); g_evlog = e ? atoi(e) : 0; if (g_evlog > 0 || vka_qtrace_on()) g_qs.note = qs_note_cb;
         e = getenv("DM_VK_EVENT_GATE"); g_gate_on = !e || atoi(e); if (g_gate_on) g_qs.gate = qs_gate_cb;
         VLOGQ(sync, "GPU waits across NVN queues: %s%s", g_qs_on ? "a wait parks its queue until its producer is replayed (DM_VK_EVENT_WAIT=0: every wait passes)" : by_prof ? "every wait passes (profile event_wait off; DM_VK_EVENT_WAIT=1 honours them)" : "every wait passes (DM_VK_EVENT_WAIT=0)",
@@ -426,7 +434,8 @@ int vka_wait_pass(uint32_t op, const void *a, const uint8_t *rec) {
         // Consume the first check's translation once, including a hole. Later waits can name a new mapping.
         if (s->w0kind == 1) { w.val = s->w0word; s->w0kind = 0; }
         else if (w.val) w.val = wait_word(w.val);
-        return !w.val || qs_wait_event(&g_qs, w.val, w.mode, w.value);
+        if (!w.val) { s->expired = 0; return 1; }
+        return qs_wait_event(&g_qs, w.val, w.mode, w.value);
     }
     return qs_wait_sync(&g_qs, rec);
 }
@@ -472,7 +481,7 @@ static void qs_step(int have) {   // the parked queues whose waits hold now; wit
     uint64_t want = vka_worker_cpu_blocked();
     if (moved || have || !qs_parked(&g_qs) || !want || want < qs_park_min(&g_qs)) g_stuck_t = 0;
     else if (!g_stuck_t) g_stuck_t = wns();
-    else if (wns() - g_stuck_t >= QS_STUCK_NS) { qs_force_all(&g_qs, QS_WHY_CPU_WAIT); g_stuck_t = 0; }
+    else if (wns() - g_stuck_t >= QS_STUCK_NS) { if (!qs_pending_cb(NULL)) qs_force_all(&g_qs, QS_WHY_CPU_WAIT); g_stuck_t = 0; }
 }
 static void qs_stats(uint64_t ticket) {
     static uint64_t p0, w0, r0, f0[QS_NWHY], g0, gw0, gc0, gt0, gn0, gi0, pq0, po0, pm0;
@@ -522,6 +531,7 @@ static void *worker_main(void *arg) {
         if (qon) qs_step(have);
         if (!have) continue;
         aff_check();
+        if (j.kind == J_SUB) atomic_store(&vka_taken_fence, j.fence);
         if (j.kind == J_SUB && qon) {
             qs_sub *q = calloc(1, sizeof *q);
             q->serial = j.serial; q->fence = j.fence; q->place = j.place; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws; q->stg = j.stg;
@@ -530,13 +540,13 @@ static void *worker_main(void *arg) {
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
             qs_submit(&g_qs, q); qs_poll(&g_qs);
         } else if (j.kind == J_SUB) {
-            atomic_store(&vka_recording_fence, j.fence);
+            vka_recording(j.fence);
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_place_wait(j.place); vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_next_fence(j.fence); vka_rp_sub_begin();
             g_stg_cur = j.stg; g_stg_at = 0;
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
             g_stg_cur = NULL; stg_free(j.stg);
-            vka_rp_sub_commit(j.fence); atomic_store(&vka_recording_fence, 0);
+            vka_rp_sub_commit(j.fence); vka_recording(0);
             free(j.h); free(j.ws);
         } else if (j.kind == J_WAIT) {
             if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); }

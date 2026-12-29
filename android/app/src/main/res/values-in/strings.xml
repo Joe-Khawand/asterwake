@@ -153,9 +153,10 @@
     <string name="big_pages_text">Ponsel dengan halaman memori 16 KB belum didukung. Game mungkin menampilkan gambar yang salah, berhenti, atau tidak mau dimulai. File game dan data simpananmu tetap seperti semula.</string>
     <string name="big_pages_prepare">Tetap siapkan</string>
     <string name="home_start_anyway">Tetap mulai</string>
-    <string name="home_update_then_start">Game ini sedang diperbarui. Setelah selesai, game mulai sendiri.</string>
+    <string name="home_update_then_start">Game ini sedang diperbarui. Biarkan jendela ini terbuka agar game dimulai setelah pembaruan selesai.</string>
     <string name="home_not_all_built">Belum semuanya dikompilasi</string>
-    <string name="home_build_first">Shader game ini dikompilasi sebelum pertama kali dimainkan agar gambar lengkap dan game berjalan lancar. Jika Anda mulai sekarang, sebagian gambar bisa hilang dan game bisa tersendat.</string>
+    <string name="home_built_so_far">Sudah disiapkan: %1$s</string>
+    <string name="home_build_first">Grafis game ini belum sepenuhnya siap. Jika mulai sekarang, game bisa tersendat dan sebagian gambar mungkin hilang. Jika persiapan sedang berjalan, prosesnya dijeda saat kamu bermain dan dilanjutkan setelahnya.</string>
     <string name="home_that_file_is_not_a">Aplikasi tidak dapat membaca file itu sebagai gambar.</string>
     <string name="home_that_sound_could_not_be">Suara tidak dapat dibaca (gunakan file audio pendek, maksimal 2 MB).</string>
     <string name="home_the_app_needs_all_files">Aplikasi memerlukan akses ke semua file untuk membaca dump game. Berikan izin, lalu kembali.</string>
@@ -387,20 +388,18 @@
     <string name="game_not_now">Jangan sekarang</string>
     <string name="game_building_shaders_label">Label kompilasi shader</string>
     <string name="settings_building_shaders_label">Label kompilasi shader</string>
-    <string name="settings_building_shaders_label_note">Game yang mengompilasi shader yang belum tersedia saat Anda bermain menampilkan penghitung kecil transparan di bagian atas layar. Aplikasi selalu memberi tahu jika kompilasi menunggu ponsel mendingin atau daya baterai bertambah. Menyembunyikan label tidak menghentikan kompilasi.</string>
+    <string name="settings_building_shaders_label_note">Game yang mengompilasi shader yang belum tersedia saat Anda bermain menampilkan penghitung kecil transparan di bagian atas layar. Aplikasi selalu memberi tahu jika kompilasi menunggu daya baterai bertambah. Menyembunyikan label tidak menghentikan kompilasi.</string>
     <string name="settings_startup_log">Log saat mulai</string>
     <string name="settings_startup_log_note">Tampilkan log awal di atas layar hitam hingga game merender frame pertama. Kesalahan fatal tetap ditampilkan dan log selalu disimpan ke disk.</string>
     <string name="settings_debug_logs">Log terperinci</string>
     <string name="settings_debug_logs_note">Tulis semua grup log ke log game (DM_LOG=all) seperti saat pengujian. Lebih berat, khusus untuk pengujian. Berlaku saat game dimulai lagi.</string>
     <string name="settings_shader_workers">Inti prosesor dipakai</string>
-    <string name="settings_shader_workers_note">Otomatis mempertimbangkan inti CPU yang tersedia, memori kosong, dan suhu. Pilihan manual menetapkan batas atas. Aplikasi memeriksa ulang saat persiapan shader dimulai atau dilanjutkan.</string>
+    <string name="settings_shader_workers_note">Otomatis mempertimbangkan inti CPU yang tersedia dan memori kosong. Pilihan manual menetapkan batas atas. Aplikasi memeriksa ulang saat persiapan shader dimulai atau dilanjutkan.</string>
     <string-array name="arr_layer_label">
         <item>Nonaktif</item>
         <item>Angka saja</item>
         <item>Teks lengkap</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">ponsel hangat</string>
-    <string name="game_layer_phone_is_hot_1_worker">ponsel panas: 1 thread</string>
     <string name="game_check_title">Memeriksa shader</string>
     <string name="game_check_text">Game berjalan seperti biasa. Aplikasi memeriksa apakah shader masih cocok dengan versi ini. Jika cocok, tidak ada yang dikompilasi ulang.</string>
     <string name="game_check_skip">Lewati</string>
@@ -495,7 +494,6 @@
     <string name="prepare_deleting">Menghapus</string>
     <string name="prepare_folders_of_which_game">Folder untuk game mana?</string>
     <string name="prepare_forget_this_job">Lupakan tugas ini</string>
-    <string name="prepare_go_on_anyway">Tetap lanjutkan</string>
     <string name="prepare_have_a_pack_made_elsewhere">Sudah punya paket yang dibuat di tempat lain (di komputer atau diekspor dari ponsel lain)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Shader dikompilasi saat Anda bermain."</string>
     <string name="prepare_pack_exported">Paket diekspor</string>
@@ -694,6 +692,8 @@
     <string name="home_import_parts_left_out">Sesuatu yang termasuk dalam game ini (pembaruan, DLC, atau program tambahan) tidak dapat dibaca dan dilewati.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">Game ini memiliki bagian lain yang belum disiapkan. Mulai lagi game ini setelah bagian itu siap.</string>
     <string name="game_program_missing">File game tidak memiliki bagian yang ingin dijalankan game. Tambahkan lagi game ini dari file aslinya.</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -724,6 +724,7 @@
     <string name="prepare_forget_message">Tidak ada yang dihapus. Tugas tidak lagi ditampilkan.\n\nYang disimpan: file tugas di %1$s, paket, dump, dan data simpanan Anda. Pilih kembali dump yang sama untuk menemukan tugas ini.\n\nProgres pemisahan (salinan di penyimpanan aplikasi) dihapus saat tugas game lain dimulai. Sebelum itu, pemisahan yang belum selesai dapat dilanjutkan dari progres tersebut.</string>
     <string name="err_not_deleted_holds">Tidak dihapus: %1$s berisi atau berada di dalam %2$s.</string>
     <string name="game_save_copied_to_app">Data simpanan disalin ke penyimpanan aplikasi (%1$s). Folder lama %2$s tidak berubah.</string>
+    <string name="err_save_record">Tidak dapat mencatat data simpanan di %1$s.</string>
     <string name="game_save_copy_failed">Data simpanan tidak dapat disalin ke penyimpanan aplikasi (%1$s). Kali ini game menggunakannya di lokasi saat ini, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: memeriksa GPU ponsel ini…</string>
     <string name="game_details_also_in_readiness">Detail juga tersedia di Setelan › Bisakah ponsel ini?.</string>
@@ -742,7 +743,7 @@
     <string name="game_whole_frames">Game ini bergerak dalam frame utuh. Pilihan %1$d fps berjalan pada %2$d fps dengan kecepatan penuh game.</string>
     <string name="game_now_status">Sekarang: %1$s</string>
     <string name="game_n_players">%1$s pemain</string>
-    <string name="game_press_lr_hint">%1$s. Tekan L + R di setiap pengontrol secara bergantian. Yang pertama adalah pemain 1. Setelah semua bergabung, tekan A di salah satu pengontrol yang terhubung. Tekan B pada pengontrol pemain 1 untuk membatalkan.</string>
+    <string name="game_press_lr_hint">%1$s. Tekan L + R di setiap pengontrol secara bergantian. Yang pertama adalah pemain 1.</string>
     <string name="game_player_n">Pemain %1$s</string>
     <string name="err_turn_on_all_files_access">Aktifkan akses ke semua file untuk %1$s, lalu mulai ulang game.</string>
     <plurals name="game_own_and_imported">
@@ -758,6 +759,8 @@
     <string name="game_import_save_from">Impor data simpanan %1$s dari</string>
     <string name="game_folder_not_a_save">Folder tidak dapat dibaca sebagai data simpanan. Tidak ada perubahan.</string>
     <string name="game_no_save_files">Tidak ada file simpanan yang ditemukan. Simpananmu tidak berubah.</string>
+    <string name="game_pick_save_for_owner">Pilih satu simpanan lengkap untuk %1$s. Sertakan folder berakhiran _device jika ada.</string>
+    <string name="game_save_needs_attributes">Simpanan untuk %1$s memerlukan atribut berkas yang tidak dapat dipertahankan saat impor.</string>
     <string name="game_zip_not_a_save">File zip tidak dapat dibaca sebagai data simpanan. Tidak ada perubahan.</string>
     <string name="err_not_restored">Tidak dipulihkan: %1$s.</string>
     <string name="game_restore_save_question">Pulihkan data simpanan %1$s?</string>
@@ -963,7 +966,7 @@
     <string name="prepare_ready_to_play_it_builds">Siap. Grafis disiapkan saat bermain.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Belum disiapkan. Siapkan melakukannya dari file game-mu.</string>
     <string name="prepare_the_pack_cannot_be_read">Yang disiapkan untuk game ini tidak dapat dibaca. Siapkan membuatnya lagi.</string>
-    <string name="prepare_the_pack_s_game_code">Pembaruan game ini terhenti di tengah jalan. Siapkan menyelesaikannya dalam beberapa menit; shadernya tetap disimpan.</string>
+    <string name="prepare_the_pack_s_game_code">Pembaruan game terhenti di tengah jalan. Pilih “Siapkan ulang” untuk menyelesaikan pembaruan dan menyimpan shader yang sudah siap. Ini bisa memakan waktu.</string>
     <string name="prepare_preparing_was_not_finished_tap">Persiapan belum selesai. Ketuk Lanjutkan untuk meneruskan dari titik terakhir.</string>
     <string name="game_the_base_game_version_0">game dasar, versi 0</string>
     <string name="game_the_base_game">game dasar</string>
@@ -1177,9 +1180,8 @@
     <string name="game_phone_1440p_2560x1440">Ponsel 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">Asli (ukuran bawaan game)</string>
     <string name="common_copy_details">Salin detail</string>
-    <string name="game_ok_a">Oke (A)</string>
+    <string name="game_ok">Oke</string>
     <string name="game_join_with_on_screen_controls">Gabung dengan kontrol di layar</string>
-    <string name="game_cancel_b">Batal (B)</string>
     <string name="game_the_game_stays_in_your">Game tetap ada di daftar. Untuk bermain, gunakan Siapkan ulang (atau Impor paket…). Data simpanan tetap ada.</string>
     <string name="game_a_copy_into_the_app">Penyalinan ke aplikasi sedang berlangsung. Tunggu hingga selesai.</string>
     <string name="game_prepare_or_a_shader_build">Persiapan atau kompilasi shader sedang berjalan. Tunggu hingga selesai (atau jeda persiapan), lalu coba lagi.</string>
@@ -1460,7 +1462,6 @@
     <string name="prepare_rewriting_the_game_s_code">Menulis ulang kode game (beberapa menit di latar belakang). Shader sudah terbaru: tidak ada yang perlu diterjemahkan.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Grafis sudah terbaru</string>
     <string name="prepare_tap_resume_to_go_on">. Ketuk Lanjutkan untuk meneruskan.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nJika ponsel tidak panas, ketuk Tetap lanjutkan."</string>
     <string name="prepare_ready_to_play_2">Siap dimainkan.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafis sudah terbaru</string>
     <string name="prepare_under_a_minute_left">tersisa kurang dari satu menit</string>
@@ -1590,8 +1591,8 @@
     <string name="prepare_imported_changed">File game berubah. Tambahkan lagi.</string>
     <string name="prepare_imported_incomplete_shader_scan">Sebagian grafis tidak ditemukan. Coba lagi.</string>
     <string name="prepare_32bit">Ini adalah game 32-bit. Dukungannya masih baru dan eksperimental: game mungkin tidak dapat dimulai, tampil salah, atau berhenti.</string>
-    <string name="prepare_incomplete">Game ini dimulai dalam keadaan tidak lengkap. File yang tidak terbaca: %1$d (shader-nya masih bisa dibuat saat Anda bermain). Shader yang tidak diterjemahkan: %2$d (tetap hilang sampai aplikasi diperbarui). Sebagian gambar mungkin hilang.</string>
-    <string name="prepare_incomplete_later">Pembaruan aplikasi berikutnya membaca lagi file yang belum terbaca secara otomatis dan mempertahankan sisanya.</string>
+    <string name="prepare_incomplete">Shader yang tidak bisa dikonversi: %1$d. Sebagian gambar mungkin hilang.</string>
+    <string name="prepare_unread_files">File yang tidak bisa dibaca saat persiapan: %1$d. Grafisnya masih bisa disiapkan saat kamu bermain.</string>
     <string name="prepare_gpu">Menyiapkan grafis</string>
     <string name="compute_cache_report">Pipeline komputasi yang dibuat saat merender frame · %1$s ditemukan di cache · %2$s tidak ditemukan · %3$s tidak diketahui · %4$s varian gambar · %5$s ms pembuatan · %6$s gagal</string>
     <string name="compute_tile">Komputasi offline · %1$s</string>
@@ -1610,6 +1611,8 @@
     <string name="prepare_gpu_wait_game">Berlanjut setelah bermain</string>
     <string name="prepare_wait_play">Berlanjut setelah bermain</string>
     <string name="prepare_gpu_failed">Penyiapan grafis terhenti. Kamu bisa bermain atau mencoba lagi.</string>
+    <string name="prepare_missing_exit_record">Android tidak mencatat alasan penyiapan berhenti.</string>
+    <string name="prepare_gpu_interrupted">Penyiapan grafis berhenti dua kali tanpa kemajuan.</string>
     <string name="boot_hold_title">Menyiapkan grafis</string>
     <string name="boot_hold_step_recorded">Grafis yang pernah dipakai</string>
     <string name="boot_hold_step_compute">Penghitungan grafis</string>
@@ -1824,7 +1827,6 @@
     <string name="job_by_you">Kamu menjeda penyiapan</string>
     <string name="job_battery">Di bawah 20 %. Isi daya</string>
     <string name="job_charger">Isi daya untuk lanjut</string>
-    <string name="job_hot">Terlalu panas. Lanjut setelah dingin</string>
     <string name="job_limit">Batas waktu Android tercapai. Isi daya atau ketuk Lanjutkan</string>
     <string name="job_refused">Android memblokir penyiapan. Buka aplikasi dan ketuk Lanjutkan</string>
     <string name="job_tools">Aplikasi diperbarui. Grafis perlu disiapkan ulang</string>
@@ -1895,7 +1897,7 @@
     <string name="err_version_gone">%1$s disiapkan sebagai “%2$s”, tetapi filenya tidak lagi berisi versi itu. Tambahkan lagi versi itu, atau ketuk Siapkan ulang untuk memainkan versi di dalam file.</string>
     <string name="err_other_version">%1$s disiapkan dari versi yang berbeda dengan yang ada di filenya sekarang. Ketuk Siapkan ulang: perlu beberapa menit, dan data simpananmu tetap ada.</string>
     <string name="err_version_unsupported">%1$s disiapkan sebagai “%2$s”. Aplikasi ini hanya mendukung %3$s.</string>
-    <string name="err_being_updated">%1$s sedang diperbarui. Siap dalam beberapa menit.</string>
+    <string name="err_being_updated">%1$s sedang diperbarui. Tunggu hingga pembaruan selesai.</string>
     <string name="update_name_plain">Pembaruan</string>
     <string name="update_name">Pembaruan %1$s</string>
     <string name="dlc_none">Tidak ada DLC</string>

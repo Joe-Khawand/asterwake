@@ -153,9 +153,10 @@
     <string name="big_pages_text">尚未支援使用 16 KB 記憶體分頁的手機。遊戲可能畫面出錯、中途停止或無法啟動。你的遊戲檔案和存檔會保持原樣。</string>
     <string name="big_pages_prepare">仍然準備</string>
     <string name="home_start_anyway">仍然啟動</string>
-    <string name="home_update_then_start">正在更新此遊戲。完成後遊戲會自動啟動。</string>
+    <string name="home_update_then_start">遊戲正在更新。保持此視窗開啟，更新完成後遊戲就會啟動。</string>
     <string name="home_not_all_built">尚未全部生成</string>
-    <string name="home_build_first">這個遊戲的著色器會在首次遊玩前生成，這樣畫面完整、執行流暢。如果現在啟動，部分畫面可能缺失，遊戲也可能卡頓。</string>
+    <string name="home_built_so_far">已準備：%1$s</string>
+    <string name="home_build_first">遊戲圖形尚未全部準備好。現在啟動可能會出現卡頓或畫面缺漏。如果正在準備圖形，準備工作會在遊玩時暫停，結束遊戲後繼續。</string>
     <string name="home_that_file_is_not_a">該檔案不是本應用程式可讀取的圖片。</string>
     <string name="home_that_sound_could_not_be">無法讀取該聲音（短音訊檔案，最大 2 MB）。</string>
     <string name="home_the_app_needs_all_files">應用程式需要“所有檔案”存取權限才能讀取你的遊戲傾印。請允許後再返回。</string>
@@ -387,20 +388,18 @@
     <string name="game_not_now">暫不</string>
     <string name="game_building_shaders_label">“正在構建著色器”標籤</string>
     <string name="settings_building_shaders_label">“正在構建著色器”標籤</string>
-    <string name="settings_building_shaders_label_note">邊玩邊構建所缺著色器的遊戲,會在螢幕頂部顯示一個小的半透明數字。等待手機降溫或電量充足的構建總會提示。隱藏標籤不會停止構建。</string>
+    <string name="settings_building_shaders_label_note">邊玩邊構建所缺著色器的遊戲,會在螢幕頂部顯示一個小的半透明數字。等待電量充足的構建總會提示。隱藏標籤不會停止構建。</string>
     <string name="settings_startup_log">啟動記錄</string>
     <string name="settings_startup_log_note">Show the boot log over the black screen until the game draws its first frame. Crashes still show, and the log is always saved to disk.</string>
     <string name="settings_debug_logs">詳細記錄</string>
     <string name="settings_debug_logs_note">將所有日誌群組寫入遊戲日誌（DM_LOG=all），與測試執行相同。負擔較重：用於測試，不用於遊戲。下次啟動遊戲時生效。</string>
     <string name="settings_shader_workers">使用的處理器核心</string>
-    <string name="settings_shader_workers_note">自動模式會依可用核心數、可用記憶體及溫度調整工作執行緒數。手動選擇的數值為上限。每次開始或繼續準備著色器時都會重新計算。</string>
+    <string name="settings_shader_workers_note">自動模式會依可用核心數及可用記憶體調整工作執行緒數。手動選擇的數值為上限。每次開始或繼續準備著色器時都會重新計算。</string>
     <string-array name="arr_layer_label">
         <item>關閉</item>
         <item>僅數字</item>
         <item>完整文字</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">手機偏熱</string>
-    <string name="game_layer_phone_is_hot_1_worker">手機很熱:1 個執行緒</string>
     <string name="game_check_title">正在檢查著色器</string>
     <string name="game_check_text">遊戲照常執行。應用程式會檢查其著色器對這個版本是否仍然正確;如果正確,就不會重新生成任何內容。</string>
     <string name="game_check_skip">跳過</string>
@@ -495,7 +494,6 @@
     <string name="prepare_deleting">正在刪除</string>
     <string name="prepare_folders_of_which_game">哪個遊戲的資料夾？</string>
     <string name="prepare_forget_this_job">忽略此任務</string>
-    <string name="prepare_go_on_anyway">仍然繼續</string>
     <string name="prepare_have_a_pack_made_elsewhere">有在其他地方製作的遊戲包嗎（在電腦上製作，或從另一部手機匯出）？</string>
     <string name="prepare_it_builds_shaders_while_you">" 它會在你遊玩時生成著色器。"</string>
     <string name="prepare_pack_exported">遊戲包已匯出</string>
@@ -659,6 +657,8 @@
     <string name="home_import_parts_left_out">屬於此遊戲的某些內容（更新、DLC 或附加程式）無法讀取，已略過。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
+    <string name="groups_switch">Switch</string>
+    <string name="groups_switch_2">Switch 2</string>
     <string name="home_program_needs_prepare">此遊戲還有另一部分尚未準備好。準備完成後，請重新啟動遊戲。</string>
     <string name="game_program_missing">遊戲檔案缺少遊戲要啟動的部分。請從原始檔案重新新增遊戲。</string>
     <string name="game_title_for">%1$s · %2$s</string>
@@ -689,6 +689,7 @@
     <string name="prepare_forget_message">刪除的內容：無。螢幕將不再顯示此任務。\n\n保留的內容：其在 %1$s 中的檔案、遊戲包、你的傾印和存檔。再次選擇同一個傾印會找回此任務。\n\n拆分已保留的進度（應用程式自身儲存中的副本）會在另一個遊戲的任務開始時刪除；在此之前，未完成的拆分可從中繼續。</string>
     <string name="err_not_deleted_holds">未刪除：%1$s 包含或位於 %2$s 內。</string>
     <string name="game_save_copied_to_app">你的存檔已複製到應用程式儲存（%1$s）。舊資料夾 %2$s 保持原樣。</string>
+    <string name="err_save_record">無法登錄 %1$s 中的存檔。</string>
     <string name="game_save_copy_failed">無法將你的存檔複製到應用程式儲存（%1$s）。本次啟動將在原位置 %2$s 使用它。</string>
     <string name="game_name_checking_gpu">%1$s：正在檢查這部手機的 GPU…</string>
     <string name="game_details_also_in_readiness">詳情也可在設定 › 這支手機能執行嗎？中查看。</string>
@@ -707,7 +708,7 @@
     <string name="game_whole_frames">此遊戲以整影格執行：%1$d fps 將以 %2$d fps 執行，保持完整遊戲速度。</string>
     <string name="game_now_status">當前：%1$s</string>
     <string name="game_n_players">%1$s 名玩家</string>
-    <string name="game_press_lr_hint">%1$s。請依次在每個控制器上按 L + R：第一個是玩家 1。所有人加入後，在已加入的控制器上按 A；在玩家 1 上按 B 取消。</string>
+    <string name="game_press_lr_hint">%1$s。請依次在每個控制器上按 L + R：第一個是玩家 1。</string>
     <string name="game_player_n">玩家 %1$s</string>
     <string name="err_turn_on_all_files_access">請為 %1$s 開啟“所有檔案”存取權限，然後重新啟動遊戲。</string>
     <plurals name="game_own_and_imported">
@@ -723,6 +724,8 @@
     <string name="game_import_save_from">匯入 %1$s 的存檔，來源：</string>
     <string name="game_folder_not_a_save">無法將該資料夾識別為存檔。未做任何更改。</string>
     <string name="game_no_save_files">找不到存檔檔案。現有存檔未變更。</string>
+    <string name="game_pick_save_for_owner">請為 %1$s 選擇一份完整的存檔。如果有以 _device 結尾的資料夾，請一併匯入。</string>
+    <string name="game_save_needs_attributes">%1$s 的存檔需要某些檔案屬性，但匯入時無法保留這些屬性。</string>
     <string name="game_zip_not_a_save">無法將該 zip 識別為存檔。未做任何更改。</string>
     <string name="err_not_restored">未恢復：%1$s。</string>
     <string name="game_restore_save_question">恢復 %1$s 的存檔？</string>
@@ -928,7 +931,7 @@
     <string name="prepare_ready_to_play_it_builds">可以開始遊戲了。圖形將在遊玩時準備。</string>
     <string name="prepare_no_pack_yet_prepare_makes">尚未準備。點一下「準備」會用你的遊戲檔案進行準備。</string>
     <string name="prepare_the_pack_cannot_be_read">無法讀取為此遊戲準備的內容。點一下「準備」會重新產生。</string>
-    <string name="prepare_the_pack_s_game_code">此遊戲的更新中途停止了。點一下「準備」可在幾分鐘內完成；著色器會保留。</string>
+    <string name="prepare_the_pack_s_game_code">遊戲更新中斷了。選擇「重新準備」可完成更新並保留已準備好的著色器。這可能需要一些時間。</string>
     <string name="prepare_preparing_was_not_finished_tap">準備尚未完成。點按“繼續”，從中斷處接著進行。</string>
     <string name="game_the_base_game_version_0">基礎遊戲，版本 0</string>
     <string name="game_the_base_game">基礎遊戲</string>
@@ -1140,9 +1143,8 @@
     <string name="game_phone_1440p_2560x1440">手機 1440p (2560x1440)</string>
     <string name="game_original_the_game_s_own">原始（遊戲自己的大小）</string>
     <string name="common_copy_details">複製詳情</string>
-    <string name="game_ok_a">確定 (A)</string>
+    <string name="game_ok">確定</string>
     <string name="game_join_with_on_screen_controls">用螢幕控制加入</string>
-    <string name="game_cancel_b">取消 (B)</string>
     <string name="game_the_game_stays_in_your">遊戲會保留在你的列表中；之後遊玩需要重新準備（或匯入遊戲包…）。你的存檔會保留。</string>
     <string name="game_a_copy_into_the_app">正在複製到應用程式中：請等待完成。</string>
     <string name="game_prepare_or_a_shader_build">“準備”或著色器生成正在進行：請等待完成（或暫停“準備”），然後重試。</string>
@@ -1423,7 +1425,6 @@
     <string name="prepare_rewriting_the_game_s_code">正在重寫遊戲程式碼（需要幾分鐘，在背景進行）。著色器已是最新：無需轉換。</string>
     <string name="prepare_shaders_up_to_date_nothing_2">圖形資料已是最新</string>
     <string name="prepare_tap_resume_to_go_on">。點按“繼續”以接著進行。</string>
-    <string name="prepare_nif_the_phone_is_not">"\n如果手機不燙，請點按“仍然繼續”。"</string>
     <string name="prepare_ready_to_play_2">可以開始遊戲。</string>
     <string name="prepare_shaders_up_to_date_nothing_3">圖形資料已是最新</string>
     <string name="prepare_under_a_minute_left">剩餘不到一分鐘</string>
@@ -1559,8 +1560,8 @@
     <string name="prepare_imported_changed">遊戲檔案已變更。請重新加入。</string>
     <string name="prepare_imported_incomplete_shader_scan">找不到部分圖形。請重試。</string>
     <string name="prepare_32bit">這是一款 32 位元遊戲。對此類遊戲的支援是新增的實驗性功能：遊戲可能無法啟動、顯示異常或停止執行。</string>
-    <string name="prepare_incomplete">此遊戲將以不完整的狀態啟動。未能讀取的檔案：%1$d（其著色器仍可能在遊戲過程中產生）。未能轉換的著色器：%2$d（在應用程式更新之前會一直缺少）。畫面可能會缺少部分內容。</string>
-    <string name="prepare_incomplete_later">下次應用程式更新會自動重新讀取缺少的檔案，並保留其餘內容。</string>
+    <string name="prepare_incomplete">無法轉換的著色器數量：%1$d。部分畫面可能缺漏。</string>
+    <string name="prepare_unread_files">準備時無法讀取的檔案數：%1$d。遊玩時仍有可能準備好這些檔案中的圖形。</string>
     <string name="prepare_gpu">正在準備圖形</string>
     <string name="compute_cache_report">繪製影格時建立的計算管線 · 快取命中 %1$s 次 · 未命中 %2$s 次 · 結果未知 %3$s 次 · 影像變體 %4$s 個 · 建立耗時 %5$s 毫秒 · 建立失敗 %6$s 次</string>
     <string name="compute_tile">離線計算準備 · %1$s</string>
@@ -1579,6 +1580,8 @@
     <string name="prepare_gpu_wait_game">遊戲結束後繼續</string>
     <string name="prepare_wait_play">遊戲結束後繼續</string>
     <string name="prepare_gpu_failed">圖形準備已停止。可以開始遊戲或重試。</string>
+    <string name="prepare_missing_exit_record">Android 未記錄準備作業停止的原因。</string>
+    <string name="prepare_gpu_interrupted">圖形準備作業已停止兩次，期間沒有進展。</string>
     <string name="boot_hold_title">正在準備圖形</string>
     <string name="boot_hold_step_recorded">先前用過的圖形</string>
     <string name="boot_hold_step_compute">圖形運算</string>
@@ -1826,7 +1829,6 @@
     <string name="job_by_you">你已暫停準備</string>
     <string name="job_battery">電量低於20%，請充電</string>
     <string name="job_charger">請接上電源以繼續</string>
-    <string name="job_hot">過熱，降溫後自動繼續</string>
     <string name="job_limit">已達 Android 時限。請充電或輕觸「繼續」</string>
     <string name="job_refused">Android 已阻止啟動。請開啟應用程式並輕觸「繼續」</string>
     <string name="job_tools">應用程式已更新，需重新準備圖形</string>
@@ -1897,7 +1899,7 @@
     <string name="err_version_gone">%1$s 是以「%2$s」準備的，但檔案中已沒有該版本。請重新加入該版本，或點一下「重新準備」來玩檔案中的版本。</string>
     <string name="err_other_version">準備 %1$s 時所用的版本與檔案中現在的版本不同。請點一下「重新準備」：需要幾分鐘，存檔會保留。</string>
     <string name="err_version_unsupported">%1$s 是以「%2$s」準備的。本應用程式只支援 %3$s。</string>
-    <string name="err_being_updated">%1$s 正在更新，幾分鐘後即可就緒。</string>
+    <string name="err_being_updated">正在更新 %1$s。請等待更新完成。</string>
     <string name="update_name_plain">更新</string>
     <string name="update_name">更新 %1$s</string>
     <string name="dlc_none">沒有 DLC</string>

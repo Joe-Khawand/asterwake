@@ -120,6 +120,8 @@ void arm32_thread_init(uint32_t stack_top32) {
     // another thread enter while a movie callback is signalling a MultiWait holder.
     *(uint32_t *)(tlr + 0x200 + 0xf0) = *(uint32_t *)(tlr + 0x110);
     dm_slot_set(tlr, tlr);
+    // Checked service copies must follow this thread's message buffer into the 32-bit window.
+    dm_guest_local.tlr = (dm_guest_span){(uintptr_t)tlr, 0x200};
 
     c->r[13] = stack_top32;
     c->tls32 = tlr32;

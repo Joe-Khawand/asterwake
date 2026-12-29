@@ -18,7 +18,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
-import java.io.IOException;
 import java.text.Collator;
 import java.text.NumberFormat;
 import java.util.ArrayList;
@@ -52,6 +51,7 @@ final class GroupsHome extends FrameLayout {
     /** Whether Play asks first because not everything is built (MainActivity.buildsFirst) */
     private static final Map<String, Boolean> ASKS = new HashMap<>();
     private Set<String> updates = Set.of();   // the games that can be played and are listed as getting ready too
+    private MainActivity.TileInfo checking;
 
     /** One game in one group */
     static final class Item {
@@ -59,8 +59,10 @@ final class GroupsHome extends FrameLayout {
         final MainActivity.TileInfo ti;
         final Game g;
         final String name, id;
+        String suffix = "";   // only on Getting ready, when the name alone is ambiguous
         boolean ready = true;
         int turn = -1;   // its place among those that wait
+        Job queued;   // the request this row was drawn for, also for files with no game card yet
         boolean first;   // it can be done first
         Cover cover;
 
@@ -73,6 +75,7 @@ final class GroupsHome extends FrameLayout {
         }
 
         boolean ready() { return ready; }
+        String displayName() { return name + suffix; }
 
         /** The game's picture once it is read, or null */
         Drawable picture() {
@@ -84,6 +87,7 @@ final class GroupsHome extends FrameLayout {
             Item i = new Item(tile, ti, name, id);
             i.ready = ready;
             i.turn = turn;
+            i.queued = queued;
             i.first = first;
             return i;
         }
@@ -120,7 +124,7 @@ final class GroupsHome extends FrameLayout {
     private final Map<String, Slab.Btn> touch = new HashMap<>();   // the button on each row of those that wait
     private Item now;
     private TextView title, line;
-    private Slab.Btn main, more, sort, add, settings, users;
+    private Slab.Btn main, more, sort, add, settings, users, tileBtn;
 
     GroupsHome(MainActivity a) {
         super(a);
@@ -166,10 +170,18 @@ final class GroupsHome extends FrameLayout {
         arrange();
     }
 
+    void regroupSoon() {
+        removeCallbacks(regroup);
+        postDelayed(regroup, REGROUP_MS);
+    }
+
     private void changed(MainActivity.TileInfo ti) {
         if (!ready || now == null) return;
-        if (ti.g != null && ti.prep != null && !ti.prep.equals(PREP.put(ti.g.titleId, ti.prep))) { removeCallbacks(regroup); postDelayed(regroup, REGROUP_MS); }
-        else if (ti.g != null && updating(ti, -1) && !updates.contains(ti.g.titleId)) { removeCallbacks(regroup); postDelayed(regroup, REGROUP_MS); }   // (one that ended: Home is built anew)
+        if (ti.g != null && ti.prep != null && (!ti.prep.equals(PREP.put(ti.g.orderId(), ti.prep)) || ti == checking)) {
+            if (ti == checking) checking = null;
+            regroupSoon();
+        }
+        else if (ti.g != null && updating(ti, -1) && !updates.contains(ti.g.orderId())) regroupSoon();   // (one that ended: Home is built anew)
         if (shelf != null) for (View v : shelf.cells) if (v instanceof Cover c && c.item.ti == ti) { say(c.item); c.invalidate(); }
         card();
         if (now.ti != ti) return;
@@ -226,23 +238,30 @@ final class GroupsHome extends FrameLayout {
     }
 
     private List<Group> sorted() {
-        List<Job> queue = Ondevice.line(a);
-        int asked = PackService.queued(a).size();   // those after them only go over their shader parts: they have no place to change
+        List<String> paths = PackService.queued(a);
+        List<Job> queue = Ondevice.line(paths);
         List<Item> all = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>(), waiting = new ArrayList<>();
         Set<String> updated = new HashSet<>();
         for (View tile : tiles) {
             MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
             Item i = new Item((TextView) ((ViewGroup) tile).getChildAt(0), ti, ti.name, ti.id == null ? HomeWork.ADDING : ti.id);
-            if (ti.g != null) for (int n = 0; n < queue.size(); n++) if (ti.g.titleId.equals(queue.get(n).titleId())) { i.turn = n; i.first = n > 0 && n < asked; }
+            if (ti.g != null && !ti.work) for (int n = 0; n < queue.size(); n++) {
+                Job j = queue.get(n);
+                if (!ti.g.titleId.equals(j.titleId()) || !GameList.samePath(ti.g.gameDir, j.dump().getPath())) continue;
+                i.queued = j;
+                i.turn = n;
+                i.first = n > 0 && paths.contains(j.file.getPath());
+                break;
+            }
             i.ready = !waiting(i);
             if (ti.g != null) all.add(i);
             if (!i.ready) waiting.add(i);
-            else (Prefs.playedMs(a, ti.g.titleId) > 0 ? recent : fresh).add(i);
-            if (i.ready && updating(ti, i.turn)) { waiting.add(i.copy()); updated.add(ti.g.titleId); }   // an update: the game keeps its place and is on the page of the work as well
+            else (playedMs(i) > 0 ? recent : fresh).add(i);
+            if (i.ready && updating(ti, i.turn)) { waiting.add(i.copy()); updated.add(ti.g.orderId()); }   // an update: the game keeps its place and is on the page of the work as well
         }
         updates = updated;
         Set<String> cards = new HashSet<>();
-        for (Item i : all) cards.add(i.g.titleId);
+        for (Item i : all) cards.add(i.g.orderId());
         PREP.keySet().retainAll(cards);   // a game that is removed and added again has nothing to play yet
         ASKS.keySet().retainAll(cards);
         for (int n = 0; n < queue.size(); n++) {   // queued, and not in the list yet
@@ -251,10 +270,11 @@ final class GroupsHome extends FrameLayout {
             for (Item i : all) listed |= i.turn == n;
             if (listed) continue;
             TextView file = waiting(job);
-            Item i = new Item(file, null, file.getText().toString(), HomeWork.QUEUE + job.titleId());
+            Item i = new Item(file, null, file.getText().toString(), HomeWork.QUEUE + key(job));
+            i.queued = job;
             i.ready = false;
             i.turn = n;
-            i.first = n > 0 && n < asked;
+            i.first = n > 0 && paths.contains(job.file.getPath());
             waiting.add(i);
         }
         waiting.sort(Comparator.comparingInt((Item i) -> i.ti != null && i.ti.work ? -1 : i.turn < 0 ? Integer.MAX_VALUE : i.turn));
@@ -269,6 +289,7 @@ final class GroupsHome extends FrameLayout {
         List<Item> yours = new ArrayList<>();
         for (Item i : ordered ? every : all) yours.add(i.copy());
         for (Item i : waiting) if (i.g == null) yours.add(i.copy());   // files still being added have no game to sort by
+        distinguish(waiting);
         List<Group> out = new ArrayList<>();
         for (String page : HomeWork.pages(all.size(), yours.size(), recent.size(), fresh.size(), waiting.size())) out.add(switch (page) {
             case HomeWork.YOURS -> new Group(page, R.string.groups_yours, yours);
@@ -280,14 +301,50 @@ final class GroupsHome extends FrameLayout {
         return out;
     }
 
-    private final Map<String, TextView> files = new HashMap<>();   // by title ID: what a queued game's own file gave
+    /** Keep the name and the order. Distinguish editions, then title IDs, then copies of the same game. */
+    private static void distinguish(List<Item> waiting) {
+        Map<String, List<Item>> names = new HashMap<>();
+        for (Item i : waiting) names.computeIfAbsent(i.name.replace('\n', ' ').trim(), k -> new ArrayList<>()).add(i);
+        for (List<Item> same : names.values()) {
+            if (same.size() < 2) continue;
+            Map<String, List<Item>> ids = new HashMap<>();
+            for (Item i : same) {
+                Job job = i.queued != null ? i.queued : i.ti != null ? i.ti.workJob : null;
+                String id = job != null ? job.titleId() : i.g != null ? i.g.titleId : "";
+                ids.computeIfAbsent(id, k -> new ArrayList<>()).add(i);
+            }
+            if (ids.containsKey("")) { ids.clear(); ids.put("", same); }   // a new job may still be identifying its game
+            boolean editions = ids.size() == 2 && ids.keySet().stream().anyMatch(id -> id.startsWith("01"))
+                    && ids.keySet().stream().anyMatch(id -> id.startsWith("04"));
+            for (String id : ids.keySet()) {
+                String label = "";
+                if (editions) label = Tx.s(id.startsWith("04") ? R.string.groups_switch_2 : R.string.groups_switch);
+                else if (ids.size() > 1) {
+                    int from = Math.max(0, id.length() - 4);
+                    for (String other : ids.keySet()) if (!id.equals(other))
+                        while (from > 0 && other.endsWith(id.substring(from))) from--;
+                    label = id.substring(from);
+                }
+                List<Item> copies = ids.get(id);
+                copies.sort(Comparator.comparing(i -> i.id));   // changing queue order must not renumber copies
+                for (int n = 0; n < copies.size(); n++) {
+                    String number = copies.size() > 1 ? "#" + (n + 1) : "";
+                    copies.get(n).suffix = " · " + (label + " " + number).trim();
+                }
+            }
+        }
+    }
+
+    private final Map<String, TextView> files = new HashMap<>();
+
+    private static String key(Job j) { return j.file.getPath() + "@" + j.created(); }
 
     /** The picture and the name of a game that waits and has no card yet, from its own file: both are there before its turn comes. Read once, off the main thread */
     private TextView waiting(Job job) {
-        TextView known = files.get(job.titleId());
+        TextView known = files.get(key(job));
         if (known != null) return known;
         TextView t = new TextView(a);
-        files.put(job.titleId(), t);
+        files.put(key(job), t);
         t.setText(job.name());
         Game g = new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath());
         boolean own = Covers.show(t, g);
@@ -301,7 +358,7 @@ final class GroupsHome extends FrameLayout {
 
     private Comparator<Item> by(Comparator<Item> name) {
         return switch (order) {
-            case MOST_PLAYED -> Comparator.comparingLong((Item i) -> Prefs.playedMs(a, i.g.titleId)).reversed().thenComparing(name);
+            case MOST_PLAYED -> Comparator.comparingLong((Item i) -> playedMs(i)).reversed().thenComparing(name);
             case LAST_PLAYED -> Comparator.comparingLong((Item i) -> i.g.used).reversed().thenComparing(name);
             case NEWEST -> {
                 Map<String, Long> since = new HashMap<>();   // read once: a file's date must not change while they are being sorted
@@ -311,16 +368,24 @@ final class GroupsHome extends FrameLayout {
         };
     }
 
+    private long playedMs(Item i) { return Prefs.playedMs(a, i.g.titleId) + i.ti.editionMs; }
+
     /** Whether a game that can be played gets an update: it runs, is paused, failed, or waits */
     private boolean updating(MainActivity.TileInfo ti, int turn) {
+        // The worker may move on before a playable game's new card finds its paused update.
+        // Keep the selected row through that check unless the player leaves the page.
+        if (ti.prep == null && !ti.work && turn < 0 && HomeWork.READY.equals(openKey) && ti.id != null && ti.id.equals(chosen)) {
+            checking = ti;
+            return true;
+        }
         return HomeWork.lists(true, ti.work && Ondevice.tileState() != Ondevice.TILE_DONE, turn, a.updating(ti.st));
     }
 
     /** A game that has to be prepared before it can be played. One that only gets an update stays where it is, and is listed as getting ready besides (updating). */
     private static boolean waiting(Item i) {
         if (i.g == null) return true;
-        if (i.ti.prep != null) PREP.put(i.g.titleId, i.ti.prep);
-        Boolean known = PREP.get(i.g.titleId);
+        if (i.ti.prep != null) PREP.put(i.g.orderId(), i.ti.prep);
+        Boolean known = PREP.get(i.g.orderId());
         return known != null ? known : i.ti.work || i.turn >= 0;
     }
 
@@ -333,6 +398,7 @@ final class GroupsHome extends FrameLayout {
         shelf = null;
         charging = null;
         card = null;
+        tileBtn = null;
         now = null;
         tabs = null;
         hero = null;
@@ -341,7 +407,7 @@ final class GroupsHome extends FrameLayout {
         if (!none) buildTabs();
         buildTop(none);
         if (none) { main.setFocusedByDefault(true); foot(); Look.set(Look.OWN, false); }
-        else fill(open = home(), item(groups.get(open), chosen), 0);
+        else fill(open, item(groups.get(open), chosen), 0);
         View chip = a.buildKindChip();
         if (chip != null) {
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, (s.wide ? Gravity.BOTTOM : Gravity.TOP) | Gravity.START);
@@ -354,14 +420,14 @@ final class GroupsHome extends FrameLayout {
     /** The player added this game: once it is on "Getting ready", Home opens there with it chosen, unless the player goes to a page before that */
     static void coming(String titleId) { coming = titleId; }
 
-    /** The group to open: the one the player was in, if it still has the chosen game */
+    /** Resolve once for both the tab and its contents, since this can consume a pending Add or Update. */
     private int home() {
         List<String> pages = new ArrayList<>(), ids = new ArrayList<>();
         for (Group g : groups) pages.add(g.key);
         int work = pages.indexOf(HomeWork.READY);
         if (coming != null && work >= 0) {
             List<Item> items = groups.get(work).items;
-            for (Item i : items) ids.add(i.g == null ? i.id : i.g.titleId);   // a card's own id also names its pack
+            for (Item i : items) ids.add(i.g != null ? i.g.titleId : i.queued != null ? HomeWork.QUEUE + i.queued.titleId() : i.id);
             int at = HomeWork.comes(ids, coming);
             if (at >= 0) {
                 chosen = items.get(at).id;
@@ -415,6 +481,7 @@ final class GroupsHome extends FrameLayout {
         charging = null;
         touch.clear();
         card = null;
+        tileBtn = null;
         float side = SHELF_SIDE, top = shelfTop(), room = room();
         if (g.key.equals("ready")) {
             float tall = CHARGING * s.text;
@@ -468,7 +535,7 @@ final class GroupsHome extends FrameLayout {
             int at = first ? 0 : HomeWork.at(n, per, s.wide ? 2 : per);
             card = new Shelf.Card(s);
             card.setOnClickListener(v -> ready());
-            track(card, "cover");
+            track(card, "card");
             shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, (s.wide ? tile : CARD) * s.text);
             card();
             if (first && s.wide) from = 2;
@@ -481,10 +548,10 @@ final class GroupsHome extends FrameLayout {
             at = HomeWork.at(n, per, s.wide ? 2 : per) + (s.wide ? 2 : 0);
             if (!s.wide) down = CARD * s.text + gap;
         }
-        Slab.Btn tileBtn = new Slab.Btn(s, Tx.s(R.string.home_add_game), Skin.Kind.DASHED, 15, 6, v -> a.addGame());
+        tileBtn = new Slab.Btn(s, Tx.s(R.string.home_add_game), Skin.Kind.DASHED, 15, 6, v -> a.addGame());
         tileBtn.setBackground(new Skin(s, Skin.Kind.DASHED, Cover.RADIUS).lean(0));
         tileBtn.setMaxLines(3);
-        track(tileBtn, "cover");
+        track(tileBtn, "tileBtn");
         shelf.add(tileBtn, at % per * (tile + gap), at / per * step + down, tile, tile);
     }
 
@@ -494,10 +561,11 @@ final class GroupsHome extends FrameLayout {
             Item item = g.items.get(i);
             Cover c = cover(item, ROOM);
             shelf.add(c, 0, i * step, room, tall);
-            Slab.Btn b = new Slab.Btn(s, "", Skin.Kind.MAIN, 15, 12, v -> { choose(item, true); if (item.ready) work(item); else main.performClick(); });
+            Slab.Btn b = new Slab.Btn(s, "", Skin.Kind.MAIN, 15, 12, v -> { choose(item, true); work(item); });
+            if (pad && item.ready) b.letter("Y");
             b.setTypeface(Slab.face(a, Slab.BOLD));
-            b.setFocusable(false);   // a controller has the same button at the large picture
-            b.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            b.setFocusable(false);   // the selected row's action is also on the controller
+            if (!item.ready) b.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             b.setMaxWidth(s.px(112));
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, s.px(48), Gravity.TOP | Gravity.START);
             lp.topMargin = s.px(i * step + (tall - 48) / 2);
@@ -546,6 +614,7 @@ final class GroupsHome extends FrameLayout {
         int others = -1;
         for (Group g : groups) if (g.key.equals("ready")) for (Item o : g.items) if (inWork(o)) others++;
         boolean active = i.ti != null && i.ti.work;
+        if (active && !Ondevice.current(i.ti.workJob)) return;
         String state = active ? working(i.ready, true) : Tx.s(i.ready ? R.string.state_soon : R.string.groups_turn);
         card.tell(i, state, active ? Ondevice.progress() : 0, others);
     }
@@ -712,7 +781,7 @@ final class GroupsHome extends FrameLayout {
     /** Says the chosen game's name and state and sets what the two buttons do */
     private void foot() {
         if (main == null) return;
-        String name = now == null ? Tx.s(R.string.groups_empty) : now.name;
+        String name = now == null ? Tx.s(R.string.groups_empty) : now.displayName();
         set(title, name);
         set(line, now == null ? Tx.s(R.string.home_add_a_game_to_start) : line(now));
         boolean blocked = now == null ? a.lacksAccess(null) : now.g != null && a.lacksAccess(now.g);
@@ -727,16 +796,16 @@ final class GroupsHome extends FrameLayout {
         }
         Item i = now;
         // (an update: its words come before what a tap on them does, and this runs in between)
-        if (i.ti != null && !i.ti.work && (i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(v -> i.ti.st.performClick());
+        if (i.turn < 0 && i.ti != null && !i.ti.work && (i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(v -> i.ti.st.performClick());
         set(more, Tx.s(i.ready ? R.string.groups_options : R.string.home_more));
         more.setOnClickListener(v -> { if (i.ti != null && !i.ti.work) a.manage(i.g); else if (i.ti != null && i.ready) a.manage(i.g); else details(i); });
         boolean work = i.ti != null && i.ti.work;
-        TextView go = work && !i.ready ? Ondevice.goButton() : null;
+        TextView go = work && !i.ready ? Ondevice.goButton(i.ti.workJob) : null;
         if (work && !i.ready && Ondevice.tileState() == Ondevice.TILE_FAILED) set(more, Tx.s(R.string.common_details));
         if (blocked) act(R.string.home_allow_file_access, v -> a.openAccessSettings());
         else if (go != null) {
             set(main, go.getText());
-            main.setOnClickListener(v -> go.performClick());
+            main.setOnClickListener(v -> work(i));
         }
         else if (!i.ready && i.first) act(R.string.groups_first, v -> doFirst(i));
         else if (i.ti == null || !i.ready && (work || i.turn >= 0)) act(R.string.common_details, v -> details(i));
@@ -749,28 +818,24 @@ final class GroupsHome extends FrameLayout {
         }
     }
 
-    /** The button on the row of a game that can be played: its update's, as the large button is Play */
+    /** The row's preparation action. A playable game keeps Play on its large button. */
     private void work(Item i) {
-        if (paused(i) || tapUpdates(i)) { i.ti.st.performClick(); return; }   // asks first
-        if (!i.ti.work) { doFirst(i); return; }
-        TextView go = Ondevice.goButton();
+        if (i.queued != null) { doFirst(i); return; }
+        if (paused(i) || tapUpdates(i)) { i.ti.st.performClick(); return; }
+        if (i.ti == null || !i.ti.work) return;
+        TextView go = Ondevice.goButton(i.ti.workJob);
         if (go != null) go.performClick();
     }
 
     /** An update the player paused, of a game whose job the launcher does not show (it remembers another's) */
-    private static boolean paused(Item i) { return i.ti != null && !i.ti.work && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_PAUSED) != 0; }
+    private static boolean paused(Item i) { return i.turn < 0 && i.ti != null && !i.ti.work && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_PAUSED) != 0; }
 
     /** An update that waits for a tap ("Tap to update"): on "Getting ready" the row starts it, as it says; Play is the large button */
     private static boolean tapUpdates(Item i) { return i.ready && i.ti != null && !i.ti.work && i.turn < 0 && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_UPDATE) != 0 && i.ti.st.hasOnClickListeners(); }
 
     /** Do this first: the game goes to the front of those that wait */
     private void doFirst(Item i) {
-        for (String path : PackService.queued(a)) {
-            try {
-                String id = Job.read(new File(path)).titleId();
-                if (i.id.equals("queue" + id) || i.g != null && i.g.titleId.equals(id)) Ondevice.first(a, path);
-            } catch (IOException e) { android.util.Log.w("nx", "Home: a queued job cannot be read: " + path, e); }
-        }
+        if (i.first && i.queued != null) Ondevice.first(a, i.queued);
     }
 
     private void act(int words, OnClickListener does) {
@@ -781,24 +846,28 @@ final class GroupsHome extends FrameLayout {
     private static void set(TextView t, CharSequence words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
 
     /** Whether the game cannot be played before it is prepared, as its last check said */
-    static boolean needsPreparing(Game g) { return PREP.getOrDefault(g.titleId, true); }
+    static boolean needsPreparing(Game g) { return PREP.getOrDefault(g.orderId(), true); }
 
-    /** The sheet of the running work, or the queue for a game that waits in it */
+    /** Always open the selected game, including a game still waiting its turn. */
     private void details(Item i) {
-        Game job = i.ti != null && i.ti.work ? i.g != null ? i.g : Ondevice.jobGame() : null;
-        if (job != null) GameSettings.openWork(a, job); else Ondevice.queueButton().performClick();
+        if (i.queued != null) { Ondevice.queuedDetails(a, i.queued); return; }
+        if (i.ti == null || !i.ti.work || !Ondevice.current(i.ti.workJob)) return;
+        Game job = i.g != null ? i.g : Ondevice.jobGame();
+        if (job != null) GameSettings.openWork(a, job);
     }
 
     private void say(Item i) {
         if (i.cover == null) return;
         boolean work = i.ti != null && i.ti.work;
+        if (work && !Ondevice.current(i.ti.workJob)) return;
         float done = work ? Ondevice.progress() : -1;
         String state = line(i), tag = i.ready ? "" : work && done >= 0 ? percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
-        i.cover.say(state, tag, i.ready ? -1 : done, i.name + ", " + state);
+        i.cover.say(state, tag, i.ready ? -1 : done, i.displayName() + ", " + state);
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
-        TextView go = work ? Ondevice.goButton() : null;
+        TextView go = work ? Ondevice.goButton(i.ti.workJob) : null;
         set(b, go != null ? go.getText() : i.first ? Tx.s(R.string.groups_first) : paused(i) ? Tx.s(R.string.prepare_resume) : tapUpdates(i) ? Tx.s(R.string.settings_update) : "");
+        if (i.ready) b.setContentDescription(i.displayName() + ", " + b.getText());
         b.setVisibility(b.length() == 0 ? GONE : VISIBLE);
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }
@@ -808,7 +877,7 @@ final class GroupsHome extends FrameLayout {
 
     private String line(Item i) {
         if (i.ti == null) return queued(false, false);
-        if (i.ti.work) return working(i.ready, asks(i.g));
+        if (i.ti.work) return Ondevice.current(i.ti.workJob) ? working(i.ready, asks(i.g)) : "";
         if (i.g != null && a.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
         if (i.turn >= 0) return queued(i.ready, asks(i.g));
         boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
@@ -817,14 +886,14 @@ final class GroupsHome extends FrameLayout {
         SAID.remove(i.id);
         if (!hidden && !said.isEmpty()) { SAID.put(i.id, said); return said; }
         if (i.ti.prep == null && !i.ready) return Tx.s(R.string.home_needs_preparing);   // as its last check said, until this one is done
-        long played = i.g == null ? 0 : Prefs.playedMs(a, i.g.titleId);
+        long played = i.g == null ? 0 : playedMs(i);
         return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : Tx.s(R.string.groups_ready_to_play);
     }
 
     /** Whether Play asks first, as MainActivity.workTick last found */
-    static boolean asks(Game g) { return g != null && ASKS.getOrDefault(g.titleId, false); }
+    static boolean asks(Game g) { return g != null && ASKS.getOrDefault(g.orderId(), false); }
 
-    static void asks(Game g, boolean asks) { ASKS.put(g.titleId, asks); }
+    static void asks(Game g, boolean asks) { ASKS.put(g.orderId(), asks); }
 
     /** "You can play now", and what is done meanwhile: every state of a game that can be played reads so */
     static String playNow(String meanwhile) { return join(Tx.s(R.string.state_play), meanwhile); }
@@ -875,14 +944,15 @@ final class GroupsHome extends FrameLayout {
     boolean key(KeyEvent e) {
         int code = e.getKeyCode();
         boolean move = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
-        boolean x = code == KeyEvent.KEYCODE_BUTTON_X, y = code == KeyEvent.KEYCODE_BUTTON_Y && now != null && !now.ready && now.turn > 0;
+        boolean x = code == KeyEvent.KEYCODE_BUTTON_X, y = code == KeyEvent.KEYCODE_BUTTON_Y && now != null
+                && (now.ready ? touch.containsKey(now.id) && touch.get(now.id).getVisibility() == VISIBLE : now.first);
         boolean start = code == KeyEvent.KEYCODE_BUTTON_START, select = code == KeyEvent.KEYCODE_BUTTON_SELECT;
         if (main == null || !move && !x && !y && !start && !select) return false;
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN, once = down && e.getRepeatCount() == 0;
         if (x) {
             if (once) { held = false; postDelayed(hold, HOLD_MS); }
             if (!down) { removeCallbacks(hold); if (!held && now != null) more.performClick(); }
-        } else if (y) { if (once) doFirst(now); }
+        } else if (y) { if (once) work(now); }
         else if (start) { if (once) settings.performClick(); }
         else if (select) { if (once) a.addGame(); }
         else if (down) {
@@ -896,7 +966,7 @@ final class GroupsHome extends FrameLayout {
     private void sideways(int by) {
         View at = findFocus();
         switch (spot) {
-            case "cover" -> {
+            case "cover", "card", "tileBtn" -> {
                 View next = shelf.next(at, s.rtl ? -by : by, 0);
                 if (next != null) next.requestFocus();
                 else if (by > 0 && s.wide) main.requestFocus();
@@ -929,7 +999,7 @@ final class GroupsHome extends FrameLayout {
     private void vertical(int by) {
         boolean top = spot.equals("tab") || top().contains(findFocus());
         switch (spot) {
-            case "cover" -> {
+            case "cover", "card", "tileBtn" -> {
                 View next = shelf.next(findFocus(), 0, by);
                 if (next != null) next.requestFocus();
                 else if (by < 0) (charging != null ? charging : tabs.at(open)).requestFocus();
@@ -950,6 +1020,8 @@ final class GroupsHome extends FrameLayout {
             case "main" -> main;
             case "more" -> more;
             case "add" -> add;
+            case "tileBtn" -> tileBtn;
+            case "card" -> card;
             case "settings" -> settings;
             case "users" -> users;
             case "sort" -> sort;

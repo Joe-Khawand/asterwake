@@ -193,7 +193,9 @@ public final class PrepareTextJvmTest {
 
         // Needs preparing says why
         check(PrepareText.needsPreparing(false, false, true).contains("Continue"), "a stopped Prepare continues");
-        check(PrepareText.needsPreparing(true, true, false).contains("stopped part way"), "unfinished code");
+        String interrupted = PrepareText.needsPreparing(true, true, false);
+        check(interrupted.contains("stopped part way") && interrupted.contains("Prepare again") && !interrupted.contains("minutes"), "unfinished code");
+        check(PrepareText.needsPreparing(true, true, true).contains("Continue"), "a stopped job takes precedence over unfinished code");
         check(PrepareText.needsPreparing(true, false, false).contains("cannot be read"), "unreadable pack");
         check(PrepareText.needsPreparing(false, false, false).startsWith("Not prepared yet"), "no pack");
 

@@ -55,7 +55,7 @@ final class Cover extends TextView implements PadFocus.OwnRing {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         if (line) {
             int w = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
-            CharSequence title = TextUtils.ellipsize(item.name.replace('\n', ' '), getPaint(), Math.max(0, w - 1), TextUtils.TruncateAt.END);
+            CharSequence title = rowTitle(Math.max(0, w - 1));
             float wide = getPaint().measureText(state) * STATE;
             int dot = state.lastIndexOf(" · ");
             String said = dot > 0 && wide > w && wide < 2 * w ? state.substring(0, dot) + '\n' + state.substring(dot + 3) : state;   // no line begins or ends with the dot
@@ -68,6 +68,18 @@ final class Cover extends TextView implements PadFocus.OwnRing {
             }
         }
         super.onMeasure(widthSpec, heightSpec);
+    }
+
+    /** Shorten only the name so two editions keep their distinction on the same line. */
+    private CharSequence rowTitle(float room) {
+        String name = item.name.replace('\n', ' ');
+        if (item.suffix.isEmpty()) return TextUtils.ellipsize(name, getPaint(), room, TextUtils.TruncateAt.END);
+        String suffix = TextUtils.ellipsize(item.suffix, getPaint(), room / STATE, TextUtils.TruncateAt.START).toString();
+        float left = Math.max(0, room - getPaint().measureText(suffix) * STATE);
+        CharSequence shortName = TextUtils.ellipsize(name, getPaint(), left, TextUtils.TruncateAt.END);
+        SpannableStringBuilder title = new SpannableStringBuilder(shortName).append(suffix);
+        if (!suffix.isEmpty()) title.setSpan(new RelativeSizeSpan(STATE), shortName.length(), title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return title;
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {

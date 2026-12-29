@@ -78,6 +78,38 @@ final class Pack {
     /** A program pack's code: "program/&lt;n&gt;" (BuildCheck.module reads it from DumpLayout.programDir), null for the game's own (program 0) */
     String programSelector() { return program > 0 ? "program/" + program : null; }
 
+    /** A program may share only its own application's save. An edition can change the platform byte. */
+    private static boolean sharesSave(String id, int program, String application) {
+        return program > 0 && program == Profile.program(id) && application.matches("(01|04)[0-9A-F]{12}00")
+                && application.regionMatches(2, id, 2, 12);
+    }
+
+    String saveId(String selected) throws IOException {
+        if (!titleId.equals(selected)) throw new IOException("the pack title differs from the selected game");
+        if (program == 0 && application.isEmpty()) return titleId;
+        if (!sharesSave(titleId, program, application)) throw new IOException("the pack names an unrelated save application");
+        return application;
+    }
+
+    /** A card's save while its pack is missing or being rebuilt. A dump of the program alone owns its save. */
+    static String saveId(File game, File pack, String id) {
+        int n = Profile.program(id);
+        if (n == 0) return id;
+        try {
+            return read(pack).saveId(id);
+        } catch (IOException e) {
+            // The pack may also have been replaced by one for a different game.
+        }
+        try {
+            String app = titleIdOf(game);
+            if (id.equals(app)) return id;
+            if (sharesSave(id, n, app) && id.equals(DumpLayout.programId(game, n))) return app;
+        } catch (IOException e) {
+            // Neither source can identify the save. Do not guess from the card ID.
+        }
+        return null;
+    }
+
     /**
      * The RomFS of each program for the indexed mounts: a program pack's own and the game's, and every other program's in the dump
      */
@@ -324,7 +356,11 @@ final class Pack {
         Profile p = profileFor(dir, titleId);
         File lib = libraryOf(dir) != null ? libraryOf(dir) : playableLibrary(dir, titleId);
         int files = p == null ? 0 : p.unreadable, shaders = lib == null ? 0 : ShaderLibs.failed(lib);
-        String missing = files + shaders == 0 ? null : (files == 0 ? "" : Words.s("prepare_incomplete_later", "The next app update reads the missing files again by itself and keeps the rest.") + " ") + Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+        String missing = files == 0 ? null : Words.s("prepare_unread_files", "Files setup couldn't read: %1$d. Their graphics may still be built as you play.", files);
+        if (shaders > 0) {
+            String failed = Words.s("prepare_incomplete", "Shaders that couldn't be converted: %1$d. Parts of the picture may be missing.", shaders);
+            missing = missing == null ? failed : missing + " " + failed;
+        }
         if (!is32Bit(dir)) return missing;
         return Words.s("prepare_32bit", "This is a 32-bit game. Support for these is new and experimental: it may not start, look wrong or stop.") + (missing == null ? "" : " " + missing);
     }

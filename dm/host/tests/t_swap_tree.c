@@ -1,4 +1,4 @@
-// The save copy and the journaled save swap of plat_android.c (shared storage, where RENAME_EXCHANGE is missing), run on the Mac: the Makefile cuts that section out into
+// The save copy and both paths of the save swap of plat_android.c, run on the Mac: the Makefile cuts that section out into
 // swap_tree.inc. A folder that cannot be read to its end must fail the copy or the swap and keep every file, never pass for a folder with fewer files.
 // Made-up files in a temporary folder only.
 #include <dirent.h>
@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #define st_atim st_atimespec
 #define st_mtim st_mtimespec
@@ -21,8 +22,21 @@ static struct dirent *t_readdir(DIR *d) { if (++g_calls == g_fail_at) { errno = 
 static int t_lstat(const char *p, struct stat *s) { const char *n = strrchr(p, '/'); if (g_lstat_name && n && !strcmp(n + 1, g_lstat_name) && strstr(p, g_lstat_fail ? ".new/" : "/")) { errno = EIO; return -1; } return lstat(p, s); }
 static int g_read_fail, g_short_write, g_zero, g_close;   // a marker that cannot be read, a disk that fills up while one is written
 static ssize_t t_read(int fd, void *b, size_t n) { if (g_read_fail) { errno = EIO; return -1; } return read(fd, b, n); }
-static ssize_t t_write(int fd, const void *b, size_t n) { if (g_zero && ++g_zero < 4) return 0; if (g_short_write) { ssize_t w = write(fd, b, n / 2); errno = ENOSPC; return w; } return write(fd, b, n); }
-static int t_syscall(int n, ...) { (void)n; errno = EINVAL; return -1; }   // shared storage's answer
+static int stop_at, exchange;
+static void step(void) { if (stop_at && !--stop_at) _exit(73); }
+static int change(int r) { if (!r) step(); return r; }
+static ssize_t t_write(int fd, const void *b, size_t n) {
+    if (g_zero && ++g_zero < 4) return 0;
+    if (g_short_write) { ssize_t w = write(fd, b, n / 2); errno = ENOSPC; return w; }
+    step();   // the marker has a name but no contents
+    ssize_t w = write(fd, b, n); if (w > 0) step(); return w;
+}
+static int t_syscall(int n, int ad, const char *a, int bd, const char *b, int flags) {
+    (void)n; (void)ad; (void)bd; (void)flags;
+    step();
+    if (exchange) return change(renamex_np(a, b, RENAME_SWAP));   // Mac equivalent of the private store's RENAME_EXCHANGE
+    errno = EINVAL; return -1;   // shared storage's answer
+}
 static ssize_t llistxattr(const char *p, char *b, size_t n) { (void)p; (void)b; (void)n; return 0; }
 static ssize_t lgetxattr(const char *p, const char *x, void *b, size_t n) { (void)p; (void)x; (void)b; (void)n; return -1; }
 static int lsetxattr(const char *p, const char *x, const void *b, size_t n, int f) { (void)p; (void)x; (void)b; (void)n; (void)f; return -1; }
@@ -33,10 +47,12 @@ static int t_nftw(const char *p, int (*f)(const char *, const struct stat *, int
 static int refuse_decision;
 static int dirs, fail_dir, unsupported, refuse_unlink, ordered, moved, synced, retired;
 static int created, child_ordered;
+static int t_remove(const char *p) { return change(remove(p)); }
+static int t_rmdir(const char *p) { return change(rmdir(p)); }
 static int t_mkdir(const char *p, mode_t mode) {
     int r = mkdir(p, mode);
     if (!r && strstr(p, "/newdir")) created = dirs;
-    return r;
+    return change(r);
 }
 static int t_fsync(int fd) {
     struct stat st;
@@ -53,13 +69,13 @@ static int t_unlink(const char *p) {
         if (refuse_unlink) { errno = EIO; return -1; }
         retired = synced;
     }
-    return unlink(p);
+    return change(unlink(p));
 }
 static int t_rename(const char *a, const char *b) {
     if (refuse_decision && strstr(a, ".pend1")) { errno = EIO; return -1; }
     if (strstr(b, "/newdir/")) child_ordered = dirs > created;
     if (strstr(a, ".new/")) { moved = 1; synced = 0; }
-    return rename(a, b);
+    return change(rename(a, b));
 }
 static int t_close(int fd) {
     int out = (fcntl(fd, F_GETFL) & O_ACCMODE) == O_WRONLY;
@@ -68,6 +84,8 @@ static int t_close(int fd) {
     return r;
 }
 #define close t_close
+#define remove t_remove
+#define rmdir t_rmdir
 #define fsync t_fsync
 #define mkdir t_mkdir
 #define unlink t_unlink
@@ -80,6 +98,8 @@ static int t_close(int fd) {
 #define write t_write
 #include "swap_tree.inc"
 #undef close
+#undef remove
+#undef rmdir
 #undef fsync
 #undef mkdir
 #undef unlink
@@ -103,6 +123,29 @@ static void setup(void) {   // the old save and the new version: a and sub/c cha
     g_calls = dirs = ordered = moved = synced = retired = 0;
 }
 static int is_new(void) { return is(S, "a", "new") && is(S, "sub/c", "new") && is(S, "more", "new") && is(S, "gone", NULL); }
+static int is_old(const char *d) { return is(d, "a", "old") && is(d, "sub/c", "old") && is(d, "gone", "old") && is(d, "more", NULL); }
+
+// Stop just before and after the atomic exchange, or after each file change in the shared-storage path.
+// Recovery runs in the parent, which never saw the child's memory.
+static void stop_swap(int atomic, int clear, const char *undo, const char *own) {
+    for (int k = 1; ; k++) {
+        setup();
+        if (clear) { swap_rm_tree(N); mkdir(N, 0755); }
+        pid_t child = fork();
+        if (!child) { stop_at = k; exchange = atomic; _exit(plat_rename_swap(N, S) ? 1 : 0); }
+        int status;
+        if (child < 0 || waitpid(child, &status, 0) != child || !WIFEXITED(status)) { CK(0, "swap child failed"); return; }
+        int done = !WEXITSTATUS(status);
+        CK(done || WEXITSTATUS(status) == 73, "swap failed at step %d", k);
+        if (!done && WEXITSTATUS(status) != 73) return;
+        plat_swap_recover(S); plat_swap_recover(S);
+        int before = k == 1 || (!atomic && k == 2);
+        CK(before ? is_old(S) : clear ? swap_has_files(S) == 0 : is_new(), "exchange=%d clear=%d step %d: complete save", atomic, clear, k);
+        if (atomic && k > 1) CK(is_old(N), "atomic swap retains every old slot");
+        CK(!there(P1) && !there(P2) && is(own, "note", "mine") && is(undo, "note", "mine too") && is_old(undo), "recovery keeps both neighbors");
+        if (done) { CK(atomic ? k == 3 : k > 4, "ran through both sides of the decision"); return; }
+    }
+}
 
 int main(void) {
     char t[400]; snprintf(t, sizeof t, "%s/swap_tree_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp"); if (!mkdtemp(t)) { perror(t); return 2; }
@@ -146,15 +189,18 @@ int main(void) {
     CK(!there(P2) && is_new(), "retry retires the marker");
     setup(); char child[800]; snprintf(child, sizeof child, "%s/newdir", N); mkdir(child, 0755); put(child, "save", "nested");
     CK(!plat_rename_swap(N, S) && is(S, "newdir/save", "nested") && child_ordered, "sync a new folder's name before moving the only copy into it");
-    for (int k = 1; k <= n; k++) {   // every read failing once: refused, the journal stays, and the next mount finishes it
+    setup(); swap_has_files(N); int inspected = g_calls;
+    for (int k = 1; k <= n; k++) {   // a failed inspection precedes the journal, later failures leave it for recovery
         setup(); g_fail_at = k; int r = plat_rename_swap(N, S);
-        CK(r == -1, "swap with read %d failing: %d", k, r); CK(there(P1) || there(P2), "read %d: the journal stays", k);
-        g_fail_at = 0; plat_swap_recover(S); CK(is_new(), "read %d: recovery ends at the new version", k); CK(!there(P1) && !there(P2), "read %d: the journal is gone", k);
+        CK(r == -1, "swap with read %d failing: %d", k, r);
+        CK((there(P1) || there(P2)) == (k > inspected), "read %d: journal after inspection", k);
+        g_fail_at = 0; plat_swap_recover(S); CK(k > inspected ? is_new() : is_old(S), "read %d: complete save", k); CK(!there(P1) && !there(P2), "read %d: the journal is gone", k);
     }
     for (int side = 0; side < 2; side++) {   // a file that cannot be looked at (on either side, or only in the new version) is not a missing file
         setup(); g_lstat_name = "a"; g_lstat_fail = side; int r = plat_rename_swap(N, S);
         CK(r == -1 && is(S, "a", "old"), "lstat failing (side %d): %d, the old file stays", side, r);
-        g_lstat_name = NULL; plat_swap_recover(S); CK(is_new(), "lstat failing (side %d): recovery ends at the new version", side);
+        int published = there(P1);
+        g_lstat_name = NULL; plat_swap_recover(S); CK(published ? is_new() : is_old(S), "lstat failing (side %d): complete save", side);
     }
     for (int k = 1; k <= 2; k++) for (int shut = 0; shut < 2; shut++) {   // a marker that cannot be opened or read is not an empty one: dropping it would drop the commit
         setup(); const char *m = k == 1 ? P1 : P2; FILE *f = fopen(m, "w"); fputs(N, f); fclose(f); if (k == 2) { char g[800]; snprintf(g, sizeof g, "%s/gone", S); unlink(g); }
@@ -177,26 +223,37 @@ int main(void) {
         CK(k ? r == -1 : !r, "clear with failure at read %d or sync %d: %d", g_fail_at, fail_dir, r);
         CK(!fail_dir || dirs == fail_dir, "reached directory sync %d", fail_dir);
         g_fail_at = fail_dir = 0; plat_swap_recover(S);
-        int old = is(S, "a", "old") && is(S, "sub/c", "old") && is(S, "gone", "old");
         snprintf(sub, sizeof sub, "%s/sub", S);
-        CK(there(sub) && (!swap_has_files(S) || (k && old)) && !there(P1) && !there(P2), "clear at step %d leaves all old slots or none", k);
-        if (there(undo)) {   // the decision changed, then the parent sync failed
-            CK(!old && is(undo, "a", "old") && is(undo, "sub/c", "old") && is(undo, "gone", "old"), "the previous copy survives");
-            swap_rm_tree(undo);   // a fresh fixture for the next injected fault
-        }
+        CK(there(sub) && (!swap_has_files(S) || (k && is_old(S))) && !there(P1) && !there(P2), "clear at step %d leaves all old slots or none", k);
+        CK(!there(undo), "clear leaves no new .re folder");
     }
     setup(); swap_rm_tree(N); mkdir(N, 0755);
     char own[800]; snprintf(own, sizeof own, "%s.old", S);
     mkdir(own, 0755); put(own, "note", "mine");
     refuse_decision = 1;
-    CK(plat_rename_swap(N, S) == -1 && there(P2), "a failed decision keeps a way back");
+    CK(plat_rename_swap(N, S) == -1 && there(P1), "a failed handoff keeps the decision");
     refuse_decision = 0; plat_swap_recover(S);
-    CK(is(S, "a", "old") && is(S, "sub/c", "old") && is(S, "gone", "old") && is(own, "note", "mine"), "put back every slot");
-    mkdir(undo, 0755); put(undo, "note", "mine too");
-    CK(plat_rename_swap(N, S) == -1, "do not take a player's folder for a clear");
+    CK(!swap_has_files(S) && !there(P1) && is(own, "note", "mine"), "finish the clear");
+    // A previous clear stopped just after the decision. Its .re could equally be a player's own folder.
+    setup(); swap_rm_tree(N); mkdir(N, 0755);
+    CK(!plat_clone_tree(S, undo), "previous slots are still beside the save");
+    put(undo, "note", "mine too"); put(S, "a", "later");
+    CK(!plat_rename_swap(N, S), "clear again with .re present");
     plat_swap_recover(S);
-    CK(is(S, "a", "old") && is(own, "note", "mine") && is(undo, "note", "mine too"), "keep the live slot and both notes");
+    CK(!swap_has_files(S) && !there(P1) && !there(P2), "the later slots are all gone");
+    CK(is(undo, "a", "old") && is(undo, "sub/c", "old") && is(undo, "gone", "old")
+       && is(own, "note", "mine") && is(undo, "note", "mine too"), "keep both neighboring folders intact");
+    for (int atomic = 0; atomic < 2; atomic++) for (int clear = 0; clear < 2; clear++) stop_swap(atomic, clear, undo, own);
     swap_rm_tree(own); swap_rm_tree(undo);
+    // The other caller replaces a tainted work folder with an empty copy of the committed save.
+    char work[800], copy[800], neighbor[800];
+    snprintf(work, sizeof work, "%s.work", S); snprintf(copy, sizeof copy, "%s.work.re", S); snprintf(neighbor, sizeof neighbor, "%s.work.new", S);
+    mkdir(work, 0755); put(work, "slot", "tainted"); mkdir(copy, 0755); mkdir(neighbor, 0755); put(neighbor, "note", "mine");
+    fail_dir = 1; dirs = 0;
+    CK(plat_rename_swap(copy, work) == -1 && is(work, "slot", "tainted"), "stop before replacing the work folder");
+    fail_dir = 0; plat_swap_recover(work);
+    CK(!swap_has_files(work) && !there(copy) && is(neighbor, "note", "mine"), "finish the reclone without reusing .new");
+    swap_rm_tree(work); swap_rm_tree(neighbor);
     for (int live = 0; live < 2; live++) {
         setup(); swap_rm_tree(N); mkdir(N, 0755);
         put(t, "save.pend1", N);   // an older swap already moved all the files

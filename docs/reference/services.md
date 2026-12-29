@@ -108,6 +108,20 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ## File system and save data
 
+### An edition card backs up the wrong save
+
+- **Symptom:** Progress appears in Play but a separate edition card backs up an empty or older folder. Copy and use changes a folder that Play ignores.
+- **Cause:** Play used the program pack's application ID for the save. The launcher looked up the card's program ID, including any folder picked under it.
+- **Fix:** `Pack.saveId` checks the selected title, program and application. A matching dump can identify the owner during a repack. If both sources fail the launcher stops save operations. The owner selects the folder, player saves, shared device save, lock and backup destination. Restore also lists earlier backups filed under the card ID.
+- **Found on:** A synthetic [Wonder edition](../../dm/games/040015100B514001/README.md) folder and pack in `test_android_gamelist.py`. The JVM test also checks a standalone dump of the same program.
+
+### Import puts the export folder inside a save
+
+- **Symptom:** Import can put a whole export in the selected player’s folder while leaving the shared device save untouched. A game folder called `main` can also lose a level.
+- **Cause:** The importer inferred the save root from folder counts and names. It could treat a title ID as a wrapper or miss the account and device folders under `saves/`.
+- **Fix:** `SaveZip` matches a labelled folder to the game’s save owner before interpreting loose backup layouts. It keeps the entire tree below that ID, pairs only its `_device` sibling and excludes export metadata. Ambiguous choices and required file attributes that cannot be preserved stop the import. `SaveUi` rechecks the owner and player across the picker and staging.
+- **Found on:** A [Kirby Air Riders](../../dm/games/040077201BE50000/README.md) import report. `SaveZipJvmTest` reproduces the layout errors with synthetic ZIPs and folders. The reported archive was unavailable.
+
 ### Directory handle allocation failure
 
 - **Symptom:** the host crashes in `h_fs_OpenDirectory` when its folder-backed directory handle allocation fails.
@@ -260,6 +274,27 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Open:** a `.stale-<n>` folder is not removed with its save (`SaveStore.java` `SIBLINGS`).
 - **Found on:** [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) on the AYN Thor, builds 0.3.44-aw6 and 0.3.44-aw18.
 
+### Clearing all save slots fails after a stopped clear on Android shared storage
+
+- **Symptom:** Clearing every slot fails again while `<save>.re` exists. A save that still has files can commit.
+- **Cause** — To distinguish a full clear from an older swap that had already moved its last file, the host moved the old slots into `<save>.re`. A stop after the decision could leave that folder in place. It may also contain a player's own files. The next full clear needed the same name.
+- **Fix** — The host prefixes the source path with `clear\t` in the journal for an intentionally empty copy. The host and launcher check the copy before resuming the clear. A path alone in `.pend1` with an empty copy still preserves live files. Earlier versions refuse the new marker if a clear is still pending. Finish recovery with the newer app before downgrading.
+- **Found on** synthetic saves on the Mac. `t_swap_tree` stops the writer on both sides of a directory exchange and between shared-storage changes. `test_android_saves.py` compares both readers. `test_android_save_stops.py` restarts the launcher during recovery.
+
+### A cleared Android save comes back from an older folder
+
+- **Symptom:** The next start after clearing the last slot can bring back the first private save or a bundled starting save. Even the folder offered for backup can change.
+- **Cause** — The launcher kept the original after a move. Empty account and device folders let the launcher select that original again. An interrupted clear could lose its last record during recovery before the launcher looked for an initial save.
+- **Fix** — When the launcher finds an account, device save or journal in the app's default folder, it records this under the save lock before recovery. The folder picker and game use the same decision. An earlier completed migration also counts. An empty first launch alone leaves the old folder eligible when it comes back online.
+- **Found on** synthetic saves in `test_android_save_stops.py`. The tests compare two users, shared data, originals and a loose backup through repeated restarts. They also interrupt recovery of a clear with a starting save available.
+
+### A save loses files after an interrupted move on Android
+
+- **Symptom:** A game can start with only some of its files after a storage error. If only a second player has progress, the game and its backup picker can also choose different folders.
+- **Cause** — After a failed check, the launcher deleted the new main save one file at a time. If stopped midway, it took the remaining files for newer progress. A separate error listing accounts could also hide a completed move when the launcher checked whether it could still use the old folder.
+- **Fix** — Move the main save back into staging in one rename before cleanup. After a failed move, allow the original folder only when the launcher can tell that no account or shared save is already in place.
+- **Found on** synthetic saves in `test_android_save_stops.py`. The tests stop cleanup after a failed read, retry with two players and shared data, and check which folder is used on each side of a move.
+
 ### Saves that look deleted after an update or a forced restart (Android, open)
 
 - **Symptom:** Android: after an app update every game starts with no save (Forgejo #428, Donkey Kong Bananza and others, v0.3.43), or after the game hung on a load and the phone was forced off, the game no longer sees its save, also after the player copied a backup into `Android/data/<app>/files/saves` by hand (#451, Ocarina of Time). Neither report has a log.
@@ -383,6 +418,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** in `hle_mii.c`, for every game that uses the stand-in: every texture part is one shared blank texture, as the firmware's files have one for every part: 8x4 texels of format index 0 (nn::gfx `R8_Unorm`, the table at `main+0x42d2688`), one level, optimal tiling, 0x20 zero bytes stored as one zlib block (the mesh's), which the reader inflates into the texture's own storage (`main+0x1cdcbe8`, 512 bytes on NVN). Mii heads still draw nothing.
 - **Check:** `t_mii_sysdata` (host tests): every part of every texture file has a texture whose data inflates to its size, no more than its texels (one check fails without the change). The crash itself needs a second player, which a scripted run cannot be: a player's 11-minute session with the blank texture (2026-11-12), two-player skate among it (the practice zone, then leaving it), did not crash ([the game note](../../dm/games/04008E001F098000/README.md#miis)).
 - **Found on:** [Nintendo Switch Sports Resort](../../dm/games/04008E001F098000/README.md).
+
+### An Android sync loses the old save or leaves the shared folder behind
+
+- **Symptom:** With `DM_SAVE_SYNC` set to a folder, the account can show the incoming save while the device still has the previous one. The backup can be empty. Android leaves sync off by default.
+- **Cause** — Sync exchanged the two folders separately and expected each exchange to leave the old save in the source. Android shared storage can only move the files, emptying the source. A failed second move left the account and shared data out of step.
+- **Fix** — The Android host checks the incoming files, keeps and verifies the old save, then moves both parts with the same journal as a list commit. A pending move blocks mounting and sending an incomplete pair. Sends copy both parts under one lock. Unrecognized sync files and loose backups stay in place. Dated backups on Android need manual cleanup.
+- **Found on** synthetic saves in `t_android_save_sync`. The test stops the second move, reloads twice, checks both copies and a separate user's slot, and changes a local slot during a download. The bundle still covers the first user and the shared device save.
 
 ### Save-sync metadata errors close the temporary file
 
@@ -584,6 +626,7 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Symptom:** a game's controller screen (`nn::hid::ShowControllerSupport`, the "press L + R" screen before local multiplayer) never shows: the host answered at once with the controllers already connected, so the players could not choose who plays, a controller on a player the game does not read stayed unused, and with too few connected the game got a cancel at every try (`hid controller applet: 2 to 2 players wanted, 1 connected: too few, closed as the player would (canceled)`).
 - **Cause:** the host had no screen to show and nothing to wait for. On a console the applet stays open while the controllers join by L + R, in the order they press, and returns the players it assigned.
 - **Fix:** on Android the applet is a join screen, every time the game opens it. `hle_hid.c` parses the game's `ControllerSupportArg` (`pad_join.h`: 0x430 bytes, read from the SDK's `SetDefault`, `SetExplainText` and `ShowControllerSupportCore` in Orbitals' SDK 21.4.2: min and max players, take over, left justify, single mode, a colour and a text per player) and hands it to the front end (`front_controller_support`), and the game's thread waits. `input_android.c` keeps the slots as they are while it shows and sends the pad keys to the join rules (`pad_join_key`), as the game's buttons (Button mapping, labels) and never to the game: the players are numbered in the order the controllers press L and R together, the first being player 1; with take over the controllers already on players the game reads start on them provisionally (left justify numbers them from player 1 without gaps), so A keeps them as they are, and the first L + R clears them and starts the numbering again from that controller. A on a joined controller ends it once at least the minimum (and one) joined; B cancels it only from player 1's controller (on a console the other players cannot); a controller that disconnects leaves its player. With no controller on player 1 the on-screen controls are its controller (the console's handheld one) and join by a button on the screen. On OK the joined controllers are the players (`join_apply`, with their labels and motion calibration); the others are not connected until they press a button, which connects them again as before (`g_known`). The launcher draws the screen (`CtrlScreen.java`: a card per player with the game's colour and text, Cancel, OK and the on-screen controls' join for touch) as an overlay that never takes the keys' focus, and reads the host's state (`nxhost_ctrl_state`) every 100 ms; Back cancels, and so does the game's screen closing for good. The game gets `{count, player 1's npad}` and OK, or 2202-3101. Without a front end that has a join screen (the Mac, iOS, the test) the applet answers at once as before. `jni_android.c` (other launchers, PORTING.md) does not bind the screen yet.
+- **Controller prompts:** a fixed “OK (A)” on this screen sent players to the wrong button on an Xbox pad. Each joined player's card shows the Android key that sends the game's A, and player 1's card also shows the key for B. The host looks up the device's current slot because the players can join in another order. By position, Xbox B confirms and A cancels. With “swap buttons A/B”, A confirms and B cancels. Button mapping overrides either choice. A button with no key gets no prompt. Touch uses the separate OK and Cancel buttons.
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md) (Play Local asks for two players) on an AYN Thor.
 
 ### The join screen opened with nothing to choose
