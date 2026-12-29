@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -22,7 +21,7 @@ final class PrepareQueue {
     // even while the old pack still plays. Extra lines begin with ! so older readers ignore them.
     static final class Line extends ArrayList<String> {
         private static final long serialVersionUID = 1;
-        final Map<String, String> requests = new HashMap<>();
+        final HashMap<String, String> requests = new HashMap<>();
         boolean charging;
     }
 
