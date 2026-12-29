@@ -75,6 +75,7 @@ class BuildConfig { static final boolean NX_PLAY = false; }
 class Game {
     String gameDir = new File("games/dump").getAbsolutePath();
     String titleId = "@ID@";
+    String currentSaveId() { return titleId; }  // The fixture has one standalone application.
 }
 
 class Prefs {
