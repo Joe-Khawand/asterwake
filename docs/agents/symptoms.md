@@ -4,6 +4,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 
 ## Packing
 
+- A loose file in a two-volume ZIP logs `read whole, not mapped (fileno)`. The scan allocates memory proportional to the file size. → [Shader discovery reads an entire file from a split ZIP into memory](../reference/packing.md#shader-discovery-reads-an-entire-file-from-a-split-zip-into-memory)
 - Prepare finishes but the packed shader library still contains the previous shader after a rebuild of the same size. → [Prepare keeps stale shaders after a same-size rebuild](../reference/packing.md#prepare-keeps-stale-shaders-after-a-same-size-rebuild)
 - Prepare stops with `no supported NVN shaders found for <title ID>`, and the log names the kinds of file it read (`no shaders: <n> .<ext> files from <magic>`). → [A game whose shaders no reader finds could not be prepared](../reference/packing.md#a-game-whose-shaders-no-reader-finds-could-not-be-prepared)
 - With two apps installed (a test version beside another), Prepare or an update finishes, but the game still runs its old files, and the pack in the other app's `Android/data` folder has changed. → [An update writes its files into another installed app's folder](../reference/packing.md#an-update-writes-its-files-into-another-installed-apps-folder)

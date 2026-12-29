@@ -408,6 +408,15 @@ class _BytesMap(_mmap.mmap):
 
 
 def mapped_bytes(f):
+    # Many files in a split ZIP lie entirely in one volume and one stored member.
+    # Map just their physical range. Keep the read fallback for a crossing or an
+    # interpreter where _Map cannot supply a buffer to struct and re.
+    raw = getattr(f, 'raw', f)
+    split = sys.modules.get('split_romfs')
+    if split and isinstance(raw, split.Reader) and len(raw.parts) == 1 and sys.version_info >= (3, 12):
+        path, start, size = raw.parts[0]
+        with path.open('rb') as part:
+            return _Map(part.fileno(), start, size)
     fd = f.fileno()
     if fd in _fd_ranges: return mmap.mmap(fd, 0, access=_mmap.ACCESS_READ)
     return _BytesMap(fd, 0, access=_mmap.ACCESS_READ)

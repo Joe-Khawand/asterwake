@@ -2,6 +2,13 @@
 
 ## Build tools
 
+### Shader discovery reads an entire file from a split ZIP into memory
+
+- **Symptom:** A loose file in a two-volume ZIP logs `read whole, not mapped (fileno)`. The scan allocates memory proportional to the file size.
+- **Cause:** The split reader has no single file descriptor for its sequence of byte ranges. Even files contained in one range fell back to a full read.
+- **Fix:** On Python 3.12 and newer, map a single range at its physical offset and restrict the view to the file's length. Files spanning multiple ranges and failed mappings retain the read fallback.
+- **Found on:** Synthetic two-volume archives in `dm/tools/tests/test_split_source.py`.
+
 ### Prepare keeps stale shaders after a same-size rebuild
 
 - **Symptom:** Prepare finishes but the packed shader library still contains the previous shader after a rebuild of the same size.

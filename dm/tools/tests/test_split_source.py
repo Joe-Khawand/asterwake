@@ -398,6 +398,36 @@ class Source(unittest.TestCase):
         self.assertIn('main.npdm', p.stdout)
         self.assertFalse(self.out.exists())
 
+    @unittest.skipUnless(sys.version_info >= (3, 12), 'bounded maps require the Python buffer protocol')
+    def test_single_extent_scan(self):
+        from dm.tools.tests.test_split_targeted import bnsh, vs, ps
+        data = b'x' * 65533 + bnsh(vs(1), ps(2))
+        name = 'loose.dat'
+        self.tree[name] = data
+        self.archive()
+        path = str(self.virtual / name)
+        loose = self.root / name
+        loose.write_bytes(data)
+        with mock.patch.object(ss, 'LARGE_FILE', 4096), mock.patch.object(ss, 'SCAN_WINDOW', 4096):
+            with ss.whole(path) as d:
+                self.assertGreater(d.delta, 0)
+                self.assertEqual((len(d), d[:], d.find(b'BNSH')), (len(data), data, 65533))
+            for generic in (False, True):
+                with mock.patch.object(ss, 'GENERIC', generic), mock.patch.object(split_romfs.Reader, 'readall', side_effect=AssertionError('read whole')):
+                    expected = ss.scan_file((str(loose), name))
+                    self.assertEqual(len(expected[1]), 2)
+                    self.assertEqual(ss.scan_file((path, name)), expected)
+
+    def test_split_mapping_fallback(self):
+        with mock.patch.object(ss, 'LARGE_FILE', 4):
+            # The first PAK spans three ranges in two volumes.
+            self.assertEqual(ss.whole(str(self.virtual / PAK)), self.tree[PAK])
+            name = 'natives/test/runtime.args'
+            path = str(self.virtual / name)
+            with mock.patch.object(romfs, '_Map', side_effect=OSError('mapping refused')):
+                self.assertEqual(ss.whole(path), self.tree[name])
+                self.assertEqual(ss.scan_file((path, name)), (name, {}, set(), {}))
+
     def test_signature_across_zstd_frames(self):
         data = b'SDF\0' + random.Random(11).randbytes(65532)
         for cut in (0, 1, 2, 3):
