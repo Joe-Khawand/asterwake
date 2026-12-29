@@ -4779,7 +4779,7 @@ def generic_file(path, rel):
     if IN_WORKER or _PROBE_WORKER.get(): raise ForParent   # hand it back before a traceback can keep a view of the mapping alive
     if not os.path.getsize(path): return [], None
     from romfs import mapped_bytes
-    with open(path, 'rb') as f, mapped_bytes(f) as d:
+    with open(path, 'rb') as f, mapped_bytes(f, split_limit=WORKER_FILE) as d:
         try: return generic_programs(d, '/' + rel, whole=True)
         except DecoderServiceError: raise
         except (Exception, SystemExit) as e: why = unreadable_why(e, rel)   # here, so the traceback's views of the map are gone before it closes
@@ -5384,7 +5384,7 @@ def scan_open(args, ext, stream):
     found = Shaders(); trees = {}
     if head and ext.lower() == '.ucas' and len(args) == 2:
         # A physical partition may start with a block from any member. Keep its offsets and map its bytes.
-        return scan_buffer(map_file(path), path, rel, head, found, trees)
+        return scan_buffer(map_file(path, split_limit=WORKER_FILE), path, rel, head, found, trees)
     if len(args) > 2 and args[2][0] == b'ARH':   # ARH1 and ARH2 share archive jobs
         arh_shaders(path, rel, args[2][1], found)
         return rel, uniq_keys(found), var_pairs(found), trees
@@ -5510,12 +5510,12 @@ def scan_open(args, ext, stream):
     finally:
         if large: LARGE_LOCK.release()
 
-def map_file(path):
+def map_file(path, *, split_limit=0):
     """A file's bytes as a mapping: its pages are the system's to take back, where a copy of a 4 GB movie file in the process had Android stop the preparation.
     Not closed here: a reader that stops leaves searches of it in its traceback, and closing it under them raises BufferError in place of the reader's reason.
     It goes with its last user"""
     from romfs import mapped_bytes
-    with open(path, 'rb') as f: return mapped_bytes(f)
+    with open(path, 'rb') as f: return mapped_bytes(f, split_limit=split_limit)
 
 def whole(path):
     """A file's bytes for a reader that takes only its parts: mapped from LARGE_FILE bytes on (map_file), else read"""

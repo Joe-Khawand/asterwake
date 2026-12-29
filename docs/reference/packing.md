@@ -9,6 +9,8 @@
 - **Fix:** On Python 3.12 and newer, map a single range at its physical offset and restrict the view to the file's length. When a file spans ranges or a compressed NUP member cannot be staged, scan for the existing loose-file markers in overlapping chunks on curated profiles. A whole BNTX texture can also be checked by its header and length on either profile. Read to the end before recording an empty result. Marker hits, earlier format probes, generic stream searches and readers requiring a contiguous buffer keep their full read.
 - **Found on:** Synthetic two-volume archives in `dm/tools/tests/test_split_source.py`.
 
+The physical `.ucas` reader and generic recovery scan require a continuous buffer. A file crossing a member or volume boundary could stop preparation with `UnsupportedOperation: fileno`. These two readers can map a temporary copy of that file up to 64 MiB. They copy in 64 KiB chunks and check for 2 GiB of free space beyond the copy. Larger crossings and short reads still count as unreadable.
+
 ### Prepare keeps stale shaders after a same-size rebuild
 
 - **Symptom:** Prepare finishes but the packed shader library still contains the previous shader after a rebuild of the same size.
