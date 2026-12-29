@@ -25,6 +25,12 @@ class Manifest(unittest.TestCase):
         self.assertIn('android:autoRemoveFromRecents="true"', a)   # no empty card left once the game ends
         self.assertNotIn('excludeFromRecents', a)   # the game's card is the one Recents keeps
 
+    def test_wait_does_not_join_a_background_home(self):
+        m = MANIFEST.read_text()
+        wait = re.search(r'<activity\s[^>]*android:name="\.ProgramLaunch"[^>]*>', m).group(0)
+        self.assertIn('android:taskAffinity=""', wait)
+        self.assertIn('android:excludeFromRecents="true"', wait)
+
 
 class Wiring(unittest.TestCase):
     def test_screen_end_ends_process(self):
@@ -60,17 +66,21 @@ class Wiring(unittest.TestCase):
 
         program = (SRC / 'ProgramLaunch.java').read_text()
         self.assertIn('static final String RETURN_TO_FRONTEND = "return_to_frontend";', program)
+        game = (SRC / 'GameActivity.java').read_text()
+        attach = game[game.index('if (hostRunning) {'):game.index('stats.offline = ComputeProgress.forBuild(this, id, runProfileKey);')]
         src = """
 import java.util.HashMap;
 class Screen {
+    static class Bundle extends HashMap<String,Object> {}
     static class Intent {
         static int FLAG_ACTIVITY_NEW_TASK, FLAG_ACTIVITY_NO_ANIMATION;
-        HashMap<String,Object> extras = new HashMap<>();
+        Bundle extras = new Bundle();
+        Bundle getExtras() { return extras; }
         String component;
         Intent(Screen s, Class<?> c) {}
         Intent addFlags(int flags) { return this; }
         Intent putExtra(String k, Object v) { extras.put(k, v); return this; }
-        String getStringExtra(String k) { return (String)extras.get(k); }
+        String getStringExtra(String k) { return extras.get(k) instanceof String ? (String)extras.get(k) : null; }
         boolean getBooleanExtra(String k, boolean d) { return Boolean.TRUE.equals(extras.get(k)); }
         Intent getComponent() { return this; }
         String getClassName() { return component; }
@@ -89,7 +99,12 @@ class Screen {
         """ + method('FrontendLaunch', 'private void play(Game g)') + """
     }
     static class GameActivity extends Screen {
-        boolean stopping;
+        boolean stopping, hostRunning;
+        Intent runIntent;
+        void attachScreen() {
+            """ + attach + """
+            }
+        }
         """ + method('GameActivity', 'void backToHome()').replace('android.os.Process.myPid()', '42').replace('android.util.Log.w', 'System.err.printf') + """
     }
     static class ProgramLaunch extends Screen {
@@ -99,20 +114,28 @@ class Screen {
         void resolve() { throw new AssertionError(); }
         """ + method('ProgramLaunch', 'void ended()') + """
     }
-    static void check(String alias, String extra, boolean stop, boolean home) {
+    static String failures = "";
+    static void check(String alias, Object extra, boolean stop, boolean home, boolean... replacement) {
         FrontendLaunch f = new FrontendLaunch();
         f.input.component = "test." + alias;
         f.input.putExtra("return_to_frontend", extra);
         f.play(new Game());
         GameActivity g = new GameActivity();
         g.input = f.output;
+        if (replacement.length > 0) {
+            g.hostRunning = true;
+            g.runIntent = g.input;
+            g.input = new Intent(g, null).putExtra("return_to_frontend", replacement[0]);
+            g.attachScreen();
+        }
         g.stopping = stop;
         g.backToHome();
         ProgramLaunch p = new ProgramLaunch();
         p.input = g.output;
         LowerEnd.closed = false;
         p.ended();
-        assert p.finished && LowerEnd.closed && p.showedHome == home : alias + " " + extra + " " + stop;
+        if (!p.finished || !LowerEnd.closed || p.showedHome != home)
+            failures += alias + " " + extra + " " + stop + " replacement=" + java.util.Arrays.toString(replacement) + ", ";
     }
     public static void main(String[] args) {
         check("Launch", null, true, true);
@@ -120,7 +143,14 @@ class Screen {
         check("Launch", "true", false, true);
         for (String alias : new String[]{"RecentGame", "Open", "FrontendLaunch"}) check(alias, "true", true, true);
         check("Launch", "true", true, false);
+        check("Launch", "true", true, false, false);  // a replacement screen resumes the original run
+        check("Launch", null, true, true, true);
+        check("Launch", true, true, false);
+        check("Launch", false, true, true);
+        check("Launch", 1, true, true);
+        check("Open", true, true, true);
         check("Launch", null, true, true);
+        assert failures.isEmpty() : failures;
     }
 }
 """
@@ -129,6 +159,12 @@ class Screen {
             path.write_text(src)
             subprocess.run(['javac', '-d', d, str(path)], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'Screen'], check=True)
+
+    def test_wait_timeout_still_returns_home(self):
+        src = (SRC / 'ProgramLaunch.java').read_text()
+        wait = src[src.index('private void waitForEnd()'):src.index('private boolean memoryBack()')]
+        self.assertRegex(wait, r'if \(waited > GIVE_UP_MS\) \{[^}]*home\(\); return;')
+        self.assertNotIn('RETURN_TO_FRONTEND', wait)
 
     def test_home_stays_behind_a_game_started_meanwhile(self):
         # Android sends the wait's onStop only once the next game's screen has drawn: Home came over a game started 3 s after Stop (Dev 820, 2026-12-25)

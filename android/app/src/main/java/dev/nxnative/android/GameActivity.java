@@ -230,6 +230,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // change while in the background) takes its window over; a screen restored into a new process (Android ended the old one while it was in the background)
         // has no game to show: the game was stopped, and the user starts it again
         if (hostRunning) {
+            // A replacement screen can have a new intent for the same title. Keep the running game's choice, as onNewIntent does.
+            if (runIntent != null) getIntent().putExtra(ProgramLaunch.RETURN_TO_FRONTEND, runIntent.getBooleanExtra(ProgramLaunch.RETURN_TO_FRONTEND, false));
             stats.offline = ComputeProgress.forBuild(this, id, runProfileKey);
             attach();
             if (otherAsked != null) otherRunning(otherAsked);

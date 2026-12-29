@@ -29,7 +29,7 @@ All files access must be on (the app asks for it on Home).
 
 ### Return to the frontend on Stop
 
-To resume the previous task after **Stop the game**, add the string extra `-e return_to_frontend true` to the `.Launch` command. This applies only to a game started directly by that command. Games started through Home, shortcuts and file managers keep their usual behaviour, as do failed starts.
+To resume the previous task after **Stop the game**, add `-e return_to_frontend true` (string) or `--ez return_to_frontend true` (boolean) to the `.Launch` command. This applies only to a game started directly by that command. Games started through Home, shortcuts and file managers keep their usual behaviour, as do failed starts. Resuming a running game keeps the choice from its original launch. If the game process fails to exit before the wait times out, Asterwake still requests Home.
 
 Asterwake waits for the game to close, then leaves Android to show the task underneath. This is normally the frontend. If you switched apps, the frontend closed or another screen took focus, you may see a different app or the device's home screen.
 
