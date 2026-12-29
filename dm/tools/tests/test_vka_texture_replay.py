@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 
 
-DM = Path(__file__).resolve().parents[2]
+if __package__:
+    from .vka_replay import DM, run_replay, run_texture
+else:
+    from vka_replay import DM, run_replay, run_texture
 
 
 TEX = (DM / "gfx/vk_android/vka_tex.c").read_text()
@@ -2257,50 +2260,7 @@ int main(int argc, char **argv) {
         run_fixture(code, args=((), ("dry",), ("oom",), ("start",), ("shared",)))
 
     def test_saver_returns(self):
-        # A slot collision loses a note. Reuse of the same address and shape
-        # can instead count a different object. Neither changes the live shield.
-        code = r"""
-#include <assert.h>
-#include "vka_lowram.h"
-#include "vka_texprobe.h"
-static vktl_gone g_saver_gone[VKTL_GONE_N];
-"""
-        code += section("// DM_VK_RAM_SAVER_DIAG:", "static void saver_diag_log(")
-        code += r"""
-int main(void) {
-    rc_key old = {42, 1, 0x10000, 8192, 5}, next = old;
-    uint64_t k = vktl_gone_key((void *)old.addr, 64, 32, 7), other = k + 1;
-    vktl_gone *s = vktl_gone_slot(g_saver_gone, k);
-    while (vktl_gone_slot(g_saver_gone, other) != s) other++;
-    vktl_gone_note(g_saver_gone, k, 100);
-    saver_diag_note(s, old, 9, 0, 1, 1);
-    assert(vktl_gone_take(g_saver_gone, k, 130, 1800));
-    assert(saver_diag_back(s, old, 130) == 2);
-    assert(!vktl_gone_take(g_saver_gone, k, 130, 1800));
-    assert(g_sd.cut[0] == 1 && g_sd.back[0] == 1 && g_sd.age[0] == 1 && g_sd.soon == 1);
-    vktl_gone_note(g_saver_gone, k, 200);
-    saver_diag_note(s, old, 61, 1, 1, 0);
-    next.serial++;
-    assert(vktl_gone_take(g_saver_gone, k, 2000, 1800));
-    assert(saver_diag_back(s, next, 2000) == 1);
-    assert(g_sd.repeat == 1 && g_sd.different == 1 && g_sd.back[2] == 1 && g_sd.age[3] == 1);
-    vktl_gone_note(g_saver_gone, k, 2100);
-    saver_diag_note(s, next, 30, 1, 0, 0);
-    next.gen++;
-    assert(vktl_gone_take(g_saver_gone, k, 2101, 1800));
-    assert(saver_diag_back(s, next, 2101) == 1);
-    assert(g_sd.cut[1] == 1 && g_sd.back[1] == 1 && g_sd.different == 2 && g_sd.age[2] == 1);
-    vktl_gone_note(g_saver_gone, k, 2200);
-    saver_diag_note(s, next, 25, 0, 1, 1);
-    vktl_gone_note(g_saver_gone, other, 2201);
-    assert(!vktl_gone_take(g_saver_gone, k, 2202, 1800));
-    assert(vktl_gone_take(g_saver_gone, other, 2202, 1800));
-    assert(!saver_diag_back(s, next, 2202) && g_sd.unknown == 1);
-    assert(g_sd.eligible == 2 && g_sd.same == 1 && g_sd.soon == 2);
-    return 0;
-}
-"""
-        run_fixture(code)
+        run_texture("saver_returns")
 
     def test_pending_texture_update_keeps_placed_storage(self):
         code = r"""
@@ -3341,41 +3301,7 @@ int main(void) {
         run_fixture(code)
 
     def test_atlas_feedback(self):
-        code = r"""
-#include <assert.h>
-#include "vka_poolslot.h"
-#include <stdatomic.h>
-static _Atomic uint32_t versions[4], *g_tver = versions;
-enum { PFB_RING = 2 };
-static vkps g_sv[1];
-static struct { unsigned n; } g_pfb_r[PFB_RING];
-static uint64_t now_ns(void) { return 20; }
-"""
-        code += section("enum { AO_POOL,", "static void atlas_start(")
-        code += section("// DM_VK_ATLAS_OBSERVE.", "static void atlas_event(")
-        code += section("static uint32_t atlas_ver(", "static void atlas_at(")
-        run_fixture(code + r"""
-int main(void) {
-    atlas_image a[] = {{.serial=11}, {.serial=22}};
-    g_ao.im = a; g_ao.n = 2; g_ao.start = 10; g_ao.end = 40;
-    uint32_t bits = 1u << 3;
-    g_pfb_r[0].n = g_pfb_r[1].n = sizeof bits;
-    atlas_watch(3);
-    vkps_put(g_sv, 3, &a[0], 11, NULL);
-    atlas_feedback(0, &bits);  // pre-load copy
-    assert(!a[0].first);
-    atlas_capture(1);
-    g_tver[3]++;
-    vkps_put(g_sv, 3, &a[1], 22, NULL);  // ID reused before readback
-    atlas_feedback(1, &bits);
-    assert(a[0].count[AO_POOL] == 1 && a[0].read == 20 && a[0].first == 20);
-    assert(!a[1].read && !a[1].first && g_ao.changed == 1);
-    atlas_note(a + 1, AO_DIRECT, 40);
-    assert(!a[1].first);
-    vkps_free(g_sv);
-    free(g_ao.slot);
-}
-""")
+        run_texture("atlas_load")
 
     def test_slots_of_destroyed_images(self):
         code = r"""
@@ -3949,157 +3875,14 @@ int main(void) {
 """
         run_fixture(code)
 
-    @staticmethod
-    def image_memory(real=False):
-        """vka_imgmem.c's blocks over a driver that counts allocations; real: with the memory of larger images (dedicated, its spares and the space in blocks) instead of none"""
-        vk = DM / "gfx/vk_android"
-        mem, hdr = (vk / "vka_imgmem.c").read_text(), (vk / "vka.h").read_text().splitlines()
-        def part(first, end):
-            start = mem.index(first)
-            return mem[start:mem.index(end, start)]
-        code = r"""
-#include <assert.h>
-#include <pthread.h>
-#include <stdatomic.h>
-#include <time.h>
-#include <unistd.h>
-#include <vulkan/vulkan_core.h>
-#include "vka_extents.h"
-#include "vka_imgspare.h"
-#include "vka_bigahead.h"
-#include "vka_zshare.h"
-static uint64_t avail_mb = 8192;
-static void vka_ram_now(uint64_t *t, uint64_t *a) { *t = 16ull << 30; *a = avail_mb << 20; }
-static _Atomic int on = 1, fail, made, mine, live; static pthread_t self;
-static int hole_mb = 16;
-#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_IMGMEM_READY") ? on : !strcmp(k, "DM_VK_IMGMEM_BLOCK_MB") ? BLOCK_MB : !strcmp(k, "DM_VK_IMGMEM_HOLE_MB") ? hole_mb : (d))
-#define VRED_ONCE(...) abort()
-#define VLOGQ(...) ((void)0)
-#define pthread_setname_np(...) ((void)0)
-#define anon_hint() NULL
-static uint64_t skip_ns;
-static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec + skip_ns; }
-static vkz_tab Z;
-static struct { VkDevice dev; VkPhysicalDeviceProperties props; uint64_t max_alloc; } V;
-static void release(VkDevice dev, VkDeviceMemory dm, void *a) { live--; }
-static VkResult allocate(VkDevice d, const VkMemoryAllocateInfo *ai, const void *a, VkDeviceMemory *m) {
-    usleep(20000); if (fail) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    live++; mine += pthread_equal(self, pthread_self()) != 0; *m = (VkDeviceMemory)(uintptr_t)++made; return VK_SUCCESS;
-}
-static VkResult bind(VkDevice d, VkImage i, VkDeviceMemory m, VkDeviceSize o) { return VK_SUCCESS; }
-static struct { typeof(&release) vkFreeMemory; typeof(&allocate) vkAllocateMemory; typeof(&bind) vkBindImageMemory; } vk = {release, allocate, bind};
-"""
-        code += next(line for line in hdr if "} vka_imem;" in line) + "\n"
-        code += next(line for line in hdr if "VKA_PACK_IDLE" in line) + "\n"
-        code += part("#define UNIT", "void vka_imem_made(")
-        code += "VkResult vka_imem_bind_kind(VkImage, uint32_t, const VkMemoryRequirements *, int, vka_imem *);\nvoid vka_imem_free(vka_imem *);\n"
-        if real:
-            code += "#include <math.h>\n#define VKA_ENVF(k, d) (d)\n#define vka_load_staging() 0\n#define wants_dedicated(img) ((img) != VK_NULL_HANDLE)\n"
-            code += part("static int sharable(", "// With RAM saver on") + part("static vksp_tab g_sp, g_sps;", "static int take(")
-        else:
-            code += "#define dedicated_free(m) abort()\n#define dedicated(...) VK_ERROR_OUT_OF_DEVICE_MEMORY\n#define sharable(...) 1\nstatic int place(const iblock *, uint32_t, int, uint32_t, uint32_t, const VkMemoryRequirements *, vka_imem *);\n"
-        code += part("static int take(", "// Recheck the driver")
-        code += part('// "Block made ahead"', "// Zero-shared memory (")
-        code += part("static void block_release(", "// For the stats line:")
-        code += part("static int ready_drop(void) {", "// The block an image's memory is in")
-        return code + r"""
-static void settle(void) { pthread_mutex_lock(&g_imu); while (g_making) pthread_cond_wait(&g_rdcv, &g_imu); pthread_mutex_unlock(&g_imu); }
-"""
-
     def test_block_made_ahead(self):
-        code = "#define BLOCK_MB 4\n" + self.image_memory() + r"""
-static vka_imem image(void) {   // a quarter of a block
-    vka_imem m; VkMemoryRequirements mr = {.size = 1 << 20, .alignment = 4096};
-    assert(!vka_imem_bind_kind(VK_NULL_HANDLE, 0, &mr, 0, &m)); return m;
-}
-int main(void) {
-    self = pthread_self();
-    vka_imem m[16];
-    m[0] = image(); assert(mine == 1); settle(); assert(made == 2 && S.blocks == 2 && S.ahead == 1);
-    for (int i = 1; i < 16; i++) m[i] = image();   // faster than the helper: waits for it, never allocates beside it
-    settle(); assert(mine == 1 && made == 5 && S.blocks == 5 && live == 5);
-    // Short of memory: the empty block goes, and the next need is met here until the pause is over
-    pthread_mutex_lock(&g_imu); int held = ready_held(); pthread_mutex_unlock(&g_imu);
-    assert(held && ready_drop() == 1 && S.blocks == 4 && live == 4 && !ready_drop());
-    vka_imem x = image(); settle(); assert(mine == 2 && made == 6);
-    skip_ns = READY_PAUSE_NS; vka_imem y = image(); settle(); assert(mine == 2 && made == 7);
-    // A failed helper pauses too
-    pthread_mutex_lock(&g_imu); ready_held(); pthread_mutex_unlock(&g_imu); ready_drop();
-    skip_ns *= 2; fail = 1; vka_imem z = image(); settle(); assert(made == 7 && g_ready_after > now_ns()); fail = 0;
-    vka_imem_free(&x); vka_imem_free(&y); vka_imem_free(&z);
-    for (int i = 0; i < 16; i++) vka_imem_free(&m[i]);
-    assert(!S.runs && S.blocks == 1 && live == 1);   // one empty block stays, as without the helper
-    // Off: as before
-    skip_ns *= 2; on = 0; for (int i = 0; i < 5; i++) m[i] = image();
-    settle(); assert(mine == 3 && S.blocks == 2);
-    pthread_mutex_lock(&g_imu); held = ready_held(); pthread_mutex_unlock(&g_imu); assert(!held);
-    for (int i = 0; i < 5; i++) vka_imem_free(&m[i]);
-    on = 1; ready_drop(); assert(!live && !S.blocks);
-}
-"""
-        run_fixture(code)
+        run_replay("imem", "blocks")
 
     def test_larger_images_take_space_in_blocks(self):
-        code = "#define BLOCK_MB 64\n" + self.image_memory(True) + r"""
-#define MB (1ull << 20)
-static vka_imem image(uint64_t size, VkImage img) {
-    vka_imem m; VkMemoryRequirements mr = {.size = size, .alignment = 4096};
-    assert(!vka_imem_bind_kind(img, 0, &mr, 0, &m) && m.size >= size && !(m.off % 4096)); return m;
-}
-int main(void) {
-    self = pthread_self(); on = 0; V.max_alloc = 1ull << 32;
-    vka_imem a = image(12 * MB, VK_NULL_HANDLE); assert(!a.blk && made == 1);           // no block there: an allocation of its own, and none is made for it
-    vka_imem s = image(MB, VK_NULL_HANDLE); assert(s.blk && made == 2);
-    vka_imem b = image(12 * MB, VK_NULL_HANDLE), c = image(16 * MB, VK_NULL_HANDLE);
-    assert(b.blk == s.blk && c.blk == s.blk && made == 2 && S.holes == 2);              // free space of the block, no allocation
-    assert(b.off >= MB && (c.off >= b.off + 12 * MB || b.off >= c.off + 16 * MB));      // beside the others
-    vka_imem d = image(17 * MB, VK_NULL_HANDLE), e = image(12 * MB, (VkImage)(uintptr_t)1);
-    assert(!d.blk && !e.blk && made == 4);                                              // over a quarter of a block; one the driver wants alone
-    hole_mb = 0; vka_imem f = image(8 * MB, VK_NULL_HANDLE); assert(!f.blk && made == 5); hole_mb = 16;
-    vka_imem_free(&f); vka_imem g = image(8 * MB, VK_NULL_HANDLE); assert(!g.blk && made == 5);   // a spare of its size goes first
-    vka_imem h = image(16 * MB, VK_NULL_HANDLE); assert(h.blk && made == 5);
-    vka_imem i = image(16 * MB, VK_NULL_HANDLE); assert(i.blk && made == 5);
-    vka_imem j = image(16 * MB, VK_NULL_HANDLE); assert(!j.blk && made == 6 && S.blocks == 1);    // the block is full
-    vka_imem_free(&b); vka_imem k = image(10 * MB, VK_NULL_HANDLE); assert(k.blk && made == 6);   // its space again
-    vka_imem *all[] = {&a, &s, &c, &d, &e, &g, &h, &i, &j, &k};
-    for (unsigned n = 0; n < sizeof all / sizeof *all; n++) vka_imem_free(all[n]);
-    assert(!S.runs && !S.run_bytes && !S.ded && S.blocks == 1);
-    spare_free(1); assert(live == 1);                                                   // the one empty block
-}
-"""
-        run_fixture(code)
+        run_replay("imem", "holes")
 
     def test_memory_of_large_textures_ahead(self):
-        code = "#define BLOCK_MB 64\n" + self.image_memory(True) + r"""
-#define MB (1ull << 20)
-static const VkMemoryRequirements BIG = {.size = 189 * MB, .alignment = 4096};
-static vka_imem image(uint64_t serial, VkImage img) { vka_imem m; vka_imem_ahead_for = serial; assert(!vka_imem_bind_kind(img, 0, &BIG, 0, &m) && m.size == BIG.size && !m.blk); return m; }
-static void *helper(void *a) { while (vka_imem_ahead_make()) {} return a; }
-int main(void) {
-    self = pthread_self(); on = 0; V.max_alloc = 1ull << 32; pthread_t th; vka_imem m[4];
-    // two textures made ready before their draws: the recording thread asks for no memory
-    vka_imem_ahead_want(1, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(2, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(3, (VkImage)(uintptr_t)1, 0, &BIG);
-    assert(g_ba.n == 2 && !made);                                                       // (the driver wants the third one's memory named after its image)
-    pthread_create(&th, NULL, helper, NULL); pthread_join(th, NULL);
-    m[1] = image(2, VK_NULL_HANDLE); m[0] = image(1, VK_NULL_HANDLE); assert(made == 2 && !mine && !g_ba.n && S.ded == 2 && m[0].dm != m[1].dm);
-    // drawn while the helper is at it: the memory in work is waited for, and none is asked for twice
-    vka_imem_ahead_want(4, VK_NULL_HANDLE, 0, &BIG); pthread_create(&th, NULL, helper, NULL); usleep(5000);
-    m[2] = image(4, VK_NULL_HANDLE); pthread_join(th, NULL); assert(made == 3 && !mine && !g_ba.n);
-    m[3] = image(3, (VkImage)(uintptr_t)1); assert(made == 4 && mine == 1);
-    for (int i = 0; i < 4; i++) vka_imem_free(&m[i]);
-    spare_free(1); assert(!live && !S.ded && !S.ded_bytes);
-    // never drawn: given back with its texture, after a minute, or when memory runs short
-    vka_imem_ahead_want(5, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(6, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(7, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 3);
-    vka_imem_ahead_gone(5); assert(live == 2 && vka_imem_ahead_age() == 2);
-    skip_ns = BA_AGE_NS; assert(!vka_imem_ahead_age() && !live);
-    vka_imem_ahead_want(8, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 1); spare_free(1); assert(!live && !g_ba.n);
-    // too little memory left, or none to be had: nothing is kept, and the draw asks itself
-    int n = made; avail_mb = 2100; vka_imem_ahead_want(9, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n); avail_mb = 8192;
-    fail = 1; vka_imem_ahead_want(10, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n && !live); fail = 0;
-    m[0] = image(10, VK_NULL_HANDLE); assert(live == 1); vka_imem_free(&m[0]); spare_free(1); assert(!live);
-}
-"""
-        run_fixture(code)
+        run_replay("imem", "ahead")
 
     def staging_fixture(self):
         worker = (DM / "gfx/vk_android/vka_worker.c").read_text()
@@ -4242,88 +4025,10 @@ int main(int argc, char **argv) {
 """, args=(("1",), ("2",)))
 
     def test_upload_batch_claims(self):
-        code = r"""
-#include <assert.h>
-#include <pthread.h>
-#include <stdatomic.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <time.h>
-#include <sys/resource.h>
-#include <unistd.h>
-typedef int nvn_texdesc;
-#define nvn_dirty_protect(p, n) ((void)0)
-#define dm_guest_unmapped(a, n) 0
-#define dm_guest_read_mapped(d, a, n) ((void)0)
-#define VRED_ONCE(...) ((void)0)
-#define edge_take(...) 0
-#define VKA_ENV(name, def) (def)
-#define vka_fp_host(name) ((void)0)
-#define pthread_setname_np(...) ((void)0)
-#define now_ns() 0
-#define touch_active() 0
-#define getrusage(...) (-1)
-static _Atomic uint64_t g_ra_helper_maj, g_ra_helper_min;
-static _Atomic int visits[8];
-#define nvn_deswizzle_rows(d, lv, ly, src, dst, pitch, y0, y1) (atomic_fetch_add(&visits[y0], 1), 0)
-"""
-        code += (DM / "gfx/vk_android/vka_upmt.h").read_text()
-        code += r"""
-int main(void) {
-    alarm(10);  // A missed completion wakeup must fail the test.
-    up_part parts[8] = {0};
-    for (unsigned i = 0; i < 8; i++) parts[i].y0 = i;
-    for (int batch = 0; batch < 4000; batch++) {
-        unsigned n = batch & 1 ? 2 : 8;
-        int fail;
-        assert(up_parallel(&parts[8 - n], n, 1 << 20, &fail) && !fail);
-        for (unsigned i = 0; i < 8; i++) assert(atomic_exchange(&visits[i], 0) == (i >= 8 - n));
-    }
-}
-"""
-        run_fixture(code)
+        run_texture("batch_claims")
 
     def test_strong_parked_map(self):
-        code = r"""
-#include <assert.h>
-#include "vka_texlimit.h"
-typedef struct { uint64_t size; } layout;
-typedef struct { uint64_t *mem; layout L; } vka_img;
-static struct park_ent { vka_img *im; uint64_t frame, stamp, sample; int keep, prot, sampled; } g_park[1];
-static int g_npark = 1, dirty, tracked = 1, unmapped;
-#define nvn_dirty_since(mem, size, stamp) (dirty)
-#define nvn_dirty_span(mem, size) (tracked)
-#define dm_guest_read_mapped(dst, addr, size) (*(dst) = *(uint64_t *)(addr), unmapped)
-"""
-        code += section("static int park_once_stale(", "static void park_expire(")
-        code += r"""
-int main(void) {
-    uint64_t slot = 0;
-    vka_img im = {&slot, {8}};
-    g_park[0] = (struct park_ent){&im, 5, 7, 1, 2, 1, 1};
-    dirty = 1;
-    assert(!park_once_stale(&im, 100, 30));  // neighbouring write, zero slot
-    slot = 1;
-    assert(!park_once_stale(&im, 100, 30));  // unchanged pre-existing data on a dirty page
-    slot = 2;
-    tracked = 0;
-    assert(!park_once_stale(&im, 100, 30));
-    tracked = 1; unmapped = 1;
-    assert(!park_once_stale(&im, 100, 30));
-    unmapped = 0;
-    assert(park_once_stale(&im, 100, 30));
-    assert(!park_once_stale(&im, 100, 120));  // live increase to the ordinary window
-    dirty = 0;
-    assert(!park_once_stale(&im, 100, 30));  // old bytes
-    dirty = 1;
-    g_park[0].keep = 1;
-    assert(!park_once_stale(&im, 100, 30));  // read after drawing
-    g_park[0].keep = 0;
-    assert(!park_once_stale(&im, 100, 30));
-}
-"""
-        run_fixture(code)
+        run_texture("parked_slot")
 
     def test_bound_alias_does_not_overwrite_or_redraw(self):
         code = r"""
@@ -4442,48 +4147,7 @@ int main(void) {
 """)
 
     def test_gpu_prune_regret(self):
-        code = r"""
-#include <assert.h>
-#include <stdatomic.h>
-#include "vka_texlimit.h"
-typedef struct vka_img {
-    struct vka_img *par;
-    const void *mem;
-    struct { unsigned width, height, format; } d;
-    uint64_t first_fence, wr_frame, gpu_first, gpu_last, gpu_until;
-    unsigned gpu_again, gpu_pfb, sup_again;
-    _Atomic uint8_t gpu_history;
-} vka_img;
-#define VRED(...) ((void)0)
-#define vka_frame() 42
-#define vka_rp_fence() 100
-PRODUCTION
-int main(void) {
-    vka_img im = {.mem=&im, .d={8, 8, 10}, .first_fence=95};
-    uint64_t key = vktl_gone_key(im.mem, 8, 8, 10);
-    gpu_gone(&im, 10, GPU_LOAD);
-    im.gpu_again = gpu_take(key, 40, 1);
-    assert(im.gpu_again == GPU_LOAD && !gpu_take(key, 40, 1));
-    im.wr_frame = 42;  // bound only
-    vka_img_read(&im);
-    vka_img_read(&im);
-    assert(g_gpu_regret == 1 && im.gpu_history && !im.gpu_again);
-    gpu_gone(&im, 41, GPU_GATE);
-    im.gpu_again = gpu_take(key, 42, 1);
-    assert(im.gpu_again == GPU_GATE);
-    vka_img_drawn(&im);
-    vka_img_read(&im);
-    gpu_read(&im, 39, 94);  // before this incarnation
-    gpu_read(&im, 42, 100);
-    assert(!im.gpu_again && g_gpu_regret == 1 && im.gpu_history);
-    gpu_read(&im, 41, 98);  // feedback delayed past the redraw
-    gpu_read(&im, 41, 98);
-    assert(g_gpu_regret == 2 && g_gpu_evicted[GPU_GATE] == 1 && g_gpu_evicted[GPU_LOAD] == 1);
-    gpu_gone(&im, 44, GPU_GATE);
-    assert(!gpu_take(key, 45, 0) && !gpu_take(key, 46, 1));
-}
-"""
-        run_fixture(code.replace("PRODUCTION", section("enum { GPU_LOAD =", "static uint64_t g_sup_keep")))
+        run_texture("gpu_regret")
 
     def test_pool_refresh_keeps_pending_readers_and_registration(self):
         code = r"""
@@ -4885,215 +4549,10 @@ int main(void) {
         run_fixture(code, DM / "gfx/nvn/nvn_tex.c")
 
     def test_buffer_image_numeric_class(self):
-        tbuf = (DM / "gfx/vk_android/vka_tbuf.c").read_text()
-
-        def part(first, end):
-            start = tbuf.index(first)
-            return tbuf[start:tbuf.index(end, start)]
-
-        code = r"""
-#include <assert.h>
-#include <pthread.h>
-#include <stdatomic.h>
-#include <vulkan/vulkan_core.h>
-#include "dmsh_abi_vk.h"
-#define NIMG 2
-#define NBUCKET 4096
-#define vka_frame() 9u
-#define vka_rp_sub() 9u
-#define tbuf_mode() 1
-#define vka_tex_id_is_buffer(id) ((id) == 7)
-#define vka_ub_overlaps(a,n) 0
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-typedef struct { struct { VkFormat view; } f; int format; unsigned elems; uint64_t addr, bytes; } tb_t;
-static tb_t tex = {{VK_FORMAT_R32_UINT}, 13, 16, 0x1000, 64};
-static int tb_of(int id, tb_t *t) { *t = tex; return id == 7; }
-static uint64_t vka_buffer_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o, uint64_t *p) { if (p) *p = a; return n; }   // no virtual pool here
-"""
-        vka_h = (DM / "gfx/vk_android/vka.h").read_text()
-        code += vka_h[vka_h.index("typedef struct { VkDeviceMemory dm;"):].split("\n", 1)[0] + "\n"   # vka_imem: an image's memory
-        code += part("typedef struct { uint64_t addr, bytes, last, copied_sub;", "static void img_free")
-        code += part("static int shape(", "static timg *img_make")
-        code += part("int vka_tbuf_pending(", "void vka_tbuf_refresh(")
-        code += part("VkImageView vka_tbuf_image_view_format(", "VkImageView vka_tbuf_image_view(")
-        code += r"""
-int main(void) {
-    int dims[] = {1, 1 | DMSH_VK_DIM_UINT, 1 | DMSH_VK_DIM_SINT};
-    assert(vka_tbuf_pending(7, 1));
-    g_i[0] = (timg){.addr=tex.addr, .bytes=tex.bytes, .elems=tex.elems, .format=tex.format,
-                    .is2d=1, .copied_sub=vka_rp_sub(), .v=(VkImageView)(uintptr_t)3};
-    img_link(0);
-    g_ni = 1;
-    for (unsigned i = 0; i < sizeof dims / sizeof *dims; i++) {
-        VkFormat fmt;
-        assert(!vka_tbuf_pending(7, dims[i]));
-        assert(vka_tbuf_image_view_format(7, dims[i], &fmt) == g_i[0].v && fmt == VK_FORMAT_R32_UINT);
-    }
-    assert(vka_tbuf_pending(7, 0));
-    vka_tbuf_wrote(tex.addr + tex.bytes, 4); assert(!vka_tbuf_pending(7, 1));
-    vka_tbuf_wrote(tex.addr + 4, 4); assert(vka_tbuf_pending(7, dims[1]));
-    tex.format++; assert(!vka_tbuf_image_view_format(7, dims[1], NULL));
-}
-"""
-        run_fixture(code)
+        run_replay("tbuf", "numeric")
 
     def test_buffer_images_drop_move_and_limits(self):
-        """A dropped image's slot goes to the last one; the limits by count and by bytes take the longest unread; idle images go with no new one made; the memory is the shared image memory's"""
-        tbuf = (DM / "gfx/vk_android/vka_tbuf.c").read_text()
-        vka_h = (DM / "gfx/vk_android/vka.h").read_text()
-
-        def part(first, end, text=tbuf):
-            start = text.index(first)
-            return text[start:text.index(end, start)]
-
-        code = r"""
-#include <assert.h>
-#include <pthread.h>
-#include <stdatomic.h>
-#include <stdlib.h>
-#include <string.h>
-#include <vulkan/vulkan_core.h>
-#include "dmsh_abi_vk.h"
-enum { ROW = 16384, NIMG = 8, NBUCKET = 4096, IDLE = 300, MAXH = 64 };
-#define MIB (1ull << 20)
-static uint64_t frame;
-static int max_images = NIMG, max_mb = 1024, reds;
-static int env(const char *k, int d) { return !strcmp(k, "DM_VK_TBUF_IMAGES") ? max_images : !strcmp(k, "DM_VK_TBUF_IMAGES_MB") ? max_mb : d; }
-#define VKA_ENV(k, d) env(k, d)
-#define VRED(...) assert(0)
-#define VRED_ONCE(...) (reds++)
-#define VLOGQ(...) ((void)0)
-#define vka_frame() frame
-#define vka_rp_sub() frame
-#define tbuf_mode() 1
-#define vka_tex_id_is_buffer(id) 1
-#define vka_ub_overlaps(a,n) 0
-#define vka_barrier(cb) ((void)0)
-#define not_placed(...) assert(0)
-#define vka_mem_type(...) 0u
-#define vka_fence_last() 7
-static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-typedef struct { VkFormat vk, view; uint32_t bpb; } fmt_t;
-typedef struct { int id, format; uint64_t addr, bytes; uint32_t elems; fmt_t f; } tb_t;
-// texture ID k: 16 * k texels at 0x10000 * k, an image whose memory is k MiB
-static int tb_of(int id, tb_t *t) { *t = (tb_t){id, 13, 0x10000ull * (unsigned)id, 64ull * (unsigned)id, 16u * (unsigned)id, {VK_FORMAT_R32_UINT, VK_FORMAT_R32_UINT, 4}}; return 1; }
-static uint64_t vka_addr_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o) { *b = VK_NULL_HANDLE; *o = 0; return n; }
-static uint64_t vka_buffer_run(uint64_t a, uint64_t n, VkBuffer *b, VkDeviceSize *o, uint64_t *p) { if (p) *p = a; return vka_addr_run(a, n, b, o); }   // no virtual pool here
-static struct { VkDevice dev; struct { struct { uint32_t maxImageDimension1D, maxImageDimension2D; } limits; } props; } V = {.props.limits = {16384, 16384}};
-static uintptr_t made; static uint64_t size_of[MAXH], held, short_by, spare_mib, after_fence; static int gone[MAXH], binds, no_mem;
-static VkResult create_image(VkDevice d, const VkImageCreateInfo *c, const VkAllocationCallbacks *a, VkImage *o) {
-    made++; assert(made < MAXH); size_of[made] = c->extent.width / 16 * MIB - short_by; *o = (VkImage)made; return VK_SUCCESS;
-}
-static void requirements(VkDevice d, VkImage i, VkMemoryRequirements *r) { *r = (VkMemoryRequirements){size_of[(uintptr_t)i], 4096, 1}; }
-static VkResult create_view(VkDevice d, const VkImageViewCreateInfo *c, const VkAllocationCallbacks *a, VkImageView *o) { *o = (VkImageView)c->image; return VK_SUCCESS; }
-static void destroy_view(VkDevice d, VkImageView v, const VkAllocationCallbacks *a) { assert(!gone[(uintptr_t)v]); }
-static void destroy_image(VkDevice d, VkImage i, const VkAllocationCallbacks *a) { assert(!gone[(uintptr_t)i]); gone[(uintptr_t)i] = 1; }
-static void barrier(VkCommandBuffer cb, VkPipelineStageFlags s, VkPipelineStageFlags t, VkDependencyFlags f, uint32_t nm, const VkMemoryBarrier *m, uint32_t nb, const VkBufferMemoryBarrier *b,
-                    uint32_t ni, const VkImageMemoryBarrier *i) {}
-static void copy(VkCommandBuffer cb, VkBuffer b, VkImage i, VkImageLayout l, uint32_t n, const VkBufferImageCopy *r) {}
-static struct { __typeof__(create_image) *vkCreateImage; __typeof__(requirements) *vkGetImageMemoryRequirements; __typeof__(create_view) *vkCreateImageView; __typeof__(destroy_view) *vkDestroyImageView;
-                __typeof__(destroy_image) *vkDestroyImage; __typeof__(barrier) *vkCmdPipelineBarrier; __typeof__(copy) *vkCmdCopyBufferToImage; }
-    vk = {create_image, requirements, create_view, destroy_view, destroy_image, barrier, copy};
-"""
-        code += part("typedef struct { VkDeviceMemory dm;", "\n", vka_h)
-        code += r"""
-// The shared image memory as its callers see it (vka_imgmem.c): memory of the kind made from the game's storage, given back after vkDestroyImage. An image's memory is
-// a run of 256-byte units in a block, or (spare_mib) an allocation of its own that held another image before and is larger than asked
-static uint64_t holds_of(const vka_imem *m) { return m->blk ? m->units * 256ull : m->size; }
-static VkResult vka_imem_bind_kind(VkImage img, uint32_t type, const VkMemoryRequirements *mr, int kind, vka_imem *m) {
-    memset(m, 0, sizeof *m); assert(!type && !kind && mr->size == size_of[(uintptr_t)img]);
-    m->dm = (VkDeviceMemory)img; m->size = mr->size; binds++;
-    if (spare_mib) { m->size = spare_mib * MIB; spare_mib = 0; } else { m->blk = &binds; m->units = (uint32_t)((mr->size + 255) / 256); }
-    held += holds_of(m); return VK_SUCCESS;
-}
-static void vka_imem_free(vka_imem *m) { if (!m->dm) return; assert(gone[(uintptr_t)m->dm]); held -= holds_of(m); memset(m, 0, sizeof *m); }
-// vka_after: the work waits until the GPU is done (gpu_done)
-static struct { void (*fn)(void *); void *arg; } after[MAXH]; static int nafter;
-static void vka_after(uint64_t fence, void (*fn)(void *), void *arg) { assert(nafter < MAXH); after_fence = fence; after[nafter].fn = fn; after[nafter++].arg = arg; }
-#define vka_retire vka_after
-static void gpu_done(void) { for (int i = 0; i < nafter; i++) after[i].fn(after[i].arg); nafter = 0; }
-static void *no_malloc(size_t n) { return no_mem ? NULL : malloc(n); }
-#define malloc(n) no_malloc(n)
-"""
-        code += part("typedef struct { uint64_t addr, bytes, last, copied_sub;", "// DM_VK_TBUF_RECOPY=1")
-        code += "static int g_force;\n"
-        code += part("int vka_tbuf_pending(", "VkImageView vka_tbuf_image_view(")
-        code += r"""
-static timg *img_of(int id) { tb_t t; tb_of(id, &t); return img_find(&t, 1); }
-static void read_tex(int id) {   // as a draw: the copy when one is pending, then the view
-    if (vka_tbuf_pending(id, 1)) vka_tbuf_refresh(id, 1, (VkCommandBuffer)(uintptr_t)1);
-    const timg *x = img_of(id); assert(x && vka_tbuf_image_view_format(id, 1, NULL) == (VkImageView)x->img);
-}
-static void no_image(int id) {   // a draw of a texture that gets no image: nothing is made, and its slot reads nothing
-    uintptr_t was = made;
-    if (vka_tbuf_pending(id, 1)) vka_tbuf_refresh(id, 1, (VkCommandBuffer)(uintptr_t)1);
-    assert(!vka_tbuf_image_view_format(id, 1, NULL) && !img_of(id) && made == was);
-}
-static void holds(const char *ids, uint64_t mib) {   // the list is these textures' images, each found by the hash, and the byte total is what their memory holds
-    uint64_t sum = 0;
-    assert(g_ni == (int)strlen(ids));
-    for (int i = 0; i < g_ni; i++) { const timg *x = img_of(ids[i] - '0'); assert(x); sum += holds_of(&x->m); }
-    assert(sum == mib * MIB && g_ibytes == sum);
-}
-int main(void) {
-    for (int k = 1; k <= 5; k++) { frame = 1000 + (unsigned)k; read_tex(k); }   // five images, read in frames 1001 to 1005
-    holds("12345", 15); assert(binds == 5 && held == 15 * MIB);
-    // no memory for the record its destruction waits in: the image stays
-    no_mem = 1; img_drop(1); no_mem = 0;
-    holds("12345", 15); assert(img_of(2) == &g_i[1] && !nafter && held == 15 * MIB);
-    // dropped: the last image takes the slot, and the hash still finds each one
-    img_drop(1);
-    holds("1345", 13); assert(!img_of(2) && img_of(1) == &g_i[0] && img_of(5) == &g_i[1] && img_of(3) == &g_i[2] && img_of(4) == &g_i[3]);
-    assert(held == 15 * MIB); gpu_done(); assert(held == 13 * MIB);   // its memory goes back once the GPU is done, after its image
-    // a GPU write into the moved image's memory marks it at its new slot
-    vka_tbuf_wrote(0x50000 + 8, 4);
-    assert(g_i[1].dirty && !g_i[0].dirty && !g_i[2].dirty && !g_i[3].dirty && vka_tbuf_pending(5, 1));
-    // the limit by count, lowered live: the longest unread goes (texture 1, read in frame 1001), and the next one for a new image (texture 3)
-    max_images = 3; frame = 1006; read_tex(5);
-    holds("345", 12);
-    frame = 1007; read_tex(6);
-    holds("456", 15); gpu_done(); assert(held == 15 * MIB);
-    // over the count none read in this frame goes: with the list full of them a new image is not made (one line in the log)
-    read_tex(4); read_tex(5); no_image(7);
-    holds("456", 15); assert(reds == 1);
-    // in the next frame the list is full of images read in the frame before: the new image is made and one of those goes (texture 4), so a frame can read as many
-    // images as the list holds, all at new addresses
-    frame = 1008; read_tex(7);
-    holds("567", 18); assert(reds == 1);
-    read_tex(5); read_tex(6); no_image(4);   // (and again none read in this frame)
-    holds("567", 18); assert(reds == 2);
-    frame = 1009; read_tex(5); read_tex(7); frame = 1010; read_tex(7);   // (texture 6 is now the longest unread, then 5)
-    // the limit by bytes, 16 MiB, lowered live: the longest unread goes (texture 6)
-    max_images = NIMG; max_mb = 16; frame = 1020; read_tex(1);
-    holds("157", 13);
-    // counted as what the memory holds, not as what was asked: 3 MiB less 100 bytes asked would fit, the 4 MiB allocation handed back does not (texture 5 goes)
-    short_by = 100; spare_mib = 4; read_tex(3);
-    holds("137", 12);
-    // over the limit in bytes the images in use stay and the new one is made (one line in the log)
-    read_tex(7); read_tex(8);
-    holds("1378", 20); assert(reds == 3);
-    frame = 1021; read_tex(9);
-    holds("13789", 29); assert(reds == 4);
-    frame = 1022; read_tex(2);   // two frames on they go, the longest unread first, until the limit holds
-    holds("239", 15); assert(reds == 4);
-    gpu_done(); assert(held == 15 * MIB && after_fence == 8);   // (destroyed after the submission being recorded: the last fence reserved + 1)
-    // as a frame begins, with no image made or read: over a limit lowered live the longest unread go, then the ones not read for IDLE frames, every 60 frames
-    uintptr_t was = made; max_mb = 4;
-    no_mem = 1; vka_tbuf_frame(frame = 1100); no_mem = 0; holds("239", 15);   // (no memory for a record: nothing goes, and the sweep ends)
-    vka_tbuf_frame(frame = 1160); holds("2", 2);
-    vka_tbuf_frame(frame = 1219); holds("2", 2);
-    vka_tbuf_frame(frame = 1322); holds("2", 2);   // (read in frame 1022: 300 frames ago, not more)
-    vka_tbuf_frame(frame = 1382); holds("", 0);
-    gpu_done(); assert(!held && made == was && binds == (int)made);
-    // a search that found none to go over the bytes (both were read in this frame or the one before) does not end the one over the count in the same frame
-    max_images = 2; max_mb = 2; frame = 1400; read_tex(1); frame = 1401; read_tex(2);
-    holds("12", 3); assert(reds == 5);
-    read_tex(3);
-    holds("23", 5); assert(reds == 6);
-    gpu_done(); assert(held == 5 * MIB && binds == (int)made);
-}
-"""
-        run_fixture(code)
+        run_replay("tbuf", "limits")
 
     def test_rotating_direct_pools(self):
         code = r"""
@@ -5187,13 +4646,8 @@ int main(void) {
         run_fixture(code, DM / "gfx/vk_android/vka_bind.c")
 
 
-    def test_keep_windows_follow_out_of_ram(self):   # VKA_ENV keeps a call site's first value until a live env line, so a default that follows g_img_tight never changed (e8v, 484)
-        import re
-        nest = r'[^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*'
-        for key, default in re.findall(r'VKA_ENVF?\("([A-Z0-9_]+)",\s*(' + nest + r')\)', TEX):
-            self.assertNotIn("g_img_tight", default, key)
-        for key in ("DM_VK_IMG_KEEP_FRAMES", "DM_VK_RAM_SAVER_KEEP_FRAMES"):
-            self.assertIn('vklr_keep_window(VKA_ENVF("%s", NAN)' % key, TEX)
+    def test_keep_windows_follow_out_of_ram(self):
+        run_texture("keep_windows")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,136 @@
+#include "fixture.h"
+#include <unistd.h>
+#include <sched.h>
+#include "vka_imgmem.c"
+
+#define MB (1ull << 20)
+static uint64_t avail_mb = 8192, skip_ns;
+static _Atomic int fail, made, mine, live, allocating;
+static pthread_t self;
+uint64_t vka_mem_total(void) { return 16ull << 30; }
+void vka_ram_now(uint64_t *t, uint64_t *a) { *t = 16ull << 30; *a = avail_mb << 20; }
+int vka_load_staging(void) { return 0; }
+uint64_t now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000000ull + t.tv_nsec + skip_ns;
+}
+static void release(VkDevice dev, VkDeviceMemory dm, const VkAllocationCallbacks *a) { live--; }
+static VkResult allocate(VkDevice d, const VkMemoryAllocateInfo *ai, const VkAllocationCallbacks *a, VkDeviceMemory *m) {
+    allocating = 1;
+    usleep(20000);
+    if (fail) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    live++;
+    mine += pthread_equal(self, pthread_self()) != 0;
+    *m = (VkDeviceMemory)(uintptr_t)++made;
+    return VK_SUCCESS;
+}
+static VkResult bind_image(VkDevice d, VkImage i, VkDeviceMemory m, VkDeviceSize o) { return VK_SUCCESS; }
+static void requirements(VkDevice d, const VkImageMemoryRequirementsInfo2 *info, VkMemoryRequirements2 *r) {
+    VkMemoryDedicatedRequirements *req = r->pNext;
+    assert(req && req->sType == VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS);
+    req->requiresDedicatedAllocation = info->image != VK_NULL_HANDLE;
+}
+static void settle(void) {
+    pthread_mutex_lock(&g_imu);
+    while (g_making) pthread_cond_wait(&g_rdcv, &g_imu);
+    pthread_mutex_unlock(&g_imu);
+}
+
+static vka_imem blocks_image(void) {   // a quarter of a block
+    vka_imem m; VkMemoryRequirements mr = {.size = 1 << 20, .alignment = 4096};
+    assert(!vka_imem_bind_kind(VK_NULL_HANDLE, 0, &mr, 0, &m)); return m;
+}
+static void blocks(void) {
+    vka_imem m[16];
+    m[0] = blocks_image(); assert(mine == 1); settle(); assert(made == 2 && S.blocks == 2 && S.ahead == 1);
+    for (int i = 1; i < 16; i++) m[i] = blocks_image();   // faster than the helper: waits for it, never allocates beside it
+    settle(); assert(mine == 1 && made == 5 && S.blocks == 5 && live == 5);
+    // Short of memory: the empty block goes, and the next need is met here until the pause is over
+    pthread_mutex_lock(&g_imu); int held = ready_held(); pthread_mutex_unlock(&g_imu);
+    assert(held && ready_drop() == 1 && S.blocks == 4 && live == 4 && !ready_drop());
+    vka_imem x = blocks_image(); settle(); assert(mine == 2 && made == 6);
+    skip_ns = READY_PAUSE_NS; vka_imem y = blocks_image(); settle(); assert(mine == 2 && made == 7);
+    // A failed helper pauses too
+    pthread_mutex_lock(&g_imu); ready_held(); pthread_mutex_unlock(&g_imu); ready_drop();
+    skip_ns *= 2; fail = 1; vka_imem z = blocks_image(); settle(); assert(made == 7 && g_ready_after > now_ns()); fail = 0;
+    vka_imem_free(&x); vka_imem_free(&y); vka_imem_free(&z);
+    for (int i = 0; i < 16; i++) vka_imem_free(&m[i]);
+    assert(!S.runs && S.blocks == 1 && live == 1);   // one empty block stays, as without the helper
+    // Off: as before
+    skip_ns *= 2; set_number("DM_VK_IMGMEM_READY", 0); for (int i = 0; i < 5; i++) m[i] = blocks_image();
+    settle(); assert(mine == 3 && S.blocks == 2);
+    pthread_mutex_lock(&g_imu); held = ready_held(); pthread_mutex_unlock(&g_imu); assert(!held);
+    for (int i = 0; i < 5; i++) vka_imem_free(&m[i]);
+    set_number("DM_VK_IMGMEM_READY", 1); ready_drop(); assert(!live && !S.blocks);
+}
+
+static vka_imem holes_image(uint64_t size, VkImage img) {
+    vka_imem m; VkMemoryRequirements mr = {.size = size, .alignment = 4096};
+    assert(!vka_imem_bind_kind(img, 0, &mr, 0, &m) && m.size >= size && !(m.off % 4096)); return m;
+}
+static void holes(void) {
+    vka_imem a = holes_image(12 * MB, VK_NULL_HANDLE); assert(!a.blk && made == 1);           // no block there: an allocation of its own, and none is made for it
+    vka_imem s = holes_image(MB, VK_NULL_HANDLE); assert(s.blk && made == 2);
+    vka_imem b = holes_image(12 * MB, VK_NULL_HANDLE), c = holes_image(16 * MB, VK_NULL_HANDLE);
+    assert(b.blk == s.blk && c.blk == s.blk && made == 2 && S.holes == 2);              // free space of the block, no allocation
+    assert(b.off >= MB && (c.off >= b.off + 12 * MB || b.off >= c.off + 16 * MB));      // beside the others
+    vka_imem d = holes_image(17 * MB, VK_NULL_HANDLE), e = holes_image(12 * MB, (VkImage)(uintptr_t)1);
+    assert(!d.blk && !e.blk && made == 4);                                              // over a quarter of a block; one the driver wants alone
+    set_number("DM_VK_IMGMEM_HOLE_MB", 0); vka_imem f = holes_image(8 * MB, VK_NULL_HANDLE); assert(!f.blk && made == 5); set_number("DM_VK_IMGMEM_HOLE_MB", 16);
+    vka_imem_free(&f); vka_imem g = holes_image(8 * MB, VK_NULL_HANDLE); assert(!g.blk && made == 5);   // a spare of its size goes first
+    vka_imem h = holes_image(16 * MB, VK_NULL_HANDLE); assert(h.blk && made == 5);
+    vka_imem i = holes_image(16 * MB, VK_NULL_HANDLE); assert(i.blk && made == 5);
+    vka_imem j = holes_image(16 * MB, VK_NULL_HANDLE); assert(!j.blk && made == 6 && S.blocks == 1);    // the block is full
+    vka_imem_free(&b); vka_imem k = holes_image(10 * MB, VK_NULL_HANDLE); assert(k.blk && made == 6);   // its space again
+    vka_imem *all[] = {&a, &s, &c, &d, &e, &g, &h, &i, &j, &k};
+    for (unsigned n = 0; n < sizeof all / sizeof *all; n++) vka_imem_free(all[n]);
+    assert(!S.runs && !S.run_bytes && !S.ded && S.blocks == 1);
+    spare_free(1); assert(live == 1);                                                   // the one empty block
+}
+
+static const VkMemoryRequirements BIG = {.size = 189 * MB, .alignment = 4096};
+static vka_imem ahead_image(uint64_t serial, VkImage img) { vka_imem m; vka_imem_ahead_for = serial; assert(!vka_imem_bind_kind(img, 0, &BIG, 0, &m) && m.size == BIG.size && !m.blk); return m; }
+static void *helper(void *a) { while (vka_imem_ahead_make()) {} return a; }
+static void ahead(void) {
+    pthread_t th; vka_imem m[4];
+    // two textures made ready before their draws: the recording thread asks for no memory
+    vka_imem_ahead_want(1, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(2, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(3, (VkImage)(uintptr_t)1, 0, &BIG);
+    assert(g_ba.n == 2 && !made);                                                       // (the driver wants the third one's memory named after its image)
+    pthread_create(&th, NULL, helper, NULL); pthread_join(th, NULL);
+    m[1] = ahead_image(2, VK_NULL_HANDLE); m[0] = ahead_image(1, VK_NULL_HANDLE); assert(made == 2 && !mine && !g_ba.n && S.ded == 2 && m[0].dm != m[1].dm);
+    // drawn while the helper is at it: the memory in work is waited for, and none is asked for twice
+    vka_imem_ahead_want(4, VK_NULL_HANDLE, 0, &BIG); allocating = 0;
+    assert(!pthread_create(&th, NULL, helper, NULL));
+    while (!allocating) sched_yield();
+    m[2] = ahead_image(4, VK_NULL_HANDLE); pthread_join(th, NULL); assert(made == 3 && !mine && !g_ba.n);
+    m[3] = ahead_image(3, (VkImage)(uintptr_t)1); assert(made == 4 && mine == 1);
+    for (int i = 0; i < 4; i++) vka_imem_free(&m[i]);
+    spare_free(1); assert(!live && !S.ded && !S.ded_bytes);
+    // never drawn: given back with its texture, after a minute, or when memory runs short
+    vka_imem_ahead_want(5, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(6, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(7, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 3);
+    vka_imem_ahead_gone(5); assert(live == 2 && vka_imem_ahead_age() == 2);
+    skip_ns = BA_AGE_NS; assert(!vka_imem_ahead_age() && !live);
+    vka_imem_ahead_want(8, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 1); spare_free(1); assert(!live && !g_ba.n);
+    // too little memory left, or none to be had: nothing is kept, and the draw asks itself
+    int n = made; avail_mb = 2100; vka_imem_ahead_want(9, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n); avail_mb = 8192;
+    fail = 1; vka_imem_ahead_want(10, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n && !live); fail = 0;
+    m[0] = ahead_image(10, VK_NULL_HANDLE); assert(live == 1); vka_imem_free(&m[0]); spare_free(1); assert(!live);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    V.max_alloc = 1ull << 32;
+    self = pthread_self();
+    vk.vkAllocateMemory = allocate;
+    vk.vkFreeMemory = release;
+    vk.vkBindImageMemory = bind_image;
+    vk.vkGetImageMemoryRequirements2 = requirements;
+    set_number("DM_VK_IMGMEM_HOLE_MB", 16);
+    set_number("DM_VK_IMGMEM_BLOCK_MB", !strcmp(argv[1], "blocks") ? 4 : 64);
+    set_number("DM_VK_IMGMEM_READY", !strcmp(argv[1], "blocks"));
+    if (!strcmp(argv[1], "blocks")) blocks();
+    else if (!strcmp(argv[1], "holes")) holes();
+    else if (!strcmp(argv[1], "ahead")) ahead();
+    else abort();
+}
