@@ -153,11 +153,11 @@ final class LogDigest {
     };
     private static final Pattern ERROR_RX = Pattern.compile("\\[RED\\]|\\bFATAL |CRASH sig=|terminating due to|Abort message|Fatal signal", FLAGS);
     private static final Pattern EXPECTED_RX = Pattern.compile("not yet on (?:Android|Vulkan)", FLAGS);
-    private static final Pattern CRASH_RX = Pattern.compile("^\\[dm\\] CRASH sig=(\\d+)(.*)$", FLAGS);
+    private static final Pattern CRASH_RX = Pattern.compile("^\\[dm\\] CRASH sig=([1-9][0-9]?)(?=\\s|$)(.*)$", FLAGS);
     private static final Pattern CRASH_FIELD = Pattern.compile("\\b(addr|pc|lr|sp)=(\\S+)", FLAGS);
     private static final Pattern STACK_SCAN = Pattern.compile("\\[[+-]\\d+\\](\\S+)", FLAGS);
     private static final Pattern GAME_MOD = Pattern.compile("^(main|sdk|subsdk\\d*|rtld)\\+0x[0-9a-f]+$", FLAGS);
-    private static final Pattern JAVA_CRASH_RX = Pattern.compile("\\[RED\\] crash: uncaught exception on thread (.+?), the game process ends", FLAGS);
+    private static final Pattern JAVA_CRASH_RX = Pattern.compile("^\\[RED\\] crash: uncaught exception on thread (.+?), the game process ends$", FLAGS);
 
     static boolean errorLine(String line) {
         return (line.contains("[RED]") || line.contains("FATAL") || line.contains("CRASH") || line.contains("terminating") || line.contains("Abort") || line.contains("Fatal"))
@@ -197,6 +197,9 @@ final class LogDigest {
     final Map<Integer, Hit> hits = new HashMap<>();
     Crash crash;
     Java java;
+    static final String MEMORY = "[nxlaunch] memory: ";
+    static final int MEMORY_SAMPLES = 4;
+    final ArrayDeque<String> memory = new ArrayDeque<>();
     /** The player's overrides: the run log's [adv] lines (GameActivity, AdvancedSettings.notes); advSeen without entries means "none" */
     final List<String> adv = new ArrayList<>();
     boolean advSeen;
@@ -222,6 +225,10 @@ final class LogDigest {
             h.count++; h.last = ln;
         }
         if (errorLine(line)) error(ln, line);
+        if (line.startsWith(MEMORY) && crash == null && java == null) {
+            if (memory.size() == MEMORY_SAMPLES) memory.removeFirst();
+            memory.addLast(cut(line, 128));
+        }
         if (line.startsWith("[dm] CRASH sig=")) crash(ln, line);
         else if (line.contains("uncaught exception on thread") && java == null) {
             Matcher m = JAVA_CRASH_RX.matcher(line);
@@ -258,13 +265,13 @@ final class LogDigest {
     }
 
     private void crash(int ln, String line) {
+        Matcher m = CRASH_RX.matcher(line);
+        if (!m.matches()) return;
         crashN++;
         if (crash != null) return;
         Crash c = new Crash();
-        Matcher m = CRASH_RX.matcher(line);
-        String rest = "";
-        if (m.lookingAt()) { c.sig = Integer.valueOf(m.group(1)); rest = m.group(2); }
-        Matcher f = CRASH_FIELD.matcher(rest);
+        c.sig = Integer.valueOf(m.group(1));
+        Matcher f = CRASH_FIELD.matcher(m.group(2));
         while (f.find()) {
             switch (f.group(1)) {
                 case "pc": c.pc = f.group(2); break;

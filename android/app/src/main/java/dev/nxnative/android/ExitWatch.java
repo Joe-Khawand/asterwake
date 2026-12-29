@@ -118,7 +118,8 @@ final class ExitWatch {
                         append(log, "[nxlaunch] build " + BuildConfig.VERSION_NAME + BuildKind.logNote(Prefs.buildKind()) + " (" + BuildConfig.NX_COMMIT + "): the game process crashed before its log started\n");
                         append(recordFile, "log=" + log.getName() + "\n");
                     }
-                    append(log, ExitNotice.crashBlock(t.getName(), w.toString(), 60));   // the log is opened O_APPEND by nxlaunch too: whole lines, no overlap
+                    // The digest recognises this log header in every app language.
+                    append(log, Words.english(() -> ExitNotice.crashBlock(t.getName(), w.toString(), 60)));
                     append(recordFile, "state=java\nexception=" + ExitNotice.exceptionLine(e.getClass().getName(), e.getMessage()) + "\nthread=" + oneLine(t.getName()) + "\n");
                 }
             } catch (Throwable ignored) {
@@ -147,7 +148,7 @@ final class ExitWatch {
     /** Android's record of how the process with this pid ended, or null */
     static ApplicationExitInfo exitInfo(Context c, int pid, long start) {
         ActivityManager am = c.getSystemService(ActivityManager.class);
-        if (am == null || pid <= 0) return null;
+        if (am == null || pid <= 0 || start <= 0) return null;
         try {
             for (ApplicationExitInfo e : am.getHistoricalProcessExitReasons(c.getPackageName(), pid, 4))
                 if (e.getProcessName() != null && e.getProcessName().endsWith(":game") && e.getTimestamp() >= start) return e;
@@ -186,7 +187,7 @@ final class ExitWatch {
         if (!ExitNotice.pending(rec)) return null;
         int pid = (int) num(rec.get("pid"));
         if (pid == android.os.Process.myPid() || pid > 0 && alive(c, pid)) return null;
-        ApplicationExitInfo e = exitInfo(c, pid, num(rec.get("start")) - 1000);
+        ApplicationExitInfo e = exitInfo(c, pid, num(rec.get("start")));
         if (e == null && waitForAndroid && !ExitNotice.selfExplained(rec)) return null;
         boolean bg = e != null && e.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();

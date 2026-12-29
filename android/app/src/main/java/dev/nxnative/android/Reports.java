@@ -5,6 +5,8 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Build;
 
+import dev.nxnative.android.ReportEvidence.Source;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
@@ -76,8 +78,10 @@ final class Reports {
         File log = ReportLog.newest(LogProvider.dir(c), title);
         if (log == null) throw new IOException();
         Map<String, String> rec = ExitWatch.read(c);
-        if (!log.getName().equals(rec.get("log"))) rec = Collections.emptyMap();
-        return game(c, log, rec, null, false);
+        if (!ReportEvidence.matches(rec, log)) rec = Collections.emptyMap();
+        int pid = ExitNotice.runningPid(rec, rec.get("title"));
+        Source source = pid > 0 && ExitWatch.alive(c, pid) ? Source.IN_GAME : Source.PREVIOUS;
+        return game(c, log, rec, null, source, null);
     }
 
     static boolean validTitle(String title) {
@@ -92,30 +96,33 @@ final class Reports {
             if (failure == null) throw new IOException();
             rec = Collections.singletonMap("title", title);
         }
-        return game(c, ExitWatch.logOf(c, rec), rec, null, false, failure);
+        return game(c, ExitWatch.logOf(c, rec), rec, null, failure == null ? Source.IN_GAME : Source.START_ERROR, failure);
     }
 
     static ReportData game(Context c, File log, Map<String, String> rec, ExitWatch.End end, boolean auto) throws IOException {
-        return game(c, log, rec, end, auto, null);
+        return game(c, log, rec, end, auto ? Source.AUTOMATIC : Source.EXIT_PROMPT, null);
     }
 
-    private static ReportData game(Context c, File log, Map<String, String> rec, ExitWatch.End end, boolean auto,
+    private static ReportData game(Context c, File log, Map<String, String> rec, ExitWatch.End end, Source source,
                                    String failure) throws IOException {
+        boolean auto = source == Source.AUTOMATIC;
+        if (source != Source.PREVIOUS && !ReportEvidence.matches(rec, log)) log = null;
+        if (auto && (log == null || end == null)) throw new IOException();
         if (log != null && log.getName().length() < 16) throw new IOException();
         String title = log == null ? rec.get("title") : log.getName().substring(0, 16);
-        if (!validTitle(title) || !rec.isEmpty() && (!title.equals(rec.get("title"))
-                || log != null && !log.getName().equals(rec.get("log")))) throw new IOException();
+        if (!validTitle(title)) throw new IOException();
         ReportLog f = filter(c);
         if (!gameName(title).equals(rec.get("name"))) f.hide(rec.get("name"));
         String run = log == null ? "[report] No run log available" : f.game(LogProvider.dir(c), log, title);
+        if (auto && run.isEmpty()) throw new IOException();
         if (failure != null) run = "[report] Start failed: " + f.field(failure, 1024) + "\n" + run;
         long start = number(rec.get("start"));
         int reason = end == null ? ExitNotice.NONE : end.reason;
         int status = end == null ? 0 : end.status;
         String desc = end == null ? "" : end.desc;
         boolean bg = end != null && end.background;
-        if (end == null && start > 0 && number(rec.get("pid")) != android.os.Process.myPid()) {
-            ApplicationExitInfo info = ExitWatch.exitInfo(c, (int) number(rec.get("pid")), start - 1000);
+        if (source == Source.PREVIOUS && start > 0 && number(rec.get("pid")) != android.os.Process.myPid()) {
+            ApplicationExitInfo info = ExitWatch.exitInfo(c, (int) number(rec.get("pid")), start);
             if (info != null) {
                 reason = info.getReason();
                 status = info.getStatus();
@@ -123,19 +130,14 @@ final class Reports {
                 bg = info.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
             }
         }
-        boolean crash = ReportEvidence.crashed(rec, reason)
-                || rec.isEmpty() && (run.contains("CRASH sig=") || run.contains("uncaught exception on thread"));
-        if (auto && (!crash || rec.isEmpty())) throw new IOException();
         String state = rec.getOrDefault("state", "unknown");
         String exit = "[report] exit state=" + state + " rc=" + rec.getOrDefault("rc", "-")
                 + ReportEvidence.exitDetails(rec)
                 + (reason == ExitNotice.NONE ? "" : " androidReason=" + reason + " status=" + status + " background=" + bg)
                 + (log != null && start > 0 && log.lastModified() >= start ? " loggedSeconds=" + (log.lastModified() - start) / 1000 : "");
         String text = ReportLog.snapshot(f.clean(reporter() + "\n" + exit) + "\n" + run);
-        String summary = ReportEvidence.game(ExitWatch.newDigest(c), title, text, rec, reason, status, desc, bg);
-        String label = crash ? "crash" : failure != null ? "start failed" : reason == ExitNotice.ANR ? "ANR"
-                : ExitNotice.memoryKill(reason, desc) ? "low memory" : state;
-        return report(c, f, title, "game", text, summary, label, auto);
+        ReportEvidence.Game game = ReportEvidence.game(ExitWatch.newDigest(c), title, text, rec, reason, status, desc, bg, source);
+        return report(c, f, title, "game", text, game.digest, game.end, auto);
     }
 
     private static long number(String value) {

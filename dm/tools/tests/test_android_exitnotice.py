@@ -99,6 +99,7 @@ class ExitNotice(unittest.TestCase):
 
     def test_gpu(self):
         gpu = 'The graphics driver stopped responding, so the game had to close.'
+        self.assertEqual(self.cause(RUN, EXIT_SELF, 0, log='[dm] [RED] vk: wait failed (-4: the device is lost)\n[dm] graceful exit done\n'), gpu)
         self.assertEqual(self.cause(RUN, EXIT_SELF, 0, log='[RED] GPU hang: fence 12 not reached in 6.0 s\n[RED] GPU hang: the host exits\nreceived GPU hang: graceful exit\n'), gpu)
         self.assertEqual(self.cause(RUN + 'state=native\nsig=11\n', CRASH_NATIVE, 11, log='vkQueueSubmit: VK_ERROR_DEVICE_LOST\n[dm] CRASH sig=11\n'), gpu)
 

@@ -1,5 +1,7 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.ReportEvidence.Source;
+
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -71,6 +73,14 @@ public final class ReportJvmTest {
         File file = Files.writeString(dir.resolve(RUN), "run log\n").toFile();
         File stray = Files.writeString(dir.resolve("save.dat"), "never sent").toFile();
         check(file.equals(ReportLog.newest(root, TITLE)), "newest");
+        long start = file.lastModified();
+        Map<String, String> record = Map.of("title", TITLE, "log", RUN, "pid", "1", "start", Long.toString(start));
+        check(ReportEvidence.matches(record, file), "same run");
+        check(!ReportEvidence.matches(record, null) && !ReportEvidence.matches(record, stray)
+                && !ReportEvidence.matches(Map.of("title", TITLE, "log", RUN, "pid", "1", "start", Long.toString(start + 1)), file)
+                && !ReportEvidence.matches(Map.of("title", "1111111111111111", "log", RUN, "pid", "1", "start", "1"), file)
+                && !ReportEvidence.matches(Map.of("title", TITLE, "log", RUN, "pid", "0", "start", "1"), file)
+                && !ReportEvidence.matches(Map.of("title", TITLE, "log", RUN, "pid", "1"), file), "missing or stale run");
         check(ReportLog.newest(root, "1111111111111111") == null, "wrong title");
         check(f.game(root, file, TITLE).equals("run log"), "run log");
         reject(() -> f.game(root, stray, TITLE));
@@ -117,7 +127,9 @@ public final class ReportJvmTest {
             out.write("[dm] [vk] driver: actual\nlast successful draw\n[RED] VK_ERROR_DEVICE_LOST\nfirst cause\n");
             out.write(noise.repeat(4096));
             out.write("[dm] [vk] fps: 20.0\n[dm] [vk] fps: 30.0\n" + noise.repeat(4096));
+            for (int i = 1; i <= 6; i++) out.write("[nxlaunch] memory: t=" + i + "ms rss=800MiB\n" + noise.repeat(2048));
             out.write("[dm] CRASH sig=11 pc=main+0x100\n[dm] bt: main+0x2 sdk+0x1\n");
+            for (int i = 7; i <= 10; i++) out.write("[nxlaunch] memory: t=" + i + "ms rss=400MiB\n");
             out.write(noise.repeat(40960));
             out.write("password=" + "hidden".repeat(33) + "\nfinal state\n");
         }
@@ -127,6 +139,7 @@ public final class ReportJvmTest {
                 "VK_ERROR_DEVICE_LOST", "first cause", "fps: 30.0", "CRASH sig=11", "bt: main+0x2", "final state"})
             check(log.contains(marker), "missing " + marker);
         check(!log.contains("hidden"), "credential");
+        for (int i = 3; i <= 6; i++) check(log.contains("t=" + i + "ms rss=800MiB"), "pre-crash sample " + i);
         int boundary = 1024 * 1024;
         Files.writeString(file, noise.repeat(boundary / noise.length() - 1)
                 + " ".repeat(116) + "password=abc" + "private-value\n[RED] actual exception\n");
@@ -151,11 +164,6 @@ public final class ReportJvmTest {
         String actual = "[dm] [vk] driver: actual driver ID 18\n";
         check(ReportEvidence.driver(choice).equals("Selected at launch: first"), "selection");
         check(ReportEvidence.driver(choice + actual).equals("actual driver ID 18"), "runtime");
-        check(ReportEvidence.crashed(Map.of("state", "java"), ExitNotice.NONE), "Java crash");
-        check(ReportEvidence.crashed(Map.of("state", "running"), ExitNotice.CRASH_NATIVE), "native exit");
-        check(!ReportEvidence.crashed(Map.of("state", "stopped"), ExitNotice.CRASH), "Stop");
-        check(!ReportEvidence.crashed(Map.of("state", "host_exit"), ExitNotice.NONE), "normal");
-        check(!ReportEvidence.crashed(Map.of("state", "running"), ExitNotice.LOW_MEMORY), "OOM");
         check(ReportEvidence.exitDetails(Map.of("state", "native", "sig", "11", "addr", "0x000a",
                 "pc", "0xabcd", "extra", "private")).equals(" sig=11 addr=0x000a pc=0xabcd"), "early native failure");
         check(ReportEvidence.exitDetails(Map.of("state", "java", "exception", "java.io.IOException: private"))
@@ -165,7 +173,8 @@ public final class ReportJvmTest {
         String text = "[nxlaunch] run version=65536 main=1234 program=0\n" + choice + actual
                 + "[dm] [vk] fps: 55.0 game frames a second\n[dm] [nvn] on-screen up to frame 300: footprint 2000 MiB\n"
                 + "[dm] CRASH sig=11 addr=0x100 pc=main+0x8109d8 lr=main+0x8109d0 sp=0x7a8d5de3b0\n[dm] bt: main+0x100\n";
-        String digest = ReportEvidence.game(d, TITLE, text, Map.of("state", "native"), ExitNotice.NONE, 0, "", false);
+        verdicts(d, text);
+        String digest = ReportEvidence.game(d, TITLE, text, Map.of("state", "native"), ExitNotice.NONE, 0, "", false, Source.EXIT_PROMPT).digest;
         for (String fact : new String[]{"version=65536", "-- verdict", "main+0x8109d8", "55.0", "footprint 2000 MiB"})
             check(digest.contains(fact), "missing " + fact + " in " + digest);
         check(digest.contains("Native frames: main+0x8109d8 main+0x8109d0 main+0x100"), "game frames");
@@ -173,13 +182,69 @@ public final class ReportJvmTest {
                 + "[dm] bt: 0x1 (libdriver.so+0x1a) 0x2 0x3 0x4 0x5 0x6 0x7 0x8 (libnxhost_" + TITLE + ".so+0x8109d0)\n"
                 + "[dm] stack scan sp=0x1: [-4]sdk+0x900";
         String nativeDigest = ReportEvidence.game(new LogDigest(d.rules, d.noise), TITLE, host,
-                Map.of("state", "native"), ExitNotice.NONE, 0, "", false);
+                Map.of("state", "native"), ExitNotice.NONE, 0, "", false, Source.PREVIOUS).digest;
         check(nativeDigest.contains("Native frames: libdriver.so+0x1a libnxhost_" + TITLE + ".so+0x8109d0\n"),
                 "stripped driver and host frames");
         String stage = ReportEvidence.prepare("Prepare rewrite failed\n" + "line\n".repeat(1500)
                 + "Error: cause here\n" + "line\n".repeat(1500) + "terminal error\n");
         check(stage.length() <= 4096 && stage.contains("rewrite failed") && stage.contains("cause here")
                 && stage.contains("terminal error"), "Prepare");
+    }
+
+    private static ReportEvidence.Game game(LogDigest rules, Source source, String log, String state, int reason, int status) throws IOException {
+        return ReportEvidence.game(new LogDigest(rules.rules, rules.noise), TITLE, log,
+                Map.of("state", state, "title", TITLE, "log", RUN, "rc", "0"), reason, status, "", false, source);
+    }
+
+    private static void verdicts(LogDigest rules, String nativeCrash) throws IOException {
+        String javaCrash = ExitNotice.crashBlock("main", "java.lang.IllegalStateException\n", 1);
+        String ordinary = "[dm] [vk] fps: 30.0\n";
+        String gpu = "[dm] [RED] vk: wait failed (-4: the device is lost)\n[dm] graceful exit done\n";
+        ReportEvidence.Game automatic = game(rules, Source.AUTOMATIC, nativeCrash, "running", ExitNotice.SIGNALED, 11);
+        check(automatic.end.equals("crash") && automatic.digest.contains("crash-segv")
+                && automatic.digest.contains("[report] source automatic crash"), "matching signal and crash block");
+        check(game(rules, Source.AUTOMATIC, nativeCrash, "running", ExitNotice.NONE, 0).end.equals("crash"), "native block");
+        check(game(rules, Source.AUTOMATIC, nativeCrash, "running", ExitNotice.EXIT_SELF, 139).end.equals("crash"), "signal exit");
+        check(game(rules, Source.AUTOMATIC, javaCrash, "running", ExitNotice.NONE, 0).digest.contains("java-crash"), "Java block");
+        check(game(rules, Source.AUTOMATIC, ordinary, "java", ExitNotice.NONE, 0).end.equals("crash"), "Java record");
+        check(game(rules, Source.AUTOMATIC, ordinary, "native", ExitNotice.NONE, 0).end.equals("crash"), "native record");
+        check(game(rules, Source.AUTOMATIC, ordinary, "running", ExitNotice.CRASH_NATIVE, 11).end.equals("crash"), "Android crash");
+        ReportEvidence.Game prompt = game(rules, Source.EXIT_PROMPT, gpu, "running", ExitNotice.EXIT_SELF, 0);
+        check(prompt.end.equals("GPU loss") && prompt.digest.contains("device-lost")
+                && prompt.digest.contains("[report] source exit prompt"), "GPU loss before graceful exit");
+        for (int reason : new int[]{ExitNotice.LOW_MEMORY, ExitNotice.ANR, ExitNotice.USER_REQUESTED, ExitNotice.PACKAGE_UPDATED})
+            reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, "running", reason, 0));
+        for (String state : new String[]{"host_exit", "stopped"})
+            reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, state, ExitNotice.CRASH_NATIVE, 11));
+        for (int status : new int[]{6, 9, 15}) reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, "running", ExitNotice.SIGNALED, status));
+        reject(() -> game(rules, Source.AUTOMATIC, ordinary, "running", ExitNotice.SIGNALED, 11));
+        reject(() -> game(rules, Source.AUTOMATIC, gpu, "running", ExitNotice.EXIT_SELF, 0));
+        reject(() -> game(rules, Source.AUTOMATIC, "quoted CRASH sig=11", "running", ExitNotice.SIGNALED, 11));
+        reject(() -> game(rules, Source.AUTOMATIC, "[dm] CRASH sig=11xyz", "running", ExitNotice.SIGNALED, 11));
+        reject(() -> game(rules, Source.AUTOMATIC, "[dm] CRASH sig=11", "running", ExitNotice.NONE, 0));
+        reject(() -> game(rules, Source.AUTOMATIC, "quoted " + javaCrash, "running", ExitNotice.NONE, 0));
+        reject(() -> game(rules, Source.AUTOMATIC, ExitNotice.crashBlock("main", "", 1), "running", ExitNotice.NONE, 0));
+        check(game(rules, Source.PREVIOUS, ordinary, "host_exit", ExitNotice.NONE, 0).end.equals("normal exit"), "normal");
+        check(game(rules, Source.PREVIOUS, ordinary, "stopped", ExitNotice.NONE, 0).end.equals("stopped"), "player stop");
+        check(game(rules, Source.PREVIOUS, ordinary, "running", ExitNotice.LOW_MEMORY, 0).end.equals("low memory"), "low memory");
+        check(game(rules, Source.PREVIOUS, ordinary, "running", ExitNotice.ANR, 0).end.equals("ANR"), "ANR");
+        check(game(rules, Source.PREVIOUS, ordinary, "running", ExitNotice.SIGNALED, 9).end.equals("killed"), "signal kill");
+        ReportEvidence.Game live = game(rules, Source.IN_GAME, ordinary, "running", ExitNotice.NONE, 0);
+        ReportEvidence.Game past = game(rules, Source.PREVIOUS, ordinary, "running", ExitNotice.NONE, 0);
+        ReportEvidence.Game start = game(rules, Source.START_ERROR, "[report] Start failed: missing file", "running", ExitNotice.NONE, 0);
+        check(live.end.equals("in-game snapshot") && live.digest.contains("[report] source in-game snapshot"), "snapshot");
+        check(past.end.equals("unknown") && past.digest.contains("[report] source previous run"), "unknown");
+        check(start.end.equals("start failed") && start.digest.contains("[report] source startup error"), "start failed");
+        for (ReportEvidence.Game g : new ReportEvidence.Game[]{live, past, start})
+            check(!g.digest.contains("closed") && !g.digest.contains("log cut short"), "assumed exit");
+        check(ReportEvidence.needsContext(live.end) && ReportEvidence.needsContext(past.end)
+                && !ReportEvidence.needsContext(prompt.end) && !ReportEvidence.needsContext(automatic.end), "report hint");
+        String samples = "";
+        for (int i = 1; i <= 5; i++) samples += "[nxlaunch] memory: t=" + i + "ms rss=300MiB\n";
+        String digest = game(rules, Source.PREVIOUS, samples + nativeCrash + "[nxlaunch] memory: t=6ms\n",
+                "running", ExitNotice.SIGNALED, 11).digest;
+        check(digest.contains(samples.substring(samples.indexOf('\n') + 1)) && !digest.contains("t=1ms")
+                && !digest.contains("t=6ms"), "last four pre-crash samples");
     }
 
     private static void queue(Path dir) throws IOException {

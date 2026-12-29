@@ -66,14 +66,12 @@ public final class ReportService extends JobService {
     }
 
     static void automatic(Context context, File log, Map<String, String> record, ExitWatch.End end) {
-        if (!Reports.enabled() || end == null || !ReportEvidence.crashed(record, end.reason)) return;
+        if (!Reports.enabled() || end == null || log == null) return;
         Context c = context.getApplicationContext();
-        long started;
-        try { started = Long.parseLong(record.get("start")); }
-        catch (NumberFormatException e) { return; }
-        if (!queue(c).optedIn(started)) return;
         new Thread(() -> {
             try {
+                long started = Long.parseLong(record.get("start"));
+                if (!queue(c).optedIn(started)) return;
                 ReportData data = Reports.game(c, log, record, end, true);
                 queue(c).add(data.id, data.encode("", Collections.emptyList()), true, started);
                 resume(c);

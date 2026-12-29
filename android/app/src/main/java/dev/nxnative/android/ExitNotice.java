@@ -93,7 +93,8 @@ final class ExitNotice {
     static String cause(Map<String, String> rec, int reason, int status, String desc, boolean background, String logTail) {
         if (!pending(rec)) return null;
         String st = rec.get("state"), log = logTail == null ? "" : logTail;
-        boolean gpu = log.contains("GPU hang") || log.contains("VK_ERROR_DEVICE_LOST") || log.contains("device lost");
+        boolean gpu = log.contains("GPU hang") || log.contains("VK_ERROR_DEVICE_LOST") || log.contains("device lost")
+                || log.contains("Device lost") || log.contains("the device is lost");
         boolean crashLine = log.contains("CRASH sig="), fatal = log.contains("FATAL ");
         boolean oomLine = log.toLowerCase(Locale.ROOT).contains("out of memory");
         // What the player did or an update: no notice

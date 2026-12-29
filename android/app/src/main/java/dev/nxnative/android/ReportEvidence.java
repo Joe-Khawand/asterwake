@@ -1,5 +1,7 @@
 package dev.nxnative.android;
 
+import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -73,14 +75,105 @@ final class ReportEvidence {
         if (!frames.isEmpty()) out.append("Native frames: ").append(String.join(" ", frames)).append('\n');
     }
 
-    static String game(LogDigest d, String title, String log, Map<String, String> record,
-                       int reason, int status, String description, boolean background) {
+    enum Source {
+        IN_GAME("in-game snapshot"), PREVIOUS("previous run"), EXIT_PROMPT("exit prompt"),
+        START_ERROR("startup error"), AUTOMATIC("automatic crash");
+
+        final String label;
+        Source(String label) { this.label = label; }
+    }
+
+    static final class Game {
+        final String digest, end;
+        Game(String digest, String end) { this.digest = digest; this.end = end; }
+    }
+
+    /** The exit record belongs to just one run. Never pair its crash or consent with an older log. */
+    static boolean matches(Map<String, String> record, File log) {
+        if (log == null || !log.getName().equals(record.get("log"))
+                || !log.getName().startsWith(record.get("title") + "-")) return false;
+        try {
+            long start = Long.parseLong(record.get("start"));
+            return Integer.parseInt(record.get("pid")) > 0 && start > 0 && log.lastModified() >= start;
+        } catch (NumberFormatException e) { return false; }
+    }
+
+    static boolean needsContext(String end) {
+        return switch (end) {
+            case "in-game snapshot", "unknown", "stopped", "normal exit", "killed" -> true;
+            default -> false;
+        };
+    }
+
+    private static String end(LogDigest.Verdict v) {
+        return switch (v.kind) {
+            case "snapshot" -> v.label;
+            case "crashed", "java_crash" -> "crash";
+            case "driver_lost" -> "GPU loss";
+            case "out_of_memory" -> "low memory";
+            case "anr" -> "ANR";
+            case "normal_exit" -> "normal exit";
+            case "host_fatal" -> "host fatal";
+            case "host_error" -> "host error";
+            case "hang", "killed", "stopped" -> v.kind;
+            default -> "unknown";
+        };
+    }
+
+    // The regular post-exit digest assumes the process ended. No such claim for a snapshot.
+    private static LogDigest.Verdict snapshot(String label) {
+        LogDigest.Verdict v = new LogDigest.Verdict();
+        v.kind = "snapshot";
+        v.label = label;
+        return v;
+    }
+
+    // The host can write a full crash block before the process dies, leaving state=running.
+    // A signal alone is not evidence of a crash. Match the handler's signal or _exit(128 + signal).
+    private static boolean confirmed(LogDigest d, Map<String, String> record, int reason, int status, String description) {
+        String state = record.get("state");
+        if (!("running".equals(state) || "native".equals(state) || "java".equals(state))
+                || ExitNotice.memoryKill(reason, description)) return false;
+        int signal;
+        switch (reason) {
+            case ExitNotice.CRASH, ExitNotice.CRASH_NATIVE -> { return true; }
+            case ExitNotice.NONE, ExitNotice.UNKNOWN -> {
+                if (ExitNotice.selfExplained(record) || d.java != null && !d.java.trace.isEmpty()) return true;
+                if (d.crash == null || d.crash.pc == null && d.crash.bt.isEmpty()) return false;
+                signal = d.crash.sig;
+            }
+            case ExitNotice.SIGNALED -> signal = status;
+            case ExitNotice.EXIT_SELF -> signal = status - 128;
+            default -> { return false; }
+        }
+        // Only the fault signals handled in nxlaunch.c, never a watchdog or a process kill.
+        return switch (signal) {
+            case 4, 5, 6, 7, 8, 11 -> d.crash != null ? d.crash.sig == signal
+                    : "native".equals(state) && Integer.toString(signal).equals(record.get("sig"));
+            default -> false;
+        };
+    }
+
+    static Game game(LogDigest d, String title, String log, Map<String, String> record,
+                     int reason, int status, String description, boolean background, Source source) throws IOException {
         d.name = title;
         d.bytes = log.getBytes(StandardCharsets.UTF_8).length;
         d.feedText(log);
-        LogDigest.Verdict v = d.verdict(record, reason, status, description, background);
+        LogDigest.Verdict v = switch (source) {
+            case IN_GAME -> snapshot(source.label);
+            case START_ERROR -> snapshot("start failed");
+            default -> d.verdict(record, reason, status, description, background);
+        };
+        if (v.kind.equals("cut_short")) v = snapshot("unknown");
+        String end = end(v);
+        if (source == Source.AUTOMATIC && (!end.equals("crash") || !confirmed(d, record, reason, status, description)))
+            throw new IOException();
+        return new Game(summary(d, v, log, source), end);
+    }
+
+    private static String summary(LogDigest d, LogDigest.Verdict v, String log, Source source) {
         String rendered = d.render(v);
-        StringBuilder out = new StringBuilder();
+        StringBuilder out = new StringBuilder("[report] source ").append(source.label).append('\n');
         fact(out, log, "[report] Asterwake ");
         fact(out, log, "[nxlaunch] build ");
         fact(out, log, "[nxlaunch] nxnative ");
@@ -88,6 +181,7 @@ final class ReportEvidence {
         fact(out, log, "[report] exit ");
         fact(out, log, "[report] Start failed: ");
         frames(out, d.crash);
+        for (String sample : d.memory) out.append(sample).append('\n');
         // Put the verdict and crash ahead of long override lists. Keep the full settings in the log.
         int at = rendered.indexOf("-- verdict");
         if (at < 0) return out + rendered;
@@ -125,12 +219,5 @@ final class ReportEvidence {
         // Keep the checkpoint as well as the first error and the end of the tool output.
         String excerpt = ReportLog.compact(log, 4096);
         return ReportLog.limit(excerpt, 4096);
-    }
-
-    static boolean crashed(Map<String, String> record, int reason) {
-        String state = record.get("state");
-        if ("stopped".equals(state) || "host_exit".equals(state)) return false;
-        return "java".equals(state) || "native".equals(state)
-                || reason == ExitNotice.CRASH || reason == ExitNotice.CRASH_NATIVE;
     }
 }

@@ -213,6 +213,25 @@ final class ReportLog {
         }
     }
 
+    // Reserve the latest samples before the crash, even when the crash handler keeps logging.
+    private static int[] recentMetrics(String raw) {
+        int[] at = new int[4 + LogDigest.MEMORY_SAMPLES];
+        at[0] = raw.lastIndexOf("[vk] fps: ");
+        at[1] = raw.lastIndexOf("[vk] memory: ");
+        at[2] = raw.lastIndexOf("[nvn] timing up to frame ");
+        at[3] = raw.lastIndexOf("[nvn] on-screen up to frame ");
+        int before = raw.length();
+        for (String marker : new String[]{"\n[dm] CRASH sig=", "\n[RED] crash: uncaught exception on thread "}) {
+            int crash = raw.indexOf(marker);
+            if (crash >= 0) before = Math.min(before, crash);
+        }
+        for (int i = 4; i < at.length; i++) {
+            before = raw.lastIndexOf(LogDigest.MEMORY, before - 1);
+            at[i] = before;
+        }
+        return at;
+    }
+
     // Preserve whole lines around the first failure and a crash even when a repeating message
     // fills the tail. Keep the launch settings, loaded driver and last stage in chronological order.
     static String compact(String raw, int budget) {
@@ -223,8 +242,7 @@ final class ReportLog {
         StringBuilder out = new StringBuilder(raw.substring(0, from));
         int prev = from, context = 0, first = budget / 16, crash = budget / 10, facts = budget / 16;
         boolean failed = false, crashed = false;
-        int[] latest = {raw.lastIndexOf("[vk] fps: "), raw.lastIndexOf("[vk] memory: "),
-                raw.lastIndexOf("[nvn] timing up to frame "), raw.lastIndexOf("[nvn] on-screen up to frame ")};
+        int[] latest = recentMetrics(raw);
         int metrics = budget / 48;
         for (int i = from; i < to; ) {
             int e = raw.indexOf('\n', i);
