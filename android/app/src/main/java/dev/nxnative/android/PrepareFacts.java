@@ -14,6 +14,10 @@ final class PrepareFacts {
     private static final Pattern STATUS = Pattern.compile("(?:pack process [0-9]+ ended \\((native crash|Java crash|low memory|reason [0-9]{1,2}), status "
             + "|GPU import preparation returned )" + CODE);
     private static final Pattern SIGNAL = Pattern.compile("(?:Fatal signal |CRASH sig=|, signal )" + CODE);
+    private static final Pattern MISSING_RESULTS = Pattern.compile(
+            "^(?:\\[RED\\] )?([1-9][0-9]{0,7}) shaders have no result \\(the translator wrote neither a module nor a reason for them, from ");
+    private static final Pattern UNSUPPORTED_VULKAN = Pattern.compile(
+            "^(?:\\[dm\\] )?(?:\\[RED\\] )?vk: device .+ is Vulkan ([0-9]\\.[0-9]{1,2}): the replay needs ([0-9]\\.[0-9]{1,2})$");
     private static final Pattern ERRNO = Pattern.compile("\\b(?:errno[ =]|Errno )([0-9]{1,3})\\b");
     private enum OsError {
         ENOSPC(28, "No space left on device"), ENOMEM(12, "Cannot allocate memory"),
@@ -34,6 +38,7 @@ final class PrepareFacts {
     private static final OsError[] ERRORS = OsError.values();
     private String tool = "", operation = "", category = "", exception = "", errno = "", check = "";
     private String exit = "", status = "", signal = "";
+    private boolean decoderCorruption;
     private int warnings;
 
     // Called on complete lines from each scan window, before compaction can displace the actual failure.
@@ -116,6 +121,8 @@ final class PrepareFacts {
     // PrepareText strips [RED] from the checkpoint's copy of the final tool message.
     private void failure(String line) {
         osError(line);
+        // A decoder can reject a candidate stream and continue. Record the observation separately.
+        if (line.contains("ZstdError:") && line.contains("Data corruption detected")) decoderCorruption = true;
         if (line.contains("zeros, not a zstd frame")) category = "zstd-zeroes";
         else if (line.contains("bytes that are not a zstd frame")) category = "zstd-not-frame";
         else if (line.contains("zstd frame damaged after its start")) category = "zstd-damaged";
@@ -127,7 +134,13 @@ final class PrepareFacts {
         else if (line.contains("dmsh_chain_vk.h does not hold the current Vulkan library version")) category = "vulkan-version-mismatch";
         else if (line.contains("dmsh_chain.h does not hold the current chain version")) category = "chain-version-mismatch";
         else if (line.contains("result files are still cut short after translating them again")) category = "truncated-results";
-        else if (line.contains("control section or code area differs")) category = "shader-conflict";
+        else if (line.contains("shaders have no result")) {
+            Matcher m = MISSING_RESULTS.matcher(line);
+            if (m.find()) category = "missing-results missingResults=" + m.group(1);
+        } else if (line.contains("the replay needs")) {
+            Matcher m = UNSUPPORTED_VULKAN.matcher(line);
+            if (m.matches()) category = "vulkan-unsupported vulkan=" + m.group(1) + " required=" + m.group(2);
+        } else if (line.contains("control section or code area differs")) category = "shader-conflict";
         else if (line.contains("thread group is 0")) category = "shader-thread-group";
         else if (line.contains("cannot publish a complete shader survey")) category = "incomplete-survey";
         else if (line.contains("archive decoder service exited")) category = "decoder-exit";
@@ -146,7 +159,8 @@ final class PrepareFacts {
         // A later wrapper exception is less specific than a decoder or compiler diagnosis.
         String cause = category.isEmpty() ? exception : category;
         String facts = tool + operation + (cause.isEmpty() ? "" : " category=" + cause) + exit + status + signal + errno
-                + check + (warnings == 0 ? "" : " propertyWarnings=" + warnings);
+                + check + (decoderCorruption ? " decoderError=zstd-corruption" : "")
+                + (warnings == 0 ? "" : " propertyWarnings=" + warnings);
         return facts.isEmpty() ? "" : "[prepare]" + facts + "\n";
     }
 }

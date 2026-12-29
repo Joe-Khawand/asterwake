@@ -206,6 +206,25 @@ public final class ReportJvmTest {
                 .contains("category=truncated-results"), "lost persistent truncation");
         check(!f.prepareText("[RED] 3 result files are cut short (from /storage/card/private): translated again")
                 .contains("category=truncated-results"), "recovered truncation reported as failure");
+        String missing = "3 shaders have no result (the translator wrote neither a module nor a reason for them, from ";
+        String unsupported = "vk: device " + secret + " is Vulkan 1.1: the replay needs 1.3";
+        String decode = "[RED] /storage/card/private: ZstdError: decompress failed: Data corruption detected";
+        for (String[] example : new String[][] {
+                {"[RED] " + missing + secret + "): run again", "category=missing-results missingResults=3"},
+                {missing + secret + "): run again", "category=missing-results missingResults=3"},
+                {"[dm] [RED] " + unsupported, "category=vulkan-unsupported vulkan=1.1 required=1.3"},
+                {decode, "decoderError=zstd-corruption"}}) {
+            String text = f.prepareText(noise + example[0] + "\n" + noise);
+            for (String report : new String[]{text, ReportEvidence.prepare(text)})
+                check(report.contains(example[1]) && !report.contains(secret) && !report.contains("private"),
+                        "lost Prepare fact " + example[1]);
+        }
+        check(!f.prepareText("/storage/card/" + missing).contains("missingResults=")
+                && !f.prepareText("1234567890" + missing).contains("missingResults="), "untrusted missing count");
+        check(!f.prepareText("Data corruption detected").contains("decoderError="), "unknown decoder");
+        String combined = f.prepareText(decode + "\n[RED] The .nup is damaged");
+        check(combined.contains("decoderError=zstd-corruption") && combined.contains("category=damaged-package"),
+                "a decoder warning displaced the package diagnosis");
         String denied = f.prepareText("[RED] open failed, errno 13, token=private");
         check(denied.contains("errno=EACCES") && !denied.contains("private"), "native errno");
         String path = f.prepareText("PermissionError: [Errno 13] Permission denied: /storage/card/ENOSPC.nup");
