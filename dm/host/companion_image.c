@@ -104,6 +104,7 @@ static int64_t companion_image_romfs_read(void *user, int handle, uint64_t off, 
     if (len > x.e->b - off) len = x.e->b - off;
     if (!len) return 0;
     if (x.z) { memcpy(buf, x.z + off, (size_t)len); return (int64_t)len; }
+    if (x.e->flags & IMG_ENT_LZ4B) return nup_lz4b_entry(x.m, x.e, off, buf, (size_t)len) ? (int64_t)len : -1;
     if (!romfs_image_read(x.m->fd, buf, (size_t)len, (off_t)(x.e->a + off))) return -1;
     return (int64_t)len;
 }

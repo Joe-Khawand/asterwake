@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../host/arm32.h"
+#include "../host/lz4_block.h"
 
 #define REG_SP   31
 #define REG_ZR   31
@@ -2139,36 +2140,6 @@ static void translate_insn(emit_t *e, uint32_t w) {
     }
 }
 
-// ---- Minimal LZ4 block decompressor (for reading raw Switch NSOs directly) ----
-static int lz4_decompress(const uint8_t *src, size_t src_sz, uint8_t *dst, size_t dst_sz) {
-    size_t si = 0, di = 0;
-    while (si < src_sz) {
-        uint8_t tok = src[si++];
-        size_t lit = tok >> 4;
-        if (lit == 15) {
-            uint8_t b;
-            do { if (si >= src_sz) return -1; b = src[si++]; lit += b; } while (b == 255);
-        }
-        if (si + lit > src_sz || di + lit > dst_sz) return -1;
-        memcpy(dst + di, src + si, lit);
-        si += lit; di += lit;
-        if (si >= src_sz) break;
-        if (si + 2 > src_sz) return -1;
-        uint16_t off = (uint16_t)(src[si] | (src[si + 1] << 8));
-        si += 2;
-        if (off == 0 || off > di) return -1;
-        size_t mlen = (tok & 0xFu) + 4;
-        if ((tok & 0xFu) == 15) {
-            uint8_t b;
-            do { if (si >= src_sz) return -1; b = src[si++]; mlen += b; } while (b == 255);
-        }
-        if (di + mlen > dst_sz) return -1;
-        for (size_t k = 0; k < mlen; k++) dst[di + k] = dst[di - off + k];
-        di += mlen;
-    }
-    return di == dst_sz ? 0 : -1;
-}
-
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 
 static int write_all(const char *path, const void *buf, size_t len) {
@@ -2314,7 +2285,7 @@ static int translate_module(const char *path, const char *prefix) {
     for (int i = 0; i < 3; i++) {
         if (!sz[i]) continue;
         if (flags & (1u << i)) {
-            if (lz4_decompress(nso + fo[i], csz[i], img + mo[i], size[i])) {
+            if (lz4_block_decode(nso + fo[i], csz[i], img + mo[i], size[i], 0)) {
                 fprintf(g_log, "%s: LZ4 decompress failed for segment %d\n", path, i);
                 return 1;
             }

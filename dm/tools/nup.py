@@ -8,7 +8,8 @@ A package is named as android/NUP.md says: `<file>.nup:<selector>[/<path in the 
 
 Open() checks the file per SPEC §6.1 before anything is read from it: the superblock, the TOC's SHA-256 (before any TOC value is used), the bounds of every
 record, extent and name, the regions not overlapping, the tree (sorted, unique, acyclic), and it refuses an unknown codec, package kind (>= 5) or flags bit.
-A file's content is read through its record: codec 0 is a slice of the file (pread), codec 1 one zstd frame of the whole file. zstd is compression.zstd
+A file's content is read through its record: codec 0 is a slice of the file (pread), codec 1 one zstd frame of the whole file, codec 2 only the LZ4B extension
+(a checked index of independent blocks, read on demand). zstd is compression.zstd
 (Python 3.14, as on the Mac's environment and the phone's embedded CPython 3.14), else backports.zstd (the same API); it is imported on the first zstd file,
 so a raw-only file needs no zstd module. A small zstd file is decompressed into memory when it is first read, a large one is streamed (a seek back starts the
 frame again) and goes to an unlinked temporary file, one for all its readers, when a caller asks for its descriptor (mmap: romfs.py) or it was decoded about twice.
@@ -32,7 +33,7 @@ NONE = 0xFFFFFFFF
 BASE, UPDATE, ADDON = 0, 1, 2
 PROGRAM = 5   # another program of the application (a base on disk, _classify_bases): internal only, never accepted as a package kind on disk
 KINDS = {BASE: 'base', UPDATE: 'update', ADDON: 'addon', 3: 'addon_update', 4: 'system', PROGRAM: 'program'}   # 3 and 4 are reserved: accepted in a file, never selected
-RAW, ZSTD = 0, 1
+RAW, ZSTD, LZ4B = 0, 1, 2
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'   # a zstd frame's first four bytes (RFC 8878 §3.1.1)
 SMALL = 64 << 20   # a zstd file up to this size is decompressed into memory at its first read; a larger one is streamed
 REPLAY = 64 << 20   # a larger file decoded this many bytes beyond its size, over all its opens, is unpacked once for all of them
@@ -311,21 +312,33 @@ class Nup:
 
     def _check_files(self):
         ext = set()
+        blocks = {}
         for i in range(self.nf):
             no, nl, size, off, stored, _, codec, cflags, r1, _ = FILE.unpack_from(self.toc, self.o_file + FILE.size * i)
             if not self._name_ok(no, nl): raise Error(f'{self.path}: file {i} name out of bounds')
-            if codec not in (RAW, ZSTD): raise Error(f'{self.path}: file {self.name(self.nd + i)!r} has unknown codec {codec}')
-            if cflags: raise Error(f'{self.path}: file {self.name(self.nd + i)!r} has unknown codec flags {cflags:#x}')
+            if codec not in (RAW, ZSTD, LZ4B): raise Error(f'{self.path}: file {self.name(self.nd + i)!r} has unknown codec {codec}')
+            if cflags: raise Error(f'{self.path}: file {self.name(self.nd + i)!r} has unknown codec flags {cflags:#x}. Make a raw or Zstandard .nup and retry')
             if not size:
                 if stored or codec: raise Error(f'{self.path}: empty file {i} with an extent')
                 continue
             if codec == RAW and stored != size: raise Error(f'{self.path}: raw file {i}: extent {stored} bytes, size {size}')
             if not stored or (off % 16 and not self.synthetic) or off < self.blob or off + stored > self.size: raise Error(f'{self.path}: file {i} extent out of the blob region')
             ext.add((off, stored))
+            if codec == LZ4B:
+                if off in blocks and blocks[off][0] != size: raise Error(f'{self.path}: conflicting LZ4B sizes at {off:#x}')
+                blocks[off] = size, stored, i
         end = 0   # extents may be shared (dedup) but never overlap otherwise
         for off, stored in sorted(ext):
             if off < end: raise Error(f'{self.path}: overlapping extents at {off:#x}')
             end = off + stored
+        self.blocks = {}
+        if blocks:
+            fd = open_fd(self.path)
+            try:
+                for off, (size, stored, i) in blocks.items():
+                    where = f'{self.path}: file {self.name(self.nd + i)!r}'
+                    self.blocks[off] = _lz4b_index(fd, off, stored, size, where)
+            finally: os.close(fd)
 
     def _check_tree(self):   # no directory is its own descendant (a walk ends)
         state = bytearray(self.nd)   # 0 unseen, 1 on the path, 2 done
@@ -473,6 +486,7 @@ class Nup:
         if self.is_dir(k): raise IsADirectoryError(errno.EISDIR, 'is a directory', self.path)
         size, off, stored, _, codec = self.record(k)
         if codec == RAW or not size: return _Raw(self.path, off, size, regions)
+        if codec == LZ4B: return _Lz4b(self.path, off, stored, size, self.blocks[off], regions)
         return _Zstd(self.path, off, stored, size, regions, os.fsdecode(self.name(k)), (self.stat.st_dev, self.stat.st_ino, self.stat.st_size, self.stat.st_mtime_ns))
 
     def read(self, k):
@@ -487,20 +501,23 @@ class Nup:
         return h.digest() == self.record(k)[3]
 
 
-class _Raw(io.RawIOBase):
-    """A file's bytes as a slice of the .nup (codec 0); fileno() is the .nup's descriptor and the slice is in regions"""
-    def __init__(self, path, start, length, regions=None):
-        self.fd = open_fd(path)
-        self.start, self.length, self.pos, self.regions = start, length, 0, regions
-        if regions is not None: regions[self.fd] = (start, length)
+class _Reader(io.RawIOBase):
     def readable(self): return True
     def seekable(self): return True
-    def fileno(self): return self.fd
     def tell(self): return self.pos
     def seek(self, offset, whence=0):
         pos = offset + (self.pos if whence == 1 else self.length if whence == 2 else 0)
         if whence not in (0, 1, 2) or pos < 0: raise ValueError('invalid seek')
         self.pos = pos; return pos
+
+
+class _Raw(_Reader):
+    """A file's bytes as a slice of the .nup (codec 0); fileno() is the .nup's descriptor and the slice is in regions"""
+    def __init__(self, path, start, length, regions=None):
+        self.fd = open_fd(path)
+        self.start, self.length, self.pos, self.regions = start, length, 0, regions
+        if regions is not None: regions[self.fd] = (start, length)
+    def fileno(self): return self.fd
     def readinto(self, buffer):
         size = min(len(buffer), max(0, self.length - self.pos))
         data = pread(self.fd, size, self.start + self.pos) if size else b''
@@ -513,6 +530,120 @@ class _Raw(io.RawIOBase):
         if not self.closed:
             if self.regions is not None: self.regions.pop(self.fd, None)
             os.close(self.fd)
+        super().close()
+
+
+def _lz4b_index(fd, start, stored, size, where):
+    """Check every relative offset, retaining only the block size. The index of a large file can itself be many MiB."""
+    head = pread(fd, min(stored, 16), start)
+    if head[:4] != b'LZ4B':
+        raise Error(f'{where} has unsupported codec 2 data. Make a raw or Zstandard .nup and retry')
+    bad = Error(f'{where}: damaged LZ4B index. Copy the .nup again or remake it and retry')
+    if len(head) != 16: raise bad
+    shift, count, flags = struct.unpack_from('<III', head, 4)
+    if not 12 <= shift <= 16 or flags or count != ((size - 1) >> shift) + 1: raise bad
+    block, first = 1 << shift, 16 + 8 * (count + 1)
+    if not first + count <= stored <= first + size: raise bad
+    prev = 0
+    for base in range(0, count + 1, 8192):
+        n = min(8192, count + 1 - base) * 8
+        page = pread(fd, n, start + 16 + 8 * base)
+        if len(page) != n: raise bad
+        for i, (end,) in enumerate(struct.iter_unpack('<Q', page), base):
+            if i == 0:
+                if end != first: raise bad
+            elif not 0 < end - prev <= min(block, size - (i - 1) * block): raise bad
+            prev = end
+    if prev != stored: raise bad
+    return block
+
+
+def _lz4_valid_offsets(data):
+    """Some LZ4 decoders accept offset zero. Check token boundaries only when the two zero bytes occur."""
+    if b'\0\0' not in data: return True
+    pos = 0
+    while pos < len(data):
+        token = data[pos]; pos += 1
+        literals = token >> 4
+        if literals == 15:
+            while pos < len(data):
+                extra = data[pos]; pos += 1; literals += extra
+                if extra != 255: break
+        pos += literals
+        if pos == len(data): return True
+        if pos + 2 > len(data) or not (data[pos] or data[pos + 1]): return False
+        pos += 2
+        if token & 15 == 15:
+            while pos < len(data):
+                pos += 1
+                if data[pos - 1] != 255: break
+    return False
+
+
+class _Lz4b(_Reader):
+    """One decoded block per reader. Only a caller requesting a descriptor (mmap) needs the whole file unpacked."""
+    def __init__(self, path, start, stored, size, block, regions):
+        self.start, self.stored, self.length, self.block, self.regions = start, stored, size, block, regions
+        self.first = 16 + 8 * ((size - 1) // block + 2)
+        self.pos, self.index, self.tmp = 0, None, None
+        self.fd = None
+        self.fd = open_fd(path)
+    def _load(self, i):
+        bad = Error(f'Damaged LZ4B block {i} at extent {self.start:#x}. Copy the .nup again or remake it and retry')
+        size = min(self.block, self.length - i * self.block)
+        pair = pread(self.fd, 16, self.start + 16 + 8 * i)
+        if len(pair) != 16: raise bad
+        begin, end = struct.unpack('<QQ', pair)
+        if not self.first <= begin < end <= self.stored or end - begin > size: raise bad
+        data = pread(self.fd, end - begin, self.start + begin)
+        if len(data) != end - begin: raise bad
+        if len(data) < size:
+            try:
+                import lz4.block
+            except ImportError: raise Error('Reading LZ4B files needs the lz4 package (pip install lz4)') from None
+            if not _lz4_valid_offsets(data): raise bad
+            try: data = lz4.block.decompress(data, uncompressed_size=size)
+            except lz4.block.LZ4BlockError: raise bad from None
+            if len(data) != size: raise bad
+        self.index, self.data = i, data
+    def readinto(self, buffer):
+        want = min(len(buffer), max(0, self.length - self.pos))
+        done = 0
+        while done < want:
+            i, at = divmod(self.pos + done, self.block)
+            if i != self.index: self._load(i)
+            n = min(want - done, len(self.data) - at)
+            buffer[done:done + n] = self.data[at:at + n]
+            done += n
+        self.pos += done
+        return done
+    def __getitem__(self, key):
+        # romfs.byte_ranges: a sparse archive scan can ask for a few slices without unpacking the whole file for mmap.
+        if not isinstance(key, slice) or key.step not in (None, 1): raise ValueError('expected a byte range')
+        start, end, _ = key.indices(self.length)
+        saved, self.pos = self.pos, start
+        try: return self.read(max(0, end - start))
+        finally: self.pos = saved
+    def fileno(self):
+        if self.tmp is None:
+            tmp = tempfile.TemporaryFile(dir=os.environ.get('DM_TEMP') or None)
+            pos, self.pos = self.pos, 0
+            try:
+                shutil.copyfileobj(self, tmp, self.block)
+                tmp.flush()
+            except BaseException:
+                tmp.close()
+                raise
+            finally: self.pos = pos
+            self.tmp = tmp
+            if self.regions is not None: self.regions[tmp.fileno()] = (0, self.length)
+        return self.tmp.fileno()
+    def close(self):
+        if not self.closed:
+            if self.tmp is not None:
+                if self.regions is not None: self.regions.pop(self.tmp.fileno(), None)
+                self.tmp.close()
+            if self.fd is not None: os.close(self.fd)
         super().close()
 
 
@@ -535,7 +666,7 @@ class _Member:
         _members.pop(self.key, None)
 
 
-class _Zstd(io.RawIOBase):
+class _Zstd(_Reader):
     """A zstd file (codec 1: one frame of the whole file). Up to SMALL: decompressed into memory at the first read. Larger: streamed through the module's ZstdFile
     over the extent (a seek back starts the frame again). fileno(), stage() and too many bytes decoded again (REPLAY) decompress it into an unlinked temporary file
     ($DM_TEMP, else the system's) and read from there from then on, a larger file's one for all its opens (_Member). A read that ends within PEEK of the start and
@@ -551,14 +682,7 @@ class _Zstd(io.RawIOBase):
             with _members_lock:
                 self.member = _members[key] = _members.pop(key, None) or _Member(key)
                 self.member.users += 1
-    def readable(self): return True
-    def seekable(self): return True
-    def tell(self): return self.pos
     def streamed(self): return self.member is not None and self.tmp is None and self.member.tmp is None   # a seek back starts the frame again
-    def seek(self, offset, whence=0):
-        pos = offset + (self.pos if whence == 1 else self.length if whence == 2 else 0)
-        if whence not in (0, 1, 2) or pos < 0: raise ValueError('invalid seek')
-        self.pos = pos; return pos
     def _bad(self, got): return Error(f'{self.path}: zstd extent at {self.start:#x} gives {got} bytes, its record says {self.length}')
     def _refused(self, e):
         """The Error for an extent zstd refuses, saying what the extent holds, as the file's TOC (checked by its SHA-256) records it as one zstd frame: zeros

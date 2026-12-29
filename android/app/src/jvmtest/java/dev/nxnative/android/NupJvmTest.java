@@ -206,7 +206,45 @@ public final class NupJvmTest {
         check("1.4.0".equals(DumpLayout.displayVersion(named, 0, 458752)), "shown: the file's data before its name");
     }
 
+    /** The same independent blocks, malformed indexes and sparse file that the preparation reader sees. */
+    static void blocks(File root) throws Exception {
+        Nup good = Nup.open(new File(root, "blocks.nup"));
+        for (String path : List.of("romfs/entry.utoc", "romfs/tail", "exefs/main", "exefs/main.npdm")) {
+            Nup.Node node = good.lookup(good.base(), path);
+            byte[] expected = Files.readAllBytes(new File(root, "src/base/" + path).toPath());
+            check(Arrays.equals(good.read(node, -1), expected), "whole LZ4B file " + path);
+            check(Arrays.equals(good.read(node, 4100), Arrays.copyOf(expected, Math.min(expected.length, 4100))), "LZ4B prefix " + path);
+            java.security.MessageDigest h = Nup.sha256();
+            good.hashTo(node, h);
+            check(Arrays.equals(h.digest(), Nup.sha256().digest(expected)), "LZ4B streamed hash " + path);
+        }
+        Nup sparse = Nup.open(new File(root, "sparse.nup"));
+        Nup.Node big = sparse.lookup(sparse.base(), "romfs/entry.utoc");
+        check(big.size > (1L << 32) && Arrays.equals(sparse.read(big, 4), new byte[]{'h','e','a','d'}), "sparse LZ4B prefix");
+        try { sparse.read(big, -1); throw new AssertionError("whole oversized file"); }
+        catch (IOException e) { check(e.getMessage().contains("too large"), e.toString()); }
+        for (File f : root.listFiles()) {
+            String name = f.getName();
+            if (!name.endsWith(".nup") || List.of("raw.nup", "blocks.nup", "sparse.nup").contains(name)) continue;
+            Nup a = Nup.open(f);
+            if (List.of("broken.nup", "short-output.nup", "short-tail.nup", "digest.nup").contains(name)) {
+                Nup.Node node = a.lookup(a.base(), "romfs/entry.utoc");
+                check(a.read(node, 4)[0] == 'A', "untouched block " + name);
+                try { a.read(node, -1); throw new AssertionError("whole read accepted " + name); }
+                catch (IOException e) { check(e.getMessage().contains(name.equals("digest.nup") ? "SHA-256" : "LZ4"), e.toString()); }
+                try { a.hashTo(node, Nup.sha256()); throw new AssertionError("hash accepted " + name); }
+                catch (IOException e) { check(e.getMessage().contains(name.equals("digest.nup") ? "SHA-256" : "LZ4"), e.toString()); }
+            } else {
+                try { a.lookup(a.base(), "romfs/entry.utoc"); throw new AssertionError("accepted " + name); }
+                catch (IOException e) {
+                    if (name.equals("unsupported.nup")) check(e.getMessage().contains("unsupported codec 2"), e.toString());
+                }
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("blocks")) { blocks(new File(args[1])); System.out.println("ok " + n); return; }
         if (args[0].equals("editions")) { editions(new File(args[1])); System.out.println("ok " + n); return; }
         if (args[0].equals("real")) { real(new File(args[1]), new File(args[2])); System.out.println("ok " + n); return; }
         File repo = new File(args[0]), t = new File(args[1]);

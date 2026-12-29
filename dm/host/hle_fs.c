@@ -315,8 +315,8 @@ static romfs_img *img_open(const char *path) {
 #endif
     if (nup_is_spec(path)) {
         char why[256] = ""; romfs_img *m = nup_image_open(path, why, sizeof why);
-        if (m) LOGQ(fs, "fs NUP %s: %llu entries, %llu compressed files (decompressed when opened, cache %llu MiB)", path, (unsigned long long)m->n,
-                   (unsigned long long)((nup_aux *)m->aux)->nz, (unsigned long long)(((nup_aux *)m->aux)->budget >> 20));
+        if (m) LOGQ(fs, "fs NUP %s: %llu entries, %llu zstd files (cache %llu MiB), %llu LZ4B files (read by block)", path, (unsigned long long)m->n,
+                   (unsigned long long)((nup_aux *)m->aux)->nz, (unsigned long long)(((nup_aux *)m->aux)->budget >> 20), (unsigned long long)((nup_aux *)m->aux)->nb);
         else LOG("[RED] fs NUP %s: %s (errno=%d)", path, why, errno);
         return m;
     }
@@ -1583,6 +1583,8 @@ static int64_t img_serve(mount_t *m, int64_t k, const char *path) {
         int got_header = 0;
         if (m->img->reader) {
             got_header = m->img->reader(m->img->aux, ent->a, 0, h, sizeof h) == sizeof h;
+        } else if (f & IMG_ENT_LZ4B) {
+            got_header = nup_lz4b_entry(m->img, ent, 0, h, sizeof h);
         } else if (f & IMG_ENT_ZSTD) {
             char why[400] = "";
             const uint8_t *zbytes = nup_z_get(m->img, ent->a, why, sizeof why);
@@ -1700,6 +1702,13 @@ HLE_FORCE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", "fsp-srv → pread(2)", 
             dm_guest_write_prepare(buf, sz);
             memcpy(buf, src + off, sz);
             nup_z_put(image, x->a);
+            got = sz;
+        } else if (sz && (img_flags(x) & IMG_ENT_LZ4B)) {
+            dm_guest_write_prepare(buf, sz);
+            if (!nup_lz4b_entry(image, x, off, buf, sz)) {
+                LOG("[RED] fs ReadFile: cannot read an LZ4B block of %s", ((nup_aux *)image->aux)->what);
+                return RES_FAIL;
+            }
             got = sz;
         }
     }

@@ -513,6 +513,14 @@
 - **Check:** `dm/tools/tests/test_nup.py` (`test_magic_read_decodes_a_prefix`: a 4-byte read and a read at offset 100 load nothing whole, a read to the end loads once, chunked reads across `PEEK` give the same bytes); `dm/tools/tests/test_split_targeted.py` (`test_the_full_zip_probe_prints_progress`). Not timed on the phone or on a real `.nup`.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game); applies to every game prepared from a `.nup`.
 
+### A .nup file with unknown codec 2
+
+- **Symptom:** Prepare stops at “Adapting game code” with `file b'entry.utoc' has unknown codec 2`.
+- **Cause:** The reader checked every file record and refused codec 2, a reserved number also used by the [LZ4B extension](../../android/NUP.md#lz4b-extension).
+- **Fix:** The preparation tools, launcher and host check the block index and read independent blocks on demand. Other uses of codec 2 remain unsupported. A raw or zstd archive works with the same game files.
+- **Check:** `test_nup.py`, `NupJvmTest.java` and `t_fs.c` exercise synthetic data, malformed indexes, block errors and reads from sparse files larger than 4 GiB.
+- **Found on:** A report for The Adventures of Elliot. The report identifies the codec number only. The LZ4B case was reproduced with a synthetic archive.
+
 ### A .nup whose zstd extent is not a zstd frame
 
 - **Symptom:** Prepare stops at "Finding the shaders" with `zstd extent at 0x8f8da8b0: Unable to decompress Zstandard data: Unknown frame descriptor (nup.py:398)`. The `.nup` passed every check at open: its size matches the superblock, and its TOC matches its SHA-256.

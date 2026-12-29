@@ -22,7 +22,7 @@ static void check_file(const char *host, const char *guest) {
     if (!f) { printf("  cannot open %s\n", host); nbad++; return; }
     uint64_t t0 = ns();
     if (h_fs_OpenFile(&h, guest, MODE_READ) != RES_OK || h_fs_GetFileSize(&sz, h) != RES_OK) { printf("  ✗ %s: does not open in the .nup\n", guest); nbad++; fclose(f); return; }
-    const img_ent *x = &g_mnt[IMG_M(FH_IN(h))].img->e[IMG_K(FH_IN(h))]; int z = !!(x->flags & IMG_ENT_ZSTD);
+    const img_ent *x = &g_mnt[IMG_M(FH_IN(h))].img->e[IMG_K(FH_IN(h))]; int z = !!(x->flags & (IMG_ENT_ZSTD | IMG_ENT_LZ4B));
     int64_t off = 0; int ok = 1;
     for (;;) {
         size_t want = fread(g_a, 1, sizeof g_a, f), got = 0;
@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
     printf("mount: %.0f ms, %llu entries\n", (ns() - t0) / 1e6, (unsigned long long)g_mnt[0].img->n);
     t0 = ns(); walk(argv[2], "rom:");
     uint64_t img_files = 0; for (uint64_t k = 0; k < g_mnt[0].img->n; k++) img_files += g_mnt[0].img->e[k].type;
-    printf("%llu files, %.2f GiB in %.1f s; raw files %.1f s, zstd files %llu (%.2f GiB) %.1f s = %.0f MiB/s; cache peak %.0f MiB\n",
+    printf("%llu files, %.2f GiB in %.1f s; raw files %.1f s, compressed files %llu (%.2f GiB) %.1f s = %.0f MiB/s; cache peak %.0f MiB\n",
            (unsigned long long)nfiles, nbytes / 1073741824.0, (ns() - t0) / 1e9, nraw_ns / 1e9, (unsigned long long)nz_files, nz_bytes / 1073741824.0, nz_ns / 1e9,
            nz_ns ? nz_bytes / 1048576.0 / (nz_ns / 1e9) : 0, peak / 1048576.0);
     if (img_files != nfiles) { printf("  ✗ the .nup package has %llu files, the folder %llu\n", (unsigned long long)img_files, (unsigned long long)nfiles); nbad++; }
