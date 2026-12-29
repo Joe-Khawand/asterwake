@@ -57,9 +57,15 @@ int vka_nan_on(void) { return 0; }
 int vka_ok(void) { return 1; }
 void vka_pso_kept_every(uint64_t ns) {}
 void vka_qtrace(int kind, uint64_t q, uint64_t fence, uint64_t x, uint32_t a, uint32_t b, uint32_t c, uint32_t d, const volatile void *w) {}
+static int pruning;
 static void *expect_retire;
 static uint64_t retired_at;
 void vka_retire(uint64_t submit, void (*fn)(void *), void *arg) {
+    if (pruning) {
+        vka_img *im = arg;
+        assert(fn == img_retired && !im->refs && !im->live_ix && !map_get(im->serial));
+        return;
+    }
     assert(arg && arg == expect_retire && fn == img_retired);
     retired_at = submit;
     expect_retire = NULL;

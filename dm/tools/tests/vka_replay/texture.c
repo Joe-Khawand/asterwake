@@ -53,6 +53,12 @@ static void *watch_copy(void *dest, const void *source, size_t n) {
 #undef memcpy
 #define memcpy watch_copy
 #define open proc_open
+static int fail_room_allocation;
+static void *grow(void *old, size_t n) {
+    if (fail_room_allocation) return NULL;
+    return realloc(old, n);
+}
+#define realloc grow
 // The renderer passes const image pointers to two cache helpers.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincompatible-pointer-types-discards-qualifiers"
@@ -61,6 +67,7 @@ static int renderer_errors;
 #define VRED(...) (void)(renderer_errors++)
 #include "vka_tex.c"
 #pragma clang diagnostic pop
+#undef realloc
 #undef open
 #undef memcpy
 #undef nvn_deswizzle_rows
@@ -69,7 +76,8 @@ static int nvn2, flushed, test_dirty, tracked = 1, unmapped;
 static uint64_t frame = 42, fence = 100, test_time = 20;
 int vka_direct_pools = 1;
 static uint64_t done, pool_generation = 1;
-uint64_t vka_done(void) { return done; }
+static int done_queries;
+uint64_t vka_done(void) { done_queries++; return done; }
 size_t nvn_dirty_block_bytes(void) { return block_size; }
 uint64_t nvn_dirty_now(void) { return generation; }
 int nvn_dirty_since_span(const void *span, const void *p, size_t len, uint64_t stamp) { return nvn_dirty_since(p, len, stamp); }
@@ -147,6 +155,7 @@ static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type
 #include "slots.inc"
 #include "publish.inc"
 #include "copies.inc"
+#include "room.inc"
 #include "refresh.inc"
 #include "sparse.inc"
 
@@ -184,5 +193,6 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "sparse_usage")) sparse_usage();
     else if (!strcmp(argv[1], "sparse_floor")) sparse_floor();
     else if (!strcmp(argv[1], "pooled_views")) pooled_views(argv[2]);
+    else if (!strcmp(argv[1], "image_room")) image_room(argv[2]);
     else abort();
 }
