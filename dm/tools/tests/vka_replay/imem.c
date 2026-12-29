@@ -118,6 +118,70 @@ static void ahead(void) {
     m[0] = ahead_image(10, VK_NULL_HANDLE); assert(live == 1); vka_imem_free(&m[0]); spare_free(1); assert(!live);
 }
 
+static iblock *block(void) {
+    iblock *b = calloc(1, sizeof *b);
+    assert(b);
+    live++;
+    b->dm = (VkDeviceMemory)b; b->next = g_blocks[0]; g_blocks[0] = b; S.blocks++;
+    assert(vke_init(&b->free, 16)); return b;
+}
+static vka_imem run(iblock *b, int n, int align) {
+    VkMemoryRequirements mr = {.size = n * UNIT}; vka_imem m = {0};
+    assert(take(b, 0, n, align, &mr, &m)); return m;
+}
+static void load_fit(void) {
+    unsetenv("DM_VK_IMGMEM_BLOCK_MB");
+    set_number("DM_VK_RAM_SAVER", 2);
+    V.props.limits.maxMemoryAllocationCount = UINT32_MAX;
+    assert(BLOCK == 4ull << 20);
+    set_number("DM_VK_RAM_SAVER", 0);
+    assert(BLOCK == 4ull << 20);   // a live change must leave the existing unit counts alone
+    iblock edge = {0};
+    assert(vke_init(&edge.free, BLOCK / UNIT));
+    vka_imem body = run(&edge, BLOCK / UNIT - 16, 16);
+    vka_imem tail = run(&edge, 16, 16), over;
+    assert(tail.off + tail.size == BLOCK && tail.off % 4096 == 0);
+    assert(!take(&edge, 0, 1, 1, &(VkMemoryRequirements){.size = UNIT}, &over));
+    assert(!give_run(&body) && !give_run(&tail) && vke_empty(&edge.free) && !S.runs);
+    vke_fini(&edge.free);
+    iblock *a = block(), *b = block();
+    vka_imem x = run(a, 4, 1), y = run(a, 2, 4), dst[2] = {0};
+    vka_imem p = run(b, 6, 1), q = run(b, 1, 1), r = run(b, 2, 1);
+    const vka_imem *src[] = {&x, &y};
+    // Seven free units, six needed, but alignment pushes the second past the end.
+    assert(!vka_imem_plan(src, dst, 2));
+    assert(!a->draining && b->free.used == 9 && S.runs == 5 && S.req_bytes == 15 * UNIT);
+    assert(vka_imem_plan(src, dst, 2) == -1);
+    vka_imem_free(&r);
+    assert(vka_imem_plan(src, dst, 2) == 1 && dst[1].off == 12 * UNIT);
+    vka_imem_finish(&x, dst, 2, 0);  // e.g. failed view creation
+    assert(!a->draining && b->free.used == 7 && vka_imem_plan(src, dst, 2) == -1);
+    vka_imem_free(&q);
+    assert(vka_imem_plan(src, dst, 2) == 1);
+    vka_imem_finish(&x, dst, 2, 1);
+    vka_imem_free(&x); assert(avoided(a));
+    vka_imem_free(&y); assert(!avoided(a) && S.blocks == 2);
+    VkMemoryRequirements mr = {.size = 5 * UNIT};
+    assert(place(NULL, 0, 0, 5, 1, &mr, &x) && x.blk == a);
+    vka_imem_free(&x); vka_imem_free(&p); vka_imem_free(&dst[0]); vka_imem_free(&dst[1]);
+    assert(S.blocks == 1 && S.freed == 1 && !S.runs);
+    assert(S.returned == 4ull << 20);
+    // The first move left the spare. With that spare present, a second
+    // source is returned, but only when its last old image retires.
+    assert(!S.packed);
+    iblock *c = block(), *d = block();
+    x = run(c, 1, 1); y = run(c, 1, 1); p = run(d, 12, 1);
+    assert(vka_imem_plan(src, dst, 2) == 1);
+    vka_imem_finish(&x, dst, 2, VKA_PACK_LOAD);
+    uint64_t packed;
+    vka_imem_free(&x); assert(vka_imem_returns(&packed, NULL) == BLOCK && !packed);
+    vka_imem_free(&y); assert(vka_imem_returns(&packed, NULL) == 2 * BLOCK && packed == BLOCK);
+    vka_imem_free(&p); vka_imem_free(&dst[0]); vka_imem_free(&dst[1]);
+    assert(S.blocks == 1 && !S.runs && S.packed == BLOCK);
+    set_number("DM_VK_IMGMEM_READY", 1);
+    assert(ready_drop() == 1 && !live);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     V.max_alloc = 1ull << 32;
@@ -132,5 +196,6 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "blocks")) blocks();
     else if (!strcmp(argv[1], "holes")) holes();
     else if (!strcmp(argv[1], "ahead")) ahead();
+    else if (!strcmp(argv[1], "load_fit")) load_fit();
     else abort();
 }

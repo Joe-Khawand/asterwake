@@ -24,7 +24,11 @@ int nvn_sparse_protect_since(const void *pool, uint64_t a, uint64_t n, uint64_t 
 int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uint64_t stamp) { abort(); }
 static int addr_queries;
 int vka_addr(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, VkDeviceAddress *bda) { addr_queries++; return 0; }
-uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) { return 0; }
+uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
+    if (addr < placed) return 0;
+    uint64_t rest = 0x10000 - ((addr - guest_base) & 0xffff);
+    return len < rest ? len : rest;
+}
 void vka_enc_sync(void) {}
 uint64_t vka_fence_last(void) { return fence; }
 uint64_t vka_fence_queued(void) { return fence; }

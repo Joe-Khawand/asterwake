@@ -86,8 +86,11 @@ uint64_t vka_fp_host(const char *who) { return 0; }
 void nvn_dirty_protect(const void *p, size_t len) { protections++; if (protect_race) generation++; }
 uint64_t dm_guest_unmapped(uintptr_t addr, size_t len) { return unmapped; }
 int nvn_flushed(const void *p, uint64_t size) { return flushed; }
-uint64_t nvn_pool_fin(void) { return 1; }
+static uint64_t finalized, placed = UINT64_MAX, guest_base;
+static int pool_checks, reads;
+uint64_t nvn_pool_fin(void) { return finalized; }
 uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse) {
+    pool_checks++;
     if (flags) *flags = test_pool_flags;
     if (sparse) *sparse = 0;
     return pool_generation;
@@ -102,7 +105,8 @@ int nvn_dirty_since(const void *addr, size_t len, uint64_t stamp) {
     return track_writes ? generation > stamp : test_dirty;
 }
 uint64_t dm_guest_read_mapped(void *dst, uintptr_t addr, size_t len) {
-    if (unmapped) { memset(dst, 0, len); return len; }
+    reads++;
+    if (unmapped || addr + len > placed) { memset(dst, 0, len); return (len + 4095) / 4096; }
     memcpy(dst, (const void *)addr, len);
     return 0;
 }
@@ -123,6 +127,7 @@ static void format_properties(VkPhysicalDevice pd, VkFormat format, VkFormatProp
 #include "mip.inc"
 #include "sampling.inc"
 #include "edges.inc"
+#include "slots.inc"
 
 int main(int argc, char **argv) {
     assert(argc >= 2);
@@ -144,5 +149,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "late_skip_matrix")) late_skip_matrix();
     else if (!strcmp(argv[1], "mip_exclusive")) mip_exclusive();
     else if (!strcmp(argv[1], "park_contents")) park_contents();
+    else if (!strcmp(argv[1], "placed_update")) placed_update();
+    else if (!strcmp(argv[1], "pending_ids")) pending_ids();
+    else if (!strcmp(argv[1], "destroyed_slots")) destroyed_slots();
+    else if (!strcmp(argv[1], "bound_alias")) bound_alias();
     else abort();
 }

@@ -140,3 +140,87 @@ static void batch_claims(void) {
         for (unsigned i = 0; i < 8; i++) assert(atomic_exchange(&visits[i], 0) == (i >= 8 - n));
     }
 }
+
+static int displaced(vka_img *im, vka_img **w, int nw, uint64_t cur) {
+    assert(cur > im->last_frame);
+    return overwrite_writer(im, w, nw, 0, 1) < nw;
+}
+static int overwritten(vka_img *im, vka_img *alias) {
+    return displaced(im, &alias, 1, frame);
+}
+static void bound_alias(void) {
+    frame = 50;
+    fence = 150;
+    uint8_t data[512];
+    vka_img old = {.mem=data+64, .L={.size=128}, .last_frame=40, .wr_frame=39};
+    vka_img next = {.mem=data, .L={.size=512}, .sup_again=1, .wr_frame=35, .gpu_first=135};
+    vka_img_written_at(&next, __FILE__, __LINE__, VKA_SUP_BIND);
+    assert(!overwritten(&old, &next));
+    assert(next.gpu_owned && next.sup_again);
+    gpu_written(&next);
+    vka_img_written_at(&next, __FILE__, __LINE__, VKA_SUP_BIND);
+    assert(!next.sup_again && overwritten(&old, &next));
+    old.last_frame = frame++;
+    fence++;
+    next.sup_again = 1;
+    vka_img_written_at(&next, __FILE__, __LINE__, VKA_SUP_CLEAR);
+    assert(!next.sup_again && overwritten(&old, &next));
+
+    // A lower depth level is read again after draws to overlapping targets.
+    old = (vka_img){.mem=data+64, .L={.size=128}, .d={.width=240, .height=135}, .f={.vk=VK_FORMAT_R32_SFLOAT},
+                    .levels=1, .layers=1, .last_frame=3049, .wr_frame=3049};
+    vka_img large = {.mem=data+32, .L={.size=384}, .d={.width=480, .height=270}, .f={.vk=VK_FORMAT_R32_SFLOAT},
+                     .levels=1, .layers=1, .wr_frame=3059, .gpu_first=1};
+    next.wr_frame = 3050;
+    vka_img *aliases[] = {&next, &large};
+    assert(!displaced(&old, aliases, 2, 3060));
+    assert(!displaced(&old, aliases+1, 1, 3060));
+    next.mem = data+48;
+    next.L.size = 320;
+    vka_img *reverse[] = {&large, &next};
+    assert(!displaced(&old, reverse, 2, 3060));
+    next.mem = data;
+    next.L.size = sizeof data;
+    // A later scene reused this level 2,124 frames after the shortcut removed it.
+    old.last_frame = old.wr_frame = 16992;
+    next.wr_frame = 17111;
+    assert(!displaced(&old, aliases, 1, 17112));
+    assert(!displaced(&old, aliases, 1, 19236));
+    old.last_frame = old.wr_frame = 3049;
+    next.wr_frame = 3050;
+    // The same targets survived intervening draws from unrelated colour and shadow maps.
+    assert(!displaced(&old, aliases, 1, 3063));
+    large.gpu_last = 1;
+    frame = 3060;
+    vka_img_written_at(&large, __FILE__, __LINE__, VKA_SUP_BIND);
+    assert(!large.gpu_first && !displaced(&old, aliases, 2, 3060));
+    old.d.width = 480; old.d.height = 270;
+    assert(!displaced(&old, aliases, 1, 3063));
+    old.f.vk = 0;
+    assert(displaced(&old, aliases, 1, 3063));
+    old.f.vk = VK_FORMAT_R32_SFLOAT;
+    old.layers = 2;
+    assert(displaced(&old, aliases, 1, 3063));
+    old.layers = 1;
+    old.L.size = VKTL_MIB + 1;
+    next.L.size = 2 * old.L.size;
+    assert(displaced(&old, aliases, 1, 3063));
+    old.L.size = VKTL_MIB;
+    assert(!displaced(&old, aliases, 1, 3063));
+
+    // Frame 5830. The depth level was needed again at 5832. Draws and a clear
+    // covered all but 512 bytes of the range, each touching only part of it.
+    static uint8_t pool[0x6e0000];
+    old = (vka_img){.mem=pool+0x31f600, .L={.size=0x258000}, .d={.width=960, .height=540}, .f={.vk=VK_FORMAT_R32_SFLOAT},
+                    .levels=1, .layers=1, .last_frame=5819, .wr_frame=5818};
+    vka_img a = {.mem=pool+0x17ba00, .L={.size=0x258000}, .wr_frame=5830, .gpu_first=1};
+    vka_img b = {.mem=pool+0x22fe00, .L={.size=0x258000}, .wr_frame=5830, .gpu_first=1};
+    vka_img c = {.mem=pool+0x488000, .L={.size=0x258000}, .wr_frame=5830, .gpu_first=1};
+    vka_img *partials[] = {&a, &b, &c};
+    assert(!displaced(&old, partials, 3, 5830));
+    old.last_frame = old.wr_frame;
+    assert(displaced(&old, partials, 3, 5830));
+    old.last_frame = 5819;
+    a.L.size = 0x577600 - 0x17ba00;
+    assert(displaced(&old, partials, 3, 5830));
+}
