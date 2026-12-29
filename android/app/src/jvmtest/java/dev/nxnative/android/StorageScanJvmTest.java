@@ -37,6 +37,23 @@ public final class StorageScanJvmTest {
         for (File f : new File[] {ext, files, cache, nb, outside}) f.mkdirs();
         String A = "040074A01BF12000", B = "0400C3F00006E000", C = "0100000000001000", D = "0100000000002000", CUR = "c0ffee000001", OLD = "c0ffee000000";
 
+        // Cache entries can change while the confirmation is on screen.
+        File updates = new File(cache, "updates");
+        File moved = put(new File(updates, "old.apk"), "before");
+        File changed = put(new File(updates, "part/file"), "before");
+        File single = put(new File(cache, "driver-test.zip"), "before");
+        StorageScan.Roots cacheOnly = new StorageScan.Roots(null, null, cache, null);
+        List<StorageScan.Item> selected = StorageScan.scan(cacheOnly, List.of(), CUR, null);
+        check(StorageScan.total(selected) == 18, "scan before confirmation");
+        File away = new File(outside, "moved.apk");
+        Files.move(moved.toPath(), away.toPath());
+        put(changed, "new");
+        put(single, "x");
+        StorageScan.Result removed = StorageScan.delete(cacheOnly, selected);
+        check(removed.problems.isEmpty() && removed.freed == 4 && away.isFile() && !changed.exists() && !single.exists(),
+                "only files actually removed count, got " + removed.freed);
+        check(StorageScan.delete(cacheOnly, selected).freed == 0, "missing files earn no credit");
+
         // Saves: the app's default, a backup, a legacy private one, a save picked inside the app's temp folder, a picked one beside its device save and working files
         File saveA = put(new File(ext, "saves/" + A + "/save.bin"), "SAVE").getParentFile();
         put(new File(ext, "saves/" + A + "_device/d.bin"), "DEV");
@@ -75,6 +92,13 @@ public final class StorageScanJvmTest {
         File curLib = put(new File(packA, "shaders/v-" + CUR + "/dmsh_vk.lib"), "CURRENT");
         File oldLib = put(new File(packA, "shaders/v-" + OLD + "/dmsh_vk.lib"), "OLDER-LIB").getParentFile();
         File restamp = put(new File(packA, "shaders/.restamp-" + CUR + "/dmsh_vk.lib"), "half").getParentFile();
+        File alias = new File(ext, "packs/" + D);
+        Files.createSymbolicLink(alias.toPath(), packA.toPath());
+        List<StorageScan.Listed> one = List.of(new StorageScan.Listed(A, new File(outside, "offline").getPath(), packA.getPath()));
+        StorageScan.Roots packsOnly = new StorageScan.Roots(ext, null, null, null).save(pickedInTemp);
+        long estimate = StorageScan.total(StorageScan.scan(packsOnly, one, CUR, null));
+        Files.delete(alias.toPath());
+        check(estimate == 13, "count the old library and restamp once through linked packs, got " + estimate);
         File packE = put(new File(ext, "packs/" + E + "/pack.tsv"), "p").getParentFile();
         File onlyOld = put(new File(packE, "shaders/v-" + OLD + "/dmsh_vk.lib"), "PLAYED").getParentFile();
         File layerE = put(new File(packE, "shaders/layer/built.tsv"), "x").getParentFile();   // the shader layer built while playing (LayerDir): its own item, deletable
@@ -210,7 +234,9 @@ public final class StorageScanJvmTest {
         check(!StorageScan.delete(new StorageScan.Roots(ext, files, cache, nb), List.of(left.get(left.size() - 1))).problems.isEmpty() && new File(job, "job.json").isFile(), "a folder no job proves is refused");
         File saveInJob = put(new File(dl, "s-work/ondevice/logs/save/s.bin"), "SAVE").getParentFile(), sJob = saveInJob.getParentFile().getParentFile();
         check(StorageScan.preparation(new StorageScan.Roots(ext, files, cache, nb).save(saveInJob), gone, with, List.of(sJob)).isEmpty(), "a job folder that holds a save is left whole");
+        put(new File(job, "job.json"), "J");
         StorageScan.Result lr = StorageScan.delete(r2, left);
+        check(lr.freed == StorageScan.total(left) - 2, "job changed after scan, link target stays");
         check(lr.problems.isEmpty(), "all removed: " + lr.problems);
         for (File f : mine) check(!f.exists(), "gone: " + f);
         for (File f : theirs) check(f.isFile(), "another game's, or nobody's: " + f);

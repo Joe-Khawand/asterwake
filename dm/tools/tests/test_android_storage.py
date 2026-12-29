@@ -37,17 +37,39 @@ class StorageScanJvm(unittest.TestCase):
         copy = (SRC / 'GameCopy.java').read_text()
         usable = copy[copy.index('    private static File usable('):copy.index('    private static int boots(')]
         code = usable + copy[copy.index('    static boolean deleteCopy('):].replace('android.content.Context', 'Context')
+        delete = (SRC / 'GameDelete.java').read_text()
+        estimate = delete[delete.index('final boolean takeCopy'):delete.index('a.runOnUiThread')]
+        total = delete.split('R.string.game_in_all_cannot_be_undone, ', 1)[1].split('));', 1)[0]
+        result = delete[delete.index('StorageScan.Result res ='):delete.index('File work =')]
         stub = '''package dev.nxnative.android;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
-import java.util.List;
+import java.util.*;
 class RemoveCopy {
     static File root;
     static StorageScan.Roots paths;
     static class Context {}
     static class AppStorage { static File root(Context c) { return root; } }
-    static class Game { static List<Game> load(Context c) { return List.of(); } }
+    static class R { static class string { static int err_not_all_deleted; } }
+    static class Tx { static String s(int key, String path) { return path; } }
+    static class Game { String gameDir; static List<Game> load(Context c) { return List.of(); } }
     static class StorageUi { static StorageScan.Roots roots(Context c, List<Game> games) { return paths; } }
+    static void checkTotal(File copy) throws Exception {
+        Context app = new Context();
+        Game g = new Game();
+        g.gameDir = copy.getPath();
+        StorageScan.Roots r = paths;
+        List<StorageScan.Item> items = List.of();
+        long nxBytes = 2;
+        boolean isCopy = true, saveInside = false;
+        ''' + estimate + '''
+        String shown = ''' + total + ''';
+        Files.writeString(new File(copy, "data").toPath(), "now");
+        ''' + result.replace('GameCopy.', '') + '''
+        if (!shown.equals("8 B") || done != 5 || copy.exists() || !problems.isEmpty())
+            throw new AssertionError("including the copy: shown " + shown + ", credited " + done);
+    }
     public static void main(String[] args) throws Exception {
         root = new File(args[0]);
         File copy = new File(root, "games/game"), picked = new File(copy, "saves/name");
@@ -63,7 +85,10 @@ class RemoveCopy {
         if (deleteCopy(new Context(), copy) || !slot.isFile()) throw new AssertionError("same folder");
         File other = new File(root, "games/other");
         other.mkdirs();
-        if (!deleteCopy(new Context(), other) || other.exists()) throw new AssertionError("ordinary copy kept");
+        Files.writeString(new File(other, "data").toPath(), "before");
+        Files.createSymbolicLink(new File(other, "link").toPath(), slot.toPath());
+        checkTotal(other);
+        if (!Files.readString(slot.toPath()).equals("player")) throw new AssertionError("link followed");
         if (!deleteCopy(new Context(), other)) throw new AssertionError("copy already removed");
     }
 '''
