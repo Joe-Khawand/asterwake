@@ -5,7 +5,7 @@
 <p align="center">Play your own Switch and Switch 2 games on Android.<br>
 Built and tested on the AYN Thor.</p>
 
-<p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/tag/v2.0.0">Download Asterwake 2.0.0</a></b> ·
+<p align="center"><b><a href="https://github.com/Link-248/asterwake/releases/latest">Download Asterwake</a></b> ·
 <a href="#install">Install</a> · <a href="#games">Games</a> · <a href="ASTERWAKE.md">Build</a> · <a href="https://github.com/Link-248/asterwake/releases">All releases</a></p>
 
 <p align="center">
@@ -163,7 +163,7 @@ devices with 12 GB or less. On phones with 8 GB, demanding games can stutter and
 
 **Steps**
 
-1. Install the [Asterwake APK](https://github.com/Link-248/asterwake/releases/tag/v2.0.0).
+1. Install the [Asterwake APK](https://github.com/Link-248/asterwake/releases/latest).
 2. Tap **Add game**, or **+** once you have games, and pick your game's file, or any file inside a dump folder. For a folder, the app asks for file access or
    offers to copy it.
 3. Let the game get ready. If the app asks, tap **Prepare**. Large games can take a long time, so keep the device
