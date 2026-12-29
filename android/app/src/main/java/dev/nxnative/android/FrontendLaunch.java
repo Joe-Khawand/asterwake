@@ -189,7 +189,10 @@ public final class FrontendLaunch extends Activity {
             if (error != null) fail(error);
             else if (card == null) home(game);
             else if (ask || PackUi.busy(card.titleId) || SaveUi.busy(card.saveId())) home(new File(card.gameDir));
-            else play(card);
+            else {
+                Game.touch(this, card);
+                play(card);
+            }
         });
     }
 

@@ -236,9 +236,11 @@ final class Game implements GameList.View {
             List<Game> list = load(c);
             for (int i = 0; i < list.size(); i++) {
                 Game x = list.get(i);
-                if (x.gameDir.equals(g.gameDir) && x.packDir.equals(g.packDir)) list.set(i, new Game(x.titleId, x.name, x.gameDir, x.packDir, System.currentTimeMillis()));
+                if (!x.titleId.equals(g.titleId) || !x.gameDir.equals(g.gameDir) || !x.packDir.equals(g.packDir)) continue;
+                list.set(i, new Game(x.titleId, x.name, x.gameDir, x.packDir, System.currentTimeMillis()));
+                save(c, list);
+                return;
             }
-            save(c, list);
         }
     }
 
@@ -280,11 +282,12 @@ final class Game implements GameList.View {
         return true;
     }
 
-    private static boolean sameList(List<Game> a, List<Game> b) {
+    /** A shortcut can change last played without adding a card, even during a duplicate merge. */
+    static boolean sameList(List<Game> a, List<Game> b) {
         if (a.size() != b.size()) return false;
         for (int i = 0; i < a.size(); i++) {
             Game x = a.get(i), y = b.get(i);
-            if (!x.gameDir.equals(y.gameDir) || !x.packDir.equals(y.packDir) || !x.titleId.equals(y.titleId)) return false;
+            if (x.used != y.used || !x.gameDir.equals(y.gameDir) || !x.packDir.equals(y.packDir) || !x.titleId.equals(y.titleId)) return false;
         }
         return true;
     }

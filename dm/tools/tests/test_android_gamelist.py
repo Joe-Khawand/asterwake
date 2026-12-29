@@ -92,6 +92,8 @@ class Launch extends Context {
     static boolean busy, saving, build, local, access = true;
     static String result;
     static Runnable ui;
+    static int saves;
+    static class NetIcons { static boolean due() { return false; } }
     static class Thread {
         Runnable r;
         Thread(Runnable r, String name) { this.r = r; }
@@ -109,7 +111,9 @@ class Launch extends Context {
         ''' + part('Game', 'final String titleId,', 'boolean unnamed()') + '''
         public String gameDir() { return gameDir; } public long used() { return used; }
         static List<Game> load(Context c) { return games; }
-        static void save(Context c, List<Game> list) { games = list; }
+        static void save(Context c, List<Game> list) { saves++; games = list; }
+        ''' + part('Game', 'static void touch(') + '''
+        ''' + part('Game', 'static boolean sameList(') + '''
         static void newer(Context c, String id, Game found, Game card) {}
         static void carry(Context c, Game a, Game b) {}
         boolean nxOnly(Context c) { return local; }
@@ -150,7 +154,7 @@ class Launch extends Context {
     static class SaveUi { static boolean busy(String id) { return saving && FIX_TID.equals(id); } }
     static class PackUi { static boolean busy(String id) { return busy && FIX_TID.equals(id); } }
     static class NxPlayback { static boolean only(Context c, String id, File d) { return local; } }
-    static class Ondevice { static void prepareProgram(Context c, File f, int i) { result = "prepare " + i; } }
+    static class Ondevice { static void playTakesLead(Context c) {} static void prepareProgram(Context c, File f, int i) { result = "prepare " + i; } }
     static class Toast { static int LENGTH_LONG; static Toast makeText(Context c, String s, int n) { return new Toast(); } void show() {} }
     static class R { static class string { static int home_program_needs_prepare, err_no_game_with_title_id, err_is_on_home_add_it, app_name; } }
     static class Tx { static String s(int i) { return ""; } }
@@ -162,7 +166,15 @@ class Launch extends Context {
     void play(Game g) { result = "direct " + new File(g.gameDir).getName(); }
     static class MainActivity extends Launch {
         static boolean buildsFirst(Context c, Game g) { return build; }
-        boolean onHome() { return true; } void page(boolean b) {} void refresh() {}
+        boolean onHome() { return true; } void page(boolean b) {}
+        boolean returningFromPlay, refreshed;
+        Object gameBox = this;
+        void refresh() { refreshed = true; }
+        void resume(List<Game> games) {
+            ''' + part('MainActivity', 'if (gameBox != null && (returningFromPlay', 'returningFromPlay = false;') + '''
+        }
+        ''' + part('MainActivity', 'private void start(Game g, Game artCard)', 'Intent intent =') + '''
+        }
         boolean needAccess(File f) { if (!access) result = "access"; return !access; }
         void gamePicked(File f) { result = "add"; }
         void launch(Game g) {
@@ -236,7 +248,10 @@ class Launch extends Context {
         games.clear();
         a.expect(plain, "direct plain", false);
         a.expect(pair, "home " + p1 + " pair", false);
+        List<Game> before = List.copyOf(games);
+        int writes = saves;
         a.expect(collection, "direct collection", false);
+        if (!before.equals(games) || writes != saves) failures.add("unlisted sibling changed history");
         check(games.size() == 1 && games.get(0).gameDir.equals(plain.getPath()), "Home kept its copy");
         packDir = null;
         a.expect(pair, "home " + p1 + " pair", false);
@@ -275,7 +290,29 @@ class Launch extends Context {
         a.expect(old, "home " + two + " old", false);
         check(games.size() == 1 && games.get(0).gameDir.equals(newer.getPath()), "Home kept the newer version");
         build = false;
+        writes = saves;
         a.expect(old, "direct old", false);
+        if (writes != saves || games.get(0).used != 0) failures.add("unlisted version changed history");
+        games.add(g);
+        MainActivity home = new MainActivity();
+        home.start(g, g);
+        if (games.get(1).used == 0) failures.add("Home play missed");
+        home.returningFromPlay = false;
+        before = List.copyOf(games);
+        home.resume(before);
+        if (home.refreshed) failures.add("unchanged Home refreshed");
+        a.byTitleId(two, false);
+        a.verify("direct newer");
+        if (games.get(0).used == 0 || games.get(1).used != before.get(1).used) failures.add("shortcut did not touch its card");
+        home.resume(before);
+        if (!home.refreshed) failures.add("warm Home missed shortcut");
+        writes = saves;
+        a.recent(two);
+        a.verify("direct newer");
+        if (saves != writes + 1) failures.add("Recent Game missed");
+        writes = saves;
+        a.expect(pair, "home " + p1 + " pair", false);
+        if (saves != writes) failures.add("Home redirect wrote history before Play");
         access = false;
         new MainActivity().fromFrontend(new File("other"), 1);
         check(result.equals("access"), "program access");

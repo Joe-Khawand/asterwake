@@ -1375,7 +1375,7 @@ public final class MainActivity extends Activity {
             if (Environment.isExternalStorageManager()) documentPicked(u, null);
         }
         // A game may have requested new shaders even when its tile was fully checked before Play.
-        if (gameBox != null && (returningFromPlay || Game.load(this).size() != games.size() || NetIcons.due())) refresh();   // due: a missing picture is looked for again
+        if (gameBox != null && (returningFromPlay || !Game.sameList(Game.load(this), games) || NetIcons.due())) refresh();   // due: a missing picture is looked for again
         returningFromPlay = false;
         if (settingsGame != null && !advancedOpen && settingsPlayedMs != Prefs.playedMs(this, settingsGame.titleId)) gameSettingsAgain();
         onResumeViews();
