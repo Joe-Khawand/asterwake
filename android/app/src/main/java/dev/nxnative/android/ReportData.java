@@ -21,16 +21,18 @@ final class ReportData {
     final boolean auto;
     private final ReportLog filter;
 
-    ReportData(ReportLog filter, String title, String game, String what, String sanitized, String summary, String end,
+    ReportData(ReportLog filter, String title, String bundledGame, String what, String sanitized, String summary, String end,
                String model, String chip, String android, String driver, int ram, long played, String app, boolean auto) {
         this.filter = filter;
         this.id = newId();
         this.title = title;
-        this.game = filter.field(game, 128);
+        // Only the APK's own game name (or a validated title ID) and fixed game verdicts are trusted.
+        // A player's name or card alias can coincide with either, including the word "crash".
+        this.game = ReportLog.limit(bundledGame, 128);
         this.what = what;
         this.log = sanitized;
         this.digest = ReportLog.limit(filter.clean(summary), 4096);
-        this.end = auto ? "crash" : filter.field(end, 128);
+        this.end = "game".equals(what) ? end : filter.field(end, 128);
         this.model = filter.field(model, 128);
         this.chip = filter.field(chip, 128);
         this.android = filter.field(android, 64);
