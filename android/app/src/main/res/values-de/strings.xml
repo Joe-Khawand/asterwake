@@ -694,6 +694,7 @@
     <string name="prepare_forget_message">Gelöscht: nichts. Der Bildschirm zeigt den Auftrag nicht mehr an.\n\nBehalten: seine Dateien in %1$s, das Paket, dein Dump und deine Spielstände. Wenn du denselben Dump erneut auswählst, wird der Auftrag wiedergefunden.\n\nDer gespeicherte Fortschritt des Splits (eine Kopie im eigenen Speicher der App) wird gelöscht, wenn ein Auftrag eines anderen Spiels startet; bis dahin wird ein unfertiger Split daraus fortgesetzt.</string>
     <string name="err_not_deleted_holds">Nicht gelöscht: %1$s enthält %2$s oder liegt darin.</string>
     <string name="game_save_copied_to_app">Dein Spielstand wurde in den Speicher der App kopiert (%1$s). Der alte Ordner %2$s bleibt unverändert.</string>
+    <string name="err_save_record">Der Spielstand in %1$s konnte nicht registriert werden.</string>
     <string name="game_save_copy_failed">Dein Spielstand konnte nicht in den Speicher der App kopiert werden (%1$s). Dieser Start spielt ihn dort, wo er liegt: %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: Die GPU dieses Handys wird geprüft…</string>
     <string name="game_details_also_in_readiness">Details stehen auch unter Einstellungen › Läuft es auf diesem Handy?.</string>

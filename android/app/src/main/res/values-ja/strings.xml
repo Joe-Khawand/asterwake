@@ -726,6 +726,7 @@
     <string name="prepare_forget_message">削除するものはありません。ジョブが画面に表示されなくなります。\n\n%1$s内のファイル、パック、ダンプ、セーブは残ります。同じダンプを選び直すとジョブが見つかります。\n\n保存された分割の進行状況（アプリのストレージ内のコピー）は別のゲームのジョブを開始すると削除されます。それまでは途中から分割を再開できます。</string>
     <string name="err_not_deleted_holds">削除しませんでした：%1$sが%2$sを含むか、その中にあります。</string>
     <string name="game_save_copied_to_app">セーブをアプリのストレージ（%1$s）にコピーしました。元のフォルダ%2$sはそのまま残ります。</string>
+    <string name="err_save_record">%1$s にあるセーブデータを登録できません。</string>
     <string name="game_save_copy_failed">セーブをアプリのストレージ（%1$s）にコピーできませんでした。今回は元の場所%2$sでプレイします。</string>
     <string name="game_name_checking_gpu">%1$s：端末のGPUを確認しています…</string>
     <string name="game_details_also_in_readiness">詳細は「設定 › このスマホで動く？」でも確認できます。</string>

@@ -732,6 +732,7 @@
     <string name="prepare_forget_message">Nada será excluído. A tarefa deixará de aparecer na tela.\n\nSerão mantidos os arquivos em %1$s, o pacote, o dump e os dados salvos. Escolha o mesmo dump novamente para localizar a tarefa.\n\nO progresso da divisão (uma cópia no armazenamento do app) será excluído quando uma tarefa de outro jogo começar. Até lá, uma divisão incompleta poderá ser retomada desse ponto.</string>
     <string name="err_not_deleted_holds">Nada excluído: %1$s contém %2$s ou está dentro dessa pasta.</string>
     <string name="game_save_copied_to_app">Os dados salvos foram copiados para o armazenamento do app (%1$s). A pasta antiga %2$s foi mantida intacta.</string>
+    <string name="err_save_record">Não foi possível registrar o jogo salvo em %1$s.</string>
     <string name="game_save_copy_failed">Não foi possível copiar os dados salvos para o armazenamento do app (%1$s). Desta vez, o jogo os usará no local atual, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: verificando a GPU deste celular…</string>
     <string name="game_details_also_in_readiness">Os detalhes também estão em Configurações › Este celular dá conta?.</string>

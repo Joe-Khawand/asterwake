@@ -608,7 +608,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         boolean used = own && Prefs.saveInitialized(this, id);
         // A journal may be the last evidence of a clear. Remember it under the lock, before recovery removes it.
         if (own && !used && SaveMigrate.hasSave(dir)) {
-            if (!Prefs.markSaveInitialized(this, id)) throw new IOException("cannot record the save in " + dir);
+            if (!Prefs.markSaveInitialized(this, id)) throw new IOException(Tx.s(R.string.err_save_record, dir));
             used = true;
         }
         try {
@@ -635,7 +635,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             File seed = new File(root, "save-seed/" + id);
             if (!isEmpty(seed)) {
                 SaveStore.copyWhole(seed, dir);
-                if (own && !Prefs.markSaveInitialized(this, id)) throw new SaveLocked("cannot record the save in " + dir);
+                if (own && !Prefs.markSaveInitialized(this, id)) throw new SaveLocked(Tx.s(R.string.err_save_record, dir));
                 saveHow = "seeded";
             }
             return dir;

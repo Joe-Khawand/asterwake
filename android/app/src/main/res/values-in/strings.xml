@@ -726,6 +726,7 @@
     <string name="prepare_forget_message">Tidak ada yang dihapus. Tugas tidak lagi ditampilkan.\n\nYang disimpan: file tugas di %1$s, paket, dump, dan data simpanan Anda. Pilih kembali dump yang sama untuk menemukan tugas ini.\n\nProgres pemisahan (salinan di penyimpanan aplikasi) dihapus saat tugas game lain dimulai. Sebelum itu, pemisahan yang belum selesai dapat dilanjutkan dari progres tersebut.</string>
     <string name="err_not_deleted_holds">Tidak dihapus: %1$s berisi atau berada di dalam %2$s.</string>
     <string name="game_save_copied_to_app">Data simpanan disalin ke penyimpanan aplikasi (%1$s). Folder lama %2$s tidak berubah.</string>
+    <string name="err_save_record">Tidak dapat mencatat data simpanan di %1$s.</string>
     <string name="game_save_copy_failed">Data simpanan tidak dapat disalin ke penyimpanan aplikasi (%1$s). Kali ini game menggunakannya di lokasi saat ini, %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: memeriksa GPU ponsel ini…</string>
     <string name="game_details_also_in_readiness">Detail juga tersedia di Setelan › Bisakah ponsel ini?.</string>

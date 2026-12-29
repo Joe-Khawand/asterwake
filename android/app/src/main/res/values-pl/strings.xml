@@ -700,6 +700,7 @@
     <string name="prepare_forget_message">Usunięte: nic. Ekran przestaje pokazywać zadanie.\n\nZachowane: jego pliki w %1$s, pakiet, twój zrzut i zapisy. Ponowne wybranie tego samego zrzutu znajdzie zadanie.\n\nZachowany postęp podziału (kopia w pamięci aplikacji) jest usuwany, gdy zacznie się zadanie innej gry; do tego czasu niedokończony podział wznawia się od niego.</string>
     <string name="err_not_deleted_holds">Nie usunięto: %1$s zawiera %2$s lub jest w nim.</string>
     <string name="game_save_copied_to_app">Twój zapis skopiowano do pamięci aplikacji (%1$s). Stary folder %2$s pozostaje bez zmian.</string>
+    <string name="err_save_record">Nie można zarejestrować zapisu gry w %1$s.</string>
     <string name="game_save_copy_failed">Nie udało się skopiować zapisu do pamięci aplikacji (%1$s). To uruchomienie używa go tam, gdzie leży: %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: sprawdzanie GPU tego telefonu…</string>
     <string name="game_details_also_in_readiness">Szczegóły są też w Ustawienia › Czy ten telefon wystarczy?.</string>

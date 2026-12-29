@@ -706,6 +706,7 @@
     <string name="prepare_forget_message">ما يُحذف: لا شيء. تتوقف الشاشة عن عرض المهمة.\n\nما يبقى: ملفاتها في %1$s، والحزمة، والتفريغ لديك، وملفات الحفظ. اختيار التفريغ نفسه مرة أخرى يعثر على المهمة.\n\nيُحذف التقدم المحفوظ للتقسيم (نسخة في تخزين التطبيق نفسه) عند بدء مهمة للعبة أخرى؛ وإلى ذلك الحين يستأنف التقسيم غير المكتمل منه.</string>
     <string name="err_not_deleted_holds">لم يُحذف: %1$s يحتوي على %2$s أو هو بداخله.</string>
     <string name="game_save_copied_to_app">تم نسخ الحفظ لديك إلى تخزين التطبيق (%1$s). يبقى المجلد القديم %2$s كما كان.</string>
+    <string name="err_save_record">تعذّر تسجيل الحفظ في %1$s</string>
     <string name="game_save_copy_failed">تعذّر نسخ الحفظ لديك إلى تخزين التطبيق (%1$s). سيُستخدم في هذا التشغيل من مكانه، %2$s.</string>
     <string name="game_name_checking_gpu">%1$s: جارٍ فحص GPU في هذا الهاتف…</string>
     <string name="game_details_also_in_readiness">التفاصيل متوفرة أيضًا في الإعدادات › هل يناسب هذا الهاتف؟.</string>

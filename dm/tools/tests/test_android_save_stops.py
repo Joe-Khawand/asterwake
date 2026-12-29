@@ -8,8 +8,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import javatext  # noqa: E402
 
 SRC = (Path(__file__).resolve().parents[3]
        / 'android/app/src/main/java/dev/nxnative/android')
@@ -70,6 +74,10 @@ import java.io.*;
 import java.nio.file.Files;
 
 class Context {}
+
+class Tx {
+    static String s(String format, Object... args) { return String.format(format, args); }
+}
 class BuildConfig { static final boolean NX_PLAY = false; }
 
 class Game {
@@ -304,7 +312,7 @@ def sources():
         j = j.replace('@' + key + '@',
                       instrument(name, code, offset))
 
-    yield 'Cut', j
+    yield 'Cut', javatext.inline(j)
     yield 'Users', read('Users').replace(
         'import android.content.Context;', '')
 
@@ -491,12 +499,24 @@ class SaveStops(unittest.TestCase):
             (r/'initialized').mkdir()  # preference write fails
             out = subprocess.run(cmd, cwd=r, text=True, capture_output=True)
             self.assertNotEqual(out.returncode, 0)
-            self.assertIn('cannot record the save', out.stderr)
+            self.assertIn(f'cannot record the save in {r/APP}', out.stderr)
             self.assertTrue(record.is_file())
             self.assertEqual(tree(r/APP), {'slot': b'played'})
             (r/'initialized').rmdir()
             subprocess.run(cmd, cwd=r, check=True, capture_output=True)
             self.assertEqual(tree(r/APP), {})
+
+    def test_unrecorded_seed(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+            r = Path(wd)
+            fill(r/('games/save-seed/'+ID), {'slot': b'seed'})
+            (r/'initialized').mkdir()  # preference write fails after the copy
+            out = subprocess.run(cmd, cwd=r, text=True, capture_output=True)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn(f'cannot record the save in {r/APP}', out.stderr)
+            self.assertEqual(tree(r/APP), {'slot': b'seed'})
+            self.assertFalse((r/PRIV).exists())
 
     def test_after_clear(self):
         cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']

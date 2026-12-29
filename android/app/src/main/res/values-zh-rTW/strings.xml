@@ -691,6 +691,7 @@
     <string name="prepare_forget_message">刪除的內容：無。螢幕將不再顯示此任務。\n\n保留的內容：其在 %1$s 中的檔案、遊戲包、你的傾印和存檔。再次選擇同一個傾印會找回此任務。\n\n拆分已保留的進度（應用程式自身儲存中的副本）會在另一個遊戲的任務開始時刪除；在此之前，未完成的拆分可從中繼續。</string>
     <string name="err_not_deleted_holds">未刪除：%1$s 包含或位於 %2$s 內。</string>
     <string name="game_save_copied_to_app">你的存檔已複製到應用程式儲存（%1$s）。舊資料夾 %2$s 保持原樣。</string>
+    <string name="err_save_record">無法登錄 %1$s 中的存檔。</string>
     <string name="game_save_copy_failed">無法將你的存檔複製到應用程式儲存（%1$s）。本次啟動將在原位置 %2$s 使用它。</string>
     <string name="game_name_checking_gpu">%1$s：正在檢查這部手機的 GPU…</string>
     <string name="game_details_also_in_readiness">詳情也可在設定 › 這支手機能執行嗎？中查看。</string>

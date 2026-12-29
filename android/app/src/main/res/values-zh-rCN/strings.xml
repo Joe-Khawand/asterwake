@@ -691,6 +691,7 @@
     <string name="prepare_forget_message">删除的内容：无。屏幕将不再显示此任务。\n\n保留的内容：其在 %1$s 中的文件、游戏包、你的转储和存档。再次选择同一个转储会找回此任务。\n\n拆分已保留的进度（应用自身存储中的副本）会在另一个游戏的任务开始时删除；在此之前，未完成的拆分可从中继续。</string>
     <string name="err_not_deleted_holds">未删除：%1$s 包含或位于 %2$s 内。</string>
     <string name="game_save_copied_to_app">你的存档已复制到应用存储（%1$s）。旧文件夹 %2$s 保持原样。</string>
+    <string name="err_save_record">无法登记 %1$s 中的存档。</string>
     <string name="game_save_copy_failed">无法将你的存档复制到应用存储（%1$s）。本次启动将在原位置 %2$s 使用它。</string>
     <string name="game_name_checking_gpu">%1$s：正在检查这部手机的 GPU…</string>
     <string name="game_details_also_in_readiness">详情也可在设置 › 这台手机能运行吗？中查看。</string>
