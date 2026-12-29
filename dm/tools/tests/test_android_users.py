@@ -57,7 +57,12 @@ class UsersSaves(unittest.TestCase):
         ui = (d / 'SaveUi.java').read_text(encoding='utf-8')
         body = ui[ui.index('static void backup('):]
         self.assertNotIn('Folders.save(a, g)', body)   # only ready() and gameRunning (the game's own lock) keep the game's save folder
-        self.assertEqual(body.count('Folders.userSave(a, g)'), 5)   # backup, exportTo, confirm (Restore and Import both end in confirm), and the save a pick belongs to (remember, documentResult)
+        # A new call in one action must not hide a missing check in another.
+        for action in ('backup', 'exportTo', 'remember', 'documentResult', 'stage', 'confirm'):
+            with self.subTest(action=action):
+                method = re.search(r'\b(?:void|boolean) ' + action + r'\(.*?\n    \}', body, re.S)
+                self.assertIsNotNone(method)
+                self.assertIn('Folders.userSave(a, g)', method.group())
         self.assertIn('Users.activeSave', (d / 'Folders.java').read_text(encoding='utf-8'))
 
 
