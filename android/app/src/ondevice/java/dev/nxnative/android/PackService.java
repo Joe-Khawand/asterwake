@@ -1131,7 +1131,12 @@ public final class PackService extends Service {
             stepLog(j, gpu.message);
             if (stopReason != null) break;
             if (gpu.complete) { j.finishGpu(this); return true; }
-            if (gpu.again && again++ < GPU_AGAIN) continue;   // (a shader whose compile ended the process is left out by the next one)
+            if (gpu.again && again < GPU_AGAIN) {
+                // A replacement process can skip the shader that ended the last one.
+                again++;
+                j.gpuRetry();
+                continue;
+            }
             if (!gpu.cancelled) {
                 j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), gpu.message, PrepareText.FIX_RETRY));
                 return false;

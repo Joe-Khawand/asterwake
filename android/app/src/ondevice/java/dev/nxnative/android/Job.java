@@ -532,9 +532,7 @@ final class Job {
                 + (o.has("dlc_count") ? " dlc=" + o.optInt("dlc_count") : "")
                 + " codeOnly=" + codeOnly() + " tryAnyway=" + tryAnyway() + " automatic=" + automatic()
                 + " progress=" + percent() + "% gpuStarts=" + gpuStarts() + " apkChanged=" + apkChanged());
-        ComputeProgress gpu = driverProgress();
-        if (gpu != null) out.append("\ngpu ").append(gpu.done).append('/').append(gpu.total)
-                .append(" skipped=").append(gpu.skipped).append(" stillCounting=").append(gpu.uncounted);
+        progressDiagnostics(out, System.currentTimeMillis());
         JSONObject apk = o.optJSONObject("apk");
         if (apk != null) out.append("\njob code=").append(apk.optInt("version_code"))
                 .append(" engine=").append(apk.optString("engine")).append(" dmsh=").append(apk.optString("dmsh_chain"))
@@ -543,11 +541,9 @@ final class Job {
             String s = STEPS[i];
             out.append('\n').append(s).append(' ').append(stepState(s)).append(' ').append(stepDone(i))
                     .append('/').append(stepTotal(i)).append(" unfinishedStarts=").append(starts(s));
-            if (i == current()) {
+            if (i == current() && !gpuPhase()) {
                 out.append(" stage=").append(step(s).optString("stage"));
                 if (crash(s) != null) out.append(" crash=").append(crash(s));
-                long seen = step(s).optLong("seen"), now = System.currentTimeMillis();
-                if ("running".equals(state()) && seen > 0 && seen <= now) out.append(" quietSeconds=").append((now - seen) / 1000);
             }
         }
         if (!reason().isEmpty()) out.append("\nreason=").append(reason()).append(' ').append(reasonDetail());
@@ -719,7 +715,7 @@ final class Job {
     /** " · still working, last update 3 min ago" when the running step's tool has printed nothing for a minute or more (PrepareText.quietText), else "" */
     synchronized String quietText() {
         if (!"running".equals(state())) return "";
-        long seen = step(STEPS[current()]).optLong("seen");
+        long seen = lastProgressAt();
         return seen <= 0 ? "" : PrepareText.quietText((System.currentTimeMillis() - seen) / 1000);
     }
 
@@ -945,9 +941,26 @@ final class Job {
     synchronized void clearGpuStarts() { o.remove("gpu_starts"); }
     synchronized int startGpuAttempt() {
         int n = gpuStarts() + 1;
-        try { o.put("gpu_starts", n).put("gpu_attempt_at", System.currentTimeMillis()); }
+        resetGpuReport();
+        try { o.put("gpu_starts", n).put("gpu_attempt_at", System.currentTimeMillis()).put("gpu_seen", 0).put("gpu_retries", 0); }
         catch (JSONException e) { throw new IllegalStateException(e); }
         return n;
+    }
+
+    /** A replacement GPU process within one pass. Independent of the interrupted-job counter. */
+    synchronized void gpuRetry() {
+        try { o.put("gpu_retries", o.optInt("gpu_retries") + 1); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private static final String[] GPU_SAMPLE = {"gpu_done", "gpu_total", "gpu_seen"};
+    private void resetGpuReport() {
+        o.remove("gpu_retries");
+        o.remove("gpu_seen");
+        for (String key : GPU_SAMPLE) {
+            o.remove(key + "_1");
+            o.remove(key + "_2");
+        }
     }
 
     private ComputeProgress.Pass pass;
@@ -960,7 +973,33 @@ final class Job {
 
     private void resetProgress() {
         pass = null;
+        resetGpuReport();
         for (String key : new String[]{"percent", "gpu_from", "gpu_at", "gpu_done", "gpu_total", "gpu_skipped", "gpu_counting", "gpu_starts", "gpu_attempt_at"}) o.remove(key);
+    }
+
+    private long lastProgressAt() {
+        if (!gpuPhase()) return step(STEPS[current()]).optLong("seen");
+        long seen = o.optLong("gpu_seen");
+        return seen > 0 ? seen : o.optLong("gpu_attempt_at");
+    }
+
+    private void progressDiagnostics(StringBuilder out, long now) {
+        if (gpuPhase()) {
+            out.append("\ngpu");
+            // Percentages can carry over from a previous pass. Wait for this pass's own counts.
+            ComputeProgress gpu = driverProgress();
+            if (gpu != null && (!o.has("gpu_seen") || o.optLong("gpu_seen") > 0))
+                out.append(' ').append(gpu.done).append('/').append(gpu.total)
+                        .append(" skipped=").append(gpu.skipped).append(" stillCounting=").append(gpu.uncounted);
+            if (o.has("gpu_retries")) out.append(" gpuRetries=").append(o.optInt("gpu_retries"));
+            for (int i = 1; i <= 2; i++) {
+                long at = o.optLong("gpu_seen_" + i);
+                if (at > 0 && at <= now) out.append(" previous").append(i).append('=').append(o.optInt("gpu_done_" + i)).append('/')
+                        .append(o.optInt("gpu_total_" + i)).append(" (").append((now - at) / 1000).append("s ago)");
+            }
+        }
+        long seen = lastProgressAt();
+        if ("running".equals(state()) && seen > 0 && seen <= now) out.append(" quietSeconds=").append((now - seen) / 1000);
     }
 
     /** Only save a driver sample when the scale or percentage changes. Forced saves also carry state changes. */
@@ -978,6 +1017,13 @@ final class Job {
                 int end = p.uncounted ? from + (100 - from) / 5 : 100, total = p.uncounted ? p.total - 1 : p.total;
                 if (total <= at || p.done < at) return;
                 next = from + (int)((long)(end - from) * (p.done - at) / (total - at));
+                // Publish changed counts even within a percentage point. Persist at the usual checkpoints only.
+                long seen = o.optLong("gpu_seen");
+                if (seen == 0 || old == null || recount || old.done != p.done || old.skipped != p.skipped) {
+                    if (seen > 0) for (String key : GPU_SAMPLE)
+                        o.put(key + "_2", o.optLong(key + "_1")).put(key + "_1", o.optLong(key));
+                    o.put("gpu_seen", System.currentTimeMillis());
+                }
                 o.put("gpu_from", from).put("gpu_at", at).put("gpu_done", p.done).put("gpu_total", p.total)
                         .put("gpu_skipped", p.skipped).put("gpu_counting", p.uncounted);
                 if (old != null && !recount && next <= before) return;

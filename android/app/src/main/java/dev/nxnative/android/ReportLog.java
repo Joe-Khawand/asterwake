@@ -139,10 +139,17 @@ final class ReportLog {
         return read(file, false);
     }
 
-    String prepareLogs(File dir, String step, long attempt) throws IOException {
+    String prepareText(String raw) {
+        PrepareFacts facts = new PrepareFacts();
+        String body = facts.scan(raw);
+        return clean(facts.summary() + body);
+    }
+
+    String prepareLogs(File dir, String step, long attempt, boolean running) throws IOException {
         StringBuilder out = new StringBuilder();
+        // The last pack status can describe an earlier cancellation while a resumed pass is making progress.
         String[] names = step.equals("shaders") ? new String[]{"shaders", "glslc"}
-                : step.equals("gpu") ? new String[]{"gpu", "pack"} : new String[]{step};
+                : step.equals("gpu") && !running ? new String[]{"gpu", "pack"} : new String[]{step};
         for (String name : names) {
             String lines = prepare(dir, name, attempt);
             if (step.equals("gpu") && name.equals("pack")) {
@@ -171,14 +178,16 @@ final class ReportLog {
         try (FileChannel ch = FileChannel.open(file.toPath(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             // Scan in bounded windows so a long spam burst cannot push the first failure out of
             // memory. Never start an excerpt halfway through a line (it might contain a key).
-            // Prepare appends attempts to the same file. A previous failure, even in the
-            // same job, is misleading. Scan the newest windows for the last tool header.
-            long n = ch.size(), offset = prepare ? Math.max(0, n - SCAN) : 0;
+            // Tools append attempts, so scan the newest windows for their last header.
+            // Native.openLog truncates gpu.log like a run log. Keep its early driver details too.
+            boolean appended = prepare && !file.getName().equals("gpu.log");
+            long n = ch.size(), offset = appended ? Math.max(0, n - SCAN) : 0;
             boolean partial = offset != 0;
             String excerpt = partial ? GAP : "";
+            PrepareFacts facts = prepare ? new PrepareFacts() : null;
             ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(CHUNK, n));
             while (offset < n) {
-                if (!prepare && offset >= SCAN - 4 * CHUNK && n > SCAN && offset < n - 4 * CHUNK) {
+                if (!appended && offset >= SCAN - 4 * CHUNK && n > SCAN && offset < n - 4 * CHUNK) {
                     offset = n - 4 * CHUNK;
                     excerpt += GAP;
                     partial = true;
@@ -201,15 +210,17 @@ final class ReportLog {
                         while (headers.find()) last = headers.start();
                         if (last >= 0) {
                             excerpt = "";
+                            facts = new PrepareFacts();
                             block = block.substring(last);
                         }
+                        block = facts.scan(block);
                     }
                     excerpt = compact(excerpt + block, 480 * 1024);
                 }
                 partial = end == 0;
                 offset += partial ? count : end;
             }
-            return clean(excerpt);
+            return clean(prepare ? facts.summary() + excerpt : excerpt);
         }
     }
 
@@ -254,6 +265,7 @@ final class ReportLog {
                 boolean error = line.contains("[RED]") || line.contains("FATAL") || line.contains("failed")
                         || line.contains("Error:") || line.contains("VK_ERROR_") || line.contains("error:");
                 boolean setup = line.contains("[vk] driver:") || line.contains("[adv] ") || line.contains("[readiness]")
+                        || line.startsWith("[prepare] ") || line.contains("[vk] prepare limit:")
                         || line.startsWith("[nxlaunch] nxnative ") || line.startsWith("[nxlaunch] run ");
                 if ((!crashed && fatal) || (!failed && error)) {
                     int start = Math.max(prev, i - Math.min(budget / 32, 2048));

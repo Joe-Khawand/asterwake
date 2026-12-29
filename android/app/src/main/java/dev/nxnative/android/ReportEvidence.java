@@ -218,6 +218,10 @@ final class ReportEvidence {
         if (log.length() <= 4096) return log;
         // Keep the checkpoint as well as the first error and the end of the tool output.
         String excerpt = ReportLog.compact(log, 4096);
-        return ReportLog.limit(excerpt, 4096);
+        // Long driver descriptions can push the stopping condition out of the excerpt.
+        StringBuilder missed = new StringBuilder();
+        for (String marker : new String[]{"[prepare] ", "[vk] driver: ", "[vk] prepare limit: "})
+            if (!last(log, marker).equals(last(excerpt, marker))) fact(missed, log, marker);
+        return ReportLog.limit(missed.append(excerpt).toString(), 4096);
     }
 }

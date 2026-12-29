@@ -23,6 +23,7 @@ public final class ReportJvmTest {
         switch (args[0]) {
             case "redact": redact(); break;
             case "scope": scope(dir); break;
+            case "prepare": prepare(dir); break;
             case "large": large(dir); break;
             case "evidence": evidence(Path.of(args[2])); break;
             case "queue": queue(dir); break;
@@ -94,14 +95,14 @@ public final class ReportJvmTest {
         check(f.prepare(root, "pack", 1).isEmpty(), "missing stage");
         Path pack = Files.writeString(logs.resolve("pack.log"),
                 "[pack] earlier attempt\nold tool output\n[pack] GPU service failed to bind\n/storage/card/path\n");
-        String bind = f.prepareLogs(root, "gpu", 1);
+        String bind = f.prepareLogs(root, "gpu", 1, false);
         check(bind.contains("pack.log") && bind.contains("failed to bind") && !bind.contains("earlier")
                 && !bind.contains("storage") && !bind.contains("old tool"), "GPU failed before log");
-        check(f.prepareLogs(root, "gpu", pack.toFile().lastModified() + 5000).isEmpty(), "stale GPU status");
+        check(f.prepareLogs(root, "gpu", pack.toFile().lastModified() + 5000, false).isEmpty(), "stale GPU status");
         Files.writeString(logs.resolve("gpu.log"), "compiler failed\n");
-        check(f.prepareLogs(root, "gpu", 1).contains("compiler failed"), "GPU log");
+        check(f.prepareLogs(root, "gpu", 1, true).contains("compiler failed"), "GPU log");
         Files.writeString(logs.resolve("glslc.log"), "compiler message\n");
-        String shader = f.prepareLogs(root, "shaders", 1);
+        String shader = f.prepareLogs(root, "shaders", 1, false);
         check(shader.contains("translating") && shader.contains("compiler message") && !shader.contains("bind"), "shader logs");
         String retry = "== 2026-04-16 01:02:03 test, engine native: tool ";
         Files.writeString(stage, retry + "old\nold error\n" + "~".repeat(1024 * 1024 - 88)
@@ -115,6 +116,76 @@ public final class ReportJvmTest {
         reject(() -> f.prepare(root, "rewrite", 1));
         Files.write(file.toPath(), new byte[]{1, 0, 3});
         reject(() -> f.game(root, file, TITLE));
+    }
+
+    private static void prepare(Path dir) throws IOException {
+        ReportLog f = new ReportLog();
+        File root = dir.toFile();
+        Path logs = Files.createDirectory(dir.resolve("logs"));
+        String header = "== 2026-04-16 01:02:03 test, engine native: scripts/";
+        String secret = "deadcafe".repeat(8);
+        String noise = "checking input\n".repeat(1000);
+        Files.writeString(logs.resolve("split.log"), header + "pack_android.py old\n[RED] MemoryError\n"
+                + header + "split_android.py /storage/card/" + secret + "\n" + noise
+                + "[RED] key " + secret + " is the same but the control section or code area differs (private)\n"
+                + noise + "dump check: no SHA-256 mismatch in the .nup files checked\n");
+        String split = ReportLog.snapshot(f.prepareText("Prepare split failed\nSplitting: exit code 1\n" + noise)
+                + f.prepareLogs(root, "split", 1, false));
+        for (String text : new String[]{split, ReportEvidence.prepare(split)}) {
+            check(text.contains("exit=1") && text.contains("tool=split_android.py") && text.contains("category=shader-conflict")
+                    && text.contains("dumpCheck=no-mismatch"), "split reason lost");
+            check(!text.contains(secret) && !text.contains("private") && !text.contains("MemoryError")
+                    && !text.contains("pack_android"), "split data or previous attempt leaked");
+        }
+        Path pack = logs.resolve("pack.log");
+        Files.writeString(pack, header + "pack_android.py " + secret + "\nstage: checking the rewritten code\n"
+                + "[RED] patch_nso.py exit code 1 on /storage/card/" + secret + "\n"
+                + "OSError: [Errno 28] No space left on device: /storage/card/" + secret + "\n");
+        String code = f.prepareLogs(root, "pack", 1, false);
+        check(code.contains("operation=check-code") && code.contains("exit=1") && code.contains("errno=ENOSPC")
+                && !code.contains(secret), "code-only failure");
+        // The checkpoint keeps the last tool reason without its [RED] prefix.
+        String stale = f.prepareText("Packing: exit code 1\n" + secret + ": rewritten code differs from this dump or provisional profile");
+        check(stale.contains("category=code-mismatch") && !stale.contains(secret), "code-only mismatch");
+        String denied = f.prepareText("[RED] open failed, errno 13, token=private");
+        check(denied.contains("errno=EACCES") && !denied.contains("private"), "native errno");
+        Files.writeString(pack, "nup.Error: /storage/card/private: zstd extent at 0xcafe: the extent holds "
+                + "zeros, not a zstd frame. The .nup is damaged: /storage/card/private\n");
+        String damaged = f.prepareLogs(root, "pack", 1, false);
+        check(damaged.contains("category=zstd-zeroes") && !damaged.contains("private"), "zstd diagnosis");
+        String early = f.prepareText("nup.Error: /storage/card/private: the extent holds a zstd frame damaged after its start. "
+                + "The .nup is damaged: " + secret + "\n");
+        check(early.contains("category=zstd-damaged") && !early.contains("private") && !early.contains(secret),
+                "failure before job");
+        check(!f.prepareText("token=private status 123 signal 12 exit code 45").contains("[prepare]"), "unrelated numbers");
+        Files.writeString(pack, "[pack] pack process 123 ended (native crash, status 11, token=private)\n"
+                + "Fatal signal 11 (SIGSEGV) token=private\n[RED] token=private exit code 12345678\n");
+        String crash = f.prepareLogs(root, "pack", 1, false);
+        check(crash.contains("processExit=native") && crash.contains("status=11") && crash.contains("signal=11")
+                && !crash.contains("private") && !crash.contains("exit="), "process exit");
+        Files.writeString(pack, "[pack] GPU preparation cancelled\n");
+        Files.writeString(logs.resolve("gpu.log"), "[vk] driver: test\n"
+                + ("libc: Access denied finding property \"vendor.mesa.private\"\n").repeat(20000)
+                + "[vk] prepare limit: memory\ncompiler stopped\n");
+        String gpu = f.prepareLogs(root, "gpu", 1, true);
+        check(gpu.contains("propertyWarnings=20000") && !gpu.contains("private") && !gpu.contains("cancelled") && gpu.length() < 512
+                && gpu.contains("driver: test") && gpu.contains("prepare limit: memory")
+                && gpu.contains("compiler stopped"), "property warnings displaced evidence");
+        String large = "[report] Prepare gpu failed\n" + noise + "[vk] driver: " + "driver ".repeat(25) + "\n"
+                + "[vk] prepare limit: memory " + "stat=123 ".repeat(10) + "\n" + noise + "compiler stopped\n";
+        String digest = ReportEvidence.prepare(ReportLog.snapshot(large));
+        check(digest.contains("driver: driver") && digest.contains("prepare limit: memory")
+                && digest.contains("compiler stopped") && digest.length() <= 4096, "GPU evidence missing from digest");
+        // The GPU process truncates its own log. Its driver line can precede more than a scan window of warnings.
+        try (var out = Files.newBufferedWriter(logs.resolve("gpu.log"))) {
+            out.write("[vk] driver: active\n");
+            String warnings = "libc: Access denied finding property \"ro.vendor.mesa.private\"\n".repeat(1024);
+            for (int i = 0; i < 600; i++) out.write(warnings);
+            out.write("[vk] prepare limit: memory\n");
+        }
+        String longGpu = f.prepareLogs(root, "gpu", 1, true);
+        check(longGpu.contains("driver: active") && longGpu.contains("prepare limit: memory")
+                && !longGpu.contains("private") && longGpu.length() < 512, "early GPU driver displaced");
     }
 
     private static void large(Path dir) throws IOException {

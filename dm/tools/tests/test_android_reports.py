@@ -18,7 +18,7 @@ class ReportsTest(unittest.TestCase):
         cls.addClassCleanup(cls.work.cleanup)
         cls.classes = Path(cls.work.name) / 'classes'
         src = [ANDROID / 'main' / PKG / (name + '.java') for name in
-               ('ReportLog', 'ReportQueue', 'ReportEvidence', 'LogDigest', 'ExitNotice', 'Words')]
+               ('ReportLog', 'PrepareFacts', 'ReportQueue', 'ReportEvidence', 'LogDigest', 'ExitNotice', 'Words')]
         src.append(ANDROID / 'jvmtest' / PKG / 'ReportJvmTest.java')
         subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', cls.classes, *src], check=True)
 
@@ -32,6 +32,9 @@ class ReportsTest(unittest.TestCase):
 
     def test_scope(self):
         self.exercise('scope')
+
+    def test_prepare(self):
+        self.exercise('prepare')
 
     def test_large(self):
         self.exercise('large')

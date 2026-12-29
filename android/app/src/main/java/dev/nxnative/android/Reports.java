@@ -153,7 +153,8 @@ final class Reports {
         if (key != null && key.matches("[0-9]+-[0-9a-f]{64}") && !work.getName().equals(key)) work = new File(work, key);
         if (!Job.fileOf(work).equals(job.file) || !work.equals(job.work())) throw new IOException();
         String step = job.gpuPhase() ? "gpu" : Job.STEPS[job.current()];
-        String end = step + " " + job.state();
+        String state = job.state();
+        String end = step + " " + state;
         String facts = reporter() + "\n[report] Prepare " + end + " input=" + (Nup.isNup(job.dump()) ? "package" : "folder")
                 + " freeWorkMiB=" + (work.getUsableSpace() >> 20) + " freeAppMiB=" + (c.getFilesDir().getUsableSpace() >> 20)
                 + "\n" + job.diagnostics();
@@ -164,7 +165,7 @@ final class Reports {
         if (dir.toPath().startsWith(root.toPath())) {
             dir = root.toPath().toRealPath().resolve(root.toPath().relativize(dir.toPath())).toFile();
         }
-        String text = ReportLog.snapshot(f.clean(facts) + f.prepareLogs(dir, step, job.attemptAt()));
+        String text = ReportLog.snapshot(f.prepareText(facts) + f.prepareLogs(dir, step, job.attemptAt(), "running".equals(state)));
         return report(c, f, title, "prepare", text, ReportEvidence.prepare(text), end, false);
     }
 
@@ -173,7 +174,7 @@ final class Reports {
         ReportLog f = filter(c);
         String title = r.titleId != null && r.titleId.matches("[A-F0-9]{16}") ? r.titleId : "";
         String end = phase + " failed";
-        String text = ReportLog.snapshot(f.clean(reporter() + "\n[report] Prepare " + end
+        String text = ReportLog.snapshot(f.prepareText(reporter() + "\n[report] Prepare " + end
                 + (r.dump == null ? "" : " input=" + (Nup.isNup(r.dump) ? "package" : "folder"))
                 + " version=" + r.version + " program=" + r.program + " main=" + build(r.buildIds.get("main"))
                 + " dlc=" + r.dlc + " otherBuild=" + r.otherBuild + (r.free == Long.MAX_VALUE ? "" : " freeMiB=" + (r.free >> 20))

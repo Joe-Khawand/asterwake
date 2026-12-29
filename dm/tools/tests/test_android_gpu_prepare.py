@@ -499,7 +499,8 @@ public class Handoff {
     static class PrepareText { static String FIX_RETRY="retry"; static class Failure { Failure(String message, String detail, String fix) {} } }
     static class Job {
         void beginGpu(Handoff h) {}
-        int owners;
+        int owners, retries;
+        void gpuRetry() { retries++; }
         int gpuStarts() { return owners; }
         int startGpuAttempt() { return ++owners; }
         String stage="running"; boolean generated=true, fresh=true, packOk=true, completed, shaders=true;
@@ -579,8 +580,10 @@ public class Handoff {
         // a compile that ends the process (issue 28): the next process goes on, and a driver that ends every one fails the job after GPU_AGAIN more
         j = new Job(); j.stage="running"; GpuPrepareService.mode="dies once"; GpuPrepareService.calls=0;
         check(service.finishGpu(j) && j.completed && GpuPrepareService.calls==2);
+        check(j.retries==1);
         j = new Job(); j.stage="running"; GpuPrepareService.mode="dies"; GpuPrepareService.calls=0;
         check(!service.finishGpu(j) && j.state().equals("failed") && !j.completed && GpuPrepareService.calls==1+GPU_AGAIN);
+        check(j.retries==GPU_AGAIN);
         j = new Job(); GpuPrepareService.mode="progress";
         check(service.finishGpu(j) && j.completed);
         GpuPrepareService.calls=4;
@@ -962,6 +965,12 @@ class ProgressTest {
         void notAnotherApps(File f, JSONObject s) {}
         String state() { return o.getProperty("state", "running"); }
         boolean gpuPhase() { return gpu && driver && !"done".equals(state()); }
+        int current() { return PACK; }
+        String progressReport(long now) {
+            StringBuilder b = new StringBuilder();
+            progressDiagnostics(b, now);
+            return new ReportLog().prepareText(b.toString());
+        }
         boolean preparesGpu() { return driver; }
         boolean outdated() { return false; }
         boolean gpuUserPaused() { return false; }
@@ -1092,7 +1101,10 @@ class ProgressTest {
         // A second parts count adds work after the first one already appeared on Home.
         File manifest = new File(cache, "job.json");
         Job job = new Job(manifest);
+        job.step("pack").put("seen", 1000L);
+        assert !job.progressReport(50000L).contains("quietSeconds") : "old job used completed pack time";
         assert job.startGpuAttempt() == 1;
+        assert job.progressReport(job.o.optLong("gpu_attempt_at") + 5000L).contains("quietSeconds=5");
         job.saveProgress(context, true);
         job = new Job(manifest);
         assert job.startGpuAttempt() == 2;
@@ -1102,9 +1114,35 @@ class ProgressTest {
         float before = part(job);
         assert job.driverProgress().done == 40110 && job.driverProgress().total == 44901;
         assert percent(before).equals("89%") : percent(before);
+        assert job.o.optLong("gpu_seen") > 0 : "first GPU sample not timed";
+        String checkpoint = Files.readString(manifest.toPath());
+        job.o.put("gpu_seen", 1000L);
+        job.saveProgress(context, false);
+        assert job.o.optLong("gpu_seen") == 1000L : "polling is not progress";
+        Files.writeString(laterParts.toPath(), stamp+"34112 38902 0");
+        job.saveProgress(context, false);
+        assert job.o.optLong("gpu_seen") > 1000L : "same-percentage progress not timed";
+        String report = job.progressReport(job.o.optLong("gpu_seen") + 2000L);
+        assert report.contains("quietSeconds=2") && report.contains("40111/44901") && report.contains("40110/44901") : report;
+        for (int count = 34113; count <= 34114; count++) {
+            Files.writeString(laterParts.toPath(), stamp+count+" 38902 0");
+            job.saveProgress(context, false);
+        }
+        String recent = job.progressReport(System.currentTimeMillis());
+        assert recent.contains("40113/44901") && recent.contains("40112/44901")
+                && recent.contains("40111/44901") && !recent.contains("40110/44901") : recent;
+        assert Files.readString(manifest.toPath()).equals(checkpoint) : "extra progress write";
+        job.gpuRetry();
+        job.gpuRetry();
+        job.saveProgress(context, true);
+        job = new Job(manifest);
+        job.state("failed", null, "failed");
+        assert job.progressReport(0).contains("gpuRetries=2") : "failed pass lost retries";
         job = new Job(manifest);
         assert job.gpuStarts() == 1 : "making progress should permit another interruption";
         assert job.startGpuAttempt() == 2;
+        String resumed = job.progressReport(System.currentTimeMillis());
+        assert !resumed.contains("/44901") && resumed.contains("gpuRetries=0") : "stale attempt: " + resumed;
         job.beginGpu(context);
         Files.writeString(laterParts.toPath(), stamp+"34111 62357 0");
         ComputeProgress more = ComputeProgress.forBuild(context, "title", null);
@@ -1346,6 +1384,8 @@ class ProgressTest {
 }
 ''')
             subprocess.run(['javac', '-d', d, str(src), str(src.parent / 'Words.java'), str(SERVICE.parent / 'PrepareProgress.java'),
+                            str(src.parent / 'PrepareFacts.java'), str(src.parent / 'ReportLog.java'),
+                            str(src.parent / 'LogDigest.java'), str(src.parent / 'ExitNotice.java'),
                             str(root / 'Context.java'), str(root / 'Log.java'), str(root / 'ProgressTest.java')], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.ProgressTest', d], check=True)
 
