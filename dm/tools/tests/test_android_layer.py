@@ -669,7 +669,7 @@ class Details extends Panel {
         self.assertIn('if (verifyRunning != null) stopVerify(sampleCtx);', od[od.index('static void playTakesLead'):])   # Play stops it
         self.assertIn('busyNow() || verifyRunning != null', od)   # a sampled check does not start beside it
         self.assertIn('if ((isSample || idle) && !foreground())', svc)   # the sample check's foreground (dataSync) and notification
-        self.assertNotIn('putExtra(LayerWatch.EXTRA_WARM_OK', od[od.index('private static void startVerify'):od.index('private static void stopVerify')])   # the service's pause is then the background rule (battery only)
+        self.assertNotIn('LayerWatch.EXTRA_WARM_OK', od)   # neither sampled nor background checks use a temperature override
         self.assertNotIn('wakeLock(', svc)
         self.assertIn('LayerWatch.checkPause(this, idle, false)', svc)
         self.assertIn('LayerWatch.checkPause(this, idle, true)', svc)

@@ -769,7 +769,7 @@ public final class PackService extends Service {
         if (r != null && !r.equals(was)) {
             String why = r.equals("battery") ? "battery below " + PackPolicy.BATTERY_MIN + " % and not charging"
                     : r.equals("play") ? "a game of this app runs, so it has the memory; the job goes on when it ends"
-                    : "set to prepare only while charging";
+                    : "onlyCharging=true";
             if (working) stepLog(j, "pausing: " + r + ": " + why + "; " + readings());
             else Log.i(TAG, "pausing: " + r + " (no job running): " + readings());
             stopDecoder();

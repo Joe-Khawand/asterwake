@@ -325,7 +325,7 @@ final class Ondevice {
             Intent i = new Intent(c, LayerService.class).putExtra(LayerService.EXTRA_GAME, it.titleId).putExtra(LayerService.EXTRA_ROOT, work.getPath())
                     .putExtra(LayerService.EXTRA_SAMPLE_OLD, old.getParentFile().getName().substring(2)).putExtra(LayerService.EXTRA_SAMPLE_PACK, it.pack.getPath())
                     .putExtra(LayerService.EXTRA_SAMPLE_DUMP, it.dump.getPath()).putExtra(LayerService.EXTRA_SAMPLE_VERSION, Pack.read(it.pack).version)
-                    .putExtra(LayerService.EXTRA_SAMPLE_N, ShaderLibs.sampleSize(Prefs.layerEnv(c, it.titleId))).putExtra(LayerService.EXTRA_SAMPLE_FIRST, ShaderLibs.sampleFirst(Prefs.layerEnv(c, it.titleId))).putExtra(LayerWatch.EXTRA_PROCS, 1).putExtra(LayerWatch.EXTRA_WARM_OK, true);
+                    .putExtra(LayerService.EXTRA_SAMPLE_N, ShaderLibs.sampleSize(Prefs.layerEnv(c, it.titleId))).putExtra(LayerService.EXTRA_SAMPLE_FIRST, ShaderLibs.sampleFirst(Prefs.layerEnv(c, it.titleId))).putExtra(LayerWatch.EXTRA_PROCS, 1);
             sampleStartedAt = SystemClock.elapsedRealtime();
             sampleStartedWall = System.currentTimeMillis();
             sampleSeen = false;
