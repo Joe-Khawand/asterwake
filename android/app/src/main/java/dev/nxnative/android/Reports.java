@@ -172,6 +172,13 @@ final class Reports {
                 : ReportEvidence.gpuExit(exit.getReason(), exit.getStatus(), exit.getRss());
     }
 
+    // Use the same volume probe as preflight. A failed read must not look like a full volume.
+    private static String freeMiB(File dir) {
+        DumpCheck.Result space = new DumpCheck.Result();
+        if (!dir.isAbsolute() || DumpCheck.room(space, false, dir) != null) return "unknown";
+        return Long.toString(space.free >> 20);
+    }
+
     static ReportData prepare(Context c, Job job) throws IOException {
         ReportLog f = filter(c);
         String title = job.titleId();
@@ -184,7 +191,8 @@ final class Reports {
         String state = job.state();
         String end = step + " " + state;
         String facts = reporter() + "\n[report] Prepare " + end + " input=" + (Nup.isNup(job.dump()) ? "package" : "folder")
-                + " freeWorkMiB=" + (work.getUsableSpace() >> 20) + " freeAppMiB=" + (c.getFilesDir().getUsableSpace() >> 20)
+                + " preflightMinMiB=" + (DumpCheck.NEED_BYTES >> 20) + " freeWorkMiB=" + freeMiB(work)
+                + " freePackMiB=" + freeMiB(job.pack()) + " freeAppMiB=" + freeMiB(c.getFilesDir())
                 + (job.gpuPhase() ? compilerLoss(c, job) : "") + "\n" + job.diagnostics();
         // Android can expose the same private storage at /data/user/0 and /data/data.
         // Resolve only the app root. The work folder and every log component must still be link-free.
@@ -205,7 +213,8 @@ final class Reports {
         String text = ReportLog.snapshot(f.prepareText(reporter() + "\n[report] Prepare " + end
                 + (r.dump == null ? "" : " input=" + (Nup.isNup(r.dump) ? "package" : "folder"))
                 + " version=" + r.version + " program=" + r.program + " main=" + build(r.buildIds.get("main"))
-                + " dlc=" + r.dlc + " otherBuild=" + r.otherBuild + (r.free == Long.MAX_VALUE ? "" : " freeMiB=" + (r.free >> 20))
+                + " dlc=" + r.dlc + " otherBuild=" + r.otherBuild + " preflightMinMiB=" + (DumpCheck.NEED_BYTES >> 20)
+                + " freeMiB=" + (r.free == Long.MAX_VALUE ? "unknown" : Long.toString(r.free >> 20))
                 + "\n" + message + (detail == null ? "" : "\n" + detail)));
         return report(c, f, title, "prepare", text, ReportEvidence.prepare(text), end, false);
     }
