@@ -67,16 +67,21 @@ final class ReportLog {
         names.add(Pattern.compile(quoted, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
     }
 
+    static boolean override(String line) { return line.startsWith("[env.txt]"); }
+
+    static String maskPath(String s) {
+        Matcher path = PATH.matcher(s);
+        if (!path.find()) return s;
+        Matcher reason = OS_ERROR.matcher(path.group());
+        return s.substring(0, path.start()) + "[path]" + (reason.find() ? ": " + reason.group(1) : "");
+    }
+
     private String line(String raw) {
         if (raw.length() > 4096) return "[long line removed]";
         String s = CONTROLS.matcher(raw).replaceAll(" ").replace("\\/", "/");
         if (s.startsWith("[dm]") && MEMORY.matcher(s).matches()) return "[memory omitted]";
-        if (SECRET.matcher(s).find()) return "[sensitive line removed]";
-        Matcher path = PATH.matcher(s);
-        if (path.find()) {
-            Matcher reason = OS_ERROR.matcher(path.group());
-            s = s.substring(0, path.start()) + "[path]" + (reason.find() ? ": " + reason.group(1) : "");
-        }
+        if (override(s) || SECRET.matcher(s).find()) return "[sensitive line removed]";
+        s = maskPath(s);
         s = OWNER.matcher(s).replaceAll("[private]");
         if (s.contains("@")) s = EMAIL.matcher(s).replaceAll("[email]");
         Matcher address = ADDRESS.matcher(s);

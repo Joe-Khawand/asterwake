@@ -15,13 +15,24 @@ final class PrepareFacts {
             + "|GPU import preparation returned )" + CODE);
     private static final Pattern SIGNAL = Pattern.compile("(?:Fatal signal |CRASH sig=|, signal )" + CODE);
     private static final Pattern ERRNO = Pattern.compile("\\b(?:errno[ =]|Errno )([0-9]{1,3})\\b");
-    private static final String[][] ERRORS = {
-            {"ENOSPC", "28", "No space left on device"}, {"ENOMEM", "12", "Cannot allocate memory"},
-            {"EACCES", "13", "Permission denied"}, {"EPERM", "1", "Operation not permitted"},
-            {"EROFS", "30", "Read-only file system"}, {"EIO", "5", "Input/output error"},
-            {"ENOENT", "2", "No such file or directory"}, {"EMFILE", "24", "Too many open files"}
-    };
-    private String tool = "", operation = "", category = "", errno = "", check = "";
+    private enum OsError {
+        ENOSPC(28, "No space left on device"), ENOMEM(12, "Cannot allocate memory"),
+        EACCES(13, "Permission denied"), EPERM(1, "Operation not permitted"),
+        EROFS(30, "Read-only file system"), EIO(5, "Input/output error"),
+        ENOENT(2, "No such file or directory"), EMFILE(24, "Too many open files");
+
+        final int code;
+        final String message;
+        final Pattern text;
+
+        OsError(int code, String message) {
+            this.code = code;
+            this.message = message;
+            text = Pattern.compile("(?:^|[\\s(:=])(?:" + name() + "|" + Pattern.quote(message) + ")(?=$|[\\s,):]|\\.$)");
+        }
+    }
+    private static final OsError[] ERRORS = OsError.values();
+    private String tool = "", operation = "", category = "", exception = "", errno = "", check = "";
     private String exit = "", status = "", signal = "";
     private int warnings;
 
@@ -34,11 +45,12 @@ final class PrepareFacts {
             if (end < 0) end = raw.length();
             if (end - i <= 4096) {
                 String line = raw.substring(i, end);
-                if (line.contains("Access denied finding property ") && line.contains("vendor.mesa")) {
+                boolean warning = line.contains("Access denied finding property ") && line.contains("vendor.mesa");
+                if (warning || ReportLog.override(line)) {
                     if (kept == null) kept = new StringBuilder();
                     kept.append(raw, from, i);
                     from = Math.min(raw.length(), end + 1);
-                    warnings++;
+                    if (warning) warnings++;
                 } else accept(line);
             }
             i = end + 1;
@@ -84,18 +96,26 @@ final class PrepareFacts {
         failure(line);
     }
 
+    private void osError(String line) {
+        if (line.startsWith("[pack] thread placement:")) return;
+        if (line.contains("errno") || line.contains("Errno")) {
+            Matcher number = ERRNO.matcher(ReportLog.maskPath(line));
+            if (number.find()) {
+                int code = Integer.parseInt(number.group(1));
+                for (OsError error : ERRORS) if (code == error.code) errno = " errno=" + error;
+                return;
+            }
+        }
+        for (OsError error : ERRORS)
+            if ((line.contains(error.name()) || line.contains(error.message)) && error.text.matcher(ReportLog.maskPath(line)).find()) {
+                errno = " errno=" + error;
+                return;
+            }
+    }
+
     // PrepareText strips [RED] from the checkpoint's copy of the final tool message.
     private void failure(String line) {
-        String code = "";
-        if (line.contains("errno") || line.contains("Errno")) {
-            Matcher number = ERRNO.matcher(line);
-            if (number.find()) code = number.group(1);
-        }
-        for (String[] error : ERRORS)
-            if (line.contains(error[0]) || code.equals(error[1]) || line.contains(error[2])) {
-                errno = " errno=" + error[0];
-                break;
-            }
+        osError(line);
         if (line.contains("zeros, not a zstd frame")) category = "zstd-zeroes";
         else if (line.contains("bytes that are not a zstd frame")) category = "zstd-not-frame";
         else if (line.contains("zstd frame damaged after its start")) category = "zstd-damaged";
@@ -112,14 +132,16 @@ final class PrepareFacts {
         else if (line.contains("did not build: no library written")) category = "library-build";
         else if (line.contains("are not in the package")) category = "missing-shaders";
         else if (line.contains("MemoryError") || line.contains("out of memory")) category = "out-of-memory";
-        else if (line.contains("KeyError:")) category = "key-error";
-        else if (line.contains("ValueError:")) category = "value-error";
-        else if (line.contains("OSError:")) category = "os-error";
-        else if (category.isEmpty() && line.contains("[RED]")) category = "tool-message";
+        else if (line.contains("KeyError:")) exception = "key-error";
+        else if (line.contains("ValueError:")) exception = "value-error";
+        else if (line.contains("OSError:")) exception = "os-error";
+        else if (exception.isEmpty() && line.contains("[RED]")) exception = "tool-message";
     }
 
     String summary() {
-        String facts = tool + operation + (category.isEmpty() ? "" : " category=" + category) + exit + status + signal + errno
+        // A later wrapper exception is less specific than a decoder or compiler diagnosis.
+        String cause = category.isEmpty() ? exception : category;
+        String facts = tool + operation + (cause.isEmpty() ? "" : " category=" + cause) + exit + status + signal + errno
                 + check + (warnings == 0 ? "" : " propertyWarnings=" + warnings);
         return facts.isEmpty() ? "" : "[prepare]" + facts + "\n";
     }

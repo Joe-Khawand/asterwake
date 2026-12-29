@@ -53,7 +53,8 @@ public final class ReportJvmTest {
                 "content%3A%2F%2Ftest", "C:\\private\\My Title", "primary:Documents/My Title", "fd:45/My Title.nup", "abcd-1234",
                 "note@example.invalid", address, "::ffff:" + address, "2001:db8::1", "fe80::4%wlan0", "::1",
                 "2001:db8:a:b:c:d:e:f", "password=example", "session_token=test", "client_secret:test", "AUTHORIZATION: test", "api_key = hidden",
-                "key_area_key_application_00 = hidden", "01234567".repeat(4), "01 ".repeat(16).trim()}) {
+                "key_area_key_application_00 = hidden", "01234567".repeat(4), "01 ".repeat(16).trim(),
+                "[env.txt] PIN=9876"}) {
             String clean = f.clean(sensitive);
             check(clean.matches("\\[[a-z ]+\\]"), sensitive + " => " + clean);
         }
@@ -179,12 +180,23 @@ public final class ReportJvmTest {
         check(stale.contains("category=code-mismatch") && !stale.contains(secret), "code-only mismatch");
         String denied = f.prepareText("[RED] open failed, errno 13, token=private");
         check(denied.contains("errno=EACCES") && !denied.contains("private"), "native errno");
+        String path = f.prepareText("PermissionError: [Errno 13] Permission denied: /storage/card/ENOSPC.nup");
+        check(path.contains("errno=EACCES") && !path.contains("ENOSPC"), "name overrode numeric errno");
+        check(!f.prepareText("[RED] cannot open /storage/card/My ENOSPC game").contains("errno="), "path became errno");
+        check(!f.prepareText("[pack] thread placement: sched_setaffinity failed, errno 1").contains("errno="), "advisory errno");
+        check(f.prepareText("write failed: /storage/card/a file: No space left on device").contains("errno=ENOSPC")
+                && f.prepareText("open failed (EIO)").contains("errno=EIO"), "OS reason not captured");
+        String override = "[env.txt] PIN=9876\n[env.txt] LABEL=OSError: [Errno 28] No space left on device\n";
+        check(!f.prepareText(override).contains("9876") && !f.prepareText(override).contains("[prepare]"), "raw override");
+        Files.writeString(pack, override + "unrelated error\n");
+        check(f.prepareLogs(root, "pack", LEGACY, false).trim().equals("[report] pack.log\nunrelated error"),
+                "override affected summary or log");
         Files.writeString(pack, "nup.Error: /storage/card/private: zstd extent at 0xcafe: the extent holds "
                 + "zeros, not a zstd frame. The .nup is damaged: /storage/card/private\n");
         String damaged = f.prepareLogs(root, "pack", LEGACY, false);
         check(damaged.contains("category=zstd-zeroes") && !damaged.contains("private"), "zstd diagnosis");
         String early = f.prepareText("nup.Error: /storage/card/private: the extent holds a zstd frame damaged after its start. "
-                + "The .nup is damaged: " + secret + "\n");
+                + "The .nup is damaged: " + secret + "\nValueError: read failed\n");
         check(early.contains("category=zstd-damaged") && !early.contains("private") && !early.contains(secret),
                 "failure before job");
         check(!f.prepareText("token=private status 123 signal 12 exit code 45").contains("[prepare]"), "unrelated numbers");
