@@ -464,6 +464,65 @@ class Source(unittest.TestCase):
                 self.assertEqual(ss.whole(path), self.tree[name])
                 self.assertEqual(ss.scan_file((path, name)), (name, {}, set(), {}))
 
+    def test_split_stream_scan(self):
+        from dm.tools.tests.test_split_targeted import bnsh, vs, ps
+        with mock.patch.object(ss, 'GENERIC', False), mock.patch.object(ss, 'LARGE_FILE', 32), mock.patch.object(ss, 'SCAN_WINDOW', 17):
+            path = str(self.virtual / PAK)
+            self.tree[PAK] = b'x' * 4096
+            self.archive()
+            with mock.patch.object(split_romfs.Reader, 'readall', side_effect=AssertionError('read whole')):
+                self.assertEqual(ss.scan_file((path, PAK)), (PAK, {}, set(), {}))
+            self.tree[PAK] = b'x' * 63 + bnsh(vs(1), ps(2))
+            self.archive()
+            loose = self.root / 'loose.dat'
+            loose.write_bytes(self.tree[PAK])
+            expected = ss.scan_file((str(loose), PAK))
+            self.assertEqual(len(expected[1]), 2)
+            self.assertEqual(ss.scan_file((path, PAK)), expected)
+
+    def test_stream_scan_boundaries(self):
+        path = self.root / 'loose.bin'
+        def empty(data):
+            path.write_bytes(data)
+            with path.open('rb') as f:
+                return ss.stream_empty(f, f.read(16), str(path))
+        with mock.patch.object(ss, 'GENERIC', False), mock.patch.object(ss, 'SCAN_WINDOW', 17):
+            self.assertTrue(empty(bytes(128)))
+            for cut in range(1, len(ss.SUMO_NX)):
+                self.assertFalse(empty(bytes(65 - cut) + ss.SUMO_NX))
+            self.assertFalse(empty(b'SARC' + bytes(100) + b'Yaz0'))
+            self.assertFalse(empty(struct.pack('>4I', 4, 128, 17, 48) + bytes(112)))
+            with mock.patch.object(ss, 'COMMON', {}):
+                self.assertFalse(empty(bytes(128)))
+            with mock.patch.object(ss, 'GENERIC', True):
+                self.assertFalse(empty(bytes(128)))
+
+    def test_nup_stream_scan(self):
+        import errno
+        from dm.tools.tests.test_nup import nup, write_nup
+        from dm.tools.tests.test_split_targeted import bnsh, vs, ps
+        src = self.root / 'src'
+        files = src / 'base/romfs'
+        files.mkdir(parents=True)
+        data = b'BNTX' + bytes(24) + struct.pack('<I', 4096) + bytes(4064)
+        (files / 'one').write_bytes(data)
+        (files / 'two').write_bytes(data + bnsh(vs(1), ps(2)))
+        base = str(write_nup(src, self.root / 'fixture.nup')) + ':base/romfs/'
+        with mock.patch.object(nup, 'SMALL', 1), mock.patch.object(ss, 'LARGE_FILE', 1024), mock.patch.object(ss, 'GENERIC', True), nup.held(), \
+             mock.patch.object(tempfile, 'TemporaryFile', side_effect=OSError(errno.ENOSPC, 'fixture')) as stage:
+            with mock.patch.object(nup._Zstd, 'readall', side_effect=AssertionError('read whole')):
+                self.assertEqual(ss.scan_file((base + 'one', 'one')), ('one', {}, set(), {}))
+            self.assertTrue(stage.called)
+            read = nup._Zstd.readinto
+            def damaged(raw, dest):
+                if raw.tell() >= 48: raise OSError('fixture short read')
+                return read(raw, dest)
+            with mock.patch.object(nup._Zstd, 'readinto', damaged):
+                self.assertRaisesRegex(OSError, 'fixture short read', ss.scan_file_in, (base + 'one', 'one'))
+            expected = ss.scan_file((str(files / 'two'), 'two'))
+            self.assertEqual(len(expected[1]), 2)
+            self.assertEqual(ss.scan_file((base + 'two', 'two')), expected)
+
     def test_signature_across_zstd_frames(self):
         data = b'SDF\0' + random.Random(11).randbytes(65532)
         for cut in (0, 1, 2, 3):

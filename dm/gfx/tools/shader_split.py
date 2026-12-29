@@ -5524,10 +5524,37 @@ def whole(path):
         except OSError: pass   # a split file has no single fd to map
     with open(path, 'rb') as f: return f.read()
 
+def whole_texture(d, size):
+    return d[:8] == b'BNTX\0\0\0\0' and int.from_bytes(d[0x1c:0x20], 'little') == size
+
+def stream_empty(stream, head, path):
+    """After a failed mapping, apply scan_buffer's two empty results without an allocation the size of the file.
+    Leave every earlier format probe to its reader, including Unity bundles behind a prefix or mask."""
+    import unityfs
+    if COMMON is not None or len(head) != 16 or head.startswith((b'SHN!', b'\x1f\x8b\x08', b'HCPS', b'xbc1', b'DRSM', b'cmp\0zlib', b'RYHP', b'Yaz0', b'XNB', unityfs.UNITYFS)):
+        return False
+    if head[4:5] == b'\x78' and path.endswith('.gz') or head[4:8] in (ZSTD_MAGIC, LZ4_FRAME_MAGIC) or head[8:12] == GFX_MAGIC: return False
+    size = os.path.getsize(path)
+    prefix = head + stream.read(32)
+    if unityfs.is_serialized(prefix, size): return False
+    texture = whole_texture(prefix, size)
+    # A SARC's Yaz0 marker can be far from its header. The generic finder also looks inside unmarked streams.
+    if not texture and (GENERIC or head[:4] == b'SARC'): return False
+    # Read to EOF even for a texture so a short read or damaged frame still fails the scan.
+    n, piece = len(prefix), prefix
+    while True:
+        if not texture and may_hold_shaders(piece): return False
+        chunk = stream.read(min(SCAN_WINDOW, 1 << 20))
+        if not chunk: return n == size
+        n += len(chunk)
+        piece = piece[-15:] + chunk if not texture else b''   # SUMO_NX, the longest marker, has 16 bytes
+
 def scan_whole(path, rel, head, found, trees, stream):   # scan_file_in for a file no archive reader took: mapped when large, else read whole, decoded by its first bytes, then scanned
     if head and head[:4] != ZSTD_MAGIC and (path.lower().endswith('.pak') or os.path.getsize(path) >= min(LARGE_FILE, WORKER_FILE)):
         try: d = map_file(path)
-        except OSError as e: print(f'/{rel}: read whole, not mapped ({e})', flush=True)   # a split file has no single fd to map, and an expanded .nup member needs disk space
+        except OSError as e:
+            if stream_empty(stream, head, path): return rel, {}, set(), {}
+            print(f'/{rel}: read whole, not mapped ({e})', flush=True)   # a split file has no single fd to map, and an expanded .nup member needs disk space
         else:
             stream.close()
             return scan_buffer(d, path, rel, head, found, trees)
@@ -5572,7 +5599,7 @@ def scan_buffer(d, path, rel, head, found, trees):
         try: pairs = unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
         except unityfs.NoTree: return rel, {}, set(), 'defer'
         return rel, uniq_keys(found), var_pairs(found) | {(*x, 'prog') if len(x) == 2 else x for x in pairs}, trees
-    elif d[:8] == b'BNTX\0\0\0\0' and int.from_bytes(d[0x1c:0x20], 'little') == len(d):   # one whole texture file: 19 of Ocarina of Time's 25 GB, 70 % of the search's time
+    elif whole_texture(d, len(d)):   # one whole texture file: 19 of Ocarina of Time's 25 GB, 70 % of the search's time
         return rel, {}, set(), {}
     elif not may_hold_shaders(d):
         if not GENERIC: return rel, {}, set(), {}

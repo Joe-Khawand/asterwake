@@ -6,7 +6,7 @@
 
 - **Symptom:** A loose file in a two-volume ZIP logs `read whole, not mapped (fileno)`. The scan allocates memory proportional to the file size.
 - **Cause:** The split reader has no single file descriptor for its sequence of byte ranges. Even files contained in one range fell back to a full read.
-- **Fix:** On Python 3.12 and newer, map a single range at its physical offset and restrict the view to the file's length. Files spanning multiple ranges and failed mappings retain the read fallback.
+- **Fix:** On Python 3.12 and newer, map a single range at its physical offset and restrict the view to the file's length. When a file spans ranges or a compressed NUP member cannot be staged, scan for the existing loose-file markers in overlapping chunks on curated profiles. A whole BNTX texture can also be checked by its header and length on either profile. Read to the end before recording an empty result. Marker hits, earlier format probes, generic stream searches and readers requiring a contiguous buffer keep their full read.
 - **Found on:** Synthetic two-volume archives in `dm/tools/tests/test_split_source.py`.
 
 ### Prepare keeps stale shaders after a same-size rebuild
