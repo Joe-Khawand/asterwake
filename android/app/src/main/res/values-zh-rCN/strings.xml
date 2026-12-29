@@ -1171,7 +1171,6 @@
     <string name="game_the_driver">该驱动</string>
     <string name="game_download">下载…</string>
     <string name="game_pick_a_zip">选择 zip…</string>
-    <string name="game_gpu_driver_system">GPU 驱动：系统</string>
     <string name="ready_frozen_in_the_background">在后台被冻结</string>
     <string name="ready_a_signal">一个信号</string>
     <string name="game_no_gamepad">无手柄</string>

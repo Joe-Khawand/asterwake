@@ -1171,7 +1171,6 @@
     <string name="game_the_driver">드라이버</string>
     <string name="game_download">다운로드…</string>
     <string name="game_pick_a_zip">zip 선택…</string>
-    <string name="game_gpu_driver_system">GPU 드라이버: 시스템</string>
     <string name="ready_frozen_in_the_background">백그라운드에서 멈춤</string>
     <string name="ready_a_signal">시그널</string>
     <string name="game_no_gamepad">게임패드 없음</string>

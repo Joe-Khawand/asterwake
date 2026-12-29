@@ -969,11 +969,21 @@ final class Job {
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
+    /** Keep just the last unexpected compiler disconnect during this pass, across child retries. */
+    synchronized void gpuDisconnected(long from, long to) {
+        try { o.put("gpu_loss_start", from).put("gpu_loss_end", to); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+    synchronized long gpuLossStart() { return o.optLong("gpu_loss_start"); }
+    synchronized long gpuLossEnd() { return o.optLong("gpu_loss_end"); }
+
     private static final String[] GPU_SAMPLE = {"gpu_done", "gpu_total", "gpu_seen"};
     private void resetGpuReport() {
         o.remove("log_offset");
         o.remove("previous_compiler");
         o.remove("gpu_retries");
+        o.remove("gpu_loss_start");
+        o.remove("gpu_loss_end");
         o.remove("gpu_seen");
         for (String key : GPU_SAMPLE) {
             o.remove(key + "_1");

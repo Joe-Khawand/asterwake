@@ -179,8 +179,18 @@ final class ExitWatch {
 
     /** A run's end as the notice tells it: the cause sentence and Android's exit info it came from (reason ExitNotice.NONE without one) */
     static final class End {
-        final String why, desc; final int reason, status; final boolean background;
-        End(String why, int reason, int status, String desc, boolean background) { this.why = why; this.reason = reason; this.status = status; this.desc = desc; this.background = background; }
+        final String why, desc;
+        final int reason, status;
+        final boolean background;
+        final long rssKb;
+        End(String why, int reason, int status, String desc, boolean background, long rssKb) {
+            this.why = why;
+            this.reason = reason;
+            this.status = status;
+            this.desc = desc;
+            this.background = background;
+            this.rssKb = rssKb;
+        }
     }
 
     /** The record's end, or null (nothing to tell, or the process still runs). waitForAndroid: a run the app did not see end has no cause until Android has its exit info */
@@ -195,7 +205,7 @@ final class ExitWatch {
         String desc = e == null ? null : e.getDescription();
         String why = ExitNotice.cause(rec, reason, status, desc, bg, tail(logOf(c, rec), 32 * 1024));
         if (why != null && !bg && ExitNotice.memoryKill(reason, desc)) Prefs.memoryKilled(c, rec.get("title"));   // its next start has RAM saver on, unless the player chose
-        return why == null ? null : new End(why, reason, status, desc, bg);
+        return why == null ? null : new End(why, reason, status, desc, bg, e == null ? 0 : e.getRss());
     }
 
     /** The record's cause sentence, or null (as end) */

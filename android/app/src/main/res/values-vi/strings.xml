@@ -1206,7 +1206,6 @@
     <string name="game_the_driver">trình điều khiển</string>
     <string name="game_download">Tải xuống…</string>
     <string name="game_pick_a_zip">Chọn tệp zip…</string>
-    <string name="game_gpu_driver_system">Trình điều khiển GPU: hệ thống</string>
     <string name="ready_frozen_in_the_background">bị đóng băng khi chạy nền</string>
     <string name="ready_a_signal">tín hiệu</string>
     <string name="game_no_gamepad">không có tay cầm</string>

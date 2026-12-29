@@ -1220,7 +1220,6 @@
     <string name="game_the_driver">o driver</string>
     <string name="game_download">Baixar…</string>
     <string name="game_pick_a_zip">Escolher um .zip…</string>
-    <string name="game_gpu_driver_system">Driver da GPU: sistema</string>
     <string name="ready_frozen_in_the_background">congelado em segundo plano</string>
     <string name="ready_a_signal">um sinal</string>
     <string name="game_no_gamepad">sem controle</string>

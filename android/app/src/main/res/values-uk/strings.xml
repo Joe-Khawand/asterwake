@@ -1192,7 +1192,6 @@
     <string name="game_the_driver">драйвер</string>
     <string name="game_download">Завантажити…</string>
     <string name="game_pick_a_zip">Обрати zip-архів…</string>
-    <string name="game_gpu_driver_system">Драйвер GPU: системний</string>
     <string name="ready_frozen_in_the_background">заморожено у фоновому режимі</string>
     <string name="ready_a_signal">сигнал</string>
     <string name="game_no_gamepad">немає геймпада</string>

@@ -129,6 +129,11 @@ class TestProcess {
     static void killProcess(int pid) { kills++; if (confirmKill) workers.get(pid).die(); }
 }
 class Job {
+    static int disconnects;
+    void gpuDisconnected(long from, long to) {
+        if (from <= 0 || from > to) throw new AssertionError("invalid compiler interval");
+        disconnects++;
+    }
     String titleId() { return "0400000000000000"; }
     File pack() { return new File("pack"); }
     File dir() { return new File("job"); }
@@ -168,12 +173,14 @@ METHOD
             check(!r.complete && r.cancelled == mode.equals("busy"), "wrong resume/failure semantics for " + mode);
             check(r.again == mode.equals("again"), "lost retry policy for " + mode);
         }
+        check(Job.disconnects == 0, "a planned restart or cancellation is not a compiler loss");
         c = new Context(); f = start(c, new AtomicBoolean());
         await(c.binder.requested); c.binder.die();
         r = f.get(3, TimeUnit.SECONDS);
         check(!r.cancelled && !r.complete && r.again, "compiler death must retry the pass");
         check(r.message.contains("process exited before returning a result"), "missing compiler exit reason");
         check(r.message.contains(new File("job/logs/gpu.log").getPath()), "missing GPU log path");
+        check(Job.disconnects == 1, "missing interval for an unexpected compiler exit");
         await(c.unbound);
         for (String mode : new String[]{"null", "refused"}) {
             c = new Context(); c.mode = mode; f = start(c, new AtomicBoolean());
@@ -189,6 +196,7 @@ METHOD
         c = new Context(); f = start(c, new AtomicBoolean(true));
         check(f.get(3, TimeUnit.SECONDS).cancelled, "pre-cancel must stop before binding");
         check(c.unbound.getCount() == 1, "pre-cancel unexpectedly bound");
+        check(Job.disconnects == 1, "binding failure counted as a lost compiler");
         System.out.println("ok: completion, cancellation, policy clear, crash, null/refused binding, pre-cancel");
     }
 }
@@ -1137,16 +1145,19 @@ class ProgressTest {
                 && recent.contains("40111/44901") && !recent.contains("40110/44901") : recent;
         assert Files.readString(manifest.toPath()).equals(checkpoint) : "extra progress write";
         job.gpuRetry();
+        job.gpuDisconnected(12000L, 18000L);
         job.gpuRetry();
         job.saveProgress(context, true);
         job = new Job(manifest);
         job.state("failed", null, "failed");
         assert job.progressReport(0).contains("gpuRetries=2") : "failed pass lost retries";
+        assert job.gpuLossStart() == 12000L && job.gpuLossEnd() == 18000L : "failed pass lost disconnect";
         job = new Job(manifest);
         assert job.gpuStarts() == 1 : "making progress should permit another interruption";
         assert job.startGpuAttempt() == 2;
         String resumed = job.progressReport(System.currentTimeMillis());
         assert !resumed.contains("/44901") && resumed.contains("gpuRetries=0") : "stale attempt: " + resumed;
+        assert job.gpuLossStart() == 0 && job.gpuLossEnd() == 0 : "stale disconnect";
         job.beginGpu(context);
         Files.writeString(laterParts.toPath(), stamp+"34111 62357 0");
         ComputeProgress more = ComputeProgress.forBuild(context, "title", null);

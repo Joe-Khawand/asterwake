@@ -133,9 +133,9 @@ final class GpuDriver {
     /** The host's switch for a run of a game (before env.txt, whose lines win) and a line for the log */
     static String env(Context c, String titleId, List<String> env) {
         Info i = selected(c, titleId);
-        if (i == null) return Tx.s(R.string.game_gpu_driver_system);
-        env.add("DM_VK_DRIVER=" + i.dir.getPath());
-        return "GPU driver: " + i.label() + " (" + i.dir + ")";
+        if (i != null) env.add("DM_VK_DRIVER=" + i.dir.getPath());
+        // The log uses the same marker in every locale, even if the driver never reaches device creation.
+        return "GPU driver: " + (i == null ? "system" : i.label() + " (" + i.dir + ")");
     }
 
     private static JSONObject meta(File f) {

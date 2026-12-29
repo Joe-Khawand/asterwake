@@ -1206,7 +1206,6 @@
     <string name="game_the_driver">ドライバ</string>
     <string name="game_download">ダウンロード…</string>
     <string name="game_pick_a_zip">zipを選択…</string>
-    <string name="game_gpu_driver_system">GPUドライバ：システム</string>
     <string name="ready_frozen_in_the_background">バックグラウンドで凍結</string>
     <string name="ready_a_signal">シグナル</string>
     <string name="game_no_gamepad">ゲームパッドなし</string>

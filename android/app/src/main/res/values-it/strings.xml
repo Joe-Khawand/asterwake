@@ -1185,7 +1185,6 @@
     <string name="game_the_driver">il driver</string>
     <string name="game_download">Scarica…</string>
     <string name="game_pick_a_zip">Scegli uno zip…</string>
-    <string name="game_gpu_driver_system">Driver GPU: sistema</string>
     <string name="ready_frozen_in_the_background">congelato in background</string>
     <string name="ready_a_signal">un segnale</string>
     <string name="game_no_gamepad">nessun gamepad</string>

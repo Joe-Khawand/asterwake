@@ -52,7 +52,29 @@ final class ReportEvidence {
         if (!actual.isEmpty()) return actual;
         String picked = last(log, "[nxlaunch] GPU driver: ");
         if (picked.isEmpty()) return "";
-        return "Selected at launch: " + picked.split(" \\(picked in the launcher", 2)[0];
+        return "Selected at launch: " + picked.split(" \\((?:picked in the launcher|\\[path\\])", 2)[0];
+    }
+
+    // Android's most recent sample can predate the exit. Zero means Android never sampled this process.
+    static String sampledRss(long kb) {
+        return kb > 0 ? " androidSampleRssMiB=" + (kb >> 10) : "";
+    }
+
+    static String gpuExit(int reason, int status, long rssKb) {
+        String kind = switch (reason) {
+            case ExitNotice.NONE -> "unavailable";
+            case ExitNotice.SIGNALED -> "signaled";
+            case ExitNotice.LOW_MEMORY -> "low-memory";
+            case ExitNotice.CRASH -> "java-crash";
+            case ExitNotice.CRASH_NATIVE -> "native-crash";
+            case ExitNotice.ANR -> "anr";
+            case ExitNotice.EXIT_SELF -> "self";
+            default -> "other";
+        };
+        return "\n[report] last GPU compiler disconnect exit=" + kind
+                + (reason == ExitNotice.NONE ? "" : " androidReason=" + reason + " status=" + status)
+                + (reason == ExitNotice.SIGNALED && status > 0 && status <= 64 ? " signal=" + status : "")
+                + sampledRss(rssKb);
     }
 
     private static void fact(StringBuilder out, String log, String marker) {

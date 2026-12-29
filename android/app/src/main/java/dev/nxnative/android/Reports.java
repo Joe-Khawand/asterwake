@@ -119,6 +119,7 @@ final class Reports {
         long start = number(rec.get("start"));
         int reason = end == null ? ExitNotice.NONE : end.reason;
         int status = end == null ? 0 : end.status;
+        long rssKb = end == null ? 0 : end.rssKb;
         String desc = end == null ? "" : end.desc;
         boolean bg = end != null && end.background;
         if (source == Source.PREVIOUS && start > 0 && number(rec.get("pid")) != android.os.Process.myPid()) {
@@ -126,6 +127,7 @@ final class Reports {
             if (info != null) {
                 reason = info.getReason();
                 status = info.getStatus();
+                rssKb = info.getRss();
                 desc = info.getDescription();
                 bg = info.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
             }
@@ -134,6 +136,7 @@ final class Reports {
         String exit = "[report] exit state=" + state + " rc=" + rec.getOrDefault("rc", "-")
                 + ReportEvidence.exitDetails(rec)
                 + (reason == ExitNotice.NONE ? "" : " androidReason=" + reason + " status=" + status + " background=" + bg)
+                + ReportEvidence.sampledRss(rssKb)
                 + (log != null && start > 0 && log.lastModified() >= start ? " loggedSeconds=" + (log.lastModified() - start) / 1000 : "");
         String text = ReportLog.snapshot(f.clean(reporter() + "\n" + exit) + "\n" + run);
         ReportEvidence.Game game = ReportEvidence.game(ExitWatch.newDigest(c), title, text, rec, reason, status, desc, bg, source);
@@ -142,6 +145,31 @@ final class Reports {
 
     private static long number(String value) {
         try { return Long.parseLong(value); } catch (NumberFormatException e) { return -1; }
+    }
+
+    /** Only an unambiguous exit of our compiler during the lost connection can explain that disconnect. */
+    private static ApplicationExitInfo compilerExit(Context c, long from, long to) {
+        if (from <= 0 || to < from) return null;
+        try {
+            ActivityManager am = c.getSystemService(ActivityManager.class);
+            if (am == null) return null;
+            String name = c.getPackageName() + ":gpu_prepare";
+            ApplicationExitInfo match = null;
+            for (ApplicationExitInfo info : am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 0)) {
+                if (!name.equals(info.getProcessName()) || info.getTimestamp() < from || info.getTimestamp() > to) continue;
+                if (match != null) return null;
+                match = info;
+            }
+            return match;
+        } catch (RuntimeException ignored) { return null; }   // history is optional
+    }
+
+    private static String compilerLoss(Context c, Job job) {
+        long start = job.gpuLossStart();
+        if (start <= 0) return "";
+        ApplicationExitInfo exit = compilerExit(c, start, job.gpuLossEnd());
+        return exit == null ? ReportEvidence.gpuExit(ExitNotice.NONE, 0, 0)
+                : ReportEvidence.gpuExit(exit.getReason(), exit.getStatus(), exit.getRss());
     }
 
     static ReportData prepare(Context c, Job job) throws IOException {
@@ -157,7 +185,7 @@ final class Reports {
         String end = step + " " + state;
         String facts = reporter() + "\n[report] Prepare " + end + " input=" + (Nup.isNup(job.dump()) ? "package" : "folder")
                 + " freeWorkMiB=" + (work.getUsableSpace() >> 20) + " freeAppMiB=" + (c.getFilesDir().getUsableSpace() >> 20)
-                + "\n" + job.diagnostics();
+                + (job.gpuPhase() ? compilerLoss(c, job) : "") + "\n" + job.diagnostics();
         // Android can expose the same private storage at /data/user/0 and /data/data.
         // Resolve only the app root. The work folder and every log component must still be link-free.
         File dir = job.dir();

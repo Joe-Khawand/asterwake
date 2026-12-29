@@ -1185,7 +1185,6 @@
     <string name="game_the_driver">le pilote</string>
     <string name="game_download">Télécharger…</string>
     <string name="game_pick_a_zip">Choisir un zip…</string>
-    <string name="game_gpu_driver_system">Pilote GPU : système</string>
     <string name="ready_frozen_in_the_background">gelé en arrière-plan</string>
     <string name="ready_a_signal">un signal</string>
     <string name="game_no_gamepad">aucune manette</string>

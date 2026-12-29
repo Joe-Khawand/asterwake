@@ -277,6 +277,14 @@ public final class ReportJvmTest {
         String actual = "[dm] [vk] driver: actual driver ID 18\n";
         check(ReportEvidence.driver(choice).equals("Selected at launch: first"), "selection");
         check(ReportEvidence.driver(choice + actual).equals("actual driver ID 18"), "runtime");
+        check(ReportEvidence.driver("[nxlaunch] GPU driver: test ([path]").equals("Selected at launch: test"),
+                "driver at compiler startup");
+        String killed = ReportEvidence.gpuExit(ExitNotice.SIGNALED, 11, 512 * 1024);
+        check(killed.contains("signal=11") && killed.contains("androidSampleRssMiB=512"), "compiler signal and RSS");
+        String low = ReportEvidence.gpuExit(ExitNotice.LOW_MEMORY, 9, 0);
+        check(low.contains("low-memory") && !low.contains("signal=") && !low.contains("Rss"), "compiler memory exit");
+        check(!ReportEvidence.gpuExit(ExitNotice.CRASH_NATIVE, 11, 0).contains("signal="), "ambiguous status is not a signal");
+        check(ReportEvidence.gpuExit(ExitNotice.NONE, 0, 0).contains("unavailable"), "missing compiler record");
         check(ReportEvidence.exitDetails(Map.of("state", "native", "sig", "11", "addr", "0x000a",
                 "pc", "0xabcd", "extra", "private")).equals(" sig=11 addr=0x000a pc=0xabcd"), "early native failure");
         check(ReportEvidence.exitDetails(Map.of("state", "java", "exception", "java.io.IOException: private"))

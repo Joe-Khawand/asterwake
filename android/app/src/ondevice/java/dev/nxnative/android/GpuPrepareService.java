@@ -69,7 +69,7 @@ public final class GpuPrepareService extends Service {
                 // The renderer's settings of the game first: a pipeline made in another state than play's is never found there. The lines below win over them
                 ThorProfile.ensureDriver(this, title);
                 env.addAll(RendererEnv.forPass(this, title));
-                GpuDriver.env(this, title, env);
+                Native.note(GpuDriver.env(this, title, env));
                 env.add("DM_TEMP=" + temp);
                 env.add("DM_VK_IMPORT_PROGRESS=" + ComputeProgress.file(this, temp, title));
                 env.add("DM_VK_SHLIB=" + library);
@@ -250,12 +250,14 @@ public final class GpuPrepareService extends Service {
 
     static final class Result {
         final String message;
+        private final boolean disconnected;
         final boolean cancelled, complete, again;   // again: the process ended, or stopped at its memory limit: a new one goes on
         Result(String message, String outcome) {
             this.message = message;
             cancelled = "cancelled".equals(outcome) || "busy".equals(outcome);
             complete = "complete".equals(outcome);
-            again = "again".equals(outcome);
+            disconnected = "disconnected".equals(outcome);
+            again = disconnected || "again".equals(outcome);
         }
     }
 
@@ -264,7 +266,10 @@ public final class GpuPrepareService extends Service {
         data.putString("pack", job.pack().getPath());
         File log = new File(new File(job.dir(), "logs"), "gpu.log");
         data.putString("log", log.getPath());
+        long started = System.currentTimeMillis();
         Result result = run(context, data, cancelled, null);
+        // Query Android's exit history only when building a report, after it has had time to arrive.
+        if (result.disconnected) job.gpuDisconnected(started, System.currentTimeMillis());
         if (result.complete || result.cancelled) return result;
         return new Result(result.message + "\nGPU preparation log: " + log, result.again ? "again" : "failed");
     }
@@ -281,7 +286,7 @@ public final class GpuPrepareService extends Service {
         java.util.concurrent.atomic.AtomicReference<Result> result = new java.util.concurrent.atomic.AtomicReference<>(pending);
         // A compiler that exits can resume with the next shader. A binding failure never started a pass.
         java.util.function.Consumer<String> disconnect = reason -> {
-            result.compareAndSet(pending, new Result(reason, remote.get() == null ? "failed" : "again"));
+            result.compareAndSet(pending, new Result(reason, remote.get() == null ? "failed" : "disconnected"));
             done.countDown();
         };
         Messenger reply = new Messenger(new Handler(Looper.getMainLooper(), message -> {

@@ -1206,7 +1206,6 @@
     <string name="game_the_driver">التعريف</string>
     <string name="game_download">تنزيل…</string>
     <string name="game_pick_a_zip">اختيار ملف zip…</string>
-    <string name="game_gpu_driver_system">تعريف GPU: النظام</string>
     <string name="ready_frozen_in_the_background">مجمّدة في الخلفية</string>
     <string name="ready_a_signal">إشارة</string>
     <string name="game_no_gamepad">لا يوجد ذراع تحكم</string>
