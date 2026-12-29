@@ -87,6 +87,42 @@ static vkpg_state g_gate; static _Atomic int g_gate_maps = -1, g_gate_mx; static
 
 
 class Hold(unittest.TestCase):
+    def test_prepare_limit_records_the_stopping_sample_only(self):
+        pso = (VK / 'vka_pso.c').read_text()
+        parts = (VK / 'vka_parts.inc').read_text()
+        fixture = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "vka_psogate.h"
+static char log_line[256];
+#define VLOG(...) snprintf(log_line, sizeof log_line, __VA_ARGS__)
+#define VKA_ENV(k, d) (d)
+enum { VK_DRIVER_ID_MESA_TURNIP = 18, VK_DRIVER_ID_QUALCOMM_PROPRIETARY = 8 };
+static struct { int driver_id; } V;
+static int mappings = 30000;
+static int plat_maps_count(int *max) { *max = 65530; return mappings; }
+static uint64_t mem_avail_mb(void) { return 4096; }
+''' + section(pso, 'static void prep_limit(', 'static _Atomic uint64_t g_pw_memwait_ns') + section(
+            parts, 'static int pt_slots(', 'static uint32_t pt_pairs(') + r'''
+int main(void) {
+    assert(vka_pso_prep_slots(4) && pt_slots(4, 1) && !*log_line);
+    mappings = 32765;
+    assert(!pt_slots(4, 0) && !*log_line);   // a worker adjustment is not a final stop
+    assert(!pt_slots(4, 1) && strstr(log_line, "phase=parts reason=maps-limit"));
+    assert(!vka_pso_prep_slots(4) && strstr(log_line, "phase=compute reason=maps-limit"));
+    assert(strstr(log_line, "workerLimit=4 availableMiB=4096 reserveMiB=2048"));
+    assert(strstr(log_line, "maps=32765 stopMaps=32765 maxMaps=65530"));
+    mappings = -1;
+    assert(pt_slots(4, 1));   // only compute requires known counters
+    assert(!vka_pso_prep_slots(4) && strstr(log_line, "reason=maps-unknown"));
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'prepare-limit'
+            subprocess.run(['clang', '-Werror', '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
+            subprocess.run([exe], cwd=td, check=True, timeout=5)
+
     def test_import_logged_yields_without_closing_the_record(self):
         pso = (VK / 'vka_pso.c').read_text()
         fixture = r'''
@@ -118,7 +154,7 @@ static int run(int first, int last) {
     return nxhost_vk_prepare_logged(limit, limits);
 }
 int main(void) {
-    assert(!vkpg_import_slots(-1, 8192, 2048, 1, 65530, 0));   // the compute loop drains on the same signal
+    assert(!vkpg_import_slots(-1, 8192, 2048, 1, 65530, 0).slots);   // the compute loop drains on the same signal
     assert(run(0, 0) == 0 && closed && full && !g_pw_threads);   // no memory, as in g_logged
     assert(run(-1, -1) == 1 && !closed && !full && !g_pw_threads);
     assert(run(3, -1) == 1 && !closed && !full && saved && checks == 3 && g_pw_threads == 3);

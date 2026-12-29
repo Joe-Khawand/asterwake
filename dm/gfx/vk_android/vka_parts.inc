@@ -479,10 +479,17 @@ static int pt_cores(void) {   // the cores Android lets this process use
 }
 // Workers now, 0 = stop here and go on in a new process. The boot hold's rule, not the compute pass's (one compile at a time on Turnip): no game runs, so nothing is submitted
 // that could lose the device, and a hold's 4,335 pipelines took 8.6 minutes on four compiles where one took about 40 (the Thor, 2026-11-29; vka_pso.c gate_cap)
-static int pt_slots(int limit) {
+static int pt_slots(int limit, int report_stop) {
     int max = 0, maps = plat_maps_count(&max); uint64_t mb = mem_avail_mb();
-    if (limit <= 0 || (max > 0 && maps >= max / 2) || (mb && mb < (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048))) return 0;
-    return vkpg_slots(mb, maps, max, limit);
+    int reserve = VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048);
+    // Unlike compute, this pass can proceed with unknown memory or map counts.
+    const char *reason;
+    if (limit <= 0) reason = "worker-limit";
+    else if (max > 0 && maps >= max / 2) reason = "maps-limit";
+    else if (mb && mb < (uint32_t)reserve) reason = "memory-reserve";
+    else return vkpg_slots(mb, maps, max, limit);
+    if (report_stop) prep_limit("parts", reason, limit, mb, reserve, maps, max);
+    return 0;
 }
 static uint32_t pt_pairs(ptpair **out) {
     const char *lib = vka_shader_lib_path(), *slash = strrchr(lib, '/'); char path[1100], line[96]; uint32_t n = 0, cap = 0; ptpair *p = NULL;
@@ -613,7 +620,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     if (left) pt_progress(total - left, total, 0);
     uint64_t held = 0, busy = 0, drv = 0, cpu = pt_cpu_ns();   // ns: the workers' time, and of it that of making parts, and of that the driver's
     while (at < todo && !rc) {
-        int slots = pt_slots(limit(arg)), nt = 0; pthread_t th[VKPG_CAP_MAX];
+        int slots = pt_slots(limit(arg), 1), nt = 0; pthread_t th[VKPG_CAP_MAX];
         if (!slots) { rc = 1; break; }
         if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); pt_short(!pt_full()); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers with %u parts left", slots, left); last = slots; }
@@ -631,7 +638,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
             uint64_t now = now_ns(); if (now - look < 1000000000ull) continue;
             look = now; uint32_t pending = PT_LEFT(); if (pending) pt_progress(total - pending, total, 0);
             if (now - noted > 30000000000ull) { noted = now; VLOGQ(pso, "shader parts before play: %u parts left, %.0f s, %llu MiB", PT_LEFT(), (noted - t0) / 1e9, (unsigned long long)((g_pt_end - start) >> 20)); }
-            if (pt_slots(limit(arg)) != slots || !pt_room()) { pthread_mutex_lock(&g.mu); g.stop = 1; pthread_cond_broadcast(&g.cv); pthread_mutex_unlock(&g.mu); }
+            if (pt_slots(limit(arg), 0) != slots || !pt_room()) { pthread_mutex_lock(&g.mu); g.stop = 1; pthread_cond_broadcast(&g.cv); pthread_mutex_unlock(&g.mu); }
         }
         for (int i = 0; i < nt; i++) pthread_join(th[i], NULL);
         if (!g.alone) vka_pso_prep_end((uint64_t[2]){0}, 2);

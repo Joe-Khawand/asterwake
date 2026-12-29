@@ -43,10 +43,14 @@ static inline int vkpg_slots(uint64_t avail_mb, long maps, long maps_max, int ca
 // Headless import can yield at the reserve, unlike a draw. Keep compilers with a history
 // of device loss or map exhaustion serial. Elsewhere, start cutting back at a quarter
 // of the map limit and stop before half, even when Android reports ample free RAM.
-static inline int vkpg_import_slots(int limit, uint64_t mb, int reserve, int maps, int max, int serial) {
-    if (limit <= 0 || !mb || (reserve > 0 && mb < (uint64_t)reserve) || maps < 0 || max <= 0 || maps >= max / 2) return 0;
-    if (serial) return 1;
-    return vkpg_slots(mb, maps, maps >= max / 4 ? max : 0, limit);
+typedef struct { int slots; const char *hold; } vkpg_import;
+static inline vkpg_import vkpg_import_slots(int limit, uint64_t mb, int reserve, int maps, int max, int serial) {
+    if (limit <= 0) return (vkpg_import){0, "worker-limit"};
+    if (!mb) return (vkpg_import){0, "memory-unknown"};
+    if (reserve > 0 && mb < (uint64_t)reserve) return (vkpg_import){0, "memory-reserve"};
+    if (maps < 0 || max <= 0) return (vkpg_import){0, "maps-unknown"};
+    if (maps >= max / 2) return (vkpg_import){0, "maps-limit"};
+    return (vkpg_import){serial ? 1 : vkpg_slots(mb, maps, maps >= max / 4 ? max : 0, limit), 0};
 }
 
 // What vkpg_slots is given during the boot hold with RAM saver on: half of MemAvailable's part over 3 GiB, so one compile at once up to there and one more for each GiB.

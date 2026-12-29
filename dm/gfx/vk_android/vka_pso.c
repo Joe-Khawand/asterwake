@@ -2663,11 +2663,21 @@ static uint64_t mem_avail_mb(void) {
     uint64_t total, avail; vka_ram_now(&total, &avail);
     return avail >> 20;
 }
+// Report the sample that stopped this pass. By the time a replacement process starts,
+// the compiler's memory and maps have already been released.
+static void prep_limit(const char *phase, const char *reason, int limit, uint64_t mb, int reserve, int maps, int max) {
+    VLOG("prepare limit: phase=%s reason=%s workerLimit=%d availableMiB=%llu reserveMiB=%d maps=%d stopMaps=%d maxMaps=%d",
+         phase, reason, limit, (unsigned long long)mb, reserve, maps, max > 0 ? max / 2 : -1, max);
+}
 int vka_pso_prep_slots(int limit) {
     int max = 0, maps = plat_maps_count(&max);
     // Turnip gives a compile's maps back at its end; Qualcomm's compiler keeps them (docs/reference/memory.md), so there one at a time stays the default
     int serial = (V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY) && !VKA_ENV("DM_VK_CS_PARALLEL", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
-    return vkpg_import_slots(limit, mem_avail_mb(), VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048), maps, max, serial);
+    uint64_t mb = mem_avail_mb();
+    int reserve = VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048);
+    vkpg_import result = vkpg_import_slots(limit, mb, reserve, maps, max, serial);
+    if (result.hold) prep_limit("compute", result.hold, limit, mb, reserve, maps, max);
+    return result.slots;
 }
 static _Atomic uint64_t g_pw_memwait_ns, g_pw_heavywait_ns;
 // A record of a run that drew mesh draws through compute (vka_memu.c): a compute form or a vertex shader of a task / mesh shader, whose keys are no library keys

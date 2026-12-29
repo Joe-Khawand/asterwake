@@ -3,6 +3,7 @@
 // Castle Town, Turnip on the Adreno 840) under the gate against the one-at-a-time mutex it replaced
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "../../gfx/vk_android/vka_psogate.h"
 
 static int fails;
@@ -75,13 +76,22 @@ static int qnth(const qjob *j, int n, int pct) {   // the tick by which pct % of
 }
 
 int main(void) {
-    CHECK(vkpg_import_slots(7, 6144, 2048, 3000, 65530, 0) == 7, "cool with room for seven");
-    CHECK(vkpg_import_slots(7, 6144, 2048, 3000, 65530, 1) == 1, "serial driver");
-    CHECK(vkpg_import_slots(7, 2560, 2048, 3000, 65530, 0) == 2, "only one extra worker fits");
-    CHECK(vkpg_import_slots(7, 6144, 2048, 30000, 65530, 0) < 7, "map pressure");
-    CHECK(!vkpg_import_slots(7, 6144, 2048, 32765, 65530, 0) &&
-          !vkpg_import_slots(7, 2047, 2048, 0, 65530, 0) &&
-          !vkpg_import_slots(7, 6144, 2048, -1, 0, 0), "yield before exhausting memory or maps");
+    CHECK(vkpg_import_slots(7, 6144, 2048, 3000, 65530, 0).slots == 7, "cool with room for seven");
+    CHECK(vkpg_import_slots(7, 6144, 2048, 3000, 65530, 1).slots == 1, "serial driver");
+    CHECK(vkpg_import_slots(7, 2560, 2048, 3000, 65530, 0).slots == 2, "only one extra worker fits");
+    CHECK(vkpg_import_slots(7, 6144, 2048, 30000, 65530, 0).slots < 7, "map pressure");
+    vkpg_import room = vkpg_import_slots(7, 2048, 2048, 32764, 65530, 0);
+    CHECK(room.slots == 1 && !room.hold, "at the reserve, one map short of the ceiling");
+    struct { int workers, mb, maps, max; const char *why; } holds[] = {
+        {0, 6144, 0, 65530, "worker-limit"}, {-1, 6144, 0, 65530, "worker-limit"},
+        {7, 0, 0, 65530, "memory-unknown"}, {7, 2047, 0, 65530, "memory-reserve"},
+        {7, 6144, -1, 65530, "maps-unknown"}, {7, 6144, 0, 0, "maps-unknown"},
+        {7, 6144, 32765, 65530, "maps-limit"}
+    };
+    for (size_t i = 0; i < sizeof holds / sizeof *holds; i++) {
+        vkpg_import result = vkpg_import_slots(holds[i].workers, holds[i].mb, 2048, holds[i].maps, holds[i].max, 1);
+        CHECK(!result.slots && result.hold && !strcmp(result.hold, holds[i].why), "expected %s", holds[i].why);
+    }
     // Speculative compiles hold from half the memory maps' limit (the frame's never: the caller does not ask); unknown counts hold nothing
     CHECK(vkpg_spec_ok(11645, 65530, 50) && vkpg_spec_ok(32764, 65530, 50), "speculative compiles start under half of the limit (a compile adds up to 28,000 maps: 43 %%)");
     CHECK(!vkpg_spec_ok(32765, 65530, 50) && !vkpg_spec_ok(57807, 65530, 50) && !vkpg_spec_ok(66276, 65530, 50) && !vkpg_spec_ok(11645, 65530, 10), "and not from half of it on (#338 ran prewarm on at 57,807 and 64,529)");
