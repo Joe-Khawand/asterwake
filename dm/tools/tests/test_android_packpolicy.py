@@ -56,6 +56,7 @@ class Job {
         Map<String,Object> values = new HashMap<>();
         int optInt(String k, int d) { return (int)values.getOrDefault(k,d); }
         int optInt(String k) { return optInt(k,0); }
+        long optLong(String k) { return ((Number)values.getOrDefault(k, 0L)).longValue(); }
         String optString(String k, String d) { return (String)values.getOrDefault(k,d); }
         JSONObject put(String k, Object v) { if (v == null) remove(k); else values.put(k,v); return this; } void remove(String k) { values.remove(k); }
     }
@@ -121,9 +122,13 @@ class Job {
             j.graphics = true; j.missing = !"crash".equals(a);
             j.updated = "updated".equals(a); j.reply = "resume".equals(a);
             j.startGpuAttempt();
+            j.gpuDisconnected(1000L, 2000L);
+            j.gpuRetry();
+            if (j.gpuLossStart() != 1000L || j.gpuLossEnd() != 2000L) failures.add("missing GPU disconnect after retry");
             j.recover("retry".equals(a) ? ACTION_START : j.reply || "home".equals(a) ? ACTION_RESUME_QUEUE : ACTION_GPU_RECHECK);
             int expected = List.of("updated","retry","resume").contains(a) ? 1 : 2;
             if (j.startGpuAttempt() != expected) failures.add("GPU recovery after " + a);
+            if (j.gpuLossStart() != 0 || j.gpuLossEnd() != 0) failures.add("stale GPU disconnect on new pass");
         }
         if (!failures.isEmpty()) throw new AssertionError(failures);
     }
