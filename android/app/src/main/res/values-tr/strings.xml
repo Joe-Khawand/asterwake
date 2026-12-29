@@ -727,6 +727,8 @@
     <string name="game_import_save_from">%1$s kaydını şuradan içe aktar</string>
     <string name="game_folder_not_a_save">Bu klasör kayıt olarak okunamadı. Hiçbir şey değişmedi.</string>
     <string name="game_no_save_files">Kayıt dosyası bulunamadı. Kaydınız değiştirilmedi.</string>
+    <string name="game_pick_save_for_owner">%1$s için tek bir eksiksiz kayıt seçin. Varsa _device ile biten klasörü de ekleyin.</string>
+    <string name="game_save_needs_attributes">%1$s kaydı, içe aktarılırken korunamayan dosya öznitelikleri gerektiriyor.</string>
     <string name="game_zip_not_a_save">Bu zip kayıt olarak okunamadı. Hiçbir şey değişmedi.</string>
     <string name="err_not_restored">Geri yüklenmedi: %1$s.</string>
     <string name="game_restore_save_question">%1$s kaydı geri yüklensin mi?</string>

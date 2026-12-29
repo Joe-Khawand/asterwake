@@ -723,6 +723,8 @@
     <string name="game_import_save_from">导入 %1$s 的存档，来源：</string>
     <string name="game_folder_not_a_save">无法将该文件夹识别为存档。未做任何更改。</string>
     <string name="game_no_save_files">未找到存档文件。现有存档未更改。</string>
+    <string name="game_pick_save_for_owner">请为 %1$s 选择一份完整的存档。如果有以 _device 结尾的文件夹，请一并导入。</string>
+    <string name="game_save_needs_attributes">%1$s 的存档需要某些文件属性，但导入时无法保留这些属性。</string>
     <string name="game_zip_not_a_save">无法将该 zip 识别为存档。未做任何更改。</string>
     <string name="err_not_restored">未恢复：%1$s。</string>
     <string name="game_restore_save_question">恢复 %1$s 的存档？</string>

@@ -727,6 +727,8 @@
     <string name="game_import_save_from">Spielstand von %1$s importieren aus</string>
     <string name="game_folder_not_a_save">Dieser Ordner konnte nicht als Spielstand gelesen werden. Es wurde nichts verändert.</string>
     <string name="game_no_save_files">Keine Speicherstanddateien gefunden. Dein Spielstand wurde nicht geändert.</string>
+    <string name="game_pick_save_for_owner">Wähle genau einen vollständigen Spielstand für %1$s aus. Füge den Ordner mit der Endung _device hinzu, falls vorhanden.</string>
+    <string name="game_save_needs_attributes">Der Spielstand für %1$s benötigt Dateiattribute, die beim Import verloren gehen würden.</string>
     <string name="game_zip_not_a_save">Diese ZIP-Datei konnte nicht als Spielstand gelesen werden. Es wurde nichts verändert.</string>
     <string name="err_not_restored">Nicht wiederhergestellt: %1$s.</string>
     <string name="game_restore_save_question">Spielstand von %1$s wiederherstellen?</string>

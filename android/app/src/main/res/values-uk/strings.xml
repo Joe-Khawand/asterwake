@@ -735,6 +735,8 @@
     <string name="game_import_save_from">Імпортувати збереження %1$s із</string>
     <string name="game_folder_not_a_save">Цю папку не вдалося прочитати як збереження. Нічого не змінено.</string>
     <string name="game_no_save_files">Файлів збереження не знайдено. Ваше збереження залишилося без змін.</string>
+    <string name="game_pick_save_for_owner">Виберіть одне повне збереження для %1$s. Якщо є папка із суфіксом _device, додайте і її.</string>
+    <string name="game_save_needs_attributes">Для збереження гри %1$s потрібні атрибути файлів, які неможливо зберегти під час імпорту.</string>
     <string name="game_zip_not_a_save">Цей zip-архів не вдалося прочитати як збереження. Нічого не змінено.</string>
     <string name="err_not_restored">Не відновлено: %1$s.</string>
     <string name="game_restore_save_question">Відновити збереження %1$s?</string>

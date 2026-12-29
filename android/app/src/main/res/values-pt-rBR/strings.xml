@@ -766,6 +766,8 @@
     <string name="game_import_save_from">Importar dados salvos de %1$s a partir de</string>
     <string name="game_folder_not_a_save">Não foi possível ler a pasta como dados salvos. Nada foi alterado.</string>
     <string name="game_no_save_files">Nenhum arquivo de jogo salvo foi encontrado. Seu jogo salvo não foi alterado.</string>
+    <string name="game_pick_save_for_owner">Escolha um único jogo salvo completo para %1$s. Inclua a pasta com o sufixo _device se ela existir.</string>
+    <string name="game_save_needs_attributes">O jogo salvo de %1$s precisa de atributos de arquivo que não podem ser preservados na importação.</string>
     <string name="game_zip_not_a_save">Não foi possível ler o .zip como dados salvos. Nada foi alterado.</string>
     <string name="err_not_restored">Restauração não realizada: %1$s.</string>
     <string name="game_restore_save_question">Restaurar dados salvos de %1$s?</string>

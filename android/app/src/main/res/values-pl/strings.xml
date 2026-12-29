@@ -735,6 +735,8 @@
     <string name="game_import_save_from">Importuj zapis %1$s z</string>
     <string name="game_folder_not_a_save">Nie udało się odczytać tego folderu jako zapisu. Nic nie zmieniono.</string>
     <string name="game_no_save_files">Nie znaleziono plików zapisu gry. Twój zapis pozostał bez zmian.</string>
+    <string name="game_pick_save_for_owner">Wybierz pojedynczy pełny zapis gry %1$s. Dołącz folder z końcówką _device, jeśli istnieje.</string>
+    <string name="game_save_needs_attributes">Zapis gry %1$s wymaga atrybutów plików, których nie można zachować podczas importu.</string>
     <string name="game_zip_not_a_save">Nie udało się odczytać tego pliku zip jako zapisu. Nic nie zmieniono.</string>
     <string name="err_not_restored">Nie przywrócono: %1$s.</string>
     <string name="game_restore_save_question">Przywrócić zapis %1$s?</string>

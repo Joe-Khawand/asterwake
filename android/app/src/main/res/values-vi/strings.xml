@@ -758,6 +758,8 @@
     <string name="game_import_save_from">Nhập dữ liệu lưu của %1$s từ</string>
     <string name="game_folder_not_a_save">Không đọc được thư mục đó dưới dạng dữ liệu lưu. Không có gì thay đổi.</string>
     <string name="game_no_save_files">Không tìm thấy tệp lưu trò chơi. Dữ liệu đã lưu của bạn không thay đổi.</string>
+    <string name="game_pick_save_for_owner">Chọn một bản lưu đầy đủ cho %1$s. Hãy thêm cả thư mục có đuôi _device nếu có.</string>
+    <string name="game_save_needs_attributes">Bản lưu của %1$s cần các thuộc tính tệp không thể giữ lại khi nhập.</string>
     <string name="game_zip_not_a_save">Không đọc được tệp zip đó dưới dạng dữ liệu lưu. Không có gì thay đổi.</string>
     <string name="err_not_restored">Chưa khôi phục: %1$s.</string>
     <string name="game_restore_save_question">Khôi phục dữ liệu lưu của %1$s?</string>
