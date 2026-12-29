@@ -7,9 +7,22 @@ static unsigned paint_uploads, write_during_upload;
 
 static VkResult paint_view(VkDevice dev, const VkImageViewCreateInfo *ci,
                            const VkAllocationCallbacks *alloc, VkImageView *out) {
-    assert(ci->image == paint_target->img && ci->format == paint_target->f.view);
-    *out = (VkImageView)1;
+    assert(ci->image == paint_target->img && (ci->format == paint_target->f.view || ci->format == paint_target->fl.alt));
+    *out = (VkImageView)(uintptr_t)(1 + ci->subresourceRange.baseMipLevel);
     return VK_SUCCESS;
+}
+static void repeated_colour(void) {
+    void draw_repeated_colour(tex_t *t);
+    vka_img im = publishing_image((uintptr_t)chain);
+    assert(vka_fmt_of(im.d.format, &im.f));
+    im.fl.alt = VK_FORMAT_R8G8_UINT;
+    im.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    tex_t t = {.serial = 42, .pool = &test_pool, .mem = chain, .d = im.d, .L = im.L};
+    paint_target = &im;
+    vk.vkCreateImageView = paint_view;
+    assert(vksm_put(&g_smap, t.serial, &im));
+    draw_repeated_colour(&t);
+    map_del(t.serial);
 }
 static void paint_copy(VkCommandBuffer cb, VkBuffer b, VkImage i, VkImageLayout l,
                        uint32_t n, const VkBufferImageCopy *r) {

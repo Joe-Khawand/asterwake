@@ -1518,6 +1518,9 @@ int main(void) {
     def test_publish_only_the_committing_draw(self):
         run_texture("publish_draw")
 
+    def test_repeated_colour_views_follow_the_writing_slots(self):
+        run_texture("repeated_colour")
+
     def test_dirty_published_chain_taken_over_before_paint(self):
         run_texture("takeover", "0")
         run_texture("takeover", "1")

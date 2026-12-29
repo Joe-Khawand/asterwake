@@ -209,6 +209,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "linear_read")) linear_read();
     else if (!strcmp(argv[1], "sparse_read")) sparse_read();
     else if (!strcmp(argv[1], "paired")) paired();
+    else if (!strcmp(argv[1], "repeated_colour")) repeated_colour();
     else if (!strcmp(argv[1], "takeover")) takeover(atoi(argv[2]));
     else abort();
 }

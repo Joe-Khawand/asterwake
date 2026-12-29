@@ -97,4 +97,61 @@ void bind_published(vka_img *im, tex_t *t) {
     vka_rp_end();
 }
 
+static unsigned begins, cleared, attached;
+static void repeated_begin(VkCommandBuffer cb, const VkRenderingInfo *info) {
+    assert(cb == g_cb && info->colorAttachmentCount == 8);
+    const VkRenderingAttachmentInfo *a = info->pColorAttachments;
+    attached = 0;
+    for (int i = 0; i < 8; i++) if (a[i].imageView) {
+        assert((uintptr_t)a[i].imageView == (i < 2 ? 1 : 2));
+        attached |= 1u << i;
+    }
+    if (!begins++) assert(a[2].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR && a[2].clearValue.color.uint32[0] == 7);
+}
+static void repeated_clear(VkCommandBuffer cb, uint32_t n, const VkClearAttachment *a, uint32_t nr, const VkClearRect *rc) {
+    assert(n == 1 && nr == 1 && a->colorAttachment == 1);
+    cleared++;
+}
+void draw_repeated_colour(tex_t *t) {
+    static vka_dstate d;
+    dmsh_vk_entry e = {.fout_mask = 0x87};
+    vka_shader fs = {.e = &e, .fcomp = {1, 1, 1, [7] = 1}};
+    vka_shader *sh[VKA_NSTAGE] = {[1] = &fs};
+    tex_t copy = *t;
+    p_set_rt rt = {.n = 8, .color = {t, &copy, t, [7] = &copy}, .has_cview = {[2] = 1, [7] = 1}};
+    rt.cview[2] = rt.cview[7] = (view_t){.set_levels = 1, .base_level = 1, .nlevels = 1, .set_format = 1, .format = NVN_FORMAT_RG8UI};
+    g_cb = vka_rp_cb();
+    vka_draw_force(1);
+    vk.vkCmdBeginRendering = repeated_begin;
+    vk.vkCmdEndRendering = end_paint;
+    vk.vkCmdClearAttachments = repeated_clear;
+    vka_pclear clear = {.ci = 7, .asp = VK_IMAGE_ASPECT_COLOR_BIT, .nl = 1, .rc.extent = {130, 130}};
+    clear.in.color.uint32[0] = 7;
+    assert(vka_rp_clear(&rt, 1, &d, &clear));
+    d.chmask.mask = 0x0112;  // c0 enables only a component the shader never writes
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1);
+    assert(attached == 6 && !R.cf[0] && R.cf[1] && R.cf[2] && !R.cf[7]);
+    assert(R.amask == 0x87 && R.umask == 0x84);  // keep the original mixed shader variant
+    clear.ci = 0;
+    assert(vka_rp_clear(&rt, 1, &d, &clear) && cleared == 1);
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1 && begins == 1);
+    d.chmask.mask = 0xffffffffu;
+    e.fout_mask = 0x81;
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1 && begins == 2 && attached == 0x81);
+    e.fout_mask = 0x83;  // both slots of the first pair write
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1 && attached == 0x83);
+    d.color.blend_en = 1;
+    d.blend[0].adv = NVN_BLEND_ADVANCED_MODE_GREEN;  // only c0 masks out the red output
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1 && attached == 0x82);
+    V.dual_src = 1;
+    d.blend[0] = (blend_st){.src_rgb = NVN_BLEND_FUNC_SRC1_COLOR};
+    d.chmask.mask = 0xf000000f;
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1 && attached == 0x83);
+    d.color.blend_en = 0;
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1 && attached == 0x81);
+    d.chmask.mask = 0;  // no writer, retain one of each for clears
+    assert(rp_begin(&rt, 1, NULL, 0, &d, 0, sh) == 1 && attached == 5);
+    vka_rp_end();
+}
+
 #include "draw_host.inc"
