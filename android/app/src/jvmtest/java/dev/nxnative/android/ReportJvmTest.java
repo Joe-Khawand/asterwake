@@ -367,6 +367,15 @@ public final class ReportJvmTest {
             reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, "running", reason, 0));
         for (String state : new String[]{"host_exit", "stopped"})
             reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, state, ExitNotice.CRASH_NATIVE, 11));
+        // A teardown fault is useful in a manual report, but Stop disallows automatic delivery.
+        for (String state : new String[]{"native", "java"}) {
+            Map<String, String> late = ExitNotice.parse("state=running\nstate=stopped\nstate=" + state + "\n");
+            String log = state.equals("native") ? nativeCrash : javaCrash;
+            reject(() -> ReportEvidence.game(new LogDigest(rules.rules, rules.noise), TITLE, log, late,
+                    ExitNotice.NONE, 0, "", false, Source.AUTOMATIC));
+            check(ReportEvidence.exitDetails(late).contains("stopRequested=true") && state.equals(late.get("state")),
+                    "teardown crash lost Stop context");
+        }
         for (int status : new int[]{6, 9, 15}) reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, "running", ExitNotice.SIGNALED, status));
         reject(() -> game(rules, Source.AUTOMATIC, ordinary, "running", ExitNotice.SIGNALED, 11));
         reject(() -> game(rules, Source.AUTOMATIC, gpu, "running", ExitNotice.EXIT_SELF, 0));

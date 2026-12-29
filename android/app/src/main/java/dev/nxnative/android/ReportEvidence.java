@@ -164,7 +164,7 @@ final class ReportEvidence {
     // A signal alone is not evidence of a crash. Match the handler's signal or _exit(128 + signal).
     private static boolean confirmed(LogDigest d, Map<String, String> record, int reason, int status, String description) {
         String state = record.get("state");
-        if (!("running".equals(state) || "native".equals(state) || "java".equals(state))
+        if (ExitNotice.stopRequested(record) || !("running".equals(state) || "native".equals(state) || "java".equals(state))
                 || ExitNotice.memoryKill(reason, description)) return false;
         int signal;
         switch (reason) {
@@ -232,6 +232,7 @@ final class ReportEvidence {
     // the host can write its crash block. Do not copy the raw record or exception message.
     static String exitDetails(Map<String, String> record) {
         StringBuilder result = new StringBuilder();
+        if (ExitNotice.stopRequested(record)) result.append(" stopRequested=true");
         if ("native".equals(record.get("state"))) {
             for (String key : new String[]{"sig", "addr", "pc"}) {
                 String value = record.get(key);

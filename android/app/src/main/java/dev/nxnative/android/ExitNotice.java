@@ -36,15 +36,22 @@ final class ExitNotice {
     static String HOST_ERROR() { return Words.s("err_the_game_ended_with_an", "The game ended with an error."); }
     static String UNKNOWN_TEXT() { return Words.s("err_it_closed_without_saying_why", "It closed without saying why."); }
 
-    /** The record's keys (last value wins); an empty map for no record */
+    /** The record's last values, retaining the player's Stop if teardown itself later crashes. */
     static Map<String, String> parse(String text) {
         Map<String, String> m = new HashMap<>();
         if (text == null) return m;
         for (String l : text.split("\n")) {
             int eq = l.indexOf('=');
-            if (eq > 0) m.put(l.substring(0, eq).trim(), l.substring(eq + 1).trim());
+            if (eq <= 0) continue;
+            String key = l.substring(0, eq).trim(), value = l.substring(eq + 1).trim();
+            m.put(key, value);
+            if (key.equals("state") && value.equals("stopped")) m.put("stopRequested", "1");
         }
         return m;
+    }
+
+    static boolean stopRequested(Map<String, String> rec) {
+        return "1".equals(rec.get("stopRequested")) || "stopped".equals(rec.get("state"));
     }
 
     // A late digest can append after another game has replaced the record.
