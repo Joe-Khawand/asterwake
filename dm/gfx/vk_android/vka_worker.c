@@ -180,7 +180,7 @@ static void aff_top_keep(void) {
 }
 // A lead thread that waits by spinning in the game's own code takes the core its workers need (measured: rounds twice as long), and one that loads for seconds would hold everything else up: a thread that
 // used more than half a core since the last look keeps its own priority until it is below a third again
-static uint64_t lead_cpu(int tid) {   // the processor time of one thread of this process, ns
+uint64_t vka_thread_cpu_ns(int tid) {
     struct timespec t; return clock_gettime((clockid_t)(~(unsigned)tid << 3 | 6), &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
 static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
@@ -190,7 +190,7 @@ static void lead_nice(int nice, int log) {   // nice 0: each back to what it had
     for (int i = 0; i < n; i++) {
         if (core[i] || prio[i] > LEAD_PRIO) continue;
         int k = 0; while (k < nhad && had[k].tid != tid[i]) k++;
-        errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); uint64_t c = lead_cpu(tid[i]), t = wns(); if (errno) continue;
+        errno = 0; int now = getpriority(PRIO_PROCESS, (id_t)tid[i]); uint64_t c = vka_thread_cpu_ns(tid[i]), t = wns(); if (errno) continue;
         int lent = now == nice + 1;   // the owner of a lock another lead thread waits for (hle_thread.c 0x1A), for the moment: not its own value
         if (k == nhad) { if (lent) continue;  if (nhad == AFF_THREADS) break; had[nhad++] = (struct lead){.tid = tid[i], .was = now, .cpu = c, .t = t, .seen = 1}; continue; }   // its share is known at the next look
         struct lead *h = &had[k]; double share = t > h->t ? (double)(c - h->cpu) / (double)(t - h->t) : 0; h->seen = 1; h->cpu = c; h->t = t;

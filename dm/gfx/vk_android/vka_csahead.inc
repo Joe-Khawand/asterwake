@@ -5,12 +5,12 @@
 // recorded list: 305 of 1.4 ms.
 // Kirby creates its 8,092 compute programs when it starts, so a program's creation says nothing about its use. Its bind does (nvnCommandBufferBindProgram, mtl_prog_bound):
 // the game records a command buffer before the replay reaches it. DM_VK_CS_AHEAD=<n> threads (restart, 3; 0 off) then make the program's pipeline from the driver's cache
-// alone. Nothing is compiled here and no dispatch is left out: a program the cache lacks is the drawing thread's as before, and one being fetched when its dispatch comes is
-// waited for (ca_wait) instead of being fetched twice
+// alone. A cache miss leaves the program to its dispatch. If still fetching then, ca_wait shares the dispatch's wait with csw_wait.
 enum { CA_MAX = 8, CA_QUEUE = 4096, CA_SLOW_MISS_NS = 20000000 };
 static pthread_mutex_t g_ca_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_ca_cv = PTHREAD_COND_INITIALIZER, g_ca_done = PTHREAD_COND_INITIALIZER;
 static uint64_t g_ca_q[CA_QUEUE], g_ca_now[CA_MAX], g_ca_late[CA_MAX]; static uint32_t g_ca_head, g_ca_tail; static int g_ca_threads = -1;   // under g_ca_mu; now: the keys in work, late: those a dispatch gave up waiting for
 static _Atomic int g_ca_busy, g_ca_off; static _Atomic uint64_t g_ca_made, g_ca_ns, g_ca_waits, g_ca_wait_ns;
+static pid_t g_ca_tid[CA_MAX];
 
 static void ca_now(int slot, uint64_t key) { pthread_mutex_lock(&g_ca_mu); g_ca_now[slot] = key; g_ca_late[slot] = 0; pthread_cond_broadcast(&g_ca_done); pthread_mutex_unlock(&g_ca_mu); }
 static void ca_one(int slot, uint64_t key) {
@@ -32,6 +32,7 @@ static void ca_one(int slot, uint64_t key) {
 }
 static void *ca_main(void *a) {
     int slot = (int)(intptr_t)a;
+    g_ca_tid[slot] = gettid();   // published with this slot's first key under g_ca_mu
     pthread_setname_np(pthread_self(), "vk-csahead"); vka_fp_host("vk-csahead"); setpriority(PRIO_PROCESS, 0, 0);   // (not the game thread's it was started from: the drawing thread may wait for this one)
     while (!vka_ok()) usleep(200000);
     if (!V.cache_ctl) atomic_store(&g_ca_off, 1);   // (the driver cannot be asked for its cache alone)
@@ -60,16 +61,17 @@ void vka_pso_cs_ahead(uint64_t key) {
     if (g_ca_threads > 0 && g_ca_tail - g_ca_head < CA_QUEUE) { g_ca_q[g_ca_tail++ % CA_QUEUE] = key; pthread_cond_signal(&g_ca_cv); }
     pthread_mutex_unlock(&g_ca_mu);
 }
-static int ca_wait(uint64_t key, int ms) {   // the drawing thread, before it looks a pipeline up: at most ms (negative: until it is there), and only once for a fetch that outlives it. 0 = still being fetched
+static int ca_wait(uint64_t key, csw_budget *w) {   // NULL: synchronous caller. 0 = still being fetched
     if (!atomic_load(&g_ca_busy)) return 1;
     uint64_t t0 = 0; int here = 1;
-    struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl);
-    if (ms > 0) { dl.tv_sec += ms / 1000; dl.tv_nsec += ms % 1000 * 1000000l; if (dl.tv_nsec >= 1000000000l) { dl.tv_sec++; dl.tv_nsec -= 1000000000l; } }
     pthread_mutex_lock(&g_ca_mu);
     for (int i = 0; i < CA_MAX && here; i++) while (g_ca_now[i] == key) {
         if (!t0) t0 = now_ns();
-        if (ms < 0) pthread_cond_wait(&g_ca_done, &g_ca_mu);
-        else if (g_ca_late[i] == key || pthread_cond_timedwait(&g_ca_done, &g_ca_mu, &dl)) { if (g_ca_now[i] == key) { g_ca_late[i] = key; here = 0; } break; }
+        if (!w) pthread_cond_wait(&g_ca_done, &g_ca_mu);
+        else if (g_ca_late[i] == key || !csw_sleep(w, g_ca_tid[i], &g_ca_done, &g_ca_mu)) {
+            if (g_ca_now[i] == key) { if (w->expired) g_ca_late[i] = key; here = 0; }
+            break;
+        }
     }
     pthread_mutex_unlock(&g_ca_mu);
     if (t0) { uint64_t ns = now_ns() - t0; atomic_fetch_add(&g_ca_waits, 1); atomic_fetch_add(&g_ca_wait_ns, ns); atomic_fetch_add(&g_pw_wait_ns, ns); }

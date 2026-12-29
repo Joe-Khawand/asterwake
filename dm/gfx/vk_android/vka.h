@@ -89,6 +89,7 @@ int vka_env_str(const char *key, char *out, size_t n);   // a string switch as l
 enum { VKA_COMPILER_STACK = 8 << 20 };
 enum { VKA_NSLOT = 32 };   // submissions recorded ahead of the GPU: with 8, a frame of 23 submissions had the recorder wait for the GPU, then the GPU for the recorder
 int vka_off_top_cores(int on);   // vka_worker.c
+uint64_t vka_thread_cpu_ns(int tid);   // CPU time of a thread of this process, or 0 when unavailable
 static inline int vka_compiler_thread(pthread_t *th, void *(*fn)(void *), void *arg) {
     pthread_attr_t a; int r = -1;
     if (!pthread_attr_init(&a)) {
