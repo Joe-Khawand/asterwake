@@ -43,8 +43,8 @@ This guide sets up a game with the phone alone. For a Windows PC or a Mac, see
    Use **Pause** and **Resume** to stop and continue. **Do this first** moves a waiting game to the front.
    **Only while charging** makes setup wait until you plug in. The notification shows the game, percentage and status.
    Expand it for the step or reason. You can pause, resume or retry from the notification.
-   When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat.
-   Settings › **Advanced** › **Processor cores used** sets a limit. The app can use fewer cores when memory runs low or the phone gets hot.
+   Android manages the device’s temperature. You can pause preparation at any time.
+   Settings › **Advanced** › **Processor cores used** sets a limit. The app can use fewer cores when memory runs low.
 5. **Play.** Tap **Play** when ready. Choose an edition if asked. Change it under **Options** › **Picture** › **Switch 2 Edition**.
    The editions share saves and use separate packs. See [preparing the second edition](pc-mac-packing.md).
 

@@ -389,20 +389,18 @@
     <string name="game_not_now">Ahora no</string>
     <string name="game_building_shaders_label">Etiqueta «Compilando shaders»</string>
     <string name="settings_building_shaders_label">Etiqueta «Compilando shaders»</string>
-    <string name="settings_building_shaders_label_note">Un juego que compila los shaders que le faltan mientras juegas muestra un pequeño contador translúcido en la parte superior de la pantalla. Una compilación que espera a que el teléfono se enfríe o tenga más batería siempre se indica. Ocultar la etiqueta no detiene la compilación.</string>
+    <string name="settings_building_shaders_label_note">Un juego que compila los shaders que le faltan mientras juegas muestra un pequeño contador translúcido en la parte superior de la pantalla. Una compilación que espera a que el teléfono tenga más batería siempre se indica. Ocultar la etiqueta no detiene la compilación.</string>
     <string name="settings_startup_log">Registro de inicio</string>
     <string name="settings_startup_log_note">Muestra el registro de arranque sobre la pantalla negra hasta que el juego dibuje su primer fotograma. Los fallos se siguen mostrando y el registro siempre se guarda en disco.</string>
     <string name="settings_debug_logs">Registros detallados</string>
     <string name="settings_debug_logs_note">Escribe todos los grupos de registro en el registro del juego (DM_LOG=all), como en las pruebas. Más pesado: para pruebas, no para jugar. Se aplica desde el próximo inicio del juego.</string>
     <string name="settings_shader_workers">Núcleos usados</string>
-    <string name="settings_shader_workers_note">El modo automático se adapta a los núcleos disponibles, la RAM libre y la temperatura. La selección manual es un máximo. El límite se recalcula al iniciar o reanudar la preparación de sombreadores.</string>
+    <string name="settings_shader_workers_note">El modo automático se adapta a los núcleos disponibles y la RAM libre. La selección manual es un máximo. El límite se recalcula al iniciar o reanudar la preparación de sombreadores.</string>
     <string-array name="arr_layer_label">
         <item>Desactivada</item>
         <item>Solo el número</item>
         <item>Texto completo</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">el teléfono está caliente</string>
-    <string name="game_layer_phone_is_hot_1_worker">el teléfono está muy caliente: 1 proceso</string>
     <string name="game_check_title">Comprobando shaders</string>
     <string name="game_check_text">El juego funciona como siempre. La app comprueba que sus shaders siguen siendo correctos para esta versión; si lo son, no se reconstruye nada.</string>
     <string name="game_check_skip">Omitir</string>
@@ -497,7 +495,6 @@
     <string name="prepare_deleting">Eliminando</string>
     <string name="prepare_folders_of_which_game">¿Carpetas de qué juego?</string>
     <string name="prepare_forget_this_job">Olvidar esta tarea</string>
-    <string name="prepare_go_on_anyway">Continuar de todos modos</string>
     <string name="prepare_have_a_pack_made_elsewhere">¿Tienes un paquete hecho en otro sitio (en un ordenador, o exportado desde otro teléfono)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Crea shaders mientras juegas."</string>
     <string name="prepare_pack_exported">Paquete exportado</string>
@@ -1445,7 +1442,6 @@
     <string name="prepare_rewriting_the_game_s_code">Reescribiendo el código del juego (unos minutos, en segundo plano). Shaders al día: nada que traducir.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Gráficos al día</string>
     <string name="prepare_tap_resume_to_go_on">. Toca Reanudar para continuar.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nSi el móvil no está caliente, toca Continuar de todos modos."</string>
     <string name="prepare_ready_to_play_2">Listo para jugar.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Gráficos al día</string>
     <string name="prepare_under_a_minute_left">queda menos de un minuto</string>
@@ -1845,7 +1841,6 @@
     <string name="job_by_you">Pausaste la preparación</string>
     <string name="job_battery">Menos del 20 %. Conecta el cargador</string>
     <string name="job_charger">Conecta el cargador</string>
-    <string name="job_hot">Muy caliente. Sigue al enfriarse</string>
     <string name="job_limit">Límite de Android alcanzado. Carga el dispositivo o pulsa Reanudar</string>
     <string name="job_refused">Android bloqueó el inicio. Abre la app y pulsa Reanudar</string>
     <string name="job_tools">App actualizada. Hay que preparar los gráficos de nuevo</string>

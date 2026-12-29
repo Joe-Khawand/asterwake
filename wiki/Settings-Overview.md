@@ -60,7 +60,7 @@ Which games recommend what is on each game's page in [Games](Games).
 | All games | **Graphics driver** | [GPU drivers](GPU-Drivers) |
 | All games | **Time of day** | [Settings: Game](Settings-Game#time-of-day) |
 | Advanced | **All switches** | every switch with a search box: [Settings: Advanced](Settings-Advanced) |
-| Advanced | **Processor cores used** | Auto shows how many workers the device can use now. It considers available CPU cores, memory and heat. A number sets a lower ceiling. Each start or resume of shader preparation checks the limit again. |
+| Advanced | **Processor cores used** | Auto shows how many workers the device can use now. It considers available CPU cores and memory. A number sets a lower ceiling. Each start or resume of shader preparation checks the limit again. |
 | Saves and files | **Users** (also on Home with two or more users: **Player ID**, **Choose a picture**, **Use an icon instead**, **Miis**: a list where **Create Mii** adds one and **Import Miis** reads another emulator's Mii database or a ZIP holding it; games that ask for a Mii see these), **Folders**, **Free up space** (removes leftovers and old files, never saves), **Keep the screen on while preparing**, **Find missing names and pictures online** (for games whose own files have none; it sends only the game's title ID) | [Saves and storage](Saves-and-Storage), [First start and Prepare](First-Start-and-Prepare) |
 | Saves and files | **Import prod.keys or title.keys** | picks your own key files for encrypted game files. Asterwake keeps a private copy on the device |
 | All games | **Prepare only while charging** | off (default); on: getting a game ready waits until the phone is plugged in |

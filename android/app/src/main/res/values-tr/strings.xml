@@ -388,20 +388,18 @@
     <string name="game_not_now">Şimdi değil</string>
     <string name="game_building_shaders_label">“Gölgelendiriciler oluşturuluyor” etiketi</string>
     <string name="settings_building_shaders_label">“Gölgelendiriciler oluşturuluyor” etiketi</string>
-    <string name="settings_building_shaders_label_note">Oynarken eksik gölgelendiricileri oluşturan bir oyun, ekranın üstünde küçük, yarı saydam bir sayı gösterir. Telefonun soğumasını ya da daha fazla pili bekleyen bir oluşturma her zaman bildirilir. Etiketi gizlemek oluşturmayı durdurmaz.</string>
+    <string name="settings_building_shaders_label_note">Oynarken eksik gölgelendiricileri oluşturan bir oyun, ekranın üstünde küçük, yarı saydam bir sayı gösterir. Pil az olduğu için derleme duraklatıldığında her zaman bildirim gösterilir. Etiketi gizlemek oluşturmayı durdurmaz.</string>
     <string name="settings_startup_log">Başlangıç günlüğü</string>
     <string name="settings_startup_log_note">Oyun ilk karesini çizene kadar siyah ekran üzerinde önyükleme günlüğünü gösterir. Çökmeler yine gösterilir ve günlük her zaman diske kaydedilir.</string>
     <string name="settings_debug_logs">Ayrıntılı günlükler</string>
     <string name="settings_debug_logs_note">Tüm günlük gruplarını oyunun günlüğüne yazar (DM_LOG=all), test çalışmalarındaki gibi. Daha ağır: oynamak için değil, test için. Bir sonraki oyun başlangıcında geçerli olur.</string>
     <string name="settings_shader_workers">Kullanılan çekirdekler</string>
-    <string name="settings_shader_workers_note">Otomatik mod kullanılabilir çekirdekleri, boş RAM miktarını ve sıcaklığı dikkate alır. Elle seçilen sayı üst sınırdır. Gölgelendirici hazırlığı başladığında veya sürdürüldüğünde sınır yeniden hesaplanır.</string>
+    <string name="settings_shader_workers_note">Otomatik mod kullanılabilir çekirdekleri ve boş RAM miktarını dikkate alır. Elle seçilen sayı üst sınırdır. Gölgelendirici hazırlığı başladığında veya sürdürüldüğünde sınır yeniden hesaplanır.</string>
     <string-array name="arr_layer_label">
         <item>Kapalı</item>
         <item>Yalnızca sayı</item>
         <item>Tam metin</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">telefon ısındı</string>
-    <string name="game_layer_phone_is_hot_1_worker">telefon çok sıcak: 1 işlem</string>
     <string name="game_check_title">Gölgelendiriciler denetleniyor</string>
     <string name="game_check_text">Oyun her zamanki gibi çalışır. Uygulama, gölgelendiricilerinin bu sürüm için hâlâ doğru olduğunu denetler; doğruysa hiçbir şey yeniden oluşturulmaz.</string>
     <string name="game_check_skip">Atla</string>
@@ -496,7 +494,6 @@
     <string name="prepare_deleting">Siliniyor</string>
     <string name="prepare_folders_of_which_game">Hangi oyunun klasörleri?</string>
     <string name="prepare_forget_this_job">Bu işi unut</string>
-    <string name="prepare_go_on_anyway">Yine de devam et</string>
     <string name="prepare_have_a_pack_made_elsewhere">Başka yerde yapılmış bir paketiniz var mı (bilgisayarda veya başka bir telefondan dışa aktarılmış)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Oynarken gölgelendiricileri oluşturur."</string>
     <string name="prepare_pack_exported">Paket dışa aktarıldı</string>
@@ -1437,7 +1434,6 @@
     <string name="prepare_rewriting_the_game_s_code">Oyunun kodu yeniden yazılıyor (birkaç dakika, arka planda). Gölgelendiriciler güncel: çevrilecek bir şey yok.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Grafikler güncel</string>
     <string name="prepare_tap_resume_to_go_on">. Devam etmek için Sürdür\'e dokunun.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nTelefon sıcak değilse Yine de devam et'e dokunun."</string>
     <string name="prepare_ready_to_play_2">Oynamaya hazır.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafikler güncel</string>
     <string name="prepare_under_a_minute_left">bir dakikadan az kaldı</string>
@@ -1837,7 +1833,6 @@
     <string name="job_by_you">Hazırlığı duraklattın</string>
     <string name="job_battery">Pil %20 altında. Şarja tak</string>
     <string name="job_charger">Devam için şarja tak</string>
-    <string name="job_hot">Çok sıcak. Soğuyunca devam eder</string>
     <string name="job_limit">Android süre sınırına ulaşıldı. Şarja tak veya Sürdür’e dokun</string>
     <string name="job_refused">Android başlatmayı engelledi. Uygulamayı açıp Sürdür’e dokun</string>
     <string name="job_tools">Uygulama güncellendi. Grafikler yeniden hazırlanmalı</string>

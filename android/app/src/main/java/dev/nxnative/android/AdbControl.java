@@ -19,7 +19,7 @@ final class AdbControl {
      *  against the sources). frontend_game is not one: FrontendLaunch sends it, and it does only what the exported .Launch alias already does for any app */
     static final List<String> EXTRAS = Collections.unmodifiableList(java.util.Arrays.asList(
             "game", "add_game", "pack", "save", "run", "no_pause",
-            "ondevice_dump", "ondevice_start", "ondevice_pause", "ondevice_go_on", "ondevice_pack", "show_when_locked",
+            "ondevice_dump", "ondevice_start", "ondevice_pause", "ondevice_pack", "show_when_locked",
             "gpu_driver_zip", "gpu_driver",
             "pack_title", "pack_game", "pack_export", "pack_import", "release_page_sample"));
 

@@ -387,20 +387,18 @@
     <string name="game_not_now">今はしない</string>
     <string name="game_building_shaders_label">シェーダービルド中の表示</string>
     <string name="settings_building_shaders_label">シェーダービルド中の表示</string>
-    <string name="settings_building_shaders_label_note">プレイ中に不足分のシェーダーをビルドするゲームでは、画面上部に小さな半透明の件数が表示されます。端末の温度低下や充電を待っている場合は常に表示します。表示を隠してもビルドは続きます。</string>
+    <string name="settings_building_shaders_label_note">プレイ中に不足分のシェーダーをビルドするゲームでは、画面上部に小さな半透明の件数が表示されます。充電を待っている場合は常に表示します。表示を隠してもビルドは続きます。</string>
     <string name="settings_startup_log">起動ログ</string>
     <string name="settings_startup_log_note">ゲームが最初のフレームを描画するまで黒い画面に起動ログを表示します。オフでもクラッシュは表示され、ログは常にディスクに保存されます。</string>
     <string name="settings_debug_logs">詳しいログ</string>
     <string name="settings_debug_logs_note">テスト実行と同様、すべてのロググループをゲームのログに書き込みます（DM_LOG=all）。負荷が高いためテスト専用です。次回のゲーム起動時から反映されます。</string>
     <string name="settings_shader_workers">使うCPUコア数</string>
-    <string name="settings_shader_workers_note">自動では使用可能なCPUコア、空きメモリ、温度に応じて決定します。手動では上限を設定します。シェーダーの準備を開始または再開する際に再確認します。</string>
+    <string name="settings_shader_workers_note">自動では使用可能なCPUコアと空きメモリに応じて決定します。手動では上限を設定します。シェーダーの準備を開始または再開する際に再確認します。</string>
     <string-array name="arr_layer_label">
         <item>オフ</item>
         <item>数値のみ</item>
         <item>全文</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">端末が温まっています</string>
-    <string name="game_layer_phone_is_hot_1_worker">端末が高温です：ワーカー1個</string>
     <string name="game_check_title">シェーダーを確認中</string>
     <string name="game_check_text">通常どおりプレイできます。このバージョンで引き続きシェーダーを使えるか確認し、問題なければ再ビルドしません。</string>
     <string name="game_check_skip">スキップ</string>
@@ -495,7 +493,6 @@
     <string name="prepare_deleting">削除しています</string>
     <string name="prepare_folders_of_which_game">どのゲームのフォルダですか？</string>
     <string name="prepare_forget_this_job">このジョブを一覧から外す</string>
-    <string name="prepare_go_on_anyway">このまま続行</string>
     <string name="prepare_have_a_pack_made_elsewhere">他の場所で作成したパック（PCで作成、または別の端末からエクスポート）がありますか？</string>
     <string name="prepare_it_builds_shaders_while_you">" プレイ中にシェーダーをビルドします。"</string>
     <string name="prepare_pack_exported">パックをエクスポートしました</string>
@@ -1464,7 +1461,6 @@
     <string name="prepare_rewriting_the_game_s_code">ゲームコードを書き換えています（バックグラウンドで数分かかります）。シェーダーは最新です。変換は不要です。</string>
     <string name="prepare_shaders_up_to_date_nothing_2">描画データは最新です</string>
     <string name="prepare_tap_resume_to_go_on">。「再開」をタップして続けてください。</string>
-    <string name="prepare_nif_the_phone_is_not">"\n端末が熱くなければ「このまま続行」をタップしてください。"</string>
     <string name="prepare_ready_to_play_2">プレイできます。</string>
     <string name="prepare_shaders_up_to_date_nothing_3">描画データは最新です</string>
     <string name="prepare_under_a_minute_left">残り1分未満</string>
@@ -1828,7 +1824,6 @@
     <string name="job_by_you">手動で一時停止中</string>
     <string name="job_battery">電池残量20%未満。充電してください</string>
     <string name="job_charger">充電すると再開します</string>
-    <string name="job_hot">高温です。冷えると再開します</string>
     <string name="job_limit">Android の制限時間に達しました。充電するか「再開」をタップしてください</string>
     <string name="job_refused">Android が開始をブロックしました。アプリを開いて「再開」をタップしてください</string>
     <string name="job_tools">アプリの更新により描画データの再準備が必要です</string>

@@ -834,7 +834,7 @@ final class Ondevice {
         return j.outdated() ? 0f : j.percent() / 100f;
     }
 
-    /** The tile ring's states (MainActivity.workTick): the job runs, waits to start (the ring goes round), is paused (heat, battery, the user), failed, or done */
+    /** The tile ring's states (MainActivity.workTick): the job runs, waits to start (the ring goes round), is paused (battery, the user), failed, or done */
     static final int TILE_RUNNING = 0, TILE_QUEUED = 1, TILE_PAUSED = 2, TILE_FAILED = 3, TILE_DONE = 4;
 
     /** Which state the job's tile shows: from the job's own state, never from the words */
@@ -984,7 +984,7 @@ final class Ondevice {
         return true;
     }
 
-    /** adb: am start -n dev.nxnative.android/.MainActivity (play app: dev.nxnative.android.play/dev.nxnative.android.MainActivity) --es ondevice_dump <dump folder> [--ez ondevice_start true] [--ez ondevice_pause true] [--ez ondevice_go_on true]
+    /** adb: am start -n dev.nxnative.android/.MainActivity (play app: dev.nxnative.android.play/dev.nxnative.android.MainActivity) --es ondevice_dump <dump folder> [--ez ondevice_start true] [--ez ondevice_pause true]
      *  [--es ondevice_pack <pack folder>] [--ez show_when_locked true] (TESTING.md). ondevice_pack: the job writes its pack there instead of the app's
      *  packs/<id> (AppStorage.pack), and a pack already there or beside the dump is not adopted (agents' test runs: <work>/ondevice/test-pack, so the user's pack is never written) */
     static void fromIntent(MainActivity a, Intent i) {
@@ -995,7 +995,6 @@ final class Ondevice {
         String pack = i.getStringExtra("ondevice_pack");
         if (dump != null && panel != null) panel.picked(new File(dump), i.getBooleanExtra("ondevice_start", false), pack == null ? null : new File(pack));
         if (i.getBooleanExtra("ondevice_pause", false) && panel != null) panel.pauseJob("adb");
-        if (i.getBooleanExtra("ondevice_go_on", false) && panel != null) panel.goOnAnyway("adb");
     }
 
     /** Recheck the selected request after a dialog or a queue handover. Even the same file may now hold another job. */
@@ -1023,7 +1022,7 @@ final class Ondevice {
         final LinearLayout view, card;
         final TextView head, title, status, detail, tile;
         final ProgressBar bar;
-        final Button go, goOn, anyway, update, skip;
+        final Button go, anyway, update, skip;
         final Ui.Details why;   // a failed job's technical part (the tool's error, the folders, the logs), closed by default
         final Ui.Action play;
         final View more;
@@ -1089,10 +1088,6 @@ final class Ondevice {
             play = Ui.action(a, R.drawable.ic_play, Tx.s(R.string.common_play), Ui.Kind.PRIMARY, v -> play());
             play.label.setSingleLine(false);
             Ui.add(card, Ui.pair(a, go, play), 16);
-            // a heat pause (PackPolicy): the phone may report heat it does not have (a thermal HAL that says SEVERE on a cool handheld, GitHub #38)
-            goOn = Ui.button(a, Tx.s(R.string.prepare_go_on_anyway), Ui.Kind.SOFT, v -> goOnAnyway("launcher"));
-            goOn.setVisibility(View.GONE);
-            Ui.add(card, goOn, 8);
             // a failed job whose check can be relaxed (PrepareText.FIX_ANYWAY): asked first, with what may go wrong
             anyway = Ui.button(a, Tx.s(R.string.prepare_try_anyway_3), Ui.Kind.SOFT, v -> tryAnyway());
             anyway.setVisibility(View.GONE);
@@ -1106,7 +1101,7 @@ final class Ondevice {
             update.setVisibility(View.GONE);
             Ui.add(card, update, 8);
             queueButton = Ui.button(a, Tx.s(R.string.prepare_queue), Ui.Kind.SOFT, v -> showQueue());
-            for (TextView label : new TextView[]{go, goOn, anyway, skip, update, queueButton, why.toggle, why.copy}) {
+            for (TextView label : new TextView[]{go, anyway, skip, update, queueButton, why.toggle, why.copy}) {
                 label.setEllipsize(null);
                 label.setMaxLines(Integer.MAX_VALUE);
             }
@@ -1373,13 +1368,12 @@ final class Ondevice {
         private boolean needBase;
 
         /**
-         * What the job waits on the player for, in its state and never its words: it failed (Retry, Try anyway, Skip, Check for updates) or a heat pause asks Go on anyway.
+         * What the job waits on the player for, in its state and never its words: it failed (Retry, Try anyway, Skip, Check for updates).
          * A running or deliberately paused job needs nothing: the tile's ring is enough
          */
-        static String needsTap(Job j, boolean alive) {
+        static String needsTap(Job j) {
             String st = j.state();
             if ("failed".equals(st)) return "failed";
-            if (alive && j.canGoOn()) return "goon";
             return null;
         }
 
@@ -1453,13 +1447,12 @@ final class Ondevice {
             go.setEnabled(!"done".equals(st) || job.apkChanged());
             go.setVisibility(noFix || broken ? View.GONE : View.VISIBLE);
             update.setVisibility(broken && Updater.available(a) ? View.VISIBLE : View.GONE);
-            goOn.setVisibility(alive && job.canGoOn() ? View.VISIBLE : View.GONE);
             anyway.setVisibility(!alive && failed && !noFix && PrepareText.FIX_ANYWAY.equals(job.fix()) && !job.tryAnyway() ? View.VISIBLE : View.GONE);
             skip.setVisibility(notIncluded == null && !broken && canSkip(job) ? View.VISIBLE : View.GONE);
-            keepScreen(running && !"thermal".equals(job.reason()) && Prefs.keepScreenPreparing(a));
+            keepScreen(running && Prefs.keepScreenPreparing(a));
             play.setEnabled(ready && (!running || job.gpuPhase()) || !ready && playsOld(job));
             play.setVisibility(noFix ? View.GONE : View.VISIBLE);   // Play stays (disabled while it cannot start) so the card's layout does not jump; gone only when it never can
-            autoSheet(needsTap(job, alive));
+            autoSheet(needsTap(job));
         }
 
         /** Try anyway…: the warning first, then the job goes on with its checks relaxed (Job.tryAnyway) from where it stopped */
@@ -2009,12 +2002,6 @@ final class Ondevice {
         /** from: who asked (PackService.EXTRA_FROM: launcher or adb), for the logs */
         void pauseJob(String from) {
             if (job != null) a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_PAUSE).putExtra(PackService.EXTRA_FROM, from)
-                    .setIdentifier(PackService.identifier(job)).putExtra(PackService.EXTRA_JOB, job.file.getPath()));
-        }
-
-        /** Go on anyway (PackService.ACTION_GO_ON): the heat pause is lifted while the service runs this job; from: launcher or adb, for the logs */
-        void goOnAnyway(String from) {
-            if (job != null) a.startService(new Intent(a, PackService.class).setAction(PackService.ACTION_GO_ON).putExtra(PackService.EXTRA_FROM, from)
                     .setIdentifier(PackService.identifier(job)).putExtra(PackService.EXTRA_JOB, job.file.getPath()));
         }
 

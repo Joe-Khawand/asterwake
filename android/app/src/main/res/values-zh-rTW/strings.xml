@@ -387,20 +387,18 @@
     <string name="game_not_now">暫不</string>
     <string name="game_building_shaders_label">“正在構建著色器”標籤</string>
     <string name="settings_building_shaders_label">“正在構建著色器”標籤</string>
-    <string name="settings_building_shaders_label_note">邊玩邊構建所缺著色器的遊戲,會在螢幕頂部顯示一個小的半透明數字。等待手機降溫或電量充足的構建總會提示。隱藏標籤不會停止構建。</string>
+    <string name="settings_building_shaders_label_note">邊玩邊構建所缺著色器的遊戲,會在螢幕頂部顯示一個小的半透明數字。等待電量充足的構建總會提示。隱藏標籤不會停止構建。</string>
     <string name="settings_startup_log">啟動記錄</string>
     <string name="settings_startup_log_note">Show the boot log over the black screen until the game draws its first frame. Crashes still show, and the log is always saved to disk.</string>
     <string name="settings_debug_logs">詳細記錄</string>
     <string name="settings_debug_logs_note">將所有日誌群組寫入遊戲日誌（DM_LOG=all），與測試執行相同。負擔較重：用於測試，不用於遊戲。下次啟動遊戲時生效。</string>
     <string name="settings_shader_workers">使用的處理器核心</string>
-    <string name="settings_shader_workers_note">自動模式會依可用核心數、可用記憶體及溫度調整工作執行緒數。手動選擇的數值為上限。每次開始或繼續準備著色器時都會重新計算。</string>
+    <string name="settings_shader_workers_note">自動模式會依可用核心數及可用記憶體調整工作執行緒數。手動選擇的數值為上限。每次開始或繼續準備著色器時都會重新計算。</string>
     <string-array name="arr_layer_label">
         <item>關閉</item>
         <item>僅數字</item>
         <item>完整文字</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">手機偏熱</string>
-    <string name="game_layer_phone_is_hot_1_worker">手機很熱:1 個執行緒</string>
     <string name="game_check_title">正在檢查著色器</string>
     <string name="game_check_text">遊戲照常執行。應用程式會檢查其著色器對這個版本是否仍然正確;如果正確,就不會重新生成任何內容。</string>
     <string name="game_check_skip">跳過</string>
@@ -495,7 +493,6 @@
     <string name="prepare_deleting">正在刪除</string>
     <string name="prepare_folders_of_which_game">哪個遊戲的資料夾？</string>
     <string name="prepare_forget_this_job">忽略此任務</string>
-    <string name="prepare_go_on_anyway">仍然繼續</string>
     <string name="prepare_have_a_pack_made_elsewhere">有在其他地方製作的遊戲包嗎（在電腦上製作，或從另一部手機匯出）？</string>
     <string name="prepare_it_builds_shaders_while_you">" 它會在你遊玩時生成著色器。"</string>
     <string name="prepare_pack_exported">遊戲包已匯出</string>
@@ -1427,7 +1424,6 @@
     <string name="prepare_rewriting_the_game_s_code">正在重寫遊戲程式碼（需要幾分鐘，在背景進行）。著色器已是最新：無需轉換。</string>
     <string name="prepare_shaders_up_to_date_nothing_2">圖形資料已是最新</string>
     <string name="prepare_tap_resume_to_go_on">。點按“繼續”以接著進行。</string>
-    <string name="prepare_nif_the_phone_is_not">"\n如果手機不燙，請點按“仍然繼續”。"</string>
     <string name="prepare_ready_to_play_2">可以開始遊戲。</string>
     <string name="prepare_shaders_up_to_date_nothing_3">圖形資料已是最新</string>
     <string name="prepare_under_a_minute_left">剩餘不到一分鐘</string>
@@ -1830,7 +1826,6 @@
     <string name="job_by_you">你已暫停準備</string>
     <string name="job_battery">電量低於20%，請充電</string>
     <string name="job_charger">請接上電源以繼續</string>
-    <string name="job_hot">過熱，降溫後自動繼續</string>
     <string name="job_limit">已達 Android 時限。請充電或輕觸「繼續」</string>
     <string name="job_refused">Android 已阻止啟動。請開啟應用程式並輕觸「繼續」</string>
     <string name="job_tools">應用程式已更新，需重新準備圖形</string>

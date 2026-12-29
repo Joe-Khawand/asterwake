@@ -55,7 +55,6 @@ class IBinder {
     final CountDownLatch requested = new CountDownLatch(1);
     Messenger reply;
     final CountDownLatch stop = new CountDownLatch(1);
-    final CountDownLatch cooling = new CountDownLatch(1);
     boolean dead;
     synchronized boolean isBinderAlive() { return !dead; }
     synchronized void linkToDeath(DeathRecipient r, int flags) throws RemoteException {
@@ -75,7 +74,6 @@ class Messenger {
     void send(Message m) throws RemoteException {
         if (handler != null) handler.post(() -> handler.callback.handle(m));
         else if (m.what == GpuPrepareService.STOP) binder.stop.countDown();
-        else if (m.what == GpuPrepareService.COOL) binder.cooling.countDown();
         else { binder.reply = m.replyTo; binder.requested.countDown(); }
     }
 }
@@ -140,16 +138,14 @@ METHOD
     static void check(boolean b, String message) { if (!b) throw new AssertionError(message); }
     static void await(CountDownLatch l) throws Exception { check(l.await(3, TimeUnit.SECONDS), "callback did not arrive"); }
     static FutureTask<Result> start(Context c, AtomicBoolean cancel) {
-        FutureTask<Result> f = new FutureTask<>(() -> run(c, new Job(), cancel::get, () -> false));
+        FutureTask<Result> f = new FutureTask<>(() -> run(c, new Job(), cancel::get));
         new Thread(f).start(); return f;
     }
     public static void main(String[] args) throws Exception {
         GpuPrepareService gpu = new GpuPrepareService();
-        for (boolean heat : new boolean[]{false, true}) {
-            check(gpu.prepare(heat, 1).equals(heat ? "cancelled" : "again"), "wrong retry");
-            check(gpu.prepare(heat, 0).equals("complete"), "lost completed pass");
-            check(gpu.prepare(heat, -3).equals("failed"), "lost checkpoint failure");
-        }
+        check(gpu.prepare(1).equals("again"), "wrong retry");
+        check(gpu.prepare(0).equals("complete"), "lost completed pass");
+        check(gpu.prepare(-3).equals("failed"), "lost checkpoint failure");
         Context c = new Context(); AtomicBoolean cancel = new AtomicBoolean();
         FutureTask<Result> f = start(c, cancel);
         await(c.binder.requested); c.binder.finish("complete"); await(c.binder.stop); await(c.unbound);
@@ -162,32 +158,6 @@ METHOD
         check(!f.isDone(), "cancel exposed completion before compiler exit");
         cancel.set(false); c.binder.die(); r = f.get(3, TimeUnit.SECONDS);
         check(r.cancelled, "forgot cancellation when policy cleared");
-
-        Context hot = new Context(); AtomicBoolean cooling = new AtomicBoolean();
-        f = new FutureTask<>(() -> run(hot, new Job(), () -> false, cooling::get));
-        new Thread(f).start(); await(hot.binder.requested);
-        cooling.set(true); await(hot.binder.cooling);
-        check(hot.binder.stop.getCount() == 1 && hot.unbound.getCount() == 1, "killed before checkpoint");
-        cooling.set(false); hot.binder.finish("cancelled"); await(hot.binder.stop);
-        hot.binder.die(); r = f.get(3, TimeUnit.SECONDS);
-        check(r.cancelled && !r.again, "heat used a process retry");
-
-        Context play = new Context(); AtomicBoolean priority = new AtomicBoolean();
-        f = new FutureTask<>(() -> run(play, new Job(), priority::get, cooling::get));
-        new Thread(f).start(); await(play.binder.requested);
-        cooling.set(true); await(play.binder.cooling);
-        priority.set(true); await(play.binder.stop); play.binder.die();
-        check(f.get(3, TimeUnit.SECONDS).cancelled, "play waited for the heat checkpoint");
-        cooling.set(false);
-
-        Context late = new Context(); late.mode = "delayed";
-        f = new FutureTask<>(() -> run(late, new Job(), () -> false, cooling::get));
-        Thread waiting = new Thread(f); waiting.setDaemon(true); waiting.start();
-        while (late.delayed == null) Thread.sleep(2);
-        cooling.set(true); await(late.unbound);
-        check(f.get(3, TimeUnit.SECONDS).cancelled, "heat while binding");
-        late.delayed.onServiceConnected(new ComponentName(), late.binder);
-        check(late.binder.requested.getCount() == 1, "started hot after binding");
 
         for (String mode : new String[]{"busy", "failed", "again"}) {
             c = new Context(); f = start(c, new AtomicBoolean());
@@ -225,17 +195,16 @@ METHOD
 def client_source(service):
     native = service[service.index('int rc = Native.prepareCompute('):service.index('result = "GPU import preparation returned')]
     prepare = r'''
-    private volatile boolean cooling;
     static class Prefs { static int shaderWorkerLimit(GpuPrepareService c, int cap) { return cap; } }
     static class Native {
         static int rc, limit;
         static int prepareCompute(java.util.function.IntSupplier workers) { limit = workers.getAsInt(); return rc; }
     }
-    String prepare(boolean heat, int code) {
-        cooling = heat; Native.rc = code; int requested = 3;
+    String prepare(int code) {
+        Native.rc = code; int requested = 3;
         String outcome;
 ''' + native + '''
-        check(Native.limit == (heat ? -1 : requested), "wrong checkpoint limit");
+        check(Native.limit == requested, "wrong checkpoint limit");
         return outcome;
     }
 '''
@@ -272,44 +241,46 @@ class GpuPrepareClient(unittest.TestCase):
             self.assertNotIn(own, start, own)
 
     def test_wake_lock_is_renewed_while_the_worker_runs(self):
-        """A step longer than one term of the wake lock: each look at the policy starts the term again, including cooling but excluding other waits and idle time."""
+        """A step longer than one term of the wake lock: each look at the policy starts the term again, excluding waits and idle time."""
         java = SERVICE.parent
         worker = (java / 'PackService.java').read_text()
-        job = (java / 'Job.java').read_text()
-        heat = job[job.index('    synchronized boolean canInterruptForHeat()'):job.index('    synchronized boolean gpuRecheck()')]
-        policy = worker[worker.index('    private void policy()'):worker.index('    // ---- The job ----')]
+        policy = worker[worker.index('    private float headroom()'):worker.index('    // ---- The job ----')]
         wait = worker[worker.index('    private boolean waitWhileAuto('):worker.index('    /** The open descriptors')]
         restart = worker[worker.index('    private static boolean recoverable('):worker.index('    // The service\'s main thread is the only writer')]
+        restart += worker[worker.index('    private static boolean canCharge('):worker.index('    /** ChargingPrepare')]
         stop = worker[worker.index('    private void requestStop('):worker.index('        Thread w = worker;', worker.index('    private void requestStop('))] + '    }\n'
         interval = next(l for l in worker.splitlines() if 'static final long PLAY_POLL_MS =' in l)
         poll = interval + '\n' + worker[worker.index('    private final Runnable playPoll'):worker.index('    @Override public void onCreate()')]
-        destroy = worker[worker.index('        unregisterReceiver(batteryReceiver);'):worker.index('        super.onDestroy();')]
         paused = worker[worker.index('            } else if (stopReason != null) {', worker.index('    private void work()')):worker.index('        } catch (WriteStopped e)')]
         source = 'package dev.nxnative.android;\nimport java.util.concurrent.*;\npublic class Renew {\n' + poll + policy + wait + restart + stop + """
-    Renew main = this; Object batteryReceiver;
+    Renew main = this, pm = this;
     void postDelayed(Runnable task, long delay) { check(task == playPoll && delay == 5000, "unexpected poll"); }
-    void unregisterReceiver(Object o) {}
-    void destroy() { """ + destroy + """ }
+    int measured, calls;
+    int getCurrentThermalStatus() {
+        calls++;
+        if (measured < 0) throw new IllegalStateException("unavailable");
+        return measured;
+    }
+    float getThermalHeadroom(int seconds) { return 1.5f; }
     static final long WAKE_MS = 1;
     static class SystemClock { static long now; static long elapsedRealtime() { return now; } }
-    static class android { static class os { static class ResultReceiver {} } }
+    static class android { static class os {
+        static class ResultReceiver {}
+        static class Build { static class VERSION { static int SDK_INT = 35; } }
+    } }
     android.os.ResultReceiver recheckReply;
     static class Job {
         boolean gpu;
         boolean gpuPhase() { return gpu; }
-        String stage = "translate"; int i = 3;
-        static int SHADERS = 3;
-        String[] STEPS = {"identify", "rewrite", "split", "shaders", "pack"};
-        int current() { return i; } Job step(String name) { return this; }
-        String optString(String key) { return stage; }
-        long stepDone(int i) { return 10; } long stepTotal(int i) { return 100; }
-        """ + heat + """
         String state = "running", reason, file;
         static String reasonText(String s) { return s; }
         String state() { return state; } String reason() { return reason; }
         void state(String s, String r, String error) { state = s; reason = r; }
-        void reasonDetail(String detail, boolean goOn) { check(!goOn, "bypassed heat"); }
-        boolean gpuUserPaused() { return false; } boolean gpuRecheck() { return false; }
+        void reasonDetail(String detail) {}
+        boolean manual;
+        boolean gpuUserPaused() { return manual; }
+        boolean interruptedGpuPass() { return gpu; }
+        boolean gpuRecheck() { return false; }
         boolean apkChanged() { return false; } int next() { return -1; }
         void endedAll() {} void resumeGpuByUser() {}
         static void remember(Renew r, String file) {}
@@ -317,7 +288,7 @@ class GpuPrepareClient(unittest.TestCase):
     static class PackLock { static void yieldJob() {} static void reclaimJob() {} }
     boolean otherDone(Job j) { return true; } void endForPlay(Job j, String r) {}
     final CountDownLatch paused = new CountDownLatch(1);
-    void save(Job j, boolean force) { if ("thermal".equals(j.reason)) paused.countDown(); }
+    void save(Job j, boolean force) { if ("battery".equals(j.reason)) paused.countDown(); }
     boolean continued, shuttingDown;
     void work() {
         Job j = job;
@@ -332,18 +303,12 @@ class GpuPrepareClient(unittest.TestCase):
     static class Ondevice { static boolean playing; static boolean gameRunning(Object o) { return playing; } }
     static class Prefs {
         static boolean only; static boolean onlyCharging(Object c) { return only; }
-        static int calls, measured; static long memory = 8192L << 20;
-        static int prepareThermal(Renew r) { calls++; return measured; }
-        static int shaderWorkerLimit(Renew r, int wanted) {
-            return PackPolicy.shaderWorkers(wanted, Runtime.getRuntime().availableProcessors(), memory, 512L << 20, false, r.thermal);
-        }
     }
     static class Wake { volatile boolean held = true; int renewed, released; void release() { held = false; released++; } boolean isHeld() { return held; } void acquire(long ms) { held = true; renewed++; } }
     static final String TAG = ""; final Object lock = new Object(); final Engine engine = new Engine(); final Wake wake = new Wake();
-    Job job = new Job(); Thread worker; boolean gpuRecheckOnly, inTool, charging, heatInterrupted; int batteryPct = 50, thermal, translating; long coolUntil;
+    Job job = new Job(); Thread worker; boolean gpuRecheckOnly, inTool, charging; int batteryPct = 50;
     volatile String autoReason, stopReason;
-    void temperature(int status) { Prefs.measured = status; playPoll.run(); }
-    void stepLog(Job j, String m) {} String readings() { return ""; } void stopDecoder() {}
+    void stepLog(Job j, String m) {} void stopDecoder() {}
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
     public static void main(String[] a) throws Exception {
         Renew r = new Renew();
@@ -351,94 +316,51 @@ class GpuPrepareClient(unittest.TestCase):
             r.charging = true;
             if (a[0].equals("restart")) {
                 r.job.state("paused", "thermal", null);
-                check(recoverable(r.job, true), "service forgot the automatic wait");
-                for (int status : new int[] {3, 2, 1, -1}) {
-                    Renew fresh = new Renew(); Prefs.measured = status;
+                check(recoverable(r.job, true) && canCharge(r.job), "service forgot the automatic wait");
+                r.job.manual = r.job.gpu = true;
+                check(!recoverable(r.job, true) && !canCharge(r.job), "overrode a manual GPU pause");
+                r.job.manual = r.job.gpu = false;
+                for (int status = -1; status <= 6; status++) {
+                    Renew fresh = new Renew(); fresh.measured = status;
+                    check(fresh.readings().startsWith("thermal status " + status + " "), "missing diagnostic");
                     fresh.prepareWorker(r.job, false, false, null);
-                    check("thermal".equals(fresh.autoReason) == (status >= 2), "restart at " + status);
+                    fresh.worker.setDaemon(true); fresh.worker.start(); fresh.worker.join(1000);
+                    check(fresh.continued, "stalled after legacy pause at " + status);
+                    check(fresh.autoReason == null, "restart at " + status);
                 }
-                Renew busy = new Renew(); Prefs.measured = 2; Ondevice.playing = true;
+                Renew busy = new Renew(); busy.measured = 3; Ondevice.playing = true;
                 busy.prepareWorker(r.job, false, false, null);
                 check("play".equals(busy.autoReason), "game lost priority on restart");
                 Ondevice.playing = false; busy.policy();
-                check("thermal".equals(busy.autoReason), "lost cooling after play");
-                SystemClock.now += 600000; busy.policy();
-                check(busy.autoReason == null, "restart waited forever at moderate");
+                check(busy.autoReason == null, "wait after play");
                 r.job.state("paused", "user", null);
-                check(!recoverable(r.job, true), "restarted the player's pause");
+                check(!recoverable(r.job, true) && !canCharge(r.job), "restarted the player's pause");
                 return;
             }
             r.prepareWorker(r.job, false, false, null);
-            if (a[0].equals("playing")) {
-                Ondevice.playing = true;
-                int before = Prefs.calls;
-                r.policy(); check(Prefs.calls == before, "polled during play");
-                r.job.gpu = true; r.job.state("paused", "game", null);
-                r.policy(); check(Prefs.calls == before, "polled while Play held the GPU");
-                return;
-            }
             r.inTool = true;
-            if (a[0].equals("resize")) {
-                r.translating = Prefs.shaderWorkerLimit(r, 0);
-                r.temperature(2);
-                check(r.autoReason == null && r.engine.stops == 1, "did not resize the pool at moderate");
-                r.heatInterrupted = false;
-                r.translating = Prefs.shaderWorkerLimit(r, 0);
-                r.temperature(2); check(r.translating == 3 && r.engine.stops == 1, "restarted a limited pool");
-                Prefs.memory = 2048L << 20;   // the workers themselves use what the limit counts: restarted for it, they would never get anywhere
-                r.temperature(2); check(r.engine.stops == 1, "restarted a pool for the memory it uses itself");
-                Prefs.memory = 8192L << 20;
-                r.job.stage = "library";
-                r.temperature(3); r.job.i = 1; r.temperature(3); r.job.i = 4; r.temperature(3);
-                check(r.engine.stops == 1, "interrupted publication or rewrite");
-                r.job.i = 2; r.temperature(3); r.temperature(3);
-                check(r.engine.stops == 2, "split did not checkpoint once");
-                return;
+            for (int status : new int[]{2, 3, 2, 3, 4, 5, 6, -1}) {
+                r.measured = status;
+                r.playPoll.run();
+                check(r.autoReason == null && r.engine.stops == 0, "stopped tool at " + status);
             }
-            r.temperature(2); check(r.autoReason == null, "moderate on the way up");
-            r.temperature(3);
-            check(r.engine.stops == 1 && "thermal".equals(r.autoReason), "did not interrupt the tool");
+            check(r.calls == 0, "polled temperature while working");
+            r.charging = false; r.batteryPct = 8; r.policy();
+            check("battery".equals(r.autoReason) && r.engine.stops == 1, "did not interrupt on low battery");
             r.inTool = false;
             r.worker.setDaemon(true); r.worker.start();
-            check(r.paused.await(2, TimeUnit.SECONDS) && r.wake.held && r.wake.released == 0, "worker did not save and keep the lock");
-            int renewals = r.wake.renewed;
-            r.temperature(2);
-            check("thermal".equals(r.autoReason) && r.worker.isAlive() && r.wake.renewed > renewals, "resumed at moderate or lost the lock");
-            if (a[0].equals("destroy")) {
-                r.destroy(); r.worker.join(1000);
-                check(!r.worker.isAlive() && !r.continued && !r.wake.held && recoverable(r.job, true), "destroy left a worker");
-                return;
-            }
-            if (a[0].equals("battery")) {
-                r.charging = false; r.batteryPct = 8; r.policy();
-                for (int i = 0; i < 100 && r.wake.held; i++) Thread.sleep(10);
-                check(!r.wake.held && "battery".equals(r.autoReason), "battery wait kept the lock");
-                r.charging = true; r.policy();
-                for (int i = 0; i < 100 && !r.wake.held; i++) Thread.sleep(10);
-                check(r.wake.held && "thermal".equals(r.autoReason), "lost cooling behind battery");
-            }
-            boolean stop = a[0].equals("player") || a[0].equals("stop");
-            if (stop) {
-                r.requestStop(a[0].equals("player") ? "user" : "timeout"); r.worker.join(1000);
-                check(!r.worker.isAlive() && !r.continued, "stop waited for cooling");
-            }
-            if (a[0].equals("ten")) {
-                SystemClock.now = 599999; r.temperature(2);
-                check("thermal".equals(r.autoReason), "resumed early");
-                r.temperature(3); SystemClock.now += 5000; r.temperature(2);
-                SystemClock.now += 599999; r.temperature(2);
-                check("thermal".equals(r.autoReason), "counted time before severe heat");
-                SystemClock.now++; r.temperature(2);
-                check(Prefs.shaderWorkerLimit(r, 0) == 3, "full pool while still warm");
-            } else r.temperature(a[0].equals("unknown") ? -1 : 1);
+            check(r.paused.await(2, TimeUnit.SECONDS) && !r.wake.held, "did not release lock while paused");
+            boolean stop = !a[0].equals("cycle");
+            if (stop) r.requestStop(a[0].equals("player") ? "user" : "timeout");
+            else { r.charging = true; r.policy(); }
             r.worker.join(1000);
-            check(!r.worker.isAlive() && r.autoReason == null, "wait did not end");
-            check(r.continued == !stop && r.wake.held, "wrong owner after cooling");
+            check(!r.worker.isAlive() && r.continued == !stop, "wrong owner after battery wait");
+            if (!stop) check(r.wake.held && r.autoReason == null, "did not resume");
             if (stop) check((a[0].equals("player") ? "user" : "timeout").equals(r.job.reason()) && !recoverable(r.job, true), "lost stop");
             return;
         }
-        int calls = Prefs.calls;
-        r.policy(); check(r.wake.renewed == 0 && Prefs.calls == calls, "idle service polled or took the wake lock");
+        int calls = r.calls;
+        r.policy(); check(r.wake.renewed == 0 && r.calls == calls, "idle service polled or took the wake lock");
         r.worker = new Thread(() -> { try { Thread.sleep(60_000); } catch (InterruptedException e) { } }); r.worker.start();
         r.policy(); r.policy(); check(r.wake.renewed == 2, "a running step");
         r.batteryPct = 10; r.policy(); check(r.wake.renewed == 2, "a pause");
@@ -460,7 +382,7 @@ class GpuPrepareClient(unittest.TestCase):
             file = Path(td) / 'Renew.java'
             file.write_text(source)
             subprocess.run(['javac', '-d', td, str(file), str(java / 'PackPolicy.java')], check=True)
-            for case in ([], ['resize'], ['cycle'], ['player'], ['stop'], ['ten'], ['restart'], ['unknown'], ['playing'], ['battery'], ['destroy']):
+            for case in ([], ['cycle'], ['player'], ['stop'], ['restart']):
                 with self.subTest(case=case):
                     # Both Prefs and the running service must see the same eight-core device.
                     subprocess.run(['java', '-XX:ActiveProcessorCount=8', '-cp', td, 'dev.nxnative.android.Renew', *case], check=True, timeout=6)
@@ -608,18 +530,12 @@ public class Handoff {
     static class GpuPrepareService {
         static class Result { boolean complete, cancelled, again; String message="test result"; }
         static String mode; static int calls; static boolean dropped;
-        static Result run(Handoff h, Job j, BooleanSupplier interrupted, BooleanSupplier cooling) {
+        static Result run(Handoff h, Job j, BooleanSupplier interrupted) {
             check(dropped || !j.packOk); calls++; Result r=new Result();   // the pass has the room the work files took
             switch(mode) {
                 case "stop": h.stopReason="user"; r.cancelled=interrupted.getAsBoolean(); break;
                 case "busy": mode="succeed"; r.cancelled=true; break;
                 case "play": mode="succeed"; Ondevice.game=true; r.cancelled=interrupted.getAsBoolean(); break;
-                case "heat":
-                    h.autoReason="thermal";
-                    check(!interrupted.getAsBoolean() && cooling.getAsBoolean());
-                    h.autoReason=null; r.cancelled=true;
-                    if (calls > GPU_AGAIN) mode="succeed";
-                    break;
                 case "progress":
                     for (int i=0; i<40; i++) { SystemClock.now+=100; check(!interrupted.getAsBoolean()); }
                     check(h.samples==2); r.complete=true; break;
@@ -658,8 +574,6 @@ public class Handoff {
         check(!service.finishGpu(j) && j.state().equals("failed") && !j.completed && GpuPrepareService.calls==1+GPU_AGAIN);
         j = new Job(); GpuPrepareService.mode="progress";
         check(service.finishGpu(j) && j.completed);
-        j = new Job(); GpuPrepareService.mode="heat"; GpuPrepareService.calls=0;
-        check(service.finishGpu(j) && j.completed && GpuPrepareService.calls==2+GPU_AGAIN);
         GpuPrepareService.calls=4;
         j = new Job(); j.stage="done"; check(service.acceptGpuRecheck(j));
         Ondevice.game=true; check(!service.acceptGpuRecheck(j) && service.gameNeedsGpu(j, j.file));

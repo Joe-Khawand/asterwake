@@ -389,20 +389,18 @@
     <string name="game_not_now">Pas maintenant</string>
     <string name="game_building_shaders_label">Étiquette « Construction des shaders »</string>
     <string name="settings_building_shaders_label">Étiquette « Construction des shaders »</string>
-    <string name="settings_building_shaders_label_note">Un jeu qui construit pendant que vous jouez les shaders qui lui manquent affiche un petit compteur translucide en haut de l\'écran. Une construction en attente d\'un téléphone plus frais ou de plus de batterie est toujours signalée. Masquer l\'étiquette n\'arrête pas la construction.</string>
+    <string name="settings_building_shaders_label_note">Un jeu qui construit pendant que vous jouez les shaders qui lui manquent affiche un petit compteur translucide en haut de l\'écran. Une construction en attente de plus de batterie est toujours signalée. Masquer l\'étiquette n\'arrête pas la construction.</string>
     <string name="settings_startup_log">Journal de démarrage</string>
     <string name="settings_startup_log_note">Affiche le journal de démarrage sur l\'écran noir jusqu\'à ce que le jeu dessine sa première image. Les plantages restent affichés et le journal est toujours enregistré sur le disque.</string>
     <string name="settings_debug_logs">Journaux détaillés</string>
     <string name="settings_debug_logs_note">Écrit tous les groupes de journal dans le journal du jeu (DM_LOG=all), comme les tests. Plus lourd : pour les tests, pas pour jouer. S’applique au prochain lancement du jeu.</string>
     <string name="settings_shader_workers">Cœurs utilisés</string>
-    <string name="settings_shader_workers_note">Le mode automatique tient compte des cœurs disponibles, de la RAM libre et de la température. La valeur manuelle fixe un maximum. La limite est recalculée au démarrage ou à la reprise de la préparation des shaders.</string>
+    <string name="settings_shader_workers_note">Le mode automatique tient compte des cœurs disponibles et de la RAM libre. La valeur manuelle fixe un maximum. La limite est recalculée au démarrage ou à la reprise de la préparation des shaders.</string>
     <string-array name="arr_layer_label">
         <item>Désactivée</item>
         <item>Nombre seul</item>
         <item>Texte complet</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">le téléphone est chaud</string>
-    <string name="game_layer_phone_is_hot_1_worker">le téléphone est très chaud : 1 tâche</string>
     <string name="game_check_title">Vérification des shaders</string>
     <string name="game_check_text">Le jeu fonctionne comme d\'habitude. L\'app vérifie que ses shaders sont toujours corrects pour cette version ; s\'ils le sont, rien n\'est reconstruit.</string>
     <string name="game_check_skip">Passer</string>
@@ -497,7 +495,6 @@
     <string name="prepare_deleting">Suppression</string>
     <string name="prepare_folders_of_which_game">Dossiers de quel jeu ?</string>
     <string name="prepare_forget_this_job">Oublier cette tâche</string>
-    <string name="prepare_go_on_anyway">Continuer quand même</string>
     <string name="prepare_have_a_pack_made_elsewhere">Vous avez un pack fait ailleurs (sur un ordinateur, ou exporté depuis un autre téléphone) ?</string>
     <string name="prepare_it_builds_shaders_while_you">" Il crée des shaders pendant que vous jouez."</string>
     <string name="prepare_pack_exported">Pack exporté</string>
@@ -1445,7 +1442,6 @@
     <string name="prepare_rewriting_the_game_s_code">Réécriture du code du jeu (quelques minutes, en arrière-plan). Shaders à jour : rien à traduire.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Graphismes à jour</string>
     <string name="prepare_tap_resume_to_go_on">. Touchez Reprendre pour continuer.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nSi le téléphone n'est pas chaud, touchez Continuer quand même."</string>
     <string name="prepare_ready_to_play_2">Prêt à jouer.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Graphismes à jour</string>
     <string name="prepare_under_a_minute_left">moins d\'une minute restante</string>
@@ -1845,7 +1841,6 @@
     <string name="job_by_you">Vous avez mis en pause</string>
     <string name="job_battery">Moins de 20 %. Branchez l’appareil</string>
     <string name="job_charger">Branchez l’appareil</string>
-    <string name="job_hot">Trop chaud. Reprend une fois refroidi</string>
     <string name="job_limit">Limite Android atteinte. Branchez l’appareil ou appuyez sur Reprendre</string>
     <string name="job_refused">Android a bloqué le démarrage. Ouvrez l’appli et appuyez sur Reprendre</string>
     <string name="job_tools">Appli mise à jour. Les graphismes doivent être préparés à nouveau</string>

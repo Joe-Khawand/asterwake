@@ -22,10 +22,9 @@ class PrepareSheet(unittest.TestCase):
         self.assertEqual(ONDEVICE.count('sv.addView(v);'), 1)
 
     def test_sheet_opens_for_a_needed_tap(self):
-        self.assertIn('static String needsTap(Job j, boolean alive)', ONDEVICE)
-        for kind in ('"failed"', '"goon"'):
-            self.assertIn('return ' + kind, ONDEVICE)
-        self.assertIn('autoSheet(needsTap(job, alive));', ONDEVICE)
+        self.assertIn('static String needsTap(Job j)', ONDEVICE)
+        self.assertIn('return "failed"', ONDEVICE)
+        self.assertIn('autoSheet(needsTap(job));', ONDEVICE)
         self.assertRegex(ONDEVICE, r'if \(news && resumed && !sheetShowing\(\)\) reveal\(a\);')
         # the Groups look opens the game's own page, every other look the sheet
         self.assertRegex(ONDEVICE, r'GroupsWork\.on\(g\)\) GameSettings\.openWork\(a, g\); else sheet\(a\);')

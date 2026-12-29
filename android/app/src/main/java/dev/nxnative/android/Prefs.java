@@ -53,23 +53,10 @@ final class Prefs {
     static int shaderWorkers(Context c) { return Math.max(0, of(c).getInt("shader_workers", 0)); }
     static void shaderWorkers(Context c, int n) { of(c).edit().putInt("shader_workers", n).commit(); }
 
-    // The driver can ask for a worker limit many times a second.
-    private static long nextThermal;
-    private static int heat;
-    static synchronized int prepareThermal(Context c) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (now < nextThermal) return heat;
-        nextThermal = now + 5000;
-        try { heat = LayerWatch.thermal(c); }
-        catch (RuntimeException e) { heat = -1; }
-        return heat;
-    }
-
     static int shaderWorkerLimit(Context c, int requested) {
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
-        return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold,
-                m.lowMemory, prepareThermal(c));
+        return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold, m.lowMemory);
     }
 
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */
@@ -119,7 +106,7 @@ final class Prefs {
 
     /**
      * The "Building shaders (N)" label over the game (LayerStatus.shown): Off, the count alone (default: tiny, it says the game is still filling its shaders and no more), or the full words.
-     * A build that is paused (hot phone, low battery, full storage) is always said, in every choice. A choice made before this setting existed (the Overlay's old "shaders" item switched
+     * A build that is paused (low battery, full storage) is always said, in every choice. A choice made before this setting existed (the Overlay's old "shaders" item switched
      * off) reads as Off. Hiding the label never stops the build
      */
     static int layerLabel(Context c) {

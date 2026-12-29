@@ -27,7 +27,7 @@ If `gpu.log` was never created, attach `pack.log` from the same folder.
 - **The game is not on the list:** tap **Add game** or **+**. The list under Settings › **Help** shows built-in profiles. Other games can work too.
 - **Not in this app version:** check for an app update. A pack made with a profile may still need it.
 - **Untested version:** you can choose **Try anyway** if offered. The game may look wrong or stop.
-- When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat.
+- Android manages the device’s temperature. You can pause preparation at any time.
 - **Paused:** if you paused setup, tap **Resume**. If a game is running, stop playing to continue.
 - In 2.0.0, the app waits to install an update if a game, preparation or save operation is running. **Update not installed** says “A game, a preparation or a save backup is still running. Stop it or let it finish, then retry.” Tap **Retry** when it finishes, or **Cancel**.
 - **Could not prepare:** read the card and use **Retry** if offered. Close other apps if the phone ran out of memory, and

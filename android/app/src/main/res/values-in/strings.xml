@@ -387,20 +387,18 @@
     <string name="game_not_now">Jangan sekarang</string>
     <string name="game_building_shaders_label">Label kompilasi shader</string>
     <string name="settings_building_shaders_label">Label kompilasi shader</string>
-    <string name="settings_building_shaders_label_note">Game yang mengompilasi shader yang belum tersedia saat Anda bermain menampilkan penghitung kecil transparan di bagian atas layar. Aplikasi selalu memberi tahu jika kompilasi menunggu ponsel mendingin atau daya baterai bertambah. Menyembunyikan label tidak menghentikan kompilasi.</string>
+    <string name="settings_building_shaders_label_note">Game yang mengompilasi shader yang belum tersedia saat Anda bermain menampilkan penghitung kecil transparan di bagian atas layar. Aplikasi selalu memberi tahu jika kompilasi menunggu daya baterai bertambah. Menyembunyikan label tidak menghentikan kompilasi.</string>
     <string name="settings_startup_log">Log saat mulai</string>
     <string name="settings_startup_log_note">Tampilkan log awal di atas layar hitam hingga game merender frame pertama. Kesalahan fatal tetap ditampilkan dan log selalu disimpan ke disk.</string>
     <string name="settings_debug_logs">Log terperinci</string>
     <string name="settings_debug_logs_note">Tulis semua grup log ke log game (DM_LOG=all) seperti saat pengujian. Lebih berat, khusus untuk pengujian. Berlaku saat game dimulai lagi.</string>
     <string name="settings_shader_workers">Inti prosesor dipakai</string>
-    <string name="settings_shader_workers_note">Otomatis mempertimbangkan inti CPU yang tersedia, memori kosong, dan suhu. Pilihan manual menetapkan batas atas. Aplikasi memeriksa ulang saat persiapan shader dimulai atau dilanjutkan.</string>
+    <string name="settings_shader_workers_note">Otomatis mempertimbangkan inti CPU yang tersedia dan memori kosong. Pilihan manual menetapkan batas atas. Aplikasi memeriksa ulang saat persiapan shader dimulai atau dilanjutkan.</string>
     <string-array name="arr_layer_label">
         <item>Nonaktif</item>
         <item>Angka saja</item>
         <item>Teks lengkap</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">ponsel hangat</string>
-    <string name="game_layer_phone_is_hot_1_worker">ponsel panas: 1 thread</string>
     <string name="game_check_title">Memeriksa shader</string>
     <string name="game_check_text">Game berjalan seperti biasa. Aplikasi memeriksa apakah shader masih cocok dengan versi ini. Jika cocok, tidak ada yang dikompilasi ulang.</string>
     <string name="game_check_skip">Lewati</string>
@@ -495,7 +493,6 @@
     <string name="prepare_deleting">Menghapus</string>
     <string name="prepare_folders_of_which_game">Folder untuk game mana?</string>
     <string name="prepare_forget_this_job">Lupakan tugas ini</string>
-    <string name="prepare_go_on_anyway">Tetap lanjutkan</string>
     <string name="prepare_have_a_pack_made_elsewhere">Sudah punya paket yang dibuat di tempat lain (di komputer atau diekspor dari ponsel lain)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Shader dikompilasi saat Anda bermain."</string>
     <string name="prepare_pack_exported">Paket diekspor</string>
@@ -1464,7 +1461,6 @@
     <string name="prepare_rewriting_the_game_s_code">Menulis ulang kode game (beberapa menit di latar belakang). Shader sudah terbaru: tidak ada yang perlu diterjemahkan.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Grafis sudah terbaru</string>
     <string name="prepare_tap_resume_to_go_on">. Ketuk Lanjutkan untuk meneruskan.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nJika ponsel tidak panas, ketuk Tetap lanjutkan."</string>
     <string name="prepare_ready_to_play_2">Siap dimainkan.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafis sudah terbaru</string>
     <string name="prepare_under_a_minute_left">tersisa kurang dari satu menit</string>
@@ -1828,7 +1824,6 @@
     <string name="job_by_you">Kamu menjeda penyiapan</string>
     <string name="job_battery">Di bawah 20 %. Isi daya</string>
     <string name="job_charger">Isi daya untuk lanjut</string>
-    <string name="job_hot">Terlalu panas. Lanjut setelah dingin</string>
     <string name="job_limit">Batas waktu Android tercapai. Isi daya atau ketuk Lanjutkan</string>
     <string name="job_refused">Android memblokir penyiapan. Buka aplikasi dan ketuk Lanjutkan</string>
     <string name="job_tools">Aplikasi diperbarui. Grafis perlu disiapkan ulang</string>

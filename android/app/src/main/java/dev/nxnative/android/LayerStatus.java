@@ -14,17 +14,16 @@ final class LayerStatus {
 
     /**
      * The label over the game, null when nothing is pending (it clears when the requests are settled). pending: requests not settled; paused: why the build waits
-     * (LayerGuard.pace or {@link #STORAGE}), null when it may run; started: a build was asked for since the game started; busy: the packer is building now; retryIn: seconds to the
-     * next try while the watcher waits between runs that settled nothing (0: no wait to name); note: what the build runs under (LayerGuard.WARM_NOTE / HOT_NOTE), null when nothing. The
+     * (LayerGuard.pauseReason or {@link #STORAGE}), null when it may run; started: a build was asked for since the game started; busy: the packer is building now; retryIn: seconds to the
+     * next try while the watcher waits between runs that settled nothing (0: no wait to name). The
      * count is always the requests still waiting, never 0. "Building shaders" is said only while the packer builds (or in the few seconds between two runs that did settle some);
      * "Starting shader build" says that the first run has not begun; a watcher that waits says so and when it tries again
      */
-    static String label(int pending, String paused, boolean started, boolean busy, int retryIn, String note) {
+    static String label(int pending, String paused, boolean started, boolean busy, int retryIn) {
         if (pending <= 0) return null;
         if (paused != null) return LayerGuard.pausedText(paused) + " \u00b7 " + pending + " waiting";
-        String n = note == null ? "" : " \u00b7 " + note;
-        if (!busy && retryIn > 0) return Words.s("game_shader_build_waiting", "Shader build waiting (") + pending + Words.s("game_u00b7_next_try_in", ") \u00b7 next try in ") + retryIn + " s" + n;
-        return (started ? LayerPending.text(pending) : Words.s("game_starting_shader_build", "Starting shader build (") + pending + ")") + n;
+        if (!busy && retryIn > 0) return Words.s("game_shader_build_waiting", "Shader build waiting (") + pending + Words.s("game_u00b7_next_try_in", ") \u00b7 next try in ") + retryIn + " s";
+        return started ? LayerPending.text(pending) : Words.s("game_starting_shader_build", "Starting shader build (") + pending + ")";
     }
 
     /** The label's three choices (Prefs.layerLabel): hidden, the count alone, the full words */
@@ -32,18 +31,18 @@ final class LayerStatus {
 
     /**
      * What the label shows under the player's choice (mode: LABEL_*), null for nothing. The words of {@link #label} are the full text; the count alone is just N. A build that waits
-     * for the phone (paused: hot, battery low, storage full) is said in every choice, Off included: the picture stays blank while it waits, and nothing else says why. The other
+     * for the phone (paused: battery low, storage full) is said in every choice, Off included: the picture stays blank while it waits, and nothing else says why. The other
      * arguments are those of {@link #label}
      */
-    static String shown(int mode, int pending, String paused, boolean started, boolean busy, int retryIn, String note) {
-        String full = label(pending, paused, started, busy, retryIn, note);
+    static String shown(int mode, int pending, String paused, boolean started, boolean busy, int retryIn) {
+        String full = label(pending, paused, started, busy, retryIn);
         if (full == null || paused != null || mode == LABEL_FULL) return full;
         return mode == LABEL_NUMBER ? Integer.toString(pending) : null;
     }
 
     /**
-     * Whether the watcher asks the packer for a build now: requests wait (n > 0), it has not given up, the layer is not full, nothing makes it wait (paused: only a low battery, never
-     * heat), the packer is not on a run already, and the wait since the last ask is over. The label is not an argument: what is drawn (Off, the count, the words) never decides
+     * Whether the watcher asks the packer for a build now: requests wait (n > 0), it has not given up, the layer is not full, nothing makes it wait (paused: only a low battery),
+     * the packer is not on a run already, and the wait since the last ask is over. The label is not an argument: what is drawn (Off, the count, the words) never decides
      * whether shaders are built
      */
     static boolean buildDue(int n, boolean gaveUp, boolean full, String paused, boolean busy, long now, long lastStart, long wait) {
@@ -74,7 +73,7 @@ final class LayerStatus {
     }
 
     /** The label of a build that runs at full pace */
-    static String label(int pending, String paused, boolean started) { return label(pending, paused, started, started, 0, null); }
+    static String label(int pending, String paused, boolean started) { return label(pending, paused, started, started, 0); }
 
     /**
      * The panel's one line. on: the layer runs in this game (Shaders while playing was on at its start, a Switch 2 title); hasLibrary: the game started with a prepared library;

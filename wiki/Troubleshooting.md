@@ -43,7 +43,6 @@ You do not need to read the log. These lines help us, and an issue is easier to 
 | Could not prepare | Read the card and tap **Retry** if offered. Close other apps if memory ran out. Free space if storage is full. |
 | Paused | If you paused setup, tap **Resume**. |
 | Low battery. Plug in | Plug the phone in. Preparation waits below 20 % when unplugged. |
-| Too hot. Goes on once cooled | When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat. |
 | Adapting game code or Finding graphics | These steps may take a while without a count. Check the notification for progress. |
 | Some graphics failed to convert | Tap **Retry**. If it fails again, report it with the log. |
 | The picture is wrong or the game crashes | Try the other GPU driver ([GPU drivers](GPU-Drivers)). |

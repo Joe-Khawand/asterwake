@@ -392,20 +392,18 @@
     <string name="game_not_now">ليس الآن</string>
     <string name="game_building_shaders_label">تسمية «جارٍ بناء المظلّلات»</string>
     <string name="settings_building_shaders_label">تسمية «جارٍ بناء المظلّلات»</string>
-    <string name="settings_building_shaders_label_note">تعرض اللعبة التي تبني المظلّلات الناقصة أثناء اللعب عدّاداً صغيراً شبه شفاف أعلى الشاشة. يُعلَن دائماً عن البناء الذي ينتظر برودة الهاتف أو مزيداً من البطارية. إخفاء التسمية لا يوقف البناء.</string>
+    <string name="settings_building_shaders_label_note">تعرض اللعبة التي تبني المظلّلات الناقصة أثناء اللعب عدّاداً صغيراً شبه شفاف أعلى الشاشة. يُعلَن دائماً عن البناء الذي ينتظر مزيداً من البطارية. إخفاء التسمية لا يوقف البناء.</string>
     <string name="settings_startup_log">سجل بدء التشغيل</string>
     <string name="settings_startup_log_note">إظهار سجل الإقلاع فوق الشاشة السوداء حتى ترسم اللعبة إطارها الأول. لا تزال الأعطال تظهر، ويتم حفظ السجل دائمًا على القرص.</string>
     <string name="settings_debug_logs">سجلات مفصلة</string>
     <string name="settings_debug_logs_note">يكتب كل مجموعات السجل في سجل اللعبة (DM_LOG=all) كما في الاختبارات. أثقل: للاختبار لا للعب. يسري من تشغيل اللعبة التالي.</string>
     <string name="settings_shader_workers">أنوية المعالج المستخدمة</string>
-    <string name="settings_shader_workers_note">يختار الوضع التلقائي عدد المهام حسب الأنوية وذاكرة RAM المتاحة والحرارة. العدد اليدوي حد أقصى. يُعاد حساب الحد عند بدء إعداد المظللات أو استئنافه.</string>
+    <string name="settings_shader_workers_note">يختار الوضع التلقائي عدد المهام حسب الأنوية وذاكرة RAM المتاحة. العدد اليدوي حد أقصى. يُعاد حساب الحد عند بدء إعداد المظللات أو استئنافه.</string>
     <string-array name="arr_layer_label">
         <item>إيقاف</item>
         <item>الرقم فقط</item>
         <item>النص الكامل</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">الهاتف دافئ</string>
-    <string name="game_layer_phone_is_hot_1_worker">الهاتف ساخن: عملية واحدة</string>
     <string name="game_check_title">جارٍ فحص المظلّلات</string>
     <string name="game_check_text">تعمل اللعبة كالمعتاد. يتحقق التطبيق من أن مظلّلاتها ما زالت صحيحة لهذا الإصدار؛ فإن كانت كذلك فلا يُعاد بناء شيء.</string>
     <string name="game_check_skip">تخطٍّ</string>
@@ -500,7 +498,6 @@
     <string name="prepare_deleting">جارٍ الحذف</string>
     <string name="prepare_folders_of_which_game">مجلدات أي لعبة؟</string>
     <string name="prepare_forget_this_job">تجاهل هذه المهمة</string>
-    <string name="prepare_go_on_anyway">المتابعة على أي حال</string>
     <string name="prepare_have_a_pack_made_elsewhere">هل لديك حزمة أُعدّت في مكان آخر (على كمبيوتر، أو مصدَّرة من هاتف آخر)؟</string>
     <string name="prepare_it_builds_shaders_while_you">" يبني المُظلِّلات أثناء اللعب."</string>
     <string name="prepare_pack_exported">تم تصدير الحزمة</string>
@@ -1469,7 +1466,6 @@
     <string name="prepare_rewriting_the_game_s_code">جارٍ إعادة كتابة رمز اللعبة (بضع دقائق، في الخلفية). المُظلِّلات محدّثة: لا شيء للتحويل.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">الرسومات محدّثة</string>
     <string name="prepare_tap_resume_to_go_on">. المس «استئناف» للمتابعة.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nإن لم يكن الهاتف ساخنًا فالمس «المتابعة على أي حال»."</string>
     <string name="prepare_ready_to_play_2">جاهزة للعب.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">الرسومات محدّثة</string>
     <string name="prepare_under_a_minute_left">تبقى أقل من دقيقة</string>
@@ -1869,7 +1865,6 @@
     <string name="job_by_you">أوقفت الإعداد مؤقتًا</string>
     <string name="job_battery">أقل من 20 ٪. وصّل الشاحن</string>
     <string name="job_charger">وصّل الشاحن للمتابعة</string>
-    <string name="job_hot">يبرد ثم يُستأنف</string>
     <string name="job_limit">انتهى الوقت المسموح في Android. وصّل الشاحن أو اضغط على استئناف</string>
     <string name="job_refused">منع Android الإعداد. افتح التطبيق واضغط على استئناف</string>
     <string name="job_tools">حُدّث التطبيق. يجب تجهيز الرسومات مجددًا</string>

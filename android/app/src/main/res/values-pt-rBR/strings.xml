@@ -389,20 +389,18 @@
     <string name="game_not_now">Agora não</string>
     <string name="game_building_shaders_label">Indicador de compilação de shaders</string>
     <string name="settings_building_shaders_label">Indicador de compilação de shaders</string>
-    <string name="settings_building_shaders_label_note">Quando o jogo compila os shaders que faltam enquanto você joga, um pequeno contador semitransparente aparece no topo da tela. O app sempre avisa se a compilação estiver aguardando o celular esfriar ou a bateria carregar. Ocultar o indicador não interrompe a compilação.</string>
+    <string name="settings_building_shaders_label_note">Quando o jogo compila os shaders que faltam enquanto você joga, um pequeno contador semitransparente aparece no topo da tela. O app sempre avisa se a compilação estiver aguardando a bateria carregar. Ocultar o indicador não interrompe a compilação.</string>
     <string name="settings_startup_log">Registro de início</string>
     <string name="settings_startup_log_note">Exibe o log de inicialização sobre a tela preta até o jogo renderizar o primeiro quadro. As falhas continuam visíveis e o log é sempre salvo em disco.</string>
     <string name="settings_debug_logs">Registros detalhados</string>
     <string name="settings_debug_logs_note">Grava todos os grupos no log do jogo (DM_LOG=all), como nos testes. Consome mais recursos. Use para testar, não para jogar. Vale a partir da próxima inicialização do jogo.</string>
     <string name="settings_shader_workers">Núcleos usados</string>
-    <string name="settings_shader_workers_note">O modo automático considera os núcleos de CPU disponíveis, a memória livre e a temperatura. A escolha manual define um limite máximo. O app verifica de novo ao iniciar ou retomar a preparação dos shaders.</string>
+    <string name="settings_shader_workers_note">O modo automático considera os núcleos de CPU disponíveis e a memória livre. A escolha manual define um limite máximo. O app verifica de novo ao iniciar ou retomar a preparação dos shaders.</string>
     <string-array name="arr_layer_label">
         <item>Desativado</item>
         <item>Apenas número</item>
         <item>Texto completo</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">celular morno</string>
-    <string name="game_layer_phone_is_hot_1_worker">celular quente: 1 thread</string>
     <string name="game_check_title">Verificando shaders</string>
     <string name="game_check_text">O jogo funciona normalmente. O app verifica se os shaders ainda são compatíveis com esta versão. Se forem, nada será recompilado.</string>
     <string name="game_check_skip">Pular</string>
@@ -497,7 +495,6 @@
     <string name="prepare_deleting">Excluindo</string>
     <string name="prepare_folders_of_which_game">Pastas de qual jogo?</string>
     <string name="prepare_forget_this_job">Esquecer esta tarefa</string>
-    <string name="prepare_go_on_anyway">Continuar mesmo assim</string>
     <string name="prepare_have_a_pack_made_elsewhere">Já tem um pacote criado em outro lugar (em um computador ou exportado de outro celular)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Compila shaders enquanto você joga."</string>
     <string name="prepare_pack_exported">Pacote exportado</string>
@@ -1480,7 +1477,6 @@
     <string name="prepare_rewriting_the_game_s_code">Reescrevendo o código do jogo (leva alguns minutos, em segundo plano). Shaders atualizados: nada para traduzir.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Gráficos em dia</string>
     <string name="prepare_tap_resume_to_go_on">. Toque em Retomar para continuar.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nSe o celular não estiver quente, toque em Continuar mesmo assim."</string>
     <string name="prepare_ready_to_play_2">Pronto para jogar.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Gráficos em dia</string>
     <string name="prepare_under_a_minute_left">resta menos de um minuto</string>
@@ -1844,7 +1840,6 @@
     <string name="job_by_you">Você pausou o preparo</string>
     <string name="job_battery">Menos de 20 %. Conecte o carregador</string>
     <string name="job_charger">Conecte o carregador</string>
-    <string name="job_hot">Muito quente. Continua ao esfriar</string>
     <string name="job_limit">Limite do Android atingido. Carregue o aparelho ou toque em Retomar</string>
     <string name="job_refused">O Android bloqueou o início. Abra o app e toque em Retomar</string>
     <string name="job_tools">App atualizado. É preciso preparar os gráficos de novo</string>

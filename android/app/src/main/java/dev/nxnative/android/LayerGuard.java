@@ -15,7 +15,7 @@ import java.util.TreeSet;
  * <ul>
  * <li>requests a prepared library already has are dropped at a game's start ({@link #dropCovered}): a library built on a computer was moved into the pack, or Prepare finished;</li>
  * <li>a disk quota for the layer folder ({@link #quota}), of what this version's build answers for ({@link #usage(File, String)}): beyond it no more builds are asked for;</li>
- * <li>no build while the phone is hot or its battery is low and not charging ({@link #pauseReason}), and the packer's workers by cores and heat ({@link #procs}).</li>
+ * <li>no build while the battery is low and not charging ({@link #pauseReason}), and the packer's workers by cores and backlog ({@link #procs}).</li>
  * </ul>
  */
 final class LayerGuard {
@@ -30,8 +30,6 @@ final class LayerGuard {
     static final long FULL_NUM = 9, FULL_DEN = 2;
     /** Free space the layer always leaves on its volume: 1 GiB, or a twentieth of the space it can have, whichever is more */
     static final long RESERVE_MIN = 1L << 30, RESERVE_DIV = 20;
-    /** PowerManager.THERMAL_STATUS_LIGHT and _MODERATE (API 29): light keeps one worker, moderate and severe run one worker ({@link #pace}), critical pauses */
-    static final int THERMAL_LIGHT = 1, THERMAL_MODERATE = 2;
     /** Battery percent under which a build waits while the phone is not charging */
     static final int BATTERY_MIN = 15;
 
@@ -106,57 +104,20 @@ final class LayerGuard {
         return n;
     }
 
-    /** PowerManager.THERMAL_STATUS_SEVERE: with a game in front the build waits from here; with no game it runs with one worker (the OS flags severe from the skin sensor at about 44 C on the Honor test phone, which is not hot to touch while the SoC has room) */
-    static final int THERMAL_SEVERE = 3;
-    /** PowerManager.THERMAL_STATUS_CRITICAL: the build always waits from here */
-    static final int THERMAL_CRITICAL = 4;
-    /** getThermalHeadroom(10) at or over this: the phone is at its severe limit within seconds, the build waits even at status 2 */
-    static final float HEADROOM_HOT = 1.0f;
-    /** The notes on the label while a build runs reduced to one worker by heat (never a pause: {@link #pace}) */
-    static String WARM_NOTE() { return Words.s("game_layer_phone_is_warm", "phone is warm"); }
-    static String HOT_NOTE() { return Words.s("game_layer_phone_is_hot_1_worker", "phone is hot: 1 worker"); }
-    /** getThermalHeadroom(10) from which a build with many requests waiting drops back to one worker (it still runs until {@link #HEADROOM_HOT}). Below it, status 2 keeps every worker: the phone reaches status 2 within 2 minutes of the game alone, and one worker left a blank scene for many minutes (phone test 2026-11-16) */
-    static final float HEADROOM_WARM = 0.85f;
-
-    /** What the build may do now: pause (why it waits, null when it may run), note (what the label adds while it runs reduced, null otherwise) */
-    static final class Pace {
-        final String pause, note;
-        Pace(String pause, String note) { this.pause = pause; this.note = note; }
+    static String pauseReason(int battery, boolean charging) {
+        return battery >= 0 && battery < BATTERY_MIN && !charging ? "battery low" : null;
     }
-
-    /**
-     * The build's pace. thermal: PowerManager.getCurrentThermalStatus() (0 none ... 6 shutdown); headroom: getThermalHeadroom(10) (NaN when unknown); battery the percent (negative:
-     * unknown), charging whether the phone charges; pending, uptimeMs: kept for callers (the policy reads neither: a game in front or not, many shaders waiting or few, the answer is the
-     * same). Heat never stops the build: from status 2 it runs with ONE worker ({@link #procs}) and a note on the label, "phone is warm" (status 2) or "phone is hot: 1 worker" (status 3 and
-     * above, or status 2 with the headroom at {@link #HEADROOM_HOT}). The OS's skin status says "severe" at about 44 C on the Honor test phone while the SoC has room, and a paused build left
-     * players with a blank scene. At critical status Android itself may close the app; the next start goes on from built.tsv. Only a battery under {@link #BATTERY_MIN} that does not
-     * charge waits. Nothing of this goes to the host: the game plays on what is built
-     */
-    static Pace pace(int thermal, float headroom, int battery, boolean charging, int pending, long uptimeMs) {
-        if (battery >= 0 && battery < BATTERY_MIN && !charging) return new Pace("battery low", null);
-        if (thermal >= THERMAL_SEVERE) return new Pace(null, HOT_NOTE());   // (a game in front or not, critical or not: one worker, never none)
-        if (thermal >= THERMAL_MODERATE) return new Pace(null, headroom >= HEADROOM_HOT ? HOT_NOTE() : WARM_NOTE());   // (NaN headroom: unknown, compares false)
-        return new Pace(null, null);
-    }
-
-    /** Why the build waits with no game in front (uptime unknown): only a low battery. null when it may run (a warm or severe phone runs with one worker) */
-    static String pauseReason(int thermal, int battery, boolean charging) { return pace(thermal, Float.NaN, battery, charging, 0, Long.MAX_VALUE).pause; }
 
     /** The watcher's label while a build waits */
     static String pausedText(String reason) { return "Shader build paused (" + reason + ")"; }
 
-    /** Requests waiting from which the build takes more workers (objects are missing then: worth more heat than a slow fill). The packer moves to the middle cores at the same number (shader_layer.py BACKLOG) */
+    /** Requests waiting from which the build takes more workers. The packer moves to the middle cores at the same number (shader_layer.py BACKLOG) */
     static final int MANY_PENDING = 32, MAX_PROCS = 3;
 
-    /**
-     * The packer's workers and translator calls at once (DMSH_VK_PROCS, DMSH_VK_XLATE_J). Few waiting: 2 on a phone with 6 or more cores that is not warm, else 1 (the game
-     * runs beside it). Many waiting ({@link #MANY_PENDING}) and the phone not yet at the thermal pause ({@link #THERMAL_MODERATE}): half the cores, at most {@link #MAX_PROCS}
-     * (measured on the Mac: 4 workers gave 1.8x to 3.2x, 1.5 GB peak; the game holds 5-7 GB of the phone's RAM). The game starts with an empty library and plays blank
-     * until its first shaders exist, so the first minutes are what the player waits for
-     */
-    static int procs(int cores, int thermal, int pending, float headroom) {
-        if (cores >= 6 && pending >= MANY_PENDING && thermal < THERMAL_SEVERE && !(headroom >= HEADROOM_WARM)) return Math.max(2, Math.min(MAX_PROCS, cores / 2));
-        return cores >= 6 && thermal < THERMAL_LIGHT ? 2 : 1;
+    /** Workers and translator calls at once while the game runs beside the packer. */
+    static int procs(int cores, int pending) {
+        if (cores < 6) return 1;
+        return pending >= MANY_PENDING ? MAX_PROCS : 2;
     }
 
     // ---- verifying a kept library's played shaders (android/SHADERS.md "Verify what is played") ----
@@ -164,11 +125,10 @@ final class LayerGuard {
     // The verifier can wait. Allow a worker roughly 512 MiB (about 400 MiB observed on the Thor)
     // while keeping another 512 MiB above Android's low-memory threshold. A new start needs both.
     static String checkPause(boolean idle, boolean running, boolean screen, boolean powerSave, boolean charging,
-                             int thermal, float headroom, boolean low, long available, long threshold) {
+                             boolean low, long available, long threshold) {
         if (!screen) return "screen off";
         if (powerSave) return "battery saver";
         if (idle && !charging) return "unplugged";
-        if (thermal >= THERMAL_MODERATE || headroom >= HEADROOM_WARM) return "warm";
         if (low || available - threshold < ((running ? 512L : 1024L) << 20)) return "memory";
         return null;
     }

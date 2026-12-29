@@ -18,7 +18,7 @@ What to expect while it prepares:
 - Tap **Pause** to stop and **Resume** to continue. **Do this first** moves a waiting game to the front of the line. **Only while charging** at the top of **Getting ready** makes preparation wait for power. The card says **Plug in to continue**.
 - If you allow notifications, the notification shows the game, percentage and status: **Preparing**, **Waiting**, **Paused** or **Failed**. Expand it for the step or reason, such as **You paused setup**. You can **Pause** while it runs or waits, **Resume** after a manual pause or **Retry** after a failure. When it finishes, the notification says **Ready**.
 - Keep the phone on the charger. If the screen going off stops it, turn on Settings > **Saves and files** > **Keep the screen on while preparing**.
-- When Android reports severe heat or worse, preparation pauses at the next safe point. The card says **Too hot. Goes on once cooled** and shows the percentage. Preparation resumes by itself at light heat or lower, or after ten minutes in a row at moderate heat. See [Heat and battery](Heat-and-Battery). If the battery falls below 20 % while unplugged, plug the phone in to continue.
+- Android manages temperature. See [Heat and battery](Heat-and-Battery). If the battery falls below 20 % while unplugged, plug the phone in to continue.
 - **How long** depends on the game and the phone.
 - Prepare is incremental: later runs reuse existing shaders and only rewrite code when its key changes.
 - If it fails, the card says why and offers **Retry**. Close other apps if memory ran out; free space if storage is full.

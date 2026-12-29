@@ -387,20 +387,18 @@
     <string name="game_not_now">Để sau</string>
     <string name="game_building_shaders_label">Nhãn tạo shader</string>
     <string name="settings_building_shaders_label">Nhãn tạo shader</string>
-    <string name="settings_building_shaders_label_note">Trò chơi tạo shader còn thiếu trong khi chơi sẽ hiện bộ đếm nhỏ, bán trong suốt ở đầu màn hình. Khi cần đợi điện thoại nguội hoặc pin được sạc thêm, ứng dụng luôn thông báo. Ẩn nhãn không dừng việc tạo shader.</string>
+    <string name="settings_building_shaders_label_note">Trò chơi tạo shader còn thiếu trong khi chơi sẽ hiện bộ đếm nhỏ, bán trong suốt ở đầu màn hình. Khi cần đợi pin được sạc thêm, ứng dụng luôn thông báo. Ẩn nhãn không dừng việc tạo shader.</string>
     <string name="settings_startup_log">Nhật ký khởi động</string>
     <string name="settings_startup_log_note">Hiện nhật ký khởi động trên màn hình đen đến khi trò chơi vẽ khung hình đầu tiên. Sự cố vẫn được hiển thị và nhật ký luôn được lưu vào đĩa.</string>
     <string name="settings_debug_logs">Nhật ký chi tiết</string>
     <string name="settings_debug_logs_note">Ghi mọi nhóm nhật ký vào nhật ký trò chơi (DM_LOG=all) như khi chạy thử. Tải nặng hơn, chỉ dùng để thử nghiệm. Áp dụng từ lần khởi động trò chơi tiếp theo.</string>
     <string name="settings_shader_workers">Số nhân được dùng</string>
-    <string name="settings_shader_workers_note">Chế độ Tự động dựa vào số nhân CPU khả dụng, bộ nhớ trống và nhiệt độ. Chọn thủ công để đặt giới hạn trên. Ứng dụng kiểm tra lại khi bắt đầu hoặc tiếp tục chuẩn bị shader.</string>
+    <string name="settings_shader_workers_note">Chế độ Tự động dựa vào số nhân CPU khả dụng và bộ nhớ trống. Chọn thủ công để đặt giới hạn trên. Ứng dụng kiểm tra lại khi bắt đầu hoặc tiếp tục chuẩn bị shader.</string>
     <string-array name="arr_layer_label">
         <item>Tắt</item>
         <item>Chỉ hiện số</item>
         <item>Toàn bộ văn bản</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">điện thoại đang ấm</string>
-    <string name="game_layer_phone_is_hot_1_worker">điện thoại nóng: 1 luồng</string>
     <string name="game_check_title">Đang kiểm tra shader</string>
     <string name="game_check_text">Bạn vẫn chơi như bình thường. Ứng dụng kiểm tra xem shader còn phù hợp với phiên bản này không. Nếu có, ứng dụng sẽ không tạo lại.</string>
     <string name="game_check_skip">Bỏ qua</string>
@@ -495,7 +493,6 @@
     <string name="prepare_deleting">Đang xóa</string>
     <string name="prepare_folders_of_which_game">Thư mục của trò chơi nào?</string>
     <string name="prepare_forget_this_job">Bỏ tác vụ này khỏi danh sách</string>
-    <string name="prepare_go_on_anyway">Vẫn tiếp tục</string>
     <string name="prepare_have_a_pack_made_elsewhere">Bạn có gói được tạo ở nơi khác (trên máy tính hoặc xuất từ điện thoại khác) không?</string>
     <string name="prepare_it_builds_shaders_while_you">" Shader được tạo trong khi chơi."</string>
     <string name="prepare_pack_exported">Đã xuất gói</string>
@@ -1464,7 +1461,6 @@
     <string name="prepare_rewriting_the_game_s_code">Đang viết lại mã trò chơi (mất vài phút, chạy trong nền). Shader đã cập nhật, không cần chuyển đổi.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Đồ họa đã cập nhật</string>
     <string name="prepare_tap_resume_to_go_on">. Chạm Tiếp tục để làm tiếp.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nNếu điện thoại không nóng, hãy chạm Vẫn tiếp tục."</string>
     <string name="prepare_ready_to_play_2">Sẵn sàng chơi.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Đồ họa đã cập nhật</string>
     <string name="prepare_under_a_minute_left">còn chưa đến một phút</string>
@@ -1828,7 +1824,6 @@
     <string name="job_by_you">Bạn đã tạm dừng</string>
     <string name="job_battery">Pin dưới 20 %. Hãy cắm sạc</string>
     <string name="job_charger">Cắm sạc để tiếp tục</string>
-    <string name="job_hot">Quá nóng. Tiếp tục khi nguội</string>
     <string name="job_limit">Đã hết thời gian Android cho phép. Cắm sạc hoặc nhấn Tiếp tục</string>
     <string name="job_refused">Android đã chặn khởi động. Mở ứng dụng và nhấn Tiếp tục</string>
     <string name="job_tools">Ứng dụng đã cập nhật. Cần chuẩn bị lại đồ họa</string>

@@ -390,20 +390,18 @@
     <string name="game_not_now">Не зараз</string>
     <string name="game_building_shaders_label">Індикатор збірки шейдерів</string>
     <string name="settings_building_shaders_label">Індикатор збірки шейдерів</string>
-    <string name="settings_building_shaders_label_note">Коли гра збирає відсутні шейдери під час гри, угорі екрана показується невеликий напівпрозорий лічильник. Якщо збірка чекає на охолодження телефона чи вищий заряд батареї, про це повідомляється завжди. Приховування напису не зупиняє збірку.</string>
+    <string name="settings_building_shaders_label_note">Коли гра збирає відсутні шейдери під час гри, угорі екрана показується невеликий напівпрозорий лічильник. Якщо збірка чекає на вищий заряд батареї, про це повідомляється завжди. Приховування напису не зупиняє збірку.</string>
     <string name="settings_startup_log">Журнал запуску</string>
     <string name="settings_startup_log_note">Показувати лог завантаження на чорному екрані, доки гра не намалює перший кадр. Збої все одно показуються, а лог завжди зберігається на диск.</string>
     <string name="settings_debug_logs">Докладні журнали</string>
     <string name="settings_debug_logs_note">Записує всі групи журналу в журнал гри (DM_LOG=all), як у тестах. Важче: для тестування, не для гри. Діє з наступного запуску гри.</string>
     <string name="settings_shader_workers">Використані ядра</string>
-    <string name="settings_shader_workers_note">Автоматичний режим враховує доступні ядра, вільну оперативну пам’ять і температуру. Вибране вручну число є верхньою межею. Ліміт перераховується на початку й після відновлення підготовки шейдерів.</string>
+    <string name="settings_shader_workers_note">Автоматичний режим враховує доступні ядра та вільну оперативну пам’ять. Вибране вручну число є верхньою межею. Ліміт перераховується на початку й після відновлення підготовки шейдерів.</string>
     <string-array name="arr_layer_label">
         <item>Вимкнено</item>
         <item>Лише число</item>
         <item>Повний текст</item>
     </string-array>
-    <string name="game_layer_phone_is_warm">телефон теплий</string>
-    <string name="game_layer_phone_is_hot_1_worker">телефон гарячий: 1 потік</string>
     <string name="game_check_title">Перевірка шейдерів</string>
     <string name="game_check_text">Гра працює як зазвичай. Додаток перевіряє, чи досі підходять її шейдери для цієї версії; якщо так, нічого не перезбирається.</string>
     <string name="game_check_skip">Пропустити</string>
@@ -498,7 +496,6 @@
     <string name="prepare_deleting">Видалення</string>
     <string name="prepare_folders_of_which_game">Папки якої гри?</string>
     <string name="prepare_forget_this_job">Забути це завдання</string>
-    <string name="prepare_go_on_anyway">Усе одно продовжити</string>
     <string name="prepare_have_a_pack_made_elsewhere">Маєте пак, створений в іншому місці (на комп\'ютері або експортований з іншого телефона)?</string>
     <string name="prepare_it_builds_shaders_while_you">" Вона збирає шейдери під час гри."</string>
     <string name="prepare_pack_exported">Пак експортовано</string>
@@ -1453,7 +1450,6 @@
     <string name="prepare_rewriting_the_game_s_code">Перезапис коду гри (кілька хвилин, у фоновому режимі). Шейдери актуальні: перекладати нічого.</string>
     <string name="prepare_shaders_up_to_date_nothing_2">Графіку оновлено</string>
     <string name="prepare_tap_resume_to_go_on">. Натисніть «Продовжити», щоб іти далі.</string>
-    <string name="prepare_nif_the_phone_is_not">"\nЯкщо телефон не гарячий, натисніть «Усе одно продовжити»."</string>
     <string name="prepare_ready_to_play_2">Готово до гри.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Графіку оновлено</string>
     <string name="prepare_under_a_minute_left">залишилося менше хвилини</string>
@@ -1853,7 +1849,6 @@
     <string name="job_by_you">Ви призупинили підготовку</string>
     <string name="job_battery">Заряд нижче 20 %. Під’єднайте зарядку</string>
     <string name="job_charger">Під’єднайте зарядку</string>
-    <string name="job_hot">Охолоне й продовжить</string>
     <string name="job_limit">Час Android вичерпано. Під’єднайте зарядку або натисніть «Продовжити»</string>
     <string name="job_refused">Android заблокував запуск. Відкрийте програму й натисніть «Продовжити»</string>
     <string name="job_tools">Після оновлення програми потрібно знову підготувати графіку</string>

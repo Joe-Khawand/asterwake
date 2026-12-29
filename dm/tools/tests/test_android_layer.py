@@ -1,6 +1,6 @@
 """The shader layer's app side (android/SHADERS.md, Shaders the library lacks): LayerPending counts the requests the packer has not settled (the host's req/<key>.ctl files minus
 built.tsv's keys; a failure settles for its own tools version only) and words the "Building shaders (N)" indicator; LayerGuard's safeguards (requests the prepared library has
-are dropped, the quota, heat and battery, workers) (JVM part, skipped without a JDK); the host, the watcher, the service, the player's switch and the game page are wired."""
+are dropped, the quota, battery, workers) (JVM part, skipped without a JDK); the host, the watcher, the service, the player's switch and the game page are wired."""
 import os
 import struct
 import shutil
@@ -75,7 +75,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('Advanced › Shaders while playing', sp); self.assertNotIn('CheckBox', sp[sp.index('private void shaderRows'):sp.index('private void general')]); self.assertIn('layerShown()', sp)
         self.assertIn('new LayerWatch(this, titleId(), layerRoot,', ga)   # the layer folder itself (LayerWatch no longer adds shader_layer to it)
         self.assertIn('layer.profile(runProfileKey);', ga)
-        self.assertIn('"--max-bytes"', svc); self.assertIn('LayerWatch.pauseReason(this, ', svc); self.assertIn('LayerPending.markerText(', svc); self.assertIn('LayerPending.BUILDING', svc)
+        self.assertIn('"--max-bytes"', svc); self.assertIn('LayerWatch.pauseReason(this)', svc); self.assertIn('LayerPending.markerText(', svc); self.assertIn('LayerPending.BUILDING', svc)
         self.assertIn('Integer.toString(procs)', svc)
         for f in ('GameSettings', 'MainActivity', 'Folders', 'PackUi', 'FrontendLaunch'):   # the rules that decide Play read the switch
             t = (main / f'{f}.java').read_text(encoding='utf-8')
@@ -262,18 +262,17 @@ class Pending(unittest.TestCase):
         self.assertEqual(self.java('label', 3, 'storage', 'false'), 'Shader build paused (storage) \u00b7 3 waiting')
 
     def test_label_choices(self):   # Off, Number only, Full text: the paused message is said in all three, the build is not the label's business
-        self.assertEqual(self.java('shown', 0, 635, '-', 'true', 'true', '-'), '-')   # Off: hidden
-        self.assertEqual(self.java('shown', 1, 635, '-', 'true', 'true', '-'), '635')   # Number only
-        self.assertEqual(self.java('shown', 1, 635, '-', 'true', 'true', 'phone is warm: 1 worker'), '635')   # warm and building: the count alone
-        self.assertEqual(self.java('shown', 2, 635, '-', 'true', 'true', '-'), 'Building shaders (635)')
-        for mode in (0, 1, 2):   # a build that waits for the phone (hot, battery, storage) is always said
-            self.assertEqual(self.java('shown', mode, 635, 'battery low', 'true', 'false', '-'), 'Shader build paused (battery low) \u00b7 635 waiting', mode)
-            self.assertEqual(self.java('shown', mode, 3, 'storage', 'true', 'false', '-'), 'Shader build paused (storage) \u00b7 3 waiting', mode)
-            self.assertEqual(self.java('shown', mode, 0, '-', 'true', 'true', '-'), '-', mode)   # nothing pending: nothing, never 0
+        self.assertEqual(self.java('shown', 0, 635, '-', 'true', 'true'), '-')   # Off: hidden
+        self.assertEqual(self.java('shown', 1, 635, '-', 'true', 'true'), '635')   # Number only
+        self.assertEqual(self.java('shown', 2, 635, '-', 'true', 'true'), 'Building shaders (635)')
+        for mode in (0, 1, 2):   # a build that waits for the phone (battery, storage) is always said
+            self.assertEqual(self.java('shown', mode, 635, 'battery low', 'true', 'false'), 'Shader build paused (battery low) \u00b7 635 waiting', mode)
+            self.assertEqual(self.java('shown', mode, 3, 'storage', 'true', 'false'), 'Shader build paused (storage) \u00b7 3 waiting', mode)
+            self.assertEqual(self.java('shown', mode, 0, '-', 'true', 'true'), '-', mode)   # nothing pending: nothing, never 0
 
     def test_label_off_still_builds(self):   # the label is what is drawn; whether shaders are built never reads it
         for mode in (0, 1, 2):
-            shown = self.java('shown', mode, 40, '-', 'true', 'false', '-')
+            shown = self.java('shown', mode, 40, '-', 'true', 'false')
             self.assertEqual(shown, {0: '-', 1: '40', 2: 'Building shaders (40)'}[mode])
             self.assertEqual(self.java('due', 40, 'false', 'false', '-', 'false', 100000, 0, 5000), 'true', mode)   # the same decision under every label
         # what does stop a build: nothing waiting, given up, the layer full, a low battery, a run in progress, the wait since the last ask; heat is not on the list
@@ -283,7 +282,6 @@ class Pending(unittest.TestCase):
         self.assertEqual(self.java('due', 40, 'false', 'false', 'battery low', 'false', 100000, 0, 5000), 'false')
         self.assertEqual(self.java('due', 40, 'false', 'false', '-', 'true', 100000, 0, 5000), 'false')
         self.assertEqual(self.java('due', 40, 'false', 'false', '-', 'false', 3000, 0, 5000), 'false')
-        for st in (2, 3, 4, 5): self.assertIn('- | ', self.java('pace', st, 1.2, 80, 'false', 40, 0))   # no pause under any heat
 
     def test_killed_run_is_not_empty(self):   # lmkd kills the packer during a game's boot: not an empty run (no slow retry), the give-up counts kills on their own
         self.assertEqual(self.java('runcounts', 0, 0, 'true', 'false', 0, -1), '0 0')   # the first run
@@ -322,33 +320,17 @@ class Pending(unittest.TestCase):
 
     def test_label_honest(self):
         # "Building shaders" only while the packer builds; between runs that settled nothing the label says it waits and when it tries again
-        self.assertEqual(self.java('label2', 635, '-', 'true', 'true', 0, '-'), 'Building shaders (635)')
-        self.assertEqual(self.java('label2', 635, '-', 'true', 'false', 0, '-'), 'Building shaders (635)')   # (the few seconds between two runs that settled some)
-        self.assertEqual(self.java('label2', 635, '-', 'true', 'false', 24, '-'), 'Shader build waiting (635) \u00b7 next try in 24 s')
-        self.assertEqual(self.java('label2', 635, '-', 'true', 'true', 24, '-'), 'Building shaders (635)')   # a run that builds is never "waiting"
-        self.assertEqual(self.java('label2', 9, '-', 'false', 'false', 0, '-'), 'Starting shader build (9)')
-        self.assertEqual(self.java('label2', 635, '-', 'true', 'true', 0, 'phone is warm: 1 worker'), 'Building shaders (635) \u00b7 phone is warm: 1 worker')
-        self.assertEqual(self.java('label2', 635, 'battery low', 'true', 'false', 0, 'phone is warm: 1 worker'), 'Shader build paused (battery low) \u00b7 635 waiting')
+        self.assertEqual(self.java('label2', 635, '-', 'true', 'true', 0), 'Building shaders (635)')
+        self.assertEqual(self.java('label2', 635, '-', 'true', 'false', 0), 'Building shaders (635)')   # (the few seconds between two runs that settled some)
+        self.assertEqual(self.java('label2', 635, '-', 'true', 'false', 24), 'Shader build waiting (635) \u00b7 next try in 24 s')
+        self.assertEqual(self.java('label2', 635, '-', 'true', 'true', 24), 'Building shaders (635)')   # a run that builds is never "waiting"
+        self.assertEqual(self.java('label2', 9, '-', 'false', 'false', 0), 'Starting shader build (9)')
 
-    def test_pace(self):
-        W, H = 'phone is warm', 'phone is hot: 1 worker'
-        # heat never pauses: status 2 runs with one worker and the warm note (the hot note at a headroom at its limit), whatever the pending count or the game's age
-        self.assertEqual(self.java('pace', 2, 'NaN', 80, 'false', 20, 5 * 60000), f'- | {W}')
-        self.assertEqual(self.java('pace', 2, 'NaN', 80, 'false', 20, 30 * 60000), f'- | {W}')
-        self.assertEqual(self.java('pace', 2, 0.8, 80, 'false', 1000, 30 * 60000), f'- | {W}')
-        self.assertEqual(self.java('pace', 2, 'NaN', 80, 'false', 20, 10 ** 18), f'- | {W}')
-        self.assertEqual(self.java('pace', 2, 1.0, 80, 'false', 1000, 0), f'- | {H}')
-        # status 3 and above, a game in front or not: one worker and the hot note, never no worker (at critical Android itself may close the app: the next start goes on from built.tsv)
-        for st in (3, 4, 5, 6):
-            for up in (0, 30 * 60000, 9223372036854775807):
-                self.assertEqual(self.java('pace', st, 'NaN', 80, 'false', 1000, up), f'- | {H}', (st, up))
-        # a low battery that does not charge still waits (nothing to do with heat)
-        self.assertEqual(self.java('pace', 2, 'NaN', 10, 'false', 1000, 0), 'Shader build paused (battery low) | null')
-        self.assertEqual(self.java('pace', 2, 'NaN', 10, 'true', 1000, 0), f'- | {W}')
-        self.assertEqual(self.java('pace', 1, 'NaN', 80, 'false', 0, 10 ** 9), '- | null')
-        for st in (2, 3, 4, 5): self.assertEqual(self.java('procs', 8, st, 1000, 1.5 if st == 2 else 'NaN'), '1', st)   # hot: one worker, not zero
-        self.assertEqual(self.java('procs', 8, 2, 1000), '3')   # (status 2 keeps every worker while many wait and the headroom is unknown or under 0.85)
-        self.assertEqual(self.java('procs', 8, 2, 1000, 0.9), '1'); self.assertEqual(self.java('procs', 8, 2, 1000, 0.84), '3'); self.assertEqual(self.java('procs', 8, 3, 1000), '1'); self.assertEqual(self.java('procs', 8, 4, 1000), '1')
+    def test_shader_work_is_independent_of_thermal_status(self):
+        for name in ('LayerWatch', 'LayerGuard', 'Prefs'):
+            source = (WORDS.parent / (name + '.java')).read_text()
+            self.assertNotIn('getCurrentThermalStatus(', source)
+            self.assertNotIn('getThermalHeadroom(', source)
 
     def test_last_timing(self):
         d = Path(tempfile.mkdtemp(prefix='layertiming_'))
@@ -645,16 +627,16 @@ class Details extends Panel {
 
     def test_verifier_budget(self):
         """Played shader verification yields to the battery, current load and a reserve above Android's kill threshold."""
-        def pause(idle=True, running=False, screen=True, power_save=False, charging=True, heat=0, headroom='NaN',
+        def pause(idle=True, running=False, screen=True, power_save=False, charging=True,
                   low=False, available=4096, threshold=512):
-            return self.java('checkpause', idle, running, screen, power_save, charging, heat, headroom, low, available, threshold)
+            return self.java('checkpause', idle, running, screen, power_save, charging, low, available, threshold)
         self.assertEqual(pause(), '-')
         self.assertEqual(pause(charging=False), 'unplugged')
         self.assertEqual(pause(idle=False, charging=False), '-', 'initial sample may run on battery')
         self.assertEqual(pause(available=1535), 'memory')
         self.assertEqual(pause(available=1536), '-')
         self.assertEqual(pause(running=True, available=1100), '-', 'room for the one worker already running')
-        for args in ({'low': True}, {'available': 1023}, {'available': 196}, {'heat': 2}, {'headroom': 0.85},
+        for args in ({'low': True}, {'available': 1023}, {'available': 196},
                      {'screen': False}, {'power_save': True}):
             for idle in (False, True):
                 self.assertNotEqual(pause(idle, True, **args), '-', args)
@@ -764,18 +746,12 @@ class Details extends Panel {
         self.assertIn('3,072 MB', t); self.assertIn('Import a library', t); self.assertIn('Build all', t); self.assertIn('Shader cache built while playing', t); self.assertIn('may not show', t)
         self.assertNotIn('Build all', self.java('storage', 3 * g, 2 * g, 'true', 'false'))
         self.assertIn('storage: free space on the phone, or Import a library', self.java('line', 'true', 'false', 12, 5, 'storage', 'false'))
-        self.assertEqual(self.java('pause', 0, 80, 'false'), '-')
-        self.assertEqual(self.java('pause', 2, 80, 'true'), '-')   # moderate: warm, one worker
-        self.assertEqual(self.java('pause', 3, 80, 'true'), '-')   # severe with no game: one worker
-        self.assertEqual(self.java('pause', 4, 80, 'true'), '-')   # critical: one worker (no pause)
-        self.assertEqual(self.java('pause', 1, 80, 'false'), '-')   # light: one worker, no pause
-        self.assertEqual(self.java('pause', 0, 14, 'false'), 'Shader build paused (battery low)')
-        self.assertEqual(self.java('pause', 0, 14, 'true'), '-')
-        self.assertEqual(self.java('pause', 0, -2147483648, 'false'), '-')   # unknown battery
-        self.assertEqual(self.java('procs', 8, 0, 10), '2'); self.assertEqual(self.java('procs', 8, 1, 10), '1'); self.assertEqual(self.java('procs', 4, 0, 10), '1')
-        # many requests waiting (a game that plays blank): more workers until the thermal pause, never past 3, never on a phone with fewer than 6 cores
-        self.assertEqual(self.java('procs', 8, 1, 1000), '3'); self.assertEqual(self.java('procs', 6, 1, 32), '3'); self.assertEqual(self.java('procs', 6, 0, 31), '2')
-        self.assertEqual(self.java('procs', 12, 0, 1000), '3'); self.assertEqual(self.java('procs', 8, 2, 1000), '3'); self.assertEqual(self.java('procs', 4, 1, 1000), '1')
+        self.assertEqual(self.java('pause', 15, 'false'), '-')
+        self.assertEqual(self.java('pause', 14, 'false'), 'Shader build paused (battery low)')
+        self.assertEqual(self.java('pause', 14, 'true'), '-')
+        self.assertEqual(self.java('pause', -2147483648, 'false'), '-')   # unknown battery
+        for cores, pending, workers in ((8, 10, 2), (4, 10, 1), (6, 31, 2), (6, 32, 3), (12, 1000, 3), (4, 1000, 1)):
+            self.assertEqual(self.java('procs', cores, pending), str(workers))
 
     def test_tidy_removes_unfinished_library(self):
         d = Path(tempfile.mkdtemp(prefix='layertmp_'))

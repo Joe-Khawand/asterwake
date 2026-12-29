@@ -32,7 +32,7 @@ import java.util.Locale;
  * <pre>
  * { "format": 1, "title_id", "name", "version", "dump", "work", "pack": the pack folder the job writes,
  *   "apk": { "engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source", "version_code" }: what the outputs depend on (a change restarts the translation, unless the pack's library was kept for the new Vulkan chain: settleKeptChain, "kept_from"),
- *   "state": "pending" | "running" | "paused" | "done" | "failed", "reason": why paused (user, battery, play, thermal, timeout) or "", "error": why failed,
+ *   "state": "pending" | "running" | "paused" | "done" | "failed", "reason": why paused (user, battery, play, charger, timeout) or "", "error": why failed,
  *   "step": the current step, "steps": { "&lt;step&gt;": { "state": "pending" | "running" | "done", "done", "total", "stage" } }, "code_only": true for a job with no shader translation (create / adopt codeOnly), "redo_code": an adopted job that rewrites the code (adopt; redoesCode), "updated": ms,
  *   "program": n &gt; 0 for a job of program n of the dump instead of the game (a Switch 2 Edition's program 1 without a profile: DumpCheck, pack_android.py --program; absent for the game) }
  * </pre>
@@ -541,19 +541,16 @@ final class Job {
         }
     }
 
-    /** What the service read when it paused by itself (PackPolicy.readings), and whether Go on anyway lifts this pause; cleared by the next state */
-    synchronized void reasonDetail(String readings, boolean goOn) {
+    /** What the service read when it paused by itself (PackPolicy.readings); cleared by the next state */
+    synchronized void reasonDetail(String readings) {
         try {
-            o.put("reason_detail", readings).put("go_on", goOn);
+            o.put("reason_detail", readings);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
     }
 
     synchronized String reasonDetail() { return o.optString("reason_detail"); }
-
-    /** A pause Go on anyway lifts: the service's heat pause below CRITICAL (PackPolicy.canOverride) */
-    synchronized boolean canGoOn() { return "paused".equals(state()) && o.optBoolean("go_on", false); }
 
     private JSONObject step(String s) {
         JSONObject steps = o.optJSONObject("steps");
@@ -789,12 +786,6 @@ final class Job {
      *  after each update (it compiles nothing when all still fit), so that the first play does not find them old */
     synchronized boolean gpuPassOf(long installed) { return o.optLong("gpu_app", 0) == installed; }
     synchronized boolean gpuComplete() { return o.optBoolean("gpu_complete"); }
-    /** A scan keeps finished files and translation keeps finished shaders. Let a rewrite or library write finish. */
-    synchronized boolean canInterruptForHeat() {
-        int i = current();
-        return "split".equals(STEPS[i]) || i == SHADERS && "translate".equals(step(STEPS[i]).optString("stage")) && stepDone(i) < stepTotal(i);
-    }
-
     synchronized boolean gpuRecheck() { return o.optBoolean("gpu_recheck"); }
     synchronized boolean interruptedGpuPass() {
         return gpuPhase() && !gpuUserPaused() && ("running".equals(state()) || "paused".equals(state())
@@ -1083,7 +1074,6 @@ final class Job {
                     default -> reasonText(reason());
                 };
         }
-        if ("thermal".equals(reason())) return reasonText(reason());   // the step under way ends first
         int i = current();
         if (PackLock.WAITING.equals(note(i))) return Tx.s(R.string.groups_waiting);
         if (gpuPhase()) return Tx.s(R.string.prepare_gpu);
@@ -1115,8 +1105,7 @@ final class Job {
                 return (Pack.filesMissing(pack(), titleId()) ? Tx.s(R.string.home_ready_lacks) + "." : codeOnly() ? PrepareText.READY_CODE_ONLY() : Tx.s(R.string.prepare_ready_to_play_2)) + (lacks == null ? "" : "\n" + lacks);
             case "failed": return failureText();
             case "pending": return Tx.s(R.string.job_not_started);
-            case "paused": return reasonText(reason()) + "\n" + stepText() + (reasonDetail().isEmpty() ? "" : "\n" + reasonDetail())
-                    + (canGoOn() && serviceAlive ? Tx.s(R.string.prepare_nif_the_phone_is_not) : "");
+            case "paused": return reasonText(reason()) + "\n" + stepText() + (reasonDetail().isEmpty() ? "" : "\n" + reasonDetail());
             case "running": if (gpuPhase()) return gpuStepText();   // Home runs this pass and goes on with it by itself: never "Interrupted"
                 return serviceAlive ? stepText() + " (" + step + ")" + quietText()
                     : Tx.s(R.string.job_interrupted, stepText()) + Tx.s(R.string.prepare_tap_resume_to_go_on);
@@ -1133,7 +1122,6 @@ final class Job {
             case "play": return Tx.s(R.string.prepare_wait_play);
             case "battery": return Tx.s(R.string.job_battery);
             case "charger": return Tx.s(R.string.job_charger);
-            case "thermal": return Tx.s(R.string.job_hot);
             case "timeout": return Tx.s(R.string.job_limit);
             case "refused": return Tx.s(R.string.job_refused);
             case "apk": return Tx.s(R.string.job_tools);

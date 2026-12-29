@@ -115,7 +115,7 @@ class Check {
         int next; boolean code;
         int next() { return next; } boolean codeOnly() { return code; }
         void state(String s, String reason, String error) { state = s; }
-        void reasonDetail(String text, boolean go) { detail = text; }
+        void reasonDetail(String text) { detail = text; }
     }
     boolean started, saved;
     String stopReason;
@@ -223,7 +223,7 @@ class Check {
         ''' + part(j, 'private JSONObject step(String s)', 'synchronized void stepState(') + '''
         ''' + part(j, 'synchronized int next()', '/** The game brings') + '''
         ''' + part(j, 'synchronized boolean automatic()', '/** An app update') + '''
-        ''' + part(j, 'boolean needsPublishedGpuPass(', '/** A scan keeps finished files').replace('Context', 'Check') + '''
+        ''' + part(j, 'boolean needsPublishedGpuPass(', 'synchronized boolean gpuRecheck()').replace('Context', 'Check') + '''
         boolean preparesGpu() { return !codeOnly(); }
         ''' + part(j, 'boolean publishedPack()', 'synchronized String gpuStepText()') + '''
         static long installed(Check c) { return 42; }
@@ -491,7 +491,7 @@ class Check {
         void state(String s, String why, String error) { state = s; reason = why; }
         String state() { return state; }
         String reason() { return reason; }
-        void reasonDetail(String s, boolean go) { detail = s; }
+        void reasonDetail(String s) { detail = s; }
         static void rememberCompleted(Check c, Job j) { c.receipt = j; }
         static class JSONException extends RuntimeException {}
         Job o = this;
@@ -554,7 +554,7 @@ class Check {
     void postDelayed(Runnable r, long delay) { timeout = r; }
     void stepLog(Job j, String s) {} String readings() { return ""; }
     void stopDecoder() {} void interrupt() {}
-    ''' + part(s, 'private void requestStop(', '// ---- Battery') + part(s, 'private boolean holdForCharge(', 'private static boolean canCharge(').replace('@Override ', '').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
+    ''' + part(s, 'private void requestStop(', 'private void battery(Intent') + part(s, 'private boolean holdForCharge(', 'private static boolean canCharge(').replace('@Override ', '').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
     boolean startForeground(Job j) { return true; }
     static class AppStorage { static boolean away(Check c, File f) { return false; } }
     File getExternalFilesDir(String type) { return root; }
