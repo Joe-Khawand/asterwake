@@ -129,6 +129,36 @@ static void keep_windows(void) {
     assert(g_img_tight && img_keep_frames_env() == 18 && g_img_saver.keep_frames == 32);
 }
 
+// Automatic starts at full detail on On. New textures must follow the working
+// set even when the player has not changed a setting since the first upload.
+static void automatic_detail(void) {
+    set_number("DM_VK_RAM_SAVER", 1);
+    set_number("DM_VK_IMG_LIMIT_MB", 1024);
+    vktl_cfg cfg = {.saver = 1};
+    vka_img image = {.bytes = 960 * VKTL_MIB};
+    vka_img *images[] = {&image};
+    g_live = images;
+    g_nlive = 1;
+    g_img_bytes = image.bytes;
+    unsigned generation = vka_env_gen;
+    for (int i = 0; i < VKSOFT_AUTO_RUN; i++) {
+        assert(!soft_on());
+        frame += 60;
+        image.last_frame = frame;
+        img_limit_update(frame, cfg);
+    }
+    assert(g_soft_auto && generation == vka_env_gen);
+    assert(soft_on());
+    set_number("DM_VK_TEX_SOFT", 0);
+    assert(!soft_on());
+    g_soft_auto = 0;
+    set_number("DM_VK_TEX_SOFT", 1);
+    assert(soft_on());
+    assert(!unsetenv("DM_VK_TEX_SOFT"));
+    set_number("DM_VK_RAM_SAVER", 2);
+    assert(soft_on());
+}
+
 static void batch_claims(void) {
     alarm(10);  // A missed completion wakeup must fail the test.
     up_part parts[8] = {0};

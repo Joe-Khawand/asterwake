@@ -1999,6 +1999,9 @@ int main(void) {
     def test_keep_windows_follow_out_of_ram(self):
         run_texture("keep_windows")
 
+    def test_automatic_texture_detail_follows_memory_pressure(self):
+        run_texture("automatic_detail")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2937,9 +2937,10 @@ static uint32_t d_levels_of(const tex_t *t) { return t->d.levels ? (uint32_t)t->
 // dropping those pages (madvise) frees nothing; releasing them would take splitting the pool's allocation (open). DM_VK_TEX_SOFT=0 / 1 overrides the profile (live: images made from then on)
 static int g_soft_auto, g_soft_tight;   // (under g_tmu) DM_VK_TEX_SOFT_AUTO found that the scene's images hardly fit; for how many texture limit updates in a row (vksoft_auto)
 static int soft_on(void) {
-    // A profile's tex_soft (none sets it now); DM_VK_TEX_SOFT=0 / 1 wins (Game settings › Texture detail: Full, Softer; Automatic sets neither)
-    int on = VKA_ENV("DM_VK_TEX_SOFT", vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) ? 1 : DM_GAME_TEX_SOFT || g_soft_auto) != 0;   // (RAM saver Strong: on in every game)
-    static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOGQ(tex, "soft textures: large block-compressed textures from the game's files kept without their finest level (profile tex_soft or Texture detail; DM_VK_TEX_SOFT=0, Full, turns it off)");
+    // Cache only the player's override. Under Automatic, memory pressure can change g_soft_auto without a settings refresh.
+    double setting = VKA_ENVF("DM_VK_TEX_SOFT", NAN);
+    int on = isnan(setting) ? (g_soft_auto || DM_GAME_TEX_SOFT || vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0))) : (int)setting != 0;
+    static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOGQ(tex, "soft textures: large block-compressed textures from the game's files kept without their finest level (DM_VK_TEX_SOFT=0, Full, turns it off)");
     return on;
 }
 static int soft_want(const tex_t *t, const vka_fmt *f, int mode) {   // caller holds g_tmu
@@ -3716,7 +3717,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
     }
     g_img_lim = lim; g_img_ws = in.ws_bytes;
     if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 1) && !g_soft_auto && (g_soft_tight = vksoft_auto(g_soft_tight, in.ws_bytes, cap ? uncapped : lim)) >= VKSOFT_AUTO_RUN) {
-        g_soft_auto = 1; VLOGQ(tex, "soft textures: on by themselves, the scene's images take %.0f MiB of the %.0f MiB this device can hold (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, (cap ? uncapped : lim) / 1048576.0);
+        g_soft_auto = 1; VLOGQ(tex, "soft textures: Automatic threshold reached, the scene's images take %.0f MiB of the %.0f MiB cache limit (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, (cap ? uncapped : lim) / 1048576.0);
     }
     if (saver_log_due) { saver_log_ns = tnow; img_saver_log(0); }
     uint64_t d = lim > old ? lim - old : old - lim;
