@@ -72,6 +72,227 @@ class GameListJvm(unittest.TestCase):
         games = re.search(r'^nxGames=(.*)$', (REPO / 'android/app/gradle.properties').read_text(), re.M)[1].split(',')
         self.assertTrue(GENERAL and set(GENERAL) <= set(games), GENERAL)
 
+    def test_frontend_launch(self):
+        """Run the actual dispatch and Home redirect on folders with identical program 0 builds."""
+        def part(file, start, end='\n    }'):
+            s = (SRC / (file + '.java')).read_text()
+            i = s.index(start)
+            j = s.index(end, i)
+            return s[i:j + (len(end) if end == '\n    }' else 0)]
+
+        probe = self.tmp / 'Launch.java'
+        probe.write_text(r'''package dev.nxnative.android;
+import java.io.*;
+import java.util.*;
+import static dev.nxnative.android.GameListJvmTest.*;
+class Context {}
+class Launch extends Context {
+    static List<Game> games = new ArrayList<>();
+    static File packDir, second, missing;
+    static boolean busy, saving, build, local, access = true;
+    static String result;
+    static Runnable ui;
+    static class Thread {
+        Runnable r;
+        Thread(Runnable r, String name) { this.r = r; }
+        void start() { r.run(); }
+    }
+    static class PickedNup {
+        static boolean is(Context c, String game) { return false; }
+        static String problem(Context c, File f) { return null; }
+    }
+    static class Shortcuts { static String recentActivity(Context c) { return "recent"; } }
+    Launch getComponent() { return this; }
+    String getClassName() { return "recent"; }
+    String getString(int id) { return ""; }
+    static class Game implements GameList.View {
+        ''' + part('Game', 'final String titleId,', 'boolean unnamed()') + '''
+        public String gameDir() { return gameDir; } public long used() { return used; }
+        static List<Game> load(Context c) { return games; }
+        static void save(Context c, List<Game> list) { games = list; }
+        static void newer(Context c, String id, Game found, Game card) {}
+        static void carry(Context c, Game a, Game b) {}
+        boolean nxOnly(Context c) { return local; }
+        static class Logs { static void i(String tag, String s) {} }
+        static class GameNames { static String own(String data, String key, String name) { return ""; } }
+        String orderId() { return ""; }
+        ''' + part('Game', 'static Game put(Context c, Game g, List<String>') + '''
+        static Game put(Context c, Game g) { return put(c, g, null); }
+        ''' + part('Game', 'static boolean ready(Game g)') + '''
+        ''' + part('Game', 'private static final Map<String, String> keys', '    /**\n     * The game into the list') + '''
+    }
+    static class Prefs {
+        static Map<String,Boolean> choices = new HashMap<>();
+        static String gameNames(Context c, String... data) { return ""; }
+        static Prefs of(Context c) { return new Prefs(); }
+        static String gameKey(String k, String id) { return k + id; }
+        boolean getBoolean(String k, boolean d) { return choices.getOrDefault(k, d); }
+        boolean contains(String k) { return choices.containsKey(k); }
+        Prefs edit() { return this; } Prefs putBoolean(String k, boolean b) { choices.put(k, b); return this; } void apply() {}
+        static String layerEnv(Context c, String id) { return ""; }
+        static String folder(Context c, String k) { return missing != null && k.equals("save_" + FIX_TID) ? missing.getPath() : null; }
+    }
+    static class Programs {
+        static final String PROGRAM = "program";
+        ''' + part('Programs', 'static File pack(Context c, File game, String id)') + '''
+    }
+    static class AppStorage {
+        static File root(Context c) { return packDir; }
+        static File pack(Context c, String id) { return new File(second, id); }
+        static File pack(Context c, File d, String id) { return second; }
+    }
+    static class CopyPlan { static boolean inApp(File root, String s) { return false; } }
+    static class Folders {
+        static File packFor(Context c, File game, String id) { return packDir; }
+        ''' + part('Folders', 'static File goneSave(').replace('android.os.Environment.isExternalStorageManager()', 'access') + '''
+    }
+    static class PackCheck { static String blocking(Context c, Pack p, File f) { return BuildCheck.build(p, f).message; } }
+    static class SaveUi { static boolean busy(String id) { return saving && FIX_TID.equals(id); } }
+    static class PackUi { static boolean busy(String id) { return busy && FIX_TID.equals(id); } }
+    static class NxPlayback { static boolean only(Context c, String id, File d) { return local; } }
+    static class Ondevice { static void prepareProgram(Context c, File f, int i) { result = "prepare " + i; } }
+    static class Toast { static int LENGTH_LONG; static Toast makeText(Context c, String s, int n) { return new Toast(); } void show() {} }
+    static class R { static class string { static int home_program_needs_prepare, err_no_game_with_title_id, err_is_on_home_add_it, app_name; } }
+    static class Tx { static String s(int i) { return ""; } }
+    void runOnUiThread(Runnable r) { ui = r; }
+    boolean isFinishing() { return false; }
+    boolean isDestroyed() { return false; }
+    void fail(String s) { throw new AssertionError(s); }
+    void home(File f) { if (f == null) result = "library"; else new MainActivity().fromFrontend(f, 0); }
+    void play(Game g) { result = "direct " + new File(g.gameDir).getName(); }
+    static class MainActivity extends Launch {
+        static boolean buildsFirst(Context c, Game g) { return build; }
+        boolean onHome() { return true; } void page(boolean b) {} void refresh() {}
+        boolean needAccess(File f) { if (!access) result = "access"; return !access; }
+        void gamePicked(File f) { result = "add"; }
+        void launch(Game g) {
+            if (Edition.offered(g) && !Edition.chosen(this, g.titleId)) { result = "ask"; return; }
+            Game chosen = Edition.forPlay(this, g);
+            result = chosen == null ? "prepare" : Folders.goneSave(this, chosen) != null ? "save" :
+                    SaveUi.busy(chosen.saveId()) ? "saving" : PackUi.busy(chosen.titleId) ? "busy" : "home " + chosen.titleId + " " + new File(g.gameDir).getName();
+        }
+        ''' + part('MainActivity', 'private void fromFrontend(').replace('FrontendLaunch.ready', 'Launch.ready') + '''
+    }
+    ''' + part('FrontendLaunch', 'static Game ready(', 'private void play(') + '''
+    void recent(String tid) {
+        Launch i = this;
+        ''' + part('FrontendLaunch', 'if (i.getComponent()', '        Game pg') + '''
+    }
+    static List<String> failures = new ArrayList<>();
+    void expect(File d, String wanted, boolean startImport) throws Exception {
+        result = null;
+        dispatch(ready(this, d, Pack.playableIdOf(d), true), d, null);
+        busy |= startImport;
+        verify(wanted);
+    }
+    void verify(String wanted) {
+        while (ui != null) { Runnable r = ui; ui = null; r.run(); }
+        busy = false;
+        if (!wanted.equals(result)) failures.add(wanted + " got " + result);
+        result = null;
+    }
+    static File made(File root, String id, String version, int sdk) throws Exception {
+        File dir = pack(root, id, version, "main=" + id(2), "sdk=" + id(sdk)).dir;
+        write(new File(dir, "shaders/v-c0ffee000001/dmsh_vk.lib"), library(id, 3));
+        for (String m : List.of("main", "sdk")) write(new File(dir, m + ".android.key"), "ok");
+        return dir;
+    }
+    public static void main(String[] args) throws Exception {
+        Launch a = new Launch();
+        File root = new File(args[0]);
+        Profile.registry = new File(root, "registry");
+        File plain = dump(new File(root, "plain"), 2), pair = dump(new File(root, "pair"), 2);
+        File collection = dump(new File(root, "collection"), 2);
+        String p1 = "0400000000AB0001";
+        version(new File(pair, "base/program/1"), p1, 16, true);
+        version(new File(collection, "base/program/1"), "0100000000AB0001", 17, true);
+        packDir = made(new File(root, "pack"), FIX_TID, "65536", 3);
+        Game g = new Game(FIX_TID, "Fixture", pair.getPath(), packDir.getPath());
+        check(Edition.offered(g) && Game.key(g).equals(Game.key(plain.getPath(), FIX_TID)), "paired fixture");
+        games.add(g);
+        second = new File(root, "second");
+        a.expect(pair, "ask", false);
+        Edition.set(a, FIX_TID, false);
+        a.byTitleId(p1, false);
+        a.verify("home " + FIX_TID + " pair");
+        Edition.set(a, FIX_TID, true);
+        a.expect(pair, "prepare", false);
+        made(second, p1, "0", 3);
+        java.nio.file.Files.writeString(new File(second, "pack.tsv").toPath(), "program\\t1\\napplication\\t" + FIX_TID + "\\n", java.nio.file.StandardOpenOption.APPEND);
+        check(FIX_TID.equals(Pack.read(second).saveId(p1)), "edition uses the application's save");
+        a.byTitleId(FIX_TID, false);
+        a.verify("home " + p1 + " pair");
+        a.expect(pair, "home " + p1 + " pair", false);
+        a.recent(p1);
+        a.verify("home " + p1 + " pair");
+        a.recent("0100000000000000");
+        a.verify("library");
+        File basePack = packDir;
+        packDir = new File(root, "not-made");
+        games.set(0, new Game(FIX_TID, "Fixture", pair.getPath(), packDir.getPath()));
+        a.recent(FIX_TID);
+        a.verify("home " + p1 + " pair");
+        packDir = basePack;
+        games.clear();
+        a.expect(plain, "direct plain", false);
+        a.expect(pair, "home " + p1 + " pair", false);
+        a.expect(collection, "direct collection", false);
+        check(games.size() == 1 && games.get(0).gameDir.equals(plain.getPath()), "Home kept its copy");
+        packDir = null;
+        a.expect(pair, "home " + p1 + " pair", false);
+        packDir = basePack;
+        games.add(g);
+        a.expect(pair, "home " + p1 + " pair", false);
+        games.remove(g);
+        missing = new File(root, "gone");
+        a.expect(plain, "save", false);
+        a.expect(pair, "save", false);
+        missing.mkdirs();
+        a.expect(plain, "direct plain", false);
+        busy = true;
+        a.expect(plain, "busy", false);
+        a.expect(plain, "busy", true);
+        a.dispatch(ready(a, plain, FIX_TID, true), plain, null);
+        saving = true;
+        a.verify("saving");
+        saving = false;
+        a.expect(new File(plain, "."), "direct plain", false);
+        build = true;
+        a.expect(plain, "home " + FIX_TID + " plain", false);
+        access = false; local = true;
+        a.expect(plain, "home " + FIX_TID + " plain", false);
+        games.clear();
+        local = false; access = true; missing = null;
+        String two = "0100000000AF0000";
+        File old = new File(root, "old"), newer = new File(root, "newer");
+        version(new File(old, "base"), two, 2, true);
+        version(new File(newer, "updates/65536"), two, 2, true);
+        write(new File(newer, "updates/65536/exefs/sdk"), nso(4, 4096));
+        packDir = made(new File(root, "new-pack"), two, "65536", 4);
+        a.expect(newer, "home " + two + " newer", false);
+        check(games.size() == 1 && Game.ready(games.get(0)), "new pack ready");
+        packDir = made(new File(root, "old-pack"), two, "0", 3);
+        a.expect(old, "home " + two + " old", false);
+        check(games.size() == 1 && games.get(0).gameDir.equals(newer.getPath()), "Home kept the newer version");
+        build = false;
+        a.expect(old, "direct old", false);
+        access = false;
+        new MainActivity().fromFrontend(new File("other"), 1);
+        check(result.equals("access"), "program access");
+        access = true;
+        new MainActivity().fromFrontend(new File("other"), 1);
+        check(result.equals("prepare 1"), "program request");
+        check(failures.isEmpty(), failures.toString());
+    }
+}
+''')
+        edition = self.tmp / 'Edition.java'
+        edition.write_text((SRC / 'Edition.java').read_text().replace('import android.content.Context;', 'import static dev.nxnative.android.Launch.*;'))
+        classes = self.tmp / 'classes'
+        subprocess.run(['javac', '-cp', classes, '-d', classes, probe, edition, SRC / 'GameFile.java'], check=True)
+        r = subprocess.run(['java', '-cp', classes, 'dev.nxnative.android.Launch', self.tmp / 'launch'], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_prepare_update(self):
         """A supported update next to the old build. Run the actual Prepare choice and pack step's final check, with current tools and shaders."""
         java = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'

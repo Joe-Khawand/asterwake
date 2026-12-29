@@ -1342,14 +1342,26 @@ public final class MainActivity extends Activity {
     private void fromFrontend(File game, int program) {
         if (!onHome()) page(false);
         refresh();   // FrontendLaunch may have added its card
-        if (needAccess(game)) return;
         if (program > 0) {   // a running game asked for another of its programs, which is not ready (ProgramLaunch)
+            if (needAccess(game)) return;
             Toast.makeText(this, Tx.s(R.string.home_program_needs_prepare), Toast.LENGTH_LONG).show();
             Ondevice.prepareProgram(this, game, program);
             return;
         }
         for (Game g : games) if (GameList.samePath(g.gameDir, game.getPath())) { launch(g); return; }
-        gamePicked(game);
+        if (needAccess(game)) return;
+        // Home keeps one card per game. A second ready copy can still be played without replacing that card.
+        new Thread(() -> {
+            Game ready = null;
+            try { ready = FrontendLaunch.ready(this, game, Pack.playableIdOf(game), false); }
+            catch (IOException e) { /* Add game explains what is missing. */ }
+            Game card = ready;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (card != null) launch(card);
+                else gamePicked(game);
+            });
+        }, "nx-frontend").start();
     }
 
     @Override protected void onResume() {
