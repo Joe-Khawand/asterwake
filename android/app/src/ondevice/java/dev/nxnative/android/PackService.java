@@ -68,6 +68,7 @@ public final class PackService extends Service {
     static final String ACTION_START = "dev.nxnative.android.pack.START", ACTION_PAUSE = "dev.nxnative.android.pack.PAUSE";
     static final String ACTION_RESUME_QUEUE = "dev.nxnative.android.pack.RESUME_QUEUE", ACTION_CANCEL_QUEUED = "dev.nxnative.android.pack.CANCEL_QUEUED";
     static final String ACTION_QUEUE_FIRST = "dev.nxnative.android.pack.QUEUE_FIRST";
+    static final String EXTRA_PLAIN_START = "plain_start";
     static final String EXTRA_AUTOMATIC = "automatic";
     static final String EXTRA_RESUME_REPLY = "resume_reply";
     static final String ACTION_GPU_RECHECK = "dev.nxnative.android.pack.GPU_RECHECK", EXTRA_RECHECK_REPLY = "recheck_reply";
@@ -266,6 +267,7 @@ public final class PackService extends Service {
                 android.os.ResultReceiver reply = replyReceiver(intent, EXTRA_RECHECK_REPLY);
                 if (reply != null) reply.send(0, null);
             }
+            if (intent != null && intent.getBooleanExtra(EXTRA_PLAIN_START, false)) return restartWithQueue();
             if (inJob == null) startForeground(job);
             else if (!shuttingDown && promote(job) && storeQueue(waiting, job.file.getPath(), false)) leaveJob();
             return restartWithQueue();
@@ -356,7 +358,7 @@ public final class PackService extends Service {
                 android.os.ResultReceiver reply = replyReceiver(intent, EXTRA_RECHECK_REPLY);
                 if (reply != null) reply.send(0, null);
             }
-            if (worker == null || inJob != null) {
+            if (!intent.getBooleanExtra(EXTRA_PLAIN_START, false) && (worker == null || inJob != null)) {
                 promote(job);
                 stopForeground(job == null ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
             }
@@ -429,6 +431,11 @@ public final class PackService extends Service {
     }
 
     static boolean awaitingCharge(Context c) { return queue(c).charging; }
+
+    static boolean joinsChargingQueue(Context c, Job j, boolean automatic) {
+        PrepareQueue.Line line = queue(c);
+        return line.charging && (automatic || !j.file.getPath().equals(line.get(0)));
+    }
 
     static List<String> queued(Context c) {
         return PrepareQueue.waiting(queue(c), f -> AppStorage.away(c, f));

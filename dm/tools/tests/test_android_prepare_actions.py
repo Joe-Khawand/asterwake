@@ -568,10 +568,22 @@ class Check {
 
     def test_daily_limit_keeps_selected_request(self):
         service = (PACK / 'PackService.java').read_text().replace('android.os.Build.VERSION.SDK_INT', '35')
+        panel = (PACK / 'Ondevice.java').read_text()
+        send = panel.index('boolean joining = PackService.joinsChargingQueue(')
+        start = service[service.index('boolean manual = ACTION_START'):service.index('// An absent card')]
+        start = start.replace('android.os.ResultReceiver', 'PackService').replace('android.widget.Toast', 'Toast')
         self.run_java('''
 class Check {
     static class Intent {
-        String path, id;
+        String path, id, action;
+        Map<String, Boolean> flags = new HashMap<>();
+        Intent(PackService a, Class<?> cls) {}
+        Intent setAction(String value) { action = value; return this; }
+        Intent setIdentifier(String value) { id = value; return this; }
+        Intent putExtra(String key, String value) { path = value; return this; }
+        Intent putExtra(String key, boolean value) { flags.put(key, value); return this; }
+        boolean getBooleanExtra(String key, boolean fallback) { return flags.getOrDefault(key, fallback); }
+        boolean hasExtra(String key) { return flags.containsKey(key); }
         Intent(Job j) { path = j.file.getPath(); id = PackService.identifier(j); }
         String getStringExtra(String key) { return path; }
         String getIdentifier() { return id; }
@@ -599,6 +611,9 @@ class Check {
         String titleId() { return "game"; } String buildKey() { return request; }
         long created() { return 1; } int version() { return 2; } int program() { return 0; }
         File dump() { return file; } File pack() { return new File(file, "pack"); }
+        boolean automatic() { return false; } boolean stopped() { return false; }
+        boolean renewsCode() { return false; } boolean publishedPack() { return false; }
+        String name() { return request; }
         boolean gpu, paused;
         boolean gpuPhase() { return gpu; } boolean gpuUserPaused() { return paused; }
         boolean interruptedGpuPass() { return gpu && !paused && (state.equals("running") || "game".equals(reason)); }
@@ -611,7 +626,41 @@ class Check {
     static class ChargingPrepare { static void schedule(PackService s) { s.scheduled = true; } }
     static class PackService {
         static PackService live;
-        static final String EXTRA_JOB = "job";
+        static final String EXTRA_JOB = "job", ACTION_START = "start", ACTION_GPU_RECHECK = "gpu", ACTION_RESUME_QUEUE = "resume";
+        static final String EXTRA_RESUME_REPLY = "resume_reply", EXTRA_RECHECK_REPLY = "reply", EXTRA_AUTOMATIC = "automatic";
+        static final String EXTRA_PLAIN_START = "plain_start";
+        static final int START_NOT_STICKY = 2;
+        static class R { static class string { static int prepare_name_queued; } }
+        static class Tx { static String s(int resource, String name) { return name; } }
+        static class Toast {
+            static int LENGTH_SHORT;
+            static Toast makeText(PackService s, String name, int length) { return new Toast(); }
+            void show() {}
+        }
+        int restartWithQueue() { return 1; }
+        PackService replyReceiver(Intent intent, String key) { return null; }
+        void stopSelf(int id) {}
+        static Job visible;
+        int promotions, foregroundStarts, resumes;
+        static class PrepareResumeActivity {}
+        void startActivity(Intent i) { resumes++; }
+        boolean promote(Job j) { promotions++; visible = j; return true; }
+        boolean startForeground(Job j) { return promote(j); }
+        void startForegroundService(Intent i) { foregroundStarts++; startService(i); }
+        void startService(Intent intent) {
+            handleStart(intent, 1);
+        }
+        int handleStart(Intent intent, int startId) {
+            String action = intent.action, path = intent.path;
+            %s
+            throw new AssertionError("unexpected start");
+        }
+        %s
+        %s
+        void join(Job j, boolean automatic) {
+            PackService a = this;
+            %s
+        }
         static final int NOTE = 1, STOP_FOREGROUND_DETACH = 2, STOP_FOREGROUND_REMOVE = 3;
         static final File file = new File("queue");
         static File queueFile(PackService s) { return file; }
@@ -637,9 +686,9 @@ class Check {
         Job job;
         boolean scheduled;
         String stopReason, writeError;
-        void send(int code, Object data) {} void notify(int code, Job j) {} Job note(Job j) { return j; }
+        void send(int code, Object data) {} void notify(int code, Job j) { visible = j; } Job note(Job j) { return j; }
         void start() {} void save(Job j, boolean force) { assert checkpoint(j, force); }
-        void stopForeground(int n) {} void stopSelf() {}
+        void stopForeground(int n) { if (n == STOP_FOREGROUND_REMOVE) visible = null; } void stopSelf() {}
         void stepLog(Job j, String text) {} String readings() { return ""; }
         void clearWriteError() {} void requestStop(String why) { stopReason = why; }
         void prepareWorker(Job j, boolean user, boolean receipt, Object reply) {
@@ -674,10 +723,25 @@ class Check {
         s.storeQueue(PackService.queued(s), "/b");
         s.worker = null; s.finished();
         s = PackService.live = new PackService();
+        Job c = new Job("/c", "new game"), d = new Job("/d", "update");
+        s.join(b, false);
+        assert s.resumes == 1 : "explicit Resume must still open the service activity";
+        s.join(c, false);
+        Job e = new Job("/e", "earlier timeout");
+        e.state("paused", "timeout", null);
+        s.join(e, false);
+        assert s.resumes == 1 : "a different request cannot resume the held head";
+        s.join(c, false);   // repeated tap
+        assert PackService.visible == b : "queuing removed the held notification";
+        assert s.promotions == 0 && s.foregroundStarts == 0;
+        assert PackService.queued(s).equals(List.of("/a", "/c", "/e"));
         Runnable owner = () -> {};
         assert PackService.goOnInJob(owner);
         assert s.job == b : "charging resumed " + s.job.file + " instead of /b";
-        assert PackService.queued(s).equals(List.of("/a"));
+        s.join(d, true);
+        assert s.inJob == owner && PackService.awaitingCharge(s) : "an update took over charging";
+        assert s.promotions == 0 && s.foregroundStarts == 0;
+        assert PackService.queued(s).equals(List.of("/a", "/c", "/e", "/d"));
         assert !PackService.stopInJob(() -> {}) && s.stopReason == null;
         assert PackService.stopInJob(owner);
         s.worker = null; s.finished();
@@ -750,9 +814,20 @@ class Check {
         newer.gpu = true;
         s.pauseSelected(new Intent(newer), "/b");
         assert newer.paused && newer.reason.equals("user");
+
+        s = PackService.live = new PackService();
+        c.state("pending", null, null);
+        s.storeQueue(List.of(), "/a", false);
+        s.prepareWorker(a, false, false, null);
+        s.join(c, false);
+        assert s.foregroundStarts == 1 && s.promotions == 1 && PackService.visible == a;
+        assert PackService.queued(s).equals(List.of("/c"));
     }
 }
-''' % (service[service.index('    private boolean storeQueue('):service.index('    private static Job readJob(')],
+''' % (start, method(service, 'private int ignoreStart(').replace('android.os.ResultReceiver', 'PackService'),
+       method(service, 'static boolean joinsChargingQueue(').replace('Context c', 'PackService c'),
+       panel[send:panel.index('scheduleTick();', send)].replace('android.os.Build.VERSION.SDK_INT', '35'),
+       service[service.index('    private boolean storeQueue('):service.index('    private static Job readJob(')],
        method(service, 'static String identifier('), method(service, 'private static boolean matches('),
        method(service, 'private void pauseSelected('), method(service, 'private boolean checkpoint('),
        method(service, 'private static boolean recoverable('), method(service, 'private static boolean canCharge('),

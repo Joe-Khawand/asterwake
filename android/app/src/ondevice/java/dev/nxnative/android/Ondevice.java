@@ -1982,13 +1982,17 @@ final class Ondevice {
             if (userAsked) { userAsked = false;
                 if (!sheetShowing() && job != null && job.file.equals(j.file)) h.post(() -> reveal(a));
             }
-            if (PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, automatic, j.state(), j.reason())) {
+            boolean joining = PackService.joinsChargingQueue(a, j, automatic);
+            if (!joining && PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, automatic, j.state(), j.reason())) {
                 a.startActivity(new Intent(a, PrepareResumeActivity.class).setIdentifier(PackService.identifier(j)).putExtra(PackService.EXTRA_JOB, j.file.getPath()));
                 return;   // resume() rebinds and reads the job when the progress dialog closes
             }
             Intent start = new Intent(a, PackService.class).setAction(PackService.ACTION_START)
                     .setIdentifier(PackService.identifier(j)).putExtra(PackService.EXTRA_JOB, j.file.getPath()).putExtra(PackService.EXTRA_AUTOMATIC, automatic);
-            a.startForegroundService(start);
+            // Adding to a charging job must not require the service to take back the foreground.
+            // The service still decides what to run if the head changes before delivery.
+            if (joining) a.startService(start.putExtra(PackService.EXTRA_PLAIN_START, true));
+            else a.startForegroundService(start);
             scheduleTick();
             if (!bound) bound = a.bindService(new Intent(a, PackService.class), this, Context.BIND_AUTO_CREATE);
             offerNotifications();
