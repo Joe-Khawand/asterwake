@@ -431,7 +431,7 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 ### Unreal Engine 5.6 IoStore shader libraries
 
 - **How it is stored:** the desktop renderer (`SF_GLSL_SWITCH`) with the same `LSLG` records, but no archive in the pak: the two libraries are IoStore shader libraries in `FFRS-Switch.ucas`, whose shader groups are Oodle-compressed as a whole ([01](../agents/01-extract.md)). Each shader entry packs its frequency (bits 0–3), group (4–33) and offset in the group's decoded bytes (from bit 34), and a shader runs to the next one's offset.
-- **Reader:** `uepak.py` writes them out as version 2 archives, so the split reads them as any other.
+- **Reader:** `uepak.py` writes them out as version 2 archives, so the split reads them as any other. Shader discovery opens all the containers together to resolve patch dependencies. To limit memory use it keeps each compression block record packed in 12 bytes until needed, releases the expanded program before opening the archives and closes the last archive before scanning loose files.
 - **Found on:** [FINAL FANTASY RESONANCE](../../dm/games/0100606026F12000/README.md) (Unreal Engine 5.6.1): 73,496 unique shaders (9,253 vertex, 61,305 pixel, 2,934 compute, 4 geometry).
 
 ### Images whose handle is in the game's uniform buffer

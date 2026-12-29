@@ -6118,6 +6118,7 @@ def split(require_complete):
             captures = sorted(os.path.join(cap, f) for f in os.listdir(cap) if f.endswith('.glslc') and not f.startswith('._'))
         if not captures and glsl_sources(img) and 'glslcCompile' in main_imports(img) and glslc_module(os.path.dirname(os.path.abspath(mainnso))):
             print(f'[RED] main holds GLSL sources and imports glslcCompile, but there are no captured GLSLC outputs in {cap}: the shaders the game compiles at run time will have no translation', flush=True)
+        del img   # the expanded program would otherwise stay in memory through the entire archive and loose file scan
         for path in captures:
             with open(path, 'rb') as f: d = f.read()
             name = f'/glslc_capture/{os.path.basename(path)}'
@@ -6478,6 +6479,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         n = len(big) + len(files)
         has_archives = archive_sizes and any(archive_sizes.get(id(j), 0) for j in big)
         results += pooled(ex, big, n, cache=cache, archive_sizes=archive_sizes)
+        close_paks()   # file workers run in other interpreters and cannot release the last archive held here
         workers = PREPARE_SCAN.file_workers(files, common, zdicts) if PREPARE_SCAN and isinstance(ex, InProcess) else None
         with workers or contextlib.nullcontext(ex) as fx:
             loose = pooled(fx, files, n, len(big), chunk=16, cache=cache, after_archives=has_archives)

@@ -150,6 +150,31 @@ class PrepareShared(unittest.TestCase):
             split_android.main()
         return list(split_android.records(self.profile / 'shader_map.tsv'))[1:]
 
+    def test_program_image_released_before_reading_archive_tables(self):
+        shared(self.rom, 'Game.utoc', LIB, pixel(1))
+        released, checks = [], []
+        class Image(bytes):
+            def __del__(self): released.append(True)
+        read, scan = split.nso_image, split.shared_shaders
+        def check(*args):
+            checks.append(bool(released))
+            return scan(*args)
+        with patch.object(split, 'nso_image', lambda p: Image(read(p))), patch.object(split, 'shared_shaders', check):
+            self.assertEqual(len(self.publish()), 1)
+        self.assertEqual(checks, [True])
+
+    def test_last_archive_closed_before_file_workers(self):
+        import prepare_split
+        self.global_and_inline()
+        (self.rom / 'loose.bin').write_bytes(b'plain')
+        scan = prepare_split.PrepareScan(None, 1, None)
+        still_open = []
+        def workers(files, common, zdicts):
+            still_open.append(len(split._PAKS))
+        with patch.object(split, 'PREPARE_SCAN', scan), patch.object(scan, 'file_workers', workers):
+            self.assertEqual(len(self.publish()), 2)
+        self.assertEqual(still_open, [0])
+
     def test_recognized_broken_patch_blocks_base_publication(self):
         shared(self.rom, 'Game.utoc', LIB, pixel(1))
         bad = shared(self.rom, 'Game_0_P.utoc', LIB, pixel(2))
