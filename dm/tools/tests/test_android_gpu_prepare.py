@@ -504,7 +504,7 @@ public class Handoff {
         int owners, retries;
         void gpuRetry() { retries++; }
         int gpuStarts() { return owners; }
-        int startGpuAttempt() { return ++owners; }
+        int startGpuAttempt() { retries=0; return ++owners; }
         String stage="running"; boolean generated=true, fresh=true, packOk=true, completed, shaders=true;
         boolean recheck, receiptCurrent, userPaused; String why="";
         File file = new File("j");
@@ -645,12 +645,14 @@ public class Handoff {
             try { service.runGpuRecheck(j); throw new AssertionError("expected a worker loss"); }
             catch (LostOwner expected) { check(j.recheck && j.interruptedGpuPass()); }
         }
+        j.gpuRetry();   // the last checkpoint recorded a replacement GPU process
         service=new Handoff(); check(service.acceptGpuRecheck(j));
         service.runGpuRecheck(j);
         check(j.stopped() && service.ready(j) && !service.acceptGpuRecheck(j) && GpuPrepareService.calls==MAX_STARTS);
+        check(j.retries==1);   // refusing another start keeps the last pass's evidence
         GpuPrepareService.mode="succeed";
         service.runGpuRecheck(j);   // the player chose Retry
-        check(j.completed && service.ready(j) && GpuPrepareService.calls==MAX_STARTS+1);
+        check(j.completed && service.ready(j) && GpuPrepareService.calls==MAX_STARTS+1 && j.retries==0);
     }
 }
 """

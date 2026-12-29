@@ -1113,14 +1113,16 @@ public final class PackService extends Service {
                 continue;
             }
             if (!wake.isHeld()) wake.acquire(WAKE_MS);
-            if (!started || j.gpuStarts() == 0) {   // a normal pause clears the count even if this service survives
-                started = true;
-                if (j.startGpuAttempt() > MAX_STARTS) {
+            int starts = j.gpuStarts();
+            if (!started || starts == 0) {   // a normal pause clears the count even if this service survives
+                if (starts >= MAX_STARTS) {
                     String detail = getString(R.string.prepare_gpu_interrupted);
                     stepLog(j, detail);
                     j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), detail, PrepareText.FIX_RETRY));
                     return false;
                 }
+                j.startGpuAttempt();   // only an actual start replaces the previous pass's diagnostics
+                started = true;
             }
             j.stepNote("pack", getString(R.string.prepare_gpu));
             j.beginLogs("gpu");
