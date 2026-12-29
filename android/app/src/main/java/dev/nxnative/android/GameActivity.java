@@ -604,13 +604,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // The save's lock first (kept while the game runs), then a restore (Restore saves…) or swap stopped part way is finished (SaveStore's journal, the host's
         // rules); one that cannot be finished stops the start: never a half save
         holdLock(dir);
+        boolean own = testSave == null && chosen == null && dir.equals(AppStorage.save(this, id));
+        boolean used = own && Prefs.saveInitialized(this, id);
+        // A journal may be the last evidence of a clear. Remember it under the lock, before recovery removes it.
+        if (own && !used && SaveMigrate.hasSave(dir)) {
+            if (!Prefs.markSaveInitialized(this, id)) throw new IOException("cannot record the save in " + dir);
+            used = true;
+        }
         try {
             if (SaveStore.recoverAll(dir)) saveNote = "a save restore or swap that was stopped was finished first";
         } catch (IOException e) {
             throw new IOException("The save folder has an unfinished restore that cannot be finished: " + e.getMessage());
         }
-        if (testSave == null && chosen == null && dir.equals(AppStorage.save(this, id)))
-            SaveMigrate.finish(dir, path -> Prefs.migratedFrom(this, id, path));
+        if (own) SaveMigrate.finish(dir, path -> Prefs.migratedFrom(this, id, path));
         if (testSave != null) {   // a test run's own save folder (env.txt, test app only): used as it is
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create the test save folder " + dir);
             saveHow = "DM_SAVE from env-" + id + ".txt (test app)";
@@ -625,13 +631,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (GameFile.saveLocked(dir.isDirectory(), dir.list() != null, dir.canWrite())) throw new SaveLocked(GameFile.saveLockedText(dir.getPath()));
             if (!dir.isDirectory() && !dir.mkdirs() || !dir.canWrite()) throw new IOException("cannot create " + dir);
             if (chosen != null) { saveHow = isEmpty(dir) ? "chosen, new" : "chosen"; return dir; }
-            if (!isEmpty(dir) || SaveMigrate.hasSave(dir)) { saveHow = "existing"; return dir; }
+            if (used || !isEmpty(dir) || SaveMigrate.hasSave(dir)) { saveHow = "existing"; return dir; }
             File seed = new File(root, "save-seed/" + id);
-            if (!isEmpty(seed)) { SaveStore.copyWhole(seed, dir); saveHow = "seeded"; return dir; }
+            if (!isEmpty(seed)) {
+                SaveStore.copyWhole(seed, dir);
+                if (own && !Prefs.markSaveInitialized(this, id)) throw new SaveLocked("cannot record the save in " + dir);
+                saveHow = "seeded";
+            }
             return dir;
         } catch (IOException | RuntimeException e) {
             if (e instanceof SaveLocked) throw (SaveLocked) e;
-            if (dir.isDirectory() && SaveStore.hasFiles(dir)) throw new IOException(e);   // even a failed sync can leave the seed in place
+            if (used || SaveMigrate.hasSave(dir)) throw new IOException(e);   // even a failed sync can leave the seed in place
             holdLock(priv);
             SaveStore.recoverAll(priv);
             saveNote = "save folder " + dir + " unusable (" + e.getMessage() + "), using the app's private folder";
@@ -646,7 +656,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * tries again. Once copied (Prefs.migratedFrom), the app's save is the game's for good
      */
     private File defaultSave(File game, String id, File priv) throws IOException {
-        File app = AppStorage.save(this, id), old = SaveMigrate.source(Prefs.oldSaveDefault(game, id), priv, app, Prefs.migratedFrom(this, id) != null);
+        File app = AppStorage.save(this, id), old = SaveMigrate.source(Prefs.oldSaveDefault(game, id), priv, app, Prefs.saveInitialized(this, id));
         if (old == null) return app;
         SaveMigrate.Result r = SaveMigrate.migrate(old, app);
         switch (r.state) {

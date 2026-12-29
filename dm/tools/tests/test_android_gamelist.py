@@ -358,6 +358,7 @@ class EditionSave {
     static class Prefs {
         static String folder(Context c, String key) { return prefs.get(key); }
         static String migratedFrom(Context c, String id) { return prefs.get("migrated_" + id); }
+        static boolean saveInitialized(Context c, String id) { return migratedFrom(c, id) != null; }
         static File oldSaveDefault(File dir, String id) { return new File(dir.getParent(), "old/" + id); }
         static File backupsDir(File dir, String id) { return new File(dir.getParent(), "save-backups/" + id); }
     }

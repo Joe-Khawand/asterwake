@@ -97,6 +97,18 @@ class Prefs {
 
     static String folder(Context c,String k) { return null; }
 
+    static boolean saveInitialized(Context c, String id) {
+        return new File("initialized").isFile() || migratedFrom(c, id) != null;
+    }
+
+    static boolean markSaveInitialized(Context c, String id) {
+        try {
+            Files.writeString(new File("initialized").toPath(), id);
+            Cut.tick("save preference");
+            return true;
+        } catch (IOException e) { return false; }
+    }
+
     @old@
 
     static String migratedFrom(Context c,String id) {
@@ -204,6 +216,11 @@ public class Cut extends Context {
         if ((args.length > 2 ? args[2] : mode).startsWith("user"))
             Prefs.user="@UID@";
 
+        if (mode.equals("moved")) {
+            if (SaveMigrate.migrate(Prefs.oldSaveDefault(dump,g.titleId),app).state != SaveMigrate.State.COPIED)
+                throw new AssertionError("move failed");
+            return;  // last rename, before remembering the copy
+        }
         if (mode.equals("boot") || mode.startsWith("copy") || mode.startsWith("recover")) {
             File base = c.saveDir(
                 AppStorage.root(c),dump,g.titleId);
@@ -441,6 +458,128 @@ class SaveStops(unittest.TestCase):
         subprocess.run(
             ['javac', '-encoding', 'UTF-8', '-d', str(t), *files],
             check=True)
+
+    def test_clear_with_seed(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut']
+        for n in itertools.count(1):
+            with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                fill(r/APP, {'slot': b'old'})
+                fill(r/('games/save-seed/'+ID), {'slot': b'seed'})
+                stage = r/(APP+'.restore')
+                stage.mkdir()
+                (r/(APP+'.restore-set')).write_text(f'clear\t1\n{r/APP}\t{stage}\n')
+                stop = subprocess.run(cmd+['recover', str(n)], cwd=r, capture_output=True, text=True)
+                self.assertIn(stop.returncode, (0, 73), stop.stderr)
+                subprocess.run(cmd+['boot', '0'], cwd=r, check=True, capture_output=True)
+                with self.subTest(step=n, cut=stop.stdout.strip()):
+                    self.assertEqual(tree(r/APP), {})
+                if stop.returncode == 0:
+                    self.assertGreater(n, 1)
+                    print('clear with seed', n-1, 'file steps')
+                    break
+
+    def test_unrecorded_clear(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        with tempfile.TemporaryDirectory(dir=self.classes) as wd:
+            r = Path(wd)
+            fill(r/APP, {'slot': b'played'})
+            fill(r/('games/save-seed/'+ID), {'slot': b'seed'})
+            stage, record = r/(APP+'.restore'), r/(APP+'.restore-set')
+            stage.mkdir()
+            record.write_text(f'clear\t1\n{r/APP}\t{stage}\n')
+            (r/'initialized').mkdir()  # preference write fails
+            out = subprocess.run(cmd, cwd=r, text=True, capture_output=True)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn('cannot record the save', out.stderr)
+            self.assertTrue(record.is_file())
+            self.assertEqual(tree(r/APP), {'slot': b'played'})
+            (r/'initialized').rmdir()
+            subprocess.run(cmd, cwd=r, check=True, capture_output=True)
+            self.assertEqual(tree(r/APP), {})
+
+    def test_after_clear(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for start in ('private', 'seed', 'existing', 'previous', 'interrupted'):
+            with self.subTest(start=start), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                app, seed = r/APP, r/('games/save-seed/'+ID)
+                if start in ('private', 'previous'):
+                    fill(r/PRIV, {'slot': b'private'})
+                if start in ('existing', 'interrupted'):
+                    fill(app, {'slot': b'played'})
+                if start in ('seed', 'existing', 'interrupted'):
+                    fill(seed, {'slot': b'seed'})
+                if start == 'interrupted':
+                    stage = r/(APP+'.restore')
+                    stage.mkdir()
+                    (r/(APP+'.restore-set')).write_text(f'clear\t1\n{app}\t{stage}\n')
+                if start == 'previous':
+                    app.mkdir(parents=True)
+                    (r/'done').write_text(str(r/PRIV))
+                for launch in range(2):
+                    result = subprocess.run(cmd, cwd=r, text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(Path(result.stdout.strip()), app)
+                    if launch == 0 and start not in ('interrupted', 'previous'):
+                        expected = {'private': b'private', 'seed': b'seed', 'existing': b'played'}
+                        self.assertEqual(tree(app), {'slot': expected[start]})
+                        (app/'slot').unlink()   # the game committed an empty save
+                    else:
+                        self.assertEqual(tree(app), {}, 'resurrected a cleared slot')
+                if start in ('private', 'previous'):
+                    self.assertEqual(tree(r/PRIV), {'slot': b'private'})
+
+    def test_two_players_after_move(self):
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut']
+        old_default = 'games/saves-test/'+ID
+        parts = ('', U, D)
+
+        def read_save(root, base):
+            return [tree(root/(base+s)) for s in parts]
+
+        def boot(root, mode='boot'):
+            out = subprocess.run(cmd+[mode, '0', 'user'], cwd=root, text=True, capture_output=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            if mode == 'boot':
+                self.assertEqual(Path(out.stdout.strip()), root/APP)
+
+        for origin, interrupted in ((old_default, False), (PRIV, False), (old_default, True)):
+            with self.subTest(origin=origin, interrupted=interrupted), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                for suffix in parts:
+                    fill(r/(origin+suffix), {'slot': (origin+suffix).encode()})
+                    if origin != PRIV:
+                        fill(r/(PRIV+suffix), {'slot': b'older'})
+                loose = r/(APP+'-backups/manual')
+                fill(loose, {'slot': b'loose'})
+
+                old, private = read_save(r, origin), read_save(r, PRIV)
+                boot(r, 'moved' if interrupted else 'boot')
+                self.assertEqual(read_save(r, APP), old)
+                (r/APP/'slot').unlink()
+                (r/(APP+U)/'slot').write_bytes(b'newer')
+                boot(r)
+                self.assertEqual(read_save(r, APP), [{}, {'slot': b'newer'}, old[2]])
+                for suffix in (U, D):
+                    (r/(APP+suffix)/'slot').unlink()
+                for _ in range(2):
+                    boot(r)
+                    self.assertEqual(read_save(r, APP), [{}, {}, {}])
+                self.assertEqual(read_save(r, origin), old)
+                self.assertEqual(read_save(r, PRIV), private)
+                self.assertEqual(tree(loose), {'slot': b'loose'})
+
+    def test_late_source(self):
+        # An empty first start cannot retire an earlier save that was offline.
+        cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']
+        for path in (PRIV, 'games/saves-test/'+ID):
+            with self.subTest(path=path), tempfile.TemporaryDirectory(dir=self.classes) as wd:
+                r = Path(wd)
+                subprocess.run(cmd, cwd=r, check=True, capture_output=True)
+                fill(r/path, {'slot': b'earlier'})
+                subprocess.run(cmd, cwd=r, check=True, capture_output=True)
+                self.assertEqual(tree(r/APP), {'slot': b'earlier'})
 
     def test_sync_after_move(self):
         cmd = ['java', '-cp', str(self.classes), 'dev.nxnative.android.Cut', 'boot', '0']

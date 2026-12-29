@@ -42,7 +42,7 @@ class GameSettingsPage(unittest.TestCase):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         cleared = set(re.findall(r'"(\w+)"', prefs.split('GAME_SETTINGS = {')[1].split('};')[0]))
         kept = {'env', 'lp_mode', 'opt_', 'ndsr_seen', 'layer_build', 'layer_explained', 'big_pages', 'save_migrated', 'shader_update_dismissed',   # reset by a line of its own, or a note of the app's
-                'companion_screen', 'scene_hold', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_', 'mode'}
+                'save_initialized', 'companion_screen', 'scene_hold', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_', 'mode'}
         self.assertEqual(sorted(set(re.findall(r'gameKey\("(\w+)"', prefs)) - cleared - kept), [])
         self.assertIn('TouchControls.mode(c, titleId, null);', prefs.split('static void resetGame')[1].split('\n    }')[0])
 

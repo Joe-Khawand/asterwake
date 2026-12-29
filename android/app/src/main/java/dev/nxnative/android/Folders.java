@@ -135,7 +135,7 @@ final class Folders {
         if (id == null) return null;
         String s = Prefs.folder(a, "save_" + id);
         if (s != null) return new File(s);
-        File app = AppStorage.save(a, id), old = SaveMigrate.source(Prefs.oldSaveDefault(new File(g.gameDir), id), AppStorage.firstSave(a, id), app, Prefs.migratedFrom(a, id) != null);
+        File app = AppStorage.save(a, id), old = SaveMigrate.source(Prefs.oldSaveDefault(new File(g.gameDir), id), AppStorage.firstSave(a, id), app, Prefs.saveInitialized(a, id));
         return old == null ? app : old;
     }
 

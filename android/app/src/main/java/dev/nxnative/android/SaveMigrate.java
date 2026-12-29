@@ -94,14 +94,14 @@ final class SaveMigrate {
                 if (from == null || !needed(from, app)) return null;
                 Map<String, File> live = siblings(app);
                 SaveStore.Manifest have = SaveStore.scanParts(live);
-                if (changed(m, have, live)) return null;
-                if (m.diff(have) != null) return from;
+                return changed(m, have, live) || m.diff(have) == null ? null : from;
             }
             File from = !done && needed(old, app) ? old : needed(priv, app) ? priv : null;
             if (from == null) return null;
             for (File u : SaveStore.users(app)) if (SaveStore.pending(u) || SaveStore.hasFiles(u)) return null;
             File mine = SaveStore.device(app);
-            if (!SaveStore.hasFiles(mine)) return from;
+            // After play, even an empty save is the player's. A missing app folder can still need the private fallback.
+            if (!SaveStore.hasFiles(mine)) return done && app.isDirectory() ? null : from;
             // Earlier copies had no record. A previous preference needs evidence of another copy stopped after the device rename.
             if (done) {
                 File stage = staging(app), main = new File(stage, SaveStore.MAIN);

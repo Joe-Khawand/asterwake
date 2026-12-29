@@ -974,6 +974,12 @@ final class Prefs {
     static String migratedFrom(Context c, String titleId) { return of(c).getString(gameKey("save_migrated", titleId), null); }
     static void migratedFrom(Context c, String titleId, String path) { put(c, gameKey("save_migrated", titleId), path); }
 
+    /** An empty folder alone is no evidence. It might be the first start with the old save offline. */
+    static boolean saveInitialized(Context c, String id) {
+        return of(c).getBoolean(gameKey("save_initialized", id), false) || migratedFrom(c, id) != null;
+    }
+    static boolean markSaveInitialized(Context c, String id) { return of(c).edit().putBoolean(gameKey("save_initialized", id), true).commit(); }
+
     /** Where a game's save backups go (SaveStore): <Switch2 root>/save-backups/<id>, the root being the game folder's parent, for the play and the test app alike
      *  (each backup's manifest says which save folder it came from) */
     static java.io.File backupsDir(java.io.File game, String id) {

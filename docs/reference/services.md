@@ -281,6 +281,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix** — The host prefixes the source path with `clear\t` in the journal for an intentionally empty copy. The host and launcher check the copy before resuming the clear. A path alone in `.pend1` with an empty copy still preserves live files. Earlier versions refuse the new marker if a clear is still pending. Finish recovery with the newer app before downgrading.
 - **Found on** synthetic saves on the Mac. `t_swap_tree` stops the writer on both sides of a directory exchange and between shared-storage changes. `test_android_saves.py` compares both readers. `test_android_save_stops.py` restarts the launcher during recovery.
 
+### A cleared Android save comes back from an older folder
+
+- **Symptom:** The next start after clearing the last slot can bring back the first private save or a bundled starting save. Even the folder offered for backup can change.
+- **Cause** — The launcher kept the original after a move. Empty account and device folders let the launcher select that original again. An interrupted clear could lose its last record during recovery before the launcher looked for an initial save.
+- **Fix** — When the launcher finds an account, device save or journal in the app's default folder, it records this under the save lock before recovery. The folder picker and game use the same decision. An earlier completed migration also counts. An empty first launch alone leaves the old folder eligible when it comes back online.
+- **Found on** synthetic saves in `test_android_save_stops.py`. The tests compare two users, shared data, originals and a loose backup through repeated restarts. They also interrupt recovery of a clear with a starting save available.
+
 ### Saves that look deleted after an update or a forced restart (Android, open)
 
 - **Symptom:** Android: after an app update every game starts with no save (Forgejo #428, Donkey Kong Bananza and others, v0.3.43), or after the game hung on a load and the phone was forced off, the game no longer sees its save, also after the player copied a backup into `Android/data/<app>/files/saves` by hand (#451, Ocarina of Time). Neither report has a log.
