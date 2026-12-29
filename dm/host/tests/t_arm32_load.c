@@ -38,7 +38,19 @@ void dm_backtrace(uint64_t fp) { (void)fp; }
 void dm_guest_write_prepare(void *p, size_t n) { (void)p; (void)n; }
 void dm_fault_explain_register(void (*fn)(void *)) { (void)fn; }
 #endif
-Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size) { (void)h; (void)m; (void)size; abort(); }
+// Use the real service transport and its checked copies. Only the renderer is a stand-in.
+#undef HLE_FORCE
+#define HLE_FORCE(mangled, why, ret, cname, ...) static ret cname(__VA_ARGS__)
+#undef HLE_FORCE_BIG
+#define HLE_FORCE_BIG HLE_FORCE
+#include "../hle_sf.c"
+Result aud_service_command(aud_object obj, unsigned cmd, const aud_request *req, aud_reply *reply) {
+    assert(obj.kind == AUD_MANAGER && cmd == 1 && req->size == 0x34);
+    reply->value = 0x12000; reply->value_size = 8;
+    return RES_OK;
+}
+void aud_service_close(aud_object obj) { assert(!obj.kind || obj.kind == AUD_MANAGER); }
+void aud_service_close_event(uint32_t h) { abort(); }
 
 void guest_thread_init(void); uint32_t svc_thread_main_init(void);
 static uint32_t address(const char *name) { uint8_t *p = guest_sym(name); assert(p); return (uint32_t)(p - g_guest32_base); }
@@ -93,10 +105,24 @@ static void tokens(void) {   // what the game holds for host pointers and 64-bit
     uint32_t text = arm32_dup_str("some text"); char same[] = "some text"; assert(text == arm32_dup_str(same) && !strcmp(arm32_ptr(text), same));
 }
 
+static void audio_request(void) {
+    uint32_t handle;
+    assert(!h_sf_Connect(&handle, "audren:u"));
+    uint32_t rc = arm32_call(address("audio_request"), handle, 0, 0, 0);
+    if (rc) fprintf(stderr, "arm32 audio request failed: %#x\n", rc);
+    assert(!rc);
+    h_sf_Close(handle);
+    uint32_t word;
+    assert(dm_guest_read_checked((uintptr_t)arm32_ptr(arm32_thread_ctx()->tls32 + 0x1000), &word, sizeof word));
+}
+
 // The host's own thread in the game, and its own event for the game
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack_size); void dm_guest_thread_join(void *tt); uint32_t thr_cur_handle(void);
 static uint32_t g_answer, g_handle;
-static void host_body(void *arg) { g_handle = thr_cur_handle(); g_answer = arm32_call(address("sdk_calls_both"), 0, 0, 0, 0) + *(uint32_t *)arg; }
+static void host_body(void *arg) {
+    g_handle = thr_cur_handle(); g_answer = arm32_call(address("sdk_calls_both"), 0, 0, 0, 0) + *(uint32_t *)arg;
+    audio_request();
+}
 static void host_side(void) {
     static uint32_t given = 41; static uint8_t event[0x80];
     for (int i = 0; i < 20; i++) { g_answer = 0; dm_guest_thread_join(dm_guest_thread_spawn(host_body, &given, 16, 0x4000)); assert(g_answer == 42 && g_handle && g_handle != thr_cur_handle()); }
@@ -202,6 +228,7 @@ int main(int argc, char **argv) {
     run_module_inits();
     int failed = break_report(0);
     failed |= break_report(1);
+    audio_request();
     assert(!failed);
     uint32_t bad = arm32_call(address("run"), arm32_thread_ctx()->tls32, 0, 0, 0);
     if (bad) { fprintf(stderr, "t_arm32_load: failed checks, one bit each (main.c): %#x\n", bad); return 1; }

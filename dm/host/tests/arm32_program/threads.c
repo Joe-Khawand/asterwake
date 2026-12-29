@@ -17,6 +17,15 @@ typedef struct { u32 r0, r1, r2, r3; } regs;
 #define ROUNDS 20000
 
 static u32 heap;
+// Query the audio manager through the current thread's message buffer.
+u32 audio_request(u32 handle) {
+    volatile u32 *m = (u32 *)read_tls();
+    static const u32 query[] = {4, 19, 0, 0, 0x49434653, 0, 1, 0, 48000, 240, 4, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0x32564552};
+    for (unsigned i = 0; i < sizeof query / sizeof *query; i++) m[i] = query[i];
+    u32 rc = SVC(0x21, handle, 0, 0, 0, 0).r0;
+    if (rc) return rc;
+    return m[4] == 0x4f434653 && !m[6] && m[8] == 0x12000 && !m[9] ? 0 : 1;
+}
 static u32 self(void) { return *(u32 *)(read_tls() + 0x110); }
 static regs create(void (*f)(u32), u32 arg, u32 slot) { return SVC(0x08, 44, f, arg, heap + 0x10000 * (slot + 1), slot % 3); }
 static void leave(void) { SVC(0x0A, 0, 0, 0, 0, 0); }
