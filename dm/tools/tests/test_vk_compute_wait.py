@@ -21,7 +21,8 @@ STUBS = r'''
 #include <unistd.h>
 #define pthread_setname_np(...)
 #define gettid() 0
-#define VLOGQ(...)
+static int said_made;
+#define VLOGQ(group, fmt, ...) do { if (strstr(fmt, " made in ") && !strstr(fmt, "not made in ")) said_made++; } while (0)
 #define VK_NULL_HANDLE 0
 #define VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT 1
 #define VKA_ENV(name, d) (!strcmp(name, "DM_VK_CS_WAIT_MS") ? wait_ms : (d))
@@ -30,7 +31,7 @@ typedef struct { uint32_t shared; } entry; typedef struct { uint64_t key; const 
 typedef struct { const void *cs; int layout; uint64_t umask, smask; } ckey;
 typedef struct { int p, fb, result; } cs_result;
 typedef struct gval { VkPipeline p; uint8_t linked, busy, pw, late; pid_t tid; uint32_t drawn; uint64_t pw_hash; } gval;
-static struct { struct { struct { uint32_t maxComputeSharedMemorySize; } limits; } props; int cache_ctl; } V = {.cache_ctl = 1};
+static struct { struct { struct { uint32_t maxComputeSharedMemorySize; } limits; } props; int cache_ctl, tex_raw; } V = {.cache_ctl = 1};
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_busy_cv = PTHREAD_COND_INITIALIZER;
 static _Atomic int g_csw_run; static _Atomic uint64_t g_csw_n, g_csw_late, g_csw_ns, g_as_skips;
 static uint64_t g_pw_build_hash, g_create_ns, g_ncs, g_made, g_frame_made, g_probe_hit, g_probe_miss, g_probe_miss_ns; static double g_create_ms;
@@ -43,7 +44,8 @@ static uint64_t fnv(const void *p, size_t n, uint64_t h) { return h; }
 static gval *km_get(void *m, const ckey *k, uint64_t h) { for (int i = 0; i < 16; i++) if (g_cs[i].cs == k->cs) return g_cs[i].g; return NULL; }
 static void km_put(void *m, const ckey *k, uint64_t h, gval *g) { int i = 0; while (g_cs[i].cs) i++; g_cs[i].cs = k->cs; g_cs[i].g = g; }
 static int vka_is_ndve_key(uint64_t k) { return 0; }
-static int vka_shader_img_ok(vka_shader *s, uint64_t a, uint64_t b) { return 1; }
+static int module_ok = 1;
+static int vka_shader_img_ok(vka_shader *s, uint64_t a, uint64_t b) { return module_ok; }
 static int cs_async_on(void) { return 1; }
 static void pc_open(void) {} static void pw_used(gval *g) {} static void vka_fp_host(const char *n) {}
 static void pw_note_cs(vka_shader *s, uint64_t a, uint64_t b, uint64_t ns) {} static void cs_measure(int a, int b, int c, uint64_t d, int e) {}
@@ -180,6 +182,50 @@ int main(void) {
 '''
 
 
+RETYPE = r'''
+enum { DMSH_VK_DIM_UINT = 1, DMSH_VK_DIM_SINT = 2, VKA_R_IMG, VKA_R_TEX,
+       VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+       VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER };
+typedef struct { int tid, binding, dim, desc, elem, what; } vka_res;
+static struct { int n[6]; vka_res r[6][1]; } g_wk;
+static int raw_classes(int stage) { return 0; }
+static int vka_tex_id_class_rec(int tid) { return tid; }
+static int vka_tex_id_is_buffer(int tid) { return 1; }
+static int base_calls;
+static VkPipeline vka_cs_pipeline_frame(vka_shader *s, const vka_layout *l) {
+    base_calls++; vka_pso_wait = 0; return 7;
+}
+'''
+
+REFUSED = r'''
+int main(void) {
+    entry e = {0}; vka_layout l = {1};
+    vka_shader first = {1000020, &e}, second = {2010, &e}, third = {3010, &e}, fourth = {4010, &e};
+    wait_ms = 5000;
+    g_wk.n[5] = 1;
+    vka_res *r = g_wk.r[5]; *r = (vka_res){.tid = 1, .binding = 2, .desc = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, .what = VKA_R_IMG};
+    // The typed module exists. The driver rejects the pipeline and a later visit uses the same entry.
+    int a = cs_pipe(&first, &l), b = cs_pipe(&first, &l);
+    if (a || b || vka_pso_wait || base_calls || said_made || built != 1 || r->dim || g_cs_typed) {
+        fprintf(stderr, "refused pipeline returned %d then %d, requested base %d times, reported success %d times\n", a, b, base_calls, said_made);
+        return 1;
+    }
+    // Another dispatch still runs. Only a successful pipeline changes the resource's class.
+    assert(cs_pipe(&second, &l) == 2010 && g_cs_typed && r->dim == DMSH_VK_DIM_UINT && !vka_pso_wait && !base_calls);
+    r->dim = 0; r->tid = 2;
+    assert(cs_pipe(&third, &l) == 3010 && g_cs_typed && r->dim == DMSH_VK_DIM_SINT && !vka_pso_wait && !base_calls);
+    r->dim = 0; module_ok = 0;
+    int made; assert(!cs_obtain(&fourth, &l, 1, &made, 0, 4, 0) && !made);   // prewarm cannot use a missing module
+    assert(cs_pipe(&fourth, &l) == 7 && base_calls == 1 && !g_cs_typed && !r->dim);
+    gval waiting = {.busy = 1}; ckey key = {.cs = &fourth}; km_put(g_cs, &key, 0, &waiting);
+    module_ok = 1; wait_ms = 0;
+    assert(!cs_pipe(&fourth, &l) && vka_pso_wait && base_calls == 1 && !g_cs_typed && !r->dim);
+    waiting.p = 4010; waiting.busy = 0; wait_ms = 5000;
+    assert(cs_pipe(&fourth, &l) == 4010 && !vka_pso_wait && g_cs_typed && r->dim == DMSH_VK_DIM_SINT);
+    return 0;
+}
+'''
+
 class ComputeWait(unittest.TestCase):
     def run_fixture(self, clock, main):
         code = (VK / 'vka_pso.c').read_text()
@@ -197,6 +243,16 @@ class ComputeWait(unittest.TestCase):
 
     def test_slow_and_stalled_workers(self):
         self.run_fixture(CLOCK, TIMING)
+
+    def test_refused_integer_pipeline_keeps_its_type(self):
+        draw = (VK / 'vka_draw.c').read_text()
+        start = draw.index('static int g_cs_typed;')
+        pipe = draw[start:draw.index('\n}', start) + 2]
+        code = (VK / 'vka_pso.c').read_text()
+        start = code.index('VkPipeline vka_cs_pipeline_img(')
+        obtain_typed = code[start:code.index('\n', start)]
+        self.run_fixture('static uint64_t vka_thread_cpu_ns(int tid) { return 0; }\n',
+                         RETYPE + obtain_typed + '\n' + pipe + REFUSED)
 
     def test_the_limit_is_for_a_compile_that_never_ends(self):
         n = re.search(r'X\(DM_VK_CS_WAIT_MS,\s*(\d+)', (VK / 'vka_switches.h').read_text())

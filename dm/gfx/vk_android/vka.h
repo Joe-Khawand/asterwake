@@ -900,7 +900,7 @@ int vka_prepare_mesh_pipeline(uint64_t key, int form);   // a task or mesh shade
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay);
 VkPipeline vka_cs_pipeline_spare(vka_shader *cs, const vka_layout *lay);   // one a dispatch can do without: from the driver's cache, else VK_NULL_HANDLE and made in the background (DM_VK_CS_ASYNC). Never compiled or waited for here
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay);   // a dispatch's: VK_NULL_HANDLE while the asynchronous threads make it (DM_VK_CS_ASYNC), the dispatch then skipped
-VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // with vka_shader_img_module's module; VK_NULL_HANDLE = none (then the base one)
+VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask);   // after vka_shader_img_ok. A null pipeline means pending or refused.
 uint64_t vka_compute_cache_id(int *accepted);
 size_t vka_build_switches(char *b, size_t n);   // the switches in force that change what the driver compiles (vka_ctl.c, vka_buildset.h)
 // An older pass counted skips without naming them. Account for skips that could not fit in the retained prefix first.

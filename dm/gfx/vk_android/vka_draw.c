@@ -5775,13 +5775,13 @@ static VkPipeline cs_pipe(vka_shader *cs, const vka_layout *lay) {
         }
         uint64_t mixed = (um & sm) | ((um | sm) & fm); um &= ~mixed; sm &= ~mixed;   // (an array binding with elements of more than one class keeps its float type)
     }
-    if (um | sm) {
+    if ((um | sm) && vka_shader_img_ok(cs, um, sm)) {
         VkPipeline q = vka_cs_pipeline_img(cs, lay, um, sm);
         if (q) {
             for (int i = 0; i < g_wk.n[5]; i++) if ((r[i].what == VKA_R_IMG || r[i].what == VKA_R_TEX) && r[i].binding < 64 && ((um | sm) >> r[i].binding & 1)) r[i].dim |= um >> r[i].binding & 1 ? DMSH_VK_DIM_UINT : DMSH_VK_DIM_SINT;
-            g_cs_typed = 1; return q;
+            g_cs_typed = 1;
         }
-        if (vka_pso_wait) return VK_NULL_HANDLE;   // being made in the background: the dispatch skipped, not run with the base pipeline
+        return q;   // A pending or refused pipeline cannot be replaced by one that reads integer bits as floats.
     }
     return vka_cs_pipeline_frame(cs, lay);   // (VK_NULL_HANDLE while being made in the background, DM_VK_CS_ASYNC: the dispatch skipped)
 }

@@ -4004,7 +4004,7 @@ static int csw_wait(gval *g, uint64_t key, csw_budget *w) {
     uint64_t dt = now_ns() - t0;
     g_create_ns += dt;   // (the frame's time: the [longframe] line's pipelines)
     atomic_fetch_add(&g_csw_n, 1); atomic_fetch_add(&g_csw_ns, dt);
-    if (done) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx made in %.0f ms while its dispatch waited (DM_VK_CS_WAIT_MS)", (unsigned long long)key, dt / 1e6); }
+    if (done && g->p) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx made in %.0f ms while its dispatch waited (DM_VK_CS_WAIT_MS)", (unsigned long long)key, dt / 1e6); }
     else if (w->expired) {
         atomic_fetch_add(&g_csw_late, 1);
         static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VLOGQ(pso, "compute pipeline %016llx not made in %.0f ms (DM_VK_CS_WAIT_MS): its dispatches are skipped until it is", (unsigned long long)key, w->spent / 1e6);
@@ -4069,7 +4069,7 @@ static int cs_shared_over(const vka_shader *cs) {
 static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, int *made, uint64_t umask, uint64_t smask, int frame) {
     *made = 0; vka_pso_wait = 0;
     if (VKA_ENV("DM_VK_SKIP_NDVE", 1) && vka_is_ndve_key(cs->key)) return VK_NULL_HANDLE;
-    if ((umask | smask) && !vka_shader_img_ok(cs, umask, smask)) return VK_NULL_HANDLE;   // (a retyped module that cannot be made: the caller takes the base pipeline)
+    if (!frame && (umask | smask) && !vka_shader_img_ok(cs, umask, smask)) return VK_NULL_HANDLE;   // cs_pipe checks before choosing the frame's pipeline
     ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask;
     uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
     int async = frame && !prewarm && cs_async_on(), wms = async ? VKA_ENV("DM_VK_CS_WAIT_MS", 5000) : 0;
