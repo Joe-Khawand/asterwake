@@ -558,7 +558,8 @@ final class Job {
             out.append('\n').append(s).append(' ').append(stepState(s)).append(' ').append(stepDone(i))
                     .append('/').append(stepTotal(i)).append(" unfinishedStarts=").append(starts(s));
             if (i == current() && !gpuPhase()) {
-                out.append(" stage=").append(step(s).optString("stage"));
+                String stage = step(s).optString("stage");
+                if (!stage.isEmpty()) out.append(" stage=").append(stage);
                 if (crash(s) != null) out.append(" crash=").append(crash(s));
             }
         }
@@ -1025,6 +1026,10 @@ final class Job {
                 if (at > 0 && at <= now) out.append(" previous").append(i).append('=').append(o.optInt("gpu_done_" + i)).append('/')
                         .append(o.optInt("gpu_total_" + i)).append(" (").append((now - at) / 1000).append("s ago)");
             }
+        } else if (current() == SHADERS) {
+            // The profile includes reusable shaders. The tool may process only a subset or fail before counting it.
+            Profile p = profile();
+            if (p != null && p.shaderTotal > 0) out.append(" profileShaders=").append(p.shaderTotal);
         }
         long seen = lastProgressAt();
         if ("running".equals(state()) && seen > 0 && seen <= now) out.append(" quietSeconds=").append((now - seen) / 1000);

@@ -931,7 +931,7 @@ class RendererEnv {
 class GpuCacheLease { static File cacheDirectory(File r, String t, String b) { return r; } }
 class R { static class string { static int compute_checkpoint, compute_tile, compute_empty, compute_skipped; } }
 class Room extends File { static long free; Room(String p) { super(p); } public long getUsableSpace() { return free; } }
-class Profile { String buildKey; boolean noShaders, asksAll; }
+class Profile { String buildKey; boolean noShaders, asksAll; int shaderTotal; }
 class Pack {
     static Profile profile;
     static String problem; static File older;
@@ -977,7 +977,10 @@ class ProgressTest {
         void notAnotherApps(File f, JSONObject s) {}
         String state() { return o.getProperty("state", "running"); }
         boolean gpuPhase() { return gpu && driver && !"done".equals(state()); }
-        int current() { return PACK; }
+        int active = PACK;
+        int current() { return active; }
+        Profile profile;
+        Profile profile() { return profile; }
         String progressReport(long now) {
             StringBuilder b = new StringBuilder();
             progressDiagnostics(b, now);
@@ -1112,6 +1115,14 @@ class ProgressTest {
         assert last == 1;
         // A second parts count adds work after the first one already appeared on Home.
         File manifest = new File(cache, "job.json");
+        Job translating = new Job(manifest);
+        translating.gpu = false;
+        translating.active = Job.SHADERS;
+        assert !translating.progressReport(0).contains("profileShaders") : "unknown profile count";
+        translating.profile = new Profile();
+        translating.profile.shaderTotal = 71;
+        assert translating.progressReport(0).contains("profileShaders=71") : "failure before translation lost the scan count";
+        assert translating.stepTotal(Job.SHADERS) == 0 : "profile and translation totals are different";
         Job job = new Job(manifest);
         job.step("pack").put("seen", 1000L);
         assert !job.progressReport(50000L).contains("quietSeconds") : "old job used completed pack time";
