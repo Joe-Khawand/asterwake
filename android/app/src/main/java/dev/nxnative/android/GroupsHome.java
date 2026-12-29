@@ -400,7 +400,7 @@ final class GroupsHome extends FrameLayout {
         if (!none) buildTabs();
         buildTop(none);
         if (none) { main.setFocusedByDefault(true); foot(); Look.set(Look.OWN, false); }
-        else fill(open = home(), item(groups.get(open), chosen), 0);
+        else fill(open, item(groups.get(open), chosen), 0);
         View chip = a.buildKindChip();
         if (chip != null) {
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, (s.wide ? Gravity.BOTTOM : Gravity.TOP) | Gravity.START);
@@ -413,7 +413,7 @@ final class GroupsHome extends FrameLayout {
     /** The player added this game: once it is on "Getting ready", Home opens there with it chosen, unless the player goes to a page before that */
     static void coming(String titleId) { coming = titleId; }
 
-    /** The group to open: the one the player was in, if it still has the chosen game */
+    /** Resolve once for both the tab and its contents, since this can consume a pending Add or Update. */
     private int home() {
         List<String> pages = new ArrayList<>(), ids = new ArrayList<>();
         for (Group g : groups) pages.add(g.key);

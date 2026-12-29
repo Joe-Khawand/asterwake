@@ -47,9 +47,10 @@ final class HomeWork {
     /** The place of a card behind n covers: beside them where it fits, else in the next row */
     static int at(int n, int per, int span) { return n % per + span > per ? n + (per - n % per) % per : n; }
 
-    /** The page to open: the one the player was on, if it still has the chosen game, else the first that has it, else the first */
+    /** Stay on Getting ready while it has rows. On other pages follow the chosen game if it moved. */
     static int opens(List<String> pages, String last, IntPredicate hasChosen) {
         int same = pages.indexOf(last), with = -1;
+        if (READY.equals(last) && same >= 0) return same;
         for (int i = pages.size() - 1; i >= 0; i--) if (hasChosen.test(i)) with = i;
         if (same >= 0 && (with < 0 || hasChosen.test(same))) return same;
         return Math.max(with, 0);

@@ -75,7 +75,7 @@ class Check {
     List<Group> groups = new ArrayList<>();
     static Map<String, Boolean> PREP = new HashMap<>();
     String openKey = HomeWork.READY, chosen = "b", coming;
-    boolean recent;
+    boolean recent, otherWaiting = true;
     Item item(Group group, String id) {
         for (Item i : group.items) if (i.id.equals(id)) return i;
         return null;
@@ -87,17 +87,27 @@ class Check {
     %s
     %s
     %s
+    Item selected;
+    void choose(Item i, boolean animate) { selected = i; chosen = i.id; }
+    void fill(int which, Item first, int from) {
+        Group g = groups.get(which);
+        openKey = g.key;
+        %s
+    }
     void refresh(Item target, String expected, String stage) {
         Item other = new Item("a");
-        List<Item> rows = new ArrayList<>(List.of(other));
+        List<Item> rows = new ArrayList<>();
+        if (otherWaiting) rows.add(other);
         if (waiting(target) || updating(target.ti, target.turn)) rows.add(target);
-        groups = List.of(new Group(HomeWork.RECENT, recent ? List.of(other, target) : List.of(other)),
-                         new Group(HomeWork.READY, rows),
-                         new Group(HomeWork.ALL, List.of(other, target)));
-        Group opened = groups.get(home());
-        openKey = opened.key;
+        groups.clear();
+        groups.add(new Group(HomeWork.RECENT, recent ? List.of(other, target) : List.of(other)));
+        if (!rows.isEmpty()) groups.add(new Group(HomeWork.READY, rows));
+        groups.add(new Group(HomeWork.ALL, List.of(other, target)));
+        int open = home(); // buildTabs consumes a pending Add or Update.
+        %s
         assert openKey.equals(expected) : stage + " opened " + openKey;
-        assert item(opened, chosen) == target : stage + " selected another copy";
+        Item wanted = expected.equals(HomeWork.READY) && !rows.contains(target) ? other : target;
+        assert selected == wanted : stage + " selected " + chosen;
     }
     public static void main(String[] args) {
         Check home = new Check();
@@ -123,9 +133,15 @@ class Check {
         home.refresh(target, HomeWork.ALL, "manual navigation");
         home.openKey = HomeWork.READY;
         target.ti.st.state = 0;
-        home.refresh(target, HomeWork.ALL, "finished");
+        home.refresh(target, HomeWork.READY, "finished with another job running");
+        home = new Check();
+        home.otherWaiting = false;
+        home.refresh(target, HomeWork.ALL, "finished alone");
 
-        home.openKey = HomeWork.READY;
+        home.otherWaiting = true;
+        target.g.titleId = "update";
+        home.coming = target.g.titleId;
+        home.chosen = "a";
         home.recent = true;
         target.ti.st.state = MainActivity.ST_UPDATE;
         home.refresh(target, HomeWork.READY, "update offered");
@@ -142,13 +158,19 @@ class Check {
         home.refresh(target, HomeWork.RECENT, "manual navigation during update");
         home.openKey = HomeWork.READY;
         Ondevice.state = Ondevice.TILE_DONE;
+        home.refresh(target, HomeWork.READY, "update completed with another job waiting");
+        home = new Check();
+        home.recent = true;
+        home.otherWaiting = false;
         home.refresh(target, HomeWork.RECENT, "update completed");
     }
 }
 ''' % (next(line for line in home.splitlines() if 'private static boolean tapUpdates(' in line),
        method(home, 'private boolean updating('), method(home, 'private static boolean waiting('),
        method(home, 'private int home('), method(home, 'private void work('),
-       next(line for line in home.splitlines() if 'private static boolean paused(' in line)), HOME / 'HomeWork.java')
+       next(line for line in home.splitlines() if 'private static boolean paused(' in line),
+       next(line for line in method(home, 'private void fill(').splitlines() if 'choose(' in line),
+       'fill(' + method(home, 'private void build()').split('else fill(', 1)[1].splitlines()[0]), HOME / 'HomeWork.java')
 
     def test_same_name_rows_keep_distinct_labels(self):
         home = (HOME / 'GroupsHome.java').read_text()

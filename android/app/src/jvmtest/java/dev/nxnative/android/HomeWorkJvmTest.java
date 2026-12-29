@@ -44,6 +44,13 @@ public final class HomeWorkJvmTest {
         check(HomeWork.comes(List.of("a", "adding"), "b") == 1, "its entry before it has a card");
         check(HomeWork.comes(List.of("a"), "b") == -1, "not there yet: the page stays");
         check(HomeWork.opens(work, "ready", i -> true) == 1, "stays on \"Getting ready\"");
+        List<String> busy = HomeWork.pages(8, 8, 2, 4, 2);
+        check(HomeWork.opens(busy, "ready", i -> busy.get(i).equals("all")) == 2, "promoted game finished, two rows remain");
+        check(HomeWork.opens(work, "ready", i -> i == 0) == 1, "small library with another update still waiting");
+        check(HomeWork.opens(busy, "all", i -> i == 3) == 3, "the player left Getting ready");
+        check(HomeWork.opens(busy, "new", i -> i == 0 || i == 3) == 0, "a newly played game moves to Recent");
+        List<String> done = HomeWork.pages(8, 8, 2, 6, 0);
+        check(HomeWork.opens(done, "ready", i -> done.get(i).equals("all")) == 2, "last job finished, follow its game");
         check(HomeWork.opens(yours, "ready", i -> true) == 0, "the last one finished: back to \"Your games\"");
         check(HomeWork.opens(yours, "ready", i -> false) == 0, "the same, its entry has another name now");
         check(HomeWork.opens(work, "yours", i -> true) == 0, "a preparation that starts does not change the page");
