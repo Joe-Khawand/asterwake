@@ -38,6 +38,7 @@ class Ondevice {
 class TextView {
     int state, clicks;
     void performClick() { clicks++; }
+    boolean hasOnClickListeners() { return true; }
 }
 class MainActivity {
     static final int ST_PAUSED = 1, ST_UPDATE = 2;
@@ -63,6 +64,7 @@ class Check {
         String id;
         Game g;
         Job queued;
+        boolean ready = true;
         int turn = -1;
         MainActivity.TileInfo ti = new MainActivity.TileInfo();
         Item(String copy) { ti.id = id = copy; ti.g = g = new Game("game", copy); }
@@ -73,11 +75,12 @@ class Check {
     List<Group> groups = new ArrayList<>();
     static Map<String, Boolean> PREP = new HashMap<>();
     String openKey = HomeWork.READY, chosen = "b", coming;
+    boolean recent;
     Item item(Group group, String id) {
         for (Item i : group.items) if (i.id.equals(id)) return i;
         return null;
     }
-    boolean tapUpdates(Item i) { return false; }
+    %s
     void doFirst(Item i) { throw new AssertionError(); }
     %s
     %s
@@ -88,7 +91,7 @@ class Check {
         Item other = new Item("a");
         List<Item> rows = new ArrayList<>(List.of(other));
         if (waiting(target) || updating(target.ti, target.turn)) rows.add(target);
-        groups = List.of(new Group(HomeWork.RECENT, List.of(other)),
+        groups = List.of(new Group(HomeWork.RECENT, recent ? List.of(other, target) : List.of(other)),
                          new Group(HomeWork.READY, rows),
                          new Group(HomeWork.ALL, List.of(other, target)));
         Group opened = groups.get(home());
@@ -121,9 +124,29 @@ class Check {
         home.openKey = HomeWork.READY;
         target.ti.st.state = 0;
         home.refresh(target, HomeWork.ALL, "finished");
+
+        home.openKey = HomeWork.READY;
+        home.recent = true;
+        target.ti.st.state = MainActivity.ST_UPDATE;
+        home.refresh(target, HomeWork.READY, "update offered");
+        home.work(target);
+        assert target.ti.st.clicks == 2 && Ondevice.go.clicks == 1;
+        target = new Item("b");
+        home.refresh(target, HomeWork.READY, "checking after Update");
+        target.ti.work = true;
+        Ondevice.state = Ondevice.TILE_RUNNING;
+        home.refresh(target, HomeWork.READY, "updating");
+        target.ti.prep = false;
+        home.refresh(target, HomeWork.READY, "checked while updating");
+        home.openKey = HomeWork.RECENT;
+        home.refresh(target, HomeWork.RECENT, "manual navigation during update");
+        home.openKey = HomeWork.READY;
+        Ondevice.state = Ondevice.TILE_DONE;
+        home.refresh(target, HomeWork.RECENT, "update completed");
     }
 }
-''' % (method(home, 'private boolean updating('), method(home, 'private static boolean waiting('),
+''' % (next(line for line in home.splitlines() if 'private static boolean tapUpdates(' in line),
+       method(home, 'private boolean updating('), method(home, 'private static boolean waiting('),
        method(home, 'private int home('), method(home, 'private void work('),
        next(line for line in home.splitlines() if 'private static boolean paused(' in line)), HOME / 'HomeWork.java')
 
