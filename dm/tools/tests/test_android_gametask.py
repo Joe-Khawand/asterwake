@@ -222,7 +222,8 @@ class Screen extends Activity {
     boolean started, stopped, paused, hostInBackground, layerReady, startPending, awaitingHelper, destroyed, changing, finishing, noPause;
     int starts, audioSetups, lastWindowPresent;
     Object focus, audioMode;
-    Screen controls = this, pausedView = this, focusState = this, audio, padMotion;
+    Screen controls = this, pausedView = this, audio, padMotion;
+    AudioFocus focusState = new AudioFocus();
     static class Native {
         static String events = "";
         static void lifecycle(int n) { events += n; }
@@ -236,7 +237,6 @@ class Screen extends Activity {
     }
     static class AppVolume { static int gain(int n) { return n; } }
     static class GameHold { static void start(Screen s) {} static void stop() {} }
-    static class AudioFocus { static boolean interrupts(int m) { return false; } }
     static class GameReturn { static void homeInRecents(Screen s, boolean b) {} }
     static class GameUpscaler { static void shown(Screen s, String id) {} }
     static class ThorLowerScreen { static void release(Screen s) {} }
@@ -246,8 +246,9 @@ class Screen extends Activity {
     boolean isChangingConfigurations() { return changing; } boolean editing() { return false; }
     boolean getBooleanExtra(String k, boolean d) { return noPause; }
     Screen getDisplay() { return this; } int getRotation() { return 0; } Screen getIntent() { return this; }
-    boolean askAgain() { return false; } boolean requestFocus() { return true; } int getMode() { return 0; }
-    String titleId() { return ""; } void trackPlayTime(boolean b) {} void updatePlayTime() {} void lowerScreen() {}
+    boolean requestFocus() { Native.events += "focus"; focusState.requested(true); return true; } int getMode() { return 0; }
+    String titleId() { return ""; } void trackPlayTime(boolean b) {} void updatePlayTime() {}
+    void lowerScreen() { Native.events += "cover"; }
     void resume() {} void pause() {} void setVisibility(int n) { Native.events += "view"; }
     void hostSetup() { audioSetups++; if (resumedNow) Native.lifecycle(3); }
     void complete() {
@@ -264,6 +265,15 @@ class Screen extends Activity {
     public static void main(String[] args) {
         Screen normal = new Screen(); normal.show(); normal.complete();
         assert normal.starts == 1 && normal.audioSetups == 1 && !normal.paused;
+        normal.audio = normal; normal.focus = normal;
+        normal.leave();
+        assert normal.focusState.changed(AudioFocus.LOSS, false);
+        Native.events = ""; normal.show();
+        assert Native.events.equals("focuscover23") : Native.events;
+        normal.leave(); Native.events = ""; normal.show();
+        assert Native.events.equals("cover23") : Native.events;
+        Native.events = ""; normal.onPause(); normal.onResume();
+        assert Native.events.equals("03") : Native.events;
         for (int mode = 0; mode < 4; mode++) for (boolean early : new boolean[]{true, false}) {
             Screen s = new Screen(); Prefs.pause = mode != 1; s.noPause = mode == 2; s.changing = mode == 3;
             Native.events = "";
@@ -285,9 +295,9 @@ class Screen extends Activity {
 '''
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / 'Screen.java'
-            p.write_text(src)
-            subprocess.run(['javac', '-d', d, p], check=True)
-            subprocess.run(['java', '-ea', '-cp', d, 'Screen'], check=True)
+            p.write_text('package dev.nxnative.android;\n' + src)
+            subprocess.run(['javac', '-d', d, p, SRC / 'AudioFocus.java'], check=True)
+            subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.Screen'], check=True)
 
     def test_continue_gives_focus_only_when_resumed(self):   # the host rule the fix relies on
         t = (REPO / 'dm/host/android/input_android.c').read_text()

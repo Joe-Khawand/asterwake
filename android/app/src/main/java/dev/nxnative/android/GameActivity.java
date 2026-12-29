@@ -2135,7 +2135,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onStart() {
         super.onStart();
         GameHold.stop();
-        if (audio != null) lowerScreen();   // (before the start: hostSetup shows it)
         if (!started) return;
         Native.audioVolume(AppVolume.gain(Prefs.volume(this, titleId())));   // a volume changed in the launcher meanwhile (the game's own, or the default)
         pauseAfterReturn();
@@ -2146,6 +2145,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         // Play with other apps' sound (no focus): the sound on the return follows the audio mode as it is now, only a call still going on keeps it interrupted
         if (audio != null && audioMode != null) Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));
+        if (audio != null) lowerScreen();   // As in hostSetup, request focus while the game is still in front on the Thor.
         Native.lifecycle(2);
     }
 

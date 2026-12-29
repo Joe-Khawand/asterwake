@@ -24,6 +24,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('boolean intr = focusState.changed(f, !stopped);', t)   # the listener goes through AudioFocus, which is told whether the game is on screen
         self.assertIn('Native.audioInterrupt(intr);', t)
         self.assertIn('focusState.requested(g)', t)                          # every request's answer is recorded
+        setup = t[t.index('private void hostSetup()'):t.index('// The callback first reports the devices')]
+        self.assertLess(setup.index('requestFocus()'), setup.index('lowerScreen()'))
         start = t[t.index('protected void onStart()'):t.index('protected void onResume()')]
         self.assertIn('focusState.askAgain()', start)                        # the return asks again
         self.assertLess(start.index('focusState.askAgain()'), start.index('Native.lifecycle(2)'))   # before the host resumes the sound
