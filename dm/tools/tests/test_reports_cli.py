@@ -1,7 +1,9 @@
 """Read-only private report lookup and untrusted log display."""
 import base64
 import gzip
+import io
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -82,6 +84,7 @@ class ReportReader(unittest.TestCase):
         issues = [self.issue(n, digest=frames) for n in range(2, 9)]
         issues[1] = self.issue(3, 'extra', digest=frames)
         issues[2] = self.issue(4, digest=frames.replace('4444', '5555'))
+        issues[2]['body'] = issues[2]['body'].replace('\n', '\r\n')
         issues[3] = self.issue(5, digest=frames.replace('12345', '56789'))
         issues[4] = self.issue(6, note=frames)
         data = [log, log, log + b'other run', log + b'other frame', log + b'no frames',
@@ -95,15 +98,40 @@ class ReportReader(unittest.TestCase):
                 {'private': True}, issues[:2], *map(self.attachment, data[:2])]):
             self.assertEqual(len(reports.groups(self.repo, 100)), 2)
 
-    def test_group_limit_and_overlap_between_pages(self):
+    def test_groups_skip_invalid_links_and_bad_gzip_but_keep_exact_log_bytes(self):
+        issues = [self.issue(n) for n in range(6, 1, -1)]
+        issues[1]['body'] = issues[1]['body'].replace('[Log]', '[Missing]')
+        bad = dict(type='file', size=4, encoding='base64', content='dGVzdA==')
+        good = self.attachment(b'sample\n')
+        with patch.object(reports, 'github', side_effect=[
+                {'private': True}, issues, good, bad, self.attachment(b'sample\r\n'), good
+        ]), patch('sys.stderr', new_callable=io.StringIO) as warnings:
+            result = reports.groups(self.repo, 100)
+        self.assertEqual(result, ['3 reports, 2 distinct logs, 2 skipped', 'Identical log: #2, #6'])
+        self.assertIn('#5', warnings.getvalue())
+        self.assertIn('#4', warnings.getvalue())
+
+    def test_groups_propagate_api_failures(self):
+        for error in (subprocess.CalledProcessError(1, 'gh'), ValueError('bad response')):
+            with patch.object(reports, 'github', side_effect=[{'private': True}, [self.issue(3)], error]):
+                with self.assertRaises(type(error)):
+                    reports.groups(self.repo, 100)
+
+    def test_group_limit_counts_distinct_issues_across_pages(self):
         first = [self.issue(3)] + [{'number': n} for n in range(20, 119)]
-        second = [self.issue(3), self.issue(4), self.issue(5)]
+        second = [self.issue(3), dict(self.issue(6), pull_request={}), self.issue(4), self.issue(5), self.issue(7)]
         with patch.object(reports, 'github', side_effect=[{'private': True}, first, second]) as get:
             self.assertEqual(list(reports.submissions(self.repo, 102)),
-                             [(issue['number'], issue['body']) for issue in (first[0], second[1])])
+                             [(issue['number'], issue['body']) for issue in (first[0], second[2], second[3])])
             self.assertTrue(get.call_args.args[0].endswith('per_page=100&page=2'))
         with self.assertRaises(ValueError):
             list(reports.submissions(self.repo, 0))
+
+    def test_repeated_full_page_stops_the_scan(self):
+        batch = [dict(self.issue(3), pull_request={}), self.issue(4)]
+        with patch.object(reports, 'github', side_effect=[{'private': True}, batch, batch]):
+            with self.assertRaisesRegex(ValueError, 'repeated'):
+                list(reports.submissions(self.repo, 2))
 
 
 if __name__ == '__main__':
