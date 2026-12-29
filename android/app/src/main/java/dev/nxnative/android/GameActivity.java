@@ -78,6 +78,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private final HashSet<Integer> panelKeys = new HashSet<>();
     private final Runnable comboHeld = () -> { if (panel != null && combo.fire(android.os.SystemClock.uptimeMillis())) panel.padToggle(); };
     private final ReportUi reports = new ReportUi(this);
+    private String exitRun;
     private File log;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private PadMotion padMotion;   // a gamepad's own gyroscope and accelerometer as its player's six-axis sensor (PadMotion), the phone's own sensors stay the host's
@@ -127,7 +128,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // Named profiles load their compiled host. Surveyed games use the shared host.
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
         // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
-        ExitWatch.game(this, id, getIntent().getStringExtra("name"), saved == null && !hostRunning);
+        boolean helper = saved != null && saved.getBoolean("npuHelper");
+        boolean starting = RunGuard.startsGame(hostRunning, saved != null, helper, saved != null && saved.getBoolean("npuPreparing"));
+        exitRun = ExitWatch.game(this, id, getIntent().getStringExtra("name"), starting);
+        if (exitRun == null && saved != null) exitRun = saved.getString("exitRun");
         try {
             Native.load(id);
         } catch (IllegalStateException e) {
@@ -237,13 +241,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             attach();
             if (otherAsked != null) otherRunning(otherAsked);
         }
-        else if (saved != null && saved.getBoolean("npuHelper")) awaitingHelper = true;
-        else if (saved == null || saved.getBoolean("npuPreparing"))
+        else if (helper) awaitingHelper = true;
+        else if (starting)
             prepareAccelerator(saved == null || !saved.getBoolean("npuReturned"));
-        else {
-            String why = ExitWatch.restoredCause(this);   // what Android said about the end, told here once (the launcher does not tell it again)
-            fail(Tx.s(R.string.err_stopped_in_background) + (why != null ? " " + why : "") + " " + Tx.s(R.string.err_unsaved_progress_lost));
-        }
+        else stoppedInBackground(id);
     }
 
     /** The overlay's text (build tag, stats, log lines): all one small size, 8 sp (at 11-12 sp they covered the touch buttons games put in the corners), white with a
@@ -1055,6 +1056,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        out.putString("exitRun", exitRun);
         out.putBoolean("npuHelper", awaitingHelper);
         out.putBoolean("npuPreparing", preparingNpu);
         out.putBoolean("npuReturned", npuReturned);
@@ -1582,11 +1584,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** The game's screen was stopped (the game in the background) and not started again; a stop for a configuration change is no trip to the background */
     private static boolean hostInBackground;
 
+    private void stoppedInBackground(String id) {
+        Map<String, String> rec = ExitNotice.restored(ExitWatch.read(this), id, exitRun);
+        File previous = ExitWatch.logOf(this, rec);
+        ExitWatch.End end = ExitWatch.restoredExit(this, previous, rec);
+        String why = Tx.s(R.string.err_stopped_in_background) + (end == null ? "" : " " + end.why) + " " + Tx.s(R.string.err_unsaved_progress_lost);
+        fail(why, () -> reports.exitPrompt(previous, rec, end));
+    }
+
     /**
      * A start that cannot go on: the reason, then the activity and its process end, as Stop does. A failed start must not leave an idle :game process: it would hold
      * this game's host (the next Play of another game would land in it, Native.load) and the save's lock
      */
     private void fail(String why) {
+        fail(why, () -> reports.current(titleId(), why == null ? "" : why));
+    }
+
+    private void fail(String why, Runnable report) {
         releaseUnstartedGpu();
         AlertDialog.Builder b = new PadFocus.Builder(this).setTitle(Tx.s(R.string.err_cannot_start_name, getIntent().getStringExtra("name"))).setMessage(why)
                 .setPositiveButton(android.R.string.ok, (d, w) -> end()).setCancelable(false);
@@ -1594,8 +1608,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (canReport) b.setNeutralButton(Tx.s(R.string.report_problem), null);
         AlertDialog dialog = b.show();
         // Keep OK available. Ending the game process here would also close the report editor.
-        if (canReport) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
-                v -> reports.current(titleId(), why == null ? "" : why));
+        if (canReport) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> report.run());
     }
 
     void reportGame() { reports.current(titleId(), null); }

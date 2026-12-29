@@ -86,6 +86,12 @@ public final class ReportJvmTest {
         long start = file.lastModified();
         Map<String, String> record = Map.of("title", TITLE, "log", RUN, "pid", "1", "start", Long.toString(start));
         check(ReportEvidence.matches(record, file), "same run");
+        String saved = ExitNotice.runKey("1", Long.toString(start));
+        check(ReportEvidence.matches(ExitNotice.restored(record, TITLE, saved), file), "restored task kept its run log");
+        for (String key : new String[]{null, ExitNotice.runKey("2", Long.toString(start)), ExitNotice.runKey("1", Long.toString(start - 1))})
+            check(ExitNotice.restored(record, TITLE, key).equals(Map.of("title", TITLE)), "restored task borrowed another run");
+        String otherTitle = "1111111111111111";
+        check(ExitNotice.restored(record, otherTitle, saved).equals(Map.of("title", otherTitle)), "restored task borrowed another game");
         check(!ReportEvidence.matches(record, null) && !ReportEvidence.matches(record, stray)
                 && !ReportEvidence.matches(Map.of("title", TITLE, "log", RUN, "pid", "1", "start", Long.toString(start + 1)), file)
                 && !ReportEvidence.matches(Map.of("title", "1111111111111111", "log", RUN, "pid", "1", "start", "1"), file)
@@ -368,6 +374,12 @@ public final class ReportJvmTest {
         ReportEvidence.Game prompt = game(rules, Source.EXIT_PROMPT, gpu, "running", ExitNotice.EXIT_SELF, 0);
         check(prompt.end.equals("GPU loss") && prompt.digest.contains("device-lost")
                 && prompt.digest.contains("[report] source exit prompt"), "GPU loss before graceful exit");
+        Map<String, String> shown = ExitNotice.parse("title=" + TITLE + "\npid=1\nstart=2\nstate=native\nshown.1.2=1\n");
+        Map<String, String> restored = ExitNotice.restored(shown, TITLE, ExitNotice.runKey("1", "2"));
+        ReportEvidence.Game previous = ReportEvidence.game(new LogDigest(rules.rules, rules.noise), TITLE, ordinary, restored,
+                ExitNotice.NONE, 0, "", false, Source.EXIT_PROMPT);
+        check(!ExitNotice.pending(restored) && previous.end.equals("crash") && previous.digest.contains("[report] source exit prompt"),
+                "a restored task can still report an exit that was already shown");
         for (int reason : new int[]{ExitNotice.LOW_MEMORY, ExitNotice.ANR, ExitNotice.USER_REQUESTED, ExitNotice.PACKAGE_UPDATED})
             reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, "running", reason, 0));
         for (String state : new String[]{"host_exit", "stopped"})

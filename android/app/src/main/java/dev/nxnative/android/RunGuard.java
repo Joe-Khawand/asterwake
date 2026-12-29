@@ -17,6 +17,11 @@ final class RunGuard {
         return hostRunning && running != null && !running.equals(want);
     }
 
+    /** A restored screen can still start a game if Android interrupted accelerator setup. */
+    static boolean startsGame(boolean hostRunning, boolean restored, boolean awaitingHelper, boolean preparing) {
+        return !hostRunning && (!restored || awaitingHelper || preparing);
+    }
+
     /** GameActivity.onDestroy: whether the screen goes for good, so the game's process ends with it (not for a screen Android recreates) */
     static boolean endsProcess(boolean finishing, boolean changingConfigurations) {
         return finishing && !changingConfigurations;

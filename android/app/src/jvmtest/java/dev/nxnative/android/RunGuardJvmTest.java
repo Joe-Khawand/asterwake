@@ -16,6 +16,11 @@ public final class RunGuardJvmTest {
         check(RunGuard.otherRunning(true, "0100000000010000", "0100000000020000"), "another game while one runs: stop it first");
         check(RunGuard.otherRunning(true, "0100000000010000", null), "an intent without a title while one runs: the running game");
         check(!RunGuard.otherRunning(true, null, "0100000000020000"), "running but no title known: as before");
+        check(RunGuard.startsGame(false, false, false, false), "a new launch starts a run");
+        check(RunGuard.startsGame(false, true, true, false), "restore during accelerator helper starts a run");
+        check(RunGuard.startsGame(false, true, false, true), "restore during accelerator setup starts a run");
+        check(!RunGuard.startsGame(false, true, false, false), "restoring a dead game keeps its exit record");
+        check(!RunGuard.startsGame(true, true, true, true) && !RunGuard.startsGame(true, false, false, false), "attach keeps the running game");
         check(RunGuard.endsProcess(true, false), "finished: the process ends");
         check(!RunGuard.endsProcess(true, true), "finished for a configuration change: recreated");
         check(RunGuard.nextProgram(2, 0, false) == 2 && RunGuard.nextProgram(0, 2, true) == 0, "ExecuteProgram: the program asked for");

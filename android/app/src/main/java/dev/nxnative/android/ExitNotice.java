@@ -54,9 +54,17 @@ final class ExitNotice {
         return "1".equals(rec.get("stopRequested")) || "stopped".equals(rec.get("state"));
     }
 
+    static String runKey(String pid, String start) { return pid + "." + start; }
+
+    /** The saved task's exit record, or just its title when another run has replaced the record. */
+    static Map<String, String> restored(Map<String, String> rec, String title, String savedRun) {
+        return title.equals(rec.get("title")) && runKey(rec.get("pid"), rec.get("start")).equals(savedRun)
+                ? rec : Map.of("title", title);
+    }
+
     // A late digest can append after another game has replaced the record.
     static String shownKey(Map<String, String> rec) {
-        return "shown." + rec.get("pid") + "." + rec.get("start");
+        return "shown." + runKey(rec.get("pid"), rec.get("start"));
     }
 
     /** The record has an end to tell about: a run that was not stopped by the player, not yet shown */

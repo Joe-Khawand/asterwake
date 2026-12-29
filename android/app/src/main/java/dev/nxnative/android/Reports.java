@@ -122,7 +122,9 @@ final class Reports {
         long rssKb = end == null ? 0 : end.rssKb;
         String desc = end == null ? "" : end.desc;
         boolean bg = end != null && end.background;
-        if (source == Source.PREVIOUS && start > 0 && number(rec.get("pid")) != android.os.Process.myPid()) {
+        // A restored screen can report a run whose exit the launcher has already shown.
+        if (end == null && (source == Source.PREVIOUS || source == Source.EXIT_PROMPT)
+                && start > 0 && number(rec.get("pid")) != android.os.Process.myPid()) {
             ApplicationExitInfo info = ExitWatch.exitInfo(c, (int) number(rec.get("pid")), start);
             if (info != null) {
                 reason = info.getReason();

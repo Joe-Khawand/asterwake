@@ -55,23 +55,26 @@ final class ExitWatch {
 
     // ---- The game's process ----
     private static volatile File recordFile, runLog, logDir;
-    private static volatile String runId, runName;
+    private static volatile String runId, runName, runKey;
     private static volatile boolean owned;   // this process wrote the record (a screen restored into a new process did not)
 
-    /** GameActivity.onCreate, first: the handler; fresh: a new run starts (not a screen created again, not one restored into a new process), so the record is new */
-    static void game(Context c, String id, String name, boolean fresh) {
+    /** Install the handler before loading the host. Only a process starting a game takes ownership of the record. */
+    static String game(Context c, String id, String name, boolean starting) {
         recordFile = record(c);
         logDir = LogProvider.dir(c);
         runId = id; runName = name;
         Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         if (!(prev instanceof OnCrash)) Thread.setDefaultUncaughtExceptionHandler(new OnCrash(prev));
-        if (fresh && !owned) begin();
+        if (starting && !owned) begin();
+        return runKey;
     }
 
     private static synchronized void begin() {
+        String pid = Integer.toString(android.os.Process.myPid()), start = Long.toString(System.currentTimeMillis());
+        runKey = ExitNotice.runKey(pid, start);
         owned = true;
         try {
-            Files.write(recordFile.toPath(), ("v=1\ntitle=" + runId + "\nname=" + oneLine(runName) + "\npid=" + android.os.Process.myPid() + "\nstart=" + System.currentTimeMillis()
+            Files.write(recordFile.toPath(), ("v=1\ntitle=" + runId + "\nname=" + oneLine(runName) + "\npid=" + pid + "\nstart=" + start
                     + "\nstate=running\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) { /* no record: no notice */ }
     }
@@ -346,14 +349,13 @@ final class ExitWatch {
         }, "exit-digest").start();
     }
 
-    /** The game's screen restored into a new process (GameActivity.onCreate): the cause of the end before, when the record has one, else null; marked shown */
-    static String restoredCause(Activity a) {
-        Map<String, String> rec = read(a);
+    /** The restored screen takes the launcher's place for this exit, including automatic reporting. */
+    static End restoredExit(Activity a, File log, Map<String, String> rec) {
         End end = end(a, rec, false);
         if (ExitNotice.pending(rec)) {
             shown(a, rec);
-            ReportService.automatic(a, logOf(a, rec), rec, end);
+            ReportService.automatic(a, log, rec, end);
         }
-        return end == null ? null : end.why;
+        return end;
     }
 }
