@@ -238,9 +238,8 @@ class Formats(fx.Base):
         self.assertFalse(list(self.dir.glob('*.part')))
         return output
 
-    def test_import_reports_checks_before_writing(self):
-        # Run the dialog's real convert method with synchronous UI callbacks. None of the checks
-        # before the output exists may advance ImportLine's count of bytes kept on storage.
+    def compile_dialog(self):
+        # Run the dialog's real convert method with synchronous UI callbacks.
         java = fx.REPO / 'android/app/src/main/java/dev/nxnative/android'
         ui = (java / 'NspImport.java').read_text()
         convert = ui[ui.index('    private Nsp.Built convert('):ui.index('    /** Whether the game of an application')]
@@ -259,7 +258,7 @@ public class Dialog {
     static class Uri {}
     static class Prefs { static SharedPreferences open(MainActivity a, String name) { return new SharedPreferences(); } }
     static class SharedPreferences {
-        String getString(String k, String value) { return value; }
+        String getString(String k, String value) { return remembered == null ? value : remembered.getPath(); }
         Editor edit() { return new Editor(); }
         static class Editor { Editor putString(String k, String v) { return this; } void apply() {} }
     }
@@ -267,8 +266,10 @@ public class Dialog {
         static File picked(MainActivity a, Uri u) { throw new AssertionError(); }
         static File real(MainActivity a, File f) { return f; }
     }
-    static class Game { String titleId, gameDir; static List<Game> load(MainActivity a) { return List.of(); } }
-    static boolean listed(MainActivity a, long id) { return false; }
+    static File remembered;
+    static List<Game> games = new ArrayList<>();
+    static class Game { String titleId, gameDir; static List<Game> load(MainActivity a) { return games; } }
+    static boolean listed(MainActivity a, long id) { return !games.isEmpty(); }
     static File keyFile(MainActivity a) { return new File("prod.keys"); }
     static class R { static class string {
         static final int home_decrypted_progress = 1, home_check_progress = 2, home_unpack_progress = 3;
@@ -282,14 +283,59 @@ public class Dialog {
     boolean stopped; long shown;
 """ + convert + r"""
     public static void main(String[] args) throws Exception {
-        new Dialog().convert(new MainActivity(), new File(args[0]), null, out, new TextView(), n -> {
+        if (args.length > 1) {
+            remembered = new File("picked/moved.nsp");
+            Game g = new Game();
+            g.titleId = args[1];
+            g.gameDir = args[2];
+            games.add(g);
+            Nup.opener = new Nup.Opener() {
+                public boolean owns(File f) { return remembered.equals(f); }
+                public Nup.Source open(File f) throws IOException {
+                    if (args.length == 4) return Nup.source(new File(args[3]));
+                    throw new FileNotFoundException("moved document");
+                }
+            };
+        }
+        Nsp.Built built = new Dialog().convert(new MainActivity(), new File(args[0]), null, out, new TextView(), n -> {
             if (!out.exists() && !args[0].endsWith(".nsz")) throw new AssertionError("check counted as saved work");
         });
+        if (remembered != null) System.out.println("base " + built.baseSource);
     }
 }
 """)
         classes = str(self.dir / 'classes')
         subprocess.run(['javac', '-cp', self.java[-2], '-d', classes, str(driver)], check=True)
+        return self.java[:-2] + [classes + os.pathsep + self.java[-2], 'dev.nxnative.android.Dialog']
+
+    def test_remembered_picker_base(self):
+        dialog = self.compile_dialog()
+        parts = self.parts_of_a_game(cartridge=False)
+        for case, listed, expected in [('listed', 'other/game.nsp', 'other/game.nsp'),
+                                       ('near', 'gone.nup', 'game.nsp'),
+                                       ('stale-card', 'picked/moved.nsp', 'game.nsp'),
+                                       ('missing', 'gone.nup', None),
+                                       ('valid', 'other/game.nsp', 'picked/moved.nsp')]:
+            with self.subTest(case=case):
+                files = {'prod.keys': Fixture().keys().encode(), 'patch.nsp': parts['update1.nsp']}
+                if expected:
+                    files['game.nsp' if expected == 'game.nsp' else 'other/game.nsp'] = parts['game.nsp']
+                folder = self.folder(case, files)
+                args = ['patch.nsp', f'{fx.TID:016X}', listed] + ([listed] if case == 'valid' else [])
+                r = subprocess.run(dialog + args, cwd=folder, capture_output=True, text=True)
+                if expected:
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    source = next(line[5:] for line in r.stdout.splitlines() if line.startswith('base '))
+                    self.assertEqual((folder / source).resolve(), (folder / expected).resolve())
+                    game = fx.nup.open_nup(folder / 'output.nup')
+                    self.assertEqual(game.read(game.node('update/65536/romfs/last')), b'v1')
+                else:
+                    self.assertIn('BaseNeeded', r.stderr)
+                    self.assertFalse((folder / 'output.nup').exists())
+
+    def test_import_reports_checks_before_writing(self):
+        # None of the checks before the output exists may advance ImportLine's count of bytes kept on storage.
+        dialog = self.compile_dialog()
         raw = fx.build('game', fx.TID, 0, {'data': b'a' * (3 << 20)}, encode=Fixture().encrypt)
         files = {'game.nsp': raw, 'game.xci': xci(entries(raw))}
         if shutil.which('zstd'):
@@ -298,7 +344,7 @@ public class Dialog {
         for name, content in files.items():
             with self.subTest(name=name):
                 folder = self.folder(name[5:], {name: content, 'prod.keys': Fixture().keys().encode()})
-                p = subprocess.run(self.java[:-2] + [classes + os.pathsep + self.java[-2], 'dev.nxnative.android.Dialog', name],
+                p = subprocess.run(dialog + [name],
                                    cwd=folder, capture_output=True, text=True)
                 self.assertEqual(p.returncode, 0, p.stderr)
                 phase = 3 if name.endswith('.nsz') else 2
@@ -559,12 +605,14 @@ public class Dialog {
             return None, r.stdout
         return fx.nup.open_nup(output), r.stdout
 
-    def parts_of_a_game(self):
+    def parts_of_a_game(self, cartridge=True):
         """A game, two updates of it and a DLC, each an archive of its own: {name: bytes}"""
         common = b'unchanged from base'.ljust(8192, b'!')
         before = fx.section(0, fx.romfs({'kept': common, 'last': b'v0'}))
         update = lambda n: fx.pfs0(archive(patch_program(exefs(b'v%d' % n), before[1], fx.romfs({'kept': common, 'last': b'v%d' % n})), True, 65536 * n))
-        return {'game.xci': xci(archive(fx.nca([exefs(b'v0'), before], fx.TID, 0))), 'update1.nsp': update(1), 'update2.nsp': update(2),
+        game = archive(fx.nca([exefs(b'v0'), before], fx.TID, 0))
+        return {'game.xci' if cartridge else 'game.nsp': xci(game) if cartridge else fx.pfs0(game),
+                'update1.nsp': update(1), 'update2.nsp': update(2),
                 'dlc.nsp': fx.build('dlc', fx.DLC, 0, fx.DLCT)}
 
     def folder(self, name, files):
