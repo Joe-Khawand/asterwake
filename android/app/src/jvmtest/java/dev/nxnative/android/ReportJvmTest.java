@@ -67,6 +67,11 @@ public final class ReportJvmTest {
                 + "[dm]   4161 5252 1313144 0\nx1=0xcafe\n[dm] stack scan sp=0xb: [+4]main+0x01\n[dm] bt: main+0x88");
         check(!crash.contains("454d") && !crash.contains("1313144") && !crash.contains("below sp")
                 && crash.contains("x1=0xcafe") && crash.contains("main+0x01") && crash.contains("main+0x88"), "stack privacy");
+        String trace = "[dm] bt: main+0x123[nxlaunch] memory: t=15ms\n 0x123 (libhost.so+0x123)";
+        String interrupted = f.clean("[dm] *x2: 0xface[nxlaunch] memory: t=10ms\n 0x1234 0x5678\n"
+                + trace + "\n[dm]   cafe[nxlaunch] memory: t=20ms\n abcd 1234 5678\n"
+                + "[dm]   1122334455667788 aabbccdd");
+        check(interrupted.replace("[memory omitted]", "").trim().equals(trace), "interrupted raw memory dump");
         check(!f.clean("z".repeat(4097)).contains("zzz"), "overlong line");
     }
 
@@ -407,6 +412,14 @@ public final class ReportJvmTest {
                 "running", ExitNotice.SIGNALED, 11).digest;
         check(digest.contains(samples.substring(samples.indexOf('\n') + 1)) && !digest.contains("t=1ms")
                 && !digest.contains("t=6ms"), "last four pre-crash samples");
+        String noise = "line\n".repeat(4096);
+        for (String crash : new String[]{"[dm] CRASH sig=11 pc=main+0x123\n", javaCrash.replace("\n", "\r\n")}) {
+            String raw = noise + "[dm] CRASH sig=0\n" + ExitNotice.JAVA_CRASH + "truncated\n" + noise
+                    + samples + noise + crash + noise + "[nxlaunch] memory: t=6ms\n" + noise;
+            String kept = ReportLog.compact(raw, 16384);
+            check(kept.contains(samples.substring(samples.indexOf('\n') + 1)) && kept.contains(crash)
+                    && !kept.contains("t=6ms"), "malformed header displaced crash evidence");
+        }
     }
 
     private static void acknowledgements() {

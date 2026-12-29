@@ -102,7 +102,8 @@ enum { VK_DRIVER_ID_MESA_TURNIP = 18, VK_DRIVER_ID_QUALCOMM_PROPRIETARY = 8 };
 static struct { int driver_id; } V;
 static int mappings = 30000;
 static int plat_maps_count(int *max) { *max = 65530; return mappings; }
-static uint64_t mem_avail_mb(void) { return 4096; }
+static uint64_t available = 4096;
+static uint64_t mem_avail_mb(void) { return available; }
 ''' + section(pso, 'static void prep_limit(', 'static _Atomic uint64_t g_pw_memwait_ns') + section(
             parts, 'static int pt_slots(', 'static uint32_t pt_pairs(') + r'''
 int main(void) {
@@ -116,6 +117,9 @@ int main(void) {
     mappings = -1;
     assert(pt_slots(4, 1));   // only compute requires known counters
     assert(!vka_pso_prep_slots(4) && strstr(log_line, "reason=maps-unknown"));
+    available = 0;
+    assert(!pt_slots(0, 1) && strstr(log_line, "reason=worker-limit workerLimit=0 availableMiB=?"));
+    assert(!vka_pso_prep_slots(4) && strstr(log_line, "reason=memory-unknown workerLimit=4 availableMiB=?"));
 }
 '''
         with tempfile.TemporaryDirectory() as td:

@@ -153,12 +153,27 @@ final class LogDigest {
     };
     private static final Pattern ERROR_RX = Pattern.compile("\\[RED\\]|\\bFATAL |CRASH sig=|terminating due to|Abort message|Fatal signal", FLAGS);
     private static final Pattern EXPECTED_RX = Pattern.compile("not yet on (?:Android|Vulkan)", FLAGS);
-    static final String NATIVE_CRASH = "[dm] CRASH sig=";
+    private static final String NATIVE_CRASH = "[dm] CRASH sig=";
     private static final Pattern CRASH_RX = Pattern.compile("^" + Pattern.quote(NATIVE_CRASH) + "([1-9][0-9]?)(?=\\s|$)(.*)$", FLAGS);
     private static final Pattern CRASH_FIELD = Pattern.compile("\\b(addr|pc|lr|sp)=(\\S+)", FLAGS);
     private static final Pattern STACK_SCAN = Pattern.compile("\\[[+-]\\d+\\](\\S+)", FLAGS);
     private static final Pattern GAME_MOD = Pattern.compile("^(main|sdk|subsdk\\d*|rtld)\\+0x[0-9a-f]+$", FLAGS);
     private static final Pattern JAVA_CRASH_RX = Pattern.compile("^" + Pattern.quote(ExitNotice.JAVA_CRASH) + "(.+?), the game process ends$", FLAGS);
+
+    // Apply the digest's header checks to just the candidate lines in a long log.
+    static int firstCrash(String text) {
+        return Math.min(firstHeader(text, NATIVE_CRASH, CRASH_RX), firstHeader(text, ExitNotice.JAVA_CRASH, JAVA_CRASH_RX));
+    }
+
+    private static int firstHeader(String text, String prefix, Pattern header) {
+        for (int i = text.indexOf(prefix); i >= 0; i = text.indexOf(prefix, i + prefix.length())) {
+            if (i > 0 && text.charAt(i - 1) != '\n') continue;
+            int end = text.indexOf('\n', i);
+            String line = text.substring(i, end < 0 ? text.length() : end);
+            if (header.matcher(rstripNl(line)).matches()) return i;
+        }
+        return text.length();
+    }
 
     static boolean errorLine(String line) {
         return (line.contains("[RED]") || line.contains("FATAL") || line.contains("CRASH") || line.contains("terminating") || line.contains("Abort") || line.contains("Fatal"))

@@ -31,10 +31,11 @@ final class ReportLog {
     private static final int CHUNK = 1024 * 1024;
     private static final int SCAN = 32 * CHUNK;
     private static final String GAP = "\n[log excerpt]\n";
-    // Native crash output includes bytes read from pointers and a raw stack dump.
-    // Keep the fault registers, backtrace and named stack scan, never those memory contents.
+    // crash.c prints the pointer targets and stack one word at a time. A kill can truncate
+    // a row, and another logger can insert a record before the remaining indented words.
     private static final Pattern MEMORY = Pattern.compile(
-            "^\\[dm\\]\\s+(?:\\*x\\d+:.*|fp=\\S+\\s+0x100 bytes below sp:|[0-9a-fA-F]{1,16}(?: [0-9a-fA-F]{1,16}){3})$");
+            "\\[dm\\]\\s+(?:\\*x\\d+:|fp=\\S+\\s+0x100 bytes below sp:)|"
+            + "(?:\\[dm\\]\\s+| )[0-9a-fA-F]{1,16}(?: [0-9a-fA-F]{1,16}){0,3}(?=\\[|$)");
     private static final Pattern SECRET = Pattern.compile(
             "(?i)(?:dm_(?:user\\w*|nick|display_name|coop\\w*|keys|oodle_adb_serial)\\b|\\b(?:password|passwd|authorization|bearer|secret|token|cookie|private key)\\b|"
             + "(?:keys?|kek|rights_id|token|secret|cookie|authorization|passwd|password|passphrase|credential)[\\w.-]*[\\s\"']*[:=]|"
@@ -79,7 +80,6 @@ final class ReportLog {
     private String line(String raw) {
         if (raw.length() > 4096) return "[long line removed]";
         String s = CONTROLS.matcher(raw).replaceAll(" ").replace("\\/", "/");
-        if (s.startsWith("[dm]") && MEMORY.matcher(s).matches()) return "[memory omitted]";
         if (override(s) || SECRET.matcher(s).find()) return "[sensitive line removed]";
         s = maskPath(s);
         s = OWNER.matcher(s).replaceAll("[private]");
@@ -101,7 +101,11 @@ final class ReportLog {
     String clean(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         StringBuilder out = new StringBuilder();
-        for (String row : raw.split("\\r\\n?|\\n")) out.append(line(row)).append('\n');
+        boolean dump = false;
+        for (String row : raw.split("\\r\\n?|\\n")) {
+            dump = (dump && row.startsWith(" ")) || MEMORY.matcher(row).lookingAt();
+            out.append(dump ? "[memory omitted]" : line(row)).append('\n');
+        }
         return out.toString().trim();
     }
 
@@ -260,17 +264,12 @@ final class ReportLog {
     }
 
     // Reserve the latest samples before the crash, even when the crash handler keeps logging.
-    private static int[] recentMetrics(String raw) {
+    private static int[] recentMetrics(String raw, int before) {
         int[] at = new int[4 + LogDigest.MEMORY_SAMPLES];
         at[0] = raw.lastIndexOf("[vk] fps: ");
         at[1] = raw.lastIndexOf("[vk] memory: ");
         at[2] = raw.lastIndexOf("[nvn] timing up to frame ");
         at[3] = raw.lastIndexOf("[nvn] on-screen up to frame ");
-        int before = raw.length();
-        for (String marker : new String[]{LogDigest.NATIVE_CRASH, ExitNotice.JAVA_CRASH}) {
-            int crash = raw.startsWith(marker) ? 0 : raw.indexOf("\n" + marker);
-            if (crash >= 0) before = Math.min(before, crash);
-        }
         for (int i = 4; i < at.length; i++) {
             before = raw.lastIndexOf(LogDigest.MEMORY, before - 1);
             at[i] = before;
@@ -288,15 +287,15 @@ final class ReportLog {
         StringBuilder out = new StringBuilder(raw.substring(0, from));
         int prev = from, context = 0, first = budget / 16, crash = budget / 10, facts = budget / 16;
         boolean failed = false, crashed = false;
-        int[] latest = recentMetrics(raw);
+        int firstCrash = LogDigest.firstCrash(raw);
+        int[] latest = recentMetrics(raw, firstCrash);
         int metrics = budget / 48;
         for (int i = from; i < to; ) {
             int e = raw.indexOf('\n', i);
             if (e < 0) break;
             if (e - i <= 4096) {
                 String line = raw.substring(i, e);
-                boolean fatal = line.contains("CRASH sig=") || line.contains("uncaught exception on thread")
-                        || line.contains("Fatal signal") || line.contains("Traceback (most recent call last)");
+                boolean fatal = i == firstCrash || line.contains("Fatal signal") || line.contains("Traceback (most recent call last)");
                 boolean error = line.contains("[RED]") || line.contains("FATAL") || line.contains("failed")
                         || line.contains("Error:") || line.contains("VK_ERROR_") || line.contains("error:");
                 boolean setup = line.contains("[vk] driver:") || line.contains("[adv] ") || line.contains("[readiness]")

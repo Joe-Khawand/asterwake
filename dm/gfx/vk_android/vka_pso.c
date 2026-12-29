@@ -2666,8 +2666,10 @@ static uint64_t mem_avail_mb(void) {
 // Report the sample that stopped this pass. By the time a replacement process starts,
 // the compiler's memory and maps have already been released.
 static void prep_limit(const char *phase, const char *reason, int limit, uint64_t mb, int reserve, int maps, int max) {
-    VLOG("prepare limit: phase=%s reason=%s workerLimit=%d availableMiB=%llu reserveMiB=%d maps=%d stopMaps=%d maxMaps=%d",
-         phase, reason, limit, (unsigned long long)mb, reserve, maps, max > 0 ? max / 2 : -1, max);
+    char available[24] = "?";
+    if (mb) snprintf(available, sizeof available, "%llu", (unsigned long long)mb);
+    VLOG("prepare limit: phase=%s reason=%s workerLimit=%d availableMiB=%s reserveMiB=%d maps=%d stopMaps=%d maxMaps=%d",
+         phase, reason, limit, available, reserve, maps, max > 0 ? max / 2 : -1, max);
 }
 int vka_pso_prep_slots(int limit) {
     int max = 0, maps = plat_maps_count(&max);
