@@ -362,7 +362,8 @@ class FrontendStartsOnTop(unittest.TestCase):
     screen in onCreate (ThorLowerScreen.moveToTop), so FrontendLaunch's own starts need nothing."""
     def test_frontend_starts_land_on_the_top_screen(self):
         src = ACTIVITY.with_name('FrontendLaunch.java').read_text()
-        self.assertIn('startActivity(new Intent(this, GameActivity.class)', src)
+        self.assertIn('Intent play = new Intent(this, GameActivity.class)', src)
+        self.assertIn('startActivity(play);', src)
         self.assertIn('Intent h = new Intent(this, MainActivity.class)', src)
         self.assertIn('if (saved == null && ThorLowerScreen.moveToTop(this)) { movedToTop = true; return; }', ACTIVITY.read_text())
         self.assertIn('if (saved == null && ThorLowerScreen.moveToTop(this)) return;', ACTIVITY.with_name('MainActivity.java').read_text())

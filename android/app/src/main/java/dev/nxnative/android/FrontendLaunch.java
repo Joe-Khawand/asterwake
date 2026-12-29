@@ -18,7 +18,7 @@ import java.util.List;
  * folder) by a file:// or content:// URI, or the extras {@code game} (a path) or {@code title_id} (a game already on Home). Draws nothing of its own.
  * <p>
  * A game whose card and pack are ready to play starts at once (its card is added first when the frontend's file is new and its pack is found and fits), and when
- * it stops Home shows, as for every game (GameActivity.backToHome). Anything that needs the user (no pack, Prepare, shaders to make or update, a pack that does
+ * it stops Home shows unless the frontend asked to return (GameActivity.backToHome). Anything that needs the user (no pack, Prepare, shaders to make or update, a pack that does
  * not fit, All files access) goes to Home with the game, which asks as it does for a picked game. A frontend never chooses the pack or the save folder: those
  * extras stay adb's (MainActivity.fromIntent).
  */
@@ -194,8 +194,13 @@ public final class FrontendLaunch extends Activity {
     }
 
     private void play(Game g) {
-        startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir));
+        Intent from = getIntent();
+        Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir);
+        if (from.getComponent() != null && (getPackageName() + ".Launch").equals(from.getComponent().getClassName())
+                && "true".equals(from.getStringExtra(ProgramLaunch.RETURN_TO_FRONTEND)))
+            play.putExtra(ProgramLaunch.RETURN_TO_FRONTEND, true);
+        startActivity(play);
         GameReturn.remember(this, g.titleId, g.name, g.gameDir, g.packDir);   // the app's icon goes back to this game while it runs
         finish();
     }

@@ -1642,8 +1642,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     void stop() {
         Native.note("stopped by the user");
-        if (!started || stopping) { end(); return; }
+        boolean requestExit = started && !stopping;
         stopping = true;
+        if (!requestExit) { end(); return; }
         paused = false;   // the host lets a paused game run again for this
         ui.postDelayed(() -> {
             if (isFinishing()) return;
@@ -1700,7 +1701,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * Every game ends on Home's screen, a frontend's too (the user's choice, 2026-11-27: a frontend's game used to end on the frontend, which on the Thor's
+     * By default every game ends on Home's screen, a frontend's too (the user's choice, 2026-11-27: a frontend's game used to end on the frontend, which on the Thor's
      * own launcher looked as if the app had closed), started here by name before the game's task goes: the order of the tasks does not say so on a device whose second
      * screen takes the focus when the game starts. The Thor's ThorLowerScreen then brings the game's task forward the way Recents does (AppTask.moveToFront), which
      * puts the phone's home screen between the game's task and Home's, and Android trims Home's task (left out of Recents while the game shows,
@@ -1712,6 +1713,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void backToHome() {
         Intent wait = new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 .putExtra(ProgramLaunch.END, true).putExtra(Programs.OLD_PID, android.os.Process.myPid());
+        // Only Stop honours a direct launch's request. Back on a failed start still leads to Home.
+        if (stopping && getIntent().getBooleanExtra(ProgramLaunch.RETURN_TO_FRONTEND, false))
+            wait.putExtra(ProgramLaunch.RETURN_TO_FRONTEND, true);
         try { startActivity(wait); }
         catch (RuntimeException e) { android.util.Log.w("nxnative", "Home after the game: " + e); }
     }

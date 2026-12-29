@@ -41,7 +41,7 @@ class Wiring(unittest.TestCase):
     def test_stop_shows_home_by_name(self):
         # A game Home started ends on Home's screen, started by name before the game's task goes: the task order does not say so where a second screen takes the
         # focus at the game's start (the Thor: its lower screen brings the game's task forward as Recents does, which puts the phone's home screen between the
-        # two tasks; aw39 to aw41 ended a game there). A frontend's game ends on Home too
+        # two tasks; aw39 to aw41 ended a game there). A frontend's game ends on Home by default
         g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         end = g[g.index('    void end() {'):g.index('    void stop() {')]
         self.assertLess(end.index('backToHome();'), end.index('finishAndRemoveTask();'))
@@ -49,6 +49,86 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('getBooleanExtra("frontend"', home)
         self.assertIn('new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK', home)
         self.assertIn('new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
+
+    @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+    def test_frontend_stop(self):
+        """Follow a direct start through the game and the wait. Android chooses which task the wait uncovers."""
+        def method(name, signature):
+            src = (SRC / (name + '.java')).read_text()
+            i = src.index(signature)
+            return src[i:src.index('\n    }', i) + 6]
+
+        program = (SRC / 'ProgramLaunch.java').read_text()
+        self.assertIn('static final String RETURN_TO_FRONTEND = "return_to_frontend";', program)
+        src = """
+import java.util.HashMap;
+class Screen {
+    static class Intent {
+        static int FLAG_ACTIVITY_NEW_TASK, FLAG_ACTIVITY_NO_ANIMATION;
+        HashMap<String,Object> extras = new HashMap<>();
+        String component;
+        Intent(Screen s, Class<?> c) {}
+        Intent addFlags(int flags) { return this; }
+        Intent putExtra(String k, Object v) { extras.put(k, v); return this; }
+        String getStringExtra(String k) { return (String)extras.get(k); }
+        boolean getBooleanExtra(String k, boolean d) { return Boolean.TRUE.equals(extras.get(k)); }
+        Intent getComponent() { return this; }
+        String getClassName() { return component; }
+    }
+    static class Game { String titleId, name, gameDir, packDir; }
+    static class GameReturn { static void remember(Screen s, String... args) {} }
+    static class Programs { static String OLD_PID = "pid"; }
+    static class LowerEnd { static boolean closed; static void close() { closed = true; } }
+    Intent input = new Intent(this, null), output;
+    Intent getIntent() { return input; }
+    String getPackageName() { return "test"; }
+    void startActivity(Intent i) { output = i; }
+    boolean finished;
+    void finish() { finished = true; }
+    static class FrontendLaunch extends Screen {
+        """ + method('FrontendLaunch', 'private void play(Game g)') + """
+    }
+    static class GameActivity extends Screen {
+        boolean stopping;
+        """ + method('GameActivity', 'void backToHome()').replace('android.os.Process.myPid()', '42').replace('android.util.Log.w', 'System.err.printf') + """
+    }
+    static class ProgramLaunch extends Screen {
+        static String END = "game_end", RETURN_TO_FRONTEND = "return_to_frontend";
+        boolean showedHome;
+        void home() { showedHome = true; LowerEnd.close(); finish(); }
+        void resolve() { throw new AssertionError(); }
+        """ + method('ProgramLaunch', 'void ended()') + """
+    }
+    static void check(String alias, String extra, boolean stop, boolean home) {
+        FrontendLaunch f = new FrontendLaunch();
+        f.input.component = "test." + alias;
+        f.input.putExtra("return_to_frontend", extra);
+        f.play(new Game());
+        GameActivity g = new GameActivity();
+        g.input = f.output;
+        g.stopping = stop;
+        g.backToHome();
+        ProgramLaunch p = new ProgramLaunch();
+        p.input = g.output;
+        LowerEnd.closed = false;
+        p.ended();
+        assert p.finished && LowerEnd.closed && p.showedHome == home : alias + " " + extra + " " + stop;
+    }
+    public static void main(String[] args) {
+        check("Launch", null, true, true);
+        check("Launch", "false", true, true);
+        check("Launch", "true", false, true);
+        for (String alias : new String[]{"RecentGame", "Open", "FrontendLaunch"}) check(alias, "true", true, true);
+        check("Launch", "true", true, false);
+        check("Launch", null, true, true);
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'Screen.java'
+            path.write_text(src)
+            subprocess.run(['javac', '-d', d, str(path)], check=True)
+            subprocess.run(['java', '-ea', '-cp', d, 'Screen'], check=True)
 
     def test_home_stays_behind_a_game_started_meanwhile(self):
         # Android sends the wait's onStop only once the next game's screen has drawn: Home came over a game started 3 s after Stop (Dev 820, 2026-12-25)

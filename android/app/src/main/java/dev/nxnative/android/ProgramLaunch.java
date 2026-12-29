@@ -28,8 +28,10 @@ public class ProgramLaunch extends Activity {
     /** The game may still finish a save, up to 15 s (GameActivity.finishThenEnd), before its process goes */
     static final String FINISHING = "game_finishing";
     private static final long FINISH_MS = 15000;
-    /** The game ended: Home comes next, not another program */
+    /** The game ended without asking to start another program */
     static final String END = "game_end";
+    /** A direct frontend launch can ask Stop to reveal the previous task once cleanup succeeds. */
+    static final String RETURN_TO_FRONTEND = "return_to_frontend";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private long since;
     boolean mayKill = true;
@@ -75,8 +77,11 @@ public class ProgramLaunch extends Activity {
 
     /** The game's process is gone, and its memory free */
     void ended() {
-        if (getIntent().getBooleanExtra(END, false)) home();
-        else new Thread(this::resolve, "nx-program").start();
+        if (!getIntent().getBooleanExtra(END, false)) new Thread(this::resolve, "nx-program").start();
+        else if (getIntent().getBooleanExtra(RETURN_TO_FRONTEND, false)) {
+            LowerEnd.close();
+            finish();
+        } else home();
     }
 
     /** The program's pack, checked as a frontend's start is (reads files: off the main thread) */
