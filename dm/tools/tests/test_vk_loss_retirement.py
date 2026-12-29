@@ -86,7 +86,7 @@ static double g_sq_ns = 1;
                      'static uint64_t sh_get(', 'static uint64_t seg_time(', 'static uint64_t report_ns(', 'static void oq_done(', 'static void post_run(']
         for signature in functions:
             source += function(replay, signature) + '\n'
-        source += device[device.index('enum { POST_RING ='):device.index('int vka_fence_ended(')]
+        source += device[device.index('enum { POST_RING ='):device.index('void vka_recording(')]
         source += r'''
 int main(int argc, char **argv) {
     V.replay_hot = argc > 1;
@@ -97,7 +97,11 @@ int main(int argc, char **argv) {
     uint32_t event = 0; uint64_t timestamp[2] = {0}, samples[2] = {0};
     pop *old = calloc(1, sizeof *old);
     old[0] = (pop){.kind = 1, .addr = (uintptr_t)&event, .v = 3};
+    record_wait waiting = {.fence = 1, .since = 600, .active = 1};
+    g_record_waits = &waiting;
     V.tl_queued = 1; vka_tick_post(1, 1, old, 1, post_run);
+    assert(!waiting.active && waiting.extra == 100);
+    g_record_waits = NULL;
     reset_result = VK_ERROR_DEVICE_LOST;
     assert(!replay_begin_buffer((VkCommandBuffer)1) && lost);
     assert(!replay_begin_buffer((VkCommandBuffer)1) && reset_calls == 2 && begin_calls == 1);
