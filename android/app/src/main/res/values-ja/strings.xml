@@ -1919,6 +1919,7 @@
     <string name="report_auto">今後ゲームがクラッシュしたら、メモや画像なしで自動的に報告する</string>
     <string name="report_preview">報告内容を確認</string>
     <string name="report_note">ゲーム中のどの場面、または準備のどの段階でしたか？操作内容、実際の結果、期待した結果を教えてください。</string>
+    <string name="report_context">ゲーム中にどんな問題が起きましたか？直前に何をしましたか？（任意）</string>
     <string name="report_send">送信</string>
     <string name="report_queued">報告 %1$s が送信待ちになりました。ヘルプで送信状況を確認できます。</string>
     <string name="report_pending">送信待ちの報告 · %1$s</string>

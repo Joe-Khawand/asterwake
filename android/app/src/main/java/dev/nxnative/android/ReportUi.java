@@ -187,7 +187,8 @@ final class ReportUi {
             this.data = data;
             Ui.add(box, Ui.body(a, Tx.s(R.string.report_privacy)), 8);
             Ui.add(box, Ui.small(a, session() + data.end + " · " + data.id), 8);
-            note.setHint(Tx.s(R.string.report_note));
+            boolean needsContext = data.what.equals("game") && ReportEvidence.needsContext(data.end);
+            note.setHint(Tx.s(needsContext ? R.string.report_context : R.string.report_note));
             note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             note.setFilters(new InputFilter[]{new InputFilter.LengthFilter(ReportData.MAX_NOTE)});
             note.setMinLines(3);

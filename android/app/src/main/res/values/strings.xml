@@ -2029,6 +2029,7 @@
     <string name="report_auto">Automatically send future game crash reports without notes or pictures</string>
     <string name="report_preview">Review report</string>
     <string name="report_note">Where were you in the game or in Prepare? What did you do, what happened and what did you expect?</string>
+    <string name="report_context">What went wrong in the game? What did you do just before it happened? (Optional)</string>
     <string name="report_send">Send</string>
     <string name="report_queued">Report %1$s queued. Check delivery in Help.</string>
     <string name="report_pending">Queued reports · %1$s</string>

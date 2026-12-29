@@ -1928,6 +1928,7 @@
     <string name="report_auto">Gelecekteki oyun çökmelerini not veya görüntü olmadan otomatik bildir</string>
     <string name="report_preview">Raporu incele</string>
     <string name="report_note">Oyunun veya hazırlığın hangi aşamasındaydınız? Ne yaptınız, ne oldu ve ne bekliyordunuz?</string>
+    <string name="report_context">Oyunda ne sorun yaşadınız? Hemen öncesinde ne yaptınız? (İsteğe bağlı)</string>
     <string name="report_send">Gönder</string>
     <string name="report_queued">%1$s raporu sıraya alındı. Teslim durumunu Yardım’dan kontrol edin.</string>
     <string name="report_pending">Sıradaki raporlar · %1$s</string>

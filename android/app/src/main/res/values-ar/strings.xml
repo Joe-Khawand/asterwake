@@ -1960,6 +1960,7 @@
     <string name="report_auto">إرسال بلاغات تلقائية عن أعطال اللعبة مستقبلًا دون ملاحظات أو صور</string>
     <string name="report_preview">مراجعة البلاغ</string>
     <string name="report_note">أين كنت في اللعبة أو في أي مرحلة من التحضير؟ ماذا فعلت وماذا حدث وماذا توقعت؟</string>
+    <string name="report_context">ما المشكلة التي واجهتها في اللعبة؟ ماذا فعلت قبل حدوثها مباشرةً؟ (اختياري)</string>
     <string name="report_send">إرسال</string>
     <string name="report_queued">البلاغ %1$s في قائمة الانتظار. تحقق من حالة الإرسال في المساعدة.</string>
     <string name="report_pending">بلاغات قيد الانتظار · %1$s</string>

@@ -1928,6 +1928,7 @@
     <string name="report_auto">Künftige Spielabstürze automatisch ohne Text oder Bilder melden</string>
     <string name="report_preview">Bericht prüfen</string>
     <string name="report_note">Wo im Spiel oder bei der Vorbereitung warst du? Was hast du getan, was ist passiert und was hast du erwartet?</string>
+    <string name="report_context">Was ist im Spiel schiefgegangen? Was hast du kurz davor gemacht? (Optional)</string>
     <string name="report_send">Senden</string>
     <string name="report_queued">Bericht %1$s ist vorgemerkt. Den Status findest du unter Hilfe.</string>
     <string name="report_pending">Ausstehende Berichte · %1$s</string>

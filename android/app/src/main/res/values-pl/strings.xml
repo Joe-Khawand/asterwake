@@ -1944,6 +1944,7 @@
     <string name="report_auto">Automatycznie wysyłaj raporty o kolejnych awariach gry bez notatek i obrazów</string>
     <string name="report_preview">Sprawdź raport</string>
     <string name="report_note">W którym miejscu gry lub na którym etapie przygotowania wystąpił problem? Opisz swoje działania, rezultat i oczekiwania.</string>
+    <string name="report_context">Co poszło nie tak w grze? Opisz, co działo się tuż przed wystąpieniem problemu. (Opcjonalnie)</string>
     <string name="report_send">Wyślij</string>
     <string name="report_queued">Raport %1$s jest w kolejce. Sprawdź stan wysyłki w Pomocy.</string>
     <string name="report_pending">Raporty w kolejce · %1$s</string>

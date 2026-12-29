@@ -1935,6 +1935,7 @@
     <string name="report_auto">Enviar automaticamente relatórios de futuras falhas do jogo sem anotações ou imagens</string>
     <string name="report_preview">Revisar relatório</string>
     <string name="report_note">Em que parte do jogo ou da preparação você estava? O que fez, o que aconteceu e o que esperava?</string>
+    <string name="report_context">O que deu errado no jogo? O que você fez logo antes? (Opcional)</string>
     <string name="report_send">Enviar</string>
     <string name="report_queued">Relatório %1$s na fila. Confira a entrega em Ajuda.</string>
     <string name="report_pending">Relatórios na fila · %1$s</string>

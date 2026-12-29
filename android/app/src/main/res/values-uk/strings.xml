@@ -1944,6 +1944,7 @@
     <string name="report_auto">Автоматично надсилати звіти про майбутні збої гри без тексту й знімків</string>
     <string name="report_preview">Переглянути звіт</string>
     <string name="report_note">Де в грі або на якому етапі підготовки ви були? Що ви зробили, що сталося й чого ви очікували?</string>
+    <string name="report_context">Що пішло не так у грі? Що ви зробили безпосередньо перед цим? (Необов’язково)</string>
     <string name="report_send">Надіслати</string>
     <string name="report_queued">Звіт %1$s у черзі. Перевірте доставку в розділі «Довідка».</string>
     <string name="report_pending">Звіти в черзі · %1$s</string>

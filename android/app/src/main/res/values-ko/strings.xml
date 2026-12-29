@@ -1920,6 +1920,7 @@
     <string name="report_auto">앞으로 게임이 비정상 종료되면 메모나 사진 없이 보고서 자동 전송</string>
     <string name="report_preview">보고서 검토</string>
     <string name="report_note">게임의 어느 부분 또는 준비 중 어느 단계였나요? 무엇을 했고 어떤 결과가 나왔으며 어떤 결과를 예상했나요?</string>
+    <string name="report_context">게임에서 어떤 문제가 발생했나요? 직전에 무엇을 하셨나요? (선택 사항)</string>
     <string name="report_send">전송</string>
     <string name="report_queued">보고서 %1$s 전송 대기 중입니다. 도움말에서 전송 상태를 확인하세요.</string>
     <string name="report_pending">대기 중인 보고서 · %1$s</string>

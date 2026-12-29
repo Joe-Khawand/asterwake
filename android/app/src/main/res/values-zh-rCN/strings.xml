@@ -1920,6 +1920,7 @@
     <string name="report_auto">今后游戏崩溃时自动发送报告，不附带说明或图片</string>
     <string name="report_preview">查看报告</string>
     <string name="report_note">当时玩到哪里或准备到哪一步？你做了什么？实际结果和预期有什么区别？</string>
+    <string name="report_context">游戏中出了什么问题？在那之前你做了什么？（可选）</string>
     <string name="report_send">发送</string>
     <string name="report_queued">报告 %1$s 已加入队列。可在帮助中查看发送状态。</string>
     <string name="report_pending">排队中的报告 · %1$s</string>

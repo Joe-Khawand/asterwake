@@ -1919,6 +1919,7 @@
     <string name="report_auto">Tự động gửi báo cáo khi trò chơi gặp sự cố trong tương lai mà không kèm ghi chú hoặc ảnh</string>
     <string name="report_preview">Xem lại báo cáo</string>
     <string name="report_note">Bạn đang ở đâu trong trò chơi hoặc bước chuẩn bị nào? Bạn đã làm gì, chuyện gì xảy ra và bạn mong đợi điều gì?</string>
+    <string name="report_context">Bạn gặp sự cố gì trong trò chơi? Bạn đã làm gì ngay trước đó? (Không bắt buộc)</string>
     <string name="report_send">Gửi</string>
     <string name="report_queued">Đã xếp báo cáo %1$s vào hàng đợi. Kiểm tra trạng thái gửi trong phần Trợ giúp.</string>
     <string name="report_pending">Báo cáo đang chờ · %1$s</string>

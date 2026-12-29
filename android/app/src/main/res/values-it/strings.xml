@@ -1936,6 +1936,7 @@
     <string name="report_auto">Invia automaticamente i rapporti sugli arresti anomali futuri del gioco senza note o immagini</string>
     <string name="report_preview">Controlla rapporto</string>
     <string name="report_note">A che punto del gioco o della preparazione eri? Cosa hai fatto, cosa è successo e cosa ti aspettavi?</string>
+    <string name="report_context">Cosa è andato storto nel gioco? Cosa hai fatto subito prima? (Facoltativo)</string>
     <string name="report_send">Invia</string>
     <string name="report_queued">Rapporto %1$s in coda. Verifica la consegna in Aiuto.</string>
     <string name="report_pending">Rapporti in coda · %1$s</string>
