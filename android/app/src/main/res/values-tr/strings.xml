@@ -153,9 +153,10 @@
     <string name="big_pages_text">16 KB bellek sayfası kullanan telefonlar henüz desteklenmiyor. Oyun yanlış görüntü gösterebilir, durabilir veya başlamayabilir. Oyun dosyaların ve kayıtların olduğu gibi kalır.</string>
     <string name="big_pages_prepare">Yine de hazırla</string>
     <string name="home_start_anyway">Yine de başlat</string>
-    <string name="home_update_then_start">Bu oyun güncelleniyor. Bitince kendiliğinden başlar.</string>
+    <string name="home_update_then_start">Bu oyun güncelleniyor. Güncelleme bitince oyunun başlaması için bu pencereyi açık tut.</string>
     <string name="home_not_all_built">Henüz her şey oluşturulmadı</string>
-    <string name="home_build_first">Görüntü eksiksiz olsun ve oyun akıcı çalışsın diye bu oyunun gölgelendiricileri ilk oynayıştan önce oluşturulur. Şimdi başlatırsanız görüntünün bazı parçaları eksik olabilir ve oyun takılabilir.</string>
+    <string name="home_built_so_far">Şimdiye kadar hazırlanan: %1$s</string>
+    <string name="home_build_first">Oyunun grafikleri henüz tam olarak hazır değil. Şimdi başlarsan oyun takılabilir ve görüntünün bazı kısımları eksik olabilir. Devam eden bir hazırlık varsa oyun sırasında duraklar ve sonrasında devam eder.</string>
     <string name="home_that_file_is_not_a">Bu dosya, uygulamanın okuyabildiği bir resim değil.</string>
     <string name="home_that_sound_could_not_be">Bu ses okunamadı (kısa bir ses dosyası, en fazla 2 MB).</string>
     <string name="home_the_app_needs_all_files">Uygulamanın oyun dökümünü okuması için Tüm dosyalara erişim gerekir. İzin verip geri dönün.</string>
@@ -935,8 +936,8 @@
     <string name="prepare_ready_to_play_it_builds">Hazır. Grafikler oynarken hazırlanır.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Henüz hazırlanmadı. Hazırla bunu oyun dosyandan yapar.</string>
     <string name="prepare_the_pack_cannot_be_read">Bu oyun için hazırlananlar okunamıyor. Hazırla bunları yeniden oluşturur.</string>
-    <string name="prepare_the_pack_s_game_code">Bu oyunun bir güncellemesi yarıda kaldı. Hazırla bunu birkaç dakikada tamamlar; shader\'ları kalır.</string>
-    <string name="prepare_preparing_was_not_finished_tap">Hazırlama bitmedi. Kaldığı yerden sürdürmek için Devam\'a dokunun.</string>
+    <string name="prepare_the_pack_s_game_code">Oyunun güncellemesi yarıda kaldı. “Yeniden hazırla” güncellemeyi tamamlar ve hazır gölgelendiricileri korur. Bu biraz sürebilir.</string>
+    <string name="prepare_preparing_was_not_finished_tap">Hazırlama bitmedi. Kaldığı yerden sürdürmek için “Devam et” seçeneğine dokunun.</string>
     <string name="game_the_base_game_version_0">temel oyun, sürüm 0</string>
     <string name="game_the_base_game">temel oyun</string>
     <string name="game_handheld">El modu</string>
@@ -1570,8 +1571,8 @@
     <string name="prepare_imported_changed">Oyunun dosyası değişti. Yeniden ekle.</string>
     <string name="prepare_imported_incomplete_shader_scan">Bazı grafikler bulunamadı. Tekrar dene.</string>
     <string name="prepare_32bit">Bu 32 bitlik bir oyun. Bu oyunların desteği yeni ve deneyseldir: oyun başlamayabilir, hatalı görünebilir veya durabilir.</string>
-    <string name="prepare_incomplete">Bu oyun eksik başlıyor. Okunamayan dosyalar: %1$d (gölgelendiricileri siz oynarken yine de oluşturulabilir). Çevrilemeyen gölgelendiriciler: %2$d (uygulama güncellenene kadar eksik kalır). Görüntünün bazı bölümleri eksik olabilir.</string>
-    <string name="prepare_incomplete_later">Bir sonraki uygulama güncellemesi eksik dosyaları kendiliğinden yeniden okur ve kalanını korur.</string>
+    <string name="prepare_incomplete">Dönüştürülemeyen gölgelendirici sayısı: %1$d. Görüntünün bazı kısımları eksik olabilir.</string>
+    <string name="prepare_unread_files">Hazırlık sırasında okunamayan dosya sayısı: %1$d. Bu dosyalardaki grafikler oyun sırasında da hazırlanabilir.</string>
     <string name="compute_cache_report">Kareler işlenirken oluşturulan hesaplama hatları · %1$s önbellek isabeti · %2$s önbellek ıskalaması · %3$s bilinmeyen sonuç · %4$s görüntü çeşidi · %5$s ms oluşturma süresi · %6$s başarısız</string>
     <string name="compute_tile">Oyun dışında hesaplama · %1$s</string>
     <string name="source_ready">Gölgelendirici ön hazırlığı · %100</string>
@@ -1905,7 +1906,7 @@
     <string name="err_version_gone">%1$s, “%2$s” olarak hazırlandı ama dosyasında artık o sürüm yok. O sürümü yeniden ekle ya da dosyadaki sürümü oynamak için Yeniden hazırla\'ya dokun.</string>
     <string name="err_other_version">%1$s, şu an dosyasında olandan başka bir sürümden hazırlandı. Yeniden hazırla\'ya dokun: birkaç dakika sürer, kayıtların kalır.</string>
     <string name="err_version_unsupported">%1$s, “%2$s” olarak hazırlandı. Bu uygulama yalnızca şunu destekler: %3$s.</string>
-    <string name="err_being_updated">%1$s güncelleniyor. Birkaç dakika içinde hazır olur.</string>
+    <string name="err_being_updated">%1$s güncelleniyor. Güncellemenin bitmesini bekle.</string>
     <string name="update_name_plain">Güncelleme</string>
     <string name="update_name">Güncelleme %1$s</string>
     <string name="dlc_none">DLC yok</string>

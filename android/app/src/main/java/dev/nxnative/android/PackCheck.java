@@ -39,7 +39,7 @@ final class PackCheck {
      */
     static String blocking(Context c, Pack p, File game) {
         Job now = updating(c, p.dir, game, p.titleId);
-        if (now != null) return Words.s("err_being_updated", "%1$s is being updated. It is ready in a few minutes.", now.name());
+        if (now != null) return Words.s("err_being_updated", "%1$s is being updated. Wait for the update to finish.", now.name());
         if (p.unfinishedModule() != null || PackZip.withoutLayout(p) != null) return PrepareText.needsPreparing(true, true, false);
         return NxPlayback.build(c, p, game).message;
     }

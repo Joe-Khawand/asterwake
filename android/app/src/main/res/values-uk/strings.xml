@@ -153,9 +153,10 @@
     <string name="big_pages_text">Телефони зі сторінками пам’яті 16 КБ поки не підтримуються. Гра може показувати неправильне зображення, зупинитися або не запуститися. Файли ігор і збереження залишаться без змін.</string>
     <string name="big_pages_prepare">Усе одно підготувати</string>
     <string name="home_start_anyway">Усе одно запустити</string>
-    <string name="home_update_then_start">Гра оновлюється. Після цього вона запуститься сама.</string>
+    <string name="home_update_then_start">Гра оновлюється. Залиште це вікно відкритим, щоб гра запустилася після оновлення.</string>
     <string name="home_not_all_built">Ще не все зібрано</string>
-    <string name="home_build_first">Шейдери цієї гри збираються до першого запуску, щоб зображення було повним, а гра йшла плавно. Якщо почати зараз, частин зображення може бракувати, і можливі мікрофризи.</string>
+    <string name="home_built_so_far">Уже підготовлено: %1$s</string>
+    <string name="home_build_first">Графіка гри ще не повністю готова. Якщо почати зараз, гра може пригальмовувати, а частини зображення можуть бути відсутні. Якщо підготовка вже триває, вона призупиниться на час гри й відновиться після неї.</string>
     <string name="home_that_file_is_not_a">Цей файл не є зображенням, яке додаток може прочитати.</string>
     <string name="home_that_sound_could_not_be">Не вдалося прочитати цей звук (потрібен короткий аудіофайл до 2 МБ).</string>
     <string name="home_the_app_needs_all_files">Додатку потрібен доступ до всіх файлів, щоб прочитати дамп гри. Надайте його, а потім поверніться.</string>
@@ -945,7 +946,7 @@
     <string name="prepare_ready_to_play_it_builds">Готово. Графіка готується під час гри.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Ще не підготовлено. «Підготувати» зробить це з файлу гри.</string>
     <string name="prepare_the_pack_cannot_be_read">Не вдається прочитати те, що підготовлено для цієї гри. «Підготувати» створить це знову.</string>
-    <string name="prepare_the_pack_s_game_code">Оновлення цієї гри перервалося. «Підготувати» завершить його за кілька хвилин; шейдери збережуться.</string>
+    <string name="prepare_the_pack_s_game_code">Оновлення гри перервано. Кнопка «Підготувати знову» завершить оновлення та збереже готові шейдери. Це може зайняти деякий час.</string>
     <string name="prepare_preparing_was_not_finished_tap">Підготовку не було завершено. Натисніть «Продовжити», щоб іти далі з місця зупинки.</string>
     <string name="game_the_base_game_version_0">базова гра, версія 0</string>
     <string name="game_the_base_game">базова гра</string>
@@ -1575,8 +1576,8 @@
     <string name="prepare_imported_changed">Файл гри змінився. Додайте його знову.</string>
     <string name="prepare_imported_incomplete_shader_scan">Частину графіки не знайдено. Спробуйте ще раз.</string>
     <string name="prepare_32bit">Це 32-бітна гра. Підтримка таких ігор нова й експериментальна: гра може не запуститися, відображатися неправильно або зупинитися.</string>
-    <string name="prepare_incomplete">Ця гра запускається неповною. Непрочитані файли: %1$d (їхні шейдери ще можуть бути створені під час гри). Неперекладені шейдери: %2$d (їх бракуватиме до оновлення застосунку). Частин зображення може бракувати.</string>
-    <string name="prepare_incomplete_later">Наступне оновлення застосунку саме прочитає відсутні файли ще раз і збереже решту.</string>
+    <string name="prepare_incomplete">Не вдалося перетворити шейдерів: %1$d. Частини зображення можуть бути відсутні.</string>
+    <string name="prepare_unread_files">Не вдалося прочитати файлів під час підготовки: %1$d. Їхню графіку ще можна підготувати під час гри.</string>
     <string name="compute_cache_report">Обчислювальні конвеєри, створені під час рендерингу кадрів · влучань у кеш %1$s · промахів %2$s · невідомих результатів %3$s · варіантів зображення %4$s · створення %5$s мс · помилок %6$s</string>
     <string name="compute_tile">Обчислення поза грою · %1$s</string>
     <string name="source_ready">Прогрівання шейдерів · 100%</string>
@@ -1921,7 +1922,7 @@
     <string name="err_version_gone">Гру %1$s підготовлено як «%2$s», але в її файлі цієї версії більше немає. Додайте цю версію знову або натисніть «Підготувати знову», щоб грати у версію з файлу.</string>
     <string name="err_other_version">Гру %1$s підготовлено з іншої версії, ніж та, що зараз у файлі. Натисніть «Підготувати знову»: це займе кілька хвилин, збереження залишаться.</string>
     <string name="err_version_unsupported">Гру %1$s підготовлено як «%2$s». Застосунок підтримує лише %3$s.</string>
-    <string name="err_being_updated">Гра %1$s оновлюється. Вона буде готова за кілька хвилин.</string>
+    <string name="err_being_updated">Триває оновлення %1$s. Зачекайте на його завершення.</string>
     <string name="update_name_plain">Оновлення</string>
     <string name="update_name">Оновлення %1$s</string>
     <string name="dlc_none">Немає DLC</string>

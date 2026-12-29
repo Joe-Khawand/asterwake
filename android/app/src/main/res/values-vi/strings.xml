@@ -153,9 +153,10 @@
     <string name="big_pages_text">Điện thoại dùng trang bộ nhớ 16 KB chưa được hỗ trợ. Trò chơi có thể hiện sai hình, dừng lại hoặc không khởi động. Tệp trò chơi và dữ liệu lưu của bạn vẫn giữ nguyên.</string>
     <string name="big_pages_prepare">Vẫn chuẩn bị</string>
     <string name="home_start_anyway">Vẫn khởi động</string>
-    <string name="home_update_then_start">Trò chơi này đang được cập nhật. Trò chơi sẽ tự khởi động khi xong.</string>
+    <string name="home_update_then_start">Trò chơi đang được cập nhật. Hãy giữ cửa sổ này mở để trò chơi bắt đầu khi cập nhật xong.</string>
     <string name="home_not_all_built">Chưa tạo xong tất cả</string>
-    <string name="home_build_first">Shader của trò chơi này được tạo trước lần chơi đầu tiên để hình ảnh đầy đủ và trò chơi chạy mượt. Nếu bắt đầu ngay, một số phần hình ảnh có thể bị thiếu và trò chơi có thể bị giật.</string>
+    <string name="home_built_so_far">Đã chuẩn bị: %1$s</string>
+    <string name="home_build_first">Đồ họa của trò chơi chưa được chuẩn bị đầy đủ. Nếu bắt đầu ngay, trò chơi có thể bị giật và hình ảnh có thể thiếu một số phần. Nếu đang chuẩn bị, quá trình này sẽ tạm dừng khi bạn chơi và tiếp tục sau đó.</string>
     <string name="home_that_file_is_not_a">Ứng dụng không đọc được tệp này dưới dạng hình ảnh.</string>
     <string name="home_that_sound_could_not_be">Không đọc được âm thanh này (hãy chọn tệp âm thanh ngắn, tối đa 2 MB).</string>
     <string name="home_the_app_needs_all_files">Ứng dụng cần quyền truy cập tất cả các tệp để đọc bản trích xuất trò chơi. Hãy cấp quyền rồi quay lại.</string>
@@ -965,7 +966,7 @@
     <string name="prepare_ready_to_play_it_builds">Đã sẵn sàng. Đồ họa được chuẩn bị khi chơi.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Chưa được chuẩn bị. Chuẩn bị sẽ làm việc đó từ tệp trò chơi của bạn.</string>
     <string name="prepare_the_pack_cannot_be_read">Không đọc được phần đã chuẩn bị cho trò chơi này. Chuẩn bị sẽ tạo lại.</string>
-    <string name="prepare_the_pack_s_game_code">Bản cập nhật của trò chơi này bị dừng giữa chừng. Chuẩn bị sẽ hoàn tất trong vài phút; shader được giữ lại.</string>
+    <string name="prepare_the_pack_s_game_code">Quá trình cập nhật trò chơi bị gián đoạn. Chọn “Chuẩn bị lại” để hoàn tất cập nhật và giữ các shader đã chuẩn bị. Việc này có thể mất một lúc.</string>
     <string name="prepare_preparing_was_not_finished_tap">Chưa chuẩn bị xong. Chạm Tiếp tục để tiếp tục từ chỗ đã dừng.</string>
     <string name="game_the_base_game_version_0">trò chơi gốc, phiên bản 0</string>
     <string name="game_the_base_game">trò chơi gốc</string>
@@ -1590,8 +1591,8 @@
     <string name="prepare_imported_changed">Tệp trò chơi đã thay đổi. Hãy thêm lại.</string>
     <string name="prepare_imported_incomplete_shader_scan">Không tìm thấy một số đồ họa. Hãy thử lại.</string>
     <string name="prepare_32bit">Đây là trò chơi 32-bit. Tính năng hỗ trợ còn mới và đang thử nghiệm: trò chơi có thể không khởi động, hiển thị sai hoặc dừng lại.</string>
-    <string name="prepare_incomplete">Trò chơi này khởi động chưa đầy đủ. Tệp không đọc được: %1$d (shader của chúng vẫn có thể được tạo trong khi bạn chơi). Shader không dịch được: %2$d (sẽ thiếu cho đến khi ứng dụng được cập nhật). Một số phần hình ảnh có thể bị thiếu.</string>
-    <string name="prepare_incomplete_later">Bản cập nhật ứng dụng tiếp theo sẽ tự đọc lại các tệp còn thiếu và giữ nguyên phần còn lại.</string>
+    <string name="prepare_incomplete">Số shader không chuyển đổi được: %1$d. Hình ảnh có thể thiếu một số phần.</string>
+    <string name="prepare_unread_files">Số tệp không đọc được khi chuẩn bị: %1$d. Đồ họa trong các tệp này vẫn có thể được chuẩn bị khi bạn chơi.</string>
     <string name="prepare_gpu">Đang chuẩn bị đồ họa</string>
     <string name="compute_cache_report">Pipeline tính toán tạo trong khi xử lý khung hình · %1$s lần tìm thấy trong bộ nhớ đệm · %2$s lần không tìm thấy · %3$s không rõ · %4$s biến thể hình ảnh · %5$s ms để tạo · %6$s thất bại</string>
     <string name="compute_tile">Tính toán ngoại tuyến · %1$s</string>
@@ -1896,7 +1897,7 @@
     <string name="err_version_gone">%1$s đã được chuẩn bị là “%2$s”, nhưng tệp không còn chứa phiên bản đó. Hãy thêm lại phiên bản đó, hoặc chạm Chuẩn bị lại để chơi phiên bản trong tệp.</string>
     <string name="err_other_version">%1$s đã được chuẩn bị từ phiên bản khác với phiên bản hiện có trong tệp. Chạm Chuẩn bị lại: mất vài phút và dữ liệu lưu vẫn còn.</string>
     <string name="err_version_unsupported">%1$s đã được chuẩn bị là “%2$s”. Ứng dụng này chỉ hỗ trợ %3$s.</string>
-    <string name="err_being_updated">%1$s đang được cập nhật. Sẽ sẵn sàng sau vài phút.</string>
+    <string name="err_being_updated">Đang cập nhật %1$s. Hãy đợi cập nhật xong.</string>
     <string name="update_name_plain">Bản cập nhật</string>
     <string name="update_name">Bản cập nhật %1$s</string>
     <string name="dlc_none">Không có DLC</string>

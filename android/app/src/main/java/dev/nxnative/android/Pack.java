@@ -356,7 +356,11 @@ final class Pack {
         Profile p = profileFor(dir, titleId);
         File lib = libraryOf(dir) != null ? libraryOf(dir) : playableLibrary(dir, titleId);
         int files = p == null ? 0 : p.unreadable, shaders = lib == null ? 0 : ShaderLibs.failed(lib);
-        String missing = files + shaders == 0 ? null : (files == 0 ? "" : Words.s("prepare_incomplete_later", "The next app update reads the missing files again by itself and keeps the rest.") + " ") + Words.s("prepare_incomplete", "This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.", files, shaders);
+        String missing = files == 0 ? null : Words.s("prepare_unread_files", "Files setup couldn't read: %1$d. Their graphics may still be built as you play.", files);
+        if (shaders > 0) {
+            String failed = Words.s("prepare_incomplete", "Shaders that couldn't be converted: %1$d. Parts of the picture may be missing.", shaders);
+            missing = missing == null ? failed : missing + " " + failed;
+        }
         if (!is32Bit(dir)) return missing;
         return Words.s("prepare_32bit", "This is a 32-bit game. Support for these is new and experimental: it may not start, look wrong or stop.") + (missing == null ? "" : " " + missing);
     }

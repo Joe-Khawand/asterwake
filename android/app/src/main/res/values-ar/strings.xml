@@ -153,9 +153,10 @@
     <string name="big_pages_text">الهواتف ذات صفحات الذاكرة بحجم 16 كيلوبايت غير مدعومة بعد. قد تعرض اللعبة صورًا خاطئة أو تتوقف أو لا تبدأ. تبقى ملفات ألعابك وحفظك كما هي.</string>
     <string name="big_pages_prepare">التجهيز على أي حال</string>
     <string name="home_start_anyway">ابدأ على أي حال</string>
-    <string name="home_update_then_start">يجري تحديث هذه اللعبة. ستبدأ من تلقاء نفسها عند الانتهاء.</string>
+    <string name="home_update_then_start">يجري تحديث هذه اللعبة. اترك هذه النافذة مفتوحة لتبدأ اللعبة عند اكتمال التحديث.</string>
     <string name="home_not_all_built">لم يكتمل البناء بعد</string>
-    <string name="home_build_first">تُبنى مُظلِّلات هذه اللعبة قبل اللعب لأول مرة، لتكون الصورة كاملة وتعمل اللعبة بسلاسة. إذا بدأت الآن فقد تغيب أجزاء من الصورة وقد تتقطّع اللعبة.</string>
+    <string name="home_built_so_far">تم التجهيز حتى الآن: %1$s</string>
+    <string name="home_build_first">لم يكتمل تجهيز رسومات اللعبة بعد. إذا بدأت الآن، فقد تتقطع الحركة وتغيب أجزاء من الصورة. إذا كان التجهيز جاريًا، فسيتوقف مؤقتًا أثناء اللعب ويُستأنف بعده.</string>
     <string name="home_that_file_is_not_a">هذا الملف ليس صورة يستطيع التطبيق قراءتها.</string>
     <string name="home_that_sound_could_not_be">تعذّرت قراءة هذا الصوت (ملف صوتي قصير، 2 ميغابايت كحد أقصى).</string>
     <string name="home_the_app_needs_all_files">يحتاج التطبيق إلى إذن «الوصول إلى كل الملفات» لقراءة تفريغ لعبتك. اسمح به ثم عد.</string>
@@ -955,7 +956,7 @@
     <string name="prepare_ready_to_play_it_builds">جاهزة. تُجهّز الرسومات أثناء اللعب.</string>
     <string name="prepare_no_pack_yet_prepare_makes">لم تُجهَّز بعد. يقوم \"تجهيز\" بذلك من ملف لعبتك.</string>
     <string name="prepare_the_pack_cannot_be_read">تعذّرت قراءة ما جُهّز لهذه اللعبة. ينشئه \"تجهيز\" من جديد.</string>
-    <string name="prepare_the_pack_s_game_code">توقف تحديث لهذه اللعبة في منتصفه. يكمله \"تجهيز\" خلال بضع دقائق، وتبقى مظلّلاتها.</string>
+    <string name="prepare_the_pack_s_game_code">توقف تحديث اللعبة قبل اكتماله. اختر «إعادة التجهيز» لإكمال التحديث والاحتفاظ بالمظللات الجاهزة. قد يستغرق ذلك بعض الوقت.</string>
     <string name="prepare_preparing_was_not_finished_tap">لم يكتمل التجهيز. المس «متابعة» لمواصلة العمل من حيث توقف.</string>
     <string name="game_the_base_game_version_0">اللعبة الأساسية، الإصدار 0</string>
     <string name="game_the_base_game">اللعبة الأساسية</string>
@@ -1602,8 +1603,8 @@
     <string name="prepare_imported_changed">تغيّر ملف اللعبة. أضفه مرة أخرى.</string>
     <string name="prepare_imported_incomplete_shader_scan">تعذر العثور على بعض الرسومات. حاول مجددًا.</string>
     <string name="prepare_32bit">هذه لعبة 32 بت. دعم هذه الألعاب جديد وتجريبي: قد لا تبدأ اللعبة أو تظهر بشكل خاطئ أو تتوقف.</string>
-    <string name="prepare_incomplete">تبدأ هذه اللعبة غير مكتملة. ملفات لم تُقرأ: %1$d (قد تُنشأ مظللاتها أثناء اللعب). مظللات لم تُترجم: %2$d (تبقى ناقصة حتى تحديث التطبيق). قد تنقص أجزاء من الصورة.</string>
-    <string name="prepare_incomplete_later">سيقرأ تحديث التطبيق التالي الملفات الناقصة مرة أخرى تلقائيًا ويحتفظ بالباقي.</string>
+    <string name="prepare_incomplete">عدد المظللات التي تعذر تحويلها: %1$d. قد تغيب أجزاء من الصورة.</string>
+    <string name="prepare_unread_files">عدد الملفات التي تعذرت قراءتها أثناء التجهيز: %1$d. قد يظل من الممكن تجهيز رسوماتها أثناء اللعب.</string>
     <string name="compute_cache_report">مسارات الحوسبة المنشأة أثناء معالجة الإطارات · %1$s إصابة في ذاكرة التخزين المؤقت · %2$s إخفاق في العثور عليها · %3$s نتيجة غير معروفة · %4$s صيغة بديلة للصور · %5$s مللي ثانية للإنشاء · %6$s فشل إنشاؤها</string>
     <string name="compute_tile">الحوسبة دون اتصال · %1$s</string>
     <string name="source_ready">تهيئة المُظلِّلات · 100%</string>
@@ -1937,7 +1938,7 @@
     <string name="err_version_gone">جُهّزت %1$s على أنها \"%2$s\"، لكن ملفها لم يعد يحتوي على ذلك الإصدار. أضف ذلك الإصدار مرة أخرى، أو اضغط \"إعادة التجهيز\" للعب الإصدار الموجود في الملف.</string>
     <string name="err_other_version">جُهّزت %1$s من إصدار مختلف عن الموجود الآن في ملفها. اضغط \"إعادة التجهيز\": يستغرق ذلك بضع دقائق وتبقى ملفات الحفظ.</string>
     <string name="err_version_unsupported">جُهّزت %1$s على أنها \"%2$s\". هذا التطبيق يدعم فقط %3$s.</string>
-    <string name="err_being_updated">يجري تحديث %1$s. ستكون جاهزة خلال بضع دقائق.</string>
+    <string name="err_being_updated">يجري تحديث %1$s. انتظر حتى يكتمل التحديث.</string>
     <string name="update_name_plain">تحديث</string>
     <string name="update_name">تحديث %1$s</string>
     <string name="dlc_none">لا يوجد DLC</string>

@@ -2018,6 +2018,7 @@ public final class MainActivity extends Activity {
         final String label;
         final boolean prepare;   // Prepare (on the phone, from the dump) makes what is missing
         boolean working;       // something is being made now: the tile shows its moving bar
+        boolean interrupted;   // the warning offers Prepare again for an interrupted update
         boolean shadersOnly;   // only the shader library is missing
         boolean playable;      // ... and an older library of the same ABI plays while the update makes it (Pack.playableLibrary)
         boolean legacy;        // ... or only one made before versioned updates, played with a warning (Pack.legacyLibrary)
@@ -2065,6 +2066,7 @@ public final class MainActivity extends Activity {
             Job j = stoppedJob(gd, g.titleId);
             Problem s = new Problem(j != null ? Tx.s(R.string.home_preparing_not_finished) : Tx.s(R.string.home_needs_preparing), dump || j != null);
             s.resume = j != null;
+            s.interrupted = unfinished != null;
             s.lost = dump && !nx && j == null && Ondevice.appMade(this, gd, pd, g.titleId);
             s.reason = dump || j != null ? PrepareText.needsPreparing(pd.isDirectory() && readError != null && new File(pd, "pack.tsv").isFile(), unfinished != null, j != null)
                     : Tx.s(R.string.home_this_game_has_no_pack_3);
@@ -2263,7 +2265,9 @@ public final class MainActivity extends Activity {
                     info.addView(n, wl);
                 }
                 if (problem != null && problem.prepare && !problem.playable && !problem.legacy) {   // the big button prepares (Ondevice asks first and says what it will make)
-                    play.setText(problem.resume ? Tx.s(R.string.home_continue_preparing) : problem.shadersOnly ? Tx.s(R.string.common_prepare_shaders) : Tx.s(R.string.common_prepare));
+                    play.setText(problem.resume ? Tx.s(R.string.home_continue_preparing)
+                            : problem.interrupted ? Tx.s(R.string.common_prepare_again)
+                            : problem.shadersOnly ? Tx.s(R.string.common_prepare_shaders) : Tx.s(R.string.common_prepare));
                     play.setIcon(R.drawable.ic_build);
                     play.setOnClickListener(v -> { if (!needAccess(new File(g.gameDir))) Ondevice.prepare(this, new File(g.gameDir), false); });
                     st.setOnClickListener(v -> play.performClick());   // the state chip does what the state needs
@@ -3516,7 +3520,7 @@ public final class MainActivity extends Activity {
         File pack = new File(g.packDir);
         Profile profile = Pack.profileFor(pack, g.titleId);
         ComputeProgress made = Pack.libraryProblem(pack, g.titleId) != null ? null : ComputeProgress.forBuild(this, g.titleId, profile == null ? null : profile.buildKey);
-        String left = made != null && made.measures() && made.share() >= 0 ? Tx.s(R.string.compute_tile, made.percent()) : "";
+        String left = made != null && made.measures() && made.share() >= 0 ? Tx.s(R.string.home_built_so_far, made.percent()) : "";
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_not_all_built)).setMessage(Tx.s(R.string.home_build_first) + (left.isEmpty() ? "" : "\n\n" + left))
                 .setPositiveButton(Tx.s(R.string.prepare_build_shaders), (d, w) -> Ondevice.buildFirst(this, g, program))
                 .setNeutralButton(Tx.s(R.string.home_start_anyway), (d, w) -> {

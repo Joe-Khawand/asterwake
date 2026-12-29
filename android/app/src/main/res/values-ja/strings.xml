@@ -153,9 +153,10 @@
     <string name="big_pages_text">16 KBのメモリページを使うスマートフォンには、まだ対応していません。ゲームの画面が正しく表示されない、途中で止まる、起動しないことがあります。ゲームファイルとセーブデータはそのまま残ります。</string>
     <string name="big_pages_prepare">このまま準備</string>
     <string name="home_start_anyway">このまま起動</string>
-    <string name="home_update_then_start">このゲームを更新しています。完了すると自動的に起動します。</string>
+    <string name="home_update_then_start">ゲームを更新中です。この画面を開いたままにしておくと、更新後にゲームが起動します。</string>
     <string name="home_not_all_built">まだすべてビルドされていません</string>
-    <string name="home_build_first">画面が欠けず滑らかに動くよう、このゲームのシェーダーは最初のプレイ前にビルドします。今すぐ起動すると、画面の一部が表示されなかったり、カクついたりする場合があります。</string>
+    <string name="home_built_so_far">準備済み：%1$s</string>
+    <string name="home_build_first">ゲームのグラフィックの準備がまだ完了していません。今すぐ始めると、動きがカクついたり、映像の一部が表示されなかったりすることがあります。進行中の準備はプレイ中に一時停止し、終了後に再開します。</string>
     <string name="home_that_file_is_not_a">このアプリで読み込める画像ではありません。</string>
     <string name="home_that_sound_could_not_be">音声を読み込めませんでした（2 MB以下の短い音声ファイルを選んでください）。</string>
     <string name="home_the_app_needs_all_files">ゲームのダンプを読み込むには「すべてのファイルへのアクセス」が必要です。許可してから戻ってください。</string>
@@ -965,8 +966,8 @@
     <string name="prepare_ready_to_play_it_builds">プレイできます。描画データはプレイ中に準備します。</string>
     <string name="prepare_no_pack_yet_prepare_makes">まだ準備されていません。「準備」でゲームファイルから準備します。</string>
     <string name="prepare_the_pack_cannot_be_read">このゲームの準備済みデータを読み込めません。「準備」で作り直します。</string>
-    <string name="prepare_the_pack_s_game_code">このゲームの更新が途中で止まりました。「準備」で数分のうちに完了します。シェーダーは残ります。</string>
-    <string name="prepare_preparing_was_not_finished_tap">準備が完了していません。「続行」をタップすると停止したところから再開します。</string>
+    <string name="prepare_the_pack_s_game_code">ゲームの更新が途中で止まりました。「再準備」で準備済みのシェーダーを残して更新を完了します。時間がかかる場合があります。</string>
+    <string name="prepare_preparing_was_not_finished_tap">準備が完了していません。「続ける」をタップすると停止したところから再開します。</string>
     <string name="game_the_base_game_version_0">ゲーム本体、バージョン0</string>
     <string name="game_the_base_game">ゲーム本体</string>
     <string name="game_handheld">携帯モード</string>
@@ -1590,8 +1591,8 @@
     <string name="prepare_imported_changed">ゲームのファイルが変わりました。もう一度追加してください。</string>
     <string name="prepare_imported_incomplete_shader_scan">一部の描画データが見つかりません。再試行してください。</string>
     <string name="prepare_32bit">これは32ビットのゲームです。対応は新しく実験的なもので、起動しない、表示が乱れる、または停止する場合があります。</string>
-    <string name="prepare_incomplete">このゲームは不完全な状態で起動します。読み取れなかったファイル：%1$d（そのシェーダーはプレイ中に作成される場合があります）。変換できなかったシェーダー：%2$d（アプリが更新されるまで欠けたままです）。画面の一部が表示されないことがあります。</string>
-    <string name="prepare_incomplete_later">次のアプリ更新で、不足しているファイルが自動的に読み直され、残りはそのまま使われます。</string>
+    <string name="prepare_incomplete">変換できなかったシェーダー数：%1$d。映像の一部が表示されない場合があります。</string>
+    <string name="prepare_unread_files">準備中に読み取れなかったファイル数：%1$d。これらのグラフィックはプレイ中に準備できる場合があります。</string>
     <string name="prepare_gpu">描画の準備中</string>
     <string name="compute_cache_report">フレーム処理中に作成したコンピュートパイプライン · キャッシュヒット %1$s · ミス %2$s · 不明 %3$s · 画像バリエーション %4$s · 作成時間 %5$s ms · 失敗 %6$s</string>
     <string name="compute_tile">オフラインコンピュート · %1$s</string>
@@ -1896,7 +1897,7 @@
     <string name="err_version_gone">%1$sは「%2$s」として準備されましたが、ファイルにそのバージョンがありません。そのバージョンをもう一度追加するか、「再準備」をタップしてファイル内のバージョンで遊んでください。</string>
     <string name="err_other_version">%1$sは、現在のファイルとは別のバージョンから準備されています。「再準備」をタップしてください。数分かかりますが、セーブデータは残ります。</string>
     <string name="err_version_unsupported">%1$sは「%2$s」として準備されています。このアプリが対応しているのは%3$sのみです。</string>
-    <string name="err_being_updated">%1$sを更新しています。数分で完了します。</string>
+    <string name="err_being_updated">%1$s を更新中です。更新が終わるまでお待ちください。</string>
     <string name="update_name_plain">アップデート</string>
     <string name="update_name">アップデート %1$s</string>
     <string name="dlc_none">DLCなし</string>

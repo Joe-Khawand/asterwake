@@ -153,9 +153,10 @@
     <string name="big_pages_text">Celulares com páginas de memória de 16 KB ainda não são compatíveis. Um jogo pode mostrar imagens erradas, parar ou não iniciar. Seus arquivos de jogo e saves ficam como estão.</string>
     <string name="big_pages_prepare">Preparar mesmo assim</string>
     <string name="home_start_anyway">Iniciar mesmo assim</string>
-    <string name="home_update_then_start">Este jogo está sendo atualizado. Ele inicia sozinho quando terminar.</string>
+    <string name="home_update_then_start">Este jogo está sendo atualizado. Deixe esta janela aberta para o jogo iniciar ao terminar a atualização.</string>
     <string name="home_not_all_built">Ainda falta compilar shaders</string>
-    <string name="home_build_first">Os shaders deste jogo são compilados antes da primeira partida, para que a imagem fique completa e o jogo rode sem travadinhas. Se você iniciar agora, partes da imagem podem faltar e o jogo pode dar travadinhas.</string>
+    <string name="home_built_so_far">Preparado até agora: %1$s</string>
+    <string name="home_build_first">Os gráficos deste jogo ainda não estão totalmente preparados. Se começar agora, o jogo pode engasgar e partes da imagem podem faltar. Se houver uma preparação em andamento, ela será pausada enquanto você joga e retomada depois.</string>
     <string name="home_that_file_is_not_a">O app não consegue ler esse arquivo como imagem.</string>
     <string name="home_that_sound_could_not_be">Não foi possível ler o som (use um arquivo de áudio curto de até 2 MB).</string>
     <string name="home_the_app_needs_all_files">O app precisa de acesso a todos os arquivos para ler o dump do jogo. Conceda a permissão e volte.</string>
@@ -975,7 +976,7 @@
     <string name="prepare_ready_to_play_it_builds">Tudo pronto. Os gráficos são preparados ao jogar.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Ainda não preparado. Preparar faz isso a partir do arquivo do jogo.</string>
     <string name="prepare_the_pack_cannot_be_read">O que foi preparado para este jogo não pode ser lido. Preparar refaz tudo.</string>
-    <string name="prepare_the_pack_s_game_code">Uma atualização deste jogo parou no meio. Preparar a conclui em alguns minutos; os shaders são mantidos.</string>
+    <string name="prepare_the_pack_s_game_code">A atualização do jogo foi interrompida. “Preparar novamente” conclui a atualização e mantém os shaders já prontos. Isso pode demorar um pouco.</string>
     <string name="prepare_preparing_was_not_finished_tap">A preparação não terminou. Toque em Continuar para retomar de onde parou.</string>
     <string name="game_the_base_game_version_0">o jogo base, versão 0</string>
     <string name="game_the_base_game">o jogo base</string>
@@ -1606,8 +1607,8 @@
     <string name="prepare_imported_changed">O arquivo do jogo mudou. Adicione-o de novo.</string>
     <string name="prepare_imported_incomplete_shader_scan">Faltam gráficos. Tente de novo.</string>
     <string name="prepare_32bit">Este é um jogo de 32 bits. O suporte a eles é novo e experimental: ele pode não iniciar, aparecer com erros ou fechar.</string>
-    <string name="prepare_incomplete">Este jogo inicia incompleto. Arquivos não lidos: %1$d (os shaders deles ainda podem ser criados enquanto você joga). Shaders não traduzidos: %2$d (vão faltar até uma atualização do app). Partes da imagem podem faltar.</string>
-    <string name="prepare_incomplete_later">A próxima atualização do app lê de novo os arquivos que faltam por conta própria e mantém o resto.</string>
+    <string name="prepare_incomplete">Shaders que não puderam ser convertidos: %1$d. Partes da imagem podem faltar.</string>
+    <string name="prepare_unread_files">Arquivos que não puderam ser lidos durante a preparação: %1$d. Os gráficos desses arquivos ainda podem ser preparados enquanto você joga.</string>
     <string name="prepare_gpu">Preparando gráficos</string>
     <string name="compute_cache_report">Pipelines de computação criados durante os quadros · %1$s acertos no cache · %2$s ausências · %3$s desconhecidos · %4$s variantes de imagem · %5$s ms de criação · %6$s falhas</string>
     <string name="compute_tile">Computação offline · %1$s</string>
@@ -1912,7 +1913,7 @@
     <string name="err_version_gone">%1$s foi preparado como “%2$s”, mas o arquivo não contém mais essa versão. Adicione-a de novo ou toque em Preparar novamente para jogar a que está no arquivo.</string>
     <string name="err_other_version">%1$s foi preparado a partir de outra versão, diferente da que está agora no arquivo. Toque em Preparar novamente: leva alguns minutos e seus saves permanecem.</string>
     <string name="err_version_unsupported">%1$s foi preparado como “%2$s”. Este aplicativo só é compatível com %3$s.</string>
-    <string name="err_being_updated">%1$s está sendo atualizado. Ficará pronto em alguns minutos.</string>
+    <string name="err_being_updated">%1$s está sendo atualizado. Aguarde o fim da atualização.</string>
     <string name="update_name_plain">Atualização</string>
     <string name="update_name">Atualização %1$s</string>
     <string name="dlc_none">Sem DLC</string>

@@ -153,9 +153,10 @@
     <string name="big_pages_text">暂不支持使用 16 KB 内存页的手机。游戏可能画面出错、中途停止或无法启动。你的游戏文件和存档会保持原样。</string>
     <string name="big_pages_prepare">仍然准备</string>
     <string name="home_start_anyway">仍然启动</string>
-    <string name="home_update_then_start">正在更新此游戏。完成后游戏会自动启动。</string>
+    <string name="home_update_then_start">游戏正在更新。保持此窗口打开，更新完成后游戏就会启动。</string>
     <string name="home_not_all_built">尚未全部生成</string>
-    <string name="home_build_first">这个游戏的着色器会在首次游玩前生成，这样画面完整、运行流畅。如果现在启动，部分画面可能缺失，游戏也可能卡顿。</string>
+    <string name="home_built_so_far">已准备：%1$s</string>
+    <string name="home_build_first">游戏图形尚未全部准备好。现在启动可能会出现卡顿或画面缺失。如果正在准备图形，准备工作会在游玩时暂停，退出游戏后继续。</string>
     <string name="home_that_file_is_not_a">该文件不是本应用可读取的图片。</string>
     <string name="home_that_sound_could_not_be">无法读取该声音（短音频文件，最大 2 MB）。</string>
     <string name="home_the_app_needs_all_files">应用需要“所有文件”访问权限才能读取你的游戏转储。请允许后再返回。</string>
@@ -930,7 +931,7 @@
     <string name="prepare_ready_to_play_it_builds">可以开始游戏了。图形将在游戏中准备。</string>
     <string name="prepare_no_pack_yet_prepare_makes">尚未准备。点按“准备”会用你的游戏文件进行准备。</string>
     <string name="prepare_the_pack_cannot_be_read">无法读取为此游戏准备的内容。点按“准备”会重新生成。</string>
-    <string name="prepare_the_pack_s_game_code">此游戏的更新中途停止了。点按“准备”可在几分钟内完成；着色器会保留。</string>
+    <string name="prepare_the_pack_s_game_code">游戏更新中断了。选择“重新准备”可完成更新并保留已准备好的着色器。这可能需要一些时间。</string>
     <string name="prepare_preparing_was_not_finished_tap">准备尚未完成。点按“继续”，从中断处接着进行。</string>
     <string name="game_the_base_game_version_0">基础游戏，版本 0</string>
     <string name="game_the_base_game">基础游戏</string>
@@ -1562,8 +1563,8 @@
     <string name="prepare_imported_changed">游戏文件已更改。请重新添加。</string>
     <string name="prepare_imported_incomplete_shader_scan">未找到部分图形。请重试。</string>
     <string name="prepare_32bit">这是一款 32 位游戏。对此类游戏的支持是新增的实验性功能：游戏可能无法启动、显示异常或停止运行。</string>
-    <string name="prepare_incomplete">此游戏将以不完整的状态启动。未能读取的文件：%1$d（其着色器仍可能在游戏过程中生成）。未能转换的着色器：%2$d（在应用更新之前会一直缺失）。画面可能会缺少部分内容。</string>
-    <string name="prepare_incomplete_later">下次应用更新会自动重新读取缺少的文件，并保留其余内容。</string>
+    <string name="prepare_incomplete">无法转换的着色器数量：%1$d。部分画面可能缺失。</string>
+    <string name="prepare_unread_files">准备时无法读取的文件数：%1$d。游戏运行时仍有可能准备好这些文件中的图形。</string>
     <string name="compute_cache_report">渲染帧时创建的计算管线 · 缓存命中 %1$s 次 · 未命中 %2$s 次 · 结果未知 %3$s 次 · 图像变体 %4$s 个 · 创建耗时 %5$s 毫秒 · 创建失败 %6$s 次</string>
     <string name="compute_tile">离线计算准备 · %1$s</string>
     <string name="source_ready">着色器预热 · 100%</string>
@@ -1897,7 +1898,7 @@
     <string name="err_version_gone">%1$s 是按“%2$s”准备的，但文件中已没有该版本。请重新添加该版本，或点按“重新准备”来玩文件中的版本。</string>
     <string name="err_other_version">准备 %1$s 时所用的版本与文件中现在的版本不同。请点按“重新准备”：需要几分钟，存档会保留。</string>
     <string name="err_version_unsupported">%1$s 是按“%2$s”准备的。本应用只支持 %3$s。</string>
-    <string name="err_being_updated">%1$s 正在更新，几分钟后即可就绪。</string>
+    <string name="err_being_updated">正在更新 %1$s。请等待更新完成。</string>
     <string name="update_name_plain">更新</string>
     <string name="update_name">更新 %1$s</string>
     <string name="dlc_none">没有 DLC</string>

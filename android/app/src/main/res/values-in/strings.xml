@@ -153,9 +153,10 @@
     <string name="big_pages_text">Ponsel dengan halaman memori 16 KB belum didukung. Game mungkin menampilkan gambar yang salah, berhenti, atau tidak mau dimulai. File game dan data simpananmu tetap seperti semula.</string>
     <string name="big_pages_prepare">Tetap siapkan</string>
     <string name="home_start_anyway">Tetap mulai</string>
-    <string name="home_update_then_start">Game ini sedang diperbarui. Setelah selesai, game mulai sendiri.</string>
+    <string name="home_update_then_start">Game ini sedang diperbarui. Biarkan jendela ini terbuka agar game dimulai setelah pembaruan selesai.</string>
     <string name="home_not_all_built">Belum semuanya dikompilasi</string>
-    <string name="home_build_first">Shader game ini dikompilasi sebelum pertama kali dimainkan agar gambar lengkap dan game berjalan lancar. Jika Anda mulai sekarang, sebagian gambar bisa hilang dan game bisa tersendat.</string>
+    <string name="home_built_so_far">Sudah disiapkan: %1$s</string>
+    <string name="home_build_first">Grafis game ini belum sepenuhnya siap. Jika mulai sekarang, game bisa tersendat dan sebagian gambar mungkin hilang. Jika persiapan sedang berjalan, prosesnya dijeda saat kamu bermain dan dilanjutkan setelahnya.</string>
     <string name="home_that_file_is_not_a">Aplikasi tidak dapat membaca file itu sebagai gambar.</string>
     <string name="home_that_sound_could_not_be">Suara tidak dapat dibaca (gunakan file audio pendek, maksimal 2 MB).</string>
     <string name="home_the_app_needs_all_files">Aplikasi memerlukan akses ke semua file untuk membaca dump game. Berikan izin, lalu kembali.</string>
@@ -965,7 +966,7 @@
     <string name="prepare_ready_to_play_it_builds">Siap. Grafis disiapkan saat bermain.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Belum disiapkan. Siapkan melakukannya dari file game-mu.</string>
     <string name="prepare_the_pack_cannot_be_read">Yang disiapkan untuk game ini tidak dapat dibaca. Siapkan membuatnya lagi.</string>
-    <string name="prepare_the_pack_s_game_code">Pembaruan game ini terhenti di tengah jalan. Siapkan menyelesaikannya dalam beberapa menit; shadernya tetap disimpan.</string>
+    <string name="prepare_the_pack_s_game_code">Pembaruan game terhenti di tengah jalan. Pilih “Siapkan ulang” untuk menyelesaikan pembaruan dan menyimpan shader yang sudah siap. Ini bisa memakan waktu.</string>
     <string name="prepare_preparing_was_not_finished_tap">Persiapan belum selesai. Ketuk Lanjutkan untuk meneruskan dari titik terakhir.</string>
     <string name="game_the_base_game_version_0">game dasar, versi 0</string>
     <string name="game_the_base_game">game dasar</string>
@@ -1590,8 +1591,8 @@
     <string name="prepare_imported_changed">File game berubah. Tambahkan lagi.</string>
     <string name="prepare_imported_incomplete_shader_scan">Sebagian grafis tidak ditemukan. Coba lagi.</string>
     <string name="prepare_32bit">Ini adalah game 32-bit. Dukungannya masih baru dan eksperimental: game mungkin tidak dapat dimulai, tampil salah, atau berhenti.</string>
-    <string name="prepare_incomplete">Game ini dimulai dalam keadaan tidak lengkap. File yang tidak terbaca: %1$d (shader-nya masih bisa dibuat saat Anda bermain). Shader yang tidak diterjemahkan: %2$d (tetap hilang sampai aplikasi diperbarui). Sebagian gambar mungkin hilang.</string>
-    <string name="prepare_incomplete_later">Pembaruan aplikasi berikutnya membaca lagi file yang belum terbaca secara otomatis dan mempertahankan sisanya.</string>
+    <string name="prepare_incomplete">Shader yang tidak bisa dikonversi: %1$d. Sebagian gambar mungkin hilang.</string>
+    <string name="prepare_unread_files">File yang tidak bisa dibaca saat persiapan: %1$d. Grafisnya masih bisa disiapkan saat kamu bermain.</string>
     <string name="prepare_gpu">Menyiapkan grafis</string>
     <string name="compute_cache_report">Pipeline komputasi yang dibuat saat merender frame · %1$s ditemukan di cache · %2$s tidak ditemukan · %3$s tidak diketahui · %4$s varian gambar · %5$s ms pembuatan · %6$s gagal</string>
     <string name="compute_tile">Komputasi offline · %1$s</string>
@@ -1896,7 +1897,7 @@
     <string name="err_version_gone">%1$s disiapkan sebagai “%2$s”, tetapi filenya tidak lagi berisi versi itu. Tambahkan lagi versi itu, atau ketuk Siapkan ulang untuk memainkan versi di dalam file.</string>
     <string name="err_other_version">%1$s disiapkan dari versi yang berbeda dengan yang ada di filenya sekarang. Ketuk Siapkan ulang: perlu beberapa menit, dan data simpananmu tetap ada.</string>
     <string name="err_version_unsupported">%1$s disiapkan sebagai “%2$s”. Aplikasi ini hanya mendukung %3$s.</string>
-    <string name="err_being_updated">%1$s sedang diperbarui. Siap dalam beberapa menit.</string>
+    <string name="err_being_updated">%1$s sedang diperbarui. Tunggu hingga pembaruan selesai.</string>
     <string name="update_name_plain">Pembaruan</string>
     <string name="update_name">Pembaruan %1$s</string>
     <string name="dlc_none">Tidak ada DLC</string>

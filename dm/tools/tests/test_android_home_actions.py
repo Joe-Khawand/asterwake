@@ -260,6 +260,31 @@ class Check {
 ''' % (labels['nx_big_file'], between(main, 'static boolean nxLarge(', 'static int nxHeading('),
        between(main, 'static String nxReason(', '/**')))
 
+    def test_play_dialog_reports_saved_progress_and_rechecks_start(self):
+        home = (SRC / 'MainActivity.java').read_text()
+        dialog = between(home, 'private void askBuildFirst(', '/**')
+        self.assertIn('Tx.s(R.string.home_built_so_far, made.percent())', dialog)
+        self.assertNotIn('R.string.compute_tile', dialog)
+        early = between(dialog, 'R.string.home_start_anyway', '.setNegativeButton')
+        self.assertIn('launch(g, artCard)', early)
+        self.assertNotIn('Ondevice.buildFirst', early)
+        update = between(home, 'private boolean startWhenUpdated(', '/**')
+        self.assertIn('!d.isShowing()', update)
+        self.assertIn('if (resumed) launch(g, artCard)', update)
+
+    def test_preparation_messages_name_their_actions(self):
+        actions = {
+            'prepare_the_pack_s_game_code': 'common_prepare_again',
+            'prepare_preparing_was_not_finished_tap': 'home_continue_preparing',
+            'prepare_stopped_because_of_an_error': 'prepare_retry',
+            'job_storage_help': 'prepare_resume',
+        }
+        for path in RES.glob('values*/strings.xml'):
+            labels = words(path)
+            for message, button in actions.items():
+                with self.subTest(locale=path.parent.name, message=message):
+                    self.assertIn(labels[button].casefold(), labels[message].casefold())
+
     @unittest.skipUnless(JDK, 'no JDK')
     def test_prepare_button_matches_the_stop_message(self):
         od = APP / 'ondevice/java/dev/nxnative/android'

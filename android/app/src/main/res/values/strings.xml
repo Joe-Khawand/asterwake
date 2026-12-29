@@ -166,9 +166,10 @@
     <string name="big_pages_text">Phones with 16 KB memory pages are not supported yet. A game may show wrong pictures, stop or not start. Your game files and saves stay as they are.</string>
     <string name="big_pages_prepare">Prepare anyway</string>
     <string name="home_start_anyway">Start anyway</string>
-    <string name="home_update_then_start">This game is being updated. It starts by itself when that is done.</string>
+    <string name="home_update_then_start">This game is being updated. Keep this open and it starts when that is done.</string>
     <string name="home_not_all_built">Not everything is built yet</string>
-    <string name="home_build_first">This game\'s shaders are built before the first play, so the picture is complete and the game runs smoothly. If you start now, parts of the picture can be missing and the game can stutter.</string>
+    <string name="home_built_so_far">Built so far: %1$s</string>
+    <string name="home_build_first">This game\'s graphics aren\'t fully built yet. If you start now, it can stutter and parts of the picture can be missing. A build that is running pauses while you play and resumes afterwards.</string>
     <string name="home_that_file_is_not_a">That file is not a picture this app can read.</string>
     <string name="home_that_sound_could_not_be">That sound could not be read (a short audio file, 2 MB at most).</string>
     <string name="home_the_app_needs_all_files">The app needs All files access to read your game dump. Allow it, then come back.</string>
@@ -1023,7 +1024,7 @@
     <string name="prepare_ready_to_play_it_builds">Ready. Graphics are prepared as you play.</string>
     <string name="prepare_no_pack_yet_prepare_makes">Not prepared yet. Prepare does it from your game file.</string>
     <string name="prepare_the_pack_cannot_be_read">What was prepared for this game cannot be read. Prepare makes it again.</string>
-    <string name="prepare_the_pack_s_game_code">An update of this game stopped part way. Prepare finishes it in a few minutes; its shaders are kept.</string>
+    <string name="prepare_the_pack_s_game_code">An update of this game stopped part way. Prepare again finishes it and keeps the shaders that are done. This can take a while.</string>
     <string name="prepare_preparing_was_not_finished_tap">Preparing was not finished. Tap Continue to go on where it stopped.</string>
     <string name="game_the_base_game_version_0">the base game, version 0</string>
     <string name="game_the_base_game">the base game</string>
@@ -1681,8 +1682,8 @@
     <string name="prepare_imported_changed">The game\'s file has changed. Add it again.</string>
     <string name="prepare_imported_incomplete_shader_scan">Some graphics were not found. Try again.</string>
     <string name="prepare_32bit">This is a 32-bit game. Support for these is new and experimental: it may not start, look wrong or stop.</string>
-    <string name="prepare_incomplete">This game starts incomplete. Files not read: %1$d (their shaders may still be built while you play). Shaders not translated: %2$d (they stay missing until an app update). Parts of the picture may be missing.</string>
-    <string name="prepare_incomplete_later">The next app update reads the missing files again by itself and keeps the rest.</string>
+    <string name="prepare_incomplete">Shaders that couldn\'t be converted: %1$d. Parts of the picture may be missing.</string>
+    <string name="prepare_unread_files">Files setup couldn\'t read: %1$d. Their graphics may still be built as you play.</string>
     <string name="prepare_gpu">Preparing graphics</string>
     <string name="compute_cache_report">Compute pipelines created during frames · %1$s cache hits · %2$s misses · %3$s unknown · %4$s image variants · %5$s ms creating · %6$s failed</string>
     <string name="compute_tile">Building graphics for play · %1$s</string>
@@ -2006,7 +2007,7 @@
     <string name="err_version_gone">%1$s was prepared as %2$s, but its file does not hold that version any more. Add that version again, or tap Prepare again to play the one in the file.</string>
     <string name="err_other_version">%1$s was prepared from another version than the one in its file now. Tap Prepare again: it takes a few minutes, and your saves stay.</string>
     <string name="err_version_unsupported">%1$s was prepared as %2$s. This app supports only %3$s.</string>
-    <string name="err_being_updated">%1$s is being updated. It is ready in a few minutes.</string>
+    <string name="err_being_updated">%1$s is being updated. Wait for the update to finish.</string>
     <string name="update_name_plain">Update</string>
     <string name="update_name">Update %1$s</string>
     <string name="dlc_none">No DLC</string>
