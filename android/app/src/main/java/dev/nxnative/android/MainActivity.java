@@ -2121,7 +2121,7 @@ public final class MainActivity extends Activity {
         File f = updateOf(g) == null ? new File(g.gameDir) : updateOf(g);
         try {
             Job j = stoppedJob(f, Edition.wouldPrepareFirst(this, f) ? DumpLayout.programId(f, 1) : g.titleId);   // the job is named after the version that is prepared (Ondevice.picked)
-            return j != null && (j.gpuUserPaused() || "paused".equals(j.state()) && "user".equals(j.reason())) ? j : null;
+            return j != null && GameList.samePath(f.getPath(), j.dump().getPath()) && (j.gpuUserPaused() || "paused".equals(j.state()) && "user".equals(j.reason())) ? j : null;
         } catch (IOException e) { return null; }   // (the card's check says what is wrong with the file)
     }
 
@@ -2250,9 +2250,9 @@ public final class MainActivity extends Activity {
                 }
                 if (problem != null && problem.lost && !lacksAccess(g) && Ondevice.autoRepair(this, new File(g.gameDir), new File(g.packDir)))
                     state(st, GroupsHome.queued(false, false), R.color.bn_accent, ST_WORKING);
-                if (paused != null && !Ondevice.shows(g) && !Ondevice.liningUp(this, paused.dump())) {   // it goes on from there: a tap asks to resume it
+                if (paused != null && !Ondevice.shows(g) && !Ondevice.liningUp(this, paused.dump())) {
                     state(st, GroupsHome.playNow(part < 0 ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.state_update_paused, GroupsHome.percent(part))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
-                    st.setOnClickListener(v -> { if (!needAccess(paused.dump())) Ondevice.prepare(this, paused.dump(), false); });
+                    st.setOnClickListener(v -> Ondevice.resumeUpdate(this, paused));
                     return;
                 }
                 if (!Boolean.FALSE.equals(code)) {

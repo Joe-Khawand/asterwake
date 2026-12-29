@@ -751,7 +751,7 @@ final class GroupsHome extends FrameLayout {
 
     /** The button on the row of a game that can be played: its update's, as the large button is Play */
     private void work(Item i) {
-        if (paused(i) || tapUpdates(i)) { i.ti.st.performClick(); return; }   // asks first
+        if (paused(i) || tapUpdates(i)) { i.ti.st.performClick(); return; }
         if (!i.ti.work) { doFirst(i); return; }
         TextView go = Ondevice.goButton();
         if (go != null) go.performClick();

@@ -206,11 +206,14 @@ final class Job {
             if (original.next() >= 0) original.stepState("identify", "pending");
             return original;
         }
-        if (saved.created() != original.created() || !saved.titleId().equals(original.titleId())
-                || !saved.dump().equals(original.dump()) || !saved.pack().equals(original.pack()) || saved.version() != original.version()
-                || saved.program() != original.program() || !java.util.Objects.equals(saved.buildKey(), original.buildKey()))
-            throw new IOException(file + ": a different preparation now uses this folder");
+        if (!saved.sameRequest(original)) throw new IOException(file + ": a different preparation now uses this folder");
         return saved;
+    }
+
+    boolean sameRequest(Job original) {
+        return file.equals(original.file) && created() == original.created() && titleId().equals(original.titleId())
+                && dump().equals(original.dump()) && pack().equals(original.pack()) && version() == original.version()
+                && program() == original.program() && java.util.Objects.equals(buildKey(), original.buildKey());
     }
 
     /** A job as the service sends it (the same JSON) */

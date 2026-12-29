@@ -129,6 +129,83 @@ class Check {
             self.assertIn('%1$s', w['state_game_update_version'], path)
 
     @unittest.skipUnless(JDK, 'no JDK')
+    def test_resume_uses_the_paused_update(self):
+        # The row forwards its tap to this status button. Another job can own
+        # the progress panel, so a new Prepare or a click on that panel is wrong.
+        main = (SRC / 'MainActivity.java').read_text()
+        row = between(main, 'if (paused != null && !Ondevice.shows(g)', 'if (!Boolean.FALSE.equals(code))')
+        tap = next(line for line in row.splitlines() if 'st.setOnClickListener' in line)
+        source = APP / 'ondevice/java/dev/nxnative/android'
+        panel = (source / 'Ondevice.java').read_text()
+        job = (source / 'Job.java').read_text()
+        self.run_java('''
+import java.io.IOException;
+class Check {
+    static class Job {
+        static Job saved;
+        File file = new File("job"), dump = new File("update"), pack = new File("pack");
+        int created = 1;
+        String state = "paused", reason = "user";
+        File dump() { return dump; } File pack() { return pack; }
+        String titleId() { return "game"; } String buildKey() { return null; }
+        int version() { return 3; } int program() { return 1; } int created() { return created; }
+        String state() { return state; } String reason() { return reason; }
+        boolean gpuUserPaused() { return false; }
+        static Job read(File f) throws IOException { if (saved == null) throw new IOException(); return saved; }
+        %s
+    }
+    static class PackService {
+        static String active = "other";
+        static String active(Check a) { return active; }
+        static List<String> line = new ArrayList<>();
+        static List<String> queued(Check a) { return line; }
+    }
+    static class Found { File existing = new File("job"); Found r = this; int version = 3; String titleId = "game"; }
+    static class Ondevice {
+        static Ondevice panel = new Ondevice();
+        Check a;
+        static Job resumed;
+        boolean alive() { return true; }
+        void select(Job j) {} void show() {}
+        void startService(Job j) { resumed = j; }
+        Found checked = new Found();
+        void picked(File f, boolean start, File target, boolean again, boolean card, boolean any, int program, Job paused) {
+            if (!start || again || card || any || f != paused.dump() || target != paused.pack() || program != 1)
+                throw new AssertionError("asked to prepare again");
+            resumeChecked(checked, paused);
+        }
+        %s
+        %s
+    }
+    void refresh() {}
+    void setOnClickListener(java.util.function.Consumer<Object> listener) { listener.accept(null); }
+    void tap(Job paused) {
+        Check st = this;
+        Ondevice.resumed = null;
+        %s
+    }
+    void stale(Job j) { tap(j); if (Ondevice.resumed != null) throw new AssertionError("stale tap"); }
+    public static void main(String[] args) {
+        Check home = Ondevice.panel.a = new Check();
+        Job selected = new Job();
+        Job.saved = new Job();
+        home.tap(selected);
+        if (Ondevice.resumed != Job.saved) throw new AssertionError("wrong preparation");
+        PackService.line.add("job"); home.stale(selected); PackService.line.clear();
+        PackService.active = "job"; home.stale(selected); PackService.active = null;
+        for (String state : List.of("running", "done", "failed")) { Job.saved.state = state; home.stale(selected); }
+        Job.saved.state = "paused"; Job.saved.reason = "storage"; home.stale(selected);
+        Job.saved.reason = "user"; Job.saved.created++; home.stale(selected); Job.saved.created--;
+        Ondevice.panel.checked.version++; home.stale(selected); Ondevice.panel.checked.version--;
+        Job.saved.dump = new File("other"); home.stale(selected);
+        Job.saved = null; home.stale(selected);
+    }
+}
+''' % (between(job, 'boolean sameRequest(Job original)', '/**'),
+       between(panel, 'static void resumeUpdate(', '/**').replace('MainActivity', 'Check'),
+       between(panel, 'private void resumeChecked(', '/**'), tap))
+
+    @unittest.skipUnless(JDK, 'no JDK')
     def test_nx_warning_sizes_one_file(self):
         main = (SRC / 'MainActivity.java').read_text()
         labels = words(RES / 'values/strings.xml')

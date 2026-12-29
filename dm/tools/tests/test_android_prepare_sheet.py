@@ -51,8 +51,8 @@ class PrepareSheet(unittest.TestCase):
         self.assertIn('Gravity.BOTTOM', ONDEVICE)
         self.assertIn('R.string.home_tile_details', MAIN)
 
-    def test_a_started_prepare_opens_the_sheet_but_an_automatic_update_does_not(self):
-        self.assertIn('userAsked = !card;', ONDEVICE)
+    def test_a_started_prepare_opens_the_sheet_but_an_automatic_update_or_resume_does_not(self):
+        self.assertIn('userAsked = !card && resume == null;', ONDEVICE)
         self.assertRegex(ONDEVICE, r'if \(userAsked\) \{ userAsked = false;')
 
     def test_no_text_under_the_tall_tile(self):

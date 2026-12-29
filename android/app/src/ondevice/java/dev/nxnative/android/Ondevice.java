@@ -59,6 +59,12 @@ final class Ondevice {
     /** Prepare the dump (MainActivity's Add game, a game card's Prepare again): checked off the main thread, then asked before anything is written */
     static void prepare(MainActivity a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
 
+    /** The row already says Resume. Check the original file and continue only this update, even when another job owns the panel. */
+    static void resumeUpdate(MainActivity a, Job paused) {
+        if (panel == null || panel.a != a) return;
+        panel.picked(paused.dump(), true, paused.pack(), false, false, false, paused.program(), paused);
+    }
+
     /** Prepare tapped in a dialog that already said what is missing: everything the game lacks starts at once. {@link #prepare} asks a second time, and Cancel or Back there leaves nothing started */
     static void prepareNow(MainActivity a, File dump, boolean again) {
         if (panel == null || panel.a != a) return;
@@ -1543,11 +1549,15 @@ final class Ondevice {
 
         /** asked: 0 the game (of a file with both versions the one Edition.preparesFirst says), n a Switch 2 Edition's program 1 or a collection's game on the generic host (prepareProgram): its ID names the job, the work and the pack folders */
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int asked) {
+            picked(dump, start, packOverride, again, card, anyBuild, asked, null);
+        }
+
+        private void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int asked, Job resume) {
             boolean want = wantShaders && !card;
             wantShaders = false;
             if (a.backToOriginal(dump, !card)) return;
             if (a.needAccess(dump)) return;
-            userAsked = !card;
+            userAsked = !card && resume == null;
             if (card) lining.add(dump.getPath());
             else android.widget.Toast.makeText(a, Tx.s(R.string.home_checking_name, dump.getName()), android.widget.Toast.LENGTH_SHORT).show();
             Runnable look = () -> {
@@ -1593,11 +1603,27 @@ final class Ondevice {
                     if (f.r.error != null && f.r.turned) Profile.back(f.r.titleId);
                 }
                 h.post(() -> {
-                    checked(f, start, packOverride, again, card);   // an update behind another job: the service puts it in its line
+                    if (resume != null && f.r.ok()) resumeChecked(f, resume);
+                    else checked(f, start, packOverride, again, card);   // an update behind another job: the service puts it in its line
                     if (card) sent.postDelayed(() -> lining.remove(dump.getPath()), SENT_MS);
                 });
             };
             if (card) UPDATE_CHECKS.execute(look); else new Thread(look, "nxpack-check").start();
+        }
+
+        private void resumeChecked(Found f, Job paused) {
+            if (paused.file.equals(f.existing) && paused.version() == f.r.version && paused.titleId().equals(f.r.titleId)) try {
+                Job j = Job.read(f.existing);
+                if (j.sameRequest(paused) && "paused".equals(j.state()) && ("user".equals(j.reason()) || j.gpuUserPaused())) {
+                    String path = j.file.getPath();
+                    if (PackService.queued(a).contains(path) || path.equals(PackService.active(a)) && alive()) return;
+                    select(j);
+                    show();
+                    startService(j);
+                    return;
+                }
+            } catch (IOException e) { /* the check outlived the job */ }
+            a.refresh();
         }
 
         /** Whether the pack only stands in for the game's own, whose card is out (Folders.repack): an update by itself would make it the game's for good */
