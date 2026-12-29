@@ -809,11 +809,12 @@ class Toc:
                 d = self.stored_block(k)
                 if self.encrypted: d = aes_decrypt(self.key, d)[:stored]
                 meth = self.methods[m - 1] if m else ''
-                if meth == 'Oodle':
+                codec = meth.lower()
+                if codec == 'oodle':
                     if not decode: raise ValueError(f'{self.path}: chunk {i} is Oodle-compressed and no decoder was given')
                     d = decode(d, raw)
-                elif meth == 'Zlib': d = zlib_block(d, raw)
-                elif meth == 'LZ4':
+                elif codec == 'zlib': d = zlib_block(d, raw)
+                elif codec == 'lz4':
                     import lz4.block
                     d = lz4.block.decompress(d, uncompressed_size=lz4_raw(d, raw, self.path))
                 elif meth: raise ValueError(f'{self.path}: compression method {meth} is not read')

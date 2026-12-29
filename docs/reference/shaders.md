@@ -463,6 +463,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** shared and local memory arrays get a type of their own (`CodeGen/Spirv/Declarations.cs` `DeclareMemories`, `TypeArray(…, forceIdAllocation: true)`).
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md): 24 compute shaders.
 
+### IoStore compression names with different capitalization
+
+- **Symptom:** `compression method oodle is not read` while reading a chunk from an IoStore container.
+- **Cause:** `Toc.read_range` compared the method name from the container table to the exact spelling `Oodle`, so it rejected `oodle` before calling the decoder.
+- **Fix:** Match Oodle, Zlib and LZ4 without regard to case at dispatch. Preserve the original spelling in container metadata and errors for unsupported methods.
+- **Found on:** Synthetic IoStore containers in `test_uepak_iostore.py`. The Oodle tests use a stand-in decoder.
+
 ### IoStore patch containers keep their shader groups in the base container
 
 - **Symptom:** `ValueError: …/Glow-Switch_0_P.utoc: shader group 0 has no chunk` from `uepak.py io_archive` while the NSP script decodes the shaders (`decode_ue_shaders`, after `[4/8] UE shader decode`).
