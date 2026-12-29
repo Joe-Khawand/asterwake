@@ -47,10 +47,16 @@ final class ExitNotice {
         return m;
     }
 
+    // A late digest can append after another game has replaced the record.
+    static String shownKey(Map<String, String> rec) {
+        return "shown." + rec.get("pid") + "." + rec.get("start");
+    }
+
     /** The record has an end to tell about: a run that was not stopped by the player, not yet shown */
     static boolean pending(Map<String, String> rec) {
         String st = rec.get("state");
-        return st != null && !st.equals("stopped") && !"1".equals(rec.get("shown"));
+        return st != null && !st.equals("stopped") && !"1".equals(rec.get("shown"))
+                && !"1".equals(rec.get(shownKey(rec)));
     }
 
     /** The pid of the game the record says runs now when it is title (the game the launcher started last), else -1: another title, a run that was stopped or

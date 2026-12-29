@@ -3,6 +3,7 @@ package dev.nxnative.android;
 import dev.nxnative.android.ReportEvidence.Source;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +27,7 @@ public final class ReportJvmTest {
             case "prepare": prepare(dir); break;
             case "large": large(dir); break;
             case "evidence": evidence(Path.of(args[2])); break;
-            case "queue": queue(dir); break;
+            case "queue": acknowledgements(); queue(dir); break;
             default: throw new AssertionError(args[0]);
         }
     }
@@ -327,6 +328,18 @@ public final class ReportJvmTest {
                 && !digest.contains("t=6ms"), "last four pre-crash samples");
     }
 
+    private static void acknowledgements() {
+        String first = "state=native\npid=42\nstart=100\n";
+        String shown = ExitNotice.shownKey(ExitNotice.parse(first)) + "=1\n";
+        check(!ExitNotice.pending(ExitNotice.parse(first + shown)), "same exit acknowledged");
+        check(!ExitNotice.pending(ExitNotice.parse(first + "shown=1\n")), "legacy acknowledgement");
+        String next = first + "start=200\n";
+        check(ExitNotice.pending(ExitNotice.parse(next + shown)), "late digest with reused PID");
+        check(ExitNotice.pending(ExitNotice.parse(first + "pid=43\n" + shown)), "different PID");
+        String latest = ExitNotice.shownKey(ExitNotice.parse(next)) + "=1\n";
+        check(!ExitNotice.pending(ExitNotice.parse(next + latest + shown)), "late digest cannot undo acknowledgement");
+    }
+
     private static void queue(Path dir) throws IOException {
         ReportQueue q = new ReportQueue(dir.toFile());
         String manual = "ABCD-EFGH", auto = "JKLM-NPQR";
@@ -338,6 +351,9 @@ public final class ReportJvmTest {
         reject(() -> q.add("bad/path", bytes, false, 0));
         reject(() -> q.add(auto, new byte[ReportQueue.MAX_BYTES + 1], false, 0));
         q.optIn(true);
+        Files.setLastModifiedTime(dir.resolve("automatic"), java.nio.file.attribute.FileTime.fromMillis(0));
+        check(!q.optedIn(Long.MAX_VALUE), "unavailable consent timestamp");
+        q.optIn(true);
         reject(() -> q.add(auto, bytes, true, 0));
         q.add(auto, bytes, true, Long.MAX_VALUE);
         check(q.pending().length == 2, "opted in");
@@ -346,15 +362,28 @@ public final class ReportJvmTest {
         check(after.delay(2000) == 899000 && after.delay(901000) == 0 && after.pending().length == 2, "persisted delay");
         for (int code : new int[]{429, 500, 503, 504}) check(!ReportQueue.permanent(code), "transient");
         for (int code : new int[]{400, 409, 413, 415}) check(ReportQueue.permanent(code), "permanent");
+        File pending = dir.resolve(auto + "-auto.json").toFile();
+        byte[] buffered = Files.readAllBytes(pending.toPath());
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        check(q.writeIfPending(pending, buffered, body) && Arrays.equals(buffered, body.toByteArray()), "automatic upload");
+        body.reset();
         after.optIn(false);
+        check(!q.writeIfPending(pending, buffered, body) && body.size() == 0, "opted out during connection");
+        Files.write(pending.toPath(), buffered);
+        check(!q.writeIfPending(pending, buffered, body) && body.size() == 0, "revoked consent before deletion");
+        Files.delete(pending.toPath());
         check(after.pending().length == 1 && Arrays.equals(bytes, Files.readAllBytes(after.pending()[0].toPath())), "manual survives");
+        check(q.writeIfPending(after.pending()[0], bytes, body) && Arrays.equals(bytes, body.toByteArray()), "manual upload");
         after.finish(after.pending()[0], true);
         check(manual.equals(q.last(true)) && q.pending().length == 0, "sent");
         for (int i = 0; i < ReportQueue.MAX_REPORTS; i++) q.add("ABCD-EFG" + (char) ('A' + i), bytes, false, 0);
         reject(() -> q.add(auto, bytes, false, 0));
         q.finish(q.pending()[0], false);
         check(!q.last(false).isEmpty(), "failed");
+        File cleared = q.pending()[0];
         q.clear();
         check(q.pending().length == 0, "cancel");
+        body.reset();
+        check(!q.writeIfPending(cleared, bytes, body) && body.size() == 0, "manual report cleared during connection");
     }
 }

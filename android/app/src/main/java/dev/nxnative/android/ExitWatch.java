@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * installed here, "state=native" by nxlaunch.c's signal handler (NX_EXIT_RECORD), "state=host_exit" when the host returns. The launcher reads it when it comes to the
  * front, and every 2 s while it shows and the record says a game is running (so a game that dies while the launcher shows is noticed at once); once the game's process is
  * gone it adds Android's ApplicationExitInfo for that process and the end of the run's log, and shows "The game stopped unexpectedly" with the cause, Share log and OK,
- * once per exit ("shown=1" is appended). LogDigest reads the end of that log with dm/tools/log_digest.py's rules: the notice adds the likely cause and "What it means"
+ * once per exit. LogDigest reads the end of that log with dm/tools/log_digest.py's rules: the notice adds the likely cause and "What it means"
  * (the rule's doc) when a rule matched, and Share log sends the digest's text beside the log.
  */
 final class ExitWatch {
@@ -96,8 +96,9 @@ final class ExitWatch {
         Native.stopping();
     }
 
-    /** An end the game's screen told the player about itself (a screen restored into a new process): the launcher does not tell it again */
-    static void shown(Context c) { append(record(c), "shown=1\n"); }
+    private static void shown(Context c, Map<String, String> rec) {
+        append(record(c), ExitNotice.shownKey(rec) + "=1\n");
+    }
 
     /** An uncaught exception on any thread of the game's process: its trace into the run's log ([RED] crash: lines; a log of its own when none was started) and the
      *  record, then the handler before (Android's: logcat's crash buffer, the process ends) */
@@ -276,7 +277,7 @@ final class ExitWatch {
         End end = end(a, rec, wait);
         if (end != null) { show(a, rec, end); return false; }
         if (wait) return true;
-        shown(a);   // nothing to tell (the player swiped it away, an update, the game's own exit): not read again
+        shown(a, rec);   // nothing to tell (the player swiped it away, an update, the game's own exit): not read again
         return false;
     }
 
@@ -301,7 +302,7 @@ final class ExitWatch {
             UI.post(() -> {
                 digesting = false;
                 if (a.isFinishing() || a.isDestroyed()) return;
-                shown(a);
+                shown(a, rec);
                 ReportService.automatic(a, log, rec, end);
                 File dg = log == null ? null : digestOf(log);
                 String url = v == null ? null : v.docUrl();
@@ -340,7 +341,7 @@ final class ExitWatch {
         Map<String, String> rec = read(a);
         End end = end(a, rec, false);
         if (ExitNotice.pending(rec)) {
-            shown(a);
+            shown(a, rec);
             ReportService.automatic(a, logOf(a, rec), rec, end);
         }
         return end == null ? null : end.why;

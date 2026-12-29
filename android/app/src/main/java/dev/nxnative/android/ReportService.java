@@ -137,7 +137,13 @@ public final class ReportService extends JobService {
             conn.setFixedLengthStreamingMode(body.length);
             conn.setDoOutput(true);
             if (running != params || !file.isFile()) return false;
-            try (OutputStream out = conn.getOutputStream()) { out.write(body); }
+            try (OutputStream out = conn.getOutputStream()) {
+                if (running != params || !q.writeIfPending(file, body, out)) return false;
+            } catch (IOException e) {
+                // Closing a cancelled fixed-length request can fail with an incomplete body.
+                if (running != params || !file.isFile()) return false;
+                throw e;
+            }
             int status = conn.getResponseCode();
             if (status == 200 && confirmed(conn, ReportQueue.id(file))) q.finish(file, true);
             else if (ReportQueue.permanent(status)) q.finish(file, false);

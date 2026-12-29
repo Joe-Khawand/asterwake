@@ -2,6 +2,7 @@ package dev.nxnative.android;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -40,7 +41,10 @@ final class ReportQueue {
 
     static String id(File f) { return f.getName().substring(0, 9); }
     static boolean automatic(File f) { return f.getName().endsWith("-auto.json"); }
-    boolean optedIn(long start) { return consent.isFile() && consent.lastModified() <= start; }
+    boolean optedIn(long start) {
+        long since = consent.lastModified();   // zero if removed while checking consent
+        return since > 0 && since <= start && consent.isFile();
+    }
 
     synchronized void optIn(boolean on) throws IOException {
         if (on) write(consent, new byte[0]);
@@ -61,6 +65,14 @@ final class ReportQueue {
         for (File f : files) if (id.equals(id(f))) throw new IOException();
         write(new File(dir, id + (auto ? "-auto.json" : ".json")), data);
         if (auto && !optedIn(started)) Files.deleteIfExists(new File(dir, id + "-auto.json").toPath());
+    }
+
+    // Opening the connection may have taken seconds. Recheck just before writing,
+    // without holding the queue lock across network I/O.
+    boolean writeIfPending(File file, byte[] body, OutputStream out) throws IOException {
+        if (!file.isFile() || automatic(file) && !optedIn(file.lastModified())) return false;
+        out.write(body);
+        return true;
     }
 
     synchronized void finish(File file, boolean delivered) throws IOException {
