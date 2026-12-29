@@ -569,7 +569,30 @@ class Source(unittest.TestCase):
             with mock.patch.object(ss, 'COMMON', {}):
                 self.assertFalse(empty(bytes(128)))
             with mock.patch.object(ss, 'GENERIC', True):
-                self.assertFalse(empty(bytes(128)))
+                self.assertTrue(empty(bytes(128)))
+                for marker in (ss.GFX_MAGIC, ss.CS_MAGIC, ss.ZSTD_MAGIC, ss.LZ4_FRAME_MAGIC, b'\x78\x9c', b'\x1f\x8b\x08'):
+                    self.assertFalse(empty(bytes(63) + marker + bytes(128)))
+                self.assertFalse(empty(b'HBH1' + bytes(124)))
+                self.assertFalse(empty(bytes(60) + struct.pack('<I', 90) + bytes(64)))
+                self.assertFalse(empty(b'\x01' + struct.pack('<HH', 100, 65535-100) + bytes(123)))
+
+    def test_generic_split_stream_scan(self):
+        from dm.tools.tests.test_split_generic import record
+        from dm.tools.tests.test_split_unmarked import raw_deflate, Unmarked
+        name = 'part.bin'
+        path = str(self.virtual / name)
+        with mock.patch.object(ss, 'GENERIC', True), mock.patch.object(ss, 'LARGE_FILE', 1024):
+            self.tree[name] = b'plain000' + bytes(4096)
+            self.archive(crossing=name)
+            with mock.patch.object(split_romfs.Reader, 'readall', side_effect=AssertionError('read whole')):
+                self.assertEqual(ss.scan_file((path, name)), (name, {}, set(), {}))
+            self.tree[name] = bytes(60) + struct.pack('<I', 4096) + bytes(4096-64) + raw_deflate(record(Unmarked.ONE))
+            self.archive(crossing=name)
+            loose = self.root / name
+            loose.write_bytes(self.tree[name])
+            expected = ss.scan_file((str(loose), name))
+            self.assertEqual(len(expected[1]), 2)
+            self.assertEqual(ss.scan_file((path, name)), expected)
 
     def test_nup_stream_scan(self):
         import errno
@@ -579,12 +602,14 @@ class Source(unittest.TestCase):
         files = src / 'base/romfs'
         files.mkdir(parents=True)
         data = b'BNTX' + bytes(24) + struct.pack('<I', 4096) + bytes(4064)
+        (files / 'plain').write_bytes(b'plain000' + bytes(4096))
         (files / 'one').write_bytes(data)
         (files / 'two').write_bytes(data + bnsh(vs(1), ps(2)))
         base = str(write_nup(src, self.root / 'fixture.nup')) + ':base/romfs/'
         with mock.patch.object(nup, 'SMALL', 1), mock.patch.object(ss, 'LARGE_FILE', 1024), mock.patch.object(ss, 'GENERIC', True), nup.held(), \
              mock.patch.object(tempfile, 'TemporaryFile', side_effect=OSError(errno.ENOSPC, 'fixture')) as stage:
             with mock.patch.object(nup._Zstd, 'readall', side_effect=AssertionError('read whole')):
+                self.assertEqual(ss.scan_file((base + 'plain', 'plain')), ('plain', {}, set(), {}))
                 self.assertEqual(ss.scan_file((base + 'one', 'one')), ('one', {}, set(), {}))
             self.assertTrue(stage.called)
             read = nup._Zstd.readinto

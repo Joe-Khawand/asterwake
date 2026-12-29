@@ -241,13 +241,13 @@ def lengths(d, lo, m, budget):
 _REVERSE = bytes(int(f'{i:08b}'[::-1], 2) for i in range(256))
 
 
-def deflate_start(d, at):
+def deflate_start(d, at, size=None):
     """Necessary conditions on the first block header, without starting a decoder."""
     kind = d[at] >> 1 & 3
     if kind == 3: return False
     if kind == 0:   # stored: LEN and NLEN
         n, other = struct.unpack_from('<HH', d, at + 1)
-        return n ^ other == 0xffff and n <= len(d) - at - 5
+        return n ^ other == 0xffff and n <= (len(d) if size is None else size) - at - 5
     if kind == 2:   # dynamic: the code length alphabet must make a complete prefix code
         bits = int.from_bytes(d[at:at + 10], 'little')
         if bits >> 3 & 31 > 29 or bits >> 8 & 31 > 29: return False
@@ -272,13 +272,16 @@ def deflate_start(d, at):
     return True
 
 
-def offsets(d):
-    end = len(d) - 16
+def offsets(d, size=None):
+    """With the first 64 bytes and full size, keep every offset whose header might continue past the prefix."""
+    if size is None: size = len(d)
+    end = size - 16
     if end < 0: return
     words = struct.unpack_from('<16I', d) if end >= 48 else struct.unpack_from(f'<{len(d) // 4}I', d)
     named = {v for v in words if v <= end and v not in (0, 8, 16)}
     for at in sorted(named | {0, 8, 16}) if named else (0, 8, 16):
-        if at <= end and deflate_start(d, at): yield at
+        if at > end: continue
+        if (at + 24 > len(d) and len(d) < size) or deflate_start(d, at, size): yield at
 
 
 def inflate(d, at, budget, wbits=-15, zs=None):

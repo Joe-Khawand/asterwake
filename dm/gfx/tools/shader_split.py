@@ -5593,15 +5593,21 @@ def stream_empty(stream, head, path):
         return False
     if head[4:5] == b'\x78' and path.endswith('.gz') or head[4:8] in (ZSTD_MAGIC, LZ4_FRAME_MAGIC) or head[8:12] == GFX_MAGIC: return False
     size = os.path.getsize(path)
-    prefix = head + stream.read(32)
+    prefix = head + stream.read(48)
     if unityfs.is_serialized(prefix, size): return False
     texture = whole_texture(prefix, size)
     # A SARC's Yaz0 marker can be far from its header. The generic finder also looks inside unmarked streams.
-    if not texture and (GENERIC or head[:4] == b'SARC'): return False
+    if not texture and head[:4] == b'SARC': return False
+    # gen_loose also probes indexed data, gen_unmarked raw deflate at offsets named in the first 64 bytes.
+    # Defer any possible probe to the original scan, with its file and search budgets intact.
+    if GENERIC and not texture:
+        if len(prefix) < min(size, 64) or head[:4] == b'HBH1' or next(unmarked.offsets(prefix, size), None) is not None: return False
     # Read to EOF even for a texture so a short read or damaged frame still fails the scan.
     n, piece = len(prefix), prefix
     while True:
-        if not texture and may_hold_shaders(piece): return False
+        if not texture:
+            if may_hold_shaders(piece): return False
+            if GENERIC and (GFX_MAGIC in piece or CS_MAGIC in piece or any(r.search(piece) for r in GEN_STREAMS)): return False
         chunk = stream.read(min(SCAN_WINDOW, 1 << 20))
         if not chunk: return n == size
         n += len(chunk)
