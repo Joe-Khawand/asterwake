@@ -106,9 +106,9 @@ final class ReportEvidence {
     }
 
     private static String end(LogDigest.Verdict v) {
+        if (v.crash) return "crash";
         return switch (v.kind) {
             case "snapshot" -> v.label;
-            case "crashed", "java_crash" -> "crash";
             case "driver_lost" -> "GPU loss";
             case "out_of_memory" -> "low memory";
             case "anr" -> "ANR";
@@ -175,10 +175,9 @@ final class ReportEvidence {
             default -> d.verdict(record, reason, status, description, background);
         };
         if (v.kind.equals("cut_short")) v = snapshot("unknown");
-        String end = end(v);
-        if (source == Source.AUTOMATIC && (!end.equals("crash") || !confirmed(d, record, reason, status, description)))
+        if (source == Source.AUTOMATIC && (!v.crash || !confirmed(d, record, reason, status, description)))
             throw new IOException();
-        return new Game(summary(d, v, log, source), end);
+        return new Game(summary(d, v, log, source), end(v));
     }
 
     private static String summary(LogDigest d, LogDigest.Verdict v, String log, Source source) {

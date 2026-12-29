@@ -181,6 +181,7 @@ final class LogDigest {
     static final class Verdict {
         String kind, label, sentence, rule, cause, meaning, doc;
         int line;
+        boolean crash;
         /** The rule's doc as a web link, or null */
         String docUrl() { return doc == null || doc.isEmpty() ? null : DOCS_BASE + doc; }
     }
@@ -361,6 +362,13 @@ final class LogDigest {
         else if (graceful > 0) set(v, "normal_exit", "ran and exited normally", null);
         else if (reason == R_EXIT_SELF && status != 0) set(v, "host_error", "host error", ExitNotice.HOST_ERROR());
         else set(v, "cut_short", "log cut short", ExitNotice.UNKNOWN_TEXT() + " The log ends without an exit line (stopped from outside, or the log was cut).");
+        // die() can explain a native abort with a FATAL line. Keep that cause in the digest.
+        // A FATAL line by itself does not establish a crash.
+        v.crash = switch (v.kind) {
+            case "crashed", "java_crash" -> true;
+            case "host_fatal" -> crashed;
+            default -> false;
+        };
         if (rule >= 0) {
             Row r = rules.get(rule);
             v.rule = r.id; v.cause = r.cause; v.meaning = r.meaning; v.doc = r.doc; v.line = hits.get(rule).first;

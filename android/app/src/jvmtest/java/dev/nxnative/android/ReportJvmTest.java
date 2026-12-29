@@ -307,6 +307,14 @@ public final class ReportJvmTest {
         check(game(rules, Source.AUTOMATIC, ordinary, "java", ExitNotice.NONE, 0).end.equals("crash"), "Java record");
         check(game(rules, Source.AUTOMATIC, ordinary, "native", ExitNotice.NONE, 0).end.equals("crash"), "native record");
         check(game(rules, Source.AUTOMATIC, ordinary, "running", ExitNotice.CRASH_NATIVE, 11).end.equals("crash"), "Android crash");
+        String fatal = "[dm] FATAL open required file\n";
+        String abort = fatal + "[dm] CRASH sig=6 pc=abort+0x30\n";
+        for (Source source : new Source[]{Source.EXIT_PROMPT, Source.PREVIOUS, Source.AUTOMATIC}) {
+            ReportEvidence.Game host = game(rules, source, abort, "running", ExitNotice.CRASH_NATIVE, 0);
+            check(host.end.equals("crash") && host.digest.contains("fatal-open"), "native abort lost its cause or crash label");
+        }
+        check(game(rules, Source.PREVIOUS, fatal, "running", ExitNotice.NONE, 0).end.equals("host fatal"), "fatal line alone");
+        reject(() -> game(rules, Source.AUTOMATIC, fatal, "running", ExitNotice.NONE, 0));
         ReportEvidence.Game prompt = game(rules, Source.EXIT_PROMPT, gpu, "running", ExitNotice.EXIT_SELF, 0);
         check(prompt.end.equals("GPU loss") && prompt.digest.contains("device-lost")
                 && prompt.digest.contains("[report] source exit prompt"), "GPU loss before graceful exit");
