@@ -520,6 +520,13 @@
 - **Check:** `dm/tools/tests/test_nup.py` (`test_magic_read_decodes_a_prefix`: a 4-byte read and a read at offset 100 load nothing whole, a read to the end loads once, chunked reads across `PEEK` give the same bytes); `dm/tools/tests/test_split_targeted.py` (`test_the_full_zip_probe_prints_progress`). Not timed on the phone or on a real `.nup`.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game); applies to every game prepared from a `.nup`.
 
+### A replaced .nup returns stale zstd data
+
+- **Symptom:** After a package replacement, a new read during Prepare can return bytes from the previous package. An existing stream can also switch files on a rewind.
+- **Cause:** The shared unpacked copy omitted the file change time and the member digest from its identity. A rewrite preserving length and modification time could reuse that copy even after the directory was refreshed. Delayed reads and rewinds reopened the path.
+- **Fix:** `nup.py` matches copies by the same file identity as the directory, the recorded member digest and the extent. Each zstd reader keeps its source descriptor until it switches to an unpacked file or closes. This preserves an open stream across an atomic replacement. A descriptor cannot preserve the original bytes during an in-place write.
+- **Found on:** Synthetic packages in `dm/tools/tests/test_nup_cache.py`, including an unchanged provider stat after a mount refresh.
+
 ### A .nup file with unknown codec 2
 
 - **Symptom:** Prepare stops at “Adapting game code” with `file b'entry.utoc' has unknown codec 2`.

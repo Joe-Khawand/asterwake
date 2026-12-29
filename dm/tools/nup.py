@@ -104,11 +104,15 @@ def look_again():
     for k in (_held or {}).values(): k[0] = float('-inf')
 
 
+def _identity(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def _hold(path):
     path = os.fsdecode(path); k = _held.get(path); now = time.monotonic()
     if k and now - k[0] < HOLD: return k
     given = fd_of(path); st = os.fstat(given) if given is not None else os.stat(path)
-    if k and (k[1].st_dev, k[1].st_ino, k[1].st_size, k[1].st_mtime_ns, k[1].st_ctime_ns) == (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns):
+    if k and _identity(k[1]) == _identity(st):
         k[0] = now; return k
     fd = os.dup(given) if given is not None else os.open(path, O_RDONLY)
     if k: os.close(k[2])
@@ -484,10 +488,10 @@ class Nup:
     def open(self, k, regions=None):
         """A read-only, seekable raw stream of file node k. regions: a dict that gets {fd: (start, length)} for the stream's descriptor while it is open (romfs.py's mmap)"""
         if self.is_dir(k): raise IsADirectoryError(errno.EISDIR, 'is a directory', self.path)
-        size, off, stored, _, codec = self.record(k)
+        size, off, stored, sha, codec = self.record(k)
         if codec == RAW or not size: return _Raw(self.path, off, size, regions)
         if codec == LZ4B: return _Lz4b(self.path, off, stored, size, self.blocks[off], regions)
-        return _Zstd(self.path, off, stored, size, regions, os.fsdecode(self.name(k)), (self.stat.st_dev, self.stat.st_ino, self.stat.st_size, self.stat.st_mtime_ns))
+        return _Zstd(self.path, off, stored, size, regions, os.fsdecode(self.name(k)), (_identity(self.stat), sha))
 
     def read(self, k):
         with self.open(k) as f: return f.read()
@@ -669,6 +673,7 @@ class _Member:
 class _Frame:
     """One forward pass over the extent, shared by prefix reads, normal reads and staging."""
     def __init__(self, raw):
+        raw.seek(0)
         self.raw, self.decoder, self.pos = raw, zstd().ZstdDecompressor(), 0
 
 
@@ -682,9 +687,12 @@ class _Zstd(_Reader):
     def __init__(self, path, start, stored, size, regions=None, name=None, identity=None):
         self.path, self.start, self.stored, self.length, self.regions, self.name = path, start, stored, size, regions, name
         self.pos, self.data, self.stream, self.tmp, self.head, self.member = 0, None, None, None, None, None
+        self.raw = None
         zstd()   # fails here, at open, when there is no zstd module
+        # Rewinds and delayed reads must follow this open even if the path is replaced.
+        self.raw = _Raw(path, start, stored)
         if size > SMALL:
-            key = identity or path, start, stored, size
+            key = identity or _identity(os.fstat(self.raw.fd)), start, stored, size
             with _members_lock:
                 self.member = _members[key] = _members.pop(key, None) or _Member(key)
                 self.member.users += 1
@@ -707,7 +715,7 @@ class _Zstd(_Reader):
         self.head = None
     def _prefix(self, n):
         """The file's first n bytes, decompressed from as much of the extent as they need"""
-        with _Raw(self.path, self.start, self.stored) as raw: return self._read_frame(_Frame(raw), n)
+        return self._read_frame(_Frame(self.raw), n)
     def _read_frame(self, frame, n):
         """At the final byte drain the trailer and require exactly one complete frame of the declared length."""
         d, raw, end, out = frame.decoder, frame.raw, frame.pos + n, []
@@ -744,7 +752,7 @@ class _Zstd(_Reader):
             if self.data is None: self._load()
             data = self.data[self.pos:self.pos + want]
         else:
-            if self.stream is None: self.stream = _Frame(_Raw(self.path, self.start, self.stored))
+            if self.stream is None: self.stream = _Frame(self.raw)
             while self.stream.pos < self.pos: self._read_frame(self.stream, min(1 << 20, self.pos - self.stream.pos))
             data = self._read_frame(self.stream, want)
         buffer[:len(data)] = data; self.pos += len(data)
@@ -757,15 +765,16 @@ class _Zstd(_Reader):
     def _stop(self):
         if self.stream is None: return
         m = self.member; m.decoded += self.stream.pos
-        self.stream.raw.close(); self.stream = None
+        self.stream = None
         if m.decoded > max(4 * self.length, m.told):   # the record of a search that hardly moves
             m.told = 2 * m.decoded
             print(f'{self.name}: {m.decoded:,} bytes unpacked so far of a file of {self.length:,}, which is read again and again'
                   f'{" (no room to keep it unpacked)" if m.full else ""}', file=sys.stderr, flush=True)
-    def _unpack(self, raw):
+    def _unpack(self):
+        self._stop()   # unpacking rewinds the same extent, even if the copy fails
         tmp = tempfile.TemporaryFile(dir=os.environ.get('DM_TEMP') or None)
         try:
-            frame = _Frame(raw)
+            frame = _Frame(self.raw)
             while frame.pos < self.length: tmp.write(self._read_frame(frame, min(1 << 20, self.length - frame.pos)))
             tmp.flush()
             if tmp.tell() != self.length: raise self._bad(tmp.tell())
@@ -774,12 +783,13 @@ class _Zstd(_Reader):
             raise
         return tmp
     def _use(self, tmp):
-        self._stop(); self.tmp, self.data = tmp, None
+        self._stop(); self.raw.close()
+        self.tmp, self.data = tmp, None
         if self.regions is not None: self.regions[tmp.fileno()] = (0, self.length)
     def _shared(self, spare):
         """→ this open's own descriptor of the member's one unpacked copy, which is made first when there is none; None where that would leave less than spare free"""
         m = self.member
-        with _Raw(self.path, self.start, self.stored) as raw, _members_lock:   # (raw first: opening it takes _held_lock)
+        with _members_lock:
             if m.tmp is None:
                 room = lambda: _free() >= self.length + spare
                 idle = [x for x in _members.values() if x.tmp is not None and not x.users]
@@ -787,7 +797,7 @@ class _Zstd(_Reader):
                 if idle and not room(): idle[-1].drop_idle()
                 m.full = not room()
                 if m.full and spare: return None
-                m.tmp = self._unpack(raw)
+                m.tmp = self._unpack()
             return open(os.dup(m.tmp.fileno()), 'rb', buffering=0)
     def stage(self):
         """Read from the unpacked copy from now on. False: a pool's worker, or no room for one"""
@@ -801,11 +811,12 @@ class _Zstd(_Reader):
     def fileno(self):
         if self.tmp is None and self.member is not None and share: self._use(self._shared(0))
         elif self.tmp is None:
-            with _Raw(self.path, self.start, self.stored) as raw: self._use(self._unpack(raw))
+            self._use(self._unpack())
         return self.tmp.fileno()
     def close(self):
         if not self.closed:
             self._stop()
+            if self.raw is not None: self.raw.close()
             if self.tmp is not None:
                 if self.regions is not None: self.regions.pop(self.tmp.fileno(), None)
                 self.tmp.close()
@@ -826,7 +837,7 @@ def open_nup(path):
     """The Nup of a .nup file, kept while the file is unchanged"""
     path = os.path.abspath(os.fsdecode(path))
     st = stat(path)
-    return _open(path, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return _open(path, _identity(st))
 
 
 def split(path):

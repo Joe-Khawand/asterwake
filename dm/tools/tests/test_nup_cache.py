@@ -51,14 +51,91 @@ class Readers(unittest.TestCase):
             self.assertTrue(f.streamed())
             make.assert_not_called()
 
+    def archive(self, tag):
+        root = self.temp / tag
+        (root / 'base/romfs').mkdir(parents=True)
+        (root / 'base/romfs/a').write_bytes(tag.encode() * BLOCK)
+        return write_nup(root, root / 'new.nup')
+
+    def test_overwrite_preserving_size_and_mtime(self):
+        replacement = self.archive('B')
+        with romfs.open(f'{replacement}:base/romfs/a', 'rb') as fresh:
+            expected = fresh.read()
+        for active in (False, True):
+            with self.subTest(active=active):
+                path = self.archive('A' if active else 'C')
+                name = f'{path}:base/romfs/a'
+                with romfs.open(name, 'rb', buffering=0) as old:
+                    self.assertTrue(old.stage())
+                    if not active: old.close()
+                    before = path.stat()
+                    path.write_bytes(replacement.read_bytes())
+                    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    after = path.stat()
+                    self.assertTrue(os.path.samestat(before, after))
+                    self.assertEqual((before.st_size, before.st_mtime_ns), (after.st_size, after.st_mtime_ns))
+                    if before.st_ctime_ns == after.st_ctime_ns: self.skipTest('no observable file change time')
+                    with romfs.open(name, 'rb') as new:
+                        self.assertEqual(new.read(), expected)
+                    if active: self.assertEqual(old.read(), b'A' * BLOCK)
+
+    def test_staged_copy_cannot_mask_damage_with_preserved_mtime(self):
+        path = self.archive('A')
+        name = f'{path}:base/romfs/a'
+        archive, node = nup.resolve(name)
+        with archive.open(node) as old:
+            self.assertTrue(old.stage())
+        before = path.stat()
+        with path.open('r+b') as out:
+            out.seek(archive.record(node)[1])
+            out.write(bytes(4))
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        if path.stat().st_ctime_ns == before.st_ctime_ns: self.skipTest('no observable file change time')
+        with self.assertRaises(nup.Error), romfs.open(name, 'rb') as new: new.read()
+
+    def test_refresh_with_unchanged_provider_stat(self):
+        path, replacement = self.archive('A'), self.archive('B')
+        name = f'{path}:base/romfs/a'
+        before = path.stat()
+        with romfs.open(name, 'rb', buffering=0) as old:
+            self.assertTrue(old.stage())
+            path.write_bytes(replacement.read_bytes())
+            romfs.refresh_mounts()
+            with patch.object(os, 'fstat', return_value=before), patch.object(nup, 'stat', return_value=before):
+                archive, node = nup.resolve(name)
+            self.assertEqual(archive.read(node), b'B' * BLOCK)
+            self.assertEqual(old.read(), b'A' * BLOCK)
+
+    def test_lazy_and_rewound_reads_keep_the_open_mount(self):
+        path, replacement = self.archive('A'), self.archive('B')
+        name = f'{path}:base/romfs/a'
+        with romfs.open(name, 'rb', buffering=0) as stream:
+            self.assertEqual(stream.read(4), b'AAAA')
+            with patch.object(nup, 'SMALL', BLOCK), romfs.open(name, 'rb', buffering=0) as lazy:
+                replacement.replace(path)
+                with self.subTest('first read'): self.assertEqual(lazy.read(4), b'AAAA')
+                with self.subTest('full load'): self.assertEqual(lazy.read(), b'A' * (BLOCK - 4))
+            stream.seek(0)
+            with self.subTest('rewind'): self.assertEqual(stream.read(4), b'AAAA')
+            with self.subTest('mapping'):
+                stream.fileno()
+                self.assertEqual(stream.read(4), b'AAAA')
+            with romfs.open(name, 'rb') as new: self.assertEqual(new.read(), b'B' * BLOCK)
+
+    def test_rewinds_and_mapping_use_one_source_descriptor(self):
+        with self.reader() as warm: warm.read(4)
+        with patch.object(nup, 'open_fd', wraps=nup.open_fd) as source, self.reader() as f:
+            for _ in range(12):
+                f.seek(0)
+                self.assertEqual(f.read(16), DATA[:16])
+            f.fileno()
+            self.assertEqual(source.call_count, 1)
+
     def test_replaced_mount_does_not_share_a_copy(self):
         # Keep one handle to the old inode open across the replacement.
         path = self.temp / 'mount.nup'
         for tag in ('A', 'B'):
-            root = self.temp / tag
-            (root / 'base/romfs').mkdir(parents=True)
-            (root / 'base/romfs/a').write_bytes(tag.encode() * BLOCK)
-            write_nup(root, root / 'new.nup').replace(path)
+            self.archive(tag).replace(path)
             f = self.enterContext(romfs.open(f'{path}:base/romfs/a', 'rb'))
             f.fileno()
             self.assertEqual(f.read(1), tag.encode())
