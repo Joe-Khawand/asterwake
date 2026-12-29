@@ -83,7 +83,6 @@ uint64_t nvn_dirty_now(void) { return generation; }
 int nvn_dirty_since_span(const void *span, const void *p, size_t len, uint64_t stamp) { return nvn_dirty_since(p, len, stamp); }
 unsigned vka_shader_lib_differs(void) { return 0; }
 int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return 0; }
-VkCommandBuffer vka_rp_cb(void) { return (VkCommandBuffer)(uintptr_t)1; }
 int vka_rp_is_open(void) { return 0; }
 uint64_t vka_frame(void) { return frame; }
 uint64_t vka_rp_fence(void) { return fence; }
@@ -132,10 +131,6 @@ static void barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStag
                     uint32_t ni, const VkImageMemoryBarrier *img) {
     assert(cb && (n || nb || ni));
 }
-static void format_properties(VkPhysicalDevice pd, VkFormat format, VkFormatProperties *out) {
-    *out = (VkFormatProperties){.optimalTilingFeatures=VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT};
-}
-
 static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type,
                              VkImageTiling tiling, VkImageUsageFlags usage,
                              VkImageCreateFlags flags, VkImageFormatProperties *out) {
@@ -145,6 +140,7 @@ static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type
     };
     return VK_SUCCESS;
 }
+#include "recording.inc"
 #include "texture_host.inc"
 #include "cpu.inc"
 #include "wide.inc"

@@ -1,9 +1,5 @@
 // External renderer services. An unexpected allocation or GPU operation fails the test.
-_Atomic int vka_hang_declared;
 _Thread_local int vka_scr_up;
-_Atomic(VkCommandBuffer) vka_disp_pend;
-uint64_t vka_disp_cleared;
-int vka_gp_active;
 void dm_guest_write_prep_register(void (*fn)(void *addr, size_t len)) {}
 void mtl_pool_add(const void *mem, uint64_t size) { abort(); }
 int nvn_dirty_bounds_since(const void *span, const void *addr, size_t len, uint64_t stamp, size_t *lo, size_t *hi) { return 0; }
@@ -40,12 +36,10 @@ uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *
     uint64_t rest = 0x10000 - ((addr - guest_base) & 0xffff);
     return len < rest ? len : rest;
 }
-void vka_enc_sync(void) {}
 uint64_t vka_fence_last(void) { return fence; }
 static uint64_t queued = UINT64_MAX, prep = UINT64_MAX;
 uint64_t vka_fence_queued(void) { return queued == UINT64_MAX ? fence : queued; }
 uint64_t vka_fence_use(void) { return fence; }
-void vka_gp_mark(VkCommandBuffer cb, const char *file, int line) {}
 int vka_ind_watch(void) { return 0; }
 void vka_late_host_tex(uint64_t serial, const void *mem, uint64_t size) {}
 int vka_later_running(void) { return 0; }
@@ -56,7 +50,6 @@ uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropert
 int vka_nan_on(void) { return 0; }
 int vka_ok(void) { return 1; }
 void vka_pso_kept_every(uint64_t ns) {}
-void vka_qtrace(int kind, uint64_t q, uint64_t fence, uint64_t x, uint32_t a, uint32_t b, uint32_t c, uint32_t d, const volatile void *w) {}
 static int pruning;
 static void *expect_retire;
 static uint64_t retired_at;
