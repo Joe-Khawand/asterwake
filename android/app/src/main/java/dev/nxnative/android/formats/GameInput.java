@@ -63,7 +63,7 @@ public final class GameInput {
     }
 
     /** The file itself, or every part of the split file that f is a part of (or the folder of), in order. A missing part is named; empty for any other folder */
-    static List<File> parts(File f) throws IOException {
+    public static List<File> parts(File f) throws IOException {
         if (!f.isDirectory()) {
             Matcher m = PART.matcher(f.getName());
             if (Nup.picked(f) || !m.matches() || !f.isFile()) return List.of(f);

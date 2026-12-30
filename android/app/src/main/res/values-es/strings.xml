@@ -658,6 +658,8 @@
     <string name="prepare_no_edition_inside">Este archivo solo contiene la versión de Nintendo Switch, no la Switch 2 Edition que promete su nombre.</string>
     <string name="home_import_keeps_stopping">La importación de %1$s se detuvo tres veces antes de terminar. Vuelve a añadir el archivo para intentarlo otra vez.</string>
     <string name="home_import_parts_left_out">No se pudo leer algo que pertenece a este juego (una actualización, un DLC o un programa adicional) y se dejó fuera.</string>
+    <string name="home_original_not_needed_title">El original ya no hace falta</string>
+    <string name="home_original_not_needed">%1$s\n\nLa aplicación ya tiene su propia copia y juega desde ella. Si borras el original de este dispositivo, se liberan %2$s.\n\nGuarda una copia de seguridad en otro lugar. Al desinstalar la aplicación se puede borrar su copia, y para añadir una actualización más adelante puede hacer falta el original.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="groups_switch">Switch</string>

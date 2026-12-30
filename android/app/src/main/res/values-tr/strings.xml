@@ -656,6 +656,8 @@
     <string name="prepare_no_edition_inside">Bu dosyada yalnızca Nintendo Switch sürümü var; adında yazan Switch 2 Edition yok.</string>
     <string name="home_import_keeps_stopping">%1$s içe aktarımı bitmeden üç kez durdu. Yeniden denemek için dosyayı tekrar ekleyin.</string>
     <string name="home_import_parts_left_out">Bu oyuna ait bir şey (güncelleme, DLC veya ek program) okunamadı ve dışarıda bırakıldı.</string>
+    <string name="home_original_not_needed_title">Özgün dosya artık gerekli değil</string>
+    <string name="home_original_not_needed">%1$s\n\nUygulamanın artık kendi kopyası var ve oyunu ondan çalıştırıyor. Özgün dosyayı bu cihazdan silmek %2$s yer açar.\n\nBaşka bir yerde yedek saklayın. Uygulamayı kaldırmak kendi kopyasını silebilir ve daha sonra güncelleme eklemek için özgün dosya gerekebilir.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="groups_switch">Switch</string>

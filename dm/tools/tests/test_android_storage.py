@@ -298,8 +298,21 @@ class Check {
         GameCopy.ready = null;
         assert !StorageScan.copyInUse(before(c, List.of()), copy);
     }
+    static void originals(Context c, File root) throws IOException {
+        ext = new File(root, "app");
+        File imported = put(new File(root, "Download/game.xci")), used = put(new File(root, "Download/used.nsp")), saved = put(new File(root, "dump/saves/x/save.bin"));
+        StorageScan.Roots r = before(c, List.of());
+        r.parts.add(used);
+        r.saves.add(saved.getParentFile());
+        assert !StorageScan.needed(r, imported) : "nothing uses it";
+        assert StorageScan.needed(r, used) : "a listed game is read from it";
+        assert StorageScan.needed(r, used.getParentFile()) : "a listed game lies in it";
+        assert StorageScan.needed(r, new File(root, "dump")) : "a save lies in it";
+        assert StorageScan.needed(r, put(new File(ext, "games/copied.xci"))) : "the app's own file";
+    }
     public static void main(String[] args) throws IOException {
         Context c = new Context();
+        originals(c, new File(args[0], "originals"));
         cardOut(c, new File(args[0], "paused"), "");
         cardOut(c, new File(args[0], "receipt"), "65536-" + "a".repeat(64));
         copyReady(c, new File(args[0], "ready"));

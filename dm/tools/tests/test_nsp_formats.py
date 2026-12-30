@@ -861,9 +861,18 @@ public class Dialog {
         have = [fx.nup.open_nup(games / l[5:]) for l in said if l.startswith('made ')]
         found = sorted(sorted(p.selector for p in g.packages) for g in have)
         self.assertEqual(len(have), 2, said)
+        self.assertEqual({l for l in said if l.startswith('instead of ')}, {'instead of 1 update.nsp + 2 dlc.nsp + 3.xci', 'instead of cut.xc0'})
         self.assertTrue(any({'update/131072', f'addon/{fx.DLC:016x}'} <= set(f) for f in found), found)
         (folder / 'broken.xci').unlink()
         self.assertEqual(len(self.every_end(folder, least=6)), 2)
+
+    def test_originals_stay_when_something_was_left_out(self):
+        parts = self.parts_of_a_game()
+        dlc = bytearray(parts['dlc.nsp'])
+        dlc[-1] ^= 1
+        folder = self.folder('damaged', {'game.xci': parts['game.xci'], 'dlc.nsp': dlc})
+        said = self.line(self.folder('made', {}), folder / 'game.xci')[1]
+        self.assertEqual([l.split()[0] for l in said], ['makes', 'made'], said)
 
     def test_title_keys(self):
         blob = fx.build('dlc', fx.DLC, 0, fx.DLCT, encode=Fixture().encrypt)

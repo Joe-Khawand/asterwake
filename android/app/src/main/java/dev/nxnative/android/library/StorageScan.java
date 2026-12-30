@@ -231,6 +231,13 @@ public final class StorageScan {
         return false;
     }
 
+    /** Whether the player's own file or folder f must stay: a listed game, a pack or a save is it or lies in it, or it is the app's */
+    static boolean needed(Roots r, File f) {
+        for (File root : r.all()) if (within(f.getPath(), root)) return true;
+        for (File s : r.saves) if (within(s.getPath(), f)) return true;
+        return copyInUse(r, f);
+    }
+
     /**
      * What can go. current: this APK's DMSH_VK_CHAIN; keep: an update download waiting for its install (not listed), or null; listed: the game list (their packs and
      * copies are not offered)
