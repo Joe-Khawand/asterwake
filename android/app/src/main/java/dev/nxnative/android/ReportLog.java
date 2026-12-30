@@ -269,7 +269,7 @@ final class ReportLog {
     static final List<String> RUN_METRICS = List.of(
             "[vk] GPU state ", "[vk] fps: ", "[vk] prepare: the game goes on (", "[vk] image cache limit ",
             "[nvn] timing up to frame ", "[nvn] on-screen up to frame ", "[vk] memory: ", "[nvn] retained at frame ",
-            "[vk] GPU priority: ");
+            "[vk] GPU priority: ", "[vk] texture detail: ");
 
     // Reserve the latest samples before the crash, even when the crash handler keeps logging.
     private static int[] recentMetrics(String raw, int before) {
@@ -330,7 +330,8 @@ final class ReportLog {
                         || line.contains("Error:") || line.contains("VK_ERROR_") || line.contains("error:");
                 boolean setup = line.contains("[vk] driver:") || line.contains("[adv] ") || line.contains("[readiness]")
                         || line.startsWith("[prepare] ") || line.contains("[vk] prepare limit:")
-                        || line.startsWith("[nxlaunch] nxnative ") || line.startsWith("[nxlaunch] run ");
+                        || line.startsWith("[nxlaunch] nxnative ") || line.startsWith("[nxlaunch] run ")
+                        || line.startsWith("[nxlaunch] texture detail ");
                 if ((!crashed && fatal) || (!failed && error)) {
                     int start = Math.max(prev, i - lead);
                     if (start > prev) start = raw.indexOf('\n', start) + 1;

@@ -1428,7 +1428,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (npu.graphics(motionDll != null, true))
                 Native.note("activation: " + activationStatus + ", support=" + supportReady + ", motion session=" + motionSession);
             Native.note("frame generation: " + (Lsfg.on(this) ? "on" : "off") + "; " + Lsfg.note);
-            Native.note("texture detail " + Prefs.texDetailNames()[runDetail] + (runSaver > 0 ? ", RAM saver " + (runSaver > 1 ? "strong" : "on") + " (DM_VK_RAM_SAVER=" + runSaver + ")" : ""));
+            Native.note("texture detail " + Prefs.texDetailNames()[runDetail]
+                    + (runSoft == null || runSoft.isEmpty() ? " (automatic at launch)" : " (override at launch)")
+                    + (runSaver > 0 ? ", RAM saver " + (runSaver > 1 ? "strong" : "on") + " (DM_VK_RAM_SAVER=" + runSaver + ")" : ""));
             Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             Native.note(Recommend.logLine(Prefs.recStates(this, id)));   // each recommended setting with its value and source (yours / recommended / default); env.txt lines come later and win
             if (resNote != null) Native.note(resNote);

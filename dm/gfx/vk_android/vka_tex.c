@@ -2991,9 +2991,7 @@ static int g_soft_auto, g_soft_tight;   // (under g_tmu) DM_VK_TEX_SOFT_AUTO fou
 static int soft_on(void) {
     // Cache only the player's override. Under Automatic, memory pressure can change g_soft_auto without a settings refresh.
     double setting = VKA_ENVF("DM_VK_TEX_SOFT", NAN);
-    int on = isnan(setting) ? (g_soft_auto || DM_GAME_TEX_SOFT || vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0))) : (int)setting != 0;
-    static _Atomic int logged; if (on && !atomic_exchange(&logged, 1)) VLOGQ(tex, "soft textures: large block-compressed textures from the game's files kept without their finest level (DM_VK_TEX_SOFT=0, Full, turns it off)");
-    return on;
+    return isnan(setting) ? (g_soft_auto || DM_GAME_TEX_SOFT || vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0))) : (int)setting != 0;
 }
 static int soft_want(const tex_t *t, const vka_fmt *f, int mode) {   // caller holds g_tmu
     if (mode != ST_TRACK && mode != ST_FILL) return 0;
@@ -3011,6 +3009,9 @@ static void soft_note(vka_img *im, const tex_t *t) {   // a new soft image (call
     if (!im->base) return;   // (img_create_ starts it at 0 when it could not; DM_VK_TEX_SOFT_LEVELS may start it at 2 or 3)
     im->soft = 1; im->soft_saved = vksoft_saved(nvn_tex_level_offset(&t->d, im->base ? im->base : 1), im->layers);
     g_soft_n++; g_soft_bytes += im->soft_saved; g_soft_made++;
+    // A launch setting or even a prefetch request does not tell us whether a reduced image was made.
+    if (g_soft_made == 1) VLOG("texture detail: first reduced texture at frame %llu, first mip level %u",
+                               (unsigned long long)vka_frame(), (unsigned)im->base);
     if (g_soft_made <= 4) VLOGQ(tex, "soft texture serial %llu %ux%u layers %u levels %u format %#x: an image of its levels %u-%u (%.1f MiB of storage left out)", (unsigned long long)t->serial,
                                t->d.width, t->d.height, im->layers, t->d.levels, t->d.format, im->base, t->d.levels - 1, im->soft_saved / 1048576.0);
     if (!(g_soft_made & (g_soft_made - 1)) || !(g_soft_made % 1024)) { char b[300]; soft_line(b, sizeof b); VLOGQ(tex, "%s", b); }   // (1, 2, 4, ... and every 1024th; the ctl stats print it too)

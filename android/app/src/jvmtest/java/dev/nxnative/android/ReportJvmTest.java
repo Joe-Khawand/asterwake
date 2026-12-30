@@ -542,6 +542,16 @@ public final class ReportJvmTest {
         String issue = ReportLog.limit(new ReportLog().clean(reclaimed), 4096);
         check(issue.contains("0 of 4500 pipeline keys checked, 0 ready") && issue.contains("budget 3466 MiB, usage 3074 MiB"),
                 "shader completion or heap budget missing from low-memory issue");
+        String textureStart = "[nxlaunch] texture detail Full (automatic at launch), RAM saver on (DM_VK_RAM_SAVER=1)\n";
+        String reduced = "[dm] [vk] texture detail: first reduced texture at frame 410, first mip level 1\n";
+        String changed = noise + textureStart + noise + reduced + noise + counters + samples + noise.repeat(2);
+        for (int limit : new int[]{96, 60}) changed = ReportLog.compact(changed, limit * 1024);
+        check(changed.contains(textureStart) && changed.contains(reduced), "lost texture change after launch");
+        String summary = game(rules, Source.PREVIOUS, changed, "running", ExitNotice.LOW_MEMORY, 0).digest;
+        String texture = ReportLog.limit(new ReportLog().clean(summary), 4096);
+        check(texture.contains("Full (automatic at launch)") && texture.contains("first reduced texture at frame 410")
+                && texture.contains("6 soft textures (15.0 MiB omitted)"),
+                "the starting detail alone cannot explain texture memory");
         String compact = ReportLog.compact(noise + counters + samples + fault + noise.repeat(2), 60 * 1024);
         check(compact.contains(counters) && compact.contains(samples.substring(samples.indexOf('\n') + 1))
                 && compact.contains(fault), "lost memory or timing evidence in smallest upload");
