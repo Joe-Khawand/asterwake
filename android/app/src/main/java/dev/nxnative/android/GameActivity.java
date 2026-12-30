@@ -55,7 +55,7 @@ import java.util.Map;
  * nxhost_set_window) with the newest log lines and the on-screen controls (TouchControls) over it. Gamepad keys and axes, touches, the Activity lifecycle, audio focus and audio route changes go to the host through
  * Native (libnxlaunch.so → libnxhost.so's C interface); all of it reaches the host instance of this process. Leaving ends the process: the host starts once per process.
  */
-public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener {
+public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener, GameUpscaler.Running {
     private static final int KEEP_LOGS = 10;
 
     private TextView overlay;
@@ -133,7 +133,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         exitRun = ExitWatch.game(this, id, getIntent().getStringExtra("name"), starting);
         if (exitRun == null && saved != null) exitRun = saved.getString("exitRun");
         try {
-            Native.load(id);
+            GameHost.load(id);
         } catch (IllegalStateException e) {
             setContentView(new FrameLayout(this));
             fail(e.getMessage());
@@ -206,7 +206,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.addView(handle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.END | Gravity.TOP));
         // Auto with a gamepad connected, or Off: the handle goes with the controls (Back or a gamepad's Home button opens the menu, and the panel from it)
         controls.onSwitch = v -> updateHandle(v);
-        controls.setMode(TouchControls.mode(this, id));
+        controls.setMode(TouchMode.mode(this, id));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> handle.setTranslationY((b - t) * 0.3f - 70 * dp));
         // Paused (pause(): the in-game panel's Pause, or the screen coming back with pause-on-return on): the game is suspended until a tap, or A / Start on a gamepad.
         // Under the panel and its handle, so Stop stays reachable
@@ -511,7 +511,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (text == null || layer.pausedReason() != null) return;
         int done = Math.max(0, layer.built() - shaderBatchStart);
         String fraction = java.text.NumberFormat.getPercentInstance().format((double)done / (done + (long)layer.pending()));
-        layerMessage = Prefs.layerLabel(this) == LayerStatus.LABEL_FULL ? text + " · " + fraction : Tx.s(R.string.compiling_shaders, fraction);
+        layerMessage = Prefs.layerLabel(this) == LayerLabel.LABEL_FULL ? text + " · " + fraction : Tx.s(R.string.compiling_shaders, fraction);
     }
     private void skipShow(int pct) {
         String drv = SkipNotice.driverName(runDriverLine, dir -> { for (GpuDriver.Info i : GpuDriver.installed(this)) if (i.dir.getPath().equals(dir)) return i.label(); return null; });   // the run's driver, not the settings' pick
@@ -692,7 +692,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private static boolean isEmpty(File d) { String[] l = d.list(); return l == null || l.length == 0; }
 
-
     // ---- The readiness check before the host starts (Readiness.java, android/README.md "Readiness check"): the Vulkan facts of the driver this game starts with, against the
     // host's needs and the game's readiness.tsv. Required items missing: a dialog names them with the GPU and driver, and the player goes back or tries anyway; degraded
     // ones: a notice the player can turn off for this phone and driver. Its one line goes into the game's log after the start ([readiness] ...) ----
@@ -707,12 +706,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** Where a user line with this key came from, for the [RED] line: the last of env.txt, the game's settings, env-<id>.txt that has it */
     private String switchFrom(String key, File files, String id) {
         String from = "env.txt";
-        if (has(envLines(Prefs.gameEnv(this, id)), key)) from = "the game's settings";
-        if (has(quietEnv(new File(files, "env-" + id + ".txt")), key)) from = "env-" + id + ".txt";
+        if (has(RendererEnv.envLines(Prefs.gameEnv(this, id)), key)) from = "the game's settings";
+        if (has(RendererEnv.quietEnv(new File(files, "env-" + id + ".txt")), key)) from = "env-" + id + ".txt";
         return from;
     }
     private static boolean has(List<String> lines, String key) { for (String kv : lines) if (kv.substring(0, kv.indexOf('=')).trim().equals(key)) return true; return false; }
-
 
     /**
      * The environment the launcher's settings give the game, in start()'s order before the user's lines (which come after and win): Game resolution, frame generation,
@@ -878,7 +876,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         settingsEnv(id, genv);
         genv.addAll(RendererEnv.lines(this, id));
         GpuDriver.queryWaitEnv(this, id, genv);
-        String[] denv = Readiness.gameEnv(genv, PROTECTED);
+        String[] denv = Readiness.gameEnv(genv, RendererEnv.PROTECTED);
         readinessEnv = denv.length;
         probedChoice = probedChoice(denv, id);
         overlay.setText(Tx.s(R.string.game_name_checking_gpu, getIntent().getStringExtra("name")));
@@ -904,11 +902,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return Recommend.probedChoice(line, own, Prefs.driverChoice(this, id));
     }
     private volatile boolean probeDone;
-
-    static List<String> quietEnv(File f) {
-        try { return f.isFile() ? envLines(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)) : new ArrayList<>(); }
-        catch (IOException | SecurityException e) { return new ArrayList<>(); }
-    }
 
     private void readinessDecide(String id, String vulkan) {
         Profile p = Profile.of(id);
@@ -1054,7 +1047,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private File npuRoot, motionDll;
     // The renderer lives for one game process, including activity recreation.
     private static boolean preparedLite;
-    boolean liteReady() { return preparedLite; }
+    @Override public boolean liteReady() { return preparedLite; }
     private boolean supportReady;
     private int motionSession = -1;
     private String activationStatus = "off";
@@ -1234,7 +1227,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         try {
             Pack pack = Pack.read(packDir);
             String saveId = pack.saveId(id);
-            runProfileKey = Native.configure(pack);
+            runProfileKey = GameHost.configure(pack);
             String romfs = nxOnly ? null : pack.romfsPath(game);   // a folder's RomFS folder, or <file>.nup:<selector>/romfs (NUP.md)
             if (!nxOnly && romfs == null) throw new IOException(Nup.isNup(game) ? game.getName() + " has no " + pack.romfsSelector() + " with a RomFS" : "no RomFS in " + game);
             File temp = mkdirs(GpuCacheLease.cacheDirectory(files, id, runProfileKey));
@@ -1250,17 +1243,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (nx != null) romfs = nx.spec();
             if (romfs == null) throw new IOException(Tx.s(R.string.nx_only_unavailable));
             // The user's lines, read first: the paths the launcher sets cannot be changed by them (guard), but the test app's env-<id>.txt may name a test save folder (one game's file only: a global DM_SAVE would point every game at one save)
-            List<String> user = new ArrayList<>(guard(AdvancedSettings.lines(this, id, PROTECTED), "Advanced", false));   // Settings > Advanced and the game's Advanced switches: before env.txt, so its lines and the game's own win
+            List<String> user = new ArrayList<>(guard(AdvancedSettings.lines(this, id, RendererEnv.PROTECTED), "Advanced", false));   // Settings > Advanced and the game's Advanced switches: before env.txt, so its lines and the game's own win
             List<String> envTxt = guard(userEnv(new File(files, "env.txt")), "env.txt", false);
             user.addAll(envTxt);   // diagnostic switches (every game: never DM_SAVE) (DM_SVC=1, DM_FS=1, ...), as the iPhone's Documents/env.txt
             user.addAll(guard(LinkPlay.env(this, id), "Link Play", false));   // Game settings › Link Play (before the typed lines, which win)
-            List<String> extra = guard(envLines(Prefs.gameEnv(this, id)), "the game's settings", false);
+            List<String> extra = guard(RendererEnv.envLines(Prefs.gameEnv(this, id)), "the game's settings", false);
             user.addAll(extra);   // the game's own lines (its Game settings): after env.txt, so they win for this game
             List<String[]> fromFiles = new ArrayList<>();   // for the log's [adv] lines
             for (String l : envTxt) fromFiles.add(new String[] {l, "env.txt"});
             for (String l : extra) fromFiles.add(new String[] {l, Tx.s(R.string.game_extra_environment)});
-            advNotes = AdvancedSettings.notes(this, id, PROTECTED, fromFiles);
-            user.addAll(guard(userEnv(new File(files, "env-" + id + ".txt")), "env-" + id + ".txt", testApp()));   // and env-<title ID>.txt (adb), the same for one game
+            advNotes = AdvancedSettings.notes(this, id, RendererEnv.PROTECTED, fromFiles);
+            user.addAll(guard(userEnv(new File(files, "env-" + id + ".txt")), "env-" + id + ".txt", App.testApp()));   // and env-<title ID>.txt (adb), the same for one game
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
             File save = saveDir(files, game, saveId), root = mkdirs(new File(files, "root"));
@@ -1339,7 +1332,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             prepareStart();   // the compiling-shaders screen (PrepareScreen)
             layerStart();
             // DM_TEST_CRASH (a test crash, ExitWatch): the test app only
-            if (!testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
+            if (!App.testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
             // Per-game GPU diagnostics. Honor Debug logs and explicit user overrides.
             if (Prefs.gpuDiagnostics(this, id)) {
                 env.add("DM_VK_CRUMBS=2");
@@ -1423,7 +1416,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!unknownNotes.isEmpty()) android.widget.Toast.makeText(this, unknownNotes.get(0).replace("[RED] ", ""), android.widget.Toast.LENGTH_LONG).show();
             if (!refused.isEmpty()) {
                 String msg = "not taken: " + String.join(", ", refused) + ": the launcher sets the game's paths (DM_SAVE, DM_ROMFS, DM_TEMP, DM_ROOT, DM_AOC_DIR, DM_VK_LAYER_DIR, HOME)"
-                        + (testApp() ? "; DM_SAVE is taken from env-<title ID>.txt only" : "");
+                        + (App.testApp() ? "; DM_SAVE is taken from env-<title ID>.txt only" : "");
                 Native.note("[RED] env: " + msg);
                 android.widget.Toast.makeText(this, Tx.s(R.string.game_environment_lines, msg), android.widget.Toast.LENGTH_LONG).show();
             }
@@ -1856,9 +1849,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         saveLocked = save;
     }
 
-    /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
-    // The locker opt-in belongs to this title. A shared env.txt cannot enable it.
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_AUTO_FILE", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "DM_GLSLC_CAPTURE", "HOME", "DM_LAUNCH_PARAM", "DM_PREV_PROGRAM", "DM_OPEN_USERS", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 
@@ -1868,13 +1858,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         for (String kv : lines) {
             String k = kv.substring(0, kv.indexOf('=')).trim();
             if (k.equals("DM_SAVE") && allowSave) { testSave = kv.substring(kv.indexOf('=') + 1).trim(); continue; }   // taken as the save folder (locked, recovered) below
-            if (PROTECTED.contains(k)) { refused.add(k + " (" + from + ")"); continue; }
+            if (RendererEnv.PROTECTED.contains(k)) { refused.add(k + " (" + from + ")"); continue; }
             out.add(kv);
         }
         return out;
     }
-
-    static boolean testApp() { return !BuildConfig.NX_PLAY; }
 
     private static File mkdirs(File d) throws IOException {
         if (!d.isDirectory() && !d.mkdirs()) throw new IOException("cannot create " + d);
@@ -1906,21 +1894,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private List<String> userEnv(File f) {
         if (!f.exists()) return new ArrayList<>();
         try {
-            return envLines(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            return RendererEnv.envLines(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
         } catch (IOException | SecurityException e) {
             envProblem = f + " exists but cannot be read (" + e + "): no switches from it this run; after writing it with adb, chmod 666 it";
             return new ArrayList<>();
         }
-    }
-
-    /** KEY=VALUE lines; blank lines and # comments skipped */
-    static List<String> envLines(String text) {
-        List<String> out = new ArrayList<>();
-        for (String l : text.split("\n")) {
-            l = l.trim();
-            if (!l.isEmpty() && !l.startsWith("#") && l.indexOf('=') > 0) out.add(l);
-        }
-        return out;
     }
 
     /** The newest KEEP_LOGS logs of this game are kept (each game's logs are <title ID>-<time>.log: one game's runs never push another's out) */
@@ -1963,7 +1941,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         padMotion = new PadMotion(joys);
         order = new PadOrder(new PadOrder.Host() {
             @Override public int add(PadOrder.Pad p) {
-                int pl = Native.deviceAdded(p.id, p.name, usesThorLabels(InputDevice.getDevice(p.id)));
+                int pl = Native.deviceAdded(p.id, p.name, PadKeys.usesThorLabels(InputDevice.getDevice(p.id)));
                 if (pl >= 0 && joys.paired(p.id)) Native.devicePair(p.id, true);
                 if (pl >= 0) padConnected(p.id);
                 return pl;
@@ -1978,8 +1956,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         ui.postDelayed(padPlayers, 1000);
         java.util.List<PadOrder.Pad> now = new java.util.ArrayList<>();
         int[] ids = inputManager.getInputDeviceIds();
-        for (int id : ids) { int side = joySide(InputDevice.getDevice(id)); if (side >= 0) joys.add(id, side); }   // first, so two Joy-Con come as one
-        for (int id : ids) { InputDevice d = InputDevice.getDevice(id); if (gamepadLike(d) && joys.host(id) == id) now.add(pad(d)); }
+        for (int id : ids) { int side = PadKeys.joySide(InputDevice.getDevice(id)); if (side >= 0) joys.add(id, side); }   // first, so two Joy-Con come as one
+        for (int id : ids) { InputDevice d = InputDevice.getDevice(id); if (PadKeys.gamepadLike(d) && joys.host(id) == id) now.add(pad(d)); }
         order.start(now);   // best first: an external controller is player 1 before a phone's own gamepad-like device (PadOrder)
         Native.motionRotation(getDisplay().getRotation());
         // The screen was resumed before the game started (onResume then returned before lifecycle(3): the readiness check of a first start after an install comes
@@ -2249,14 +2227,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
     }
 
-    static boolean usesThorLabels(InputDevice d) {
-        return d != null && PadMap.thorByLabel(android.os.Build.MODEL, d.getVendorId(), d.getProductId());
-    }
-
-    /** Gamepads and joysticks only: a keyboard with arrow keys (SOURCE_DPAD) gets a player from its first pad key, if it ever sends one (PadOrder.active) */
-    private static boolean gamepadLike(InputDevice d) {
-        return d != null && !d.isVirtual() && (d.supportsSource(InputDevice.SOURCE_GAMEPAD) || d.supportsSource(InputDevice.SOURCE_JOYSTICK));
-    }
     /** What PadOrder ranks a device by: external, gamepad buttons with a stick, a vendor ID; never its name */
     private PadOrder.Pad pad(InputDevice d) {
         if (joys.pairs() && joys.side(d.getId()) >= 0) {   // one name for a pair and for each of its Joy-Con, so the host gives the one that stays, or comes back, the same player
@@ -2267,19 +2237,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         boolean full = keys[0] && keys[1] && d.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) != null
                 && d.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_JOYSTICK) != null;
         return new PadOrder.Pad(d.getId(), d.getDescriptor(), d.getName(), d.isExternal(), full, d.getVendorId());
-    }
-    /** JoyCons.LEFT or RIGHT for a Joy-Con with Android's Joy-Con driver, else -1 */
-    private static int joySide(InputDevice d) {
-        if (d == null || d.getVendorId() != JoyCons.NINTENDO || !gamepadLike(d)) return -1;
-        return JoyCons.sideOf(d.getVendorId(), d.getProductId(), d.getMotionRange(MotionEvent.AXIS_X) != null,
-                d.getMotionRange(MotionEvent.AXIS_RX) != null || d.getMotionRange(MotionEvent.AXIS_Z) != null, d.getMotionRange(MotionEvent.AXIS_HAT_X) != null);
-    }
-    /** A Joy-Con's key as every other pad names it (JoyCons.keyCode); any other device's as it is */
-    static KeyEvent joyKey(KeyEvent e, boolean paired) {
-        int side = e.getScanCode() == 0 ? -1 : joySide(e.getDevice());
-        int code = side < 0 ? e.getKeyCode() : JoyCons.keyCode(side, e.getScanCode(), e.getKeyCode(), paired);
-        return code == e.getKeyCode() ? e
-                : new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), code, e.getRepeatCount(), e.getMetaState(), e.getDeviceId(), e.getScanCode(), e.getFlags(), e.getSource());
     }
 
     /** Two Joy-Con are one player from now on: lead has the device id the host knows them by; other had a player of its own when it waited for a partner */
@@ -2336,8 +2293,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override public void onInputDeviceAdded(int id) {
         InputDevice d = InputDevice.getDevice(id);
         deviceAxes.remove(id);
-        if (order == null || !gamepadLike(d)) return;
-        int side = joySide(d), lead = side >= 0 ? joys.add(id, side) : -1;
+        if (order == null || !PadKeys.gamepadLike(d)) return;
+        int side = PadKeys.joySide(d), lead = side >= 0 ? joys.add(id, side) : -1;
         if (lead >= 0 && lead != id) joinPair(lead, id); else order.connected(pad(d));
     }
     @Override public void onInputDeviceRemoved(int id) {
@@ -2373,12 +2330,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override public void onInputDeviceChanged(int id) {
         deviceAxes.remove(id);
         if (padMotion != null) padMotion.changed(id);
-        if (order != null && joys.side(id) < 0 && joySide(InputDevice.getDevice(id)) >= 0) onInputDeviceAdded(id);   // a Joy-Con whose motion sensors Android listed before its buttons
+        if (order != null && joys.side(id) < 0 && PadKeys.joySide(InputDevice.getDevice(id)) >= 0) onInputDeviceAdded(id);   // a Joy-Con whose motion sensors Android listed before its buttons
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent raw) {
         if (panel == null) return super.dispatchKeyEvent(raw);   // no host for this game (onCreate): only the message is shown
-        KeyEvent e = joyKey(raw, joys.paired(raw.getDeviceId()));
+        KeyEvent e = PadKeys.joyKey(raw, joys.paired(raw.getDeviceId()));
         int device = joys.host(e.getDeviceId());   // the id the host knows it by
         // A controller opens the in-game menu and closes it or the panel (PadPanel.Combo: Home, or − and + held; Settings › Controller: in-game panel); while it is open the pad moves
         // through it and the game gets no pad keys. A key the panel took a press of stays the panel's until it comes up
@@ -2417,7 +2374,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // A keyboard, in a game that reads one: every key a USB keyboard has goes to the game, as on the console
         InputDevice d = e.getDevice();
         if (input && !paused && !panel.isOpen() && !controls.editing() && (down || up) && e.getScanCode() != 0 && d != null && !d.isVirtual()
-                && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC && !gamepadLike(d) && Native.keyboard(e.getScanCode(), down, e.getMetaState())) return true;
+                && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC && !PadKeys.gamepadLike(d) && Native.keyboard(e.getScanCode(), down, e.getMetaState())) return true;
         return super.dispatchKeyEvent(e);
     }
 
@@ -2477,11 +2434,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         for (int i = 0; i < have.length; i++) axisValues[i] = e.getAxisValue(have[i]);
         // A device without a player gets one when a stick or trigger is pushed past half (PadOrder.wakes), not from a resting stick's noise
         int device = joys.host(e.getDeviceId());
-        if (!order.plays(device) && !(gamepadLike(e.getDevice()) && PadOrder.wakes(axisValues, have.length) && order.active(pad(e.getDevice()))))
+        if (!order.plays(device) && !(PadKeys.gamepadLike(e.getDevice()) && PadOrder.wakes(axisValues, have.length) && order.active(pad(e.getDevice()))))
             return super.onGenericMotionEvent(e);
         return Native.axes(device, have, axisValues) || super.onGenericMotionEvent(e);   // the host reads have.length values
     }
-
 
     /**
      * Back (the phone's button or its edge swipe) opens the in-game menu (SidePanel.openMenu: Pause or Resume, the four sections, Stop) and goes one level up in it (SidePanel.back);

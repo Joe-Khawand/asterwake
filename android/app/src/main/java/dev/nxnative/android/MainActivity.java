@@ -250,7 +250,7 @@ public final class MainActivity extends HomeScreen {
 
     /** A controller: B goes back one level (a game's page or Settings to Home), L1 / R1 go to the tab at that side; the rest is Android's focus (D-pad, A) */
     @Override public boolean dispatchKeyEvent(KeyEvent raw) {
-        KeyEvent e = GameActivity.joyKey(raw, false);
+        KeyEvent e = PadKeys.joyKey(raw, false);
         int k = e.getKeyCode();
         if (PadFocus.isBack(k) && (settingsPage || usersPage || settingsGame != null || advancedOpen)) {
             if (e.getAction() == KeyEvent.ACTION_UP) onBackPressed();
@@ -719,7 +719,7 @@ public final class MainActivity extends HomeScreen {
         if (settingsPage && settingsGame == null) Updater.seen(this);
         refreshUpdateDot();
         if (updateRow != null) updateRow.value(Updater.versionText(this));
-        if (channelRow != null) channelRow.value(Updater.channelValue(Prefs.updateChannel(this)));
+        if (channelRow != null) channelRow.value(Updater.channelValue(Updater.channel(this)));
     }
 
     private View dockButton(int drawable, String name, boolean accent, View.OnClickListener l) {
@@ -961,7 +961,7 @@ public final class MainActivity extends HomeScreen {
         upd.addView(updateRow.view);
         channelRow = Updater.channelSetting(this);   // Update channel: Stable, Hotfix or Preview; names a newer release on another channel
         upd.addView(channelRow.view);
-        String runLine = Updater.runningBuild(Prefs.updateChannel(this));   // what kind of build this is: a preview or a hotfix says so; a weekly release says nothing
+        String runLine = Updater.runningBuild(Updater.channel(this));   // what kind of build this is: a preview or a hotfix says so; a weekly release says nothing
         if (!runLine.isEmpty()) Ui.add(upd, Ui.small(this, runLine), 8);
         Updater.seen(this);   // Settings shows the waiting update: the dot goes (a critical one keeps it)
         upd.addView(new Ui.Setting(this, "💾", Tx.s(R.string.settings_backup_before_update), null)   // UpdateBackupUi: the saves outside app storage before an update installs
@@ -1096,9 +1096,9 @@ public final class MainActivity extends HomeScreen {
                 .value(Tx.s(R.string.settings_debug_logs_note)).view);
         Ui.Setting touch = new Ui.Setting(this, "🎮", Tx.s(R.string.common_on_screen_controls), null).chevron(this);
         touch.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.common_on_screen_controls))
-                .setSingleChoiceItems(Tx.arr(R.array.arr_touch_mode), TouchControls.mode(this), (d, w) -> { TouchControls.mode(this, w); touch.value(touchLabel(w)); d.dismiss(); })
+                .setSingleChoiceItems(Tx.arr(R.array.arr_touch_mode), TouchMode.mode(this), (d, w) -> { TouchMode.mode(this, w); touch.value(touchLabel(w)); d.dismiss(); })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show());
-        touch.value(touchLabel(TouchControls.mode(this)));
+        touch.value(touchLabel(TouchMode.mode(this)));
         ctl.addView(touch.view);
         Ui.Setting rot = new Ui.Setting(this, "🔄", Tx.s(R.string.common_screen_rotation), null).chevron(this);
         rot.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.common_screen_rotation))
@@ -1106,7 +1106,7 @@ public final class MainActivity extends HomeScreen {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         rot.value(rotationLabel(Prefs.rotationAuto(this)));
         play.addView(rot.view);
-        ctl.addView(new Ui.Setting(this, "🔘", Tx.s(R.string.settings_show_hide_button), null).toggle(this, TouchControls.toggleButton(this), (b, on) -> TouchControls.toggleButton(this, on))
+        ctl.addView(new Ui.Setting(this, "🔘", Tx.s(R.string.settings_show_hide_button), null).toggle(this, TouchMode.toggleButton(this), (b, on) -> TouchMode.toggleButton(this, on))
                 .value(Tx.s(R.string.settings_the_small_button_at_the)).view);
         // How a controller opens the in-game panel (PadPanel); the panel opens by touch with a swipe in from the right edge or Back
         Ui.Setting padPanel = new Ui.Setting(this, "🎛️", Tx.s(R.string.settings_controller_in_game_panel), null).chevron(this);
@@ -1148,7 +1148,7 @@ public final class MainActivity extends HomeScreen {
         perf.addView(drsRow.view);
         lsfgRow = new Ui.Setting(this, "✨", Tx.s(R.string.settings_frame_generation), v -> frameGen()).chevron(this);
         play.addView(lsfgRow.view);   // no per-game twin (the in-game panel has it): not a default, so it stays on the page
-        gpuRow = new Ui.Setting(this, "🎮", Tx.s(R.string.common_gpu_driver), v -> GpuDriver.dialog(this, PICK_DRIVER)).chevron(this);   // custom GPU drivers (GpuDriver.java)
+        gpuRow = new Ui.Setting(this, "🎮", Tx.s(R.string.common_gpu_driver), v -> DriverUi.dialog(this, PICK_DRIVER)).chevron(this);   // custom GPU drivers (GpuDriver.java)
         sys.addView(gpuRow.view);
         timeRow = new Ui.Setting(this, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(this, this::refreshSettings)).chevron(this);   // the clock the next start gives the game (Prefs.timeOverride → DM_TIME)
         sys.addView(timeRow.view);
@@ -1161,7 +1161,7 @@ public final class MainActivity extends HomeScreen {
         workersRow = new Ui.Setting(this, "⚙️", Tx.s(R.string.settings_shader_workers), null).chevron(this);
         workersRow.note(Tx.s(R.string.settings_shader_workers_note));
         workersRow.view.setOnClickListener(v -> {
-            int limit = Prefs.shaderWorkerLimit(this, 0), wanted = Prefs.shaderWorkers(this);
+            int limit = PackService.shaderWorkerLimit(this, 0), wanted = Prefs.shaderWorkers(this);
             String[] choices = new String[limit + 1];
             choices[0] = Tx.s(R.string.game_auto) + " (" + limit + ")";
             for (int i = 1; i <= limit; i++) choices[i] = String.valueOf(i);
@@ -1186,7 +1186,7 @@ public final class MainActivity extends HomeScreen {
         help.addView(new Ui.Setting(this, "📋", Tx.s(R.string.common_readiness_check), v -> startActivityForResult(new Intent(this, ReadinessActivity.class), ReadinessActivity.REQUEST))
                 .value(Tx.s(R.string.settings_can_this_phone_run_your)).chevron(this).view);   // (ReadinessActivity.java)
         help.addView(new Ui.Setting(this, "🧪", Tx.s(R.string.settings_graphics_self_test), v -> startActivity(new Intent(this, SelftestActivity.class))).value(Tx.s(R.string.settings_needs_no_game)).chevron(this).view);
-        if (Reports.enabled()) help.addView(new Ui.Setting(this, "🐞", Tx.s(R.string.report_problem), v -> reports.help()).chevron(this).view);
+        if (Reports.enabled()) help.addView(new Ui.Setting(this, "🐞", Tx.s(R.string.report_problem), v -> reports.help(Ondevice.currentJob())).chevron(this).view);
         help.addView(new Ui.Setting(this, "📨", Tx.s(R.string.common_share_log), v -> shareLog()).value(Tx.s(R.string.settings_the_newest_log)).chevron(this).view);
         help.addView(new Ui.Setting(this, "🧰", Tx.s(R.string.settings_tester_settings), null).toggle(this, Prefs.testerRows(this), (b, on) -> Prefs.testerRows(this, on))
                 .says(Tx.s(R.string.settings_showing_the_rows_made_for), Tx.s(R.string.settings_hidden_a_game_with_resolution)).view);   // (Prefs.simpleRes)
@@ -1262,7 +1262,7 @@ public final class MainActivity extends HomeScreen {
     private LinearLayout settingsCard(LinearLayout content) { return Ui.add(content, Ui.listCard(this), 8); }
 
     private void refreshWorkers() {
-        int wanted = Prefs.shaderWorkers(this), limit = Prefs.shaderWorkerLimit(this, 0);
+        int wanted = Prefs.shaderWorkers(this), limit = PackService.shaderWorkerLimit(this, 0);
         workersRow.value(wanted == 0 ? Tx.s(R.string.game_auto) + " (" + limit + ")"
                 : wanted > limit ? wanted + " → " + limit : String.valueOf(wanted));
     }
@@ -1308,7 +1308,7 @@ public final class MainActivity extends HomeScreen {
         i = gated(i);
         if ((settingsPage || settingsGame != null) && (i.hasExtra("game") || i.hasExtra("add_game") || i.hasExtra("ondevice_dump") || i.hasExtra("ondevice_pause"))) page(false);   // these act on Home's cards
         Ondevice.fromIntent(this, i);   // --es ondevice_dump <dump folder> [--ez ondevice_start true] (Ondevice)
-        GpuDriver.fromIntent(this, i);   // --es gpu_driver_zip <zip> / --es gpu_driver <name | system>
+        DriverUi.fromIntent(this, i);   // --es gpu_driver_zip <zip> / --es gpu_driver <name | system>
         if (!BuildConfig.NX_LIVE && i.getBooleanExtra("release_page_sample", false)) Updater.popup(this, ReleasePage.sample(this));   // test builds: --ez release_page_sample true shows the release page with a sample body
         PackUi.fromIntent(this, i);   // test app: --es pack_title <id> --es pack_export <folder> | --es pack_import <zip or folder>
         String fg = i.getStringExtra("frontend_game");   // FrontendLaunch: a game it could not start at once
@@ -1613,7 +1613,7 @@ public final class MainActivity extends HomeScreen {
         List<Runnable> acts = new ArrayList<>();
         if (groups == null && shownGames().size() > 1) { labels.add(Tx.s(R.string.home_move_game)); acts.add(() -> startMove(g)); }
         labels.add(Tx.s(R.string.game_cover_set)); acts.add(() -> CoverUi.start(this, g));
-        if (CoverUi.has(this, g)) { labels.add(Tx.s(R.string.game_cover_reset)); acts.add(() -> CoverUi.reset(this, g)); }
+        if (Covers.has(this, g)) { labels.add(Tx.s(R.string.game_cover_reset)); acts.add(() -> CoverUi.reset(this, g)); }
         labels.add(Tx.s(R.string.home_rename_game)); acts.add(() -> renameGame(g, () -> {}));
         if (Game.renamed(this, g)) { labels.add(Tx.s(R.string.home_reset_name)); acts.add(() -> { Game.rename(this, g, ""); refresh(); }); }
         labels.add(Tx.s(R.string.home_delete_game_menu)); acts.add(() -> GameDelete.ask(this, g));
@@ -2916,8 +2916,8 @@ public final class MainActivity extends HomeScreen {
             return;
         }
         if (Ondevice.activityResult(this, request, result, data)) return;
-        if (Covers.activityResult(this, request, result, data)) return;
-        if (request == ReadinessActivity.REQUEST) { if (result == ReadinessActivity.FIX_DRIVER) GpuDriver.dialog(this, PICK_DRIVER); return; }   // its "Pick a GPU driver"
+        if (CoverUi.activityResult(this, request, result, data)) return;
+        if (request == ReadinessActivity.REQUEST) { if (result == ReadinessActivity.FIX_DRIVER) DriverUi.dialog(this, PICK_DRIVER); return; }   // its "Pick a GPU driver"
         Game target = null;
         if (request == PICK_GAME || request == RELINK_NUP || request == RELINK_NUP_HERE) {
             target = relinkFor;
@@ -2944,7 +2944,7 @@ public final class MainActivity extends HomeScreen {
             if (settingsPage) build();
             return;
         }
-        if (request == PICK_DRIVER) { GpuDriver.picked(this, data.getData()); return; }
+        if (request == PICK_DRIVER) { DriverUi.picked(this, data.getData()); return; }
         if (GameCopy.activityResult(this, request, data)) return;
         if (PackUi.documentResult(this, request, data.getData())) return;
         if (CheatsUi.documentResult(this, request, data.getData())) return;
@@ -3366,7 +3366,7 @@ public final class MainActivity extends HomeScreen {
                 .setMessage(save != null ? Tx.s(R.string.home_remove_copy_message_save, g.gameDir, save.getPath()) : Tx.s(R.string.home_remove_copy_message, g.gameDir))
                 .setPositiveButton(Tx.s(R.string.home_remove_only), (d, w) -> drop.getAsBoolean())
                 .setNeutralButton(Tx.s(R.string.home_delete_the_copy), (d, w) -> Ui.confirmDanger(this, Tx.s(R.string.home_delete_the_copy_2), Tx.s(R.string.home_delete_copy_confirm, g.gameDir), Tx.s(R.string.home_delete), () -> {
-                    String why = StorageScan.refuse(StorageUi.roots(this, Game.load(this)), new File(g.gameDir));
+                    String why = StorageScan.refuse(AppStorage.roots(this, Game.load(this)), new File(g.gameDir));
                     if (why != null) { error(why); return; }
                     if (!drop.getAsBoolean()) return;
                     if (!GameCopy.deleteCopy(this, new File(g.gameDir))) error(Tx.s(R.string.err_not_all_deleted, g.gameDir));
@@ -3415,7 +3415,7 @@ public final class MainActivity extends HomeScreen {
         }
         String why = Profile.missing(g.titleId, g.name);
         if (why != null) { error(why); return; }
-        if (SaveUi.busy(g.saveId())) { error(Tx.s(R.string.err_save_busy, g.name)); return; }
+        if (SaveWork.busy(g.saveId())) { error(Tx.s(R.string.err_save_busy, g.name)); return; }
         if (PackUi.busy(g.titleId)) { error(Tx.s(R.string.err_pack_busy, g.name)); return; }
         File gd = new File(g.gameDir);
         boolean dump = NxPlayback.canPrepare(this, g.titleId, gd);
@@ -3678,7 +3678,7 @@ public final class MainActivity extends HomeScreen {
     private static String padPanelLabel(int v) {
         return Tx.arr(R.array.arr_pad_open)[v] + Tx.s(R.string.game_by_touch_swipe_or_back);
     }
-    private static String touchLabel(int m) { return m == TouchControls.MODE_AUTO ? Tx.s(R.string.home_auto_hidden_while_a_controller) : Tx.arr(R.array.arr_touch_mode)[m]; }
+    private static String touchLabel(int m) { return m == TouchMode.MODE_AUTO ? Tx.s(R.string.home_auto_hidden_while_a_controller) : Tx.arr(R.array.arr_touch_mode)[m]; }
     private static String rotationLabel(boolean auto) { return auto ? Tx.s(R.string.home_automatic_the_game_follows_the) : Tx.s(R.string.home_landscape_the_game_window_stays); }
     /** A default's choice in Settings (no "Default" entry: this is the default) */
     private void pick(String title, String[] items, int cur, java.util.function.IntConsumer set) {

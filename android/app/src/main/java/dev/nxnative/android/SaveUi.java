@@ -20,10 +20,8 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * A game's Back up saves / Restore saves… / Import save… (its Manage sheet), over SaveStore. The save folder is the one the game's next start uses for the user
@@ -42,21 +40,8 @@ import java.util.Set;
  */
 final class SaveUi {
     static final int PICK_IMPORT_ZIP = 30, PICK_IMPORT_DIR = 31, CREATE_EXPORT = 32;
-    private static final Set<String> busy = new HashSet<>();
 
     private SaveUi() {}
-
-    static synchronized boolean busy() { return !busy.isEmpty(); }
-
-    private static long finished;
-    static synchronized long finished() { return finished; }
-
-    /** Whether a save operation of this game is running (MainActivity.launch waits) */
-    static synchronized boolean busy(String titleId) { return busy.contains(titleId); }
-
-    static synchronized boolean take(String titleId) { return busy.add(titleId); }
-
-    static synchronized void give(String titleId) { busy.remove(titleId); finished++; }
 
     /**
      * Whether the game of this save runs now: its process holds the save's lock (GameActivity takes &lt;save&gt;.lock before the save is used and keeps it while the
@@ -68,12 +53,6 @@ final class SaveUi {
     }
 
     static String stamp() { return new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()); }
-
-    /** The shared backups folder: &lt;Switch2 root&gt;/save-backups/&lt;id&gt; (Prefs.backupsDir) */
-    static File backups(Game g) { return Prefs.backupsDir(new File(g.gameDir), g.saveId()); }
-
-    /** The app's own backups folder (SaveZip.appBackups) */
-    static File appBackups(Context c, Game g) { return SaveZip.appBackups(AppStorage.root(c), g.saveId()); }
 
     /** Older copies can be filed under the program card, in either location. Leave them in place. */
     static List<SaveStore.Backup> copies(Context c, Game g) {
@@ -90,19 +69,10 @@ final class SaveUi {
         return copies;
     }
 
-    /** Whether Back up saves exports a zip (SaveZip.export: no shared folder the app may write, or it is inside app storage) */
-    static boolean exports(Context c, Game g) {
-        File s = backups(g);
-        return SaveZip.export(s, AppStorage.root(c), Environment.isExternalStorageManager() && SaveZip.writable(s));
-    }
-
-    /** Where backups go and where a restore's automatic backup goes: the shared folder, or the app's own when the backup is exported */
-    static File target(Context c, Game g) { return exports(c, g) ? appBackups(c, g) : backups(g); }
-
     /** The Manage sheet's line under Back up saves */
     static String backupLine(Context c, Game g) {
         if (g.saveId() == null) return Tx.s(R.string.err_cannot_be_read, g.name);
-        return exports(c, g) ? Tx.s(R.string.game_as_a_zip_to_a) : Ui.groups() ? "" : Tx.s(R.string.game_backup_to, backups(g).toString());
+        return SaveWork.exports(c, g) ? Tx.s(R.string.game_as_a_zip_to_a) : Ui.groups() ? "" : Tx.s(R.string.game_backup_to, SaveWork.backups(g).toString());
     }
 
     private static boolean ready(HomeScreen a, Game g, String what) {
@@ -119,14 +89,14 @@ final class SaveUi {
             return false;
         }
         if (!CopyPlan.inApp(AppStorage.root(a), save.getPath()) && a.needAccess(null)) return false;   // a save folder on shared storage (picked in Folders)
-        if (busy(g.saveId())) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return false; }
+        if (SaveWork.busy(g.saveId())) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return false; }
         if (SaveStore.inUse(save)) { a.error(Tx.s(R.string.err_game_running_holds_save, g.name, what)); return false; }
         return true;
     }
 
     /** Runs work off the main thread with a wait dialog; done gets null or the error */
     private static boolean run(HomeScreen a, Game g, String wait, Work work, Done done) {
-        if (!take(g.saveId())) return false;
+        if (!SaveWork.take(g.saveId())) return false;
         AlertDialog w = new PadFocus.Builder(a).setMessage(wait).setCancelable(false).show();
         a.saveDialogs.add(w);
         new Thread(() -> {
@@ -136,7 +106,7 @@ final class SaveUi {
             String fe = err;
             Object fr = r;
             a.runOnUiThread(() -> {
-                give(g.saveId());
+                SaveWork.give(g.saveId());
                 a.saveDialogs.remove(w);
                 w.dismiss();
                 done.done(fr, fe);
@@ -159,7 +129,7 @@ final class SaveUi {
         SaveStore.Target save = Folders.userSave(a, g);
         if (save.main == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
         if (!hasSave(save)) { a.error(Tx.s(R.string.err_no_save_yet, g.name)); return; }
-        if (exports(a, g)) {   // the picker first: the backup is made when the user has said where its zip goes
+        if (SaveWork.exports(a, g)) {   // the picker first: the backup is made when the user has said where its zip goes
             if (!remember(a, g, CREATE_EXPORT)) return;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
                     .putExtra(Intent.EXTRA_TITLE, SaveZip.zipName(g.saveId(), stamp()));
@@ -167,7 +137,7 @@ final class SaveUi {
             a.startActivityForResult(i, CREATE_EXPORT);
             return;
         }
-        File to = backups(g);
+        File to = SaveWork.backups(g);
         run(a, g, Tx.s(R.string.game_backing_up_save, g.name), () -> SaveStore.backup(save, to, stamp()), (r, err) -> {
             if (a.isFinishing() || a.isDestroyed()) return;
             if (err != null) { Ui.explain(a, Tx.s(R.string.game_no_backup_made), Tx.s(R.string.game_the_save_could_not_be), err + "\nSave: " + save).setPositiveButton(android.R.string.ok, null).show(); return; }
@@ -183,7 +153,7 @@ final class SaveUi {
         if (save.main == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
         ContentResolver cr = a.getContentResolver();
         run(a, g, Tx.s(R.string.game_backing_up_save, g.name), () -> {
-            SaveStore.Backup b = SaveStore.backup(save, appBackups(a, g), stamp());
+            SaveStore.Backup b = SaveStore.backup(save, SaveWork.appBackups(a, g), stamp());
             try (OutputStream o = cr.openOutputStream(doc, "wt")) {
                 if (o == null) throw new IOException("the picked place gave nothing to write to");
                 SaveZip.write(b.dir, o);
@@ -370,7 +340,7 @@ final class SaveUi {
         String why = SaveStore.refuseSource(from, save);
         if (why != null) { discard(stage); a.error(Tx.s(R.string.err_not_restored, why)); return; }
         String st = stamp();
-        File to = target(a, g);
+        File to = SaveWork.target(a, g);
         // Dismiss also follows the positive button. Only one path can take the staged files.
         boolean[] answered = {false};
         AlertDialog dialog = Ui.confirmDanger(a, Tx.s(R.string.game_restore_save_question, g.name), Tx.s(R.string.game_restore_save_message, what, save.toString(), new File(to, st + SaveStore.BEFORE_RESTORE).toString()),

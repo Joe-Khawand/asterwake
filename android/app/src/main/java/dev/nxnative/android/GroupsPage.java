@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * and takes its colours; Asterwake's settings have a colour for each section. Wide, a panel at the end says what the chosen row is for.
  */
 @SuppressLint("ViewConstructor")
-class GroupsPage extends FrameLayout {
+class GroupsPage extends FrameLayout implements Ui.Setting.RowPage {
     private static final int LIVE_MS = 700, SLIDE_MS = 200;
     private static final float WHO = 236, ROWS_AT = 232, ROWS_TOP = 54, SIDE_PANEL = 214, SETTINGS_PANEL = 262, PHONE_ART = 330, PHONE_TABS = 60, BACK = 48;
     /** The page and section shown last: the next one's marker glides from there */
@@ -391,4 +391,6 @@ class GroupsPage extends FrameLayout {
     }
 
     static void say(TextView t, String words) { if (!TextUtils.equals(t.getText(), words)) t.setText(words); }
+
+    @Override public boolean explains() { return s.wide; }
 }

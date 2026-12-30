@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import android.view.Gravity;
 import android.annotation.SuppressLint;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -106,7 +107,7 @@ final class GroupsWork extends GroupsPage {
         }
         pane.addView(once = lines(s.words(onceWords(), 15, Slab.SEMI, 9)), under(6));
         pane.addView(leave = lines(s.words(Tx.s(R.string.groups_work_leave), 15, Slab.SEMI, 9)), under(4));
-        charging = Slab.charging(s);
+        charging = charging(s);
         LinearLayout.LayoutParams cl = under(8);
         cl.height = s.px(46 * s.text);
         cl.setMarginStart(-s.px(5));
@@ -191,5 +192,18 @@ final class GroupsWork extends GroupsPage {
                 x += w + gap;
             }
         }
+    }
+
+    /** The switch that keeps preparing for the times the device is plugged in, as a row */
+    static View charging(Slab s) {
+        Slab.Btn b = new Slab.Btn(s, Tx.s(R.string.groups_charging), Skin.Kind.ROW, 15, 16, v -> {
+            Prefs.onlyCharging(s.c, !Prefs.onlyCharging(s.c));
+            ((Slab.Btn) v).told();
+        }).toggle(() -> Prefs.onlyCharging(s.c));
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setEllipsize(null);
+        b.setMaxLines(2);
+        s.shrink(b);
+        return b;
     }
 }

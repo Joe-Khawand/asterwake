@@ -47,7 +47,7 @@ final class PackCheck {
     /** The job with which the service replaces this pack folder's code at this moment, so it cannot start (rewriting), else null */
     static Job updating(Context c, File packDir, File game, String titleId) {
         Job j = rewriting(c, packDir, game, titleId);
-        String active = j == null || !"running".equals(j.state()) ? null : PackService.active(c);
+        String active = j == null || !"running".equals(j.state()) ? null : PrepareLine.active(c);
         return active != null && new File(active).getParentFile().getAbsolutePath().equals(j.dir().getAbsolutePath()) ? j : null;
     }
 

@@ -83,7 +83,7 @@ final class GameCopy {
     private static File usable(Context c, File part) {
         if (part == null || !part.exists()) return null;
         List<Game> games = Game.load(c);
-        StorageScan.Roots r = StorageUi.roots(c, games);
+        StorageScan.Roots r = AppStorage.roots(c, games);
         return StorageScan.refuse(r, part) == null && !StorageScan.copyInUse(r, part) ? part : null;
     }
 

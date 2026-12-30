@@ -477,11 +477,11 @@ public final class ReadinessActivity extends Activity {
                     kills, DateUtils.getRelativeTimeSpanString(lastKill, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)), null));
             else l.add(new Readiness.Check(Tx.s(R.string.ready_memory_kills), Readiness.Status.PASS, Tx.s(R.string.ready_none_in_the_last_7), null));
         } catch (RuntimeException e) { /* not available on this phone: left out */ }
-        if (GameActivity.testApp()) {   // the test app's switches (env.txt): a report says which were on
+        if (App.testApp()) {   // the test app's switches (env.txt): a report says which were on
             File env = new File(c.getExternalFilesDir(null), "env.txt");
             List<String> keys = new ArrayList<>();
             try {
-                if (env.isFile()) for (String kv : GameActivity.envLines(new String(Files.readAllBytes(env.toPath()), StandardCharsets.UTF_8))) keys.add(kv.substring(0, kv.indexOf('=')).trim());
+                if (env.isFile()) for (String kv : RendererEnv.envLines(new String(Files.readAllBytes(env.toPath()), StandardCharsets.UTF_8))) keys.add(kv.substring(0, kv.indexOf('=')).trim());
             } catch (IOException | SecurityException e) { keys.add("(env.txt unreadable)"); }
             l.add(new Readiness.Check(Tx.s(R.string.ready_diagnostic_switches), Readiness.Status.INFO, keys.isEmpty() ? Tx.s(R.string.ready_none_in_env_txt) : Tx.s(R.string.ready_on_in_env_txt) + String.join(", ", keys) + ".", null));
         }

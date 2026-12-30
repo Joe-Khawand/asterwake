@@ -39,6 +39,12 @@ public final class NxApp extends Application {
                 return id == 0 ? null : getResources().getQuantityText(id, count).toString();
             }
         };
+        Ui.haptics = Prefs::uiHaptics;
+        UiSound.on = Prefs::uiSounds;
+        UiSound.volume = c -> AppVolume.gain(Prefs.volume(c));
+        Sky.preparing = () -> Ondevice.showing() && Ondevice.tileState() == Ondevice.TILE_RUNNING;   // (without a job the tile's state says running too)
+        NxPlayback.busy = StorageUi::busy;
+        NxPlayback.preparing = Ondevice::shows;
         Profile.registry = new java.io.File(getNoBackupFilesDir(), "generated-profiles");
         Profile.packs = AppStorage.packs(this);
         Profile.owned = id -> AppStorage.ownPack(this, id);

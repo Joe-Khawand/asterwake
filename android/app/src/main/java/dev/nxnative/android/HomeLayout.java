@@ -23,7 +23,7 @@ final class HomeLayout {
 
     static final int ROW = 0, GRID = 1, LIST = 2, GROUPS = 3;   // GROUPS: GroupsHome
 
-    static int mode(Context c) { return Math.max(ROW, Math.min(GROUPS, Prefs.homeLayout(c))); }
+    static int mode(Context c) { return Math.max(ROW, Math.min(GROUPS, Prefs.homeLayoutOr(c, GROUPS))); }
 
     /** The layouts as Settings lists them: Overhaul (GROUPS) first, then the three older ones in the order of their numbers */
     static String[] names() {

@@ -196,17 +196,17 @@ public final class PackService extends Service {
         String action = intent == null ? null : intent.getAction();
         String path = intent == null ? null : intent.getStringExtra(EXTRA_JOB);
         if (ACTION_CANCEL_QUEUED.equals(action)) {
-            List<String> waiting = queued(this);
+            List<String> waiting = PrepareLine.queued(this);
             Job selected = path == null ? null : readJob(waiting, path);
             if ((matches(intent, selected) || selected == null && intent.getIdentifier() == null)
-                    && waiting.remove(path)) storeQueue(waiting, active(this));
+                    && waiting.remove(path)) storeQueue(waiting, PrepareLine.active(this));
             if (worker == null) stopSelf(startId);
             return worker == null ? START_NOT_STICKY : restartWithQueue();
         }
         if (ACTION_QUEUE_FIRST.equals(action)) {   // Do this first: only the order of the waiting games changes, the running job goes on
-            List<String> waiting = queued(this);
+            List<String> waiting = PrepareLine.queued(this);
             Job first = path == null ? null : readJob(waiting, path);
-            if (matches(intent, first) && PrepareQueue.first(waiting, path) && storeQueue(waiting, active(this))) {
+            if (matches(intent, first) && PrepareQueue.first(waiting, path) && storeQueue(waiting, PrepareLine.active(this))) {
                 if (first != null && first.automatic()) {   // the player's choice from here on: nothing asked for later goes before it
                     first.automatic(false);
                     try { first.save(); } catch (IOException | SecurityException e) { writeFailed(first.file, e); }
@@ -227,8 +227,8 @@ public final class PackService extends Service {
             return restartWithQueue();
         }
         boolean manual = ACTION_START.equals(action) && !intent.getBooleanExtra(EXTRA_AUTOMATIC, false);
-        String remembered = active(this);
-        List<String> waiting = queued(this);
+        String remembered = PrepareLine.active(this);
+        List<String> waiting = PrepareLine.queued(this);
         Job selected = path == null ? null : readJob(waiting, path);
         if (ACTION_START.equals(action) || ACTION_GPU_RECHECK.equals(action) || path != null) {
             if (!matches(intent, selected) || ACTION_START.equals(action) && !manual && selected.stopped() || ACTION_RESUME_QUEUE.equals(action)
@@ -239,7 +239,7 @@ public final class PackService extends Service {
             // An app update cut a long preparation off, and prepared games wait for their new code. The old code may not even start on the new version: they go first, then it goes on
             Job cut = readJob(waiting, remembered);
             List<String> before = waiting;
-            List<String> line = cut == null || !recoverable(cut, true) || awaitingCharge(this) || cut.renewsCode() || cut.publishedPack() ? null
+            List<String> line = cut == null || !recoverable(cut, true) || PrepareLine.awaitingCharge(this) || cut.renewsCode() || cut.publishedPack() ? null
                     : PrepareQueue.quickFirst(waiting, remembered, p -> { Job w = readJob(before, p); return w != null && w.renewsCode(); });
             if (line != null && storeQueue(line, null)) { waiting = line; remembered = null; }
         }
@@ -281,7 +281,7 @@ public final class PackService extends Service {
         Job j = path != null ? selected : f == null ? null : readJob(waiting, f.getPath());
         // A queue scan or a second game joining must not jump past the job Android stopped.
         // The player's Resume (including Resume queue in the service process) can take it back.
-        boolean held = remembered != null && awaitingCharge(this);
+        boolean held = remembered != null && PrepareLine.awaitingCharge(this);
         boolean resumeHeld = held && j != null && remembered.equals(j.file.getPath())
                 && (manual && path != null || ACTION_RESUME_QUEUE.equals(action) && intent.hasExtra(EXTRA_RESUME_REPLY));
         if (held && !resumeHeld) return ignoreStart(intent, startId);
@@ -362,7 +362,7 @@ public final class PackService extends Service {
                 // A foreground request sent before the charging handoff can arrive after a restart.
                 Job shown = job;
                 if (worker == null) {
-                    PrepareQueue.Line line = queue(this);
+                    PrepareQueue.Line line = PrepareLine.queue(this);
                     if (line.charging) shown = readJob(line, line.get(0));
                 }
                 if (promote(shown)) stopForeground(shown == null ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
@@ -373,10 +373,10 @@ public final class PackService extends Service {
     }
 
     private void pauseSelected(Intent intent, String path) {
-        Job j = worker == null ? readJob(queued(this), path) : job;
+        Job j = worker == null ? readJob(PrepareLine.queued(this), path) : job;
         if (!matches(intent, j)) return;
-        boolean head = path.equals(active(this));
-        if (worker == null && !(head && (recoverable(j, true) || canCharge(j))) && !(active(this) == null && j.interruptedGpuPass())) return;
+        boolean head = path.equals(PrepareLine.active(this));
+        if (worker == null && !(head && (recoverable(j, true) || canCharge(j))) && !(PrepareLine.active(this) == null && j.interruptedGpuPass())) return;
         synchronized (j) {
             if ("done".equals(j.state()) || "failed".equals(j.state()) || "storage".equals(j.reason())) return;
             if (j.gpuPhase()) j.pauseGpuByUser();
@@ -385,7 +385,7 @@ public final class PackService extends Service {
         if (worker != null) requestStop("user");
         save(j, true);
         if (worker == null && writeError == null) {
-            if (head) storeQueue(queued(this), null);
+            if (head) storeQueue(PrepareLine.queued(this), null);
             nm.notify(NOTE, note(j));
         }
     }
@@ -412,42 +412,13 @@ public final class PackService extends Service {
         policy();
     }
 
-    // The service's main thread is the only writer. Promote the next path and remove it from the waiting list in one step.
-    private static File queueFile(Context c) { return new File(c.getNoBackupFilesDir(), "prepare_queue"); }
-
-    private static PrepareQueue.Line queue(Context c) {
-        PrepareQueue.Line lines = new PrepareQueue.Line();
-        try {
-            if (queueFile(c).isFile()) return PrepareQueue.read(queueFile(c));
-            android.content.SharedPreferences old = Prefs.open(c, "prepare_queue");   // written by an app before 2026-12-22
-            lines.add(old.getString("active", ""));
-            org.json.JSONArray entries = new org.json.JSONArray(old.getString("waiting", "[]"));
-            for (int i = 0; i < entries.length(); i++) lines.add(entries.getString(i));
-        } catch (IOException | org.json.JSONException e) {
-            Log.e(TAG, "Could not read Prepare queue", e);
-            if (lines.isEmpty()) lines.add("");
-        }
-        return lines;
-    }
-
-    static String active(Context c) {
-        String first = queue(c).get(0);
-        return first.isEmpty() ? null : first;
-    }
-
-    static boolean awaitingCharge(Context c) { return queue(c).charging; }
-
     static boolean joinsChargingQueue(Context c, Job j, boolean automatic) {
-        PrepareQueue.Line line = queue(c);
+        PrepareQueue.Line line = PrepareLine.queue(c);
         return line.charging && (automatic || !j.file.getPath().equals(line.get(0)));
     }
 
-    static List<String> queued(Context c) {
-        return PrepareQueue.waiting(queue(c), f -> AppStorage.away(c, f));
-    }
-
     static Job queuedJob(Context c, String path) throws IOException {
-        return Job.queued(new File(path), queue(c).requests.get(path));
+        return Job.queued(new File(path), PrepareLine.queue(c).requests.get(path));
     }
 
     /** Settings' removal worker must see the service's queue change before deleting the pack. */
@@ -459,7 +430,7 @@ public final class PackService extends Service {
                     .putExtra(EXTRA_RESUME_REPLY, new android.os.ResultReceiver(null) {
                         @Override protected void onReceiveResult(int code, Bundle data) { done.countDown(); }
                     }));
-            return done.await(5, java.util.concurrent.TimeUnit.SECONDS) && !PrepareQueue.read(queueFile(c)).contains(path);
+            return done.await(5, java.util.concurrent.TimeUnit.SECONDS) && !PrepareQueue.read(PrepareLine.queueFile(c)).contains(path);
         } catch (IOException | InterruptedException | RuntimeException e) { return false; }
     }
 
@@ -474,7 +445,7 @@ public final class PackService extends Service {
     private boolean storeQueue(List<String> paths, String active, Boolean charging, Job selected) {
         if (queueFailed) return false;
         try {
-            PrepareQueue.write(queueFile(this), paths, active, path -> {
+            PrepareQueue.write(PrepareLine.queueFile(this), paths, active, path -> {
                 if (selected != null && selected.file.getPath().equals(path)) return selected.json();
                 Job request = readJob(path);
                 return request == null ? null : request.json();
@@ -482,7 +453,7 @@ public final class PackService extends Service {
             return true;
         } catch (IOException | SecurityException e) {
             queueFailed = true;
-            writeFailed(queueFile(this), e);
+            writeFailed(PrepareLine.queueFile(this), e);
             return false;
         }
     }
@@ -503,7 +474,7 @@ public final class PackService extends Service {
     }
 
     private boolean startNext() {
-        List<String> waiting = queued(this);
+        List<String> waiting = PrepareLine.queued(this);
         for (java.util.Iterator<String> it = waiting.iterator(); it.hasNext();) {
             String path = it.next();
             Job next = readJob(waiting, path);
@@ -540,7 +511,7 @@ public final class PackService extends Service {
     private int restartWithQueue() {
         if (writeError != null) return START_NOT_STICKY;
         int mode = restartMode();
-        return mode == START_NOT_STICKY || queued(this).isEmpty() ? mode : START_STICKY;
+        return mode == START_NOT_STICKY || PrepareLine.queued(this).isEmpty() ? mode : START_STICKY;
     }
 
     /** Home resumes a published GPU pass from disk. A death while a game runs must not restart the packer. */
@@ -566,7 +537,7 @@ public final class PackService extends Service {
         if (worker != null && !terminal) requestStop("timeout");
         save(j, true);
         if (writeError != null || recheckReply != null) return false;
-        List<String> waiting = queued(this);
+        List<String> waiting = PrepareLine.queued(this);
         waiting.remove(j.file.getPath());
         // Keep a completed head only as a handoff to the next game. Never restart it.
         if ("done".equals(j.state()) || "failed".equals(j.state())) {
@@ -600,7 +571,7 @@ public final class PackService extends Service {
     static boolean goOnInJob(Runnable ended) {
         PackService s = live;
         if (s == null || s.worker != null) return false;
-        PrepareQueue.Line line = queue(s);
+        PrepareQueue.Line line = PrepareLine.queue(s);
         if (!line.charging) return false;
         List<String> waiting = PrepareQueue.waiting(line, f -> AppStorage.away(s, f));
         Job j = readJob(waiting, line.get(0));
@@ -1212,8 +1183,8 @@ public final class PackService extends Service {
             try {
                 String id = DumpLayout.programId(dump, n);
                 if (id == null) continue;
-                File pack = Programs.pack(c, dump, id);
-                Pack p = pack == null ? null : FrontendLaunch.playable(c, dump, id, pack);
+                File pack = AppStorage.programPack(c, dump, id);
+                Pack p = pack == null ? null : Playable.pack(c, dump, id, pack);
                 Ondevice.Refresh refresh = null;
                 if (p != null) {
                     if (p.program != n || p.simulated || ExitWatch.gameRunning(c) || !Ondevice.ownPack(dump, pack, id)
@@ -1225,7 +1196,7 @@ public final class PackService extends Service {
                 if (!r.ok()) { stepLog(j, "program " + n + " (" + id + ") is not prepared: " + r.error + " " + r.detail); continue; }
                 File file = Job.fileOf(r.work);
                 Job of = file.isFile() ? readJob(file.getPath()) : null;
-                List<String> line = queue(c);
+                List<String> line = PrepareLine.queue(c);
                 if (line.contains(file.getPath()) || of != null && of.stopped()) continue;
                 if (j == null && line.get(0).isEmpty() && line.size() > 1) continue;   // the line waits for Resume
                 if (refresh != null) {
@@ -1253,9 +1224,9 @@ public final class PackService extends Service {
         worker = null;
         List<String> next = programs;
         programs = new ArrayList<>();
-        List<String> waiting = queued(this);
+        List<String> waiting = PrepareLine.queued(this);
         next.removeAll(waiting);
-        if (writeError == null && waiting.addAll(0, next)) storeQueue(waiting, active(this));
+        if (writeError == null && waiting.addAll(0, next)) storeQueue(waiting, PrepareLine.active(this));
         finished();
     }
 
@@ -1263,14 +1234,14 @@ public final class PackService extends Service {
         Job j = job;
         if (writeError == null) publish(j, true);
         if (writeError == null && j != null && recheckReply == null) Job.rememberCompleted(this, j);
-        if (writeError == null && !shuttingDown && (j == null || !"storage".equals(j.reason())) && !queued(this).isEmpty()) {
+        if (writeError == null && !shuttingDown && (j == null || !"storage".equals(j.reason())) && !PrepareLine.queued(this).isEmpty()) {
             if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
             if (startNext()) return;
         }
-        boolean handoff = shuttingDown && job != null && ("done".equals(job.state()) || "failed".equals(job.state())) && !queued(this).isEmpty();
+        boolean handoff = shuttingDown && job != null && ("done".equals(job.state()) || "failed".equals(job.state())) && !PrepareLine.queued(this).isEmpty();
         boolean held = job != null && PackPolicy.resumeInPack(android.os.Build.VERSION.SDK_INT, false, job.state(), job.reason());
-        if (!(handoff || held) || !awaitingCharge(this))
-            storeQueue(queued(this), null);
+        if (!(handoff || held) || !PrepareLine.awaitingCharge(this))
+            storeQueue(PrepareLine.queued(this), null);
         if (writeError != null && j != null && j == job) showWritePause(j);   // a failed startNext already showed its own pause
         stopForeground(recheckReply == null ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
         if ((job != null || writeError != null) && recheckReply == null) nm.notify(NOTE, note(job));
@@ -1573,7 +1544,7 @@ public final class PackService extends Service {
         // Re-evaluate at each shader step, including Resume. Limit the thread pool too:
         // one interpreter can otherwise fan out to all the threads in J.
         if (s.equals("shaders")) {
-            int shaderWorkers = Prefs.shaderWorkerLimit(this, Prefs.shaderWorkers(this));
+            int shaderWorkers = PackService.shaderWorkerLimit(this, Prefs.shaderWorkers(this));
             PackEngine.setenv("J", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf((shaderWorkers + 1) / 2));
@@ -2309,5 +2280,11 @@ public final class PackService extends Service {
             b.addAction(new Notification.Action.Builder(null, Tx.s(state.equals("failed") ? R.string.prepare_retry : R.string.prepare_resume), action).build());
         }
         return b.build();
+    }
+
+    static int shaderWorkerLimit(Context c, int requested) {
+        android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+        c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
+        return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold, m.lowMemory);
     }
 }

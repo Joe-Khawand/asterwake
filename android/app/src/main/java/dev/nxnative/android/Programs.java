@@ -1,6 +1,5 @@
 package dev.nxnative.android;
 
-import android.content.Context;
 import android.content.Intent;
 import android.widget.Toast;
 
@@ -86,17 +85,5 @@ final class Programs {
         StringBuilder s = new StringBuilder(b.length * 2);
         for (byte x : b) s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16));
         return s.toString();
-    }
-
-    /**
-     * The pack of program n &gt; 0 of a game: the app's packs/&lt;its ID&gt;, else &lt;its ID&gt;-work/android-pack beside the game as pack_android.py writes it, else
-     * the one the phone prepared for the generic host, packs/&lt;its ID&gt;-&lt;build&gt; (not the wider Folders.packFor, whose Pack.find takes any pack inside the
-     * dump folder, program 0's too). null when it has none yet
-     */
-    static File pack(Context c, File game, String id) {
-        File g = game.getAbsoluteFile();
-        for (File d : new File[] {AppStorage.pack(c, id), new File(g.getParentFile(), id + "-work/android-pack"), AppStorage.pack(c, g, id)})
-            if (new File(d, "pack.tsv").isFile()) return d;
-        return null;
     }
 }

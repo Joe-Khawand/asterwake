@@ -414,11 +414,16 @@ final class NxPlayback {
         }
     }
 
+    /** What else works on the games' files, null for nothing (StorageUi), and whether a game is the one being prepared (Ondevice): the parts above this one, set first in every process (NxApp) */
+    interface Busy { String why(Context c, java.util.List<Game> games, Game back); }
+    static Busy busy;
+    static java.util.function.Predicate<Game> preparing;
+
     private static void idle(Context c, Game g, Game back) throws IOException {
         java.util.List<Game> games = Game.load(c);
-        String why = StorageUi.busy(c, games, back);
+        String why = busy.why(c, games, back);
         if (why != null) throw new IOException(why);
-        if (Ondevice.shows(g) || games.stream().noneMatch(x -> x.titleId.equals(g.titleId)
+        if (preparing.test(g) || games.stream().noneMatch(x -> x.titleId.equals(g.titleId)
                 && x.gameDir.equals(g.gameDir) && x.packDir.equals(g.packDir))
                 || games.stream().filter(x -> GameList.canon(x.gameDir).equals(GameList.canon(g.gameDir))).count() != 1)
             throw unavailable();

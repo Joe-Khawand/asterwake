@@ -70,7 +70,7 @@ final class GroupsGame {
         LinearLayout card = Ui.add(pane, Ui.listCard(a), Ui.groups() && pane.getChildCount() > 0 ? 2 : 0);
         ModsUi.row(a, g, s -> card.addView(s.view), again);
         CheatsUi.rows(a, g, s -> card.addView(s.view), again);
-        card.addView(Covers.row(a, g, again).view);
+        card.addView(CoverUi.row(a, g, again).view);
         if (!Ui.groups()) return;
         card.addView(new Ui.Setting(a, "✏️", Tx.s(R.string.game_name_row), v -> a.renameGame(g, again)).value(g.name).chevron(a).view);
         if (Game.renamed(a, g)) card.addView(new Ui.Setting(a, "↩️", Tx.s(R.string.home_reset_name), v -> { Game.rename(a, g, ""); a.refresh(); again.run(); }).view);

@@ -91,8 +91,8 @@ public class ProgramLaunch extends Activity {
         Game card = null;
         for (Game g : Game.load(this)) if (GameList.samePath(g.gameDir, game.getPath())) { card = g; break; }
         int program = getIntent().getIntExtra(Programs.PROGRAM, 0);
-        File pack = card != null && card.titleId.equalsIgnoreCase(id) ? new File(card.packDir) : program > 0 ? Programs.pack(this, game, id) : Folders.packFor(this, game, id);
-        boolean ready = pack != null && Profile.missing(id, "") == null && FrontendLaunch.playable(this, game, id, pack) != null;
+        File pack = card != null && card.titleId.equalsIgnoreCase(id) ? new File(card.packDir) : program > 0 ? AppStorage.programPack(this, game, id) : Folders.packFor(this, game, id);
+        boolean ready = pack != null && Profile.missing(id, "") == null && Playable.pack(this, game, id, pack) != null;
         String shown = getIntent().getStringExtra("name"), name = card == null ? shown : program == 1 && id.equals(Edition.program1(game)) ? Edition.name(card) : card.name;
         ui.post(() -> {
             if (isFinishing() || isDestroyed()) return;

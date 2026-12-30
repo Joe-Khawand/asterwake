@@ -1,5 +1,8 @@
 package dev.nxnative.android;
 
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import android.content.Context;
 import java.io.File;
 import java.util.ArrayList;
@@ -11,6 +14,10 @@ import java.util.List;
  */
 final class RendererEnv {
     private RendererEnv() {}
+
+    /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
+    // The locker opt-in belongs to this title. A shared env.txt cannot enable it.
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_SPLIT_VOLUME", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_AUTO_FILE", "DM_VK_LAYER_DIR", "DM_VK_VERIFY_SCAN", "DM_GLSLC_CAPTURE", "HOME", "DM_LAUNCH_PARAM", "DM_PREV_PROGRAM", "DM_OPEN_USERS", "DM_FPSLOCKER", "DM_FSR4_DIR", "DM_FSR4_NPU_UNAVAILABLE", "DM_LSFG_NPU", "DM_FG_ENGINE", "DM_VK_FSR4_NPU", "ADSP_LIBRARY_PATH", "DSP_LIBRARY_PATH"));
 
     /** The Game settings, with the profile's options */
     static void settings(Context c, String id, List<String> env) {
@@ -52,7 +59,7 @@ final class RendererEnv {
 
     /** The player's own lines, the later one wins: Advanced, env.txt, the game's own lines, env-<title ID>.txt. A file that cannot be read gives none (the start logs why) */
     static List<String> lines(Context c, String id) {
-        List<String> out = new ArrayList<>(AdvancedSettings.lines(c, id, GameActivity.PROTECTED));
+        List<String> out = new ArrayList<>(AdvancedSettings.lines(c, id, PROTECTED));
         out.addAll(extraLines(c, id));
         return out;
     }
@@ -61,9 +68,9 @@ final class RendererEnv {
     static List<String> extraLines(Context c, String id) {
         File files = c.getExternalFilesDir(null);
         List<String> out = new ArrayList<>();
-        out.addAll(GameActivity.quietEnv(new File(files, "env.txt")));
-        out.addAll(GameActivity.envLines(Prefs.gameEnv(c, id)));
-        out.addAll(GameActivity.quietEnv(new File(files, "env-" + id + ".txt")));
+        out.addAll(quietEnv(new File(files, "env.txt")));
+        out.addAll(envLines(Prefs.gameEnv(c, id)));
+        out.addAll(quietEnv(new File(files, "env-" + id + ".txt")));
         return out;
     }
 
@@ -74,5 +81,21 @@ final class RendererEnv {
         all.addAll(lines(c, id));
         for (String line : all) if (line.startsWith("DM_VK_") || line.startsWith("TU_DEBUG=") || line.startsWith("FD_MESA_DEBUG=")) out.add(line);
         return out;
+    }
+
+    /** KEY=VALUE lines; blank lines and # comments skipped */
+    static List<String> envLines(String text) {
+        List<String> out = new ArrayList<>();
+        for (String l : text.split("\n")) {
+            l = l.trim();
+            if (!l.isEmpty() && !l.startsWith("#") && l.indexOf('=') > 0) out.add(l);
+        }
+        return out;
+    }
+
+    /** A file of such lines; one that is missing or cannot be read gives none */
+    static List<String> quietEnv(File f) {
+        try { return f.isFile() ? envLines(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)) : new ArrayList<>(); }
+        catch (IOException | SecurityException e) { return new ArrayList<>(); }
     }
 }

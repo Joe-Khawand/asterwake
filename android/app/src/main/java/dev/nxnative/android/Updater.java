@@ -278,7 +278,7 @@ final class Updater {
             UpdateCheck.Update u;
             try {
                 List<List<UpdateCheck.Release>> l = releases(app);
-                boolean pv = UpdateCheck.previewApp(version(app)); String ch = Prefs.updateChannel(app);
+                boolean pv = UpdateCheck.previewApp(version(app)); String ch = channel(app);
                 u = UpdateCheck.pickAll(l, cur, pv, ch);   // the start's offer follows Settings > Updates > Update channel
                 store(l, cur, pv, ch, u);
             }
@@ -307,7 +307,7 @@ final class Updater {
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.settings_checking_for_updates)).setCancelable(false).create();
         wait.show();
         Context app = a.getApplicationContext();
-        String ch = Prefs.updateChannel(a);
+        String ch = channel(a);
         boolean pv = UpdateCheck.previewApp(version(a));
         new Thread(() -> {
             UpdateCheck.Update u = null, any = null; String err = null;
@@ -347,7 +347,7 @@ final class Updater {
                 : Tx.s(R.string.settings_channel_hotfix) + " · " + Tx.s(R.string.settings_channel_hotfix_help);
     }
 
-    /** Settings › Updates › Update channel: Stable, Hotfix or Preview (UpdateCheck.STABLE, HOTFIX, PREVIEW; Prefs.updateChannel), picked from a list; the next check follows it */
+    /** Settings › Updates › Update channel: Stable, Hotfix or Preview (UpdateCheck.STABLE, HOTFIX, PREVIEW; channel), picked from a list; the next check follows it */
     /** A choice in the channel dialog: its name (bold), what it offers, and the version it would bring now (from the last check) */
     private static CharSequence channelItem(int i) {
         String id = CHANNELS[i];
@@ -363,7 +363,7 @@ final class Updater {
 
     /** Switch to a channel; when it brings a newer version than the app, its release page opens at once, so the player reads what it is before Update */
     private static void switchTo(Activity a, Ui.Setting row, int i) {
-        Prefs.updateChannel(a, CHANNELS[i]);
+        channel(a, CHANNELS[i]);
         beyond = null;   // what lies beyond depends on the channel: known again at the next check
         row.value(channelValue(CHANNELS[i]));
         UpdateCheck.Update n = next[i];
@@ -389,7 +389,7 @@ final class Updater {
         CharSequence[] items = new CharSequence[CHANNELS.length];
         row.view.setOnClickListener(v -> {
             for (int i = 0; i < items.length; i++) items[i] = channelItem(i);
-            int was = java.util.Arrays.asList(CHANNELS).indexOf(Prefs.updateChannel(a));
+            int was = java.util.Arrays.asList(CHANNELS).indexOf(channel(a));
             new PadFocus.Builder(a).setTitle(Tx.s(R.string.settings_update_channel))
                 .setSingleChoiceItems(items, was, (d, w) -> {
                     d.dismiss();
@@ -402,7 +402,7 @@ final class Updater {
                 })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         });
-        row.value(channelValue(Prefs.updateChannel(a)));
+        row.value(channelValue(channel(a)));
         return row;
     }
 
@@ -548,7 +548,7 @@ final class Updater {
     private static void backupThenInstall(Activity a, File apk) {
         checkedApk = apk;
         sessionId = -1;
-        saveWork = SaveUi.finished();
+        saveWork = SaveWork.finished();
         lastPlay = ExitWatch.record(a).lastModified();
         check(a, apk, false, () -> backup(a, apk));
     }
@@ -597,8 +597,8 @@ final class Updater {
     /** A save operation or game may have started and finished since the backup began. */
     private static boolean ready(Activity a) {
         if (a != front.get() || gone(a) || !(a instanceof HomeScreen home) || !home.canInstall() || home.preparing()
-                || GameCopy.running() || NspImport.running() || NxPlayback.checking() || SaveUi.busy()
-                || SaveUi.finished() != saveWork || ExitWatch.record(a).lastModified() != lastPlay) return false;
+                || GameCopy.running() || NspImport.running() || NxPlayback.checking() || SaveWork.busy()
+                || SaveWork.finished() != saveWork || ExitWatch.record(a).lastModified() != lastPlay) return false;
         try {
             ActivityManager am = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
             List<ActivityManager.RunningAppProcessInfo> live = am == null ? null : am.getRunningAppProcesses();
@@ -710,5 +710,18 @@ final class Updater {
         IntentFilter f = new IntentFilter(app.getPackageName() + ACTION);
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(rx, f, Context.RECEIVER_NOT_EXPORTED);
         else app.registerReceiver(rx, f);   // before Android 13 a receiver is never exported unless its filter says so by a permission: this one is only sent to by this app's own PendingIntent
+    }
+
+    /**
+     * The update channel (Settings › Updates › Update channel; UpdateCheck.STABLE or HOTFIX): "update_channel", else the older Small fix updates switch
+     * ("hotfix_updates", 0.3.42 to 0.3.45: on = Hotfix, off = Stable) when it was ever written, else UpdateCheck.DEFAULT_CHANNEL (UpdateCheck.channel). Read
+     * on every check, nothing is migrated at start. A choice writes both keys, so an older app installed later (a rollback) keeps the player's choice too.
+     */
+    static String channel(Context c) {
+        android.content.SharedPreferences p = Prefs.of(c);
+        return UpdateCheck.channel(p.getString("update_channel", null), p.contains("hotfix_updates") ? p.getBoolean("hotfix_updates", true) : null);
+    }
+    static void channel(Context c, String channel) {
+        Prefs.of(c).edit().putString("update_channel", channel).putBoolean("hotfix_updates", !UpdateCheck.skipsHotfix(channel)).commit();
     }
 }

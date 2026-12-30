@@ -382,9 +382,12 @@ final class Ui {
         return r;
     }
 
+    /** The player's choice of touch feedback (NxApp) */
+    static java.util.function.Predicate<Context> haptics = c -> false;
+
     static void feedback(View v, int effect) {
         Context c = v.getContext();
-        if (v.isEnabled() && c.getPackageName().equals(android.app.Application.getProcessName()) && Prefs.uiHaptics(c))
+        if (v.isEnabled() && c.getPackageName().equals(android.app.Application.getProcessName()) && haptics.test(c))
             v.performHapticFeedback(effect);
     }
 
@@ -774,6 +777,9 @@ final class Ui {
         static boolean hush;
         private boolean panel = hush, notice;
 
+        /** A page of rows (GroupsPage): whether a panel beside them says what the selected row does */
+        interface RowPage { boolean explains(); }
+
         /** A row's view: it knows its setting */
         static final class Row extends LinearLayout implements Look.Inked {
             final Setting of;
@@ -785,8 +791,8 @@ final class Ui {
                 if (!groups()) return;
                 // GroupsPage reattaches its rows on resize. A dialog has no panel of its own.
                 ViewParent p = getParent();
-                while (p != null && !(p instanceof GroupsPage)) p = p.getParent();
-                of.panel(p instanceof GroupsPage page && page.s.wide);
+                while (p != null && !(p instanceof RowPage)) p = p.getParent();
+                of.panel(p instanceof RowPage page && page.explains());
             }
             @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(info);

@@ -35,7 +35,7 @@ final class StickUi {
     private static Ui.Setting row(HomeScreen a, Game g, String icon, int label, int help, int lo, int hi, int step, int now, int settings, boolean own,
                                   Consumer<Integer> set, Runnable done) {
         Ui.Setting row = new Ui.Setting(a, icon, Tx.s(label), null).note(Tx.s(help)).chevron(a);
-        row.value(g == null ? AppVolume.percent(now) : GameSettings.ownLabel(own, AppVolume.percent(now)));
+        row.value(g == null ? AppVolume.percent(now) : SettingLabels.ownLabel(own, AppVolume.percent(now)));
         int[] at = {stepOf(now, lo, step)};
         row.view.setOnClickListener(v -> StepSlider.dialog(a, Tx.s(label), g == null ? "" : " · " + g.name, names(lo, hi, step), at[0],
                 AppVolume.percent(lo), AppVolume.percent(hi), g == null ? null : AppVolume.percent(settings), own, i -> {

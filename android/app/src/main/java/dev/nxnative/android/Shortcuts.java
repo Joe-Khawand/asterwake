@@ -32,7 +32,7 @@ final class Shortcuts {
 
     /** The intent a shortcut for the game runs (a pinned shortcut needs an action) */
     static Intent intent(Context c, Game g) {
-        return new Intent(Intent.ACTION_MAIN).setClassName(c, FrontendLaunch.class.getName()).putExtra("title_id", g.titleId.toUpperCase(Locale.ROOT));
+        return new Intent(Intent.ACTION_MAIN).setClassName(c, App.FRONTEND).putExtra("title_id", g.titleId.toUpperCase(Locale.ROOT));
     }
 
     static boolean supported(Context c) {

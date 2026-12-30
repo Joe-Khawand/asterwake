@@ -153,8 +153,8 @@ final class Folders {
         File app = AppStorage.save(a, g.saveId());
         if (!SaveStore.same(save, app)) return Tx.s(R.string.prepare_save_default_earlier, app.toString());
         String from = Prefs.migratedFrom(a, g.saveId());
-        return Tx.s(from != null ? R.string.prepare_save_default_in_app_copied : R.string.prepare_save_default_in_app, from) + (SaveUi.exports(a, g) ? " " + Tx.s(R.string.prepare_backup_makes_zip)
-                : " " + Tx.s(R.string.prepare_backup_puts_copies, SaveUi.backups(g).toString()));
+        return Tx.s(from != null ? R.string.prepare_save_default_in_app_copied : R.string.prepare_save_default_in_app, from) + (SaveWork.exports(a, g) ? " " + Tx.s(R.string.prepare_backup_makes_zip)
+                : " " + Tx.s(R.string.prepare_backup_puts_copies, SaveWork.backups(g).toString()));
     }
 
     /** Settings › Folders: the only game's folders, else the user picks the game first */
@@ -294,7 +294,7 @@ final class Folders {
                         }
                         String fe = err;
                         a.runOnUiThread(() -> {
-                            SaveUi.give(g.saveId());
+                            SaveWork.give(g.saveId());
                             if (fe != null) { a.error(Tx.s(R.string.err_copy_failed_save_unchanged, fe)); return; }
                             useSave(a, g, dir);
                         });
@@ -315,7 +315,7 @@ final class Folders {
 
     private static void copySave(HomeScreen a, Game g, Runnable copy) {
         if (g.currentSaveId() == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
-        if (!SaveUi.take(g.saveId())) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return; }
+        if (!SaveWork.take(g.saveId())) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return; }
         new Thread(copy, "nx-save-copy").start();
     }
 

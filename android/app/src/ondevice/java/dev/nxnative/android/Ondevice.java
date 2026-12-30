@@ -76,7 +76,7 @@ final class Ondevice {
      * Prepare program n of a dump (MainActivity.launch: the player picked the Switch 2 Edition, program 1, and this APK has no profile of it nor a pack; ProgramLaunch:
      * a running game asked for one that is not ready. PackService prepares a collection's after the game itself, otherPrograms):
      * the generic host's job for that program (DumpCheck with program n, pack_android.py --program n), started without a question as Add game starts an unlisted
-     * game's. Its pack goes to the app's packs/&lt;program n's ID&gt;-&lt;build&gt;, where Programs.pack finds it; the game's card stays the game's (addGame)
+     * game's. Its pack goes to the app's packs/&lt;program n's ID&gt;-&lt;build&gt;, where AppStorage.programPack finds it; the game's card stays the game's (addGame)
      */
     static void prepareProgram(HomeScreen a, File dump, int program) { if (panel != null && panel.a == a) panel.picked(dump, true, null, false, false, false, program); }
 
@@ -717,14 +717,14 @@ final class Ondevice {
     /** Whether this file's update is looked at now, on its way into the line, or waits there */
     static boolean liningUp(Context c, File dump) { return lining.contains(dump.getPath()) || waiting(c, dump); }
 
-    /** The game file the active job reads. PackService.active returns the path to job.json. */
+    /** The game file the active job reads. PrepareLine.active returns the path to job.json. */
     static String active(Context c) {
-        String path = PackService.active(c);
+        String path = PrepareLine.active(c);
         try { return path == null ? null : PackService.queuedJob(c, path).dump().getPath(); } catch (IOException e) { return null; }
     }
 
     private static boolean waiting(Context c, File dump) {
-        for (Job j : line(PackService.queued(c))) if (GameList.samePath(j.dump().getPath(), dump.getPath())) return true;
+        for (Job j : line(PrepareLine.queued(c))) if (GameList.samePath(j.dump().getPath(), dump.getPath())) return true;
         return false;
     }
 
@@ -922,9 +922,9 @@ final class Ondevice {
     static boolean waits(Context c, Game g) {
         java.util.function.Predicate<Job> uses = j -> GameList.samePath(g.gameDir, j.dump().getPath())
                 || GameList.samePath(g.packDir, j.pack().getPath());
-        String path = PackService.active(c);
+        String path = PrepareLine.active(c);
         try { if (path != null && uses.test(PackService.queuedJob(c, path))) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
-        for (Job j : line(PackService.queued(c))) if (uses.test(j)) return true;
+        for (Job j : line(PrepareLine.queued(c))) if (uses.test(j)) return true;
         return false;
     }
 
@@ -1006,7 +1006,7 @@ final class Ondevice {
 
     /** Recheck the selected request after a dialog or a queue handover. Even the same file may now hold another job. */
     static int queuedTurn(Context c, Job selected) {
-        List<String> paths = PackService.queued(c);
+        List<String> paths = PrepareLine.queued(c);
         String path = selected.file.getPath();
         int at = paths.indexOf(path);
         if (at >= 0) try {
@@ -1156,8 +1156,8 @@ final class Ondevice {
 
         /** Home first looks at every game, as long as that takes no more than the seconds left: the updates it finds are in the line then, and the service puts the short ones first */
         private void resumeCutOff(int left) {
-            String active = PackService.active(a);
-            if (active == null || alive() || ExitWatch.gameRunning(a) || PackService.awaitingCharge(a)) return;
+            String active = PrepareLine.active(a);
+            if (active == null || alive() || ExitWatch.gameRunning(a) || PrepareLine.awaitingCharge(a)) return;
             if (left > 0 && (a.checking() || !lining.isEmpty())) { h.postDelayed(() -> resumeCutOff(left - 1), 1000); return; }
             if (!autoTried.add("cut:" + active)) return;
             try { a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE)); }
@@ -1204,8 +1204,8 @@ final class Ondevice {
         }
 
         void refreshQueue() {
-            List<String> waiting = PackService.queued(a);
-            String active = PackService.active(a);
+            List<String> waiting = PrepareLine.queued(a);
+            String active = PrepareLine.active(a);
             if (activeSeen != null && !activeSeen.equals(active)) worked(new File(activeSeen));
             activeSeen = active;
             queueButton.setVisibility(waiting.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1221,7 +1221,7 @@ final class Ondevice {
         }
 
         void showQueue() {
-            List<String> paths = PackService.queued(a);
+            List<String> paths = PrepareLine.queued(a);
             if (paths.isEmpty()) { refreshQueue(); return; }
             String[] labels = new String[paths.size()];
             Job[] jobs = new Job[paths.size()];
@@ -1244,7 +1244,7 @@ final class Ondevice {
         }
 
         void showQueued(Job selected) {
-            List<String> paths = PackService.queued(a);
+            List<String> paths = PrepareLine.queued(a);
             List<Job> waiting = line(paths);
             int at = 0;
             while (at < waiting.size() && !selected.sameRequest(waiting.get(at))) at++;
@@ -1258,9 +1258,9 @@ final class Ondevice {
             if (paths.contains(path)) {
                 dialog.setNeutralButton(Tx.s(R.string.common_remove), (d, w) -> removeQueued(selected, path));
                 if (at > 0) dialog.setPositiveButton(Tx.s(R.string.groups_first), (d, w) -> first(a, selected));
-                else if (!alive() && PackService.active(a) == null)
+                else if (!alive() && PrepareLine.active(a) == null)
                     dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> {
-                        if (queuedTurn(a, selected) == 0 && PackService.active(a) == null) resumeQueue(selected);
+                        if (queuedTurn(a, selected) == 0 && PrepareLine.active(a) == null) resumeQueue(selected);
                     });
             }
             dialog.show();
@@ -1303,7 +1303,7 @@ final class Ondevice {
         /** Look only at queued work. The service rereads the job and receipt before taking ownership. */
         void drainGpuQueue() {
             if (gpuQueue.isEmpty() || gpuSent != null || !a.homeForeground() || !resumed || alive()
-                    || PackService.awaitingCharge(a) || !PackService.queued(a).isEmpty() || sampleAny() || GameCopy.running()
+                    || PrepareLine.awaitingCharge(a) || !PrepareLine.queued(a).isEmpty() || sampleAny() || GameCopy.running()
                     || SystemClock.elapsedRealtime() < sampleNotBefore || ExitWatch.gameRunning(a)) return;
             Job j = job != null && !"done".equals(job.state()) && !job.stopped()
                     ? (job.interruptedGpuPass() ? gpuQueue.get(job.file) : null) : gpuQueue.values().iterator().next();
@@ -1324,7 +1324,7 @@ final class Ondevice {
         }
 
         void load() {
-            String active = PackService.active(a);
+            String active = PrepareLine.active(a);
             File f = active == null ? Job.remembered(a) : new File(active);
             if (f == null) { job = null; return; }
             try {
@@ -1707,7 +1707,7 @@ final class Ondevice {
                 Job j = Job.read(f.existing);
                 if (j.sameRequest(paused) && "paused".equals(j.state()) && ("user".equals(j.reason()) || j.gpuUserPaused())) {
                     String path = j.file.getPath();
-                    if (PackService.queued(a).contains(path) || path.equals(PackService.active(a)) && alive()) return;
+                    if (PrepareLine.queued(a).contains(path) || path.equals(PrepareLine.active(a)) && alive()) return;
                     select(j);
                     show();
                     startService(j);
@@ -1738,7 +1738,7 @@ final class Ondevice {
                 show();
                 return;
             }
-            if (f.existing != null && PackService.queued(a).contains(f.existing.getPath())) {
+            if (f.existing != null && PrepareLine.queued(a).contains(f.existing.getPath())) {
                 if (!card) showQueue();
                 return;
             }
@@ -1758,7 +1758,7 @@ final class Ondevice {
                     if (same && (s.equals("running") || s.equals("paused") || s.equals("failed") || s.equals("pending"))) {
                         if (card && s.equals("paused") && "user".equals(j.reason())) return;   // the player paused it: an automatic update never starts it again (the sheet's Resume does)
                         if (card && s.equals("paused") && "storage".equals(j.reason())) return;   // wait for room and Resume
-                        if (j.file.getPath().equals(PackService.active(a)) && alive()) { if (!card) reveal(a); return; }
+                        if (j.file.getPath().equals(PrepareLine.active(a)) && alive()) { if (!card) reveal(a); return; }
                         select(j);
                         show();
                         if (start) startService(j, card);
@@ -1915,7 +1915,7 @@ final class Ondevice {
             try {
                 Refresh refresh = new Refresh(a, r.dump, packDir, r.titleId, code, wanted);
                 Job j = refresh.adopt(r, packDir);
-                if (card && (PackService.queued(a).contains(j.file.getPath()) || j.file.getPath().equals(PackService.active(a)))) return;
+                if (card && (PrepareLine.queued(a).contains(j.file.getPath()) || j.file.getPath().equals(PrepareLine.active(a)))) return;
                 if (!writable(j)) return;
                 j.automatic(card);
                 j.save();
@@ -1959,13 +1959,13 @@ final class Ondevice {
         private boolean userAsked;   // the player started this Prepare (Add game, Prepare again): its sheet opens when the job starts, an automatic update never opens it
 
         boolean occupied() {
-            return alive() || PackService.active(a) != null || !PackService.queued(a).isEmpty();
+            return alive() || PrepareLine.active(a) != null || !PrepareLine.queued(a).isEmpty();
         }
 
         boolean writable(Job j) {
             String path = j.file.getPath();
-            if (PackService.queued(a).contains(path)) { showQueue(); return false; }
-            if (path.equals(PackService.active(a)) || alive() && job != null && job.file.equals(j.file)) {
+            if (PrepareLine.queued(a).contains(path)) { showQueue(); return false; }
+            if (path.equals(PrepareLine.active(a)) || alive() && job != null && job.file.equals(j.file)) {
                 reveal(a);
                 return false;
             }
@@ -2072,7 +2072,7 @@ final class Ondevice {
         void manage() {
             if (job == null) return;
             Job j = job;
-            boolean running = alive() || j.file.getPath().equals(PackService.active(a)) || PackService.queued(a).contains(j.file.getPath());
+            boolean running = alive() || j.file.getPath().equals(PrepareLine.active(a)) || PrepareLine.queued(a).contains(j.file.getPath());
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             TextView info = Ui.small(a, j.statusText(alive()) + "\n\nDump: " + j.dump() + "\nWorking files: " + j.dir() + "\nPack: " + j.pack() + "\nLogs: " + new File(j.dir(), "logs"));
@@ -2083,7 +2083,7 @@ final class Ondevice {
             line.setBackgroundColor(Ui.col(a, R.color.bn_card_stroke));
             Ui.add(box, line, 20, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
             if (running) Ui.add(box, Ui.small(a, Tx.s(R.string.prepare_pause_first_to_forget_or)), 14);
-            if (!alive() && j.file.getPath().equals(PackService.active(a)) && PackService.awaitingCharge(a)) Ui.add(box, Ui.button(a, Tx.s(R.string.prepare_pause), Ui.Kind.TONAL, v -> {
+            if (!alive() && j.file.getPath().equals(PrepareLine.active(a)) && PrepareLine.awaitingCharge(a)) Ui.add(box, Ui.button(a, Tx.s(R.string.prepare_pause), Ui.Kind.TONAL, v -> {
                 d[0].dismiss();
                 if (current(j)) pauseJob("launcher");
             }), 8, Ui.wrap());
@@ -2107,7 +2107,7 @@ final class Ondevice {
 
         private boolean idle(Job j) {
             String path = j.file.getPath();
-            if (path.equals(PackService.active(a)) || PackService.queued(a).contains(path)) return false;
+            if (path.equals(PrepareLine.active(a)) || PrepareLine.queued(a).contains(path)) return false;
             try {
                 Job saved = Job.read(j.file);
                 return j.sameRequest(saved) && j.updated() == saved.updated() && j.state().equals(saved.state()) && j.reason().equals(saved.reason());

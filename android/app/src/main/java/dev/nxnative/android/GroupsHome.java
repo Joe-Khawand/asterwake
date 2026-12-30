@@ -238,7 +238,7 @@ final class GroupsHome extends FrameLayout {
     }
 
     private List<Group> sorted() {
-        List<String> paths = PackService.queued(a);
+        List<String> paths = PrepareLine.queued(a);
         List<Job> queue = Ondevice.line(paths);
         List<Item> all = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>(), waiting = new ArrayList<>();
         Set<String> updated = new HashSet<>();
@@ -485,7 +485,7 @@ final class GroupsHome extends FrameLayout {
         float side = SHELF_SIDE, top = shelfTop(), room = room();
         if (g.key.equals("ready")) {
             float tall = CHARGING * s.text;
-            charging = Slab.charging(s);
+            charging = GroupsWork.charging(s);
             track(charging, "charging");
             s.put(this, charging, side + edge.left / s.unit, top + Shelf.TOP, room - (s.wide ? 18 : 0), tall);
             top += Shelf.TOP + tall + 2;

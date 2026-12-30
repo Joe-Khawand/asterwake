@@ -67,7 +67,7 @@ public final class ChargingPrepare extends JobService {
             app.unbindService(this);
             if (current != this) return;
             current = null;
-            jobFinished(params, !started && PackService.awaitingCharge(app));
+            jobFinished(params, !started && PrepareLine.awaitingCharge(app));
         }
     }
 }

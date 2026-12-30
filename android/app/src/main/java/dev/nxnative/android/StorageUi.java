@@ -40,36 +40,8 @@ final class StorageUi {
                 return Tx.s(R.string.game_prepare_or_a_shader_build);
         }
         if (GameCopy.running()) return Tx.s(R.string.game_a_copy_into_the_app);
-        for (Game g : games) if (SaveUi.busy(g.saveId()) || PackUi.busy(g.titleId)) return Tx.s(R.string.game_backup_or_export_running, g.name);
+        for (Game g : games) if (SaveWork.busy(g.saveId()) || PackUi.busy(g.titleId)) return Tx.s(R.string.game_backup_or_export_running, g.name);
         return null;
-    }
-
-    /** The app's folders, with every save folder the app knows of protected */
-    static StorageScan.Roots roots(Context c, List<Game> games) {
-        StorageScan.Roots r = new StorageScan.Roots(AppStorage.root(c), c.getFilesDir(), c.getCacheDir(), c.getNoBackupFilesDir());
-        r.unfinished = GameCopy.unfinished(c);
-        File ready = GameCopy.waitingForHome(c);
-        if (ready != null) r.parts.add(ready);
-        Set<String> ids = new LinkedHashSet<>();
-        for (Profile p : Profile.all()) ids.add(p.titleId);
-        for (Game g : games) {
-            ids.add(g.titleId);
-            r.parts.add(new File(g.gameDir));
-            if (g.packDir != null) r.parts.add(new File(g.packDir));
-            for (Nup n : Nup.companions(new File(g.gameDir))) r.parts.add(n.file);
-            r.save(Folders.save(c, g));
-            r.save(Prefs.oldSaveDefault(new File(g.gameDir), g.titleId));
-            String owner = g.saveId();
-            if (owner != null && !owner.equals(g.titleId)) {
-                ids.add(owner);
-                r.save(Prefs.oldSaveDefault(new File(g.gameDir), owner));
-            }
-        }
-        // A picked save outlives a removed game, even when that game's profile is gone.
-        for (java.util.Map.Entry<String, ?> e : Prefs.of(c).getAll().entrySet())
-            if (e.getKey().startsWith("folder_save_") && e.getValue() instanceof String) r.save(new File((String)e.getValue()));
-        for (String id : ids) r.save(AppStorage.save(c, id));
-        return r;
     }
 
     /** With the card out, the job's path still names the default pack (DumpCheck.workOf, AppStorage.pack). */
@@ -86,9 +58,9 @@ final class StorageUi {
 
     /** A stopped service can leave a resumable job, including a copied game with no card or queue entry yet. */
     private static void protectJobs(Context c, List<Game> games, StorageScan.Roots r) {
-        List<String> waiting = PackService.queued(c);
+        List<String> waiting = PrepareLine.queued(c);
         Set<String> paths = new LinkedHashSet<>(waiting);
-        paths.add(PackService.active(c));
+        paths.add(PrepareLine.active(c));
         paths.addAll(Job.receipts(c));
         File remembered = Job.remembered(c);
         if (remembered != null) paths.add(remembered.getPath());
@@ -134,7 +106,7 @@ final class StorageUi {
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_looking_at_the_app_s)).setCancelable(false).show();
         Context app = a.getApplicationContext();
         new Thread(() -> {
-            StorageScan.Roots r = roots(app, games);
+            StorageScan.Roots r = AppStorage.roots(app, games);
             protectJobs(app, games, r);
             List<StorageScan.Item> items = StorageScan.scan(r, listed(games), BuildConfig.NX_DMSH_VK_CHAIN, Updater.pending());
             a.runOnUiThread(() -> {
@@ -221,10 +193,10 @@ final class StorageUi {
             if (why != null) { a.error(why); return; }
             AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_removing)).setCancelable(false).show();
             new Thread(() -> {
-                StorageScan.Roots now = roots(a, current);   // a copy or job may have started and stopped since the scan
+                StorageScan.Roots now = AppStorage.roots(a, current);   // a copy or job may have started and stopped since the scan
                 now.jobs.addAll(r.jobs);
                 protectJobs(a, current, now);
-                for (String path : PackService.queued(a)) try {
+                for (String path : PrepareLine.queued(a)) try {
                     Job selected = PackService.queuedJob(a, path);
                     File pack = selected.pack();
                     if (l.stream().anyMatch(it -> GameList.samePath(it.file.getPath(), pack.getPath())) && StorageScan.refuse(now, pack) == null

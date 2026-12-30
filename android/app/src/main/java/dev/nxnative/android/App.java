@@ -14,5 +14,11 @@ final class App {
     /** The launcher's screen, by name: icons on players' home screens hold it, so it never changes */
     static final String HOME = "dev.nxnative.android.MainActivity";
 
+    /** The start of one game: pinned shortcuts hold this name, so it never changes */
+    static final String FRONTEND = "dev.nxnative.android.FrontendLaunch";
+
+    /** The test app, whose switches adb may write */
+    static boolean testApp() { return !BuildConfig.NX_PLAY; }
+
     static Intent home(Context c) { return new Intent().setClassName(c, HOME); }
 }

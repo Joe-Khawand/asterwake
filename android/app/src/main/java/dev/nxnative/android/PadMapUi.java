@@ -43,7 +43,7 @@ final class PadMapUi {
         if (xboxButtons == 2) return 2;
         if ("AYN Thor".equals(android.os.Build.MODEL)) {
             for (int id : InputDevice.getDeviceIds()) {
-                if (GameActivity.usesThorLabels(InputDevice.getDevice(id))) return 1;
+                if (PadKeys.usesThorLabels(InputDevice.getDevice(id))) return 1;
             }
         }
         return 0;
@@ -82,7 +82,7 @@ final class PadMapUi {
             d.dismiss();
         };
         d.setOnKeyListener((x, code, e) -> {   // before the dialog's views: the D-pad would move the focus, B would close it
-            int src = PadMap.sourceOfKey(GameActivity.joyKey(e, false).getKeyCode());
+            int src = PadMap.sourceOfKey(PadKeys.joyKey(e, false).getKeyCode());
             if (src < 0) return false;   // Back, a keyboard key: the dialog's own
             if (e.getAction() == KeyEvent.ACTION_UP) take.accept(src);
             return true;

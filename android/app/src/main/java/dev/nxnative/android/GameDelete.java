@@ -23,7 +23,7 @@ final class GameDelete {
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_looking_at_the_app_s)).setCancelable(false).show();
         android.content.Context app = a.getApplicationContext();
         new Thread(() -> {
-            StorageScan.Roots r = StorageUi.roots(app, games);
+            StorageScan.Roots r = AppStorage.roots(app, games);
             List<StorageScan.Item> items = StorageScan.distinct(StorageScan.gameData(r, new StorageScan.Listed(g.titleId, g.gameDir, g.packDir), StorageUi.listed(games)));
             List<File> jobs = Ondevice.jobsOf(g);
             items.addAll(StorageScan.preparation(r, new StorageScan.Listed(g.titleId, g.gameDir, g.packDir), StorageUi.listed(games), jobs));
@@ -81,7 +81,7 @@ final class GameDelete {
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.game_removing)).setCancelable(false).show();
         android.content.Context app = a.getApplicationContext();
         new Thread(() -> {
-            StorageScan.Roots r = StorageUi.roots(app, before);
+            StorageScan.Roots r = AppStorage.roots(app, before);
             r.jobs.addAll(Ondevice.jobsOf(g));   // looked at again: a folder that is no longer this game's job is refused
             StorageScan.Result res = StorageScan.delete(r, items);
             List<String> problems = new ArrayList<>(res.problems);
