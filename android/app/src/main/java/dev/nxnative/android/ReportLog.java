@@ -225,6 +225,7 @@ final class ReportLog {
             PrepareFacts facts = kind == LogKind.RUN || kind == LogKind.GPU_STATUS ? null : new PrepareFacts();
             ByteBuffer buffer = ByteBuffer.allocate((int) Math.min(CHUNK, n - offset));
             while (offset < n) {
+                if (Thread.currentThread().isInterrupted()) throw new IOException();
                 if (!appended && offset >= SCAN - 4 * CHUNK && n > SCAN && offset < n - 4 * CHUNK) {
                     offset = n - 4 * CHUNK;
                     excerpt += GAP;
@@ -260,6 +261,7 @@ final class ReportLog {
                 offset += partial ? count : end;
             }
             if (kind == LogKind.GPU_STATUS && facts == null) return "";
+            if (Thread.currentThread().isInterrupted()) throw new IOException();
             return clean(facts == null ? excerpt : facts.summary() + excerpt);
         }
     }

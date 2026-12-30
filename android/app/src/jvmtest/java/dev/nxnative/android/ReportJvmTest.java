@@ -318,6 +318,10 @@ public final class ReportJvmTest {
             out.write("password=" + "hidden".repeat(33) + "\nfinal state\n");
         }
         ReportLog f = new ReportLog();
+        // Dismissing a preview cancels its scan. Reopening it still reads the entire log.
+        Thread.currentThread().interrupt();
+        try { reject(() -> f.game(dir.toFile(), file.toFile(), TITLE)); }
+        finally { Thread.interrupted(); }
         String log = ReportLog.snapshot(f.game(dir.toFile(), file.toFile(), TITLE));
         for (String marker : new String[]{"version=65536", "driver: actual", "last successful draw",
                 "VK_ERROR_DEVICE_LOST", "first cause", "fps: 30.0", SAVER, "CRASH sig=11", "bt: main+0x2", "final state"})

@@ -3,7 +3,6 @@ package dev.nxnative.android;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -144,8 +143,7 @@ final class ReportUi {
         AlertDialog loading = Ui.sheet(a, Tx.s(R.string.report_preparing), new ProgressBar(a))
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         busy = loading;
-        loading.setOnDismissListener(d -> { if (busy == loading) busy = null; });
-        new Thread(() -> {
+        Thread worker = new Thread(() -> {
             ReportData data;
             try { data = source.read(); }
             catch (IOException | RuntimeException e) { data = null; }
@@ -156,7 +154,12 @@ final class ReportUi {
                 if (result == null) message(Tx.s(error));
                 else new Draft(result).show();
             });
-        }, "report-preview").start();
+        }, "report-preview");
+        loading.setOnDismissListener(d -> {
+            worker.interrupt();
+            if (busy == loading) busy = null;
+        });
+        worker.start();
     }
 
     void picked(Uri uri) {
@@ -164,18 +167,20 @@ final class ReportUi {
         picker = null;
         if (owner == null || uri == null || !owner.dialog.isShowing()) return;
         owner.enabled(false);
-        new Thread(() -> {
-            byte[] image;
+        owner.pictureWorker = new Thread(() -> {
+            ReportPicture image;
             try { image = ReportPicture.read(a, uri); }
             catch (IOException | RuntimeException e) { image = null; }
-            byte[] result = image;
+            ReportPicture result = image;
             a.runOnUiThread(() -> {
+                owner.pictureWorker = null;
                 if (!alive() || !owner.dialog.isShowing()) return;
                 owner.enabled(true);
                 if (result == null) message(Tx.s(R.string.settings_that_picture_could_not_be_read));
                 else owner.add(result);
             });
-        }, "report-picture").start();
+        }, "report-picture");
+        owner.pictureWorker.start();
     }
 
     private final class Draft {
@@ -185,6 +190,7 @@ final class ReportUi {
         final EditText note = new EditText(a);
         final AlertDialog dialog;
         final Button choose;
+        Thread pictureWorker;
 
         Draft(ReportData data) {
             this.data = data;
@@ -204,7 +210,10 @@ final class ReportUi {
                     .setPositiveButton(Tx.s(R.string.report_send), null)
                     .setNeutralButton(Tx.s(R.string.report_preview), null)
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).create();
-            dialog.setOnDismissListener(d -> { if (picker == this) picker = null; });
+            dialog.setOnDismissListener(d -> {
+                if (picker == this) picker = null;
+                if (pictureWorker != null) pictureWorker.interrupt();
+            });
         }
 
         String session() {
@@ -232,13 +241,14 @@ final class ReportUi {
             catch (RuntimeException e) { picker = null; message(Tx.s(R.string.settings_that_picture_could_not_be_read)); }
         }
 
-        void add(byte[] jpeg) {
+        void add(ReportPicture picture) {
+            byte[] jpeg = picture.jpeg;
             pictures.add(jpeg);
             LinearLayout row = Ui.add(images, box(), 8);
             ImageView view = new ImageView(a);
             view.setAdjustViewBounds(true);
             view.setMaxHeight(Ui.dp(a, 180));
-            view.setImageBitmap(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length));
+            view.setImageBitmap(picture.preview);
             view.setContentDescription(Tx.s(R.string.game_picture));
             Ui.add(row, view, 0);
             button(row, R.string.common_remove, Ui.Kind.QUIET, () -> {
