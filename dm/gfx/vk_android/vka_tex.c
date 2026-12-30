@@ -3433,6 +3433,7 @@ static uint64_t g_atlas_lim;      // the same without DM_VK_IMG_CAP_MB: light at
 static struct {
     uint64_t budget, anon, swap, gpu, placed, cache, cap, slack, spares, keep, dry_bytes, dry_frame, drain_freed, remade, remade_bytes, evicted, evicted_bytes;   // placed: the placed pools in the total (vktl_saver_total_placed)
     uint64_t made;   // image bytes made as of the MemAvailable sample
+    double psi_some10;   // negative when the kernel sample was unavailable
     const char *gpu_source;
     int cpu_known, keep_frames;
     vktl_kgsl kgsl;
@@ -3569,7 +3570,11 @@ int vka_kgsl_counter(const char *counter, uint64_t *bytes) {
 }
 // img_limit_update limits these to one per 30 s of play. Reports retain the last one before the failure.
 static void img_saver_log(void) {   // caller holds g_tmu
+    char avail[32] = "n/a", psi[32] = "n/a";
+    if (g_ram_avail) snprintf(avail, sizeof avail, "%.0f MiB", g_ram_avail / (double)VKTL_MIB);
+    if (g_img_saver.psi_some10 >= 0) snprintf(psi, sizeof psi, "%.2f%%", g_img_saver.psi_some10);
     VLOG("RAM saver: budget %.0f MiB, total %.1f MiB (anon %.1f, swap %.1f, GPU %.1f MiB via %s%s), allocated cache %.1f MiB, cap %.1f MiB, bound %s, "
+         "base limit %.0f MiB, keep %.0f MiB (%d frames), MemAvailable %s, PSI some10 %s, total evicted %.1f MiB, "
          "working set %.0f MiB, soft threshold %s, %llu soft textures (%.1f MiB omitted), "
          "%.1f MiB free in blocks, %.1f MiB spare, %.1f MiB scratch, drain freed %.1f MiB of live images, "
          "saver evicted %llu images (%.1f MiB), %llu (%.1f MiB) made again within %d frames, %.1f MiB of placed pools",
@@ -3577,6 +3582,7 @@ static void img_saver_log(void) {   // caller holds g_tmu
          g_img_saver.anon / (double)VKTL_MIB, g_img_saver.swap / (double)VKTL_MIB, g_img_saver.gpu / (double)VKTL_MIB,
          g_img_saver.gpu_source, g_img_saver.cpu_known ? "" : ", /proc/self/status unavailable", g_img_saver.cache / (double)VKTL_MIB,
          g_img_saver.cap / (double)VKTL_MIB, g_img_lim < g_img_base_lim ? "yes" : "no",
+         g_img_base_lim / (double)VKTL_MIB, g_img_saver.keep / (double)VKTL_MIB, g_img_saver.keep_frames, avail, psi, g_img_evict_b / (double)VKTL_MIB,
          g_img_ws / (double)VKTL_MIB, g_soft_auto ? "yes" : "no", (unsigned long long)g_soft_n, g_soft_bytes / (double)VKTL_MIB,
          (g_img_saver.slack - g_img_saver.spares) / (double)VKTL_MIB, g_img_saver.spares / (double)VKTL_MIB, vka_scratch_bytes(NULL) / (double)VKTL_MIB,
          g_img_saver.drain_freed / (double)VKTL_MIB, (unsigned long long)g_img_saver.evicted, g_img_saver.evicted_bytes / (double)VKTL_MIB,
@@ -3790,6 +3796,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         g_img_saver.gpu_source = gpu_source ? gpu_source : "cache allocation estimate";
         g_img_saver.cache = in.cache_allocated;
         g_img_saver.made = g_img_made_b;
+        g_img_saver.psi_some10 = in.psi_some10;
         if (vklr_strong(cfg.saver) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0)) {
             if (in.process_total > g_sd.high_total) g_sd.high_total = in.process_total;
             if (in.cache_allocated > g_sd.high_cache) g_sd.high_cache = in.cache_allocated;

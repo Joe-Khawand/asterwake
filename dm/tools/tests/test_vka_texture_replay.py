@@ -2059,6 +2059,12 @@ int main(void) {
         self.assertIn("soft threshold no, 0 soft textures (0.0 MiB omitted)", samples[0])
         self.assertEqual(sum("soft threshold yes, 6 soft textures (15.0 MiB omitted)" in s for s in samples), 10)
         self.assertIn("working set 960 MiB", samples[-1])
+        self.assertIn("MemAvailable n/a, PSI some10 n/a", samples[0])
+        self.assertIn("MemAvailable 715 MiB, PSI some10 4.25%", samples[-1])
+        self.assertIn("base limit 1024 MiB, keep 960 MiB", samples[-1])
+        self.assertIn("total evicted 432.0 MiB", samples[-1])
+        self.assertIn("saver evicted 0 images", samples[-1])
+        self.assertLessEqual(max(map(len, samples)), 640)  # LogDigest
 
     def test_area_trim_does_not_reduce_texture_detail(self):
         run_texture("loading_detail")

@@ -279,7 +279,9 @@ public final class ReportJvmTest {
 
     private static final String SAVER = "[dm] [vk] RAM saver: budget 7680 MiB, total 8000.5 MiB "
             + "(anon 900.5, swap 3200.0, GPU 2400.0 MiB via KGSL), allocated cache 1500.5 MiB, "
-            + "cap 1180.0 MiB, bound no, working set 1100 MiB, soft threshold yes, 6 soft textures (15.0 MiB omitted), "
+            + "cap 1180.0 MiB, bound no, base limit 1024 MiB, keep 1180 MiB (300 frames), "
+            + "MemAvailable 461 MiB, PSI some10 4.25%, total evicted 432.0 MiB, "
+            + "working set 1100 MiB, soft threshold yes, 6 soft textures (15.0 MiB omitted), "
             + "30.0 MiB free in blocks, 299.0 MiB spare, 72.0 MiB scratch, drain freed 0.0 MiB of live images, saver evicted 7 images (11.0 MiB), "
             + "2 (3.0 MiB) made again within 1800 frames, 1500.0 MiB of placed pools";
 

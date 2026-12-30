@@ -248,6 +248,11 @@ static void automatic_detail(void) {
     set_number("DM_VK_TEX_SOFT", 0);
     assert(!soft_on());
     g_soft_auto = 0;
+    // A zero saver count doesn't rule out an ordinary cache trim.
+    g_img_evict_b = 432 * VKTL_MIB;
+    g_ram_avail = 715 * VKTL_MIB;
+    g_img_saver.psi_some10 = 4.25;
+    img_saver_log();
     set_number("DM_VK_TEX_SOFT", 1);
     assert(soft_on());
     assert(!unsetenv("DM_VK_TEX_SOFT"));
