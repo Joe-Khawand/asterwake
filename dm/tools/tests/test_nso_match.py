@@ -7,6 +7,7 @@ unregistered build kept, and the NSP script reports it.
 import ast
 import contextlib
 import copy
+import glob
 import importlib.util
 import io
 import os

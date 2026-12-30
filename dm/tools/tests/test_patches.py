@@ -3,6 +3,7 @@ the form patch_nso.py expects, a game's file names only builds of its own profil
 rewrite step keys its reuse on the patch files of the game's builds only. No game files needed (temporary files only in a temporary folder)."""
 import ast
 import contextlib
+import glob
 import importlib.util
 import io
 import os
