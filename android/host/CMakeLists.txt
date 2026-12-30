@@ -273,12 +273,9 @@ function(nxhost_add tgt game)
   # On in every build tested on devices since Dev 671 (until Dev 730 only the private build script set them): vertex and index ranges with holes and geometry in sparse
   # buffers, the release library's debug calls, an interrupted heavy compute compile tried once more, and those compiles saved every 120 s
   target_compile_definitions(${tgt} PRIVATE DM_VK_GEOM_TRIAL=1 DM_VK_SPARSE_GEOMETRY=1 DM_RELEASE_DIAGNOSTICS_TRIAL=1 DM_VK_HC_CHUNK_SEC=120 DM_VK_HC_RETRY=1)
-  # As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself
-  # -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
-  target_compile_options(${tgt} PRIVATE -O1 -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
-  # The replay's draw path runs per draw (thousands a frame): -O2 there (the rest stays at the Mac host's -O1, a later option wins)
-  file(GLOB VKA_C ${GFX}/vk_android/*.c)
-  set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)
+  # -fno-strict-aliasing: the host reads the game's packed structures through casts. Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only
+  # for symbols it binds itself. -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
+  target_compile_options(${tgt} PRIVATE -O2 -fno-strict-aliasing -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
   target_link_options(${tgt} PRIVATE -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   set_target_properties(${tgt} PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   target_link_libraries(${tgt} PRIVATE aw_companion vpx dav1d zstddec nxarchive aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
