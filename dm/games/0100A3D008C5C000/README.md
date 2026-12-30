@@ -99,8 +99,8 @@ existing [per-depth-mode entry-point mechanism](../../../docs/reference/shaders.
   `regress.py capture` records its frame 3000 for `regress.py replay`: 1 of 8
   replays equals the live frame, noise 7 pixels (2026-10-30, chain
   `f3ceca86cac5`; 4 of 8 and 20 pixels, 7 of 8 and 18 in earlier captures). The capture
-  takes 53 s ([a frame capture runs under the standard thread
-  policy](../../../docs/reference/nvn-objects.md#a-frame-capture-runs-under-the-standard-thread-policy),
+  takes 53 s (a frame capture runs under the standard thread
+  policy,
   resolved; 1,178 s before). The first
   captures aborted the replay ([a replay's own objects take serials above a
   capture's](../../../docs/reference/nvn-objects.md#a-replays-own-objects-take-serials-above-a-captures), resolved).
@@ -169,7 +169,7 @@ existing [per-depth-mode entry-point mechanism](../../../docs/reference/shaders.
   deletion of a foreign `PersistentState` in both an isolated fixture and
   the real-Metal archive test. The latter fails before the shared fix and
   passes 73 checks plus separate-process compaction/restart checks afterward.
-  See [Metal's build folders](../../../docs/reference/shaders.md#metals-build-folders-left-by-pipeline-archive-flushes)
+  See Metal's build folders
   for the mechanism and fix; these tests do not identify the original run's
   deleting process.
   The initial chain's rebuilt host's 450-second replay (frame 13,200) reaches Mom's kitchen dialogue
@@ -258,8 +258,8 @@ existing [per-depth-mode entry-point mechanism](../../../docs/reference/shaders.
 - [Unmapped guest memory stays resident](../../../docs/reference/memory.md#unmapped-guest-memory-stays-resident).
 - [A replay's own objects take serials above a capture's](../../../docs/reference/nvn-objects.md#a-replays-own-objects-take-serials-above-a-captures).
 - [A captured texture ID whose memory pool was finalized](../../../docs/reference/nvn-objects.md#a-captured-texture-id-whose-memory-pool-was-finalized).
-- [A frame capture runs under the standard thread policy](../../../docs/reference/nvn-objects.md#a-frame-capture-runs-under-the-standard-thread-policy).
-- [A capture refused after a change to the reflection structs](../../../docs/reference/nvn-objects.md#a-capture-refused-after-a-change-to-the-reflection-structs).
+- A frame capture runs under the standard thread policy.
+- A capture refused after a change to the reflection structs.
 - [Conservative rasterization remains unimplemented](../../../docs/reference/rendering.md#conservative-rasterization-remains-unimplemented).
 - [Trinity's rendezvous loses its release on Apple cores](../../../docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores).
-- [Metal's build folders left by pipeline archive flushes](../../../docs/reference/shaders.md#metals-build-folders-left-by-pipeline-archive-flushes).
+- Metal's build folders left by pipeline archive flushes.

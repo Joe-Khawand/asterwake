@@ -141,7 +141,7 @@ Current (2026-11-13, branch `oot-wide`, steps 1 and 2: 3D cameras, then the 2D l
 
 ## Mac dry run
 
-Use the rewritten `patched_v0` and the original extracted `base/romfs`. Build the host with `make -C dm/host GAME=0400486024DEC000` and use the [Mac shader build](../../../docs/development.md#build-by-hand-mac). From the repository, set `DUMP` to the folder containing `base` and `WORK` to the build and run workspace beside it.
+Use the rewritten `patched_v0` and the original extracted `base/romfs`. Build the host with `make -C dm/host GAME=0400486024DEC000` and use the Mac shader build. From the repository, set `DUMP` to the folder containing `base` and `WORK` to the build and run workspace beside it.
 
 ```sh
 mkdir -p "$WORK/run/save" "$WORK/run/temp" "$WORK/font"

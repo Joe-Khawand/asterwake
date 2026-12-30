@@ -23,6 +23,6 @@ SPIR-V ahead of time.
   window, `scripts/pack_gui.py`, which runs `scripts/pack_android.py`.
 
 Asterwake grew from an Android port of [nxnative](https://github.com/seedds/nxnative) by seedds, which does the same on
-the Mac, iPhone and iPad with Metal ([nxnative's README](../nxnative.md)).
+the Mac, iPhone and iPad.
 
 Building it yourself: [android/README.md](../../android/README.md). Working on the code: [AGENTS.md](../../AGENTS.md).

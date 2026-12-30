@@ -26,7 +26,7 @@ No `pad_layout`: the virtual gamepad starts in the 2D layout (the default). No `
 ## Rendering
 
 - The window origin is lower left (GL), and the window textures are 1920x1080; the game draws into 1600x900 of them and crops the window to that (`WindowCrop 0,0 1600x900`). A raw `DM_NVN_SHOT` is the whole texture; `DM_NVN_SHOT_OUT` gives the presented picture.
-- **Resolved: an abort at the first present.** The game fills both window textures with `WriteTexels` at boot (`main+0x9374`) and presents one before drawing into it; the host uploaded that CPU-written texture on the present thread. See [A CPU-written window texture resolved where the present is queued](../../../docs/reference/rendering.md#a-cpu-written-window-texture-resolved-where-the-present-is-queued).
+- **Resolved: an abort at the first present.** The game fills both window textures with `WriteTexels` at boot (`main+0x9374`) and presents one before drawing into it; the host uploaded that CPU-written texture on the present thread. See A CPU-written window texture resolved where the present is queued.
 - The logo screens' background is a pale green drawn by the game (the pass clears to black first), through the same pipeline as the logos, whose colours are right. Not compared with a console.
 
 ## Audio
@@ -43,7 +43,7 @@ No `pad_layout`: the virtual gamepad starts in the 2D layout (the default). No `
 General host changes first needed here; each applies to every game:
 
 - **MGFX version 5** (MonoGame 3.0) effects, whose shaders are whole GLSLC outputs (`mgfx_effect` in `shader_split.py`): [MGFX version 5 effects (MonoGame 3.0)](../../../docs/reference/shaders.md#mgfx-version-5-effects-monogame-30).
-- **A storage texture is resolved where the present is queued** (`present_enqueue` in `nvn_mtl.m`): [A CPU-written window texture resolved where the present is queued](../../../docs/reference/rendering.md#a-cpu-written-window-texture-resolved-where-the-present-is-queued).
+- **A storage texture is resolved where the present is queued** (`present_enqueue` in `nvn_mtl.m`): A CPU-written window texture resolved where the present is queued.
 - **SDK 5's audio command list**: a header layout only from a list that walks in exactly one, and the 0x138-byte DeviceSink (`hle_audren.c`): [SDK 5: a startup list that walks in two layouts, and a 0x138-byte DeviceSink](../../../docs/reference/audio.md#sdk-5-a-startup-list-that-walks-in-two-layouts-and-a-0x138-byte-devicesink).
 
 ## Open

@@ -68,26 +68,12 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 - **Fix:** `scripts/build_ipa_from_nsp.py` `configure_dotnet` derives the root from the `Microsoft.NETCore.App` entry in `dotnet --list-runtimes`, using the build's environment, before any tool runs. It exports `DOTNET_ROOT` both to that environment and to `os.environ`, for tools launched with an explicit environment and those that inherit it. Caller-supplied roots, including architecture-specific overrides, retain precedence. A failed or malformed probe leaves the environment unchanged rather than guessing the wrapper's directory.
 - **Found on:** [Balatro](../../dm/games/0100CD801CE5E000/README.md), first build with Homebrew .NET ([PR #284](https://github.com/seedds/nxnative/pull/284)). Applies to every game's build on that installation setup.
 
-### The Mac host does not link: dav1d, and a weak reference to the Vulkan replay
-
-- **Symptom:** `make -C dm/host` stops at `hle_movie_av1.c: fatal error: 'dav1d/dav1d.h' file not found`, then, with that fixed, at `Undefined symbols: "_vka_env_gen", referenced from: _probe_install in probe.o`.
-- **Cause:** the Android build brought `hle_movie_av1.c` and `dm/third_party/dav1d` but not upstream's Makefile rules that build dav1d for the Mac; and `probe.c`'s weak reference to the Vulkan replay's live-control generation (`vka_ctl.c`, Android only), which it checks for null, is refused by Apple's linker unless told it may stay undefined.
-- **Fix:** `dm/host/Makefile` builds dav1d into `gen/dav1d/libdav1d.a` as upstream's does (seedds/nxnative `dm/host/Makefile`) and links it, and passes `-Wl,-U,_vka_env_gen`.
-- **Found on:** [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md): the heap check, which boots the game in the Mac host.
-
 ### The heap check sized the block for a 1 GB alias region
 
 - **Symptom:** the NSP script's heap check of a game whose heap is larger than the block leaves beside its alias region writes a `mem_reserve` whose heap region is still too small (Super Mario Bros. Wonder's program 1: `0x1a0000000` for a 4.94 GB heap beside a 4.375 GB alias region, a 1.6 GB heap region), and the address region check's boot then stops at `SetHeapSize OOM` and a crash in `nninitStartup`.
 - **Cause:** `profile_guess.py` `heap_signals` grew the block for a 1 GB alias region but left `mem_alias` as it was.
 - **Fix:** the block grows by the heap beside the profile's own alias region (at least 1 GB; the address region check sizes it after). `dm/tools/tests/test_heap_signals.py` checks both cases.
 - **Found on:** [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md).
-
-### The heap and region checks booted a game without its DLC
-
-- **Symptom:** the address region check of a game that mounts an add-on at boot reports `no address regions in 0:00`; its log shows `fs mount add-on content …: index 1 does not exist (DM_AOC_DIR=unset)` and a crash in the sdk right after.
-- **Cause:** the checks booted the game without `DM_AOC_DIR`, though the script had packed the dump's DLC (`<id>_build/aoc/<index>.img`) and the IPA's run passes it.
-- **Fix:** both checks pass the packed DLC (`build_ipa_from_nsp.py` `check_aoc`). A Switch 2 Edition's program 1 needs its add-on as on the console.
-- **Found on:** [Super Mario Bros. Wonder - Nintendo Switch 2 Edition](../../dm/games/040015100B514001/README.md): it mounts `aocup`, its Switch 2 content, at boot.
 
 ### The shader step stops with an empty `xlate_source`
 
@@ -100,7 +86,7 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 
 - **Symptom:** packing an Unreal game (or any game with Oodle- or LZ5-compressed files) on Windows prints one `unreadable: … Oodle- or LZ5-compressed game files: set DM_OODLE_HOST (the Mac host, …)` line per file (57,695 for Yoshi and the Mysterious Book), then `[RED] the dump's shaders lack 133154 of the 133154 in the profile's shader_map.tsv …: the dump is of another version or incomplete`, for a dump of the profile's own version.
 - **Cause:** the shader split decodes these files with the game's own arm64 `OodleLZ_Decompress` (`shader_split.py` `oodle_ask`, `uepak.py`), which only the Mac host's `DM_OODLE_SERVE` tool mode ran: an x86-64 PC has no host that runs it. Without the files, no shader is found, and the last check reads that as a wrong dump.
-- **Fix:** `nxoodle` (`android/host/nxoodle.c`) is the same tool mode in `libnxhost.so` as an adb shell executable on an arm64 Android phone; `dm/tools/oodle_adb.py` is the `DM_OODLE_HOST` the packer starts on the PC and forwards the requests to it ([Oodle games packed on a PC without a Mac](../../android/TESTING.md#oodle-games-packed-on-a-pc-without-a-mac-nxoodle)).
+- **Fix:** `nxoodle` (`android/host/nxoodle.c`) is the same tool mode in `libnxhost.so` as an adb shell executable on an arm64 Android phone; `dm/tools/oodle_adb.py` is the `DM_OODLE_HOST` the packer starts on the PC and forwards the requests to it (Oodle games packed on a PC without a Mac).
 - **Found on:** Yoshi and the Mysterious Book 1.0.2 (`0400245021D2C000`) on Windows 11 with an AYN Odin 2 (Snapdragon 8 Gen 2) over USB: 3,181,630 requests, 0 failed, about 6 ms each; the pack in 54 min (Forgejo #242, #234).
 
 ### The phone's Oodle decoder over adb: stdin cut at a 0x1A byte, one stall per request
@@ -112,20 +98,13 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 
 ## IPA archives
 
-### A streamed file changes size and the IPA fails its CRC check
-
-- **Symptom:** packing succeeds, but `unzip -t` or Python's `ZipFile.testzip()` reports a bad CRC for a large deflated file.
-- **Cause:** `pack_ipa.py` wrote the uncompressed size collected before reading. Its streaming check compared the output size only for stored files, so a compressible file that grew or shrank still published an archive with the old size.
-- **Fix:** count uncompressed bytes as they are read and compare them with the listed size before completing either streamed method. A mismatch stops the pack and removes the partial archive, preserving the previous IPA and its reuse index. Regression tests cover growth and shrinkage with both deflate and store.
-- **Found on:** synthetic IPA inputs while reviewing [PR #279](https://github.com/seedds/nxnative/pull/279); no game files required.
-
 ## RomFS images
 
 ### RomFS folder transfers fail or leave stale game files
 
 - **Symptom:** `devicectl` copying a large RomFS folder fails with POSIX error 24 (`EMFILE`) or spends most of its time on small files; deleting an old folder during iOS startup hits the launch watchdog. A push after changing extracted files can also keep sending old assets if an image is reused solely because it exists.
 - **Cause:** a folder transfer performs hundreds of thousands of file operations. The image cache must track its source tree, and magic plus total length cannot establish that an image's index is valid. Accepting that weak check before deleting the working folder loses the fallback when mounting later rejects the index.
-- **Fix:** `dm/tools/romfs_image.py` packs one `DMROMFS1` file: a 32-byte header, file bytes, then the index and name pool. Each directory has a sorted, contiguous run of child entries; the host binary-searches each path component and reads file ranges with `pread` through one descriptor per mount. Overlay folders keep precedence and directory listings merge both sources. The shared `dm/host/romfs_image.h` loader checks the full index before either mounting or iOS folder cleanup: length, entry and name bounds, file ranges, a rooted breadth-first directory tree, and sorted, unique child names. It supports an empty root too. Invalid images fall back to the folders on iOS; an explicit invalid `DM_ROMFS` image is refused with a `[RED]` line. The index check detects interrupted sequential transfers and structural damage, not same-length corruption inside file contents. The packer publishes by rename only after the source stays stable. Its reuse stamp tracks source names and file metadata including ctime, the packer and image identity; the push helper always checks it, and `--repack` forces a rebuild. Usage: [Quick reinstalls](../development.md#quick-reinstalls).
+- **Fix:** `dm/tools/romfs_image.py` packs one `DMROMFS1` file: a 32-byte header, file bytes, then the index and name pool. Each directory has a sorted, contiguous run of child entries; the host binary-searches each path component and reads file ranges with `pread` through one descriptor per mount. Overlay folders keep precedence and directory listings merge both sources. The shared `dm/host/romfs_image.h` loader checks the full index before either mounting or iOS folder cleanup: length, entry and name bounds, file ranges, a rooted breadth-first directory tree, and sorted, unique child names. It supports an empty root too. Invalid images fall back to the folders on iOS; an explicit invalid `DM_ROMFS` image is refused with a `[RED]` line. The index check detects interrupted sequential transfers and structural damage, not same-length corruption inside file contents. The packer publishes by rename only after the source stays stable. Its reuse stamp tracks source names and file metadata including ctime, the packer and image identity; the push helper always checks it, and `--repack` forces a rebuild. Usage: Quick reinstalls.
 - **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#files-and-shaders), whose 304,000-file transfer and startup deletion failures are reported in [PR #369](https://github.com/seedds/nxnative/pull/369). [ANIMAL WELL](../../dm/games/010020D01AD24000/README.md#files) provides the empty-image boot case. Synthetic packer/host tests cover actual file reads, case aliases, overlay merging, corrupt indexes and changed sources; the macOS Foundation test executes iOS's locator to check that rejected images preserve its folder.
 
 ### A stale `DM_ROMFS` path crashes the game soon after `nnMain`
@@ -134,20 +113,6 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 - **Cause:** an old run command still named the extraction's `RomFS` folder after a rebuild replaced it with `RomFS.img` ([RomFS folder transfers](#romfs-folder-transfers-fail-or-leave-stale-game-files)). The read-only mount accepted any path, so every read failed and the game used the missing data. The iOS app and the Mac app launcher check their game files before they start the host; direct runs had no such check.
 - **Fix:** `mount_ex` (`dm/host/hle_fs.c`) stops on a read-only, non-save mount whose path is neither a folder nor a regular file, with the same `stat` that tells an image from a folder. Add-on content and system data check their paths before mounting, so only the rom mount (`DM_ROMFS`, or `$DM_ROOT/romfs` when it is unset) reaches it. `dm/host/tests/t_fs.c` checks a missing path and a fifo in a forked child.
 - **Found on:** [Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game) 1.1.0 on the Mac ([issue #615](https://github.com/seedds/nxnative/issues/615), [PR #616](https://github.com/seedds/nxnative/pull/616)).
-
-### Separate RomFS deployment loses its image or folder fallback
-
-- **Symptom:** a successful `--romfs separate --no-keep-extracted` build prints a push command pointing at deleted game files. On iOS, a complete image for another build can also prevent startup despite a valid `Documents/romfs` folder.
-- **Cause:** separate mode omitted the extraction-retention check, so normal post-build cleanup deleted the image needed for transfer. The startup identity rejection returned before the existing folder lookup.
-- **Fix:** reject separate mode without `--keep-extracted` before extraction or building. Reject a mismatching image while continuing to the validated folder fallback; move a folder aside for deletion only after accepting the image. Matching images and the default bundled route retain their behavior. The identity covers image size, header and index, not same-length file-content changes.
-- **Found on:** synthetic CLI and Foundation startup tests while integrating [PR #493](https://github.com/seedds/nxnative/pull/493), after [PR #478](https://github.com/seedds/nxnative/pull/478); no game or device is needed to reproduce either failure.
-
-### A hand-copied RomFS.img is not found on iOS
-
-- **Symptom:** a `--romfs separate` app whose image was copied into its Documents folder by hand (Finder, the Files app, a LiveContainer guest) logs `boot: game files not found (Documents/romfs.img, Documents/romfs or <App>/romfs)`, and a build with `romfs.id` shows "There is no game file image on this device.", though the complete image is there. Renaming it to `romfs.img` makes the game start.
-- **Cause:** the NSP script writes the image as `extract/<version>/RomFS.img`, and `push_romfs.sh` copies it to `Documents/romfs.img`. A hand copy keeps the source's name. The Mac's file system ignores letter case, so the mismatch never shows there, but iOS's does not, and `main.m` looked up only the exact `romfs.img`.
-- **Fix:** `main.m` (`romfs_document_images`) lists Documents for `romfs.img` in any letter case, `romfs.img` itself first, and takes the first that is complete and passes the `romfs.id` check; a rejected or incomplete one falls through to the next spelling, then to the folders. The identity report, the backup exclusion and the log lines use the names found. Folder names (`Documents/romfs`) are still matched exactly.
-- **Found on:** South Park: The Fractured But Whole 1.05 (`01008F2005154000`, no profile here) on an iPhone 15 Pro Max, [issue #582](https://github.com/seedds/nxnative/issues/582). The Foundation startup test runs the locator on a case-sensitive APFS disk image.
 
 ### Building creates a full RomFS tree before packing its image
 
@@ -243,13 +208,6 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 
 ## Add-on content
 
-### DLC in Documents is ignored or removed DLC remains installed
-
-- **Symptom:** a game's DLC works only when packed inside its IPA, although its base RomFS can be deployed separately. After pushing a smaller DLC set, removed indices can remain reported as owned and mounted.
-- **Cause:** the iOS launcher originally checked only `<App>/aoc`. Merely adding `Documents/aoc` discovery is insufficient: `devicectl device copy to` merges directories by default, retaining removed indices, and skipping a build with no DLC leaves the entire previous set behind. The host counts and mounts the numeric entries under `DM_AOC_DIR`, so those leftovers remain active.
-- **Fix:** `aoc_locate` in `dm/ios/Sources/main.m` preserves an explicit `DM_AOC_DIR` from the launch environment or `env.txt`; otherwise it selects the first directory at `Documents/aoc`, then `<App>/aoc`, and logs `boot: DLC from <path>`. `Documents/aoc` is excluded from backups. Given `resources.env`, `scripts/push_romfs.sh` transfers the complete `DM_RESOURCE_AOC` directory with `--remove-existing-content true`, replacing old `<index>.img` files and legacy `<index>/` trees. An empty or omitted value sends an empty directory, clearing previous content and explicitly selecting no external DLC rather than falling back to bundled content. A nonempty path that is unavailable stops before any transfer. A direct RomFS-image push has no DLC metadata and leaves DLC unchanged. Transfers are not atomic: rerun a failed push before launching the game. Usage: [Quick reinstalls](../development.md#quick-reinstalls).
-- **Found on:** synthetic startup and transfer fixtures while reviewing [PR #486](https://github.com/seedds/nxnative/pull/486), part of [issue #388](https://github.com/seedds/nxnative/issues/388). The Foundation fixture runs the actual iOS locator; the push-helper fixture models devicectl's documented merge and replacement behavior, including smaller and empty DLC sets and transfer failure. Applies to every game; no device gameplay validation was performed.
-
 ### DLC links in shared storage (Android)
 
 - **Symptom:** no game sees its DLC on Android: every run log says `[dm] aoc: reporting 0 add-on contents {} (/storage/emulated/0/Android/data/<app>/files/aoc/<title ID>)`, although the pack's `pack.tsv` has an `aoc` row and the dump has the DLC's `dlc/<DLC title ID>/<n>/romfs` folder (the same dump shows the DLC in another app).
@@ -287,35 +245,7 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 - **Fix** — For a completed base game, hide the preparation if the listed game uses the same pack, title and version and can play with that pack. Keep the new link if a late completion notice names a missing file. Active work, editions and repairs still use the original file match.
 - **Found on** — A [Kirby Air Riders](../../dm/games/040077201BE50000/README.md#found-on-this-game) report. The launcher test reproduces the symptoms after relinking. The player's paths are unknown.
 
-### A Mac front end's default settings change Metal execution paths
-
-- **Symptom:** starting a Mac app through a front end with unchanged settings enables the encode thread, and can disable Metal 4 pipelines and the pipeline archive; starting the same app from Finder keeps the host's defaults.
-- **Cause:** Mac `launcher.json` reused iOS defaults from `settings.tsv`. `rec_on` in `nvn_rec.h` defaults off on Mac and on on iOS; `pso4_on` in `nvn_mtl.m` defaults on on Mac and follows the profile on iOS. The exported defaults instead enabled the encode thread everywhere and followed the profile for Metal 4 everywhere. A front end applying those values changed the Mac host's behavior without a player override.
-- **Fix:** a setting's default may be `<ios>|<mac>`, selected before resolving a profile macro or build variable. Metal 4 uses `DM_GAME_PSO_MTL4|1`, the encode thread `1|0`. The generator validates the platform and the pair. Tests cover a profile with Metal 4 on and one with it off, and both platforms; the host and shader chain are unchanged.
-- **Found on:** synthetic metadata generation for [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) while reviewing [PR #352](https://github.com/seedds/nxnative/pull/352); checked against the native defaults, without a gameplay run.
-
-### The Mac settings window stays on screen after Play
-
-- **Symptom:** in a Mac app, the settings window stays on screen after **Play**, not responding (a spinning cursor over it), until the game ends.
-- **Cause:** the window runs in the launcher's process (`dm/mac/Launcher.swift`). `finish` ordered the window out and stopped `NSApp.run`; then `launcher.c` started the host and blocked in `waitpid`, so the main thread never ran another run-loop pass. A window's order-out is committed only at the end of such a pass, and its default fade-out runs over several passes, so the window never left the screen. With the run loop kept running, the same order-out took effect at once.
-- **Fix:** `finish` sets the window's `animationBehavior` to `.none` before the order-out, and `dm_mac_launcher` calls `CATransaction.flush()` after `run()` returns, before it hands back to `launcher.c`. Neither alone was enough. Check: a copy of the window with a timed Play and a `CGWindowListCopyWindowInfo` probe while the thread then blocks; the window was still listed 2 and 4 s after Play before the fix, and gone 3 times in 3 after it. `test_launcher_storage.py` and `test_nsp_mac_app.py` pass.
-- **Found on:** the Mac app of [Breath of the Wild](../../dm/games/01007EF00011E000/README.md); applies to every Mac app.
-
 ## External drives
-
-### A build folder on an exFAT drive fails to remove a folder
-
-- **Symptom:** with the build folder on an exFAT or FAT drive, a stage stops with `FileNotFoundError` on a `._<name>` path inside `<id>_build/` and the next run fails on the half-deleted folder.
-- **Cause:** these file systems have no extended attributes, so macOS keeps a file's attributes (a download's quarantine flag) in an AppleDouble file `._<name>` beside it, and deletes it with the file. Deleting `x` takes `._x` with it, so `shutil.rmtree`'s later unlink of the listed `._x` found it gone; before Python 3.13 that error ended the removal.
-- **Fix:** the script's `rmtree` passes ENOENT from `shutil.rmtree` (the entry is gone, which is the goal) and raises every other error. `dm/tools/tests/test_nsp_external_drive.py` covers it without game files.
-- **Found on:** the NX2Apple fork's users, who keep games on external drives ([PR #476](https://github.com/seedds/nxnative/pull/476), part of [issue #388](https://github.com/seedds/nxnative/issues/388)); reproduced on an exFAT disk image made with `hdiutil create -fs ExFAT`. Applies to every game.
-
-### The c1 guard stops on an AppleDouble file after the shader build
-
-- **Symptom:** with the build folder on an exFAT or FAT drive, the shader step compiles every library and then stops in `c1_guard.py` with `UnicodeDecodeError: 'utf-8' codec can't decode byte …` (dmsh_build.py: `[RED] c1_guard.py failed`), reading a `._<key>_b.metal`.
-- **Cause:** the same AppleDouble files as above, beside the shader build's outputs. `c1_guard.py` took every name ending in `.metal` for a shader's MSL and read the binary `._` file as text. `cb_extent.py` (every `_b.json`) skipped it only because it ignores what it cannot parse, and `dmsh_mtlcache.py` (every `_b.metal`) took `._<key>_b` for a shader, found no readable reflection for it and so filled the Metal cache from none of that folder's libraries.
-- **Fix:** the three take only the names the shader build writes, `<16 hex key>_b….metal` / `.json` as `dmsh_build.py` (`OUT_KEY`) and `regress.py` already did: `c1_guard.py` `outputs` (which `cb_extent.py` uses too) and `dmsh_mtlcache.py` `OUTPUT`. None of them is part of the chain version. `dm/tools/tests/test_nsp_chain.py` runs both table tools on a folder with `._` files; the old `c1_guard.py` stops on it. On 13 Sentinels' 751 shaders both tables are unchanged.
-- **Found on:** a user's iOS shader build on an external drive ([PR #555](https://github.com/seedds/nxnative/pull/555)). Applies to every NVN game.
 
 ### The Android pack stops moving its files on an exFAT drive (Android)
 
@@ -497,7 +427,7 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 
 - **Symptom:** Prepare's "Translating shaders" is far slower than the cores allow: Pokémon Pokopia's step reached about 225 of 8,161 shaders in 10 minutes on the phone. The step's threads (`J`, cores less two) are busy, but the process uses about one core.
 - **Cause:** most of each shader's time in `vk_android_build.py` is Python that holds the GIL (`finish`: `promote_locals`, `int_outputs`, SPIR-V parsing, `strip_unused_caps`; about 70 % of a Pokopia shader's time on the Mac, 110 ms of it, three times a DKB shader's), so the build's threads take turns on one core; only the translator, the validator and zstd run beside it. Processes would give the other cores, but the app may neither fork nor start programs, and Android's CPython has no `multiprocessing` (ONDEVICE.md).
-- **Fix:** worker sub-interpreters of the build's own process (`DMSH_VK_PROCS`, `concurrent.interpreters`, each with its own GIL; [SHADERS.md](../../android/SHADERS.md#build)); `PackService` takes the count from Settings › Shader workers (`Prefs.shaderWorkers`: 1 to 8, 7 by default, every game; translator calls at once half that, rounded up; until 0.3.51-aw209 the big and mid cores, at most 4). The library is byte-identical for any count and to the tree before the workers (subset builds on the old chain); merged onto the newer chain the tools digest became the library version, without a `vk_android_same.tsv` row (no full build compared there). On the Mac at 4 workers: Pokopia subsets 1.5-3.4x faster (the Mac shared with other jobs and half its cores efficiency cores), a DKB subset 1.8x; 6 workers 2.4x (DKB) and 3.5-3.9x (Pokopia sample) ([measured](../../android/SHADERS.md#worker-interpreters-2026-11-07)). Open: not yet run on the phone; the phone's time a Pokopia shader (about 2.7 s) is far more than the Mac's (0.1 s) times CPython's usual phone factor, which the workers alone do not explain.
+- **Fix:** worker sub-interpreters of the build's own process (`DMSH_VK_PROCS`, `concurrent.interpreters`, each with its own GIL; [SHADERS.md](../../android/SHADERS.md#build)); `PackService` takes the count from Settings › Shader workers (`Prefs.shaderWorkers`: 1 to 8, 7 by default, every game; translator calls at once half that, rounded up; until 0.3.51-aw209 the big and mid cores, at most 4). The library is byte-identical for any count and to the tree before the workers (subset builds on the old chain); merged onto the newer chain the tools digest became the library version, without a `vk_android_same.tsv` row (no full build compared there). On the Mac at 4 workers: Pokopia subsets 1.5-3.4x faster (the Mac shared with other jobs and half its cores efficiency cores), a DKB subset 1.8x; 6 workers 2.4x (DKB) and 3.5-3.9x (Pokopia sample) ([measured](../../android/SHADERS.md#worker-interpreters)). Open: not yet run on the phone; the phone's time a Pokopia shader (about 2.7 s) is far more than the Mac's (0.1 s) times CPython's usual phone factor, which the workers alone do not explain.
 - **Memory on large builds.** Every worker used to index and sort the full shader map and retain earlier batches' offsets and pixel inputs. The [worker protocol](../../android/SHADERS.md#build) now lets the phone discard that state after each batch.
 - **Found on:** [Pokémon Pokopia](../../dm/games/0400A3A01EE4C000/README.md#found-on-this-game) and [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game); applies to every game prepared on the phone.
 
@@ -758,10 +688,3 @@ The packer could read and write gigabytes without the launcher's pacing. Rapid f
 - **Found on:** Forgejo issue 214 and its hotfix round (an AYN Thor Max, Android 13, v0.3.14, Turnip); the log names no game, the module is a `.nup` file of about 105 MB. Applies to every game from a `.nup`.
 
 ## Diagnostic reports
-
-### A large log can retain key material after redaction
-
-- **Symptom:** `scripts/bug_report.py` can include key material from a log larger than 4 MB in the report zip, despite removing the same key line from a smaller log.
-- **Cause:** `read_text` kept fixed byte windows before `redact` matched key lines. The first window could end partway through a value, below the matcher’s 32-hex-digit threshold; the last could start after the key name. Neither fragment was recognized as a key line. Whitespace before a detached value can also keep it inside the bundle’s final byte cap.
-- **Fix:** keep only complete lines at the two read boundaries before redaction, using the byte before the tail to distinguish a complete first line from a fragment. The omitted-byte count includes the discarded fragments; reading stays bounded. Files within the limit and a complete final line without a newline are unchanged.
-- **Found on:** synthetic logs in `dm/tools/tests/test_bug_report.py`, including a key value surviving in the final zip on the old code. No game files or real keys are needed; this is a diagnostic collector finding, not a game-runtime failure.

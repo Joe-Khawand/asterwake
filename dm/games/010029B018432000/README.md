@@ -20,7 +20,7 @@ No `fps_target`: the game runs at 60 on the Switch. No `pad_layout`: the virtual
 ## Files and shaders
 
 - One RE Engine PAK, `re_chunk_000.pak` (2.66 GB), and `natives/NSW/runtime.args`. `romfs_marker` is `re_chunk_000.pak`.
-- **Current:** 7,744 shaders from the PAK's SDF definitions and `main` (3,731 pixel, 1,559 vertex, 2,401 compute, 20 geometry, 15 hull, 18 domain) and 8,530 pairs ([SDF definitions in RE Engine PAKs](../../../docs/reference/shaders.md#sdf-definitions-in-re-engine-paks)). 7,739 built on chain `dec5ee141a9f`; the other 5 are compute shaders that do atomics on a 3D image (`16a78d0fd09ccc18`, `33559ae5667779fe`, `7c65836255e05a87`, `a838b76ccc822be7`, `ecef686222a38548`), which SPIRV-Cross's MSL 2.3 emulation indexed with an `int3` (`array subscript is not an integer`), as Octopath Traveler 0's 16. With native image atomics all 5 build (a build of those keys on chain `0ce4b5e8aefb`, 2026-10-27; `33559ae5667779fe` is a compare-and-swap): [Image atomics](../../../docs/reference/shaders.md#image-atomics). The whole library was not rebuilt and none of the 5 was requested in the runs above (a missing one prints a `[RED] failed to load shader` line).
+- **Current:** 7,744 shaders from the PAK's SDF definitions and `main` (3,731 pixel, 1,559 vertex, 2,401 compute, 20 geometry, 15 hull, 18 domain) and 8,530 pairs ([SDF definitions in RE Engine PAKs](../../../docs/reference/shaders.md#sdf-definitions-in-re-engine-paks)). 7,739 built on chain `dec5ee141a9f`; the other 5 are compute shaders that do atomics on a 3D image (`16a78d0fd09ccc18`, `33559ae5667779fe`, `7c65836255e05a87`, `a838b76ccc822be7`, `ecef686222a38548`), which SPIRV-Cross's MSL 2.3 emulation indexed with an `int3` (`array subscript is not an integer`), as Octopath Traveler 0's 16. With native image atomics all 5 build (a build of those keys on chain `0ce4b5e8aefb`, 2026-10-27; `33559ae5667779fe` is a compare-and-swap): Image atomics. The whole library was not rebuilt and none of the 5 was requested in the runs above (a missing one prints a `[RED] failed to load shader` line).
 - PR #138 (not merged) built them by flattening the coordinate in `dmsh_build.py` (`x + width × (y + height × z)` into the atomics pointer); that is a change of the chain, so every game's libraries would be rebuilt. It is left out until a run of this game requests one of them.
 
 ## Movies and audio
@@ -44,13 +44,13 @@ No `fps_target`: the game runs at 60 on the Switch. No `pad_layout`: the virtual
 
 ## Memory
 
-- **Resolved: 125 to 146 finalized memory pools stayed alive** (`freed but alive` in the memory line: 6.6 to 8.7 GB of zero-copy buffers, so "GPU allocated" read 9.9 to 11.7 GB against 2.2 GB resident). The game frees large pools while it loads its first scenes, and the host's weak-table bookkeeping of freed pools left each buffer in the finalizing thread's autorelease pool, which never drains ([Finalized pool buffers kept by a guest thread's autorelease pool](../../../docs/reference/nvn-objects.md#finalized-pool-buffers-kept-by-a-guest-threads-autorelease-pool)). Now 0, and GPU allocated 2.9 GB in Chapter 1; resident memory unchanged.
+- **Resolved: 125 to 146 finalized memory pools stayed alive** (`freed but alive` in the memory line: 6.6 to 8.7 GB of zero-copy buffers, so "GPU allocated" read 9.9 to 11.7 GB against 2.2 GB resident). The game frees large pools while it loads its first scenes, and the host's weak-table bookkeeping of freed pools left each buffer in the finalizing thread's autorelease pool, which never drains (Finalized pool buffers kept by a guest thread's autorelease pool). Now 0, and GPU allocated 2.9 GB in Chapter 1; resident memory unchanged.
 
 ## Found on this game
 
 General host changes first needed here; each applies to every game:
 
-- **Autorelease pools around the pool and residency bookkeeping** (`mtl_pool_del`, `res_add_at`, `res_remove`): [Finalized pool buffers kept by a guest thread's autorelease pool](../../../docs/reference/nvn-objects.md#finalized-pool-buffers-kept-by-a-guest-threads-autorelease-pool).
+- **Autorelease pools around the pool and residency bookkeeping** (`mtl_pool_del`, `res_add_at`, `res_remove`): Finalized pool buffers kept by a guest thread's autorelease pool.
 
 ## Open
 

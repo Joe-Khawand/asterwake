@@ -30,7 +30,7 @@ On the Mac (2026-10-29, a short gameplay check): splash, title menu, the opening
 
 ## On the Mac
 
-- After the NSP script's `--platform mac` build, its printed command runs the game. A run with the window behind other windows loses focus (`oe focus state → 2`) and the display link stops presenting, so `DM_CTL` screenshots never come; `DM_PRESENT_LINK=0` keeps it presenting ([Present thread rescues a silent display link](../../../docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link)).
+- After the NSP script's `--platform mac` build, its printed command runs the game. A run with the window behind other windows loses focus (`oe focus state → 2`) and the display link stops presenting, so `DM_CTL` screenshots never come; `DM_PRESENT_LINK=0` keeps it presenting (Present thread rescues a silent display link).
 - With a fresh save: A at about 22 s skips the splash, A again on the title menu's Continue Playing (or Start the Game) runs the opening; level 00 starts about 30 s later and is won by eight presses of Right.
 
 ## Found on this game

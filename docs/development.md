@@ -13,10 +13,6 @@ The Java launcher runs Python and native tools on the phone to prepare a pack. T
 
 If a tool change alters its output, raise the matching number in `dm/versions.h`. See [Versions](../android/SHADERS.md#versions).
 
-<a id="a-mac-app"></a>
-<a id="a-mac-only-build-for-development"></a>
-<a id="build-by-hand-mac"></a>
-<a id="quick-reinstalls"></a>
 
 ## Build the Android app
 
@@ -69,10 +65,6 @@ The host Makefile generates the profile header. The graphics tests use a rendere
 
 [Pack a game](../android/README.md#pack-a-game) covers module keys and the pack layout. [NUP](../android/NUP.md) explains how the host reads a game in place.
 
-<a id="building-selected-mac-shaders"></a>
-<a id="the-pipeline-archive-made-offline"></a>
-<a id="hybrid-pipelines"></a>
-<a id="the-prepare-step"></a>
 
 ## Prewarm lists
 
@@ -90,7 +82,6 @@ Check [pause and background power](../android/TESTING.md#pause-and-background-po
 
 Use `dm/tools/il2cpp_sym.py` with the matching module and metadata. See [debugging](agents/05-debugging.md#ghidra--objdump).
 
-<a id="cheats-that-survive-game-updates"></a>
 
 ## Cheats
 

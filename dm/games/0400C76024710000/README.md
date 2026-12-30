@@ -20,7 +20,7 @@ There is no game-specific patch and no rewriter cut. The profile is the NSP scri
 36,779 in [`shader_map.tsv`](shader_map.tsv): 18,406 pixel, 10,829 vertex, 6,880 compute, 539 mesh, 62 domain, 33 hull, 30 geometry. On chain `dfd5e3048b0b` all 36,779 build and none is lost; a full Mac build with nothing cached took 82 minutes with 10 jobs on the M4 Pro (other work running beside it for part of the time), 39 minutes with the Metal compiles cached.
 
 - Resolved on chain `ed49d5de5fe9`: pixel shader `c4ac3ca598cea32e` built, but a render pipeline with it ended Apple's compiler service, with each of its three vertex shaders (`02721ccb12f9f810`, `467d5368b677b114`, `7a8f2da68bafd2d3`): `XPC_ERROR_CONNECTION_INTERRUPTED`, a fatal error under `llvm::MCObjectStreamer::emitInstruction`. A jump Apple's GPU compiler cannot encode: the mask of a tested bit 0 is now written without its compare. Checked offline and through the compiler service on its translation (macOS 26.6.2, M4 Pro), and in a full Mac build on macOS 27.2 on an M6 (chain `02a94e855ee3`, this change on an earlier main): all 36,779 shaders, the pipeline prebuild of all 48,957 pairs with none failed, and a run on a fresh save from the first-start screens through the title into the intro on the ship, with no new red line. A `prebuild_failed.tsv` written before lists the pairs until the library's stamp changes.
-- Resolved on this chain: 65 shaders with FRND of a half, 24 pixel shaders reading one handle as a texture and as an array (their alpha test entry points failed with them), 2 domain shaders under [the one-lane subgroup rewrite](../../../docs/reference/shaders.md#subgroup-operations-rewritten-for-a-one-lane-subgroup), and 21 on three instruction forms; on `dfd5e3048b0b`, pixel shader `4a9d4507eea6c837` with IPA at an offset and the barycentric coordinates.
+- Resolved on this chain: 65 shaders with FRND of a half, 24 pixel shaders reading one handle as a texture and as an array (their alpha test entry points failed with them), 2 domain shaders under the one-lane subgroup rewrite, and 21 on three instruction forms; on `dfd5e3048b0b`, pixel shader `4a9d4507eea6c837` with IPA at an offset and the barycentric coordinates.
 
 ## Driving it on the Mac
 
@@ -70,7 +70,7 @@ Measured on the M4 Pro, in a 1920x1080 window: 60 fps at the title, 44 to 52 fps
 - One handle read as a texture and as an array: 24 pixel shaders did not compile.
 - FRND of a half (FRND.F16): 65 shaders did not translate.
 - Ampere forms met on PRAGMATA: 21 shaders.
-- [Subgroup operations rewritten for a one-lane subgroup](../../../docs/reference/shaders.md#subgroup-operations-rewritten-for-a-one-lane-subgroup): two domain shaders.
+- Subgroup operations rewritten for a one-lane subgroup: two domain shaders.
 - A base the GPU compiler cannot encode cost the whole offline archive: three bases with pixel shader `c4ac3ca598cea32e`.
 - Reads past a storage buffer bound by address: the colour wash in the R53 hangar ([GitHub issue #2618](https://github.com/seedds/nxnative/issues/2618)). The GI voxeliser `ef4ad01151918469` read past the one run mapped at the base of a sparse pool; its reads past the bound memory now give 0. Open: the hangar retest (no save near it here).
 - IPA at an offset, and the barycentric coordinates: pixel shader `4a9d4507eea6c837` did not translate; NVN2's sample position table is signed from the pixel centre.

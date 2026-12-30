@@ -68,5 +68,5 @@ are in the NSP folder's `010032E00E6E2000-work/run/`.
   base-game report is background evidence; this profile was rebuilt from 1.0.1.
 - This Mac's display link repeatedly went silent during the first windowed run.
   Direct presentation (`DM_PRESENT_LINK=0`) isolates gameplay from that known
-  [Mac window issue](../../../docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link);
+  Mac window issue;
   the profile keeps the normal presentation default.

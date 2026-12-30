@@ -30,7 +30,7 @@ The reader's [resource checks](../../../docs/reference/shaders.md#glslc-outputs-
 
 ## Rendering
 
-- **Resolved: a crash at the first loading screen** after `texture upgraded to allow format views` (a 4096x1024 texture, base format 73, sampled as format 70): the upgrade's copy ended the render pass while the draw bound its arguments ([A texture upgrade while a draw binds its arguments ends the pass](../../../docs/reference/rendering.md#a-texture-upgrade-while-a-draw-binds-its-arguments-ends-the-pass)).
+- **Resolved: a crash at the first loading screen** after `texture upgraded to allow format views` (a 4096x1024 texture, base format 73, sampled as format 70): the upgrade's copy ended the render pass while the draw bound its arguments (A texture upgrade while a draw binds its arguments ends the pass).
 - **Current:** `vertex attribute format 0x27 (8 / 16-bit integer) feeds a float input`, converted on the CPU at replay; no visible effect.
 - `nvnDeviceGetInteger` items 0x60 and 0x61 are answered 0, as before; no visible effect.
 
@@ -43,5 +43,5 @@ The reader's [resource checks](../../../docs/reference/shaders.md#glslc-outputs-
 General changes first needed here; each applies to every game:
 
 - [GLSLC outputs in Criterion's Bundle 2 resources](../../../docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources) (`shader_split.py`)
-- [A texture upgrade while a draw binds its arguments ends the pass](../../../docs/reference/rendering.md#a-texture-upgrade-while-a-draw-binds-its-arguments-ends-the-pass) (`nvn_mtl.m`)
+- A texture upgrade while a draw binds its arguments ends the pass (`nvn_mtl.m`)
 - `hle_fpslock.c`: frame times in system ticks, frame steps in seconds and a mode switch as frame-limit fields; the profile key `enc_thread`

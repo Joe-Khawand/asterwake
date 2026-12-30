@@ -26,7 +26,7 @@ No code of the game is cut. The game asks for present interval 1, so it needs no
 
 - RomFS: 12,442 files, 3.49 GB; 12,294 UnityFS bundles (1.63 GB), 24 USM movies (1.69 GB) and the CRI ADX banks (`.acb` / `.awb`), nearly all under `Data/StreamingAssets`.
 - 59,226 shaders from `Data/` and the player's GLSLC outputs in `main`; all build for the Mac.
-- **Resolved: a red `texture type mismatch` line for URP's `CopyDepth`** (`a3d53d20b89e6015`, at the title: `declares slot 128 as Metal type 2, texture … is type 4`). The shader reads the multisample depth through `texture2d_ms`, which the reflection reader recorded as 2D; the binding was right. See [Multisample texture slots](../../../docs/reference/rendering.md#multisample-texture-slots).
+- **Resolved: a red `texture type mismatch` line for URP's `CopyDepth`** (`a3d53d20b89e6015`, at the title: `declares slot 128 as Metal type 2, texture … is type 4`). The shader reads the multisample depth through `texture2d_ms`, which the reflection reader recorded as 2D; the binding was right. See Multisample texture slots.
 
 ## Frame rate
 
@@ -57,5 +57,5 @@ No code of the game is cut. The game asks for present interval 1, so it needs no
 ## Found on this game
 
 - [Thread stacks placed at random in the stack region](../../../docs/reference/memory.md#thread-stacks-placed-at-random-in-the-stack-region): the 640 MB stack region.
-- [Multisample texture slots](../../../docs/reference/rendering.md#multisample-texture-slots): `texture2d_ms` and `depth2d_ms` read as their own types, and zero multisample textures for unbound ones.
+- Multisample texture slots: `texture2d_ms` and `depth2d_ms` read as their own types, and zero multisample textures for unbound ones.
 - An SDK 17.5.8 instance of [the SDK's address-region node area](../../../docs/reference/memory.md#the-sdks-address-region-node-area), cut by the SDK-wide rule.
