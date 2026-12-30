@@ -20,7 +20,7 @@
 // so the in-game panel's slider or `nxctl.sh env` changes it live, from the next frame; unset, 100 or a value outside 25..200 leaves the game's own. All six fields are scaled by one
 // factor, so the order the update checks (Dist_LowTree above Dist_LowTreeShootLeaf) holds. The LOD ranges (Range_LowTree01 / 12) and the turf parameters stay the game's.
 //
-// DM_OOT_FOLIAGE_AUTO=1 (live): with a frame rate cap the percent follows the measured GPU time, from the setting above on: shorter while frames would miss the cap, back up to
+// DM_OOT_FOLIAGE_DYNAMIC=1 (live): with a frame rate cap the percent follows the measured GPU time, from the setting above on: shorter while frames would miss the cap, back up to
 // the game's own distance while there is room (foliage_step). On an Adreno 740 in Kokiri Forest 100 % against 30 % is 1.9 ms a frame; the band in which nothing changes is
 // wider than that at 30 fps (2.7 ms), so the distance cannot swing by its own effect.
 #include "guest/hle.h"
@@ -63,7 +63,7 @@ int dm_fps_cap_get(void) __attribute__((weak));
 static uint64_t foliage_now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000; }
 static int foliage_auto(int set) {   // set: the setting; back: the percent in use
     static _Atomic int busy, cur; static double pct; static uint64_t next, said; static int from, last_cap;
-    const char *e = getenv("DM_OOT_FOLIAGE_AUTO"); int cap = e && !strcmp(e, "1") && mtl_gpu_ms && vka_frame && dm_fps_cap_get ? dm_fps_cap_get() : 0;
+    const char *e = getenv("DM_OOT_FOLIAGE_DYNAMIC"); int cap = e && !strcmp(e, "1") && mtl_gpu_ms && vka_frame && dm_fps_cap_get ? dm_fps_cap_get() : 0;
     if (cap <= 0) { atomic_store(&cur, 0); return set; }
     int c = atomic_load(&cur);
     if (atomic_exchange(&busy, 1)) return c ? c : set;   // another thread is at it
@@ -112,7 +112,7 @@ static void oot_foliage_gate(uint64_t *r, int param) {
     float nv = v * (float)pct / 100.0f;
     t_lod[f / 4] = nv;
     r[19] = (uint64_t)(uintptr_t)t_lod;
-    int log_pct = atomic_load(&g_logged_pct); if (abs(log_pct - pct) < 10 && log_pct) return;   // DM_OOT_FOLIAGE_AUTO: not every step
+    int log_pct = atomic_load(&g_logged_pct); if (abs(log_pct - pct) < 10 && log_pct) return;   // DM_OOT_FOLIAGE_DYNAMIC: not every step
     if (atomic_exchange_explicit(&g_logged_pct, pct, memory_order_relaxed) != pct) atomic_store_explicit(&g_logged, 0, memory_order_relaxed);
     unsigned bit = 1u << (f / 4 - F_LOWTREE / 4);
     if (!(atomic_fetch_or_explicit(&g_logged, bit, memory_order_relaxed) & bit))

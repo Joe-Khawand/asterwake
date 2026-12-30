@@ -85,7 +85,7 @@ static void cases(void) {
     callbacks[OBS_OOT_FOLIAGE](r, -1); assert(r[19] == (uintptr_t)o);
 }
 
-// DM_OOT_FOLIAGE_AUTO: a model of a view that costs `base` ms with no plants and 0.027 ms a percent, read a few steps late
+// DM_OOT_FOLIAGE_DYNAMIC: a model of a view that costs `base` ms with no plants and 0.027 ms a percent, read a few steps late
 static double settle(double pct, double base, double period, int *turns) {
     double seen[3]; int dir = 0; *turns = 0;
     for (int i = 0; i < 3; i++) seen[i] = base + pct * 0.027;
@@ -102,7 +102,7 @@ int dm_fps_cap_get(void) { return cap; }
 uint64_t vka_frame(void) { return 50; }
 double mtl_gpu_ms(uint64_t f) { assert(f >= 31 && f <= 42); return gpu; }
 static void adaptive(void) {
-    setenv("DM_OOT_FOLIAGE_AUTO", "1", 1);
+    setenv("DM_OOT_FOLIAGE_DYNAMIC", "1", 1);
     assert(foliage_auto(75) == 75);
     cap = 30; gpu = 45;
     assert(foliage_auto(75) == 75);
@@ -120,7 +120,7 @@ static void adaptive(void) {
     sample_time.tv_sec++;
     gpu = 30;
     assert(foliage_auto(75) == 67);
-    unsetenv("DM_OOT_FOLIAGE_AUTO");
+    unsetenv("DM_OOT_FOLIAGE_DYNAMIC");
     assert(foliage_auto(75) == 75);
 }
 
