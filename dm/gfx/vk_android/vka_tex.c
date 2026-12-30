@@ -3629,6 +3629,7 @@ uint64_t vka_mem_total(void) {
 // Preserve a previous NEEDS until Reset to defaults. A later peak above half cancels a FITS
 // note even if the game has not reached the budget. Zero restores the launcher's normal defaults.
 static int mem_note(int need) {
+    if (mem_pretend_limit(NULL)) return 0;   // a simulated device must not teach the next real start
     const char *f = getenv("DM_AUTO_FILE");
     char p[1100];
     if (!f || !*f || snprintf(p, sizeof p, "%s.mem", f) >= (int)sizeof p) return 0;

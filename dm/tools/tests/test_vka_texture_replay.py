@@ -2068,12 +2068,13 @@ int main(void) {
         for case, expected in [('missing', 0), ('partial', 0), ('gap', 0),
                                ('pause', 0), ('recover', 2), ('light', 2),
                                ('rise', 0), ('budget', 1), ('prior', 1),
-                               ('prior_fit', 0), ('prior_need', 1)]:
+                               ('prior_fit', 0), ('prior_need', 1),
+                               ('pinned', 2), ('pretend', 2)]:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / 'game.mem'
                 if case in ('prior', 'prior_need'):
                     path.write_text('1\n')
-                if case == 'prior_fit':
+                if case in ('prior_fit', 'pinned', 'pretend'):
                     path.write_text('2\n')
                 log = run_texture("memory_note", str(path.with_suffix('')), case, capture=True)
                 self.assertEqual(int(path.read_text()) if path.exists() else 0, expected)

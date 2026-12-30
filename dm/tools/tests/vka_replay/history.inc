@@ -112,6 +112,16 @@ static void memory_note(const char *path, const char *scenario) {
     const char *medium = "RssAnon: 4194304 kB\nVmSwap: 1258291 kB\n";  // 65%
     const uint64_t total = 8ull << 30, step = 10000000000ull;
     assert(!setenv("DM_AUTO_FILE", path, 1) && !setenv("DM_LOG", "mem", 1));
+    if (!strcmp(scenario, "pinned") || !strcmp(scenario, "pretend")) {
+        int pinned = !strcmp(scenario, "pinned");
+        assert(!setenv("DM_MEM_PRETEND_MB", pinned ? "8192,held" : "8192", 1));
+        uint64_t device = 15ull << 30, free_bytes = 1ull << 30;
+        mem_pretend(&device, &free_bytes);
+        assert(device == total && free_bytes == (pinned ? 1ull << 30 : MEM_PRETEND_LEAST));
+        proc_status = "RssAnon: 4194304 kB\nVmSwap: 2097152 kB\n";
+        assert(mem_need(device));   // protect the current run, leave the real device's decision alone
+        return;
+    }
     if (!strcmp(scenario, "prior_fit") || !strcmp(scenario, "prior_need")) {
         proc_status = medium;
         assert(!mem_need(total));
