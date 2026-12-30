@@ -462,6 +462,7 @@ public final class ReportJvmTest {
         String noise = "line\n".repeat(4096);
         String counters = "[dm] [vk] fps: 29.7\n[dm] [vk] memory: " + "x".repeat(128)
                 + "\n[dm] [nvn] timing up to frame " + "x".repeat(285)
+                + "\n[dm] [nvn] retained at frame 9200: 18000 program copies, 16500 compact keys (3.71 MiB together), dirty tables 51.32 MiB (2.56 replaced)"
                 + "\n[dm] [nvn] on-screen up to frame " + "x".repeat(142) + "\n" + SAVER + "\n";
         String fault = nativeCrash.substring(nativeCrash.indexOf("[dm] CRASH"));
         String compact = ReportLog.compact(noise + counters + samples + fault + noise.repeat(2), 60 * 1024);

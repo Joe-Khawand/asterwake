@@ -27,4 +27,5 @@ void nvn_dirty_mp_stats(uint64_t *calls, uint64_t *pages, uint64_t *ns);   // Cu
 uint64_t nvn_dirty_protect_wait_ns(void);                           // Cumulative: time nvn_dirty_protect waited for a swap or another tracker call
 void nvn_dirty_mp_fail(uint64_t *fails, int *err);                 // Cumulative: failed mprotect calls of this module, and the last one's errno
 void nvn_dirty_slot_stats(int *live, int *used_slots, uint64_t *adds_total); // Currently live slots, slot table high-water mark, total number of registrations
+void nvn_dirty_table_bytes(uint64_t *total, uint64_t *replaced); // Retained page tables, including the subset superseded as slots grew
 void nvn_dirty_debug(const void *span, const void *addr, size_t len, uint64_t stamp, char *out, size_t n);   // diagnostics: the range and page states behind a span

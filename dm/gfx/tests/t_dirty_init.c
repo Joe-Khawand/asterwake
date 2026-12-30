@@ -65,6 +65,22 @@ int main(void) {
     for (int i = 0; i < N; i++) nvn_dirty_remove_range(g_pages[i]);   // after the threads: retiring a slot while others scan is t_dirty_retire_race's case, not this one
     int live, peak, cap; nvn_dirty_stat(&live, &peak, &cap);
     EXPECT("pools left registered", -1, 0, live);
+    uint64_t bytes, replaced;
+    nvn_dirty_table_bytes(&bytes, &replaced);
+    EXPECT("one tracking table for each original slot", -1, 1, bytes > 0 && replaced == 0);
+    uint8_t *large = mmap(NULL, 8 * g_pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (large == MAP_FAILED) return 2;
+    nvn_dirty_add_range(large, 8 * g_pg);
+    nvn_dirty_remove_range(large);
+    uint64_t grown, old;
+    nvn_dirty_table_bytes(&grown, &old);
+    EXPECT("a larger slot keeps its old table for signal readers", -1, 1, grown > bytes && old == bytes / N);
+    nvn_dirty_add_range(large, g_pg);
+    nvn_dirty_remove_range(large);
+    nvn_dirty_table_bytes(&bytes, &replaced);
+    EXPECT("reuse keeps the same total", -1, grown, bytes);
+    EXPECT("reuse retires no table", -1, old, replaced);
+    munmap(large, 8 * g_pg);
     printf("t_dirty_init: %d pools, %d failed\n", N, g_fail);
     return g_fail != 0;
 }

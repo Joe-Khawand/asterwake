@@ -58,6 +58,11 @@ static uintptr_t g_bwant; static uint64_t g_ever, g_block_at;   // the block mas
 static _Atomic uint64_t g_now = 1;
 static _Atomic uint64_t g_faults, g_preps;
 static _Atomic uint64_t g_adds_total;
+static _Atomic uint64_t g_table_bytes, g_table_replaced;
+static uint64_t table_bytes(size_t pages) {
+    size_t groups = (pages + GROUP - 1) >> GROUP_SHIFT;
+    return pages * (2 + sizeof(_Atomic uint64_t)) + groups * sizeof(_Atomic uint64_t);
+}
 static _Atomic int g_live, g_live_peak;   // number of registered pools and peak (for the memory readout line)
 void nvn_dirty_stat(int *live, int *peak, int *cap) { *live = atomic_load(&g_live); *peak = atomic_load(&g_live_peak); *cap = MAX_RANGE; }
 static _Atomic int g_overflow_logged;
@@ -327,7 +332,10 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     if (r->cap < np) {
         state = calloc(np, 1); gen = calloc(np, sizeof *gen); ever = calloc(np, 1); top = calloc(ng, sizeof *top);
         if (!state || !gen || !ever || !top) die("dirty-page table allocation failed (%zu pages)", np);
-        // The old array is not freed: the signal handler may still have a very brief stale reader; leak = 9 bytes per page.
+        // A signal handler may still be reading the previous tables. Count the
+        // retained allocation once on growth, never on reuse or in the handler.
+        atomic_fetch_add_explicit(&g_table_bytes, table_bytes(np), memory_order_relaxed);
+        if (r->cap) atomic_fetch_add_explicit(&g_table_replaced, table_bytes(r->cap), memory_order_relaxed);
         r->cap = np;
     } else {
         memset((void *)state, 0, np); memset((void *)gen, 0, np * sizeof *gen); memset(ever, 0, np); memset((void *)top, 0, ng * sizeof *top);
@@ -542,6 +550,10 @@ void nvn_dirty_debug(const void *span, const void *addr, size_t len, uint64_t st
              nl, np, nn, nb, (unsigned long long)mg, (unsigned long long)stamp, (unsigned long long)atomic_load(&g_now));
 }
 int nvn_dirty_since(const void *addr, size_t len, uint64_t stamp) { return nvn_dirty_since_span(NULL, addr, len, stamp); }
+void nvn_dirty_table_bytes(uint64_t *total, uint64_t *replaced) {
+    *total = atomic_load_explicit(&g_table_bytes, memory_order_relaxed);
+    *replaced = atomic_load_explicit(&g_table_replaced, memory_order_relaxed);
+}
 void nvn_dirty_slot_stats(int *live, int *used_slots, uint64_t *adds_total) {
     int n = atomic_load(&g_nr), active = 0;
     for (int i = 0; i < n; i++) active += live_at(i) != 0;

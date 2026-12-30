@@ -216,6 +216,7 @@ static const prog_t *bound_by(NVNcommandBuffer *cb, NVNprogram *p) {
     return r;
 }
 static void program_copies(void) {
+    uint64_t copies = atomic_load(&g_prog_copies), compact = atomic_load(&g_prog_compact);
     static NVNprogram a, moved; NVNcommandBuffer cb;
     P(nvnCommandBufferInitialize)(&cb, &dev);
     static uint8_t cmd[8192] __attribute__((aligned(4096))); static NVNmemoryPool mp; ((pool_t *)&mp)->mem = cmd; ((pool_t *)&mp)->size = sizeof cmd;
@@ -241,6 +242,8 @@ static void program_copies(void) {
     EXPECT("finalized and its memory reused: the record's program still resolves", 1, prog_key(r2, 0, got) && !memcmp(got, k2, 8) && r2->nstage == 1 && !nvn_prog_ctl(r2, 0, &size));
     ctail = nvn_prog_compute_tail(r2); EXPECT("with its compute layout", 1, !memcmp(&tail, &ctail, sizeof tail));
     memset(&a, 0, sizeof(prog_t)); EXPECT("a bind of the finalized object binds none", 1, !bound_by(&cb, &a));
+    EXPECT("only first binds allocate a permanent copy", 2, atomic_load(&g_prog_copies) - copies);
+    EXPECT("replacement and finalization keep compact keys", 2, atomic_load(&g_prog_compact) - compact);
 }
 
 // Read values back through the application's proc lookup. Recording only

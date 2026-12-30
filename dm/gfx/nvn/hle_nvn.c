@@ -1880,10 +1880,11 @@ static pthread_mutex_t g_pk_mu = PTHREAD_MUTEX_INITIALIZER; static plat_ptrmap_t
 // NVN reads a program object only when it is bound, so a game may finalize it and reuse its memory as soon as the bind is recorded, or give it other shaders. The replay
 // runs up to a frame behind and a command list can be submitted again much later: it read the stages from the reused memory (Assassin's Creed Brotherhood crashed so,
 // found and fixed this way by 3decker-NX, 8909cf097 and aab69715c, GPL-3.0-or-later). So a record names a copy the host keeps, one for each SetShaders of a program that
-// is bound, never freed (168 bytes): nothing says when the last list that names it is gone. Its key table is the program's own until SetShaders or Finalize replaces that,
+// is bound, never freed: nothing says when the last list that names it is gone. Its key table is the program's own until SetShaders or Finalize replaces that,
 // then a small one with the keys alone (pk_publish)
 #define PROG_MAGIC MAGIC('P', 'R', 'O', 'G')
 #define PROG_COPY_MAGIC MAGIC('P', 'R', 'G', 'C')
+static _Atomic uint64_t g_prog_copies, g_prog_compact;
 struct prog_copy { prog_t p; _Atomic(prog_keys_t *) keys; _Atomic int live; };   // live: the program still has these shaders, so a key not computed yet can be
 static prog_copy *copy_of(const void *p) { return p && ((const prog_t *)p)->magic == PROG_COPY_MAGIC ? (prog_copy *)(uintptr_t)p : NULL; }
 static const prog_t *prog_copy_have(const void *p) {
@@ -1907,6 +1908,7 @@ static const prog_t *prog_copy_get(const prog_t *p) {   // for a record. NULL: n
     c = k ? k->copy : NULL;
     if (k && !c && (c = calloc(1, sizeof *c))) {
         c->p = *p; c->p.magic = PROG_COPY_MAGIC; atomic_store(&c->keys, k); atomic_store(&c->live, 1); k->copy = c;
+        atomic_fetch_add_explicit(&g_prog_copies, 1, memory_order_relaxed);
     }
     pthread_mutex_unlock(&g_pk_mu);
     if (!k) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) LOG("[RED] BindProgram of %p, which has no shaders (finalized, or none set): its draws are skipped", (const void *)p); return NULL; }
@@ -1935,6 +1937,7 @@ static void pk_publish(const void *p, prog_keys_t *next) {
         if (!k) return;       // (the old table stays, then)
         memcpy(k->key, old->key, sizeof k->key); k->ok = old->ok; k->tail = old->tail;
         atomic_store(&old->copy->live, 0); atomic_store(&old->copy->keys, k);
+        atomic_fetch_add_explicit(&g_prog_compact, 1, memory_order_relaxed);
     }
     if (old) mtl_prog_retire(old);
 }
@@ -3825,6 +3828,15 @@ static void tsummary(uint64_t frame) {
     sample |= windows % 3 == 0;
 #endif
     if (!windows++ || sample) LOG("[nvn] timing up to frame %llu:%s", frame, line);
+    if (sample) {
+        uint64_t copies = atomic_load_explicit(&g_prog_copies, memory_order_relaxed);
+        uint64_t compact = atomic_load_explicit(&g_prog_compact, memory_order_relaxed);
+        uint64_t bytes, old;
+        nvn_dirty_table_bytes(&bytes, &old);
+        LOG("[nvn] retained at frame %llu: %llu program copies, %llu compact keys (%.2f MiB together), dirty tables %.2f MiB (%.2f replaced)",
+            frame, (unsigned long long)copies, (unsigned long long)compact,
+            (copies * sizeof(prog_copy) + compact * sizeof(prog_keys_t)) / 1048576.0, bytes / 1048576.0, old / 1048576.0);
+    }
     { void mtl_pso_line(char *, size_t); char pl[2048]; mtl_pso_line(pl, sizeof pl); LOGQ(nvn, "[nvn] pipelines up to frame %llu: %s", frame, pl); }
     double tgt = 1000.0 / mtl_fps_target();   // milliseconds one frame should take: 16.7 at 60 fps, 33.3 when the game itself asks for 30 (the over-time / dropped-frame counts below use it)
     { unsigned n = g_tn[0] < TWIN ? g_tn[0] : TWIN, over = 0; double v[TWIN];   // frame interval gets its own line (M1 baseline): number of frames longer than one frame period in this window and p99
