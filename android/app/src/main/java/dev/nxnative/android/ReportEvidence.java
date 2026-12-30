@@ -14,6 +14,14 @@ import java.util.regex.Pattern;
 final class ReportEvidence {
     private ReportEvidence() {}
 
+    /** Stable diagnostic names for the resolved launch choices, independent of the launcher's language. */
+    static String textureDetail(int detail, String soft, int saver) {
+        String name = detail == 0 ? "Full" : detail == 1 ? "Softer" : "Softest";
+        String mode = saver >= 2 ? "strong" : saver == 1 ? "on" : "off";
+        return "texture detail " + name + (soft == null || soft.isEmpty() ? " (automatic at launch)" : " (override at launch)")
+                + ", RAM saver " + mode + " (DM_VK_RAM_SAVER=" + saver + ")";
+    }
+
     /** A few effective launch choices. Last assignment wins. Never dump arbitrary environment values. */
     static String options(List<String> env) {
         Map<String, String> settings = new LinkedHashMap<>();
@@ -236,9 +244,9 @@ final class ReportEvidence {
         }
         if (d.ramSaver != null) out.append(d.ramSaver).append('\n');
         for (String metric : ReportLog.RUN_METRICS) fact(out, log, metric, before);
+        fact(out, log, "[nxlaunch] texture detail ");
         fact(out, log, "[nxlaunch] settings:");
         fact(out, log, "[nxlaunch] resolution ");
-        fact(out, log, "[nxlaunch] texture detail ");
         fact(out, log, "[nxlaunch] frame generation: ");
         return out.append(rendered, 0, at).toString();
     }

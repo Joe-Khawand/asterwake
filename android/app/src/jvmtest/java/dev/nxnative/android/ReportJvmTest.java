@@ -542,7 +542,12 @@ public final class ReportJvmTest {
         String issue = ReportLog.limit(new ReportLog().clean(reclaimed), 4096);
         check(issue.contains("0 of 4500 pipeline keys checked, 0 ready") && issue.contains("budget 3466 MiB, usage 3074 MiB"),
                 "shader completion or heap budget missing from low-memory issue");
-        String textureStart = "[nxlaunch] texture detail Full (automatic at launch), RAM saver on (DM_VK_RAM_SAVER=1)\n";
+        check(ReportEvidence.textureDetail(0, "0", 0).equals("texture detail Full (override at launch), RAM saver off (DM_VK_RAM_SAVER=0)"),
+                "explicit Full with RAM saver off");
+        check(ReportEvidence.textureDetail(2, "", 2).equals("texture detail Softest (automatic at launch), RAM saver strong (DM_VK_RAM_SAVER=2)"),
+                "Strong without an override");
+        check(ReportEvidence.textureDetail(1, "1", 1).contains("Softer (override at launch)"), "explicit Softer");
+        String textureStart = "[nxlaunch] " + ReportEvidence.textureDetail(0, null, 1) + "\n";
         String reduced = "[dm] [vk] texture detail: first reduced texture at frame 410, first mip level 1\n";
         String changed = noise + textureStart + noise + reduced + noise + counters + samples + noise.repeat(2);
         for (int limit : new int[]{96, 60}) changed = ReportLog.compact(changed, limit * 1024);
