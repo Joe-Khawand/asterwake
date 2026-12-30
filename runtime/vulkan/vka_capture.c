@@ -9,6 +9,10 @@
 // The path's folder is made when missing. A capture is game data: it stays on the phone or in the game's work folder, never in the repository
 #if defined(__ANDROID__)
 #include "vka_capture.h"
+#include "gpu/nvn_message.h"
+#include "gpu/nvn_pools.h"
+#include "gpu/nvn_program.h"
+#include "gpu/nvn_sparse.h"
 #include "vka_tf.h"
 #include "gpu/nvn_deswizzle.h"
 #include "gpu/nvn_hmap.h"

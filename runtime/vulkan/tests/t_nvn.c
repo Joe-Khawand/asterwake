@@ -212,7 +212,7 @@ static const prog_t *bound_by(NVNcommandBuffer *cb, NVNprogram *p) {
     return r;
 }
 static void program_copies(void) {
-    uint64_t copies = atomic_load(&g_prog_copies), compact = atomic_load(&g_prog_compact);
+    uint64_t copies = atomic_load(&nvn_prog_copies), compact = atomic_load(&nvn_prog_compact);
     static NVNprogram a, moved; NVNcommandBuffer cb;
     P(nvnCommandBufferInitialize)(&cb, &dev);
     static uint8_t cmd[8192] __attribute__((aligned(4096))); static NVNmemoryPool mp; ((pool_t *)&mp)->mem = cmd; ((pool_t *)&mp)->size = sizeof cmd;
@@ -238,8 +238,8 @@ static void program_copies(void) {
     EXPECT("finalized and its memory reused: the record's program still resolves", 1, prog_key(r2, 0, got) && !memcmp(got, k2, 8) && r2->nstage == 1 && !nvn_prog_ctl(r2, 0, &size));
     ctail = nvn_prog_compute_tail(r2); EXPECT("with its compute layout", 1, !memcmp(&tail, &ctail, sizeof tail));
     memset(&a, 0, sizeof(prog_t)); EXPECT("a bind of the finalized object binds none", 1, !bound_by(&cb, &a));
-    EXPECT("only first binds allocate a permanent copy", 2, atomic_load(&g_prog_copies) - copies);
-    EXPECT("replacement and finalization keep compact keys", 2, atomic_load(&g_prog_compact) - compact);
+    EXPECT("only first binds allocate a permanent copy", 2, atomic_load(&nvn_prog_copies) - copies);
+    EXPECT("replacement and finalization keep compact keys", 2, atomic_load(&nvn_prog_compact) - compact);
 }
 
 // Read values back through the application's proc lookup. Recording only
@@ -1117,7 +1117,7 @@ static void message_buffer(void) {
     storage(obj, backing, -1, 32); reset(obj);
     EXPECT("message bounds reject bad ranges", 0, memcmp(mem+17, header, sizeof header));
     storage(obj, backing, 17, 96);
-    pl_del(&pool);
+    nvn_pl_del(&pool);
     reset(obj);
     begin(obj);
     EXPECT("finalized message storage unavailable", 1, !obj[3] && !obj[4] && !memcmp(mem+17, header, sizeof header));
@@ -1220,35 +1220,35 @@ int main(void) {
     // Engine-native limiters have no FPS state page. Their launcher cap must
     // still pace presents and select the display-link rate in display mode.
     { win_t w={.interval=1};nvn_present_config(60,1);dm_fps_state=NULL;
-      setenv("DM_FPS_TARGET","30",1);g_present_cap=-1;
+      setenv("DM_FPS_TARGET","30",1);nvn_present_cap=-1;
       EXPECT("native 30 cap: display interval",2,present_itv(&w));
       EXPECT("native 30 cap: period ns",33333333,present_period(&w));
       EXPECT("native 30 cap: display-link target",30,nvn_game_fps());
-      EXPECT("native cap does not enable frame-step stubs",0,fstep_on());
-      setenv("DM_FPS_TARGET","60",1);g_present_cap=-1;
+      EXPECT("native cap does not enable frame-step stubs",0,nvn_fstep_on());
+      setenv("DM_FPS_TARGET","60",1);nvn_present_cap=-1;
       EXPECT("native 60 cap: period ns",16666666,present_period(&w));
       EXPECT("native 60 cap: display-link target",60,nvn_game_fps());
-      setenv("DM_FPS_TARGET","0",1);g_present_cap=-1;w.interval=2;
+      setenv("DM_FPS_TARGET","0",1);nvn_present_cap=-1;w.interval=2;
       EXPECT("no cap preserves display pacing",1,present_itv(&w));nvn_present_config(60,0);
       EXPECT("no cap preserves game pacing",2,present_itv(&w));
       _Alignas(8) uint8_t state[64]={0};float cap=60;memcpy(state,&cap,4);dm_fps_state=state;
-      EXPECT("stub state takes precedence over env",60,fps_present_cap());
+      EXPECT("stub state takes precedence over env",60,nvn_fps_present_cap());
       *(uint32_t *)(state+4)=1;
-      EXPECT("the state page's movie flag is the host's copy, not read for the cap",60,fps_present_cap());
-      dm_fps_state=NULL;unsetenv("DM_FPS_TARGET");g_present_cap=-1;nvn_present_config(0,0);
+      EXPECT("the state page's movie flag is the host's copy, not read for the cap",60,nvn_fps_present_cap());
+      dm_fps_state=NULL;unsetenv("DM_FPS_TARGET");nvn_present_cap=-1;nvn_present_config(0,0);
     }
     // No frame step page and no engine limiter the host writes (a main the profile's
     // stubs or limiter rows do not know): nothing makes the game follow the cap, so
     // presentation keeps the game's own interval (Tears of the Kingdom 1.4.2 at 2x).
-    { win_t w={.interval=2};nvn_present_config(60,0);dm_fps_state=NULL;g_engine_stub=0;
-      setenv("DM_FPS_TARGET","60",1);g_present_cap=-1;
-      EXPECT("no limiter: the 60 cap is not applied",0,fps_present_cap());
+    { win_t w={.interval=2};nvn_present_config(60,0);dm_fps_state=NULL;nvn_engine_stub=0;
+      setenv("DM_FPS_TARGET","60",1);nvn_present_cap=-1;
+      EXPECT("no limiter: the 60 cap is not applied",0,nvn_fps_present_cap());
       EXPECT("no limiter: the game's present interval stays",2,present_itv(&w));
-      setenv("DM_FPS_TARGET","30",1);g_present_cap=-1;w.interval=1;
+      setenv("DM_FPS_TARGET","30",1);nvn_present_cap=-1;w.interval=1;
       EXPECT("no limiter: the 30 cap is not applied",1,present_itv(&w));
       _Alignas(8) uint8_t state[64]={0};float cap=60;memcpy(state,&cap,4);dm_fps_state=state;
-      EXPECT("a frame step page needs no limiter",60,fps_present_cap());
-      dm_fps_state=NULL;unsetenv("DM_FPS_TARGET");g_present_cap=-1;g_engine_stub=1;nvn_present_config(0,0);
+      EXPECT("a frame step page needs no limiter",60,nvn_fps_present_cap());
+      dm_fps_state=NULL;unsetenv("DM_FPS_TARGET");nvn_present_cap=-1;nvn_engine_stub=1;nvn_present_config(0,0);
     }
     crash_install();   // the same SIGSEGV / SIGBUS handling as production (the page-fault hook is dispatched from within it)
     // 1. Bootstrap address lookup: bootstrap gets GetProcAddress, then uses it to get all the names
@@ -1548,16 +1548,16 @@ int main(void) {
         EXPECT("flushed: a range ending at its start", 0, nvn_flushed(poolmem + 0xf00, 0x100));
         EXPECT("flushed: a range starting at its end", 0, nvn_flushed(poolmem + 0x1100, 0x100));
         P(nvnMemoryPoolFlushMappedRange)(&pool, 0x1100, 0x100);
-        EXPECT("flushed: a touching flush merges (1 span)", 1, (long long)g_nfl);
+        EXPECT("flushed: a touching flush merges (1 span)", 1, (long long)nvn_nfl);
         P(nvnMemoryPoolFlushMappedRange)(&pool, 0x3000, 0x10);
-        EXPECT("flushed: a separate flush (2 spans)", 2, (long long)g_nfl);
+        EXPECT("flushed: a separate flush (2 spans)", 2, (long long)nvn_nfl);
         EXPECT("flushed: the gap between them", 0, nvn_flushed(poolmem + 0x1200, 0x1e00));
         P(nvnMemoryPoolFlushMappedRange)(&pool, 0x1080, 0x40);
-        EXPECT("flushed: a flush inside a span (still 2)", 2, (long long)g_nfl);
+        EXPECT("flushed: a flush inside a span (still 2)", 2, (long long)nvn_nfl);
         P(nvnMemoryPoolFlushMappedRange)(&pool, 0, 0x4000);
-        EXPECT("flushed: a flush over both (1 span)", 1, (long long)g_nfl);
-        fl_drop(poolmem + 0x1000, 0x1000);   // a pool inside the span: split
-        EXPECT("flushed: a pool dropped from inside a span (2 spans)", 2, (long long)g_nfl);
+        EXPECT("flushed: a flush over both (1 span)", 1, (long long)nvn_nfl);
+        nvn_fl_drop(poolmem + 0x1000, 0x1000);   // a pool inside the span: split
+        EXPECT("flushed: a pool dropped from inside a span (2 spans)", 2, (long long)nvn_nfl);
         EXPECT("flushed: the dropped part", 0, nvn_flushed(poolmem + 0x1000, 0x1000));
         EXPECT("flushed: before it", 1, nvn_flushed(poolmem + 0xfff, 1));
         EXPECT("flushed: after it", 1, nvn_flushed(poolmem + 0x2000, 1));
@@ -1568,8 +1568,8 @@ int main(void) {
         EXPECT("flushed: a second pool's flush", 1, nvn_flushed(smem + 0x800, 1));
         P(nvnMemoryPoolFinalize)(&sp);
         EXPECT("flushed: gone with its pool", 0, nvn_flushed(smem, sizeof smem));
-        fl_drop(poolmem, sizeof poolmem);
-        EXPECT("flushed: the first pool's spans dropped", 0, (long long)g_nfl);
+        nvn_fl_drop(poolmem, sizeof poolmem);
+        EXPECT("flushed: the first pool's spans dropped", 0, (long long)nvn_nfl);
         P(nvnMemoryPoolBuilderSetStorage)(&pb, poolmem, sizeof poolmem);
     }
 
@@ -2284,7 +2284,7 @@ int main(void) {
         EXPECT("several rows whose alignment would break the wrapped address: refused", 0, nvn_tbuf_rows(20000, 4, 3, &w, &h, &row));
     }
 
-    // 9. Shader-code pools (hle_nvn.c "Shader-code pools", DM_VK_PLACE_SHADER_POOLS=0, the Android default): the table of live SHADER_CODE pools, which uses are program
+    // 9. Shader-code pools (nvn_pools.c "Shader-code pools", DM_VK_PLACE_SHADER_POOLS=0, the Android default): the table of live SHADER_CODE pools, which uses are program
     // addresses (not placed for) and which hand the GPU data (placed for). The stub does no placement.
     {
         g_shp_place = 0; g_shp_log = 0;

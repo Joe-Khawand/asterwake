@@ -22,6 +22,7 @@
 #include "vka_qsched.h"
 #include "vka_staging.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_sync.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -63,7 +64,7 @@ enum { NJOB = 256 };
 static job_t g_q[NJOB]; static uint64_t g_qin, g_qout, g_pres_in, g_pres_out;   // jobs queued / done; presents queued / done
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
 static int g_on = -1, g_frames = 1, g_up;
-// Program key tables the game's thread replaced or finalized (hle_nvn.c pk_publish, mtl_prog_retire): a job queued before may still read one (vka_prog_shaders), so each is freed
+// Program key tables the game's thread replaced or finalized (nvn_program.c nvn_pk_publish, mtl_prog_retire): a job queued before may still read one (vka_prog_shaders), so each is freed
 // once the worker has done every job queued when it was retired (g_qout >= after). A list, not jobs: a burst of rebinds takes no queue room, so the game never waits for it
 typedef struct retired { struct retired *next; uint64_t after; void *keys; } retired;
 static retired *g_retired;   // (g_mu)
@@ -74,7 +75,6 @@ static job_t g_cur; static int g_cur_cap, g_in_sub; static uint64_t g_pend_seria
 typedef struct stgs { int n, cap, after_event; vka_stg *v; } stgs;
 static _Atomic uint64_t g_stg_bytes;
 static stgs *g_stg_cur; static int g_stg_at;   // the submission being replayed (replay thread), and where its next copy is expected
-size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row_st, int64_t img_st, int64_t *row, int64_t *img);   // hle_nvn.c
 void vka_staging_gpu(uint64_t a, uint64_t n) { vka_stg_gpu(a, n); }
 static int stg_mode(void) { static int m = -1; if (m < 0) { const char *e = getenv("DM_VK_STAGING_KEEP"); m = e && *e ? atoi(e) : 2; } return m; }
 // The copy strides are the queue's, across its submissions (vka_exec.c S). ponytail: 16 queues; one past them has strides 0, which vka_staging_kept refuses when wrong

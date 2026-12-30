@@ -13,6 +13,13 @@ def function(source, start):
     return source[i:source.index("\n}", i) + 2] + "\n"
 
 
+header = (GFX / "gpu/nvn_sparse.h").read_text()
+sparse = (GFX / "gpu/nvn_sparse.c").read_text()
+structures = header[header.index("enum { NVRUN ="):header.index("extern struct vpool **g_vp;")]
+structures += sparse[sparse.index("struct vpool **g_vp;"):sparse.index("int nvn_sparse_copies(")]
+modes = header[header.index("enum { BUF_REPLAY"):header.index("uint64_t sparse_run(")]
+
+
 class SparseBuffers(unittest.TestCase):
     def test_virtual_gpu_ranges(self):
         nvn = (GFX / "nvn/hle_nvn.c").read_text()
@@ -138,12 +145,12 @@ static int vka_scratch(uint64_t n, int align, vka_span *s) {
 static uint64_t write_dst;
 #define vka_tex_gw_copy(cb,s,d,n) (write_dst = (d))
 """
-        structures = nvn[nvn.index("enum { NVRUN ="):nvn.index("static struct vpool *vpool_of(")]
         code = code.replace("typedef void pool_t;", "typedef void pool_t;\n" + structures)
-        code += nvn[nvn.index("static const vpte *vpt_get("):nvn.index("static int vpool_map(")]
-        code += function(nvn, "static struct vpool *vpool_at(")
-        code += nvn[nvn.index("enum { BUF_REPLAY"):nvn.index("uint64_t nvn_sparse_buffer_run(")]
-        code += function(nvn, "uint64_t nvn_sparse_buffer_run(")
+        code += sparse[sparse.index("static const vpte *vpt_get("):sparse.index("int vpool_map(")]
+        code += function(sparse, "static struct vpool *vpool_at(")
+        code += modes + sparse[sparse.index("uint64_t sparse_run("):sparse.index("uint64_t nvn_sparse_buffer_run(")]
+        code += function(header, "static inline uint64_t sparse_buffer_run(")
+        code += function(sparse, "uint64_t nvn_sparse_buffer_run(")
         code += function(nvn, "static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {")
         code += function(nvn, "static void sparse_buffer_need(uint64_t a,")
         code += function(mem, "int vka_addr(")
@@ -183,7 +190,7 @@ static int mesh_args(uint64_t address) {
         code += function(draw, "static int mdi_pending(")
         code += function(draw, "static uint32_t mdi_prepare(")
         code += "#define DM_VK_SPARSE_GEOMETRY 1\n" + function(draw, "static int ssbo_desc(") + "#undef DM_VK_SPARSE_GEOMETRY\n"
-        code += function(nvn, "int nvn_sparse_alias(")
+        code += function(sparse, "int nvn_sparse_alias(")
         code += function(replay, "static uint64_t hole_run(") + "static void buf_fill(uint64_t dst, uint64_t n, uint32_t value);\n"
         code += function(replay, "static void buf_copy(")
         code += function(replay, "static void fill_range(")
@@ -549,7 +556,7 @@ int main(void) {
 
     def test_idle_views_are_kept_until_their_memory_changes(self):
         mem = (GFX / 'vulkan/vka_mem.c').read_text()
-        lo = mem.index("extern int nvn_geometry_disjoint(")
+        lo = mem.index("static _Atomic uint64_t geo_disjoint;")
         code = r"""
 #include <assert.h>
 #include <pthread.h>
@@ -611,7 +618,7 @@ static void destroy(uint64_t d, VkBuffer b, void *x) { (void)d; (void)x; assert(
 static void needs(uint64_t d, VkBuffer b, VkMemoryRequirements *m) { (void)d; *m = (VkMemoryRequirements){B[b].n, 4096, 1}; }
 static struct { int (*vkCreateBuffer)(uint64_t, const VkBufferCreateInfo *, void *, VkBuffer *); void (*vkDestroyBuffer)(uint64_t, VkBuffer, void *);
                 void (*vkGetBufferMemoryRequirements)(uint64_t, VkBuffer, VkMemoryRequirements *); } vk = {create, destroy, needs};
-""" + mem[lo:mem.index("#endif", mem.index("extern void nvn_geometry_retry(int);", lo))] + r"""
+""" + mem[lo:mem.index("#endif", mem.index("int vka_geometry_view(", lo))] + r"""
 static VkBuffer use(unsigned p, unsigned n) {   // a view of n pages at p, checked against the memory of this moment
     VkBuffer b; VkDeviceSize o; unsigned was = made;
     int r = geo_resolve(BASE + p * PG, n * PG, 1, GEO_STORAGE, &b, &o, fence, fin); if (r != 1) return 0;
@@ -676,7 +683,6 @@ int main(void) {
 
     def test_page_walks_follow_remaps(self):
         """The walks step over runs of pages counted per leaf. After any mapping they must find what a look at every page finds."""
-        nvn = (GFX / "nvn/hle_nvn.c").read_text()
         code = r"""
 #include <assert.h>
 #include <pthread.h>
@@ -687,11 +693,11 @@ int main(void) {
 #define die(...) abort()
 typedef void pool_t;
 """
-        code += nvn[nvn.index("enum { NVRUN ="):nvn.index("static struct vpool *vpool_of(")]
-        code += nvn[nvn.index("static const vpte *vpt_get("):nvn.index("static int vpool_map(")]
+        code += structures
+        code += sparse[sparse.index("static const vpte *vpt_get("):sparse.index("int vpool_map(")]
         code += "static struct vpool *vpool_at(const void *pool, uint64_t a) { return a >= (uintptr_t)g_vp[0]->base ? g_vp[0] : NULL; }\n"
-        code += nvn[nvn.index("enum { BUF_REPLAY,"):nvn.index("static uint64_t sparse_run(")]
-        code += function(nvn, "static uint64_t sparse_run(") + function(nvn, "int nvn_sparse_runs(") + function(nvn, "int nvn_geometry_walk(")
+        code += modes
+        code += function(sparse, "uint64_t sparse_run(") + function(sparse, "int nvn_sparse_runs(") + function(sparse, "int nvn_geometry_walk(")
         code += r"""
 enum { PAGES = 4 * VPT_LEAF + 37, ROWS = PAGES };   // the pool ends inside a leaf
 #define BASE 0x40000000ull
@@ -737,7 +743,6 @@ int main(void) {
 
     def test_pointer_table_covers_virtual_pages(self):
         """Shaders follow raw pointers through the table of vka_mem_chunks: a mapped virtual page must lead to its physical memory, at every address of its run."""
-        nvn = (GFX / "nvn/hle_nvn.c").read_text()
         mem = (GFX / 'vulkan/vka_mem.c').read_text()
         code = r"""
 #include <assert.h>
@@ -756,9 +761,9 @@ static seg_t g_sg[3];
 static int g_nsg = 3;
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
 """
-        code = code.replace("typedef void pool_t;", "typedef void pool_t;\n" + nvn[nvn.index("enum { NVRUN ="):nvn.index("static struct vpool *vpool_of(")])
-        code += nvn[nvn.index("static const vpte *vpt_get("):nvn.index("static int vpool_map(")]
-        code += function(nvn, "int nvn_sparse_runs(")
+        code = code.replace("typedef void pool_t;", "typedef void pool_t;\n" + structures)
+        code += sparse[sparse.index("static const vpte *vpt_get("):sparse.index("int vpool_map(")]
+        code += function(sparse, "int nvn_sparse_runs(")
         code += "\nuint64_t nvn_sparse_gen(void) { return atomic_load(&g_vp_gen); }\n"
         code += function(mem, "static int sg_find(") + function(mem, "int vka_mem_chunks(")
         code += r"""
@@ -847,7 +852,7 @@ typedef void NVNmappingRequest;
 typedef pool_t NVNmemoryPool;
 static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
 static uint64_t fin;
-static uint64_t nvn_pool_fin(void) { return fin; }
+static uint64_t pool_fin(void) { return fin; }
 static uint8_t mem[65536] __attribute__((aligned(16384)));
 static uint8_t placed[16];   // one per physical page
 static int asks;
@@ -863,9 +868,12 @@ static void sparse_buffer_address(uint64_t a, uint64_t n);
         i = nvn.index("typedef struct { NVNdevice *dev; const pool_t *pool; int64_t off;")
         code += "typedef struct { uint64_t w[8]; } NVNbuffer, NVNbufferBuilder;\n"
         code += nvn[i:nvn.index("#define BB(b)", i)] + "#define BF(b) ((const buf_t *)(b))\n"
-        code += nvn[nvn.index("typedef struct { NVNmemoryPool *phys;"):nvn.index("// Samplers: the getters")]
-        code += function(nvn, "static struct vpool *vpool_at(")
-        code += nvn[nvn.index("enum { BUF_REPLAY"):nvn.index("#if defined(DM_VK_GEOM_TRIAL)", nvn.index("enum { BUF_REPLAY"))]
+        code += header[header.index("typedef struct { NVNmemoryPool *phys;"):header.index("enum { NVRUN =")] + structures
+        code += header[header.index("static inline struct vpool *vpool_of("):header.index("int vpool_map(")]
+        code += sparse[sparse.index("static const vpte *vpt_get("):sparse.index("// Whether the host can read")]
+        code += nvn[nvn.index("static int g_cvp;"):nvn.index("// Samplers: the getters")]
+        code += function(sparse, "static struct vpool *vpool_at(")
+        code += modes + function(sparse, "uint64_t sparse_run(")
         code += function(nvn, "static void sparse_buffer_place(uint64_t a, uint64_t n, int record) {")
         code += function(nvn, "static void sparse_buffer_need(uint64_t a, uint64_t n) {")
         if "static void sparse_buffer_address(uint64_t a, uint64_t n) {" in nvn:
@@ -974,9 +982,12 @@ static void check_published(void) {
 static _Atomic uintptr_t g_vp_lo = UINTPTR_MAX, g_vp_hi;
 static void sparse_buffer_place(uint64_t a, uint64_t n, int record) { abort(); }
 """
-        code += nvn[nvn.index("typedef struct { NVNmemoryPool *phys;"):nvn.index("// Samplers: the getters")]
-        code += function(nvn, "static struct vpool *vpool_at(")
-        code += function(nvn, "uint64_t nvn_sparse_copy(")
+        code += header[header.index("typedef struct { NVNmemoryPool *phys;"):header.index("enum { NVRUN =")] + structures
+        code += header[header.index("static inline struct vpool *vpool_of("):header.index("int vpool_map(")]
+        code += sparse[sparse.index("static const vpte *vpt_get("):sparse.index("// Whether the host can read")]
+        code += nvn[nvn.index("static int g_cvp;"):nvn.index("// Samplers: the getters")]
+        code += function(sparse, "static struct vpool *vpool_at(")
+        code += function(sparse, "uint64_t nvn_sparse_copy(")
         i = nvn.index("nvn_tex_layout(&o->d, &o->L);", nvn.index("NVN(nvnTextureInitialize,"))
         code += "static void capture(tex_t *o, const tex_t *s) {\n"
         code += nvn[nvn.index("\n", i):nvn.index("    {   // A texture whose format", i)] + "}\n"

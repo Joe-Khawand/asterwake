@@ -5,10 +5,12 @@
 #include "vulkan/vka_spvpatch.h"
 #include "vulkan/vka.h"
 #include "vulkan/vka_partshdr.h"
-extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
+#include "gpu/nvn_deswizzle.h"
 #include "gpu/nvn_protos.h"
 #include "nvn/nvn_count.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_program.h"
+#include "gpu/nvn_sync.h"
 #include "versions.h"
 #include "base/dm.h"
 #include "vulkan/vka_tf.h"
@@ -1337,7 +1339,6 @@ static VKAPI_ATTR VkResult VKAPI_CALL m_cs(VkDevice d, VkPipelineCache pc, uint3
     pthread_mutex_unlock(&g_mmu); return g_cscreate(d, pc, n, ci, a, p);
 }
 // Compute programs fetched when they are bound (vka_csahead.inc): S_CSF is in the driver's cache and bound early, S_CSU too but still being fetched at its dispatch, S_CSI is not there
-void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok);
 static _Atomic int g_ahead_cs, g_draw_cs, g_ahead_ms;
 static VKAPI_ATTR VkResult VKAPI_CALL w_cs(VkDevice d, VkPipelineCache pc, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *p) {
     char t[32] = ""; pthread_getname_np(pthread_self(), t, sizeof t); int ahead = !strcmp(t, "vk-csahead");

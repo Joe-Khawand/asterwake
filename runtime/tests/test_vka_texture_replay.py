@@ -277,8 +277,8 @@ int main(int argc, char **argv) {
         run_texture("sparse_floor")
 
     def test_sparse_remap_protects_later_runs(self):
-        hle = (DM / "runtime/nvn/hle_nvn.c").read_text()
-        walk = hle[hle.index("static int vpt_walk("):hle.index("NVN(nvnCommandBufferDrawElementsIndirect,")]
+        sparse = (DM / "runtime/gpu/nvn_sparse.c").read_text()
+        walk = sparse[sparse.index("static int vpt_walk("):]
         run_fixture(r"""
 #include <stdint.h>
 #include <stddef.h>
@@ -1873,7 +1873,7 @@ static int raw;
 static size_t dm_copy_span(const tex_t *t, const NVNcopyRegion *r, int64_t row, int64_t img, int64_t *a, int64_t *b) { return 1; }
 """
         code += worker[worker.index("enum { J_SUB"):worker.index("enum { NJOB")]
-        code += worker[worker.index("typedef struct stgs {"):worker.index("size_t dm_copy_span(")]
+        code += worker[worker.index("typedef struct stgs {"):worker.index("void vka_staging_gpu(")]
         code += worker[worker.index("static int stg_mode("):worker.index("int vka_worker_on(void) {")]
         code += worker[worker.index("static void fence_syncs("):worker.index("// ---------- The mtl_* calls")]
         code += r"""

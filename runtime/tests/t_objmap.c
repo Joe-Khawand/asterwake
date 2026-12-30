@@ -8,7 +8,6 @@
 
 // What the rest of hle_os.c links against, unused here
 module_t *g_mod; int g_nmod;
-__thread _Atomic int dm_host_work;
 void *module_sym(module_t *m, const char *name) { (void)m; (void)name; return NULL; }
 void *guest_sym(const char *name) { (void)name; return NULL; }
 int dm_sdk_ounce(void) { return 1; }

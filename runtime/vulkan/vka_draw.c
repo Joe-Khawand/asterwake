@@ -15,6 +15,12 @@
 #include "vka_skipwarn.h"
 #include "vka_gmem.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_pools.h"
+#include "gpu/nvn_dirty.h"
+#include "gpu/nvn_message.h"
+#include "gpu/nvn_program.h"
+#include "gpu/nvn_sparse.h"
+#include "gpu/nvn_sync.h"
 #include "nvn_dbnd.h"
 #include "base/plat.h"
 #include "base/plat_load.h"
@@ -110,7 +116,6 @@ enum { LH_GATHER, LH_INLINE, LH_ALIGN, LH_INDEX, LH_COUNT, LH_BIND, LH_TEX };
 static void late_host(int what, uint64_t id, uint64_t addr, uint64_t size);   // DM_VK_LATE_WRITE
 static _Atomic uint64_t g_stamp;
 uint64_t vka_stamp(void) { return atomic_fetch_add_explicit(&g_stamp, 1, memory_order_relaxed) + 1; }
-int nvn_dpool_base(const void *pool, int tex);   // hle_nvn.c: where a descriptor pool's IDs start in the host table
 // Old plural records only carry their recorded IDs. Keep that fact with the stage stamp when
 // a queue or prepass copies it, so a zero-base stage of local binds can use the packed words directly.
 #define RECORDED_HANDLES (UINT64_C(1) << 63)
@@ -1969,7 +1974,6 @@ static __attribute__((cold, noinline)) void ssbo_origin(const vka_shader *sh, in
 static __attribute__((cold, noinline)) void ssbo_unplaced(uint64_t addr, uint64_t size, int mapped) {
     static _Atomic int once;
     if (atomic_exchange(&once, 1)) return;
-    extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
     uint64_t gen;
     const char *page = nvn_sparse_buffer_snapshot(addr, &gen);
     VRED("storage buffer at %#llx is not in placed guest RAM: it is not bound (size %llu, sparse run %s, page now %s, mapping %llu)",
@@ -2011,7 +2015,6 @@ static vka_c2_src g_c2[VKA_NSTAGE];   // the handles g_dm[st][1].b was made from
 static struct { int valid; vka_span s; uint64_t k[4]; uint8_t b[DMSH_DRV_SIZE]; } g_dm[VKA_NSTAGE][3];   // k: what the bytes were filled from (drv_key)
 static struct { int valid, count; uint64_t gen; vka_span s; } g_gm;
 static struct { int valid; uint32_t ref; vka_span s; } g_sm_ref;   // the support buffer with the alpha test's reference (stage_writes)
-extern int nvn_dirty_groups;   // (nvn_dirty.c)
 static int g_drv_memo = 1, g_drv_stamp = 1; static uint64_t g_dm_hit, g_dm_miss, g_dm_stamp;
 static void drv_memo_reset(void) { for (int st = 0; st < VKA_NSTAGE; st++) for (int b = 0; b < 3; b++) g_dm[st][b].valid = 0; g_gm.valid = 0; g_sm_ref.valid = 0; g_drv_memo = VKA_ENV("DM_VK_DRV_MEMO", 1); g_drv_stamp = VKA_ENV("DM_VK_DRV_STAMP", 1); nvn_dirty_groups = VKA_ENV("DM_VK_DIRTY_GROUPS", 0); }
 // What a graphics stage's segment is filled from (vka_bind.c vka_drv_fill), as stamps and values: c0 from the stage's storage buffers, the base instance and the sample
@@ -2102,7 +2105,7 @@ static int drv_seg(const vka_dstate *d, int st, int bank, int pool, VkDescriptor
 // Raw global memory's table (dmsh_abi.h DMSH_GMEM_MAP_*): entry 0 empty (its last 8 bytes: the sink, vka_mem_sink), then the placed chunks and the sparse pools' mapped runs by address with delta = device address - guest address, unused entries at ~0,
 // and the chunks' lookup hints in word 6 (vka_gmem.h)
 // (kept while no segment or sparse mapping comes or goes: vka_mem_gen, nvn_sparse_gen, and DM_VK_DRV_MEMO)
-uint64_t vka_mem_gen(void); uint64_t nvn_sparse_gen(void);
+uint64_t vka_mem_gen(void);
 static int gmem_map(VkDescriptorBufferInfo *bi) {
     size_t n = (size_t)DMSH_GMEM_MAP_ENTRIES * DMSH_GMEM_MAP_ENTRY;
     uint64_t gen = vka_mem_gen() + nvn_sparse_gen();   // both only grow, so the sum stands only while both do
@@ -2234,8 +2237,6 @@ static unsigned cs_missing_bucket(uint64_t a, uint64_t gen) {
     return ((a >> 4) ^ (a >> 14) ^ gen) & (CS_MISS_BUCKETS - 1);
 }
 static __attribute__((cold, noinline)) void cs_missing_stage(const vka_res *res, uint64_t physical, uint32_t slot, uint64_t version) {
-    extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
-    extern uint64_t nvn_sparse_gen(void);
     if (res->size || res->elem || !(res->flags & DMSH_VK_BF_RW) || !physical ||
         physical == res->addr || g_pending_count >= CS_MISS_PENDING) return;
     // Demand and mapping can change between submissions. Only retain a lookup
@@ -2298,8 +2299,6 @@ static int cs_meta_pair(const vka_res *r, int n) {
 }
 static int cs_meta_desc(const vka_shader *sh, const vka_res *res, uint32_t k,
                         VkDescriptorBufferInfo *bi, uint64_t *physical) {
-    extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
-    extern uint64_t nvn_sparse_gen(void);
     if (k < 512) g_cs_intent[k] = (res->flags & DMSH_VK_BF_RW) ? 2 : 1;
     if (!g_cs_meta.pair && (res->size || res->elem || !(res->flags & DMSH_VK_BF_RW)))
         return ssbo_desc(res->addr, res->size, bi, physical);
@@ -3072,9 +3071,6 @@ static __attribute__((cold, noinline)) uint64_t geometry_miss(unsigned kind, uin
     uint64_t count = ++hits[kind];
     if (mode == 3 && kind == GEO_INDEX_INDIRECT) geometry_totals(count - 1);
     if (count > (1u << 20) || (count & (count - 1))) return 0;
-    extern const char *nvn_sparse_buffer_snapshot(uint64_t, uint64_t *);
-    extern uint64_t nvn_sparse_buffer_run(uint64_t, uint64_t, uint64_t *);
-    extern uint64_t nvn_sparse_gen(void);
     uint64_t sg = nvn_sparse_gen(), mg = vka_mem_gen(), gen, p = 0;
     uint64_t probe = bytes && bytes < 65536 ? bytes : bytes ? 65536 : alignment;
     VkBuffer buf; VkDeviceSize off = 0;
@@ -3113,8 +3109,6 @@ static __attribute__((cold, noinline)) uint64_t geometry_miss(unsigned kind, uin
 // Mode 3 only, sampled rejected draws. Separate budgets for indices and streams.
 static __attribute__((cold, noinline)) void geometry_prefix_pair(const vka_dstate *d, unsigned used,
                                                                uint64_t sample, uint64_t ib) {
-    extern uint64_t nvn_geometry_prefix(uint64_t, uint64_t, unsigned *, uint64_t *);
-    extern uint64_t nvn_sparse_gen(void);
     uint64_t sg = nvn_sparse_gen(), mg = vka_mem_gen(), budget = 32ull << 20, cold, total = 0;
     unsigned runs, full = 0, short_span = 0, unknown = 0, pieces = 0;
     uint64_t prefix = nvn_geometry_prefix(ib, budget, &runs, &cold);
@@ -3140,8 +3134,6 @@ static __attribute__((cold, noinline)) void geometry_prefix_pair(const vka_dstat
 // Same rejected draw only. Limit the combined page walk across all used streams.
 static __attribute__((cold, noinline)) void geometry_pair(const vka_dstate *d, unsigned used, uint64_t sample,
                                                         int multi, unsigned records, int ready) {
-    extern uint64_t nvn_sparse_buffer_run(uint64_t, uint64_t, uint64_t *);
-    extern uint64_t nvn_sparse_gen(void);
     uint64_t sg = nvn_sparse_gen(), mg = vka_mem_gen(), budget = 32ull << 20;
     unsigned direct = 0, full = 0, backed = 0, broken = 0, unknown = 0;
     for (unsigned st = 0; st < 16; st++) if (used >> st & 1) {
@@ -3170,7 +3162,6 @@ typedef struct {
     VkDeviceSize off;
 } index_tail_hit;
 static index_tail_hit *index_tail_lookup(uint64_t addr) {
-    extern uint64_t nvn_sparse_index_remaining(uint64_t), nvn_sparse_gen(void), nvn_pool_fin(void);
     // Unplacement retires resources against the last reserved submission.
     // Inline replay synthesizes last+1 and has no such reservation.
     uint64_t last = vka_fence_last();
@@ -3207,7 +3198,6 @@ static int index_tail_pending(const index_tail_hit *t) {
 }
 typedef struct { uint64_t fence, pages, segments, fin; } geometry_epoch;
 static int geometry_current(const geometry_epoch *e) {
-    extern uint64_t nvn_sparse_gen(void), nvn_pool_fin(void);
     return !UB.n && e->fence == vka_rp_fence() && e->pages == nvn_sparse_gen() &&
            e->segments == vka_mem_gen() && e->fin == nvn_pool_fin();
 }
@@ -3215,8 +3205,6 @@ static int geometry_current(const geometry_epoch *e) {
 // still owns the indirect arguments, so keep the base and all firstIndex values.
 static void geometry_gather(uint64_t a, uint64_t n, unsigned width, int indirect,
                             int vertex, geometry_epoch *batch, vka_span *out) {
-    extern int nvn_sparse_buffer_candidate(uint64_t);
-    extern uint64_t nvn_sparse_index_remaining(uint64_t), nvn_sparse_gen(void), nvn_pool_fin(void);
     extern int vka_pool_covers(uint64_t, uint64_t);
     if (a % width || n > NVN_INDEX_GATHER_BYTES || a > UINT64_MAX - n) return;
     // Ordinary placements are page aligned (pg_align). Keep in-page binds and
@@ -3376,7 +3364,6 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
 #endif
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
         // A later page can alias any deferred physical write.
-        extern int nvn_sparse_buffer_candidate(uint64_t);
         if (di && di->ibuf && nvn_sparse_buffer_candidate(di->ibuf)) return 1;
         for (int i = 0; i < 16; ++i)
             if (d->vbuf[i].address && nvn_sparse_buffer_candidate(d->vbuf[i].address)) return 1;
@@ -3514,7 +3501,6 @@ static void vin_bind(const vka_dstate *d) {
                     // Unplacement waits for reserved fences only. Inline replay has
                     // no reservation until commit, so keep its existing fallback.
                     if (!run && size && addr <= UINT64_MAX - size && vka_rp_prep_fence()) {
-                        extern uint64_t nvn_sparse_gen(void);
                         uint64_t pages = nvn_sparse_gen(), segments = vka_mem_gen(), physical;
                         if (vka_buffer_run(addr, size, &cb, &co, &physical) == size &&
                             physical <= UINT64_MAX - size && physical != addr &&
@@ -3525,7 +3511,6 @@ static void vin_bind(const vka_dstate *d) {
                     // A transfer would end the current pass. A native alias
                     // can still represent the current pages at bind time.
                     if (!run && size && size <= (1ull << 30) && vka_rp_prep_fence()) {
-                        extern int nvn_sparse_buffer_candidate(uint64_t);
                         if (nvn_sparse_buffer_candidate(addr)) {
                             VG.pending = 1;
                             if (!UB.n && vka_geometry_view(addr, size, 1, 0, &cb, &co)) {
@@ -3568,7 +3553,6 @@ static void vin_build_kept(const vka_dstate *d, const vka_shader *vs, vka_gkey *
 }
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 static void vertex_gather(const vka_dstate *d) {
-    extern uint64_t nvn_sparse_gen(void);
     static uint64_t pages;
     VG.mask = 0;
     if (!VI.used || !vka_rp_prep_fence()) return;
@@ -3603,8 +3587,6 @@ static void vertex_gather(const vka_dstate *d) {
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
             if (s.buf && s.ptr) copied = 1;
             if (!s.buf && !UB.n) {
-                extern int nvn_sparse_buffer_candidate(uint64_t);
-                extern uint64_t nvn_pool_fin(void);
                 VkBuffer buf; VkDeviceSize off;
                 if (nvn_sparse_buffer_candidate(a) && vka_buffer_run(a, n, &buf, &off, NULL) != n) {
                     geometry_epoch now = {vka_rp_fence(), nvn_sparse_gen(), vka_mem_gen(), nvn_pool_fin()};
@@ -3629,7 +3611,6 @@ static void vertex_gather(const vka_dstate *d) {
 static void vin_bind_kept(const vka_dstate *d) {
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
     // A remap can leave the same Vulkan segments and vertex records in place.
-    extern uint64_t nvn_sparse_gen(void);
     static uint64_t pages;
     static int reserved;
     uint64_t now = nvn_sparse_gen();
@@ -3656,8 +3637,6 @@ static void vin_bind_kept(const vka_dstate *d) {
 // reserves addresses only. Apply deferred writes to each placed physical run.
 static int index_cpu_read(uint64_t addr, uint8_t *out, size_t n) {
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    extern int nvn_sparse_buffer_candidate(uint64_t);
-    extern uint64_t nvn_sparse_index_remaining(uint64_t), nvn_sparse_gen(void), nvn_pool_fin(void);
     if (nvn_sparse_buffer_candidate(addr)) {
         uint64_t sg = nvn_sparse_gen(), mg = vka_mem_gen(), fin = nvn_pool_fin();
         uint64_t left = nvn_sparse_index_remaining(addr);
@@ -4698,7 +4677,6 @@ static uint32_t mdi_gather(uint64_t ind, uint64_t cnt, uint32_t n, uint32_t st, 
     return rec;
 }
 
-uint64_t nvn_sparse_gen(void);
 // A deferred uniform update can supply the count or any argument, including through a physical alias.
 // Check a run of records at a time. A split record needs a copy outside the pass anyway.
 static int mdi_pending(uint64_t a, uint32_t n, uint32_t st, uint32_t rec) {
@@ -6095,11 +6073,10 @@ void vka_disp_census(uint64_t frame) {
 // and every DM_VK_DISP_OBJ_EVERY frames (default 600, live) logs per shader (`dispatch objects`) how many objects ran, how many appeared and how many stopped running since
 // the last line, their ages, and what the first 8 words of the object's first storage buffer held when its last dispatch was recorded (the CPU's view, which is what the
 // GPU left there by then): how many changed since the last line and how many are all zeros, and the oldest object's words. A second line (`dispatch objects: SyncWait`)
-// counts the game's nvnSyncWait answers and nvnQueueFinish calls in the same frames (hle_nvn.c nvn_sync_wait_n)
+// counts the game's nvnSyncWait answers and nvnQueueFinish calls in the same frames (nvn_sync.c nvn_sync_wait_n)
 enum { DO_N = 1 << 16, DO_K = 256 };
 typedef struct { uint64_t key, id, a0, first, last, nd, nd0; uint32_t w[8], wc[8]; uint8_t used, kind, seen; } dobj;
 static dobj *g_do; static uint64_t g_do_keys[64], g_do_frame, g_do_full; static int g_do_nk = -1, g_do_all;
-__attribute__((weak)) _Atomic uint64_t nvn_sync_wait_n[5];
 uint64_t vka_frame(void);
 static int dobj_on(uint64_t key) {
     if (g_do_nk < 0) {

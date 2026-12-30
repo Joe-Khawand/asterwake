@@ -87,7 +87,7 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += next(l for l in (VK / 'vka.h').read_text().splitlines() if l.endswith('} vka_raster_state;')) + '\n'
         source += section((VK / 'vka.h').read_text(), 'typedef struct {\n    vka_bstate b;', 'void vka_dstate_reset(')
         source += 'static void conservative_state(vka_raster_state *s, int kind, const uint8_t *bytes) { assert(0); }\n'
-        source += section(draw, 'void vka_dstate_reset(', 'int nvn_dpool_base(')
+        source += section(draw, 'void vka_dstate_reset(', '// Old plural records only')
         source += section(draw, 'int vka_state_op(', '    case OP_SET_TEX_POOL:')
         source += section(draw, '    case OP_BIND_STATE:', '    case OP_BIND_VATTR:')
         source += '    } return 1; }\n'

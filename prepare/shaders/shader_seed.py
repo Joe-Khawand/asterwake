@@ -25,7 +25,7 @@ os.environ['DM_SPLIT_SELECTED'] = '0'   # the records are kept whole (shader_spl
 import shader_split as S   # noqa: E402
 import shader_layer as L   # noqa: E402
 
-NVN2_CTL_LEN = 0xd8   # hle_nvn.c pk_capture: NVN2_CAPTURE_SIZE (NVN1 keeps ctl_len bytes)
+NVN2_CTL_LEN = 0xd8   # nvn_program.c nvn_pk_capture: NVN2_CAPTURE_SIZE (NVN1 keeps ctl_len bytes)
 AGE_S = 300           # the newest seed's age: past L.GRACE_S, so no run takes it for a request still being written
 STEP_S = 0.001        # between two seeds' times: the list's order
 NOT_ROMFS = S.NOT_ROMFS

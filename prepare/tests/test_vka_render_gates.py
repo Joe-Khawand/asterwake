@@ -111,7 +111,7 @@ static int vka_origin_ll(void) { return lower; }
         code += next(l for l in header.splitlines() if l.endswith('} vka_raster_state;')) + '\n'
         code += header[header.index('typedef struct {\n    vka_bstate b;'):header.index('void vka_dstate_reset(')]
         code += 'static void conservative_state(vka_raster_state *s, int kind, const uint8_t *bytes) { assert(0); }\n'
-        code += draw[draw.index('void vka_dstate_reset('):draw.index('int nvn_dpool_base(')]
+        code += draw[draw.index('void vka_dstate_reset('):draw.index('// Old plural records only')]
         return code, draw
 
     def test_exclusive_scissor_coverage(self):

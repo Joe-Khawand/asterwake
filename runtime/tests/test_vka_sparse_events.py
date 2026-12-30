@@ -20,6 +20,7 @@ def function(source, first):
 
 def fixture():
     nvn = (NVN / "hle_nvn.c").read_text()
+    sparse = (NVN.parent / "gpu/nvn_sparse.c").read_text()
     worker = (VK / "vka_worker.c").read_text()
     replay = (VK / "vka_exec.c").read_text()
     code = r"""
@@ -28,18 +29,18 @@ def fixture():
 #include <stdatomic.h>
 #include <stdio.h>
 #include <sys/mman.h>
-#include "gpu/nvn_obj.h"
+#include "gpu/nvn_sparse.h"
 #include "vulkan/vka_qsched.h"
 #define die(...) abort()
 #define VRED_ONCE(...) do { fprintf(stderr, "[RED] " __VA_ARGS__); fputc('\n', stderr); } while (0)
 #define VKA_ENV(k,d) (getenv(k) ? atoi(getenv(k)) : (d))
-static _Atomic uintptr_t g_vp_lo, g_vp_hi;
+_Atomic uintptr_t g_vp_lo, g_vp_hi;
 """
-    code += section(nvn, "enum { NVRUN =", "static struct vpool *vpool_of(")
-    code += section(nvn, "static const vpte *vpt_get(", "static int vpool_map(")
-    code += function(nvn, "int nvn_sparse_alias(")
-    code += function(nvn, "static struct vpool *vpool_at(")
-    code += section(nvn, "enum { BUF_REPLAY", "// Every run of consecutive mapped pages")
+    code += section(sparse, "struct vpool **g_vp;", "int nvn_sparse_copies(")
+    code += section(sparse, "static const vpte *vpt_get(", "int vpool_map(")
+    code += function(sparse, "int nvn_sparse_alias(")
+    code += function(sparse, "static struct vpool *vpool_at(")
+    code += section(sparse, "uint64_t sparse_run(", "// Every run of consecutive mapped pages")
     code += r"""
 static int walks, aliases, placed;
 static uint32_t storage[2048];

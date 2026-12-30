@@ -10,7 +10,7 @@ from nso_asm import ADRP, B
 # instruction leaves w0 = the context pointer, bit 0 clear). Its other two edits do nothing here: main+0x15943c (b.eq → b in the SetSwapInterval setter, main+0x159420, whose only caller
 # main+0x1d7430 picks interval 2 or 1 from a flag) keeps the interval at its first value, and the host never follows an interval 2 under this profile's frame step; main+0x159280 already
 # holds the `mov w1,#1` it writes. The stub below is the predicate's `ret` behind the state page's target (hle_fpslock.c dm_fps_step_fold, loader.c dm_fps_state_apply): 60 returns false,
-# 0 and 30 run the original (cap 0 = the game's own cutscenes at the audio clock's 30; a cap of 30 presents at 30 everywhere, hle_nvn.c fps_step_cap). x16 and x17 are dead at the
+# 0 and 30 run the original (cap 0 = the game's own cutscenes at the audio clock's 30; a cap of 30 presents at 30 everywhere, nvn_present.c nvn_fps_step_cap). x16 and x17 are dead at the
 # function's entry. The stub's first instruction replaces `sub sp, sp, #0x140` and runs it itself on the original path
 def frame_step(ctx):
     here, emit, fs_site, fs_put, FS_STATE_OFF = ctx.here, ctx.emit, ctx.site, ctx.put, ctx.state

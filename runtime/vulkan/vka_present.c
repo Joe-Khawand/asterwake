@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include "vk_android.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_present.h"
 #include "vka_present_rot.h"
 #include "vka_present_fsr.h"
 #include "vka_present_scale.h"
@@ -33,7 +34,6 @@
 #include <time.h>
 
 __attribute__((weak)) void dm_guest_frame_tick(void) {}
-int nvn_game_fps(void);   // hle_nvn.c: the game's own frame rate (60, 30 on present interval 2, or the host's cap)
 __attribute__((weak)) void companion_frame_tick(uint64_t ticket) { (void)ticket; }   // extras/companion.c: the second screen starts with the first frame
 
 // ---------- The window ----------

@@ -31,7 +31,7 @@ int vka_tf_layout_read(const uint8_t *ctl, size_t size, vka_tf_layout *l) {
     return active;
 }
 
-// NVN2's table (nvn2_tf_table in hle_nvn.c). A location is a generic output's number + 0x20, as in NVN's; -3 to -6 leave out 1 to 4 components, as many as the count says.
+// NVN2's table (nvn2_tf_table in nvn_program.c). A location is a generic output's number + 0x20, as in NVN's; -3 to -6 leave out 1 to 4 components, as many as the count says.
 // With control +0xa7 set the locations are the hardware's own instead, one component each: 0x20 + 4 * output + component, 0xff left out.
 // ponytail: the position and the older fixed outputs (the other values) are not captured; the draw's skip line names them if a game asks
 int vka_tf_layout_read2(const uint8_t *ctl, size_t size, const uint8_t *t, size_t ts, vka_tf_layout *l) {

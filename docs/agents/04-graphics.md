@@ -8,7 +8,7 @@ Follow a program from [recording to replay](../../runtime/README.md) before chan
 
 ## 2. Key shaders by control section and code
 
-Use `prepare/shaders/shader_key.py` and the host in `runtime/nvn/hle_nvn.c` to check which bytes enter the key. Programs can share a control section and differ in code.
+Use `prepare/shaders/shader_key.py` and the host in `runtime/gpu/nvn_keys.h` to check which bytes enter the key. Programs can share a control section and differ in code.
 
 ## 3. Find the binding layout by census
 

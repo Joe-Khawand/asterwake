@@ -64,6 +64,12 @@ PLAT_FN void plat_wait_until(uint64_t abs);   // sleep until plat_abs_time() rea
 PLAT_FN uint64_t plat_clock_ns(clockid_t c);   // clock_gettime in nanoseconds (CLOCK_MONOTONIC, CLOCK_THREAD_CPUTIME_ID, ...)
 PLAT_FN int64_t plat_process_age_ns(void);    // how long ago the process was created (wall clock); -1 unknown
 
+extern plat_timebase_t dm_timebase;
+static inline uint64_t dm_now_ns(void) {
+    if (!dm_timebase.denom) plat_timebase(&dm_timebase);
+    return plat_abs_time() * dm_timebase.numer / dm_timebase.denom;
+}
+
 // ---- Memory ----
 // Copies through the kernel: a page unmapped or protected fails instead of faulting (vm_read_overwrite / vm_write; process_vm_readv / writev). 0 = every byte copied
 PLAT_FN int plat_mem_read(uint64_t addr, void *out, size_t len);

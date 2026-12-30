@@ -36,7 +36,7 @@ typedef struct { uint32_t magic; NVNdevice *dev; uint64_t submits; int origin_ll
 FITS(queue_t, NVNqueue);
 
 typedef struct { NVNdevice *dev; void *mem; uint64_t size; uint32_t flags; } pool_builder_t;  FITS(pool_builder_t, NVNmemoryPoolBuilder);
-// A virtual pool (flags 0x200) keeps its sparse state in vp (hle_nvn.c struct vpool, NULL for an aliased one); vmode: 0 not mapped yet, 1 aliased onto one physical pool, 2 sparse
+// A virtual pool (flags 0x200) keeps its sparse state in vp (nvn_sparse.h struct vpool, NULL for an aliased one); vmode: 0 not mapped yet, 1 aliased onto one physical pool, 2 sparse
 typedef struct { uint32_t magic, flags; uint8_t *mem; uint64_t size; struct vpool *vp; int vmode; } pool_t;   FITS(pool_t, NVNmemoryPool);
 
 typedef struct { const pool_t *pool; int64_t off; int32_t n; } dpool_t;                       // Texture / sampler descriptor pool
@@ -90,7 +90,7 @@ typedef struct { NVNdevice *dev; samp_par p; float lod_snap; } samp_builder_t;  
 typedef struct { uint32_t magic, zero; samp_par p; } samp_t;                                  FITS(samp_t, NVNsampler);
 _Static_assert(__builtin_offsetof(samp_t, p) == 8 && sizeof(samp_par) == 40, "sampler state from byte 8, with no padding");
 
-// The per-stage shader keys are not kept in prog_t: the game's real NVNprogram may be smaller than the header's 0xC0 (growing prog_t corrupted the adjacent object in Mario); see prog_keys in hle_nvn.c
+// The per-stage shader keys are not kept in prog_t: the game's real NVNprogram may be smaller than the header's 0xC0 (growing prog_t corrupted the adjacent object in Mario); see prog_keys in nvn_keys.h
 // sample_mode: ProgramSetSampleShading's (1: the pixel shader runs once per sample, 2: once per pixel, 0: as its file says), own_sample: what its file says
 typedef struct { uint32_t magic; uint16_t nstage; uint8_t sample_mode, own_sample; NVNshaderData sd[6]; uint64_t serial; } prog_t;     FITS(prog_t, NVNprogram);   // serial: table key for the replay layer's resolved result
 
@@ -139,7 +139,7 @@ typedef struct {
     PFNNVNCOMMANDBUFFERMEMORYCALLBACKPROC cb; void *cb_data;
     NVNdevice *dev;
     uint64_t used;                       // Bytes written since the game last added command memory, across recordings and host segments, including segment-switch JUMPs (returned by GetCommandMemoryUsed)
-    int32_t tex_base, samp_base;         // Host-table bases of the texture / sampler pool this command buffer last bound (hle_nvn.c dpool_add; 0 = the first pool of its kind)
+    int32_t tex_base, samp_base;         // Host-table bases of the texture / sampler pool this command buffer last bound (nvn_pools.c nvn_dpool_alloc; 0 = the first pool of its kind)
     size_t ctl_size;                     // Bytes in the last control memory block supplied by the game
     int64_t copy_row, copy_img;          // The last SetCopyRowStride / SetCopyImageStride recorded into this command buffer (copy_keep: the layout of the bytes it keeps)
     float line_width;                    // Last width in this recording, zero when inherited from a prior list or call
@@ -226,9 +226,7 @@ static inline int nvn_graphics_priority_valid(const p_graphics_priority *p) {
            p->report == (0x801a | ((p->immediate & 255) << 16));
 }
 typedef struct { uint64_t target; uint32_t bytes, deferred; } p_msg_reset;
-int nvn_resolve_message_reset(p_msg_reset *p);
 typedef struct { p_msg_reset dst; uint32_t stage, value; } p_msg_bind;
-int nvn_resolve_message_bind(p_msg_bind *p);
 typedef struct {
     uint8_t stage, first, n, reserved[5];
     uint64_t src;
@@ -260,7 +258,7 @@ typedef struct { uint32_t value[4]; } p_tess_outer;
 typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds: the enable and the bounds as the game passed them (clamped and checked at replay, nvn_dbnd.h)
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
-typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;   // prog: the host's copy (hle_nvn.c prog_copy), never the game's object
+typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;   // prog: the host's copy (nvn_keys.h prog_copy), never the game's object
 // Independent raster setters, each with one 32-bit word.
 enum { BIND_CONS_ENABLE = 10, BIND_CONS_DILATE = 11, BIND_CONS_MODE = 12, BIND_REPRESENTATIVE = 13, BIND_POINT_SIZE = 17 };   // (14 to 16: BIND_RATE_*, below)
 static inline int nvn_cons_word_ok(int kind, uint32_t word) {
@@ -496,29 +494,16 @@ int mtl_tex_gpu_owned(uint64_t serial);                                  // its 
 int nvn_ft_tracked(uint64_t serial);
 int nvn_tex_mirror_b2t(const tex_t *t, unsigned level, unsigned layer0, const NVNcopyRegion *r, const uint8_t *src, size_t row, size_t img);
 int nvn_tex_mirror_t2t(const tex_t *s, unsigned sl, unsigned ss, const NVNcopyRegion *sr, const tex_t *d, unsigned dl, unsigned ds, const NVNcopyRegion *dr);
-// A program's per-stage shader key (hle_nvn.c): the first 8 bytes of sha256(first 0x880 bytes of the control section (its own length when shorter) + code area). Computed at SetShaders (NVN lets the caller free the control section once it returns, and Unity does);
-// a stage whose code area was not yet in any memory pool then is computed the first time it is asked for. Returns 0 = no such stage
-int prog_key(const prog_t *p, unsigned stage, uint8_t key[8]);
-int nvn_prog_key_ready(const prog_t *p, unsigned stage, uint8_t key[8]);   // the stage's key when nvnProgramSetShaders computed it; 0 = not yet (prog_key would compute it)
 // Compact layout in the seven formerly zero bytes of cap_prog. No guest
 // address or shader data travels with it. A zero tag means no layout.
 typedef struct {
     uint8_t tag, images, accel, message, separate, room_lo, room_hi;
 } nvn_compute_tail;
-nvn_compute_tail nvn_prog_compute_tail(const prog_t *p);
-int nvn_prog_restore_keys(const prog_t *p, const uint8_t key[6][8], uint8_t ok, const uint8_t layout[7]);
 enum { NVN2_CAPTURE_SIZE = 0xd8 };  // includes the stage and compute layout, past the 0x48-byte key prefix
-const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned stage, uint32_t *size);   // owned until the next SetShaders or Finalize. NULL and size 0 for an uncaptured stage
-const uint8_t *nvn_prog_tf(const prog_t *p, unsigned stage, uint32_t *size);    // an NVN2 stage's transform feedback table, owned as nvn_prog_ctl's; NULL and size 0: it has none
-void nvn_ctl_lens(const void *control, uint32_t *nctl, uint32_t *ncode);   // a control section's bytes in the shader key and its code area's length (NVN or NVN2), hle_nvn.c
 void mtl_reg_samp(int id, const samp_par *p);
 int mtl_registered_samp(int id, samp_par *out);
 void mtl_prog_release(prog_t *p);
 void mtl_prog_forget(const prog_t *p);   // program finalize, submit lock held: drop it from every queue's bindings
-void mtl_prog_retire(void *keys);   // a program's replaced or finalized key table (hle_nvn.c pk_publish): freed once no replay work queued before can read it
+void mtl_prog_retire(void *keys);   // a program's replaced or finalized key table (nvn_program.c nvn_pk_publish): freed once no replay work queued before can read it
 void mtl_prog_bound(const prog_t *p);   // a program bound with a compute, task or mesh stage: its prepared pipeline is fetched now (Android)
 void mtl_prog_prefetch(const prog_t *p);   // loads a new program's shader libraries in the background (nvn_mtl.m)
-// New serial (> 0, globally increasing)
-uint64_t nvn_new_serial(void);
-// Serials handed out from now on are above s (runtime/vulkan/tests/nvn_replay.m: the objects of a capture keep the live run's serials)
-void nvn_serial_floor(uint64_t s);

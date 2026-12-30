@@ -1,4 +1,4 @@
-// The descriptor pools' ranges in the host's tables (runtime/gpu/nvn_dpool.h; hle_nvn.c "Descriptor pools"). Mario Tennis Fever makes a 4,096-entry texture pool and sampler
+// The descriptor pools' ranges in the host's tables (runtime/gpu/nvn_dpool.h; nvn_pools.c "Descriptor pools"). Mario Tennis Fever makes a 4,096-entry texture pool and sampler
 // pool for each sub-menu it opens and finalizes them when it is left: the 17th took the first pool's numbering (16 ranges, none given back), its textures overwrote the
 // scene pool's IDs and the menus lost their text after a few sub-menus in and out
 #include <stdio.h>

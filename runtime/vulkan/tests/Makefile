@@ -12,9 +12,10 @@ INCLUDE = -I../.. -I../../..
 CLANG = clang $(INCLUDE)
 CFLAGS=-O1 -g -Wall -Wno-unused-function -I$(dir $(GAME_H))
 # Link the stub first so its per-image mtl_acquire_fence wins over the weak fallback in hle_nvn.c.
-GFX=renderer_stub.c t_host_stubs.c ../../guest/crash.c ../../guest/hle_bigstack.c ../../nvn/nvn_entry.S \
+GFX=renderer_stub.c t_host_stubs.c ../../base/host.c ../../guest/crash.c ../../guest/hle_bigstack.c ../../nvn/nvn_entry.S \
+    ../../gpu/nvn_pools.c ../../gpu/nvn_sparse.c ../../gpu/nvn_program.c ../../gpu/nvn_sync.c ../../gpu/nvn_present.c \
     ../../gpu/nvn_capture.c ../../gpu/nvn_dirty.c ../../gpu/nvn_tex.c ../../nvn/nvn_thunks.S ../../gpu/nvn_deswizzle.c
-GFX_H=$(wildcard ../../nvn/*.h ../../gpu/*.h ../../gpu/*.h) $(GAME_H)
+GFX_H=$(wildcard ../../nvn/*.h ../../gpu/*.h) $(GAME_H)
 .DEFAULT_GOAL := t_nvn   # the profile header rule comes first, so keep the default goal as before
 $(GAME_H):
 	$(MAKE) -C ../.. game_profile GAME=$(GAME)

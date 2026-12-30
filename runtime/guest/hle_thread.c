@@ -120,7 +120,7 @@ typedef struct thr {
     int64_t core_ticks[8], ticks_at_move;   // CPU time on each guest core through the last move, and the total then (under G)
 } thr_t;
 static thr_t *g_all;
-extern __thread _Atomic int dm_host_work;   // declared in hle.h too; defined in hle_nvn.c
+extern __thread _Atomic int dm_host_work;   // declared in hle.h too; defined in host.c
 static _Atomic uint64_t g_preempt_n, g_preempt_ns;   // same-core handoffs: count and total wait (svc_thread)
 static int g_guest_wait_trace;  // DM_GUEST_WAIT_TRACE
 static int g_oot_short_yield;   // DM_OOT_SHORT_YIELD: 1 the named threads, 2 every thread once it waits in a yield loop

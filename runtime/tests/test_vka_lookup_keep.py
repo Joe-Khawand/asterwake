@@ -19,6 +19,8 @@ def function(source, start):
 class LookupKeep(unittest.TestCase):
     def test_nothing_stale(self):
         nvn = (GFX / "nvn/hle_nvn.c").read_text()
+        header = (GFX / "gpu/nvn_sparse.h").read_text()
+        sparse = (GFX / "gpu/nvn_sparse.c").read_text()
         mem = (GFX / 'vulkan/vka_mem.c').read_text()
         code = r"""
 #include <assert.h>
@@ -45,12 +47,14 @@ static int keep = 1;
 #define VKA_ENV(name, value) (!strcmp(name, "DM_VK_LOOKUP_KEEP") ? keep : (value))
 static void mtl_pool_del(const void *p) {}
 """
-        code += cut(nvn, "enum { NVRUN =", "static struct vpool *vpool_of(")
+        code += cut(header, "enum { NVRUN =", "extern struct vpool **g_vp;")
+        code += cut(sparse, "struct vpool **g_vp;", "int nvn_sparse_copies(")
         code += function(nvn, "static void vpool_drop(") + cut(nvn, "static void vpool_release(pool_t *o) {", "\n") + "\n"
-        code += cut(nvn, "static const vpte *vpt_get(", "static int vpool_map(")
-        code += function(nvn, "static struct vpool *vpool_at(")
-        code += cut(nvn, "enum { BUF_REPLAY", "#if defined(DM_VK_GEOM_TRIAL)")
-        code += function(nvn, "uint64_t nvn_sparse_buffer_run(")
+        code += cut(sparse, "static const vpte *vpt_get(", "int vpool_map(")
+        code += function(sparse, "static struct vpool *vpool_at(")
+        code += cut(header, "enum { BUF_REPLAY", "uint64_t sparse_run(") + function(sparse, "uint64_t sparse_run(")
+        code += function(header, "static inline uint64_t sparse_buffer_run(")
+        code += function(sparse, "uint64_t nvn_sparse_buffer_run(")
         code += "uint64_t nvn_sparse_gen(void) { return atomic_load(&g_vp_gen); }\n"
         code += function(mem, "static int sg_find(") + function(mem, "static void sg_insert(")
         code += cut(mem, "enum { NLC = 1024 };", "#if defined(DM_VK_SPARSE_GEOMETRY)")

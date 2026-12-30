@@ -18,18 +18,18 @@ static _Atomic int prepares, drains;
 static int inflight_in_prepare, host_work_in_prepare, inflight_at_serial_wait, host_work_at_serial_wait;
 static int observed_mutex_lock(pthread_mutex_t *mutex) {
     if (mutex == &g_sub_mu && second_submit) {   // reached only when the lock is contended (dm_host_mutex_lock tries first)
-        pthread_mutex_lock(&g_susp_mu);
-        inflight_at_serial_wait = g_inflight_api; host_work_at_serial_wait = dm_host_work;
-        pthread_mutex_unlock(&g_susp_mu);
+        pthread_mutex_lock(&nvn_susp_mu);
+        inflight_at_serial_wait = nvn_inflight_api; host_work_at_serial_wait = dm_host_work;
+        pthread_mutex_unlock(&nvn_susp_mu);
         dispatch_semaphore_signal(second_waiting);
     }
     return pthread_mutex_lock(mutex);
 }
 void mtl_prepare(void) {   // the first submission's prepare step
     if (atomic_fetch_add(&prepares, 1)) return;
-    pthread_mutex_lock(&g_susp_mu);
-    inflight_in_prepare = g_inflight_api; host_work_in_prepare = dm_host_work;
-    pthread_mutex_unlock(&g_susp_mu);
+    pthread_mutex_lock(&nvn_susp_mu);
+    inflight_in_prepare = nvn_inflight_api; host_work_in_prepare = dm_host_work;
+    pthread_mutex_unlock(&nvn_susp_mu);
     dispatch_semaphore_signal(preparing);
     dispatch_semaphore_wait(finish_prepare, DISPATCH_TIME_FOREVER);
     dispatch_semaphore_signal(prepared);
@@ -79,7 +79,7 @@ int main(void) {
     if (!reached(returned, "a submission returns after resume") || !reached(returned, "both submissions return after resume")) return 1;
     pthread_join(first, NULL); pthread_join(second, NULL);
     CHECK("both submissions commit", mtl_last_fence() == 2);
-    CHECK("graphics entries are balanced", g_inflight_api == 0);
+    CHECK("graphics entries are balanced", nvn_inflight_api == 0);
     printf("graphics suspend: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

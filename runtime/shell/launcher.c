@@ -1,4 +1,5 @@
 // What the launcher tells the running game's process (launcher.h): the Activity's lifecycle and Pause, audio focus and volume, the frame rate cap
+#include "gpu/nvn_present.h"
 #include "guest/hle.h"
 #include "input/dm_input.h"
 #include "input/hle_haptics.h"
@@ -114,7 +115,7 @@ void nxhost_codecs_log(void) {
 }
 
 // ---- Frame rate cap ----
-void dm_fps_target_set(int t, const char *src); int dm_fps_target(void); int dm_fps_lock_rates(void); int dm_fps_lock_pending(void); int nvn_game_fps(void); int nxhost_fps_limit_get(void);
+void dm_fps_target_set(int t, const char *src); int dm_fps_target(void); int dm_fps_lock_rates(void); int dm_fps_lock_pending(void); int nxhost_fps_limit_get(void);
 void nxhost_fps_cap_set(int fps) { dm_fps_target_set(fps, "the launcher's in-game panel"); }
 int nxhost_fps_cap_status(char *buf, int n) {
     int loaded = dm_main_build()[0] != 0 && !dm_fps_lock_pending(), cap = dm_fps_target(), rates = loaded ? dm_fps_lock_rates() : 0;   // the limiters are looked for once, so only after main (and any fps_half_draw NRO) is loaded

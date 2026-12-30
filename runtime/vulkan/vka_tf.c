@@ -42,6 +42,7 @@ int vka_tf_stage_layout(const uint8_t key[8], const uint8_t *ctl, size_t size, c
 
 #ifdef __ANDROID__
 #include "vka_spvpatch.h"
+#include "gpu/nvn_program.h"
 #include "vka_tf_index.h"
 #include "vka_tf_gather_spv.h"
 #include "vka_tf_compact_spv.h"

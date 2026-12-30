@@ -19,7 +19,7 @@ class MipViews(unittest.TestCase):
         header = (VK / "vka.h").read_text()
         replay = [
             header.split("} vka_img;", 1)[1].split("// The layers", 1)[0],
-            tex[tex.index("static VkImageViewType view_type("):tex.index("uint64_t nvn_pool_fin(")],
+            tex[tex.index("static VkImageViewType view_type("):tex.index("static int pool_sparse(")],
             tex[tex.index("static void sub_range("):tex.index("// A sparse residency image (vka_sparse.c)")],
             tex[tex.index("static int sparse_layers("):tex.index("// Record the clocks from before the read")],
             tex[tex.index("static VkComponentSwizzle swz1("):tex.index("// DM_VK_IMG_UPGRADE")],

@@ -8,6 +8,7 @@
 #include "vk_android.h"
 #include "vka_selftest_spv.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_sync.h"
 #include "versions.h"
 #include <math.h>
 #include <stdlib.h>

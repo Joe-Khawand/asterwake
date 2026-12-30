@@ -1,5 +1,5 @@
 """A shader's key: the first 16 hex digits of the SHA-256 of its control section's own bytes and its code, as the host computes it when the game hands the shader over
-(vka_shader.c, hle_nvn.c keys_hash). Everything that names a shader uses this key: the split, the library, the profile's tables and the replay."""
+(vka_shader.c, nvn_keys.h keys_hash). Everything that names a shader uses this key: the split, the library, the profile's tables and the replay."""
 import hashlib, struct
 
 CTL_MAGIC = bytes.fromhex('34127698')

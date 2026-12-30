@@ -19,6 +19,8 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_pools.h"
+#include "gpu/nvn_sparse.h"
 #include "gpu/nvn_dirty.h"
 #include "vka_place.h"
 #include "vka_placesoon.h"
@@ -1397,7 +1399,6 @@ uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *
 
 // GPU-only operands may name a sparse reservation. Keep CPU-visible lookups strict: success there
 // also authorizes a direct load from the original address. Both the mapping and VkBuffer must cover the run.
-extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical), nvn_sparse_gen(void);
 uint64_t vka_buffer_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, uint64_t *physical) {
     // A run in a virtual pool, kept on the recording thread while the segments and every virtual pool's pages stand: the same few ranges are bound draw after draw, and each
     // took the pools' lock and a walk of the page table. The generations are read first, so a change during the walk leaves a key that never matches. After 3decker-NX
@@ -1423,11 +1424,7 @@ uint64_t vka_buffer_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize
 }
 
 #if defined(DM_VK_SPARSE_GEOMETRY) && DM_VK_SPARSE_GEOMETRY
-extern int nvn_geometry_walk(uint64_t, uint64_t, uint64_t (*)[3], unsigned, uint64_t *);
-extern uint64_t nvn_sparse_gen(void), nvn_pool_fin(void), nvn_sparse_index_remaining(uint64_t);
-extern int nvn_sparse_buffer_candidate(uint64_t);
 enum { GEO_BIND_MAX = 4096 };
-extern int nvn_geometry_disjoint(uint64_t, uint64_t, uint64_t *);
 static _Atomic uint64_t geo_disjoint;
 typedef struct {
     uint64_t fence, pages, segments, fin, lo, hi;
@@ -1814,7 +1811,6 @@ static int geo_last(uint64_t a, uint64_t n, unsigned width, VkBuffer *buf, VkDev
     geo_notice("retry-last", GEO_STORAGE, n, 0, 0, 0);
     return 1;
 }
-extern void nvn_geometry_retry(int);
 int vka_geometry_view(uint64_t a, uint64_t n, unsigned width, int index, VkBuffer *buf, VkDeviceSize *off) {
     if (!a || !width || a % width || !nvn_sparse_buffer_candidate(a)) return 0;
     if (!vka_geometry_capable()) { geo_notice("feature", index, n, 0, 0, 0); return 0; }
@@ -1837,7 +1833,6 @@ int vka_geometry_view(uint64_t a, uint64_t n, unsigned width, int index, VkBuffe
 // Returns the bytes bound (at most n), or 0 when there is no view. Stores through it and through the pieces' own buffers are ordered by vka_barrier's full barrier
 // (Turnip flushes its shader cache between aliases while sparseResidencyAliased is enabled).
 uint64_t vka_storage_view(uint64_t a, uint64_t n, VkBuffer *buf, VkDeviceSize *off) {
-    extern int nvn_sparse_extent(uint64_t, uint64_t *, uint64_t *);
     uint64_t lo, hi, w = V.sb_range & ~4095ull;
     if (!w || w > (512ull << 20)) w = 512ull << 20;   // (a view is at most 1 GiB: geo_create)
     if (!n || !nvn_sparse_extent(a, &lo, &hi)) return 0;
@@ -1874,7 +1869,6 @@ uint64_t vka_mem_sink(void) {
 
 // What a raw guest pointer can reach, in address order (raw global memory's table, vka_draw.c gmem_map): the placed segments, and the mapped pages of the sparse virtual
 // pools through the segments that hold their physical memory. At most max, the count returned; the placed segments come first when there is no room for all
-int nvn_sparse_runs(uint64_t (*rows)[3], int cap);
 int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
     static uint64_t rows[DMSH_GMEM_MAP_ENTRIES][3];   // (the replay thread's)
     static uint64_t walked; static int runs; uint64_t gen = nvn_sparse_gen();   // (read before the walk: a mapping that comes meanwhile moves it, and the next table walks again)
@@ -2250,8 +2244,6 @@ void vka_place_wait(uint64_t seq) { if (atomic_load_explicit(&g_ps.out, memory_o
 // A physical run can cross several owners. Treat those as ambiguous.
 // This measures shape alone, never authorizes placement or a draw.
 static void geometry_owners(uint64_t sample, uint64_t addr, uint64_t sg, uint64_t mg) {
-    extern int nvn_geometry_rows(uint64_t, uint64_t (*)[2], unsigned, unsigned *, unsigned *);
-    extern uint64_t nvn_sparse_gen(void);
     uint64_t rows[16][2];
     unsigned holes = 0, mask = 0, exact = 0, partial = 0, multi = 0, absent = 0, clipped = 0, cold = 0;
     int nr = nvn_geometry_rows(addr, rows, 16, &holes, &mask);
@@ -2290,8 +2282,6 @@ done:
 // Mode 4, sampled vertex and indirect index misses. Report cold request windows, never demand or authorize.
 // Overlapping pool owners, existing segment coverage and partial window overlap stay unknown.
 void vka_geometry_projection(uint64_t sample, uint64_t addr, uint64_t bytes, uint64_t sg, uint64_t mg, int indirect) {
-    extern uint64_t nvn_geometry_window(uint64_t, uint64_t, unsigned *, uint64_t *, uint64_t *, uint64_t (*)[2], unsigned);
-    extern uint64_t nvn_sparse_gen(void);
     const uint64_t cap = 16ull << 20, mask = pg_align() - 1;
     uint64_t span[16][2], lo[16], hi[16], owner[16], total = 0, cold = 0, remaining = 0, prefix = 0;
     unsigned runs = 0, windows = 0, parts = 0;
@@ -3036,7 +3026,7 @@ int vka_mod_off(uint64_t addr, const char **name, uint64_t *off) {
 // under it (vka_mem_release) drops it (the host maps fresh pages there next). Kinds: shader = NVN_MEMORY_POOL_FLAGS_SHADER_CODE; texture = any other pool of
 // DM_MEM_FILEBACK_MB (64) MiB or more that is neither virtual, physical nor compressible (a game's large texture pools: each area load writes what it streams into them to
 // flash). Texture pools were a per-game choice until 2026-12-08; as anonymous memory they went to zram: Mario Kart World on the AYN Thor, 12 min in its menus, 4.6 GiB anonymous
-// and 0.85 GiB swapped, against 3.1 GiB and none with them in the file (2.5 GiB of pools), frame times the same (docs/reference/memory.md). The shader kind needs a shader-code pool that stays unplaced: hle_nvn.c "Shader-code pools" (DM_VK_PLACE_SHADER_POOLS=0, the default)
+// and 0.85 GiB swapped, against 3.1 GiB and none with them in the file (2.5 GiB of pools), frame times the same (docs/reference/memory.md). The shader kind needs a shader-code pool that stays unplaced: nvn_pools.c "Shader-code pools" (DM_VK_PLACE_SHADER_POOLS=0, the default)
 // places one only for a command that hands the GPU data in it, not for the program addresses the game takes; with DM_VK_PLACE_SHADER_POOLS=1 its address places it and
 // punches it out of the file at once, so the kind is off then (the copy and the flash writes would be for nothing). Shader code is written once per load and read on the
 // CPU only (keys_hash), so its flash writes are about the game's shader code a boot. A failure

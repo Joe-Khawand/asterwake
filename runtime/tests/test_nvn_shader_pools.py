@@ -1,4 +1,4 @@
-"""Commands place their own ranges until they name data in enough live SHADER_CODE pools (hle_nvn.c, Shader-code pools)."""
+"""Commands place their own ranges until they name data in enough live SHADER_CODE pools (nvn_pools.c, Shader-code pools)."""
 import subprocess
 import tempfile
 import unittest
@@ -12,7 +12,7 @@ PROGRAM = r"""
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdlib.h>
-#include "gpu/nvn_obj.h"
+#include "gpu/nvn_pools.h"
 #define LOG(...)
 #define LOGQ(...)
 #define dm_guest_unmapped(a, n) 0
@@ -64,7 +64,9 @@ int main(int argc, char **argv) {
 class ShaderPools(unittest.TestCase):
     def test_pools_of_a_game_that_keeps_data_in_them(self):
         source = (NVN / "hle_nvn.c").read_text()
-        part = source[source.index("enum { SHP_MAX ="):source.index("static _Atomic uintptr_t g_vp_lo")]
+        pools = (NVN.parent / "gpu/nvn_pools.c").read_text()
+        part = pools[pools.index("_Atomic uint64_t g_shp_lo"):pools.index("// ---------- Descriptor pools")]
+        part += source[source.index("static const char *const g_shk_name"):source.index("// Keep the page walk")]
         with tempfile.TemporaryDirectory() as d:
             c, exe = Path(d) / "pools.c", Path(d) / "pools"
             c.write_text(PROGRAM.replace("%s", part))

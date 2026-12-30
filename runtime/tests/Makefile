@@ -399,8 +399,8 @@ $(B)/t_nv: t_nv.c ../nvn/hle_nv.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_nv.c
 # The guest object side table: linear probing with backward-shift deletion keeps every key once and reachable
 run: $(B)/t_objmap
-$(B)/t_objmap: t_objmap.c ../guest/hle_os.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_objmap.c
+$(B)/t_objmap: t_objmap.c ../base/host.c ../guest/hle_os.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_objmap.c ../base/host.c
 # nn::nfc answered without nfc:user (NFC disabled), beside the nfp no-tag answers
 run: $(B)/t_nfc
 $(B)/t_nfc: t_nfc.c ../services/hle_sdk16.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
@@ -718,7 +718,7 @@ $(B)/t_android_driverpath: t_android_driverpath.c $(VKA)/vka_driverpath.h | $(B)
 # The `[mem] rss:` line: smaps into categories, MemAvailable, zram swap (vka_rsslog.h; vka_mem.c rss_log)
 $(B)/t_android_rsslog: t_android_rsslog.c $(VKA)/vka_rsslog.h $(VKA)/vka_mapbudget.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -o $@ t_android_rsslog.c
-# The descriptor pools' ranges: a finalized pool's range is used again (nvn_dpool.h; hle_nvn.c "Descriptor pools")
+# The descriptor pools' ranges: a finalized pool's range is used again (nvn_dpool.h; nvn_pools.c "Descriptor pools")
 $(B)/t_nvn_dpool: t_nvn_dpool.c ../gpu/nvn_dpool.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ t_nvn_dpool.c
 run: $(B)/t_nvn_dpool
@@ -1031,8 +1031,8 @@ $(B)/t_companion: t_companion.c ../extras/companion.c ../extras/companion.h ../e
 	$(CLANG) -O1 -Wall -Werror -DCOMPANION_UNIT_TEST $(GINC) -I$(dir $(wildcard ../../third_party/*/aw_companion.h)) -o $@ $<
 # 32-bit games: the ARM to AArch64 translator, run on the CPU. runtime/tests/arm32_diff.py compares it with an independent model
 run: $(B)/t_arm32_xlate $(B)/arm32_xlate $(B)/t_arm32_suspend
-$(B)/t_arm32_suspend: t_arm32_suspend.c ../guest/arm32_run.c ../guest/arm32_svc.c ../guest/arm32.h ../guest/hle_os.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
-	$(CLANG) -O2 -g -Wall -Werror -Wno-unused-function -Wl,-dead_strip $(GINC) -o $@ t_arm32_suspend.c ../guest/arm32_run.c ../guest/arm32_svc.c ../guest/hle_os.c
+$(B)/t_arm32_suspend: t_arm32_suspend.c ../base/host.c ../guest/arm32_run.c ../guest/arm32_svc.c ../guest/arm32.h ../guest/hle_os.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
+	$(CLANG) -O2 -g -Wall -Werror -Wno-unused-function -Wl,-dead_strip $(GINC) -o $@ t_arm32_suspend.c ../base/host.c ../guest/arm32_run.c ../guest/arm32_svc.c ../guest/hle_os.c
 $(B)/arm32_xlate: ../../prepare/rewrite/arm32_xlate.c ../../prepare/rewrite/arm32_dsp.h ../../prepare/rewrite/arm32_neon.h ../../prepare/rewrite/arm32_thumb.h ../guest/arm32.h ../files/lz4_block.h | $(B)
 	$(CLANG) -O2 -Wall -Werror -Wno-unused-function -o $@ $<
 $(B)/t_arm32_xlate: t_arm32_xlate.c ../guest/arm32_entry.S ../guest/arm32.h | $(B)
@@ -1056,7 +1056,7 @@ arm32-draw: arm32-program $(B)/t_arm32_draw
 	$(B)/t_arm32_draw $(B)/arm32_program/thumb
 ARM32_GFX = $(sort $(wildcard ../nvn/*.c ../nvn/*.S ../gpu/*.c)) ../guest/crash.c ../guest/hle_bigstack.c ../vulkan/tests/t_host_stubs.c
 ARM32_GFX_FLAGS = -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -DARM32_DRAW -I$(B)/arm32_program $(GINC)
-$(B)/t_arm32_draw: t_arm32_load.c arm32_program/draw.c arm32_program/draw.h arm32_program/no_backend.py $(ARM32_GFX) $(wildcard ../nvn/*.h ../nvn/*.inc) $(B)/t_arm32_load
+$(B)/t_arm32_draw: t_arm32_load.c arm32_program/draw.c arm32_program/draw.h arm32_program/no_backend.py $(ARM32_GFX) $(wildcard ../nvn/*.h ../nvn/*.inc ../gpu/*.h) $(B)/t_arm32_load
 	mkdir -p $(B)/arm32_gfx
 	for f in $(ARM32_GFX); do $(CLANG) $(ARM32_GFX_FLAGS) -c -o $(B)/arm32_gfx/`basename $$f`.o $$f || exit 1; done
 	python3 arm32_program/no_backend.py $(B)/arm32_gfx

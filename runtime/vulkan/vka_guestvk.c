@@ -9,6 +9,8 @@
 #include "vka_cachefile.h"
 #include "gpu/nvn_hmap.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_present.h"
+#include "gpu/nvn_sync.h"
 #include "guest/hle.h"
 #include <stdio.h>
 #include <unistd.h>
@@ -23,7 +25,6 @@
 #define RAW(f) ((PFN_##f)raw(#f))   // the driver's own function: vk.* carries the replay's hooks
 #define DRV(f) ({ static PFN_##f p_; if (!p_) p_ = RAW(f); p_; })
 
-void dm_vi_layer_crop(int c[4]);   // hle_vi.c
 int vka_guest_gl;   // the game draws with OpenGL: the device also gets what Zink uses (vka_glext.h)
 int vka_guest_vulkan;   // set before the device is made: it then keeps the driver's buffer bounds checks (vka_dev.c), which the console's GPU always has
 

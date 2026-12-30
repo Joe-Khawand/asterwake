@@ -10,6 +10,8 @@
 #include "vka_hangparts.h"
 #include "vka_chunk.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_message.h"
+#include "gpu/nvn_sparse.h"
 #include "gpu/nvn_timestamp.h"
 #include "gpu/nvn_deswizzle.h"
 #include "vka_present_rot.h"
@@ -1286,7 +1288,6 @@ typedef struct {
 } dispatch_watch;
 static dispatch_watch *g_watch;
 static const uint8_t *g_watch_next;
-uint64_t nvn_sparse_gen(void);
 uint64_t vka_mem_gen(void);
 static void watch_collect(dispatch_watch *, const crumb_source *);
 // Level 5 also records two-buffer, one-group kernels across list boundaries.
@@ -2133,8 +2134,6 @@ void mtl_drain(void) { vka_sup_report(); vka_pso_save(1); mtl_present_flush(); m
 // A page of a virtual pool with nothing mapped behind it reads as zeros, and what is written there goes nowhere; the rest of the command is not affected. → the bytes at a up
 // to the end of such a page (at most n), 0 where the address is no hole
 static uint64_t hole_run(uint64_t a, uint64_t n) {
-    extern int nvn_sparse_alias(uint64_t lo, uint64_t hi);
-    extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
     uint64_t k = 4096 - (a & 4095), p; if (k > n) k = n;
     return nvn_sparse_alias(a, a + k) && !nvn_sparse_buffer_run(a, k, &p) ? k : 0;
 }
@@ -2745,7 +2744,6 @@ static void ds_merge(vka_img *im, const VkBufferImageCopy *rg, int n, VkBuffer b
 // Keep the common contiguous case on the stack. Split copies use the existing packed scratch image.
 typedef struct { VkBuffer buf; VkDeviceSize off; uint64_t physical, start, end; } bt_run;
 static int bt_runs(uint64_t a, uint64_t span, bt_run *first, bt_run **split) {
-    extern int nvn_sparse_copies(void);
     if (!nvn_sparse_copies() || !span || span > UINT64_MAX - a) return 0;
     bt_run *list = NULL;
     size_t count = 0, cap = 0;
@@ -4047,8 +4045,6 @@ static int rc_block_ok(const uint8_t *p) {
 // OP_RENDER_COND on two counter records (mode 0 / 1): 1 = skipped on the CPU. Sets S.rc_cat and, for a block that goes to the GPU, S.rc_gpu / rc_slot / rc_inv
 // Never use the CPU-inaccessible virtual reservation for a report or event. Both are word aligned.
 static uint64_t rc_address(uint64_t a, uint64_t n) {
-    extern int nvn_sparse_alias(uint64_t lo, uint64_t hi);
-    extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
     if (!a || (a & 3) || a + n < a) return 0;
     if (vka_addr(a, n, NULL, NULL, NULL) || !nvn_sparse_alias(a, a + n)) return a;
     uint64_t p;
@@ -4056,7 +4052,6 @@ static uint64_t rc_address(uint64_t a, uint64_t n) {
 }
 volatile uint32_t *vka_event_word(volatile uint32_t *w) {
 #if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
-    extern int nvn_sparse_buffer_candidate(uint64_t);
     if (!nvn_sparse_buffer_candidate((uintptr_t)w)) return w;   // outside all reservations
 #endif
     if (!VKA_ENV("DM_VK_EVENT_SPARSE", 1)) return w;

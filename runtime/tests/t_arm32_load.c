@@ -30,6 +30,7 @@ void *hlecount_wrap(const char *kind, const char *name, void *fn) { (void)kind; 
 void dm_audren_dump(void) {}
 #ifndef ARM32_DRAW   // crash.c and hle_bigstack.c, which the graphics layer brings, have these
 __thread _Atomic int dm_host_work;
+#ifndef ARM32_DRAW   // crash.c and hle_bigstack.c, which the graphics layer brings, have these
 void crash_thread_init(void) {}
 void *dm_bigstack_caller(void *ra) { return ra; }
 void dm_backtrace(uint64_t fp) { (void)fp; }

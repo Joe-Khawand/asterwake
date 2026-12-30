@@ -8,6 +8,7 @@
 #include "vka.h"
 #include "vka_memu_spv.h"
 #include "gpu/nvn_mtl.h"
+#include "gpu/nvn_program.h"
 #include "versions.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"

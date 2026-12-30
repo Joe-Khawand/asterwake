@@ -92,7 +92,20 @@ def measure(program, root, modules):
         if names: between[place[a], place[b]] |= names if program == 'runtime' else {f'{a} {n}' for n in names}
     lines = collections.Counter()
     for name, module in place.items(): lines[module] += (root / files[name]).read_text().count('\n')
-    return place, lines, between, {k: v for k, v in between.items() if k[1] not in modules[k[0]]['uses']}
+    wrong = {k: v for k, v in between.items() if k[1] not in modules[k[0]]['uses']}
+    if program == 'runtime':
+        for k, v in wrong_includes(root, modules).items(): wrong[k] = wrong.get(k, set()) | v
+    return place, lines, between, wrong
+
+
+def wrong_includes(root, modules):
+    """Headers of the game process that a module may not use: {(module, module): {file includes header}}. The symbols do not show these (types, constants, inline functions)"""
+    out = collections.defaultdict(set)
+    for f in (p for m in modules for p in (root / 'runtime' / m).rglob('*') if p.suffix in ('.c', '.h', '.inc', '.S') and 'tests' not in p.parts):
+        m = f.relative_to(root).parts[1]
+        for i in re.findall(r'^\s*#\s*include "(\w+)/([^"]+)"', f.read_text(errors='replace'), re.M):
+            if i[0] in modules and i[0] != m and i[0] not in modules[m]['uses']: out[m, i[0]].add(f'{f.relative_to(root)} includes {i[1]}')
+    return out
 
 
 def main():

@@ -19,6 +19,7 @@
 // handles), then each texture not yet scanned this frame is scanned as an input, logged with binding 1000 + 100 × the index's place + the offset
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "gpu/nvn_sync.h"
 #include "vka_selftest_spv.h"
 #include <stdlib.h>
 #include <string.h>

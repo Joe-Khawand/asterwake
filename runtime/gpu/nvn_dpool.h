@@ -1,4 +1,4 @@
-// The descriptor pools' ranges in the host's texture and sampler tables (hle_nvn.c "Descriptor pools"): each pool gets a base, its registrations go to base + ID, so two pools
+// The descriptor pools' ranges in the host's texture and sampler tables (nvn_pools.c "Descriptor pools"): each pool gets a base, its registrations go to base + ID, so two pools
 // that use the same IDs do not meet. Free of locks and of NVN, so runtime/tests/t_nvn_dpool.c can check it; the caller holds its lock.
 #ifndef NVN_DPOOL_H
 #define NVN_DPOOL_H

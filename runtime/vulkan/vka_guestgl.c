@@ -3,6 +3,7 @@
 // eglGetDisplay: a game without OpenGL never loads it.
 // The game's gl* and egl* imports, and what eglGetProcAddress gives it, are entries of one jump table that run Mesa on the thread's big host stack. The few functions below differ.
 #include "vka.h"
+#include "gpu/nvn_present.h"
 #include "guest/hle.h"
 #include <dlfcn.h>
 #include <sys/stat.h>
@@ -11,7 +12,6 @@ typedef void *(*proc_fn)(const char *);
 void vka_guest_gl_on(void);   // vka_guestvk.c
 PFN_vkVoidFunction vka_guest_gl_gipa(VkInstance i, const char *name), vka_guest_gl_gdpa(VkDevice d, const char *name);
 extern _Atomic int vka_gvk_interval;
-void dm_vi_layer_size(int *w, int *h);
 
 enum { NSLOT = 4096 };
 void *vka_gl_slot[NSLOT] __attribute__((used, visibility("hidden")));

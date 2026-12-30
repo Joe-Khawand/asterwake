@@ -24,7 +24,6 @@ Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size) { abort(); }
 // Other host services, unused here.
 struct dm_flags g_flag; uint64_t g_t0_ns;
 module_t *g_mod; int g_nmod;
-__thread _Atomic int dm_host_work;
 void *module_sym(module_t *m, const char *name) { return NULL; }
 void *guest_sym(const char *name) { return NULL; }
 int dm_sdk_ounce(void) { return 0; }
