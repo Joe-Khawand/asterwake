@@ -17,10 +17,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * A game this APK runs: its profile (dm/games/&lt;title ID&gt;) was compiled into a host of its own, libnxhost_&lt;title ID&gt;.so (build.gradle nxGames,
- * src/main/cpp/CMakeLists.txt), and what the launcher needs of it comes from build.gradle as BuildConfig.NX_PROFILES: one line per game, tab-separated: title ID,
+ * A game this APK runs. What the launcher and the host need of a profile written by hand (dm/games/&lt;title ID&gt;) comes from build.gradle as BuildConfig.NX_PROFILES: one line per game, tab-separated: title ID,
  * name, the shader count Prepare translates, the shader inputs digest, the builds (game.tsv build rows, "version module=build ID …", ';' between builds), and, when the APK has them, the readiness rows (the profile's readiness.tsv: "level|fact|min|what", ';' between rows: Readiness.parseReqs), its status row (playable or bring-up; dm/games/README.md "Readiness rows"), two empty columns (the shader delta rows of before 2.1), what Game resolution sets (resolutionEnv), the RomFS checks (romfsChecks), the GPU timestamp mode (gpuTs), the default Game resolution (window), whether the game is paced or skips late frames (decoupled, frameSkip: "1" or "skip"), dynamic resolution (drs), the default frame limit (fpsLimit) and whether the game's DLSS runs on the host's stand-in (dlss), and, after the vegetation flag and the option rows, the 3D scene overlays (scenes), the Resolution presets (presets), the Speedhack's layers (skipLayers) and the recommended settings (recommend).
- * Unlisted Switch 2 imports use the generic host. Their minimal launcher records and generated shader inputs are persisted per build in app-private storage.
+ * Every other game is surveyed by its preparation. The minimal launcher records and generated shader inputs are persisted per build in app-private storage.
  * No Android classes: the JVM test (android/app/src/jvmtest) runs it on the Mac.
  */
 public final class Profile {
@@ -56,6 +55,7 @@ public final class Profile {
     public boolean texSoft;   // game.tsv tex_soft on (build.gradle texSoftOf): soft textures by default, so Game settings › Texture detail's default is Softer, not Full
     boolean handheld;   // game.tsv op_mode handheld (build.gradle handheldOf): the host starts the game in handheld mode; Game settings › Console mode shows it as the default
     public boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
+    private String host = "";   // the host's settings (build.gradle hostOf): "<game.tsv key> <value>", ';' between them
     public static boolean switch2(String id) { return id != null && id.startsWith("0400"); }
     public boolean prepareOnImport(long version) {
         return generated || buildMap().containsKey(version);
@@ -602,6 +602,7 @@ public final class Profile {
             p.handheld = c.length > 31 && c[31].equals("1");
             p.texSoft = c.length > 33 && c[33].equals("1");
             p.ramSaver = c.length > 34 && c[34].equals("1");
+            if (c.length > 35) p.host = c[35];
             if (c.length > 32 && !c[32].isEmpty()) {
                 p.fpsProfileCaps = java.util.Arrays.stream(c[32].split(" +")).mapToInt(Integer::parseInt).toArray();
             }
@@ -922,6 +923,14 @@ public final class Profile {
         String ids = main == null ? "" : "main " + main.substring(0, Math.min(16, main.length())) + "…";
         if (d != null) return d + " (" + (v == 0 ? Words.s("game_the_base_game_version_0", "the base game, version 0") : "update " + v) + (ids.isEmpty() ? "" : ", " + ids) + ")";
         return versionName(v) + (ids.isEmpty() ? "" : " (" + ids + ")");
+    }
+
+    /** The settings the host takes of a profile written by hand, as game.tsv rows (generic_profile.c). build: the pack's build row, "v<version>", then "<module>=<build ID>" each after a tab */
+    public String hostSettings(String modules, String build) {
+        int tab = build.indexOf('\t');
+        String version = build.substring(0, tab), display = display(Long.parseLong(version.substring(1)));
+        return "own\t1\ngraphics\tnvn\ntitle_id\t" + titleId + "\nprogram_id\t" + titleId + "\nmodules\t" + modules
+                + "\nbuild\t" + version + "\t" + (display == null ? "?" : display) + build.substring(tab) + "\n" + host.replace(' ', '\t').replace(';', '\n') + "\n";
     }
 
     /** The display version game.tsv's build row gives a build ("1.8.0"), null when it gives none ("?", or the number "v131072", which is no version) */

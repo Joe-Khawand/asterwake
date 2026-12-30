@@ -26,8 +26,6 @@ import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -117,14 +115,8 @@ public final class OodleService extends Service {
             Os.setenv("DM_OODLE_MODULES", dir, true);
             if (r.getString("dmLog") != null) Os.setenv("DM_LOG", r.getString("dmLog"), true);
             GameHost.load(title);
-            ArrayList<String> argv = new ArrayList<>(Arrays.asList("nxhost", dir));
-            if ("generic".equals(Native.host())) {
-                String error = Native.configureGeneric(r.getString("profile"), title, modules, r.getString("build"));
-                if (error != null) throw new IOException(error);
-            } else {
-                argv.addAll(Arrays.asList(modules.split(" ")));
-            }
-            if (Native.startDecoder(argv.toArray(new String[0])) != 0) throw new IOException("cannot start the host thread");
+            GameHost.configure(title, modules, r.getString("build"), new File(r.getString("profile")));
+            if (Native.startDecoder(new String[] {"nxhost", dir}) != 0) throw new IOException("cannot start the host thread");
         } catch (Exception | LinkageError e) {
             String reason = "[RED] archive decoder service: " + e;
             Log.e("nxpack", reason);

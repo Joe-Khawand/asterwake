@@ -115,7 +115,7 @@ public final class ReadinessActivity extends Activity {
         list = Ui.add(content, new LinearLayout(this), 0);
         list.setOrientation(LinearLayout.VERTICAL);
         try {
-            Native.loadShared();
+            Native.load("");
         } catch (RuntimeException e) {   // (IllegalStateException: the host cannot be loaded)
             vulkan = "unchecked=" + e.getMessage();
         }

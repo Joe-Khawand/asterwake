@@ -175,12 +175,10 @@ METHOD
     }
     static class PickedPath { static String forHost(String r, File f, int fd) { throw new AssertionError(); } }
     static class GpuDriver { static void env(GpuPrepareService s, String id, List<String> env) {} }
-    static class GameHost { static void load(String t) {} }
+    static class GameHost { static void load(String t) {} static String configure(String t, String m, String b, File surveyed) { return null; } }
     static class Native {
         static int boots;
         static File capture;
-        static String host() { return "test"; }
-        static String configureGeneric(String p, String t, String m, String b) { throw new AssertionError(); }
         static int start(String[] args, String[] env, String log, String cwd) throws IOException {
             boots++;
             assert Arrays.equals(args, new String[]{"nxhost", root.getPath(), "main", "sdk"});

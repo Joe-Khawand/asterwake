@@ -21,19 +21,13 @@ with patch.dict(os.environ, DM_GAME='01007BB017812000'):
 
 
 class SplitDecoder(unittest.TestCase):
-    def test_build_and_module_order_for_both_hosts(self):
+    def test_build_and_module_order(self):
         g = Mock()
-        g.get.side_effect = {'provisional': '1', 'modules': 'main subsdk0 sdk'}.get
-        stamp = 'v0\tmain=A\tsubsdk0=B\tsdk=C'
-        with patch.dict(os.environ, NX_OODLE_BUILD=stamp):
-            self.assertEqual(android_oodle.decoder_profile(g, 'unused'), ('main subsdk0 sdk', stamp))
-        with tempfile.TemporaryDirectory() as td:
+        g.words.return_value = ['main', 'subsdk0', 'sdk']   # this build has no subsdk0
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, NX_PACK_VERSION='65536'):
             main = Path(td) / 'main'
-            main.touch()
-            (main.parent / 'sdk').touch()
-            g.get.side_effect = {}.get
-            g.words.return_value = ['main', 'subsdk0', 'sdk']
-            self.assertEqual(android_oodle.decoder_profile(g, main), ('main sdk', ''))
+            for path, build in (main, 0x11), (main.parent / 'sdk', 0x33): path.write_bytes(bytes(0x40) + bytes([build]) * 0x20 + bytes(0xa0))
+            self.assertEqual(android_oodle.decoder_profile(g, main), ('main sdk', 'v65536\tmain=' + '11' * 16 + '\tsdk=' + '33' * 16))
 
     def test_socket_split_starts_once_and_finishes_at_eof(self):
         # Darwin has neither Linux abstract addresses nor SO_PEERCRED. Substitute connection

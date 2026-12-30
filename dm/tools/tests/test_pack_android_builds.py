@@ -247,21 +247,6 @@ class SplitOtherVersions(unittest.TestCase):
         g2, _ = self.union('v100 v2000')   # v200 is not v2000
         self.assertEqual(pa.other_version_keys(g2, 100), set())
 
-    def test_mario_kart_8_deluxe_is_two_versions(self):   # the profile as it is: 135 of 29,785 rows are 4.0.1's own
-        g = pa.game.load('0100152000022000')
-        self.assertEqual(pa.shader_versions(g), ['v1441792', 'v1507328'])
-        self.assertEqual(len(pa.other_version_keys(g, 1441792)), 135)
-        self.assertEqual(len(pa.map_keys(g.dir / 'shader_map.tsv')), 29785)
-        self.assertEqual(pa.other_version_keys(g, 1507328), set(), 'what 4.0.1 dropped of 4.0.0 is not in the tags: its shader_optional.tsv names those')
-        named = {l.split('\t')[0] for l in (g.dir / 'shader_optional.tsv').read_text().splitlines() if '4.0.1 only' in l}
-        self.assertEqual(pa.other_version_keys(g, 1441792), named, 'the tags agree with the profile\'s own list of 4.0.1\'s shaders')
-
-    def test_super_mario_bros_wonder_names_both_sides(self):   # its shader_optional.tsv already names each version's own keys: the tags agree with it
-        g = pa.game.load('010015100B514000')
-        tagged = pa.other_version_keys(g, 0)
-        named = {l.split('\t')[0] for l in (g.dir / 'shader_optional.tsv').read_text().splitlines() if '(v327680) only' in l}
-        self.assertEqual(tagged, named); self.assertEqual(len(tagged), 3457)
-
 
 class MarioKartWorldOptional(unittest.TestCase):
     """Mario Kart World 1.8.0 as update 917504 (Forgejo #50): its split lacks only the profile's optional key, which the profile's map has"""

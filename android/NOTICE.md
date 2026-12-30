@@ -2,7 +2,7 @@
 
 **[Asterwake 2.0.0](https://github.com/Link-248/asterwake/releases/tag/v2.0.0) is GPL-3.0-or-later as a whole.** See the [Android file index](#android-200-file-index) for licence locations and source.
 
-Asterwake (the Android launcher in `android/app` and the hosts it builds, `libnxhost_*.so`) is a fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative), which is based on [nxnative](https://github.com/seedds/nxnative) by seedds,
+Asterwake (the Android launcher in `android/app` and the host it builds, `libnxhost.so`) is a fork of [Banana Native](https://git.eden-emu.dev/moceure/BananaNative), which is based on [nxnative](https://github.com/seedds/nxnative) by seedds,
 which is MIT-licensed ([LICENSE-MIT](../LICENSE-MIT)).
 
 **The Android build that includes LSFG is GPL-3.0-or-later.** By default the host links Lossless Scaling frame generation, a C port of
@@ -202,7 +202,7 @@ The [2.0.0 release page](https://github.com/Link-248/asterwake/releases/tag/v2.0
 
 | Part and source | Version or revision | Terms | Text |
 |---|---|---|---|
-| [Asterwake](https://github.com/Link-248/asterwake/tree/v2.0.0), launcher, `libnxlaunch_*.so`, `libnxhost_*.so`, `librewrite_scan.so`, `libnxpack.so` and game changes | 2.0.0 | GPL-3.0-or-later as a whole | `LICENSE` |
+| [Asterwake](https://github.com/Link-248/asterwake/tree/v2.0.0), launcher, `libnxlaunch.so`, `libnxhost.so`, `librewrite_scan.so`, `libnxpack.so` and game changes | 2.0.0 | GPL-3.0-or-later as a whole | `LICENSE` |
 | [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) and [nxnative](https://github.com/seedds/nxnative) base, including file, input, JIT and CRA reader code (`cra.py` with `libcra.so`), acceleration layouts and ZBIC reader | v0.3.51 base, later ports include b6dbb851 and 319ec4b | MIT portions | `LICENSE-MIT` |
 | [d2r-mobile](https://github.com/jhaizhou-ops/d2r-mobile) generic rewriter and host via nxnative | snapshot | MIT | `base/d2r-mobile.txt` |
 | [ARM32 to AArch64 translator](https://github.com/seedds/nxnative/tree/46ca2c91d8), `libnxarm32.so`, loader, host bridges, runner and service calls | 46ca2c91d8 with local integration | MIT | `dm/third_party/nxnative/LICENSE` |

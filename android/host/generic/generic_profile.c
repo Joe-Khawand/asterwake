@@ -8,8 +8,8 @@ struct generic_profile dm_generic;
 int dm_generic_render_cond;
 
 void generic_render_configure(const char *value) {
-    // Honoured in every game: 2 draws what no recorded report decides, so a pair somebody else writes hides nothing.
-    if (!value) { dm_generic_render_cond = 2; return; }
+    // Honoured in every surveyed game: 2 draws what no recorded report decides, so a pair somebody else writes hides nothing.
+    if (!value) { dm_generic_render_cond = dm_generic.own ? dm_generic.render_cond : 2; return; }
     dm_generic_render_cond = value && !strcmp(value, "2") ? 2 : value && !strcmp(value, "1");
 }
 
@@ -66,10 +66,25 @@ static int read_build(struct generic_profile *p, char *value, const char *expect
     return n == p->nmodules;
 }
 
+// The settings only a profile written by hand has (dm/games/README.md). A key this host doesn't know is the launcher's or the preparation's
+static int read_own(struct generic_profile *p, const char *key, const char *value) {
+    const struct { const char *key; int *at; } numbers[] = {
+        {"fps_target", &p->fps_target}, {"fps_limit", &p->fps_limit}, {"low_ram_app_pool_mb", &p->low_ram_app_pool_mb},
+        {"low_ram_place_part_mb", &p->low_ram_place_part_mb}, {"low_ram_img_cache_max_mb", &p->low_ram_img_cache_max_mb}};
+    for (size_t i = 0; i < sizeof numbers / sizeof *numbers; i++) if (!strcmp(key, numbers[i].key)) {
+        uint64_t n;
+        if (!read_size(value, &n) || n > INT32_MAX) return 0;
+        *numbers[i].at = (int)n;
+    }
+    if (!strcmp(key, "render_cond")) p->render_cond = !strcmp(value, "on");
+    if (!strcmp(key, "av1_decoder")) p->av1_dav1d = !strcmp(value, "dav1d");
+    return 1;
+}
+
 static const char *parse(struct generic_profile *p, char *data, const char *title, const char *pack_modules, const char *pack_build) {
-    enum { TITLE, PROGRAM, MODULES, RESERVE, ALIAS, STACK, POOL, SYS_RESOURCE, USED, OPMODE, BUILD, PROVISIONAL, GRAPHICS, KEY_SKIP };
+    enum { TITLE, PROGRAM, MODULES, RESERVE, ALIAS, STACK, POOL, SYS_RESOURCE, USED, OPMODE, BUILD, PROVISIONAL, GRAPHICS, KEY_SKIP, OWN };
     const char *const keys[] = {"title_id", "program_id", "modules", "mem_reserve", "mem_alias",
-                                "mem_stack", "app_pool", "sys_resource", "mem_used", "op_mode", "build", "provisional", "graphics", "shader_key_skip"};
+                                "mem_stack", "app_pool", "sys_resource", "mem_used", "op_mode", "build", "provisional", "graphics", "shader_key_skip", "own"};
     uint64_t *const sizes[] = {&p->reserve, &p->alias, &p->stack, &p->pool, &p->sys_resource, &p->used};
     unsigned seen = 0;
     char *build = NULL;
@@ -83,7 +98,10 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
         *value++ = 0;
         unsigned k = 0;
         while (k < sizeof keys / sizeof *keys && strcmp(line, keys[k])) k++;
-        if (k == sizeof keys / sizeof *keys) continue;
+        if (k == sizeof keys / sizeof *keys) {
+            if (p->own && !read_own(p, line, value)) return "invalid setting in the game's own profile";
+            continue;
+        }
         if (seen & (1u << k)) return "duplicate runtime setting in game.tsv";
         seen |= 1u << k;
         switch (k) {
@@ -98,7 +116,10 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
             build = value;
             break;
         case PROVISIONAL:
-            if (strcmp(value, "1")) return "game.tsv is not a generated profile";
+            if (strcmp(value, "1") || p->own) return "game.tsv is not a generated profile";
+            break;
+        case OWN:   // the launcher writes it first
+            p->own = 1;
             break;
         case GRAPHICS:
             // The split can discover NVN while the surveyed renderer is still unknown.
@@ -118,7 +139,7 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
             if (!read_size(value, sizes[k - RESERVE])) return "invalid memory size in game.tsv";
         }
     }
-    unsigned required = ((1u << USED) - 1) | (1u << BUILD) | (1u << PROVISIONAL) | (1u << GRAPHICS);
+    unsigned required = ((1u << USED) - 1) | (1u << BUILD) | (1u << (p->own ? OWN : PROVISIONAL)) | (1u << GRAPHICS);
     if ((seen & required) != required) return "game.tsv is missing a required runtime setting";
     if (!read_build(p, build, pack_build)) return "the profile version or module builds differ from the pack";
     // The survey's largest address layout is 64 GiB of alias memory plus the other regions.
@@ -136,55 +157,42 @@ static const char *parse(struct generic_profile *p, char *data, const char *titl
     return NULL;
 }
 
-const char *generic_profile_read(struct generic_profile *out, const char *path,
+const char *generic_profile_read(struct generic_profile *out, const char *text,
                                  const char *title, const char *pack_modules, const char *pack_build) {
     if (strlen(title) != 16 || (strncmp(title, "0100", 4) && strncmp(title, "0400", 4)) || strspn(title, "0123456789ABCDEF") != 16)
         return "invalid selected title ID";
-    FILE *f = fopen(path, "rb");
-    if (!f) return "the pack is missing its generated game.tsv";
-    enum { LIMIT = 128 * 1024 };
-    char *data = malloc(LIMIT + 1);
-    if (!data) { fclose(f); return "out of memory reading game.tsv"; }
-    size_t size = fread(data, 1, LIMIT + 1, f);
-    int invalid = ferror(f) || size > LIMIT || memchr(data, 0, size);
-    fclose(f);
+    char *data = strdup(text);
+    if (!data) return "out of memory reading game.tsv";
     struct generic_profile next;
     memset(&next, 0, sizeof next);
-    const char *error = "invalid or oversized game.tsv";
-    if (!invalid) {
-        data[size] = 0;
-        error = parse(&next, data, title, pack_modules, pack_build);
-    }
+    const char *error = parse(&next, data, title, pack_modules, pack_build);
     free(data);
     if (!error) memcpy(out, &next, sizeof next);
     return error;
 }
 
+// Called before readiness and before nxhost_main, by the launcher or by nxoodle.c. Readiness can return to start() a second time. Publish once, and reject a changed pack.
+__attribute__((visibility("default")))
+const char *nxhost_configure(const char *text, const char *title, const char *modules, const char *build) {
+    struct generic_profile p;
+    const char *error = generic_profile_read(&p, text, title, modules, build);
+    if (error) return error;
+    if (!dm_generic.nmodules) memcpy(&dm_generic, &p, sizeof p);
+    else if (memcmp(&p, &dm_generic, sizeof p)) return "the pack changed during launch";
+    return NULL;
+}
+
 #ifdef __ANDROID__
 #include <jni.h>
 
-// Called on the activity thread before readiness and before starting nxhost_main.
-// Readiness can return to start() a second time. Publish once, and reject a changed pack.
-JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_configureGeneric(
-        JNIEnv *env, jclass cls, jstring path, jstring id, jstring modules, jstring build) {
-    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
-    if (!file) return NULL;
-    const char *title = (*env)->GetStringUTFChars(env, id, NULL);
-    const char *list = title ? (*env)->GetStringUTFChars(env, modules, NULL) : NULL;
-    const char *stamp = list ? (*env)->GetStringUTFChars(env, build, NULL) : NULL;
-    const char *error = NULL;
-    if (stamp) {
-        struct generic_profile p;
-        error = generic_profile_read(&p, file, title, list, stamp);
-        if (!error) {
-            if (!dm_generic.nmodules) memcpy(&dm_generic, &p, sizeof p);
-            else if (memcmp(&p, &dm_generic, sizeof p)) error = "the pack changed during launch";
-        }
-        (*env)->ReleaseStringUTFChars(env, build, stamp);
-    }
-    if (list) (*env)->ReleaseStringUTFChars(env, modules, list);
-    if (title) (*env)->ReleaseStringUTFChars(env, id, title);
-    (*env)->ReleaseStringUTFChars(env, path, file);
+JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_configure(
+        JNIEnv *env, jclass cls, jstring profile, jstring id, jstring modules, jstring build) {
+    jstring from[] = {profile, id, modules, build};
+    const char *text[4] = {0}, *error = NULL;
+    int n = 0;
+    while (n < 4 && (text[n] = (*env)->GetStringUTFChars(env, from[n], NULL))) n++;
+    if (n == 4) error = nxhost_configure(text[0], text[1], text[2], text[3]);
+    while (n--) (*env)->ReleaseStringUTFChars(env, from[n], text[n]);
     return error ? (*env)->NewStringUTF(env, error) : NULL;
 }
 #endif

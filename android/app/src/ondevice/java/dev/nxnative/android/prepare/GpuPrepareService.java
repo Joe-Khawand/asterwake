@@ -128,12 +128,7 @@ public final class GpuPrepareService extends Service {
 
     private void startCapture(Bundle request, String title) throws IOException {
         GameHost.load(title);
-        List<String> args = new ArrayList<>(List.of("nxhost", request.getString("pack")));
-        String modules = request.getString("modules");
-        if ("generic".equals(Native.host())) {
-            String error = Native.configureGeneric(request.getString("profile"), title, modules, request.getString("build"));
-            if (error != null) throw new IOException(error);
-        } else args.addAll(List.of(modules.split(" ")));
+        GameHost.configure(title, request.getString("modules"), request.getString("build"), new File(request.getString("profile")));
         String romfs = request.getString("romfs");
         Nup.Ref ref = Nup.parse(romfs);
         if (ref != null && PickedNup.is(this, ref.path)) {
@@ -152,7 +147,7 @@ public final class GpuPrepareService extends Service {
         String threads = request.getString("threads");
         if (threads != null && !threads.isEmpty()) env.addAll(List.of(threads.split("\n")));
         GpuDriver.env(this, title, env);
-        int rc = Native.start(args.toArray(new String[0]), env.toArray(new String[0]), request.getString("log"), scratch.getPath());
+        int rc = Native.start(new String[] {"nxhost", request.getString("pack")}, env.toArray(new String[0]), request.getString("log"), scratch.getPath());
         if (rc != 0) throw new IOException("the capture host did not start (" + rc + ")");
     }
 

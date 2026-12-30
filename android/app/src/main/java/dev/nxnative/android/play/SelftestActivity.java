@@ -42,7 +42,7 @@ public final class SelftestActivity extends Activity implements SurfaceHolder.Ca
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        Native.loadShared();
+        Native.load("");
         FrameLayout root = new FrameLayout(this);
         SurfaceView surface = new SurfaceView(this);
         surface.getHolder().addCallback(this);

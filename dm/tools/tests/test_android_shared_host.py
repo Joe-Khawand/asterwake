@@ -1,5 +1,4 @@
-"""The phone check and the graphics test load the shared host: the APK's first game can be one that starts without its profile here (Profile.GENERAL),
-and asking for it then failed on every new install."""
+"""One host library runs every game (android/host): what build.gradle passes on of the profiles written by hand is what its reader takes."""
 import re
 import shutil
 import subprocess
@@ -10,49 +9,55 @@ import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+GRADLE = REPO / 'android/app/build.gradle'
 
-TEST = r'''
-class Profile { boolean generated; static Profile of(String id) { return null; } static String missing(String id, String n) { return "This app version does not include this game"; } }
-class System2 { static java.util.List<String> libs = new java.util.ArrayList<>(); static void loadLibrary(String n) { libs.add(n); } }
-class Test {
-    static class Native {
-        NATIVE_LOADING
-    }
-    static class GameHost {
-        GAME_LOADING
-    }
-    public static void main(String[] a) {
-        try { GameHost.load("040077201BE50000"); throw new AssertionError("a game without a host was loaded"); } catch (IllegalStateException e) { }
-        Native.loadShared(); Native.loadShared();
-        if (!System2.libs.equals(java.util.List.of("nxhost_generic", "nxlaunch_generic"))) throw new AssertionError(System2.libs);
-    }
+READ = r'''
+#include "generic_profile.h"
+#include <stdio.h>
+int main(int argc, char **argv) {
+    static char text[1 << 17]; text[fread(text, 1, sizeof text - 1, stdin)] = 0;
+    const char *error = generic_profile_read(&dm_generic, text, argv[1], argv[2], argv[3]);
+    if (error || !dm_generic.own) { fprintf(stderr, "%s\n", error ? error : "not read as a profile of its own"); return 1; }
+    printf("%d %d %d\n", DM_GAME_FPS_TARGET, DM_GAME_FPS_LIMIT, DM_GAME_LOW_RAM_APP_POOL_MB);
+    return 0;
 }
 '''
+
+
+def rows(game):
+    out = {}
+    for line in (REPO / 'dm/games' / game / 'game.tsv').read_text(encoding='utf-8').splitlines():
+        c = line.split('\t')
+        if len(c) > 1 and not line.startswith('#'): out.setdefault(c[0], c[1].strip())
+    return out
 
 
 class SharedHost(unittest.TestCase):
     def test_screens_without_a_game_name_none(self):
         for name in ('ReadinessActivity', 'SelftestActivity'):
             text = (SRC / f'{name}.java').read_text()
-            self.assertIn('Native.loadShared();', text)
+            self.assertIn('Native.load("");', text)
             self.assertNotIn('GameHost.load(', text)
 
-    def test_every_app_has_it(self):
-        self.assertRegex((REPO / 'android/app/src/main/cpp/CMakeLists.txt').read_text(), r'foreach\(g generic ')
-
-    @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
-    def test_it_loads_where_the_first_game_does_not(self):
-        text = (SRC / 'Native.java').read_text()
-        host = (SRC / 'GameHost.java').read_text()
-        game = host[host.index('    static void load('):host.index('    /** Validates')]
-        fields = text[text.index('    static final String GENERIC'):text.index('    private Native()')]
-        load = text[text.index('    static synchronized void load('):text.index('    static String host()')]
+    @unittest.skipUnless(shutil.which('cc'), 'no C compiler')
+    def test_the_host_takes_every_profile_written_by_hand(self):
+        gradle = GRADLE.read_text(encoding='utf-8')
+        body = gradle[gradle.index('def hostOf ='):gradle.index('def nxProfiles =')]
+        keys = re.findall(r"'([a-z0-9_]+)'", body[body.index('GradleException'):])
+        games = re.search(r'^nxGames=(.*)$', (REPO / 'android/app/gradle.properties').read_text(encoding='utf-8'), re.M)[1].split(',')
         with tempfile.TemporaryDirectory() as d:
-            native = fields + re.sub(r'\bSystem\.', 'System2.', load)
-            (Path(d) / 'Test.java').write_text(TEST.replace('GAME_LOADING', game).replace('NATIVE_LOADING', native))
-            subprocess.run(['javac', '-d', d, f'{d}/Test.java'], check=True)
-            r = subprocess.run(['java', '-cp', d, 'Test'], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
+            (Path(d) / 'read.c').write_text(READ)
+            generic = REPO / 'android/host/generic'
+            subprocess.run(['cc', '-I', str(generic), '-o', f'{d}/read', f'{d}/read.c', str(generic / 'generic_profile.c')], check=True)
+            for game in games:
+                own, ids = rows(game), 'main=' + '1' * 32 + '\tsdk=' + '2' * 32
+                # as Profile.hostSettings writes it
+                text = (f'own\t1\ngraphics\tnvn\ntitle_id\t{game}\nprogram_id\t{game}\nmodules\tmain sdk\nbuild\tv65536\t?\t{ids}\n'
+                        + ''.join(f'{k}\t{own[k]}\n' for k in keys if k in own))
+                r = subprocess.run([f'{d}/read', game, 'main sdk', f'v65536\t{ids}'], input=text, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, f'{game}: {r.stderr}')
+                want = [int(own.get(k, '0'), 0) for k in ('fps_target', 'fps_limit', 'low_ram_app_pool_mb')]
+                self.assertEqual(list(map(int, r.stdout.split())), want, game)
 
 
 if __name__ == '__main__':

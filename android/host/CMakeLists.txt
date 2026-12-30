@@ -1,20 +1,13 @@
 # libnxhost.so: the Horizon host (dm/host) and the graphics (dm/gfx), for Android arm64-v8a, API 33+ (android/PORTING.md).
-# Configure with the NDK's toolchain file and a game profile (there is no default game, as in dm/host/Makefile):
-#   cmake -S android/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=<title ID>
+# The launcher APK builds it through android/app/src/main/cpp/CMakeLists.txt. Alone, with the NDK's toolchain file:
+#   cmake -S android/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33
 #   cmake --build <build>
-# The launcher APK builds one host per game instead: -DNX_GAMES=<title ID>,<title ID>,… makes libnxhost_<title ID>.so for each (the same sources, each with its own
-# profile header), and no plain nxhost or nxreplay (android/app/src/main/cpp/CMakeLists.txt links a libnxlaunch_<title ID>.so to each)
 # NVN replays on Vulkan (dm/gfx/vk_android); audio output, AAC, H.264 and input are Android implementations (dm/host/android, dm/host/plat/movie_avc_android.c).
 cmake_minimum_required(VERSION 3.22)
 project(nxhost C CXX ASM)
 
 if(NOT ANDROID OR NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
   message(FATAL_ERROR "libnxhost is built for Android arm64-v8a only: use the NDK toolchain file with -DANDROID_ABI=arm64-v8a")
-endif()
-if(NX_GAMES)
-  string(REPLACE "," ";" NX_GAME_LIST "${NX_GAMES}")
-elseif(NOT GAME)
-  message(FATAL_ERROR "GAME is not set: -DGAME=<base game title ID> (the profiles are in dm/games), or -DNX_GAMES=<title ID>,… for one host per game")
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -196,95 +189,38 @@ target_include_directories(dav1d PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dav1d_confi
 target_compile_options(dav1d PRIVATE -O2 -w -fvisibility=hidden)
 target_compile_definitions(dav1d PRIVATE _GNU_SOURCE)
 
-# A named host compiles its title profile. The generic host loads the selected pack at runtime. The game profile header, as dm/host/Makefile makes it (game.py header), goes into gen/<game>
-function(nxhost_add tgt game)
-  set(GAME_H ${GEN}/${game}/game_profile.h)
-  set(sources ${HOST_C})
-  if(game STREQUAL "generic")
-    # Game-specific Android files register observation gates in their constructors.
-    # The shared host takes the common platform interface and the handlers of the gates that the rewriter places
-    # without a profile: sead_wide.c (sead_view.py) and those of version_gates.py. A gate without its handler does nothing.
-    list(REMOVE_ITEM sources ${HOST_ANDROID_C})
-    list(APPEND sources ${HOST}/android/aac_android.c ${HOST}/android/input_android.c
-                        ${HOST}/android/input_map.c ${HOST}/android/jni_android.c
-                        ${HOST}/android/sead_wide.c ${HOST}/android/dkb_wide.c ${HOST}/android/oot_wide.c
-                        ${HOST}/android/mtf_wide.c ${HOST}/android/mtf_size.c ${HOST}/android/mtf_glyph.c
-                        ${HOST}/android/pkp_aspect.c ${HOST}/android/pkp_ui43.c)
-  endif()
-  add_library(${tgt} SHARED ${sources} ${GFX_C} ${ASM_OUT} ${GAME_H})
-  if(game STREQUAL "generic")
-    set(defaults ${CMAKE_CURRENT_SOURCE_DIR}/generic)
-    add_custom_command(OUTPUT ${GAME_H}
-      COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py generic-header ${defaults} ${GAME_H}
-      DEPENDS ${defaults}/game.tsv ${ROOT}/dm/games/game.py)
-    target_sources(${tgt} PRIVATE ${defaults}/generic_profile.c)
-    target_compile_definitions(${tgt} PRIVATE DM_GENERIC_HOST=1)
-    target_include_directories(${tgt} PRIVATE ${defaults})
-  else()
-    add_custom_command(OUTPUT ${GAME_H}
-      COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py header ${game} ${GAME_H}
-      DEPENDS ${ROOT}/dm/games/${game}/game.tsv ${ROOT}/dm/games/game.py
-      COMMENT "game profile ${game}")
-    # The profile's prewarm seed list (vk_prewarm.bin, when it has one) as bytes for the Vulkan replay (vka_pso.c pw_load; dm/gfx/vk_android/vka_pwlist.h). A target that runs at
-    # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
-    set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
-    add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
-    set(EDIT_FILE ${ROOT}/dm/games/${game}/shader_edits.bin)
-    if(EXISTS "${EDIT_FILE}")
-      set(EDIT_ASM ${GEN}/${game}/profile_edits.S)
-      set(EDIT_SYM nx_shader_edits)
-      configure_file("${CMAKE_CURRENT_SOURCE_DIR}/profile_edits.S.in" "${EDIT_ASM}" @ONLY)
-      set_source_files_properties("${EDIT_ASM}" PROPERTIES OBJECT_DEPENDS "${EDIT_FILE}")
-      target_sources(${tgt} PRIVATE "${EDIT_ASM}")
-      target_compile_definitions(${tgt} PRIVATE NX_PROFILE_EDITS=1)
-      # Edits the player can turn off (DM_VK_PROFILE_EDITS_OPTIONAL=0), in a table of their own
-      set(EDIT_FILE ${ROOT}/dm/games/${game}/shader_edits_optional.bin)
-      if(EXISTS "${EDIT_FILE}")
-        set(EDIT_ASM ${GEN}/${game}/profile_edits_optional.S)
-        set(EDIT_SYM nx_shader_edits_optional)
-        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/profile_edits.S.in" "${EDIT_ASM}" @ONLY)
-        set_source_files_properties("${EDIT_ASM}" PROPERTIES OBJECT_DEPENDS "${EDIT_FILE}")
-        target_sources(${tgt} PRIVATE "${EDIT_ASM}")
-        target_compile_definitions(${tgt} PRIVATE NX_PROFILE_EDITS_OPTIONAL=1)
-      endif()
-    endif()
-    add_dependencies(${tgt} ${tgt}_seed)
-  endif()
-  target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
-  if(TARGET nxhexagon)
-    target_link_libraries(${tgt} PRIVATE nxhexagon)
-    target_compile_definitions(${tgt} PRIVATE NX_HEXAGON)
-  endif()
-  # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
-  if(NX_FSR4_LITE)
-    target_compile_definitions(${tgt} PRIVATE NX_FSR4_LITE)
-  endif()
-  if(NX_MLFG)
-    target_compile_definitions(${tgt} PRIVATE NX_FSR4_NPU=1)
-  endif()
-  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NXFORMAT NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
-  # On in every build tested on devices since Dev 671 (until Dev 730 only the private build script set them): vertex and index ranges with holes and geometry in sparse
-  # buffers, the release library's debug calls, an interrupted heavy compute compile tried once more, and those compiles saved every 120 s
-  target_compile_definitions(${tgt} PRIVATE DM_VK_GEOM_TRIAL=1 DM_VK_SPARSE_GEOMETRY=1 DM_RELEASE_DIAGNOSTICS_TRIAL=1 DM_VK_HC_CHUNK_SEC=120 DM_VK_HC_RETRY=1)
-  # -fno-strict-aliasing: the host reads the game's packed structures through casts. Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only
-  # for symbols it binds itself. -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
-  target_compile_options(${tgt} PRIVATE -O2 -fno-strict-aliasing -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
-  target_link_options(${tgt} PRIVATE -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
-  set_target_properties(${tgt} PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
-  target_link_libraries(${tgt} PRIVATE aw_companion vpx dav1d zstddec nxarchive aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
-endfunction()
-
-if(NX_GAMES)
-  nxhost_add(nxhost_generic generic)
-  foreach(g ${NX_GAME_LIST})
-    if(NOT g MATCHES "^[0-9A-F]+$" OR NOT EXISTS ${ROOT}/dm/games/${g}/game.tsv)
-      message(FATAL_ERROR "NX_GAMES: ${g} is not a profile in dm/games")
-    endif()
-    nxhost_add(nxhost_${g} ${g})
-  endforeach()
-else()
-  nxhost_add(nxhost ${GAME})
+# One host runs every game: it takes the selected game's settings from the launcher at run time (generic/generic_profile.h). game.py writes the rest, the
+# tables that name the exact build they are for. The handlers of the gates of dm/host/android do nothing unless the rewriter placed their gate in the game
+set(GAME_H ${GEN}/game_profile.h)
+file(GLOB PROFILES CONFIGURE_DEPENDS ${ROOT}/dm/games/*/game.tsv ${ROOT}/dm/games/*/patches.py)
+add_custom_command(OUTPUT ${GAME_H}
+  COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py generic-header ${CMAKE_CURRENT_SOURCE_DIR}/generic ${GAME_H}
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/generic/game.tsv ${CMAKE_CURRENT_SOURCE_DIR}/generic/generic_profile.h ${ROOT}/dm/games/game.py ${PROFILES})
+add_library(nxhost SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${CMAKE_CURRENT_SOURCE_DIR}/generic/generic_profile.c)
+target_compile_definitions(nxhost PRIVATE DM_GENERIC_HOST=1)
+target_include_directories(nxhost PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/generic)
+target_include_directories(nxhost PRIVATE ${GEN} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
+if(TARGET nxhexagon)
+  target_link_libraries(nxhost PRIVATE nxhexagon)
+  target_compile_definitions(nxhost PRIVATE NX_HEXAGON)
 endif()
+# DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
+if(NX_FSR4_LITE)
+  target_compile_definitions(nxhost PRIVATE NX_FSR4_LITE)
+endif()
+if(NX_MLFG)
+  target_compile_definitions(nxhost PRIVATE NX_FSR4_NPU=1)
+endif()
+target_compile_definitions(nxhost PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NXFORMAT NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
+# On in every build tested on devices since Dev 671 (until Dev 730 only the private build script set them): vertex and index ranges with holes and geometry in sparse
+# buffers, the release library's debug calls, an interrupted heavy compute compile tried once more, and those compiles saved every 120 s
+target_compile_definitions(nxhost PRIVATE DM_VK_GEOM_TRIAL=1 DM_VK_SPARSE_GEOMETRY=1 DM_RELEASE_DIAGNOSTICS_TRIAL=1 DM_VK_HC_CHUNK_SEC=120 DM_VK_HC_RETRY=1)
+# -fno-strict-aliasing: the host reads the game's packed structures through casts. Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only
+# for symbols it binds itself. -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
+target_compile_options(nxhost PRIVATE -O2 -fno-strict-aliasing -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
+target_link_options(nxhost PRIVATE -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
+set_target_properties(nxhost PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
+target_link_libraries(nxhost PRIVATE aw_companion vpx dav1d zstddec nxarchive aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
 
 # Custom GPU drivers (DM_VK_DRIVER, android/README.md "Custom GPU drivers"): libadrenotools and liblinkernsbypass (BSD-2-Clause, dm/third_party/libadrenotools), as Eden loads Turnip.
 # libnxadreno.so is the loader; libhook_impl.so and libmain_hook.so are the hooks it loads into a linker namespace of its own (they must keep these names). The host opens
@@ -313,10 +249,8 @@ target_link_libraries(main_hook PRIVATE hook_impl)
 
 # nxreplay: the frame replayer, an executable for adb shell (pushed beside libnxhost.so, run with LD_LIBRARY_PATH; android/TESTING.md "Frame capture and replay"). Gradle does not
 # build it (the APK does not carry it): cmake --build <build> --target nxreplay
-if(NOT NX_GAMES)
-  add_executable(nxreplay EXCLUDE_FROM_ALL nxreplay.c)
-  target_link_libraries(nxreplay PRIVATE nxhost)
-  # nxoodle: the game's own Oodle decoder on the phone for a PC packer (DM_OODLE_SERVE tool mode, nxoodle.c); not in the APK either: --target nxoodle
-  add_executable(nxoodle EXCLUDE_FROM_ALL nxoodle.c)
-  target_link_libraries(nxoodle PRIVATE nxhost)
-endif()
+add_executable(nxreplay EXCLUDE_FROM_ALL nxreplay.c)
+target_link_libraries(nxreplay PRIVATE nxhost)
+# nxoodle: the game's own Oodle decoder on the phone for a PC packer (DM_OODLE_SERVE tool mode, nxoodle.c); not in the APK either: --target nxoodle
+add_executable(nxoodle EXCLUDE_FROM_ALL nxoodle.c)
+target_link_libraries(nxoodle PRIVATE nxhost)

@@ -157,7 +157,7 @@ static void swap_end(void) {
     pthread_mutex_unlock(&g_swmu);
 }
 // For the crash report: the placed segment holding the address, and the recorded swaps over it (newest first), each with the function that ran it as an offset in this
-// library (llvm-addr2line on libnxhost_<title ID>.so names it). Read without locks: the process is ending
+// library (llvm-addr2line on libnxhost.so names it). Read without locks: the process is ending
 #include <dlfcn.h>
 static void fault_explain(void *addr) {
     uintptr_t a = (uintptr_t)addr; int k = sg_find(a);

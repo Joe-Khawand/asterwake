@@ -7,14 +7,14 @@ import time
 
 
 def decoder_profile(game, main):
-    if game.get('provisional', '') == '1':
-        return game.get('modules'), os.environ['NX_OODLE_BUILD']
-    # As in the rewrite, a registered build can ship fewer subsdks than its profile.
+    """The modules in load order and the pack's build row of the dump's version, as GameHost.java wants them"""
     from romfs import Path
-    exe = Path(main).parent
-    modules = [m for m in game.words('modules') if (exe / m).is_file()]
-    if 'main' not in modules: raise ValueError(f'{main}: missing decoder module')
-    return ' '.join(modules), ''
+    exe, builds = Path(main).parent, {}
+    for module in game.words('modules'):   # as in the rewrite, a registered build can ship fewer subsdks than its profile
+        if not (exe / module).is_file(): continue
+        with (exe / module).open('rb') as f: builds[module] = f.read(0x50)[0x40:].hex()
+    if 'main' not in builds: raise ValueError(f'{main}: missing decoder module')
+    return ' '.join(builds), '\t'.join(['v' + os.environ['NX_PACK_VERSION'], *(f'{m}={i}' for m, i in builds.items())])
 
 
 class Decoder:

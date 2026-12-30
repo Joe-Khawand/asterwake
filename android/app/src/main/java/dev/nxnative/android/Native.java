@@ -4,43 +4,35 @@ import android.view.Surface;
 
 /**
  * libnxlaunch.so (src/main/cpp/nxlaunch.c), which forwards to the C interface of libnxhost.so (dm/host/android/input_android.h, dm/gfx/vk_android/vk_android.h).
- * {@link GameHost#load} selects one pair per process. Named profiles use their title ID as the library suffix.
- * Imported profiles use the generic pair and bind their pack before GPU readiness and game startup.
+ * One host runs every game. A process runs one game: {@link GameHost} gives the host its settings before GPU readiness and game startup.
  * Each call does nothing (false, -1) in a host without that entry point.
  */
 public final class Native {
-    public static final String GENERIC = "generic";
-    private static String loaded, host;
+    private static String loaded;
 
     private Native() {}
 
-    /** Loads a game's host. library: the suffix its libraries have (GameHost). Throws IllegalStateException with a sentence for the user when another game's is loaded */
-    public static synchronized void load(String titleId, java.util.function.UnaryOperator<String> library) {
+    /**
+     * Loads the host for a game, or for a screen that needs only the graphics driver ("": the phone check, the graphics test).
+     * Throws IllegalStateException with a sentence for the user when this process has it for another one
+     */
+    public static synchronized void load(String titleId) {
         if (titleId.equals(loaded)) return;
         if (loaded != null) throw new IllegalStateException("this process runs the host of " + loaded + ", not " + titleId);
-        open(titleId, library.apply(titleId));
-    }
-
-    /** For the screens that need the graphics driver and no game (the phone check, the graphics test): the shared host, which every APK has whatever games it names */
-    public static synchronized void loadShared() { if (loaded == null) open(GENERIC, GENERIC); }
-
-    private static void open(String titleId, String of) {
-        host = of;
         try {
-            System.loadLibrary("nxhost_" + host);
-            System.loadLibrary("nxlaunch_" + host);
+            System.loadLibrary("nxhost");
+            System.loadLibrary("nxlaunch");
         } catch (UnsatisfiedLinkError e) {
             throw new IllegalStateException("The host of " + titleId + " cannot be loaded: " + e.getMessage());
         }
         loaded = titleId;
     }
 
-    public static String host() { return host; }
-
     /** The title the host was loaded for */
     public static String loaded() { return loaded; }
 
-    public static native String configureGeneric(String profilePath, String titleId, String modules, String build);
+    /** The game's settings (game.tsv rows: android/host/generic/generic_profile.c), checked against the pack's title, modules and build. null, or why the host can't take them */
+    public static native String configure(String profile, String titleId, String modules, String build);
 
     /** Starts nxhost_main(args) on a thread with an 8 MB stack after setting env (KEY=VALUE) and sending stdout / stderr to logPath. 0 = started. */
     public static native int start(String[] args, String[] env, String logPath, String cwd);

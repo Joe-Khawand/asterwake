@@ -6,7 +6,7 @@ Update 1.0.1 (v65536) over the base game, SDK 11.4.0. Nintendo's Wii-era engine,
 
 | Setting | Where | Why |
 |---|---|---|
-| Every pixel shader writing exactly colours 0 and 1 | [`dual_want.tsv`](dual_want.tsv) | see [Rendering](#rendering) |
+| Every pixel shader writing exactly colours 0 and 1 | `dual_want.tsv` | see [Rendering](#rendering) |
 | `depth_mode zero` | [`game.tsv`](game.tsv) | the game's last `nvnDeviceSetDepthMode` at boot is near = 0, so the pipeline bases made before it runs take the `main0_z` vertex entries |
 | 4 GB layout: `mem_reserve 0xd0000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | no system resource in the NPDM: the game uses `SetHeapSize`, 696 MB of bss, so a 2.5 GB heap region (it takes 2.46 GB) |
 

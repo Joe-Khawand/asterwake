@@ -1,2 +1,4 @@
-# Empty by design. The shared host takes the default switches from game.py.
-# Its title, modules and memory come from the running pack.
+# The host takes the default switches from game.py. The game's title, modules, memory and own settings come from the launcher (generic_profile.h).
+# What names the exact shader or build it is for is the same for every game:
+subgroup_one_lane	35d12d6f98fa05e2
+devtools	main=e25c90c1c136638885659fd55bf8a03b actor=0x238d1a8 pose=0x2409050 pose_writer=0x2d92a8 transform=0x34e014

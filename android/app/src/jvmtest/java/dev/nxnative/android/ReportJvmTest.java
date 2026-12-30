@@ -383,11 +383,11 @@ public final class ReportJvmTest {
             check(digest.contains(fact), "missing " + fact + " in " + digest);
         check(digest.contains("Native frames: main+0x8109d8 main+0x8109d0 main+0x100"), "game frames");
         String host = "[dm] CRASH sig=6 addr=main+0xbeef pc=abort+0x30 lr=0x1 (libdriver.so+0x1a)\n"
-                + "[dm] bt: 0x1 (libdriver.so+0x1a) 0x2 0x3 0x4 0x5 0x6 0x7 0x8 (libnxhost_" + TITLE + ".so+0x8109d0)\n"
+                + "[dm] bt: 0x1 (libdriver.so+0x1a) 0x2 0x3 0x4 0x5 0x6 0x7 0x8 (libnxhost.so+0x8109d0)\n"
                 + "[dm] stack scan sp=0x1: [-4]sdk+0x900";
         String nativeDigest = ReportEvidence.game(new LogDigest(d.rules, d.noise), TITLE, host,
                 Map.of("state", "native"), ExitNotice.NONE, 0, "", false, Source.PREVIOUS).digest;
-        check(nativeDigest.contains("Native frames: libdriver.so+0x1a libnxhost_" + TITLE + ".so+0x8109d0\n"),
+        check(nativeDigest.contains("Native frames: libdriver.so+0x1a libnxhost.so+0x8109d0\n"),
                 "stripped driver and host frames");
         String stage = ReportEvidence.prepare("Prepare rewrite failed\n" + "line\n".repeat(1500)
                 + "Error: cause here\n" + "line\n".repeat(1500) + "terminal error\n");

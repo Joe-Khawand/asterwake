@@ -348,7 +348,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     head_get(head, hn, "frame", frame, sizeof frame); head_get(head, hn, "build", build, sizeof build); head_get(head, hn, "backend", backend, sizeof backend);
     if (strcmp(backend, "vulkan")) RFAIL("the capture is of the %s replay: this replayer replays Android captures (DM_NVN_CAPTURE on the phone)", backend);
 #ifdef DM_GENERIC_HOST
-    if (!*dm_generic.title_id) snprintf(dm_generic.title_id, sizeof dm_generic.title_id, "%s", title);   // the app's host for every game (libnxhost_generic.so) takes any game's capture
+    if (!*dm_generic.title_id) snprintf(dm_generic.title_id, sizeof dm_generic.title_id, "%s", title);   // the one host takes any game's capture
 #endif
     if (strcmp(title, DM_GAME_ID)) RFAIL("the capture is of %s, this replayer is built for %s", title, DM_GAME_ID);
     if (!cap_layout_matches(lay, ln)) RFAIL("the capture's record layout differs from this build's (nvn_obj.h changed since the capture): capture again");

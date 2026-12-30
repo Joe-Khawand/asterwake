@@ -15,10 +15,9 @@ import java.util.Map;
 /**
  * A game's edition: a dump that also holds program 1 (a Switch 2 Edition: Super Mario Bros. Wonder's 040015100B514001 beside 010015100B514000, at
  * updates/&lt;v&gt;/program/1/ in the console's layout, DumpLayout.programDir) plays either program from one card. The card keeps the application's title ID; the
- * switch (per application, the game page; asked once at the first Play, MainActivity.launch) picks program 1, which has its own profile and host
- * (libnxhost_&lt;its ID&gt;.so) when this APK has them, else the generic host, and its own pack (pack_android.py --program 1: made on a computer for a profile,
- * on the phone for the generic host, Ondevice.prepareProgram), while the save stays the application's, as on the console (GameActivity save_id). Program 1 is
- * offered whenever the dump has it: with a profile, or without one when the generic host can run it (Profile.canGenerate). A paired .nup uses the same choice after Nup verifies both program IDs.
+ * switch (per application, the game page; asked once at the first Play, MainActivity.launch) picks program 1, which has its own profile
+ * when this APK has one, and its own pack (pack_android.py --program 1: made on a computer for a profile, on the phone without one, Ondevice.prepareProgram), while the save stays the application's, as on the console (GameActivity save_id). Program 1 is
+ * offered whenever the dump has it: with a profile, or without one (Profile.canGenerate). A paired .nup uses the same choice after Nup verifies both program IDs.
  * A dump whose game this APK does not run but whose program 1 it does gets a card of program 1 itself
  * (Pack.playableIdOf), which has no switch either: there is nothing to switch to.
  */

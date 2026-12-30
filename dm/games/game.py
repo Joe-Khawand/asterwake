@@ -201,7 +201,6 @@ def with_extras(text):
         if r: put(f'DM_GAME_{t}', f'#define DM_GAME_{t} {{{", ".join(x for x, _ in r)}}}'); put(f'DM_GAME_N{t}', f'#define DM_GAME_N{t} {sum(n for _, n in r)}')
     if quality: put('DM_GAME_RENDER_QUALITY', quality[0])
     cuts, words = variant_cuts()
-    put('DM_GAME_EXTRAS', '#define DM_GAME_EXTRAS 1')
     if cuts:
         put('DM_GAME_VARIANT_CUTS', f'#define DM_GAME_VARIANT_CUTS {{{", ".join(cuts)}}}'); put('DM_GAME_NVARIANT_CUTS', f'#define DM_GAME_NVARIANT_CUTS {len(cuts)}')
         put('DM_GAME_VARIANT_WORDS', f'#define DM_GAME_VARIANT_WORDS {{{", ".join(words)}}}')
@@ -516,14 +515,14 @@ def header(g, runtime=False):
          f'#define DM_GAME_UE_TEXTURE_POOL {int(utp)}',
          f'#define DM_GAME_UE_FPS_CVAR {q(ufc)}',
          *([f'#define DM_GAME_SHARED_FONT_TTF {int(sf == "ttf")}'] if g.get('shared_font', '') else []),   # without the key the host decides by the SDK version (hle_sdk16.c)
-         '#define DM_GAME_OPMODE dm_generic.console' if runtime else f'#define DM_GAME_OPMODE {int(om == "console")}',
+         f'#define DM_GAME_OPMODE {int(om == "console")}',
          f'#define DM_GAME_PERF_BOOST {int(pm == "boost")}',
          f'#define DM_GAME_LANGUAGES {q(" ".join(langs))}',
          f'#define DM_GAME_TEX_FLUSH_UPLOAD {int(tfu == "on")}',
          f'#define DM_GAME_TEX_COPY_STAGING_BUILD {q(tcm[1] if tcm else "")}',
          f'#define DM_GAME_TEX_COPY_STAGING_PC {tcm[2] if tcm else 0}',
-         *([] if runtime else [f'#define DM_GAME_SHADER_KEY_SKIP_OFF {sko:#x}', f'#define DM_GAME_SHADER_KEY_SKIP_LEN {skl:#x}']),   # (the shared host's: generic_profile.h)
-         '#define DM_GAME_RENDER_COND dm_generic_render_cond' if runtime else f'#define DM_GAME_RENDER_COND {int(rcd == "on")}',
+         f'#define DM_GAME_SHADER_KEY_SKIP_OFF {sko:#x}', f'#define DM_GAME_SHADER_KEY_SKIP_LEN {skl:#x}',
+         f'#define DM_GAME_RENDER_COND {int(rcd == "on")}',
          f'#define DM_GAME_TEX_DIRTY_UPLOAD {int(tdu == "on")}',
          f'#define DM_GAME_TEX_SOFT {int(tsf == "on")}',
          f'#define DM_GAME_OCCLUSION_SPLIT_PASS {int(oqs == "on")}',
@@ -551,6 +550,9 @@ def header(g, runtime=False):
          '#define DM_GAME_EXTRAS 0', '#define DM_GAME_VARIANT_CUTS {{"", "", 0, 0}}', '#define DM_GAME_NVARIANT_CUTS 0', '#define DM_GAME_VARIANT_WORDS {{0, 0, 0}}',   # the shared host's (with_extras)
          *([f'#define DM_GAME_NVN_API_MAJOR {api.split(".")[0]}', f'#define DM_GAME_NVN_API_MINOR {api.split(".")[1]}'] if g.get('device_api', '') else []),   # without the key: by the SDK version (hle_nvn.c nvn_api)
          '']
+    if runtime:   # what the running game decides (generic_profile.h) stays out
+        own = set(re.findall(r'^#define (\w+)', (g.dir / 'generic_profile.h').read_text(encoding='utf-8'), re.M))
+        L = [x for x in L if not x.startswith('#define ') or x.split()[1] not in own]
     return '\n'.join(L)
 
 

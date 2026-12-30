@@ -6,29 +6,40 @@ import dev.nxnative.android.Profile;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
-/** The host libraries (Native) of a game: which pair, and its pack */
+/** What the host (Native) gets of a game before it starts */
 public final class GameHost {
+    private static final int SETTINGS_LIMIT = 128 * 1024;
+
     private GameHost() {}
 
-    /** Throws IllegalStateException with a sentence for the user when this APK has no host for the game (Profile), or another game's is loaded */
-    public static void load(String titleId) { Native.load(titleId, GameHost::library); }
-
-    private static String library(String titleId) {
-        Profile profile = Profile.of(titleId);
-        if (profile == null) throw new IllegalStateException(Profile.missing(titleId, null));
-        return profile.generated ? Native.GENERIC : titleId;
+    /** Throws IllegalStateException with a sentence for the user when this APK can't run the game (Profile), or the host runs another one */
+    public static void load(String titleId) {
+        if (Profile.of(titleId) == null) throw new IllegalStateException(Profile.missing(titleId, null));
+        Native.load(titleId);
     }
 
-    /** Validates a shared host's pack against its selected title before GPU readiness or opening a save. */
+    /** Validates the pack against its selected title before GPU readiness or opening a save. The build's key, null for a game with a profile written by hand */
     public static String configure(Pack pack) throws IOException {
-        if (!Native.GENERIC.equals(Native.host())) return null;
-        pack.saveId(Native.loaded());
-        Profile profile = Profile.forBuild(Native.loaded(), pack.generatedKey());
-        if (profile == null || profile.buildKey == null) throw new IOException("the pack does not match an imported build");
-        String error = Native.configureGeneric(new File(pack.dir, "game.tsv").getPath(), Native.loaded(), String.join(" ", pack.modules),
-                "v" + pack.version + "\t" + String.join("\t", pack.builds));
-        if (error != null) throw new IOException(error);
+        String titleId = Native.loaded();
+        pack.saveId(titleId);
+        Profile profile = Profile.forBuild(titleId, pack.generatedKey());
+        if (profile == null || profile.generated && profile.buildKey == null) throw new IOException("the pack does not match an imported build");
+        configure(titleId, String.join(" ", pack.modules), "v" + pack.version + "\t" + String.join("\t", pack.builds), new File(pack.dir, "game.tsv"));
         return profile.buildKey;
+    }
+
+    /** surveyed: the game.tsv that the preparation made for a game without a profile of its own */
+    public static void configure(String titleId, String modules, String build, File surveyed) throws IOException {
+        Profile own = Profile.curated(titleId);
+        String error = Native.configure(own != null ? own.hostSettings(modules, build) : read(surveyed), titleId, modules, build);
+        if (error != null) throw new IOException(error);
+    }
+
+    private static String read(File surveyed) throws IOException {
+        if (surveyed.length() > SETTINGS_LIMIT) throw new IOException("oversized " + surveyed.getName());
+        return new String(Files.readAllBytes(surveyed.toPath()), StandardCharsets.UTF_8);
     }
 }

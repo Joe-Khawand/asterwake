@@ -12,7 +12,7 @@ dropped, a fresh nxoodle is started, and the request is sent again (DM_OODLE_ADB
 for nxoodle to load the modules). A decoder that dies on the same request twice in a row is the game's decoder refusing it: the bridge ends, and the packer reports it.
 
 Once per game, on the phone (`oodle_adb.py push` does it):
-  /data/local/tmp/nxoodle/libnxhost.so, nxoodle   built with -DGAME=<base title ID> (cmake --build <build> --target nxoodle)
+  /data/local/tmp/nxoodle/libnxhost.so, nxoodle   from android/host (cmake --build <build> --target nxoodle), the same for every game
   /data/local/tmp/nxoodle/<name>/                 the rewritten modules (the pack's *.patched.bin, *.key, *.tsv: what the packer passes as DM_OODLE_MODULES)
 
 Environment: DM_OODLE_ADB (adb, default "adb"), DM_OODLE_ADB_SERIAL (else ANDROID_SERIAL), DM_OODLE_ADB_DIR (default /data/local/tmp/nxoodle), DM_OODLE_ADB_MODULES (the

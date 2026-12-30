@@ -4,9 +4,7 @@ plugins {
     id 'com.android.application' version '8.13.2'
 }
 
-// The games this APK runs: -PnxGames=<title ID>,<title ID>,... (default: gradle.properties' nxGames, every game supported on Android). Each has its profile (dm/games/<title ID>) compiled into a host of its
-// own, libnxhost_<title ID>.so with its libnxlaunch_<title ID>.so (src/main/cpp/CMakeLists.txt): the host has its profile compiled in, as dm/host/Makefile's GAME, so a game
-// runs only in an APK built with its profile. The first is the default (the graphics self-test loads its host)
+// The games with a profile written by hand (dm/games/<title ID>), which the launcher hands to the host: gradle.properties' nxGames. Every other game is surveyed by its preparation
 def nxGames = (providers.gradleProperty('nxGames').getOrElse('') ?: providers.gradleProperty('nxGame').getOrElse('')).split(',').collect { it.trim() }.findAll { it }.unique()
 if (!nxGames) throw new GradleException('nxGames: no game (gradle.properties names every supported one; -PnxGames=<title ID>,... builds fewer)')
 nxGames.each { g ->
@@ -260,13 +258,18 @@ def fpsProfileCapsOf = { String game -> tsvRows(game, 'fps_profile_caps').collec
 def ramSaverOf = { String game -> tsvRows(game, 'ram_saver').any { it.size() > 1 && it[1].trim() == 'on' } ? '1' : '' }   // RAM saver starts on for this game on 12 GB or less (ram_saver on; Profile.ramSaver, column 34)
 def texSoftOf = { String game -> tsvRows(game, 'tex_soft').any { it.size() > 1 && it[1].trim() == 'on' } ? '1' : '' }   // soft textures by default (tex_soft on): Texture detail's default is Softer (Profile.texSoft, column 33)
 // The timing plans of the games that run on the generic host (a profile made from the dump has no rows of its own): "<title ID>\t<caps>\t<plan>\t<memory>", '\n'
-// between games, in game.py fps_profile's encoding (rows ';', columns ','); Profile.fpsPlan, the launcher's DM_FPS_PROFILE_*. A bundled game's plan is compiled
-// into its own host (DM_GAME_FPS_PROFILE_*), so it is left out
-def nxFpsPlans = (new File(repo, 'dm/games').listFiles() ?: []).findAll { it.isDirectory() && !(it.name in nxGames) && !tsvRows(it.name, 'fps_plan').isEmpty() }.sort { it.name }.collect { d ->
+// between games, in game.py fps_profile's encoding (rows ';', columns ','); Profile.fpsPlan, the launcher's DM_FPS_PROFILE_*
+def nxFpsPlans = (new File(repo, 'dm/games').listFiles() ?: []).findAll { it.isDirectory() && !tsvRows(it.name, 'fps_plan').isEmpty() }.sort { it.name }.collect { d ->
     def g = d.name
     [g, fpsProfileCapsOf(g), tsvRows(g, 'fps_plan').collect { it[1..-1]*.trim().join(',') }.join(';'), tsvRows(g, 'fps_memory').collect { it[1..-1]*.trim().join(',') }.join(';')].join('\\t')
 }.join('\\n')
-def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), '', '', resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), handheldOf(g), fpsProfileCapsOf(g), texSoftOf(g), ramSaverOf(g)].join('\\t') }.join('\\n')
+// The settings the host takes of a profile, "<key> <value>" with ';' between them (android/host/generic/generic_profile.c; Profile.hostSettings, column 35)
+def hostOf = { String game ->
+    ['mem_reserve', 'mem_alias', 'mem_stack', 'app_pool', 'sys_resource'].each { if (tsvRows(game, it).isEmpty()) throw new GradleException("$game: its profile has no $it") }
+    ['mem_reserve', 'mem_alias', 'mem_stack', 'app_pool', 'sys_resource', 'mem_used', 'op_mode', 'render_cond', 'av1_decoder', 'fps_target', 'fps_limit',
+     'low_ram_app_pool_mb', 'low_ram_place_part_mb', 'low_ram_img_cache_max_mb'].collectMany { key -> tsvRows(game, key).collect { key + ' ' + it[1].trim() } }.join(';')
+}
+def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), '', '', resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), handheldOf(g), fpsProfileCapsOf(g), texSoftOf(g), ramSaverOf(g), hostOf(g)].join('\\t') }.join('\\n')
 
 apply from: 'npu.gradle'
 
@@ -316,9 +319,9 @@ android {
                 arguments "-DNX_FSR4_LITE=${nxFsr4 ? 'ON' : 'OFF'}"
                 arguments "-DNX_MLFG=${nxMlfgArches ? 'ON' : 'OFF'}"
                 arguments "-DNX_HEXAGON_HOST=${nxHexagon ? new File(nxHexagon, 'host').absolutePath : ''}"
-                arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
-                // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
-                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxaccelerator', 'nximport_zstd', 'nxarchive', 'nxconvert_jni', 'rewrite_scan', 'nxarm32', 'nxcpk', 'unoodle', 'nxhost_generic', 'nxlaunch_generic', 'nxadreno', 'hook_impl', 'main_hook']))
+                arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
+                // the host and its shim, tools, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
+                targets('nxhost', 'nxlaunch', 'nxaccelerator', 'nximport_zstd', 'nxarchive', 'nxconvert_jni', 'rewrite_scan', 'nxarm32', 'nxcpk', 'unoodle', 'nxadreno', 'hook_impl', 'main_hook')
             }
         }
     }

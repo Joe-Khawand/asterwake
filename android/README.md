@@ -4,7 +4,7 @@ The Java launcher starts separate processes for preparation and play. **Prepare*
 
 | Folder | What |
 |---|---|
-| `android/host` | CMake build of `libnxhost.so` for arm64-v8a, API 33+ (`GAME=<title ID>` picks the profile; `NX_GAMES=<id>,<id>,…` builds `libnxhost_<id>.so` for each, as the APK does) |
+| `android/host` | CMake build of `libnxhost.so`, the one game host for every game, for arm64-v8a, API 33+ |
 | `android/app` | the launcher: Gradle + CMake, Java, `dev.nxnative.android`, named "Asterwake test" (`-PnxPlay=true`: `dev.nxnative.android.play`, "Asterwake play"; `-PnxLive=true`: `dev.asterwake.android`, "Asterwake") |
 | `scripts/pack_android.py` | Builds a pack from the user's game files |
 | `android/ondevice` | the app's packer, native side: embedded CPython (`libnxpack.so`), and `build.sh`, which makes the stage the APK takes |
