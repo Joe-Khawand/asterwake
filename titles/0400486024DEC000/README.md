@@ -33,13 +33,18 @@ Current, 2026-11-12 (phone-checked, system driver): the game's dynamic resolutio
 
 ### Resolution presets
 
-Current, 2026-11-12 (on the dump and the JVM; phone check open). One player-facing setting, **Resolution**, with three choices, the same in Game settings and the in-game panel (Display tab): it sets the window and the 3D scene together (`res_preset` rows, [the keys](../README.md#keys); `ResPresets`). Scales are the scene height over the window's output (`scene_output` rows, both measured as above); `python3 prepare/survey/scene_res.py --presets --game 0400486024DEC000` prints them. The levels are the game's own palette values (0.66667 is level 2, 0.75 level 0), not the Advanced `scene_scale` rows:
+Current, 2026-11-12 (on the dump and the JVM; phone check open). One player-facing setting, **Resolution**, with four choices, the same in Game settings and the in-game panel (Display tab): it sets the window and the 3D scene together (`res_preset` rows, [the keys](../README.md#keys); `ResPresets`). Scales are the scene height over the window's output (`scene_output` rows, both measured as above); `python3 prepare/survey/scene_res.py --presets --game 0400486024DEC000` prints them. The levels are the game's own palette values (0.66667 is level 2, 0.75 level 0), not the Advanced `scene_scale` rows:
 
 | choice | id | window | 3D scene | palette |
 |---|---|---|---|---|
 | **Quality** | `quality` | 1920x1080 (handheld scale 0) | the game's own dynamic resolution (1440x810 at level 0 if the output is the crop; the controller now lowers it under load) | as shipped |
 | **Balanced** | `medium` | 1920x1080 | fixed 1280x720 | fixed 0.666667 |
 | **Performance** (recommended and the start for a player who chose nothing) | `performance` | 1280x720 (handheld scale 2) | fixed about 960x540 | fixed 0.75 |
+| **Smooth** | `smooth` | 1280x720 (handheld scale 2) | dynamic, about 442 to 540 lines | floor 442/720 |
+
+[Evenwake's Smooth preset](https://github.com/Royal-Leiru/evenwake/commit/11d602a89) gives the GPU less work in heavy views at the cost of a softer image. It keeps the upper levels of the game's palette. The 442-line floor is a target before the game rounds the size. A frame rate increase depends on the scene and device.
+
+Select **Resolution › Smooth** and restart the game. Prepare again if the pack lacks the Smooth overlay. Its own name keeps the earlier Advanced choice `720p-min` (scale 0.6133) available. On the shared host, Prepare also tries the palette on newer updates. The launcher offers the presets only when the game's own data passed the palette and round-trip checks. It uses no code offsets from another build. **Automatic** leaves Fast or Sharp in control. If Hold full resolution or Max resolution is on, turn it off to let the scene scale down.
 
 The window changes at once in a running game (`Native.graphicsModeSet`); the 3D scene changes at the next start (the RomFS overlay is read at boot); the setting's subtitle says so. Before 2026-11-12 there were four choices (Quality, Balanced as a floor of 720 lines, Performance, Max performance at 640x360); Max performance is gone from players, and Balanced is now a fixed scene under a new id (`medium`, so that an older pack's floor overlay named `balanced` cannot pass for it: the launcher says "needs Prepare again" until the pack has the new one). `res_preset_from` rows map a stored old id: `balanced` to `medium`, `max-performance` to `performance`; an Advanced setup keeps its values and keeps applying (the row then reads "Custom setup" until a choice is made).
 

@@ -392,7 +392,15 @@ public final class Prefs {
         return p != null && java.util.Arrays.asList(WINDOWS).contains(p.window) ? p.window : WINDOW_DEFAULT;
     }
     /** Whether the game's render size is the profile's or the player's to set: always with a profile written by hand, else once the player picked one, or in a version tuned to a window's size (VersionExtras) */
-    public static boolean picked(Context c, Profile p, String titleId) { return p != null && (p.hasResolution() || p.renderCfg()) && (!p.generated || Setting.WINDOW.own(c, titleId) || p.extras != null && !p.extras.window.isEmpty()); }
+    public static boolean picked(Context c, Profile p, String titleId) {
+        if (p == null || !(p.hasResolution() || p.renderCfg())) return false;
+        if (!p.generated) return true;
+        if (!p.presets.isEmpty()) {
+            String choice = resolutionChoice(c, titleId);
+            if (!ResPresets.ADVANCED.equals(choice)) return !"automatic".equals(choice);
+        }
+        return Setting.WINDOW.own(c, titleId) || p.extras != null && !p.extras.window.isEmpty();
+    }
     /** Without a profile, a picked size that brings its console mode and graphics scale with it: Fast or Sharp then has nothing to say */
     public static boolean sized(Context c, Profile p, String titleId) { return p != null && p.generated && p.resolutionLive() && picked(c, p, titleId); }
 
@@ -406,6 +414,7 @@ public final class Prefs {
         if (ps.isEmpty()) return "";
         boolean legacy = Setting.WINDOW.own(c, titleId) || of(c).contains("window") || !Setting.SCENE_RES.get(c, titleId).isEmpty();
         String stored = ResPresets.mapStored(ps, p.presetFrom, Setting.RES_PRESET.get(c, titleId)), r = rec(c, titleId, Recommend.RES_PRESET);
+        if (p.generated && stored.isEmpty()) return ps.get(0).id;
         if (stored.isEmpty() && !ownResolution(c, titleId) && ResPresets.of(ps, r) != null) stored = r;   // nothing of the game's own: the recommended preset, before the main screen's window
         return ResPresets.current(ps, p, SceneRes.presets(p), stored, legacy, gameWindow(c, titleId), Setting.SCENE_RES.get(c, titleId));
     }

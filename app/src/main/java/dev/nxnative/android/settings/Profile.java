@@ -800,6 +800,7 @@ public final class Profile {
         java.util.regex.Matcher main = java.util.regex.Pattern.compile("(?:^| )main=([0-9a-f]{32})").matcher(builds);
         VersionExtras e = p.extras = main.find() ? VersionExtras.of(main.group(1)) : VersionExtras.ofPacks(packDirs(id));
         if (e != null) { p.options = parseOptions(e.options); p.vegetationDetail = e.vegetation; p.resolution = e.resolution; p.drs = e.drs; p.scenes = e.scenes; p.variants = e.variants; p.cheats = !e.cheats.isEmpty(); if (e.fps60.contains("DM_FPS_LIMIT=60")) p.fpsLimit = 60; }   // offered; the game's own until picked (Prefs.picked)
+        if (VersionExtras.hasScenes(packDirs(id))) p.offerScenePresets(all());
         p.dlss = VersionExtras.dlss(packDirs(id)) || new File(new File(registry, id), "dlss").isFile();   // found in its code by the preparation, or seen while it ran (dlssSeen)
         p.gamesDir = games;
         p.buildKey = games == null ? null : games.getParentFile().getName();
@@ -811,6 +812,18 @@ public final class Profile {
         if (!canGenerate(id) || curated(id) != null) return;
         File f = new File(new File(registry, id), "dlss");
         try { if (f.getParentFile().isDirectory()) f.createNewFile(); } catch (IOException e) { /* asked again the next time */ }
+    }
+
+    /** The shared host keeps Fast or Sharp until a preset is picked. Prepare has verified the palette. No code patches or device recommendations are inherited. */
+    void offerScenePresets(List<Profile> profiles) {
+        for (Profile source : profiles) {
+            if (!source.titleId.equals(titleId) || source.presets.isEmpty() || !source.resolutionLive()) continue;
+            resolution = source.resolution;
+            scenes = source.scenes;
+            presets = "automatic|Automatic|original|default|0|0|0|open;" + source.presets;
+            presetFrom = source.presetFrom;
+            return;
+        }
     }
 
     public static Profile forBuild(String id, String key) {

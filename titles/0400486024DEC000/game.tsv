@@ -87,7 +87,7 @@ scene_scale_palette	Pack/Bootup.Nin_Ounce_NVN2.pack.zs	ModelSceneExtensionParam	
 # fork's 1275x717 is 2048x1152 x the game's own 0.62223, likely a docked run (console scale 1). The console rows have no output row: no preset uses them
 scene_output	1920x1080	1920x1080	measured
 scene_output	1280x720	1280x720	measured
-# Resolution (the launcher's one player-facing setting, three choices; the first row is the default, today's start): window and 3D scene together. Scales from the outputs above:
+# Resolution (the launcher's one player-facing setting, four choices; the first row is the default, today's start): window and 3D scene together. Scales from the outputs above:
 # quality is the game's own dynamic resolution (the palette as shipped, its controller lowers the scene under load); medium (labelled Balanced) fixes the scene at 720/1080 = 0.666667
 # (the game's own level 2, 1280x720 in the 1920x1080 window); performance fixes it at 540/720 = 0.75 (the game's own level 0, 960x540 in the 1280x720 window). A fixed row writes the
 # one scale into every palette level, so the game's controller has nothing to lower. Max resolution (DM_OOT_MAX_RESOLUTION) takes the controller's full-scale path: meant for Quality.
@@ -96,6 +96,8 @@ scene_output	1280x720	1280x720	measured
 res_preset	quality	1920x1080	default	Quality
 res_preset	medium	1920x1080	fixed:720	Balanced
 res_preset	performance	1280x720	fixed:540	Performance
+# Smooth keeps the 720p window and lets the game lower the scene to 442 lines. Keep the old 720p-min overlay for Advanced and saved choices.
+res_preset	smooth	1280x720	floor:442	Smooth
 res_preset_from	balanced	medium
 res_preset_from	max-performance	performance
 # Recommended settings (titles/README.md "Recommended settings"), from the phone measurements in README.md "Recommended settings on Qualcomm phones" (2026-11-12, Adreno 840,

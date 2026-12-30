@@ -1085,6 +1085,17 @@ def pack_shaders(a, g, work, out, vdir, parts=None, aoc=(), generated=False):
     return dst / VK_LIB
 
 
+def scene_profile(g):
+    """Borrow only the palette metadata on the shared host. scene_res.find checks the actual palette, even for an unknown update."""
+    if g.get('provisional', '') != '1': return g
+    folder = REPO / 'titles' / g.id
+    if (folder / 'game.tsv').is_file():
+        source = game.Game(folder)
+        if source.values('scene_scale_palette'):
+            return source
+    return g
+
+
 def scene_overlays(g, romfs, out):
     """The Scene resolution overlays (prepare/survey/scene_res.py) of a profile with scene_scale_palette rows, from this RomFS into <out>/scene_res/<preset>/: [(preset, folder in the
     pack)]. A palette that is not the profile's (another build) or a failed check is a [RED] line and no overlay: the pack is made all the same, the launcher's Scene resolution
@@ -1466,7 +1477,7 @@ def main():
             shaders = None if a.no_shaders else pack_shaders(a, g, work, out, vdir, (conorig, exe) if a.program else (romfs, exe), gamedump.split_addons(app, dlc), generated=generated)
         profile_tmp = out / 'game.tsv.partial'
         pack_profile(g, profile_tmp, generated, vdir, ver); gamedump.settle(); os.replace(profile_tmp, out / 'game.tsv')
-        scenes = scene_overlays(g, romfs, out)
+        scenes = scene_overlays(scene_profile(g), romfs, out)
         top = split.path.parent if split else folder.parent if gamedump.nup.is_nup(folder) else folder
         rel = lambda p: p.relative_to(top).as_posix()
         # the launcher offers the DLSS upscaler's choices from the first start on (VersionExtras.dlss); only a title of the Switch 2 (040...) can have it

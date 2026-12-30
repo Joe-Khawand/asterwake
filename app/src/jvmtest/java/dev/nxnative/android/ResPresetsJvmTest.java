@@ -103,6 +103,20 @@ public final class ResPresetsJvmTest {
         check(fixed75 != null && ResPresets.customDetail(wins.get(1), fixed75).equals("window 1920x1080 · 3D about 1440x810"), "Performance's overlay in the 1080 window (an open output: about): " + (fixed75 == null ? "none" : ResPresets.customDetail(wins.get(1), fixed75)));
         check(ResPresets.customDetail(wins.get(0), sc.get(sc.size() - 1)).equals("window 1280x720 · 3D the game's own dynamic resolution"), "the game's own palette");
 
+        Profile source = profile(SCALE, SCENES, PRESETS + ";smooth|Smooth|1280x720|floor|442|1280|720|measured");
+        Profile shared = profile("", "", "");
+        shared.generated = true;
+        shared.offerScenePresets(List.of());
+        check(shared.presets.isEmpty() && !shared.hasResolution(), "without palette metadata keep Fast and Sharp alone");
+        shared.offerScenePresets(List.of(source));
+        List<ResPresets.Preset> choices = ResPresets.presets(shared);
+        check(ResPresets.current(choices, shared, scenes, "", false, "original", "").equals("automatic"), "shared host starts on Automatic");
+        check(ResPresets.scene(choices, "automatic", "").isEmpty(), "Automatic needs no overlay");
+        check(ResPresets.scene(choices, "smooth", "").equals("smooth"), "Smooth has its own overlay");
+        check(shared.resolutionEnv(ResPresets.window(choices, "smooth", "original")).equals(List.of("DM_GRAPHICS_SCALE=2", "DM_OPMODE=0")), "Smooth uses 720p handheld");
+        check(ResPresets.of(choices, "smooth").detail().contains("dynamic, at least 786x442"), "Smooth is a floor");
+        check(SceneRes.overlay(rows, pack, "smooth") == null, "an older pack needs Prepare again");
+
         System.out.println("ok");
     }
 }

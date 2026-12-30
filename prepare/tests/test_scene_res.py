@@ -159,6 +159,30 @@ class SceneRes(unittest.TestCase):
         self.assertTrue(rows[0].startswith(f'source\t{PACK}\t{MEMBER}\t'))
         self.assertIn('preset\tmin\t0.6\tfloor\t0.75,0.66667,0.6,0.6\tAt least 720p', rows)
 
+    def test_smooth_on_unregistered_update(self):
+        import pack_android
+        g = game.load('0400486024DEC000')
+        folder = self.sub('shared') / g.id
+        folder.mkdir()
+        (folder / 'game.tsv').write_text(f'title_id\t{g.id}\nprovisional\t1\nbuild\tv262144\tv262144\tmain={"a"*32}\n')
+        generated = game.Game(folder)
+        source = pack_android.scene_profile(generated)
+        palette = scene_res.palette_rows(g)[0]
+        root, out = self.d / 'update', self.d / 'out'
+        romfs(root, list(palette[2]), with_dict=False)
+        (root / PACK).rename(root / palette[0])
+        with redirect_stdout(io.StringIO()):
+            rows = pack_android.scene_overlays(source, root, out)
+        self.assertIn(('smooth', 'scene_res/smooth'), rows)
+        result = scene_res.Palette(str(out / 'scene_res/smooth'), palette, dict_root=str(root))
+        for got, old in zip(result.scales(), palette[2], strict=True):
+            self.assertAlmostEqual(got, max(old, 442 / 720), places=5)
+        (root / palette[0]).write_bytes((self.root / PACK).read_bytes())
+        (root / scene_res.ZSDIC).write_bytes((self.root / scene_res.ZSDIC).read_bytes())
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(pack_android.scene_overlays(source, root, out), [])
+        self.assertFalse((out / 'scene_res/smooth').exists())
+
     def test_another_build_is_refused(self):
         g = profile(self.sub('other'), [('scene_scale_palette', PACK, 'ModelSceneExtensionParam', '0.75,0.7,0.5,0.33334'), *PRESETS])
         with self.assertRaisesRegex(scene_res.Error, 'another build'): scene_res.make(str(self.root), self.d / 'out', g)
@@ -343,11 +367,26 @@ class Profiles(unittest.TestCase):
     def test_oot(self):
         g = game.load('0400486024DEC000')
         ps = {p[0]: p for p in scene_res.res_presets(g)}
-        self.assertEqual(list(ps), ['quality', 'medium', 'performance'])
+        self.assertEqual(list(ps), ['quality', 'medium', 'performance', 'smooth'])
         self.assertEqual((ps['quality'][1], ps['quality'][4]), ('1920x1080', None), 'the default is today\'s start: 1080p and the game\'s own palette')
         self.assertEqual((ps['medium'][1], ps['medium'][2], ps['medium'][5]), ('1920x1080', 'fixed', 'Balanced')); self.assertAlmostEqual(ps['medium'][4], 720 / 1080)
         self.assertEqual((ps['performance'][1], ps['performance'][2], ps['performance'][4]), ('1280x720', 'fixed', 0.75))
-        self.assertEqual([p[0] for p in scene_res.presets(g)], ['720p', '720p-min', '540p', '480p', '360p', 'medium', 'performance'])
+        self.assertEqual([p[0] for p in scene_res.presets(g)], ['720p', '720p-min', '540p', '480p', '360p', 'medium', 'performance', 'smooth'])
+        self.assertEqual(ps['smooth'][1:4], ('1280x720', 'floor', 442))
+        self.assertAlmostEqual(ps['smooth'][4], 442 / 720)
+
+    def test_shared_scene_profile(self):
+        import pack_android
+        g = game.load('0400486024DEC000')
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / g.id
+            folder.mkdir()
+            (folder / 'game.tsv').write_text(f'title_id\t{g.id}\nprovisional\t1\n')
+            shared = game.Game(folder)
+            self.assertIs(pack_android.scene_profile(g), g)
+            self.assertIn('smooth', [x[0] for x in scene_res.presets(pack_android.scene_profile(shared))])
+            other = profile(Path(d), [('provisional', '1')])
+            self.assertIs(pack_android.scene_profile(other), other)
 
 
 if __name__ == '__main__':

@@ -26,6 +26,13 @@ public final class VersionExtrasJvmTest {
         File t = new File(a[0]), reg = new File(t, "profiles"), packs = new File(t, "packs");
         Profile.registry = reg; Profile.packs = packs;
         String dkb = "040074A01BF12000", few = "04007EF01F8AE000", mtf = "0400D4201C6EA000", star = "0400E88025B1A000", pkp = "0400A3A01EE4C000", gates = "# VERSION_GATES\t1\n";
+        // An unregistered update may have verified scene overlays without any code gates.
+        File update = pack(packs, "0400486024DEC000", "a".repeat(32), "", "main");
+        File[] one = {update};
+        check(!VersionExtras.hasScenes(one), "an older pack has no verified palette");
+        Files.writeString(new File(update, "pack.tsv").toPath(), "version\t262144\nscene_res\tsmooth\tscene_res/smooth\n");
+        check(VersionExtras.hasScenes(one) && VersionExtras.ofPacks(one) == null, "palette independent of build-specific extras");
+        check(!VersionExtras.hasScenes(null), "no selected pack");
         Profile p = game(reg, dkb);
         check(p.generated && p.extras == null && !p.hasResolution() && !p.drs && p.shapes().isEmpty(), "not prepared yet: nothing known");
         pack(packs, dkb, "00112233445566778899aabbccddeeff", gates, "main");

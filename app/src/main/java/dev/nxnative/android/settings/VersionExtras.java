@@ -122,16 +122,23 @@ public final class VersionExtras {
         return false;
     }
 
+    /** Successful palette validation and overlay creation, including on an unregistered game update. */
+    static boolean hasScenes(File[] packs) {
+        if (packs != null) for (File d : packs) if (!facts(d)[2].isEmpty()) return true;
+        return false;
+    }
+
     /** What a pack.tsv says that a game's choices follow: its main build ID, its dlss row; empty: not there */
     private static String[] facts(File dir) {
         File f = new File(dir, "pack.tsv");
         return PACKS.computeIfAbsent(f + "\t" + f.lastModified() + '\t' + f.length(), k -> {
-            String[] v = {"", ""};
+            String[] v = {"", "", ""};
             if (f.isFile()) try {
                 List<String> rows = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
                 for (String r : rows) {
                     String[] c = r.split("\t");
                     if (c.length > 1 && c[0].equals("build") && c[1].startsWith("main=")) v[0] = c[1].substring(5).trim();
+                    if (c.length == 3 && c[0].equals("scene_res") && c[2].equals("scene_res/" + c[1])) v[2] = "1";
                     if (c.length > 1 && c[0].equals("dlss")) v[1] = c[1].trim();
                 }
             } catch (IOException | java.io.UncheckedIOException e) { /* not readable now: the game's own choices only */ }

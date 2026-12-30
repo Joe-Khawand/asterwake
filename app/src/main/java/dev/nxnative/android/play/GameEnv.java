@@ -128,7 +128,7 @@ public final class GameEnv {
         if (tuned != null && !tuned.sizes.isEmpty()) env.add("DM_AUTO_SIZES=" + tuned.sizes);
         if (tuned != null && !tuned.env.isEmpty()) env.add(tuned.env);
         if (tuned != null && tuned.touch) env.add("DM_START_IN_HAND=1");
-        if (hold >= 0 || Profile.autoMode(prof) && !Prefs.drsGame(id)) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
+        if (hold >= 0 || Profile.autoMode(prof) && !Prefs.drsGame(id) && !(picked && !prof.presets.isEmpty())) env.add("DM_SCENE_HOLD=" + (hold < 0 ? "auto" : hold));
         env.add("DM_AUTO_FILE=" + Prefs.autoNote(act, id));
         // Resolution, Upscaling quality and Graphics quality (a render_cfg row: Profile.renderCfg), kept as the setting this run starts with: the loader sizes the render target
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
