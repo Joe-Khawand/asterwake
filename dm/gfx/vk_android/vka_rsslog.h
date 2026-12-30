@@ -104,13 +104,31 @@ static inline const char *vkrs_mib(char b[24], int64_t bytes) {
     snprintf(b, 24, "%lldMiB", (long long)(bytes / 1048576));
     return b;
 }
-static inline void vkrs_sample(char *line, size_t n, uint64_t ms, const char *status, const char *meminfo, int64_t vk_bytes) {
+// The launcher's memory worker polls MemAvailable every two seconds. Keep the lowest reading across
+// recovery and missing samples. After startup, write every ten seconds or on a new low below 1 GiB,
+// at most one extra line per 128 MiB band. A sudden exit may precede the next poll.
+typedef struct { int64_t avail, low; uint64_t low_ms, logged_ms; } vkrs_history;
+static inline int vkrs_due(vkrs_history *h, uint64_t ms, const char *meminfo) {
+    int64_t avail = h->avail = vkrs_bytes(meminfo, "MemAvailable");
+    int due = h->logged_ms < 60000 || ms - h->logged_ms >= 10000;
+    if (avail >= 0 && (h->low < 0 || avail < h->low)) {
+        const int64_t band = 128LL << 20;
+        if (avail < (1LL << 30) && (h->low < 0 || avail / band < h->low / band)) due = 1;
+        h->low = avail;
+        h->low_ms = ms;
+    }
+    if (due) h->logged_ms = ms;
+    return due;
+}
+static inline void vkrs_sample(char *line, size_t n, const vkrs_history *h, const char *status, const char *meminfo, int64_t vk_bytes) {
     char rss[24], peak[24], avail[24], vk[24], anon[24], swap[24], free_swap[24];
-    snprintf(line, n, "[nxlaunch] memory: t=%llums rss=%s peak=%s avail=%s vkAlloc=%s anon=%s swap=%s swapFree=%s",
-             (unsigned long long)ms, vkrs_mib(rss, vkrs_bytes(status, "VmRSS")), vkrs_mib(peak, vkrs_bytes(status, "VmHWM")),
-             vkrs_mib(avail, vkrs_bytes(meminfo, "MemAvailable")), vkrs_mib(vk, vk_bytes),
+    char minimum[64] = "", low[24];
+    if (h->low >= 0) snprintf(minimum, sizeof minimum, " minAvail=%s minAt=%llums", vkrs_mib(low, h->low), (unsigned long long)h->low_ms);
+    snprintf(line, n, "[nxlaunch] memory: t=%llums rss=%s peak=%s avail=%s vkAlloc=%s anon=%s swap=%s swapFree=%s%s",
+             (unsigned long long)h->logged_ms, vkrs_mib(rss, vkrs_bytes(status, "VmRSS")), vkrs_mib(peak, vkrs_bytes(status, "VmHWM")),
+             vkrs_mib(avail, h->avail), vkrs_mib(vk, vk_bytes),
              vkrs_mib(anon, vkrs_bytes(status, "RssAnon")), vkrs_mib(swap, vkrs_bytes(status, "VmSwap")),
-             vkrs_mib(free_swap, vkrs_bytes(meminfo, "SwapFree")));
+             vkrs_mib(free_swap, vkrs_bytes(meminfo, "SwapFree")), minimum);
 }
 static inline int vkrs_read(const char *path, char *buf, size_t size) {
     if (!size) return 0;

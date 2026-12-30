@@ -20,7 +20,7 @@ The app captures these details when available.
 
 The digest identifies the source of each game report. An in-game snapshot records what was happening while the game was alive. A previous run, startup error, exit prompt or automatic crash report uses the evidence available for that run.
 
-The launcher records memory before startup, every two seconds for the first minute and every ten seconds afterward. A sudden kill can leave a gap after the last sample. Android may supply its own earlier RSS sample for an exited process (`androidSampleRssMiB`). Neither source measures the exact instant of death.
+The launcher checks available memory before startup and every two seconds. It writes a line at each check through the first minute, then every ten seconds. A new low below 1 GiB also triggers a line the first time it enters a lower 128 MiB band. Each line carries the lowest observed device-wide `MemAvailable` (`minAvail`) and when it first occurred (`minAt`, milliseconds since launch). A sudden kill can leave a gap after the last sample. Android may supply its own earlier RSS sample for an exited process (`androidSampleRssMiB`). Neither source measures the exact instant of death.
 
 For longer sessions, compare readings from the same part of the game. `anon` is the anonymous part of resident memory. Falling RSS with rising process `swap` can mean pages moved out of RAM. `avail` and `swapFree` describe the whole device. Tracked Vulkan allocations can overlap the other counters. Avoid adding them to RSS. A question mark means the counter was unavailable.
 

@@ -207,27 +207,28 @@ static void *test_crash_thread(void *p) {
 }
 
 // The game's unbuffered log survives a sudden kill. Take a baseline before running guest code, then sample
-// on a worker even before the first frame. Slow down after startup to keep the log small during long games.
+// on a worker even before the first frame. Only read process counters for samples that go in the log.
 static uint64_t memory_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 static void memory_sample(uint64_t ms) {
-    char status[2048], info[1024], line[224];
-    vkrs_read("/proc/self/status", status, sizeof status);
+    static vkrs_history history = {.low = -1};   // one launch per process, then only nxmem
+    char status[2048], info[1024], line[272];
     vkrs_read("/proc/meminfo", info, sizeof info);
-    vkrs_sample(line, sizeof line, ms, status, info, nxhost_vk_allocated_bytes ? nxhost_vk_allocated_bytes() : -1);
+    if (!vkrs_due(&history, ms, info)) return;
+    vkrs_read("/proc/self/status", status, sizeof status);
+    vkrs_sample(line, sizeof line, &history, status, info, nxhost_vk_allocated_bytes ? nxhost_vk_allocated_bytes() : -1);
     fprintf(stderr, "%s\n", line);
 }
 static void *memory_thread(void *p) {
     prctl(PR_SET_NAME, "nxmem");
-    uint64_t start = *(uint64_t *)p, ms = 0;
+    uint64_t start = *(uint64_t *)p;
     for (;;) {
-        struct timespec wait = {ms < 60000 ? 2 : 10, 0};
+        struct timespec wait = {2, 0};
         while (nanosleep(&wait, &wait)) if (errno != EINTR) return NULL;
-        ms = memory_ms() - start;
-        memory_sample(ms);
+        memory_sample(memory_ms() - start);
     }
 }
 static void memory_start(void) {
