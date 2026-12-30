@@ -201,7 +201,7 @@ static int mesh_args(uint64_t address) {
         code += r"""
 int main(void) {
     g_rlc_tp = __builtin_thread_pointer();
-    uint8_t phys[0x5000], reservation[0x4000];
+    _Alignas(4096) uint8_t phys[0x5000], reservation[0x4000];   // (a pool starts at a page)
     const uint64_t va = (uintptr_t)reservation, pa = (uintptr_t)phys, src = 0x4000000000ull;
     vpte *pt[] = {NULL};
     struct vpool v = {.base=reservation, .len=sizeof reservation, .size=sizeof reservation, .pt=pt};
