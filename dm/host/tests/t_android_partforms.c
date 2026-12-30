@@ -153,10 +153,16 @@ static void gpl_keys(pstate *p, const vka_gkey *k, gpl_parts *g) {
     pre->layout = probes;   // a different driver handle when the store is opened again
     if (p->sh[1]) g->word[1] = p->ss[p->ns - 1].module ^ ((uint64_t)k->alpha_func << 48) ^ ((uint64_t)(k->a2c & 2) << 56);
 }
+// Stand in for the worker and the successful library publication in the driver path.
+static int started;
+static void la_start(void) { started = 1; }
+static void parts_kept(uint64_t raw);
 static int gpl_shader_parts(pstate *p, gpl_parts *g, VkPipeline *part, uint32_t *n, int mode) {
     (void)p; (void)n;
     if (mode == PART_CACHED) {
         for (int i = 0; i < 2; i++) if (p->sh[i] ? !t_part_pc[i] || *t_part_pc[i] != g->word[i] : !!t_part_pc[i]) return 0;
+        CHECK(started);
+        for (int i = 0; i < 2; i++) if (t_part_pc[i]) parts_kept(t_part_raw[i]);
         return 1;
     }
     CHECK(mode == PART_STORE);
@@ -390,12 +396,17 @@ static void progress(unsigned done, unsigned total, unsigned skip) {
     CHECK(f && fscanf(f, "1 %*16s %u %u %u", &d, &n, &s) == 3 && !fclose(f));
     CHECK(d == done && n == total && s == skip);
 }
+static void retire_draw(uint64_t bytes) {
+    CHECK(!t_part_pc[0] && !t_part_pc[1] && !t_part_raw[0] && !t_part_raw[1]);
+    CHECK(parts_bytes() == bytes);
+    parts_freed(bytes);
+}
 static void draw(vka_gkey k) {
     vka_shader *pair[VKA_NSTAGE] = {shs + 1, shs + 3}; vka_layout lay; pstate p = {0}; gpl_parts g;
     CHECK(vka_layout_of(pair, 0, &lay) && pstate_fill(&p, pair, &lay, &k));
     gpl_keys(&p, &k, &g);
     CHECK(parts_load(&p, &k, &g, 1));
-    CHECK(parts_bytes() == 2 * sizeof(uint64_t)); parts_freed(t_part_raw[0] + t_part_raw[1]);
+    retire_draw(2 * sizeof(uint64_t));
 }
 static uint8_t *visited;
 static void draw_stages(int gs, int tess, int fs, vka_gkey k) {
@@ -412,7 +423,7 @@ static void draw_stages(int gs, int tess, int fs, vka_gkey k) {
         uint32_t slot = *pt_find(pt_name(&p, &k, &g, i));
         CHECK(slot && slot <= g_pt_n); visited[slot - 1] = 1;
     }
-    CHECK(parts_bytes() == (1 + !!fs) * sizeof(uint64_t)); parts_freed(t_part_raw[0] + (fs ? t_part_raw[1] : 0));
+    retire_draw((1 + !!fs) * sizeof(uint64_t));
 }
 static void draw_program(int gs, int tess, vka_gkey k) { draw_stages(gs, tess, 3, k); }
 static void original_pairs(vka_gkey plain) {
@@ -509,9 +520,9 @@ static void stages(void) {
     uint32_t slot = *pt_find(pt_name(&p, &point, &g, 0)); CHECK(slot);
     off_t off = (off_t)g_pt[slot - 1].off; uint8_t byte; uint64_t bad = g_pt_bad;
     CHECK(pread(g_pt_fd, &byte, 1, off) == 1 && pwrite(g_pt_fd, (uint8_t[]){byte ^ 1}, 1, off) == 1);
-    t_part_raw[0] = t_part_raw[1] = 0;
-    CHECK(!parts_load(&p, &point, &g, 1) && g_pt_bad == bad + 1 && !t_part_raw[0] && t_part_raw[1] == 8);
-    parts_freed(t_part_raw[1]); draw_program(6, 0, plain);
+    CHECK(!parts_load(&p, &point, &g, 1) && g_pt_bad == bad + 1);
+    CHECK(!t_part_pc[0] && !t_part_pc[1] && !t_part_raw[0] && !t_part_raw[1] && !parts_bytes());
+    draw_program(6, 0, plain);
     CHECK(pwrite(g_pt_fd, &byte, 1, off) == 1);
     CHECK(!prepare(0) && !builds && !reads);
     draw_program(6, 0, point);
