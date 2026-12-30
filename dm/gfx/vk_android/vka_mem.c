@@ -1046,8 +1046,10 @@ static struct { uintptr_t lo, hi; } g_give_drop;   // under g_pendmu
 // detach from racing it. Wait for a give-back already detached, including one preparing
 // to enter the FIFO. The worker needs neither g_pl nor the guest SVC's mapping lock.
 static void give_map_wait(uintptr_t lo, uintptr_t hi, int release) {
+    // At either saver level a full, untracked alias about to be unmapped
+    // needs no copy into resident memory. give_restore still publishes it.
     int drop = release && lo >= g_give_region[1].lo && hi <= g_give_region[1].hi &&
-               vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0));
+               VKA_ENV("DM_VK_RAM_SAVER", 0) > 0;
     for (;;) {
         pthread_mutex_lock(&g_pendmu);
         if (!pend_overlaps(lo, hi)) {

@@ -112,8 +112,8 @@ static void *waiter(void *arg) {
     pthread_mutex_unlock(&g_pl);
     return NULL;
 }
-static void test(int strong, int alias, int live, int partial, int fence, int release) {
-    saver = strong ? 2 : 1;
+static void test(int level, int alias, int live, int partial, int fence, int release) {
+    saver = level;
     tracked = live;
     left = (partial & 1) ? 16384 : 0;
     right = (partial & 2) ? 16384 : 0;
@@ -140,13 +140,14 @@ static void test(int strong, int alias, int live, int partial, int fence, int re
     assert(!pthread_join(a, NULL));
     assert(!pthread_join(b, NULL));
     assert(!g_give_drop.hi && !g_give_visible && !g_give_ready);
-    int drop = strong && alias && !live && !partial && fence && release;
+    int drop = level > 0 && alias && !live && !partial && fence && release;
     assert(copies == (!drop && fence) && published == fence && retired == fence && syncs == !fence);
     for (size_t i = 0; i < sizeof arena; i++) assert(arena[i] == (drop ? 0 : 0xab));
 }
 int main(void) {
-    for (int i = 0; i < 128; i++)
-        test(i & 1, i & 2, i & 4, (i >> 3) & 3, !!(i & 32), i & 64);
+    for (int level = 0; level <= 2; level++)
+        for (int i = 0; i < 64; i++)
+            test(level, i & 1, i & 2, (i >> 2) & 3, !!(i & 16), i & 32);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
