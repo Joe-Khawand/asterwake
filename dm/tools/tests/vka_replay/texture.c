@@ -10,6 +10,7 @@ static int dirty_upload;
 #include <fcntl.h>
 #include <unistd.h>
 static int available_mb = 1200;
+static int total_mb = 8192, meminfo_reads;
 static const char *proc_status;
 static FILE *proc_fopen(const char *path, const char *mode) {
     if (!strstr(path, "/sys/class/kgsl/")) return fopen(path, mode);
@@ -25,8 +26,11 @@ static int proc_open(const char *path, int flags, ...) {
     int fd[2];
     assert(!pipe(fd));
     if (status) assert(dprintf(fd[1], "%s", proc_status) > 0);
-    else if (available_mb < 0) assert(dprintf(fd[1], "MemTotal: 8388608 kB\nMemAvailable:") > 0);
-    else assert(dprintf(fd[1], "MemTotal: 8388608 kB\nMemAvailable: %d kB\n", available_mb * 1024) > 0);
+    else {
+        meminfo_reads++;
+        assert(dprintf(fd[1], "MemTotal: %d kB\nMemAvailable:", total_mb * 1024) > 0);
+        if (available_mb >= 0) assert(dprintf(fd[1], " %d kB\n", available_mb * 1024) > 0);
+    }
     close(fd[1]);
     return fd[0];
 }
@@ -207,6 +211,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "keep_windows")) keep_windows();
     else if (!strcmp(argv[1], "automatic_detail")) automatic_detail();
     else if (!strcmp(argv[1], "loading_detail")) loading_detail();
+    else if (!strcmp(argv[1], "large_detail")) large_detail(argc > 2);
     else if (!strcmp(argv[1], "batch_claims")) batch_claims();
     else if (!strcmp(argv[1], "mip_bitmap")) mip_bitmap();
     else if (!strcmp(argv[1], "restore_current")) restore_current();

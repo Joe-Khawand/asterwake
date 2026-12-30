@@ -2186,6 +2186,10 @@ int main(void) {
     def test_area_trim_does_not_reduce_texture_detail(self):
         run_texture("loading_detail")
 
+    def test_large_texture_checks_current_pressure_only_on_small_devices(self):
+        run_texture("large_detail")
+        run_texture("large_detail", "larger")
+
 
 if __name__ == "__main__":
     unittest.main()
