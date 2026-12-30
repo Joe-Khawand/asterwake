@@ -908,7 +908,8 @@ int main(void) {
     map[1].poff = 0xc000;
     assert(nvnMemoryPoolMapVirtual(&pool, 1, map + 1));
     expect("1111111100001111");
-    // Asking again costs nothing until a pool goes away.
+    // Asking again costs nothing until a pool goes away. (Once first: the other buffer may have taken this one's slot of the cache, by its address)
+    nvnBufferGetAddress(&first);
     int before = asks;
     for (int i = 0; i < 100; i++) nvnBufferGetAddress(&first);
     assert(asks == before);
