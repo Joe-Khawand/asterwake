@@ -6,17 +6,18 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/CheatsJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/CheatsJvmTest.java'
 OOT = REPO / 'dm/games/0400486024DEC000/cheats/E0F3CCFAF50065AE.txt'
 
 
 class Wiring(unittest.TestCase):
     def test_panel_reaches_the_host(self):
         self.assertIn('nxhost_cheat_set', (REPO / 'dm/host/hle_cheats.c').read_text(encoding='utf-8'))
-        self.assertIn('Native_cheatSet', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
+        self.assertIn('Native_cheatSet', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
         self.assertIn('native int cheatSet', (SRC / 'Native.java').read_text(encoding='utf-8'))
         self.assertIn('Native.cheatSet', (SRC / 'SidePanel.java').read_text(encoding='utf-8'))
 

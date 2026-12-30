@@ -7,9 +7,10 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+import launcher_src
 
 ROOT = Path(__file__).resolve().parents[3]
-JAVA = ROOT / 'android/app/src/main/java/dev/nxnative/android'
+JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 spec = importlib.util.spec_from_file_location('stage_npu', ROOT / 'android/tools/stage_npu.py')
 stage_npu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stage_npu)
@@ -476,7 +477,7 @@ class Test {
     def test_fastrpc_manifest_entry_is_optional(self):
         import xml.etree.ElementTree as xml
         android = '{http://schemas.android.com/apk/res/android}'
-        manifest = xml.parse(ROOT / 'android/app/src/main/AndroidManifest.xml')
+        manifest = xml.parse(launcher_src.APP / 'main/AndroidManifest.xml')
         optional = {item.attrib[android + 'name'] for item in manifest.findall('application/uses-native-library')
                     if item.get(android + 'required') == 'false'}
         self.assertIn('libcdsprpc.so', optional)

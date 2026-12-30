@@ -6,18 +6,19 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/SkipNotice.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/SkipNoticeJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/SkipNotice.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/SkipNoticeJvmTest.java'
 
 
 class Wiring(unittest.TestCase):
     def test_switch_and_status_are_wired(self):
         self.assertIn('DM_VK_SKIP_WARN\t', (REPO / 'docs/env_switches.tsv').read_text(encoding='utf-8'))
         self.assertIn('nxhost_skip_status', (REPO / 'dm/gfx/vk_android/vka_exec.c').read_text(encoding='utf-8'))
-        self.assertIn('Native_skipStatus', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
-        self.assertIn('native String skipStatus', (REPO / 'android/app/src/main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
+        self.assertIn('Native_skipStatus', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
+        self.assertIn('native String skipStatus', (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
 
     def test_the_launcher_reads_the_hosts_cause_names(self):
         # SkipNotice matches the host's cause names (vka_skipwarn.h vks_name) by their text: a renamed cause would silently lose its notice

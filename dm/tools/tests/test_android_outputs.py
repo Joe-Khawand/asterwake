@@ -6,11 +6,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Outputs.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/OutputsJvmTest.java'
-PACK_SERVICE = REPO / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java'
+SRC = launcher_src.APP / 'ondevice/java/dev/nxnative/android/Outputs.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/OutputsJvmTest.java'
+PACK_SERVICE = launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackService.java'
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

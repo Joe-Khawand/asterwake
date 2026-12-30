@@ -91,8 +91,8 @@ public class ProgramLaunch extends Activity {
         Game card = null;
         for (Game g : Game.load(this)) if (GameList.samePath(g.gameDir, game.getPath())) { card = g; break; }
         int program = getIntent().getIntExtra(Programs.PROGRAM, 0);
-        File pack = card != null && card.titleId.equalsIgnoreCase(id) ? new File(card.packDir) : program > 0 ? Programs.pack(this, game, id) : Folders.packFor(this, game, id);
-        boolean ready = pack != null && Profile.missing(id, "") == null && FrontendLaunch.playable(this, game, id, pack) != null;
+        File pack = card != null && card.titleId.equalsIgnoreCase(id) ? new File(card.packDir) : program > 0 ? AppStorage.programPack(this, game, id) : Folders.packFor(this, game, id);
+        boolean ready = pack != null && Profile.missing(id, "") == null && Playable.pack(this, game, id, pack) != null;
         String shown = getIntent().getStringExtra("name"), name = card == null ? shown : program == 1 && id.equals(Edition.program1(game)) ? Edition.name(card) : card.name;
         ui.post(() -> {
             if (isFinishing() || isDestroyed()) return;
@@ -118,7 +118,7 @@ public class ProgramLaunch extends Activity {
         LowerEnd.close();   // before Home starts: the lower screen's task going last could take the keys with it
         boolean end = getIntent().getBooleanExtra(END, false);
         int program = getIntent().getIntExtra(Programs.PROGRAM, 0);
-        Intent to = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent to = App.home(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (!end && RunGuard.homeGoesOn(getIntent().getBooleanExtra(Programs.MISSING, false), program)) to.putExtra("frontend_game", game().getPath()).putExtra(Programs.PROGRAM, program);
         // the player went elsewhere meanwhile: Home does not come over it. A game started just now covers this screen before onStop says so
         if (!end || visible && !GameReturn.gameNext(this)) startActivity(to);

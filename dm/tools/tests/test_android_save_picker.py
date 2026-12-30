@@ -4,14 +4,16 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-SRC = Path(__file__).resolve().parents[3] / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 
 @unittest.skipUnless(shutil.which('java'), 'no JDK')
 class SavePicker(unittest.TestCase):
     def test_recreate(self):
         m = (SRC / 'MainActivity.java').read_text()
+        home = (SRC / 'HomeScreen.java').read_text()
         s = (SRC / 'SaveUi.java').read_text()
 
         def part(text, start, end):
@@ -23,7 +25,7 @@ class SavePicker(unittest.TestCase):
         src = '''
 import java.io.*;
 import java.util.*;
-class MainActivity {
+class HomeScreen {
     static final int RESULT_OK = -1;
     static class Bundle {
         Map<String,Object> data = new HashMap<>();
@@ -42,10 +44,10 @@ class MainActivity {
         String owner = "owner";
         String saveId() { return owner; }
         static List<Game> list = new ArrayList<>();
-        static List<Game> load(MainActivity a) { return list; }
+        static List<Game> load(HomeScreen a) { return list; }
     }
-    static class Folders { static class Save { File main = folder == null ? null : new File(folder); } static Save userSave(MainActivity a, Game g) { return new Save(); } }
-    static class Users { static String defaultUid(MainActivity a) { return uid; } }
+    static class Folders { static class Save { File main = folder == null ? null : new File(folder); } static Save userSave(HomeScreen a, Game g) { return new Save(); } }
+    static class Users { static String defaultUid(HomeScreen a) { return uid; } }
     static class Toast { static int LENGTH_LONG; static Toast makeText(Object... args) { return new Toast(); } void show() {} }
     static class R { static class string {
         static int game_pick_where_the_backup_goes, game_import_save_from, game_a_zip_from_back_up, game_a_save_folder,
@@ -53,7 +55,7 @@ class MainActivity {
     } }
     static class Tx { static String s(int key, Object... args) { return "" + key; } }
     static class PadFocus { static class Builder {
-        Builder(MainActivity a) {} Builder setTitle(String t) { return this; } Builder setNegativeButton(String b, Object o) { return this; }
+        Builder(HomeScreen a) {} Builder setTitle(String t) { return this; } Builder setNegativeButton(String b, Object o) { return this; }
         Builder setItems(String[] items, java.util.function.BiConsumer<Object,Integer> click) { click.accept(null, choice); return this; } void show() {}
     } }
     static class SaveZip { static String zipName(String id, String stamp) { return id; } static void write(File dir, OutputStream out) throws IOException { out.write(1); } }
@@ -69,6 +71,7 @@ class MainActivity {
     void error(String text) { error = text; }
     void startActivityForResult(Intent i, int n) { request = n; }
     ''' + part(m, 'private String pendingNx;', 'private NspImport') + '''
+    ''' + part(home, 'Bundle pendingSave', '\n') + '''
     Bundle save() {
         Bundle out = new Bundle();
         ''' + part(m, 'if (pendingNx != null) out.putString', 'if (settingsGame != null) out.putString') + '''
@@ -83,35 +86,35 @@ class MainActivity {
     static class SaveUi {
         ''' + part(s, 'static final int PICK_IMPORT_ZIP', 'private SaveUi()') + '''
         static String stamp() { return ""; }
-        static boolean ready(MainActivity a, Game g, String op) { return true; }
-        static void backup(MainActivity a, Game g) {
+        static boolean ready(HomeScreen a, Game g, String op) { return true; }
+        static void backup(HomeScreen a, Game g) {
             if (true) {
-                ''' + part(s, 'if (exports(a, g)) {', 'File to = backups(g);').split('\n', 1)[1] + '''
+                ''' + part(s, 'if (SaveWork.exports(a, g)) {', 'File to = SaveWork.backups(g);').split('\n', 1)[1] + '''
         }
-        static void exportTo(MainActivity a, Game g, Uri doc) { a.action = Game.list.contains(g) ? CREATE_EXPORT : -1; }
-        static void stage(MainActivity a, Game g, Uri doc, boolean tree) { a.action = !Game.list.contains(g) ? -1 : tree ? PICK_IMPORT_DIR : PICK_IMPORT_ZIP; }
+        static void exportTo(HomeScreen a, Game g, Uri doc) { a.action = Game.list.contains(g) ? CREATE_EXPORT : -1; }
+        static void stage(HomeScreen a, Game g, Uri doc, boolean tree) { a.action = !Game.list.contains(g) ? -1 : tree ? PICK_IMPORT_DIR : PICK_IMPORT_ZIP; }
         ''' + part(s, 'static void importPick(', '/** The picked zip unpacked') + '''
         File dir;
         static void write(Provider cr, Uri doc, SaveUi b) throws IOException {
-            ''' + part(s, 'SaveStore.Backup b = SaveStore.backup(save, appBackups', 'String bad;').split('\n', 1)[1] + '''
+            ''' + part(s, 'SaveStore.Backup b = SaveStore.backup(save, SaveWork.appBackups', 'String bad;').split('\n', 1)[1] + '''
         }
     }
-    static MainActivity pick(int op) {
+    static HomeScreen pick(int op) {
         Game.list.clear();
         Game g = new Game();
         Game.list.add(g);
-        MainActivity a = new MainActivity();
+        HomeScreen a = new HomeScreen();
         if (op == SaveUi.CREATE_EXPORT) SaveUi.backup(a, g);
         else { choice = op == SaveUi.PICK_IMPORT_DIR ? 1 : 0; SaveUi.importPick(a, g); }
         assert a.request == op;
         return a;
     }
-    static MainActivity recreate(MainActivity a) throws Exception {
+    static HomeScreen recreate(HomeScreen a) throws Exception {
         Bundle b = a.save();
         for (var f : SaveUi.class.getDeclaredFields())
             if (f.getType() == Game.class && java.lang.reflect.Modifier.isStatic(f.getModifiers())) f.set(null, null);
         Game.list.set(0, new Game());
-        MainActivity next = new MainActivity();
+        HomeScreen next = new HomeScreen();
         next.restore(b);
         return next;
     }
@@ -119,9 +122,9 @@ class MainActivity {
         List<String> bad = new ArrayList<>();
         for (int op : new int[]{SaveUi.CREATE_EXPORT, SaveUi.PICK_IMPORT_ZIP, SaveUi.PICK_IMPORT_DIR}) {
             for (int mode = 0; mode <= 11; mode++) {
-                MainActivity a = pick(op);
+                HomeScreen a = pick(op);
                 if (mode == 0) a = recreate(a);
-                if (mode == 1) a = new MainActivity();
+                if (mode == 1) a = new HomeScreen();
                 if (mode == 2) Game.list.clear();
                 if (mode == 3) Game.list.get(0).packDir = "changed";
                 if (mode == 4) uid = "second";
@@ -144,7 +147,7 @@ class MainActivity {
                 uid = "first"; folder = "save";
             }
         }
-        MainActivity a = pick(SaveUi.CREATE_EXPORT);
+        HomeScreen a = pick(SaveUi.CREATE_EXPORT);
         a.result(SaveUi.PICK_IMPORT_ZIP, RESULT_OK, new Intent(0));
         if (a.action != 0 || a.error == null) bad.add("different operation");
         a = pick(SaveUi.CREATE_EXPORT);
@@ -161,7 +164,7 @@ class MainActivity {
 }
 '''
         with tempfile.TemporaryDirectory() as d:
-            test = Path(d) / 'MainActivity.java'
+            test = Path(d) / 'HomeScreen.java'
             test.write_text(src)
             r = subprocess.run(['java', '-ea', str(test)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

@@ -68,7 +68,7 @@ final class LinkPlay {
         return internet(c, id) ? Tx.s(R.string.game_join_pc_host_internet_tailscale) : Tx.s(R.string.game_join_pc_host_same_wi);
     }
 
-    static void dialog(MainActivity a, Game g, Runnable done) {
+    static void dialog(HomeScreen a, Game g, Runnable done) {
         String id = g.titleId;
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_link_play))
                 .setSingleChoiceItems(new String[] {Tx.s(R.string.game_off), Tx.s(R.string.game_join_pc_host), Tx.s(R.string.game_host_a_world)},
@@ -83,7 +83,7 @@ final class LinkPlay {
     }
 
     /** Host a world on this phone: other players join it, as they join a PC host. The address and the room code are shown here; both are kept for the next start. */
-    private static void host(MainActivity a, Game g, Runnable done) {
+    private static void host(HomeScreen a, Game g, Runnable done) {
         String id = g.titleId;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -120,7 +120,7 @@ final class LinkPlay {
         d.show();
     }
 
-    private static void visit(MainActivity a, Game g, Runnable done) {
+    private static void visit(HomeScreen a, Game g, Runnable done) {
         String id = g.titleId;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);

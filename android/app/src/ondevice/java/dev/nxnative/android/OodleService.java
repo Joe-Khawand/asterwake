@@ -114,7 +114,7 @@ public final class OodleService extends Service {
             Os.setenv("DM_OODLE_SERVE", "1", true);
             Os.setenv("DM_OODLE_MODULES", dir, true);
             if (r.getString("dmLog") != null) Os.setenv("DM_LOG", r.getString("dmLog"), true);
-            Native.load(title);
+            GameHost.load(title);
             ArrayList<String> argv = new ArrayList<>(Arrays.asList("nxhost", dir));
             if ("generic".equals(Native.host())) {
                 String error = Native.configureGeneric(r.getString("profile"), title, modules, r.getString("build"));

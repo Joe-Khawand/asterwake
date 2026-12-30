@@ -13,13 +13,8 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -35,21 +30,21 @@ final class ModsUi {
     static File root(Context c, String titleId) { return Mods.root(c.getFilesDir(), titleId); }
 
     /** The row, into Game settings' Game options */
-    static void row(MainActivity a, Game g, java.util.function.Consumer<Ui.Setting> add, Runnable again) {
+    static void row(HomeScreen a, Game g, java.util.function.Consumer<Ui.Setting> add, Runnable again) {
         a.modsRow = new Ui.Setting(a, "🧩", Tx.s(R.string.game_mods), v -> sheet(a, g, again))
                 .value(summary(a, g)).badge(Tx.s(R.string.game_experimental)).note(Tx.s(R.string.game_mods_note)).chevron(a);
         if (current != null && current.titleId.equals(g.titleId)) a.modsRow.status(current.progress(a));
         add.accept(a.modsRow);
     }
 
-    private static String summary(MainActivity a, Game g) {
+    private static String summary(HomeScreen a, Game g) {
         File root = root(a, g.titleId);
         int on = Mods.on(root, Prefs.modsOff(a, g.titleId)), all = Mods.list(root).size();
         return all == 0 ? Tx.s(R.string.game_mods_none) : Tx.s(R.string.game_mods_on_of, on, all);
     }
 
     /** The Mods sheet: one line per mod, then Import */
-    static void sheet(MainActivity a, Game g, Runnable again) {
+    static void sheet(HomeScreen a, Game g, Runnable again) {
         File root = root(a, g.titleId);
         Set<String> off = Prefs.modsOff(a, g.titleId);
         List<File> mods = Mods.list(root);
@@ -62,18 +57,18 @@ final class ModsUi {
             items.add(Tx.s(R.string.mods_build));
             items.add(Tx.s(R.string.mods_play));
             items.add(Tx.s(R.string.mods_play_normal));
-            if (Job.ModBuildService.log(a, g).isFile()) items.add(Tx.s(R.string.common_details));
+            if (ModBuildService.log(a, g).isFile()) items.add(Tx.s(R.string.common_details));
         }
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_mods_title, g.name)).setItems(items.toArray(new String[0]), (d, w) -> {
             if (w == mods.size()) { pick(a, g); return; }
             if (w >= build) {
                 if (w == build + 2) { a.launch(g); return; }
-                if (w == build + 3) { a.error(ExitWatch.tail(Job.ModBuildService.log(a, g), 4096)); return; }
+                if (w == build + 3) { a.error(Logs.tail(ModBuildService.log(a, g), 4096)); return; }
                 try {
                     Pack normal = Pack.read(new File(g.packDir));
                     ModVariant variant = new ModVariant(a, g, normal, code);
                     if (w == build) {
-                        a.startForegroundService(Job.ModBuildService.intent(a, g, variant));
+                        a.startForegroundService(ModBuildService.intent(a, g, variant));
                         Toast.makeText(a, Tx.s(R.string.prepare_starting), Toast.LENGTH_SHORT).show();
                     } else if (variant.ready()) {
                         a.launch(new Game(g.titleId, g.name, g.gameDir, variant.pack.getPath()));
@@ -93,7 +88,7 @@ final class ModsUi {
         }).setNegativeButton(Tx.s(R.string.common_close), null).show();
     }
 
-    private static void pick(MainActivity a, Game g) {
+    private static void pick(HomeScreen a, Game g) {
         if (a.pendingMod != null) return;
         if (current != null) {
             Toast.makeText(a, Tx.s(R.string.game_mods_title, current.game) + "\n" + current.progress(a), Toast.LENGTH_LONG).show();
@@ -112,12 +107,12 @@ final class ModsUi {
     }
 
     /** Consume the original game's pick once, including on cancellation. */
-    static boolean documentResult(MainActivity a, int request, int result, Intent data) {
+    static boolean documentResult(HomeScreen a, int request, int result, Intent data) {
         if (request != PICK_MOD) return false;
         Bundle b = a.pendingMod;
         a.pendingMod = null;
         Uri doc = data == null ? null : data.getData();
-        if (b == null || result != MainActivity.RESULT_OK || doc == null || current != null) return true;
+        if (b == null || result != HomeScreen.RESULT_OK || doc == null || current != null) return true;
         Import job = new Import(b);
         current = job;
         Context app = a.getApplicationContext();
@@ -127,7 +122,7 @@ final class ModsUi {
     }
 
     /** Only a resumed Home takes the result. Leave the current page, scroll and controller focus alone. */
-    static boolean tick(MainActivity a, Game g) {
+    static boolean tick(HomeScreen a, Game g) {
         Import job = current;
         if (job == null) return false;
         boolean here = g != null && job.titleId.equals(g.titleId) && a.modsRow != null;
@@ -183,80 +178,5 @@ final class ModsUi {
     /** The overlay folders for a start: the mods that are on, "" when the game has none */
     static String overlay(Context c, String titleId) {
         return Mods.overlay(root(c, titleId), Prefs.modsOff(c, titleId));
-    }
-
-    /** The selected code inputs and the identity of the variant built from them. */
-    static final class ModVariant {
-        final ArrayList<String> args = new ArrayList<>();
-        final File pack;
-        final String selection;
-
-        static List<File> enabled(Context c, Game game) {
-            List<File> mods = new ArrayList<>();
-            Set<String> off = Prefs.modsOff(c, game.titleId);
-            for (File mod : Mods.list(ModsUi.root(c, game.titleId)))
-                if (!off.contains(mod.getName()) && Mods.codeMod(mod)) mods.add(mod);
-            return mods;
-        }
-
-        ModVariant(Context c, Game game, Pack normal, List<File> mods) throws IOException {
-            pack = AppStorage.moddedPack(c, game);
-            Map<String, String> builds = BuildCheck.builds(normal);
-            StringBuilder id = new StringBuilder(normal.dir.getPath()).append('\n').append(normal.version).append(normal.builds);
-            args.add("--modules");
-            args.add(String.join(",", normal.modules));
-            for (File mod : mods) {
-                File installed = new File(mod, ".installation");
-                id.append('\n').append(mod.getName());
-                if (installed.isFile()) id.append(':').append(new String(Files.readAllBytes(installed.toPath()), StandardCharsets.US_ASCII));
-                List<File> payloads = new ArrayList<>(Mods.children(new File(mod, "exefs")));
-                for (File entry : Mods.children(new File(mod, "exefs_patches"))) {
-                    if (entry.isDirectory()) payloads.addAll(Mods.children(entry));
-                    else payloads.add(entry);
-                }
-                int before = args.size();
-                for (File file : payloads) {
-                    String module = file.getName();
-                    if (Mods.patchFile(file)) {
-                        module = target(file, builds);
-                        args.add("--mod-patches");
-                    } else if (Mods.moduleName(module) && file.getParentFile().getName().equals("exefs") && file.isFile()) {
-                        args.add("--mod-exefs");
-                    } else continue;
-                    String arg = module + "=" + file.getPath();
-                    args.add(arg);
-                    File sidecar = new File(file.getPath() + ".sha256");
-                    id.append('\n').append(arg).append(':').append(file.length()).append(':').append(file.lastModified())
-                            .append(':').append(sidecar.length()).append(':').append(sidecar.lastModified());
-                }
-                if (args.size() == before) throw new IOException(Tx.s(R.string.mods_no_target, mod.getName()));
-            }
-            selection = Verdict.stamp(id.toString(), BuildConfig.NX_COMMIT + "/" + BuildConfig.NX_DMSH_VK_CHAIN);
-        }
-
-        private static String target(File file, Map<String, String> builds) throws IOException {
-            String dir = file.getParentFile().getName();
-            if (Mods.moduleName(dir)) return dir;
-            String name = file.getName().toLowerCase(Locale.ROOT);
-            String stem = name.substring(0, name.lastIndexOf('.'));
-            String found = null;
-            if (!stem.matches("(?:[0-9a-f]{2}){8,32}")) throw new IOException(Tx.s(R.string.mods_no_target, file.getName()));
-            String full = stem + "0".repeat(64 - stem.length());
-            for (Map.Entry<String, String> entry : builds.entrySet()) {
-                if (!full.startsWith(entry.getValue())) continue;
-                if (found != null) throw new IOException(Tx.s(R.string.mods_no_target, file.getName()));
-                found = entry.getKey();
-            }
-            if (found == null) throw new IOException(Tx.s(R.string.mods_no_target, file.getName()));
-            return found;
-        }
-
-        boolean ready() {
-            File file = new File(pack, "selection");
-            try {
-                return new File(pack, "pack.tsv").isFile() && file.length() == selection.length()
-                        && Arrays.equals(Files.readAllBytes(file.toPath()), selection.getBytes(StandardCharsets.US_ASCII));
-            } catch (IOException e) { return false; }
-        }
     }
 }

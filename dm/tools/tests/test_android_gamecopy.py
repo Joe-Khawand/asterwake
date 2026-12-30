@@ -88,7 +88,7 @@ class Check {
         pick(other, new Uri("different"));
         checkGame(other);
         assert Arrays.equals(Files.readAllBytes(other.cr.data(previous).toPath()), new byte[]{1,2});
-        assert StorageScan.scan(StorageUi.roots(other, List.of()), List.of(), "1", null).stream()
+        assert StorageScan.scan(AppStorage.roots(other, List.of()), List.of(), "1", null).stream()
                 .anyMatch(it -> it.file.equals(previous) && it.kind == StorageScan.Kind.UNUSED_COPIES);
 
         MainActivity twice = new MainActivity(args[0], "twice", true);
@@ -117,7 +117,7 @@ class Check {
 
         MainActivity cleanup = new MainActivity(args[0], "cleanup", true);
         File unused = offline(cleanup, "missing");
-        StorageScan.Roots paths = StorageUi.roots(cleanup, List.of());
+        StorageScan.Roots paths = AppStorage.roots(cleanup, List.of());
         List<StorageScan.Item> items = StorageScan.scan(paths, List.of(), "1", null);
         assert items.size() == 1 && items.get(0).kind == StorageScan.Kind.UNFINISHED;
         assert StorageScan.delete(paths, items).problems.isEmpty() && !unused.exists();
@@ -231,18 +231,20 @@ class Context {
     SharedPreferences prefs = new SharedPreferences();
     ContentResolver getContentResolver() { return cr; }
 }
-class MainActivity extends Context {
+class MainActivity extends HomeScreen {
+    MainActivity(String dir, String name, boolean tree) { root = new File(dir, name); cr.tree = tree; }
+}
+class HomeScreen extends Context {
     List<String> errors = new ArrayList<>();
     File added;
-    MainActivity(String dir, String name, boolean tree) { root = new File(dir, name); cr.tree = tree; }
     void error(String s) { errors.add(s); }
     void copied(File f) { added = f; }
     void runOnUiThread(Runnable r) { r.run(); }
     boolean destroyed;
     boolean isDestroyed() { return destroyed; }
     void startActivityForResult(Intent i, int code) {}
-    MainActivity getWindow() { return this; }
-    MainActivity getDecorView() { return this; }
+    HomeScreen getWindow() { return this; }
+    HomeScreen getDecorView() { return this; }
     void addFlags(int n) {}
     void clearFlags(int n) {}
     void postDelayed(Runnable r, int n) { throw new AssertionError("unexpected retry"); }
@@ -268,7 +270,8 @@ class Prefs {
     static SharedPreferences open(Context c, String key) { return c.prefs; }
     static SharedPreferences of(Context c) { return new SharedPreferences(); }
 }
-class StorageUi {
+class AppStorage {
+    static File root(Context c) { return c.root; }
     static StorageScan.Roots roots(Context c, List<Game> games) {
         StorageScan.Roots r = new StorageScan.Roots(c.root, null, null, null);
         r.unfinished = GameCopy.unfinished(c);
@@ -277,7 +280,6 @@ class StorageUi {
     }
 }
 class Game { String gameDir, titleId; static List<Game> load(Context c) { return List.of(); } }
-class AppStorage { static File root(Context c) { return c.root; } }
 class GameList { static String canon(String path) { return path; } }
 class NxPlayback { static boolean only(Context c, String id, File f) { return false; } }
 class Nup {

@@ -87,7 +87,7 @@ final class Edition {
         if (!on(c, g.titleId) || !offered(g)) return g;
         String p1 = program1(new File(g.gameDir));
         File game = new File(g.gameDir).getAbsoluteFile();
-        File pack = Programs.pack(c, game, p1);
+        File pack = AppStorage.programPack(c, game, p1);
         return pack == null ? null : new Game(p1, name(g), g.gameDir, pack.getPath());
     }
 

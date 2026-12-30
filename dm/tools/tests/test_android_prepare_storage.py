@@ -4,8 +4,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-APP = Path(__file__).resolve().parents[3] / 'android/app/src'
+APP = launcher_src.APP
 MAIN = APP / 'main/java/dev/nxnative/android'
 OD = APP / 'ondevice/java/dev/nxnative/android'
 
@@ -260,9 +261,12 @@ class Check {
     boolean unmounted;
     File getExternalFilesDir(String kind) { return unmounted ? null : root; }
     final File queue = new File(root, "queue");
-    List<String> queued(Check c) {
-        try { List<String> l = PrepareQueue.read(queue); l.remove(0); return l; }
-        catch (IOException e) { throw new AssertionError(e); }
+    static class PrepareLine {
+        static String active(Check c) { return null; }
+        static List<String> queued(Check c) {
+            try { List<String> l = PrepareQueue.read(c.queue); l.remove(0); return l; }
+            catch (IOException e) { throw new AssertionError(e); }
+        }
     }
     boolean storeQueue(List<String> l, String path) {
         try {
@@ -280,7 +284,6 @@ class Check {
     void writeFailed(File f, Exception e) { throw new AssertionError(e); }
     void showWritePause(Job j) { throw new AssertionError(); }
     boolean startForeground(Job j) { return true; }
-    String active(Check c) { return null; }
     static class Intent { String getIdentifier() { return null; } }
     boolean matches(Intent i, Job selected) { return selected != null; }
     void cancel(String path) {
@@ -339,16 +342,16 @@ class Check {
         wait.away = absent.pack();
         List<String> justOne = List.of(absent.file.getPath());
         wait.storeQueue(justOne, null);
-        assert !wait.startNext() && wait.started == null && wait.queued(wait).equals(justOne) && "done".equals(absent.state());
+        assert !wait.startNext() && wait.started == null && PrepareLine.queued(wait).equals(justOne) && "done".equals(absent.state());
         wait.away = null;
-        assert wait.startNext() && wait.started.next() == 0 && wait.queued(wait).isEmpty() : "mounted but missing";
+        assert wait.startNext() && wait.started.next() == 0 && PrepareLine.queued(wait).isEmpty() : "mounted but missing";
         wait.storeQueue(List.of(), null);   // old queue with only paths and no saved request
         jobs.remove(absent.file.getPath());
         wait.storeQueue(justOne, null);
         wait.unmounted = true;
-        assert !wait.startNext() && wait.queued(wait).equals(justOne) : "job and app storage both absent";
+        assert !wait.startNext() && PrepareLine.queued(wait).equals(justOne) : "job and app storage both absent";
         wait.unmounted = false;
-        assert !wait.startNext() && wait.queued(wait).equals(justOne) : "a job file that cannot be read now keeps its place";
+        assert !wait.startNext() && PrepareLine.queued(wait).equals(justOne) : "a job file that cannot be read now keeps its place";
         for (String name : List.of("pack", "temp", "computer", "both", "changed", "badPack", "badTemp", "lostLibrary", "ready", "current", "chain", "oldLibrary",
                 "code", "adopted", "away", "unmounted", "jobAway", "cancelled", "missingKey", "missingModule", "folder", "completeButGone", "playable", "codeGone")) {
             Check c = new Check();
@@ -401,14 +404,14 @@ class Check {
             c.storeQueue(line, null);
             if (name.equals("cancelled")) {
                 c.cancel(j.file.getPath());
-                assert "done".equals(j.state()) && !j.gpuUserPaused() && c.queued(c).equals(List.of(later.file.getPath()));
+                assert "done".equals(j.state()) && !j.gpuUserPaused() && PrepareLine.queued(c).equals(List.of(later.file.getPath()));
             }
             assert c.startNext();
             Job actual = c.started;
             if (out) {
-                if (actual != later || !c.queued(c).equals(List.of(j.file.getPath())) || !"done".equals(j.state())) bad.add(name + " lost its place");
+                if (actual != later || !PrepareLine.queued(c).equals(List.of(j.file.getPath())) || !"done".equals(j.state())) bad.add(name + " lost its place");
                 c.away = null; c.unmounted = false; j.save();
-                if (!c.startNext() || c.started != j || j.next() != -1 || !c.queued(c).isEmpty()) bad.add(name + " failed to resume");
+                if (!c.startNext() || c.started != j || j.next() != -1 || !PrepareLine.queued(c).isEmpty()) bad.add(name + " failed to resume");
             } else if (name.equals("cancelled")) {
                 if (actual != later || !"done".equals(j.state())) bad.add(name + " started");
             } else if (Set.of("ready", "chain", "oldLibrary", "temp", "computer", "badTemp").contains(name)) {
@@ -423,7 +426,7 @@ class Check {
                     || actual.o.has("redo_code") || actual.apkChanged() || actual.o.optJSONObject("apk").optInt("version_code") != 2
                     || actual.program() != 1 || actual.version() != 42 || !actual.tryAnyway() || !Objects.equals(j.buildKey(), actual.buildKey())
                     || actual.ownsPack() != j.ownsPack() || !actual.titleId().equals(j.titleId())
-                    || !actual.work().equals(j.work()) || !actual.pack().equals(j.pack()) || !actual.dump().equals(j.dump()) || !c.queued(c).equals(List.of(later.file.getPath())))
+                    || !actual.work().equals(j.work()) || !actual.pack().equals(j.pack()) || !actual.dump().equals(j.dump()) || !PrepareLine.queued(c).equals(List.of(later.file.getPath())))
                 bad.add(name + " started " + actual.titleId() + " at " + actual.next());
             for (File f : kept) assert Files.readString(f.toPath()).equals("keep");
             if (Set.of("pack", "adopted", "both", "badPack", "changed").contains(name)) {
@@ -459,17 +462,17 @@ class Check {
             assert c.started.dump().equals(j.dump()) && c.started.pack().equals(j.pack());
             // A different game's checkpoint copied into this slot must never run.
             jobs.put(path, done(name + "-swapped"));
-            Job recovered = c.readJob(c.queued(c), path);
+            Job recovered = c.readJob(PrepareLine.queued(c), path);
             assert recovered.dump().equals(j.dump()) && recovered.next() == 0 && recovered.version() == j.version();
             Job newer = new Job(j.file, new JSONObject());
             newer.o.putAll(j.o);
             newer.o.put("created", j.created() + 1);
             newer.save();
-            assert c.readJob(c.queued(c), path) == null;
+            assert c.readJob(PrepareLine.queued(c), path) == null;
             newer.o.put("created", j.created()).put("state", "done");
-            assert c.readJob(c.queued(c), path) == newer : "completion before queue cleanup";
+            assert c.readJob(PrepareLine.queued(c), path) == newer : "completion before queue cleanup";
             newer.o.put("pack", new File(root, "other").getPath());
-            assert c.readJob(c.queued(c), path) == null;
+            assert c.readJob(PrepareLine.queued(c), path) == null;
             c.storeQueue(List.of(), null);
         }
         assert bad.isEmpty() : bad;
@@ -576,15 +579,17 @@ class Check {
     void publish(Job j, boolean force) { messages.add(note(j)); }
     String note(Job j) { return j == null ? "unavailable" : j.state + "-" + j.progress; }
     void notify(int id, String text) { messages.add(text); }
-    static File queueFile(Check c) { return new File(root, "queue"); }
-    static boolean awaitingCharge(Check c) {
-        try { return PrepareQueue.read(queueFile(c)).charging; }
-        catch (IOException e) { return false; }
+    static class PrepareLine {
+        static File queueFile(Check c) { return new File(root, "queue"); }
+        static boolean awaitingCharge(Check c) {
+            try { return PrepareQueue.read(queueFile(c)).charging; }
+            catch (IOException e) { return false; }
+        }
+        static String active(Check c) { return c.job.file.getPath(); }
+        static List<String> queued(Check c) { return c.last ? new ArrayList<>() : new ArrayList<>(List.of(new File(root, "waiting").getPath())); }
     }
-    static String active(Check c) { return c.job.file.getPath(); }
     Job receipt;
     boolean last;
-    static List<String> queued(Check c) { return c.last ? new ArrayList<>() : new ArrayList<>(List.of(new File(root, "waiting").getPath())); }
     ''' + part(s, 'private boolean storeQueue(', 'private static Job readJob(').replace('android.widget.Toast', 'Toast') + '''
     ''' + part(s, 'private boolean startNext()', '// A waiting queue').replace('startNext()', 'promoteNext()') + '''
     ''' + part(s, '// ---- State out:', 'private void publish(').replace('android.widget.Toast', 'Toast') + '''
@@ -596,7 +601,7 @@ class Check {
         boolean receiptOnly = false, manual = true, died = false;
         Job j = job;
         int startId = 1;
-        List<String> waiting = queued(this);
+        List<String> waiting = PrepareLine.queued(this);
         Check reply = null;
         ''' + part(s, 'if (!startForeground(receiptOnly ? null : j))', '/** Answer a foreground start') + '''
     public static void main(String[] args) throws Exception {
@@ -604,7 +609,7 @@ class Check {
         List<String> bad = new ArrayList<>();
         Check a = new Check();
         a.job.progress = 2; a.job.save();
-        assert a.storeQueue(queued(a), active(a));
+        assert a.storeQueue(PrepareLine.queued(a), PrepareLine.active(a));
         assert new File(root, "job.json.tmp").mkdir();
         for (boolean forced : new boolean[]{true, false}) {
             Check c = new Check(); c.job.progress = 9;
@@ -641,7 +646,7 @@ class Check {
         if (gone.messages.contains("paused-9") || gone.messages.contains("running-9") || !gone.messages.contains("unavailable") || Toast.shown == 0)
             bad.add("unreadable checkpoint published=" + gone.messages);
         assert new File(root, "queue.tmp").mkdir();
-        List<String> before = PrepareQueue.read(queueFile(a));
+        List<String> before = PrepareQueue.read(PrepareLine.queueFile(a));
         Toast.shown = 0;
         int mode = a.activate();
         if (a.runs > 0 || mode != START_NOT_STICKY || Toast.shown == 0 || !a.messages.contains("paused-2"))
@@ -649,19 +654,19 @@ class Check {
         Check busy = new Check();
         busy.worker = new Thread();
         busy.job.progress = 9;
-        assert !busy.storeQueue(queued(busy), active(busy));
+        assert !busy.storeQueue(PrepareLine.queued(busy), PrepareLine.active(busy));
         busy.finished(busy.worker);
         if (busy.next != 0 || !busy.messages.contains("paused-2")) bad.add("lost active job");
 
-        assert PrepareQueue.read(queueFile(a)).equals(before);
+        assert PrepareQueue.read(PrepareLine.queueFile(a)).equals(before);
         assert new File(root, "job.json.tmp").delete();
         // Queue promotion records running before it replaces the queue. A failed replacement cannot leave a phantom running job.
         Check promote = new Check();
-        String path = queued(promote).get(0);
+        String path = PrepareLine.queued(promote).get(0);
         Files.writeString(Path.of(path), "pending-2");
         if (promote.promoteNext() || promote.runs > 0 || !Files.readString(Path.of(path)).equals("paused-2")
                 || !promote.messages.contains("paused-2")) bad.add("queued job " + Files.readString(Path.of(path)) + " " + promote.messages);
-        assert PrepareQueue.read(queueFile(a)).equals(before);
+        assert PrepareQueue.read(PrepareLine.queueFile(a)).equals(before);
         assert new File(root, "queue.tmp").delete();
         // A tool can run out of space while the smaller job and queue records still fit.
         Check full = new Check();
@@ -670,7 +675,7 @@ class Check {
         full.save(full.job, true);
         full.finished();
         assert full.next == 0 && full.messages.contains("paused-2") && !full.scheduled;
-        assert PrepareQueue.read(queueFile(a)).equals(List.of("", path));
+        assert PrepareQueue.read(PrepareLine.queueFile(a)).equals(List.of("", path));
         Check ok = new Check();
         assert ok.activate() == 1 && ok.runs == 1;
         ok.job.progress = 3; ok.save(ok.job, true);
@@ -681,7 +686,7 @@ class Check {
         last.last = true;
         last.job.state = "done";
         last.finished();
-        assert last.receipt == last.job && last.next == 0 && PrepareQueue.read(queueFile(last)).equals(List.of(""));
+        assert last.receipt == last.job && last.next == 0 && PrepareQueue.read(PrepareLine.queueFile(last)).equals(List.of(""));
         assert bad.isEmpty() : bad;
     }
 }

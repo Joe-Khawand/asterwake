@@ -20,9 +20,9 @@ public final class HomeWorkJvmTest {
                 check(promises == (plays && !asks && state != Ondevice.TILE_FAILED), "\"You can play now\" exactly when Play starts it: state " + state + ", plays " + plays + ", asks " + asks);
             }
         }
-        check(HomeWork.skyStep(true, true, false, false) > 0, "the sky moves with nothing to prepare");
-        check(HomeWork.skyStep(true, true, false, true) > HomeWork.skyStep(true, true, false, false), "it moves in fewer steps while a game is prepared");
-        check(HomeWork.skyStep(false, true, false, false) == 0 && HomeWork.skyStep(true, false, false, false) == 0 && HomeWork.skyStep(true, true, true, false) == 0, "it stands still unseen, without animations and in power saving");
+        check(SkyPace.step(true, true, false, false) > 0, "the sky moves with nothing to prepare");
+        check(SkyPace.step(true, true, false, true) > SkyPace.step(true, true, false, false), "it moves in fewer steps while a game is prepared");
+        check(SkyPace.step(false, true, false, false) == 0 && SkyPace.step(true, false, false, false) == 0 && SkyPace.step(true, true, true, false) == 0, "it stands still unseen, without animations and in power saving");
         check(HomeWork.says(Ondevice.TILE_RUNNING, true, true) == HomeWork.Says.UPDATING, "an update that Play would ask about");
         check(HomeWork.says(Ondevice.TILE_RUNNING, false, true) == HomeWork.Says.GETTING_READY, "a first preparation");
         check(HomeWork.lists(true, false, 0, false), "an update that waits in the queue");

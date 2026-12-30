@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import android.view.Gravity;
 import android.annotation.SuppressLint;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -41,12 +42,9 @@ final class GroupsWork extends GroupsPage {
         if (!ready) act(() -> Tx.s(R.string.groups_options), "", KeyEvent.KEYCODE_UNKNOWN, v -> options.run());
     }
 
-    /** Whether the game's job is under way: running, waiting, paused or failed */
-    static boolean on(Game g) { return Ondevice.shows(g) && Ondevice.tileState() != Ondevice.TILE_DONE; }
-
     /** How far the job is, for a button that leads here */
     static String brief(boolean ready) {
-        String part = GroupsHome.percent(Ondevice.progress());
+        String part = Tx.percent(Ondevice.progress());
         if (Ondevice.tileState() == Ondevice.TILE_FAILED) return Tx.s(R.string.prepare_could_not_prepare);
         if (part.isEmpty()) return Ondevice.paused() ? Tx.s(R.string.prepare_paused) : Ondevice.progressLine();
         return Tx.s(Ondevice.paused() || Ondevice.tileState() == Ondevice.TILE_PAUSED ? R.string.groups_paused : ready ? R.string.groups_updating : R.string.groups_getting_ready, part);
@@ -97,7 +95,7 @@ final class GroupsWork extends GroupsPage {
         pane.addView(state, under(10));
         if (Reports.enabled()) {
             Slab.Btn b = new Slab.Btn(s, Tx.s(R.string.report_problem), Skin.Kind.PLAIN, 15, 12, v -> {
-                if (Ondevice.current(shown)) a.reports.prepare(Ondevice.currentJob());
+                if (Ondevice.current(shown)) ReportUi.of(a).prepare(Ondevice.currentJob());
             });
             b.setMinHeight(s.px(44));
             b.setMaxLines(2);
@@ -109,7 +107,7 @@ final class GroupsWork extends GroupsPage {
         }
         pane.addView(once = lines(s.words(onceWords(), 15, Slab.SEMI, 9)), under(6));
         pane.addView(leave = lines(s.words(Tx.s(R.string.groups_work_leave), 15, Slab.SEMI, 9)), under(4));
-        charging = Slab.charging(s);
+        charging = charging(s);
         LinearLayout.LayoutParams cl = under(8);
         cl.height = s.px(46 * s.text);
         cl.setMarginStart(-s.px(5));
@@ -144,7 +142,7 @@ final class GroupsWork extends GroupsPage {
         super.tick();
         float part = Math.max(0, done ? 1 : Ondevice.progress());
         percent.setVisibility(done || Ondevice.progress() >= 0 ? VISIBLE : GONE);
-        say(percent, GroupsHome.percent(part));
+        say(percent, Tx.percent(part));
         percent.setTextColor(Look.hi());
         say(state, words());
         int now = Ondevice.tileState();
@@ -194,5 +192,18 @@ final class GroupsWork extends GroupsPage {
                 x += w + gap;
             }
         }
+    }
+
+    /** The switch that keeps preparing for the times the device is plugged in, as a row */
+    static View charging(Slab s) {
+        Slab.Btn b = new Slab.Btn(s, Tx.s(R.string.groups_charging), Skin.Kind.ROW, 15, 16, v -> {
+            Prefs.onlyCharging(s.c, !Prefs.onlyCharging(s.c));
+            ((Slab.Btn) v).told();
+        }).toggle(() -> Prefs.onlyCharging(s.c));
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setEllipsize(null);
+        b.setMaxLines(2);
+        s.shrink(b);
+        return b;
     }
 }

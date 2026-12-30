@@ -53,6 +53,7 @@ final class DlssTune {
     static final String[] CLARITY_NAMES = {"Steadiest", "Steady", "Balanced", "Clear", "Clearest"};
     static final String[] CLARITY_NOTES = {"", "", "", "", " (may flicker in combat)"};
     static final int CLARITY_DEFAULT = 2;
+    static final String CLARITY_LEFT = "Steady", CLARITY_RIGHT = "Clear";   // the Motion clarity slider's ends: more history (steadier) / less ghosting
     static final int[] SHARPS = {0, 5, 10, 15, 20, 25, 30};
     static final int SHARP_DEFAULT = 3;   // 15
 

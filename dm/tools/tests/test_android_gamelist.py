@@ -12,11 +12,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/GameListJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/GameListJvmTest.java'
 FIX_TID = '0100000000AB0000'
 FIX2 = '0100000000AC0000'   # a game whose supported build is its base, display version 1.8.0 (as Mario Kart World)
 FIX3 = '0100000000AD0000'   # a game with a romfs_check row, as Donkey Kong Bananza's
@@ -55,7 +56,7 @@ class GameListJvm(unittest.TestCase):
         (cls.tmp / 'stub').mkdir()
         (cls.tmp / 'stub/BuildConfig.java').write_text(STUB)
         (cls.tmp / 'stub/StatFs.java').write_text('package android.os; public class StatFs { public static long free = 1L << 40; public StatFs(String p) {} public long getAvailableBytes() { return free; } }')
-        srcs = [REPO / 'android/app/src/ondevice/java/dev/nxnative/android/DumpCheck.java', cls.tmp / 'stub/StatFs.java'] + [SRC / f'{n}.java' for n in ('BuildCheck', 'PartText', 'DumpLayout', 'RomfsCheck', 'GameList', 'Frontend', 'Nup', 'Nsp', 'Pace', 'NspCrypto', 'Nacp', 'Zstd', 'Pack', 'Profile', 'VersionExtras', 'ShaderLibs', 'Streams')]
+        srcs = [launcher_src.APP / 'ondevice/java/dev/nxnative/android/DumpCheck.java', cls.tmp / 'stub/StatFs.java'] + [SRC / f'{n}.java' for n in ('BuildCheck', 'PartText', 'DumpLayout', 'RomfsCheck', 'GameList', 'Frontend', 'Nup', 'Nsp', 'Pace', 'NspCrypto', 'Nacp', 'Zstd', 'Pack', 'Profile', 'VersionExtras', 'ShaderLibs', 'Streams')]
         r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-d', str(cls.tmp / 'classes'), str(WORDS), *map(str, srcs), str(TEST), str(cls.tmp / 'stub/BuildConfig.java')],
                            capture_output=True, text=True)
         assert r.returncode == 0, r.stdout + r.stderr
@@ -137,14 +138,14 @@ class Launch extends Context {
         static String layerEnv(Context c, String id) { return ""; }
         static String folder(Context c, String k) { return missing != null && k.equals("save_" + FIX_TID) ? missing.getPath() : null; }
     }
-    static class Programs {
-        static final String PROGRAM = "program";
-        ''' + part('Programs', 'static File pack(Context c, File game, String id)') + '''
+    static class Playable {
+        ''' + part('Playable', 'static Pack pack(') + '''
     }
     static class AppStorage {
         static File root(Context c) { return packDir; }
         static File pack(Context c, String id) { return new File(second, id); }
         static File pack(Context c, File d, String id) { return second; }
+        ''' + part('AppStorage', 'static File programPack(') + '''
     }
     static class CopyPlan { static boolean inApp(File root, String s) { return false; } }
     static class Folders {
@@ -152,7 +153,7 @@ class Launch extends Context {
         ''' + part('Folders', 'static File goneSave(').replace('android.os.Environment.isExternalStorageManager()', 'access') + '''
     }
     static class PackCheck { static String blocking(Context c, Pack p, File f) { return BuildCheck.build(p, f).message; } }
-    static class SaveUi { static boolean busy(String id) { return saving && FIX_TID.equals(id); } }
+    static class SaveWork { static boolean busy(String id) { return saving && FIX_TID.equals(id); } }
     static class PackUi { static boolean busy(String id) { return busy && FIX_TID.equals(id); } }
     static class NxPlayback { static boolean only(Context c, String id, File d) { return local; } }
     static class Ondevice { static void playTakesLead(Context c) {} static void prepareProgram(Context c, File f, int i) { result = "prepare " + i; } }
@@ -182,7 +183,7 @@ class Launch extends Context {
             if (Edition.offered(g) && !Edition.chosen(this, g.titleId)) { result = "ask"; return; }
             Game chosen = Edition.forPlay(this, g);
             result = chosen == null ? "prepare" : Folders.goneSave(this, chosen) != null ? "save" :
-                    SaveUi.busy(chosen.saveId()) ? "saving" : PackUi.busy(chosen.titleId) ? "busy" : "home " + chosen.titleId + " " + new File(g.gameDir).getName();
+                    SaveWork.busy(chosen.saveId()) ? "saving" : PackUi.busy(chosen.titleId) ? "busy" : "home " + chosen.titleId + " " + new File(g.gameDir).getName();
         }
         ''' + part('MainActivity', 'private void fromFrontend(').replace('FrontendLaunch.ready', 'Launch.ready') + '''
     }
@@ -363,7 +364,7 @@ class Launch extends Context {
 
     def test_prepare_update(self):
         """A supported update next to the old build. Run the actual Prepare choice and pack step's final check, with current tools and shaders."""
-        java = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
+        java = launcher_src.APP / 'ondevice/java/dev/nxnative/android'
         panel = (java / 'Ondevice.java').read_text()
         service = (java / 'PackService.java').read_text()
         choose = panel[panel.index('f.build = PackCheck.blocking'):panel.index('if (f.build == null) f.code =')]
@@ -419,7 +420,7 @@ class Update {
 
     def programs(self, case):
         """Run the service's list and the current card's branch on generated program packs. Supply the verdicts, job storage and Android calls."""
-        java = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
+        java = launcher_src.APP / 'ondevice/java/dev/nxnative/android'
         service, panel, job = [(java / name).read_text() for name in ('PackService.java', 'Ondevice.java', 'Job.java')]
         home = (SRC / 'MainActivity.java').read_text()
         programs = service[service.index('private List<String> otherPrograms('):service.index('private void finished(Thread')]
@@ -477,13 +478,11 @@ class ProgramsCheck extends Context {
     static class AppStorage {
         static File pack(Context c, File d, String id) { return new File(d, id); }
         static File root(Context c) { return dump; }
-    }
-    static class Programs {
-        static File pack(Context c, File d, String id) { File f = new File(d, id); return f.isDirectory() ? f : null; }
+        static File programPack(Context c, File d, String id) { File f = new File(d, id); return f.isDirectory() ? f : null; }
     }
     static class Edition { ''' + next(s for s in (SRC / 'Edition.java').read_text().splitlines() if 'static boolean isEdition(' in s) + ''' }
-    static class FrontendLaunch {
-        static Pack playable(Context c, File d, String id, File dir) throws IOException {
+    static class Playable {
+        static Pack pack(Context c, File d, String id, File dir) throws IOException {
             Pack p = Pack.read(dir);
             check(p.romfs(d) != null && BuildCheck.build(p, d).ok(), "program pack does not fit " + id);
             return p;
@@ -493,17 +492,19 @@ class ProgramsCheck extends Context {
         static Boolean code(Context c, Pack p, File d) { return p.program == 4 ? null : p.program != 1 && p.program != 6; }
     }
     static class Prefs { static boolean shaderUpdateDismissed(Context c, String id, String chain) { return dismissed; } }
+    static class PrepareLine {
+        static List<String> queue(Context c) { return waiting ? List.of("", "paused") : List.of(""); }
+    }
     static class PackService extends Context {
         static Job readJob(String path) throws IOException { return Job.read(new File(path)); }
         static void stepLog(Job j, String s) {}
-        static List<String> queue(Context c) { return waiting ? List.of("", "paused") : List.of(""); }
         ''' + programs.replace('org.json.', '') + '''
     }
     static class Game {
         String titleId = app, gameDir = dump.getPath(), packDir = new File(dump, app).getPath();
         boolean onDemand, playable, legacy;
     }
-    static class MainActivity extends Context {
+    static class HomeScreen extends Context {
         ''' + checks + '''
         boolean homeForeground() { return visible; }
         void runOnUiThread(Runnable r) { r.run(); }
@@ -516,13 +517,13 @@ class ProgramsCheck extends Context {
             ''' + card + '''
         }
     }
+    static class ExitWatch { static boolean gameRunning(Context c) { return playing; } }
     static class Ondevice {
-        static MainActivity a = new MainActivity();
+        static HomeScreen a = new HomeScreen();
         static Ondevice panel = new Ondevice();
         static Set<String> autoTried = new HashSet<>();
         static java.util.concurrent.Executor UPDATE_CHECKS = work::add;
         void startService(Job j, boolean automatic) { check(automatic, "manual start"); starts.add(j.program()); }
-        static boolean gameRunning(Context c) { return playing; }
         static boolean ownPack(File d, File p, String id) throws IOException { return Pack.read(p).madeByApp(); }
         static boolean unreadOld(Context c, File d, File p, String id) { return Profile.program(id) == 3; }
         static boolean pairsOld(Context c, File d, File p, String id) { return Profile.program(id) == 2 || Profile.program(id) == 4; }
@@ -566,7 +567,7 @@ class ProgramsCheck extends Context {
             return;
         }
         if (args[1].equals("home") || args[1].equals("failure")) {
-            MainActivity.checks = 1;
+            HomeScreen.checks = 1;
             Ondevice.a.open();
             check(starts.isEmpty() && work.isEmpty(), "started before cards finished");
             Ondevice.a.finish();
@@ -624,8 +625,8 @@ class EditionSave {
     static final File root = new File("app").getAbsoluteFile(), game = new File("dump").getAbsoluteFile();
     static final Map<String,String> prefs = new HashMap<>();
     static class Context {}
-    static class MainActivity extends Context {
-        boolean needAccess() { return false; }
+    static class HomeScreen extends Context {
+        boolean needAccess(File game) { return false; }
         void error(String s) {}
     }
     static class Tx { static String s(int key, Object... args) { return ""; } }
@@ -671,9 +672,12 @@ class EditionSave {
         ''' + part('Folders', 'static File save(Context', '/** The default save folder') + '''
         ''' + part('Folders', 'private static boolean isEmpty(', '\n}') + '''
     }
-    static class SaveUi {
+    static class SaveWork {
         static boolean busy(String id) { return false; }
-        ''' + part('SaveUi', 'static File backups(', '/** Whether Back up saves') + '''
+        ''' + part('SaveWork', 'static File backups(', '/** Whether Back up saves') + '''
+    }
+    static class SaveUi {
+        ''' + part('SaveUi', 'static List<SaveStore.Backup> copies(', '/** The Manage sheet') + '''
         ''' + part('SaveUi', 'private static boolean ready(', '/** Runs work') + '''
     }
     static class SaveZip {
@@ -686,7 +690,7 @@ class EditionSave {
     }
     static String slot(File dir) throws IOException { return Files.readString(new File(dir, "slot").toPath()); }
     public static void main(String[] args) throws Exception {
-        MainActivity c = new MainActivity();
+        HomeScreen c = new HomeScreen();
         version(new File(game, "base/program/0"), APP, 16, true);
         version(new File(game, "updates/65536/program/1"), EDITION, 17, true);
         File packDir = new File("edition-pack");
@@ -737,8 +741,8 @@ class EditionSave {
         Folders.copyTree(Folders.save(c, card), copy);
         prefs.put("save_" + APP, copy.getPath());
         assert Folders.save(c, card).equals(copy) && Folders.save(c, base).equals(copy);
-        assert SaveUi.backups(card).equals(SaveUi.backups(base)) && SaveUi.backups(card).getName().equals(APP);
-        assert SaveUi.appBackups(c, card).equals(SaveUi.appBackups(c, base));
+        assert SaveWork.backups(card).equals(SaveWork.backups(base)) && SaveWork.backups(card).getName().equals(APP);
+        assert SaveWork.appBackups(c, card).equals(SaveWork.appBackups(c, base));
         SaveStore.backup(stale, Prefs.backupsDir(game, EDITION), "earlier");
         SaveStore.backup(stale, SaveZip.appBackups(root, EDITION), "local");
         assert SaveUi.copies(c, card).size() == 2 && SaveUi.copies(c, base).isEmpty();

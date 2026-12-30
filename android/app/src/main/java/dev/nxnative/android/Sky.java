@@ -185,11 +185,14 @@ final class Sky extends FrameLayout {
         postDelayed(tick, step > 0 ? step : LOOK_MS);
     }
 
+    /** Whether a game is being prepared (NxApp): the sky then takes fewer steps */
+    static java.util.function.BooleanSupplier preparing = () -> false;
+
     private int step() {
         PowerManager power = getContext().getSystemService(PowerManager.class);
         // Seen, not focused: with two screens the other one has the focus after a touch there
-        return HomeWork.skyStep(getWindowVisibility() == VISIBLE && isShown(), ValueAnimator.areAnimatorsEnabled(), power != null && power.isPowerSaveMode(),
-                Ondevice.showing() && Ondevice.tileState() == Ondevice.TILE_RUNNING);   // (without a job the tile's state says running too)
+        return SkyPace.step(getWindowVisibility() == VISIBLE && isShown(), ValueAnimator.areAnimatorsEnabled(), power != null && power.isPowerSaveMode(),
+                preparing.getAsBoolean());
     }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); postDelayed(tick, LOOK_MS); }

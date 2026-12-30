@@ -67,7 +67,7 @@ final class NspImport {
     static void forgetRest() { rest = List.of(); }
 
     /** Goes on with an import that the end of the app cut off, where it stopped; null when there is none */
-    static NspImport resume(MainActivity a) {
+    static NspImport resume(HomeScreen a) {
         File games = CopyPlan.games(AppStorage.root(a));
         if (busy.get()) {   // Home was made again (a fold): the old one's import is still stopping
             a.getWindow().getDecorView().postDelayed(() -> { if (!a.isDestroyed()) a.resumeImport(); }, 1000);
@@ -93,16 +93,16 @@ final class NspImport {
         return start(a, line, List.of(), null);
     }
 
-    static NspImport start(MainActivity a, File input) { return start(a, List.of(input), null); }
+    static NspImport start(HomeScreen a, File input) { return start(a, List.of(input), null); }
 
-    static NspImport start(MainActivity a, List<File> inputs, Uri selectedBase) {
+    static NspImport start(HomeScreen a, List<File> inputs, Uri selectedBase) {
         LinkedHashSet<File> all = new LinkedHashSet<>();
         for (File f : inputs) all.add(PickedNup.real(a, f));   // by its own path, where the files beside it are
         all.addAll(rest);
         return start(a, new ImportLine(CopyPlan.games(AppStorage.root(a))), new ArrayList<>(all), selectedBase);
     }
 
-    private static NspImport start(MainActivity a, ImportLine line, List<File> inputs, Uri selectedBase) {
+    private static NspImport start(HomeScreen a, ImportLine line, List<File> inputs, Uri selectedBase) {
         if (!busy.compareAndSet(false, true)) {
             a.error(Tx.s(R.string.prepare_a_copy_is_already_running));
             return null;
@@ -125,7 +125,7 @@ final class NspImport {
         return job;
     }
 
-    private void run(MainActivity a, ImportLine line, List<File> inputs, Uri selectedBase, AlertDialog dialog, TextView progress) {
+    private void run(HomeScreen a, ImportLine line, List<File> inputs, Uri selectedBase, AlertDialog dialog, TextView progress) {
         File games = CopyPlan.games(AppStorage.root(a));
         try {
             line.run(inputs, () -> stopped, (input, output, written) -> {
@@ -163,7 +163,7 @@ final class NspImport {
         });
     }
 
-    private Nsp.Built convert(MainActivity a, File input, Uri selectedBase, File output, TextView progress, LongConsumer line) throws IOException {
+    private Nsp.Built convert(HomeScreen a, File input, Uri selectedBase, File output, TextView progress, LongConsumer line) throws IOException {
         File prod = keyFile(a), titles = new File(a.getNoBackupFilesDir(), "title.keys");
         SharedPreferences originals = Prefs.open(a, "import_sources");
         Nsp.Built built;

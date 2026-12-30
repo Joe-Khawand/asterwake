@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/DriverZipJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/DriverZipJvmTest.java'
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

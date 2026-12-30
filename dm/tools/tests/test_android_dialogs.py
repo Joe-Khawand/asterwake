@@ -5,8 +5,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-SRC = Path(__file__).resolve().parents[3] / 'android/app/src'
+SRC = launcher_src.APP
 LIST = re.compile(r'\.set(Items|SingleChoiceItems|MultiChoiceItems|Adapter)\(')
 
 

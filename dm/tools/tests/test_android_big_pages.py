@@ -2,9 +2,9 @@
 page size of 16384 and 4096 and stand-ins for Android); a phone with 4 KiB pages is asked nothing and reads no setting for it"""
 import shutil, subprocess, tempfile, unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 STUBS = {
     'android/app/Activity.java': 'package android.app; public class Activity extends android.content.Context {}',
     'android/content/Context.java': 'package android.content; public class Context {}',
@@ -47,8 +47,8 @@ class BigPages(unittest.TestCase):
 
     def test_asked_before_anything_starts(self):
         game = (SRC / 'GameActivity.java').read_text(encoding='utf-8').split('void onCreate(Bundle saved)')[1]
-        self.assertLess(game.index('BigPages.asks('), game.index('Native.load(id)'))
-        prepare = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8').split('void startService(Job j, boolean automatic) {')[1]
+        self.assertLess(game.index('BigPages.asks('), game.index('GameHost.load(id)'))
+        prepare = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8').split('void startService(Job j, boolean automatic) {')[1]
         self.assertLess(prepare.index('BigPages.asks('), prepare.index('startForegroundService('))
         self.assertLess(prepare.index('BigPages.asks('), prepare.index('PrepareResumeActivity.class'))
 

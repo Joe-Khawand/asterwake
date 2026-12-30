@@ -12,9 +12,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 sys.path.insert(0, str(REPO / 'dm/tools'))
 import shader_library as delta   # noqa: E402
@@ -25,8 +26,8 @@ except ImportError:
     try: from backports import zstd   # pyright: ignore[reportMissingImports]
     except ImportError: zstd = None
 
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/ShaderLibs.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ShaderLibsJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/ShaderLibs.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/ShaderLibsJvmTest.java'
 VK = delta.VK
 GAME = '040074A01BF12000'
 
@@ -432,12 +433,12 @@ METHODS
         """A finished Prepare job made under an older Vulkan chain, in a pack whose library a sample kept for this version, is settled by that library (it records this
         APK and no longer counts as changed, so PackService does not translate its shaders again); without the kept marker, with the result declined, with another engine, or with steps still to run, it still counts as changed. A shader-only reset ends from its complete pack (Job.keptLibraryEndsReset). A required scan or
         pack still runs, even if the job was paused after recording this APK."""
-        job = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Job.java').read_text()
+        job = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Job.java').read_text()
         methods = job[job.index("    /** What this APK's outputs depend on"):job.index('    synchronized void save()')]
         methods += job[job.index('    synchronized boolean redoesCode('):job.index('    synchronized void codeOnly(')]
         methods += job[job.index('    synchronized int next()'):job.index('    /** The game brings its own shaders')]
         methods += '\n'.join(line for line in job.splitlines() if 'synchronized String buildKey()' in line or 'synchronized boolean redoesPairs()' in line)
-        service = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java').read_text()
+        service = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackService.java').read_text()
         start = service[service.index('    @Override public int onStartCommand'):service.index('    private int restartMode()')]
         self.assertLess(start.index('settleKept(j)'), start.index('boolean go ='), 'settled before go, the GPU recheck and work() look at apkChanged')
         self.assertIn('j.settleKeptChain()', service)

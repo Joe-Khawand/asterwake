@@ -5,9 +5,9 @@ A source scan that needs no SDK, for the calls that crashed there (NoSuchMethodE
 A line with a `SDK_INT` check on it or within the three lines before passes; Streams.java is where the stream helpers live."""
 import re
 import unittest
-from pathlib import Path
+import launcher_src
 
-SRC = Path(__file__).resolve().parents[3] / 'android/app/src'
+SRC = launcher_src.APP
 # (pattern, what to use instead)
 BAD = [
     (re.compile(r'(?<!Files)\.(readAllBytes|readNBytes)\s*\('), 'Streams.readAll / Streams.readUpTo (InputStream.readAllBytes is API 33 on Android)'),

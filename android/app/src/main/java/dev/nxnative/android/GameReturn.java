@@ -82,7 +82,7 @@ final class GameReturn {
     static void homeInRecents(Context c, boolean shown) {
         ActivityManager am = c.getSystemService(ActivityManager.class);
         if (am == null) return;
-        ComponentName home = new ComponentName(c, MainActivity.class);
+        ComponentName home = new ComponentName(c, App.HOME);
         try {
             for (ActivityManager.AppTask t : am.getAppTasks()) {
                 ActivityManager.RecentTaskInfo info = t.getTaskInfo();

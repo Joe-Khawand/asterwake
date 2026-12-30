@@ -26,9 +26,6 @@ final class LayerStatus {
         return started ? LayerPending.text(pending) : Words.s("game_starting_shader_build", "Starting shader build (") + pending + ")";
     }
 
-    /** The label's three choices (Prefs.layerLabel): hidden, the count alone, the full words */
-    static final int LABEL_OFF = 0, LABEL_NUMBER = 1, LABEL_FULL = 2;
-
     /**
      * What the label shows under the player's choice (mode: LABEL_*), null for nothing. The words of {@link #label} are the full text; the count alone is just N. A build that waits
      * for the phone (paused: battery low, storage full) is said in every choice, Off included: the picture stays blank while it waits, and nothing else says why. The other
@@ -36,8 +33,8 @@ final class LayerStatus {
      */
     static String shown(int mode, int pending, String paused, boolean started, boolean busy, int retryIn) {
         String full = label(pending, paused, started, busy, retryIn);
-        if (full == null || paused != null || mode == LABEL_FULL) return full;
-        return mode == LABEL_NUMBER ? Integer.toString(pending) : null;
+        if (full == null || paused != null || mode == LayerLabel.LABEL_FULL) return full;
+        return mode == LayerLabel.LABEL_NUMBER ? Integer.toString(pending) : null;
     }
 
     /**

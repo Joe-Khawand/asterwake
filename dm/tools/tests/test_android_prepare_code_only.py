@@ -7,14 +7,15 @@ import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts'))
 import pack_android   # noqa: E402
 import game           # noqa: E402
 
-OD = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
-MAIN = REPO / 'android/app/src/main/java/dev/nxnative/android'
+OD = launcher_src.APP / 'ondevice/java/dev/nxnative/android'
+MAIN = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 
 class OptionalShaders(unittest.TestCase):

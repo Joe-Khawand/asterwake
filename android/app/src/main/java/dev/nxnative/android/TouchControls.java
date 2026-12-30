@@ -45,7 +45,7 @@ final class TouchControls extends View {
     private boolean shown = true, gamepad;
     private boolean button = true;   // the show / hide button is there (toggleButton): without it the controls are never hidden by it
     private boolean clean;         // the clean picture: nothing drawn, every touch is the game's
-    private int mode = MODE_AUTO;   // the "On-screen controls" setting (setMode)
+    private int mode = TouchMode.MODE_AUTO;   // the "On-screen controls" setting (setMode)
     private float opacity, scale;
     private boolean haptics;
 
@@ -113,7 +113,6 @@ final class TouchControls extends View {
         setHapticFeedbackEnabled(true);
     }
 
-
     /** A gamepad connected (the controls hide) or the last one gone (they come back, unless the user hid them) */
     void setGamepad(boolean connected) {
         if (gamepad == connected) return;
@@ -132,47 +131,27 @@ final class TouchControls extends View {
         invalidate();
     }
 
-    boolean normalVisible() { return mode == MODE_ON || mode == MODE_AUTO && !gamepad; }
+    boolean normalVisible() { return mode == TouchMode.MODE_ON || mode == TouchMode.MODE_AUTO && !gamepad; }
 
-    private boolean active() { return visible() && (shown || !button) && !clean && (mode == MODE_ON || !gamepad); }
+    private boolean active() { return visible() && (shown || !button) && !clean && (mode == TouchMode.MODE_ON || !gamepad); }
 
-    static final int MODE_AUTO = 0, MODE_ON = 1, MODE_OFF = 2;
-    static final String[] MODE_NAMES = {"Auto", "On", "Off"};
-    /** The "On-screen controls" setting, kept for every game: Auto (hidden while a gamepad is connected), On or Off */
-    static int mode(Context c) { int m = Prefs.open(c, "touch_controls").getInt("mode", MODE_AUTO); return m >= 0 && m < MODE_NAMES.length ? m : MODE_AUTO; }
-    static void mode(Context c, int m) { Prefs.open(c, "touch_controls").edit().putInt("mode", m).commit(); }
-    /** A game's own mode if it has one, else the main screen's (key mode@<title ID>, same file) */
-    static int mode(Context c, String titleId) {
-        int m = Prefs.open(c, "touch_controls").getInt(Prefs.gameKey("mode", titleId), mode(c));
-        return m >= 0 && m < MODE_NAMES.length ? m : mode(c);
-    }
-    static boolean ownMode(Context c, String titleId) { return Prefs.open(c, "touch_controls").contains(Prefs.gameKey("mode", titleId)); }
-    /** null: back to the default */
-    static void mode(Context c, String titleId, Integer m) {
-        android.content.SharedPreferences.Editor e = Prefs.open(c, "touch_controls").edit();
-        if (m == null) e.remove(Prefs.gameKey("mode", titleId)); else e.putInt(Prefs.gameKey("mode", titleId), m);
-        e.commit();
-    }
-    /** Settings › Show / hide button: the small button at the top centre that shows or hides the controls (on by default), for every game */
-    static boolean toggleButton(Context c) { return Prefs.open(c, "touch_controls").getBoolean("button", true); }
-    static void toggleButton(Context c, boolean on) { Prefs.open(c, "touch_controls").edit().putBoolean("button", on).commit(); }
     /** The in-game panel's switch: kept, and applied at once */
     void setToggleButton(boolean on) {
-        toggleButton(getContext(), on);
+        TouchMode.toggleButton(getContext(), on);
         button = on;
         Native.note("on-screen controls: show / hide button " + (on ? "on" : "off"));
         apply();
     }
 
     /** Whether anything is drawn, the show / hide button included; onSwitch gets each change (GameActivity: the panel's handle) */
-    private boolean visible() { return available && (mode == MODE_ON || mode == MODE_AUTO && !gamepad); }
+    private boolean visible() { return available && (mode == TouchMode.MODE_ON || mode == TouchMode.MODE_AUTO && !gamepad); }
     java.util.function.Consumer<Boolean> onSwitch;
     private boolean told = true;
     private void tell() { boolean v = normalVisible(); if (v != told) { told = v; if (onSwitch != null) onSwitch.accept(v); } }
 
     void setMode(int m) {
         mode = m;
-        Native.note("on-screen controls: " + MODE_NAMES[m] + " (" + (active() ? "shown" : "hidden") + ")");
+        Native.note("on-screen controls: " + TouchMode.MODE_NAMES[m] + " (" + (active() ? "shown" : "hidden") + ")");
         tell();
         apply();
     }
@@ -353,7 +332,7 @@ final class TouchControls extends View {
     }
 
     private void load() {
-        button = toggleButton(getContext());
+        button = TouchMode.toggleButton(getContext());
         for (int g = 0; g < GROUPS; g++) {
             String[] v = prefs().getString("group" + g + "@" + prof, "0 0 1").split(" ");
             try { gdx[g] = Float.parseFloat(v[0]); gdy[g] = Float.parseFloat(v[1]); gsc[g] = Float.parseFloat(v[2]); }
@@ -740,12 +719,12 @@ final class TouchControls extends View {
     void controlRows(Context ctx, LinearLayout box) {
         RadioGroup mg = new RadioGroup(ctx);
         mg.setOrientation(RadioGroup.HORIZONTAL);
-        for (int i = 0; i < MODE_NAMES.length; i++) { RadioButton b = new RadioButton(ctx); b.setId(4000 + i); b.setText(Tx.arr(dev.nxnative.android.R.array.arr_touch_mode)[i]); mg.addView(b); }
+        for (int i = 0; i < TouchMode.MODE_NAMES.length; i++) { RadioButton b = new RadioButton(ctx); b.setId(4000 + i); b.setText(Tx.arr(dev.nxnative.android.R.array.arr_touch_mode)[i]); mg.addView(b); }
         mg.check(4000 + mode);
         mg.setOnCheckedChangeListener((g, id) -> {
             int m = id - 4000;
-            if (ctx instanceof GameActivity a && ownMode(ctx, a.titleId())) mode(ctx, a.titleId(), m);   // the game has a choice of its own: that one changes, not every game's
-            else mode(ctx, m);
+            if (ctx instanceof GameActivity a && TouchMode.ownMode(ctx, a.titleId())) TouchMode.mode(ctx, a.titleId(), m);   // the game has a choice of its own: that one changes, not every game's
+            else TouchMode.mode(ctx, m);
             setMode(m);
         });
         box.addView(mg);

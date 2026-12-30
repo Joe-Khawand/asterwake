@@ -127,9 +127,9 @@ final class Look {
 
     /** For the in-game menu, whose process has no pictures */
     private static void keep(String key, int[] c) {
-        if (NxApp.app == null) return;
+        if (App.context == null) return;
         String says = Arrays.stream(c).mapToObj(Integer::toString).collect(Collectors.joining(" "));
-        SharedPreferences p = NxApp.app.getSharedPreferences(KEPT, Context.MODE_PRIVATE);
+        SharedPreferences p = App.context.getSharedPreferences(KEPT, Context.MODE_PRIVATE);
         if (!says.equals(p.getString(key, null))) p.edit().putString(key, says).apply();
     }
 

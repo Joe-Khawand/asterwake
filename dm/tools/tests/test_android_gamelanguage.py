@@ -7,10 +7,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/GameLanguage.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/GameLanguageJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/GameLanguage.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/GameLanguageJvmTest.java'
 T_OE = REPO / 'dm/host/tests/t_oe.c'
 HOST = REPO / 'dm/host/hle_oe.c'
 

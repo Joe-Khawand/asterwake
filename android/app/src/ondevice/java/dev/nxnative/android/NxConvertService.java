@@ -207,7 +207,7 @@ public final class NxConvertService extends Service {
 
     private static native String verify(String nup, String archive, String index, boolean restore, long token);
 
-    static Session start(MainActivity activity, Game game, Conversion mode, Consumer<Boolean> refresh) {
+    static Session start(HomeScreen activity, Game game, Conversion mode, Consumer<Boolean> refresh) {
         if (!NxPlayback.beginCheck()) return null;
         Session session = new Session(activity, refresh, mode);
         Intent intent = new Intent(activity, NxConvertService.class)
@@ -233,7 +233,7 @@ public final class NxConvertService extends Service {
     static final class Session implements ServiceConnection, AutoCloseable {
         final String id = UUID.randomUUID().toString();
         final File scratch;
-        final MainActivity activity;
+        final HomeScreen activity;
         final AlertDialog dialog;
         final Consumer<Boolean> refresh;
         final ProgressBar bar;
@@ -243,7 +243,7 @@ public final class NxConvertService extends Service {
         boolean bound, closed, publishing;
         long freed;
 
-        Session(MainActivity activity, Consumer<Boolean> refresh, Conversion mode) {
+        Session(HomeScreen activity, Consumer<Boolean> refresh, Conversion mode) {
             this.mode = mode;
             scratch = new File(work(activity), id);
             this.activity = activity;

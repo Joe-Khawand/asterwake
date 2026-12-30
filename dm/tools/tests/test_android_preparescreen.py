@@ -6,11 +6,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/PrepareScreen.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PrepareScreenJvmTest.java'
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text, compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/PrepareScreen.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PrepareScreenJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text, compiled with them
 
 
 class Wiring(unittest.TestCase):
@@ -21,11 +22,11 @@ class Wiring(unittest.TestCase):
         pso = (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8')
         self.assertIn('void nxhost_pso_prepare_status(char *buf, size_t n)', pso)
         self.assertIn('void nxhost_pso_prepare_skip(void)', pso)
-        c = (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8')
+        c = (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8')
         self.assertIn('Native_prepareStatus', c); self.assertIn('Native_prepareSkip', c)
-        j = (REPO / 'android/app/src/main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8')
+        j = (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8')
         self.assertIn('native String prepareStatus', j); self.assertIn('native void prepareSkip', j)
-        self.assertIn('prepareStart();', (REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('prepareStart();', (launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java').read_text(encoding='utf-8'))
         # the hold waits before the submission enters the graphics gate, so going to the background (dm_gfx_suspend) does not wait for it
         self.assertIn('vka_pso_prepare_hold();', (REPO / 'dm/gfx/vk_android/vka_exec.c').read_text(encoding='utf-8'))
 
@@ -52,9 +53,9 @@ class Wiring(unittest.TestCase):
     def test_shader_libraries_line_is_wired(self):
         # the libraries made ahead (DM_VK_PSO_LIBS_AHEAD) show while they build, as the pipelines do
         self.assertIn('int nxhost_pso_libs_progress(void)', (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8'))
-        self.assertIn('Native_psoLibsProgress', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
-        self.assertIn('native int psoLibsProgress()', (REPO / 'android/app/src/main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
-        overlay = (REPO / 'android/app/src/main/java/dev/nxnative/android/Overlay.java').read_text(encoding='utf-8')
+        self.assertIn('Native_psoLibsProgress', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
+        self.assertIn('native int psoLibsProgress()', (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
+        overlay = (launcher_src.APP / 'main/java/dev/nxnative/android/Overlay.java').read_text(encoding='utf-8')
         self.assertIn('Native.psoLibsProgress()', overlay); self.assertIn('R.string.building_libraries', overlay)
 
 

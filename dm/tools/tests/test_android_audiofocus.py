@@ -7,14 +7,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/AudioFocus.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/AudioFocusJvmTest.java'
-ACTIVITY = REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java'
-PREFS = REPO / 'android/app/src/main/java/dev/nxnative/android/Prefs.java'
-SETTINGS = REPO / 'android/app/src/main/java/dev/nxnative/android/MainActivity.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/AudioFocus.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/AudioFocusJvmTest.java'
+ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
+PREFS = launcher_src.APP / 'main/java/dev/nxnative/android/Prefs.java'
+SETTINGS = launcher_src.APP / 'main/java/dev/nxnative/android/MainActivity.java'
 
 
 class Wiring(unittest.TestCase):

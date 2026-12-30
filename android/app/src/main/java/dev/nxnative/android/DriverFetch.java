@@ -166,7 +166,7 @@ final class DriverFetch {
                 wait.dismiss();
                 if (fail != null) { Toast.makeText(a, Tx.s(R.string.game_not_installed_reason, fail), Toast.LENGTH_LONG).show(); return; }
                 Toast.makeText(a, Tx.s(R.string.game_installed_and_picked, got.label()), Toast.LENGTH_LONG).show();
-                GpuDriver.dialog(a, request);
+                DriverUi.dialog(a, request);
             });
         }, "driver-download").start();
     }

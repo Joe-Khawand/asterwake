@@ -58,9 +58,13 @@ final class UiSound {
         init(c);
     }
 
+    /** Whether the player has the sounds on, and how loud (Settings › Volume, 0..1) (NxApp) */
+    static java.util.function.Predicate<Context> on = c -> false;
+    static java.util.function.ToDoubleFunction<Context> volume = c -> 1;
+
     /** The focus moved (at most one tick every 60 ms) */
     static void tick(Context c) {
-        if (!Prefs.uiSounds(c)) return;
+        if (!on.test(c)) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (now - lastTick < 60) return;
         lastTick = now;
@@ -68,10 +72,10 @@ final class UiSound {
     }
 
     /** A tap or confirm */
-    static void select(Context c) { if (Prefs.uiSounds(c)) play(c, 1, 1f); }
+    static void select(Context c) { if (on.test(c)) play(c, 1, 1f); }
 
     /** One level back */
-    static void back(Context c) { if (Prefs.uiSounds(c)) play(c, 2, 1f); }
+    static void back(Context c) { if (on.test(c)) play(c, 2, 1f); }
 
     /** v is about to be pressed: a back button sounds like going back, everything else like a confirm */
     static void press(android.view.View v) {
@@ -80,7 +84,7 @@ final class UiSound {
 
     private static synchronized void play(Context c, int which, float vol) {
         if (!c.getPackageName().equals(android.app.Application.getProcessName())) return;   // a dialog over a running game
-        float g = vol * AppVolume.gain(Prefs.volume(c));   // Settings › Volume
+        float g = vol * (float) volume.applyAsDouble(c);   // Settings › Volume
         if (g <= 0f) return;
         init(c);
         int id = which == 0 ? tick : which == 1 ? select : back;

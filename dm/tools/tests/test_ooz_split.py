@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+import launcher_src
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # the sibling test fixtures, also when run as a path from the repository root
 from test_split_shared import archive, packed, pak_file, pixel, shader_table, split, split_android
@@ -231,6 +232,6 @@ class PhoneBuild(unittest.TestCase):
         rules = (root / 'dm/third_party/ooz/CMakeLists.txt').read_text()
         self.assertIn('add_library(unoodle SHARED kraken.cpp unoodle.cpp)', rules)
         self.assertIn('-fno-strict-aliasing -fwrapv -fno-strict-overflow', rules)
-        service = (root / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java').read_text()
+        service = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackService.java').read_text()
         self.assertLess(service.index('setenv("DM_OODLE_OOZ_LIB", "libunoodle.so")'),
                         service.index('File envFile = new File(od, "env.txt")'))

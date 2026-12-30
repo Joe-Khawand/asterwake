@@ -170,31 +170,8 @@ final class ReportLog {
         return clean(facts.summary() + body);
     }
 
-    /** Tools append. Native compilers replace their log only after a successful bind and setup.
-     * Older checkpoints have only a start time, with zero for both file measurements. */
-    static final class Window {
-        final long start, offset, previousCompiler;
-
-        Window(long start, long offset, long previousCompiler) {
-            this.start = start;
-            this.offset = Math.max(0, offset);
-            this.previousCompiler = previousCompiler;
-        }
-
-        // The checkpoint and the reader must agree on which files append and which replace.
-        static String tool(String step) { return "gpu".equals(step) ? "pack" : step; }
-
-        static String compiler(String step) {
-            return switch (step) {
-                case "split" -> "glslc";
-                case "gpu" -> "gpu";
-                default -> null;
-            };
-        }
-    }
-
-    String prepareLogs(File dir, String step, Window attempt, boolean running) throws IOException {
-        String tool = Window.tool(step), compiler = Window.compiler(step);
+    String prepareLogs(File dir, String step, LogWindow attempt, boolean running) throws IOException {
+        String tool = LogWindow.tool(step), compiler = LogWindow.compiler(step);
         if (step.equals("gpu")) {
             // A failed bind has only the final pack status. While running, that status may be a prior cancellation.
             String gpu = section(dir, compiler, attempt, LogKind.COMPILER);
@@ -204,7 +181,7 @@ final class ReportLog {
         return compiler == null ? lines : lines + section(dir, compiler, attempt, LogKind.COMPILER);
     }
 
-    private String section(File dir, String step, Window attempt, LogKind kind) throws IOException {
+    private String section(File dir, String step, LogWindow attempt, LogKind kind) throws IOException {
         String leaf = step + ".log";
         if (!STEP.matcher(leaf).matches()) throw new IOException();
         File file = new File(new File(dir, "logs"), leaf);

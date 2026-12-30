@@ -91,7 +91,7 @@ final class Ncz {
             Sink sink = new Sink() {
                 long position = first;
                 int at;
-                public void write(byte[] b, int n) throws IOException {
+                @Override public void write(byte[] b, int n) throws IOException {
                     Nsp.checkStopped(stopped);
                     int o = 0;
                     while (o < n) {

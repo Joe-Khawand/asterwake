@@ -9,13 +9,14 @@ import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts'))
 import pack_android  # noqa: E402
 
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/RewriteKey.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RewriteKeyJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/RewriteKey.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/RewriteKeyJvmTest.java'
 PROFILE = 'name\tTest\nbuild\tv1\t1.0.0\tmain=aa\tsdk=bb\nmodules\tmain sdk\ngpu_timestamps\tsegment\n'
 
 

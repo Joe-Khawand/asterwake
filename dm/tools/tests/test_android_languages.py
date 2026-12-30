@@ -6,12 +6,13 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/tools'))
 import i18n_xml as X  # noqa: E402
 
-APP = REPO / 'android/app/src'
+APP = launcher_src.APP
 JAVA = [*(APP / 'main/java').rglob('*.java'), *(APP / 'ondevice/java').rglob('*.java')]
 RES = APP / 'main/res'
 
@@ -120,7 +121,7 @@ class Picker(unittest.TestCase):
                 for key in ('err_no_game_in_folder', 'err_file_damaged'):
                     self.assertTrue(t[key].strip())
                     self.assertNotRegex(t[key], r'(?i)npdm|exefs|magic|/')
-                    if f != X.EN:
+                    if not f.samefile(X.EN):
                         self.assertNotEqual(t[key], en[key])
 
     def test_quantities_known_for_every_language(self):

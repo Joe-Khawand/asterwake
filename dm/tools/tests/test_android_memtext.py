@@ -5,10 +5,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/MemText.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/MemTextJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/MemText.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/MemTextJvmTest.java'
 GIB = 1 << 30
 STATUS = 'Name:\tdev.nxnative.an\nVmPeak:\t 99999999 kB\nVmHWM:\t 5000000 kB\nVmRSS:\t 4508876 kB\nRssAnon:\t 4000000 kB\nThreads:\t87\n'
 

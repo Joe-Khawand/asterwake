@@ -161,7 +161,7 @@ final class SidePanel extends FrameLayout {
     void padButtons(int[] cb, int[] thor) { padButtons = cb; thorButtons = thor; }
 
     private int[] buttonsFor(KeyEvent e) {
-        return GameActivity.usesThorLabels(e.getDevice()) ? thorButtons : padButtons;
+        return PadKeys.usesThorLabels(e.getDevice()) ? thorButtons : padButtons;
     }
 
     /** The drawer shows: the game gets no pad input (GameActivity) */
@@ -979,11 +979,11 @@ final class SidePanel extends FrameLayout {
             RadioGroup g = new RadioGroup(act);
             int mode = Prefs.opMode(act, game()), own = auto ? Prefs.sizeChoice(act, game()) : mode < 0 ? -1 : 1 - mode;
             int def = p == null ? 1 : p.startMode(Prefs.startWindow(act, game()));
-            String[] names = auto ? GameSettings.pictureSizes(act, game()) : new String[] {Profile.modeName(0), Profile.modeName(1)};
+            String[] names = auto ? SettingLabels.pictureSizes(act, game()) : new String[] {Profile.modeName(0), Profile.modeName(1)};
             for (int i = -1; i < names.length; i++) {
                 RadioButton b = new RadioButton(act);
                 b.setId(ID_MODE + 1 + i);
-                b.setText(i >= 0 ? names[i] : auto ? GameSettings.pictureSizeDefault(act, game()) : Tx.s(R.string.game_default_value, Profile.modeName(1 - def)));
+                b.setText(i >= 0 ? names[i] : auto ? SettingLabels.pictureSizeDefault(act, game()) : Tx.s(R.string.game_default_value, Profile.modeName(1 - def)));
                 g.addView(b);
             }
             g.check(ID_MODE + 1 + own);
@@ -994,7 +994,7 @@ final class SidePanel extends FrameLayout {
             });
             box.addView(g);
             note(Tx.s(now ? R.string.game_applies_now_resizes_picture : R.string.game_applies_at_the_next_start_3));
-            if (auto) note(GameSettings.pictureSizeNote(act, game()));
+            if (auto) note(SettingLabels.pictureSizeNote(act, game()));
         }
         if (p != null && p.renderCfg()) { if (renderHere(p)) renderResolution(p); return; }
         if (p == null || p.generated || !p.hasResolution()) return;   // (a game without a profile: its exact version's sizes are in Game settings, for the next start)
@@ -1097,7 +1097,7 @@ final class SidePanel extends FrameLayout {
         head(l.upscaleTitle);
         RadioGroup ru = new RadioGroup(act);
         for (int i = 0; i < Profile.RENDER_PCTS.length; i++) { RadioButton b = new RadioButton(act); b.setId(ID_RES + 20 + i); b.setText(l.pct(Profile.RENDER_PCTS[i])); ru.addView(b); }
-        ru.check(ID_RES + 20 + Math.max(0, GameSettings.indexOfPct(cur.pct)));
+        ru.check(ID_RES + 20 + Math.max(0, SettingLabels.indexOfPct(cur.pct)));
         ru.setOnCheckedChangeListener((gr, id) -> pick.accept(new Profile.Render(cur.out, Profile.RENDER_PCTS[id - ID_RES - 20], cur.quality), id));
         box.addView(ru);
         head(l.gfxTitle);

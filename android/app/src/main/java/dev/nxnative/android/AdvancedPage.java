@@ -30,10 +30,10 @@ final class AdvancedPage {
     private static final java.util.Set<String> open = new java.util.HashSet<>();   // areas the player opened (Dev), kept while the launcher runs
 
     /** Opens the page over the current one (titleId null: Settings' page for every game; else that game's, name for its title) */
-    static void show(MainActivity a, String titleId, String name, Runnable done) { a.openAdvanced(titleId, name); }
+    static void show(HomeScreen a, String titleId, String name, Runnable done) { a.openAdvanced(titleId, name); }
 
     /** The page's content (MainActivity.build): header with Back, search, the two switches, the list */
-    static void build(MainActivity a, LinearLayout content, String titleId, String name, Runnable back) {
+    static void build(HomeScreen a, LinearLayout content, String titleId, String name, Runnable back) {
         List<AdvancedTable.Row> rows = AdvancedSettings.table(a, titleId);
         Set<String> recommended = new HashSet<>();
         for (String key : Prefs.recommended(a, titleId).keySet())
@@ -99,7 +99,7 @@ final class AdvancedPage {
     }
 
     /** Player rows in tier order, including recommended developer rows */
-    private static void common(MainActivity a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId, Set<String> recommended) {
+    private static void common(HomeScreen a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId, Set<String> recommended) {
         List<AdvancedTable.Row> shown = AdvancedTable.visible(rows, titleId, false, experimental, recommended, "");
         for (String tier : new String[] {"friendly", "advanced", "developer"})
             for (AdvancedTable.Row r : shown)
@@ -109,7 +109,7 @@ final class AdvancedPage {
     }
 
     /** Developer on: every shown row by area, an area built when opened */
-    private static void areas(MainActivity a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId, Set<String> recommended, Runnable refresh) {
+    private static void areas(HomeScreen a, LinearLayout list, List<AdvancedTable.Row> rows, String titleId, Set<String> recommended, Runnable refresh) {
         for (String area : AdvancedTable.AREAS) {
             List<AdvancedTable.Row> mine = new ArrayList<>();
             for (AdvancedTable.Row r : AdvancedTable.visible(rows, titleId, true, true, recommended, "")) if (r.area.equals(area)) mine.add(r);
@@ -134,7 +134,7 @@ final class AdvancedPage {
         return out.size() > 1 && out.size() <= 6 ? out : null;
     }
 
-    private static View row(MainActivity a, AdvancedTable.Row r, String titleId, Set<String> recommended) {
+    private static View row(HomeScreen a, AdvancedTable.Row r, String titleId, Set<String> recommended) {
         boolean warn = r.experimental() && !recommended.contains(r.name);
         List<String[]> chips = chipsOf(r);
         if (chips == null) return tapRow(a, r, titleId, warn);
@@ -221,7 +221,7 @@ final class AdvancedPage {
     }
 
     /** A row that opens a dialog (a number without presets, a developer row's text), or says where a launcher control is (an owned row; shown to developers) */
-    private static View tapRow(MainActivity a, AdvancedTable.Row r, String titleId, boolean warn) {
+    private static View tapRow(HomeScreen a, AdvancedTable.Row r, String titleId, boolean warn) {
         String own = AdvancedSettings.own(a, r.name, titleId), glob = titleId == null ? null : AdvancedSettings.own(a, r.name, null);
         Ui.Setting s = new Ui.Setting(a, r.developer() ? "🛠" : "⚙", r.developer() ? r.name : r.title(), null);
         String shown = own != null ? r.optionLabel(own) : glob != null ? r.optionLabel(glob) + " (from Settings)" : "Auto" + (r.deflt.isEmpty() ? "" : ": " + r.deflt);
@@ -240,7 +240,7 @@ final class AdvancedPage {
         return s.view;
     }
 
-    private static void edit(MainActivity a, AdvancedTable.Row r, String titleId, Ui.Setting s, boolean warn) {
+    private static void edit(HomeScreen a, AdvancedTable.Row r, String titleId, Ui.Setting s, boolean warn) {
         String cur = AdvancedSettings.own(a, r.name, titleId);
         EditText t = new EditText(a);
         t.setSingleLine(true);

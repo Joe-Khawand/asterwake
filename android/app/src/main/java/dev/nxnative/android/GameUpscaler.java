@@ -43,7 +43,7 @@ final class GameUpscaler {
     }
     static void mode(Context c, String titleId, Integer m) {
         if (m == null) Prefs.of(c).edit().remove(Prefs.gameKey("ndsr_choice2", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("ndsr_choice2", titleId), m).commit();
-        if (!liteNextStart(c) || !NpuSettings.upscale(c, titleId)) push(c, titleId);
+        if (!liteNextStart(c) || !fsr4(c, titleId)) push(c, titleId);
     }
     static float sharp(Context c) { return Prefs.of(c).getFloat("ndsr_sharp", 0.25f); }   // AMD's default
     static void sharpDefault(Context c, float s) { Prefs.of(c).edit().putFloat("ndsr_sharp", s).commit(); }
@@ -80,17 +80,20 @@ final class GameUpscaler {
     }
     static void dlssMode(Context c, String titleId, Integer v) {
         if (v == null) Prefs.of(c).edit().remove(Prefs.gameKey("dlss_mode", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("dlss_mode", titleId), v).commit();
-        if (!liteNextStart(c) || !NpuSettings.upscale(c, titleId)) push(c, titleId);
+        if (!liteNextStart(c) || !fsr4(c, titleId)) push(c, titleId);
     }
 
     // Screen scaling, the present's scaling of the window to the screen (DlssTune.SCREEN_NAMES, DM_VK_PRESENT_SCALE), stored per game only;
     // unset, it follows the stored Upscaler choice (DlssTune.screenOf: SGSR 1 for the default SGSR 1, else as before, with no line of its own)
     static boolean ownScreen(Context c, String titleId) { return Prefs.of(c).contains(Prefs.gameKey("screen_scale", titleId)); }
     static Integer storedScreen(Context c, String titleId) { return ownScreen(c, titleId) ? Prefs.of(c).getInt(Prefs.gameKey("screen_scale", titleId), -1) : null; }
+    /** The screen of a running game (GameActivity): whether its start made FSR 4 Lite ready */
+    interface Running { boolean liteReady(); }
+
     private static int activeMode;
     private static int liveMode(Context c, String id) {
         int requested = mode(c, id);
-        return c instanceof GameActivity && requested == MODE_FSR4 && liteNextStart(c) ? activeMode : requested;
+        return c instanceof Running && requested == MODE_FSR4 && liteNextStart(c) ? activeMode : requested;
     }
     static int screen(Context c, String titleId) { return DlssTune.screen(storedScreen(c, titleId), liveMode(c, titleId)); }
     /** Native and Lite map to a different scaler, and a DLSS game chooses its first stage separately. */
@@ -120,7 +123,7 @@ final class GameUpscaler {
     }
 
     private static boolean liteNextStart(Context c) {
-        return !(c instanceof GameActivity) || !((GameActivity) c).liteReady();
+        return !(c instanceof Running game) || !game.liteReady();
     }
 
     private static String modeLabel(Context c, String name, boolean lite) {
@@ -128,8 +131,8 @@ final class GameUpscaler {
     }
 
     private static void push(Context c, String titleId) {
-        boolean deferred = liteNextStart(c) && NpuSettings.upscale(c, titleId);
-        if (deferred && !(c instanceof GameActivity)) return;
+        boolean deferred = liteNextStart(c) && fsr4(c, titleId);
+        if (deferred && !(c instanceof Running)) return;
         File ext = c.getExternalFilesDir(null);   // GameActivity's DM_CTL: <app files>/ctl.txt (only the running game reads it)
         if (ext == null) return;
         try (FileWriter w = new FileWriter(new File(ext, "ctl.txt"), true)) {
@@ -214,7 +217,7 @@ final class GameUpscaler {
         for (int i = 0; i < Tx.arr(R.array.arr_dlss_modes).length; i++) { RadioButton b = new RadioButton(c); b.setText(modeLabel(c, Tx.arr(R.array.arr_dlss_modes)[i], i == DlssTune.MODE_FSR4)); b.setId(3300 + i); g.addView(b); if (i == dlssMode(c, titleId)) b.setChecked(true); }
         box.addView(g);
         TextView clHead = new TextView(c); box.addView(clHead);
-        android.view.View cl = StepSlider.view(c, Tx.s(R.string.game_motion_clarity), DlssTune.clarityNames(), clarity(c, titleId), GameSettings.CLARITY_LEFT, GameSettings.CLARITY_RIGHT,
+        android.view.View cl = StepSlider.view(c, Tx.s(R.string.game_motion_clarity), DlssTune.clarityNames(), clarity(c, titleId), DlssTune.CLARITY_LEFT, DlssTune.CLARITY_RIGHT,
                                                clHead::setText, i -> clarity(c, titleId, i));
         box.addView(cl);
         TextView shHead = new TextView(c); box.addView(shHead);
@@ -228,5 +231,11 @@ final class GameUpscaler {
         };
         shown.run();
         g.setOnCheckedChangeListener((gr, id) -> { dlssMode(c, titleId, id - 3300); shown.run(); });
+    }
+
+    static boolean fsr4(Context c, String id) {
+        return BuildConfig.NX_FSR4 && (Prefs.dlssGame(id)
+                ? dlssMode(c, id) == DlssTune.MODE_FSR4
+                : mode(c, id) == MODE_FSR4);
     }
 }

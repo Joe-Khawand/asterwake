@@ -49,7 +49,7 @@ final class Ondevice {
     private Ondevice() {}
 
     /** The job's card is built for this Home but never added to it: it shows only in the job's sheet (sheet), opened by the game's tile or by itself when the job needs a tap (needsTap) */
-    static void attach(MainActivity a) {
+    static void attach(HomeScreen a) {
         if (panel != null) panel.detach();
         panel = new Panel(a);
     }
@@ -57,16 +57,16 @@ final class Ondevice {
     static View queueButton() { return panel.queueButton; }
 
     /** Prepare the dump (MainActivity's Add game, a game card's Prepare again): checked off the main thread, then asked before anything is written */
-    static void prepare(MainActivity a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
+    static void prepare(HomeScreen a, File dump, boolean again) { if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }
 
     /** The row already says Resume. Check the original file and continue only this update, even when another job owns the panel. */
-    static void resumeUpdate(MainActivity a, Job paused) {
+    static void resumeUpdate(HomeScreen a, Job paused) {
         if (panel == null || panel.a != a) return;
         panel.picked(paused.dump(), true, paused.pack(), false, false, false, paused.program(), paused);
     }
 
     /** Prepare tapped in a dialog that already said what is missing: everything the game lacks starts at once. {@link #prepare} asks a second time, and Cancel or Back there leaves nothing started */
-    static void prepareNow(MainActivity a, File dump, boolean again) {
+    static void prepareNow(HomeScreen a, File dump, boolean again) {
         if (panel == null || panel.a != a) return;
         panel.wantShaders = true;
         panel.picked(dump, true, null, again);
@@ -76,12 +76,12 @@ final class Ondevice {
      * Prepare program n of a dump (MainActivity.launch: the player picked the Switch 2 Edition, program 1, and this APK has no profile of it nor a pack; ProgramLaunch:
      * a running game asked for one that is not ready. PackService prepares a collection's after the game itself, otherPrograms):
      * the generic host's job for that program (DumpCheck with program n, pack_android.py --program n), started without a question as Add game starts an unlisted
-     * game's. Its pack goes to the app's packs/&lt;program n's ID&gt;-&lt;build&gt;, where Programs.pack finds it; the game's card stays the game's (addGame)
+     * game's. Its pack goes to the app's packs/&lt;program n's ID&gt;-&lt;build&gt;, where AppStorage.programPack finds it; the game's card stays the game's (addGame)
      */
-    static void prepareProgram(MainActivity a, File dump, int program) { if (panel != null && panel.a == a) panel.picked(dump, true, null, false, false, false, program); }
+    static void prepareProgram(HomeScreen a, File dump, int program) { if (panel != null && panel.a == a) panel.picked(dump, true, null, false, false, false, program); }
 
     /** Prepare asked for the shaders (the game page's Update shaders, Build all): as {@link #prepare}, with "Also build all shaders now" ticked when a code update comes first */
-    static void prepareShaders(MainActivity a, File dump, boolean again) {
+    static void prepareShaders(HomeScreen a, File dump, boolean again) {
         if (panel == null || panel.a != a) return;
         panel.wantShaders = true;
         panel.picked(dump, false, null, again);
@@ -91,7 +91,7 @@ final class Ondevice {
      * Play's "Build shaders" (MainActivity.askBuildFirst): everything this listed game still lacks, with no further question: the shader translation and the code when it needs
      * it, or only the GPU's pass. A preparation that runs already shows its progress. program: 1 for a set's Switch 2 Edition
      */
-    static void buildFirst(MainActivity a, Game g, int program) {
+    static void buildFirst(HomeScreen a, Game g, int program) {
         if (panel == null || panel.a != a) return;
         Job j = gpuRecheck(a, g);
         if (j != null && !panel.alive()) { panel.select(j); panel.show(); panel.userAsked = true; panel.startService(j); return; }
@@ -111,7 +111,7 @@ final class Ondevice {
      * After an app update with new shaders: a dump whose pack has an older library gets the quick check (sampledKeep), which may let that library stand as this version's. Only
      * the card's own pack is looked at, never the pack Folders.packFor would pick (a game added with another pack, e.g. the play app's beside the dump)
      */
-    static void autoCheck(MainActivity a, File dump, File packDir, String titleId) {
+    static void autoCheck(HomeScreen a, File dump, File packDir, String titleId) {
         if (panel == null || panel.a != a || onTapOnly(a) || panel.occupied()) return;
         if (CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return;   // (another app's pack is only read)
         sampledKeep(a, dump, packDir, titleId);
@@ -242,7 +242,7 @@ final class Ondevice {
 
     /** One look at the line: finish a check that ended, stop one a game is to pass, or start the next when nothing holds it */
     private static void sampleStep(Context c) {
-        boolean game = gameRunning(c);
+        boolean game = ExitWatch.gameRunning(c);
         if (sampleStopping != null) {   // a stopped check's process ends first
             SampleItem it = sampleItems.get(sampleStopping);
             if (it != null && LayerPending.building(sampleWork(it.pack), System.currentTimeMillis())) return;
@@ -423,7 +423,7 @@ final class Ondevice {
             VerifyItem it = verifyItems.get(verifyRunning);
             boolean building = it != null && LayerPending.building(it.root, System.currentTimeMillis());
             if (it != null && (building || now - verifyStartedAt < SAMPLE_START_GRACE_MS)) {
-                if (SAMPLES.any() || gameRunning(c)) stopVerify(c);
+                if (SAMPLES.any() || ExitWatch.gameRunning(c)) stopVerify(c);
                 return;
             }
             if (verifyStopSent || it != null && checkPaused(it.root)) verifyTried.remove(verifyRunning);
@@ -435,7 +435,7 @@ final class Ondevice {
         boolean busy = SAMPLES.any() || sampleStopping != null || busyNow();
         for (VerifyItem it : verifyItems.values()) busy |= LayerPending.building(it.root, System.currentTimeMillis());   // (a build or verify of another process: the game that just ended)
         long sinceStart = SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis();
-        if (SampleQueue.holdReason(sinceStart, gameRunning(c), busy, true, now, verifyNotBefore) != null
+        if (SampleQueue.holdReason(sinceStart, ExitWatch.gameRunning(c), busy, true, now, verifyNotBefore) != null
                 || LayerWatch.checkPause(c, true, false) != null) return;
         java.util.Iterator<java.util.Map.Entry<String, VerifyItem>> i = verifyItems.entrySet().iterator();
         if (i.hasNext()) { java.util.Map.Entry<String, VerifyItem> e = i.next(); startVerify(c, e.getKey(), e.getValue()); }
@@ -524,10 +524,10 @@ final class Ondevice {
      * (the card's check found no problem with it), its build one the profile knows (checked by picked: a build mismatch stops it), and no game running;
      * behind another job it waits in the service's line. Once per dump per app process. → true when it runs, waits or is about to. The rewrite goes through the job's staging and swap, so a stopped update never leaves new code beside old tables
      */
-    static boolean autoCodeUpdate(MainActivity a, File dump, File packDir) {
+    static boolean autoCodeUpdate(HomeScreen a, File dump, File packDir) {
         if (panel == null || panel.a != a) return false;
         if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;
-        if (gameRunning(a) || !autoTried.add("code:" + dump.getPath())) return false;
+        if (ExitWatch.gameRunning(a) || !autoTried.add("code:" + dump.getPath())) return false;
         panel.picked(dump, true, packDir, true, true);
         return true;
     }
@@ -550,10 +550,10 @@ final class Ondevice {
     static boolean onTapOnly(Context c) { return new File(c.getExternalFilesDir(null), "prepare-on-tap.txt").isFile(); }
 
     /** Starts that update, or puts it in the line: once per dump and app process, not beside a running game. One the player paused stays paused (picked). → true when it runs, waits or is about to */
-    static boolean autoShaderUpdate(MainActivity a, File dump, File packDir) {
+    static boolean autoShaderUpdate(HomeScreen a, File dump, File packDir) {
         if (panel == null || panel.a != a) return false;
         if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;
-        if (gameRunning(a) || !autoTried.add("shaders:" + dump.getPath())) return false;
+        if (ExitWatch.gameRunning(a) || !autoTried.add("shaders:" + dump.getPath())) return false;
         panel.picked(dump, true, packDir, false, true);
         return true;
     }
@@ -564,10 +564,10 @@ final class Ondevice {
      * A prepared game whose pack no longer reads (a sudden restart, a damaged card) or lost its shader library is prepared again by itself, into the same folder; what still fits is kept (PackService: the
      * translated shaders). Only a pack the app made (appMade), once per process, and not beside a running game. → true when it runs, waits or is about to
      */
-    static boolean autoRepair(MainActivity a, File dump, File packDir) {
+    static boolean autoRepair(HomeScreen a, File dump, File packDir) {
         if (panel == null || panel.a != a) return false;
         if (liningUp(a, dump) || dump.getPath().equals(active(a))) return true;
-        if (gameRunning(a) || !autoTried.add("repair:" + dump.getPath())) return false;
+        if (ExitWatch.gameRunning(a) || !autoTried.add("repair:" + dump.getPath())) return false;
         android.util.Log.w("nxnative", "the pack " + packDir + " no longer reads or has no shader library: prepared again");
         repairs.add(dump.getPath());
         panel.picked(dump, true, packDir, false, true);
@@ -656,12 +656,12 @@ final class Ondevice {
     }
 
     /** After the cards have had the rewriter check to themselves, look once per file for updates of its other programs. */
-    static void autoPrograms(MainActivity a, Game g) {
+    static void autoPrograms(HomeScreen a, Game g) {
         String key = "programs:" + g.gameDir;
         if (panel == null || panel.a != a || !a.homeForeground() || !autoTried.add(key)) return;
         UPDATE_CHECKS.execute(() -> {
             for (Job j : PackService.otherPrograms(a, new File(g.gameDir), null)) a.runOnUiThread(() -> {
-                if (panel == null || panel.a != a || !a.homeForeground() || gameRunning(a)) { autoTried.remove(key); return; }
+                if (panel == null || panel.a != a || !a.homeForeground() || ExitWatch.gameRunning(a)) { autoTried.remove(key); return; }
                 try {
                     if (Job.unfinished(j.file)) return;   // the player may have started or stopped it during the check
                     j.save();
@@ -677,14 +677,14 @@ final class Ondevice {
     /** Whether this file's update is looked at now, on its way into the line, or waits there */
     static boolean liningUp(Context c, File dump) { return lining.contains(dump.getPath()) || waiting(c, dump); }
 
-    /** The game file the active job reads. PackService.active returns the path to job.json. */
+    /** The game file the active job reads. PrepareLine.active returns the path to job.json. */
     static String active(Context c) {
-        String path = PackService.active(c);
+        String path = PrepareLine.active(c);
         try { return path == null ? null : PackService.queuedJob(c, path).dump().getPath(); } catch (IOException e) { return null; }
     }
 
     private static boolean waiting(Context c, File dump) {
-        for (Job j : line(PackService.queued(c))) if (GameList.samePath(j.dump().getPath(), dump.getPath())) return true;
+        for (Job j : line(PrepareLine.queued(c))) if (GameList.samePath(j.dump().getPath(), dump.getPath())) return true;
         return false;
     }
 
@@ -723,22 +723,8 @@ final class Ondevice {
         }
     }
 
-    /** Android can restore a secondary Activity into a new :game process after the actual game dies.
-     * Only GameActivity starts a run record; the replacement's PID cannot keep the packer paused. */
-    static boolean gameRunning(Context c) {
-        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-        List<android.app.ActivityManager.RunningAppProcessInfo> ps = am == null ? null : am.getRunningAppProcesses();
-        if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo p : ps) {
-            if ((c.getPackageName() + ":game").equals(p.processName)) {
-                java.util.Map<String, String> run = ExitWatch.read(c);
-                return Integer.toString(p.pid).equals(run.get("pid")) && "running".equals(run.get("state"));
-            }
-        }
-        return false;
-    }
-
     /** Whether a job (any game's) runs now, so a background shader update of another card waits for it */
-    static boolean busy(MainActivity a) { return panel != null && panel.a == a && panel.alive(); }
+    static boolean busy(HomeScreen a) { return panel != null && panel.a == a && panel.alive(); }
 
     /** Called by the ready tile's background check, including tiles for generated builds. */
     static Job gpuRecheck(Context a, Game g) {
@@ -758,7 +744,7 @@ final class Ondevice {
                 || CopyPlan.inApp(AppStorage.root(c), dump) && CopyPlan.inApp(AppStorage.root(c), pack);
     }
 
-    static void queueGpuRecheck(MainActivity a, Job j) {
+    static void queueGpuRecheck(HomeScreen a, Job j) {
         if (panel != null && panel.a == a && !j.file.equals(panel.gpuSent)) {
             panel.gpuQueue.put(j.file, j);
             panel.scheduleTick();
@@ -766,7 +752,7 @@ final class Ondevice {
     }
 
     /** The shader update job of this game's card (its dump and pack): the card's job when it has one, else the remembered job.json; null when none is for this game */
-    static Job cardJob(MainActivity a, Game g) {
+    static Job cardJob(HomeScreen a, Game g) {
         Job j = panel != null && panel.a == a ? panel.job : null;
         if (j == null) {
             File f = Job.remembered(a);
@@ -777,7 +763,7 @@ final class Ondevice {
 
     /** Whether a folder or .nup is a dump Prepare can start from: an update, or a base game with its code and RomFS (Pack.isDump; DumpCheck checks it fully) */
     static boolean isDump(File dir) { return Pack.isDump(dir); }
-    static void resume(MainActivity a) {
+    static void resume(HomeScreen a) {
         launcherVisible = true;
         if (panel != null && panel.a == a) panel.resume();
         sampleCtx = a.getApplicationContext();
@@ -787,7 +773,7 @@ final class Ondevice {
         a.verifyTick();
     }
 
-    static void pause(MainActivity a) {
+    static void pause(HomeScreen a) {
         launcherVisible = false;
         sampleUi.removeCallbacks(VERIFY_RUN);
         sampleUi.removeCallbacks(SAMPLE_RUN);
@@ -799,7 +785,7 @@ final class Ondevice {
     /** Whether a Prepare job is shown now (its game's tile carries the ring; the card itself is only in the sheet) */
     static boolean showing() { return panel != null && panel.view.getVisibility() == View.VISIBLE; }
     /** The job's own Manage sheet (Forget, the deletes), from the game's ⋯ while its card is the progress card */
-    static void manageJob(MainActivity a) { if (panel != null && panel.a == a) panel.manage(); }
+    static void manageJob(HomeScreen a) { if (panel != null && panel.a == a) panel.manage(); }
     /** The progress of the job the card shows, 0..1, or -1 when no card shows (a tile's ring; MainActivity.workTick) */
     static float progress() {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
@@ -866,9 +852,9 @@ final class Ondevice {
 
     /** The job's game as its card lists it (a tile of a game not listed yet loads its picture through it), or null */
     /** Shows the job: as a sheet, or in the Groups look as the game's own page */
-    static void reveal(MainActivity a) {
+    static void reveal(HomeScreen a) {
         Game g = Ui.groups() ? jobGame() : null;
-        if (g != null && GroupsWork.on(g)) GameSettings.openWork(a, g); else sheet(a);
+        if (g != null && working(g)) a.openWork(g); else sheet(a);
     }
 
     /** The folders of the jobs that prepared this very game file: beside it, in &lt;title ID&gt;-work or a build's folder there, with a job.json that names the game and the file. Reads files */
@@ -896,9 +882,9 @@ final class Ondevice {
     static boolean waits(Context c, Game g) {
         java.util.function.Predicate<Job> uses = j -> GameList.samePath(g.gameDir, j.dump().getPath())
                 || GameList.samePath(g.packDir, j.pack().getPath());
-        String path = PackService.active(c);
+        String path = PrepareLine.active(c);
         try { if (path != null && uses.test(PackService.queuedJob(c, path))) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
-        for (Job j : line(PackService.queued(c))) if (uses.test(j)) return true;
+        for (Job j : line(PrepareLine.queued(c))) if (uses.test(j)) return true;
         return false;
     }
 
@@ -921,7 +907,7 @@ final class Ondevice {
     static void closeSheet() { if (sheetDialog != null && sheetDialog.isShowing()) sheetDialog.dismiss(); }
 
     /** The progress card in a sheet over Home, the only place the card is shown: a game's tile that is being prepared opens it (Pause, Retry, Play, Manage and the rest of what the card has) */
-    static void sheet(MainActivity a) {
+    static void sheet(HomeScreen a) {
         if (panel == null || panel.a != a || panel.view.getVisibility() != View.VISIBLE) return;
         closeSheet();
         View v = panel.view;
@@ -953,9 +939,12 @@ final class Ondevice {
         return j != null && j.titleId().equals(g.titleId) && GameList.samePath(g.gameDir, j.dump().getPath());
     }
 
-    static boolean activityResult(MainActivity a, int request, int result, Intent data) {
+    /** Whether the game's job is under way: running, waiting, paused or failed */
+    static boolean working(Game g) { return shows(g) && tileState() != TILE_DONE; }
+
+    static boolean activityResult(HomeScreen a, int request, int result, Intent data) {
         if (request != PICK_DUMP) return false;
-        if (result != MainActivity.RESULT_OK || data == null || data.getData() == null || panel == null || panel.a != a) return true;
+        if (result != HomeScreen.RESULT_OK || data == null || data.getData() == null || panel == null || panel.a != a) return true;
         String path = PathUtil.treeToPath(data.getData());
         if (path == null) a.error(Tx.s(R.string.err_folder_not_on_storage, data.getData()));
         else panel.picked(new File(path), false, null);
@@ -965,7 +954,7 @@ final class Ondevice {
     /** adb: am start -n dev.nxnative.android/.MainActivity (play app: dev.nxnative.android.play/dev.nxnative.android.MainActivity) --es ondevice_dump <dump folder> [--ez ondevice_start true] [--ez ondevice_pause true]
      *  [--es ondevice_pack <pack folder>] [--ez show_when_locked true] (TESTING.md). ondevice_pack: the job writes its pack there instead of the app's
      *  packs/<id> (AppStorage.pack), and a pack already there or beside the dump is not adopted (agents' test runs: <work>/ondevice/test-pack, so the user's pack is never written) */
-    static void fromIntent(MainActivity a, Intent i) {
+    static void fromIntent(HomeScreen a, Intent i) {
         if (panel != null && panel.a != a) return;   // a panel of an activity gone (the launcher was recreated on its Settings page)
         // Tests over adb on a locked phone: the launcher shows over the lock screen (it stays locked; only this screen shows), so its screen can be checked and captured
         if (i.getBooleanExtra("show_when_locked", false)) { a.setShowWhenLocked(true); a.setTurnScreenOn(true); a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }
@@ -977,7 +966,7 @@ final class Ondevice {
 
     /** Recheck the selected request after a dialog or a queue handover. Even the same file may now hold another job. */
     static int queuedTurn(Context c, Job selected) {
-        List<String> paths = PackService.queued(c);
+        List<String> paths = PrepareLine.queued(c);
         String path = selected.file.getPath();
         int at = paths.indexOf(path);
         if (at >= 0) try {
@@ -986,17 +975,17 @@ final class Ondevice {
         return -1;
     }
 
-    static void first(MainActivity a, Job selected) {
+    static void first(HomeScreen a, Job selected) {
         if (queuedTurn(a, selected) > 0) a.startService(new Intent(a, PackService.class)
                 .setAction(PackService.ACTION_QUEUE_FIRST).setIdentifier(PackService.identifier(selected)).putExtra(PackService.EXTRA_JOB, selected.file.getPath()));
     }
 
-    static void queuedDetails(MainActivity a, Job selected) {
+    static void queuedDetails(HomeScreen a, Job selected) {
         if (panel != null && panel.a == a) panel.showQueued(selected);
     }
 
     private static final class Panel implements ServiceConnection {
-        final MainActivity a;
+        final HomeScreen a;
         final LinearLayout view, card;
         final TextView head, title, status, detail, tile;
         final ProgressBar bar;
@@ -1021,7 +1010,7 @@ final class Ondevice {
         boolean notIncluded;
         boolean jobAlive;   // the service said its worker runs this job
 
-        Panel(MainActivity a) {
+        Panel(HomeScreen a) {
             this.a = a;
             // A card while there is a job: its heading, a line on what preparing is, then the job in a soft inner card: its name and ⋯ Manage at the top right,
             // the state, the progress, then Pause / Resume / Retry and Play. Forget and the deletes are in Manage, never beside Play. No job, no card: "+ Add game"
@@ -1078,7 +1067,7 @@ final class Ondevice {
             update = Ui.button(a, Tx.s(R.string.common_check_for_updates), Ui.Kind.SOFT, v -> Updater.checkNow(a));
             update.setVisibility(View.GONE);
             Ui.add(card, update, 8);
-            report = Ui.button(a, Tx.s(R.string.report_problem), Ui.Kind.SOFT, v -> a.reports.prepare(job));
+            report = Ui.button(a, Tx.s(R.string.report_problem), Ui.Kind.SOFT, v -> ReportUi.of(a).prepare(job));
             report.setVisibility(View.GONE);
             Ui.add(card, report, 8);
             queueButton = Ui.button(a, Tx.s(R.string.prepare_queue), Ui.Kind.SOFT, v -> showQueue());
@@ -1127,9 +1116,9 @@ final class Ondevice {
 
         /** Home first looks at every game, as long as that takes no more than the seconds left: the updates it finds are in the line then, and the service puts the short ones first */
         private void resumeCutOff(int left) {
-            String active = PackService.active(a);
-            if (active == null || alive() || gameRunning(a) || PackService.awaitingCharge(a)) return;
-            if (left > 0 && (MainActivity.checks > 0 || !lining.isEmpty())) { h.postDelayed(() -> resumeCutOff(left - 1), 1000); return; }
+            String active = PrepareLine.active(a);
+            if (active == null || alive() || ExitWatch.gameRunning(a) || PrepareLine.awaitingCharge(a)) return;
+            if (left > 0 && (a.checking() || !lining.isEmpty())) { h.postDelayed(() -> resumeCutOff(left - 1), 1000); return; }
             if (!autoTried.add("cut:" + active)) return;
             try { a.startForegroundService(new Intent(a, PackService.class).setAction(PackService.ACTION_RESUME_QUEUE)); }
             catch (IllegalStateException e) { android.util.Log.w("nxpack", "the cut-off Prepare waits: " + e); return; }
@@ -1175,8 +1164,8 @@ final class Ondevice {
         }
 
         void refreshQueue() {
-            List<String> waiting = PackService.queued(a);
-            String active = PackService.active(a);
+            List<String> waiting = PrepareLine.queued(a);
+            String active = PrepareLine.active(a);
             if (activeSeen != null && !activeSeen.equals(active)) worked(new File(activeSeen));
             activeSeen = active;
             queueButton.setVisibility(waiting.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1192,7 +1181,7 @@ final class Ondevice {
         }
 
         void showQueue() {
-            List<String> paths = PackService.queued(a);
+            List<String> paths = PrepareLine.queued(a);
             if (paths.isEmpty()) { refreshQueue(); return; }
             String[] labels = new String[paths.size()];
             Job[] jobs = new Job[paths.size()];
@@ -1215,7 +1204,7 @@ final class Ondevice {
         }
 
         void showQueued(Job selected) {
-            List<String> paths = PackService.queued(a);
+            List<String> paths = PrepareLine.queued(a);
             List<Job> waiting = line(paths);
             int at = 0;
             while (at < waiting.size() && !selected.sameRequest(waiting.get(at))) at++;
@@ -1229,9 +1218,9 @@ final class Ondevice {
             if (paths.contains(path)) {
                 dialog.setNeutralButton(Tx.s(R.string.common_remove), (d, w) -> removeQueued(selected, path));
                 if (at > 0) dialog.setPositiveButton(Tx.s(R.string.groups_first), (d, w) -> first(a, selected));
-                else if (!alive() && PackService.active(a) == null)
+                else if (!alive() && PrepareLine.active(a) == null)
                     dialog.setPositiveButton(Tx.s(R.string.prepare_resume), (d, w) -> {
-                        if (queuedTurn(a, selected) == 0 && PackService.active(a) == null) resumeQueue(selected);
+                        if (queuedTurn(a, selected) == 0 && PrepareLine.active(a) == null) resumeQueue(selected);
                     });
             }
             dialog.show();
@@ -1274,8 +1263,8 @@ final class Ondevice {
         /** Look only at queued work. The service rereads the job and receipt before taking ownership. */
         void drainGpuQueue() {
             if (gpuQueue.isEmpty() || gpuSent != null || !a.homeForeground() || !resumed || alive()
-                    || PackService.awaitingCharge(a) || !PackService.queued(a).isEmpty() || sampleAny() || GameCopy.running()
-                    || SystemClock.elapsedRealtime() < sampleNotBefore || gameRunning(a)) return;
+                    || PrepareLine.awaitingCharge(a) || !PrepareLine.queued(a).isEmpty() || sampleAny() || GameCopy.running()
+                    || SystemClock.elapsedRealtime() < sampleNotBefore || ExitWatch.gameRunning(a)) return;
             Job j = job != null && !"done".equals(job.state()) && !job.stopped()
                     ? (job.interruptedGpuPass() ? gpuQueue.get(job.file) : null) : gpuQueue.values().iterator().next();
             if (j == null || PackUi.busy(j.titleId())) return;
@@ -1295,7 +1284,7 @@ final class Ondevice {
         }
 
         void load() {
-            String active = PackService.active(a);
+            String active = PrepareLine.active(a);
             File f = active == null ? Job.remembered(a) : new File(active);
             if (f == null) { job = null; return; }
             try {
@@ -1414,7 +1403,7 @@ final class Ondevice {
             status.setText(notIncluded != null ? notIncluded : optionalGpu ? job.gpuStepText() : job.statusText(alive));
             boolean measuring = optionalGpu && (compute == null || !compute.measures());   // it runs, so a full count is not the end: no 100 %
             bar.setProgress(job.percent());
-            String pct = GroupsHome.percent(part(job));
+            String pct = Tx.percent(part(job));
             String progress = compute != null && !measuring ? compute.detail(pct) : job.gpuPhase() ? pct : job.detailText(alive);
             bar.setStateDescription(progress);
             detail.setText(progress);
@@ -1678,7 +1667,7 @@ final class Ondevice {
                 Job j = Job.read(f.existing);
                 if (j.sameRequest(paused) && "paused".equals(j.state()) && ("user".equals(j.reason()) || j.gpuUserPaused())) {
                     String path = j.file.getPath();
-                    if (PackService.queued(a).contains(path) || path.equals(PackService.active(a)) && alive()) return;
+                    if (PrepareLine.queued(a).contains(path) || path.equals(PrepareLine.active(a)) && alive()) return;
                     select(j);
                     show();
                     startService(j);
@@ -1704,12 +1693,12 @@ final class Ondevice {
             if (!r.ok()) {
                 if (card) return;
                 if (r.otherBuild) untested(r, start, packOverride, again);   // a build this app does not list: say so, and offer Try anyway
-                else a.reports.beforeJob(r, Tx.s(R.string.prepare_cannot_prepare_this_dump), "identify", r.error, r.detail)
+                else ReportUi.of(a).beforeJob(r, Tx.s(R.string.prepare_cannot_prepare_this_dump), "identify", r.error, r.detail)
                         .setPositiveButton(android.R.string.ok, null).show();
                 show();
                 return;
             }
-            if (f.existing != null && PackService.queued(a).contains(f.existing.getPath())) {
+            if (f.existing != null && PrepareLine.queued(a).contains(f.existing.getPath())) {
                 if (!card) showQueue();
                 return;
             }
@@ -1729,7 +1718,7 @@ final class Ondevice {
                     if (same && (s.equals("running") || s.equals("paused") || s.equals("failed") || s.equals("pending"))) {
                         if (card && s.equals("paused") && "user".equals(j.reason())) return;   // the player paused it: an automatic update never starts it again (the sheet's Resume does)
                         if (card && s.equals("paused") && "storage".equals(j.reason())) return;   // wait for room and Resume
-                        if (j.file.getPath().equals(PackService.active(a)) && alive()) { if (!card) reveal(a); return; }
+                        if (j.file.getPath().equals(PrepareLine.active(a)) && alive()) { if (!card) reveal(a); return; }
                         select(j);
                         show();
                         if (start) startService(j, card);
@@ -1821,7 +1810,7 @@ final class Ondevice {
                     startService(j, card);
                 } catch (Exception e) {
                     if (r.turned && !Job.fileOf(r.work).isFile()) Profile.back(r.titleId);
-                    a.reports.beforeJob(r, Tx.s(R.string.game_error), "start", Tx.s(R.string.err_cannot_start_reason, e.getMessage()),
+                    ReportUi.of(a).beforeJob(r, Tx.s(R.string.game_error), "start", Tx.s(R.string.err_cannot_start_reason, e.getMessage()),
                             e.getClass().getName()).setPositiveButton(android.R.string.ok, null).show();
                 }
             };
@@ -1884,7 +1873,7 @@ final class Ondevice {
             try {
                 Refresh refresh = new Refresh(a, r.dump, packDir, r.titleId, code, wanted);
                 Job j = refresh.adopt(r, packDir);
-                if (card && (PackService.queued(a).contains(j.file.getPath()) || j.file.getPath().equals(PackService.active(a)))) return;
+                if (card && (PrepareLine.queued(a).contains(j.file.getPath()) || j.file.getPath().equals(PrepareLine.active(a)))) return;
                 if (!writable(j)) return;
                 j.automatic(card);
                 j.save();
@@ -1898,7 +1887,7 @@ final class Ondevice {
                 show();
                 new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_ready_to_play)).setMessage(Tx.s(R.string.prepare_pack_fits, packDir.toString())).setPositiveButton(android.R.string.ok, null).show();
             } catch (Exception e) {
-                a.reports.beforeJob(r, Tx.s(R.string.game_error), "adopt",
+                ReportUi.of(a).beforeJob(r, Tx.s(R.string.game_error), "adopt",
                         Tx.s(R.string.err_cannot_use_pack, packDir.toString(), e.getMessage()), e.toString())
                         .setPositiveButton(android.R.string.ok, null).show();
             }
@@ -1910,7 +1899,7 @@ final class Ondevice {
          */
         void untested(DumpCheck.Result r, boolean start, File packOverride, boolean again) {
             Profile p = Profile.of(r.titleId);
-            a.reports.beforeJob(r, p != null ? p.name : r.titleId, "identify", r.error, r.detail)
+            ReportUi.of(a).beforeJob(r, p != null ? p.name : r.titleId, "identify", r.error, r.detail)
                     .setPositiveButton(Tx.s(R.string.common_prepare), (d, w) -> picked(r.dump, start, null, again, false, true))
                     .setNeutralButton(Tx.s(R.string.prepare_use_a_pack), (d, w) -> a.pickPackFor(r.dump, r.titleId))
                     .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
@@ -1928,13 +1917,13 @@ final class Ondevice {
         private boolean userAsked;   // the player started this Prepare (Add game, Prepare again): its sheet opens when the job starts, an automatic update never opens it
 
         boolean occupied() {
-            return alive() || PackService.active(a) != null || !PackService.queued(a).isEmpty();
+            return alive() || PrepareLine.active(a) != null || !PrepareLine.queued(a).isEmpty();
         }
 
         boolean writable(Job j) {
             String path = j.file.getPath();
-            if (PackService.queued(a).contains(path)) { showQueue(); return false; }
-            if (path.equals(PackService.active(a)) || alive() && job != null && job.file.equals(j.file)) {
+            if (PrepareLine.queued(a).contains(path)) { showQueue(); return false; }
+            if (path.equals(PrepareLine.active(a)) || alive() && job != null && job.file.equals(j.file)) {
                 reveal(a);
                 return false;
             }
@@ -2041,7 +2030,7 @@ final class Ondevice {
         void manage() {
             if (job == null) return;
             Job j = job;
-            boolean running = alive() || j.file.getPath().equals(PackService.active(a)) || PackService.queued(a).contains(j.file.getPath());
+            boolean running = alive() || j.file.getPath().equals(PrepareLine.active(a)) || PrepareLine.queued(a).contains(j.file.getPath());
             LinearLayout box = new LinearLayout(a);
             box.setOrientation(LinearLayout.VERTICAL);
             TextView info = Ui.small(a, j.statusText(alive()) + "\n\nDump: " + j.dump() + "\nWorking files: " + j.dir() + "\nPack: " + j.pack() + "\nLogs: " + new File(j.dir(), "logs"));
@@ -2052,7 +2041,7 @@ final class Ondevice {
             line.setBackgroundColor(Ui.col(a, R.color.bn_card_stroke));
             Ui.add(box, line, 20, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
             if (running) Ui.add(box, Ui.small(a, Tx.s(R.string.prepare_pause_first_to_forget_or)), 14);
-            if (!alive() && j.file.getPath().equals(PackService.active(a)) && PackService.awaitingCharge(a)) Ui.add(box, Ui.button(a, Tx.s(R.string.prepare_pause), Ui.Kind.TONAL, v -> {
+            if (!alive() && j.file.getPath().equals(PrepareLine.active(a)) && PrepareLine.awaitingCharge(a)) Ui.add(box, Ui.button(a, Tx.s(R.string.prepare_pause), Ui.Kind.TONAL, v -> {
                 d[0].dismiss();
                 if (current(j)) pauseJob("launcher");
             }), 8, Ui.wrap());
@@ -2076,7 +2065,7 @@ final class Ondevice {
 
         private boolean idle(Job j) {
             String path = j.file.getPath();
-            if (path.equals(PackService.active(a)) || PackService.queued(a).contains(path)) return false;
+            if (path.equals(PrepareLine.active(a)) || PrepareLine.queued(a).contains(path)) return false;
             try {
                 Job saved = Job.read(j.file);
                 return j.sameRequest(saved) && j.updated() == saved.updated() && j.state().equals(saved.state()) && j.reason().equals(saved.reason());

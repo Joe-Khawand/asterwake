@@ -43,11 +43,11 @@ final class GroupsGame {
             return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : "";
         }, close);
         boolean ready = !GroupsHome.needsPreparing(g);
-        if (!ready && Ondevice.shows(g)) page.act(() -> GroupsWork.on(g) ? GroupsWork.brief(false) : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> GameSettings.work(a));
-        if (play != null) page.act(() -> ready || !GroupsWork.on(g) ? play : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> a.launch(g.listed(a)));
+        if (!ready && Ondevice.shows(g)) page.act(() -> Ondevice.working(g) ? GroupsWork.brief(false) : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> GameSettings.work(a));
+        if (play != null) page.act(() -> ready || !Ondevice.working(g) ? play : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> a.launch(g.listed(a)));
         if (ready && !Ondevice.shows(g) && a.updateOf(g) != null) page.act(() -> Tx.s(R.string.home_prepare_newer), "", KeyEvent.KEYCODE_UNKNOWN, v -> a.prepareNewer(g));
         if (reset != null) page.act(() -> Tx.s(resetText), "Y", KeyEvent.KEYCODE_BUTTON_Y, v -> reset.run());
-        if (ready && Ondevice.shows(g)) page.act(() -> GroupsWork.on(g) ? GroupsWork.brief(true) : null, "", KeyEvent.KEYCODE_UNKNOWN, v -> GameSettings.work(a));
+        if (ready && Ondevice.shows(g)) page.act(() -> Ondevice.working(g) ? GroupsWork.brief(true) : null, "", KeyEvent.KEYCODE_UNKNOWN, v -> GameSettings.work(a));
         show(a, outer, g, page);
         return page;
     }
@@ -70,7 +70,7 @@ final class GroupsGame {
         LinearLayout card = Ui.add(pane, Ui.listCard(a), Ui.groups() && pane.getChildCount() > 0 ? 2 : 0);
         ModsUi.row(a, g, s -> card.addView(s.view), again);
         CheatsUi.rows(a, g, s -> card.addView(s.view), again);
-        card.addView(Covers.row(a, g, again).view);
+        card.addView(CoverUi.row(a, g, again).view);
         if (!Ui.groups()) return;
         card.addView(new Ui.Setting(a, "✏️", Tx.s(R.string.game_name_row), v -> a.renameGame(g, again)).value(g.name).chevron(a).view);
         if (Game.renamed(a, g)) card.addView(new Ui.Setting(a, "↩️", Tx.s(R.string.home_reset_name), v -> { Game.rename(a, g, ""); a.refresh(); again.run(); }).view);

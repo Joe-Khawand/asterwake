@@ -5,11 +5,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/BananaGrid.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/BananaGridJvmTest.java'
-VIEW = REPO / 'android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/BananaGrid.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/BananaGridJvmTest.java'
+VIEW = launcher_src.APP / 'main/java/dev/nxnative/android/BananaBackgroundView.java'
 
 W, H, D = 1080, 2400, 2.75
 

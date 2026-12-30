@@ -5,7 +5,6 @@ import android.icu.text.MeasureFormat;
 import android.icu.util.Measure;
 import android.icu.util.MeasureUnit;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -361,7 +360,7 @@ final class GameSettings {
         boolean convertible = NxPlayback.canConvert(a, g);
         if (convertible || nxSource != NxPlayback.Source.ORIGINAL) labels[labels.length - 1] += " · NX";
         boolean playNx = nxSource == NxPlayback.Source.NX;
-        if (grouped && tab.equals(WORK) && GroupsWork.on(g)) {
+        if (grouped && tab.equals(WORK) && Ondevice.working(g)) {
             Runnable sections = () -> { tab = keys[0]; a.gameSettingsTop(); };
             GroupsGame.show(a, outer, g, new GroupsWork(a, g, !GroupsHome.needsPreparing(g), sections, fromWork ? close : sections));
             return;
@@ -373,7 +372,7 @@ final class GameSettings {
         if (grouped) {
             boolean back = missing == null && hasRecommendations && Recommend.changedCount(Prefs.recStates(a, id)) > 0;
             content = GroupsGame.page(a, outer, g, keys, t, k -> { tab = keys[k]; a.gameSettingsTop(); }, missing != null ? null : nxSource == NxPlayback.Source.ORIGINAL ? Tx.s(R.string.common_play) : playLabel(playNx),
-                    R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, () -> { if (fromWork && GroupsWork.on(g)) work(a); else close.run(); }).pane;
+                    R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, () -> { if (fromWork && Ondevice.working(g)) work(a); else close.run(); }).pane;
         }
         else if (wide) content = split(a, outer, g, missing == null, keys, labels, t, close, playNx);
         else {
@@ -455,7 +454,7 @@ final class GameSettings {
         // ---- Picture ----
         boolean sized = Prefs.sized(a, prof, id);   // Resolution's own pick sets the mode too
         if (!sized && (prof == null || prof.modes() == null))   // Console mode; a game whose Resolution is the two choices Docked and Handheld (Profile.modes) has them there
-            picture.add(Profile.autoMode(prof) ? new Ui.Setting(a, "📺", Tx.s(R.string.game_fast_or_sharp), v -> pictureSize(a, g, again)).value(pictureSizeName(a, id)).note(pictureSizeNote(a, id)).chevron(a)
+            picture.add(Profile.autoMode(prof) ? new Ui.Setting(a, "📺", Tx.s(R.string.game_fast_or_sharp), v -> pictureSize(a, g, again)).value(pictureSizeName(a, id)).note(SettingLabels.pictureSizeNote(a, id)).chevron(a)
                                                : new Ui.Setting(a, "📺", Tx.s(R.string.game_console_mode), v -> consoleMode(a, g, again)).value(Profile.modeName(modeIndex(a, prof, id))).chevron(a));
         int sceneHold = Prefs.sceneHold(a, id);
         picture.add(new Ui.Setting(a, "🔒", Tx.s(R.string.game_hold_resolution), v -> holdResolution(a, g, again)).value(Tx.s(sceneHold < 0 ? R.string.game_automatic : sceneHold == 1 ? R.string.game_on : R.string.game_off)).note(Tx.s(R.string.game_hold_resolution_note)).chevron(a));
@@ -613,7 +612,7 @@ final class GameSettings {
             options.add(new Ui.Setting(a, "🔗", Tx.s(R.string.game_link_play), v -> LinkPlay.dialog(a, g, again)).value(LinkPlay.label(a, id)).chevron(a));
         options.add(new Ui.Setting(a, "🌐", Tx.s(R.string.game_game_language), v -> language(a, g, again)).value(GameLanguage.label(Prefs.gameLang(a, id), Languages.phoneTag())).chevron(a));   // not a tester's knob: with the game's options, never folded
         options.add(new Ui.Setting(a, "🔊", Tx.s(R.string.common_volume), v -> volume(a, g, again))
-                .value(ownLabel(Prefs.ownVolume(a, id), AppVolume.label(Prefs.volume(a, id)))).note(Ui.groups() ? Tx.s(R.string.help_volume_game) : null).chevron(a));
+                .value(SettingLabels.ownLabel(Prefs.ownVolume(a, id), AppVolume.label(Prefs.volume(a, id)))).note(Ui.groups() ? Tx.s(R.string.help_volume_game) : null).chevron(a));
         if (!Prefs.memoryNotice(a, id).isEmpty())   // the player hid the start's memory notice (GameActivity): the way back
             options.add(new Ui.Setting(a, "🧠", Tx.s(R.string.game_memory_notice), v -> { Prefs.memoryNotice(a, id, null); again.run(); })
                     .value(Tx.s(R.string.game_memory_notice_hidden)).note(Tx.s(R.string.game_memory_notice_show)).chevron(a));
@@ -621,23 +620,23 @@ final class GameSettings {
             options.add(new Ui.Setting(a, "🕒", Tx.s(R.string.common_time_of_day), v -> TimeOfDay.dialog(a, again)).value(TimeOfDay.label(a)).chevron(a));
 
         // ---- Controls ----
-        controls.add(new Ui.Setting(a, "🎮", Tx.s(R.string.common_on_screen_controls), v -> ownChoice(a, g, Tx.s(R.string.common_on_screen_controls), Tx.arr(R.array.arr_touch_mode), TouchControls.ownMode(a, id) ? TouchControls.mode(a, id) : -1,
-                Tx.arr(R.array.arr_touch_mode)[TouchControls.mode(a)], w -> TouchControls.mode(a, id, w < 0 ? null : w), again))
-                .value(ownLabel(TouchControls.ownMode(a, id), Tx.arr(R.array.arr_touch_mode)[TouchControls.mode(a, id)])).chevron(a));
+        controls.add(new Ui.Setting(a, "🎮", Tx.s(R.string.common_on_screen_controls), v -> ownChoice(a, g, Tx.s(R.string.common_on_screen_controls), Tx.arr(R.array.arr_touch_mode), TouchMode.ownMode(a, id) ? TouchMode.mode(a, id) : -1,
+                Tx.arr(R.array.arr_touch_mode)[TouchMode.mode(a)], w -> TouchMode.mode(a, id, w < 0 ? null : w), again))
+                .value(SettingLabels.ownLabel(TouchMode.ownMode(a, id), Tx.arr(R.array.arr_touch_mode)[TouchMode.mode(a, id)])).chevron(a));
         controls.add(new Ui.Setting(a, "🕹️", Tx.s(R.string.common_button_mapping), v -> PadMapUi.forGame(a, g, again)).value(PadMapUi.label(a, id)).chevron(a));
         controls.add(new Ui.Setting(a, "📳", Tx.s(R.string.common_rumble), v -> ownChoice(a, g, Tx.s(R.string.common_rumble), new String[] {Tx.s(R.string.game_on), Tx.s(R.string.game_off)}, Prefs.ownRumble(a, id) ? (Prefs.rumble(a, id) ? 0 : 1) : -1,
                 Prefs.rumble(a) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off), w -> Prefs.rumbleOwn(a, id, w < 0 ? null : w == 0), again))
-                .value(ownLabel(Prefs.ownRumble(a, id), Prefs.rumble(a, id) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off))).chevron(a));
+                .value(SettingLabels.ownLabel(Prefs.ownRumble(a, id), Prefs.rumble(a, id) ? Tx.s(R.string.game_on) : Tx.s(R.string.game_off))).chevron(a));
         controls.add(StickUi.deadzone(a, g, again));
         controls.add(StickUi.sensitivity(a, g, again));
         controls.add(new Ui.Setting(a, "🎯", Tx.s(R.string.game_motion_sensitivity), v -> motionSens(a, g, again)).value(Prefs.MOTION_NAMES[Prefs.motionSens(a, id)]).note(Tx.s(R.string.game_how_far_the_phone_s)).chevron(a));
         controls.add(new Ui.Setting(a, "🅰️", Tx.s(R.string.game_xbox_button_labels), v -> xbox(a, g, again)).value(Prefs.xboxLabel(Prefs.xboxButtons(a, id))).chevron(a));
         controls.add(new Ui.Setting(a, "🎛️", Tx.s(R.string.settings_controller_in_game_panel), v -> ownChoice(a, g, Tx.s(R.string.common_open_the_in_game_panel), Tx.arr(R.array.arr_pad_open), Prefs.ownPanelPad(a, id) ? Prefs.panelPad(a, id) : -1,
                 Tx.arr(R.array.arr_pad_open)[Prefs.panelPad(a)], w -> Prefs.panelPad(a, id, w < 0 ? null : w), again))
-                .value(ownLabel(Prefs.ownPanelPad(a, id), Tx.arr(R.array.arr_pad_open)[Prefs.panelPad(a, id)])).chevron(a));
+                .value(SettingLabels.ownLabel(Prefs.ownPanelPad(a, id), Tx.arr(R.array.arr_pad_open)[Prefs.panelPad(a, id)])).chevron(a));
         controls.add(new Ui.Setting(a, "🔄", Tx.s(R.string.common_screen_rotation), v -> ownChoice(a, g, Tx.s(R.string.common_screen_rotation), Tx.arr(R.array.arr_rotation), Prefs.ownRotationAuto(a, id) ? (Prefs.rotationAuto(a, id) ? 1 : 0) : -1,
                 Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a) ? 1 : 0], w -> Prefs.rotationAuto(a, id, w < 0 ? null : w == 1), again))
-                .value(ownLabel(Prefs.ownRotationAuto(a, id), Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a, id) ? 1 : 0])).chevron(a));
+                .value(SettingLabels.ownLabel(Prefs.ownRotationAuto(a, id), Tx.arr(R.array.arr_rotation)[Prefs.rotationAuto(a, id) ? 1 : 0])).chevron(a));
 
         // ---- Advanced: for testers ----
         advanced.add(new Ui.Setting(a, "🔍", Tx.s(R.string.game_gpu_diagnostics), null)
@@ -898,16 +897,13 @@ final class GameSettings {
         Runnable back = () -> { Prefs.renderOwn(a, id); again.run(); };
         s.add(new Ui.Setting(a, "🖼️", l.resTitle, v -> radio(a, l.resTitle + " · " + g.name, own, back, picked, outLabels, Arrays.asList(outs).indexOf(cur.out),
                 w -> pick.accept(new Profile.Render(outs[w], cur.pct, cur.quality)))).value(picked ? l.out(p, cur.out) : own).chevron(a));
-        int pi = Math.max(0, indexOfPct(cur.pct));
+        int pi = Math.max(0, SettingLabels.indexOfPct(cur.pct));
         s.add(new Ui.Setting(a, "🔍", l.upscaleTitle, v -> radio(a, l.upscaleTitle + " · " + g.name, own, back, picked, pctLabels, pi,
                 w -> pick.accept(new Profile.Render(cur.out, Profile.RENDER_PCTS[w], cur.quality)))).value(picked ? pctLabels[pi] : own).chevron(a));
         s.add(new Ui.Setting(a, "✨", l.gfxTitle, v -> radio(a, l.gfxTitle + " · " + g.name, own, back, picked, l.gfx, cur.quality ? 0 : 1,
                 w -> pick.accept(new Profile.Render(cur.out, cur.pct, w == 0)))).value(picked ? l.gfx[cur.quality ? 0 : 1] : own).chevron(a));
         if (id.equals(renderNoteFor)) { s.info = s.info == null ? l.restartNote : l.restartNote + " " + s.info; renderNoteFor = null; }   // first in the line under the card
     }
-    static int indexOfPct(int pct) { for (int i = 0; i < Profile.RENDER_PCTS.length; i++) if (Profile.RENDER_PCTS[i] == pct) return i; return -1; }
-    /** "As in Settings: x" while the game has no value of its own, else the value */
-    static String ownLabel(boolean own, String value) { return own ? value : Tx.s(R.string.game_as_in_settings, value); }
 
     /** A choice list whose first entry is Default (Settings: x), which removes the game's own value (picked gets -1); checked -1: no own value */
     private static void ownChoice(MainActivity a, Game g, String title, String[] names, int checked, String settingsValue, java.util.function.IntConsumer picked, Runnable done) {
@@ -1332,19 +1328,11 @@ final class GameSettings {
     private static int modeIndex(MainActivity a, Profile p, String id) { int m = Prefs.opMode(a, id); return m >= 0 ? 1 - m : defaultModeIndex(a, p, id); }
     private static int defaultModeIndex(MainActivity a, Profile p, String id) { return p == null ? 0 : 1 - p.startMode(Prefs.startWindow(a, id)); }
 
-    /** Fast or Sharp, for a game without a profile written by hand: Sharp, Fast, and Handheld, the console's own handheld mode (graphics scale 0: the game picks its size, often between the two), for a Switch 2 game or where an earlier version set it */
-    static String[] pictureSizes(android.content.Context c, String id) {
-        String sharp = Tx.s(R.string.game_size_sharp), fast = Tx.s(R.string.game_size_fast);
-        return id != null && id.startsWith("04") || Prefs.sizeChoice(c, id) == 2 || Prefs.sizeDefault(c, id) == 2 ? new String[] {sharp, fast, Profile.modeName(1)} : new String[] {sharp, fast};
-    }
-    static String pictureSizeDefault(android.content.Context c, String id) { return Tx.s(R.string.game_default_value, pictureSizes(c, id)[Prefs.sizeDefault(c, id)]); }
-    private static String pictureSizeName(android.content.Context c, String id) { int k = Prefs.sizeChoice(c, id); return pictureSizes(c, id)[k < 0 ? Prefs.sizeDefault(c, id) : k]; }
-    /** What the two are; for a game that starts Fast by itself and had room to spare, the hint to try Sharp */
-    static String pictureSizeNote(android.content.Context c, String id) { return Tx.s(Prefs.sizeChoice(c, id) < 0 && Prefs.pictureNote(c, id) == 3 ? R.string.game_size_room : R.string.game_size_note); }
+    private static String pictureSizeName(android.content.Context c, String id) { int k = Prefs.sizeChoice(c, id); return SettingLabels.pictureSizes(c, id)[k < 0 ? Prefs.sizeDefault(c, id) : k]; }
 
     private static void pictureSize(MainActivity a, Game g, Runnable done) {   // DM_AUTO_MODE at the next start (Prefs.sizeChoice)
         int own = Prefs.sizeChoice(a, g.titleId);
-        choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_fast_or_sharp), g.name), pictureSizes(a, g.titleId), pictureSizeDefault(a, g.titleId), own >= 0, Math.max(own, 0),
+        choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.game_fast_or_sharp), g.name), SettingLabels.pictureSizes(a, g.titleId), SettingLabels.pictureSizeDefault(a, g.titleId), own >= 0, Math.max(own, 0),
                v -> Prefs.sizeChoice(a, g.titleId, v == null ? -1 : v), done);
     }
 
@@ -1364,7 +1352,7 @@ final class GameSettings {
 
     private static void upscaler(MainActivity a, Game g, Runnable done) {   // the Upscaler (GameUpscaler: DM_VK_NDSR and the present's scaling); the in-game panel changes it live
         choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_upscaler), g.name), Tx.arr(R.array.arr_upscaler_modes), firstLabel(recLabel(Tx.arr(R.array.arr_upscaler_modes), Recommend.UPSCALERS, Prefs.rec(a, g.titleId, Recommend.UPSCALER)), Tx.arr(R.array.arr_upscaler_modes)[GameUpscaler.mode(a)]), GameUpscaler.ownMode(a, g.titleId), GameUpscaler.mode(a, g.titleId),
-               v -> { GameUpscaler.mode(a, g.titleId, v); if (NpuSettings.upscale(a, g.titleId)) NpuSettings.offer(a, g.titleId); }, done);
+               v -> { GameUpscaler.mode(a, g.titleId, v); if (GameUpscaler.fsr4(a, g.titleId)) NpuSettings.offer(a, g.titleId); }, done);
     }
 
     private static void sharpness(MainActivity a, Game g, Runnable done) {   // FSR's RCAS sharpening (GameUpscaler, DM_VK_NDSR_SHARP)
@@ -1385,12 +1373,11 @@ final class GameSettings {
 
     private static void dlssMode(MainActivity a, Game g, Runnable done) {   // the DLSS stand-in's mode (GameUpscaler.dlssMode, DM_VK_DLSS); the in-game panel changes it live
         choose(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_game_upscaler), g.name), Tx.arr(R.array.arr_dlss_modes), firstLabel(recLabel(Tx.arr(R.array.arr_dlss_modes), Recommend.DLSS_MODES, Prefs.rec(a, g.titleId, Recommend.UPSCALER)), Tx.arr(R.array.arr_dlss_modes)[DlssTune.MODE_DEFAULT]), GameUpscaler.ownDlssMode(a, g.titleId), GameUpscaler.dlssMode(a, g.titleId),
-               v -> { GameUpscaler.dlssMode(a, g.titleId, v); if (NpuSettings.upscale(a, g.titleId)) NpuSettings.offer(a, g.titleId); }, done);
+               v -> { GameUpscaler.dlssMode(a, g.titleId, v); if (GameUpscaler.fsr4(a, g.titleId)) NpuSettings.offer(a, g.titleId); }, done);
     }
 
-    static final String CLARITY_LEFT = "Steady", CLARITY_RIGHT = "Clear";   // the Motion clarity slider's ends: more history (steadier) / less ghosting
     private static void clarity(MainActivity a, Game g, Runnable done) {   // the GSR2 stand-in's clarity step (DlssTune, DM_VK_GSR2_CLARITY); the in-game panel changes it live
-        StepSlider.dialog(a, Tx.s(R.string.game_motion_clarity), " · " + g.name, DlssTune.clarityNames(), GameUpscaler.clarity(a, g.titleId), CLARITY_LEFT, CLARITY_RIGHT,
+        StepSlider.dialog(a, Tx.s(R.string.game_motion_clarity), " · " + g.name, DlssTune.clarityNames(), GameUpscaler.clarity(a, g.titleId), DlssTune.CLARITY_LEFT, DlssTune.CLARITY_RIGHT,
                           DlssTune.clarityName(DlssTune.CLARITY_DEFAULT), GameUpscaler.ownClarity(a, g.titleId), v -> GameUpscaler.clarity(a, g.titleId, v), done);
     }
     private static void dlssSharp(MainActivity a, Game g, Runnable done) {   // the DLSS stand-in's RCAS (DlssTune, DM_VK_DLSS_SHARP; GSR 2's and FSR 1's); the in-game panel changes it live

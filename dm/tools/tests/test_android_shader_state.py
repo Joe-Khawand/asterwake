@@ -11,12 +11,13 @@ import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 sys.path.insert(0, str(REPO / 'dm/tools'))
@@ -24,7 +25,7 @@ import shader_library as delta   # noqa: E402
 import versions   # noqa: E402
 from test_shader_library import spirv, write_lib   # noqa: E402
 
-J = REPO / 'android/app/src'
+J = launcher_src.APP
 MAIN = J / 'main/java/dev/nxnative/android'
 SRC = [MAIN / f'{n}.java' for n in ('ShaderState', 'ShaderLibs', 'Pace')]
 TEST = J / 'jvmtest/java/dev/nxnative/android/ShaderStateJvmTest.java'
@@ -168,7 +169,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('ACTION_RESUME_QUEUE', cut[:cut.index('void pause()')])
         self.assertIn('if (alive()) autoTried.remove("cut:" + active);', cut[:cut.index('void pause()')])   # and again if it is cut off again
         self.assertIn('if (activeSeen != null && !activeSeen.equals(active)) worked(new File(activeSeen));', od)   # a finished game leaves the line of those gone over again
-        rule = lambda f, name: re.search(name + r' = (\d+)', (REPO / f).read_text())[1]
+        rule = lambda f, name: re.search(name + r' = (\d+)', launcher_src.path(f).read_text())[1]
         self.assertEqual(rule('android/app/src/main/java/dev/nxnative/android/ShaderLibs.java', 'PAIRS_RULE'), rule('dm/gfx/tools/shader_split.py', 'SOURCE_PAIRS_RULE'))
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)
         self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)

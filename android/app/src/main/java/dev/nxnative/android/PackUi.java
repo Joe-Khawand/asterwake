@@ -35,14 +35,14 @@ final class PackUi {
 
     private static synchronized void give(String titleId) { busy.remove(titleId); }
 
-    private static boolean ready(MainActivity a, Game g) {
-        if (a.needAccess()) return false;
+    private static boolean ready(HomeScreen a, Game g) {
+        if (a.needAccess(null)) return false;
         if (busy(g.titleId)) { a.error(Tx.s(R.string.err_pack_still_working, g.name)); return false; }
         if (SaveUi.gameRunning(a, g)) { a.error(Tx.s(R.string.err_game_running_stop_first, g.name)); return false; }
         return true;
     }
 
-    static void exportPick(MainActivity a, Game g) {
+    static void exportPick(HomeScreen a, Game g) {
         if (!ready(a, g)) return;
         try {
             Pack.read(new File(g.packDir));
@@ -54,7 +54,7 @@ final class PackUi {
         a.pickFolder(PICK_EXPORT, Tx.s(R.string.prepare_pick_the_folder_for_the));
     }
 
-    static void importPick(MainActivity a, Game g) {
+    static void importPick(HomeScreen a, Game g) {
         if (!ready(a, g)) return;
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_import_pack_from, g.name))
                 .setItems(new String[] {Tx.s(R.string.prepare_a_zip_file_made_by), Tx.s(R.string.prepare_a_pack_folder_with_pack)}, (d, w) -> {
@@ -73,7 +73,7 @@ final class PackUi {
      * [--es pack_game &lt;game folder or .nup&gt;] (--es pack_export &lt;folder&gt; | --es pack_import &lt;.zip or pack folder&gt;) runs Export pack… / Import pack…
      * of the listed game of that title (the entry of that game path, else the first) without the pickers, with the same checks and dialogs
      */
-    static void fromIntent(MainActivity a, Intent i) {
+    static void fromIntent(HomeScreen a, Intent i) {
         String id = i.getStringExtra("pack_title"), gp = i.getStringExtra("pack_game"), ex = i.getStringExtra("pack_export"), im = i.getStringExtra("pack_import");
         if (BuildConfig.NX_PLAY || id == null || ex == null && im == null) return;
         for (Game g : Game.load(a)) {
@@ -90,7 +90,7 @@ final class PackUi {
      * path needed), checked (ShaderLibs.importProblem: this game, this APK's ABI or one the host also plays, a version, its size) and moved into the pack's
      * shaders/v-&lt;its version&gt;/ by rename; again: the page, built again after
      */
-    static void importLibraryPick(MainActivity a, Game g, Runnable again) {
+    static void importLibraryPick(HomeScreen a, Game g, Runnable again) {
         if (!ready(a, g)) return;
         pending = g;
         pendingAgain = again;
@@ -99,7 +99,7 @@ final class PackUi {
     }
 
     /** The picked library into the pack, off the main thread (a library is hundreds of MB): copied under a temporary name in the pack's shaders/, checked, renamed in */
-    private static void importLibraryRun(MainActivity a, Game g, Uri doc, Runnable again) {
+    private static void importLibraryRun(HomeScreen a, Game g, Uri doc, Runnable again) {
         if (!ready(a, g)) return;
         File pack = new File(g.packDir), shaders = new File(pack, "shaders"), tmp = new File(shaders, ".import-dmsh_vk.lib.tmp");
         Profile prof = Pack.profileFor(pack, g.titleId);
@@ -154,7 +154,7 @@ final class PackUi {
     }
 
     /** MainActivity.onActivityResult, before a folder's path is read: the .zip picked for Import pack…, the library picked for Import a library */
-    static boolean documentResult(MainActivity a, int request, Uri doc) {
+    static boolean documentResult(HomeScreen a, int request, Uri doc) {
         if (request == PICK_IMPORT_LIB) {
             Game g = pending;
             Runnable again = pendingAgain;
@@ -174,7 +174,7 @@ final class PackUi {
     }
 
     /** MainActivity.onActivityResult: the folder picked for Export pack… or Import pack… */
-    static boolean activityResult(MainActivity a, int request, File dir) {
+    static boolean activityResult(HomeScreen a, int request, File dir) {
         if (request != PICK_EXPORT && request != PICK_IMPORT_DIR) return false;
         Game g = pending;
         pending = null;
@@ -192,7 +192,7 @@ final class PackUi {
         return n;
     }
 
-    private static void exportRun(MainActivity a, Game g, File dir) {
+    private static void exportRun(HomeScreen a, Game g, File dir) {
         if (!ready(a, g)) return;
         File pack = new File(g.packDir);
         run(a, g, "Exporting " + g.name + "'s pack…", () -> {
@@ -207,7 +207,7 @@ final class PackUi {
         });
     }
 
-    private static void importRun(MainActivity a, Game g, File source) {
+    private static void importRun(HomeScreen a, Game g, File source) {
         if (!ready(a, g)) return;
         File packs = AppStorage.packs(a), target = AppStorage.pack(a, new File(g.gameDir), g.titleId);
         run(a, g, "Importing " + g.name + "'s pack…", () -> {
@@ -255,7 +255,7 @@ final class PackUi {
     interface Work { Object run() throws IOException; }
     interface Done { void done(Object result, String error); }
 
-    private static void run(MainActivity a, Game g, String wait, Work work, Done done) {
+    private static void run(HomeScreen a, Game g, String wait, Work work, Done done) {
         if (!take(g.titleId)) return;
         AlertDialog w = new PadFocus.Builder(a).setMessage(wait).setCancelable(false).show();
         new Thread(() -> {

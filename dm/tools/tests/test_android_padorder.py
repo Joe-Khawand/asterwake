@@ -6,11 +6,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/PadOrder.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PadOrderJvmTest.java'
-ACTIVITY = REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/PadOrder.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PadOrderJvmTest.java'
+ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
 
 
 class Wiring(unittest.TestCase):
@@ -21,7 +22,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('Native.deviceAdded(id, d.getName(), false)', t)   # every device goes through PadOrder
 
     def test_bindings(self):
-        self.assertIn('Java_dev_nxnative_android_Native_deviceFirst', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text())
+        self.assertIn('Java_dev_nxnative_android_Native_deviceFirst', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text())
         self.assertIn('"deviceFirst", "(ILjava/lang/String;)I"', (REPO / 'dm/host/android/jni_android.c').read_text())
 
 

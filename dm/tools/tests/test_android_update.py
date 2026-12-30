@@ -7,13 +7,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/UpdateCheckJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/UpdateCheckJvmTest.java'
 BODY = REPO / 'android/app/src/jvmtest/release-v0.1.3.md'   # gh release view v0.1.3 -R moceure/BananaNative --json body
 FORGEJO = REPO / 'android/app/src/jvmtest/forgejo-releases-v0.2.0.json'   # GET https://git.eden-emu.dev/api/v1/repos/moceure/BananaNative/releases, body and author trimmed
-MANIFEST = REPO / 'android/app/src/main/AndroidManifest.xml'
+MANIFEST = launcher_src.APP / 'main/AndroidManifest.xml'
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

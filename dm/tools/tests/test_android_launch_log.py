@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -11,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 @unittest.skipUnless(shutil.which('cc'), 'no C compiler')
 class LaunchLog(unittest.TestCase):
     def test_room_address_and_players_stay_private(self):
-        src = (ROOT / 'android/app/src/main/cpp/nxlaunch.c').read_text()
+        src = (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text()
         helpers = src[src.index('static const char *env_shown('):src.index("// ---- The run's exit record")]
         writes = [line for line in src.splitlines() if 'fprintf(stderr, "[nxlaunch] env ' in line]
         self.assertEqual(len(writes), 2)

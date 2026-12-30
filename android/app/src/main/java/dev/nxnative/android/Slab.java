@@ -104,19 +104,6 @@ final class Slab {
         return both;
     }
 
-    /** The switch that keeps preparing for the times the device is plugged in, as a row */
-    static View charging(Slab s) {
-        Btn b = new Btn(s, Tx.s(R.string.groups_charging), Skin.Kind.ROW, 15, 16, v -> {
-            Prefs.onlyCharging(s.c, !Prefs.onlyCharging(s.c));
-            ((Btn) v).told();
-        }).toggle(() -> Prefs.onlyCharging(s.c));
-        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        b.setEllipsize(null);
-        b.setMaxLines(2);
-        s.shrink(b);
-        return b;
-    }
-
     /** A button on a leaning shape: words, an icon, or words with a switch at the end */
     @SuppressLint({"ViewConstructor", "AppCompatCustomView"})
     static final class Btn extends TextView implements PadFocus.OwnRing, Look.Inked {

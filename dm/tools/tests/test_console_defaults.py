@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 ROOT = Path(__file__).resolve().parents[3]
 ALLOC = (ROOT / "dm/host/hle_os.c").read_text()
@@ -85,7 +86,7 @@ int main(void) {
     def test_launcher_names_the_same_default(self):
         gradle = (ROOT / "android/app/build.gradle").read_text()
         self.assertRegex(gradle, r"gpuTsOf = .*\? 'segment' :")
-        java = ROOT / "android/app/src/main/java/dev/nxnative/android"
+        java = launcher_src.APP / "main/java/dev/nxnative/android"
         self.assertIn('String gpuTs = "segment";', (java / "Profile.java").read_text())
         self.assertFalse(re.search(r'p == null \? "submission"', (java / "GameSettings.java").read_text()))
 

@@ -41,14 +41,14 @@ final class GameCopy {
     static boolean running() { return running; }
 
     /** The folder picker for a dump to copy, opened in the folder that holds near (a file of the dump that Add game's file picker was given) */
-    static void pickTree(MainActivity a, Uri near) {
+    static void pickTree(HomeScreen a, Uri near) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, near);
         a.startActivityForResult(i, PICK_TREE);
     }
 
     /** A .nup the app cannot use where it is (a provider that only streams it: PickedNup.Streamed) copied into the app, on the picker's grant */
-    static void copyNup(MainActivity a, Uri u) {
+    static void copyNup(HomeScreen a, Uri u) {
         try { a.getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
         catch (SecurityException e) { /* a provider that grants no lasting access: this copy runs on the picker's grant, and cannot go on after a restart */ }
         start(a, u, false);
@@ -83,7 +83,7 @@ final class GameCopy {
     private static File usable(Context c, File part) {
         if (part == null || !part.exists()) return null;
         List<Game> games = Game.load(c);
-        StorageScan.Roots r = StorageUi.roots(c, games);
+        StorageScan.Roots r = AppStorage.roots(c, games);
         return StorageScan.refuse(r, part) == null && !StorageScan.copyInUse(r, part) ? part : null;
     }
 
@@ -95,7 +95,7 @@ final class GameCopy {
             state(c).edit().clear().commit();
     }
 
-    private static void reportFailure(MainActivity a, SharedPreferences s, String why) {
+    private static void reportFailure(HomeScreen a, SharedPreferences s, String why) {
         if (s.getBoolean("pick", false)) {
             s.edit().remove("failed").commit();   // report once, keep the interrupted copy
             String name = new File(s.getString("part", "")).getName().replaceFirst("\\.part$", "");
@@ -107,7 +107,7 @@ final class GameCopy {
     }
 
     /** Goes on with a copy that the end of the app cut off, and lists one that was finished while no Home was there */
-    static void resume(MainActivity a) {
+    static void resume(HomeScreen a) {
         SharedPreferences s = state(a);
         String uri = s.getString("uri", null), failed = s.getString("failed", null);
         if (failed != null && !running) {   // while no Home was there to say it
@@ -147,7 +147,7 @@ final class GameCopy {
     }
 
     /** MainActivity.onActivityResult: true when the request was one of these */
-    static boolean activityResult(MainActivity a, int request, Intent data) {
+    static boolean activityResult(HomeScreen a, int request, Intent data) {
         if (request != PICK_TREE) return false;
         Uri u = data.getData();
         try {
@@ -159,7 +159,7 @@ final class GameCopy {
 
     private static final class Item { final Uri uri; final String rel; final long size, changed; Item(Uri u, String r, long s, long c) { uri = u; rel = r; size = s; changed = c; } }
 
-    private static void start(MainActivity a, Uri u, boolean tree) {
+    private static void start(HomeScreen a, Uri u, boolean tree) {
         if (running) { a.error(Tx.s(R.string.prepare_a_copy_is_already_running)); return; }
         ContentResolver cr = a.getContentResolver();
         File games = CopyPlan.games(AppStorage.root(a));

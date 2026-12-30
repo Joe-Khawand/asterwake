@@ -52,8 +52,8 @@ public final class GpuPrepareService extends Service {
                 }
                 Pack pack = Pack.read(new File(request.getString("pack")));
                 if (!title.equals(pack.titleId)) throw new IOException("the pack title differs from the import job");
-                Native.load(title);
-                String key = Native.configure(pack);
+                GameHost.load(title);
+                String key = GameHost.configure(pack);
                 File temp = GpuCacheLease.cacheDirectory(getExternalFilesDir(null), title, key);
                 Files.createDirectories(temp.toPath());
                 cacheLock = GpuCacheLease.tryCompiler(GpuCacheLease.scope(getNoBackupFilesDir(), title, key));
@@ -85,7 +85,7 @@ public final class GpuPrepareService extends Service {
                 Native.selftestEnv(env.toArray(new String[0]));
                 int requested = Prefs.shaderWorkers(this);
                 importing = true;
-                int rc = Native.prepareCompute(() -> Prefs.shaderWorkerLimit(this, requested));
+                int rc = Native.prepareCompute(() -> PackService.shaderWorkerLimit(this, requested));
                 if (rc < 0) data.putInt("nativeError", rc);
                 outcome = rc == 0 ? "complete" : rc == 1 ? "again" : rc == PackEngine.NO_SPACE ? "storage" : "failed";
                 result = "GPU import preparation returned " + rc + "; graphics pipelines require recorded draw state; log: " + log;
@@ -108,7 +108,7 @@ public final class GpuPrepareService extends Service {
     }
 
     private void startCapture(Bundle request, String title) throws IOException {
-        Native.load(title);
+        GameHost.load(title);
         List<String> args = new ArrayList<>(List.of("nxhost", request.getString("pack")));
         String modules = request.getString("modules");
         if ("generic".equals(Native.host())) {

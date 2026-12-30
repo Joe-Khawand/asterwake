@@ -6,10 +6,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/AdvancedTableJvmTest.java'
+JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/AdvancedTableJvmTest.java'
 
 
 class Wiring(unittest.TestCase):
@@ -25,7 +26,7 @@ class Wiring(unittest.TestCase):
 
     def test_game_activity_puts_advanced_before_env_txt(self):
         s = (JAVA / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertLess(s.index('AdvancedSettings.lines(this, id, PROTECTED), "Advanced"'), s.index('guard(userEnv(new File(files, "env.txt")), "env.txt", false)'))
+        self.assertLess(s.index('AdvancedSettings.lines(this, id, RendererEnv.PROTECTED), "Advanced"'), s.index('guard(userEnv(new File(files, "env.txt")), "env.txt", false)'))
         self.assertIn('Native.note(n)', s[s.index('advNotes) Native') - 40:])
 
 

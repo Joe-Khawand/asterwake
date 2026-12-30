@@ -2,28 +2,23 @@ package dev.nxnative.android;
 
 import android.view.Surface;
 
-import java.io.File;
-import java.io.IOException;
-
 /**
  * libnxlaunch.so (src/main/cpp/nxlaunch.c), which forwards to the C interface of libnxhost.so (dm/host/android/input_android.h, dm/gfx/vk_android/vk_android.h).
- * {@link #load} selects one pair per process. Named profiles use their title ID as the library suffix.
+ * {@link GameHost#load} selects one pair per process. Named profiles use their title ID as the library suffix.
  * Imported profiles use the generic pair and bind their pack before GPU readiness and game startup.
  * Each call does nothing (false, -1) in a host without that entry point.
  */
 final class Native {
-    private static final String GENERIC = "generic";
+    static final String GENERIC = "generic";
     private static String loaded, host;
 
     private Native() {}
 
-    /** Loads the host of a game this APK runs (Profile). Throws IllegalStateException with a sentence for the user when it has none, or another game's is loaded */
-    static synchronized void load(String titleId) {
+    /** Loads a game's host. library: the suffix its libraries have (GameHost). Throws IllegalStateException with a sentence for the user when another game's is loaded */
+    static synchronized void load(String titleId, java.util.function.UnaryOperator<String> library) {
         if (titleId.equals(loaded)) return;
         if (loaded != null) throw new IllegalStateException("this process runs the host of " + loaded + ", not " + titleId);
-        Profile profile = Profile.of(titleId);
-        if (profile == null) throw new IllegalStateException(Profile.missing(titleId, null));
-        open(titleId, profile.generated ? GENERIC : titleId);
+        open(titleId, library.apply(titleId));
     }
 
     /** For the screens that need the graphics driver and no game (the phone check, the graphics test): the shared host, which every APK has whatever games it names */
@@ -42,17 +37,8 @@ final class Native {
 
     static String host() { return host; }
 
-    /** Validates a shared host's pack against its selected title before GPU readiness or opening a save. */
-    static String configure(Pack pack) throws IOException {
-        if (!GENERIC.equals(host)) return null;
-        pack.saveId(loaded);
-        Profile profile = Profile.forBuild(loaded, pack.generatedKey());
-        if (profile == null || profile.buildKey == null) throw new IOException("the pack does not match an imported build");
-        String error = configureGeneric(new File(pack.dir, "game.tsv").getPath(), loaded, String.join(" ", pack.modules),
-                "v" + pack.version + "\t" + String.join("\t", pack.builds));
-        if (error != null) throw new IOException(error);
-        return profile.buildKey;
-    }
+    /** The title the host was loaded for */
+    static String loaded() { return loaded; }
 
     static native String configureGeneric(String profilePath, String titleId, String modules, String build);
 

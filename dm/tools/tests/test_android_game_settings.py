@@ -8,12 +8,13 @@ import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 # A row's title, one line at the normal font scale on a 1080-wide phone (about 22 characters with a switch at its end)
 MAX_TITLE = 25   # the game page's controller row shares Settings' "Controller: in-game panel"
@@ -44,7 +45,7 @@ class GameSettingsPage(unittest.TestCase):
         kept = {'env', 'lp_mode', 'opt_', 'ndsr_seen', 'layer_build', 'layer_explained', 'big_pages', 'save_migrated', 'shader_update_dismissed',   # reset by a line of its own, or a note of the app's
                 'save_initialized', 'companion_screen', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_', 'mode'}
         self.assertEqual(sorted(set(re.findall(r'gameKey\("(\w+)"', prefs)) - cleared - kept), [])
-        self.assertIn('TouchControls.mode(c, titleId, null);', prefs.split('static void resetGame')[1].split('\n    }')[0])
+        self.assertIn('TouchMode.mode(c, titleId, null);', prefs.split('static void resetGame')[1].split('\n    }')[0])
 
     def test_gpu_diagnostics(self):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
@@ -100,7 +101,7 @@ class Prefs {
         boolean texSoft; static Profile of(String id) { return null; }
         static class Option { String env; } Option[] options;
     }
-    static class TouchControls { static void mode(Context c, String id, String v) {} }
+    static class TouchMode { static void mode(Context c, String id, String v) {} }
     static java.io.File memoryFile(Context c, String id) { return new java.io.File("note"); }
     static String gameKey(String k, String id) { return k + "@" + id; }
     static final SharedPreferences prefs = new SharedPreferences();

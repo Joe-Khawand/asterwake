@@ -17,19 +17,6 @@ final class Prefs {
     static SharedPreferences open(Context c, String name) { return c.getSharedPreferences(name, Context.MODE_MULTI_PROCESS); }
     static SharedPreferences of(Context c) { return open(c, "launcher"); }
 
-    /**
-     * The update channel (Settings › Updates › Update channel; UpdateCheck.STABLE or HOTFIX): "update_channel", else the older Small fix updates switch
-     * ("hotfix_updates", 0.3.42 to 0.3.45: on = Hotfix, off = Stable) when it was ever written, else UpdateCheck.DEFAULT_CHANNEL (UpdateCheck.channel). Read
-     * on every check, nothing is migrated at start. A choice writes both keys, so an older app installed later (a rollback) keeps the player's choice too.
-     */
-    static String updateChannel(Context c) {
-        SharedPreferences p = of(c);
-        return UpdateCheck.channel(p.getString("update_channel", null), p.contains("hotfix_updates") ? p.getBoolean("hotfix_updates", true) : null);
-    }
-    static void updateChannel(Context c, String channel) {
-        of(c).edit().putString("update_channel", channel).putBoolean("hotfix_updates", !UpdateCheck.skipsHotfix(channel)).commit();
-    }
-
     /** Settings › Updates › Back up saves before updating (UpdateBackupUi): every changed save is backed up before an in-app update installs; on by default, written only when toggled */
     /** The update tag the player last saw in Settings (the update dot on Home's Settings button goes until a newer one comes) */
     static String updateSeen(Context c) { return of(c).getString("update_seen", ""); }
@@ -53,12 +40,6 @@ final class Prefs {
     static int shaderWorkers(Context c) { return Math.max(0, of(c).getInt("shader_workers", 0)); }
     static void shaderWorkers(Context c, int n) { of(c).edit().putInt("shader_workers", n).commit(); }
 
-    static int shaderWorkerLimit(Context c, int requested) {
-        android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
-        c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
-        return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold, m.lowMemory);
-    }
-
     /** Home's tile order the player chose (GameOrder: game ids, one per line); empty: the order the games were added in */
     static java.util.List<String> gameOrder(Context c) { return GameOrder.decode(of(c).getString("game_order", "")); }
     static void gameOrder(Context c, java.util.List<String> ids) { of(c).edit().putString("game_order", GameOrder.encode(ids)).commit(); }
@@ -66,7 +47,7 @@ final class Prefs {
     static String gameNames(Context c) { return of(c).getString("game_names", ""); }
     static void gameNames(Context c, String v) { of(c).edit().putString("game_names", v).commit(); }
     /** Home's layout (HomeLayout): 0 the sideways row of tiles, 1 a grid with the names, 2 a list, 3 the new look (default) */
-    static int homeLayout(Context c) { return of(c).getInt("home_layout", HomeLayout.GROUPS); }
+    static int homeLayoutOr(Context c, int unset) { return of(c).getInt("home_layout", unset); }
     static void homeLayout(Context c, int v) { of(c).edit().putInt("home_layout", v).commit(); }
     /** Once per install: a Home layout saved before 2.0.1 gives way to the new look. No other setting changes, and a layout picked afterwards stays.
      *  A layout from 1.3.4 and one picked in 2.0.0 are stored alike, so both are switched */
@@ -111,8 +92,8 @@ final class Prefs {
      */
     static int layerLabel(Context c) {
         android.content.SharedPreferences p = of(c);
-        if (!p.contains("layer_label")) return p.getBoolean("overlay_shaders", true) ? LayerStatus.LABEL_NUMBER : LayerStatus.LABEL_OFF;
-        return Math.max(LayerStatus.LABEL_OFF, Math.min(LayerStatus.LABEL_FULL, p.getInt("layer_label", LayerStatus.LABEL_NUMBER)));
+        if (!p.contains("layer_label")) return p.getBoolean("overlay_shaders", true) ? LayerLabel.LABEL_NUMBER : LayerLabel.LABEL_OFF;
+        return Math.max(LayerLabel.LABEL_OFF, Math.min(LayerLabel.LABEL_FULL, p.getInt("layer_label", LayerLabel.LABEL_NUMBER)));
     }
     static void layerLabel(Context c, int v) { of(c).edit().putInt("layer_label", v).commit(); }
 
@@ -374,7 +355,7 @@ final class Prefs {
         }
         editTexDetail(e, titleId, null);   // (kept in its Advanced rows, not in GAME_SETTINGS)
         e.commit();
-        TouchControls.mode(c, titleId, null);   // (in a file of its own)
+        TouchMode.mode(c, titleId, null);   // (in a file of its own)
         memoryFile(c, titleId).delete();
     }
 
@@ -462,7 +443,7 @@ final class Prefs {
         if (!ResPresets.presets(p).isEmpty()) out.add(state(Recommend.RES_PRESET, resolutionChoice(c, titleId), ownResolution(c, titleId), r));
         out.add(state(Recommend.DRIVER, driverChoice(c, titleId), GpuDriver.choice(c, titleId) != null, r));
         boolean dlss = dlssGame(titleId);
-        out.add(state(Recommend.UPSCALER, NpuSettings.upscale(c, titleId) ? "fsr4" : dlss ? Recommend.DLSS_MODES[GameUpscaler.dlssMode(c, titleId)] : Recommend.UPSCALERS[GameUpscaler.mode(c, titleId)],
+        out.add(state(Recommend.UPSCALER, GameUpscaler.fsr4(c, titleId) ? "fsr4" : dlss ? Recommend.DLSS_MODES[GameUpscaler.dlssMode(c, titleId)] : Recommend.UPSCALERS[GameUpscaler.mode(c, titleId)],
                       dlss ? GameUpscaler.ownDlssMode(c, titleId) : GameUpscaler.ownMode(c, titleId), r));
         if (steps(titleId)) out.add(state(Recommend.HOLD60, Recommend.onOff(hold60(c, titleId)), own(c, "hold60", titleId), r));
         boolean lim = limited(titleId);

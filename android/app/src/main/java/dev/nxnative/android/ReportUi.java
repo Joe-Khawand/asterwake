@@ -32,6 +32,7 @@ final class ReportUi {
     private AlertDialog busy;
 
     ReportUi(Activity a) { this.a = a; }
+    static ReportUi of(HomeScreen a) { return a.part(ReportUi.class, () -> new ReportUi(a)); }
 
     private boolean alive() { return !a.isFinishing() && !a.isDestroyed(); }
 
@@ -52,7 +53,8 @@ final class ReportUi {
         return b;
     }
 
-    void help() {
+    /** job: the preparation Home shows, null for none */
+    void help(Job job) {
         LinearLayout box = box();
         ReportQueue q = ReportService.queue(a);
         Ui.add(box, Ui.body(a, Tx.s(R.string.report_privacy)), 8);
@@ -69,7 +71,6 @@ final class ReportUi {
                     .setTextIsSelectable(true);
         }
         button(box, R.string.report_game, Ui.Kind.TONAL, () -> { dialog.dismiss(); newest(null); });
-        Job job = Ondevice.currentJob();
         if (job != null) button(box, R.string.common_prepare, Ui.Kind.TONAL, () -> { dialog.dismiss(); prepare(job); });
         CheckBox automatic = Ui.add(box, new CheckBox(a), 12);
         automatic.setText(Tx.s(R.string.report_auto));
@@ -81,7 +82,7 @@ final class ReportUi {
                 message(Tx.s(R.string.report_error));
             }
             dialog.dismiss();
-            help();
+            help(job);
         });
         if (!ids.isEmpty()) {
             button(box, R.string.report_clear, Ui.Kind.QUIET, () -> Ui.confirmDanger(a, Tx.s(R.string.report_clear),
@@ -89,7 +90,7 @@ final class ReportUi {
                         try { q.clear(); }
                         catch (IOException e) { message(Tx.s(R.string.report_error)); }
                         dialog.dismiss();
-                        help();
+                        help(job);
                     }));
         }
         dialog.show();

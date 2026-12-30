@@ -167,17 +167,6 @@ final class ExitWatch {
         return f.isFile() ? f : null;
     }
 
-    static String tail(File log, int bytes) {
-        if (log == null) return "";
-        try (RandomAccessFile r = new RandomAccessFile(log, "r")) {
-            long n = r.length(), from = Math.max(0, n - bytes);
-            byte[] b = new byte[(int) (n - from)];
-            r.seek(from);
-            r.readFully(b);
-            return new String(b, StandardCharsets.UTF_8);
-        } catch (IOException e) { return ""; }
-    }
-
     private static long num(String s) { try { return Long.parseLong(s); } catch (RuntimeException e) { return -1; } }
 
     /** A run's end as the notice tells it: the cause sentence and Android's exit info it came from (reason ExitNotice.NONE without one) */
@@ -206,7 +195,7 @@ final class ExitWatch {
         boolean bg = e != null && e.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();
         String desc = e == null ? null : e.getDescription();
-        String why = ExitNotice.cause(rec, reason, status, desc, bg, tail(logOf(c, rec), 32 * 1024));
+        String why = ExitNotice.cause(rec, reason, status, desc, bg, Logs.tail(logOf(c, rec), 32 * 1024));
         if (why != null && !bg && ExitNotice.memoryKill(reason, status, desc)) Prefs.memoryKilled(c, rec.get("title"));   // its next start has RAM saver on, unless the player chose
         return why == null ? null : new End(why, reason, status, desc, bg, e == null ? 0 : e.getRss());
     }
@@ -260,8 +249,22 @@ final class ExitWatch {
     private static AlertDialog showing;
     private static boolean digesting;   // a notice's digest is being made (off the main thread): no second check meanwhile
 
+    /** Android can restore a secondary Activity into a new :game process after the actual game dies.
+     * Only GameActivity starts a run record; the replacement's PID cannot keep the packer paused. */
+    static boolean gameRunning(Context c) {
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        List<android.app.ActivityManager.RunningAppProcessInfo> ps = am == null ? null : am.getRunningAppProcesses();
+        if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo p : ps) {
+            if ((c.getPackageName() + ":game").equals(p.processName)) {
+                java.util.Map<String, String> run = read(c);
+                return Integer.toString(p.pid).equals(run.get("pid")) && "running".equals(run.get("state"));
+            }
+        }
+        return false;
+    }
+
     /** MainActivity.onResume: a check now, and every 2 s while it shows and a game runs */
-    static void resume(MainActivity a) {
+    static void resume(HomeScreen a) {
         pause();
         waits = 0;
         poll = new Runnable() {
@@ -279,7 +282,7 @@ final class ExitWatch {
     }
 
     /** One check; true: look again later (a game runs, or its end is not known to Android yet) */
-    private static boolean check(MainActivity a) {
+    private static boolean check(HomeScreen a) {
         if (showing != null && showing.isShowing() || digesting) return false;
         Map<String, String> rec = read(a);
         if (!ExitNotice.pending(rec)) return false;
@@ -296,7 +299,7 @@ final class ExitWatch {
 
     /** The notice, once the log's digest is made on a thread of its own (the end of a log of many MB is read): its likely cause and doc link when a rule matched.
      *  Marked shown only when it shows (a launcher gone meanwhile tells it at its next resume) */
-    private static void show(MainActivity a, Map<String, String> rec, End end) {
+    private static void show(HomeScreen a, Map<String, String> rec, End end) {
         File log = logOf(a, rec);
         digesting = true;
         new Thread(() -> {
@@ -328,7 +331,7 @@ final class ExitWatch {
                 AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE()).setMessage(ExitNotice.message(rec.get("name"), end.why, likely, log != null) + tip)
                         .setPositiveButton(android.R.string.ok, null);
                 android.widget.LinearLayout actions = FixOffer.add(a, b, fix, rec);
-                a.reports.crash(b, actions, log, rec, end);
+                ReportUi.of(a).crash(b, actions, log, rec, end);
                 if (log != null) b.setNeutralButton(Tx.s(R.string.common_share_log), (d, w) -> a.shareLog(log, dg != null && dg.isFile() ? dg : null));
                 if (v != null && v.rule != null) {
                     b.setNegativeButton(Tx.s(R.string.err_what_it_means), (d, w) -> {

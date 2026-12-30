@@ -6,14 +6,15 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-J = REPO / 'android/app/src'
+J = launcher_src.APP
 SRC = J / 'main/java/dev/nxnative/android/SampleQueue.java'
 TEST = J / 'jvmtest/java/dev/nxnative/android/SampleQueueJvmTest.java'
 
 
-def text(rel): return (REPO / rel).read_text(encoding='utf-8')
+def text(rel): return launcher_src.path(rel).read_text(encoding='utf-8')
 
 
 class Wiring(unittest.TestCase):
@@ -169,7 +170,7 @@ class Ondevice {
     static boolean isDump(File f) { return f.isDirectory(); }
     static boolean knownKeep(Context c, File p, File old) { return false; }
     static boolean busyNow() { return false; }
-    static boolean gameRunning(Context c) { return playing; }
+    static class ExitWatch { static boolean gameRunning(Context c) { return playing; } }
     static String holdText(String why) { return why; }
     static void samplePump(Context c) { sampleStep(c); }
     static boolean sampleAlive(SampleItem it) { return building; }

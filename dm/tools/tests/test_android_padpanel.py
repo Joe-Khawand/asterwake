@@ -5,12 +5,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android'
+JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 SRC = [JAVA / 'PadPanel.java', JAVA / 'PadMap.java']
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PadPanelJvmTest.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PadPanelJvmTest.java'
 
 
 class Wiring(unittest.TestCase):

@@ -4,10 +4,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ModsJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/ModsJvmTest.java'
 GRADLE = REPO / 'android/app/build.gradle'
 
 
@@ -99,7 +100,7 @@ class Check {
     static ContentResolver provider = new ContentResolver();
     static class Context {
         File getFilesDir() { return files; }
-        ContentResolver getContentResolver() { assert !(this instanceof MainActivity); return provider; }
+        ContentResolver getContentResolver() { assert !(this instanceof HomeScreen); return provider; }
     }
     static class Formatter { static String formatFileSize(Context c, long n) { return Long.toString(n); } }
     static class Prefs { static Set<String> modsOff(Context c, String id) { return Set.of(); } }
@@ -109,7 +110,7 @@ class Check {
     static class Tx { static String s(int k, Object... args) { return k + Arrays.toString(args); } }
     static class Toast {
         static int LENGTH_LONG;
-        static Toast makeText(MainActivity a, String text, int duration) { assert Thread.currentThread() == ui; a.messages.add(text); return new Toast(); }
+        static Toast makeText(HomeScreen a, String text, int duration) { assert Thread.currentThread() == ui; a.messages.add(text); return new Toast(); }
         void show() {}
     }
     static class Row {
@@ -122,7 +123,7 @@ class Check {
         void removeCallbacks(Runnable r) { if (r == next) next = null; }
         void postDelayed(Runnable r, long ms) { assert next == null && ms > 0; next = r; }
     }
-    static class MainActivity extends Context {
+    static class HomeScreen extends Context {
         static final int RESULT_OK = -1;
         Game settingsGame;
         Bundle pendingMod;
@@ -136,9 +137,9 @@ class Check {
         void error(String s) { assert Thread.currentThread() == ui; messages.add("error " + s); }
         void startActivityForResult(Intent i, int request) { assert request == ModsUi.PICK_MOD; picks++; }
         void result(int code) { assert ModsUi.documentResult(this, ModsUi.PICK_MOD, code, new Intent(0)); }
-        MainActivity recreate() {
+        HomeScreen recreate() {
             Bundle out = new Bundle(); ''' + next(line for line in main.splitlines() if 'out.putBundle("mod_pick"' in line) + '''
-            MainActivity a = new MainActivity();
+            HomeScreen a = new HomeScreen();
             a.settingsGame = settingsGame;
             a.restore(out);
             return a;
@@ -160,7 +161,7 @@ class Check {
         }
         return out.toByteArray();
     }
-    static void finish(MainActivity a) throws Exception {
+    static void finish(HomeScreen a) throws Exception {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (a.updateUi.next != null && System.nanoTime() < until) { Thread.sleep(1); a.updateUi.next.run(); }
         assert a.updateUi.next == null;
@@ -171,7 +172,7 @@ class Check {
         File root = Mods.root(files, one.titleId), old = new File(root, "Example/old");
         Files.createDirectories(old.getParentFile().toPath());
         Files.writeString(old.toPath(), "keep");
-        MainActivity first = new MainActivity();
+        HomeScreen first = new HomeScreen();
         first.settingsGame = one;
         ModsUi.pick(first, one);
         ModsUi.pick(first, two);
@@ -180,7 +181,7 @@ class Check {
         first.result(-1);
         assert provider.opens == 0 && first.pendingMod == null;
         ModsUi.pick(first, one);
-        MainActivity a = first.recreate();
+        HomeScreen a = first.recreate();
         provider.zip = zip("romfs/new");
         a.result(-1);
         a.result(-1);
@@ -193,7 +194,7 @@ class Check {
         assert a.picks == 0 && a.messages.size() == 1;
         a.resumed = false;
         a.updateUi.next.run();
-        MainActivity rotated = a.recreate();
+        HomeScreen rotated = a.recreate();
         rotated.resumed = true;
         rotated.modTick();
         assert rotated.modsRow.progress.equals(a.modsRow.progress) && rotated.updateUi.next != null;
@@ -205,7 +206,7 @@ class Check {
         rotated.resumed = rotated.finishing = true;
         rotated.modTick();
         assert rotated.messages.isEmpty() && rotated.updateUi.next == null;
-        MainActivity next = rotated.recreate();
+        HomeScreen next = rotated.recreate();
         next.settingsGame = two;
         next.resumed = true;
         next.modTick();

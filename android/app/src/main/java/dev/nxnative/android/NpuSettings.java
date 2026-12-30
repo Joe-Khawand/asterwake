@@ -20,7 +20,7 @@ final class NpuSettings {
         Prefs.of(c).edit().putBoolean(Prefs.gameKey("npu_enabled", id), on).commit();
     }
 
-    static Ui.Setting toggle(MainActivity a, String id, Runnable again) {
+    static Ui.Setting toggle(HomeScreen a, String id, Runnable again) {
         boolean checked = enabled(a, id);
         String note = Tx.s(R.string.npu_enable_note);
         if (checked) {
@@ -61,7 +61,7 @@ final class NpuSettings {
     }
 
     /** After any setup: the switch goes on, and a game with nothing for the NPU to do is offered FSR 4.1 Lite. */
-    static void turnOn(MainActivity a, String id, Runnable again) {
+    static void turnOn(HomeScreen a, String id, Runnable again) {
         enable(a, id, true);
         again.run();
         if (!BuildConfig.NX_FSR4 || !BuildConfig.NX_HTP || workloads(a, id).graphics(true, true)) return;
@@ -75,17 +75,12 @@ final class NpuSettings {
                 }).show();
     }
 
-    static void offer(MainActivity a, String id) {
+    static void offer(HomeScreen a, String id) {
         if (NpuSetup.missing(a, workloads(a, id))) NpuSetup.feature(a, false);
     }
 
     private static int power(Context c, String id) {
         return BuildConfig.NX_HTP ? Prefs.of(c).getInt(Prefs.gameKey("npu_fsr", id), 1) : 0;
-    }
-    static boolean upscale(Context c, String id) {
-        return BuildConfig.NX_FSR4 && (Prefs.dlssGame(id)
-                ? GameUpscaler.dlssMode(c, id) == DlssTune.MODE_FSR4
-                : GameUpscaler.mode(c, id) == GameUpscaler.MODE_FSR4);
     }
 
     private static boolean canUseMotion(Context c) {
@@ -102,10 +97,10 @@ final class NpuSettings {
         android.content.SharedPreferences p = Prefs.of(c);
         boolean motion = on && canUseMotion(c) && p.getInt(Prefs.gameKey("npu_flow", id), 0) == 1;
         boolean mlfg = on && canUseMlfg(c, id) && p.getBoolean(Prefs.gameKey("npu_mlfg", id), false);
-        return new NpuPolicy.Workloads(on, upscale(c, id), power(c, id), motion, mlfg);
+        return new NpuPolicy.Workloads(on, GameUpscaler.fsr4(c, id), power(c, id), motion, mlfg);
     }
 
-    private static void choice(MainActivity c, String id, Consumer<Ui.Setting> add, Runnable again, String key,
+    private static void choice(HomeScreen c, String id, Consumer<Ui.Setting> add, Runnable again, String key,
                                String label, String[] names, int def, String note) {
         int now = Prefs.of(c).getInt(key, def);
         Ui.Setting row = new Ui.Setting(c, "⚡", label, v -> new PadFocus.Builder(c).setTitle(label)
@@ -117,7 +112,7 @@ final class NpuSettings {
                 }).show()).value(names[now]).chevron(c);
         add.accept(row.note(note));
     }
-    static void rows(MainActivity c, String id, Consumer<Ui.Setting> add, Runnable again) {
+    static void rows(HomeScreen c, String id, Consumer<Ui.Setting> add, Runnable again) {
         if (NpuSetup.missing(c, workloads(c, id)))
             add.accept(new Ui.Setting(c, "⚡", Tx.s(R.string.npu_support), v -> NpuSetup.feature(c, false))
                     .value(Tx.s(R.string.game_install)).chevron(c));
@@ -126,7 +121,7 @@ final class NpuSettings {
         String key = Prefs.gameKey("npu_mlfg", id);
         boolean mlfg = canUseMlfg(c, id);
         boolean selected = mlfg && Prefs.of(c).getBoolean(key, false);
-        if (!selected && BuildConfig.NX_HTP && upscale(c, id))
+        if (!selected && BuildConfig.NX_HTP && GameUpscaler.fsr4(c, id))
             choice(c, id, add, again, Prefs.gameKey("npu_fsr", id), Tx.s(R.string.npu_fsr),
                     new String[]{gpu, Tx.s(R.string.npu_auto), Tx.s(R.string.npu_burst)}, 1, Tx.s(R.string.game_experimental));
         if (mlfg)
@@ -135,7 +130,7 @@ final class NpuSettings {
                         Prefs.of(c).edit().putBoolean(key, on).commit();
                         again.run();
                         if (on) offer(c, id);
-                    }).note(Tx.s(R.string.game_experimental) + (selected && upscale(c, id)
+                    }).note(Tx.s(R.string.game_experimental) + (selected && GameUpscaler.fsr4(c, id)
                             ? "\n" + Tx.s(R.string.npu_fsr) + " · " + gpu : "")));
         if (!selected && canUseMotion(c))
             choice(c, id, add, again, Prefs.gameKey("npu_flow", id), Tx.s(R.string.npu_motion),

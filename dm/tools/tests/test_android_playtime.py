@@ -3,9 +3,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+import launcher_src
 
-APP = Path(__file__).resolve().parents[3] / 'android/app/src'
+APP = launcher_src.APP
 SRC = APP / 'main/java/dev/nxnative/android/PlayTime.java'
 TEST = APP / 'jvmtest/java/dev/nxnative/android/PlayTimeJvmTest.java'
 

@@ -103,7 +103,7 @@ final class Overlay {
         return Tx.s(R.string.settings_lower_screen) + " · " + Tx.arr(R.array.arr_lower_screen)[Prefs.LOWER_STATS];
     }
 
-    /** The three choices of the "Building shaders" label (Prefs.layerLabel, LayerStatus.LABEL_*), in that order */
+    /** The three choices of the "Building shaders" label (Prefs.layerLabel, LayerLabel.LABEL_*), in that order */
     static String[] labelChoices() { return Tx.arr(R.array.arr_layer_label); }
 
     /** The upper master switch has no effect on the lower screen. */
@@ -311,7 +311,7 @@ final class Overlay {
         boolean app = Prefs.overlayItem(p, "app_ram"), system = Prefs.overlayItem(p, "system_ram");
         boolean fps = game || presented, bat = charge || temp, mem = app || system;
         pollPipelines();
-        boolean labels = Prefs.layerLabel(ctx) != LayerStatus.LABEL_OFF;
+        boolean labels = Prefs.layerLabel(ctx) != LayerLabel.LABEL_OFF;
         String warm = labels && ((pipelines >= 0 && pipelines < 100) || android.os.SystemClock.elapsedRealtime() < pipelinesUntil)
                 ? pipelineText() : null;
         int libs = labels ? Native.psoLibsProgress() : -1;

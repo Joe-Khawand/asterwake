@@ -5,12 +5,11 @@ import re
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 
 def settings_body():
@@ -53,7 +52,7 @@ class PerGameInput(unittest.TestCase):
         self.assertIn('getBoolean(gameKey("rotation_auto", titleId), rotationAuto(c))', p)
         self.assertIn('getInt(gameKey("panel_pad", titleId), panelPad(c))', p)
         self.assertIn('getBoolean("rotation_auto", false)', p)   # built-in
-        tc = (SRC / 'TouchControls.java').read_text(encoding='utf-8')
+        tc = (SRC / 'TouchMode.java').read_text(encoding='utf-8')
         self.assertIn('getInt(Prefs.gameKey("mode", titleId), mode(c))', tc)
         self.assertIn('getInt("mode", MODE_AUTO)', tc)
         # a stored key of the main screen is untouched
@@ -61,7 +60,7 @@ class PerGameInput(unittest.TestCase):
 
     def test_game_start_reads_game_value(self):
         a = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        for c in ('Prefs.panelPad(this, id)', 'TouchControls.mode(this, id)', 'Prefs.rotationAuto(this, titleId())', 'Prefs.rumble(', 'Prefs.xboxButtons(this, id)', 'Prefs.padMap(this, id)'):
+        for c in ('Prefs.panelPad(this, id)', 'TouchMode.mode(this, id)', 'Prefs.rotationAuto(this, titleId())', 'Prefs.rumble(', 'Prefs.xboxButtons(this, id)', 'Prefs.padMap(this, id)'):
             if c.startswith('Prefs.rumble'): continue
             self.assertIn(c, a)
 
@@ -70,7 +69,8 @@ class PerGameInput(unittest.TestCase):
         for title in ('Rumble', 'On-screen buttons', 'Screen rotation', 'Open the in-game panel'):
             self.assertRegex(g, r'controls\.add\(new Ui\.Setting\(a, "[^"]+", "%s"' % re.escape(title))
         self.assertIn('Default (Settings: %1$s)', g)
-        self.assertIn('As in Settings: %1$s', g)
+        self.assertIn('SettingLabels.ownLabel(', g)
+        self.assertIn('As in Settings: %1$s', (SRC / 'SettingLabels.java').read_text(encoding='utf-8'))
 
 
 def setUpModule():

@@ -45,7 +45,7 @@ final class CheatsUi {
     }
 
     /** The rows, into Game settings' Game options */
-    static void rows(MainActivity a, Game g, java.util.function.Consumer<Ui.Setting> add, Runnable again) {
+    static void rows(HomeScreen a, Game g, java.util.function.Consumer<Ui.Setting> add, Runnable again) {
         String id = g.titleId;
         Ui.Setting sw = new Ui.Setting(a, "🧪", a.getString(R.string.cheats_title), null).toggle(a, Prefs.cheats(a, id), (b, on) -> Prefs.cheats(a, id, on));
         sw.badge(Tx.s(R.string.game_experimental)).says(a.getString(R.string.cheats_on), a.getString(R.string.cheats_off));
@@ -59,7 +59,7 @@ final class CheatsUi {
     }
 
     /** The Cheat files sheet: one line per file, a tap on an imported one offers Remove; then the three actions */
-    static void sheet(MainActivity a, Game g, Runnable again) {
+    static void sheet(HomeScreen a, Game g, Runnable again) {
         File folder = folder(a, g.titleId);
         Set<String> builds = builds(g);
         String build = builds.isEmpty() ? null : builds.iterator().next();
@@ -92,7 +92,7 @@ final class CheatsUi {
     }
 
     /** MainActivity.onActivityResult: the documents of Import cheat file…, Export cheats… and Import cheats… */
-    static boolean documentResult(MainActivity a, int request, Uri doc) {
+    static boolean documentResult(HomeScreen a, int request, Uri doc) {
         if (request != PICK_FILE && request != PICK_ZIP && request != CREATE_ZIP) return false;
         Game g = pendingFor;
         pendingFor = null;

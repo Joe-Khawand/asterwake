@@ -6,10 +6,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/UpdateBackupJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/UpdateBackupJvmTest.java'
 
 
 UI = r'''
@@ -32,7 +32,7 @@ class UpdateCheck {
         static File saveDir(File f, String uid) { return f; }
     }
     static class Folders { static File save(Context c, Game g) { return save; } }
-    static class SaveUi { static File backups(Game g) { return backups; } }
+    static class SaveWork { static File backups(Game g) { return backups; } }
     static class SaveZip { static boolean writable(File f) { return true; } }
     static class Environment { static boolean isExternalStorageManager() { return true; } }
     static class R {
