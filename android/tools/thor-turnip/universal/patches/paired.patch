@@ -1,0 +1,103 @@
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -1082,11 +1082,12 @@
+             "turnip Mesa driver");
+    memset(p->driverInfo, 0, sizeof(p->driverInfo));
+    snprintf(p->driverInfo, VK_MAX_DRIVER_INFO_SIZE,
+-            "Mesa " PACKAGE_VERSION MESA_GIT_SHA1 "%s%s%s%s",
++            "Mesa " PACKAGE_VERSION MESA_GIT_SHA1 "%s%s%s%s%s",
+             TU_DEBUG_START(SYSMEM) ? " [tu-sysmem-v1]" : "",
+             tu_supports_oq_wfi(pdevice->info) ? " [tu-oq-wfi]" : "",
+             pdevice->br_regs ? " [br-regs]" : "",
+-            pdevice->spill_wfi ? " [spill-wfi]" : "");
++            pdevice->spill_wfi ? " [spill-wfi]" : "",
++            (uint32_t) pdevice->dev_id.chip_id == 0x43050a01 ? " [tu-pair-v1]" : "");
+    p->conformanceVersion = (VkConformanceVersion) {
+       .major = 1,
+       .minor = 4,
+--- a/src/freedreno/vulkan/tu_shader.h
++++ b/src/freedreno/vulkan/tu_shader.h
+@@ -150,7 +150,11 @@
+    bool emulate_alpha_to_coverage : 1;
+    /* Vertex stage: no binning-pass variant (ir3_shader_key::no_binning_vs) */
+    bool no_binning_vs : 1;
+-   uint32_t padding : 22;
++   /* Part of tu_hash_stage. A VS-only fragment library may have no
++    * small-constant alternate. Never use it for an unrestricted link.
++    */
++   uint32_t paired_fs : 1;
++   uint32_t padding : 21;
+ 
+    enum ir3_wavesize_option api_wavesize, real_wavesize;
+ 
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -1854,6 +1854,20 @@
+     */
+    keys[MESA_SHADER_VERTEX].no_binning_vs = TU_DEBUG_START(SYSMEM);
+ 
++   /* Private [tu-pair-v1] marker from the app, only for an isolated
++    * fragment library whose sole partner will be a vertex stage.
++    */
++   if ((uint32_t) pdev->dev_id.chip_id == 0x43050a01 &&
++       (builder->create_flags & VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR) &&
++       builder->active_stages == VK_SHADER_STAGE_FRAGMENT_BIT &&
++       builder->state == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) {
++      for (auto *p = (const VkBaseInStructure *) builder->create_info->pNext;
++           p; p = p->pNext) {
++         if (unsigned(p->sType) == 0x41574331)
++            keys[MESA_SHADER_FRAGMENT].paired_fs = true;
++      }
++   }
++
+    if ((builder->state &
+         VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) &&
+        builder->graphics_state.ial &&
+@@ -1924,6 +1938,8 @@
+                nir[j] = nir_shader_clone(builder->mem_ctx,
+                      library->shaders[j].nir);
+                keys[j] = library->shaders[j].key;
++               /* A fresh link-time compile needs no library restriction. */
++               keys[j].paired_fs = false;
+                must_compile = true;
+             }
+          }
+@@ -4668,6 +4684,15 @@
+                             !(builder->create_flags & VK_PIPELINE_CREATE_2_LINK_TIME_OPTIMIZATION_BIT_EXT) &&
+                             (builder->state & both) != both);
+       result = tu_pipeline_builder_compile_shaders(builder, *pipeline);
++      if (result == VK_SUCCESS &&
++          ((*pipeline)->active_stages & ~(VK_SHADER_STAGE_VERTEX_BIT |
++                                          VK_SHADER_STAGE_FRAGMENT_BIT))) {
++         /* Also check restored libraries before selecting a variant. */
++         const auto *fs = (*pipeline)->shaders[MESA_SHADER_FRAGMENT];
++         if (fs && fs->variant && !fs->safe_const_variant &&
++             ir3_exceeds_safe_constlen(fs->variant))
++            result = VK_ERROR_UNKNOWN;
++      }
+       ir3_set_quick_compile(false);
+       if (result != VK_SUCCESS) {
+          tu_pipeline_finish(*pipeline, builder->device, builder->alloc);
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -3846,7 +3846,19 @@
+    shader->variant =
+       ir3_shader_create_variant(ir3_shader, ir3_key, executable_info);
+ 
+-   if (ir3_exceeds_safe_constlen(shader->variant)) {
++   /* ir3_trim_constlen first trims the largest stage. With only VS
++    * and FS and a total of 512, an FS of at most 256 can never be
++    * selected for trimming. If the sum overflows, VS is strictly
++    * larger and trimming it to 100 leaves at most 356 in use.
++    */
++   const auto *cc = dev->compiler;
++   const bool primary_only = key->paired_fs &&
++      shader->variant->type == MESA_SHADER_FRAGMENT &&
++      shader->variant->constlen <= 256 && cc->max_const_safe == 100 &&
++      cc->max_const_pipeline == 512 && cc->max_const_frag == 512 &&
++      cc->max_const_geom == 512 && !cc->shared_consts_size &&
++      !cc->geom_shared_consts_size_quirk;
++   if (!primary_only && ir3_exceeds_safe_constlen(shader->variant)) {
+       struct ir3_shader_key safe_constlen_key = *ir3_key;
+       safe_constlen_key.safe_constlen = true;
+       shader->safe_const_variant =

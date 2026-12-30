@@ -1,0 +1,20 @@
+--- a/src/freedreno/ir3/ir3_ra.c
++++ b/src/freedreno/ir3/ir3_ra.c
+@@ -1058,6 +1058,7 @@
+    dsts = NULL;
+    array_insert(ctx, dsts, reg);
+    bool dst_inserted[reg->instr->dsts_count];
++   memset(dst_inserted, 0, sizeof(dst_inserted));
+ 
+    unsigned dst_size = reg->tied ? 0 : reg_size(reg);
+    unsigned ec_dst_size = is_early_clobber(reg) ? reg_size(reg) : 0;
+--- a/src/freedreno/ir3/ir3_spill.c
++++ b/src/freedreno/ir3/ir3_spill.c
+@@ -1548,6 +1548,7 @@
+          reg_elems(child_reg), cursor);
+       struct reg_or_immed *child_val = ralloc(ctx, struct reg_or_immed);
+       child_val->def = child_def;
++      child_val->flags = child_def->flags;
+       live_in_interval_rewrite(ctx, child, child_val, block, pred_idx, cursor);
+    }
+ }

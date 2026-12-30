@@ -44,8 +44,13 @@ for p in pcache-used-only cs-trim sysmem-binning query-waits a8xx/indexed-draw; 
   pa "$p" "$base/$p.patch"
 done
 pa merge-speed "$base/merge-speed.patch"   # large shaders compile faster, same code out: not in the build id
+pa compiler-storage "$base/compiler-storage.patch"   # reuse register arrays and group block storage
+pa compiler-visits "$base/compiler-visits.patch"   # visit fewer unchanged blocks, preserving the original order and shader code
 pa a740-fixes "$base/a740-fixes.patch"   # commands only, no shader code: not in the build id, so games keep their pipelines (TU_BR_REGS=0, TU_SPILL_WFI=0 turn them off)
 pa sparse-a740 "$base/sparse-a740.patch"   # sparse residency images on the Adreno 740 (Mario Kart World's largest textures at full size): no shader code, not in the build id
+pa compiler-initialize "$base/compiler-initialize.patch"   # Initialize allocator state before use.
+pa compiler-index "$base/compiler-index.patch"   # Look up register ranges directly. Keep the same choice order.
+pa paired "$base/paired.patch"   # Only marked fragment libraries can omit an unused alternate.
 # Every patch in these folders is applied above or named here with its reason (sparse.patch was left behind unnoticed at aw404). The zip's meta.json then lists what went in
 python3 - "$here/.." "$here/meta-universal.json" "$work/zip/meta.json" "${used[@]}" <<'PY'
 import hashlib, json, os, sys

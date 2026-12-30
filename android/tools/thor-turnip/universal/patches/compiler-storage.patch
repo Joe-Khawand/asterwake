@@ -1,0 +1,153 @@
+diff --git a/src/freedreno/ir3/ir3.h b/src/freedreno/ir3/ir3.h
+--- a/src/freedreno/ir3/ir3.h
++++ b/src/freedreno/ir3/ir3.h
+@@ -88,6 +88,7 @@
+    unsigned spill_slot;
+
+    unsigned regs_count;
++   unsigned regs_capacity;
+    struct ir3_register **regs;
+ };
+
+diff --git a/src/freedreno/ir3/ir3_merge_regs.c b/src/freedreno/ir3/ir3_merge_regs.c
+--- a/src/freedreno/ir3/ir3_merge_regs.c
++++ b/src/freedreno/ir3/ir3_merge_regs.c
+@@ -3,6 +3,7 @@
+  * SPDX-License-Identifier: MIT
+  */
+
++#include <limits.h>
+ #include "ir3_compiler.h"
+ #include "ir3_ra.h"
+ #include "util/ralloc.h"
+@@ -191,6 +192,7 @@
+    set->size = reg_size(def);
+    set->alignment = (def->flags & IR3_REG_HALF) ? 1 : 2;
+    set->regs_count = 1;
++   set->regs_capacity = 1;
+    set->regs = linear_alloc(def->instr->block->shader->lin_ctx, struct ir3_register *);
+    set->regs[0] = def;
+
+@@ -204,19 +206,49 @@
+    if (b_offset < 0)
+       return merge_merge_sets(b, a, -b_offset);
+
+-   struct ir3_register **new_regs =
+-      linear_zalloc_array(a->regs[0]->instr->block->shader->lin_ctx,
+-                          struct ir3_register *, a->regs_count + b->regs_count);
++   /* The linear allocator keeps every array until the shader is freed.
++    * Rebuilding a growing set one register at a time would retain quadratic
++    * space. Grow geometrically. When reusing an array, slide its input
++    * right by the length of the other input. The original merge loop
++    * can then write the result in place without overwriting unread data.
++    */
++   struct ir3_register **new_regs;
++   struct ir3_register **a_regs = a->regs, **b_regs = b->regs;
++   assert(a->regs_count <= UINT_MAX - b->regs_count);
++   unsigned count = a->regs_count + b->regs_count;
++   unsigned capacity;
++   if (count <= a->regs_capacity) {
++      capacity = a->regs_capacity;
++      new_regs = a->regs;
++      a_regs = new_regs + b->regs_count;
++      memmove(a_regs, new_regs, a->regs_count * sizeof(*new_regs));
++   } else if (count <= b->regs_capacity) {
++      capacity = b->regs_capacity;
++      new_regs = b->regs;
++      b_regs = new_regs + a->regs_count;
++      memmove(b_regs, new_regs, b->regs_count * sizeof(*new_regs));
++   } else if (unlikely(count > UINT_MAX / 2 / sizeof(*new_regs))) {
++      /* The linear allocator takes an unsigned byte count. */
++      capacity = count;
++      new_regs = ralloc_array(a->regs[0]->instr->block->shader->lin_ctx,
++                              struct ir3_register *, count);
++   } else {
++      capacity = 2 * MAX2(a->regs_capacity, b->regs_capacity);
++      new_regs = linear_alloc_array(a->regs[0]->instr->block->shader->lin_ctx,
++                                    struct ir3_register *, capacity);
++   }
++
++   assert(count <= capacity);
+
+    unsigned a_index = 0, b_index = 0, new_index = 0;
+    for (; a_index < a->regs_count || b_index < b->regs_count; new_index++) {
+       if (b_index < b->regs_count &&
+           (a_index == a->regs_count ||
+-           def_after(a->regs[a_index], b->regs[b_index]))) {
+-         new_regs[new_index] = b->regs[b_index++];
++           def_after(a_regs[a_index], b_regs[b_index]))) {
++         new_regs[new_index] = b_regs[b_index++];
+          new_regs[new_index]->merge_set_offset += b_offset;
+       } else {
+-         new_regs[new_index] = a->regs[a_index++];
++         new_regs[new_index] = a_regs[a_index++];
+       }
+       new_regs[new_index]->merge_set = a;
+    }
+@@ -229,6 +261,7 @@
+    a->alignment = MAX2(a->alignment, b->alignment);
+    a->regs_count += b->regs_count;
+    a->regs = new_regs;
++   a->regs_capacity = capacity;
+    a->size = MAX2(a->size, b->size + b_offset);
+
+    return a;
+diff --git a/src/freedreno/ir3/ir3_liveness.c b/src/freedreno/ir3/ir3_liveness.c
+--- a/src/freedreno/ir3/ir3_liveness.c
++++ b/src/freedreno/ir3/ir3_liveness.c
+@@ -127,13 +127,24 @@
+    BITSET_WORD *tmp_live = ralloc_array(live, BITSET_WORD, bitset_words);
+    live->live_in = ralloc_array(live, BITSET_WORD *, block_count);
+    live->live_out = ralloc_array(live, BITSET_WORD *, block_count);
+-   unsigned i = 0;
++   /* Two bitsets per block. Group them in bounded chunks so large shaders
++    * don't need thousands of independent mappings on mobile allocators.
++    * The bitsets all have the lifetime of live.
++    */
++   size_t stride = 2 * (size_t)bitset_words;
++   size_t per_chunk = MAX2(1, (1024 * 1024) / (stride * sizeof(BITSET_WORD)));
++   unsigned i = 0, left = 0;
++   BITSET_WORD *sets = NULL;
+    foreach_block (block, &ir->block_list) {
++      if (!left) {
++         left = MIN2(per_chunk, block_count - i);
++         sets = rzalloc_array(live, BITSET_WORD, stride * left);
++      }
+       block->index = i++;
+-      live->live_in[block->index] =
+-         rzalloc_array(live, BITSET_WORD, bitset_words);
+-      live->live_out[block->index] =
+-         rzalloc_array(live, BITSET_WORD, bitset_words);
++      live->live_in[block->index] = sets;
++      live->live_out[block->index] = sets + bitset_words;
++      sets += stride;
++      left--;
+    }
+
+    bool progress = true;
+diff --git a/src/freedreno/ir3/ir3_legalize.c b/src/freedreno/ir3/ir3_legalize.c
+--- a/src/freedreno/ir3/ir3_legalize.c
++++ b/src/freedreno/ir3/ir3_legalize.c
+@@ -2498,9 +2498,20 @@
+    ctx->type = ir->type;
+
+    /* allocate per-block data: */
++   /* These states live until ctx is released. Batch them to avoid one
++    * large allocation per block while keeping each chunk under 1 MiB.
++    */
++   unsigned remaining = list_length(&ir->block_list);
++   unsigned left = 0;
++   struct ir3_legalize_block_data *data = NULL;
+    foreach_block (block, &ir->block_list) {
+-      struct ir3_legalize_block_data *bd =
+-         rzalloc(ctx, struct ir3_legalize_block_data);
++      if (!left) {
++         left = MIN2(remaining, MAX2(1, (1024 * 1024) / sizeof(*data)));
++         data = rzalloc_array(ctx, struct ir3_legalize_block_data, left);
++         remaining -= left;
++      }
++      struct ir3_legalize_block_data *bd = data++;
++      left--;
+
+       ir3_init_legalize_state(&bd->state, so->compiler);
+       ir3_init_legalize_state(&bd->begin_state, so->compiler);
