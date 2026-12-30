@@ -4,6 +4,7 @@ the tables stay those of a full split. Pokémon Pokopia's 2.38 GiB .fdata (203,1
 import contextlib
 import io
 import os
+import random
 import struct
 import sys
 import tempfile
@@ -20,9 +21,9 @@ if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had
 
 
-def nvn2_output(stage_bits, seed):
+def nvn2_output(stage_bits, seed, size=0x100):
     """One NVN2 GLSLC output of one stage (glslc_layout's NVN2 form): header, one GPU code section header at +0xa8, its data (control section, then code area)"""
-    code = bytearray(0x100); struct.pack_into('<I', code, 0, stage_bits << 10 | 1); code[0x80:0x84] = struct.pack('<I', seed)
+    code = bytearray(size); struct.pack_into('<I', code, 0, stage_bits << 10 | 1); code[0x80:0x84] = struct.pack('<I', seed)
     ctl = bytearray(0x60); ctl[:4] = ss.CTL_MAGIC; ctl[4:8] = b'\xc9\0\0\0'; struct.pack_into('<I', ctl, 0x44, len(code))
     data = bytes(ctl) + bytes(code); soff = 0xa8 + 0x98
     sec = bytearray(0x98); struct.pack_into('<3I', sec, 0, len(data), soff, 0); struct.pack_into('<4I', sec, 0x30, 0, len(ctl), len(code), len(ctl))
@@ -71,6 +72,75 @@ class Stream(unittest.TestCase):
         with mock.patch.object(ss, 'SPOOL', 16):   # every container through a temporary file
             spooled = self.scan()
         self.assertEqual(whole, spooled)
+
+    def test_full_prepare_keeps_less_and_writes_identical_files_after_resume(self):
+        def outputs(result, folder):
+            with contextlib.redirect_stdout(io.StringIO()):
+                tables = ss.split_tables([result], [], [], [], 1, {}, {}, None)
+                out = self.tmp / folder
+                ss.write_outputs(tables, out / 'pkg', *(out / n for n in ('map', 'facts', 'pairs', 'extra')))
+                return {p.relative_to(out): p.read_bytes() for p in out.rglob('*') if p.is_file()}
+
+        large = b'_S2G3000' + bytes(8) + b''.join(nvn2_output(PS, i, 0x8000) for i in (1, 2, 1))
+        self.path.write_bytes(fdata([large, G2S_A]))
+        raw = self.scan()
+        reference = outputs(raw, 'reference')
+        with mock.patch.object(ss, 'PREPARE_SCAN', object()), mock.patch.object(ss, '_BYTES', {}):
+            scanned = self.scan()
+            again = self.scan()
+            saved = ss.ScanCache(str(self.tmp / 'resume'), 'one')
+            saved.add(0, [scanned, again])
+            saved.flush()
+            self.assertEqual(len(scanned[1]), 4)
+            self.assertLess(sum(len(v[3]) for v in scanned[1].values()), 4096)
+            for key, v in scanned[1].items():
+                original = raw[1][key][3]
+                self.assertEqual(v[3][:0x80], original[:0x80])
+                self.assertIs(v[3], again[1][key][3])
+                if len(original) > 4096: self.assertNotIn(original, ss._BYTES)
+                else: self.assertEqual(original, v[3])
+        with mock.patch.object(ss, 'PREPARE_SCAN', object()), mock.patch.object(ss, '_BYTES', {}), contextlib.redirect_stdout(io.StringIO()):
+            restored = ss.ScanCache(saved.d, 'one').cached(0, 2)
+            self.assertEqual(restored, [scanned, again])
+        self.assertEqual(reference, outputs(scanned, 'fresh'))
+        self.assertEqual(reference, outputs(restored[1], 'resumed'))
+
+    def test_selected_mesh_and_incompressible_areas_stay_raw(self):
+        ctl = ss.CTL_MAGIC + bytes(0x5c)
+        with mock.patch.object(ss, 'PREPARE_SCAN', object()), mock.patch.object(ss, '_BYTES', {}):
+            for st in ('ts', 'ms'):
+                self.assertEqual(ss.entry('/a', st, ctl, bytes(8192), 'a')[3], bytes(8192))
+            noise = random.Random(1).randbytes(16384)
+            self.assertEqual(ss.entry('/a', 'ps', ctl, noise, 'a')[3], noise)
+            with mock.patch.object(ss, 'KEEP', {'a'}):
+                self.assertEqual(ss.entry('/a', 'ps', ctl, bytes(8192), 'a')[3], bytes(8192))
+                self.assertEqual(ss.entry('/b', 'ps', ctl, bytes(8192), 'b')[3], bytes(0x80))
+
+    def test_bad_compressed_area_loses_only_that_batch(self):
+        with mock.patch.object(ss, 'PREPARE_SCAN', object()), mock.patch.object(ss, '_BYTES', {}), contextlib.redirect_stdout(io.StringIO()):
+            v = ss.entry('/a', 'ps', ss.CTL_MAGIC + bytes(0x5c), bytes(8192), 'k')
+            cache = ss.ScanCache(str(self.tmp / 'resume'), 'one')
+            for i, code in enumerate((v[3], v[3][:-1], v[3], b'!' + v[3][1:])):
+                meta = v[4] if i != 2 else v[4][:3] + (1 << 50,)
+                cache.add(i, [('a', {'k': (*v[:3], code, meta)}, set(), {})])
+                cache.flush()
+            self.assertEqual(set(ss.ScanCache(cache.d, 'one').have), {0})
+
+    def test_shared_header_and_compute_layouts_survive_a_damaged_neighbor(self):
+        with mock.patch.object(ss, 'PREPARE_SCAN', object()), mock.patch.object(ss, '_BYTES', {}), contextlib.redirect_stdout(io.StringIO()):
+            v = ss.entry('/a', 'cs', ss.CTL_MAGIC + bytes(0x75c), bytes(8192), 'k')
+            bad = (*v[:3], v[3][:-1], v[4])
+            restored = {}
+            cache = ss.ScanCache(str(self.tmp / 'shared'), 'one', restore=restored.__setitem__)
+            cache.add(0, [('a', b'header', set(), {})])
+            cache.flush()
+            for i, layout in enumerate((v, bad), 1):
+                cache.add(i, [('a', {'k': (i, (*v, {0: v, 1: layout}))}, set(), {})])
+                cache.flush()
+            ss.ScanCache(cache.d, 'one', restore=restored.__setitem__)
+            self.assertEqual(set(restored), {0, 1})
+            self.assertEqual(restored[0][1], b'header')
+            self.assertEqual(ss.entry_code(restored[1][1]['k'][1][5][1]), bytes(8192))
 
     def test_selected_keeps_only_their_code(self):
         _, keys, _, _ = self.scan()
@@ -162,12 +232,14 @@ class Signature(unittest.TestCase):
                 ss.Shaders().extend([('/a', 'ps', a, code), ('/c', 'ps', other, code)])
 
     def test_incomplete_search_rescans_only_stale_signatures(self):
-        ctl, code = self.ctl(0x900, 0x900), ss.GFX_MAGIC + bytes(0x3fc)
+        ctl, code = self.ctl(0x900, 0x900), ss.GFX_MAGIC + bytes(0x1ffc)
         key = ss.skey(ctl, code)
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, DM_SPLIT_MISSING='1'), contextlib.redirect_stdout(io.StringIO()):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, DM_SPLIT_MISSING='1'), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(ss, 'PREPARE_SCAN', object()), mock.patch.object(ss, '_BYTES', {}):
             cache = ss.ScanCache(d, 'old', jobs=['a', 'b'])
             old = ss.entry('/a', 'ps', ctl, code, key, sig=b'old digest including text')
             current = ss.entry('/b', 'ps', ctl, code, key)
+            self.assertLess(len(current[3]), len(code))
             cache.add(0, [('a', {key: old}, set(), {}), ('b', {key: current}, set(), {})])
             cache.flush()
             self.assertEqual(set(ss.ScanCache(d, 'new', jobs=['a', 'b']).have), {1})

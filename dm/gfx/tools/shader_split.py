@@ -233,17 +233,38 @@ def keep_set():
 
 KEEP = keep_set()
 
+CODE_HEAD = 0x80   # the SPH input map stays directly readable, as in a selected split
+COMPACT_MIN, COMPACT_MAX = 4096, 8 << 20
+
+def entry_code(v):
+    """Expand one retained program at a time. Old checkpoints and uncompressed entries have three metadata fields."""
+    code, meta = v[3], v[4]
+    if len(meta) == 3: return code
+    size = meta[3]
+    if len(meta) != 4 or type(size) is not int or not COMPACT_MIN <= size <= COMPACT_MAX: raise ValueError('invalid saved shader length')
+    tail = uepak.zlib_block(code[CODE_HEAD:], size - CODE_HEAD)
+    if len(tail) != size - CODE_HEAD: raise ValueError('short saved shader')
+    return code[:CODE_HEAD] + tail
+
 def entry(where, st, ctl, code, key, sig=None):
-    """One key's value in a scan's results: (where, stage, control section, code area, (shader_sig, record_problem, kept)). A shader whose code the package does not keep
+    """One key's value in a scan's results: (where, stage, control section, code area, (shader_sig, record_problem, kept[, size before compression])). A shader whose code the package does not keep
     (KEEP) keeps only what the tables need of it: the first 0x80 bytes of its code area (a pixel shader's SPH input map: ps_inputs, mesh_facts) and of its control section
     (0x760 of a compute shader's: its thread group and shared memory). Task and mesh programs are kept whole (mesh_facts reads their code)"""
     meta = (shader_sig(ctl, code) if sig is None else sig, record_problem(ctl, code))
     if KEEP is not None and key not in KEEP and st not in ('ts', 'ms') and not (
             GENERIC and st == 'cs' and compute_key(key, ctl) in KEEP):
-        return (where, st, ctl[:0x760 if st == 'cs' else 0x80], code[:0x80], meta + (False,))
+        return (where, st, ctl[:0x760 if st == 'cs' else CODE_HEAD], code[:CODE_HEAD], meta + (False,))
     ctl, code = bytes(ctl), bytes(code)
+    meta += (True,)
+    # A generated profile needs all programs until packaging. Compress before interning so neither a scan
+    # nor its checkpoint retains the original as well. Mesh analysis needs arbitrary offsets in the code.
+    if PREPARE_SCAN and KEEP is None and st not in ('ts', 'ms') and COMPACT_MIN <= len(code) <= COMPACT_MAX:
+        tail = zlib.compress(memoryview(code)[CODE_HEAD:], 1)
+        if CODE_HEAD + len(tail) <= len(code) * 7 // 8:
+            meta += (len(code),)
+            code = code[:CODE_HEAD] + tail
     if PREPARE_SCAN is not None and not IN_WORKER: ctl, code = _BYTES.setdefault(ctl, ctl), _BYTES.setdefault(code, code)   # as share_bytes, but before the file's end: a pack that repeats others' shaders takes no room
-    return (where, st, ctl, code, meta + (True,))
+    return (where, st, ctl, code, meta)
 
 def compute_layout(ctl):
     """Translation inputs beyond the NVN2 lookup key. Match compute_facts and dmsh_build.job_for's nvn2_cs, ignoring padding."""
@@ -315,7 +336,7 @@ class Shaders:
             layouts = old[5] if len(old) > 5 else {compute_layout(old[2]): old}
             # Share only equally complete copies. A selected layout can follow an omitted sibling.
             v = entry(where, st, ctl, code, key, sig)
-            collect_compute(layouts, (where, st, v[2], old[3] if old[4][2] == v[4][2] else v[3], v[4]))
+            collect_compute(layouts, (where, st, v[2], old[3] if old[4][2:] == v[4][2:] else v[3], v[4]))
             self.uniq[key] = next(iter(layouts.values())) if len(layouts) == 1 else old[:5] + (layouts,)
     def extend(self, items):
         for x in items: self.append(x)
@@ -5805,6 +5826,19 @@ class ScanCache:
                 print(f'split: restoring batch {int(name[:-4])} ({size >> 20} MiB)', flush=True)
             return ResultUnpickler(f).load()
 
+    def _check_compact(self, part):
+        """Rescan a damaged batch before merging any of it. The zlib checksum alone misses the plain input map."""
+        def check(v):
+            if len(v[4]) > 3 and shader_sig(v[2], entry_code(v)) != v[4][0]: raise ValueError('damaged saved shader')
+        for job, result in part.items():
+            if self.restore and not job: continue   # the shared library's header
+            for item in result[1].values():
+                v = item[1] if self.restore else item   # shared entries have a source index
+                check(v)
+                if len(v) > 5:
+                    for layout in v[5].values():
+                        if layout is not v: check(layout)
+
     def _open(self, d, digest):
         os.makedirs(d, exist_ok=True)
         dg = os.path.join(d, 'digest')
@@ -5832,6 +5866,7 @@ class ScanCache:
             try:
                 part = self._read(f)
                 if not isinstance(part, dict) or not all(isinstance(k, int) for k in part): raise ValueError('not {job index: result}')
+                if PREPARE_SCAN and KEEP is None: self._check_compact(part)
             except Refused as e:   # a class the allow-list does not know: a planted file, or a result type ResultUnpickler must learn. Said, never silent
                 print(f'[RED] {os.path.join(d, f)}: {e}; the file is dropped and its files are scanned again', flush=True)
                 _remove(os.path.join(d, f)); continue
@@ -5857,13 +5892,14 @@ class ScanCache:
         def current(result):
             # A newer reader or different settings may find shaders before the limit.
             if isinstance(result[3], tuple) and result[3][0] == 'file-limit': return False
-            return all(shader_sig(v[2], v[3]) == v[4][0] for v in result[1].values()
+            return all(shader_sig(v[2], entry_code(v)) == v[4][0] for v in result[1].values()
                        if len(v[2]) > 0x880 and not nvn2_ctl(v[2]))
         for f in os.listdir(d):
             try:
                 part = self._read(f)
+                kept = {moved[i]: result for i, result in part.items() if i in moved and current(result)}
             except Exception: _remove(os.path.join(d, f)); continue   # cut short: its jobs are scanned again
-            self._write(f, {moved[i]: result for i, result in part.items() if i in moved and current(result)})
+            self._write(f, kept)
 
     def _off(self, e):
         print(f'[RED] the split cannot keep its results in {self.d} ({e}): it goes on, but a stop will start it over', flush=True)
@@ -5933,6 +5969,7 @@ def digest_sources():
 def job_names(jobs, identities):
     """One name for each job, from the job and its file's identity (scan_digest's): ScanCache tells by it a job an older version of these tools finished"""
     kind = (GENERIC, os.environ.get('DM_SPLIT_NVN'), KEEP is not None and sorted(KEEP))   # what a result holds of a file
+    if PREPARE_SCAN and KEEP is None: kind += ('compact-code',)
     return [hashlib.blake2b(repr((kind, j, identities[j[0]])).encode('utf-8', 'surrogatepass'), digest_size=16).hexdigest() for j in jobs]
 
 def scan_digest(argv, jobs, sources=None, identities=None):
@@ -6796,9 +6833,10 @@ def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=Tr
     outs = {}; kept = 0
     try:
         for (name, *_), key in zip(t['rows'], t['order']):
-            _, _, ctl, code, (_, _, whole) = keys[key]
+            v = keys[key]
+            whole = v[4][2]
             if name not in outs: outs[name] = open(os.path.join(pkg, name), 'wb')
-            outs[name].write(package_record(ctl, code, key in qualified) if whole else EMPTY_RECORD); kept += whole
+            outs[name].write(package_record(v[2], entry_code(v), key in qualified) if whole else EMPTY_RECORD); kept += whole
     finally:
         for f in outs.values(): f.close()
     # Every pair, the most used first (made before play: DM_VK_PARTS; a start checks the first 128). Ties keep one order across parallel splits.
