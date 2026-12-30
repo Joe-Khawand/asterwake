@@ -6,6 +6,7 @@ import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.formats.CopyPlan;
 import dev.nxnative.android.formats.Nsp;
 import dev.nxnative.android.formats.Nup;
+import dev.nxnative.android.formats.PathUtil;
 import dev.nxnative.android.formats.PickedPath;
 import dev.nxnative.android.settings.Prefs;
 import dev.nxnative.android.ui.Ui;
@@ -265,6 +266,8 @@ public final class GameCopy {
                 state.edit().putString("done", dest.getPath()).commit();
                 Files.move(part.toPath(), dest.toPath());
                 done = dest;
+                String from = tree && known ? PathUtil.treeToPath(u) : null;   // (a single file is only copied from a place that streams it: it takes no room on the device)
+                if (from != null) Originals.copied(dest, new File(from), total);
                 Prefs.of(a).edit().putString("copied_from_" + dest.getName(), u.toString()).commit();   // where the copy came from (a later copy can read it again)
             } catch (IOException | RuntimeException e) {
                 err = e.getMessage() != null ? e.getMessage() : Tx.s(R.string.home_cannot_use_this_file);

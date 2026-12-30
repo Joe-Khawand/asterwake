@@ -27,6 +27,10 @@ it by path. Home shows the card only while a game on the list (or an empty list)
   with `base/`. Leave space for the copy plus 2 GiB. **Stop** cancels the copy.
 - [Importing an encrypted game](../../ASTERWAKE.md#import-an-encrypted-switch-nsp) creates a separate NUP in app storage.
 
+After a complete import or folder copy, the app says that the original is no longer needed and how much space deleting it
+frees. Keep a backup somewhere else: uninstalling the app can delete its copy, and importing an update later may need the
+original. A game that is read where it is, such as a picked `.nup`, still needs its file.
+
 **Prepare**, **Play** and launching from a frontend can then work without All files access. The app keeps prepared
 packs in its own storage (`packs/`). **Back up saves**,
 **Restore saves** and **Import save** work too ([Saves](saves.md)); **Export pack…** and **Import pack…** still ask for

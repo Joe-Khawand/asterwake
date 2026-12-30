@@ -657,6 +657,8 @@
     <string name="prepare_no_edition_inside">Diese Datei enthält nur die Version für Nintendo Switch, nicht die Switch 2 Edition, die ihr Name verspricht.</string>
     <string name="home_import_keeps_stopping">Der Import von %1$s wurde dreimal abgebrochen, bevor er fertig war. Füge die Datei erneut hinzu, um es noch einmal zu versuchen.</string>
     <string name="home_import_parts_left_out">Etwas, das zu diesem Spiel gehört (ein Update, DLC oder ein weiteres Programm), konnte nicht gelesen werden und wurde weggelassen.</string>
+    <string name="home_original_not_needed_title">Original nicht mehr nötig</string>
+    <string name="home_original_not_needed">%1$s\n\nDie App hat jetzt eine eigene Kopie und spielt davon. Wenn du das Original von diesem Gerät löschst, werden %2$s frei.\n\nBewahre anderswo eine Sicherung auf. Beim Deinstallieren der App kann ihre Kopie gelöscht werden, und für ein späteres Update kann das Original nötig sein.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="groups_switch">Switch</string>

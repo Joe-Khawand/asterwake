@@ -22,6 +22,7 @@ import dev.nxnative.android.library.GameCopy;
 import dev.nxnative.android.library.GameFile;
 import dev.nxnative.android.library.GameList;
 import dev.nxnative.android.library.NspImport;
+import dev.nxnative.android.library.Originals;
 import dev.nxnative.android.library.PackFind;
 import dev.nxnative.android.library.PickedNup;
 import dev.nxnative.android.library.ShaderState;
@@ -477,7 +478,7 @@ public final class AddGames {
     private void added(List<Pick> picks, boolean single) {
         if (single) {
             Pick k = picks.get(0);
-            if (k.owner != null) { attached(k); return; }
+            if (k.owner != null) { attached(k); tellOriginals(List.of(k.game)); return; }
             if (k.error != null) {
                 if (Nsp.CONVERT.equals(k.plain)) {
                     nspImport = NspImport.start(a, k.game);
@@ -495,7 +496,7 @@ public final class AddGames {
             }
             if (k.noEdition) Toast.makeText(a, Tx.s(R.string.prepare_no_edition_inside), Toast.LENGTH_LONG).show();   // the game's page says it too (DumpLayout.contents)
             askReplace(k.name, k.game, k.others, replace -> {
-                if (k.pack != null) { addWithPack(k.game, k.id, k.pack.dir, replace); return; }
+                if (k.pack != null) { addWithPack(k.game, k.id, k.pack.dir, replace); tellOriginals(List.of(k.game)); return; }
                 if (replace != null) removeEntries(replace);   // the user chose this dump: the other's card goes now (nothing is deleted), this one's comes with its pack
                 else if (k.listed) cardFor(k.game, k.id);   // an update: the card stays playable and its page offers this file until it is prepared (Game.newer)
                 if (k.found != null && k.found.error == null) {
@@ -503,9 +504,10 @@ public final class AddGames {
                         Logs.i("nxnative", "Add game: " + k.game.getName() + " " + DumpLayout.name(k.found.version) + " is " + Profile.of(k.id).buildName(k.found.build) + " by its build IDs");
                     GroupsHome.coming(k.id);
                     Ondevice.prepare(a, k.game, false);
+                    tellOriginals(List.of(k.game));
                     return;
                 }   // a dump of a supported build: Prepare makes its pack
-                if (k.found != null && k.found.otherBuild) { GroupsHome.coming(k.id); Ondevice.prepare(a, k.game, false); return; }   // a build this app does not list: Prepare says so and offers Try anyway
+                if (k.found != null && k.found.otherBuild) { GroupsHome.coming(k.id); Ondevice.prepare(a, k.game, false); tellOriginals(List.of(k.game)); return; }   // a build this app does not list: Prepare says so and offers Try anyway
                 pendingGame = k.game;
                 pendingId = k.id;
                 String what = Nup.isNup(k.game) ? ".nup" : "folder";
@@ -520,7 +522,7 @@ public final class AddGames {
             return;
         }
         List<String> ok = new ArrayList<>(), unsupported = new ArrayList<>(), prepare = new ArrayList<>(), noPack = new ArrayList<>(), failed = new ArrayList<>(), older = new ArrayList<>(), parts = new ArrayList<>();
-        List<File> convert = new ArrayList<>();
+        List<File> convert = new ArrayList<>(), kept = new ArrayList<>();
         for (Pick k : picks) if (k.imports) convert.add(k.game);
         if (!convert.isEmpty()) nspImport = NspImport.start(a, convert, null);
         if (convert.size() == picks.size()) return;   // the import's end says what was added
@@ -528,17 +530,17 @@ public final class AddGames {
         for (Pick k : picks) {
             if (k.imports) continue;
             if (k.owner != null && k.start && started.add(k.owner.gameDir)) startUpdate(k.owner);
-            if (k.owner != null) { if (!parts.contains(k.said)) parts.add(k.said); continue; }   // an update or DLC beside its game: the game finds it there (Nup.companions)
+            if (k.owner != null) { kept.add(k.game); if (!parts.contains(k.said)) parts.add(k.said); continue; }   // an update or DLC beside its game: the game finds it there (Nup.companions)
             if (k.unsupported) { unsupported.add(k.game.getName() + " (" + k.id + ")"); continue; }
             if (k.error != null) { failed.add(k.plain != null ? k.game.getName() + ": " + Nsp.say(k.plain) : k.error); continue; }
             if (k.pack != null) {
                 String err = add(k.game, k.id, k.pack.dir, null);
                 if (err == null && !hasCard(k.game)) older.add(k.game.getName());
-                else if (err == null) ok.add(Profile.shownName(k.id, k.pack.pack.name.isEmpty() ? k.name : k.pack.pack.name));
+                else if (err == null) { kept.add(k.game); ok.add(Profile.shownName(k.id, k.pack.pack.name.isEmpty() ? k.name : k.pack.pack.name)); }
                 else failed.add(k.game.getName() + ": " + err);
             } else if (k.dump) {
                 cardFor(k.game, k.id);
-                if (hasCard(k.game) || k.game.equals(Game.newer(a, k.id))) prepare.add(k.name);
+                if (hasCard(k.game) || k.game.equals(Game.newer(a, k.id))) { kept.add(k.game); prepare.add(k.name); }
                 else older.add(k.game.getName());
             } else noPack.add(k.game.getName());
         }
@@ -553,6 +555,18 @@ public final class AddGames {
         if (!parts.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append(TextUtils.join("\n\n", parts));
         Logs.i("nxnative", "Add game: " + m.toString().replace("\n\n", " | "));
         new PadFocus.Builder(a).setTitle(ok.isEmpty() && prepare.isEmpty() && parts.isEmpty() ? Tx.s(R.string.home_no_game_added) : Tx.s(R.string.home_games_added)).setMessage(m).setPositiveButton(android.R.string.ok, null).show();
+        tellOriginals(kept);
+    }
+
+    /** Says that the originals of games the app made its own file of may go from the device, and what speaks against it */
+    private void tellOriginals(List<File> games) {
+        new Thread(() -> {
+            String m = Originals.notice(a, games);
+            if (m != null) a.runOnUiThread(() -> {
+                if (!a.isFinishing() && !a.isDestroyed())
+                    new PadFocus.Builder(a).setTitle(Tx.s(R.string.home_original_not_needed_title)).setMessage(m).setPositiveButton(android.R.string.ok, null).show();
+            });
+        }, "nx-originals").start();
     }
 
     /**

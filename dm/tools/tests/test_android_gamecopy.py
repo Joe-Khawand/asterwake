@@ -30,6 +30,8 @@ class CopyRecovery(unittest.TestCase):
 
 
 PROBE = r'''
+class PathUtil { static String treeToPath(Uri u) { return null; } }
+class Originals { static void copied(File made, File from, long bytes) {} }
 class Check {
     static Uri source = new Uri("card");
     static void pick(MainActivity a, Uri u) {

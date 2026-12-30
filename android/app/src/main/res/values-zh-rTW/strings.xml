@@ -655,6 +655,8 @@
     <string name="prepare_no_edition_inside">此檔案只包含 Nintendo Switch 版本，不包含名稱中所寫的 Switch 2 Edition。</string>
     <string name="home_import_keeps_stopping">%1$s 的匯入在完成前停止了三次。請重新加入該檔案以再試一次。</string>
     <string name="home_import_parts_left_out">屬於此遊戲的某些內容（更新、DLC 或附加程式）無法讀取，已略過。</string>
+    <string name="home_original_not_needed_title">不再需要原始檔案</string>
+    <string name="home_original_not_needed">%1$s\n\n應用程式現在有自己的副本，並從該副本執行遊戲。從此裝置刪除原始檔案可釋出 %2$s。\n\n請在其他地方保留備份。解除安裝應用程式可能會刪除其副本，日後新增更新時也可能需要原始檔案。</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="groups_switch">Switch</string>

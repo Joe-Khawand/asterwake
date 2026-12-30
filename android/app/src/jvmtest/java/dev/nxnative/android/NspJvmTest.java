@@ -187,6 +187,7 @@ public final class NspJvmTest {
                     return NspDump.convert(input, keys, null, app -> a[3].equals("-") ? null : new File(a[3]), app -> false, output, () -> false, n -> { written.accept(n); step.run(); }, -1, true);
                 }
             }, (e, f) -> e.getMessage()); } catch (IOException e) { if (!full) throw e; }
+            for (File f : line.made) if (line.originals.containsKey(f)) System.out.println("instead of " + line.originals.get(f).stream().map(File::getName).sorted().collect(java.util.stream.Collectors.joining(" + ")));
             for (File f : line.made) System.out.println("made " + f.getName());
             for (String s : line.problems) System.out.println("problem " + s);
             if (line.asks != null) System.out.println("asks for " + line.asks.getName());

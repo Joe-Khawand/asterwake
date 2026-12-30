@@ -661,6 +661,8 @@
     <string name="prepare_no_edition_inside">У цьому файлі лише версія для Nintendo Switch, а не Switch 2 Edition, як обіцяє його назва.</string>
     <string name="home_import_keeps_stopping">Імпорт %1$s тричі перервався до завершення. Додайте файл ще раз, щоб спробувати знову.</string>
     <string name="home_import_parts_left_out">Не вдалося прочитати частину цієї гри (оновлення, DLC або додаткову програму), її пропущено.</string>
+    <string name="home_original_not_needed_title">Оригінал більше не потрібен</string>
+    <string name="home_original_not_needed">%1$s\n\nЗастосунок тепер має власну копію, і гра запускається з неї. Видалення оригіналу з цього пристрою звільнить %2$s.\n\nЗбережіть резервну копію в іншому місці. Під час видалення застосунку його копію може бути видалено, а для додавання оновлення пізніше може знадобитися оригінал.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="groups_switch">Switch</string>

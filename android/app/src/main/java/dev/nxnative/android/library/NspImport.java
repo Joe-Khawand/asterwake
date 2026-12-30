@@ -155,6 +155,7 @@ public final class NspImport {
                 try { line.save(); } catch (IOException e) { android.util.Log.w("nxnative", "[RED] Import: " + e); }
             }
         }
+        line.originals.forEach((f, from) -> { if (line.made.contains(f)) Originals.imported(a, f, from); });
         a.runOnUiThread(() -> {
             if (stopped && !givenUp || a.isDestroyed() || a.isFinishing()) { busy.set(false); return; }   // the next Home goes on with it (resume)
             if (line.asks != null) {   // the line goes on once the player has picked what is missing

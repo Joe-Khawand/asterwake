@@ -32,6 +32,7 @@ public class ImportLine {
     public File asks;
     public IOException why;
     public final java.util.Map<File, Long> needs = new java.util.HashMap<>();   // the game version the DLC in a made file asks for
+    public final java.util.Map<File, List<File>> originals = new java.util.HashMap<>();   // the files a made file holds all of; none when something was left out
     public final List<String> problems = new ArrayList<>();
     public boolean partial;
 
@@ -126,6 +127,11 @@ public class ImportLine {
                 for (String s : built.skipped) System.err.println("[RED] Import left out " + s);
                 partial |= !built.skipped.isEmpty();
                 dest = new File(games, UUID.randomUUID() + ".nup");
+                if (built.skipped.isEmpty()) {
+                    List<File> all = new ArrayList<>(List.of(input));
+                    all.addAll(built.joined);
+                    originals.put(dest, all);
+                }
                 for (Nup.Pkg p : built.packages) if (p.needs > 0) needs.merge(dest, p.needs, Math::max);
             } catch (IOException | RuntimeException e) {
                 if (stopped.getAsBoolean()) return;   // what there is of it stays: the next start goes on with it, or forget() deletes it

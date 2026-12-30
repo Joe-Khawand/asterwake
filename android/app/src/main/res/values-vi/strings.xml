@@ -690,6 +690,8 @@
     <string name="prepare_no_edition_inside">Tệp này chỉ có phiên bản Nintendo Switch, không có Switch 2 Edition như tên của nó.</string>
     <string name="home_import_keeps_stopping">Quá trình nhập %1$s đã dừng ba lần trước khi hoàn tất. Hãy thêm lại tệp để thử lần nữa.</string>
     <string name="home_import_parts_left_out">Không đọc được một phần của trò chơi này (bản cập nhật, DLC hoặc chương trình bổ sung) nên đã bỏ qua.</string>
+    <string name="home_original_not_needed_title">Không còn cần bản gốc</string>
+    <string name="home_original_not_needed">%1$s\n\nỨng dụng hiện có bản sao riêng và chơi từ bản đó. Xóa bản gốc khỏi thiết bị này sẽ giải phóng %2$s.\n\nHãy giữ một bản sao lưu ở nơi khác. Gỡ cài đặt ứng dụng có thể xóa bản sao của nó, và việc thêm bản cập nhật sau này có thể cần bản gốc.</string>
     <string name="home_edition_choose_edition">Nintendo Switch 2 Edition</string>
     <string name="home_edition_choose_switch">Nintendo Switch</string>
     <string name="groups_switch">Switch</string>
