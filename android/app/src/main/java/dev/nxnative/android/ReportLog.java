@@ -289,6 +289,17 @@ final class ReportLog {
         return m.find() ? m.start() : -1;
     }
 
+    // A page diagnostic repeats the fault number. Keep the call that lost its context even
+    // if another thread reports a recovery later. Older builds named a job instead of a call.
+    static int gpuReset(String raw, int before) {
+        int lost = raw.lastIndexOf("the kernel gave the context up", before - 1);
+        int at = lost >= 0 ? lost : Math.max(raw.lastIndexOf(" reported a GPU reset on ", before - 1),
+                raw.lastIndexOf(" failed and the kernel reset the GPU", before - 1));
+        if (at < 0) return -1;
+        int fault = raw.lastIndexOf("GPU fault ", at);
+        return fault > raw.lastIndexOf('\n', at) ? fault : -1;
+    }
+
     // Preserve whole lines around the first failure and a crash even when a repeating message
     // fills the tail. Keep the launch settings, loaded driver and last stage in chronological order.
     static String compact(String raw, int budget) {
@@ -296,8 +307,7 @@ final class ReportLog {
         int from = raw.lastIndexOf('\n', budget / 5) + 1;
         int gpu = firstMatch(ExitNotice.GPU_LOSS, raw), oom = firstMatch(ExitNotice.OUT_OF_MEMORY, raw);
         int firstCrash = LogDigest.firstCrash(raw);
-        // Page diagnostics reuse the fault number. Only the reset line identifies the failed job.
-        int reset = raw.lastIndexOf(" failed and the kernel reset the GPU", firstCrash - 1);
+        int reset = gpuReset(raw, firstCrash);
         int clues = gpu >= from || oom >= from || reset >= from
                 ? Math.min(budget / 24, 3 * (MAX_LINE + 1 + GAP.length())) : 0;
         int first = budget / 16, crash = budget / 10, facts = budget / 24, metrics = budget / 16;

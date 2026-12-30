@@ -381,7 +381,7 @@ public final class ReportJvmTest {
 
     private static void gpuReset(LogDigest rules) throws IOException {
         String noise = "line\n".repeat(4096);
-        String priority = "[dm] [vk] GPU priority: kernel context priority 1 request accepted (1; DM_VK_KGSL_PRIO)\n";
+        String priority = "[dm] [vk] GPU priority: request 1 accepted for kernel context 39 (DM_VK_KGSL_PRIO)\n";
         String job = "[dm] [RED] vk: GPU fault 2: a job of Android's own drawing in this app "
                 + "(kernel context 28, thread RenderThread) failed and the kernel reset the GPU; the kernel gave the context up.\n";
         String state = "[dm] [vk] GPU state TU_OQ_WFI=0 done=597 queued=597 last_recorded=597\n";
@@ -400,6 +400,17 @@ public final class ReportJvmTest {
         String digest = ReportLog.limit(g.digest, 4096);
         check(g.end.equals("GPU loss") && digest.contains("RenderThread") && digest.contains("done=597 queued=597")
                 && !digest.contains("done=999"), "GPU reset before abort");
+
+        String lost = "[dm] [RED] vk: GPU fault 18: Android driver reported a GPU reset on wait "
+                + "(kernel context 28, thread RenderThread); the kernel gave the context up.\n";
+        String recovered = job.replace("the kernel gave the context up", "the context lives, the game goes on");
+        String busy = noise + recovered + noise + lost + noise + recovered + noise + loss + state
+                + noise + "[dm] CRASH sig=6 pc=abort+0x30\n" + noise.repeat(2);
+        String packed = ReportLog.compact(ReportLog.compact(busy, 96 * 1024), 60 * 1024);
+        check(packed.contains(lost) && packed.contains(loss), "later recovery displaced the abandoned context");
+        String shortReport = game(rules, Source.PREVIOUS, packed, "native", ExitNotice.CRASH_NATIVE, 0).digest;
+        check(ReportLog.limit(shortReport, 4096).contains("Android driver reported a GPU reset on wait"),
+                "abandoned context missing from digest");
     }
 
     private static void verdicts(LogDigest rules, String nativeCrash) throws IOException {

@@ -5,6 +5,7 @@
 // succeeds. A context the kernel gave up (-EDEADLK: a job over its time limit, or more than 3 faults in 2 s) stays lost, so a fault in every frame still ends the game
 #pragma once
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -23,6 +24,12 @@ struct kgf_report { uint64_t list; uint32_t n, size, context_id, pad; };
 enum { KGF_CONTEXT_FAULT_INFO = 0x40000000, KGF_QUEUED = 3, KGF_PAGES = 4 };
 typedef int (*kgf_fn)(int, int, ...);
 typedef struct { int err, went_on; unsigned ctx; } kgf_ev;   // err: 0 no fault, EPROTO recovered, EDEADLK the context is lost
+
+// A later loss is more useful than the first few recoveries. Bound repeated errors from a dead context.
+static inline int kgf_log(unsigned n, int err, _Atomic int *lost) {
+    int first_loss = err == EDEADLK && !atomic_exchange(lost, 1);
+    return first_loss || n <= 16 || n % 256 == 0;
+}
 
 static inline int kgf_ioctl(kgf_fn io, int fd, unsigned req, void *arg, int go_on, kgf_ev *ev) {
     memset(ev, 0, sizeof *ev);

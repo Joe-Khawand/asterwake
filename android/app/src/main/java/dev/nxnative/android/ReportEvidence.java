@@ -225,9 +225,16 @@ final class ReportEvidence {
         // Put the verdict and crash ahead of long override lists. Keep the full settings in the log.
         int at = rendered.indexOf("-- verdict");
         if (at < 0) return out + rendered;
-        out.append(ReportLog.limit(rendered.substring(at), 1850)).append('\n');
-        if (d.ramSaver != null) out.append(d.ramSaver).append('\n');
         int before = LogDigest.firstCrash(log);
+        int reset = ReportLog.gpuReset(log, before);
+        String verdict = ReportLog.limit(rendered.substring(at), 1850);
+        out.append(verdict).append('\n');
+        if (reset >= 0) {
+            int end = log.indexOf('\n', reset);
+            String fault = ReportLog.limit(log.substring(reset, end < 0 ? log.length() : end), 300);
+            if (!verdict.contains(fault)) out.append(fault).append('\n');
+        }
+        if (d.ramSaver != null) out.append(d.ramSaver).append('\n');
         for (String metric : ReportLog.RUN_METRICS) fact(out, log, metric, before);
         fact(out, log, "[nxlaunch] settings:");
         fact(out, log, "[nxlaunch] resolution ");

@@ -34,6 +34,14 @@ static int kernel(int fd, int req, ...) {
     return fail(EPROTO);   // another call's EPROTO is its own matter
 }
 int main(void) {
+    // A long sequence of recovered resets must never hide the first lost context.
+    _Atomic int lost = 0;
+    for (unsigned i = 1; i <= 17; i++) assert(kgf_log(i, EPROTO, &lost) == (i <= 16));
+    assert(kgf_log(18, EDEADLK, &lost));
+    assert(!kgf_log(19, EDEADLK, &lost));
+    assert(kgf_log(256, EDEADLK, &lost));
+    lost = 0;
+    assert(kgf_log(1, EDEADLK, &lost) && !kgf_log(17, EDEADLK, &lost));
     kgf_ev ev; struct kgf_cmd c = {.context_id = 7}; struct kgf_aux x = {.context_id = 7}; struct kgf_wait w = {7, 41, 0};
     assert(!kgf_ioctl(kernel, 3, KGF_CMD, &c, 1, &ev) && c.timestamp == 41 && !ev.err);
     fault = 1; assert(!kgf_ioctl(kernel, 3, KGF_CMD, &c, 1, &ev) && c.timestamp == 42 && ev.err == EPROTO && ev.went_on && ev.ctx == 7 && queued == 42);   // queued once, its own timestamp

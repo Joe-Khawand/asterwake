@@ -2026,26 +2026,30 @@ enum { KGSL_CONTEXT_PWR_CONSTRAINT = 0x800, KGSL_CONTEXT_PRIORITY = 0xf000, KG_M
 // recording) preempts the game's work half way, and on an Adreno 8xx Turnip does not always survive that: the device is lost, first seen by the app's own RenderThread (Ocarina
 // of Time on Adreno 825 and 830; issue 89). There the queue's context asks for 1. A kernel that refuses it gets the driver's own flags again.
 // DM_VK_KGSL_PRIO (restart): 1-15, 0 leaves it to the kernel
-static int g_kg_prio; static _Atomic int g_kg_prio_got;   // asked for; what came of it: the priority, -errno if refused, 0 no context yet
+static int g_kg_prio; static _Atomic int64_t g_kg_prio_got;   // priority requested; last result: context ID + 1, -errno if refused, 0 no request
 static _Atomic int g_floor_cur;   // (defined below)
 static int (*g_kf_ioctl)(int, int, ...);
 static uintptr_t g_kf_mark[KG_MARK]; static int g_kf_nmark = -1, g_kf_libs;
 static _Atomic unsigned g_kf_added, g_kf_ctx, g_kf_drop;
 static int kg_is_dev(int fd) { char p[40], to[24]; snprintf(p, sizeof p, "/proc/self/fd/%d", fd); ssize_t n = readlink(p, to, sizeof to - 1); return n > 12 && !strncmp(to, "/dev/kgsl-3d", 12); }
 static int kg_ours(unsigned id) { for (int k = 0; k < g_kg_n; k++) if (g_kg[k].id == id) return 1; return 0; }
-// Each fault the kernel tells of (vka_kgsl_fault.h), on the thread whose call heard of it. The time since the context's last submission tells a hang (some 0.3 s with the
-// reset) from a fault at once. DM_VK_KGSL_RECOVER=0 (restart): the driver gets the error as before
+// The context and thread that heard of a reset need not be the ones that caused it.
+// The clock below follows game submissions across contexts. DM_VK_KGSL_RECOVER=0 tells the driver of every fault.
+static _Atomic int g_kg_lost;
 static int g_kg_recover = 1; static _Atomic uint64_t g_kg_last_ns; static _Atomic unsigned g_kg_faults;
 static int kg_call(int fd, unsigned req, void *arg, int game) {
     kgf_ev ev; uint64_t t = now_ns(), was = req == (unsigned)KGF_CMD && game ? atomic_exchange(&g_kg_last_ns, t) : atomic_load(&g_kg_last_ns);
     int r = kgf_ioctl(g_kf_ioctl, fd, req, arg, g_kg_recover, &ev);
     if (!ev.err) return r;
     int e = errno; unsigned n = atomic_fetch_add(&g_kg_faults, 1) + 1;
-    if (n <= 16 || n % 256 == 0) {
+    if (kgf_log(n, ev.err, &g_kg_lost)) {
         char th[16] = "?"; pthread_getname_np(pthread_self(), th, sizeof th);
-        VRED("GPU fault %u: a job of %s (kernel context %u, thread %s) failed and the kernel reset the GPU; %s. GPU done to %llu, %llu handed to the queue; the game's submission before this call was %.1f ms earlier (DM_VK_KGSL_RECOVER)",
-             n, game ? "the game" : "Android's own drawing in this app", ev.ctx, th, ev.went_on ? "the context lives, the game goes on" : ev.err == EDEADLK ? "the kernel gave the context up" : "the driver is told",
-             (unsigned long long)vka_done(), (unsigned long long)vka_fence_queued(), was ? (t - was) / 1e6 : 0.0);
+        const char *op = req == (unsigned)KGF_WAIT ? "wait" : req == (unsigned)KGF_AUX ? "auxiliary submit" : "submit";
+        char age[56] = "previous game submission unknown";
+        if (was && t >= was) snprintf(age, sizeof age, "previous game submission %.1f ms earlier", (t - was) / 1e6);
+        VRED("GPU fault %u: %s reported a GPU reset on %s (kernel context %u, thread %s); %s. GPU done to %llu, %llu handed to the queue; %s (DM_VK_KGSL_RECOVER)",
+             n, game ? "game driver" : "Android driver", op, ev.ctx, th, ev.went_on ? "the context lives, the game goes on" : ev.err == EDEADLK ? "the kernel gave the context up" : "the driver is told",
+             (unsigned long long)vka_done(), (unsigned long long)vka_fence_queued(), age);
         struct kgf_page p[KGF_PAGES]; int k = ev.err == EDEADLK ? kgf_pages(g_kf_ioctl, fd, ev.ctx, p) : 0;
         for (int i = 0; i < k; i++) VRED("GPU fault %u: %s of address %#llx (type %#x)", n, p[i].type & 2 ? "write" : "read", (unsigned long long)p[i].addr, p[i].type);
     }
@@ -2065,7 +2069,7 @@ static int kg_ioctl(int fd, int req, ...) {
         if (g_kg_prio && !(c->flags & KGSL_CONTEXT_PRIORITY)) {
             unsigned was = c->flags; c->flags |= (unsigned)g_kg_prio << 12;
             int r = g_kf_ioctl(fd, req, arg), e = errno;
-            if (r >= 0) { atomic_store(&g_kg_prio_got, g_kg_prio); return r; }
+            if (r >= 0) { atomic_store(&g_kg_prio_got, (int64_t)c->id + 1); return r; }
             c->flags = was;
             if (e == EINTR || e == EAGAIN) { errno = e; return r; }   // (the driver calls again)
             atomic_store(&g_kg_prio_got, -e);
@@ -2147,9 +2151,10 @@ void vka_kgsl_after(int has_hint) {
     if (g_kg_n && g_kf_nmark >= 0)
         VLOGQ(dev, "GPU clock floor through KGSL: the driver's ioctl through the host in %d librar%s; %u kernel context%s created, KGSL_CONTEXT_PWR_CONSTRAINT added to %u (DM_VK_KGSL_FILTER)",
              g_kf_libs, g_kf_libs == 1 ? "y" : "ies", atomic_load(&g_kf_ctx), atomic_load(&g_kf_ctx) == 1 ? "" : "s", atomic_load(&g_kf_added));
-    int pg = atomic_load(&g_kg_prio_got);
-    if (g_kg_prio) VLOG("GPU priority: kernel context priority %d %s (%d; DM_VK_KGSL_PRIO)",
-                        g_kg_prio, pg > 0 ? "request accepted" : pg ? "request refused" : "no host override", pg);
+    int64_t pg = atomic_load(&g_kg_prio_got);
+    if (pg > 0) VLOG("GPU priority: request %d accepted for kernel context %u (DM_VK_KGSL_PRIO)", g_kg_prio, (unsigned)(pg - 1));
+    else if (g_kg_prio) VLOG("GPU priority: %d %s (%d; DM_VK_KGSL_PRIO)", g_kg_prio,
+                             pg ? "request refused" : "no host override", (int)pg);
 }
 int vka_floor_kgsl(void) { return !V.perf_hint && g_kg_n > 0; }
 static VkResult kg_apply(int s) {   // the floor s % (0: none) on the queue's contexts
