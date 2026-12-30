@@ -5,7 +5,9 @@ append counter with; SURED (0x59f), its form without a result, and UP2UR with a 
 import json, os, re, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
-TOOLS = Path(__file__).resolve().parents[1] / 'tools'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import vk_android_spv as spv
+
 EXIT = (0x000fea0003800000, 0x000000000000794d)   # hi, lo: EXIT
 # SUATOM.ADD.U32 R12, [R3], R12 on the 1D image whose handle is word 12 of c0 (AMapC0: image slot 1), as the game encodes it but unpredicated (PT)
 SUATOM = (0x002ea200001ee000, 0x00000c0c030c7593)
@@ -13,6 +15,17 @@ SUATOM = (0x002ea200001ee000, 0x00000c0c030c7593)
 SURED = (0x000fe2000010e000, 0x60000c000400759f)
 # UP2UR UR6, URZ, 0x40 (UP6 at bit 6), as Mario Kart World 1.8.0's pixel shaders encode it
 UP2UR = (0x000fe20008000000, 0x000000403f067883)
+
+
+def flatten_sets(path):
+    """Give the two auxiliary descriptor sets separate binding ranges for SPIRV-Cross."""
+    module = spv.Module(path.read_bytes())
+    for ident, decorations in module.decos.items():
+        group = decorations.get(spv.DEC_SET, [0])[0]
+        if group:
+            offset = {1: 10000, 2: 11000}[group]
+            module.set_binding(ident, 0, offset + decorations[spv.DEC_BINDING][0])
+    path.write_bytes(module.data())
 
 
 def inst(hi, lo): return struct.pack('<QQ', lo, hi)
@@ -29,8 +42,7 @@ class Translated(unittest.TestCase):
             r = subprocess.run([os.environ['DMSH_TEST_XLATE'], str(work / 'jobs.json'), d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue((work / 'k.spv').exists(), r.stdout + r.stderr)
-            sys.path.insert(0, str(TOOLS)); import dmsh_geometry
-            dmsh_geometry.flatten_sets(work / 'k.spv')
+            flatten_sets(work / 'k.spv')
             r = subprocess.run(['spirv-cross', '--msl', '--msl-version', '20300', '--msl-argument-buffers', '--msl-texture-buffer-native',
                                 str(work / 'k.spv')], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -134,8 +146,7 @@ class PixelCovered(unittest.TestCase):
             (work / 'jobs.json').write_text(json.dumps([dict(key='k', stage='ps', arch='sm86', code=str(work / 'k.bin'), tex={}, img={}, attr={}, fout={}, debug=True)]))
             r = subprocess.run([os.environ['DMSH_TEST_XLATE'], str(work / 'jobs.json'), d], capture_output=True, text=True)
             if not (work / 'k.spv').exists(): return None, r.stdout + r.stderr
-            sys.path.insert(0, str(TOOLS)); import dmsh_geometry
-            dmsh_geometry.flatten_sets(work / 'k.spv')
+            flatten_sets(work / 'k.spv')
             m = subprocess.run(['spirv-cross', '--msl', '--msl-version', '20300', '--msl-argument-buffers', str(work / 'k.spv')], capture_output=True, text=True)
             self.assertEqual(m.returncode, 0, m.stderr)
             return m.stdout, r.stdout + r.stderr

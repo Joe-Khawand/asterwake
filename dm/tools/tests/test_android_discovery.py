@@ -263,7 +263,7 @@ class Discovery(unittest.TestCase):
                     g = game.Game(profiles / f'{TITLE:016X}')
                     android_profile.replace_value(g, 'survey_revision', 'obsolete')
                     g.table('split.tsv').write_text('completed split')
-                    self.assertIn(current.decode().strip(), pack_android.rewrite_keys(self.exe / 'main', g, out))
+                    self.assertEqual(current.decode().strip(), pack_android.rewrite_key(self.exe / 'main', g))
                     self.assertEqual(run('--keep-code'), 4, log.read_text())
                     self.assertIn('survey tools changed', log.read_text())
                     self.assertEqual(run('--code-only'), 0, log.read_text())

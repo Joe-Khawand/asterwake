@@ -208,7 +208,7 @@ class Launch extends Context {
     ''' + part('GroupsHome', 'private long playedMs(Item i)', '\n') + '''
     void history(Game card, long expected) {
         Game g = Edition.shown(this, card);
-        ''' + part('GameChecks', 'long editionMs = Edition.extraPlayedMs', '// An APK update') + '''
+        ''' + part('GameChecks', 'long editionMs = Edition.extraPlayedMs', '\n') + '''
         Tile ti = new Tile(card, editionMs);
         Item i = new Item(card, ti, true);
         List<Item> waiting = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>();

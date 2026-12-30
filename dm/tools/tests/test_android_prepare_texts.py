@@ -232,7 +232,7 @@ class PrepareTexts(unittest.TestCase):
         reasons = keys(between(JOB, 'String reasonText(', 'String buildKey('))
         compact = reasons - {'job_by_you', 'job_limit', 'job_refused', 'job_tools', 'job_battery', 'job_storage_help'} | {'job_resume', 'job_low', 'job_storage'}
         other = set('groups_turn groups_ready_to_play state_soon job_not_started prepare_could_not_prepare home_shaders_need_one_update'.split())
-        statuses = set('common_not_in_this_app_version groups_ready_to_play groups_needs_access home_needs_preparing home_preparing_not_finished home_preparing prepare_save_folder_gone home_game_file_gone state_other_version state_other_data state_unreadable home_unsupported_game_version game_shaders_needed home_ready_lacks home_ready_shaders_need_one_update home_ready_updating_shaders prepare_ready_u00b7_checking_shaders_u2026 prepare_ready_u00b7_older_shaders'.split())
+        statuses = set('common_not_in_this_app_version groups_ready_to_play groups_needs_access home_needs_preparing home_preparing_not_finished home_preparing prepare_save_folder_gone home_game_file_gone state_other_version state_other_data state_unreadable home_unsupported_game_version game_shaders_needed home_ready_lacks home_ready_updating_shaders prepare_ready_u00b7_checking_shaders_u2026 prepare_ready_u00b7_older_shaders'.split())
         side, phone_side = map(int, match(DIALOG, r's.wide \? SIDE \+ (\d+) : (\d+)'))
         panel = constant(DIALOG, 'WIDE_BOX') - 2*(constant(DIALOG, 'SIDE') + side) if wide else across - 2*phone_side
         panel -= 2*num(UI, r'LinearLayout card\(Context c\)[\s\S]*?int p = dp\(c, (\d+)') / unit
@@ -249,7 +249,7 @@ class PrepareTexts(unittest.TestCase):
         detail |= set('prepare_incomplete prepare_unread_files prepare_32bit common_not_in_this_app_version prepare_finish_without_shaders prepare_pause_first_to_forget_or game_details common_copy_details prepare_forget_this_job prepare_delete_working_files prepare_delete_the_prepared_pack_too'.split())
         detail |= keys(between((MAIN/'PrepareText.java').read_text(), 'static String needsPreparing', 'private static final Pattern MISSING'))
         detail |= set('prepare_queue prepare_cancel_queued_name prepare_name_queued common_check_for_updates common_hide_details common_details common_play prepare_try_anyway common_prepare_again prepare_resume prepare_retry prepare_pause prepare_start settings_update'.split())
-        detail |= set('prepare_deleting prepare_starting prepare_shaders_up_to_date prepare_shaders_up_to_date_nothing_2 game_update_shaders_2 prepare_update_shaders_builds_the_whole prepare_the_game_plays_now_on prepare_the_ones_it_has_stay game_older_shaders_update_text home_update_then_start home_built_so_far home_build_first home_not_all_built'.split())
+        detail |= set('prepare_deleting prepare_starting prepare_shaders_up_to_date prepare_shaders_up_to_date_nothing_3 game_update_shaders_2 prepare_update_shaders_builds_the_whole prepare_the_game_plays_now_on prepare_the_ones_it_has_stay game_older_shaders_update_text home_update_then_start home_built_so_far home_build_first home_not_all_built'.split())
         for lang, d in RES.items():
             pct = '١٠٠٪' if lang == 'values-ar' else '100 %'
 
@@ -285,7 +285,7 @@ class PrepareTexts(unittest.TestCase):
             check('head', card-left-right, head, [d[k] for k in ('state_play', 'groups_ready')])
             active = [d[k] + ' · ' + pct for k in steps | compact] + [d[k] for k in other] + [fmt('groups_updating', pct)]
             check('card', card-left-right, says, active)
-            updates = [d[k] for k in ('state_tap', 'state_after_game', 'state_soon', 'state_offer', 'game_update_shaders')]
+            updates = [d[k] for k in ('state_tap', 'state_after_game', 'state_soon', 'state_offer', 'game_update_shaders', 'home_shaders_need_one_update')]
             updates += [fmt('state_game_update_version', '12.34.567'), fmt('state_update_paused', pct), fmt('groups_updating', pct)]
             updates += [d[k] + ' · ' + pct for k in compact | {'prepare_check_graphics'}]
             home = active + updates + [d[k] for k in statuses] + [fmt('groups_played', '1,234 h 59 min')] + [d['state_play'] + ' · ' + s for s in updates]

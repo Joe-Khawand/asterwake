@@ -31,7 +31,9 @@ def inputs(g):
     return h.hexdigest()[:12]
 
 def read_stamp(lib):   # {'game': title ID, 'inputs': digest} of a library directory; {} when it has none
-    try: return dict(l.rstrip('\n').split('\t', 1) for l in open(os.path.join(lib, STAMP)) if '\t' in l and not l.startswith('#'))
+    try:
+        with open(os.path.join(lib, STAMP)) as f:
+            return dict(l.rstrip('\n').split('\t', 1) for l in f if '\t' in l and not l.startswith('#'))
     except OSError: return {}
 
 def write_stamp(lib, game_id, digest):

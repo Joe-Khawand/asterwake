@@ -5,7 +5,9 @@ Needs DMSH_TEST_XLATE (the translator) like the other translator tests."""
 import json, os, re, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
-TOOLS = Path(__file__).resolve().parents[1] / 'tools'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_dmsh_ampere_mem import flatten_sets
+
 SIZE = 16   # an instruction's bytes
 PT = 7      # the predicate that is always true
 EXIT = (0x000fea0003800000, 0x000000000000794d)   # hi, lo
@@ -46,8 +48,7 @@ class ControlFlow(unittest.TestCase):
             r = subprocess.run([os.environ['DMSH_TEST_XLATE'], str(work / 'jobs.json'), d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue((work / 'k.spv').exists(), r.stdout + r.stderr)
-            sys.path.insert(0, str(TOOLS)); import dmsh_geometry
-            dmsh_geometry.flatten_sets(work / 'k.spv')
+            flatten_sets(work / 'k.spv')
             r = subprocess.run(['spirv-cross', '--msl', '--msl-version', '20300', '--msl-argument-buffers', str(work / 'k.spv')], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             return r.stdout

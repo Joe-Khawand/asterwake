@@ -59,7 +59,7 @@ RUN = r"""
 static void publish(unsigned key, unsigned sg) {
     struct { dmsh_vk_header h; dmsh_vk_entry e; dmsh_vk_module m; uint32_t data[5]; } file = {0};
     vka_shlib empty; char err[256];
-    assert(vka_shlib_empty(&empty, &file.h, DMSH_CHAIN, DM_SHADERS_VERSION, DM_GAME_ID, DMSH_VK_ABI, sg, 16, err, sizeof err));
+    assert(vka_shlib_empty(&empty, &file.h, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, sg, 16, err, sizeof err));
     file.h.entry_count = file.h.mod_count = 1;
     file.h.entry_off = sizeof file.h; file.h.mod_off = file.h.entry_off + sizeof file.e;
     file.h.blob_off = file.h.mod_off + sizeof file.m; file.h.blob_size = sizeof file.data;
@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
         const char *path = DIR "/" DMSH_VK_LIB_FILE;
         FILE *f = fopen(path, "r+b"); assert(f && fputc(0, f) == 0 && !fclose(f));
         vka_shlib test; char err[256];
-        assert(!vka_shlib_open(&test, path, NULL, NULL, NULL, NULL, err, sizeof err));
+        assert(!vka_shlib_open(&test, path, NULL, NULL, NULL, err, sizeof err));
     }
     if (rename_only) {
         struct utimbuf t = {123,123}; assert(!utime(DIR "/" DMSH_VK_LIB_FILE, &t));

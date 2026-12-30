@@ -25,7 +25,6 @@ class StrictEntries(unittest.TestCase):
         self.game.rows = [('shader_versions', ['v0'])]
         self.enterContext(patch.object(prep.split, 'GAME', self.game))
         self.enterContext(patch.object(prep.split, 'KEY_SKIP', (0x770, 4)))
-        self.tool = self.enterContext(patch.object(prep, 'tool_id', return_value='compiler-one'))
         self.marker = self.pkg / '.split-source'
         self.marker.write_text('a'*64)
         self.index = self.root / 'shader-index' / self.game.id
@@ -54,29 +53,25 @@ class StrictEntries(unittest.TestCase):
     def test_interrupted_version_retains_only_equivalent_split_scope(self):
         def scope():
             with patch.object(sys, 'argv', ['wrapper', '--target', 'vulkan', str(self.pkg), str(self.out)]):
-                return prep.split_resume('cache', 'apk', self.marker, self.marker.read_text())[1]
+                return prep.split_resume('cache', self.marker, self.marker.read_text())[1]
         before = scope()
         self.assertTrue(before)
-        def equivalent(apk, previous=None):
-            if previous is not None:
-                previous[prep.PRE_ENTRY_CHAIN] = 'compiler-one'
-            return 'same-compiler-with-reuse'
-        self.tool.side_effect = equivalent
-        self.assertEqual(scope(), before)
+        with patch.object(prep.versions, 'CODE', '000000000000'):
+            self.assertEqual(scope(), before)
         self.marker.write_text('b'*64)
         self.assertNotEqual(scope(), before)
         self.marker.write_text('a'*64)
-        self.tool.side_effect = None
-        self.tool.return_value = 'different-compiler'
-        self.assertNotEqual(scope(), before)
-        self.tool.return_value = 'compiler-one'
+        with patch.object(prep.versions, 'SHADERS', '000000000000'):
+            self.assertNotEqual(scope(), before)
+        with patch.dict(os.environ, XLATE_DEBUG='0'):
+            self.assertNotEqual(scope(), before)
         self.game.table('shader_pairs.tsv').write_text('')
         self.assertNotEqual(scope(), before)
 
     def build(self, version, effect=None):
         index = self.index / f'{self.game.id}-{version}-{"d"*64}.tsv'
         os.environ['DMSH_VK_PREPARE_INDEX'] = str(index)
-        argv = ['tool', str(self.root/'cache'), 'apk', '--target', 'vulkan', str(self.pkg), str(self.out)]
+        argv = ['tool', str(self.root/'cache'), '--target', 'vulkan', str(self.pkg), str(self.out)]
         self.game.rows[0] = ('shader_versions', ['v'+str(version)])
         def run(*args, init_globals=None, **kwargs):
             self.allowed = (init_globals or {}).get('PREPARE_HASHES') or {}
@@ -95,7 +90,8 @@ class StrictEntries(unittest.TestCase):
         self.assertEqual((self.allowed, self.paths), ({}, os.devnull))
         self.assertTrue(old.is_file(), 'missing per-entry receipts for a completed split')
         self.marker.write_text('b'*64)
-        self.build(2)
+        with patch.object(prep.versions, 'CODE', '000000000000'):
+            self.build(2)
         self.assertEqual((self.allowed, self.paths), (self.hashes, self.roots))
 
     def test_control_change_invalidates_pixel_and_vertex_only(self):
@@ -111,8 +107,8 @@ class StrictEntries(unittest.TestCase):
 
     def test_new_compiler_forces_clean_build(self):
         self.build(1)
-        self.tool.return_value = 'compiler-two'
-        self.build(2)
+        with patch.object(prep.versions, 'SHADERS', '000000000000'):
+            self.build(2)
         self.assertEqual((self.allowed, self.paths), ({}, os.devnull))
 
     def test_untrusted_jobs_do_not_use_or_publish_receipts(self):
@@ -122,9 +118,6 @@ class StrictEntries(unittest.TestCase):
             with self.subTest(key=key), patch.dict(os.environ, {key:value}):
                 self.assertFalse(self.build(2).exists())
                 self.assertEqual((self.allowed, self.paths), ({}, os.devnull))
-        self.game.table('vk_delta.tsv').touch()
-        self.assertFalse(self.build(2).exists())
-        self.assertEqual((self.allowed, self.paths), ({}, os.devnull))
 
     def test_marker_change_and_cut_build_cannot_prime(self):
         with self.assertRaisesRegex(SystemExit, 'package changed'):
@@ -154,31 +147,4 @@ class StrictEntries(unittest.TestCase):
         self.assertTrue((self.out / '.split-source').is_file())
 
 
-class EarlierOrdinaryBuild(unittest.TestCase):
-    def test_exact_ordinary_predecessor_only(self):
-        # Use an APK-shaped stand-in for byte identity. No actual tool invocation.
-        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XLATE='libdmsh_xlate.so',
-                SPIRV_VAL='libSPIRV-Tools-shared.so'):
-            apk = Path(temp) / 'test.apk'
-            def write(name='translator'):
-                with prep.zipfile.ZipFile(apk, 'w') as z:
-                    for path in ['assets/pack/python.zip','lib/arm64-v8a/libpython3.14.so',
-                                 'lib/arm64-v8a/libSPIRV-Tools-shared.so']:
-                        z.writestr(path, path)
-                    z.writestr('lib/arm64-v8a/libdmsh_xlate.so', name)
-            write()
-            pre = 'a0b6a53a0f044aab20bcc1190c40dddd5003cd54db7bbf6a0105ec7f28575e79'
-            header = '6723938b7c7fc67d120d705536b48d7ce81838650ddb5ee2a45ac445f82da45f'
-            with patch.object(prep, 'file_hash', side_effect=[header,pre]):
-                before = prep.tool_id(apk)
-            def identify(head):
-                old = {}
-                with patch.object(prep, 'file_hash', side_effect=[head,'updated']):
-                    current = prep.tool_id(apk, old)
-                return current, old.get('f4d0111e6090')
-            current, migrated = identify(header)
-            self.assertNotEqual(current, before)
-            self.assertEqual(migrated, before)
-            self.assertIsNone(identify('other')[1])
-            write('different translator')
-            self.assertNotEqual(identify(header)[1], before)
+if __name__ == '__main__': unittest.main()

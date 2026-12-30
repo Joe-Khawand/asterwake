@@ -82,7 +82,7 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += section(hle, 'static void *rec(NVNcommandBuffer', '// Binding records with arrays')
         source += section(hle, 'static uint8_t *new_bind_state(', 'NVN(nvnCommandBufferBindBlendState,')
         source += '#define __ANDROID__ 1\n'
-        source += section(hle, 'NVN(nvnCommandBufferSetSampleMask,', '#ifdef __ANDROID__\nNVN(nvnCommandBufferSetConservativeRasterEnable,')
+        source += section(hle, 'NVN(nvnCommandBufferSetSampleMask,', 'NVN(nvnCommandBufferSetConservativeRasterEnable,')
         source += next(l for l in (VK / 'vka.h').read_text().splitlines() if l.endswith('} vka_raster_state;')) + '\n'
         source += section((VK / 'vka.h').read_text(), 'typedef struct {\n    vka_bstate b;', 'void vka_dstate_reset(')
         source += 'static void conservative_state(vka_raster_state *s, int kind, const uint8_t *bytes) { assert(0); }\n'

@@ -364,16 +364,15 @@ class Source(unittest.TestCase):
         import argparse
         import pack_android
         image = self.validate()
-        name = pack_android.VK_PREFIX + pack_android.vk_chain()
+        name = pack_android.VK_PREFIX + pack_android.versions.SHADERS
         lib = self.out / 'shaders' / name
         lib.mkdir(parents=True)
         (lib / pack_android.VK_LIB).write_bytes(b'library')
-        (lib / pack_android.dmsh_chain.STAMP).write_text('stamp')
+        game = pack_android.game.Game(self.profile.parent)
+        pack_android.dmsh_chain.write_stamp(lib, game.id, pack_android.dmsh_chain.inputs(game))
         a = argparse.Namespace(shader_cache=self.out / 'shaders', shader_pkg=self.root / 'pkg', split_zip=self.first, optional_shaders=False, no_shaders=False, in_process=True)
         def pack():
-            with mock.patch.object(pack_android, 'library_current', return_value=True), mock.patch.object(pack_android, 'require_shaders'), \
-                 mock.patch.object(pack_android.dmsh_chain, 'inputs', return_value='x'):
-                return pack_android.pack_shaders(a, mock.Mock(get=lambda *_: ''), self.root, self.out, self.root, (None, self.exe))
+            return pack_android.pack_shaders(a, game, self.root, self.out, self.root, (None, self.exe))
         with self.assertRaises(pack_android.StaleSplit) as stale: pack()   # no index: not known whose it is
         self.assertEqual(stale.exception.exit_code, 4)
         split_source.write_mount(image, self.out)

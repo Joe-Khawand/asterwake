@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
     vka_shlib real = {0};
     char err[256];
     if (argc > 1) {
-        assert(vka_shlib_open(&real, argv[1], NULL, NULL, NULL, NULL, err, sizeof err));
+        assert(vka_shlib_open(&real, argv[1], NULL, NULL, NULL, err, sizeof err));
         assert(real.h->entry_count == 3);
     }
     dmsh_vk_header header = {.entry_count = 1};

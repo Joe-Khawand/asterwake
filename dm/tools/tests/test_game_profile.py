@@ -1,5 +1,5 @@
-# dm/games/game.py's profile-key validation, on a synthetic profile: pso_gpu (the GPU architectures the app's offline pipeline archive is made for, beside pso_mtl4) takes, none and no others,
-# and a profile without the key generates its header unchanged; romfs_check (a RomFS file line that tells a version's data apart) takes <path> <line> <expected | main>;
+# dm/games/game.py's profile-key validation, on a synthetic profile:
+# romfs_check (a RomFS file line that tells a version's data apart) takes <path> <line> <expected | main>;
 # scene_arg (a 3D scene choice passed as game arguments) takes <name> <scale | -> <arguments> <label>;
 # the low-RAM keys (low_ram_place_part_mb, low_ram_img_cache_max_mb, low_ram_app_pool_mb: Android, devices of 12 GB or less) take MiB in their ranges and generate 0 when unset;
 # low_ram_app_pool_mb from 1024 MiB to below the profile's app_pool; rt_pool (a render target pool's movz, loader.c) takes a checked word and needs render_cfg and a low-RAM key
@@ -42,20 +42,9 @@ class ConditionalRendering(unittest.TestCase):
             self.assertIn('#define DM_GAME_RENDER_COND dm_generic_render_cond', h.read_text().splitlines())
 
 
-class PsoGPU(unittest.TestCase):
-    def test_valid_tokens(self):
-        for rows in ('', 'pso_mtl4\ton\npso_gpu\tg18p\n', 'pso_mtl4\ton\npso_gpu\tapplegpu_g19p\n',   # without the key: the header is made as before, no message
-                     'pso_mtl4\ton\npso_gpu\tg18p g19p\n', 'pso_mtl4\ton\npso_gpu\tg14s g15s g16s g17p\n'):
-            rc, out = header(rows)
-            self.assertEqual((rc, out), (0, ''), rows)
-
-    def test_rejected_tokens(self):
-        for rows in ('pso_gpu\tnone\n',                     # none is not a value: absence of the key says no archive of its own
-                     'pso_mtl4\ton\npso_gpu\tg18p none\n', 'pso_gpu\tx g18p!\n', 'pso_gpu\tg14s g15s g16s g17p g18p\n',
-                     'pso_gpu\tapplegpu_g19p,x\n'):
-            rc, out = header(rows)
-            self.assertNotEqual(rc, 0, rows)
-            self.assertIn(': pso_gpu takes 1-4 whitespace-separated GPU architectures', out, rows)
+class Defaults(unittest.TestCase):
+    def test_no_extra_rows(self):
+        self.assertEqual(header(''), (0, ''))
 
 
 class RomfsCheck(unittest.TestCase):

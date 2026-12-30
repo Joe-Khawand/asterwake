@@ -1742,8 +1742,7 @@ public class Reader extends Context {
 class Pack { String half; String unfinishedModule() { return half; }
     static Pack read(File f) throws IOException { if (f.getName().equals("bad")) throw new IOException("zeros"); Pack p = new Pack(); p.half = f.getName().equals("half") ? "main" : null; return p; }
     static String libraryProblem(File f, String id) { return f.getName().equals("good") ? null : "none"; }
-    static File playableLibrary(File f, String id) { return f.getName().equals("older") ? f : null; }
-    static File legacyLibrary(File f, String id) { return null; } }
+    static File playableLibrary(File f, String id) { return f.getName().equals("older") ? f : null; } }
 public class Lost { String state, name; boolean code; boolean codeOnly() { return code; } String titleId() { return "x"; } String state() { return state; } File pack() { return new File(name); }
 """ + lost + """    static boolean of(String s, String n) { Lost l = new Lost(); l.state = s; l.name = n; return l.lostPack(); }
     public static void main(String[] a) { System.out.print(of("done", "bad") + " " + of("done", "half") + " " + of("done", "good") + " " + of("running", "bad")
@@ -1765,7 +1764,7 @@ public class Lost { String state, name; boolean code; boolean codeOnly() { retur
         self.assertIn('Ondevice.autoRepair(', main)
         problem = main[main.index('String lost = Pack.libraryProblem('):main.index('s.off = GameSettings.layerOff(')]
         self.assertIn('if (lost != null && (!dump || nx || started) && Pack.shadersOnDemand(', problem, 'a game file without its library is not "Ready" (EVERSPACE, Dev 810)')
-        self.assertRegex(problem, r's\.lost = dump && !nx && !s\.playable && !s\.legacy && !started && .*Ondevice\.appMade\(')
+        self.assertRegex(problem, r's\.lost = dump && !nx && !s\.playable && !started && stoppedJob\(gd, g\.titleId\) == null && Ondevice\.appMade\(')
         self.assertIn('boolean onLayer = !repair && ', checked, 'the repair makes the shaders too')
 
     def test_play_starts_during_a_renewal(self):

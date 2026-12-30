@@ -377,7 +377,7 @@ class Check {
                 kept.add(Files.writeString(temp.toPath(), "keep").toFile());
             }
             boolean changed = Set.of("changed", "chain", "oldLibrary").contains(name);
-            if (changed) j.o.optJSONObject("apk").put("dmsh_chain", "old");
+            if (changed) j.o.optJSONObject("apk").put("dmsh_vk_chain", "old");
             if (Set.of("current", "completeButGone", "temp").contains(name)) {
                 Files.createDirectories(temp.toPath());
                 File receipt = ComputeProgress.file(c, temp, j.titleId());

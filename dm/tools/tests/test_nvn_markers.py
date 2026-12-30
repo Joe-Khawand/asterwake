@@ -121,11 +121,13 @@ class DebugMarkers(unittest.TestCase):
     def test_game_labels(self):
         source = (NVN / "hle_nvn.c").read_text()
 
-        def block(start):
+        def block(start, last):
             pos = source.index(start)
-            return source[pos:source.index("#endif", pos)]
+            end = source.index(last, pos)
+            return source[pos:source.index("\n}", end) + 2] + "\n"
 
-        part = block("static void record_marker(") + block("NVN(nvnCommandBufferPushDebugGroupStatic,")
+        part = block("static void record_marker(", "NVN_NOPROTO(nvnCommandBufferPopDebugGroupCompute,")
+        part += block("NVN(nvnCommandBufferPushDebugGroupStatic,", "NVN_NOPROTO(nvnCommandBufferPopDebugGroup,")
         with tempfile.TemporaryDirectory() as d:
             c, exe = Path(d) / "markers.c", Path(d) / "markers"
             c.write_text(PROGRAM.replace("%s", part))

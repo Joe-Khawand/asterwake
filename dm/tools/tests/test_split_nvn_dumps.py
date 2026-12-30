@@ -1,4 +1,4 @@
-"""Shaders the host saved (DM_NVN_SHDUMP) enter the split through nvn_dumps, and runtime_shaders.py reports an NVN2 control section no reader pairs. Synthetic bytes only."""
+"""Shaders the host saved (DM_NVN_SHDUMP) enter the split through nvn_dumps. Synthetic bytes only."""
 import contextlib
 import io
 import struct
@@ -13,7 +13,6 @@ sys.path.insert(0, str(REPO / 'dm/tools/fuzz'))
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import fuzzlib
 ss = fuzzlib.import_shader_split()
-import runtime_shaders as rs
 
 
 def nvn2(stage=5, code=bytes(0x100)):
@@ -162,20 +161,6 @@ class TaskMesh(unittest.TestCase):
         self.assertIn('[RED] mesh program m', log.getvalue()); self.assertEqual(g['mesh'][:11], f['mesh'][:11])
         t = ss.mesh_facts('t', 'ts', nvn2(6)[0], code, keys, {('t', 'm', 'task')})
         self.assertEqual(t['mesh'], [0, 0, 0]); self.assertEqual(t['pair'], ['m'])
-
-
-class RuntimeShaders(unittest.TestCase):
-    def test_unpaired_control_section_is_reported(self):
-        ctl, code = nvn2(stage=7)
-        with tempfile.TemporaryDirectory() as t:
-            p = Path(t) / 'loose.bin'; p.write_bytes(bytes(0x40) + ctl + code)
-            shaders, loose, why = rs.scan((str(p), 'loose.bin'))
-        self.assertEqual((shaders, why), ({}, None))
-        self.assertEqual(loose, [('loose.bin', 0x40, 7, len(code))])
-
-    def test_switch2mac_key(self):
-        ctl, code = nvn2()
-        self.assertEqual(rs.s2m_key(ctl + b'tail', code), __import__('hashlib').sha256(ctl + code).hexdigest()[:16])
 
 
 if __name__ == '__main__':

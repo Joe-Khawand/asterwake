@@ -63,7 +63,7 @@ int main(int argc, char **argv) {
 class ShaderPools(unittest.TestCase):
     def test_pools_of_a_game_that_keeps_data_in_them(self):
         source = (NVN / "hle_nvn.c").read_text()
-        part = source[source.index("enum { SHP_MAX ="):source.index("#ifdef __ANDROID__\n// Cheap rejection")]
+        part = source[source.index("enum { SHP_MAX ="):source.index("static _Atomic uintptr_t g_vp_lo")]
         with tempfile.TemporaryDirectory() as d:
             c, exe = Path(d) / "pools.c", Path(d) / "pools"
             c.write_text(PROGRAM.replace("%s", part))

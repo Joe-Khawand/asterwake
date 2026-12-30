@@ -273,16 +273,18 @@ class Workers(unittest.TestCase):
 
 
 class Twins(unittest.TestCase):
-    """share_twins: which shaders one translation serves, by the job the translator would get (dmsh_build.py job_for)"""
+    """share_twins: which shaders one translation serves, by the job the translator would get (shader_job.py job_for)"""
     def setUp(self):
         self.w = tempfile.mkdtemp(prefix='vktwins_')
         code = {'a': b'one', 'b': b'one', 'c': b'two', 'd': b'one', 'v': b'vtx', 'x': b'vtx', 'y': b'vtx', 'm': b'one', 'g': b'one'}
-        def job_for(key, name, rec, w):
-            p = os.path.join(w, key + '.bin'); Path(p).write_bytes(rec)
-            return {'key': key, 'stage': name[:2], 'code': p, 'fout': {'0': 1} if key == 'd' else {}}, b''
+        sys.path.insert(0, str(TOOL.parent))
+        import shader_job
+        records = [bytes(0x38 + 0x30) + body + bytes.fromhex('34127698') + bytes(0x880) for body in code.values()]
+        facts = {k: {} for k in code}
+        facts['d'] = {'fout': {'0': 1}}
         self.wrote = []
-        self.ns = {'__name__': 'x', 'NS': {'job_for': job_for}, 'w': self.w, 'loc': {k: ('vs.bin' if k in 'vxy' else 'ps.bin', i) for i, k in enumerate(code)},
-                   '_rec': lambda n, i: list(code.values())[i], 'STAGE_OF': {k: 'vs' if k in 'vxy' else 'ps' for k in code}, 'DUAL_WANT': {'g'}, 'MESH_PRIM': {'m': {1}},
+        self.ns = {'__name__': 'x', 'shader_job': shader_job, 'FACTS': facts, 'w': self.w, 'loc': {k: ('vs.bin' if k in 'vxy' else 'ps.bin', i) for i, k in enumerate(code)},
+                   '_rec': lambda n, i: records[i], 'STAGE_OF': {k: 'vs' if k in 'vxy' else 'ps' for k in code}, 'DUAL_WANT': {'g'}, 'MESH_PRIM': {'m': {1}},
                    'MESH_SHARED': {}, 'PAIRS': {'v': ['a'], 'x': ['b'], 'y': ['c']}, 'PS_INPUTS': {'a': {0}, 'b': {0}, 'c': {0, 1}}, 'stage': lambda *a: None,
                    'pc_of': {k: 'pc' + k for k in code}, 'write_result': lambda *a, sync: self.wrote.append((a, sync)) or 'tmp' + a[0]}
         tree = ast.parse(TOOL.read_text())

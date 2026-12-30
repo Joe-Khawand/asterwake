@@ -13,8 +13,9 @@ from dmsh_values import Fragment, bits, fixture, output, run
 from test_dmsh_maxwell_rules import signed
 from test_dmsh_value_memory import INITIAL, read
 from test_dmsh_value_vulkan import available, validated
-from test_vk_narrow import TOOL, VKA, module
 from test_vk_spv_module import assemble
+
+VKA = Path(__file__).resolve().parents[1] / 'vk_android'
 
 # Compile just the reachable rewrite and helpers with both sanitizers. The
 # other entry points in this translation unit can take longer than the suite.
@@ -76,41 +77,6 @@ def compile_tool(work, text):
     subprocess.run(['clang', '-O0', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                     f'-I{VKA}', '-o', work / 'check', work / 'test.c'], check=True)
     return work / 'check'
-
-
-@native
-class Stores(unittest.TestCase):
-    def test_subwords(self):
-        words = [0, 1, 0x7f, 0x80, 0xff, 0x100, 0x7fff, 0x8000, 0xffff, 0x10000, 0xdeadbeef, 0x01020304,
-                 0x5555aaaa, 0x7fffffff, 0x80000000, 0xffffffff]
-        # Include sentinel bytes after the last write at byte 80016.
-        initial = bytes(range(256)) * ((20000 + 60001 + len(words)) // 256 + 1)
-        expected = bytearray(initial)
-        for i, word in enumerate(words):
-            for offset, v in [(0, word), (20000, word >> 7)]:
-                struct.pack_into('<H', expected, offset + 2*i, v & 65535)
-                expected[offset + 60001 + i] = v & 255
-
-        data = assemble(module(16, 8, late=True))
-        modules = [(0, validated(run.vk_android_spv.Module(data)))]
-        with tempfile.TemporaryDirectory() as d:
-            work = Path(d)
-            check = compile_tool(work, PATCH + TOOL)
-            (work / 'before').write_bytes(data)
-            for sizes in (8, 16, 24):
-                dest = work / f'after{sizes}'
-                count = subprocess.check_output([check, work / 'before', dest, str(sizes)])
-                self.assertEqual(int(count), sizes.bit_count())
-                modules.append((sizes, validated(run.vk_android_spv.Module(dest.read_bytes()))))
-
-        for sizes, mod in modules:
-            for order in (range(16), range(15, -1, -1)):
-                with self.subTest(sizes=sizes, order=order):
-                    env = run.Env(mod, {})
-                    env.buffers = {5: struct.pack('<16I', *words), 6: bytearray(initial)}
-                    for lane in order:
-                        self.assertEqual(list(Bytes(env, lane).run()), [])
-                    self.assertEqual(env.buffers[6], expected)
 
 
 def vertex_tool():

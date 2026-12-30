@@ -25,8 +25,7 @@ static int ounce;
 static int dm_sdk_ounce(void) { return ounce; }
 """
         code += section('#define TB(b)', 'NVN(nvnTextureBuilderGetDevice,')
-        code += section('static NVNstorageClass texture_storage_class(', '\n#endif') + '\n'
-        code += section('NVN(nvnTextureBuilderGetStorageClass,', 'NVN(nvnTextureGetSwizzle,')
+        code += section('static NVNstorageClass texture_storage_class(', 'NVN(nvnTextureGetSwizzle,')
         code += section('NVN(nvnTextureGetStorageClass,', 'NVN(nvnTextureBuilderGetSwizzle,')
         code += r"""
 int main(void) {

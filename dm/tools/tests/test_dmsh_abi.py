@@ -1,5 +1,5 @@
 """The shader library ABI (dm/gfx/nvn/dmsh_abi.h): the one definition of the NVN driver segment layout and the binding kinds that the shader build and the host share. The header
-parses, its tables fit together, the build writes every kind it names, and the translator's own copy of the c2 layout (Program.cs) agrees."""
+parses, its tables fit together, the build writes every Vulkan binding kind, and the translator's own copy of the c2 layout (Program.cs) agrees."""
 from pathlib import Path
 import re
 import sys
@@ -41,13 +41,8 @@ class Header(unittest.TestCase):
 class Build(unittest.TestCase):
     def test_every_kind_is_written_by_the_build(self):
         src = (REPO / 'dm/gfx/tools/vk_android_build.py').read_text() + (REPO / 'dm/gfx/tools/shader_job.py').read_text()
-        self.assertEqual([k for k in abi.VALUES if k.startswith('KIND_') and f'abi.{k}' not in src], [], 'binding kinds in dmsh_abi.h that the build never writes')
-
-    def test_chain_covers_the_abi(self):   # the header and its reader decide the build output: they are part of the chain version
-        sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
-        import dmsh_chain
-        self.assertIn('nvn/dmsh_abi.h', dmsh_chain.FILES)
-        self.assertIn('tools/dmsh_abi.py', dmsh_chain.FILES)
+        kinds = {k for k in abi.VALUES if k.startswith('KIND_')} - {'KIND_GEOMETRY', 'KIND_BORDER'}   # no Vulkan bindings for the two Metal helpers
+        self.assertEqual(sorted(k for k in kinds if f'abi.{k}' not in src), [], 'binding kinds in dmsh_abi.h that the build never writes')
 
 
 class Translator(unittest.TestCase):

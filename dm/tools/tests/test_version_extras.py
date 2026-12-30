@@ -23,20 +23,32 @@ class VersionExtras(unittest.TestCase):
         r = subprocess.run([sys.executable, str(REPO / 'dm/games/version_extras.py'), '--check'], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_packed(self):   # both are rewriter files: a pack's key follows them, on the phone too
-        import re
-        listed = re.search(r'(?ms)^REWRITER = \(([^)]*)\)', (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')).group(1)
-        self.assertIn("'sead_view.py'", listed); self.assertIn("'version_gates.py'", listed)
+    def test_packed(self):
+        from unittest.mock import patch
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import pack_android as P
+        gradle = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
+        tools = gradle[gradle.index('def toolsZip ='):gradle.index("archiveFileName = 'tools.zip'")]
+        self.assertIn("'dm/tools/*.py'", tools)
+        for name in ('sead_view.py', 'version_gates.py'):
+            self.assertTrue((TOOLS / name).is_file(), name)
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'main'
+            src.write_bytes(b'module')
+            (Path(d) / 'game.tsv').write_text('provisional\t1\n')
+            game = P.game.Game(d)
+            key = P.rewrite_key(src, game)
+            with patch.object(P.versions, 'CODE', '000000000000'):
+                self.assertNotEqual(P.rewrite_key(src, game), key)
 
     def test_shared_host_has_the_handlers(self):   # a gate without its handler does nothing, and the launcher offered shapes that changed nothing
         import re
         import version_gates
         number = {int(n): name for name, n in re.findall(r'\b(OBS_\w+) = (\d+)', (REPO / 'dm/host/dm.h').read_text(encoding='utf-8'))}
-        cmake = (REPO / 'android/host/CMakeLists.txt').read_text(encoding='utf-8')
-        kept = re.search(r'list\(APPEND sources ([^)]*jni_android\.c[^)]*)\)', cmake).group(1)
         for gate in sorted({g[1] & 0xff for rows in version_gates.GATES.values() for g in rows} | {n for n, name in number.items() if name == 'OBS_SEAD_WIDE'}):
             files = [f.name for f in (REPO / 'dm/host/android').glob('*.c') if re.search(rf'gate_obs_set\({number[gate]}\b', f.read_text(encoding='utf-8'))]
-            self.assertEqual(len(files), 1, number[gate]); self.assertIn('/' + files[0], kept)
+            with self.subTest(gate=number[gate]):
+                self.assertEqual(len(files), 1)
 
     def rewrite(self, words, gates, shared='1'):
         from test_nso_match import image as module

@@ -638,11 +638,11 @@ public final class GameListJvmTest {
         check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "the game plays on while its scan is made again, and when that failed");
         write(stamp, "game\t" + tid + "\ninputs\tfedcba654321\ncount\t4\n");
         check(Pack.libraryProblem(pack.dir, tid) != null && lib.equals(Pack.playableLibrary(pack.dir, tid)), "and while the shaders of the new scan are translated");
-        // After an app update: the pack's only library is of another version, with this ABI or an older one the host also plays, or one it does not
+        // After an app update: the pack's only library is of another version, with this ABI or one the host cannot play
         Files.delete(lib.toPath());
         File before = new File(pack.dir, "shaders/v-c0ffee000002/dmsh_vk.lib");
         for (String abi : new String[] {"abc123abc123", "0dd1230dd123", "bad123bad123"}) {
-            boolean plays = !abi.startsWith("bad");
+            boolean plays = abi.equals(BuildConfig.NX_DMSH_VK_ABI);
             write(before, library(tid, 3, "c0ffee000002", abi));
             write(stamp, "game\t" + tid + "\ninputs\tfedcba654321\ncount\t4\n");
             check(before.equals(Pack.playableLibrary(pack.dir, tid)) == plays, "an earlier version's library plays while the new scan is translated, by its ABI: " + abi);

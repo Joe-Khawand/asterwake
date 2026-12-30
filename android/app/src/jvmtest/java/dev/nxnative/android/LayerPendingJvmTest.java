@@ -39,7 +39,7 @@ public final class LayerPendingJvmTest {
             case "full": { long[] f = LayerGuard.full(new File(a[1]), a[2], Long.parseLong(a[3])); System.out.println("full " + (f == null ? "-" : f[0] + " " + f[1])); break; }
             case "storage": System.out.println("storage " + LayerStatus.storageText(Long.parseLong(a[1]), Long.parseLong(a[2]), Boolean.parseBoolean(a[3]), Boolean.parseBoolean(a[4]))); break;
             case "structure": { String p = ShaderLibs.structureProblem(new File(a[1])); System.out.println("structure " + (p == null ? "ok" : p)); break; }
-            case "host": { File h = ShaderLibs.hostLibrary(new File(a[1]), a[2], a[3], a[4], null); System.out.println("host " + (h == null ? "-" : h.getPath())); break; }
+            case "host": { File h = ShaderLibs.hostLibrary(new File(a[1]), a[2], a[3], a[4]); System.out.println("host " + (h == null ? "-" : h.getPath())); break; }
             case "verifyonly": {   // verifyonly <layer> <library> <title ID> [version]: the requests that only verify a kept library (LayerKept.verifyOnly)
                 try (LayerKept k = new LayerKept(new File(a[2]), a[3])) {
                     File layer = new File(a[1]);

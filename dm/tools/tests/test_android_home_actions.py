@@ -39,7 +39,8 @@ class HomeActions(unittest.TestCase):
         # Run the real card registration and polling loop, counting visits in
         # place of the per-card job and storage checks.
         main = (SRC / 'GameChecks.java').read_text()
-        registration = between(main, 'state(st, Tx.s(R.string.home_ready_updating_shaders)', '} else if (problem.playable)').split(';', 1)[1]
+        update = between(main, 'if (problem.playable && Ondevice.sampling(', 'else if (problem.playable)')
+        registration = between(update, 'watchUpdate(', ';') + ';'
         poll = between(main, 'void updateTick()', '    /** Why a game cannot start')
         body = between(poll, 'a.grid.shaderProgress.remove(e.getKey());', '\n        }\n        if (done)')
         self.run_java('''
