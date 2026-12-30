@@ -1686,7 +1686,7 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
         uint64_t done = vka_done(), udone = up_done(); sblk **best = NULL;
         if (vka_hung()) { pthread_mutex_unlock(&g_smu); return 0; }   // no reuse on synthetic completions
         int saver = VKA_ENV("DM_VK_RAM_SAVER", 0);
-        VkDeviceSize bytes = vkhw_block_bytes(saver, !b && saver >= 2 && VKA_ENV("DM_VK_SCRATCH_SMALL", 1), n);
+        VkDeviceSize bytes = vkhw_block_bytes(saver, !b && VKA_ENV("DM_VK_SCRATCH_SMALL", 1), n);
         // A few argument words can be the only staging in a draw-only submission. While the
         // normal staging worker is cold, reuse a 64 KiB block without starting its large pool.
         if (indirect && !b && !g_rstate && n <= 65536) bytes = 65536;

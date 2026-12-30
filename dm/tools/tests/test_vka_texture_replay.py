@@ -1608,9 +1608,10 @@ int main(void) {
 #include "vka_hwm.h"
 #define MB (1ull << 20)
 typedef uint64_t VkDeviceSize, VkBuffer, VkDeviceMemory, VkSemaphore;
-static int test_saver = 2, quiet_cap = -2, manual = -1;
+static int test_saver = 2, quiet_cap = -2, manual = -1, small = 1;
 static double batch_mb = NAN;
-#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? (quiet_cap == -2 ? (d) : quiet_cap) : test_saver)
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_SMALL") ? small : \
+                      !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? (quiet_cap == -2 ? (d) : quiet_cap) : test_saver)
 #define VKA_ENVF(k,d) (!strcmp(k, "DM_VK_UPLOAD_BATCH_MB") ? batch_mb : (d))
 #define VLOGQ(...) ((void)0)
 #define now_ns() 10000000000ull
@@ -1710,6 +1711,17 @@ static void allocation_pressure(void) {
     attempts = 0; uploading.fence = 3;
     assert(!sblk_allocate(NULL, NULL, 1) && attempts == 2 && !g_busy && !g_scratch_bytes);
 }
+static void first_block(int saver, int enabled, int upload, VkDeviceSize expected) {
+    uint8_t byte;
+    sblk idle = {.size=expected, .fence=7, .ptr=&byte};
+    g_busy = &idle; g_scratch_bytes = idle.size;
+    small = enabled; test_saver = saver; vka_scr_up = upload;
+    vka_span span;
+    assert(vka_scratch(MB, 16, &span) && g_open[upload] == &idle && !g_busy);
+    assert(idle.used == MB && g_ubytes == upload * MB);
+    g_open[upload] = NULL; g_scratch_bytes = g_ubytes = 0;
+    small = 1; test_saver = 2; vka_scr_up = 0;
+}
 static void small_pressure(void) {
     uint8_t byte;
     sblk ready = {.buf=7, .ptr=&byte, .size=16*MB, .indices=1};
@@ -1728,6 +1740,12 @@ static void small_pressure(void) {
 }
 int main(void) {
     allocation_pressure();
+    for (int upload = 0; upload <= 1; ++upload) {
+        first_block(0, 1, upload, 16*MB);
+        first_block(1, 1, upload, 4*MB);
+        first_block(2, 1, upload, 4*MB);
+        first_block(1, 0, upload, 16*MB);
+    }
     small_pressure();
     g_ubytes = 16*MB;
     assert(vka_up_point(1) == 1 && !flushed);

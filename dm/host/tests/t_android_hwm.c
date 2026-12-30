@@ -19,7 +19,7 @@ int main(void) {
     CHECK(vkhw_note(&h, 1600, 100, 5) == 5, "after a long quiet span nothing old is kept");
     const uint64_t mb = 1u << 20;
     for (int saver = 0; saver <= 2; saver++) {
-        uint64_t small = (saver == 2 ? 4 : 16) * mb;
+        uint64_t small = (saver ? 4 : 16) * mb;
         CHECK(vkhw_block_bytes(saver, 0, 1) == 16 * mb, "a growing submission takes standard blocks");
         CHECK(vkhw_block_bytes(saver, 1, 1) == small, "small request");
         CHECK(vkhw_block_bytes(saver, 1, mb) == small, "small request threshold");

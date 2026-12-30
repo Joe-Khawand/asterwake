@@ -547,7 +547,7 @@
     X(DM_VK_SCRATCH_IDLE_MB,       -1, live, mem, "", 0, "=<MiB>: cap retired staging blocks under memory pressure with RAM saver Strong. Ready blocks are separate. -1 keeps the usual limit") \
     X(DM_VK_SCRATCH_QUIET_MB,    8, live, mem, "", 0, "=<MiB>: retired staging kept once during a sustained low working set under pressure on Strong. -1 disables this trim") \
     X(DM_VK_SCRATCH_READY,       2, live, mem, "", 0, "=<n>: 16 MiB staging blocks a helper (vk-stage) makes and maps ahead, taken when no idle block fits; 0: none") \
-    X(DM_VK_SCRATCH_SMALL,       1, live, mem, "", 0, "1: with RAM saver Strong start a submission or upload batch with 4 MiB of staging if its first request is at most 1 MiB; 0: keep the 16 MiB size") \
+    X(DM_VK_SCRATCH_SMALL,       1, live, mem, "", 0, "1: with RAM saver On or Strong start a submission or upload batch with 4 MiB of staging if its first request is at most 1 MiB, 0 keeps the 16 MiB size") \
     X(DM_VK_SET_NULLS,           0, restart, draw, "", 0, "1: writes null descriptors into descriptor sets written with vkUpdateDescriptorSets as before; by default an...") \
     X(DM_VK_SHADER_STATS,        0, live, shader, "1", 0, "1: counts draws and vertices per vertex / pixel / geometry shader set and logs the top 14 every 2 s as shader...") \
     X(DM_VK_SHADING_RATE,        VKS_AT_USE, restart, draw, "", 0, "0 / 1: whether a Switch 2 game's coarse shading (one pixel shader run per 2x1 to 4x4 pixels) is drawn that...") \
