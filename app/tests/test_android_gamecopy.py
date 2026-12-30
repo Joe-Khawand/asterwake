@@ -241,6 +241,7 @@ class HomeScreen extends Context {
     File added;
     void error(String s) { errors.add(s); }
     void copied(File f) { added = f; }
+    java.util.function.BooleanSupplier heldForPlay(java.util.function.BooleanSupplier stopped) { return stopped; }
     void runOnUiThread(Runnable r) { r.run(); }
     boolean destroyed;
     boolean isDestroyed() { return destroyed; }

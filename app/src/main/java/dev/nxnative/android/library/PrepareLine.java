@@ -2,7 +2,9 @@ package dev.nxnative.android.library;
 
 import dev.nxnative.android.settings.Prefs;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.util.Log;
 import java.io.File;
 import java.io.IOException;
@@ -36,6 +38,13 @@ public final class PrepareLine {
     }
 
     public static boolean awaitingCharge(Context c) { return queue(c).charging; }
+
+    /** After a game that does not end on Home, which does this itself (Ondevice's resumeCutOff): the preparation it paused goes on, also when its process is gone */
+    public static void carryOn(Context c) {
+        if (active(c) == null || awaitingCharge(c)) return;
+        try { c.startForegroundService(new Intent("dev.nxnative.android.pack.RESUME_QUEUE").setComponent(new ComponentName(c, "dev.nxnative.android.PackService"))); }
+        catch (IllegalStateException e) { Log.w("nxpack", "the paused preparation waits for Home: " + e); }
+    }
 
     public static List<String> queued(Context c) {
         return PrepareQueue.waiting(queue(c), f -> AppStorage.away(c, f));

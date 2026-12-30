@@ -201,7 +201,7 @@ public final class NspImport {
                     if (readableBase(file)) return file;
                 }
                 return null;
-            }, app -> listed(a, app), output, () -> stopped, new Nsp.Progress() {
+            }, app -> listed(a, app), output, a.heldForPlay(() -> stopped), new Nsp.Progress() {
                 long checked, written, unpacked, shown;
                 int phase;
 

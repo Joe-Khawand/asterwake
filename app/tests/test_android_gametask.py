@@ -92,6 +92,7 @@ class Screen {
     static class Game { String titleId, name, gameDir, packDir; }
     static class GameReturn { static void remember(Screen s, String... args) {} }
     static class Programs { static String OLD_PID = "pid"; }
+    static class PrepareLine { static boolean carried; static void carryOn(Object c) { carried = true; } }   // the paused preparation goes on without Home
     static class LowerEnd { static boolean closed; static void close() { closed = true; } }
     Intent input = new Intent(this, null), output;
     Intent getIntent() { return input; }
@@ -136,9 +137,9 @@ class Screen {
         g.backToHome();
         ProgramLaunch p = new ProgramLaunch();
         p.input = g.output;
-        LowerEnd.closed = false;
+        LowerEnd.closed = PrepareLine.carried = false;
         p.ended();
-        if (!p.finished || !LowerEnd.closed || p.showedHome != home)
+        if (!p.finished || !LowerEnd.closed || p.showedHome != home || PrepareLine.carried == home)
             failures += alias + " " + extra + " " + stop + " replacement=" + java.util.Arrays.toString(replacement) + ", ";
     }
     public static void main(String[] args) {

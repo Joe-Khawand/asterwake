@@ -10,6 +10,7 @@ import dev.nxnative.android.library.Folders;
 import dev.nxnative.android.library.Game;
 import dev.nxnative.android.library.GameList;
 import dev.nxnative.android.library.Playable;
+import dev.nxnative.android.library.PrepareLine;
 import dev.nxnative.android.updates.ExitWatch;
 
 import android.app.Activity;
@@ -92,6 +93,7 @@ public class ProgramLaunch extends Activity {
         if (!getIntent().getBooleanExtra(END, false)) new Thread(this::resolve, "nx-program").start();
         else if (getIntent().getBooleanExtra(RETURN_TO_FRONTEND, false)) {
             LowerEnd.close();
+            PrepareLine.carryOn(this);
             finish();
         } else home();
     }
@@ -134,6 +136,7 @@ public class ProgramLaunch extends Activity {
         if (!end && RunGuard.homeGoesOn(getIntent().getBooleanExtra(Programs.MISSING, false), program)) to.putExtra("frontend_game", game().getPath()).putExtra(Programs.PROGRAM, program);
         // the player went elsewhere meanwhile: Home does not come over it. A game started just now covers this screen before onStop says so
         if (!end || visible && !GameReturn.gameNext(this)) startActivity(to);
+        else if (!GameReturn.gameNext(this)) PrepareLine.carryOn(this);
         finish();
     }
 

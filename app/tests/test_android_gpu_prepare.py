@@ -5,6 +5,7 @@ both await that exit, and cancellation must survive a policy change after it fir
 The APK build separately checks the complete service against the Android SDK.
 """
 from contextlib import ExitStack
+import re
 import select
 import shutil
 import subprocess
@@ -297,12 +298,18 @@ class GpuPrepareClient(unittest.TestCase):
         restart = worker[worker.index('    private static boolean recoverable('):worker.index('    static boolean joinsChargingQueue(')]
         restart += worker[worker.index('    private static boolean canCharge('):worker.index('    /** ChargingPrepare')]
         stop = worker[worker.index('    private void requestStop('):worker.index('        Thread w = worker;', worker.index('    private void requestStop('))] + '    }\n'
-        interval = next(l for l in worker.splitlines() if 'static final long PLAY_POLL_MS =' in l)
+        interval = '\n'.join(l for l in worker.splitlines() if re.search(r'static final long PLAY_(POLL|STOP)_MS =', l))
         poll = interval + '\n' + worker[worker.index('    private final Runnable playPoll'):worker.index('    @Override public void onCreate()')]
         paused = worker[worker.index('            } else if (stopReason != null) {', worker.index('    private void work()')):worker.index('        } catch (WriteStopped e)')]
         source = 'package dev.nxnative.android;\nimport java.util.concurrent.*;\npublic class Renew {\n' + poll + policy + wait + restart + stop + """
     Renew main = this, pm = this;
-    void postDelayed(Runnable task, long delay) { check(task == playPoll && delay == 5000, "unexpected poll"); }
+    int stopWaits, ended;
+    void postDelayed(Runnable task, long delay) {
+        if (task == playStop) { check(delay == PLAY_STOP_MS, "time to stop"); stopWaits++; }
+        else check(task == playPoll && delay <= 1000, "a game waits for this look");
+    }
+    void removeCallbacks(Runnable task) { check(task == playStop, "unexpected stop"); }
+    boolean restartsItself() { return true; } void endProcess(Job j, String why) { ended++; }
     int measured, calls;
     int getCurrentThermalStatus() {
         calls++;
@@ -423,6 +430,12 @@ class GpuPrepareClient(unittest.TestCase):
             r.charging = false; r.policy(); check("charger".equals(r.autoReason), "unplugged again");
         }
         Prefs.only = false; r.policy(); check(r.autoReason == null, "preference turned off");
+        r.gpuRecheckOnly = false;
+        ExitWatch.playing = r.inTool = true; r.policy(); check(r.stopWaits == 1, "a game's start gives the tool its time");
+        r.inTool = false; r.playStop.run(); check(r.ended == 0, "a tool that stopped in time");
+        r.inTool = true; r.playStop.run(); check(r.ended == 1, "a tool that goes on beside the game");
+        ExitWatch.playing = false; r.policy(); r.playStop.run(); check(r.ended == 1, "the game ended first");
+        r.inTool = false;
     }
 }
 """
@@ -534,6 +547,10 @@ public class Handoff {
         if (pauseInGame) stopReason="user"; else ExitWatch.polls=3;   // the game ends some polls later
     }
     void keepOlder(Job j) {}
+    Object inJob; static long kb; static int killed; static long ownKb() { return kb; }
+    static class PackPolicy { static boolean endsForPlay(String reason, long kb, boolean layer) { return kb > 1000; } }
+    static class PackLock { static boolean layerRunning() { return false; } }
+    static class Process { static int myPid() { return 1; } static void killProcess(int pid) { killed++; } }
     int dropped; void dropWork(Job j) { check("done".equals(j.state()) || j.publishedPack()); GpuPrepareService.dropped=true; dropped++; }
     void stepLog(Job j, String s) {}
     static class R { static class string { static int prepare_gpu_wait_game=1, prepare_gpu=2, prepare_gpu_failed=3, prepare_gpu_interrupted=4; } }
@@ -698,11 +715,14 @@ public class Handoff {
             int before=GpuPrepareService.calls; GpuPrepareService.mode="play";
             // the pass gives way to a game, waits, and goes on by itself when the game ended
             service.waits=0; check(service.finishGpu(j) && j.completed && "running".equals(j.state()));
-            check(service.waits==1 && !ExitWatch.game && GpuPrepareService.calls==before+2 && j.gpuStarts()==1);
+            check(service.waits==1 && !ExitWatch.game && GpuPrepareService.calls==before+2 && j.gpuStarts()==1 && killed==0);
             // Pause during that wait ends it
             j.completed=false; service.pauseInGame=true; GpuPrepareService.mode="play";
             check(!service.finishGpu(j) && "paused".equals(j.state()) && "user".equals(j.reason()) && !j.completed);
             service.pauseInGame=false; service.stopReason=null;
+            // memory an earlier step left is the game's: the process ends, waiting on disk
+            ExitWatch.game=false; GpuPrepareService.mode="play"; kb=2000; service.finishGpu(j); check(killed==1);
+            kb=0; killed=0; GpuPrepareService.calls=before+3; ExitWatch.game=true;
             // Android ended the process while it waited: Home goes on from the state on disk
             j.state("paused","game",null); check(j.interruptedGpuPass());
             check(!service.acceptGpuRecheck(j)); ExitWatch.game=false; check(service.acceptGpuRecheck(j));
@@ -920,6 +940,7 @@ class Home {
         }
         p=panel=new Home(); p.job=j; j.userPause=true; assert gpuRecheck(p.a,g)==null;
         ExitWatch.run.put("pid","101"); ExitWatch.run.put("state","native"); assert !ExitWatch.gameRunning(p.a);
+        ExitWatch.run.put("state","stopped"); assert ExitWatch.gameRunning(p.a);   // Stop: its process saves, and holds its memory until it is gone
         ExitWatch.run.put("state","running"); assert ExitWatch.gameRunning(p.a);
         ActivityManager.process.processName="other:game"; assert !ExitWatch.gameRunning(p.a);
         // An app update cut a Prepare off while it ran: its place in the line stays and nothing runs it. It goes on once; not while something runs or a game plays

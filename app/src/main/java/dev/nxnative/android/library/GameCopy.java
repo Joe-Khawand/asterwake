@@ -251,7 +251,7 @@ public final class GameCopy {
                     if (same && tree) for (File p = parent; !part.equals(p); p = p.getParentFile())
                         if (Files.isSymbolicLink(p.toPath())) throw new IOException("cannot copy through a link: " + p);
                     if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("cannot make " + parent);
-                    long wrote = plan.copy(() -> cr.openInputStream(i.uri), out, i.size, !same || sure, cancel::get, n -> {
+                    long wrote = plan.copy(() -> cr.openInputStream(i.uri), out, i.size, !same || sure, a.heldForPlay(cancel::get), n -> {
                         copied[0] += n;
                         if (copied[0] >= state.getLong("best", 0) + FURTHER) state.edit().putLong("best", copied[0]).remove("tries").apply();
                         if (copied[0] - shown[0] <= (64L << 20)) return;

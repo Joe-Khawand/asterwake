@@ -29,6 +29,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import dev.nxnative.android.NxPlayback.Conversion;
+import dev.nxnative.android.updates.ExitWatch;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -231,11 +232,13 @@ public final class NxConvertService extends Service {
                 });
         session.dialog.show();
         session.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        session.intent = intent;
         session.bound = activity.bindService(intent, session, Context.BIND_AUTO_CREATE);
         if (!session.bound) {
             session.finish(Tx.s(R.string.nx_convert_failed));
             return null;
         }
+        session.play.run();
         return session;
     }
 
@@ -250,6 +253,27 @@ public final class NxConvertService extends Service {
         final NumberFormat format = NumberFormat.getPercentInstance();
         final Conversion mode;
         boolean bound, closed, publishing;
+        Intent intent;
+        // The converter cannot go on from the middle: a game that starts ends it with its memory (up to 2 GB), and it begins again after the game
+        final Runnable play = new Runnable() {
+            @Override public void run() {
+                if (closed || publishing) return;
+                boolean playing = ExitWatch.gameRunning(activity);
+                if (playing && bound) {
+                    bound = false;
+                    activity.unbindService(Session.this);
+                    progress(0);
+                    status.setText(R.string.prepare_wait_play);
+                } else if (!playing && !bound) {
+                    status.setText(R.string.nx_convert_running);
+                    percent.setVisibility(android.view.View.VISIBLE);
+                    bar.setIndeterminate(false);
+                    bound = activity.bindService(intent, Session.this, Context.BIND_AUTO_CREATE);
+                    if (!bound) { finish(Tx.s(R.string.nx_convert_failed)); return; }
+                }
+                bar.postDelayed(this, 500);
+            }
+        };
         long freed;
 
         Session(HomeScreen activity, Consumer<Boolean> refresh, Conversion mode) {

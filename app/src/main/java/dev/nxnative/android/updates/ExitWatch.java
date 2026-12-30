@@ -273,7 +273,8 @@ public final class ExitWatch {
         if (ps != null) for (android.app.ActivityManager.RunningAppProcessInfo p : ps) {
             if ((c.getPackageName() + ":game").equals(p.processName)) {
                 java.util.Map<String, String> run = read(c);
-                return Integer.toString(p.pid).equals(run.get("pid")) && "running".equals(run.get("state"));
+                // stopped: the game may still finish a save, and holds its memory until its process is gone
+                return Integer.toString(p.pid).equals(run.get("pid")) && ("running".equals(run.get("state")) || "stopped".equals(run.get("state")));
             }
         }
         return false;

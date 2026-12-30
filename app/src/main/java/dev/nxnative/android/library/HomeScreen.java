@@ -51,6 +51,19 @@ public abstract class HomeScreen extends Activity {
     /** Asks for All files access where the game (null: any) can't be read without it. → whether it asked */
     public abstract boolean needAccess(File game);
     public abstract void resumeImport();
+    public abstract boolean gameRunning();
+
+    /** For the loop of an import or a copy: holds it where it is while a game runs, then says whether it was stopped */
+    public java.util.function.BooleanSupplier heldForPlay(java.util.function.BooleanSupplier stopped) {
+        long[] next = {0};
+        return () -> {
+            while (!stopped.getAsBoolean() && android.os.SystemClock.uptimeMillis() >= next[0]) {
+                if (!gameRunning()) next[0] = android.os.SystemClock.uptimeMillis() + 500;
+                else android.os.SystemClock.sleep(500);
+            }
+            return stopped.getAsBoolean();
+        };
+    }
     public abstract void imported(List<File> made);
     public abstract void copied(File game);
     public abstract void askImportFile(File input, String why, boolean base);

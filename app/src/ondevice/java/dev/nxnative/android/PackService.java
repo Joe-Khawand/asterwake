@@ -87,7 +87,7 @@ import java.util.regex.Pattern;
  *     stops and leaves a notification with Resume.</li>
  * <li>Battery below 20 % and not charging (PackPolicy): the tool is interrupted, the job waits (paused, wake lock released) and goes on by itself when charging. Each pause and
  *     each going on is a line in the step's log with the thermal status, the thermal headroom and the battery.</li>
- * <li>One of this app's games runs (Ondevice.gameRunning, looked at every 5 s, so also a game started from elsewhere and one whose process died): the tool is interrupted and
+ * <li>One of this app's games runs (ExitWatch.gameRunning, looked at twice a second, so also a game started from elsewhere and one whose process died): the tool is interrupted and
  *     the job waits like the battery pause, reason "play", so the game has the memory; it goes on by itself when the game ends. A sticky restart while a game runs does not
  *     count the ended start toward the step's failure (PackPolicy.killCounts), and a job that waits for a game is restarted like a running one.</li>
  * <li>Android 15+'s 6 hours per 24 hours for dataSync services (onTimeout): paused like Pause, reason "timeout"; the launcher's Resume, once the app is open, goes on, and so
@@ -114,7 +114,9 @@ public final class PackService extends Service {
     /** Starts of one step the process may not live through before the job fails (Job.start) */
     private static final int MAX_STARTS = 2;
     /** How often the service looks whether one of this app's games runs (PackPolicy "play") */
-    private static final long PLAY_POLL_MS = 5_000;
+    private static final long PLAY_POLL_MS = 500;
+    /** How long an interrupted tool may take to stop when a game starts. The game waits for its memory (GpuSetup.takeGpuCache) */
+    private static final long PLAY_STOP_MS = 5_000;
     /** A tool's "stage: <what it is doing now>" line (Job.stepNote) */
     private static final Pattern STAGE = Pattern.compile("^stage: (.+)$");
 
@@ -173,6 +175,12 @@ public final class PackService extends Service {
     private final Runnable playPoll = new Runnable() {
         @Override public void run() { policy(); main.postDelayed(this, PLAY_POLL_MS); }
     };
+    private final Runnable playStop = this::stopForPlay;
+
+    private void stopForPlay() {
+        Job j = job;
+        if (inTool && j != null && "play".equals(autoReason) && restartsItself()) endProcess(j, "the tool did not stop within " + PLAY_STOP_MS / 1000 + " s of the game's start");
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -194,6 +202,7 @@ public final class PackService extends Service {
         if (live == this) live = null;
         stopDecoder();
         main.removeCallbacks(playPoll);
+        main.removeCallbacks(playStop);
         unregisterReceiver(batteryReceiver);
         if (wake.isHeld()) wake.release();
         super.onDestroy();
@@ -431,7 +440,7 @@ public final class PackService extends Service {
     }
 
     private static boolean recoverable(Job j, boolean remembered) {
-        return !j.gpuUserPaused() && ("running".equals(j.state()) || remembered && "pending".equals(j.state())
+        return !j.gpuUserPaused() && (j.interruptedGpuPass() || "running".equals(j.state()) || remembered && "pending".equals(j.state())
                 || "paused".equals(j.state()) && PackPolicy.waits(j.reason()));
     }
 
@@ -824,6 +833,8 @@ public final class PackService extends Service {
             else Log.i(TAG, "pausing: " + r + " (no job running): " + readings());
             stopDecoder();
             if (inTool) engine.interrupt();
+            main.removeCallbacks(playStop);
+            if (r.equals("play")) main.postDelayed(playStop, PLAY_STOP_MS);
         }
         if (r == null && was != null) {
             if (working) stepLog(j, "going on after the " + was + " pause: " + readings());
@@ -1118,6 +1129,8 @@ public final class PackService extends Service {
                 j.deferGpuForPlay();   // on disk too: if Android ends this process meanwhile, Home goes on with the pass
                 save(j, true);
                 if (wake.isHeld()) wake.release();
+                // What the steps before left here is the game's too. Home or the game's end (PrepareLine.carryOn) starts the pass again
+                if (inJob == null && PackPolicy.endsForPlay("play", ownKb(), PackLock.layerRunning())) Process.killProcess(Process.myPid());
                 // Waits here: a service that ended could not start again until Home is in front, and a game may be left for another launcher
                 synchronized (lock) {
                     while (stopReason == null && gameNeedsGpu(j, scope)) lock.wait(PLAY_POLL_MS);
@@ -1296,13 +1309,21 @@ public final class PackService extends Service {
 
     /** Ends this process when a game starts and the interrupted step left much memory here (PackPolicy.endsForPlay): the sticky service comes back and waits for the game with little */
     private void endForPlay(Job j, String reason) {
-        if (inJob != null || restartWithQueue() != START_STICKY) return;   // nothing would start it again
-        long kb = 0;
-        try { kb = PackPolicy.privateKb(Files.readAllLines(new File("/proc/self/status").toPath())); }
-        catch (IOException | RuntimeException e) { Log.w(TAG, "own memory: " + e); }
-        if (!PackPolicy.endsForPlay(reason, kb, PackLock.layerRunning())) return;
-        stepLog(j, "a game runs and " + (kb >> 10) + " MB stayed in this process: it ends, and a new one waits for the game");
-        j.state("paused", reason, null);
+        if (!restartsItself()) return;
+        long kb = ownKb();
+        if (PackPolicy.endsForPlay(reason, kb, PackLock.layerRunning())) endProcess(j, (kb >> 10) + " MB stayed in this process");
+    }
+
+    private boolean restartsItself() { return inJob == null && restartWithQueue() == START_STICKY; }
+
+    private static long ownKb() {
+        try { return PackPolicy.privateKb(Files.readAllLines(new File("/proc/self/status").toPath())); }
+        catch (IOException | RuntimeException e) { Log.w(TAG, "own memory: " + e); return 0; }
+    }
+
+    private void endProcess(Job j, String why) {
+        stepLog(j, "a game runs and " + why + ": it ends, and a new one waits for the game");
+        j.state("paused", "play", null);
         j.endedAll();
         save(j, true);
         Process.killProcess(Process.myPid());

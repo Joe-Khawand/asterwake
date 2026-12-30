@@ -54,7 +54,7 @@ public final class LayerService extends Service {
     /** The launcher's background verify of a kept library (with EXTRA_KEPT): no game open, run after run in the foreground until LayerGuard.idleVerifyStop says why not; EXTRA_STOP ends it too */
     static final String EXTRA_IDLE = "verify_idle";
     /** Both kinds of optional check recheck the device during a translator call. */
-    private static final long GAME_LOOK_MS = 2000;
+    private static final long GAME_LOOK_MS = 500;
     /** New shaders an ordinary run builds at most while the game plays (shader_layer.py --batch; its own default is max(64, half the layer)): about 20 s on two small cores */
     private static final int LIVE_BATCH = 24;
     /** A file in the check's work folder that says why the service did not run a check it was asked for: "busy" (a Prepare job or another build holds the packer), "calm" (the battery is low), else "other". The launcher reads it: a refusal is no try ({@link SampleQueue}) */

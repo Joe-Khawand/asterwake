@@ -81,13 +81,18 @@ public final class ModBuildService extends Service {
                 Files.createDirectories(log.getParentFile().toPath());
                 Files.write(log.toPath(), new byte[0]);
                 PowerManager.WakeLock wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nxnative:mods");
-                if (ExitWatch.gameRunning(this) || !PackLock.tryLayer()) throw new IOException(Tx.s(R.string.mods_busy));
-                try {
-                    wake.acquire();
-                    build(g, i.getStringExtra("selection"), log);
-                } finally {
-                    if (wake.isHeld()) wake.release();
-                    PackLock.endLayer();
+                for (boolean built = false; !built; ) {   // a game that starts stops the build, which is made again once the game has ended
+                    if (ExitWatch.gameRunning(this)) nm.notify(NOTE, note(g.name, R.string.job_setup, Tx.s(R.string.prepare_wait_play)));
+                    while (ExitWatch.gameRunning(this) && !timedOut) Thread.sleep(PLAY_POLL_MS);
+                    if (timedOut || !PackLock.tryLayer()) throw new IOException(Tx.s(R.string.mods_busy));
+                    nm.notify(NOTE, note(g.name, R.string.job_setup, Tx.s(R.string.mods_build)));
+                    try {
+                        wake.acquire();
+                        built = build(g, i.getStringExtra("selection"), log);
+                    } finally {
+                        if (wake.isHeld()) wake.release();
+                        PackLock.endLayer();
+                    }
                 }
                 state = R.string.home_ready;
                 detail = Tx.s(R.string.mods_play);
@@ -111,7 +116,10 @@ public final class ModBuildService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void build(Game g, String selection, File log) throws Exception {
+    private static final long PLAY_POLL_MS = 500;
+
+    /** false: a game started, so nothing was made */
+    private boolean build(Game g, String selection, File log) throws Exception {
         File dump = new File(g.gameDir);
         Pack normal = Pack.read(new File(g.packDir));
         if (!normal.titleId.equals(g.titleId) || normal.simulated || normal.program != 0 || "fake".equals(BuildConfig.NX_PACK_ENGINE))
@@ -139,8 +147,16 @@ public final class ModBuildService extends Service {
             if (timedOut || PackLock.layerStopAsked()) throw new IOException(Tx.s(R.string.mods_busy));
             int rc;
             runningTool = true;
+            Thread play = new Thread(() -> {
+                try {
+                    while (!ExitWatch.gameRunning(this)) Thread.sleep(PLAY_POLL_MS);
+                    if (runningTool) PackNative.packInterrupt();
+                } catch (InterruptedException e) { /* the tool ended */ }
+            }, "mod-play");
+            play.start();
             try { rc = PackNative.run0(tool.getPath(), job.rewriteArgs(), env, log.getPath()); }
-            finally { runningTool = false; }
+            finally { runningTool = false; play.interrupt(); }
+            if (!timedOut && (rc == PackEngine.INTERRUPTED || ExitWatch.gameRunning(this))) return false;
             if (rc != 0) {
                 String tail = Logs.tail(log, 4096).trim();
                 int red = tail.lastIndexOf("[RED] ");
@@ -150,9 +166,11 @@ public final class ModBuildService extends Service {
             if (!g.titleId.equals(made.titleId) || made.unfinishedModule() != null || !BuildCheck.builds(made).equals(BuildCheck.builds(normal))
                     || !selection.equals(new ModVariant(this, g, normal, ModVariant.enabled(this, g)).selection))
                 throw new IOException(Tx.s(R.string.mods_build_first));
-            if (timedOut || ExitWatch.gameRunning(this)) throw new IOException(Tx.s(R.string.mods_busy));
+            if (timedOut) throw new IOException(Tx.s(R.string.mods_busy));
+            if (ExitWatch.gameRunning(this)) return false;
             Files.write(new File(part, "selection").toPath(), selection.getBytes(StandardCharsets.US_ASCII));
             PackZip.swapIn(part, variant.pack);
+            return true;
         } finally {
             Job.deleteTree(part);
         }

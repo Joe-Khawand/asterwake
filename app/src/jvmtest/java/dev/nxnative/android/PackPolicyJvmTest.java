@@ -34,6 +34,7 @@ public final class PackPolicyJvmTest {
                 System.out.println(kb + " " + PackPolicy.endsForPlay(f[1], kb, f[4].equals("1")));
                 continue;
             }
+            if (f[0].equals("holds")) { System.out.println(PackPolicy.holdsForPlay(f[1], Long.parseLong(f[2]))); continue; }
             if (f[0].equals("further")) { System.out.println(PackPolicy.further(Long.parseLong(f[1]), Long.parseLong(f[2]), Long.parseLong(f[3]))); continue; }
             if (f[0].equals("shaders")) {
                 System.out.println(PackPolicy.shaderWorkers(Integer.parseInt(f[1]), Integer.parseInt(f[2]), Long.parseLong(f[3]) << 20,

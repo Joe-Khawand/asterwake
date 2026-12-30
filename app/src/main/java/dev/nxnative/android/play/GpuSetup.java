@@ -16,6 +16,7 @@ import dev.nxnative.android.devices.NpuSettings;
 import dev.nxnative.android.devices.NpuSetup;
 import dev.nxnative.android.formats.CopyPlan;
 import dev.nxnative.android.library.GpuCacheLease;
+import dev.nxnative.android.library.PackPolicy;
 import dev.nxnative.android.library.LayerDir;
 import dev.nxnative.android.library.LayerGuard;
 import dev.nxnative.android.library.LayerPending;
@@ -223,7 +224,7 @@ public final class GpuSetup {
 
     public boolean takeGpuCache(File scope) throws IOException {
         if (gpuCacheLease == null) gpuCacheLease = new GpuCacheLease(scope);
-        if (gpuCacheLease.tryPlay()) return true;
+        if (gpuCacheLease.tryPlay() && jobsGaveWay()) return true;
         if (!waitingForGpu) {
             waitingForGpu = true;
             hud.message(Tx.s(R.string.prepare_gpu_handoff));
@@ -232,10 +233,31 @@ public final class GpuSetup {
         return false;
     }
 
+    private static final long JOBS_MS = 8_000;
+    private static long jobsUntil;
+
+    /** Every job pauses when a game starts (PackService, ModBuildService, NxConvertService). The host starts once their memory is free. A process that still holds it after JOBS_MS is ended: its job goes on from what it saved */
+    private boolean jobsGaveWay() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (jobsUntil == 0) jobsUntil = now + JOBS_MS;
+        List<android.app.ActivityManager.RunningAppProcessInfo> all = act.getSystemService(android.app.ActivityManager.class).getRunningAppProcesses();
+        if (all != null) for (android.app.ActivityManager.RunningAppProcessInfo p : all) {
+            if (p.uid != android.os.Process.myUid()) continue;
+            long kb;
+            try { kb = PackPolicy.privateKb(java.nio.file.Files.readAllLines(new File("/proc/" + p.pid + "/status").toPath())); }
+            catch (IOException | RuntimeException e) { continue; }   // it ended meanwhile
+            if (!PackPolicy.holdsForPlay(p.processName, kb)) continue;
+            if (now < jobsUntil) return false;
+            android.util.Log.w("nxnative", p.processName + " still held " + (kb >> 10) + " MB: ended for the game");
+            android.os.Process.killProcess(p.pid);
+        }
+        return true;
+    }
+
     private void resumeWhenGpuFree() {
         if (act.isFinishing() || act.isDestroyed()) return;
         try {
-            if (!gpuCacheLease.tryPlay()) { ui.postDelayed(gpuRetry, 80); return; }
+            if (!gpuCacheLease.tryPlay() || !jobsGaveWay()) { ui.postDelayed(gpuRetry, 80); return; }
             waitingForGpu = false;
             act.start();
         } catch (IOException e) { act.fail(e.getMessage()); }

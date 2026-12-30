@@ -62,6 +62,12 @@ public final class PackPolicy {
     /** Whether the job's process ends itself instead of waiting for the game with that memory: started again (sticky), it waits with little. Before, Android ended it while the game loaded */
     public static boolean endsForPlay(String reason, long privateKb, boolean layerRunning) { return "play".equals(reason) && privateKb > LEFT_KB && !layerRunning; }
 
+    /** Whether a process of this app still holds memory a starting game needs (GpuSetup). The driver's memory is not in privateKb, so the shader compiler has to be gone */
+    public static boolean holdsForPlay(String process, long privateKb) {
+        if (process.endsWith(":gpu_prepare")) return true;
+        return (process.endsWith(":pack") || process.endsWith(":oodle") || process.endsWith(":nx_convert")) && privateKb > LEFT_KB;
+    }
+
     /** The process's own memory in kB, also what is in swap: RssAnon + VmSwap of /proc/self/status */
     public static long privateKb(Iterable<String> status) {
         long kb = 0;

@@ -703,6 +703,7 @@ public final class MainActivity extends HomeScreen {
     public void manage(Game g) { GameSettings.open(this, g); }
 
     @Override public boolean needAccess(File game) { return addGames.needAccess(game); }
+    @Override public boolean gameRunning() { return ExitWatch.gameRunning(this); }
     @Override public void resumeImport() { addGames.resumeImport(); }
     @Override public void imported(List<File> made) { addGames.imported(made); }
     @Override public void copied(File game) { addGames.copied(game); }

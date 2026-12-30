@@ -163,7 +163,11 @@ class Job {
         src = SERVICE.read_text(encoding='utf-8')
         end = src[src.index('private void endForPlay('):]
         self.assertLess(end.index('save(j, true)'), end.index('killProcess'))   # the job is on the storage as waiting before the process ends
-        self.assertIn('restartWithQueue() != START_STICKY) return;', end[:end.index('killProcess')])
+        self.assertIn('if (!restartsItself()) return;', end[:end.index('killProcess')])
+
+    def test_a_game_waits_only_for_jobs_that_hold_memory(self):   # process, its own memory in kB
+        out = self.run_on('holds app:pack 1833000', 'holds app:pack 107000', 'holds app:gpu_prepare 50000', 'holds app:nx_convert 2000000', 'holds app 900000', 'holds app:game 9000000')
+        self.assertEqual(out[:-1], ['true', 'false', 'true', 'true', 'false', 'false'])
 
     def test_a_charging_job_goes_on_only_after_the_time_limit(self):   # API level, state, reason. "running": Android ended the process in the middle of such a job
         cases = [('35 paused timeout', True), ('37 paused refused', True), ('37 running -', True), ('34 paused refused', False), ('33 running -', False),
