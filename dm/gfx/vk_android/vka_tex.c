@@ -2071,11 +2071,14 @@ static edge_stats g_edge;
 static int64_t cpu_us(const struct rusage *r) {
     return (r->ru_utime.tv_sec + r->ru_stime.tv_sec) * 1000000LL + r->ru_utime.tv_usec + r->ru_stime.tv_usec;
 }
-// On Strong with block tracking, a second read after the first direct
-// upload can fault the texture back in before pressure is sampled.
+// A second read after a direct upload can fault the texture back in.
+// On Normal this includes the finest mip even when the upload skipped it.
 // Only CPU textures qualify. A later dirty write still forces an upload.
 static int late_skip(const vka_img *im) {
-    return VKA_ENV("DM_VK_EDGE_LATE_SKIP", 1) && (img_pressed() || (vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) && nvn_dirty_block_bytes())) && probe_cpu(im);
+    if (!VKA_ENV("DM_VK_EDGE_LATE_SKIP", 1)) return 0;
+    int saver = VKA_ENV("DM_VK_RAM_SAVER", 0);
+    int skip = vklr_strong(saver) || (saver > 0 && im->soft);
+    return (img_pressed() || (skip && nvn_dirty_block_bytes())) && probe_cpu(im);
 }
 static void late_hash(vka_img *im, int direct) {
     if (direct && late_skip(im)) {
@@ -4286,28 +4289,33 @@ static void img_drain_blocks(uint64_t cur_frame, VkCommandBuffer cb) {   // call
     int was = g_load_drain.start != 0;
     int early = g_img_load.frame && !g_load_end_ns && vktl_load_quiet(&g_img_load, cur_frame, VKA_ENV("DM_VK_RAM_SAVER", 0), g_psi.pressed)
                 && enabled && mmb > 0 && g_nlive <= 4096 && VKA_ENV("DM_VK_IMG_LOAD_PACK", 1) && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1);
+    // Allow one fence recheck three frames after a busy GPU refused a pass.
+    // Keep the 15-frame limit on work and all other refusals.
+    static uint64_t checked;
+    static int retry_busy;
+    int retry = early && cur_frame - checked < 15;
     if (early) {
-        // Throttle refused prepares too. Above the ordinary cap leave the normal
-        // drain and its busy-GPU timeout in charge, even in a long menu.
-        static uint64_t checked;
-        if (cur_frame - checked < 15) return;
-        checked = cur_frame;
+        if (retry && (!retry_busy || cur_frame - checked < 3)) return;
+        if (!retry) checked = cur_frame;
+        // Above the cap leave the ordinary drain and its timeout in charge.
         early = vka_imem_slack() <= ((uint64_t)cap << 20);
     }
+    retry_busy = 0;
     int load = (was || early || g_img_load.on || g_load_end_ns) && load_drain_tick(enabled && mmb > 0 && VKA_ENV("DM_VK_IMG_LOAD_DRAIN", 1), early, now_ns(), cur_frame);
     if (!enabled) return;
     if (load) {
-        // Before confirmation, try only once per pressure update and leave room for the next uploads.
+        // Before confirmation, move at most once per pressure update.
         if (was && cur_frame - last < (early ? 15 : 3)) return;
         if (early && mmb > 4) mmb = 4;
         if (g_slots_incomplete) { g_load_drain.incomplete++; g_load_drain.changed = 1; return; }
     } else if (cur_frame - last < 60) return;
     // A CPU wait can also restart prepare at the same fence while its first part still runs.
     if (mmb > 0 && (!pf || pf < highest || g_slots_incomplete || vka_done() + 1 != pf || vka_tick_done() < vka_tick_queued())) {
-        if (load) { g_load_drain.busy++; g_load_drain.changed = 1; return; }
+        if (load) { retry_busy = early && !retry; g_load_drain.busy++; g_load_drain.changed = 1; return; }
         if (cur_frame - last < 60 + DRAIN_IDLE_WAIT) return;
         mmb = 0; g_drain_mv_timeout++;
     } else if (mmb > 0) g_drain_mv_pass++;
+    if (early) checked = cur_frame;
     last = cur_frame;
     uint64_t t_pass = now_ns(), slack = vka_imem_slack(), capb = load ? ((early ? 32ull : 8ull) << 20) - 1 : (uint64_t)cap << 20;
     // Between loads use only the otherwise idle 60-frame pass. No waiting, new memory blocks or evictions.

@@ -247,20 +247,23 @@ static void load_drain(void) {
     img_drain_blocks(965, vka_rp_cb()); assert(!g_load_drain.busy && moves == 8);   // last regular pass at 961
     img_drain_blocks(979, vka_rp_cb()); assert(g_load_drain.busy == 1 && moves == 8);
     img_drain_blocks(980, vka_rp_cb()); assert(g_load_drain.busy == 1);
+    img_drain_blocks(982, vka_rp_cb()); assert(g_load_drain.busy == 2 && moves == 8);
+    img_drain_blocks(985, vka_rp_cb()); assert(g_load_drain.busy == 2);   // just one retry
+    img_drain_blocks(994, vka_rp_cb()); assert(g_load_drain.busy == 3 && moves == 8);
     done = 9;
-    img_drain_blocks(993, vka_rp_cb()); assert(moves == 8);
-    img_drain_blocks(994, vka_rp_cb()); assert(moves == 10 && !g_img_load.on && finished == VKA_PACK_LOAD);
-    img_drain_blocks(1008, vka_rp_cb()); assert(moves == 10);
+    img_drain_blocks(996, vka_rp_cb()); assert(moves == 8);
+    img_drain_blocks(997, vka_rp_cb()); assert(moves == 10 && !g_img_load.on && finished == VKA_PACK_LOAD);
+    img_drain_blocks(1011, vka_rp_cb()); assert(moves == 10);
     slack_bytes = 32*MB - 1;
-    img_drain_blocks(1009, vka_rp_cb()); assert(moves == 10);
+    img_drain_blocks(1012, vka_rp_cb()); assert(moves == 10);
     slack_bytes = 32*MB; a.bytes = b.bytes = 3*MB;
-    img_drain_blocks(1024, vka_rp_cb()); assert(moves == 10 && g_load_drain.budget);
+    img_drain_blocks(1027, vka_rp_cb()); assert(moves == 10 && g_load_drain.budget);
     g_img_load.on = 1;
-    img_drain_blocks(1027, vka_rp_cb()); assert(moves == 12 && finished == VKA_PACK_LOAD);
+    img_drain_blocks(1030, vka_rp_cb()); assert(moves == 12 && finished == VKA_PACK_LOAD);
     g_img_load.on = g_img_load.frame = 0;
-    img_drain_blocks(1028, vka_rp_cb()); assert(!g_load_drain.start);
+    img_drain_blocks(1031, vka_rp_cb()); assert(!g_load_drain.start);
     // A pending load must not suppress the ordinary drain's timeout.
-    g_img_load.frame = 1030; slack_bytes = 257*MB; done = 8;
+    g_img_load.frame = 1032; slack_bytes = 257*MB; done = 8;
     uint64_t timeouts = g_drain_mv_timeout;
     img_drain_blocks(1150, vka_rp_cb());
     assert(!g_load_drain.start && g_drain_mv_timeout == timeouts + 1 && moves == 12);
@@ -302,11 +305,11 @@ static void limits(void) {
         assert(vkps_put(&g_sv[0], i + 1, views[i].v, im[i % 4].serial, NULL));
     assert(vkps_put(&g_sv[0], 32767, views[0].v, im[0].serial, NULL));
     img_drain_blocks(1000, vka_rp_cb());
-    assert(!attempts && g_load_drain.slot == 1);   // nine descriptor writes
+    assert(!attempts && !g_load_drain.slot && g_load_drain.budget == 3);   // nine descriptor writes
     assert(vkps_clear(&g_sv[0], 32767));
     assert(vkps_put(&g_sv[2], 1, (VkImageView)&block, 90, NULL));
     img_drain_blocks(1015, vka_rp_cb());
-    assert(!attempts && g_load_drain.slot == 2);   // more than 262144 slot visits
+    assert(!attempts && !g_load_drain.slot && g_load_drain.budget == 4);   // more than 262144 slot visits
     vkps_free(&g_sv[2]);
     img_drain_blocks(1030, vka_rp_cb());
     assert(attempts == 1 && finished == VKA_PACK_LOAD && moves == 4 && writes == 8);

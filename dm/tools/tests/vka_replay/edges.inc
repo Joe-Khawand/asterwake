@@ -60,8 +60,8 @@ static void late_skip_matrix(void) {
     uint8_t bytes[64] = {1};
     for (int mode = 0; mode <= 2; mode++) {
         set_number("DM_VK_RAM_SAVER", mode);
-        for (int i = 0; i < 32; i++) {
-            int enabled = i & 1, cpu = i & 4, direct = i & 16;
+        for (int i = 0; i < 64; i++) {
+            int enabled = i & 1, cpu = i & 4, direct = i & 16, soft = i & 32;
             g_img_tight = !!(i & 2);
             block_size = i & 8 ? 65536 : 0;
             set_number("DM_VK_EDGE_LATE_SKIP", enabled);
@@ -69,9 +69,9 @@ static void late_skip_matrix(void) {
             watch_lo = (uintptr_t)bytes;
             watch_hi = watch_lo + sizeof bytes;
             vka_img im = {.mem = bytes, .span = bytes, .L.size = sizeof bytes, .stamp = generation,
-                          .track = !!cpu, .edged = 1};
+                          .track = !!cpu, .edged = 1, .soft = !!soft};
             late_hash(&im, direct);
-            int skip = enabled && direct && cpu && (g_img_tight || (mode == 2 && block_size));
+            int skip = enabled && direct && cpu && (g_img_tight || (block_size && (mode == 2 || (mode == 1 && soft))));
             assert(hashed == (skip ? 0 : sizeof bytes));
             assert(!!im.edged == !skip && im.edge_skipped == skip && g_edge.skip == skip);
         }
