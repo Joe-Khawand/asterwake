@@ -83,6 +83,18 @@ public final class LayerPendingJvmTest {
                 break;
             }
             case "procs":System.out.println("procs " + LayerGuard.procs(Integer.parseInt(a[1]), Integer.parseInt(a[2]))); break;
+            case "cores": {
+                check(!LayerGuard.holdCores(false, 31, false, false), "small queue");
+                check(LayerGuard.holdCores(false, 32, false, false), "start a large queue");
+                check(LayerGuard.holdCores(true, 1, false, false), "finishing a backlog");
+                check(LayerGuard.holdCores(true, 0, true, true), "keep until the build marker goes away");
+                check(!LayerGuard.holdCores(true, 0, false, false), "drained");
+                check(!LayerGuard.holdCores(false, 32, false, true), "blocked before starting");
+                check(LayerGuard.holdCores(false, 32, true, false), "queue grew while building");
+                check(!LayerGuard.holdCores(true, 1, false, true), "blocked after a run");
+                System.out.println("cores ok");
+                break;
+            }
             default: throw new IllegalArgumentException(a[0]);
         }
     }

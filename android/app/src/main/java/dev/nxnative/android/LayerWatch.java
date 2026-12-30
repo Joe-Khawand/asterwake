@@ -51,7 +51,7 @@ final class LayerWatch {
     private boolean lastKilled;   // the last run's process died with its build marker (LayerPending.clearStale removed it)
     private volatile long used = 0, quota = LayerGuard.QUOTA_MAX;
     private volatile boolean measuring;
-    // Held from the first large backlog on. A started service of a game in play sits in the background cpuset, the three little cores of a Thor, and Android refuses the
+    // Held through a large backlog. A started service of a game in play sits in the background cpuset, the three little cores of a Thor, and Android refuses the
     // packer's move to the middle ones (shader_layer.py play_cores): 96 shaders took 26 s there and 5 s on those. A binding from the game's process opens every core to it
     private final android.content.ServiceConnection cores = new android.content.ServiceConnection() {
         @Override public void onServiceConnected(ComponentName n, android.os.IBinder b) { }
@@ -59,12 +59,13 @@ final class LayerWatch {
     };
     private boolean bound;
 
-    private synchronized void bindCores(boolean want) {
-        if (want == bound || want && !on) return;   // (stop() came first)
+    private synchronized void updateCoreBinding(boolean busy) {
+        boolean want = on && LayerGuard.holdCores(bound, nPending, busy, nGaveUp || nPaused != null);
+        if (want == bound) return;
         try {
             if (want) bound = ctx.bindService(new Intent().setComponent(new ComponentName(ctx, SERVICE)), cores, Context.BIND_AUTO_CREATE);
             else { bound = false; ctx.unbindService(cores); }
-        } catch (RuntimeException e) { Native.note("shader layer: the packer stays on the small cores: " + e); }
+        } catch (RuntimeException e) { Native.note("shader layer: cannot " + (want ? "bind" : "unbind") + " the packer: " + e); }
     }
     /** The latest tick on the work thread, read by the in-game panel (LayerStatus.panelLine) */
     private volatile int nPending, nBuilt, nFailed = -1;   // before the first scan
@@ -150,7 +151,7 @@ final class LayerWatch {
 
     void stop() {
         on = false;
-        bindCores(false);
+        updateCoreBinding(false);
         ui.removeCallbacksAndMessages(null);
         shown.show(null);
         if (work != null) {
@@ -208,7 +209,7 @@ final class LayerWatch {
         // (Off hides the label only: the build below goes on; a screen that throws while it draws the label must not take the tick, and so the build, with it)
         String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n, nPaused, lastStart != 0 || busy, busy, retryIn);
         ui.post(() -> { if (!on) return; try { shown.show(label); } catch (RuntimeException e) { android.util.Log.w("nxnative", "shader label: " + e); } });   // the label is the main thread's
-        if (n >= LayerGuard.MANY_PENDING) bindCores(true);   // (also while a run works: the first one starts with a handful and sees hundreds once it is set up)
+        updateCoreBinding(busy);   // A small first run can grow to hundreds of requests while it works.
         if (LayerStatus.buildDue(n, gaveUp, full, paused, busy, now, lastStart, wait)) {
             // A pair-only run publishes a new byte count even when the number of shaders stays constant.
             boolean advanced = lastStart == 0 || scan.pairBytes != lastPairBytes;

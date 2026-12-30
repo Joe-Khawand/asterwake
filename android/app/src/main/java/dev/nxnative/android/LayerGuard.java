@@ -114,6 +114,12 @@ final class LayerGuard {
     /** Requests waiting from which the build takes more workers. The packer moves to the middle cores at the same number (shader_layer.py BACKLOG) */
     static final int MANY_PENDING = 32, MAX_PROCS = 3;
 
+    /** Keep the wider CPU set through the last active build. An idle, blocked queue must not keep the packer alive. */
+    static boolean holdCores(boolean held, int pending, boolean busy, boolean blocked) {
+        if (!busy && (pending == 0 || blocked)) return false;
+        return held || pending >= MANY_PENDING;
+    }
+
     /** Workers and translator calls at once while the game runs beside the packer. */
     static int procs(int cores, int pending) {
         if (cores < 6) return 1;

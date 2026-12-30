@@ -720,6 +720,9 @@ class Details extends Panel {
     def test_pack_lock(self):
         self.assertEqual(self.java('lock'), 'ok')
 
+    def test_packer_binding_lasts_only_through_active_work(self):
+        self.assertEqual(self.java('cores'), 'ok')
+
     def test_quota_pause_procs(self):
         g, m = 1 << 30, 1 << 20
         self.assertEqual(self.java('quota', 0, 100 * g, 0), str(2 * g))   # at least 2 GB
