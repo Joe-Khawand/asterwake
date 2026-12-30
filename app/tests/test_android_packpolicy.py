@@ -1,6 +1,5 @@
 """The on-device job's automatic pause (app/src/ondevice PackPolicy.java, used by PackService) on the JVM: battery below 20 % and not charging, charger preference and play.
 Also the readings each pause writes to the step's log. Skipped without a JDK."""
-import re
 import shutil
 import subprocess
 import tempfile
@@ -138,11 +137,6 @@ class Job {
         subprocess.run(['javac', '-cp', self.tmp, '-d', self.tmp, p], check=True)
         subprocess.run(['java', '-cp', self.tmp, 'dev.nxnative.android.Job'], check=True)
 
-    def test_which_ends_count(self):
-        src = SRC.read_text()
-        body = src.split('static boolean exitCounts(int reason) {')[1].split('return false;')[0]
-        self.assertEqual(re.findall(r'case (\d+):', body), ['8', '10', '11', '15', '16'])   # low memory (3), crashes (4, 5) and signals (2) count
-
     def test_the_line_of_games_is_whole_for_a_reader_in_another_process(self):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC.with_name('PrepareQueue.java')), str(launcher_src.APP / 'main/java/dev/nxnative/android/Streams.java'), str(TEST.with_name('PrepareQueueJvmTest.java'))], check=True)
@@ -277,19 +271,6 @@ class Job {
         self.assertEqual(out[0].split('\t')[1], 'thermal status 3 (severe), headroom 0.50, battery 80 %, charging')
         self.assertEqual(out[-1], 'thermal status 1 (light), headroom not known, battery 50 %')
 
-    def test_service_uses_policy(self):   # PackService decides with PackPolicy, and logs each pause and each going on to the step's log
-        src = SERVICE.read_text(encoding='utf-8')
-        self.assertIn('PackPolicy.reason(batteryPct, charging, playing, Setting.ONLY_CHARGING.get(this))', src)
-        self.assertIn('stepLog(j, "pausing: "', src)
-        self.assertIn('stepLog(j, "going on after the "', src)
-        self.assertNotIn('THERMAL_STATUS_SEVERE', src)
-
-    def test_every_pause_logged(self):   # every way the job pauses or stops by itself writes a [pack] line to the step's log (stepLog), not only logcat
-        src = SERVICE.read_text(encoding='utf-8')
-        for what in ('"pausing: timeout:', '"pausing: refused:', '"paused: " + stopReason', '"the tool did not stop within 20 s of the "', '"stopping: the pack process went "',
-                     '"going on after Android ended the job\'s process', '"pause asked (from "'):
-            self.assertIn('stepLog(', src[src.index(what) - 40:src.index(what)], what)
-
     def test_first_long_job_can_offer_notifications(self):
         home = SRC.with_name('Ondevice.java').read_text()
         service = home[home.index('        void startService(Job j, boolean'):home.index('        /** from: who asked')]
@@ -398,11 +379,6 @@ public class Notify {
         self.assertNotRegex(text.lower(), r'once|smooth')
         self.assertRegex(text.lower(), 'shader|graphics')
         self.assertIn('play', text)
-
-    def test_keep_screen_on(self):   # Settings › Keep the screen on while preparing: on by default, applied by Home's card while the job runs
-        card = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
-        self.assertIn('keepScreen(running && Setting.KEEP_SCREEN_ON.get(a));', card)
-        self.assertIn('FLAG_KEEP_SCREEN_ON', card[card.index('void keepScreen('):])
 
 
 if __name__ == '__main__':

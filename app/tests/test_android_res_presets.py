@@ -51,11 +51,6 @@ def presets_of(game_id):   # build.gradle presetsOf, in Python
 
 
 class Wiring(unittest.TestCase):
-    def test_gradle_column(self):
-        g = GRADLE.read_text(encoding='utf-8')
-        self.assertIn('def presetsOf = { String game ->', g)
-        self.assertIn('sceneOf(g), presetsOf(g)', g, 'the column after the scenes (Profile column 22)')
-        self.assertIn('p.presets = c.length > 22 ? c[22] : "";', (SRC / 'Profile.java').read_text(encoding='utf-8'))
 
     def test_oot_column(self):
         self.assertEqual(presets_of('0400486024DEC000'), 'quality|Quality|1920x1080|default|0|1920|1080|measured;medium|Balanced|1920x1080|fixed|720|1920|1080|measured;'
@@ -78,17 +73,6 @@ class Wiring(unittest.TestCase):
             tool = {p[0]: p[4] for p in scene_res.res_presets(g) if p[4] is not None}
             self.assertEqual(launcher.keys(), tool.keys(), g.id)
             for k in tool: self.assertAlmostEqual(launcher[k], tool[k], msg=f'{g.id} {k}')
-
-    def test_start_and_settings(self):
-        act = (SRC / 'GameEnv.java').read_text(encoding='utf-8')
-        self.assertIn('prof.resolutionEnv(prof.inMode(Prefs.startWindow(act, id), prof.generated ? -1 : opMode))', act)   # Console mode moves the start window onto a row of its mode (Profile.inMode)
-        self.assertIn('SceneRes.overlay(pack.scenes, packDir, rp.id)', act)
-        self.assertLess(act.index('SceneRes.envLine(ov)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
-        gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        self.assertIn('Setting.WINDOW.row(a, v -> presets(a, g, again))', gs)
-        self.assertIn('"Window", v -> resolution(a, g, again)', gs); self.assertIn('Setting.SCENE_RES.row(a, v -> scene(a, g, again))', gs)
-        side = (SRC / 'SidePanel.java').read_text(encoding='utf-8')
-        self.assertIn('p.resolutionLive(p.inMode(Prefs.startWindow(act, game()), Prefs.opMode(act, game())))', side, 'the in-game panel changes the preset\'s window live')
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

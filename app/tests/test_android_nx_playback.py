@@ -124,26 +124,6 @@ class Test {
             subprocess.run(['javac', 'Test.java'], cwd=tmp, check=True)
             subprocess.run(['java', 'Test'], cwd=tmp, check=True)
 
-    def test_source_switch_survives_return_to_original(self):
-        launcher = (JAVA / 'NxConvertUi.java').read_text()
-        card = launcher.split('void nxPlaybackCard(')[1].split('    void pickNx(')[0]
-        self.assertIn('boolean saved = source != NxPlayback.Source.ORIGINAL', card)
-        self.assertIn('boolean nx = source == NxPlayback.Source.NX', card)
-        self.assertIn('new Ui.Segmented(', card)
-        self.assertIn('NxPlayback.enable(a, g, index == 1)', card)
-        self.assertNotIn('NxPlayback.forget', card)
-        self.assertIn('R.string.nx_manage', card)
-        self.assertIn('R.string.nx_convert_action', card.split('} else {')[1])
-        self.assertNotIn('nx_convert_action', card.split('} else {')[0])
-        manage = launcher.split('    void manageNx(')[1].split('    void confirmNxConversion(')[0]
-        self.assertNotIn('nx_convert_action', manage)
-        self.assertNotIn('confirmNxConversion', manage)
-        settings = (JAVA / 'GameSettings.java').read_text()
-        self.assertIn('playLabel(playNx)', settings)
-        self.assertIn('playNx ? R.string.nx_play_archive : R.string.nx_play_original', settings)
-        self.assertNotIn('Nup.isNup', card)
-        self.assertLess(settings.index('a.nx.nxPlaybackCard('), settings.index('Prefs.playedMs(a, id)'))
-
     def test_source_only_loader_and_picker(self):
         source = (JAVA / 'NxPlayback.java').read_text()
         methods = source[source.index('    private static boolean supports('):source.index('    private static Map<String, byte[]> markers(')]

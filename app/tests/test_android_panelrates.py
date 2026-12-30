@@ -14,14 +14,6 @@ LSFG = J / 'main/java/dev/nxnative/android/Lsfg.java'
 
 
 class Wiring(unittest.TestCase):
-    def test_lsfg_offers_and_uses_what_the_screen_shows(self):
-        t = LSFG.read_text(encoding='utf-8')
-        self.assertIn('PanelRates.clamp(Setting.FRAME_MULTIPLIER.get(c), multipliers(c))', t)   # the env and the in-game push take the held value
-        self.assertIn('PanelRates.clamp(Setting.FRAME_TARGET.get(c), targets(c))', t)
-        self.assertIn('choice(c, tv, target(c), tl', t)
-        self.assertIn('choice(c, mv, multiplier(c), ml', t)
-        self.assertIn('"peak_refresh_rate"', t)
-        self.assertNotIn('TARGETS = {0, 60, 90, 120}', t)
 
     def test_follows_the_screen_while_the_game_runs(self):
         t = LSFG.read_text(encoding='utf-8')

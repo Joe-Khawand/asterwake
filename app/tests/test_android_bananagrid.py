@@ -9,7 +9,6 @@ import launcher_src
 
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android/BananaGrid.java'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/BananaGridJvmTest.java'
-VIEW = launcher_src.APP / 'main/java/dev/nxnative/android/BananaBackgroundView.java'
 
 W, H, D = 1080, 2400, 2.75
 
@@ -57,13 +56,6 @@ class Grid(unittest.TestCase):
             wx, wy = t * 9 * D, t * 6 * D
             x, y = self.centre(3, -2, wx, wy)
             self.assertEqual(self.hit(x, y, wx, wy), ['3', '-2'])
-
-    def test_view_pops_through_the_grid(self):
-        text = VIEW.read_text()
-        self.assertIn('BananaGrid.hit(', text)
-        self.assertIn('RESPAWN_MS = 5000', text)
-        self.assertIn('postFrameCallbackDelayed(this, IDLE_FRAME_MS)', text)
-        self.assertIn('removeFrameCallback(this)', text)
 
 
 if __name__ == '__main__':

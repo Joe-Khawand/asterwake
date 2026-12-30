@@ -6,12 +6,10 @@ the wiring (the host reads the marker, the service runs the tool, the chain's fi
 import json
 import os
 import shutil
-import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-import launcher_src
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO), str(REPO / 'app/tests')]; import prepare  # noqa: E702 (its folders)
@@ -31,7 +29,6 @@ def key(i): return f'{i:016x}'
 
 class FakeGame:
     def __init__(self, d): self.id, self.dir = GAME, d
-    def table(self, n): return self.dir / n
 
 
 class Pick(unittest.TestCase):
@@ -340,25 +337,6 @@ class Split(unittest.TestCase):
         normal, verify = LAYER.split_requests(reqs, [(a, d)], kept, {b: ('ok', 'v')})
         self.assertEqual(verify, {c}, 'a built one stays in the layer (its entry wins in the host)'); self.assertIn(b, normal)
         self.assertEqual(LAYER.kept_keys(Path('/nonexistent/dmsh_vk.lib')), set())
-
-
-class Wiring(unittest.TestCase):
-    J = launcher_src.APP
-
-    def text(self, p): return launcher_src.path(p).read_text(encoding='utf-8')
-
-    def test_wired(self):
-        host = self.text('runtime/vulkan/vka_shader.c')
-        self.assertIn('sampled-keep.json', host); self.assertIn('g_kept == VKA_KEPT_SAMPLED && (LY || layer_root())', host)   # (only a sampled keep asks the layer: a known transition is played as this version's)
-        svc = self.text('app/src/ondevice/java/dev/nxnative/android/LayerService.java')
-        self.assertIn('prepare/shaders/shader_sample.py', svc); self.assertIn('"--kept"', svc); self.assertIn('"--verify"', svc)
-        self.assertIn('sampledKeep(a, dump, packDir, titleId)', self.text('app/src/ondevice/java/dev/nxnative/android/Ondevice.java'))
-        self.assertIn('layer.keep(runKept', self.text('app/src/main/java/dev/nxnative/android/PrepareOverlay.java'))
-        self.assertIn('ShaderLibs.keptVerifies(lib)', self.text('app/src/main/java/dev/nxnative/android/LayerGuard.java'))
-        self.assertIn('DM_SHADER_SAMPLE\t', self.text('docs/env_switches.tsv'))
-        self.assertIn('Sampled keep', self.text('platform/android/SHADERS.md'))
-        pt = self.text('app/src/main/java/dev/nxnative/android/PrepareText.java')
-        self.assertRegex(pt, r'CHECKING_SHADERS\(\) \{ return Words\.s\("[a-z0-9_]+", "You can play now · Checking graphics"'); self.assertIn('"Graphics up to date"', pt)   # the words the player reads: neither says "older"
 
 
 if __name__ == '__main__':

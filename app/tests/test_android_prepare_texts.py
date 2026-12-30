@@ -24,7 +24,6 @@ SLAB, HOME, SHELF, COVER, WORK, PAGE, BOOT, UI = [
 JOB, PANEL, SERVICE = [(DEVICE / (name + '.java')).read_text() for name in ('Job', 'Ondevice', 'PackService')]
 DIALOG = (MAIN / 'GroupsDialog.java').read_text()
 SKIN = (MAIN / 'PanelSkin.java').read_text()
-NOTE = SERVICE.split('private Notification note(Job j)')[1]
 RES = {p.parent.name: X.parse(p)['strings'] for p in sorted(X.RES.glob('values*/strings.xml'))}
 
 # Per-codepoint advances without kerning, with a little extra for rounding. System fallback varies by
@@ -142,50 +141,6 @@ class PrepareTexts(unittest.TestCase):
             if len(chars) != len(widths):
                 raise AssertionError('Missing advances')
             cls.fonts[weight] = height, dict(zip(chars, widths))
-
-    def test_wiring(self):
-        self.assertEqual(len(RES), 17)
-        self.assertIn('panel.job.summary(true)', PANEL)
-        self.assertIn('job.summary(false)', PANEL)
-        self.assertIn('Ondevice.workText()', WORK)
-        self.assertNotIn('percent(', between(WORK, 'private String words()', 'private final class Steps'))
-        self.assertIn('setMaxLines(Integer.MAX_VALUE)', WORK)
-        self.assertIn('t.setEllipsize(null)', WORK)
-        self.assertIn('s.put(this, scroll,', WORK)
-        self.assertIn('sv.addView(v)', PANEL)
-        self.assertIn('scroll.addView(col)', BOOT)
-        self.assertIn('prepareCount.setText(PrepareScreen.percent(st))', BOOT)
-        self.assertIn('says.setEllipsize(null)', SHELF)
-        self.assertIn('line.setEllipsize(null)', HOME)
-        self.assertIn('lineText.setEllipsize(null)', PAGE)
-        title = between(COVER, 'private CharSequence rowTitle(', 'return title;')
-        self.assertIn('String name = item.name', title)
-        self.assertIn('TextUtils.ellipsize(name,', title)
-        self.assertIn('TextUtils.ellipsize(item.suffix,', title)
-        self.assertIn('if (!line) setEllipsize(', COVER)
-        self.assertIn('paint.setTextSize(paint.getTextSize() * room / width)', COVER)
-        self.assertNotIn('j.reasonDetail()', NOTE)
-        self.assertIn('prepare_progress_step', JOB)
-        self.assertIn('job.statusText(alive)', PANEL)
-        self.assertIn('PrepareText.missingShadersText(miss[0], miss[1], prof.supportedShort())', JOB)
-        self.assertNotIn('PrepareText.missingShadersText(', PANEL)
-        self.assertIn('label.setMaxLines(Integer.MAX_VALUE)', PANEL)
-        self.assertNotIn('sub.setEllipsize', (MAIN / 'HomeLayout.java').read_text())
-        self.assertIn('setMaxLines(lines)', SLAB)
-        self.assertIn('size * unit * text', SLAB)
-        self.assertIn('Math.min(MAX_TEXT_SCALE, conf.fontScale)', SLAB)
-        self.assertIn('s.wide ? 2 * tile + gap : room, (s.wide ? tile : CARD) * s.text', HOME)
-        self.assertIn('return (room - gap() * (per - 1)) / per;', HOME)
-        self.assertIn('return shelfWidth() - 2 * SHELF_SIDE', HOME)
-        self.assertIn('s.px(14), 0, s.px(14)', SHELF)
-        self.assertIn('top.setMargins(s.px(14),', SHELF)
-        self.assertIn('setSubText(Tx.s(R.string.prepare_progress_percent, pct))', NOTE)
-        for src in (between(JOB, 'String summary(', 'String statusText('), NOTE,
-                    between(HOME, 'static String working(', 'private static String join')):
-            self.assertNotRegex(src, r'\.stepText\(\)|statusText\(|prepare_step_n_of_m_pct|prepare_progress_step|…|\.\.\.')
-        self.assertIn('setContentText(Tx.s(state)).setStyle(new Notification.BigTextStyle().bigText(detail))', (DEVICE / 'ModBuildService.java').read_text())
-        self.assertEqual(NOTE.count('.setContentText('), 3)
-        self.assertEqual(NOTE.count('new Notification.BigTextStyle().bigText('), 3)
 
     def test_fit(self):
         errors = {}

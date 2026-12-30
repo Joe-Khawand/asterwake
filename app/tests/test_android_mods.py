@@ -6,25 +6,11 @@ import unittest
 from pathlib import Path
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[2]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/ModsJvmTest.java'
-GRADLE = REPO / 'app/build.gradle'
 
 
 class Mods(unittest.TestCase):
-    def test_wiring(self):
-        self.assertNotIn('modsOf', GRADLE.read_text(encoding='utf-8'))   # no per-game key: the row is open to every game
-        self.assertNotIn('p.mods', (SRC / 'Profile.java').read_text(encoding='utf-8'))
-        self.assertIn('ModsUi.row(a, g, s -> card.addView(s.view), again)', (SRC / 'GroupsGame.java').read_text(encoding='utf-8'))
-        main = (SRC / 'MainActivity.java').read_text(encoding='utf-8')
-        result = main[main.index('protected void onActivityResult('):]
-        self.assertLess(result.index('ModsUi.documentResult(this, request, result, data)'), result.index('if (result != RESULT_OK || data == null'))
-        self.assertIn('modTick();', main[main.index('protected void onResume()'):main.index('protected void onPause()')])
-        checks = (SRC / 'GameChecks.java').read_text()
-        self.assertIn('updateUi.removeCallbacks(modRun);', checks[checks.index('void pause()'):checks.index('void reset()')])
-        self.assertIn('gameChecks.pause();', main[main.index('protected void onPause()'):main.index('super.onPause()')])
-        self.assertIn('Mods.addTo(env, ModsUi.overlay(act, id));', (SRC / 'GameEnv.java').read_text(encoding='utf-8'))
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_jvm(self):

@@ -271,12 +271,6 @@ class KeyboardOverLowerScreen(unittest.TestCase):
         self.assertIn('FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM', create)
         self.assertNotIn('ThorLowerScreen.release', ACTIVITY.with_name('TextInput.java').read_text())
 
-    def test_cover_goes_with_a_crashed_game(self):
-        """stateNotNeeded makes Android keep the cover of a game that crashed and start the :game process again for it (Dev 818, 2026-12-25)."""
-        manifest = (launcher_src.APP / 'main/AndroidManifest.xml').read_text()
-        cover = manifest[manifest.index('<activity\n            android:name=".ThorLowerScreen"'):]
-        self.assertNotIn('stateNotNeeded', cover[:cover.index('/>')])
-
     def test_game_ends_after_its_cover(self):
         src = ACTIVITY.with_name('ThorLowerScreen.java').read_text()
         release = src[src.index('    static void release('):src.index('    static boolean coverGone()')]

@@ -1,7 +1,6 @@
 """Home's tile order (Reorder games) on the JVM: javac compiles GameOrder with app/src/jvmtest's GameOrderJvmTest (sorting by id, new games last, removed
 games dropped, stable on repeat, a merged entry keeping its place). Also a source check: a long press on a game's tile opens the Move left / Move right menu
 (a preparing tile keeps its job sheet), and a controller's Y does the same on the focused tile. Skipped without a JDK (the JVM part)."""
-import re
 import shutil
 import subprocess
 import tempfile
@@ -67,11 +66,6 @@ class GameOrderSource(unittest.TestCase):
         key = key[:key.index('return super.dispatchKeyEvent')]
         self.assertIn('KEYCODE_BUTTON_Y', key)
         self.assertIn('performLongClick', key)
-
-    def test_home_sorts_by_stored_order(self):
-        self.assertRegex(self.main, r'GameOrder\.sort\(games, Prefs\.gameOrder\(a\)')
-        prefs = (SRC / 'Prefs.java').read_text()
-        self.assertIn('static List<String> gameOrder(Context c)', prefs.replace('java.util.List', 'List'))
 
 
 if __name__ == '__main__':

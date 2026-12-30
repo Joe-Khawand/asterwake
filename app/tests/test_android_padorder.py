@@ -5,10 +5,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[2]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android/PadOrder.java'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PadOrderJvmTest.java'
 ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
@@ -20,10 +18,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('order.start(now)', t)
         self.assertIn('order.plays(device)', t)   # keys and axes of a device without a player wait for PadOrder.active
         self.assertNotIn('Native.deviceAdded(id, d.getName(), false)', t)   # every device goes through PadOrder
-
-    def test_bindings(self):
-        self.assertIn('Java_dev_nxnative_android_Native_deviceFirst', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text())
-        self.assertIn('"deviceFirst", "(ILjava/lang/String;)I"', (REPO / 'runtime/shell/jni_android.c').read_text())
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

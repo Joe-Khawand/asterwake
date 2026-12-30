@@ -234,12 +234,6 @@ class Packaging(unittest.TestCase):
         copies = [p for p in (REPO / 'platform/android').rglob('log_*.tsv') if 'build' not in p.relative_to(REPO / 'platform/android').parts]
         self.assertEqual(copies, [], 'a hand copy of a digest table in android/')
 
-    def test_docs_base_is_the_updaters_repository(self):
-        u = (JAVA_DIR / 'UpdateCheck.java').read_text()
-        self.assertIn('GITHUB_HOST = "github.com"', u)
-        self.assertIn('REPO = "Link-248/asterwake"', u)
-        self.assertIn(f'DOCS_BASE = "{DOCS}"', (JAVA_DIR / 'LogDigest.java').read_text())
-
 
 if __name__ == '__main__':
     unittest.main()

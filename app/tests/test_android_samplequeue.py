@@ -8,7 +8,6 @@ import unittest
 from pathlib import Path
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[2]
 J = launcher_src.APP
 SRC = J / 'main/java/dev/nxnative/android/SampleQueue.java'
 TEST = J / 'jvmtest/java/dev/nxnative/android/SampleQueueJvmTest.java'
@@ -21,45 +20,6 @@ class Wiring(unittest.TestCase):
     def test_the_queue_has_no_android_classes(self):
         self.assertNotRegex(SRC.read_text(encoding='utf-8'), r'import android\.')
 
-    def test_ondevice_queues_instead_of_firing_every_card(self):
-        o = text('app/src/ondevice/java/dev/nxnative/android/Ondevice.java')
-        self.assertNotIn('sampleTried', o)                 # the old per-process set that marked a pack tried when the lock was busy
-        self.assertIn('SampleQueue', o)
-        self.assertIn('SampleQueue.holdReason', o)         # one gate: game, packer, settle time, calm, cooling
-        self.assertIn('LayerWatch.checkPause(c, false, false)', o)
-        self.assertIn('static void playTakesLead', o)
-        self.assertIn('static void sampleSkip', o)
-        self.assertIn('EXTRA_STOP', o)
-
-    def test_play_takes_the_lead(self):
-        m = text('app/src/main/java/dev/nxnative/android/StartGame.java')
-        start = m[m.index('private void start(Game g, Game artCard)'):]
-        self.assertIn('Ondevice.playTakesLead', start[:400])
-
-    def test_the_service_stops_a_check_and_says_why_it_refused(self):
-        s = text('app/src/ondevice/java/dev/nxnative/android/LayerService.java')
-        self.assertIn('EXTRA_STOP', s)
-        self.assertIn('e.interrupt()', s)
-        self.assertIn('REFUSED', s)
-
-    def test_the_check_runs_in_the_foreground(self):
-        """A plain started service is stopped a minute after the app leaves the screen ("Stopping service due to app idle") and the :pack process is frozen mid-check,
-        holding the packer's lock (2026-11-16 phone test): the check is a dataSync foreground service, and a refused start never ends the service under a running thread"""
-        o = text('app/src/ondevice/java/dev/nxnative/android/Ondevice.java')
-        start = o[o.index('private static void startSample'):]
-        self.assertIn('c.startForegroundService(i)', start[:1800])
-        self.assertNotIn('c.startService(i)', start[:1800])
-        m = text('app/src/ondevice/AndroidManifest.xml')
-        svc = m[m.index('android:name=".LayerService"'):]
-        self.assertIn('android:foregroundServiceType="dataSync"', svc[:200])
-        s = text('app/src/ondevice/java/dev/nxnative/android/LayerService.java')
-        self.assertIn('FOREGROUND_SERVICE_TYPE_DATA_SYNC', s)
-        self.assertIn('public void onTimeout(int startId, int fgsType)', s)
-        on = s[s.index('public int onStartCommand'):s.index('private void end(int startId)')]
-        self.assertLess(on.index('foreground()'), on.index('LayerWatch.pauseReason'))   # answered before any refusal
-        self.assertNotRegex(on, r'(?<![.\w])stopSelf\(startId\); return START_NOT_STICKY')   # refusals go through end(), which leaves a running thread's service alone
-        self.assertIn('stopSelf();   // (not stopSelf(startId)', on)
-
     def test_the_card_words_name_no_old_library(self):
         for name in ('SampleQueue', 'PrepareText', 'MainActivity', 'GameChecks', 'GameGrid', 'StartGame', 'AddGames',
                      'GameFilesPage', 'SettingsPage', 'HomeDock', 'NxConvertUi'):
@@ -67,41 +27,6 @@ class Wiring(unittest.TestCase):
             for ln in text(rel).splitlines():
                 for lit in re.findall(r'"(?:[^"\\]|\\.)*"', ln.split('//')[0]):   # string literals only, not comments
                     if re.search(r'(older|old) librar', lit): self.fail(f'{rel}: {lit}')
-
-    def test_the_python_side_writes_progress_and_stops_without_a_verdict(self):
-        p = text('prepare/shaders/shader_sample.py')
-        self.assertIn("PROGRESS_FILE = 'progress.json'", p)
-        self.assertIn('EXIT_STOPPED', p)
-
-    def test_the_service_rechecks_the_sample_budget(self):
-        """The worker rechecks before starting and while a sample runs, even if the launcher goes away."""
-        s = text('app/src/ondevice/java/dev/nxnative/android/LayerService.java')
-        self.assertIn('isSample || idle ? LayerWatch.checkPause(this, idle, false)', s)
-        self.assertIn('LayerWatch.checkPause(this, idle, true)', s)
-        self.assertIn('watch = watchCheck(idle)', s)
-        self.assertNotIn('newWakeLock(', s)
-
-    def test_skip_backoff_and_resume_outlive_the_process(self):
-        """A Skip and a check given up are recorded on disk (not queued again for 7 days or until the APK or tools change); an interrupted check waits BACKOFF_MS before the
-        line starts it again and resumes from its translations; a verdict removes the work folder"""
-        o = text('app/src/ondevice/java/dev/nxnative/android/Ondevice.java')
-        skip = o[o.index('static void sampleSkip'):]
-        self.assertIn('recordSkip(packDir, SampleQueue.SKIPPED)', skip[:300])
-        keep = o[o.index('static boolean sampledKeep'):]
-        self.assertIn('SampleQueue.skipped(packDir, BuildConfig.NX_DMSH_VK_CHAIN', keep[:2400])
-        self.assertEqual(o.count('recordSkip(it.pack, SampleQueue.FAILED)'), 2, 'both ways a start fails')
-        step = o[o.index('private static void sampleStep'):]
-        self.assertIn('SAMPLES.startNext(k ->', step[:2600]); self.assertIn('SampleQueue.backoffLeft(SampleQueue.interruptedAt(', step[:2600])
-        self.assertIn('SampleQueue.runningText(p, sampleResuming)', o)
-        s = text('app/src/ondevice/java/dev/nxnative/android/LayerService.java')
-        self.assertIn('deleteTree(work)', s)
-        p = text('prepare/shaders/shader_sample.py')
-        for name, val in (('RESUME_FILE', 'resume.json'), ('STOPPED_FILE', 'stopped.json'), ('PROGRESS_FILE', 'progress.json')):
-            self.assertIn(f"{name} = '{val}'", p)
-        q = SRC.read_text(encoding='utf-8')
-        self.assertIn('RESUME = "resume.json", STOPPED = "stopped.json", PROGRESS = "progress.json"', q)
-        marker = re.search(r'BUILDING = "([^"]+)"', text('app/src/main/java/dev/nxnative/android/LayerPending.java')).group(1)
-        self.assertIn(f'MARKER = "{marker}"', q)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

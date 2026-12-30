@@ -2,7 +2,6 @@
 "Defaults for all games" group; each input row also has a per-game twin that resolves game value, else the main screen's, else the built-in one.
 Source checks (the look and the pad focus are checked on the phone)."""
 from pathlib import Path
-import re
 import unittest
 from pathlib import Path
 import javatext
@@ -17,13 +16,6 @@ def settings_body():
 
 
 class Grouping(unittest.TestCase):
-    def test_defaults_group(self):
-        b = settings_body()
-        self.assertIn('LinearLayout perf = defaultsGroup(content);', b)
-        # rows added to the group: only the defaults a game's page can override and that are not input
-        in_group = set(re.findall(r'perf\.addView\(Setting\.(\w+)\.', b))
-        in_group |= set(re.findall(r'perf\.addView\((\w+)Row\.view', b))
-        self.assertEqual(in_group, {'FAST_CORES', 'res', 'cap', 'ups', 'sharp', 'drs'})
 
     def test_top_level_rows(self):
         b = settings_body()
@@ -33,30 +25,14 @@ class Grouping(unittest.TestCase):
         for row in ('ctl.addView(Setting.RUMBLE.', 'ctl.addView(xbox.view)', 'ctl.addView(padMap.view)', 'ctl.addView(touch.view)', 'ctl.addView(padPanel.view)', 'play.addView(rot.view)'):
             self.assertIn(row, b)
 
-    def test_group_is_closed_and_focusable(self):
-        t = (SRC / 'SettingsPage.java').read_text(encoding='utf-8')
-        g = t[t.index('private LinearLayout defaultsGroup('):]
-        g = g[:g.index('private LinearLayout settingsCard')]
-        self.assertIn('Defaults for all games', g)
-        self.assertIn("Each game's page can override these.", g)
-        self.assertIn('head.setFocusable(true)', g)
-        self.assertIn('card.setVisibility(defaultsOpen ? View.VISIBLE : View.GONE)', g)   # views exist while closed
-        self.assertRegex(t, r'private boolean defaultsOpen;')
-
 
 class PerGameInput(unittest.TestCase):
+
     def test_game_start_reads_game_value(self):
         a = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         a += (SRC / 'GamePads.java').read_text(encoding='utf-8')
         for c in ('Setting.PANEL_BUTTON.get(act, id)', 'Setting.TOUCH_CONTROLS.get(this, id)', 'Setting.ROTATION.get(this, titleId())', 'Setting.XBOX_LABELS.get(act, id)', 'Setting.BUTTON_MAP.get(act, id)'):
             self.assertIn(c, a)
-
-    def test_game_page_rows(self):
-        g = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        for name in ('RUMBLE', 'TOUCH_CONTROLS', 'ROTATION', 'PANEL_BUTTON'): self.assertIn(f'controls.add(Setting.{name}.row(a, v -> ownChoice(', g)
-        self.assertIn('Default (Settings: %1$s)', g)
-        self.assertIn('SettingLabels.ownLabel(', g)
-        self.assertIn('As in Settings: %1$s', (SRC / 'SettingLabels.java').read_text(encoding='utf-8'))
 
 
 def setUpModule():

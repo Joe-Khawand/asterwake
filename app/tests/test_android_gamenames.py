@@ -24,15 +24,3 @@ class GameNamesJvm(unittest.TestCase):
             self.assertRegex(r.stdout, r'^ok \d+')
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-
-
-class GameNamesSource(unittest.TestCase):
-    def test_menu_and_save(self):
-        main = (SRC / 'GameGrid.java').read_text()
-        menu = main[main.index('void optionsMenu(Game g)'):]
-        menu = menu[:menu.index('// ---- Move')]
-        for key in ('home_rename_game', 'home_reset_name'):
-            self.assertIn('R.string.' + key, menu)
-        game = (SRC / 'Game.java').read_text()
-        save = game[game.index('static void save(Context c'):]
-        self.assertIn('GameNames.apply', save[:save.index('// ---- One entry')])

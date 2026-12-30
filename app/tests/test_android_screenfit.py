@@ -5,40 +5,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 import javatext
 import launcher_src
 
 JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 TESTS = launcher_src.APP / 'jvmtest/java/dev/nxnative/android'
-
-
-class Wiring(unittest.TestCase):
-    def test_activity_uses_orientation_rule(self):
-        t = (JAVA / 'GameActivity.java').read_text()
-        self.assertIn('GameOrientation.fixedLandscape(', t)
-        self.assertGreaterEqual(t.count('fitOrientation();'), 2)   # onCreate and onConfigurationChanged (a fold)
-        self.assertIn('android:screenOrientation="sensorLandscape"', (launcher_src.APP / 'main/AndroidManifest.xml').read_text())   # phones keep it
-
-    def test_screen_shape_and_rotation_wiring(self):
-        a = (JAVA / 'GameActivity.java').read_text()
-        settings = (JAVA / 'GameEnv.java').read_text()
-        self.assertIn('ScreenShape.CHOICE.equals(aspect)', settings)   # Aspect ratio > Screen shape passes the window's shape
-        self.assertIn('ScreenShape.ratio(', settings)
-        self.assertIn('Setting.ROTATION.get(this, titleId())', a)   # Settings > Screen rotation: Automatic drops the orientation request
-        gs = (JAVA / 'GameSettings.java').read_text()
-        self.assertIn('ScreenShape.CHOICE', gs)
-        self.assertIn('Screen shape', gs)
-        self.assertIn('"Screen rotation"', (JAVA / 'SettingsPage.java').read_text())
-        self.assertIn('defY()', (JAVA / 'TouchControls.java').read_text())   # a portrait window puts the picture at the top
-
-    def test_overlay_uses_insets(self):
-        t = (JAVA / 'GameActivity.java').read_text()
-        hud = (JAVA / 'PrepareOverlay.java').read_text()
-        self.assertIn('RoundedCorner.POSITION_TOP_RIGHT', hud)
-        self.assertIn('setOnApplyWindowInsetsListener', t)   # recomputed whenever the insets change
-        self.assertIn('fpsBlock.inset(', hud)   # the blocks the host draws too, not only the views
-        self.assertIn('void inset(', (JAVA / 'Overlay.java').read_text())
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

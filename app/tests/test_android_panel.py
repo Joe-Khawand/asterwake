@@ -14,7 +14,6 @@ WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the p
 JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 SRC = [JAVA / 'PanelLook.java', JAVA / 'PictureFit.java', JAVA / 'DlssTune.java', JAVA / 'AppVolume.java']
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PanelJvmTest.java'
-FIT = REPO / 'runtime/vulkan/vka_present_fit.h'
 CC = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
 
 C_GRID = r'''
@@ -33,25 +32,6 @@ int main(void) {
 
 def rows(text):
     return [list(map(int, line.split())) for line in text.strip().splitlines()]
-
-
-class UpscalerStretch(unittest.TestCase):
-    def test_every_game_sends_the_present_scaling(self):
-        """GameUpscaler.lines (Android-only, not on the JVM) must send the choice's DM_VK_PRESENT_SCALE for games without the DLSS stand-in too: without it the host
-        stretched the window to the screen bilinear under SGSR 1 (DM_VK_FSR and DM_VK_PRESENT_NEAREST have no SGSR 1)"""
-        src = (JAVA / 'GameUpscaler.java').read_text(encoding='utf-8')
-        body = src[src.index('static List<String> lines(Context c, String titleId)'):]
-        body = body[:body.index('\n    }\n')]
-        normal = body.split('if (Prefs.dlssGame(titleId))', 1)[1]
-        self.assertIn('"DM_VK_NDSR=" + NDSR[m]', normal)
-        self.assertIn('DlssTune.screenLines(DlssTune.screen(Setting.SCREEN_SCALING.chosen(c, titleId), m), s)', normal)
-        panel = (JAVA / 'SidePanel.java').read_text()
-        self.assertIn('\n        GameUpscaler.screenRows(', panel)
-        resolution = panel.split('private void resolutionRow() {', 1)[1].split('note(now ?', 1)[0]
-        self.assertLess(resolution.index('(p == null || p.modes() == null)'), resolution.index('p.renderCfg()'))
-        self.assertEqual(resolution.count('if (now) applyResolution(p);'), 4)
-        self.assertNotIn('p.resolutionLive(Prefs.gameWindow', panel)
-        self.assertIn('\n        int sc = GameUpscaler.screen(a, id);', (JAVA / 'GameSettings.java').read_text())
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

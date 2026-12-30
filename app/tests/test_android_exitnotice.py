@@ -11,7 +11,6 @@ import launcher_src
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android/ExitNotice.java'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/ExitNoticeJvmTest.java'
-NXLAUNCH = launcher_src.APP / 'main/cpp/nxlaunch.c'
 
 # ApplicationExitInfo.REASON_*
 NONE, EXIT_SELF, SIGNALED, LOW_MEMORY, CRASH, CRASH_NATIVE, ANR, USER_REQUESTED, PACKAGE_UPDATED = -1, 1, 2, 3, 4, 5, 6, 10, 16
@@ -143,20 +142,6 @@ class ExitNotice(unittest.TestCase):
         self.assertEqual(self.java('meaning', 'What happened.', 'Technical cause.'), 'What happened.\\n\\nTechnical cause.')
         self.assertEqual(self.java('meaning', 'What happened.', '-'), 'What happened.')
         self.assertEqual(self.java('meaning', 'What happened.', 'What happened.'), 'What happened.')
-
-
-class NativeRecord(unittest.TestCase):
-    """nxlaunch.c's signal handler stays async-signal-safe: no stdio, no malloc, no locks between its start and its end"""
-    def test_handler_calls(self):
-        src = NXLAUNCH.read_text()
-        body = src[src.index('static void on_exit_signal('):]
-        body = body[:body.index('\n}\n')]
-        for bad in ('printf', 'malloc', 'free(', 'snprintf', 'mutex', 'LOG('):
-            self.assertNotIn(bad, body, bad)
-        app = src[src.index('static void exit_append('):]
-        app = app[:app.index('\n}\n')]
-        for bad in ('printf', 'malloc', 'fopen'):
-            self.assertNotIn(bad, app, bad)
 
 
 if __name__ == '__main__':

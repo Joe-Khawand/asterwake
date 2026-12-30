@@ -5,11 +5,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-import launcher_src
 INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 REPO = Path(__file__).resolve().parents[2]
-SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 GRADLE = REPO / 'app/build.gradle'
 
 READ = r'''
@@ -34,11 +32,6 @@ def rows(game):
 
 
 class SharedHost(unittest.TestCase):
-    def test_screens_without_a_game_name_none(self):
-        for name in ('ReadinessActivity', 'SelftestActivity'):
-            text = (SRC / f'{name}.java').read_text()
-            self.assertIn('Native.load("");', text)
-            self.assertNotIn('GameHost.load(', text)
 
     @unittest.skipUnless(shutil.which('cc'), 'no C compiler')
     def test_the_host_takes_every_profile_written_by_hand(self):

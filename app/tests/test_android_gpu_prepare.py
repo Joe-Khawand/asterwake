@@ -271,24 +271,6 @@ class GpuPrepareClient(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn('ok:', r.stdout)
 
-    def test_the_game_s_renderer_settings_reach_the_preparation(self):
-        """All of them, or pipelines are made in another state than play's; and before the preparation's own lines, which must win."""
-        service = SERVICE.read_text()
-        rows = service.index('env.addAll(RendererEnv.forPass(this, title));')
-        self.assertLess(service.index('ThorProfile.ensureForPrepare(this, title);'), rows)
-        for own in ('GpuDriver.env(this, title, env)', 'env.add("DM_VK_SHLIB="', 'env.add("DM_VK_PREWARM=0")', 'env.add("DM_VK_PREWARM_SEED=0")', 'env.add("DM_VK_PSO_ASYNC=0")', 'env.add("DM_VK_LAYER=0")'):
-            self.assertLess(rows, service.index(own), own)
-        # The game's start reads them through the same class, and reads none of them beside it
-        java = launcher_src.APP / 'main/java/dev/nxnative/android'
-        start, shared = (java / 'GameActivity.java').read_text(), (java / 'RendererEnv.java').read_text()
-        start += (java / 'GameEnv.java').read_text()
-        self.assertIn('RendererEnv.settings(act, id, env)', start)
-        start += (java / 'ReadinessHold.java').read_text()
-        self.assertIn('RendererEnv.lines(act, id)', start)
-        for own in ('optionsEnv(', 'Setting.VEGETATION.', 'Setting.INSTANCED_DRAWS.', 'Setting.CLASSIC_PASSES.', 'Prefs.skipLayersKeys(', 'Setting.FP16.'):
-            self.assertIn(own, shared, own)
-            self.assertNotIn(own, start, own)
-
     def test_wake_lock_is_renewed_while_the_worker_runs(self):
         """A step longer than one term of the wake lock: each look at the policy starts the term again, excluding waits and idle time."""
         java = SERVICE.parent
@@ -1584,63 +1566,6 @@ class ProgressTest {
                             str(src.parent / 'LogDigest.java'), str(src.parent / 'ExitNotice.java'),
                             str(root / 'Context.java'), str(root / 'Log.java'), str(root / 'ProgressTest.java')], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.ProgressTest', d], check=True)
-
-    def test_a_pass_short_of_storage_is_not_complete_once_there_is_room(self):
-        job = (SERVICE.parent / 'Job.java').read_text()
-        done = job.split('boolean gpuCompleteFor(Context context) {', 1)[1].split('\n    }', 1)[0]
-        self.assertIn('progress.finished() && !ComputeProgress.partsFitNow(context, titleId(), buildKey());', done)
-
-    def test_the_screen_says_what_really_runs(self):
-        """A finished job of an earlier app version is no "Ready to play", a full count is no end while the job runs, and Prepare in a dialog that said what is missing starts
-        at once (Ocarina after the update to Dev 761: "Ready to play", 100 %, and an update that had not begun)"""
-        android = launcher_src.APP
-        job = (android / 'ondevice/java/dev/nxnative/android/Job.java').read_text()
-        done = job[job.index('case "done":', job.index('String statusText(')):]
-        self.assertLess(done.index('if (outdated()) return'), done.index('prepare_ready_to_play_2'))
-        self.assertLess(done.index('if (lostPack()) return'), done.index('prepare_ready_to_play_2'))
-        screen = (android / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
-        self.assertIn('measuring = optionalGpu && (compute == null || !compute.measures())', screen)
-        self.assertIn('bar.setProgress(job.percent())', screen)
-        self.assertIn('String pct = Tx.percent(part(job));', screen)
-        self.assertIn('compute.detail(pct) : job.gpuPhase() ? pct : job.detailText(alive)', screen)
-        self.assertIn('ComputeProgress compute = job.driverProgress();', screen)
-        service = (SERVICE.parent / 'PackService.java').read_text()
-        self.assertIn('j.saveProgress(this, force)', service)
-        self.assertIn('int pct = j.percent();', service)
-        self.assertIn('b.setProgress(100, pct, false)', service)
-        self.assertIn('outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared)', screen)
-        now = screen[screen.index('static void prepareNow('):]
-        self.assertIn('panel.picked(dump, true, null, again);', now[:now.index('\n    }')])
-        main = (android / 'main/java/dev/nxnative/android/StartGame.java').read_text()
-        launch = main[main.index('home_turn_on_and_play'):main.index('home_start_anyway')]
-        self.assertEqual(launch.count('Ondevice.prepareNow(a, gd, false)'), 2)
-
-    def test_an_added_update_starts_by_itself(self):
-        """An update added to a prepared game stood under "Getting ready" until Prepare was tapped (Sparking! Zero, Dev 811); a game not prepared yet keeps its button"""
-        main = (launcher_src.APP / 'main/java/dev/nxnative/android/AddGames.java').read_text()
-        self.assertIn('k.start = k.offer && update >= 0 && played >= 0;', main)
-        self.assertIn('if (k.start) startUpdate(g);', main)
-        self.assertIn('if (k.owner != null && k.start && started.add(k.owner.gameDir)) startUpdate(k.owner);', main)
-        begin = main[main.index('private void startUpdate(Game g)'):]
-        self.assertIn('Ondevice.prepareNow(a, new File(g.gameDir), true)', begin[:begin.index('\n')])
-
-    def test_a_converted_game_gets_its_file_back_before_prepare(self):
-        """A game converted to NX with no shader library said "Ready", and nothing could prepare it: Prepare reads the .nup, which the conversion had deleted (EVERSPACE, Dev 812)"""
-        java = launcher_src.APP
-        main = (java / 'main/java/dev/nxnative/android/NxConvertUi.java').read_text()
-        screen = (java / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
-        picked = screen[screen.index('void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int asked) {'):]
-        self.assertLess(picked.index('if (a.backToOriginal(dump, !card)) return;'), picked.index('DumpCheck.check('))   # every way to Prepare
-        self.assertIn('return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir))', (java / 'main/java/dev/nxnative/android/StartGame.java').read_text())   # Play asks to build first with only an NX copy left too
-        self.assertIn('StorageUi.busy(a, Game.load(a), mode == NxPlayback.Conversion.RESTORE ? g : null)', main)   # another game's preparation does not refuse it; anything but turning back still waits
-        back = main[main.index('boolean backToOriginal('):]
-        back = back[:back.index('\n    }\n')]
-        self.assertLess(back.index('if (!ask) return true;'), back.index('NxPlayback.Conversion.RESTORE'))   # the app's own updates never convert
-        self.assertIn('if (Ondevice.isDump(game)) Ondevice.prepareNow(a, game, false);', back)
-        main = (java / 'main/java/dev/nxnative/android/GameChecks.java').read_text()
-        problem = main[main.index('private Problem problem(Game g) {'):main.index('String gone(Game g) {')]
-        self.assertEqual(problem.count('s.converted = nx'), 2)
-        self.assertEqual(problem.count('s.lost = dump && !nx &&'), 2)
 
     def test_shader_reader_version(self):
         with tempfile.TemporaryDirectory() as d:

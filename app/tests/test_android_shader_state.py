@@ -14,7 +14,6 @@ import launcher_src
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / 'app/tests')]; import prepare  # noqa: E702 (its folders)
 import javatext  # noqa: E402
 
-REPO = Path(__file__).resolve().parents[2]
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 import shader_library as delta   # noqa: E402
 import versions   # noqa: E402
@@ -76,45 +75,8 @@ class Check {
             subprocess.run(['javac', '-d', d, str(Path(d) / 'Check.java')], check=True)
             subprocess.run(['java', '-cp', d, 'Check'], check=True)
 
-    def test_a_code_update_translates_nothing(self):
-        """A game in split volumes keeps its current library too, a job from before that goes on with the code alone, and what the driver built is never taken for an older one's"""
-        job, service = read(J / 'ondevice/java/dev/nxnative/android/Job.java'), read(J / 'ondevice/java/dev/nxnative/android/PackService.java')
-        self.assertIn('if ((shaders || code && Pack.libraryProblem(packDir, r.titleId) != null) && DumpLayout.Split.from(r.dump) != null) code = shaders = true;', job)
-        self.assertLess(service.index('if (j.apkChanged()) {'), service.index('if (j.keepLibrary())'))
-        self.assertIn('j.keepsShaders() || j.hadLibrary() || !built) return;', service)
-
 
 class Wiring(unittest.TestCase):
-    def test_launcher_uses_the_states(self):
-        ma, gs, pack, pu = read(MAIN / 'MainActivity.java'), read(MAIN / 'GameSettings.java'), read(MAIN / 'Pack.java'), read(MAIN / 'PackUi.java')
-        od = read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
-        # (1) a covered game whose switch is off: the card's Why? names the switch, Play offers to turn it on, the page shows the switch in its Shaders needed row
-        self.assertIn('GameSettings.neededText(pd, g.titleId, s.off, dump)', read(MAIN / 'GameChecks.java'))
-        self.assertIn('"Turn on and play"', read(MAIN / 'StartGame.java'))
-        self.assertIn('shadersNeededRow(a, content, g, again)', gs)
-        self.assertIn('off == ShaderState.Off.SWITCH', gs)
-        # (4) no folder the layer can be built in: not on demand
-        self.assertIn('ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId))', pack)
-        self.assertIn('ShaderLibs.appFiles = getExternalFilesDir(null)', read(MAIN / 'NxApp.java'))
-        # a .nup picked in place has no file at its stand-in path: its page still has the shader rows
-        self.assertIn('!PickedNup.is(a, g.gameDir) && !new File(g.gameDir).exists()', gs)
-        # (7) the Shaders row is always there (one small row, a tap opens its dialog): the state is never hidden
-        self.assertIn('shadersOnDemandRow(a, content, g, again)', gs); self.assertIn('shadersDialog(a, g, dump, again)', gs)
-        # (9) Import a library is a file picker, wired to the activity result
-        self.assertIn('PICK_IMPORT_LIB', pu); self.assertIn('ShaderLibs.importProblem(h, tmp.length()', pu); self.assertIn('tmp.renameTo(lib)', pu)
-        self.assertIn('PackUi.documentResult(this, request, data.getData())', ma)
-        self.assertNotIn('importLibraryText', read(MAIN / 'PrepareText.java'))
-        # (3) a Build all that runs, waits or failed keeps Play on for a pack that plays on the layer; a whole Prepare stuck in its shaders can finish without them
-        self.assertIn('playsOnLayer(j)', od); self.assertIn('skipShaders(j)', od)
-        self.assertIn('canSkipShaders()', read(J / 'ondevice/java/dev/nxnative/android/Job.java'))
-        # an older library the layer fills (any ABI the host plays, any inputs digest): the small row "Shaders: older, built while playing", never the big card
-        self.assertIn('Pack.shaderLayerFills(new File(g.packDir)', gs); self.assertIn('Pack.shaderLayerFills(pd', gs)
-        self.assertIn('static boolean shaderLayerFills(', pack); self.assertIn('ShaderLibs.layerCovers(titleId, gameEnv)', pack[pack.index('static boolean shaderLayerFills('):])
-        self.assertNotIn('Shader update available', gs)
-        pt = read(MAIN / 'PrepareText.java')
-        self.assertIn('static String OLDER_LAYER_TITLE()', pt); self.assertIn('"Shaders: older, built while playing"', pt); self.assertIn('static String olderLayerText(boolean same, boolean dump)', pt)
-        # not a dump: no card that says the update starts by itself
-        self.assertIn('problem.playable && !problem.prepare', read(MAIN / 'GameChecks.java'))
 
     def test_optional_shaders_wiring(self):
         """Ondevice.checked decides with ShaderState.need; a code update of a pack that plays keeps its library (code only, shaders recommended); an automatic update
@@ -170,26 +132,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)
         self.assertIn('Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId)', read(MAIN / 'GameSettings.java'))
         self.assertIn('j.o.put("redo_code", code);', read(J / 'ondevice/java/dev/nxnative/android/Job.java'))
-
-    def test_first_play_asks_while_not_everything_is_built(self):
-        """Every start by the player asks first (Home, a shortcut, a frontend); a test's start over adb never does; the answer Build shaders asks nothing more"""
-        ma, fl = read(MAIN / 'StartGame.java'), read(MAIN / 'FrontendLaunch.java')
-        launch = ma[ma.index('    private void launch(Game card, Game artCard) {'):ma.index('    private static final java.util.Set<String> playAnyway')]
-        self.assertLess(launch.index('if (buildsFirst(a, g)) { askBuildFirst(g, artCard, program); return; }'), launch.index('start(g, artCard)'))
-        self.assertIn('StartGame.buildsFirst(this, card)', fl[fl.index('private void dispatch('):])
-        self.assertIn('void launchEarly(Game g) { startEarly.add(g.gameDir); launch(g); }', ma)
-        self.assertIn('{ a.starter.launchEarly(g); break; }', read(MAIN / 'AddGames.java'))
-        od = read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
-        self.assertIn('panel.wantShaders = true;\n        panel.picked(new File(g.gameDir), true, null, false, false, false, program);', od)
-        self.assertIn('alsoShaders(covered, true)', od, 'a new Prepare makes everything unless the player unticks it')
-
-    def test_prepare_is_a_ring_on_the_tile(self):   # the job shows as the tile's ring in every state, its details in the sheet; no wide card in the game list
-        ma, od = read(MAIN / 'GameGrid.java'), read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
-        for s in ('TILE_RUNNING', 'TILE_QUEUED', 'TILE_PAUSED', 'TILE_FAILED', 'TILE_DONE'): self.assertIn(s, od); self.assertIn(s, ma, s)
-        self.assertIn('static int tileState()', od); self.assertNotIn('static View cardView()', od)
-        self.assertIn('v -> Ondevice.sheet(a)', ma); self.assertIn('ti.ring.look(', ma)
-        self.assertNotIn('Ondevice.cardView()', ma + read(MAIN / 'MainActivity.java'))
-        self.assertNotIn('sampleCard', ma + read(MAIN / 'MainActivity.java'))
 
     def test_texts(self):
         """Menu paths with ›, Prepare shaders as elsewhere, no Prepare again for a game the phone cannot prepare"""

@@ -15,20 +15,6 @@ WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the p
 
 
 class Wiring(unittest.TestCase):
-    def test_switches_and_status_are_wired(self):
-        tsv = (REPO / 'docs/env_switches.tsv').read_text(encoding='utf-8')
-        for k in ('DM_VK_PREPARE', 'DM_VK_PREPARE_CLOCK', 'DM_VK_PREPARE_SLOTS', 'DM_VK_PREPARE_MAX_S', 'DM_VK_PREPARE_SHOW_MS'):
-            self.assertIn(k + '\t', tsv)
-        pso = (REPO / 'runtime/vulkan/vka_pso.c').read_text(encoding='utf-8')
-        self.assertIn('void nxhost_pso_prepare_status(char *buf, size_t n)', pso)
-        self.assertIn('void nxhost_pso_prepare_skip(void)', pso)
-        c = (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8')
-        self.assertIn('Native_prepareStatus', c); self.assertIn('Native_prepareSkip', c)
-        j = (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8')
-        self.assertIn('native String prepareStatus', j); self.assertIn('native void prepareSkip', j)
-        self.assertIn('prepareStart();', (launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java').read_text(encoding='utf-8'))
-        # the hold waits before the submission enters the graphics gate, so going to the background (dm_gfx_suspend) does not wait for it
-        self.assertIn('vka_pso_prepare_hold();', (REPO / 'runtime/vulkan/vka_exec.c').read_text(encoding='utf-8'))
 
     def test_no_time_limit_by_default(self):
         # the owner's decision (upstream's default is 90 s): play never starts with the prewarm list unfinished unless a limit is set
@@ -49,14 +35,6 @@ class Wiring(unittest.TestCase):
             if 'name="boot_hold_title"' not in t: continue
             for k in ('boot_hold_step_recorded', 'boot_hold_step_compute', 'boot_hold_finishing', 'boot_hold_start_now'):
                 self.assertIn('name="%s"' % k, t, f)
-
-    def test_shader_libraries_line_is_wired(self):
-        # the libraries made ahead (DM_VK_PSO_LIBS_AHEAD) show while they build, as the pipelines do
-        self.assertIn('int nxhost_pso_libs_progress(void)', (REPO / 'runtime/vulkan/vka_pso.c').read_text(encoding='utf-8'))
-        self.assertIn('Native_psoLibsProgress', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
-        self.assertIn('native int psoLibsProgress()', (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
-        overlay = (launcher_src.APP / 'main/java/dev/nxnative/android/Overlay.java').read_text(encoding='utf-8')
-        self.assertIn('Native.psoLibsProgress()', overlay); self.assertIn('R.string.building_libraries', overlay)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

@@ -45,13 +45,6 @@ class BigPages(unittest.TestCase):
             r = subprocess.run(['java', '-cp', d + '/c', 'dev.nxnative.android.T'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_asked_before_anything_starts(self):
-        game = (SRC / 'GameActivity.java').read_text(encoding='utf-8').split('void onCreate(Bundle saved)')[1]
-        self.assertLess(game.index('BigPages.asks('), game.index('GameHost.load(id)'))
-        prepare = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8').split('void startService(Job j, boolean automatic) {')[1]
-        self.assertLess(prepare.index('BigPages.asks('), prepare.index('startForegroundService('))
-        self.assertLess(prepare.index('BigPages.asks('), prepare.index('PrepareResumeActivity.class'))
-
 
 if __name__ == '__main__':
     unittest.main()

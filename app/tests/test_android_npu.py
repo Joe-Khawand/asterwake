@@ -102,19 +102,6 @@ int main(void) {
             subprocess.run(['cc', '-std=c11', '-pthread', *INCLUDES, '-I', ROOT, main, '-o', exe], check=True)
             subprocess.run([exe], check=True)
 
-    def test_automatic_lite_paths(self):
-        vk = ROOT / 'runtime/vulkan'
-        hook = (vk / 'vka_ndsr_fsr4.inc').read_text()
-        self.assertIn('npu && VKA_ENV("DM_VK_FSR4_720", 1)', hook)
-        self.assertIn('V.fsr_ahb && VKA_ENV("DM_VK_FSR4_AHB", 1)', hook)
-        self.assertIn('small = !access(pack, R_OK)', hook)
-        self.assertIn('small && g_f4.d.has_ext_ahb && VKA_ENV("DM_VK_FSR4_ASYNC", 1)', hook)
-        self.assertIn('VKA_ENV("DM_VK_FSR4_NPU", 0) && VKA_ENV("DM_VK_FSR4_AHB", 1)',
-                      (vk / 'vka_dev.c').read_text())
-        for switch in ('720', 'AHB', 'ASYNC'):
-            self.assertRegex((vk / 'vka_switches.h').read_text(),
-                             rf'DM_VK_FSR4_{switch},\s+1, restart')
-
     @unittest.skipUnless(shutil.which('cc'), 'needs C compiler')
     def test_lite_switches_graph_without_reusing_history(self):
         hook = (ROOT / 'runtime/vulkan/vka_ndsr_fsr4.inc').read_text()

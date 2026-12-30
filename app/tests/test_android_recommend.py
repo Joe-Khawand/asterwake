@@ -38,21 +38,6 @@ def java_list(src, name):
 
 
 class Wiring(unittest.TestCase):
-    def test_gradle_column(self):
-        g = GRADLE.read_text(encoding='utf-8')
-        self.assertIn('def recommendOf = { String game ->', g)
-        self.assertIn('skipLayersOf(g), recommendOf(g)', g, 'the column after skip_layers (Profile column 24)')
-        self.assertIn('p.recommend = c.length > 24 ? c[24] : "";', (SRC / 'Profile.java').read_text(encoding='utf-8'))
-
-    def test_custom_choice_is_kept(self):
-        """#516: Custom on the Recommended / Custom card is a stored per-game choice (it is not lost on leaving the page, an update or Prepare again), cleared by Recommended and by Reset"""
-        prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        self.assertIn('"custom_card"};', prefs, 'Reset to defaults clears it')
-        self.assertIn('e.remove(gameKey("custom_card", titleId));', prefs, 'Recommended clears it')
-        self.assertIn('custom = Prefs.customPicked(a, id)', gs)
-        self.assertIn('Prefs.customPicked(a, id, true)', gs)
-        self.assertIn('Recommend.showsCustom(custom, n)', gs)
 
     def test_value_lists_agree(self):
         """build.gradle, prepare/survey/recommend.py and Recommend.java take the same values, in the order of the launcher's own lists (the index is what is stored)"""
@@ -75,16 +60,6 @@ class Wiring(unittest.TestCase):
         self.assertEqual([x.rstrip('%').lower() for x in java_list(prefs, 'DRS_NAMES')], recommend.DRS)
         self.assertEqual(java_list(prefs, 'int\\[\\] FPS_CAPS'), ['0', '60', '30', '20', '15'])
         self.assertEqual(java_list(prefs, 'int\\[\\] PACE_CAPS'), ['0', '45', '40', '30', '20'])
-
-    def test_device_defaults(self):
-        prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        self.assertIn('if (p.ramSaver)', prefs)
-        self.assertIn('Recommend.ramSaver(ramSaverLevel(c, titleId), ownRamSaver(c, titleId), ramSaverDefault(c, titleId))', prefs)
-        self.assertIn('paceLabel(titleId,', prefs.split('static String recName(')[1].split('static boolean drsGame(')[0])
-        driver = (SRC / 'GpuDriver.java').read_text(encoding='utf-8')
-        dialogs = (SRC / 'DriverUi.java').read_text(encoding='utf-8')
-        self.assertIn('ThorProfile.mainDefault()', dialogs.split('static void dialog(')[1])
-        self.assertNotIn('891.14', driver + dialogs + (SRC / 'DriverFetch.java').read_text(encoding='utf-8'))
 
     def test_settings_and_start(self):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')

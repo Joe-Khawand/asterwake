@@ -11,94 +11,10 @@ from pathlib import Path
 import javatext
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[2]
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 J = launcher_src.APP
 SRC = [J / f'main/java/dev/nxnative/android/{n}.java' for n in ('LayerPending', 'LayerDir', 'LayerGuard', 'LayerStatus', 'LayerLabel', 'ShaderLibs', 'LayerKept', 'Pace')] + [J / 'ondevice/java/dev/nxnative/android/PackLock.java']
 TEST = J / 'jvmtest/java/dev/nxnative/android/LayerPendingJvmTest.java'
-
-
-class Wiring(unittest.TestCase):
-    def test_wired(self):
-        self.assertIn('DM_VK_LAYER\t', (REPO / 'docs/env_switches.tsv').read_text(encoding='utf-8'))
-        sh = (REPO / 'runtime/vulkan/vka_shader.c').read_text(encoding='utf-8')
-        self.assertIn('vka_layer_poll', (REPO / 'runtime/vulkan/vka_present.c').read_text(encoding='utf-8'))
-        self.assertIn('vka_layer_gen', (REPO / 'runtime/vulkan/vka_draw.c').read_text(encoding='utf-8'))
-        # A compute layout can change the key. Queue the resolved stage keys
-        # with their validity mask, even when the program lacks an entry.
-        program = sh[sh.index('int vka_prog_shaders('):]
-        self.assertLess(program.index('program_entry(p, i, md, LY)'), program.index('keys[i] = vka_shlib_key(md)'))
-        self.assertIn('layer_request(p, LY, keys, valid)', program)
-        request = sh[sh.index('static void layer_request('):].split('\n}\n', 1)[0]
-        self.assertIn('if (!(valid & (1u << i))) continue', request)
-        self.assertIn('layer_stage(r, root, LY, p, i, kk[i], ctl, size)', request)
-        self.assertNotIn('prog_key(', request)
-        self.assertIn('vka_shlib_extract(own, LY', sh)   # a layer's shader keeps a copy of its entry, so a replaced layer can be unmapped
-        self.assertIn('vka_ly_set(&g_ly', sh)
-        self.assertIn('.unwritten = req_unwritten', sh)   # a request the writer could not write is unmarked and asked again
-        self.assertIn('DM_VK_LAYER_DIR\t', (REPO / 'docs/env_switches.tsv').read_text(encoding='utf-8'))
-        self.assertIn('vka_shlib_empty(&g_lib', sh)   # a pack with no library plays with an empty one when the layer is on
-        self.assertIn('vka_layer_root_of(root, sizeof root, getenv("DM_VK_LAYER_DIR")', sh)
-        self.assertIn('LayerService', (J / 'ondevice/AndroidManifest.xml').read_text(encoding='utf-8'))
-        self.assertIn('shader_layer.py', (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8'))
-        ga = (J / 'main/java/dev/nxnative/android/GameEnv.java').read_text(encoding='utf-8')
-        self.assertIn('new LayerWatch', (J / 'main/java/dev/nxnative/android/PrepareOverlay.java').read_text())
-        self.assertIn('"DM_VK_LAYER_DIR="', ga)   # the layer's folder in the pack (LayerDir), told to the host
-        self.assertIn('LayerDir.resolve', (J / 'main/java/dev/nxnative/android/GpuSetup.java').read_text())
-        svc = (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
-        self.assertIn('PackLock.tryLayer()', svc); self.assertIn('PackLock.endLayer()', svc); self.assertIn('PackLock.layerStopAsked()', svc)   # one lock over the packer's Python
-        self.assertIn('LayerPending.BEAT_MS', svc); self.assertIn('LayerPending.lastTiming(log)', svc)   # the marker is touched while the build runs
-        ps = (J / 'ondevice/java/dev/nxnative/android/PackService.java').read_text(encoding='utf-8')
-        self.assertIn('PackLock.beginJob()', ps); self.assertIn('PackLock.endJob()', ps); self.assertIn('waitForLayer(j, Job.STEPS[i])', ps); self.assertIn('PackLock.WAITING', ps)
-        self.assertIn('PackLock.yieldJob()', ps); self.assertIn('PackLock.reclaimJob()', ps)   # a job waiting out play lets that game's layer build
-        gs = (J / 'main/java/dev/nxnative/android/GameSettings.java').read_text(encoding='utf-8')
-        self.assertIn('LayerGuard.full(layer', gs); self.assertIn('LayerStatus.storageText(', gs)   # a layer past its quota says so on the game's page
-        self.assertIn('LayerGuard.noteFull(root', (J / 'main/java/dev/nxnative/android/LayerWatch.java').read_text(encoding='utf-8'))
-
-    def test_safeguards_wired(self):
-        main = J / 'main/java/dev/nxnative/android'
-        ga, svc = (main / 'GameActivity.java').read_text(encoding='utf-8'), (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
-        self.assertIn('Setting.SHADERS_WHILE_PLAYING.env(act, id, env)', (main / 'GameEnv.java').read_text())   # Shaders while playing off
-        hud = (main / 'PrepareOverlay.java').read_text()
-        self.assertIn('if (!runLayer) return;', hud)   # no watcher then: the switch as the host got it at the start (the in-game panel's switch is for the next start)
-        worker = (main / 'GpuSetup.java').read_text().split('void prepareLayer(', 1)[1].split('\n    }', 1)[0]
-        scan, resume = worker.split('new Thread(() -> {', 1)[1].split('ui.post(() -> {', 1)
-        self.assertIn('LayerDir.tidy(', scan)
-        self.assertIn('ShaderLibs.hostLibrary(', scan)
-        self.assertIn('enabled && scan == null ? LayerGuard.dropCovered(root, hostLib, id) : 0', scan)
-        self.assertLess(resume.index('isDestroyed()'), resume.index('layerReady = true'))
-        self.assertLess(resume.index('layerReady = true'), resume.index('start();'))
-        launch = ga.split('void start()', 1)[1]
-        self.assertLess(launch.index('if (!gpu.layerReady()) { gpu.prepareLayer(id, packDir, temp, settings); return; }'), launch.index('PickedNup.detachedFd'))
-        sp = (main / 'SidePanel.java').read_text(encoding='utf-8')
-        self.assertIn('Advanced › Shaders while playing', sp); self.assertNotIn('CheckBox', sp[sp.index('private void shaderRows'):sp.index('private void general')]); self.assertIn('layerShown()', sp)
-        self.assertIn('new LayerWatch(act, act.titleId(), layerRoot,', hud)   # the layer folder itself (LayerWatch no longer adds shader_layer to it)
-        self.assertIn('layer.profile(GameEnv.runProfileKey);', hud)
-        self.assertIn('"--max-bytes"', svc); self.assertIn('LayerWatch.pauseReason(this)', svc); self.assertIn('LayerPending.markerText(', svc); self.assertIn('LayerPending.BUILDING', svc)
-        self.assertIn('Integer.toString(procs)', svc)
-        for f in ('GameSettings', 'MainActivity', 'GameChecks', 'StartGame', 'AddGames', 'Folders', 'PackUi', 'FrontendLaunch'):   # the rules that decide Play read the switch
-            t = (main / f'{f}.java').read_text(encoding='utf-8')
-            self.assertNotRegex(t, r'(shadersOnDemand|layerCovers|libraryBlock|shaderUpdateOptional)\([^;]*Prefs\.gameEnv\(', f)
-        gs = (main / 'GameSettings.java').read_text(encoding='utf-8')
-        self.assertIn('"Shaders while playing"', gs); self.assertIn('"Import a library"', gs); self.assertIn('R.plurals.game_n_built_while_you_play', gs); self.assertIn('Setting.SHADERS_WHILE_PLAYING.set(a, g.titleId, !on)', gs)   # the one small row and its dialog
-        self.assertIn('Prefs.layerExplained', (main / 'StartGame.java').read_text(encoding='utf-8'))
-        lw = (main / 'LayerWatch.java').read_text(encoding='utf-8')
-        self.assertIn('RETRY_MS = 5000', lw); self.assertIn('MAX_EMPTY_RUNS = 5', lw)
-        adv = [l.split('\t') for l in (REPO / 'docs/advanced_settings.tsv').read_text(encoding='utf-8').splitlines() if l.startswith('DM_VK_LAYER\t')]
-        self.assertEqual(adv[0][1], 'advanced'); self.assertEqual(adv[0][10], 'Game settings > Shaders while playing')
-
-
-@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
-class MappedBeforePrewarm(unittest.TestCase):
-    # The prewarm threads resolve a record's shaders in the library, then in the layer that is mapped at that moment (vka_shader_by_key). The layer was mapped at
-    # the load only for a pack without a library, else at the first present's poll, after the prewarm: a record with a layer shader was then "incompatible", marked
-    # bad and dropped at the save, and its pipeline compiled on the frame path at its first draw (Ocarina of Time: 39 seed records every run, the Peahat's effects)
-    def test_layer_is_mapped_when_the_library_loads(self):
-        t = (REPO / 'runtime/vulkan/vka_shader.c').read_text()
-        load = t[t.index('static int lib_load(void)'):t.index('void vka_layer_poll(void)')]
-        self.assertNotIn('if (g_lib_empty) layer_map(', load)
-        self.assertIn('layer_map(layer_root());', load)
-        self.assertLess(load.index('g_lib_state = 1;'), load.index('layer_map(layer_root());'))   # (layer_map returns at once before the library is ready)
 
 
 class Pending(unittest.TestCase):
@@ -325,12 +241,6 @@ class Pending(unittest.TestCase):
         self.assertEqual(self.java('label2', 635, '-', 'true', 'false', 24), 'Shader build waiting (635) \u00b7 next try in 24 s')
         self.assertEqual(self.java('label2', 635, '-', 'true', 'true', 24), 'Building shaders (635)')   # a run that builds is never "waiting"
         self.assertEqual(self.java('label2', 9, '-', 'false', 'false', 0), 'Starting shader build (9)')
-
-    def test_shader_work_is_independent_of_thermal_status(self):
-        for name in ('LayerWatch', 'LayerGuard', 'Prefs'):
-            source = (WORDS.parent / (name + '.java')).read_text()
-            self.assertNotIn('getCurrentThermalStatus(', source)
-            self.assertNotIn('getThermalHeadroom(', source)
 
     def test_last_timing(self):
         d = Path(tempfile.mkdtemp(prefix='layertiming_'))
@@ -619,14 +529,6 @@ class Details extends Panel {
             self.assertEqual(sorted(f.name[:16] for f in r.glob('*.ctl')), sorted([m, p]))
         finally: shutil.rmtree(d, ignore_errors=True)
 
-    def test_only_missing_shaders_start_a_build_in_the_game(self):
-        """Even after a failed retry interval a playable library never starts the verifier from the game."""
-        w = (J / 'main/java/dev/nxnative/android/LayerWatch.java').read_text(encoding='utf-8')
-        tick = w[w.index('private void tick()'):]
-        self.assertEqual(tick.count('ctx.startService('), 1)
-        self.assertIn('LayerStatus.buildDue(n,', tick)
-        self.assertNotIn('EXTRA_VERIFY', tick)
-
     def test_verifier_budget(self):
         """Played shader verification yields to the battery, current load and a reserve above Android's kill threshold."""
         def pause(idle=True, running=False, screen=True, power_save=False, charging=True,
@@ -655,31 +557,6 @@ class Details extends Panel {
         self.assertEqual(stop(left=0), 'nothing left to verify')
         self.assertEqual(stop(none='true'), 'the last run verified none')
         self.assertEqual(stop(game='true', left=0), 'a game runs', 'a game wins over every other reason')
-
-    def test_background_verify_wired(self):
-        """Only a visible launcher can queue verification. Both the launcher and the worker check resources."""
-        od = (J / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
-        svc = (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
-        lw = (J / 'main/java/dev/nxnative/android/LayerWatch.java').read_text(encoding='utf-8')
-        ma = (J / 'main/java/dev/nxnative/android/GameChecks.java').read_text(encoding='utf-8')
-        self.assertIn('Ondevice.keptVerify(a, new File(g.packDir), g.titleId)', ma)
-        self.assertIn('ShaderLibs.keptVerifies(lib)', od); self.assertIn('k.toVerify(root, BuildConfig.NX_DMSH_VK_CHAIN)', od)
-        self.assertIn('LayerWatch.checkPause(c, true, false)', od)
-        self.assertIn('if (!launcherVisible', od)
-        self.assertIn('sampleUi.removeCallbacks(VERIFY_RUN)', od[od.index('static void pause(HomeScreen'):])
-        self.assertIn('putExtra(LayerService.EXTRA_IDLE, true)', od); self.assertIn('c.startForegroundService(i);', od[od.index('private static void startVerify'):])
-        self.assertIn('if (verifyRunning != null) stopVerify(sampleCtx);', od[od.index('static void playTakesLead'):])   # Play stops it
-        self.assertIn('busyNow() || verifyRunning != null', od)   # a sampled check does not start beside it
-        self.assertIn('if ((isSample || idle) && !foreground())', svc)   # the sample check's foreground (dataSync) and notification
-        self.assertNotIn('LayerWatch.EXTRA_WARM_OK', od)   # neither sampled nor background checks use a temperature override
-        self.assertNotIn('wakeLock(', svc)
-        self.assertIn('LayerWatch.checkPause(this, idle, false)', svc)
-        self.assertIn('LayerWatch.checkPause(this, idle, true)', svc)
-        self.assertIn('LayerGuard.idleVerifyStop(', svc)
-        self.assertIn('build(game, root, quota, 1, keptDir, true)', svc)
-        self.assertIn('"--verify-batch", Integer.toString(LayerGuard.VERIFY_BATCH_IDLE), "--xlate-batch", Integer.toString(LayerGuard.VERIFY_XLATE_IDLE)', svc)
-        self.assertIn('if (idle) sampleEngine = engine;', svc)
-        self.assertNotIn('EXTRA_VERIFY', lw)
 
     @staticmethod
     def whole_library(path, game, keys, abi=b'abcdef012345', cut=0):

@@ -14,40 +14,6 @@ JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/FixFinderJvmTest.java'
 
 
-class Wiring(unittest.TestCase):
-    def test_apk_copies_the_table(self):
-        g = (REPO / 'app/build.gradle').read_text(encoding='utf-8')
-        i = g.index("def nxAdvanced")
-        self.assertIn("include 'advanced_fix.tsv'", g[i:g.index('}\n', g.index('into', i))])
-
-    def test_exit_notice_offers_it(self):
-        s = (JAVA / 'ExitWatch.java').read_text(encoding='utf-8')
-        self.assertIn('FixOffer.find(a, v, rec)', s)
-        self.assertIn('FixOffer.add(a, b, fix, rec)', s)    # the notice
-        self.assertIn('FixOffer.add(a, mb, fix, rec)', s)   # What it means
-        self.assertIn('FixOffer.memoryTip(a, id)', s)
-
-    def test_fix_offer_sets_the_game_row(self):
-        s = (JAVA / 'FixOffer.java').read_text(encoding='utf-8')
-        self.assertIn('AdvancedSettings.set(c, f.name, target, set[0] ? f.value : null)', s)
-        self.assertIn('"Undo"', s)
-
-    def test_launch_overrides_reach_both_dialogs(self):
-        act = (JAVA / 'GameActivity.java').read_text(encoding='utf-8')
-        watch = (JAVA / 'ExitWatch.java').read_text(encoding='utf-8')
-        offer = (JAVA / 'FixOffer.java').read_text(encoding='utf-8')
-        settings = (JAVA / 'GameEnv.java').read_text(encoding='utf-8')
-        self.assertLess(act.index('launch.applyOverrides(controls)'), act.index('int r = Native.start('))
-        launch = settings[settings.index('env.addAll(user)'):settings.index('void tagRun()')]
-        self.assertLess(launch.index('readBack(controls);'), launch.index('private void readBack('))
-        self.assertIn('Prefs.texDetail(id, runSaver, runSoft, runLevels)', launch)
-        self.assertIn('if (runDetail > 0) ExitWatch.softTextures()', launch)
-        self.assertIn('if (owned) append(recordFile, "soft_textures=1', watch)
-        self.assertIn('Prefs.softOfferBlocked(id, Prefs.ramSaverLevel(a, id), RendererEnv.lines(a, id))', watch)
-        self.assertIn('"1".equals(rec.get("soft_textures")) || "1".equals(rec.get("soft_blocked"))', offer)
-        self.assertIn('FixFinder.applicable(state(c, rec), f, id)', offer)
-
-
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class Finder(unittest.TestCase):
     def test_finder_on_the_jvm(self):

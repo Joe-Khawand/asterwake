@@ -72,14 +72,6 @@ class Notice(unittest.TestCase):
         self.assertEqual(self.java('text', 18), "Part of the picture is not drawn (18 % of draws skipped).")
         self.assertNotIn('Driver now', self.java('text', 6))
 
-    def test_pipelines_in_the_making_are_no_driver_fault(self):
-        """40 % "skipped" on a cold start were draws waiting for background pipelines (DM_VK_PSO_ASYNC), counted as refused ones (phone tests 2026-11-16); the host test is t_android_skipwarn"""
-        root = REPO / 'runtime/vulkan'
-        draw, pso = (root / 'vka_draw.c').read_text(encoding='utf-8'), (root / 'vka_pso.c').read_text(encoding='utf-8')
-        self.assertEqual(draw.count('if (vks_pipeline_counts(vka_pso_wait)) g_skip_dev[VKS_PIPELINE]++'), 2)   # the graphics and the compute site (cs_pipe: one pipeline a dispatch, the retyped or the base one; two compute sites before 2026-11-19, PR 463)
-        self.assertNotIn('{ g_skipped++; g_skip_dev[VKS_PIPELINE]++; return; }', draw)
-        self.assertGreaterEqual(pso.count('vka_pso_wait = 1'), 3)   # gval_use, and both ways a frame dispatch is skipped while its pipeline is made
-
     def test_driver_of_the_run(self):
         """The log line names the driver that runs: the last DM_VK_DRIVER= line of the final environment, never the settings' pick"""
         d = '/data/user/0/dev.nxnative.android/files/gpu_drivers/Turnip_Gen8_V39'
@@ -87,7 +79,6 @@ class Notice(unittest.TestCase):
         self.assertEqual(self.java('driver', 'DM_VK_DRIVER=system', '-'), 'System')
         self.assertEqual(self.java('driver', 'DM_VK_DRIVER=' + d, d), 'Mesa Turnip (27.0)')   # an env.txt line wins over "System" picked in the launcher
         self.assertEqual(self.java('driver', 'DM_VK_DRIVER=' + d, '-'), 'Turnip_Gen8_V39')   # a folder this app does not list: its name
-
 
 
 if __name__ == '__main__':

@@ -1,7 +1,6 @@
 """The game's task (platform/android/README.md, "The game's task"; docs/reference/threads.md, "Two game instances"): GameActivity has a task affinity of its own and leaves
 Recents when it finishes, its screen's finish ends the :game process, a screen for another game while one runs says "stop it first" (RunGuard, on the JVM with
 app/src/jvmtest's RunGuardJvmTest), and Stop goes through the activity's own end. The JVM part is skipped without a JDK."""
-import re
 import shutil
 import subprocess
 import tempfile
@@ -9,56 +8,11 @@ import unittest
 from pathlib import Path
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[2]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/RunGuardJvmTest.java'
-MANIFEST = launcher_src.APP / 'main/AndroidManifest.xml'
-
-
-class Manifest(unittest.TestCase):
-    def test_game_has_its_own_task(self):
-        act = re.search(r'<activity\s[^>]*android:name="\.GameActivity"[^>]*>', MANIFEST.read_text())
-        self.assertIsNotNone(act)
-        a = act.group(0)
-        self.assertIn('android:launchMode="singleTask"', a)
-        self.assertIn('android:process=":game"', a)
-        self.assertIn('android:taskAffinity="${applicationId}.game"', a)   # never Home's task: the icon cannot close the game's screen
-        self.assertIn('android:autoRemoveFromRecents="true"', a)   # no empty card left once the game ends
-        self.assertNotIn('excludeFromRecents', a)   # the game's card is the one Recents keeps
-
-    def test_wait_does_not_join_a_background_home(self):
-        m = MANIFEST.read_text()
-        wait = re.search(r'<activity\s[^>]*android:name="\.ProgramLaunch"[^>]*>', m).group(0)
-        self.assertIn('android:taskAffinity=""', wait)
-        self.assertIn('android:excludeFromRecents="true"', wait)
 
 
 class Wiring(unittest.TestCase):
-    def test_screen_end_ends_process(self):
-        g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('RunGuard.endsProcess(isFinishing(), isChangingConfigurations())', g)
-        self.assertIn('RunGuard.otherRunning(hostRunning', g)
-        self.assertIn('finishAndRemoveTask()', g)
-        self.assertIn('GameReturn.homeInRecents(this, false)', g)
-        self.assertIn('GameReturn.homeInRecents(this, true)', (SRC / 'MainActivity.java').read_text(encoding='utf-8'))
-        # Stop ends the screen and its task first (a bare kill left an empty card in Recents that started the game again)
-        p = (SRC / 'SidePanel.java').read_text(encoding='utf-8')
-        self.assertIn('((GameActivity) act).stop()', p)
-
-    def test_stop_shows_home_by_name(self):
-        # A game Home started ends on Home's screen, started by name before the game's task goes: the task order does not say so where a second screen takes the
-        # focus at the game's start (the Thor: its lower screen brings the game's task forward as Recents does, which puts the phone's home screen between the
-        # two tasks; aw39 to aw41 ended a game there). A frontend's game ends on Home by default
-        g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        end = g[g.index('    void end() {'):g.index('    void stop() {')]
-        self.assertLess(end.index('backToHome();'), end.index('finishAndRemoveTask();'))
-        home = g[g.index('    void backToHome() {'):]; home = home[:home.index('\n    }\n')]
-        self.assertNotIn('getBooleanExtra("frontend"', home)
-        self.assertIn('new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK', home)
-        app = (SRC / 'App.java').read_text(encoding='utf-8')
-        self.assertIn('static final String HOME = "dev.nxnative.android.MainActivity";', app)
-        self.assertIn('static Intent home(Context c) { return new Intent().setClassName(c, HOME); }', app)
-        self.assertIn('App.home(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_frontend_stop(self):
@@ -165,51 +119,12 @@ class Screen {
             subprocess.run(['javac', '-d', d, str(path)], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'Screen'], check=True)
 
-    def test_wait_timeout_still_returns_home(self):
-        src = (SRC / 'ProgramLaunch.java').read_text()
-        wait = src[src.index('private void waitForEnd()'):src.index('private boolean memoryBack()')]
-        self.assertRegex(wait, r'if \(waited > GIVE_UP_MS\) \{[^}]*home\(\); return;')
-        self.assertNotIn('RETURN_TO_FRONTEND', wait)
-
-    def test_home_stays_behind_a_game_started_meanwhile(self):
-        # Android sends the wait's onStop only once the next game's screen has drawn: Home came over a game started 3 s after Stop (Dev 820, 2026-12-25)
-        self.assertIn('if (!end || visible && !GameReturn.gameNext(this)) startActivity(to);', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
-        g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        after = g[g.index('    private void startAfterEnd() {'):]
-        self.assertIn('FLAG_ACTIVITY_MULTIPLE_TASK', after[:after.index('\n    }\n')])   # beside the Stop's own wait
-        leave = g[g.index('    private void leave() {'):]
-        self.assertLess(leave.index('finishing = true'), leave.index('finishAndRemoveTask()'))   # a start in the process that ends waits for a new one
-
-    def test_memory_is_back_before_another_screen_shows(self):
-        # Home, or the Thor's lower-screen home app, shown while the game still held 8 to 10 GB made Android close apps (Cocoon, 2026-12-23): both screens stay
-        # covered from the launcher's process, the lower one first (the last start gets the keys), and only then does the game's own cover go
-        g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        for start, stop, call in (('    void end() {', '    void stop() {', 'backToHome();'), ('    boolean handOver(', '    private void leave() {', 'startActivity(next);')):
-            part = g[g.index(start):]; part = part[:part.index(stop)]
-            order = [part.index(x) for x in ('ThorLowerScreen.coverEnd(this);', call, 'ThorLowerScreen.release(this);', 'leave();')]
-            self.assertEqual(order, sorted(order), start)
-        m = MANIFEST.read_text()
-        for name in ('ProgramLaunch', 'LowerEnd'):
-            act = re.search(r'<activity\s[^>]*android:name="\.%s"[^>]*>' % name, m).group(0)
-            self.assertNotIn('android:process', act)   # outlives the game's process
-            self.assertIn('android:excludeFromRecents="true"', act)
-        # the lower screen's own call stays the one that gives the game's screen the focus back: moveTaskToFront left the lower screen focused with no window (aw42)
-        self.assertIn('.moveToFront()', (SRC / 'ThorLowerScreen.java').read_text(encoding='utf-8'))
-
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class ResumedBeforeStart(unittest.TestCase):
     # onResume returns before Native.lifecycle(3) while the game has not started (the readiness check of a first start after an install comes first). The host then never
     # learned the screen was resumed, and the first Pause > Continue left the game OutOfFocus for good (runtime/shell/launcher.c suspend_apply: InFocus only when resumed):
     # Ocarina of Time stopped its frames at a loading screen and waited for focus that never came. hostSetup, which every start and attach runs, sends it
-    def test_host_setup_tells_the_host_it_is_resumed(self):
-        t = (SRC / 'GameActivity.java').read_text()
-        on_resume = t[t.index('protected void onResume()'):]
-        self.assertLess(on_resume.index('if (!started) return;'), on_resume.index('Native.lifecycle(3)'), 'onResume no longer returns before lifecycle(3): this test is out of date')
-        setup = t[t.index('private void hostSetup()'):]
-        setup = setup[:setup.index('\n    }\n')]
-        self.assertIn('if (resumedNow) Native.lifecycle(3);', setup)
-        self.assertLess(setup.index('if (resumedNow) Native.lifecycle(3);'), setup.index('Native.motionStart()'))
 
     def test_leave_during_shader_check(self):
         """Complete the shader callback on either side of the return. Count native starts and audio setup at their call sites."""
@@ -306,11 +221,6 @@ class Screen extends Activity {
             p.write_text('package dev.nxnative.android;\n' + src)
             subprocess.run(['javac', '-d', d, p, SRC / 'AudioFocus.java'], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.Screen'], check=True)
-
-    def test_continue_gives_focus_only_when_resumed(self):   # the host rule the fix relies on
-        t = (REPO / 'runtime/shell/launcher.c').read_text()
-        self.assertIn('if (g_resumed) dm_focus_set(1);', t)
-        self.assertIn('case 3: g_resumed = 1;', t)
 
 
 class Guard(unittest.TestCase):

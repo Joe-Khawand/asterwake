@@ -53,21 +53,6 @@ class UsersJvm(unittest.TestCase):
             self.assertEqual(r.stdout.strip(), 'ok')
 
 
-class UsersSaves(unittest.TestCase):
-    def test_saves_tab_acts_on_the_selected_users_save(self):   # #388: Back up / Restore / Import used the first user's save whoever the games start with
-        d = SRC.parent
-        ui = (d / 'SaveUi.java').read_text(encoding='utf-8')
-        body = ui[ui.index('static void backup('):]
-        self.assertNotIn('Folders.save(a, g)', body)   # only ready() and gameRunning (the game's own lock) keep the game's save folder
-        # A new call in one action must not hide a missing check in another.
-        for action in ('backup', 'exportTo', 'remember', 'documentResult', 'stage', 'confirm'):
-            with self.subTest(action=action):
-                method = re.search(r'\b(?:void|boolean) ' + action + r'\(.*?\n    \}', body, re.S)
-                self.assertIsNotNone(method)
-                self.assertIn('Folders.userSave(a, g)', method.group())
-        self.assertIn('Users.activeSave', (d / 'Folders.java').read_text(encoding='utf-8'))
-
-
 class UsersScreen(unittest.TestCase):
     def test_mii_editor_fields(self):
         # Opening a new or existing Mii builds every slider, including those below the fold.

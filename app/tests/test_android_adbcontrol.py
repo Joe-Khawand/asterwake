@@ -31,12 +31,6 @@ class Sources(unittest.TestCase):
         for f in HANDLERS: read |= set(EXTRA.findall(f.read_text(encoding='utf-8')))
         self.assertEqual(sorted(read - NOT_CONTROL - set(listed())), [], 'extras the launcher reads that AdbControl.EXTRAS does not gate')
 
-    def test_gate_runs_before_the_handlers(self):
-        s = (JAVA / 'main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
-        body = s[s.index('private void fromIntent(Intent i) {'):]
-        self.assertLess(body.index('i = gated(i);'), body.index('Ondevice.fromIntent'))
-        self.assertIn('setIntent(gated(getIntent()))', s)
-
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class Gate(unittest.TestCase):

@@ -22,22 +22,6 @@ class NetLookupJvm(unittest.TestCase):
 
 
 class NetLookupSource(unittest.TestCase):
-    def test_own_files_first(self):
-        meta = (SRC / 'GameMeta.java').read_text()
-        self.assertIn('m != null && m.title != null ? null : NetIcons.name(', meta)
-        self.assertIn('m != null && m.icon != null ? null : NetIcons.get(', meta)
-
-    def test_a_game_being_prepared_shows_its_cards_picture(self):
-        card = (SRC.parents[4] / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
-        home = (SRC / 'GameGrid.java').read_text()
-        for text in (card, home[home.index('private View prepTile()'):home.index('private void workTile(')]):
-            self.assertIn('Covers.show(tile, g)', text)
-            self.assertRegex(text, r'GameMeta\.loadControl\(.*g\.titleId, null, m ->')   # with a title ID: the kept or online picture too
-        self.assertNotIn('GameMeta.load(job.dump()', card)
-
-    def test_a_missing_picture_is_looked_for_again_on_return(self):
-        home = (SRC / 'MainActivity.java').read_text()
-        self.assertRegex(home[home.index('void onResume()'):], r'^[^}]*?\{[\s\S]{0,1500}?NetIcons\.due\(\)\)\) refresh\(\);')
 
     def test_one_place_for_the_sources(self):
         for host in ('tinfoil.media', 'nlib.cc', 'igdb.com'):

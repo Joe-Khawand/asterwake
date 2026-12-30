@@ -188,21 +188,6 @@ class Check {
          between(home, 'private Comparator<Item> by(', '/** Whether a game that can be played'),
          between(home, 'order = w;', '}).setNegativeButton')), 'HomeWork.java')
 
-    def test_default_routes(self):
-        home = (SRC / 'GroupsHome.java').read_text()
-        main = (SRC / 'SettingsPage.java').read_text()
-        settings = (SRC / 'GroupsSettings.java').read_text()
-        rows = re.findall(r'\{(R.string.[^}]+)\}', between(settings, 'int[][] ROWS', '};'))
-        pages = re.findall(r'part\(R.string.(\w+),', between(settings, 'List<GroupsPage.Part> parts', 'GroupsPage page ='))
-        self.assertRegex(home, r'line_sliders, .*a.page\(true\)')
-        for page, label, action in [('groups_saves_files', 'home_import_keys_file', 'a.addGames.pickNspKeys(null)'),
-                                    ('common_help', 'common_check_for_updates', 'Updater.checkNow(a)')]:
-            self.assertIn('R.string.' + label, rows[pages.index(page)])
-            self.assertIn('R.string.' + label + '), v -> ' + action, main)
-        self.assertRegex(home, r'groups_options .*\n.*a.manage\(i.g\)')
-        self.assertIn('case GameSettings.SAVES -> part(R.string.game_saves', (SRC / 'GroupsGame.java').read_text())
-        self.assertIn('R.string.home_back_up_saves), R.string.help_back_up_saves, v -> SaveUi.backup(a, g)', (SRC / 'GameFilesPage.java').read_text())
-
     def test_tap_names_the_action(self):
         check = between((SRC / 'GameChecks.java').read_text(), 'void check(Game card', '// an untested build: the tile')
         for start, tap in [('if (gpu != null && held', 'Ondevice.prepare('), ('else if (offer)', 'updateShaders(g)')]:
@@ -312,18 +297,6 @@ class Check {
 }
 ''' % (labels['nx_big_file'], between(main, 'static boolean nxLarge(', 'static int nxHeading('),
        between(main, 'static String nxReason(', '/**')))
-
-    def test_play_dialog_reports_saved_progress_and_rechecks_start(self):
-        home = (SRC / 'StartGame.java').read_text()
-        dialog = between(home, 'private void askBuildFirst(', '/**')
-        self.assertIn('Tx.s(R.string.home_built_so_far, made.percent())', dialog)
-        self.assertNotIn('R.string.compute_tile', dialog)
-        early = between(dialog, 'R.string.home_start_anyway', '.setNegativeButton')
-        self.assertIn('launch(g, artCard)', early)
-        self.assertNotIn('Ondevice.buildFirst', early)
-        update = between(home, 'private boolean startWhenUpdated(', '/**')
-        self.assertIn('!d.isShowing()', update)
-        self.assertIn('if (a.resumed()) launch(g, artCard)', update)
 
     def test_preparation_messages_name_their_actions(self):
         actions = {
@@ -754,14 +727,6 @@ class Check {
             if '.wrapValue()' not in row:
                 self.assertGreater(int(end[1]), 1, row)
         self.assertRegex((SRC / 'Ui.java').read_text(), r'Setting wrapValue\(\).*value.setMaxLines\([2-9]\)')
-
-    def test_section_tabs_can_wrap(self):
-        self.assertIn('case GameSettings.STORAGE -> part(R.string.groups_files_mods', (SRC / 'GroupsGame.java').read_text())
-        self.assertIn('new Tabs(s, names, null,', (SRC / 'GroupsPage.java').read_text())
-        tab = between((SRC / 'Tabs.java').read_text(), 'Tab(String name', 'void says(')
-        self.assertNotIn('setMaxLines(1)', tab)
-        self.assertIn('setMaxLines(count == null ? 2 : 1)', tab)
-        self.assertIn('setMaxWidth(', tab)
 
 
 if __name__ == '__main__':

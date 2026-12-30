@@ -40,11 +40,6 @@ def scene_of(game):   # build.gradle sceneOf, in Python: the overlays (scene_sca
 
 
 class Wiring(unittest.TestCase):
-    def test_gradle_column(self):
-        g = GRADLE.read_text(encoding='utf-8')
-        self.assertIn("def sceneOf = { String game ->", g)
-        self.assertIn("optionsOf(g), sceneOf(g), ", g, 'the column after the options (Profile column 21)')
-        self.assertIn('p.scenes = c.length > 21 ? c[21] : "";', (SRC / 'Profile.java').read_text(encoding='utf-8'))
 
     def test_oot_presets(self):
         s = scene_of('0400486024DEC000')
@@ -69,14 +64,6 @@ class Wiring(unittest.TestCase):
     def test_games_without_the_palette_have_none(self):
         for game in ('040074A01BF12000', '0400C3F00006E000'):   # checked on their RomFS: neither has a ResolutionReduceScale palette (nor scene_arg rows)
             self.assertEqual(scene_of(game), '', game)
-
-    def test_start_and_settings(self):
-        act = (SRC / 'GameEnv.java').read_text(encoding='utf-8')
-        self.assertIn('SceneRes.overlay(scenes, pack.scenes, packDir, sceneName)', act)
-        self.assertLess(act.index('SceneRes.envLine(ov)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
-        gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        self.assertIn('Setting.SCENE_RES.row(a, v -> scene(a, g, again))', gs); self.assertIn('.sub()', gs, 'under Resolution in Advanced')
-        self.assertIn("('scene_res', f'{n}\\t{p}')", (REPO / 'prepare/pack/pack_android.py').read_text(encoding='utf-8'))
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

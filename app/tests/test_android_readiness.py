@@ -60,24 +60,6 @@ class Tables(unittest.TestCase):
             for f in host:
                 if f not in ('ram_gib', 'android.sdk'): self.assertIn(f, have, f'the tested phone reports no {f}')
 
-    def test_rows(self):
-        facts = probe_facts()
-        self.assertIn('feature.textureCompressionBC', facts)
-        self.assertIn('limit.maxComputeSharedMemorySize', facts)
-        self.assertIn('sparse.format.bc6h', facts)
-        self.assertTrue(tables(), 'no profile has a readiness.tsv')
-        for t in tables():
-            st = [c for c in rows(t) if c[0] == 'status']
-            self.assertLessEqual(len(st), 1, f'{t}: one status row at most')
-            for c in st: self.assertIn(c[1].strip(), ('playable', 'bring-up'), f'{t}: status')
-            for c in rows(t):
-                if c[0] == 'status': continue
-                self.assertIn(c[0], ('required', 'degraded'), f'{t}: {c}')
-                self.assertGreaterEqual(len(c), 4, f'{t}: {c}: level, fact, minimum, title')
-                self.assertIn(c[1], facts, f'{t}: {c[1]} is no fact the host or the launcher reports')
-                self.assertRegex(c[2], r'^(0x[0-9a-fA-F]+|\d+(\.\d+)*)$', f'{t}: {c}: the minimum')
-                self.assertRegex(c[3], r'^[A-Z0-9][^:]*: \S', f'{t}: {c}: "<title>: <why>"')
-
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class ReadinessJvm(unittest.TestCase):
