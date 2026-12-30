@@ -1598,7 +1598,6 @@
     <string name="home_delete_game">Remove game…</string>
     <string name="home_delete_game_hint">Removes the game from the list and deletes its pack, shaders and work files in the app (and the copy of the game, if the app made one). Your own dump folder and your saves stay.</string>
     <string name="settings_home_layout">Home layout</string>
-    <string name="game_delete_prepare_running">%1$s is being prepared: stop or finish that first.</string>
     <string name="game_delete_list_only">Only the list entry goes: the app holds no pack or work files for this game.</string>
     <string name="game_delete_what">Removed from the list, and deleted from the app\'s storage:</string>
     <string name="game_delete_copy_line">The copy of the game in the app (%1$s)</string>

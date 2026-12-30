@@ -1488,7 +1488,6 @@
     <string name="home_delete_game">Retirer le jeu…</string>
     <string name="home_delete_game_hint">Retire le jeu de la liste et supprime son pack, ses shaders et ses fichiers de travail dans l\'appli (et la copie du jeu, si l\'appli l\'a faite). Votre dossier de dump et vos sauvegardes restent.</string>
     <string name="settings_home_layout">Disposition de l\'accueil</string>
-    <string name="game_delete_prepare_running">%1$s est en cours de préparation : arrêtez ou terminez d\'abord cela.</string>
     <string name="game_delete_list_only">Seule l\'entrée de la liste disparaît : l\'appli n\'a ni pack ni fichiers de travail pour ce jeu.</string>
     <string name="game_delete_what">Retiré de la liste, et supprimé du stockage de l\'appli :</string>
     <string name="game_delete_copy_line">La copie du jeu dans l\'appli (%1$s)</string>

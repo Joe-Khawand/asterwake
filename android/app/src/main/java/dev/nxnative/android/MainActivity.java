@@ -1707,10 +1707,11 @@ public final class MainActivity extends HomeScreen {
 
     /**
      * A game's options, from a long press on its tile (Hold X or Y on a controller): Move (a reorder mode, below), Set cover image (and Reset cover when it has one: CoverUi)
-     * and Remove game (GameDelete). A tile being prepared keeps its job sheet on a long press (workTile)
+     * and Remove game (GameDelete). A game that is still being added has only the last
      */
     public void optionsMenu(Game g) {
         if (moveId != null) return;
+        if (games.stream().noneMatch(x -> GameList.samePath(x.gameDir, g.gameDir))) { GameDelete.ask(this, g); return; }
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         if (groups == null && shownGames().size() > 1) { labels.add(Tx.s(R.string.home_move_game)); acts.add(() -> startMove(g)); }
@@ -1833,6 +1834,7 @@ public final class MainActivity extends HomeScreen {
         FrameLayout c = artTile(Ondevice.jobName(), st, new LinearLayout(this), v -> Ondevice.sheet(this));
         TextView tile = (TextView) c.getChildAt(0);
         Game g = Ondevice.jobGame();
+        if (g != null) c.setOnLongClickListener(v -> { optionsMenu(g); return true; });
         if (g != null && !Covers.show(tile, g))
             GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), g.titleId, null, m -> { if (m.icon != null) Ui.tileIcon(tile, m.icon); HomeLayout.caption((TileInfo) c.getTag()); });
         return c;
@@ -1845,7 +1847,6 @@ public final class MainActivity extends HomeScreen {
         ti.ov.setTag(Boolean.TRUE);
         View.OnClickListener sheet = Ui.clickFeedback(v -> { if (Ondevice.current(ti.workJob)) Ondevice.sheet(this); });
         c.setOnClickListener(sheet);
-        c.setOnLongClickListener(v -> { sheet.onClick(v); return true; });
         ti.ov.setBackground(Ui.round(0xB3000000, dp(22), 0, 0));
         ti.ov.setVisibility(View.VISIBLE);
         ti.ring.setVisibility(View.VISIBLE);
@@ -2074,7 +2075,7 @@ public final class MainActivity extends HomeScreen {
         LinearLayout meta = new LinearLayout(this);
         meta.setOrientation(LinearLayout.VERTICAL);
         FrameLayout c = artTile(g.name, st, meta, v -> { if (moveId != null) tapMove(g); else manage(g); });   // in move mode a tap places the lifted game
-        c.setOnLongClickListener(v -> { optionsMenu(g); return true; });   // the game's options (workTile puts the job's sheet back on the tile being prepared)
+        c.setOnLongClickListener(v -> { optionsMenu(g); return true; });   // the game's options
         TileInfo info = (TileInfo) c.getTag();
         info.id = g.orderId();
         info.g = g;

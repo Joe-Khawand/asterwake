@@ -666,8 +666,10 @@ public final class GroupsHome extends FrameLayout {
     }
 
     private boolean menu() {
-        if (now == null || now.g == null || now.ti.work) return false;
-        a.optionsMenu(now.g);
+        if (now == null) return false;
+        Game g = now.g != null ? now.g : now.queued != null ? Ondevice.game(now.queued) : Ondevice.jobGame();   // the last two: not in the list yet
+        if (g == null) return false;
+        a.optionsMenu(g);
         return true;
     }
 

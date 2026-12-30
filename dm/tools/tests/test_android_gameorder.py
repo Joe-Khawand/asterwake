@@ -55,10 +55,11 @@ class GameOrderSource(unittest.TestCase):
         self.assertIn('addFab.requestFocus()', refresh)
         self.assertNotIn('emptyCard', self.main)
 
-    def test_preparing_tile_keeps_its_sheet(self):
+    def test_preparing_tile_opens_the_menu_too(self):
         work = self.main[self.main.index('private void workTile(View c)'):]
-        work = work[:work.index('workTick();')]
-        self.assertIn('c.setOnLongClickListener(v -> { sheet.onClick(v); return true; })', work)
+        self.assertNotIn('setOnLongClickListener', work[:work.index('workTick();')])   # gameCard's stays
+        prep = self.main[self.main.index('private View prepTile()'):]
+        self.assertIn('optionsMenu(g)', prep[:prep.index('return c;')])
 
     def test_pad_button_opens_it(self):
         key = self.main[self.main.index('public boolean dispatchKeyEvent'):]

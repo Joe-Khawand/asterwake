@@ -1507,7 +1507,6 @@
     <string name="home_delete_game">Hapus game…</string>
     <string name="home_delete_game_hint">Menghapus game dari daftar beserta paket, shader, dan file kerja di aplikasi (serta salinan game jika dibuat oleh aplikasi). Folder dump dan data simpanan Anda tetap ada.</string>
     <string name="settings_home_layout">Tata letak Beranda</string>
-    <string name="game_delete_prepare_running">%1$s sedang disiapkan. Hentikan atau selesaikan dahulu.</string>
     <string name="game_delete_list_only">Hanya entri daftar yang dihapus. Aplikasi tidak menyimpan paket atau file kerja game ini.</string>
     <string name="game_delete_what">Dihapus dari daftar dan penyimpanan aplikasi:</string>
     <string name="game_delete_copy_line">Salinan game di aplikasi (%1$s)</string>

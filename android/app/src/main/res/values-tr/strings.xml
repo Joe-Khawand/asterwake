@@ -1480,7 +1480,6 @@
     <string name="home_delete_game">Oyunu kaldır…</string>
     <string name="home_delete_game_hint">Oyunu listeden kaldırır ve uygulamadaki paketini, gölgelendiricilerini ve çalışma dosyalarını siler (uygulama bir kopya yaptıysa onu da). Kendi döküm klasörün ve kayıtların kalır.</string>
     <string name="settings_home_layout">Ana ekran düzeni</string>
-    <string name="game_delete_prepare_running">%1$s hazırlanıyor: önce onu durdur veya bitir.</string>
     <string name="game_delete_list_only">Yalnızca liste girdisi gider: uygulamada bu oyunun paketi veya çalışma dosyası yok.</string>
     <string name="game_delete_what">Listeden kaldırılır ve uygulamanın depolamasından silinir:</string>
     <string name="game_delete_copy_line">Uygulamadaki oyun kopyası (%1$s)</string>

@@ -1472,7 +1472,6 @@
     <string name="home_delete_game">게임 제거…</string>
     <string name="home_delete_game_hint">목록에서 게임을 제거하고 앱 안의 팩, 셰이더, 작업 파일(앱이 만든 게임 복사본이 있다면 그것도)을 삭제해요. 직접 만든 덤프 폴더와 세이브는 남아요.</string>
     <string name="settings_home_layout">홈 레이아웃</string>
-    <string name="game_delete_prepare_running">%1$s을(를) 준비 중이에요. 먼저 중지하거나 끝날 때까지 기다리세요.</string>
     <string name="game_delete_list_only">목록 항목만 없어져요. 앱에는 이 게임의 팩이나 작업 파일이 없어요.</string>
     <string name="game_delete_what">목록에서 제거하고 앱 저장 공간에서 삭제할 항목:</string>
     <string name="game_delete_copy_line">앱 안의 게임 복사본(%1$s)</string>

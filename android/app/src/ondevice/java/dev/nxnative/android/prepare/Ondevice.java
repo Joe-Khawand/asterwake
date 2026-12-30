@@ -965,12 +965,37 @@ public final class Ondevice {
 
     /** Whether a preparation of this game runs or waits in the queue */
     public static boolean waits(Context c, Game g) {
-        java.util.function.Predicate<Job> uses = j -> GameList.samePath(g.gameDir, j.dump().getPath())
-                || GameList.samePath(g.packDir, j.pack().getPath());
+        java.util.function.Predicate<Job> uses = j -> PackService.uses(j, g.gameDir, g.packDir);
         String path = PrepareLine.active(c);
         try { if (path != null && uses.test(PackService.queuedJob(c, path))) return true; } catch (IOException e) { /* being replaced: the queue tells */ }
         for (Job j : line(PrepareLine.queued(c))) if (uses.test(j)) return true;
         return false;
+    }
+
+    private static final long CHECK_STOP_MS = 30_000;
+
+    /**
+     * Remove game: ends all work on this game, its preparation (running, paused or waiting) and the checks of its pack, and waits until nothing writes its files. Off the main
+     * thread. False when something of it still runs, or when another preparation of the same title does: they share the title's temporary files
+     */
+    public static boolean stopFor(Context c, Game g) {
+        File pack = new File(g.packDir);
+        String path = PrepareLine.active(c);
+        try {
+            Job j = path == null ? null : PackService.queuedJob(c, path);
+            if (j != null && j.titleId().equalsIgnoreCase(g.titleId) && !PackService.uses(j, g.gameDir, g.packDir)) return false;
+        } catch (IOException e) { /* being replaced, or gone */ }
+        sampleUi.post(() -> {
+            String key = pack.getPath();
+            if (SAMPLES.cancel(key)) stopSample(c, key);
+            if (key.equals(verifyRunning)) stopVerify(c);
+            if (panel != null) panel.gpuQueue.values().removeIf(j -> PackService.uses(j, g.gameDir, g.packDir));
+        });
+        if (!PackService.drop(c, g.gameDir, g.packDir) || waits(c, g)) return false;
+        File layer = new File(pack, "shaders/" + LayerDir.NAME);
+        for (long end = SystemClock.elapsedRealtime() + CHECK_STOP_MS; sampling(pack) || LayerPending.building(layer, System.currentTimeMillis()); SystemClock.sleep(200))
+            if (SystemClock.elapsedRealtime() > end) return false;
+        return true;
     }
 
     /** The files of these jobs are gone: the launcher no longer shows or remembers one of them */
@@ -982,7 +1007,8 @@ public final class Ondevice {
 
     public static Game jobGame() { return panel != null && panel.job != null ? game(panel.job).listed(panel.a) : null; }
 
-    private static Game game(Job job) { return new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath()); }
+    /** The game a job prepares, as its card will name it */
+    public static Game game(Job job) { return new Game(job.titleId(), job.name(), job.dump().getPath(), job.pack().getPath()); }
 
     private static android.app.AlertDialog sheetDialog;
 

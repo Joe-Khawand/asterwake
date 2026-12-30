@@ -508,6 +508,8 @@ class Check {
         String reason() { return reason; }
         void reasonDetail(String s) { detail = s; }
         static void rememberCompleted(Check c, Job j) { c.receipt = j; }
+        static File remembered(Check c) { return null; }
+        static void remember(Check c, File f) {}
         static class JSONException extends RuntimeException {}
         Job o = this;
         String json() { return toString(1); }
@@ -549,7 +551,7 @@ class Check {
     }
     Job job = new Job();
     Thread worker;
-    Check main = this, nm = this, recheckReply;
+    Check main = this, nm = this, recheckReply, dropReply;
     String stopReason;
     Runnable inJob;
     boolean shuttingDown;
@@ -594,7 +596,7 @@ class Check {
     ''' + part(s, 'private boolean storeQueue(', 'private static Job readJob(').replace('android.widget.Toast', 'Toast') + '''
     ''' + part(s, 'private boolean startNext()', '// A waiting queue').replace('startNext()', 'promoteNext()') + '''
     ''' + part(s, '// ---- State out:', 'private void publish(').replace('android.widget.Toast', 'Toast') + '''
-    ''' + part(s, 'private void finished(Thread completed)', '/** Ends this process').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
+    ''' + part(s, 'private void finished(Thread completed)', '/** Ends this process').replace('android.os.ResultReceiver', 'Check').replace('android.os.Build.VERSION.SDK_INT', '35') + '''
     int activate() {
         class Intent { boolean hasExtra(String name) { return false; } }
         Intent intent = new Intent(); String EXTRA_RESUME_REPLY = "reply";
