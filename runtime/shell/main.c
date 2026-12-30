@@ -13,7 +13,7 @@
 #include <stdatomic.h>
 #include <sys/resource.h>
 #include <unistd.h>
-void probe_install(void); void hid_keys_init(void); void stubs_report(void); void crash_install(void); void guest_thread_init(void); void guest_gate_stack(int own_stack); uint32_t svc_thread_main_init(void);
+void probe_install(void); void devctl_start(void); void hid_keys_init(void); void stubs_report(void); void crash_install(void); void guest_thread_init(void); void guest_gate_stack(int own_stack); uint32_t svc_thread_main_init(void);
 typedef void (*fn0)(void); typedef void (*fn2)(uint64_t, uint64_t); typedef void (*fnp)(void *);
 static void *req(const char *n){ void *p=guest_sym(n); if(!p) die("missing symbol %s", n); return p; }
 
@@ -70,8 +70,6 @@ static void guest_main(void) {
     { void dm_exit_answered(void); dm_exit_answered(); }   // in answer to the player's Stop (hle_oe.c)
 }
 
-struct dm_flags g_flag;
-uint64_t g_t0_ns;
 static void flags_init(void) {
     g_flag.thr = !!getenv("DM_THR"); g_flag.svc = !!getenv("DM_SVC"); g_flag.fs = !!getenv("DM_FS");
     g_flag.dbg = !!getenv("DM_DBG"); g_flag.imports = !!getenv("DM_IMPORTS");
@@ -170,7 +168,7 @@ static void host_preload(int argc, char **argv) {
     dm_sdk_major();   // logs the SDK version, which SDK-dependent behaviour follows (loader.c)
     uint64_t ta = now_ns();
     probe_install();   // DM_PROBE probes (for diagnostics)
-    hid_keys_init();   // DM_KEYS scripted input
+    devctl_start(); hid_keys_init();   // DM_CTL, DM_KEYS scripted input
     uint64_t tb = now_ns();
     stubs_report();
     if (g_flag.bootprof) LOG("① breakdown (after loading): probes / keys %.1f ms, stub report %.1f ms", (tb - ta) / 1e6, (now_ns() - tb) / 1e6);

@@ -17,7 +17,6 @@ static inline uint32_t host_to_g32(uint64_t a) {
 
 void thr_svc_enter(uint64_t *regs, uint64_t pc);
 void thr_svc_leave(void);
-Result sf_send_sync_request(uint32_t h, uint32_t *m, uint64_t size);
 
 static void dispatch(uint32_t num, arm32_ctx_t *ctx, uint64_t *r) {
     uint32_t *g = ctx->r;

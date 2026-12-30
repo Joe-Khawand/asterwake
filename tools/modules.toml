@@ -2,29 +2,31 @@
 # tools/arch.py compares this with the real links. known_links.txt lists the wrong links that are still there: that list may only get shorter.
 # "files" names the launcher's classes that have to stay in the package dev.nxnative.android (Android, saved settings or the native code know them by that name).
 
-# The game process (C, some C++). Links: symbols one compiled file takes from another.
+# The game process (C, some C++). Links: symbols one compiled file takes from another. From the bottom up: a module may only use some of those above it in this list.
+# Where a lower module needs something from a higher one, it calls a hook: a function with a weak stand-in beside the caller (or in base/console.c and base/front.c, when several modules
+# call it), which the higher module replaces. So every module works without those that use it.
 [runtime.base]
 uses = []
-[runtime.gpu]
-uses = ["base"]
 [runtime.guest]
 uses = ["base"]
-[runtime.files]
+[runtime.gpu]
 uses = ["base", "guest"]
-[runtime.services]
-uses = ["base", "guest", "files"]
-[runtime.media]
-uses = ["base", "guest", "files"]
-[runtime.input]
+[runtime.files]
 uses = ["base", "guest"]
 [runtime.vulkan]
 uses = ["base", "guest", "gpu"]
 [runtime.nvn]
-uses = ["base", "guest", "vulkan", "gpu"]
+uses = ["base", "guest", "gpu", "files", "vulkan"]
+[runtime.input]
+uses = ["base", "guest", "nvn"]
+[runtime.media]
+uses = ["base", "guest", "files", "vulkan", "nvn"]
+[runtime.services]
+uses = ["base", "guest", "files", "vulkan", "nvn", "input", "media"]
 [runtime.extras]
-uses = ["base", "guest", "files", "services", "media", "input", "nvn", "vulkan", "gpu"]
+uses = ["base", "guest", "gpu", "files", "vulkan", "nvn", "input", "media", "services"]
 [runtime.shell]
-uses = ["base", "guest", "files", "services", "media", "input", "vulkan", "nvn", "extras"]
+uses = ["base", "guest", "gpu", "files", "vulkan", "nvn", "input", "media", "services", "extras"]
 
 # Preparation (Python). Links: imports, and functions one tool cuts out of another's text.
 [prepare.formats]

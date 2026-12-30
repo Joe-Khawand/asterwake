@@ -1,6 +1,6 @@
 // The launcher's JNI shim (dev.nxnative.android.Native): starts the host's nxhost_main on a thread of its own and carries the host's output to a log file and to logcat.
 // It also hands the game screen's Surface, the input events and the Activity lifecycle on to the host, and runs the Vulkan selftest, through the C entry points libnxhost.so
-// exports (runtime/input/input_android.h, runtime/vulkan/vk_android.h). They are weak, so a host without one still loads, and the call does nothing (platform/android/README.md).
+// exports (runtime/shell/launcher.h, runtime/vulkan/vk_android.h). They are weak, so a host without one still loads, and the call does nothing (platform/android/README.md).
 #define _GNU_SOURCE   // cpu_set_t and sched_setaffinity (thread placement)
 #include <android/log.h>
 #include <dirent.h>
@@ -27,7 +27,7 @@
 int nxhost_main(int argc, char **argv);
 
 // ---- The host's launcher interface: the headers are the host's own, so a signature change there fails here at compile time; every entry point is weak ----
-#include "input/input_android.h"
+#include "shell/launcher.h"
 #include "vulkan/vk_android.h"
 #include "vulkan/vka_rsslog.h"
 #pragma weak nxhost_env_changed

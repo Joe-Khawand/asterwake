@@ -1,7 +1,7 @@
-// JNI bindings of input_android.h and nxhost_main for the launcher's Kotlin class (platform/android/PORTING.md, "Launcher interface"). JNI_OnLoad registers them on
+// JNI bindings of launcher.h and nxhost_main for the launcher's Kotlin class (platform/android/PORTING.md, "Launcher interface"). JNI_OnLoad registers them on
 // NXHOST_JNI_CLASS when the APK has that class; without it nothing is bound and the C functions stay callable from another JNI library
 #include "base/dm.h"
-#include "input/input_android.h"
+#include "launcher.h"
 #include <jni.h>
 #include <stdatomic.h>
 
@@ -134,8 +134,8 @@ __attribute__((visibility("default"))) jint JNI_OnLoad(JavaVM *vm, void *reserve
     JNIEnv *env = NULL;
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_VERSION_1_6;
     jclass k = (*env)->FindClass(env, NXHOST_JNI_CLASS);
-    // Not an error: the nxnative launcher has no such class and calls the C functions of input_android.h from its own JNI library (app/src/main/cpp/nxlaunch.c)
-    if (!k) { (*env)->ExceptionClear(env); LOG("JNI: no class %s: nothing bound; the launcher calls the C functions of input_android.h", NXHOST_JNI_CLASS); return JNI_VERSION_1_6; }
+    // Not an error: the nxnative launcher has no such class and calls the C functions of launcher.h from its own JNI library (app/src/main/cpp/nxlaunch.c)
+    if (!k) { (*env)->ExceptionClear(env); LOG("JNI: no class %s: nothing bound; the launcher calls the C functions of launcher.h", NXHOST_JNI_CLASS); return JNI_VERSION_1_6; }
     // Each method on its own: a class that declares only some of them still gets those
     int bound = 0;
     for (size_t i = 0; i < sizeof k_methods / sizeof *k_methods; i++) {

@@ -11,7 +11,7 @@
 // fixups UNITY_*). Monolith's native interval controls both the wait and the simulation's elapsed-time step; monolith_fps.py recognizes reviewed engine implementations and derives its
 // global (MONOLITH_INTERVAL: Xenoblade Chronicles 2 and 3, X DE). These came from upstream nxnative (f5f6d4b5, bd979ced, 62f6a52c, 50aefc12, aa9e0ff7)
 #include "guest/hle.h"
-#include "guest/fps_profile_plan.h"
+#include "extras/fps_profile_plan.h"
 #include "fps_profile_memory.h"
 #include <stdatomic.h>
 #include <stdlib.h>

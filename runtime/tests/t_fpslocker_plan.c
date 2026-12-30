@@ -1,4 +1,4 @@
-#include "guest/fpslocker_plan.h"
+#include "extras/fpslocker_plan.h"
 #include <assert.h>
 
 static _Alignas(16384) uint8_t image[0x100000];

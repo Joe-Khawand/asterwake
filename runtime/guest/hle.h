@@ -65,20 +65,13 @@ typedef struct { const char *name; void *fn; const char *why; const char *to; } 
 // The game's call site inside a HLE_FORCE_BIG implementation: pass __builtin_return_address(0), which after a stack switch is the entry's own (hle_bigstack.c)
 void *dm_bigstack_caller(void *ra);
 
-// Operation mode (0 handheld / 1 docked): owned by hle_oe.c, and the hid controller style follows it; the front end can switch it at runtime
-int dm_opmode(void); int dm_sizemode(void);   // dm_sizemode: the mode the answers about sizes follow (hle_oe.c g_in_hand)
-void dm_set_opmode(int m);          // On change, push notification 30 / 31 (and 300 when the graphics scale follows the mode) according to the switches the game has turned on
+#include "base/console.h"   // the operation mode, library applets, service requests
 // Focus (1 foreground / 2 focus lost / 3 background): called by the front end on lifecycle changes; a change pushes notification 15
 void dm_focus_set(int st);
 // The player ends the game (hle_oe.c): a game inside an exit request section gets message 4 and up to max_ms to finish; 1 = end it now, 0 = no answer. The game must be running
 int dm_exit_section(void);
 int dm_exit_request(int max_ms);
 void dm_exit_answered(void);   // the game ended itself: never returns while a dm_exit_request waits for it
-// Library applet stand-ins (controller, keyboard, error, Mii, account, shop): on Horizon the applet takes the application's focus until it closes, and the Show call returns after
-// that. DM_APPLET("name"); first in the stand-in's body holds the game out of focus until the body returns, notifying 15 on the way in and out (hle_oe.c). Not for stand-ins that
-// report the applet could not start (RES_FAIL cuts): those never had an applet open
-void dm_applet_enter(const char *name);
-void dm_applet_leave(void);
 // DM_ONLINE=1: the network services report an internet connection (nifm: available, an address; the network clock task and the network clock: the user clock's time). Nothing reaches
 // a network: every socket call still fails. A game that shows an event only when it believes it is online (Pokopia: Apples to Applin) then starts it. Read once per translation unit
 static inline int dm_online(void) {
@@ -93,8 +86,6 @@ static inline int dm_net_trace(void) {
     return v;
 }
 #define NET_TRACE(...) do { static _Atomic int n_; if (dm_net_trace() && atomic_fetch_add(&n_, 1) < 400) LOG("[net] " __VA_ARGS__); } while (0)
-static inline void dm_applet_leave_(const char *const *name) { (void)name; dm_applet_leave(); }
-#define DM_APPLET(name) const char *const dm_applet_ __attribute__((cleanup(dm_applet_leave_))) = (name); dm_applet_enter(dm_applet_)
 // Audio pause / resume following the lifecycle (called by the front end on going to background / returning to foreground)
 extern uint8_t *dm_fps_state;   // frame step state page (loader.c install_fps_state): +0 float target fps, +4 movie flag (dm_movie_playing, written by the host at each present: Tears of the Kingdom's step stub caps its first, undecided steps by it), +0x10 float render scale, +0x18 double game seconds stepped; NULL when the build has none
 extern int dm_fps_step_max;   // loader.c: the largest step the frame step stubs give the game (patch_nso.py ctx.step_max; 0 = FSTEP_MAX)

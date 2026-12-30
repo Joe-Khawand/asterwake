@@ -805,7 +805,7 @@ Applied to the `sdk` of any build without CUTS, found by function fingerprint ([
 
 Dead code unless such a build is run; a candidate for removal, or for a build row in its profile.
 
-- `d4a72058…`: [fpslocker_plan.h:16](../../runtime/guest/fpslocker_plan.h#L16): build check (a build no profile registers)
+- `d4a72058…`: [fpslocker_plan.h:16](../../runtime/extras/fpslocker_plan.h#L16): build check (a build no profile registers)
 
 ## Translator rules keyed by a shader's code
 

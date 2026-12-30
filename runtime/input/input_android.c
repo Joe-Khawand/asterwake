@@ -1,4 +1,4 @@
-// The launcher's input, motion, rumble and lifecycle calls (input_android.h) into the host: gamepads → dm_pad_set_player, the on-screen controls and phone shakes → dm_input_set
+// The launcher's input, motion and rumble calls (input_android.h) into the host: gamepads → dm_pad_set_player, the on-screen controls and phone shakes → dm_input_set
 // (the touch gamepad's path, as on iOS), touchscreen fingers → dm_touch_set, the phone's sensors → dm_motion_set_switch, game vibration → the launcher's rumble callback
 #include "guest/hle.h"
 #include "base/front.h"
@@ -313,86 +313,30 @@ void nxhost_touch_controls_state(uint64_t *pressed, int max, float stick[4]) {
     pthread_mutex_unlock(&g_mu);
 }
 
-// ---- Text input: the launcher's input box for the keyboard applet (front_text_input) ----
-// The box takes the window's focus, so the game screen never gets the key-up of the pad button or the touch-up of the tap that opened it: everything the game saw held
-// is let go when the box comes up, and pad and touch events are dropped until it goes (on the Mac the input box clears the keys the same way, front_mac.m), so nothing
-// stays pressed and nothing typed or pressed in the box reaches the game. The guest clock keeps running, as on the Switch (hle_swkbd.c)
-static nxhost_text_input_fn _Atomic g_ti_fn; static void *_Atomic g_ti_ctx;
-void nxhost_text_input_callback(nxhost_text_input_fn fn, void *ctx) {
-    atomic_store(&g_ti_ctx, ctx); atomic_store(&g_ti_fn, fn);
-    LOGQ(input, "input: the keyboard applet goes to the launcher's input box%s", fn ? "" : " (none: cancel)");
-}
-extern int g_swkbd_kind;   // hle_swkbd.c: SWKBD_* (front.h)
-int nxhost_text_input_kind(void) { return g_swkbd_kind; }
-static void input_hold(int on) {
+// A launcher's dialog is over the game (shell/dialogs.c): what the game saw held is let go, and no input reaches it until the dialog ends
+void nxin_hold(int on) {
     pthread_mutex_lock(&g_mu);
     g_held = on;
     for (int p = 0; p < DM_PLAYERS; p++) if (pad_slot_mask(&g_slots) >> p & 1) { memset(&g_pad[p], 0, sizeof g_pad[p]); g_pad[p].map = pad_map(); publish_pad(p); }
     touch_release_all();
     pthread_mutex_unlock(&g_mu);
 }
-int android_text_input(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, int min_chars, char *out, int out_cap) {
-    nxhost_text_input_fn fn = atomic_load(&g_ti_fn);
-    if (!fn) return -1;
-    input_hold(1);
-    int r = fn(atomic_load(&g_ti_ctx), title ? title : "", sub ? sub : "", guide ? guide : "", initial ? initial : "", max_chars, min_chars, out, out_cap);
-    input_hold(0);
-    if (r > 0 && out_cap > 0) out[out_cap - 1] = 0;
-    return r > 0 ? 1 : 0;
+void nxin_release(void) {   // what is held when the app leaves the screen is let go: the game must not see a button stuck down
+    pthread_mutex_lock(&g_mu);
+    for (int p = 0; p < DM_PLAYERS; p++) if (g_slots.owner[p]) { memset(&g_pad[p], 0, sizeof g_pad[p]); g_pad[p].map = pad_map(); dm_pad_set_player(p, 0, 0, 0, 0, 0); }
+    touch_release_all();
+    pthread_mutex_unlock(&g_mu);
 }
-// ---- User selector: the launcher's picker (front_user_select), the input held around it as for the input box ----
+
 static int g_ui_native_wait;
 static void ui_wait_init(void) {
     const char *e = getenv("DM_UI_NATIVE_WAIT");
     g_ui_native_wait = !e || !*e || strcmp(e, "0") != 0;   // on unless =0
 }
-static int ui_native_wait(void) {
+int nxin_native_wait(void) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, ui_wait_init);
     return g_ui_native_wait;
-}
-static nxhost_user_select_fn _Atomic g_us_fn; static void *_Atomic g_us_ctx;
-void nxhost_user_select_callback(nxhost_user_select_fn fn, void *ctx) {
-    atomic_store(&g_us_ctx, ctx); atomic_store(&g_us_fn, fn);
-    LOGQ(input, "input: the user selector goes to the launcher's picker%s", fn ? "" : " (none: the preselected user)");
-}
-int android_user_select(const char *const *names, const int *offered, int n, int def) {
-    nxhost_user_select_fn fn = atomic_load(&g_us_fn);
-    if (!fn) return -2;
-    input_hold(1);
-    int native = ui_native_wait();
-    if (native) dm_thread_native_wait(1);
-    int r = fn(atomic_load(&g_us_ctx), names, offered, n, def);
-    if (native) dm_thread_native_wait(0);
-    input_hold(0);
-    return r;
-}
-
-// ---- The game's own web pages: the launcher's viewer (front_web_page), the input held around it as for the user selector ----
-static nxhost_web_page_fn _Atomic g_wp_fn; static void *_Atomic g_wp_ctx;
-void nxhost_web_page_callback(nxhost_web_page_fn fn, void *ctx) { atomic_store(&g_wp_ctx, ctx); atomic_store(&g_wp_fn, fn); }
-int android_web_page(int kind, const char *path, int link_ends, char *url, int url_cap) {
-    nxhost_web_page_fn fn = atomic_load(&g_wp_fn);
-    if (!fn) return -1;
-    input_hold(1);
-    int native = ui_native_wait();
-    if (native) dm_thread_native_wait(1);
-    int r = fn(atomic_load(&g_wp_ctx), kind, path, link_ends, url, url_cap);
-    if (native) dm_thread_native_wait(0);
-    input_hold(0);
-    return r;
-}
-
-// ---- Messages over the game (front_message, front_save_failed) ----
-static nxhost_message_fn _Atomic g_msg_fn; static void *_Atomic g_msg_ctx;
-void nxhost_message_callback(nxhost_message_fn fn, void *ctx) { atomic_store(&g_msg_ctx, ctx); atomic_store(&g_msg_fn, fn); }
-int android_message(int kind, const char *title, const char *text) {
-    nxhost_message_fn fn = atomic_load(&g_msg_fn);
-    if (!fn) return -1;
-    if (kind == NXHOST_MESSAGE_ERROR) input_hold(1);
-    fn(atomic_load(&g_msg_ctx), kind, title, text);
-    if (kind == NXHOST_MESSAGE_ERROR) input_hold(0);
-    return 1;
 }
 
 // ---- Controller applet: the join screen (pad_join.h), drawn by the launcher (CtrlScreen.java), fed here by the pad keys (nxhost_input_key) and the screen's buttons ----
@@ -431,7 +375,7 @@ static void join_apply(void) {   // under g_mu
 int android_controller_support(const void *arg, int *count) {
     nxhost_ctrl_fn fn = atomic_load(&g_ctrl_fn);
     if (!fn || !arg) return -2;
-    input_hold(1);
+    nxin_hold(1);
     pthread_mutex_lock(&g_mu);
     const void *held[DM_PLAYERS]; for (int p = 0; p < DM_PLAYERS; p++) held[p] = g_slots.owner[p];
     if (!held[0]) held[0] = HANDHELD;   // no controller on player 1: the on-screen controls are its controller, as a console's handheld one
@@ -439,7 +383,7 @@ int android_controller_support(const void *arg, int *count) {
     LOGQ(input, "controller applet: the join screen opens for %d to %d players%s, %d already joined", g_join.min, g_join.max, g_join.a.take_over ? "" : " (no take over)", pad_join_count(&g_join));
     pthread_mutex_unlock(&g_mu);
     fn(atomic_load(&g_ctrl_ctx), 1);
-    int native = ui_native_wait();
+    int native = nxin_native_wait();
     pthread_mutex_lock(&g_mu);
     while (!g_join.done) {
         if (native) dm_thread_native_wait(1);
@@ -451,7 +395,7 @@ int android_controller_support(const void *arg, int *count) {
     g_joining = 0;
     pthread_mutex_unlock(&g_mu);
     fn(atomic_load(&g_ctrl_ctx), 0);
-    input_hold(0);
+    nxin_hold(0);
     return ok;
 }
 static void tabless(char *d, size_t n, const char *s) {   // a field of the state text: no tabs or line breaks
@@ -641,122 +585,4 @@ void nxhost_rumble_route(int player, bool on) {
     int p = player - DM_PLAYERS; if (p >= DM_PLAYERS) return;
     pthread_mutex_lock(&g_rb_mu); if (on) g_rb_split |= 1u << p; else g_rb_split &= ~(1u << p); pthread_mutex_unlock(&g_rb_mu);
     dm_haptics_clear(p);   // both vibrators start from quiet
-}
-
-// ---- Lifecycle ----
-static pthread_mutex_t g_lc_mu = PTHREAD_MUTEX_INITIALIZER;
-// The app is suspended while it is in the background (onStop) or paused (the user's Pause, or the screen coming back with pause-on-return on: events 4 / 5): the guest clock
-// frozen, the graphics drained and gated, the guest threads stopped (dm_guest_suspend), audio suspended, and the game told Background (focus 3, after OutOfFocus 2 as the
-// system does). Coming out of it (neither left) the game is OutOfFocus (2), and InFocus (1) only once the activity is resumed as well
-static int g_bg, g_intr, g_pause, g_susp, g_resumed;
-static int g_ending;   // an exit request waits for the game (event 7): it runs also with its screen gone (swiped out of Recents), then without sound
-static void audio_apply(void) { dm_audio_suspend(g_susp || g_intr || (g_ending && g_bg)); }
-// CPU time of every thread of the process since the last call, from /proc/self/task/<tid>/stat (utime + stime): the busiest named, for the pause / resume lines
-#define CPU_TIDS 512
-static struct { int tid; uint64_t ticks; } g_cpu[CPU_TIDS]; static int g_ncpu; static uint64_t g_cpu_at;
-static void cpu_line(const char *what) {
-    static long hz; if (!hz) hz = sysconf(_SC_CLK_TCK) > 0 ? sysconf(_SC_CLK_TCK) : 100;
-    DIR *d = opendir("/proc/self/task"); if (!d) return;
-    struct { char name[20]; uint64_t dt; } top[6] = {{{0}}}; uint64_t total = 0, now = now_ns(); int n = 0, threads = 0;
-    static struct { int tid; uint64_t ticks; } cur[CPU_TIDS];
-    for (struct dirent *e; (e = readdir(d)) && n < CPU_TIDS;) {
-        int tid = atoi(e->d_name); if (tid <= 0) continue;
-        char p[64], b[512]; snprintf(p, sizeof p, "/proc/self/task/%d/stat", tid);
-        FILE *f = fopen(p, "r"); if (!f) continue;
-        size_t k = fread(b, 1, sizeof b - 1, f); fclose(f); b[k] = 0;
-        char *o = strchr(b, '('), *c = strrchr(b, ')'); if (!o || !c) continue;
-        char name[20]; size_t nl = (size_t)(c - o - 1) < sizeof name - 1 ? (size_t)(c - o - 1) : sizeof name - 1; memcpy(name, o + 1, nl); name[nl] = 0;
-        unsigned long ut = 0, st = 0;   // fields 14 and 15, counted after the name: state is field 3
-        if (sscanf(c + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", &ut, &st) != 2) continue;
-        uint64_t ticks = (uint64_t)ut + st, was = 0;
-        for (int i = 0; i < g_ncpu; i++) if (g_cpu[i].tid == tid) { was = g_cpu[i].ticks; break; }
-        uint64_t dt = ticks > was ? ticks - was : 0;
-        cur[n].tid = tid; cur[n].ticks = ticks; n++; threads++; total += dt;
-        for (int i = 0; i < 6; i++) if (dt > top[i].dt) { memmove(&top[i + 1], &top[i], (5 - i) * sizeof top[0]); snprintf(top[i].name, sizeof top[i].name, "%s", name); top[i].dt = dt; break; }
-    }
-    closedir(d);
-    double wall = g_cpu_at ? (now - g_cpu_at) / 1e9 : 0;
-    char tl[512]; size_t tlen = 0; tl[0] = 0;
-    for (int i = 0; i < 6 && top[i].dt; i++) tlen += (size_t)snprintf(tl + tlen, sizeof tl - tlen, "%s'%s' %.2f s", i ? ", " : "", top[i].name, (double)top[i].dt / hz);
-    if (g_cpu_at) LOGQ(perf, "[lifecycle] %s: threads' CPU since the last pause or resume %.2f s in %.1f s (%d threads)%s%s", what, (double)total / hz, wall, threads, tlen ? "; busiest: " : "", tl);
-    else LOGQ(perf, "[lifecycle] %s: threads' CPU since the process started %.2f s (%d threads)%s%s", what, (double)total / hz, threads, tlen ? "; busiest: " : "", tl);   // the first line: no earlier reading
-    memcpy(g_cpu, cur, (size_t)n * sizeof cur[0]); g_ncpu = n; g_cpu_at = now;
-}
-static void suspend_apply(const char *why) {
-    int want = !g_ending && (g_bg || g_pause);
-    if (want == g_susp) return;
-    g_susp = want;
-    if (want) {
-        dm_focus_set(2); dm_focus_set(3); audio_apply(); guest_clock_freeze_for(1, 1); dm_gfx_suspend(1); dm_guest_suspend(1); crash_watch_hold(1);
-        cpu_line(why);
-    } else {
-        cpu_line(why);
-        crash_watch_hold(0); dm_guest_suspend(0); dm_gfx_suspend(0); guest_clock_freeze_for(1, 0); audio_apply(); dm_focus_set(2);
-        if (g_resumed) dm_focus_set(1);
-    }
-}
-void nxhost_audio_interrupt(bool on) {
-    pthread_mutex_lock(&g_lc_mu);
-    if (g_intr != on) { g_intr = on; LOGQ(audio, "audio: %s", on ? "focus lost (interruption)" : "focus back"); audio_apply(); dm_haptics_suspend(DM_HAPTICS_INTERRUPTED, on); }
-    pthread_mutex_unlock(&g_lc_mu);
-}
-void nxhost_audio_route_changed(void) { LOGQ(audio, "audio: the output device changed; opening the streams again"); dm_audio_reset(); }
-void nxhost_audio_volume(float gain) { dm_audio_set_volume(gain); }
-static void input_release(void) {   // what is held when the app leaves the screen is let go: the game must not see a button stuck down
-    pthread_mutex_lock(&g_mu);
-    for (int p = 0; p < DM_PLAYERS; p++) if (g_slots.owner[p]) { memset(&g_pad[p], 0, sizeof g_pad[p]); g_pad[p].map = pad_map(); dm_pad_set_player(p, 0, 0, 0, 0, 0); }
-    touch_release_all();
-    pthread_mutex_unlock(&g_mu);
-}
-void nxhost_lifecycle(int ev) {
-    if (ev == 6) {   // Stop can arrive while a suspend is draining graphics.
-        extern void vka_pso_clean_exit(void), vka_sup_report(void), vka_atlas_report(void);
-        vka_pso_clean_exit();
-        vka_sup_report();
-        vka_atlas_report();
-        return;
-    }
-    if (ev == 7) {   // the player's Stop, or the game swiped out of Recents: a game inside an exit request section runs on until it has finished (15 s, as the console waits)
-        if (!dm_exit_section()) return;
-        pthread_mutex_lock(&g_lc_mu); g_pause = 0; g_ending = 1; suspend_apply("exit request"); audio_apply(); pthread_mutex_unlock(&g_lc_mu);
-        dm_exit_request(15000);
-        pthread_mutex_lock(&g_lc_mu); g_ending = 0; suspend_apply("exit request over"); pthread_mutex_unlock(&g_lc_mu);   // in the background it stops again, which saves the pipeline cache
-        return;
-    }
-    pthread_mutex_lock(&g_lc_mu);
-    switch (ev) {
-    case 0: g_resumed = 0; input_release(); if (!g_susp) dm_focus_set(2); dm_haptics_suspend(DM_HAPTICS_INACTIVE, 1); break;   // onPause
-    case 1: g_bg = 1; if (g_ending) audio_apply(); suspend_apply(g_pause ? "background (paused)" : "background"); break;                                    // onStop
-    case 2: g_bg = 0; suspend_apply("foreground"); if (g_pause) LOGQ(launch, "[lifecycle] foreground, paused: the game waits for a tap"); break;   // onStart
-    case 3: g_resumed = 1; dm_haptics_suspend(DM_HAPTICS_INACTIVE, 0); if (!g_susp) dm_focus_set(1); break;                     // onResume
-    case 4: if (!g_pause) { g_pause = 1; input_release(); suspend_apply("paused"); } break;                                   // Pause (the in-game panel, or the return)
-    case 5: if (g_pause) { g_pause = 0; suspend_apply("continued"); } break;                                                    // the tap that continues
-    default: LOG("[RED] nxhost_lifecycle: unknown event %d", ev);
-    }
-    pthread_mutex_unlock(&g_lc_mu);
-}
-int nxhost_paused(void) {
-    pthread_mutex_lock(&g_lc_mu); int p = g_pause; pthread_mutex_unlock(&g_lc_mu);
-    return p;
-}
-
-// Which decoders the phone has, for a bring-up log (input_android.h): created and deleted at once
-void nxhost_codecs_log(void) {
-    static const char *types[] = {"video/avc", "video/hevc", "video/x-vnd.on2.vp8", "video/x-vnd.on2.vp9", "video/av01", "audio/mp4a-latm"};
-    for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
-        AMediaCodec *c = AMediaCodec_createDecoderByType(types[i]); char *name = NULL;
-        if (c) AMediaCodec_getName(c, &name);
-        LOG("codecs: %-20s %s", types[i], c ? (name ? name : "(unnamed)") : "none");
-        if (c) { if (name) AMediaCodec_releaseName(c, name); AMediaCodec_delete(c); }
-    }
-}
-
-// ---- Frame rate cap ----
-void dm_fps_target_set(int t, const char *src); int dm_fps_target(void); int dm_fps_lock_rates(void); int dm_fps_lock_pending(void); int nvn_game_fps(void); int nxhost_fps_limit_get(void);
-void nxhost_fps_cap_set(int fps) { dm_fps_target_set(fps, "the launcher's in-game panel"); }
-int nxhost_fps_cap_status(char *buf, int n) {
-    int loaded = dm_main_build()[0] != 0 && !dm_fps_lock_pending(), cap = dm_fps_target(), rates = loaded ? dm_fps_lock_rates() : 0;   // the limiters are looked for once, so only after main (and any fps_half_draw NRO) is loaded
-    // the fourth: the rate the frame limit holds (hle_fpslock.c nxhost_fps_limit_get; a frame-step game holds 60, 30 or 20 only, so 45 and 40 run at 30), 0 = none
-    if (buf && n > 0) snprintf(buf, (size_t)n, "%d %d %d %d", cap, rates, loaded ? nvn_game_fps() : 0, loaded ? nxhost_fps_limit_get() : 0);
-    return cap;
 }

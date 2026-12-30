@@ -49,6 +49,12 @@ PLAT_FN const void *plat_table(const char *name, unsigned long *size);
 #define PLAT_ASM_HIDDEN ".hidden"
 #endif
 
+// ---- Memory calls ----
+// Android and Linux: mmap, munmap, mprotect and mremap called from this library go through plat_android.c, which tells whoever keeps track of page protections (vka_mem.c).
+// Called after the system call; async-signal-safe
+enum { PLAT_MMAP = 1, PLAT_MUNMAP, PLAT_MPROTECT, PLAT_MREMAP };
+void plat_mem_changed(uintptr_t a, size_t n, int call);
+
 // ---- Time ----
 // The monotonic clock in its native unit (Apple: mach_absolute_time ticks; Android: CLOCK_MONOTONIC ns) and the ratio to nanoseconds
 typedef struct { uint32_t numer, denom; } plat_timebase_t;

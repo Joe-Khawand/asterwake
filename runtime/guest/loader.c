@@ -9,8 +9,6 @@
 #include <limits.h>
 #include "hle.h"
 #include "arm32_hooks.h"
-#include "fpslocker_plan.h"
-#include "fps_profile_plan.h"
 #if PLAT_ANDROID
 #include "fiber_entry.h"
 #endif
@@ -117,6 +115,8 @@ module_t *module_of(const void *p) {
 
 // Whether main or an NRO imports a symbol whose name starts with prefix (an undefined dynamic symbol: one the module calls but another module defines), for behaviour that
 // follows what the game uses. The NROs count too, loaded or not: main may be only a boot stub that loads the game's code as an NRO (Mario Tennis Fever)
+__attribute__((weak)) size_t dm_timing_space(module_t *m, int report) { (void)m; (void)report; return 0; }   // extras/timing_plan.c: bytes it needs after the image
+__attribute__((weak)) void dm_timing_install(module_t *m) { (void)m; }   // extras/timing_plan.c: once the image is in place, before it is sealed
 __attribute__((weak)) void dm_oe_linked(void) {}   // hle_oe.c: what the modules' imports say about the operation mode
 int dm_game_imports(const char *prefix) {
     size_t n = strlen(prefix);
@@ -952,75 +952,6 @@ static void pac_patch_text(module_t *m) {
 #endif
 }
 
-static enum fpslocker_method fpslocker_select(module_t *m, int report) {
-    if (!PLAT_ANDROID || m->nro || strcmp(m->name, "main")) return 0;
-    const char *on = getenv("DM_FPSLOCKER"), *owned = getenv("DM_FPSLOCKER_OWNED");
-    if (!on || strcmp(on, "1") || (owned && !strcmp(owned, "1"))) return 0;
-    if (m->native_fps_blocked) {
-        if (report) LOG("[RED] FPS locker: Prepare marked timing corrections incomplete for main %s", m->build_id);
-        return LOCKER_OFF;
-    }
-    enum fpslocker_method method = fpslocker_matches(m->build_id, getenv("DM_FPSLOCKER_PLAN"));
-    if (!method && report) LOG("[RED] FPS locker: no matching plan for main build %s", m->build_id);
-    return method;
-}
-static int fps_profile_select(const module_t *m) {
-    if (!PLAT_ANDROID || m->nro || strcmp(m->name, "main") ||
-        strlen(m->build_id) != 32 || !dm_fps_profile_rate()) return 0;
-    return strstr(FPW_PROFILE_PLAN(), m->build_id) != NULL;
-}
-
-static void fps_profile_install(module_t *m) {
-    struct fpw_plan plan;
-    int words = fpw_plan_parse(FPW_PROFILE_PLAN(), m->build_id, &plan);
-    if (words <= 0 || !dm_fps_profile_prepare(m->build_id, m->data_off, m->size)) {
-        LOG("[RED] FPS profile: invalid timing plan for main %s", m->build_id);
-        return;
-    }
-    size_t code = m->size, data = code + FPW_AUX_PAGE;
-    int applied = fpw_plan_apply(&plan, m->base, m->size, code, data, m->text_end, 0);
-    if (applied <= 0) {
-        LOG("[RED] FPS profile: timing plan rejected for main %s (%d). Game timing retained", m->build_id, applied);
-        return;
-    }
-    if (mprotect(m->base + code, FPW_AUX_PAGE, PROT_READ | PROT_EXEC))
-        die("%s mprotect FPS profile code", m->name);
-    plat_icache_invalidate(m->base, m->text_end);
-    plat_icache_invalidate(m->base + code, FPW_AUX_PAGE);
-    dm_fps_profile_start(m->base, m->base + data);
-    LOG("FPS profile: installed %d timing words for main %s", applied, m->build_id);
-}
-
-static void fpslocker_install(module_t *m, enum fpslocker_method method) {
-    if (!method) return;
-    if (method == LOCKER_RATE_PAIR) {
-        // The Hundred Line 1.2.1 starts with 60 in the image. Its startup
-        // selects 30 and sets the microsecond period before the first present.
-        const unsigned rate = 0xc97ce4, period = 0xc97d18;
-        uint64_t data_end = m->patch_off < 0 ? m->file_image_len : (uint64_t)m->patch_off;
-        if (rate < m->data_off || period + 4 > data_end || period + 4 > m->size ||
-            *(uint32_t *)(m->base + rate) != 60) {
-            LOG("[RED] FPS locker: main %s has unexpected rate data; plan skipped", m->build_id);
-            return;
-        }
-        dm_fpslocker_rate_start((uint32_t *)(m->base + rate), (uint32_t *)(m->base + period));
-        return;
-    }
-    uint8_t *page = m->base + m->size;
-    unsigned offset;
-    size_t len = m->text_end < m->size ? m->text_end : m->size;
-    const char *err = fpslocker_patch(m->base, len, (uintptr_t)page, &offset);
-    if (err) {
-        LOG("[RED] FPS locker: main %s +%#x: %s; plan skipped", m->build_id, offset, err);
-        return;
-    }
-    plat_icache_invalidate(m->base + clock_words[0].offset,
-                          clock_words[sizeof clock_words / sizeof clock_words[0] - 1].offset + 4 - clock_words[0].offset);
-    const char *interval = getenv("DM_FPSLOCKER_INTERVAL");
-    dm_fpslocker_start(page, !interval || !strcmp(interval, "1"));
-    LOG("FPS locker: applied measured frame clock for main %s", m->build_id);
-}
-
 // The module arena (Android): modules back to back in load order, as Horizon's loader places them (main, subsdk*, sdk adjacent, each after the last), so a game that
 // reads a little past its own module gets the next one's bytes without a fault. The Legend of Zelda: Link's Awakening builds its main camera actor with actor profile
 // 0xFFFF and indexes the profile table with it unchecked (main+0x1c180): the byte read, main+0x214c889, lies in subsdk0 on the console, and on the Mac too, where
@@ -1043,7 +974,7 @@ static size_t module_span(module_t *m, const char *dir) {   // what map_image ma
     if (m->is_arm32) return 0;   // in the 4 GB window of its own
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     struct stat st; if (stat(path, &st)) die("stat %s", path);
-    size_t extra = fps_profile_select(m) ? 2 * FPW_AUX_PAGE : fpslocker_select(m, 0) == LOCKER_CLOCK ? 0x4000 : 0;
+    size_t extra = dm_timing_space(m, 0);
     return extra + (m->patch_off < 0 ? (size_t)-m->patch_off + m->image_size : ((size_t)st.st_size + 0x3FFF) & ~(size_t)0x3FFF);
 }
 static void arena_reserve(module_t *mods, int n, const char **mdir) {
@@ -1071,9 +1002,7 @@ static void map_image(module_t *m, const char *dir) {
     if (m->is_arm32) { arm32_map_image(m, dir); return; }
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     size_t sz; uint8_t *raw = slurp(path, &sz);
-    int profile = fps_profile_select(m);
-    enum fpslocker_method locker = profile ? LOCKER_OFF : fpslocker_select(m, 1);
-    size_t extra = profile ? 2 * FPW_AUX_PAGE : locker == LOCKER_CLOCK ? 0x4000 : 0;
+    size_t extra = dm_timing_space(m, 1);
     if (m->patch_off < 0) {
         // Patch area before the base: file = the first part of the image (text + ro + data) + patch area; bss and the key page are anonymous zero pages. The gap from the patch area's end to the base is left inaccessible (PROT_NONE)
         // With a back patch area (patch_nso.py TWO) the file ends with it, BACK_LEN bytes, copied to BACK_OFF in the image
@@ -1085,8 +1014,7 @@ static void map_image(module_t *m, const char *dir) {
         if (a == MAP_FAILED) die("%s mmap %#llx", m->name, (unsigned long long)(pre + m->size));
         m->base = a + pre;
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
-        free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
-        if (profile) fps_profile_install(m);
+        free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); dm_timing_install(m);
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
         if (mprotect(m->base, m->text_rx_end, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
         if (mprotect(a, m->patch_len, PROT_READ | PROT_EXEC)) die("%s mprotect patch", m->name);
@@ -1096,8 +1024,7 @@ static void map_image(module_t *m, const char *dir) {
     m->size = (sz + 0x3FFF) & ~0x3FFFull;
     m->base = module_mmap(m->name, m->size + extra, m->nro);   // the module arena (see above)
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
-    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); fpslocker_install(m, locker);
-    if (profile) fps_profile_install(m);
+    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); variant_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m); dm_timing_install(m);
     if (mprotect(m->base, m->text_rx_end, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
     uint64_t po = m->patch_off & ~0x3FFFull;
     if (mprotect(m->base + po, m->size - po, PROT_READ | PROT_EXEC)) die("%s mprotect patch", m->name);

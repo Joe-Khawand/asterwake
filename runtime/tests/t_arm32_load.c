@@ -28,8 +28,6 @@ void hlecount_seal(void) {}
 void hlecount_svc(int n) { (void)n; }
 void *hlecount_wrap(const char *kind, const char *name, void *fn) { (void)kind; (void)name; return fn; }
 void dm_audren_dump(void) {}
-int dm_ue_heap_owns(uint64_t a, uint64_t n) { (void)a; (void)n; return 0; }
-void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) { (void)a; (void)n; snprintf(buf, len, "no Unreal allocator"); }
 #ifndef ARM32_DRAW   // crash.c and hle_bigstack.c, which the graphics layer brings, have these
 __thread _Atomic int dm_host_work;
 void crash_thread_init(void) {}

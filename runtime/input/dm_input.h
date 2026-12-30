@@ -46,6 +46,7 @@ void dm_motion_clear(int player);   // clears GameController motion; another fre
 // Kept separate from GameController and the phone; used while GameController supplies no fresh motion for that player. DM_MOTION_AXES / ACC_SIGN apply only to GameController.
 void dm_motion_set_hid(int player, const float acc[3], const float rot[3], uint64_t sample_ns);
 void dm_motion_clear_hid(int player);
+void hid_script_line(char *line);   // one line of the live control file that is input (shell/devctl.c)
 // The keyboard nn::hid reports, which only the modeless software keyboard types on (hle_swkbd.c): a character's key held, 0 connected with no key, -1 not connected.
 // Returns 0 when a US keyboard has no key for the character (nothing changes)
 int dm_kbd_press(int ch);

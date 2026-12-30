@@ -10,6 +10,7 @@
 #include <linux/futex.h>
 #include <malloc.h>
 #include <semaphore.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -671,4 +672,22 @@ static void msort(uint8_t *a, uint8_t *t, size_t n, size_t sz, int (*cmp)(const 
 int plat_sort_stable(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *)) {
     uint8_t *t = malloc(n * size ? n * size : 1); if (!t) return -1;
     msort(base, t, n, size, cmp); free(t); return 0;
+}
+
+__attribute__((weak)) void plat_mem_changed(uintptr_t a, size_t n, int call) { (void)a; (void)n; (void)call; }   // plat.h
+// The memory calls of this library: the system call, then the mark (after it, so a snapshot read meanwhile is older than the mark)
+// (A failed MAP_FIXED mmap or MREMAP_FIXED mremap may have unmapped its target already: marked too)
+void *mmap(void *a, size_t n, int prot, int fl, int fd, off_t off) {
+    long r = syscall(__NR_mmap, a, n, prot, fl, fd, off);
+    if (r == -1) { if (fl & MAP_FIXED) plat_mem_changed((uintptr_t)a, n, PLAT_MMAP); return MAP_FAILED; }
+    plat_mem_changed((uintptr_t)r, n, PLAT_MMAP); return (void *)r;
+}
+void *mmap64(void *a, size_t n, int prot, int fl, int fd, off64_t off) { return mmap(a, n, prot, fl, fd, (off_t)off); }
+int munmap(void *a, size_t n) { long r = syscall(__NR_munmap, a, n); plat_mem_changed((uintptr_t)a, n, PLAT_MUNMAP); return (int)r; }
+int mprotect(void *a, size_t n, int prot) { long r = syscall(__NR_mprotect, a, n, prot); plat_mem_changed((uintptr_t)a, n, PLAT_MPROTECT); return (int)r; }
+void *mremap(void *a, size_t n, size_t nn, int fl, ...) {
+    void *to = NULL; if (fl & MREMAP_FIXED) { va_list ap; va_start(ap, fl); to = va_arg(ap, void *); va_end(ap); }
+    long r = syscall(__NR_mremap, a, n, nn, fl, to); plat_mem_changed((uintptr_t)a, n, PLAT_MREMAP);
+    if (r == -1) { if (to) plat_mem_changed((uintptr_t)to, nn, PLAT_MREMAP); return MAP_FAILED; }
+    plat_mem_changed((uintptr_t)r, nn, PLAT_MREMAP); return (void *)r;
 }

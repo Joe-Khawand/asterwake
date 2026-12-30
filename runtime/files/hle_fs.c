@@ -4,6 +4,7 @@
 //   temp  → $DM_TEMP/game_storage (DM_TEMP by default $DM_ROOT/run/platform/temp)
 // Paths look like "rom:/data/x". FileHandle / DirectoryHandle are 8 bytes passed by value, here they store the host fd (FH_OUT) / DIR*.
 // Struct layout follows the public Horizon ABI: DirectoryEntry = {char name[0x301], pad[3], s8 type, pad[3], s64 size} (0x310 bytes).
+#include "mii_models.h"
 #include "guest/hle.h"
 #include "guest/arm32_hooks.h"
 #include "base/front.h"
@@ -907,7 +908,7 @@ HLE_FORCE("_ZN2nn2fs17MountAddOnContentEPKciPvm", "fsp-srv; add-on content → D
     return mount_releasable(name, dir, 1);   // mount_ex logs it; files that no longer open answer "target not found" (soft), never a FATAL
 }
 // System data archives are firmware content, which the host does not have. The two Mii model archives are the host's stand-in, one directory of files in their shared layout with
-// every part blank (hle_mii.c dm_mii_standin), written into <DM_TEMP>_sysdata/mii and mounted read-only: the Switch's MiiModel, 0100000000000802 (Mario Kart 8 Deluxe mounts it as
+// every part blank (mii_models.c), written into <DM_TEMP>_sysdata/mii and mounted read-only: the Switch's MiiModel, 0100000000000802 (Mario Kart 8 Deluxe mounts it as
 // MiiResource: and builds Mii heads from it at boot, for the title screen's demo race), and the Switch 2's, 0400000000000849 (Nintendo Switch Sports Resort mounts it as MiiResource:;
 // refused, the game went on with an empty Mii resource and, minutes later in two-player Avioneta, read its texture file's part sizes through a null pointer, main+0x1cdcfb4 under
 // main+0x1cd2e30). Any other archive answers "target not found", as for a title that is not installed
@@ -916,7 +917,6 @@ HLE_FORCE("_ZN2nn2fs17MountAddOnContentEPKciPvm", "fsp-srv; add-on content → D
 // The Switch's archive under its Switch 2 ID: Mario Kart 8 Deluxe's Switch 2 Edition mounts this one (refused, its CharModel::Initialize faulted). After BananaNative dff7c0c5af22
 // (MIT) through 3decker-NX d3e1f6348
 #define SYSDATA_MIIMODEL_SW2_NX 0x0400000000000802ull
-int dm_mii_standin(const char *dir);
 static int sysdata_dir(char *dir, size_t n, uint64_t id) {
     char t[1024];
     if ((id != SYSDATA_MIIMODEL && id != SYSDATA_MIIMODEL_SW2 && id != SYSDATA_MIIMODEL_SW2_NX) || snprintf(dir, n, "%s_sysdata/mii", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) >= (int)n) return 0;

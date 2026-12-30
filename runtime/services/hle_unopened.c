@@ -1,6 +1,6 @@
 // SDK functions which the SDK would answer through a service session. The host takes over each service's Initialize, so no session exists, and the function jumps through a null pointer
 // or aborts. Found by calling every function without a handler in an emulator (unopened.py): these are the ones a game may call. The answers are those of a console with no network, camera or pictures.
-#include "hle.h"
+#include "guest/hle.h"
 #include <pthread.h>
 void dm_sk_seterr(int e);   // hle_net.c: the calling thread's BSD error code
 enum { UN_ENETDOWN = 50 };   // FreeBSD's "network is down"

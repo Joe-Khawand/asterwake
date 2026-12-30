@@ -530,9 +530,11 @@ static uint64_t module_access_end(const module_t *m, uint64_t addr, int write) {
     module_data_query(m, off, &lo, &hi, &perm);
     return perm == 3 && off >= lo && off < hi ? base + hi : 0;
 }
+// Unreal's heap on a host malloc zone outside the guest block (extras/hle_uemalloc.c): Unreal allocates its threads' stacks there
+__attribute__((weak)) int dm_ue_heap_owns(uint64_t a, uint64_t n) { (void)a; (void)n; return 0; }
+__attribute__((weak)) void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) { (void)a; (void)n; snprintf(buf, len, "no Unreal allocator"); }
 static int map_source_backed(uint64_t src, uint64_t size) {
     if (memory_contains((uintptr_t)g_heap, g_heap_cur, src, size)) return 1;
-    int dm_ue_heap_owns(uint64_t a, uint64_t n);   // Unreal's heap on a host malloc zone outside the guest block (hle_uemalloc.c): Unreal allocates its threads' stacks there
     if (dm_ue_heap_owns(src, size)) return 1;
     if (memory_contains((uintptr_t)g_alias, g_alias_cap, src, size))
         return !alias_unmapped(src - (uintptr_t)g_alias, size);
@@ -1004,7 +1006,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (map_find(dst, size)) { result = 0xD401; snprintf(why, sizeof why, "the destination is mapped already"); }
         else if (map_source_busy(src, size)) { result = 0xD401; snprintf(why, sizeof why, "the source is mapped elsewhere"); }
         else if (!map_source_backed(src, size)) {
-            result = 0xD401; void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len);   // hle_uemalloc.c
+            result = 0xD401;
             char h[160]; dm_ue_heap_why(src, size, h, sizeof h); snprintf(why, sizeof why, "the source is not backed memory: %s", h);
         }
         else if (g_nmap == MAX_MAP) { result = 0xCE01; snprintf(why, sizeof why, "%d mappings already", MAX_MAP); }

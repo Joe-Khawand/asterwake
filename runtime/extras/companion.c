@@ -13,7 +13,12 @@
 #define MAP_FIXED_NOREPLACE 0x100000   // (Linux 4.17; an older kernel takes it as a hint and the address check below refuses)
 #endif
 
-_Atomic int companion_waiting;
+// The page worker waits for the first frame before consulting the loaded module table
+static _Atomic int companion_waiting;
+void companion_frame_tick(uint64_t ticket) {   // each frame shown (vka_present.c)
+    if (atomic_load_explicit(&companion_waiting, memory_order_relaxed) && ticket)
+        atomic_store_explicit(&companion_waiting, 0, memory_order_release);
+}
 static AwRt *runtime;
 static companion_image *image;
 static _Atomic int pulse;

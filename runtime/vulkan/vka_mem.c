@@ -198,7 +198,7 @@ static _Atomic(_Atomic uint64_t *) g_pblk; static uintptr_t g_pg_lo, g_pg_hi, g_
 // (a PK_*; 0 = nothing changed it). A pool in memory the game mapped since the snapshot read the whole text when it was placed, 25 ms with 30,000 maps, under the tracker's
 // lock, and the replay thread's protections waited behind it (360 reads in 12 minutes of Ocarina of Time, 2026-12-10)
 static _Atomic uint8_t *g_pkn;
-enum { PK_MMAP = 1, PK_MUNMAP, PK_MPROTECT, PK_MREMAP, PK_SWAP, PK_N, PK_KNOWN = 0x80 };
+enum { PK_SWAP = PLAT_MREMAP + 1, PK_N, PK_KNOWN = 0x80 };   // (the PLAT_* calls of plat.h first)
 // Snapshot reads begun and ended (+1 each: odd while one runs)
 static _Atomic uint64_t g_snap_reads;
 static uint64_t prot_submask(uintptr_t lo, uintptr_t hi) {
@@ -305,28 +305,13 @@ static void swap_nomark_end(uintptr_t lo, uintptr_t hi, int exact) {
     uint64_t r = atomic_load(&g_snap_reads);
     if (!exact || g_sw_fail || r != g_sw_reads || (r & 1)) prot_mark(lo, hi - lo, PK_SWAP);
 }
-// The memory calls of this library: the system call, then the mark (after it, so a snapshot read meanwhile is older than the mark)
-// (A failed MAP_FIXED mmap or MREMAP_FIXED mremap may have unmapped its target already: marked too)
-void *mmap(void *a, size_t n, int prot, int fl, int fd, off_t off) {
-    long r = syscall(__NR_mmap, a, n, prot, fl, fd, off);
-    if (r == -1) { if (fl & MAP_FIXED) prot_mark((uintptr_t)a, n, PK_MMAP); return MAP_FAILED; }
-    prot_mark((uintptr_t)r, n, PK_MMAP); return (void *)r;
-}
-void *mmap64(void *a, size_t n, int prot, int fl, int fd, off64_t off) { return mmap(a, n, prot, fl, fd, (off_t)off); }
-int munmap(void *a, size_t n) { long r = syscall(__NR_munmap, a, n); prot_mark((uintptr_t)a, n, PK_MUNMAP); return (int)r; }
-int mprotect(void *a, size_t n, int prot) { long r = syscall(__NR_mprotect, a, n, prot); prot_mark((uintptr_t)a, n, PK_MPROTECT); return (int)r; }
+void plat_mem_changed(uintptr_t a, size_t n, int call) { prot_mark(a, n, call); }   // every memory call of this library (plat.h)
 // The protection of [a, a + n) is in place, from the dirty tracker (nvn_dirty.c mp, its pages BUSY: no other change of its own to them meanwhile) or the game mapping memory
 // (dm_gfx_guest_open). Any other change marks the pages not known again, after its call. A pool the tracker also holds is released before its protections are used
 // (nvn_dirty_hold), so neither can hide the other's. Async-signal-safe
 void dm_prot_known(uintptr_t a, size_t n, int prot) {
     if (!atomic_load_explicit(&g_pblk, memory_order_acquire) || !g_pkn || !n || a < g_pg_lo || a + n > g_pg_hi) return;
     memset((void *)(g_pkn + ((a - g_pg_lo) >> PSUB_SHIFT)), PK_KNOWN | prot, ((a + n - 1 - g_pg_lo) >> PSUB_SHIFT) - ((a - g_pg_lo) >> PSUB_SHIFT) + 1);
-}
-void *mremap(void *a, size_t n, size_t nn, int fl, ...) {
-    void *to = NULL; if (fl & MREMAP_FIXED) { va_list ap; va_start(ap, fl); to = va_arg(ap, void *); va_end(ap); }
-    long r = syscall(__NR_mremap, a, n, nn, fl, to); prot_mark((uintptr_t)a, n, PK_MREMAP);
-    if (r == -1) { if (to) prot_mark((uintptr_t)to, nn, PK_MREMAP); return MAP_FAILED; }
-    prot_mark((uintptr_t)r, nn, PK_MREMAP); return (void *)r;
 }
 static int prot_runs_text(uintptr_t lo, uintptr_t hi, prun *out, int max);
 static uint64_t g_maps_lines;   // lines of /proc/self/maps read (placement phases, below)
@@ -479,8 +464,8 @@ static int prot_runs(uintptr_t lo, uintptr_t hi, prun *out, int max) {
         }
     }
     if (nuse == 64 || !(nuse & 4095)) VLOGQ(mem, "placed memory: protections from the snapshot, %llu reads of the text for %llu answers (%llu hits, %llu with known changes; read after another's mmap %llu, munmap %llu, mprotect %llu, mremap %llu, swap %llu, not known %llu)",
-                                             (unsigned long long)g_snap_nread, (unsigned long long)nuse, (unsigned long long)nhit, (unsigned long long)nknown, (unsigned long long)g_snap_why[PK_MMAP], (unsigned long long)g_snap_why[PK_MUNMAP],
-                                             (unsigned long long)g_snap_why[PK_MPROTECT], (unsigned long long)g_snap_why[PK_MREMAP], (unsigned long long)g_snap_why[PK_SWAP], (unsigned long long)g_snap_why[0]);
+                                             (unsigned long long)g_snap_nread, (unsigned long long)nuse, (unsigned long long)nhit, (unsigned long long)nknown, (unsigned long long)g_snap_why[PLAT_MMAP], (unsigned long long)g_snap_why[PLAT_MUNMAP],
+                                             (unsigned long long)g_snap_why[PLAT_MPROTECT], (unsigned long long)g_snap_why[PLAT_MREMAP], (unsigned long long)g_snap_why[PK_SWAP], (unsigned long long)g_snap_why[0]);
     pthread_mutex_unlock(&g_snapmu);
     return n;
 }

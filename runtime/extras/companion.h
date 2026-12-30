@@ -3,13 +3,6 @@
 #include <stddef.h>
 #include <stdatomic.h>
 
-// The page worker waits for the first frame before consulting the loaded module table.
-extern _Atomic int companion_waiting;
-static inline void companion_frame_tick(uint64_t ticket) {
-    if (atomic_load_explicit(&companion_waiting, memory_order_relaxed) && ticket)
-        atomic_store_explicit(&companion_waiting, 0, memory_order_release);
-}
-
 #pragma GCC visibility push(default)
 void nxhost_companion_arm(void);
 int nxhost_companion_open(const char *path, const char *data, uint64_t title, const char *build, int w, int h);

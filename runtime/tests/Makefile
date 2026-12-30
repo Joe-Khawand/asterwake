@@ -364,7 +364,7 @@ run: fpslocker-plan
 .PHONY: fpslocker-plan
 fpslocker-plan: $(B)/t_fpslocker_plan
 	$(B)/t_fpslocker_plan
-$(B)/t_fpslocker_plan: t_fpslocker_plan.c ../guest/fpslocker_plan.h ../../third_party/macnativegames/fpslocker_rows.h | $(B)
+$(B)/t_fpslocker_plan: t_fpslocker_plan.c ../extras/fpslocker_plan.h ../../third_party/macnativegames/fpslocker_rows.h | $(B)
 	$(CLANG) -O1 -g -o $@ $<
 run: $(B)/t_fpslock
 $(B)/t_fpslock: t_fpslock.c ../extras/hle_fpslock.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
@@ -432,9 +432,9 @@ $(B)/t_time: t_time.c ../services/hle_time.c ../services/hle_net.c ../guest/hle_
 $(B)/t_oe: t_oe.c ../services/hle_oe.c ../guest/hle_bigstack.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function $(GINC) -o $@ t_oe.c ../guest/hle_bigstack.c
 run: $(B)/t_err $(B)/t_window_test
-$(B)/t_window_test: t_window_test.c ../input/kbd_us.h ../shell/window_test.c ../services/hle_swkbd.c ../guest/hle_err.c ../guest/hle.h ../base/dm.h ../base/front.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_window_test.c ../services/hle_swkbd.c ../guest/hle_err.c
-$(B)/t_err: t_err.c t_err_stub.c ../guest/hle_err.c ../guest/hle.h ../base/dm.h ../base/front.h $(GAME_H) | $(B)
+$(B)/t_window_test: t_window_test.c ../input/kbd_us.h ../shell/window_test.c ../services/hle_swkbd.c ../services/hle_err.c ../guest/hle.h ../base/dm.h ../base/front.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_window_test.c ../services/hle_swkbd.c ../services/hle_err.c
+$(B)/t_err: t_err.c t_err_stub.c ../services/hle_err.c ../guest/hle.h ../base/dm.h ../base/front.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_err.c t_err_stub.c
 run: $(B)/t_friends
 $(B)/t_friends: t_friends.c ../services/hle_friends.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
@@ -950,7 +950,7 @@ COOP_TEST_SRC = $(addprefix $(COOP_DIR)/coop_,ldn.c vnet.c mpnet.c plat.c auth.c
 COOP_TEST_LIBS = $(if $(filter Darwin,$(shell uname -s)),-ldns_sd,)
 $(B)/t_nifm: t_nifm.c ../services/hle_nifm.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_nifm.c
-$(B)/t_unopened: t_unopened.c ../guest/hle_unopened.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
+$(B)/t_unopened: t_unopened.c ../services/hle_unopened.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_unopened.c
 $(B)/t_net_eventfd: t_net_eventfd.c ../services/hle_net.c ../services/hle_coop.h ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(GINC) -o $@ t_net_eventfd.c

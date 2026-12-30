@@ -1,5 +1,5 @@
 // error applet unit test: what the player is shown for each form of nn::err's Show calls. Expected codes are hand-written.
-#include "guest/hle_err.c"
+#include "services/hle_err.c"
 #include <assert.h>
 static int shown, waiting; static char title[64], text[5000];
 int t_err_front(const char *t, const char *x);

@@ -1,8 +1,8 @@
 // nn::err: the error applet. On a console it shows the error's code (and an application error's own messages) and the game waits until the player closes it. The front end shows them
 // (front_message, front.h) and the call waits as there; before, they were only logged, and a game that stopped after its message looked like one that hung or closed by itself.
 // With no front end, scripted keys or an unattended run the call returns at once. Android sets DM_CTL even for a player using the live settings panel.
-#include "hle.h"
-#include "arm32_hooks.h"
+#include "guest/hle.h"
+#include "guest/arm32_hooks.h"
 #include "base/front.h"
 
 __attribute__((weak)) int front_message(const char *title, const char *text) { (void)title; (void)text; return -1; }

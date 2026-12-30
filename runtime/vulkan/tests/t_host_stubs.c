@@ -13,8 +13,6 @@ __attribute__((weak)) int dm_fps_hold60(void) { return 0; }
 __attribute__((weak)) uint64_t guest_ns(void) { return now_ns(); }
 __attribute__((weak)) int dm_detclock_enabled(void) { return 0; }
 __attribute__((weak)) void dm_guest_frame_tick(void) {}
-__attribute__((weak)) void dm_cheats_present(void) {}
-__attribute__((weak)) int dm_fpslocker_interval(int requested) { return requested; }
 __attribute__((weak)) int front_screen_max_fps(void) { return 0; }
 __attribute__((weak)) void dm_perf_time_constraint(uint64_t period_ns, uint64_t comp_ns) { (void)period_ns; (void)comp_ns; }
 

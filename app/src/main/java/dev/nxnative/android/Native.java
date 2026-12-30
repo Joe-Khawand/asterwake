@@ -3,7 +3,7 @@ package dev.nxnative.android;
 import android.view.Surface;
 
 /**
- * libnxlaunch.so (src/main/cpp/nxlaunch.c), which forwards to the C interface of libnxhost.so (runtime/input/input_android.h, runtime/vulkan/vk_android.h).
+ * libnxlaunch.so (src/main/cpp/nxlaunch.c), which forwards to the C interface of libnxhost.so (runtime/shell/launcher.h, runtime/vulkan/vk_android.h).
  * One host runs every game. A process runs one game: {@link GameHost} gives the host its settings before GPU readiness and game startup.
  * Each call does nothing (false, -1) in a host without that entry point.
  */

@@ -94,6 +94,9 @@ static _Atomic uint64_t g_mp_calls, g_mp_pages, g_mp_ticks;   // This module's m
 // and the pages were marked PROT anyway: a page left writable never faulted, every later CPU write into it was missed and its textures kept their first upload
 // (docs/reference/memory.md "A failed write protection hid CPU writes")
 static _Atomic uint64_t g_mp_fail; static _Atomic int g_mp_errno, g_mp_fail_prot; static _Atomic uintptr_t g_mp_fail_a; static _Atomic size_t g_mp_fail_n;
+#if defined(__ANDROID__)
+__attribute__((weak)) void dm_prot_known(uintptr_t a, size_t n, int prot) { (void)a; (void)n; (void)prot; }   // vka_mem.c
+#endif
 // 0 = done, else the errno. errno is put back as it was: this runs in the page-fault handler too, and the interrupted code may be reading it
 static int mp(uintptr_t a, size_t len, int prot) {
     int saved = errno, err = 0;
@@ -103,7 +106,7 @@ static int mp(uintptr_t a, size_t len, int prot) {
         atomic_store(&g_mp_errno, err); atomic_store(&g_mp_fail_a, a); atomic_store(&g_mp_fail_n, len); atomic_store(&g_mp_fail_prot, prot); atomic_fetch_add(&g_mp_fail, 1);
     }
 #if defined(__ANDROID__)
-    else { void dm_prot_known(uintptr_t a, size_t n, int prot); dm_prot_known(a, len, prot); }   // (vka_mem.c: the placement of pools need not read the protection back)
+    else dm_prot_known(a, len, prot);   // (vka_mem.c: the placement of pools need not read the protection back)
 #endif
     atomic_fetch_add(&g_mp_ticks, plat_abs_time() - t); atomic_fetch_add(&g_mp_calls, 1); atomic_fetch_add(&g_mp_pages, len >> g_shift);
     errno = saved;

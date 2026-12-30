@@ -37,8 +37,6 @@ uint64_t dm_entropy64(void) { return 0; }
 int thr_limit_used(void) { return 0; }
 int64_t dm_thread_ticks(uint32_t h, uint64_t core, uint32_t *res) { (void)h; (void)core; *res = 0; return 0; }
 void *guest_sym(const char *name) { (void)name; return NULL; }
-int dm_ue_heap_owns(uint64_t a, uint64_t n) { (void)a; (void)n; return 0; } // No Unreal allocator is installed in this fixture.
-void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) { (void)a; (void)n; snprintf(buf, len, "no Unreal allocator in this fixture"); }
 void dm_guest_write_prepare(void *addr, size_t size) { (void)addr; (void)size; }
 // This fixture calls the SVC dispatcher directly, without rewritten guest gates.
 void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { (void)id; (void)fn; }

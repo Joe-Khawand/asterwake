@@ -197,10 +197,8 @@ static char *keys_file(const char *path) {
          n = fread(text + len, 1, cap - len - 1, f); len += n; } while (n);
     fclose(f); text[len] = 0; return text;
 }
-static void ctl_start(void);
 static void rec_start(void);
 void hid_keys_init(void) {
-    ctl_start();
     rec_start();
     const char *e = getenv("DM_KEYS"); if (!e || !*e) return;
     if (e[0] == '@') {
@@ -211,18 +209,6 @@ void hid_keys_init(void) {
     pthread_t th; if (g_nsteps && !pthread_create(&th, NULL, keys_main, NULL)) { pthread_detach(th); LOG("DM_KEYS: %d steps", g_nsteps); }
 }
 
-// DM_CTL=<file> (the launcher sets <app files>/ctl.txt; platform/android/tools/nxctl.sh appends to it): drives a running game from a shell. The host reads the lines appended to the file
-// (polled every 100 ms, from the file's end at the start; a file that shrank is read again from its start) and acts on each at once:
-//   "key[+key][~hold]" presses as a DM_KEYS step does (hold 0.15 s by default), "shot <path>" saves the next presented frame as a PNG (dm_gfx_shot_at),
-//   "env KEY=VALUE" sets a switch read at the time of use (dm_gfx_ctl_env: the renderer reads its switches again at the next frame), "cvarf <main offset> <value>" sets an Unreal
-//   float console variable (hle_fpslock.c dm_ctl_cvar_f32; "cvari" an int one), "peek <address> <count>" logs that many floats of guest memory, "memdump <address> <bytes> <path>"
-//   saves guest memory to a file, "drag <x0> <y0> <x1> <y1> [seconds=0.3]" moves one finger in a straight line between the two normalized picture points over that time and lifts it
-//   (hle_touch.c gesture_sample), "dump" logs what each guest thread waits on and the graphics wait points (crash_dump_now), "fps <n>" sets the frame rate cap while the game runs
-//   (0 = the game's own, 15 to 60: hle_fpslock.c dm_fps_target_set), "#…" is ignored.
-// The renderer takes "capture <n>", "screenshot [path]", "stats", "switches [group]" and "logs <group> on|off" (dm_gfx_ctl, vka_ctl.c).
-#if defined(__ANDROID__)
-void dm_gfx_ctl_env(const char *key, const char *val); int dm_gfx_ctl(const char *line);
-#endif
 // "P<n> key[+key][~hold]" (n 2..8): the same press on player n's controller, for two-player menus driven from a shell (Orbitals' Play Local starts once player 2 has joined,
 // as upstream nxnative scripts it). Player n counts as connected from its first such line on (g_ctl_players, ORed into the front end's controllers by dm_pad_players)
 static _Atomic uint32_t g_ctl_players;
@@ -234,57 +220,22 @@ static void ctl_press_player(int p, char *keys) {
     LOG("DM_CTL: player %d press %#llx (hold %.2f s)", p + 1, (unsigned long long)st.btn, st.hold);
     dm_pad_set_player(p, st.btn, st.lx, st.ly, st.rx, st.ry); usleep((useconds_t)(st.hold * 1e6)); dm_pad_set_player(p, 0, 0, 0, 0, 0);
 }
-static void *ctl_main(void *arg) {
-    const char *path = arg; long off = 0; char line[1100];
-#if defined(__ANDROID__)
-    { FILE *f = fopen(path, "r"); if (f) { if (!fseek(f, 0, SEEK_END)) off = ftell(f); fclose(f); } }
-#endif
-    for (;;) {
-        FILE *f = fopen(path, "r");
-        if (f && !fseek(f, 0, SEEK_END) && ftell(f) < off) off = 0;
-        if (f && !fseek(f, off, SEEK_SET)) {
-            while (fgets(line, sizeof line, f)) {
-                size_t n = strlen(line); if (!n || line[n - 1] != '\n') break;   // a line still being written: read it next time
-                off += (long)n; line[--n] = 0; if (n && line[n - 1] == '\r') line[--n] = 0;
-                if (!n || line[0] == '#') continue;
-                if (!strcmp(line, "dump")) { crash_dump_now("DM_CTL dump"); continue; }
-                if ((line[0] == 'P' || line[0] == 'p') && line[1] >= '2' && line[1] <= '8' && line[2] == ' ' && line[1] - '1' < DM_PLAYERS) { ctl_press_player(line[1] - '1', line + 3); continue; }
-                if (!strncmp(line, "shot ", 5)) { dm_gfx_shot_at(1, line + 5); LOG("DM_CTL: screenshot of the next frame → %s", line + 5); continue; }
-                if (!strncmp(line, "peek ", 5)) { void dm_ctl_peek(uint64_t a, int n); char *e2; uint64_t a = strtoull(line + 5, &e2, 16); dm_ctl_peek(a, (int)strtol(e2, NULL, 0)); continue; }
-                if (!strncmp(line, "poke ", 5)) { void dm_ctl_poke(uint64_t a, const char *w); char *e2; uint64_t a = strtoull(line + 5, &e2, 16); dm_ctl_poke(a, e2); continue; }
-                if (!strncmp(line, "memdump ", 8)) { void dm_ctl_memdump(uint64_t a, uint64_t n, const char *path); char *e2, *e3; uint64_t a = strtoull(line + 8, &e2, 16), n = strtoull(e2, &e3, 0);
-                                                     while (*e3 == ' ') e3++; dm_ctl_memdump(a, n, e3); continue; }
-                if (!strncmp(line, "cvari ", 6)) { void dm_ctl_cvar_i32(uint64_t off, int32_t v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_i32(off, (int32_t)strtol(e2, NULL, 0)); continue; }
-                if (!strncmp(line, "fps ", 4)) { void dm_fps_target_set(int t, const char *src); dm_fps_target_set(atoi(line + 4), "DM_CTL fps"); LOG("DM_CTL: fps %d", atoi(line + 4)); continue; }
-                if (!strncmp(line, "cvarf ", 6)) { void dm_ctl_cvar_f32(uint64_t off, float v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_f32(off, strtof(e2, NULL)); continue; }
-#if defined(__ANDROID__)
-                if (!strncmp(line, "env ", 4)) { char *eq = strchr(line + 4, '='); if (eq) { *eq = 0; dm_gfx_ctl_env(line + 4, eq + 1); } continue; }
-                if (dm_gfx_ctl(line)) continue;
-#endif
-                if (!strncmp(line, "env ", 4)) { char *eq = strchr(line + 4, '='); if (eq) { *eq = 0; setenv(line + 4, eq + 1, 1); LOG("DM_CTL: env %s=%s", line + 4, eq + 1); } continue; }
-                if (!strncmp(line, "drag ", 5)) {   // one finger, a step every 8 ms
-                    float x0, y0, x1, y1, s = 0.3f; if (sscanf(line + 5, "%f %f %f %f %f", &x0, &y0, &x1, &y1, &s) < 4) { LOG("[RED] DM_CTL drag wants x0 y0 x1 y1 [seconds]"); continue; }
-                    int n = (int)(s / 0.008f); if (n < 2) n = 2;
-                    LOG("DM_CTL: drag (%.3f,%.3f) → (%.3f,%.3f) over %.2f s", x0, y0, x1, y1, s);
-                    for (int i = 0; i <= n; i++) { dm_touch t = {0, x0 + (x1 - x0) * (float)i / (float)n, y0 + (y1 - y0) * (float)i / (float)n}; dm_touch_script(&t, 1); usleep((useconds_t)(s * 1e6f / (float)n)); }
-                    dm_touch_script(NULL, 0); continue;
-                }
-                key_step st = {0, 0.15, 0}; char *h = strchr(line, '~'); if (h) { *h = 0; st.hold = atof(h + 1); }
-                parse_keys(line, &st);
-                LOG("DM_CTL: press %#llx (hold %.2f s)", (unsigned long long)st.btn, st.hold);
-                if (st.tap) { dm_touch t = {0, st.tx, st.ty}; dm_touch_script(&t, 1); }
-                script_set(st.btn, st.lx, st.ly, st.rx, st.ry); usleep((useconds_t)(st.hold * 1e6)); script_set(0, 0, 0, 0, 0);
-                if (st.tap) dm_touch_script(NULL, 0);
-            }
-        }
-        if (f) fclose(f);
-        usleep(100000);
+// One line of the live control file (shell/devctl.c) that is input: "key[+key][~hold]", "P<n> ..." for another player, "drag ..."
+void hid_script_line(char *line) {
+    if ((line[0] == 'P' || line[0] == 'p') && line[1] >= '2' && line[1] <= '8' && line[2] == ' ' && line[1] - '1' < DM_PLAYERS) { ctl_press_player(line[1] - '1', line + 3); return; }
+    if (!strncmp(line, "drag ", 5)) {   // one finger, a step every 8 ms
+        float x0, y0, x1, y1, s = 0.3f; if (sscanf(line + 5, "%f %f %f %f %f", &x0, &y0, &x1, &y1, &s) < 4) { LOG("[RED] DM_CTL drag wants x0 y0 x1 y1 [seconds]"); return; }
+        int n = (int)(s / 0.008f); if (n < 2) n = 2;
+        LOG("DM_CTL: drag (%.3f,%.3f) → (%.3f,%.3f) over %.2f s", x0, y0, x1, y1, s);
+        for (int i = 0; i <= n; i++) { dm_touch t = {0, x0 + (x1 - x0) * (float)i / (float)n, y0 + (y1 - y0) * (float)i / (float)n}; dm_touch_script(&t, 1); usleep((useconds_t)(s * 1e6f / (float)n)); }
+        dm_touch_script(NULL, 0); return;
     }
-    return NULL;
-}
-static void ctl_start(void) {
-    const char *e = getenv("DM_CTL"); if (!e || !*e) return;
-    pthread_t th; if (!pthread_create(&th, NULL, ctl_main, strdup(e))) { pthread_detach(th); LOGQ(input, "DM_CTL: reading key presses and screenshot requests from %s", e); }
+    key_step st = {0, 0.15, 0}; char *h = strchr(line, '~'); if (h) { *h = 0; st.hold = atof(h + 1); }
+    parse_keys(line, &st);
+    LOG("DM_CTL: press %#llx (hold %.2f s)", (unsigned long long)st.btn, st.hold);
+    if (st.tap) { dm_touch t = {0, st.tx, st.ty}; dm_touch_script(&t, 1); }
+    script_set(st.btn, st.lx, st.ly, st.rx, st.ry); usleep((useconds_t)(st.hold * 1e6)); script_set(0, 0, 0, 0, 0);
+    if (st.tap) dm_touch_script(NULL, 0);
 }
 
 static uint32_t g_styles_supported = 0xffffffffu;   // SetSupportedNpadStyleSet; every style until the game sets them
@@ -1522,7 +1473,6 @@ HLE_FORCE("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUp
 //     the picture, away from the on-screen buttons (input_map.h nxin_taps), and back if that turns out wrong (oe_touch.h).
 // ponytail: a game that reads touches in console mode only to ignore them stays docked; the player's Console mode setting covers it
 int touch_states(void *out, int max, int n, uint64_t now_ns, int on);
-int dm_touch_undock(void);   // hle_oe.c
 #define PADS_FIRST_NS 10000000000ull   // the game has read its controllers this long without a look at the touch screen: it does not read touches in console mode
 #define PADS_READ_NS 1000000000ull     // and still reads them (a loading game reads neither)
 static _Atomic int g_touch_used;                                 // the game connected the touch screen or the gesture recognizer

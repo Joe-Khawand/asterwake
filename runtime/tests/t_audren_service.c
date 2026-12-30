@@ -67,8 +67,6 @@ uint64_t guest_ns(void) { abort(); }
 void guest_clock_read_wait(void) { abort(); }
 uint64_t dm_entropy64(void) { abort(); }
 int thr_limit_used(void) { abort(); }
-int dm_ue_heap_owns(uint64_t addr, uint64_t n) { abort(); }
-void dm_ue_heap_why(uint64_t addr, uint64_t n, char *buf, size_t len) { abort(); }
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack) { abort(); }
 void dm_guest_thread_join(void *thread) { abort(); }
 static int g_mode_t = 1, ad_signals; static void *ad_signaled;

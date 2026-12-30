@@ -20,15 +20,24 @@ def runtime_links(root):
     import android_objects
     with tempfile.TemporaryDirectory() as out:
         objects = android_objects.compile_host(root, Path(out), optimise='-O1')
-        needs, defined = {}, {}
+        needs, defined, hooks = {}, {}, {}
         for source, obj in objects.items():
             needs[source] = set()
             for line in subprocess.check_output([android_objects.tool('llvm-nm'), obj], text=True).splitlines():
                 *_, kind, symbol = line.split()
                 if kind == 'U': needs[source].add(symbol)
                 elif kind in 'TDBR': defined[symbol] = source
-                elif kind == 'V': defined.setdefault(symbol, source)   # a stand-in for tests that leave the real one out
+                elif kind in 'WV': hooks.setdefault(symbol, []).append(source)
+    # A weak stand-in is there for programs without the real function. Where the stand-in's module may use the real one's, the link is an ordinary one. Otherwise it is a hook,
+    # which a module above fills in: the function belongs to the stand-in's module, and the module above has to be one that may use that
+    rules = tomllib.loads((HERE / 'modules.toml').read_text())['runtime']
+    order, module = list(rules), lambda source: Path(source).parts[1]
     links = collections.defaultdict(set)
+    for symbol, sources in hooks.items():
+        real, own = defined.get(symbol), min(sources, key=lambda s: order.index(module(s)))
+        if real and (module(real) == module(own) or module(real) in rules[module(own)]['uses']): continue
+        defined[symbol] = own
+        if real: links[real, own].add(symbol)
     for source, symbols in needs.items():
         for symbol in symbols:
             if defined.get(symbol, source) != source: links[source, defined[symbol]].add(symbol)
