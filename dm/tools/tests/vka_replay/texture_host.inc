@@ -44,8 +44,14 @@ int vka_ok(void) { return 1; }
 void vka_pso_kept_every(uint64_t ns) {}
 static int pruning;
 static void *expect_retire;
+static vka_img **capture_retire;
 static uint64_t retired_at;
 void vka_retire(uint64_t submit, void (*fn)(void *), void *arg) {
+    if (capture_retire) {
+        assert(!*capture_retire && arg && fn == img_retired && submit == vka_fence_last() + 1);
+        *capture_retire = arg;
+        return;
+    }
     if (pages.im) {
         assert(fn == img_retired && submit == vka_fence_last() + 1);
         free(arg);

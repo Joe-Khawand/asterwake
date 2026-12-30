@@ -330,6 +330,9 @@ int main(void){
     def test_soft_copy_restores_only_missing_levels_from_storage(self):
         run_texture("soft_copy")
 
+    def test_soft_cpu_copy_keeps_old_image_on_upload_failure(self):
+        run_texture("soft_cpu")
+
     def test_region_writes_after_gpu_copy(self):
         run_texture("region_writes")
 
@@ -1351,7 +1354,7 @@ static int upload(vka_img *im, const tex_t *t, VkCommandBuffer cb) {
         code += section("enum { GW_COPY,", "static _Atomic uint64_t g_ub_write_epoch;")
         code += section("static uint8_t *gw_content(", "// A raw store's address")
         code += section("static uint64_t ft_hash(", "static inline void block_changed(")
-        code += section("static void upload_tracked(", "static int upload_fill(")
+        code += section("static int upload_tracked_sync(", "static int upload_fill(")
         code += section("void vka_tex_gw_apply(", "// ---------- Level children")
         code += section("void vka_tex_writeback(", "    // CPU copies bypass") + "}\n"
         run_fixture(code + r"""

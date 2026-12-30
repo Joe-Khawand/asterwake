@@ -161,12 +161,12 @@ static VkResult format_dense(VkPhysicalDevice pd, VkFormat fmt, VkImageType type
 #include "edges.inc"
 #include "slots.inc"
 #include "publish.inc"
-#include "copies.inc"
 #include "room.inc"
 #include "refresh.inc"
 #include "paired.inc"
 #include "paint.inc"
 #include "sparse.inc"
+#include "copies.inc"
 #include "retry.inc"
 #include "readback.inc"
 
@@ -201,6 +201,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "mip_copy")) mip_copy();
     else if (!strcmp(argv[1], "refresh_views")) refresh_views(atoi(argv[2]));
     else if (!strcmp(argv[1], "soft_copy")) soft_copy();
+    else if (!strcmp(argv[1], "soft_cpu")) soft_cpu();
     else if (!strcmp(argv[1], "region_writes")) region_writes();
     else if (!strcmp(argv[1], "reject_published")) reject_published();
     else if (!strcmp(argv[1], "sparse_usage")) sparse_usage();

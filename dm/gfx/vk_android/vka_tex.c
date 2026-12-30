@@ -2091,9 +2091,7 @@ static int upload_beside(vka_img *im, const tex_t *t, VkCommandBuffer cb);
 // staging, and the part they are recorded in waits for them before it goes to the queue (vka_up_flush). Set while the prepare does them (g_tmu, the replay thread)
 static int g_reup_beside;
 static int reup_rows(const tex_t *t, uint32_t lv, uint32_t ly, uint8_t *dst, size_t pitch, uint32_t y0, uint32_t y1, uint32_t rows);
-static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {   // stamp, protect, then read (nvn_mtl.m pkg_upload): a write during the copy is seen at the next check
-    im->up_rp = vka_rp_fence();
-    if ((first || g_reup_beside) && upload_beside(im, t, cb)) return;
+static int upload_tracked_sync(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {   // stamp, protect, then read (nvn_mtl.m pkg_upload): a write during the copy is seen at the next check
     uint64_t t0 = first ? now_ns() : 0;
     im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);
     uint64_t t1 = first ? now_ns() : 0;
@@ -2102,7 +2100,7 @@ static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int 
     int late_edges = first && compressed(&im->f) && VKA_ENV("DM_VK_FIRST_EDGES_AFTER_UPLOAD", 1);
     if (first) atomic_fetch_add_explicit(&g_first_prot_ns, t1 - t0, memory_order_relaxed);
     if (vka_nan_on()) { first_read(); im->hash = mem_hash(t->mem, t->L.size); }
-    if (first && mip_moves && mip_restore(im, cb)) { img_edges_forget(im); return; }
+    if (first && mip_moves && mip_restore(im, cb)) { img_edges_forget(im); return 1; }
     uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);   // (a sparse pool's storage is read through its page table: upload_)
     int overlay = c != NULL;
     // Check completion before hashing. A write that just landed is part of
@@ -2115,11 +2113,17 @@ static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int 
     }
     if (!c && !im->vpool) c = unmapped_content(t);
     if (vka_grid_enabled) grid_source(im, t, c, overlay, first);
-    int direct = !c;
-    if (c) { tex_t tc = *t; tc.mem = c; upload(im, &tc, cb); free(c); g_gw_over++; } else upload(im, t, cb);
+    int direct = !c, ok;
+    if (c) { tex_t tc = *t; tc.mem = c; ok = upload(im, &tc, cb); free(c); g_gw_over++; } else ok = upload(im, t, cb);
     if (late_edges && !overlay) late_hash(im, direct);
     if (vka_nan_on()) { im->head = mem_hash(t->mem, t->L.size < 64 ? t->L.size : 64); im->up_fence = vka_fence_last() + 1;
         if (!im->snap) im->snap = malloc(256); if (im->snap) memcpy(im->snap, t->mem, t->L.size < 256 ? t->L.size : 256); }
+    return ok;
+}
+static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {
+    im->up_rp = vka_rp_fence();
+    if ((first || g_reup_beside) && upload_beside(im, t, cb)) return;
+    upload_tracked_sync(im, t, cb, first);
 }
 static int upload_fill(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // the same without tracking (ST_FILL)
     uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);
@@ -3116,6 +3120,27 @@ static int soft_restore(vka_img *im, vka_img *n, const tex_t *t, VkCommandBuffer
     return 1;
 }
 
+// A CPU-backed replacement needs every mip. Leave the old image and its dirty baseline intact if staging runs out.
+static int soft_restore_cpu(vka_img *im, vka_img *n, const tex_t *t, VkCommandBuffer cb) {
+    vka_img_barrier(cb, n->img, n->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    n->gw_seen = im->gw_seen;
+    if (im->track) {
+        n->track = 1; n->span = im->span; n->mip_pgen = im->mip_pgen;
+        if (!upload_tracked_sync(n, t, cb, 0)) return 0;
+        img_edges_forget(im);
+        im->up_rp = vka_rp_fence(); im->stamp = n->stamp; im->edged = n->edged;
+        memcpy(im->edge_h, n->edge_h, sizeof im->edge_h);
+        if (vka_nan_on()) {
+            im->hash = n->hash; im->head = n->head; im->up_fence = n->up_fence;
+            free(im->snap); im->snap = n->snap; n->snap = NULL;
+        }
+    } else if (!upload_fill(n, t, cb)) return 0;
+    im->gw_seen = n->gw_seen;
+    block_changed(im);
+    VkCommandBuffer ec = vka_up_cur(cb); if (ec) vka_barrier(ec);
+    return 1;
+}
+
 // Replace the image in place so every serial follows it. Caller holds nvn_pool_use and g_tmu.
 static int soft_harden(vka_img *im, VkCommandBuffer cb, const char *why) {
     if (!im->soft) return 1;
@@ -3130,8 +3155,12 @@ static int soft_harden(vka_img *im, VkCommandBuffer cb, const char *why) {
         static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("soft texture serial %llu %ux%u format %#x: %s, but no whole image was made%s: its finest level stays out (that copy of it is skipped)",
                                                                   (unsigned long long)im->serial, im->d.width, im->d.height, im->d.format, why, rc ? "" : " (no command buffer)");
         return 0; }
-    if (im->gpu_owned && !soft_restore(im, n, &t, cb)) {
+    int restored = im->gpu_owned ? soft_restore(im, n, &t, cb) : soft_restore_cpu(im, n, &t, rc);
+    if (ucb) { vka_up_point(vka_up_cur(ucb)); vka_up_end(); }
+    if (!restored) {
         // Even a partial upload recorded commands referencing the private image.
+        VRED_ONCE("soft texture serial %llu %ux%u format %#x: incomplete upload during restore, keeping the smaller image",
+                  (unsigned long long)im->serial, im->d.width, im->d.height, im->d.format);
         g_img_bytes -= n->bytes;
         vka_retire(vka_fence_last() + 1, img_retired, n);
         return 0;
@@ -3146,12 +3175,6 @@ static int soft_harden(vka_img *im, VkCommandBuffer cb, const char *why) {
     im->soft = 0; g_soft_n--; g_soft_bytes -= im->soft_saved; g_soft_whole++;
     memo_flush();
     unsigned nid = redirty_ids(im);
-    if (!im->gpu_owned) {
-        vka_img_barrier(rc, im->img, im->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-        if (im->track) upload_tracked(im, &t, rc, 0); else upload_fill(im, &t, rc);
-        VkCommandBuffer ec = vka_up_cur(rc); if (ec) vka_barrier(ec);
-        if (ucb) { vka_up_point(vka_up_cur(ucb)); vka_up_end(); }
-    }
     if (g_soft_whole <= 4 || !(g_soft_whole & (g_soft_whole - 1)))
         VLOGQ(tex, "soft texture serial %llu %ux%u layers %u format %#x: %s: made whole (%ux%u → %ux%u, %.1f → %.1f MiB, %u texture IDs written again; %llu so far)", (unsigned long long)im->serial,
              im->d.width, im->d.height, im->layers, im->d.format, why, ow, oh, im->w, im->h, ob / 1048576.0, im->bytes / 1048576.0, nid, (unsigned long long)g_soft_whole);

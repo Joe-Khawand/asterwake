@@ -82,6 +82,60 @@ static void soft_copy(void) {
     free(t.mem);
 }
 
+static unsigned uploaded_levels;
+static int fail_after_level;
+static void soft_cpu_copy(VkCommandBuffer cb, VkBuffer buf, VkImage img, VkImageLayout layout,
+                          uint32_t n, const VkBufferImageCopy *r) {
+    assert(cb == vka_rp_cb() && n == 1 && layout == VK_IMAGE_LAYOUT_GENERAL);
+    uploaded_levels |= 1u << r->imageSubresource.mipLevel;
+    if (fail_after_level) fail_scratch = 1;
+}
+static void soft_cpu(void) {
+    sparse_setup();
+    vk.vkCmdCopyBufferToImage = soft_cpu_copy;
+    allow_scratch = 1;
+    tex_t t = {.serial = 42, .d = {.target = NVN_TEXTURE_TARGET_2D, .format = NVN_FORMAT_BPTC_UFLOAT,
+                                    .levels = 4, .width = 512, .height = 256, .depth = 1, .samples = 1}};
+    nvn_tex_layout(&t.d, &t.L);
+    vka_fmt f;
+    t.mem = calloc(1, t.L.size);
+    assert(t.mem && t.L.size && vka_fmt_of(t.d.format, &f));
+    for (int track = 0; track <= 1; track++) {
+        vka_img *im = img_create(&t, &f, 1), *retired = NULL;
+        assert(im && im->base == 1);
+        soft_note(im, &t);
+        im->track = track;
+        im->stamp = 13;
+        im->gw_seen = 5;
+        g_gwseq = 7;
+        VkImage old = im->img;
+        uint64_t bytes = g_img_bytes, saved = g_soft_bytes;
+        capture_retire = &retired;
+        for (unsigned partial = 0; partial <= 1; partial++) {
+            uploaded_levels = 0;
+            fail_scratch = !partial;
+            fail_after_level = partial;
+            assert(!soft_harden(im, vka_rp_cb(), "copy"));
+            assert(retired && retired->img != old && im->img == old && im->soft && im->base == 1);
+            assert(uploaded_levels == partial && im->stamp == 13 && im->gw_seen == 5);
+            assert(g_img_bytes == bytes && g_soft_n == 1 && g_soft_bytes == saved);
+            img_destroy(retired);
+            retired = NULL;
+        }
+        uploaded_levels = 0;
+        fail_after_level = fail_scratch = 0;
+        assert(soft_harden(im, vka_rp_cb(), "retry"));
+        assert(retired && retired->img == old && im->img != old && !im->soft && !im->base);
+        assert(uploaded_levels == 15 && !g_soft_n && !g_soft_bytes && im->gw_seen == 6);
+        assert(!track || im->stamp == generation);
+        capture_retire = NULL;
+        img_destroy(retired);
+        g_img_bytes -= im->bytes;
+        img_destroy(im);
+    }
+    free(t.mem);
+}
+
 static VkBufferImageCopy seen[5];
 static void region_copy(VkCommandBuffer cb, VkBuffer buf, VkImage dst, VkImageLayout layout,
                         uint32_t n, const VkBufferImageCopy *r) {
