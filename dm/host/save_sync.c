@@ -356,19 +356,8 @@ static int cloud_file(const char *title, char *out, size_t n) {
     const char *v = getenv("DM_SAVE_SYNC"); char dir[PATH_MAX], id[24];
     if (!v || !*v || !strcmp(v, "0")) return 0;
     if (!strcmp(v, "icloud")) {
-#if PLAT_MAC
-        const char *home = getenv("HOME"); char drive[PATH_MAX]; struct stat st;
-        snprintf(drive, sizeof drive, "%s/Library/Mobile Documents/com~apple~CloudDocs", home ? home : "");
-        if (!home || stat(drive, &st)) {
-            if (errno == EPERM || errno == EACCES) SLOG("off: this app may not open iCloud Drive (System Settings > Privacy & Security > Files and Folders)");
-            else SLOG("off: iCloud Drive is not on for this Mac (no %s)", drive);
-            return 0;
-        }
-        snprintf(dir, sizeof dir, "%s/nxnative Saves", drive);
-#else
         SLOG("off: DM_SAVE_SYNC=icloud is the Mac's iCloud Drive folder; on this device, choose the folder in the launcher (Cloud saves)");
         return 0;
-#endif
     } else snprintf(dir, sizeof dir, "%s", v);
     size_t L = strlen(dir); while (L > 1 && dir[L - 1] == '/') dir[--L] = 0;
     upper_title(title, id, sizeof id);

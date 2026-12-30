@@ -9,7 +9,7 @@
 // ignored and counted, never turning the cheat off; and the host's own layer over the format: labels and EdiZon
 // sections, a header glued to a code line, duplicate names in <build>.enabled, on / off pairs as one switch, the meta
 // file of scripts/cheat_anchor.py (typed "ask" values kept in <build>.values, "set" cheats that run once, never-decrease,
-// the compiler's left-outs, the display version), the dry run, the master switch, safe mode after an unclean exit, toggles
+// the compiler's left-outs, the display version), the dry run, the master switch, toggles
 // carried over to a new build, DM_CHEATS_ANY_BUILD's count of build-named files, and the load report. A synthetic main
 // image (text, data, key page), a second module, a heap and a guest block (one mapped page, one PROT_NONE page) live in
 // host memory; writes go through the engine's real paths (the writable alias of main, vm_write for a guest page).
@@ -90,7 +90,7 @@ static void fresh(const char *name, const char *txt) {
     snprintf(g_dir, sizeof g_dir, "%s/%s", root, name);
     mkdir(g_dir, 0755);
     memset(img + 0x4000, 0, 0x8000);
-    g_safe = 0; atomic_store(&g_master, 1); atomic_store(&g_exiting, 0); g_non = 0; held = 0;   // g_exiting: a case that exited cleanly must not mute the next one's flag writes
+    atomic_store(&g_master, 1); g_non = 0; held = 0;   
     if (txt) put("1111111111111111.txt", txt);
 }
 
@@ -329,23 +329,6 @@ int main(void) {
     CHECK(rd32(0x40B0) == 0 && exists(".cheats-off-0100000000000000") && strstr(dm_cheats_report(), "master switch is off"), "master switch off: nothing runs, kept in .cheats-off");
     dm_cheats_master_set(1); cheats_pass();
     CHECK(rd32(0x40B0) == 7 && !exists(".cheats-off-0100000000000000"), "master switch on again");
-
-    // ---- safe mode after an unclean exit ----
-    fresh("safe", "{Master}\n04000000 000040C0 00000001\n[S]\n04000000 000040C4 00000002\n");
-    load_all(); dm_cheat_toggle(at("S", 0));
-    CHECK(exists(".cheats-running-0100000000000000"), "cheats on: the safe-mode flag exists");
-    folder_flags(); memset(img + 0x4000, 0, 0x100); load_all(); cheats_pass();   // the next launch, after a crash
-    CHECK(dm_cheats_safe() && !dm_cheat_on_at(at("S", 0)) && rd32(0x40C0) == 0 && rd32(0x40C4) == 0, "after a crash every cheat starts off, masters too");
-    CHECK(!strcmp(get("1111111111111111.enabled"), "S\n"), "and the saved toggles are kept");
-    put("1111111111111111.txt", "{Master}\n04000000 000040C0 00000001\n[S]\n04000000 000040C4 00000002\n[T]\n04000000 000040C8 00000003\n");
-    put("1111111111111111.enabled", "S\n"); g_safe = 1; load_all();
-    dm_cheat_toggle(at("T", 0));
-    CHECK(!dm_cheats_safe() && dm_cheat_on_at(at("S", 0)) && dm_cheat_on_at(at("T", 0)) && !strcmp(get("1111111111111111.enabled"), "S\nT\n"), "turning a cheat on in safe mode brings the saved toggles back too");
-    put("1111111111111111.enabled", "S\n"); g_safe = 1; load_all();
-    dm_cheats_safe_restore(); cheats_pass();
-    CHECK(!dm_cheats_safe() && dm_cheat_on_at(at("S", 0)) && rd32(0x40C0) == 1 && rd32(0x40C4) == 2, "restoring brings them back");
-    dm_cheats_exit();
-    CHECK(!exists(".cheats-running-0100000000000000"), "a clean exit removes the flag");
 
     // ---- a compiled file of a new build takes the toggles of the previous build ----
     fresh("carry", "[Gold]\n04000000 000040D0 00000001\n[Silver]\n04000000 000040D4 00000001\n");

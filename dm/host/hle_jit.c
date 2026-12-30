@@ -12,7 +12,7 @@
 #ifndef MAP_JIT
 #define MAP_JIT 0   // Apple's flag for memory that is written and run
 #endif
-#if defined(__APPLE__) && !PLAT_IOS
+#if PLAT_APPLE
 static void jit_writable(int on) { pthread_jit_write_protect_np(!on); }
 #else
 static void jit_writable(int on) { (void)on; }

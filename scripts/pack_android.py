@@ -1362,6 +1362,9 @@ def main():
             out.mkdir(parents=True, exist_ok=True)
         work = Path(mod_work.name) if modded else work_dir(out, app)
         title = f'{app:016X}'
+        # A title without shader tables of its own is prepared from its files, as the launcher does it: with a survey of this build in a folder beside the pack
+        if not modded and not game.extra_dirs() and not (game.find_dir(title) / 'shader_map.tsv').is_file():
+            os.environ |= {'DM_GAMES_DIR': str(work / 'profiles' / f'{a.program}-{ver}'), 'DM_GAMES_FIRST': '1'}
         profile = game.prepared_dir(title)
         if profile.parent in game.extra_dirs():
             import android_profile

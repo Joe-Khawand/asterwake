@@ -336,7 +336,7 @@ static void read_layout(module_t *m, const char *dir) {
     if (m->is_arm32) { arm32_check_layout(m, path); m->key_page_off = m->image_size; return; }   // no key page: there the read-only data, data and bss end
     // Keep the executable padding used by variants. If the usual 16 KiB seal would cover
     // writable data, seal only through the last host page of text and its padding.
-    if (!PLAT_IOS && m->data_off && m->data_off < m->text_rx_end) {
+    if (m->data_off && m->data_off < m->text_rx_end) {
         uint64_t pg = plat_page_size(), end = m->ro_off > m->text_end ? m->ro_off : m->text_end;
         m->text_rx_end = (end + pg - 1) & ~(pg - 1);
         if (m->data_off < m->text_rx_end)   // a phone with 16 KiB pages cannot part them: sealed as before, so a module that never writes there still runs

@@ -40,12 +40,7 @@
 //   - "X - on" / "X - off" entries (or a meta pair) form one switch: turning it off runs the off entry (the restore) for one
 //     pass; whatever <build>.enabled says is kept as it is
 //   - a dry run (dm_cheat_preview) describes what a cheat would write right now and writes nothing
-//   - a master switch (the folder's .cheats-off-<title> file) and a safe mode (the Mac only): a run that ended without a
-//     clean exit while cheats were on leaves the folder's .cheats-running-<title> file behind, and the next launch starts
-//     with every cheat off (masters too) until the player restores the saved toggles or turns a cheat on (which restores them).
-//     Not on iOS or Android: their apps usually end killed (swiped away, force-stopped, suspended), so nearly every launch
-//     would start in safe mode, and the Android launcher keeps the toggles itself (its Game settings › Cheats switch is the
-//     player's way to start without cheats; it writes <build>.enabled before each start)
+//   - a master switch (the folder's .cheats-off-<title> file)
 //   - a cheat set on or off by its key while the game runs (dm_cheat_set; the Android in-game panel through nxhost_cheat_set)
 //   - <build>.enabled names a duplicate name's later entries "Name #2", "Name #3", ...; a compiled file (one with a meta
 //     file) of a build without <build>.enabled takes its toggles from the newest other build's compiled from the same source
@@ -138,10 +133,8 @@ static int g_have_meta;        // the loaded file came with a meta file
 static int g_junk, g_junk_line, g_glued;   // prose lines ignored and the first one; headers split off a code line
 static char g_carried[64];     // the other build whose <build>.enabled gave the toggles ("" none)
 static char g_meta_src[256];   // the source the meta file names ("compiled from <source>"), "" without a meta file
-static _Atomic int g_exiting;  // dm_cheats_exit ran: no pass may write the safe-mode flag again
 static _Atomic int g_active;   // a file is loaded (the per-present hook exits before taking any lock)
 static _Atomic int g_master = 1;   // the master switch: 0 = no cheat runs (the folder's .cheats-off-<title> file)
-static int g_safe;             // safe mode: the last run ended without a clean exit while cheats were on
 static _Atomic uint64_t g_present_ns;   // the last present: the ~60 Hz thread stands down while it is recent
 static _Atomic int g_dbg;      // DM_CHEATS_DEBUG
 static int g_any;              // DM_CHEATS_ANY_BUILD
@@ -569,7 +562,7 @@ static int main_write_check(cheat_t *c, uint64_t addr, uint64_t len) {
     }
     if (off < main_rx_end()) {   // the text, to its last page as the loader sealed it
         if (!g_alias) {
-            cheat_kill(c, "%s", PLAT_IOS ? "code writes are not possible on the iPhone (the app's signed code pages)" : "code write without the writable alias of main");
+            cheat_kill(c, "code write without the writable alias of main");
             return -1;
         }
         int k = g_changed_state == 1 ? changed_hit(off, len) : -2;
@@ -979,12 +972,11 @@ static void nd_step(cheat_t *c) {
 static void states_save(void);
 
 // Does cheat c take part in a pass's half (0 = the masters, 1 = the enabled plain cheats in file order)? Not a broken,
-// dead or label entry, not a master in safe mode (they wait for the player too), not a plain cheat that is off. One
+// dead or label entry, not a plain cheat that is off. One
 // place for the pass and for the dry run, which replays the same order
 static int pass_runs(const cheat_t *c, int half) {
     if (c->broken || c->dead || c->label) return 0;
     if ((half == 0) != (c->master != 0)) return 0;
-    if (half == 0 && g_safe) return 0;
     if (half && !c->on) return 0;
     return 1;
 }
@@ -1005,7 +997,7 @@ static void note_settle(cheat_t *c) {
 // which the end of a pass that ran a VM cheat sets to this pass's keys (the reference's s_keyold, written at the end of
 // Execute, which only runs when the program has words). The lock is never waited for: a pass that arrives while a menu
 // operation or another pass runs is simply skipped (the next frame / tick applies again). The master switch stops
-// everything; safe mode holds the masters back too; a "set" cheat turns itself off after its pass
+// everything; a "set" cheat turns itself off after its pass
 static void cheats_pass(void) {
     if (!atomic_load(&g_active) || !atomic_load(&g_master)) return;
     if (pthread_mutex_trylock(&g_lock)) return;
@@ -1068,7 +1060,7 @@ static void cheat_key(const cheat_t *c, char *out, size_t n) {
 // The folder's flag files carry this game's title ID: one cheats folder may serve several games (an SD card's tree)
 static void flag_file(char *out, size_t n, const char *what) { snprintf(out, n, "%s/.cheats-%s-%s", g_dir, what, g_tid); }
 
-// The state files (<build>.enabled, the safe-mode flag) are written from one serial dispatch queue, never on the thread
+// The state files (<build>.enabled) are written from one serial dispatch queue, never on the thread
 // that asked: a "set" cheat fires inside a pass on the presenting thread (hle_nvn.c dump_frame), where an fopen on the
 // cheats folder (a slow or external volume) would hold the frame. What to write is captured under g_lock by the caller
 // and handed to the queue, which writes in the order it was asked, so the files end as a synchronous write would have
@@ -1080,42 +1072,9 @@ static void files_queue_make(void) { g_files_q = plat_queue_create("nxnative.che
 static plat_queue_t *files_queue(void) { pthread_once(&g_files_once, files_queue_make); return g_files_q; }
 static void files_drain(void) { plat_queue_drain(files_queue()); }
 
-// The safe-mode flag: <dir>/.cheats-running-<title> exists while some cheat runs (a plain cheat on, or the masters while
-// not in safe mode, with the master switch on); a clean exit removes it (dm_cheats_exit), a crash leaves it for the next
-// launch. Not on iOS: an iOS app usually ends killed (swiped away, or while suspended), and the app has no cheats panel
-// to leave safe mode with. The verdict is taken here, under g_lock; the file itself is written by the files queue, where
-// it checks g_exiting again: a flag queued just before a clean exit must not come back after the exit removed it
-typedef struct { char *path, *build; int want; } running_job;
-static void running_write(void *p) {
-    running_job *j = p;
-    if (!atomic_load(&g_exiting)) {
-        if (j->want) { FILE *f = fopen(j->path, "w"); if (f) { fprintf(f, "%s\n", j->build); fclose(f); } }
-        else unlink(j->path);
-    }
-    free(j->path); free(j->build); free(j);
-}
-static void running_update(void) {
-#if !PLAT_MAC   // the Mac alone keeps safe mode (the header: iOS and Android apps usually end killed)
-    return;
-#endif
-    if (!g_dir[0] || atomic_load(&g_exiting)) return;
-    int any = 0;
-    for (int i = 0; i < g_ncheat && !any; i++) {
-        const cheat_t *c = &g_cheat[i];
-        if (c->label || c->broken) continue;
-        any = c->master ? !g_safe : c->on;
-    }
-    char p[1100]; flag_file(p, sizeof p, "running");
-    int want = any && atomic_load(&g_master);
-    char *path = strdup(p), *build = strdup(g_build); running_job *j = malloc(sizeof *j);
-    if (!path || !build || !j) { free(path); free(build); free(j); return; }
-    *j = (running_job){path, build, want};
-    plat_queue_async(files_queue(), running_write, j);
-}
-
 // Save the enabled states: one key per line, <build>.enabled in the cheats folder (masters are always on, labels never
 // run, and a "set" cheat or a pending restore runs one pass only, so none of them is saved). Rewritten on every menu
-// toggle and when a one-pass cheat fired, read at each load; the safe-mode flag follows the states. The content is
+// toggle and when a one-pass cheat fired, read at each load. The content is
 // built here under g_lock and written by the files queue
 typedef struct { char *text, *path; } states_job;
 static void states_write(void *p) {
@@ -1144,7 +1103,6 @@ static void states_save(void) {
     }
     *j = (states_job){text, path};
     plat_queue_async(files_queue(), states_write, j);
-    running_update();
 }
 
 // Turn on the cheats a states file names, key for key; a line that is no key ("X" written by an older version for every
@@ -1207,11 +1165,11 @@ static void newest_other_enabled(char *out, size_t n) {
 
 // Restore the states: the saved <build>.enabled (or, for a compiled file of a build without one, the newest other
 // build's), then DM_CHEATS_ON's names (name for name, case-insensitive, as the brief lets sites write the names); neither
-// writes a master or a label. In safe mode the saved states wait for dm_cheats_safe_restore
+// writes a master or a label
 static void states_load(void) {
     g_carried[0] = 0;
     files_drain();   // a save still on the files queue (a toggle, a "set" cheat that just fired) lands before it is read back
-    if (g_dir[0] && !g_safe) {
+    if (g_dir[0]) {
         char path[1400]; snprintf(path, sizeof path, "%s/%s.enabled", g_dir, g_build);
         if (states_read(path) < 0 && g_have_meta) {
             char other[64]; newest_other_enabled(other, sizeof other);
@@ -1709,7 +1667,6 @@ static void report_build(void) {
     if (g_junk) ADD("%d lines that are not code words were ignored (the first: line %d)\n", g_junk, g_junk_line);
     if (g_glued) ADD("%d headers glued to a code line were split off\n", g_glued);
     if (g_carried[0]) ADD("Toggles carried over from %s (no %s.enabled yet)\n", g_carried, g_build);
-    if (g_safe) ADD("Safe mode: the last run ended without a clean exit while cheats were on; every cheat starts off\n");
     if (!atomic_load(&g_master)) ADD("The master switch is off: no cheat runs\n");
     if (g_nskip) ADD("%d cheats were left out when this file was compiled\n", g_nskip);
     if (cheats > ATM_CHEATS || big || enabled_words > ATM_PROGRAM)
@@ -1743,7 +1700,7 @@ static void sources_scan(void) {
 }
 
 // (Re)load: choose the file, note the other builds, parse, read the meta file and the values, link pairs, restore the
-// states, build the report. Called at init and from "Reload cheats" (safe mode and the master switch stay as they are)
+// states, build the report. Called at init and from "Reload cheats" (the master switch stays as it is)
 static void load_all(void) {
     g_ncheat = 0; g_ncand = 0; g_nothers = 0; g_path[0] = 0; g_nskip = 0; g_have_meta = 0;
     g_junk = g_junk_line = g_glued = 0; g_carried[0] = 0; g_version[0] = 0; g_meta_src[0] = 0;
@@ -1784,7 +1741,6 @@ static void load_all(void) {
             LOG("cheats: %s: %d .txt of other builds in the folder:%s", g_dir, g_nothers, list);
         }
         report_build();
-        running_update();   // no cheat runs now: a reload that lost its file must not leave the safe-mode flag behind
         return;
     }
     if (pick < 0) { pick = lone; other = 1; }   // DM_CHEATS_ANY_BUILD and a single file of another build: load it
@@ -1796,7 +1752,6 @@ static void load_all(void) {
     if (g_main_mod && !g_alias) {
         alias_setup();
         if (g_alias) LOGQ(misc, "cheats: writable alias of main mapped");
-        else if (PLAT_IOS) LOG("cheats: the iPhone's code pages are signed: cheats write data only");
         else if (PLAT_ANDROID) LOGQ(misc, "cheats: no writable alias of main on Android yet (plat_mem_alias, android/PORTING.md): cheats write data only");
         else LOG("[RED] cheats: no writable alias of main (mach_vm_remap failed): cheats write data only");
     }
@@ -1820,21 +1775,14 @@ static void load_all(void) {
     report_build();
     atomic_store(&g_active, g_ncheat > labels);
     if (atomic_load(&g_active)) tick_start();
-    running_update();
 }
 
-// The folder's flag files of this game, read once at init: .cheats-off-<title> (the master switch) and
-// .cheats-running-<title> (left behind by a run that did not end cleanly while cheats were on: safe mode for this launch)
+// The folder's flag file of this game, read once at init: .cheats-off-<title> (the master switch)
 static void folder_flags(void) {
     if (!g_dir[0]) return;
     char p[1100];
     flag_file(p, sizeof p, "off");
     atomic_store(&g_master, access(p, F_OK) != 0);
-#if PLAT_MAC   // iOS and Android keep no safe mode (running_update)
-    flag_file(p, sizeof p, "running");
-    g_safe = access(p, F_OK) == 0;
-#endif
-    if (g_safe) LOG("[RED] cheats: the last run ended without a clean exit while cheats were on: every cheat starts off (the Cheats panel restores them)");
 }
 
 // Read the switches, find the game's file and load it (load_all starts the idle apply thread when it has cheats). Called after load_modules
@@ -1873,20 +1821,16 @@ void dm_cheats_init(void) {
     }
 }
 
-// A clean exit: no cheat runs any more, so the safe-mode flag goes (atexit, and dm_host_exit before its _exit)
+// The game ends (atexit, and dm_host_exit before its _exit): a queued <build>.enabled lands first
 void dm_cheats_exit(void) {
-    atomic_store(&g_exiting, 1);   // a pass still running on another thread must not write the flag back
-    if (!g_dir[0]) return;
-    files_drain();                 // a queued <build>.enabled lands before the process ends; a queued flag sees g_exiting
-    char p[1100]; flag_file(p, sizeof p, "running");
-    unlink(p);
+    if (g_dir[0]) files_drain();
 }
 
 // ---------- the Mac cheats menu and panel (callers: front_mac.m), and the Android in-game panel's dm_cheat_set ----------
 // Cheap accessors read straight from the shared state: the list itself is rebuilt only from the main thread (this
 // menu's own actions, and init on the Mac's main thread), and a VM pass mutates only its own cheat's dead / why / fails /
 // noted fields, the on / restore_once flags of a one-pass cheat, the never-decrease state, and (through the files queue)
-// <build>.enabled and the safe-mode flag when a one-pass cheat fired; the worst-case tear shows as one stale row in a
+// <build>.enabled when a one-pass cheat fired; the worst-case tear shows as one stale row in a
 // row rebuilt in that instant. Each accessor's meaning is in dm.h
 
 int dm_cheats_found(void) { return atomic_load(&g_active) || g_ncheat > 0; }   // a file, of this build or another
@@ -1938,13 +1882,12 @@ int dm_cheat_on_at(int i) { return i >= 0 && i < g_ncheat ? g_cheat[i].on != 0 :
 
 // The menu's toggle: flip the cheat, save the states. A pair is one switch: turning its on half off runs the off half (the
 // restore) for one pass, turning the on half on turns the off half off, and turning the off half on turns the on half off.
-// Turning a cheat on ends safe mode (the player chose: the saved toggles come back too) and starts a never-decrease from
+// Turning a cheat on starts a never-decrease from
 // the value there now
 static int toggles(const cheat_t *c) { return !c->master && !c->broken && !c->dead && !c->label; }   // a plain row: the player may flip it
 static void toggle_locked(cheat_t *c) {
     if (toggles(c)) {
         int now = !c->on;
-        if (now && g_safe) { g_safe = 0; states_load(); }   // the player turns a cheat on in safe mode: the saved toggles come back first
         c->on = (uint8_t)now;
         c->restore_once = 0;   // the player's own choice: a pending one-pass restore no longer applies
         if (now) c->nd_have = 0;
@@ -2089,22 +2032,6 @@ void dm_cheats_master_set(int on) {
         else { FILE *f = fopen(p, "w"); if (f) fclose(f); }
     }
     report_build();
-    running_update();
-    pthread_mutex_unlock(&g_lock);
-}
-
-// Safe mode (the last run ended without a clean exit while cheats were on): 1 while every cheat waits for the player
-int dm_cheats_safe(void) { return g_safe; }
-
-// Leave safe mode: the masters run again and the saved toggles come back
-void dm_cheats_safe_restore(void) {
-    pthread_mutex_lock(&g_lock);
-    if (g_safe) {
-        g_safe = 0;
-        states_load();
-        report_build();
-        running_update();
-    }
     pthread_mutex_unlock(&g_lock);
 }
 

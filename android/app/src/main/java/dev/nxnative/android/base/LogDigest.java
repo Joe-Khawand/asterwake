@@ -80,7 +80,7 @@ public final class LogDigest {
         return -1;
     }
 
-    // ---------------------------------------------------------------- redaction and normalisation (the tool's, and scripts/bug_report.py's key patterns)
+    // ---------------------------------------------------------------- redaction and normalisation (as scripts/log_digest.py)
 
     private static final String HEX = "[0-9a-fA-F]";
     static final Pattern KEY_LINE = Pattern.compile("(?i)key\\w*[\\s=:\"'\\[\\],]*" + HEX + "{32,}", FLAGS);

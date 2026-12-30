@@ -3,8 +3,6 @@
 #include <sys/wait.h>
 #undef PLAT_ANDROID
 #define PLAT_ANDROID 1
-#undef PLAT_MAC
-#define PLAT_MAC 0
 static int no_exchange(const char *, const char *);
 #define plat_rename_swap no_exchange
 static int stop;

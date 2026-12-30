@@ -1,6 +1,5 @@
-// Platform layer: the host services whose system interface differs between Apple's kernels (macOS, iOS) and Linux / Bionic (Android).
-// Everything else in dm/host is plain POSIX and C. plat_apple.h keeps the Apple calls the host made before this layer existed, so the Mac and iPhone behave as they did;
-// plat_android.c is the Bionic side (android/PORTING.md lists each call and its replacement). A service Android does not have yet logs a [RED] line once and fails the way
+// Platform layer: the host services whose system interface differs between Android (plat_android.c) and the Mac the unit tests run on (plat_apple.h).
+// Everything else in dm/host is plain POSIX and C. A service Android does not have yet logs a [RED] line once and fails the way
 // the Apple call fails, so the caller's existing fallback runs.
 #pragma once
 #include <pthread.h>
@@ -14,16 +13,12 @@
 #include <sys/ucontext.h>
 #define PLAT_APPLE 1
 #define PLAT_ANDROID 0
-#define PLAT_MAC TARGET_OS_OSX
-#define PLAT_IOS TARGET_OS_IPHONE
 #elif defined(__ANDROID__) && defined(__aarch64__)
 #include <ucontext.h>
 #define PLAT_APPLE 0
 #define PLAT_ANDROID 1
-#define PLAT_MAC 0
-#define PLAT_IOS 0
 #else
-#error "the host runs on Apple platforms or Android arm64"
+#error "the host runs on Android arm64, its tests also on a Mac"
 #endif
 // Apple: every function is a static inline wrapper in plat_apple.h; Android: plat_android.c
 #if PLAT_APPLE

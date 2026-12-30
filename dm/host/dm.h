@@ -297,8 +297,6 @@ int dm_cheat_value_set(int i, const char *text);      // set it (its type, its b
 const char *dm_cheat_value_bounds(int i);             // "min..max" (a side empty when open), "" when it takes none
 int dm_cheats_master(void);           // the master switch (off: no cheat runs; kept in the folder's .cheats-off)
 void dm_cheats_master_set(int on);
-int dm_cheats_safe(void);             // safe mode: the last run ended without a clean exit while cheats were on, so all start off
-void dm_cheats_safe_restore(void);    // leave safe mode: the masters and the saved toggles come back
 const char *dm_cheats_report(void);   // the load report: counts, duplicate names, ignored lines, carried-over toggles, Atmosphère's limits
 const char *dm_cheats_version(void);  // this build's display version ("" unknown)
 const char *dm_cheats_other_version(int i);   // the display version of another build's file (its meta file), "" unknown
@@ -307,7 +305,7 @@ const char *dm_cheats_skipped_name(int i);
 const char *dm_cheats_skipped_why(int i);
 int dm_cheats_nsources(void);         // anchored sources (*.cheats.toml) in the cheats folder
 const char *dm_cheats_source(int i);
-void dm_cheats_exit(void);            // a clean exit (hle_lifecycle.c, atexit): removes the safe-mode flag
+void dm_cheats_exit(void);            // the game ends (hle_lifecycle.c, atexit): saved states land first
 // Graphics lifecycle (hle_nvn.c): on=1 suspends (afterwards submit / present block, and in-flight GPU work is drained before returning), on=0 resumes; called by the iOS front end when entering and leaving the background
 void dm_gfx_suspend(int on);
 void dm_gfx_enter(void); void dm_gfx_leave(void);   // hle_nvn.c: the gate dm_gfx_suspend closes, for graphics layers other than NVN (dm/gfx/vk)
