@@ -138,7 +138,7 @@ int main(void) {
 #define VKA_ENV(k, d) (d)
 enum { VK_DRIVER_ID_MESA_TURNIP = 18 };
 static struct { int driver_id, qcom_old; } V;
-static _Atomic int g_prep_low, g_pw_checked, g_pw_made;
+static _Atomic int g_prep_low, g_pw_checked, g_pw_made, g_pw_compiled;
 static pthread_mutex_t g_prep_mu = PTHREAD_MUTEX_INITIALIZER;
 static int vka_importing, g_pw_load_n = 10, g_pw_target = 10, g_pw_threads, g_prep_decided, g_pc_path;
 static int saved, closed, full, checks, fail_save;
@@ -171,10 +171,10 @@ int main(void) {
     assert(run(2, 0) == 0 && closed && full && saved);   // no memory and nothing made
     assert(run(1, -1) == 1 && g_pw_threads == 1 && !full && saved);
     assert(gate_cap() == vkpg_cap_default(0));   // the game and the boot hold keep their own limits
-    g_pw_made = g_pw_checked = 2;
+    g_pw_compiled = g_pw_made = g_pw_checked = 2;
     assert(run(2, 0) == 1 && !closed && !full && saved);
     assert(made_on_disk == 2);   // below the first one-second UI sample
-    g_pw_checked = 4;
+    g_pw_made = g_pw_checked = 4;   // two more pipeline objects, from cache or rejected
     assert(run(2, -1) == 1 && !closed && !full && saved);
     assert(made_on_disk == 2);   // checking two more keys without building does not advance the saved count
     fail_save = 1;
@@ -183,6 +183,12 @@ int main(void) {
     g_pw_checked = g_pw_target;
     fail_save = 1;
     assert(run(2, 2) == -3 && !closed && !full && saved);
+    g_pw_compiled = 0;
+    g_pw_made = g_pw_checked = 1;
+    assert(run(2, -1) == 1 && !closed && !full && saved && !made_on_disk);   // heat, cache hit only
+    assert(run(2, 0) == 0 && closed && full && saved);   // no new work to resume from on low memory
+    g_pw_target = 1;
+    assert(run(2, 2) == 0 && closed && full && saved);   // one rejected key with no cache to save
     fail_save = 0;
     assert(run(2, -1) == 0 && closed && full && saved);
     g_pw_load_n = 0;

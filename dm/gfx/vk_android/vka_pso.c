@@ -2359,6 +2359,8 @@ static _Atomic uint32_t g_pw_next, g_pw_next_mesh, g_pw_tix, g_pw_done, g_pw_mad
 // -3 some recipes failed, -4 the session is warm but its files could not be saved.
 static _Atomic int g_prepare_state = -2;
 static _Atomic uint32_t g_pw_checked, g_pw_failed, g_pw_left, g_pw_later;   // later: left to their first draw, which joins them from stored parts (DM_VK_PREPARE_CACHED)
+// A prewarm can make a pipeline object from the cache or try and fail. Neither adds work to save.
+static _Atomic uint32_t g_pw_compiled;
 static uint32_t g_pw_target;
 __attribute__((visibility("default"))) int nxhost_prepare_progress(void) {
     int state = atomic_load(&g_prepare_state);
@@ -3320,7 +3322,7 @@ static void *pw_main(void *a) {
             if (prep_low_memory(g_prep_floor ? mem_avail_mb() : 0)) { gate_leave(tok); break; }
             spec_begin(key);
         }
-        int made = 0, built = 0;
+        int made = 0, built = 0, cache_hit = 0;
         uint64_t start = now_ns();
         g_pw_build_hash = vka_pw_hash(&r, kb);
         if (!g_pw_build_hash) g_pw_build_hash = 1;
@@ -3330,7 +3332,7 @@ static void *pw_main(void *a) {
             if (r.kind == VKA_PW_CS_IMAGE) memcpy(&image, kb, sizeof image);
             if (V.tex_raw) { uint64_t w = vka_shader_writes(sh[5]); image.uint_mask &= w; image.sint_mask &= w; }   // (none left: the program's own pipeline)
             // Over the maps' share: from the driver's cache alone; one it lacks waits for the maps as every one did, unless that wait has no end (pw_wait_maps)
-            if (cached && cs_cached(sh[5], &lay, image.uint_mask, image.sint_mask, &made)) built = made;
+            if (cached && cs_cached(sh[5], &lay, image.uint_mask, image.sint_mask, &made)) { built = made; cache_hit = 1; }
             else if (cached && !pw_wait_maps(&tok, heavy)) left = 1;
             else {
                 VkPipeline p = cs_obtain(sh[5], &lay, 1, &made, image.uint_mask, image.sint_mask, 0);
@@ -3348,7 +3350,7 @@ static void *pw_main(void *a) {
                 size_t len = k.vin_static ? sizeof fk : offsetof(gkey_full, k.va);
                 uint64_t h = fnv(&fk, len, 1469598103934665603ull);
                 int loads = VKA_ENV("DM_VK_PREPARE_CACHED", 0);   // only what the driver's cache holds; one it lacks is joined at its first draw, if its parts are stored, and made whole in the background
-                if ((cached || loads) && gfx_cached(&fk, h, sh, &lay, &k, &made)) built = made;   // (as the compute ones above)
+                if ((cached || loads) && gfx_cached(&fk, h, sh, &lay, &k, &made)) { built = made; cache_hit = 1; }
                 else if (loads && parts_stored(sh, &lay, &k)) later = 1;
                 else if (cached && !pw_wait_maps(&tok, heavy)) left = 1;
                 else {
@@ -3361,6 +3363,7 @@ static void *pw_main(void *a) {
         }
         la_prewarmed(r.kind, built);
         if (built) {
+            if (vka_importing && !cache_hit) atomic_fetch_add(&g_pw_compiled, 1);
             uint64_t elapsed = now_ns() - start;
             pthread_mutex_lock(&g_pw_mu);
             pw_observe(g_pw_build_hash, elapsed, 0);
@@ -3523,7 +3526,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
         if (now_ns() - saved > 30000000000ull) { saved = now_ns(); vka_pso_checkpoint(); }   // (Play ends this process: what it made stays)
     }
     int saved = vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
-    uint32_t checked = atomic_load(&g_pw_checked), made = atomic_load(&g_pw_made);
+    uint32_t checked = atomic_load(&g_pw_checked), made = atomic_load(&g_pw_compiled);
     if (made && !saved) return -3;
     int again = workers < 0 ? checked < g_pw_target : atomic_load(&g_prep_low) && made;
     // A short pass can stop between progress samples. Credit only keys built by this pass.
