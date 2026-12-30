@@ -267,8 +267,9 @@ final class ReportLog {
     // Keep the same measurements in the attachment and summary. The prewarm target
     // alone doesn't say how much work finished before the memory reserve stopped it.
     static final List<String> RUN_METRICS = List.of(
-            "[vk] fps: ", "[vk] prepare: the game goes on (", "[vk] image cache limit ",
-            "[nvn] timing up to frame ", "[nvn] on-screen up to frame ", "[vk] memory: ", "[nvn] retained at frame ");
+            "[vk] GPU state ", "[vk] fps: ", "[vk] prepare: the game goes on (", "[vk] image cache limit ",
+            "[nvn] timing up to frame ", "[nvn] on-screen up to frame ", "[vk] memory: ", "[nvn] retained at frame ",
+            "[vk] GPU priority: ");
 
     // Reserve the latest samples before the crash, even when the crash handler keeps logging.
     private static int[] recentMetrics(String raw, int before) {
@@ -294,7 +295,11 @@ final class ReportLog {
         if (raw.length() <= budget) return raw;
         int from = raw.lastIndexOf('\n', budget / 5) + 1;
         int gpu = firstMatch(ExitNotice.GPU_LOSS, raw), oom = firstMatch(ExitNotice.OUT_OF_MEMORY, raw);
-        int clues = gpu >= from || oom >= from ? Math.min(budget / 24, 2 * (MAX_LINE + 1 + GAP.length())) : 0;
+        int firstCrash = LogDigest.firstCrash(raw);
+        // Page diagnostics reuse the fault number. Only the reset line identifies the failed job.
+        int reset = raw.lastIndexOf(" failed and the kernel reset the GPU", firstCrash - 1);
+        int clues = gpu >= from || oom >= from || reset >= from
+                ? Math.min(budget / 24, 3 * (MAX_LINE + 1 + GAP.length())) : 0;
         int first = budget / 16, crash = budget / 10, facts = budget / 24, metrics = budget / 16;
         // Reserve both lead-ins (first warning and crash) and a final excerpt boundary.
         int lead = Math.min(budget / 32, 2048);
@@ -304,7 +309,6 @@ final class ReportLog {
         StringBuilder out = new StringBuilder(raw.substring(0, from));
         int prev = from, context = 0;
         boolean failed = false, crashed = false;
-        int firstCrash = LogDigest.firstCrash(raw);
         int[] latest = recentMetrics(raw, firstCrash);
         for (int i = from; i < to; ) {
             int e = raw.indexOf('\n', i);
@@ -332,7 +336,8 @@ final class ReportLog {
                 // contain essential frame counters or an unrelated driver failure.
                 boolean metric = false;
                 for (int at : latest) if (at >= i && at < e) metric = cost <= metrics;
-                boolean clue = cost <= clues && ((i <= gpu && gpu < e) || (i <= oom && oom < e));
+                boolean clue = cost <= clues && ((i <= gpu && gpu < e) || (i <= oom && oom < e)
+                        || (i <= reset && reset < e));
                 int available = context > 0 ? (crashed ? crash : first) : (setup ? facts : 0);
                 if (clue || metric || cost <= available) {
                     if (prev < i) out.append(GAP);

@@ -2148,7 +2148,8 @@ void vka_kgsl_after(int has_hint) {
         VLOGQ(dev, "GPU clock floor through KGSL: the driver's ioctl through the host in %d librar%s; %u kernel context%s created, KGSL_CONTEXT_PWR_CONSTRAINT added to %u (DM_VK_KGSL_FILTER)",
              g_kf_libs, g_kf_libs == 1 ? "y" : "ies", atomic_load(&g_kf_ctx), atomic_load(&g_kf_ctx) == 1 ? "" : "s", atomic_load(&g_kf_added));
     int pg = atomic_load(&g_kg_prio_got);
-    if (g_kg_prio) VLOGQ(dev, "GPU priority: kernel context priority %d %s (%d; DM_VK_KGSL_PRIO)", g_kg_prio, pg > 0 ? "taken" : pg ? "refused, the kernel's own" : "not asked: no context went through the host", pg);
+    if (g_kg_prio) VLOG("GPU priority: kernel context priority %d %s (%d; DM_VK_KGSL_PRIO)",
+                        g_kg_prio, pg > 0 ? "request accepted" : pg ? "request refused" : "no host override", pg);
 }
 int vka_floor_kgsl(void) { return !V.perf_hint && g_kg_n > 0; }
 static VkResult kg_apply(int s) {   // the floor s % (0: none) on the queue's contexts

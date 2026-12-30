@@ -379,7 +379,31 @@ public final class ReportJvmTest {
                 Map.of("state", state, "title", TITLE, "log", RUN, "rc", "0"), reason, status, "", false, source);
     }
 
+    private static void gpuReset(LogDigest rules) throws IOException {
+        String noise = "line\n".repeat(4096);
+        String priority = "[dm] [vk] GPU priority: kernel context priority 1 request accepted (1; DM_VK_KGSL_PRIO)\n";
+        String job = "[dm] [RED] vk: GPU fault 2: a job of Android's own drawing in this app "
+                + "(kernel context 28, thread RenderThread) failed and the kernel reset the GPU; the kernel gave the context up.\n";
+        String state = "[dm] [vk] GPU state TU_OQ_WFI=0 done=597 queued=597 last_recorded=597\n";
+        String loss = "VK_ERROR_DEVICE_LOST (RenderThread, 56 bytes binary):\n";
+        // A page diagnostic shares the fault number. It must not displace the job that failed.
+        String raw = noise + "[dm] [RED] unrelated request failed\n" + noise + priority + noise
+                + job + "[dm] [RED] vk: GPU fault 2: read of address 0x1200 (type 1)\n" + noise
+                + loss + state + noise + "[dm] CRASH sig=6 pc=abort+0x30\n"
+                + state.replace("done=597", "done=999") + noise.repeat(2);
+        for (int limit : new int[]{96, 60}) {
+            raw = ReportLog.compact(raw, limit * 1024);
+            check(raw.length() <= limit * 1024 && raw.contains(job) && raw.contains(loss), "lost GPU reset job");
+            check(raw.contains(state) && raw.contains(priority), "lost queue progress or priority");
+        }
+        var g = game(rules, Source.PREVIOUS, raw, "native", ExitNotice.CRASH_NATIVE, 0);
+        String digest = ReportLog.limit(g.digest, 4096);
+        check(g.end.equals("GPU loss") && digest.contains("RenderThread") && digest.contains("done=597 queued=597")
+                && !digest.contains("done=999"), "GPU reset before abort");
+    }
+
     private static void verdicts(LogDigest rules, String nativeCrash) throws IOException {
+        gpuReset(rules);
         String javaCrash = ExitNotice.crashBlock("main", "java.lang.IllegalStateException\n", 1);
         String ordinary = "[dm] [vk] fps: 30.0\n";
         String gpu = "[dm] [RED] vk: wait failed (-4: the device is lost)\n[dm] graceful exit done\n";
