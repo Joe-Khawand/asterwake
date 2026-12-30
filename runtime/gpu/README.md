@@ -1,48 +1,36 @@
-# runtime/gpu — texture format mapping, block-linear deswizzling, BC decompression
+# runtime/gpu: what the graphics API and the renderer share
 
-The part of the graphics layer that deals with texture data, called by the replay layer `../nvn/nvn_mtl.m`. It does three things:
-
-1. converts NVN texture format numbers to Metal pixel formats;
-2. unpacks the Switch's "block-linear" layout into an ordinary row-by-row layout;
-3. decompresses BC textures on GPUs that do not support BC compressed textures.
-
-Block linear is how the Tegra X1 GPU stores textures: the data is not one row after another, but interleaved in small blocks of 64 bytes × 8 rows (GOBs), and several GOBs are then stacked into larger blocks according to a "block height" and a "block depth". The game's packaged texture files are in exactly this layout, and it must be undone before uploading to Metal.
+`../nvn` implements the Switch's graphics API for the game and `../vulkan` draws. Neither the state both need nor the layout of the game's graphics memory belongs to one of them, so it is here. This module uses only `base` and `guest`, and never calls `nvn` or `vulkan`: where it needs something from above, it calls a hook (see `../../tools/modules.toml`).
 
 ## Files
 
-| File | Contents |
+| Files | Contents |
 |---|---|
-| `nvn_fmt_mtl.h`, `nvn_fmt_mtl.c` | `nvn_fmt_to_mtl()`: NVN format (0x01–0x9C) → Metal pixel format + component remapping. Returns 1 for an exact match, 2 for a substitute (precision, bit order or interpretation differs and a conversion is needed), 0 when Metal has no corresponding format. How each format is handled is written in the comments inside the table. Pure C, no dependency on Metal headers |
-| `nvn_deswizzle.h`, `nvn_deswizzle.c` | `nvn_deswizzle()`: deswizzles one level and one layer from block linear to linear; `nvn_swizzle()`: the reverse, used for round trips in unit tests; `nvn_bl_offset()`: the block-linear address of a single point. Pure C |
-| `nvn_deswizzle_gpu.h`, `nvn_deswizzle_gpu.m` | A Metal compute shader version of the same deswizzling algorithm, used by the replay layer when uploading packaged textures; when initialization fails or an unsupported format is encountered, the replay layer falls back to the CPU version |
-| `tests/` | Unit tests |
+| `nvn.h`, `nvn_protos.h` | The API's constants, types and prototypes |
+| `nvn_obj.h` | The host's view of the API's objects (memory pool, buffer, texture, program, window, ...) |
+| `nvn_accel.h`, `nvn_timestamp.h` | Ray tracing's descriptors, and the unit of the API's timestamps |
+| `nvn_mtl.h` | What the renderer offers the API layer: the `mtl_` functions, which `../vulkan` implements |
+| `nvn_pools.c` `.h`, `nvn_dpool.h` | Live memory pools and the lock that keeps one alive while it is read, shader-code ranges, texture and sampler pool ranges |
+| `nvn_program.c` `.h`, `nvn_keys.h` | Programs: control sections, the key of each stage, the copy a queue has bound |
+| `nvn_sparse.c` `.h` | Virtual pools: their mappings, page tables and the runs of a buffer or of geometry |
+| `nvn_sync.c` `.h` | Serial numbers, the gate that suspends graphics, flushed ranges, copy sizes |
+| `nvn_present.c` `.h` | The game's frame rate, and the size and crop of its layer |
+| `nvn_dirty.c` `.h` | Which pages of graphics memory the game wrote |
+| `nvn_hmap.h` | A hash table without allocations for the drawing path |
+| `nvn_message.h`, `nvn_push.h` | Bindless messages and push constants |
+| `nvn_tex.c` `.h` | The size, levels and layers of a texture in memory |
+| `nvn_deswizzle.c` `.h` | Block-linear to linear and back, for one level and layer |
+| `nvn_capture.c` `.h` | Frame capture |
+| `dmsh_abi.h`, `dmsh_abi_vk.h` | How a translated shader finds its resources. **A change makes every game prepare again** |
 
-The offsets of each level and layer within the storage, and the block height and block depth actually used by each level, are all taken from `../gpu/nvn_tex.c` (`nvn_tex_layout`, `nvn_tex_level_offset`, `nvn_tex_level_tiles`); this directory only does addressing and moving within a level. Packaged parameters override the automatic block dimensions: [Packaged texture block dimensions and linear storage rows](../../docs/reference/nvn-objects.md#packaged-texture-block-dimensions-and-linear-storage-rows).
+Short functions on the drawing path are `static inline` in the headers, with their state declared `extern`, so that they cost no call.
 
-## BC textures
+## Block-linear textures
 
-Only GPUs with BC compressed textures are supported (`supportsBCTextureCompression` of `MTLDevice`: Apple silicon Macs and the latest iPhones), so BC textures are created and uploaded as BC; there is no decompression path. A device without them is refused at start (GPUs without BC textures). A BC texture is never a render target and its raw blocks are not sampled through an uncompressed view (Metal has no such views; Breath of the Wild encodes one 32×32 BC4 texture on the GPU, GitHub issue #4).
+The Switch stores a texture in blocks of 64 bytes × 8 rows (GOBs), stacked into larger blocks by a block height and a block depth. `nvn_tex.c` says where each level and layer starts and which block size it uses. `nvn_deswizzle.c` addresses and moves the data inside one level. Packaged parameters override the automatic block sizes: [Packaged texture block dimensions and linear storage rows](../../docs/reference/nvn-objects.md#packaged-texture-block-dimensions-and-linear-storage-rows).
+
+`nvn_deswizzle()` returns -1 for multisampled textures, textures with the LINEAR flag and the BUFFER target. Cubes and cube arrays are layered textures.
 
 ## Tests
 
-```sh
-make -C runtime/gpu/tests run       # run t_fmt_mtl and t_tex
-```
-
-- **`t_fmt_mtl`**: takes the mapping for every NVN format in 0x01–0x9C and, for every one whose mapping is not 0, actually creates a texture on the local Metal device; all of them must be created successfully. It also checks that every NVN format with sRGB in its name lands on a Metal sRGB format. No game files needed.
-- **`t_tex`**: the deswizzling tests, in several groups:
-
-  | Group | Criterion |
-  |---|---|
-  | A round trip | Writes random data into each level and layer and reads it back out; must be byte-for-byte equal. Covers 2D, 2D array and 3D, several bytes-per-block values and non-power-of-two sizes |
-  | B address formula | The result of `nvn_bl_offset()` equals the address computed by hand from the public layout rules |
-  | D differential copies | Both copy directions match a byte-address oracle for 1,029 deterministic layouts, including padded pitches, byte tails, sparse mip tails, packaged block dimensions, arrays and cubes; untouched storage and row padding are compared too |
-  | E hand-made 3D | Places markers at hand-computed addresses, checks where they land after deswizzling, and checks block height, block depth and storage size |
-
-  The A round trip can only prove "one-to-one and within bounds"; it cannot prove that the layout formula is right. What backs it up is the hand-computed addresses of groups B and E, and the games that render right.
-
-## Limitations
-
-- `nvn_deswizzle()` does not support multisampled textures, textures with the LINEAR flag (which are linear to begin with) or the BUFFER target; it returns -1 when it encounters them.
-- Cubes and cube arrays are handled as layered textures.
-- The component bit order of the 16-bit packed formats (565 / 5551 / 4444) is mapped according to the format names and has not been checked with real data; they are marked as "substitute" in the format table.
+`make -C runtime/gpu/tests run` runs `t_tex`: round trips of random data, addresses compared with ones worked out by hand from the layout rules, and copies compared with a byte-address model in 1,029 layouts. A round trip alone proves only "one to one and within bounds". Most other tests of this module run with the graphics layer, in `../vulkan/tests`.
