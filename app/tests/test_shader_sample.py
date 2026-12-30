@@ -29,6 +29,7 @@ def key(i): return f'{i:016x}'
 
 class FakeGame:
     def __init__(self, d): self.id, self.dir = GAME, d
+    def table(self, n): return self.dir / n
 
 
 class Pick(unittest.TestCase):

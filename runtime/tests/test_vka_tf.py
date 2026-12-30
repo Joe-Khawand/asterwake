@@ -170,8 +170,8 @@ class TransformFeedback(unittest.TestCase):
     @staticmethod
     def build_driver(d):
         (d / 'driver.c').write_text(DRIVER)
-        nvn = Path(__file__).resolve().parents[2] / 'runtime/nvn'
-        subprocess.run(['cc', '-std=gnu11', *INCLUDES, '-I', VKA, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', nvn / 'nvn_capture.c',
+        gpu = Path(__file__).resolve().parents[2] / 'runtime/gpu'
+        subprocess.run(['cc', '-std=gnu11', *INCLUDES, '-I', VKA, '-I', gpu, gpu / 'nvn_capture.c',
                         VKA / 'vka_tf_spv.c', VKA / 'vka_tf.c', d / 'driver.c',
                         '-o', d / 'rewrite'], check=True)
 

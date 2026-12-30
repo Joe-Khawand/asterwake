@@ -119,9 +119,8 @@ int main(void) {
         with tempfile.TemporaryDirectory() as temp:
             src = Path(temp) / 'capture.c'
             src.write_text(code)
-            nvn = GFX / 'nvn'
             subprocess.run(['cc', '-std=gnu11', '-U__APPLE__', '-D__ANDROID__',
-                            *INCLUDES, '-I', nvn, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', src, nvn / 'nvn_capture.c',
+                            *INCLUDES, '-I', GFX / 'gpu', src, GFX / 'gpu/nvn_capture.c',
                             '-pthread', '-o', 'capture'], cwd=temp, check=True)
             subprocess.run(['./capture'], cwd=temp, check=True, stdout=subprocess.PIPE)
 
