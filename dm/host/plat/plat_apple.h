@@ -20,9 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#if !TARGET_OS_IPHONE
 #include <mach/mach_vm.h>   // the iPhone SDK has no mach_vm.h
-#endif
 
 static inline const void *plat_table(const char *name, unsigned long *size) {
     *size = 0; return getsectiondata(&_mh_execute_header, "__DATA", name, size);
@@ -53,16 +51,12 @@ static inline int plat_mem_region(uint64_t addr, uint64_t *start, uint64_t *size
     return 0;
 }
 static inline void *plat_mem_alias(void *addr, size_t len) {
-#if TARGET_OS_IPHONE
-    (void)addr; (void)len; return NULL;   // the app's signed code pages: no mapping can make them writable
-#else
     mach_vm_address_t dst = 0; vm_prot_t cur = 0, mx = 0;
     kern_return_t kr = mach_vm_remap(mach_task_self(), &dst, len, 0, VM_FLAGS_ANYWHERE, mach_task_self(), (mach_vm_address_t)(uintptr_t)addr, FALSE, &cur, &mx, VM_INHERIT_SHARE);
     if (kr) return NULL;
     // The alias's protections are independent of the original mapping's: make it writable once
     if (mach_vm_protect(mach_task_self(), dst, len, 0, VM_PROT_READ | VM_PROT_WRITE)) { mach_vm_deallocate(mach_task_self(), dst, len); return NULL; }
     return (void *)(uintptr_t)dst;
-#endif
 }
 static inline void plat_icache_invalidate(void *p, size_t len) { sys_icache_invalidate(p, len); }
 static inline size_t plat_page_size(void) { return vm_page_size; }

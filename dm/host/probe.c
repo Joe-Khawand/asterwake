@@ -12,7 +12,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 void crash_set_trap_hook(int (*fn)(ucontext_t *uc));
-#if !PLAT_IOS
 // Syntax module:offset[@x0 offset]. Put a brk at the guest address; on hit print x0..x3 (and the readable strings they point to) and a backtrace, then execute the original instruction from a trampoline slot and jump back.
 // The trampoline borrows x16: place probes only at function entries or at points where x16 is dead; the original instruction must not be PC-relative (adr/adrp/b/bl/ldr literal/cbz...).
 #define MAX_PROBE 64
@@ -403,9 +402,7 @@ static void watch_start(void) {   // DM_PROBE_WATCH at start, or later through t
     LOG("write watch on %#llx + %#llx (host page %#llx)", (unsigned long long)g_wat, (unsigned long long)g_wlen, (unsigned long long)g_wpg);
 }
 
-#endif
 
-#if !PLAT_IOS
 // ---------- Dev tools, changed while the game runs (DM_DEVTOOLS=1 at start; off by default, nothing below runs without it) ----------
 // A thread looks at the live control's generation (vka_ctl.c: an "env KEY=VALUE" line in DM_CTL, android/tools/nxctl.sh env) five times a second and, when it moved,
 // reads DM_PROBE_LIVE, DM_PROBE_WATCH, DM_TELEPORT, DM_POSE_SET and DM_POSE_GET again
@@ -580,7 +577,6 @@ static void devtools_start(void) {
     pthread_t t; pthread_create(&t, NULL, devtools_run, NULL); pthread_detach(t);
     LOG("dev tools on (DM_DEVTOOLS): DM_PROBE_LIVE, DM_PROBE_WATCH, DM_TELEPORT, DM_POSE_SET, DM_POSE_GET and DM_TEST_WINDOW are read again at each live control change");
 }
-#endif
 
 #if PLAT_ANDROID   // the launcher's Dynamic resolution setting; the Mac and iOS builds leave the game's own range
 // ---------- A game's dynamic resolution range (the profile's drs_ctl rows: Donkey Kong Bananza) ----------
@@ -774,7 +770,6 @@ void probe_install(void) {
 #if PLAT_ANDROID
     drs_install();
 #endif
-#if !PLAT_IOS
     crash_set_trap_hook(probe_hit);
     const char *frames = getenv("DM_PROBE_FRAMES");
     if (frames) {
@@ -821,5 +816,4 @@ void probe_install(void) {
     if (g_slots && !g_slots_sealed) { mprotect(g_slots, 0x4000, PROT_READ | PROT_EXEC); plat_icache_invalidate(g_slots, 0x4000); g_slots_sealed = 1; }
     watch_install();
     devtools_start();
-#endif
 }

@@ -16,11 +16,9 @@ typedef struct { uint32_t flags; } dev_builder_t;                       FITS(dev
 typedef struct {
     uint32_t magic, flags, origin, depth_mode;
     void *dbg_cb, *dbg_data;
-#ifdef __ANDROID__
     uint32_t clear_colors[30][4];
     uint8_t clear_depths[2];
     uint8_t clear_stencils[6], ncolors, ndepths, nstencils;
-#endif
 } dev_t_;
 FITS(dev_t_, NVNdevice);
 
@@ -49,23 +47,17 @@ typedef struct {
     uint8_t has_layout, layout[8];
     const void *pkg_data;                // TextureBuilderSetPackagedTextureData: copied into the storage at TextureInitialize (13 Sentinels)
     uint8_t set_swz : 1, stencil : 1;
-#ifdef __ANDROID__
     uint8_t storage_extended : 1;   // Device flag 0x10000. Shares the byte with set_swz and stencil.
-#endif
     uint16_t swz;   // TextureBuilderSetSwizzle: r | g << 3 | b << 6 | a << 9 (NVN and Metal channel enums have the same values: 0 zero 1 one 2 R 3 G 4 B 5 A);
                                          // stencil: TextureBuilderSetDepthStencilMode STENCIL (the texture reads the stencil of its depth-stencil storage, as a stencil-mode view does)
-#ifdef __ANDROID__
     uint32_t gl_name;   // opaque name in the last four bytes of the builder
-#endif
 } tex_builder_t;                                                                             FITS(tex_builder_t, NVNtextureBuilder);
 // Field order packed to 0x80: newer SDKs (SMBW, NVN 55) allocate NVNtexture as 0x80 bytes (allocated from main 0x978c3c, initialized at 0x978cd4);
 // the former 0x88 wrote past the object's end and corrupted the adjacent heap block's free list. has_layout sits in the alignment gap after d, layout and serial fill up to 0x80.
 typedef struct {
     // set_swz / stencil / swz (as in tex_builder_t) take the alignment gap after d; the size is still 0x80
     uint32_t magic; nvn_texdesc d; uint8_t has_layout, set_swz : 1, stencil : 1;
-#ifdef __ANDROID__
     uint8_t storage_extended : 1;   // Device flag 0x10000. Shares the byte with set_swz and stencil.
-#endif
     uint16_t swz; nvn_texlayout L; uint8_t *mem; pool_t *pool; int64_t off; uint8_t layout[8];
     uint64_t serial;                     // Initialization serial: the replay layer uses it to find the MTLTexture in the host table (the game may copy the object by value, so object pointers cannot be stored)
 } tex_t;                                                                                     FITS(tex_t, NVNtexture);
@@ -108,7 +100,6 @@ typedef struct { uint32_t magic, fenced; uint64_t fence; } sync_t;   /* fenced 2
 typedef struct { const pool_t *pool; int64_t off; } ev_builder_t;                             FITS(ev_builder_t, NVNeventBuilder);
 typedef struct { uint32_t magic; volatile uint32_t *val; const pool_t *pool; int64_t off; } ev_t; FITS(ev_t, NVNevent);   // pool / off: EventGetMemoryPool / Offset
 
-#ifdef __ANDROID__
 typedef struct { uint32_t color_space; float light, average; } win_metadata_t;
 typedef struct {
     NVNdevice *dev;
@@ -121,29 +112,20 @@ typedef struct {
     uint8_t has_display, has_timeout, reserved[2];   // the display's values and the acquire timeout lie behind this object (hle_nvn.c WB_DISPLAY, WB_TIMEOUT)
 } win_builder_t;
 _Static_assert(sizeof(win_builder_t) == 56, "legacy window builder footprint");
-#else
-typedef struct { NVNdevice *dev; void *native; int32_t ntex, interval; NVNtexture *tex[4]; } win_builder_t;
-#endif
 FITS(win_builder_t, NVNwindowBuilder);
 // avail[i]: time at which swapchain image i can be acquired again (ns, monotonic clock) = its display time + one present period; pace: target time of this window's present pacer
 typedef struct { uint32_t magic;
-#ifdef __ANDROID__
     uint8_t has_metadata, has_display, has_timeout, reserved;
-#endif
     void *native; int32_t ntex, interval, next, crop[4];
-#ifdef __ANDROID__
     int32_t active;
-#endif
     NVNtexture *tex[4]; uint64_t presents, avail[4], pace, ticket[4], pfence[4]; } win_t;   // ticket[i]: ticket of the most recent present of image i; pfence[i]: the last fence reserved when it was presented
 FITS(win_t, NVNwindow);
-#ifdef __ANDROID__
 _Static_assert(__builtin_offsetof(win_t, tex) == 48 && sizeof(win_t) == 192, "legacy window footprint");
 // Only an explicit metadata or timeout setter uses storage beyond the legacy footprint.
 typedef struct { win_t base; win_metadata_t metadata; float display[10]; uint32_t timeout[2]; } win_ext_t;
 _Static_assert(__builtin_offsetof(win_ext_t, display) == 204, "window display metadata");
 FITS(win_ext_t, NVNwindow);
 _Static_assert(__builtin_offsetof(win_ext_t, metadata) == 192 && sizeof(win_metadata_t) == 12, "window metadata");
-#endif
 
 // Command buffer: commands are written into the command memory given by the game (AddCommandMemory), handle = segment start address; when it runs out, the game is called back for more memory
 typedef struct {
@@ -160,17 +142,13 @@ typedef struct {
     int32_t tex_base, samp_base;         // Host-table bases of the texture / sampler pool this command buffer last bound (hle_nvn.c dpool_add; 0 = the first pool of its kind)
     size_t ctl_size;                     // Bytes in the last control memory block supplied by the game
     int64_t copy_row, copy_img;          // The last SetCopyRowStride / SetCopyImageStride recorded into this command buffer (copy_keep: the layout of the bytes it keeps)
-#ifdef __ANDROID__
     float line_width;                    // Last width in this recording, zero when inherited from a prior list or call
     uint8_t *ctl_base;
     size_t ctl_used;                     // Retained across recordings until AddControlMemory
     uint8_t cmd_disabled, ctl_disabled, ctl_link;
     uint32_t recording_mode;
-#endif
 } cmd_t;                                                                                   FITS(cmd_t, NVNcommandBuffer);
-#ifdef __ANDROID__
 _Static_assert(sizeof(cmd_t) == 136 && offsetof(cmd_t, recording_mode) == 132, "command buffer footprint");
-#endif
 
 // ---------- State objects (defaults follow the NVN / GL defaults) ----------
 typedef struct { uint32_t blend_en : 8, logic_op : 4, alpha_func : 4; } color_st;            FITS(color_st, NVNcolorState);
@@ -386,7 +364,7 @@ typedef struct { float factor, units, clamp; } p_poly_offset;
 #define NVN_PRIM_MESH 0x100
 #define NVN_MESH_3D_IND (-1)
 typedef struct { int32_t prim, first, count, instances, base_instance; uint64_t ind; uint64_t mdi_cnt; int32_t mdi_i; uint16_t mdi_n, mdi_stride; } p_draw;   // instances 0 counts as 1; ind != 0: DrawArraysIndirect, the arguments are read by the GPU from that address; mdi_cnt != 0: draw mdi_i of an indirect-count multi-draw of mdi_n draws mdi_stride bytes apart (drawn only while mdi_i < the u32 at mdi_cnt; mdi_stride 0: not representable)
-#if defined(__ANDROID__) && defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
+#if defined(DM_VK_GEOM_TRIAL) && DM_VK_GEOM_TRIAL
 // Cold-path limits for one complete split index binding. Never trim a draw.
 enum { NVN_INDEX_GATHER_BYTES = 256 * 1024, NVN_INDEX_GATHER_RUNS = 8 };
 #endif
@@ -477,19 +455,12 @@ int mtl_display_hz(void);                                   // Maximum refresh r
 void mtl_set_tex_pool_n(int n);                            // Texture descriptor pool capacity: texture IDs outside the pool are treated as 'empty slots' (read 0)
 // Timing instrumentation (shared by Mac / iOS): submissions are tagged with the frame number; GPU time = sum of GPUEnd−GPUStart over all of that frame's command buffers, readable only after all complete (otherwise −1)
 void mtl_set_frame(uint64_t f);
-void mtl_ub_present(double iv_ms);   // Same-process alternating measurement (DM_NVN_UB): the present thread reports the actual present interval every frame
 double mtl_gpu_ms(uint64_t f);
-void mtl_ab_gpu(uint64_t f, double gpu_ms, double frame_ms);   // DM_AB phases (nvn_mtl.m)
 void mtl_sub_index(const uint64_t *h, int n);   // Start of submission: build the store lookahead index in replay order (nvn_mtl.m)
 void xv_test_counts(int *dc, int *viol);
 int mtl_gpu_span(uint64_t f, uint64_t *t0, uint64_t *t1);   // The frame's earliest GPUStart / latest GPUEnd (mach absolute time, ns); returns 0 if not all complete or there is no GPU time
 void mtl_stats(uint64_t *passes, uint64_t *draws);
-void mtl_args_stats(uint64_t *enc, uint64_t *reuse);
-void mtl_use_stats(uint64_t *call, uint64_t *skip);
-uint64_t mtl_ds_omit(void);   // Cumulative number of passes with no depth attachment because the lookahead proved depth-stencil unused
 uint64_t mtl_drawable_ns_take(void);   // Take and zero: cumulative ns spent waiting for nextDrawable in present   // Cumulative useResource calls actually issued / skipped by same-encoder dedup   // Cumulative argument buffer new-encode / reuse counts
-void mtl_bw(uint64_t *load, uint64_t *store, uint64_t *full_rw_passes);   // Cumulative attachment load / store bytes, cumulative number of full load-store passes
-uint64_t mtl_udc_saved_bytes(void);                                      // Write-back bytes actually saved by DM_NVN_UNWRITTEN_DC
 int mtl_has_window(void);
 int mtl_fps_target(void);                                   // target frame rate 30 / 60 (power-saving mode, DM_FPS, the game itself asking for 30)
 int mtl_warm_wait(int timeout_ms);
@@ -508,9 +479,7 @@ void mtl_tex_release(tex_t *t);
 void mtl_pkg_stats(uint64_t *uploads, uint64_t *reuploads);
 unsigned mtl_cpu_tex_count(void);   // live textures the CPU writes (retired snapshots are excluded)
 uint64_t mtl_pkg_edge_skips(void);   // packaged texture checks that found only writes beside the texture (pkg_edges_clean)
-uint64_t mtl_pkg_miss(void);
 uint64_t mtl_upload_ns_take(void);   // Take and zero: time spent uploading packaged textures on the submit thread since last time   // DM_NVN_DIRTYCHECK diagnostic: number of missed detections   // Packaged textures: number of first uploads, number of re-uploads due to pool content changes
-uint64_t mtl_upload_gpu_ns_take(void);   // Take and zero: GPU execution time of upload command buffers (sum of GPUEndTime − GPUStartTime)
 void mtl_create_stats(uint64_t *lib, uint64_t *pso);   // Cumulative: number of shader libraries loaded synchronously on the submit thread, number of render + compute pipelines created synchronously (those taken from warm-up do not count)
 // CPU texture read: starting at level / layer0, written into dst with row / img byte strides
 void mtl_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNcopyRegion *r, uint8_t *dst, size_t row, size_t img);
@@ -543,9 +512,7 @@ const uint8_t *nvn_prog_ctl(const prog_t *p, unsigned stage, uint32_t *size);   
 const uint8_t *nvn_prog_tf(const prog_t *p, unsigned stage, uint32_t *size);    // an NVN2 stage's transform feedback table, owned as nvn_prog_ctl's; NULL and size 0: it has none
 void nvn_ctl_lens(const void *control, uint32_t *nctl, uint32_t *ncode);   // a control section's bytes in the shader key and its code area's length (NVN or NVN2), hle_nvn.c
 void mtl_reg_samp(int id, const samp_par *p);
-#ifdef __ANDROID__
 int mtl_registered_samp(int id, samp_par *out);
-#endif
 void mtl_prog_release(prog_t *p);
 void mtl_prog_forget(const prog_t *p);   // program finalize, submit lock held: drop it from every queue's bindings
 void mtl_prog_retire(void *keys);   // a program's replaced or finalized key table (hle_nvn.c pk_publish): freed once no replay work queued before can read it

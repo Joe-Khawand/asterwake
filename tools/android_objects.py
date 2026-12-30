@@ -60,8 +60,10 @@ def functions(objects):
             name, _, body = part.partition('>:\n')
             body = re.sub(r'^\s*[0-9a-f]+:\s', '', body, flags=re.M)   # a relocation's address
             body = re.sub(r'(\t\.(?:L\.str|rodata|data|bss|text|L__)[\w.]*)(?:[+-]0x[0-9a-f]+)?', '\\t(data)', body)
-            body = re.sub(r'\b0x[0-9a-f]+ (<\w+\+0x)', r'\1', body)
-            found.add((name[1:], hashlib.sha1(body.encode()).hexdigest()))
+            body = re.sub(r'(\tadrp\t\w+, ).*', r'\1', body)            # its relocation says what it means
+            body = re.sub(r'\b0x[0-9a-f]+ <', '<', body)              # a branch target's address, beside its name
+            body = re.sub(r'(?<=\w)\.\d+\b(?=[+>\s])', '', body)     # the number the compiler gives a function's static variable
+            found.add((re.sub(r'\.\d+$', '', name[1:]), hashlib.sha1(body.encode()).hexdigest()))
     return found
 
 

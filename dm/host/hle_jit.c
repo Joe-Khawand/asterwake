@@ -109,9 +109,6 @@ static void jit_start(jit_env *e) {
 // config = {code size, data size}; plugin = {NRR, NRO, transfer memory size}; work = code | data | transfer memory. The game checks no failure here: the SDK stops, and so does the host
 HLE_FORCE("_ZN2nn3jit20CreateJitEnvironmentEPNS0_9JitHandleERKNS0_27JitEnvironmentConfigurationERKNS0_13JitPluginInfoEPvm",
           "the jit service: load the plugin and give it code memory the game can run", Result, h_jit_Create, void **out, const uint64_t *config, const uint64_t *plugin, uint8_t *work, uint64_t work_size) {
-#if PLAT_IOS
-    die("jit::CreateJitEnvironment: iOS runs no code generated at run time");
-#endif
     uint64_t rx = config[0], ro = config[1], tmem = plugin[4], left = work_size;
     int fits = rx && ro && rx <= left && ro <= (left -= rx) && tmem <= left - ro;
     if (!fits || (((uintptr_t)work | rx | ro | tmem) & JIT_ALIGN_MASK)) die("jit::CreateJitEnvironment: sizes %#llx / %#llx / %#llx, work %p + %#llx", (unsigned long long)rx, (unsigned long long)ro,
