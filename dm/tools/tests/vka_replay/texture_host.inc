@@ -47,7 +47,7 @@ static int pruning;
 static void *expect_retire;
 static vka_img **capture_retire;
 static uint64_t retired_at;
-void vka_retire(uint64_t submit, void (*fn)(void *), void *arg) {
+void vka_after(uint64_t submit, void (*fn)(void *), void *arg) {
     if (capture_retire) {
         assert(!*capture_retire && arg && fn == img_retired && submit == vka_fence_last() + 1);
         *capture_retire = arg;

@@ -822,8 +822,8 @@ static void g_firstgroup(void) {   // a dispatch whose first workgroup resets wh
 }
 static PFN_vkCmdCopyBufferToImage g_b2i; static int g_nb2i;
 static VKAPI_ATTR void VKAPI_CALL n_b2i(VkCommandBuffer cb, VkBuffer b, VkImage i, VkImageLayout l, uint32_t n, const VkBufferImageCopy *r) { g_nb2i++; g_b2i(cb, b, i, l, n, r); }
-static void g_rows(void) {   // buffer textures of more than one row read through a 2D slot, written by the CPU, then by the GPU; with DM_VK_TBUF_DIRECT=1 the same, and nothing is copied into images
-    enum { N = 40000 }; const char *e = getenv("DM_VK_TBUF_DIRECT"); int direct = e && atoi(e);
+static void g_rows(void) {   // buffer textures of more than one row read through a 2D slot, written by the CPU, then by the GPU
+    enum { N = 40000 };
     static const struct { NVNformat f; int w; const char *n; } F[] = {{NVN_FORMAT_RGBA32F, 4, "RGBA32F"}, {NVN_FORMAT_RGBA32UI, 4, "RGBA32UI"}, {NVN_FORMAT_R32F, 1, "R32F"}, {NVN_FORMAT_R32I, 1, "R32I"}};
     g_b2i = vk.vkCmdCopyBufferToImage; vk.vkCmdCopyBufferToImage = n_b2i;
     for (int k = 0; k < 4; k++) {
@@ -835,7 +835,7 @@ static void g_rows(void) {   // buffer textures of more than one row read throug
             P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, S_CSR), NVN_SHADER_STAGE_COMPUTE_BIT); P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, h);
             P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 0, (uintptr_t)out(0), 4 * K); ubo(NVN_SHADER_STAGE_COMPUTE, (int[4]){631, 5}, 16); P(nvnCommandBufferDispatchCompute)(&cmd, 1, 1, 1); barrier(); submit();
             int bad = 0; for (int i = 0; i < 64; i++) bad += memcmp(out((size_t)i * 16), src + (size_t)(5 + i * 631) * (size_t)F[k].w, 4 * (size_t)F[k].w) != 0;
-            T(!bad, "rows, %s written by the %s: %d of 64 elements wrong", F[k].n, gpu ? "GPU" : "CPU", bad); T(direct ? !g_nb2i : g_nb2i > 0, "rows, %s: %d copies into images", F[k].n, g_nb2i);
+            T(!bad, "rows, %s written by the %s: %d of 64 elements wrong", F[k].n, gpu ? "GPU" : "CPU", bad); T(g_nb2i > 0, "rows, %s: %d copies into images", F[k].n, g_nb2i);
         }
         free(t);
     }
@@ -843,7 +843,7 @@ static void g_rows(void) {   // buffer textures of more than one row read throug
     for (int i = 0; i < 4; i++) { mem[4 * (20000 + i)] = (float)(i & 1); mem[4 * (20000 + i) + 1] = (float)(i >> 1); }   // a vertex shader's corners: no triangle without them
     begin(); states(); target(t, NULL); clearf(0, 0, 0, 0); P(nvnCommandBufferBindTexture)(&cmd, NVN_SHADER_STAGE_VERTEX, 0, handle(b, NULL, nearest())); g_nb2i = 0;
     quad(S_VSR, S_FSF, (float[4]){1, 2, 3, 4}, 16, 0.5f); read_rt(t, 0); submit(); int bad = 0; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) bad += px(0, x, y)[1] != 2;
-    T(!bad, "rows in a vertex shader: %d pixels wrong", bad); T(direct ? !g_nb2i : g_nb2i > 0, "rows in a vertex shader: %d copies into images", g_nb2i); free(b); free(t);
+    T(!bad, "rows in a vertex shader: %d pixels wrong", bad); T(g_nb2i > 0, "rows in a vertex shader: %d copies into images", g_nb2i); free(b); free(t);
     vk.vkCmdCopyBufferToImage = g_b2i;
 }
 // A block-compressed texture whose ID only the shader knows, read in the first job after its registration (DM_VK_TEX_AHEAD). The first one of a run tells the host that the
@@ -1154,11 +1154,11 @@ static void g_meshmany(void) {
     }
     free(t);
 }
-// Small jobs of two shaders, mixed, each with its own buffers (DM_VK_CS_JOIN puts those of one shader in one dispatch until a barrier): every word by its own job. The second stage reads the
-// first's words behind a barrier, the last job reads a word held jobs write, so it may not be put before them
+// Small jobs of two shaders, mixed, each with its own buffers: every word by its own job. The second stage reads the
+// first's words behind a barrier
 static uint32_t csrow(int k, uint32_t in, uint32_t c) { return in * (k % 2 ? 3 : 2) + c + 100000; }
-static int csrow_round(int more) {
-    enum { N = 90, WORDS = 64 }; extern uint64_t vka_join_jobs, vka_join_disp; uint64_t jobs = vka_join_jobs, disp = vka_join_disp; uint32_t *in = (uint32_t *)(base + O_BUF); static uint32_t want[2 * N + 1][WORDS];
+static void csrow_round(void) {
+    enum { N = 90, WORDS = 64 }; uint32_t *in = (uint32_t *)(base + O_BUF); static uint32_t want[2 * N + 1][WORDS];
     for (int i = 0; i < WORDS; i++) in[i] = (uint32_t)i * 7 + 1;
     memset(out(0), 0, sizeof want); memset(want, 0, sizeof want); begin();
     for (int k = 0; k <= 2 * N; k++) {
@@ -1170,13 +1170,11 @@ static int csrow_round(int more) {
         for (int i = 0; i < x * y; i++) want[k][i] = csrow(k, from < 0 ? in[i] : want[from][i], (uint32_t)k);
     }
     submit(); int bad = 0, first = -1; for (int k = 0; k <= 2 * N; k++) if (memcmp(out((size_t)k * WORDS * 4), want[k], sizeof want[k])) { if (!bad++) first = k; }
-    T(!bad, "%d of %d small jobs wrote something else, the first is job %d", bad, 2 * N + 1, first); jobs = vka_join_jobs - jobs; disp = vka_join_disp - disp;
-    int all = jobs >= 2 * N - 4 && disp <= 16; if (!more) T(V.cs_join < 2 || all, "%llu of %d jobs in %llu joined dispatches", (unsigned long long)jobs, 2 * N + 1, (unsigned long long)disp);
-    return all;
+    T(!bad, "%d of %d small jobs wrote something else, the first is job %d", bad, 2 * N + 1, first);
 }
 // Five jobs of the two shaders that write one whole buffer, no barrier between them: they keep their order, so the last one's words stay
 static void csrow_same(void) {
-    enum { WORDS = 64 }; extern uint64_t vka_join_jobs; uint64_t joined = vka_join_jobs; uint32_t *in = (uint32_t *)(base + O_BUF); int bad = 0; for (int i = 0; i < WORDS; i++) in[i] = (uint32_t)i * 7 + 1;
+    enum { WORDS = 64 }; uint32_t *in = (uint32_t *)(base + O_BUF); int bad = 0; for (int i = 0; i < WORDS; i++) in[i] = (uint32_t)i * 7 + 1;
     memset(out(0), 0, WORDS * 4); begin();
     for (int k = 0; k < 5; k++) {
         P(nvnCommandBufferBindProgram)(&cmd, program(-1, -1, k % 2 ? S_CSR3 : S_CSR2), NVN_SHADER_STAGE_COMPUTE_BIT); ubo(NVN_SHADER_STAGE_COMPUTE, (int[4]){k}, 16);
@@ -1184,14 +1182,9 @@ static void csrow_same(void) {
         P(nvnCommandBufferBindStorageBuffer)(&cmd, NVN_SHADER_STAGE_COMPUTE, 1, (uintptr_t)in, WORDS * 4); P(nvnCommandBufferDispatchCompute)(&cmd, 4, 2, 1);
     }
     submit(); for (int i = 0; i < 8; i++) bad += ((uint32_t *)out(0))[i] != csrow(4, in[i], 4);
-    const char *m = getenv("DM_VK_CS_JOIN");
-    if (m && atoi(m) >= 4) {   // (no barrier, so no order: each word is one of the jobs', and they shared dispatches)
-        for (int i = bad = 0; i < 8; i++) { int one = 0; for (int k = 0; k < 5; k++) one |= ((uint32_t *)out(0))[i] == csrow(k, in[i], (uint32_t)k); bad += !one; }
-        T(!bad && vka_join_jobs - joined == 5, "%d of 8 words of a buffer five jobs write are no job's, %llu of 5 jobs joined", bad, (unsigned long long)(vka_join_jobs - joined)); return;
-    }
     T(!bad, "%d of 8 words of a buffer five jobs write are not the last job's", bad);
 }
-static void g_csrow(void) { for (int i = 20; i-- && !csrow_round(i) && V.cs_join > 2;) usleep(100000); csrow_same(); }   // (3: the joined programs are made in the background: until then the jobs run one by one)
+static void g_csrow(void) { csrow_round(); csrow_same(); }
 // Clears under a render condition as Nintendo's agl library records them (Tears of the Kingdom, Animal Crossing, Mario vs. Donkey Kong, Wonder): each clear stands in "if rec != rec + 16" and is
 // followed by a timestamp report at rec, which writes 0 there; the CPU writes 1 when the target needs a clear again. Without a profile (2) a pair no report has written yet draws, so the
 // first clear of a target runs even when rec is 0; from then on it must decide as with a profile's render_cond (1)

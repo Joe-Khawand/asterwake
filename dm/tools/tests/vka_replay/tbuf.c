@@ -65,7 +65,7 @@ VkResult vka_imem_bind_kind(VkImage img, uint32_t type, const VkMemoryRequiremen
 void vka_imem_free(vka_imem *m) { if (!m->dm) return; assert(gone[(uintptr_t)m->dm]); held -= holds_of(m); memset(m, 0, sizeof *m); }
 // vka_after: the work waits until the GPU is done (gpu_done)
 static struct { void (*fn)(void *); void *arg; } after[MAXH]; static int nafter;
-void vka_retire(uint64_t fence, void (*fn)(void *), void *arg) { assert(nafter < MAXH); after_fence = fence; after[nafter].fn = fn; after[nafter++].arg = arg; }
+void vka_after(uint64_t fence, void (*fn)(void *), void *arg) { assert(nafter < MAXH); after_fence = fence; after[nafter].fn = fn; after[nafter++].arg = arg; }
 static void gpu_done(void) { for (int i = 0; i < nafter; i++) after[i].fn(after[i].arg); nafter = 0; }
 
 static void numeric(void) {

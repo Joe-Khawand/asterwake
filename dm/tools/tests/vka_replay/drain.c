@@ -36,7 +36,7 @@ static void barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStag
     if (ni) assert(img->oldLayout == VK_IMAGE_LAYOUT_UNDEFINED && img->newLayout == VK_IMAGE_LAYOUT_GENERAL);
     else { assert(n == 1); barriers++; }
 }
-void vka_retire(uint64_t at, void (*fn)(void *), void *arg) {
+void vka_after(uint64_t at, void (*fn)(void *), void *arg) {
     vka_img *im = arg;
     if (im == original[0] || im == original[1]) {
         assert(!im->refs && !im->live_ix && !map_get(im->serial));

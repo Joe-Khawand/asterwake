@@ -4195,11 +4195,6 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             if (!n) { p += h.size; continue; }
         }
         if (g_memu_cover && !memu_allowed(h.op) && !(h.op == OP_BARRIER && memu_cross()) && !(h.op == OP_RENDER_COND && memu_ccross()) && !(h.op == OP_SET_RT && h.size >= 8 + sizeof(p_set_rt) && memu_same_rt(a))) g_memu_cover = 0;   // (mesh draws through compute: the look-ahead stopped here)
-        if (vka_join_n) switch (h.op) {   // dispatches held to run in one (vka_join.inc): only another dispatch and plain state may pass
-        case OP_DISPATCH: case OP_BEGIN: case OP_JUMP: case OP_CALL: case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_UBO: case OP_BIND_UBO_SMALL: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_TEX1:
-        case OP_BIND_SAMP: case OP_BIND_IMG: case OP_PUSH_CONST: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_ENGINE_MARKER: case OP_GRAPHICS_PRIORITY: break;
-        default: vka_join_flush();
-        }
         int bar_kept = 0, bar_open = 0;   // a game barrier taken inside the open pass (vka_rp_game_barrier): no pass end, no full barrier
         switch (h.op) {   // GPU work other than a dispatch: after the barrier the dispatches before it left pending (vka_draw.c "Dispatch order"), and before a part ends at a draw
         case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: case OP_CLEAR_COLOR: case OP_CLEAR_COLOR_I: case OP_CLEAR_COLOR_UI: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_COPY_B2T:

@@ -8,7 +8,6 @@
 //     the GPU, from the same guest memory, outside the render pass and between full barriers: at its first use in a submission (the CPU may have
 //     written it since the one before) and again after a GPU write into its memory was recorded since its last copy (vka_tbuf_wrote, from the texture code's write
 //     tracking, vka_tex.c gw_add), so it reads what the work before it wrote
-// With DM_VK_TBUF_DIRECT a shader's 2D slot that is only read as such rows is a texel buffer from the start (vka_spv_rows.inc), and nothing is copied.
 // Unreal Engine 5 reads its per-object data in vertex shaders this way (Orbitals: the title screen's one plane read zeros and was never drawn, the background stayed black).
 // Not done: a buffer texture bound as a storage image (its writes would have to go back to the memory); it reads and writes nothing (logged)
 #include "vka.h"
@@ -59,7 +58,7 @@ static int vh_find(VkBuffer buf, VkDeviceSize off, VkDeviceSize range, VkFormat 
     return -1;
 }
 static void destroy_view(void *a) { vk.vkDestroyBufferView(V.dev, (VkBufferView)a, NULL); }
-static void retire_view(VkBufferView v) { if (v) vka_retire(vka_fence_use(), destroy_view, (void *)v); }
+static void retire_view(VkBufferView v) { if (v) vka_after(vka_fence_use(), destroy_view, (void *)v); }
 // DM_VK_TBUF (live; A/B): 1 (default) binds buffer textures as above, 2 leaves the storage texel buffers unbound (shaders read buffer textures but write none), 0 binds none (as before)
 static int tbuf_mode(void) { return VKA_ENV("DM_VK_TBUF", 1); }
 // The offset a view of texels of bpb bytes may start at. The segment buffers have both texel buffer usages (vka_mem.c), so both rules apply: minTexelBufferOffsetAlignment, or
@@ -146,7 +145,7 @@ static int img_drop(int i) {   // (g_mu held; the last image takes its place) 0 
     timg *c = malloc(sizeof *c); if (!c) return 0;
     int e = g_ni - 1;
     *c = g_i[i]; img_unlink(i); g_ibytes -= img_mem(&c->m);
-    vka_retire(vka_fence_last() + 1, destroy_img, c);   // (after the submission being recorded, which may hold commands that read it: as vka_tex.c; not vka_fence_use, the sweep can run on another thread than an inline recording)
+    vka_after(vka_fence_last() + 1, destroy_img, c);   // (after the submission being recorded, which may hold commands that read it: as vka_tex.c; not vka_fence_use, the sweep can run on another thread than an inline recording)
     if (i != e) { img_unlink(e); g_i[i] = g_i[e]; img_link(i); }
     g_ni = e; return 1;
 }

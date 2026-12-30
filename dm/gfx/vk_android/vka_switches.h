@@ -98,7 +98,6 @@
     X(DM_VK_CRUMBS,              VKS_AT_USE, restart, sync, "", 0, "=<level>: GPU breadcrumbs: the GPU writes a number into host memory at each part's start and end of a...") \
     X(DM_VK_CS_AHEAD,            3, restart, pso, "", 0, "=<n>: threads that fetch a compute program's prepared pipeline when the game binds it, ahead of its dispatch; 0...") \
     X(DM_VK_CS_ASYNC,            1, live, pso, "", 0, "0: the frame waits for a compute pipeline a dispatch needs; 1 a compute pipeline the map lacks is made on the...") \
-    X(DM_VK_CS_JOIN,             0, live, draw, "", 0, "1: up to 32 compute jobs of one shader between two barriers share one dispatch, once its pipeline is made. Tests: 2: every such job through its shared form, made at once; 3: 1 without the look at the driver's buffer limits; 4: 1, and jobs that write the same whole buffer need no order; 5 (tests): 4 with 2") \
     X(DM_VK_CS_PARALLEL,         V.driver_id == VK_DRIVER_ID_MESA_TURNIP, restart, pso, "", 0, "0 / 1: the preparation before play makes several compute pipelines at once on Adreno (1, Turnip) or one at a time (0)") \
     X(DM_VK_CS_SHARED_OVER,      0, live, shader, "", 0, "1: makes compute programs whose shared memory exceeds the device's maxComputeSharedMemorySize anyway (by...") \
     X(DM_VK_CS_STORAGE_ROBUST,   0, restart, dev, "", 0, "1: checks the bounds of storage buffer accesses in compute shaders too") \
@@ -111,7 +110,6 @@
     X(DM_VK_DRV_ROWS,              0, live, draw, "", 0, "1: only the rows of changed handles of a stage's c2 driver segment are written, instead of the whole filled and compared") \
     X(DM_VK_EVENT_SPARSE,          1, live, sync, "", 0, "0: an event or report word in a virtual memory pool is used at its reserved address, as before (faults)") \
     X(DM_VK_IND_WRITER,            1, live, sync, "", 0, "0: arguments of indirect mesh and quad draws copied ahead stay in use after a drawing shader wrote buffers") \
-    X(DM_VK_NARROW,              0, restart, shader, "", 0, "1: 16- and 8-bit buffer writes as single stores where the device has them, not as compare-exchange loops") \
     X(DM_VK_PTR_PENDING,           1, live, draw, "", 0, "0: a storage buffer address in a uniform buffer is read as the CPU sees it, without the updates still waiting...") \
     X(DM_VK_SAMPLE_POS,          1, restart, dev, "", 0, "0: ignores a game's own sample positions and draws with the standard ones; by default used where the device has VK_EXT_sample_locations") \
     X(DM_VK_DEVICE_FAULT,        VKS_AT_USE, restart, sync, "", 0, "0: leaves VK_EXT_device_fault off; by default, on a device that has it, a lost device's fault report (the...") \
@@ -181,7 +179,6 @@
     X(DM_VK_FOUT_RETYPE,         1, live, draw, "", 0, "=0: a pixel shader's float output into a UINT / SINT attachment is not retyped (vka_spv_fout_retype); that...") \
     X(DM_VK_FRAME_RATE,          1, live, present, "", 0, "0: the window is not given the game's frame rate (ANativeWindow_setFrameRate, held by DM_VK_FRAME_RATE_HOLD);...") \
     X(DM_VK_FRAME_RATE_HOLD,     5000, live, present, "", 0, "=<ms>: the window's frame rate is the highest the game used in that time: up at once, down only after the...") \
-    X(DM_VK_FREE_THREAD,         0, live, sync, "", 0, "1: dead images and their memory are freed on a thread of their own instead of the completion thread") \
     X(DM_VK_FSR,                 0, live, present, "", 0, "1: the picture is scaled up to the window with AMD FidelityFX Super Resolution 1 (EASU, then RCAS sharpening;...") \
     X(DM_VK_FSR3_JX,             1, live, present, "", 0, "=<factor>: multiplies the game's jitter x before FSR 3.1 (sign checks); DM_VK_FSR3_JY, DM_VK_FSR3_MX,...") \
     X(DM_VK_FSR3_JY,             1, live, present, "", 0, "see DM_VK_FSR3_JX") \
@@ -510,7 +507,6 @@
     X(DM_VK_RANGE_WATCH_FROM,    0, live, draw, "", 0, "=<frame>: with DM_VK_RANGE_WATCH, the first frame followed (default 0)") \
     X(DM_VK_RANGE_WATCH_LINES,   400, live, draw, "", 0, "=<n>: with DM_VK_RANGE_WATCH, the most lines logged in a run (default 400)") \
     X(DM_VK_RATE_LOG,            0, restart, draw, "", 0, "=<n>: logs what the game's shading rate images hold, n lines at most, one every 30 frames: the share of the picture each...") \
-    X(DM_VK_RAWFLAT,             0, restart, shader, "", 0, "1: with DM_VK_RAWGROUP, raw loads that each stand behind an if of their own are made one block, so that they can...") \
     X(DM_VK_RAWGROUP,            0, restart, shader, "", 0, "1 or 2: a shader's raw global memory loads are checked and read in groups (docs/reference/shaders.md, Raw global memory loads one...") \
     X(DM_VK_RAWLOAD,             0, restart, shader, "", 0, "1 or 9: the 16-byte raw global memory loads of a shader (docs/reference/shaders.md, Raw global memory loads...") \
     X(DM_VK_RAWLOAD_SPV,         VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>: a SPIR-V module with a 16-byte raw global memory load helper that t_android_spvpatch rewrites with...") \
@@ -558,7 +554,6 @@
     X(DM_VK_SHPOOL_LOG,          VKS_AT_USE, restart, host, "", 0, "(read outside vk_android) 1: logs each NVN SHADER_CODE pool's uses once per pool and kind (its address, buffer objects, textures, each...") \
     X(DM_VK_SHUFFLE_LDS,         VKS_AT_USE, restart, shader, "", 0, "0 / 1 / 2: compute shaders take their DMSH_VK_MOD_SHUFFLE_LDS module (32-bit subgroup shuffles through workgroup...") \
     X(DM_VK_STAGING_WAIT,          1, live, tex, "", 0, "0: an upload changed behind an event wait counts as a source the game reuses early") \
-    X(DM_VK_TBUF_DIRECT,         0, restart, shader, "", 0, "1: a shader that reads a buffer texture through a 2D slot reads the game's memory itself, not a copy made for every submission (docs/reference/shaders.md, A buffer texture read through a 2D slot...)") \
     X(DM_VK_TINT_FS,             VKS_AT_USE, live, draw, "", 0, "=<pixel shader key>[,…]: draws of those pixel shaders blend every float colour target they write to magenta (diagnostic: finds a draw that paints black)") \
     X(DM_VK_SKIP_FS,             VKS_AT_USE, live, draw, "", 0, "=<pixel shader key>[,…]: drops every draw of those pixel shaders; the launcher's Game settings › Game options...") \
     X(DM_VK_SKIP_NDVE,           1, live, shader, "", 0, "0: runs the NDVE compute shaders the Vulkan replay skips by default (vka_is_ndve_key, vka_draw.c, vka_pso.c)") \
@@ -650,8 +645,6 @@
     X(DM_VK_VIN_RAW,             0, restart, dev, "", 0, "1: an integer vertex format feeds an input declared float as it is, without a second module retyped to...") \
     X(DM_VK_VIN_SKIP,            1, live, draw, "", 0, "0: the vertex input descriptions are built and the vertex buffers bound (and compared) at every draw instead...") \
     X(DM_VK_WB_FOLLOW,           1, live, tex, "", 0, "0: stops uploading a GPU-written linear texture's storage after the CPU writes it (the copy-back case of...") \
-    X(DM_VK_WIDECB,              0, restart, shader, "", 0, "1: neighbouring words of a constant buffer read through its handle are read four at a time (docs/reference/shaders.md, Raw global memory loads...") \
-    X(DM_VK_WORDIDX,             0, restart, shader, "", 0, "1: with Turnip, neighbouring words of a storage buffer are read together (docs/reference/shaders.md, Storage buffer words...") \
     X(DM_VK_WORKER,              VKS_AT_USE, restart, sync, "", 0, "0: submissions and presents are replayed inline on the game's thread instead of on the replay worker thread") \
     X(DM_VK_WORKER_FRAMES,       VKS_AT_USE, restart, sync, "", 0, "=<n>: the replay worker may be at most n presents behind the game") \
     X(DM_VK_XP_DISCARD,          0, live, perf, "", 0, "1: to 7 (Android, live, 0 = off) an experiment with a wrong picture: rasterizer discard for the draws of one...") \

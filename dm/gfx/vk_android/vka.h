@@ -147,7 +147,7 @@ typedef struct {
     int mesh, task; uint32_t mesh_inv, task_inv, mesh_out_v, mesh_out_p, task_payload, task_groups, mesh_groups;
     // memu: NVN2 task and mesh draws drawn through compute (vka_memu.c): by default where the device lacks meshShader or taskShader, DM_VK_MESH_EMU=1 on any device, =0
     // never (restart). cs_groups: maxComputeWorkGroupCount[0]
-    int memu, memu_many, memu_many_can, cs_join, cs_join_can; uint32_t cs_groups;   // memu_many: what the run started with (the prepared forms); vka_memu_many_now: the live value. cs_join: DM_VK_CS_JOIN (live, vka_dispatch), cs_join_can: the device can
+    int memu, memu_many, memu_many_can; uint32_t cs_groups;   // memu_many: what the run started with (the prepared forms); vka_memu_many_now: the live value.
     int cache_ctl;                                  // pipelineCreationCacheControl (core 1.3): a pipeline may be asked for with FAIL_ON_PIPELINE_COMPILE_REQUIRED (vka_pso.c cs_obtain's cache-only try)
     int gpl;                                        // graphics pipeline libraries with fast linking (VK_EXT_graphics_pipeline_library): a pipeline the cache lacks is linked from stage libraries at once, the optimized one made in the background (vka_pso.c)
     uint32_t ssbo_units;   // a storage buffer's descriptor in units of 64 bytes, 0 = sizes not as vka_pad_size says (vka_shlib.h)
@@ -156,7 +156,6 @@ typedef struct {
     uint32_t subgroup_ops;                          // VkSubgroupFeatureFlags (subgroupSupportedOperations): Qualcomm's 512.676 on the Adreno 740 reports 0xbf, no CLUSTERED
     int image_atomic64;                             // R64_UINT storage image reductions
     int round_even;                                 // bit 0: half floats, bit 1: floats can be rounded to the nearest whatever the other sizes do (DM_VK_HALF_EVEN)
-    int store_sizes;                                // 16 | 8: the buffer elements below a word that shaders can store: DM_VK_NARROW
     int int64;                                      // shaderInt64: 0 on Qualcomm's 512.676 (Adreno 740); modules that declare Int64 only for physical pointers are lowered (vka_shader.c csm_i64)
     // The driver (VkPhysicalDeviceDriverProperties.driverID: VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_MESA_TURNIP, ...). A per-driver default keys on this and on
     // feature queries, never on the driver's name; each such default keeps its DM_VK_* switch (android/README.md "Custom GPU drivers")
@@ -310,7 +309,6 @@ int vka_crumbs_level(void);
 typedef struct { uint32_t groups[3], indirect, spill, storage, fallback, first, smallest; } vka_dispatch_note;
 void vka_dispatch_crumb(VkCommandBuffer cb, uint64_t key, VkBuffer ib, VkDeviceSize io, vka_dispatch_note note, const VkWriteDescriptorSet *writes, uint32_t count, VkBuffer sink, VkDeviceSize sink_off);
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg);   // work for later: fn(arg) once fence is done
-void vka_retire(uint64_t fence, void (*fn)(void *), void *arg);  // the same for a dead graphics object, whose free may run on a thread of its own (vka_reap.h)
 // Copy a small retirement record. The callback borrows the copy. Returns 0 without scheduling on allocation failure.
 int vka_after_copy(uint64_t fence, void (*fn)(void *), const void *data, size_t size);
 
@@ -621,7 +619,6 @@ void vka_xp_ts(VkCommandBuffer cb, int site);   // DM_VK_XP_TS experiment (vka_t
 // replay records the barrier after a dispatch only before other GPU work in the same command buffer (vka_disp_settle). Any full barrier recorded into it meanwhile settles it
 extern _Atomic(VkCommandBuffer) vka_disp_pend;
 void vka_disp_settle(VkCommandBuffer cb);
-extern int vka_join_n; void vka_join_flush(void);   // dispatches held to run in one (vka_join.inc): how many, and record them now (the replay thread)
 void vka_disp_census(uint64_t frame);   // the dispatches since the last call by shader and call site, one log line (vka_exec.c's statistics, every 1,800 frames)
 void vka_dobj_census(uint64_t frame);   // DM_VK_DISP_OBJ: the dispatch objects line(s), every DM_VK_DISP_OBJ_EVERY frames (vka_draw.c)
 // DM_VK_GPUPROF (vka_gprof.c): GPU timestamps between the steps of a profiled frame
@@ -754,7 +751,6 @@ typedef struct vka_shader {
     uint8_t fcomp[8];                   // a pixel shader: the components of each colour output its module can write (vka_spv_fout_comps), for the write mask; all 0xf when not read
     uint8_t part_centroid;              // during import: 1 a centroid mark in the pixel module, 2 none, 0 not read yet
     struct vka_memu_sh *memu_d;         // a task / mesh shader drawn through compute: its layout and compute / vertex forms (vka_memu.c), made at its first draw
-    uint8_t joined;                     // a compute shader's form for several jobs in one dispatch (vka_join.inc)
     uint8_t memu;                       // such a form itself: 1 a mesh shader as compute (the arena, records and push constant in its layout), 3 a task shader as compute (those
                                         // and the occlusion test's buffer, VKA_MEMU_OCC_BINDING), 2 a generated vertex shader (the arena)
     uint8_t memu_pair;                  // a compute form that runs two of the draw's workgroups in one (vka_memu_pair.inc): VKA_MEMU_F_PAIR_MESH / _TASK in the draw's record
@@ -845,7 +841,6 @@ int vka_shader_gs_min(vka_shader *s);   // 0: keep just the library primitive
 int vka_shader_multi_vp(vka_shader *s);   // whether its library module picks a viewport (BuiltIn ViewportIndex), read once at its first pipeline
 int vka_shader_pixel_cuts(vka_shader *s);   // vka_spv_pixel_cuts of its library module, read once; the replay thread only
 int vka_shader_srgb_opaque(vka_shader *s);   // whether its library module decodes sRGB into opaque texels (vka_spv_srgb_opaque), read once; the replay thread only
-void vka_shader_rows(const vka_shlib *L, const dmsh_vk_entry *e, uint32_t **w, size_t *nb);   // a module of e just read from L: its buffer textures read directly (DM_VK_TBUF_DIRECT), as the shader's binding records say
 int vka_shader_first_group(vka_shader *s);    // whether its first workgroup sets up memory for the others (vka_spv_first_group), read once; any thread
 int vka_shader_img_ok(vka_shader *s, uint64_t umask, uint64_t smask);   // 1 = vka_shader_img_module has a module for these masks (asked without holding one)
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask);   // a compute module with the float storage images at bindings umask / smask as uint / int (vka_spv_img_retype); VK_NULL_HANDLE = cannot

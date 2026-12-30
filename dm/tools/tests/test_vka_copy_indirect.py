@@ -557,7 +557,6 @@ static uint64_t vka_rp_fence(void) { return fence; }
 #define vka_imem_bind(...) 0
 #define vka_img_barrier(...) ((void)0)
 #define vka_after(f, fn, arg) do { assert((f) == ((image_info *)(arg)->img)->last_use); retired++; fn(arg); } while (0)
-#define vka_retire vka_after
 #define vka_barrier(cb) (++barriers)
 #define vka_tex_get(t, cb) (&images[(t) == &dst_tex])
 #define vka_tex_own(...) ((void)0)

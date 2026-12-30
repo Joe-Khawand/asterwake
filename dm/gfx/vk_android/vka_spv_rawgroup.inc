@@ -354,7 +354,6 @@ static void rg_free(rg_t *s) {
     free(s->m.at); free(s->fn); free(s->isfn); free(s->map); free(s->o.w); free(s->d.w); free(s->f.w); free(s->gv.w); free(s->g);
     free(s->at); free(s->mv); free(s->grp); free(s->slot); free(s->from); free(s->last); free(s->seen);
 }
-#include "vka_spv_rawflat.inc"
 uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *groups, int *calls) {
     rg_t S = {.m = {w, nw, nw, 0, NULL}, .seed = mode == 2}, *s = &S; rl_mod *m = &s->m; size_t ep = 0, nf = 0; vec_t o = {0}; int any = 0; *out_nw = 0; *groups = *calls = 0;
     if (mode < 1 || mode > 2 || nw < 5 || w[0] != 0x07230203 || w[3] > (1u << 22)) return NULL;

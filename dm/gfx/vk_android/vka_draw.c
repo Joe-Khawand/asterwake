@@ -2646,7 +2646,7 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
         case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {   // a buffer texture over guest memory (vka_tbuf.c)
             int storage = r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
             VkBufferView bv = r[i].tid ? vka_tbuf_view(r[i].tid, storage) : VK_NULL_HANDLE;
-            if (r[i].tid && !bv && !vka_tex_id_is_buffer(r[i].tid)) VRED_ONCE("shader %016llx binding %u: texture ID %d in a buffer texture's slot is none, it reads as zeros (with DM_VK_TBUF_DIRECT: a 1D texture, which needs 0)", (unsigned long long)sh->key, r[i].binding, r[i].tid);
+            if (r[i].tid && !bv && !vka_tex_id_is_buffer(r[i].tid)) VRED_ONCE("shader %016llx binding %u: texture ID %d in a buffer texture's slot is none, it reads as zeros", (unsigned long long)sh->key, r[i].binding, r[i].tid);
             if (!bv && !V.null_desc) { VRED_ONCE("an unbound texel buffer and no null descriptors: the draw is skipped"); g_skip_dev[VKS_FEATURE]++; return 0; }
             g_w.bv[k] = bv; w->pTexelBufferView = &g_w.bv[k];
             break; }
@@ -6065,7 +6065,6 @@ static void disp_count(uint64_t key, uint64_t caller, uint64_t groups) {
     }
     g_dc_drop++;
 }
-uint64_t vka_join_jobs, vka_join_disp;   // vka_join.inc
 void vka_disp_census(uint64_t frame) {
     uint64_t nf = frame > g_dc_frame ? frame - g_dc_frame : 0, all = g_dc_drop; int idx[6], n = 0;
     for (int i = 0; i < DC_N; i++) {
@@ -6084,10 +6083,9 @@ void vka_disp_census(uint64_t frame) {
             o += (size_t)snprintf(b + o, sizeof b - o, "%s %016llx from %s+%#llx %.1f a frame (%.0f groups each)", k ? "," : "", (unsigned long long)g_dc[idx[k]].key,
                                   mn, (unsigned long long)off, g_dc[idx[k]].n / (double)nf, g_dc[idx[k]].groups / (double)g_dc[idx[k]].n);
         }
-        if (vka_join_disp && o < sizeof b) snprintf(b + o, sizeof b - o, "; %.1f of them ran in %.1f joined ones (DM_VK_CS_JOIN)", vka_join_jobs / (double)nf, vka_join_disp / (double)nf);
         VLOGQ(perf, "%s", b);
     }
-    vka_join_jobs = vka_join_disp = 0; memset(g_dc, 0, sizeof g_dc); g_dc_drop = 0; g_dc_frame = frame; g_disp_settled = g_disp_saved = vka_disp_cleared = 0;
+    memset(g_dc, 0, sizeof g_dc); g_dc_drop = 0; g_dc_frame = frame; g_disp_settled = g_disp_saved = vka_disp_cleared = 0;
 }
 // ---------- Dispatch objects (DM_VK_DISP_OBJ, diagnostic) ----------
 // Pokémon Pokopia's compute dispatches grow over a session (dm/games/0400A3A01EE4C000/README.md "Android"): one small chain a frame for every object of its effect system,
@@ -6209,7 +6207,6 @@ static void infl_dump(uint64_t addr, uint64_t n, int binding, uint64_t key) {
     for (uint64_t i = 0; i < (n + 3) / 4; i++) o += snprintf(line + o, sizeof line - o, " %08x", w[i]);
     VLOG("%s", line);
 }
-#include "vka_join.inc"
 void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     enum { skip_dispatch = 1 };
     if (!g_cb || vka_hung() || !draws_on() || !statics()) { COUNT_SKIP(VKS_STATE); return; }
@@ -6244,16 +6241,6 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     VkPipeline p = cs_pipe(sh[5], &lay);   // (from the walk: the retyped pipeline or the base one, only the one dispatched)
     if (vka_hung()) return;   // a hang declared while the pipeline was made (this fork)
     if (!p) { COUNT_SKIP(vka_pso_wait ? VKS_COMPILING : VKS_NO_PIPELINE); if (vks_pipeline_counts(vka_pso_wait)) g_skip_dev[VKS_PIPELINE]++; return; }
-    join_prog *jp = NULL;   // "Jobs of one shader in one dispatch"
-    if (!vka_join_n) { int m = V.cs_join_can ? VKA_ENV("DM_VK_CS_JOIN", 0) : 0; g_join_free = m == 4 || m == 5; V.cs_join = m == 4 ? 1 : m == 5 ? 2 : m; }   // (live)
-    if (V.cs_join) {
-        static VkCommandBuffer cb; if (!vka_join_n && (vka_gbar_before() || cb != g_cb)) g_join_seg++; cb = g_cb;
-        if (!dp->ind && dp->x > 0 && dp->y > 0 && dp->z == 1 && !sb && !g_wk.pool[5] && g_wk.n[5] > 0 && !g_cs_typed && vka_crumbs_level() < 3 && !vka_nan_on() && !VKA_ENV("DM_VK_DISPATCH_ORDER", 0) &&
-            !VKA_ENV("DM_VK_DISPATCH_LOG", 0) && !getenv("DM_VK_DISPATCH_SKIP") && !getenv("DM_VK_DISPATCH_SKIP_KEY") && !vka_shader_first_group(sh[5])) jp = join_find(sh[5]);
-        if (jp && !vka_join_n && V.cs_join != 2 && (jp->no || (jp->seen != g_join_seg && !jp->cs))) { jp->seen = g_join_seg; jp = NULL; } else if (jp) jp->seen = g_join_seg;   // (its first job since a barrier, and none of its jobs were joined before)
-        for (int i = 0; jp && i < g_wk.n[5]; i++) if (g_wk.r[5][i].what == VKA_R_GMEM_LOG) jp = NULL;
-        if (vka_join_n && (!jp || make_images(d, sh, 1))) vka_join_flush();   // (before anything this one records)
-    }
     if (g_do_nk || g_do_all) dobj_note(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_DISP_OBJ (g_do_nk -1: not read yet)
     ind_note_dispatch(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_IND_PEEK=4: who may write indirect arguments
     {   // DM_VK_BIND_LOG=<hex key>[,…]: the binding records of those compute shaders' dispatches (the first 12 in all) (what each binding is bound to), to follow a pass's inputs and outputs
@@ -6388,16 +6375,6 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
           if (rc) vka_tbuf_refresh_force(g_wk.r[5][i].tid, g_wk.r[5][i].dim, g_cb);
           else vka_tbuf_refresh(g_wk.r[5][i].tid, g_wk.r[5][i].dim, g_cb);   // buffer textures read as images: their copies (vka_tbuf.c; no pass is open)
       } }
-    if (jp && !bisect_drop(sh) && !vka_cap_dry()) {
-        g_sets_dry = 1; int ok = bind_sets(d, sh, &lay, VK_PIPELINE_BIND_POINT_COMPUTE, &c0, 0, NULL); g_sets_dry = 0;
-        if (!ok) { COUNT_SKIP(VKS_BIND); return; }
-        if (join_add(jp, sh[5], &lay, p, (uint32_t)dp->x, (uint32_t)dp->y)) {
-            outputs_written(); crash_dispatch("compute", sh[5]->key); disp_count(sh[5]->key, dp->caller, (uint64_t)dp->x * (uint64_t)dp->y);
-            if (atomic_exchange(&vka_disp_pend, g_cb) == g_cb) g_disp_saved++;
-            if (VKA_ENV("DM_VK_SHADER_STATS", 0) > 1) shaders_used(sh);
-            g_dispatches++; return;
-        }
-    }
 #if DM_SSBO_DISPATCH_DIAG
     if (g_cs_miss.first > 0) g_cs_miss.first = 0;   // a previous bind failed before its writes completed
 #endif

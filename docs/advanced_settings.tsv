@@ -430,7 +430,6 @@ DM_VK_CRASH_TRACE	developer	Diagnostics			text			both
 DM_VK_CRUMBS	developer	Diagnostics			text			both							
 DM_VK_CS_AHEAD	developer	Performance			text			both							
 DM_VK_CS_ASYNC	developer	Graphics			text			both							
-DM_VK_CS_JOIN	developer	Performance			text			both							
 DM_VK_CS_PARALLEL	developer	Graphics			text		1 (several at once) with Turnip, 0 with other drivers	both							
 DM_VK_CS_SHARED_OVER	developer	Diagnostics			text			both							
 DM_VK_CS_STORAGE_ROBUST	developer	Diagnostics			text			both							
@@ -493,7 +492,6 @@ DM_VK_FOUT_RETYPE	developer	Graphics			text			both
 DM_VK_FRAME_RATE	developer	Memory			text			both							
 DM_VK_FRAME_RATE_HOLD	developer	Memory			text			both							
 DM_VK_FREE_PARTS	developer	Performance			text		as the stored shader parts were made; 1 for a new store	both							
-DM_VK_FREE_THREAD	developer	Diagnostics			text			both							
 DM_VK_FSR	developer	Graphics			text			both							
 DM_VK_FSR3_JX	developer	Diagnostics			text			both							
 DM_VK_FSR3_JY	developer	Diagnostics			text			both							
@@ -710,7 +708,6 @@ DM_VK_NANSCAN_FS	developer	Diagnostics			text			both
 DM_VK_NANSCAN_LINES	developer	Diagnostics			text			both							
 DM_VK_NANSCAN_SERIAL	developer	Diagnostics			text			both							
 DM_VK_NANSCAN_STEP	developer	Diagnostics			text			both							
-DM_VK_NARROW	developer	Graphics			text			both							
 DM_VK_NDSR	developer	Graphics			text			both							
 DM_VK_NDSR_INPUT	developer	Graphics			text			both							
 DM_VK_NDSR_SHARP	developer	Graphics			text			both							
@@ -836,7 +833,6 @@ DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both
 DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both							
 DM_VK_RANGE_WATCH_LINES	developer	Diagnostics			text			both							
 DM_VK_RATE_LOG	developer	Diagnostics			text			both							
-DM_VK_RAWFLAT	developer	Performance			text			both							
 DM_VK_RAWGROUP	developer	Performance			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_RAWLOAD	developer	Diagnostics			text		1 with Turnip, 0 (off) with other drivers	both							
 DM_VK_RAWLOAD_SPV	internal	Diagnostics			text			both						test harness	
@@ -910,7 +906,6 @@ DM_VK_SWAP_RB	developer	Diagnostics			text			both
 DM_VK_SYNCLOG	developer	Diagnostics			text			both							
 DM_VK_TAKEOVER_LOG	developer	Diagnostics			text			both							
 DM_VK_TBUF	developer	Graphics			text			both							
-DM_VK_TBUF_DIRECT	developer	Graphics			text			both							
 DM_VK_TBUF_IMAGES	developer	Diagnostics			text			both							
 DM_VK_TBUF_IMAGES_MB	developer	Memory			text			both							
 DM_VK_TBUF_RECOPY	developer	Diagnostics			text			both							
@@ -976,8 +971,6 @@ DM_VK_VIN_DYN	developer	Graphics			text		On where the device has it; off with Qu
 DM_VK_VIN_RAW	developer	Graphics			text			both							
 DM_VK_VIN_SKIP	developer	Graphics			text			both							
 DM_VK_WB_FOLLOW	developer	Graphics			text			both							
-DM_VK_WIDECB	developer	Graphics			text			both							
-DM_VK_WORDIDX	developer	Graphics			text			both							
 DM_VK_WORKER	developer	Graphics			text			both							
 DM_VK_WORKER_FRAMES	developer	Memory			text			both							
 DM_VK_XP_DISCARD	developer	Diagnostics			text			both							

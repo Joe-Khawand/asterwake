@@ -2504,7 +2504,6 @@ static void pw_note(int kind, vka_shader *const sh[5], const void *kb, uint32_t 
 // A compute pipeline the frame path made: its record, with the retype masks as key bytes when its images are retyped (vka_pwlist.h VKA_PW_CS_IMAGE), so the next run's
 // prewarm makes the module its dispatches use, not the base one they do not. Upstream writes the same masks under VKA_PW_CS (VKA_PW_CS_MASKS); pw_take reads both
 static void pw_note_cs(vka_shader *cs, uint64_t umask, uint64_t smask, uint64_t cost_ns) {
-    if (cs->joined) return;   // (no library key: its row asks for it again, from the driver's cache)
     vka_shader *s5[5] = {cs, NULL, NULL, NULL, NULL}; vka_pw_images image = {umask, smask};
     int typed = (umask | smask) != 0;
     pw_note(typed ? VKA_PW_CS_IMAGE : VKA_PW_CS, s5, &image, typed ? sizeof image : 0, cost_ns);
@@ -4544,7 +4543,7 @@ void vka_order_init(void) {
     const int order = opt.order;
     V.paired_fs = V.paired_fs && opt.paired_fs;
     V.raw_pages = opt.raw_pages && V.driver_id == VK_DRIVER_ID_MESA_TURNIP &&
-                  VKA_ENV("DM_VK_RAWLOAD", 1) == 1 && VKA_ENV("DM_VK_RAWGROUP", 1) == 1 && !VKA_ENV("DM_VK_RAWFLAT", 0);
+                  VKA_ENV("DM_VK_RAWLOAD", 1) == 1 && VKA_ENV("DM_VK_RAWGROUP", 1) == 1;
     vka_free_parts = pre_layout_on() && VKA_ENV("DM_VK_FREE_PARTS", order == 2 && V.ssbo_units) != 0;
     if (!V.ssbo_units) V.ssbo_units = 1;   // (the switch alone, on a driver of other sizes: a test)
     vka_vs_base = pre_layout_on() && !vka_free_parts && VKA_ENV("DM_VK_PIXEL_FIRST", order != 0) ? VKA_VS_LAST : 0;

@@ -31,9 +31,6 @@ int vka_spv_first_group(const uint32_t *w, size_t nw);
 void vka_spv_int_uses(const uint32_t *w, size_t nw, uint32_t base, uint64_t *all, uint64_t *buf);
 // Float vec4 inputs used only as whole numbers, by location and sign. Disjoint masks for vka_spv_vin_retype.
 void vka_spv_vin_uses(const uint32_t *w, size_t nw, uint32_t *u, uint32_t *s);
-// A module whose 2D texture slots read only as rows of 16384 texels are uniform texel buffers instead (vka_spv_rows.inc, DM_VK_TBUF_DIRECT): malloc'd (*out_nw words), their bindings in
-// slots (*nslots, at most max). only: take no other binding than those nonly (NULL: any). NULL: no such slot, or the module was not understood
-uint32_t *vka_spv_rows(const uint32_t *w, size_t nw, const uint16_t *only, int nonly, uint16_t *slots, int max, int *nslots, size_t *out_nw);
 // The other workgroups of a dispatch of x, y, z: up to three boxes {base x, y, z, count x, y, z} that with workgroup 0 cover it once. Returns how many
 static inline int vka_after_first_group(uint32_t x, uint32_t y, uint32_t z, uint32_t box[3][6]) {
     int n = 0;
@@ -112,9 +109,6 @@ uint32_t *vka_spv_rawgroup(const uint32_t *w, size_t nw, int mode, size_t *out_n
 // Share page lookups for single-word fragment loads from one base across blocks.
 // Before rawload and rawgroup. Returns a malloc'd copy or NULL to leave the module alone.
 uint32_t *vka_spv_rawpages(const uint32_t *w, size_t nw, size_t *out_nw, int *groups, int *calls);
-// Raw loads that each stand behind an if of their own ("long enough? load, else 0"), two or more in a row, made one straight block so that vka_spv_rawgroup can group
-// them (vka_spv_rawflat.inc, DM_VK_RAWFLAT). Before vka_spv_rawgroup. A malloc'd copy (*ifs gone); NULL: nothing to do
-uint32_t *vka_spv_rawflat(const uint32_t *w, size_t nw, size_t *out_nw, int *ifs);
 // A module that declares Int64 only to make physical storage buffer pointers from two 32-bit words (OpCompositeConstruct uvec2, OpBitcast to a 64-bit integer,
 // OpConvertUToPtr) made without 64-bit integers: each pointer an OpBitcast of its uvec2, Int64 and the 64-bit types gone (vka_spvpatch.c vka_spv_i64_ptr), for a device
 // without shaderInt64. A malloc'd copy (*out_nw words, *sites the pointers made); NULL with err empty when the module declares no Int64, NULL with the reason in err
@@ -132,15 +126,6 @@ uint32_t *vka_spv_centroid(const uint32_t *w, size_t nw, size_t *out_nw);
 // Integer results that follow from constants alone (the component of a constant buffer word in an array of records), written as those constants (vka_spvpatch.c):
 // malloc'd (*out_nw words, *folds the results that need more than constant folding), NULL when there is none
 uint32_t *vka_spv_lowbits(const uint32_t *w, size_t nw, size_t *out_nw, int *folds);
-// The words a block reads through a constant buffer's 64-bit handle (vk_android_spv.py _buffer_fns' read) at neighbouring offsets, two or more of one 16-byte window, read
-// four at a time (vka_spv_widecb.inc, DM_VK_WIDECB): the same words, no branch added. A malloc'd copy (*reads wide reads made for *calls words); NULL: nothing to join
-uint32_t *vka_spv_widecb(const uint32_t *w, size_t nw, size_t *out_nw, int *reads, int *calls);
-// The storage buffer word indices (T + 4k) >> 2 of a module as (T >> 2) + k, so that Turnip reads neighbouring words together (vka_spv_wordidx.inc, DM_VK_WORDIDX = mode):
-// the same words. A malloc'd copy (*sites indices); NULL: nothing to change
-uint32_t *vka_spv_wordidx(const uint32_t *w, size_t nw, int mode, size_t *out_nw, int *sites);
-// The translator's compare-exchange loops for 16- and 8-bit buffer writes as single stores of that size (vka_spv_narrow.inc, DM_VK_NARROW); sizes: 16 | 8, those the device stores.
-// A malloc'd copy (*sites helper functions replaced); NULL: none
-uint32_t *vka_spv_narrow(const uint32_t *w, size_t nw, int sizes, size_t *out_nw, int *sites);
 // A pixel shader's reads of a 2D picture at a screen-linear (NoPerspective) input's own position, at the pixel's exact place where the two are the same but for the hardware's
 // interpolation error (vka_spv_samesize.inc, DM_VK_SAME_SIZE): a malloc'd copy (*sites reads); NULL: nothing to change
 uint32_t *vka_spv_samesize(const uint32_t *w, size_t nw, size_t *out_nw, int *sites);

@@ -439,7 +439,6 @@ static int init_once(void) {
     V.image_cube_array = f2.features.imageCubeArray;
     V.cube_views = VKA_ENV("DM_VK_CUBE_VIEWS", 0);
     V.pc_merge = merge && f8.maintenance8;
-    V.store_sizes = (f11.storageBuffer16BitAccess ? 16 : 0) | (f12.storageBuffer8BitAccess ? 8 : 0);   // (enabled with the rest of f11 and f12)
     V.int64 = f2.features.shaderInt64;   // (enabled with the rest of f2) 0 on Qualcomm's 512.676 (Adreno 740): vka_shader.c csm_i64
     V.image_atomic64 = 0;
     if (x_image64 && V.int64 && fimage64.shaderImageInt64Atomics) {
@@ -618,7 +617,6 @@ static int init_once(void) {
       V.memu = e && *e ? strcmp(e, "0") != 0 : !V.task;
     V.memu_many_can = V.memu && f2.features.shaderUniformBufferArrayDynamicIndexing && f2.features.shaderStorageBufferArrayDynamicIndexing;   // (enabled with the rest of f2)
     V.memu_many = vka_memu_many_now();
-    V.cs_join_can = f2.features.shaderUniformBufferArrayDynamicIndexing && f2.features.shaderStorageBufferArrayDynamicIndexing;
       if (V.memu) VLOGQ(dev, "mesh draws through compute (vka_memu.c): %s", e && *e ? "DM_VK_MESH_EMU=1" : V.mesh ? "the device has mesh shaders but no task shaders" : "the device has no mesh shaders (DM_VK_MESH_EMU=0: skipped instead)"); }
     VLOGQ(dev, "mesh shading (NVN2 task and mesh programs): %s", V.task ? "on" : V.mesh ? "mesh shaders only (no taskShader)" : !mesh_ext ? "not on this device" : !x_mesh ? (mesh_off ? pdr0.driverID == VK_DRIVER_ID_MESA_RADV ? "off on RADV: mesh draws through compute (its mesh pipelines time out on Xclipse; DM_VK_MESH=1 takes them)" : "off on Qualcomm's driver: mesh draws through compute (its mesh pipelines draw foliage wrong; DM_VK_MESH=1 takes them)" : "off (DM_VK_MESH=0)") : "extension without the mesh stage");
     if (V.mesh) VLOGQ(dev, "mesh shading limits: workgroups mesh %u / task %u invocations, mesh output %u vertices / %u primitives / %u components / %u bytes, task payload %u bytes, mesh shared %u bytes",
@@ -960,14 +958,10 @@ uint64_t vka_tick_queued(void) { return __atomic_load_n(&V.tl_queued, __ATOMIC_A
 // counters of its submission and of everything the GPU ran before it. Until 2026-12-24 a value covered every fence below it, so with one queue waiting for the CPU nothing of
 // the others completed: their events and syncs came only once that queue was let go, before its event
 void vka_perf_thread(int nice);   // vka_perf.c
-#define VKRP_ON() VKA_ENV("DM_VK_FREE_THREAD", 0)
-#define VKRP_START() (pthread_setname_np(pthread_self(), "vk-free"), vka_perf_thread(-8))   // (the completion thread's priority: memory comes back no later than before)
-#define VKRP_LOG(own, n, ms, big, slow, most) VLOG("graphics objects freed on %s: %llu in %.1f ms over the last minute, longest turn %.1f ms, %llu turns of 2 ms or more, at most %llu at once (DM_VK_FREE_THREAD)", \
-    own ? "their own thread" : "the completion thread", (unsigned long long)(n), ms, big, (unsigned long long)(slow), (unsigned long long)(most))
 enum { POST_RING = 4096 };
 typedef struct { uint64_t tick, fence; void *ops; int n; void (*run)(void *, int); } post_rec;
 static post_rec g_post[POST_RING];
-#include "vka_reap.h"
+typedef struct after_rec { _Alignas(max_align_t) struct after_rec *next; uint64_t fence; void (*fn)(void *); void *arg; } after_rec;   // aligned for the data vka_after_copy puts behind it
 static after_rec *g_after;
 static uint64_t g_fence, g_submitted, g_tick, g_done, g_sent;   // the last fence reserved; the last tick posted, the last done; every fence up to g_done has ended, up to g_sent has been handed over
 static uint64_t g_ended[POST_RING], g_handed[POST_RING];        // the fences past them that have, by number
@@ -1125,18 +1119,8 @@ int vka_wait_done_passive(uint64_t fence, uint64_t timeout_ns) { return wait_don
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg) {
     pthread_mutex_lock(&g_fmu);
     if (g_done >= fence) { pthread_mutex_unlock(&g_fmu); fn(arg); return; }
-    after_rec *a = malloc(sizeof *a); *a = (after_rec){g_after, fence, fn, arg, 0}; g_after = a;
+    after_rec *a = malloc(sizeof *a); *a = (after_rec){g_after, fence, fn, arg}; g_after = a;
     pthread_mutex_unlock(&g_fmu);
-}
-void vka_retire(uint64_t fence, void (*fn)(void *), void *arg) {
-    pthread_mutex_lock(&g_fmu);
-    int done = g_done >= fence;
-    if (done && !vkrp_to_thread()) { pthread_mutex_unlock(&g_fmu); fn(arg); return; }
-    after_rec *a = malloc(sizeof *a);
-    if (!a) { pthread_mutex_unlock(&g_fmu); return; }   // retain the object if its safe retirement cannot be queued
-    *a = (after_rec){done ? NULL : g_after, fence, fn, arg, 1}; if (!done) g_after = a;
-    pthread_mutex_unlock(&g_fmu);
-    if (done && !vkrp_push(a, a, 1)) { fn(arg); free(a); }
 }
 int vka_after_copy(uint64_t fence, void (*fn)(void *), const void *data, size_t size) {
     // Keep the copy in the queue node so completion's free(a) releases both.
@@ -1147,7 +1131,7 @@ int vka_after_copy(uint64_t fence, void (*fn)(void *), const void *data, size_t 
     memcpy(a + 1, data, size);
     pthread_mutex_lock(&g_fmu);
     if (g_done >= fence) { pthread_mutex_unlock(&g_fmu); fn(a + 1); free(a); return 1; }
-    *a = (after_rec){g_after, fence, fn, a + 1, 0}; g_after = a;
+    *a = (after_rec){g_after, fence, fn, a + 1}; g_after = a;
     pthread_mutex_unlock(&g_fmu);
     return 1;
 }
@@ -1516,7 +1500,7 @@ static void *completion_main(void *arg) {
         after_rec *run = NULL, **pp = &g_after;
         while (*pp) { after_rec *a = *pp; if (a->fence <= g_done) { *pp = a->next; a->next = run; run = a; } else pp = &a->next; }
         pthread_cond_broadcast(&g_fcv); pthread_mutex_unlock(&g_fmu);
-        vkrp_run(run);
+        while (run) { after_rec *a = run; run = a->next; a->fn(a->arg); free(a); }
     }
     return NULL;
 }

@@ -347,7 +347,7 @@ static inline void im_unhold_locked(vka_img *im) {
     if (!im) return;
     if (im->holds > 0) im->holds--;
     if (!im->holds && im->zold) {
-        vka_retire(vka_fence_last() + 1, img_retired, im->zold);
+        vka_after(vka_fence_last() + 1, img_retired, im->zold);
         im->zold = NULL;
     }
 }
@@ -662,7 +662,7 @@ static void unref_locked(vka_img *im) {
     if (im->par) {   // a level child: destroyed after its last use, then its reference on the parent let go (the parent's image outlives the child's views' use)
         vka_img *p = im->par; uint64_t f = im->last_fence ? im->last_fence : (vka_fence_last() + 1);
         p->nkids--; if (f > p->last_fence) p->last_fence = f;
-        vka_retire(f, img_retired, im);
+        vka_after(f, img_retired, im);
         unref_locked(p); return; }
     if (rc_on()) rc_note(im);
     live_del(im);
@@ -675,7 +675,7 @@ static void unref_locked(vka_img *im) {
     if (idlog_serial(im->serial)) VLOG("id log: frame %llu serial %llu image let go: %s, %s", (unsigned long long)vka_frame(), (unsigned long long)im->serial,
                                        im->pool_named ? "named by a pool slot" : "named by no pool slot", kept ? "kept as a zombie" : "destroyed after its last fence");
     if (kept) return;
-    vka_retire(f, img_retired, im);
+    vka_after(f, img_retired, im);
 }
 // A new image to be made over the storage of kept parked images (vktl_park_keep): that storage is another texture's now, so they go (the console would hold the new content there). Called
 // before the new image's mode is chosen: a parked GPU-written image over the storage would make first_mode (gpu_image_over) refuse the CPU's content there
@@ -2674,7 +2674,7 @@ static int img_rebase(vka_img *im, uint32_t base, VkCommandBuffer cb) {
                                                                                                                            // at its img_destroy: a finer start is tried again once enough is free)
     free(n);
     if (zomb_keep_locked(old)) g_zomb[g_nzomb - 1].swapped = 1;   // (a slot may name it a little longer: slot_late_locked)
-    else vka_retire(vka_fence_last() + 1, img_retired, old);
+    else vka_after(vka_fence_last() + 1, img_retired, old);
     vka_img_barrier(cb, im->img, im->aspect, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
     memo_flush();
     unsigned nid = redirty_ids(im);
@@ -2807,7 +2807,7 @@ static int img_own(vka_img *im, VkCommandBuffer cb) {   // caller holds g_tmu; 1
     im->cflags = n->cflags; im->nvf = n->nvf; memcpy(im->vf, n->vf, sizeof im->vf);
     n->img = oi; n->m = om; n->views = ov; n->bytes = 0;
     if (im->holds) { n->zold = im->zold; im->zold = n; }   // (a holder may read im->img unlocked: the old image stays until it lets go, vka_tex_drop)
-    else vka_retire(vka_fence_last() + 1, img_retired, n);   // (after the submission being recorded, which may hold commands that read it)
+    else vka_after(vka_fence_last() + 1, img_retired, n);   // (after the submission being recorded, which may hold commands that read it)
     memo_flush();
     unsigned nid = redirty_ids(im);
     vka_imem_zowned();
@@ -3205,7 +3205,7 @@ static int soft_harden(vka_img *im, VkCommandBuffer cb, const char *why) {
         VRED_ONCE("soft texture serial %llu %ux%u format %#x: incomplete upload during restore, keeping the smaller image",
                   (unsigned long long)im->serial, im->d.width, im->d.height, im->d.format);
         g_img_bytes -= n->bytes;
-        vka_retire(vka_fence_last() + 1, img_retired, n);
+        vka_after(vka_fence_last() + 1, img_retired, n);
         return 0;
     }
     reup_dropped(im);   // the replacement is in use even if the caller only reads it
@@ -3214,7 +3214,7 @@ static int soft_harden(vka_img *im, VkCommandBuffer cb, const char *why) {
     im->cflags = n->cflags; im->nvf = n->nvf; memcpy(im->vf, n->vf, sizeof im->vf); im->fl = n->fl; im->pool_fit = n->pool_fit;   // (the new image's format list, as img_storage_upgrade takes it)
     n->img = oi; n->m = om; n->views = ov; n->bytes = 0; g_img_bytes -= ob;
     if (im->holds) { n->zold = im->zold; im->zold = n; }   // (a holder may read im->img unlocked: the old image stays until it lets go, vka_tex_drop)
-    else vka_retire(vka_fence_last() + 1, img_retired, n);   // (after the submission being recorded, which may hold commands that read it)
+    else vka_after(vka_fence_last() + 1, img_retired, n);   // (after the submission being recorded, which may hold commands that read it)
     im->soft = 0; g_soft_n--; g_soft_bytes -= im->soft_saved; g_soft_whole++;
     memo_flush();
     unsigned nid = redirty_ids(im);
@@ -4316,7 +4316,7 @@ static int img_move(vka_img *im, VkCommandBuffer cb, vka_img *reserved, drain_sl
     im->img = n->img; im->m = n->m; im->views = n->views; im->first_fence = pf;
     if (im->last_fence < pf) im->last_fence = pf;   // even a cold destination is in use until this copy finishes
     n->img = oi; n->m = od; n->views = ov; n->bytes = ob;
-    vka_retire(reserved ? pf : vka_fence_last() + 1, img_retired, n);
+    vka_after(reserved ? pf : vka_fence_last() + 1, img_retired, n);
     return 1;
 }
 // Follow the cache's load edges, including three seconds after the working set
@@ -6440,7 +6440,7 @@ static int img_remake(vka_img *im, VkCommandBuffer cb, VkFormat need, int storag
     im->img = n->img; im->m = n->m; im->views = NULL; im->usage = n->usage; im->cflags = n->cflags; im->nvf = n->nvf; memcpy(im->vf, n->vf, sizeof im->vf); im->bytes = n->bytes; im->fl = n->fl; im->no_view = 0;   // (the new image's list whole: its learned formats too, need among them)
     n->img = oi; n->m = od; n->views = ov; n->bytes = ob; g_img_bytes -= ob;
     if (im->holds) { n->zold = im->zold; im->zold = n; }
-    else vka_retire(vka_fence_last() + 1, img_retired, n);
+    else vka_after(vka_fence_last() + 1, img_retired, n);
     // Views made of the old image are gone with it: the recording memo (g_tgen) and the registered pool slots that name the image are made again
     memo_flush();
     int named = 0;
@@ -7218,7 +7218,7 @@ static void zomb_poll_locked(void) {
         if (held || ngone == REL_MAX) { i++; continue; }   // (more than fit: at the next prepare)
         if (!g_zomb[i].swapped) gone[ngone++] = im->serial;   // (a rebased texture's slots name its new image)
         uint64_t f = vka_fence_last() + 1; if (f < im->last_fence) f = im->last_fence;
-        vka_retire(f, img_retired, im);
+        vka_after(f, img_retired, im);
         g_zomb[i] = g_zomb[--g_nzomb];
     }
     slots_clear_locked(gone, ngone);

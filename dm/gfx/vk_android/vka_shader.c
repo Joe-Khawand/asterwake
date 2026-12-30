@@ -444,7 +444,6 @@ static VkResult VKAPI_CALL csm_pfb_(VkDevice d, const VkShaderModuleCreateInfo *
 // picture (every raw load reads the table's sink, no lookup: the bound of what a cheaper lookup can give). Restart only: modules are made once. It sits in front of the
 // pool reads' rewrite, which then takes the patched module. A patched module is a new pipeline to the driver, so every pipeline of those shaders compiles again
 // DM_VK_RAWGROUP (vka_spv_rawgroup, on with Turnip) then checks and reads the loads of a block in groups, those of one word too: 1; 2 also tries a pool's hints before a search
-// DM_VK_RAWFLAT (vka_spv_rawflat, off): loads that each stand behind an if of their own ("long enough? load, else 0") are made one block first, so that they can be grouped
 static _Atomic uint64_t g_rl_mods, g_rl_calls, g_rl_refused, g_rg_mods, g_rg_groups, g_rg_calls;
 static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     int mode = VKA_ENV("DM_VK_RAWLOAD", V.driver_id == VK_DRIVER_ID_MESA_TURNIP), group = mode == 9 ? 0 : VKA_ENV("DM_VK_RAWGROUP", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
@@ -462,12 +461,6 @@ static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci
         if (!(n & (n - 1))) VLOGQ(shader, "raw loads: %llu fragment modules share page lookups for %llu reads", (unsigned long long)n, (unsigned long long)nr);
     }
     if (!o && err[0] && atomic_fetch_add(&g_rl_refused, 1) < 8) VRED("raw loads: a module's wide raw load helper not rewritten (%s): used as it is (DM_VK_RAWLOAD=%d)", err, mode);
-    size_t fn = 0; int ifs = 0; uint32_t *fl = group && VKA_ENV("DM_VK_RAWFLAT", 0) ? vka_spv_rawflat(o ? o : ci->pCode, o ? on : ci->codeSize / 4, &fn, &ifs) : NULL;   // (for the groups: alone it gains nothing)
-    if (fl) {
-        free(o); o = fl; on = fn;
-        static _Atomic uint64_t made, gone; uint64_t n = atomic_fetch_add(&made, 1) + 1, t = atomic_fetch_add(&gone, (uint64_t)ifs) + (uint64_t)ifs;
-        if (!(n & (n - 1))) VLOGQ(shader, "raw loads: %llu modules with %llu loads out of ifs of their own (DM_VK_RAWFLAT=0 leaves them)", (unsigned long long)n, (unsigned long long)t);
-    }
     size_t gn = 0; int ng = 0, gc = 0;
     uint32_t *g = vka_spv_rawgroup(o ? o : ci->pCode, o ? on : ci->codeSize / 4, group, &gn, &ng, &gc);
     if (!o && !g) return csm_pfb_(d, ci, a, m);
@@ -486,29 +479,18 @@ static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci
              mode == 9 ? "read the sink (diagnostic, wrong picture)" : "read through the entry kept last", mode);
     return r;
 }
-// ---------- Words of a constant buffer read through its handle, four at a time (DM_VK_WIDECB, vka_spv_widecb) ----------
-// Off until it is timed on the Thor (gpu-cost: neighbours alone did not decide it, DM_VK_WORDIDX). A patched module is a new pipeline to the driver
-static VkResult VKAPI_CALL csm_wcb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
-    size_t on = 0; int reads = 0, calls = 0; uint32_t *o = VKA_ENV("DM_VK_WIDECB", 0) && ci && ci->pCode ? vka_spv_widecb(ci->pCode, ci->codeSize / 4, &on, &reads, &calls) : NULL;
-    if (!o) return csm_rl(d, ci, a, m);
-    static _Atomic uint64_t made, words, wide; uint64_t n = atomic_fetch_add(&made, 1) + 1, c = atomic_fetch_add(&words, (uint64_t)calls) + (uint64_t)calls, r4 = atomic_fetch_add(&wide, (uint64_t)reads) + (uint64_t)reads;
-    if (!(n & (n - 1))) VLOGQ(shader, "constant buffers through handles: %llu modules read %llu words in %llu reads (DM_VK_WIDECB=0 off)", (unsigned long long)n, (unsigned long long)c, (unsigned long long)r4);
-    VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
-    VkResult r = csm_rl(d, &c2, a, m);
-    free(o); return r;
-}
 // The outermost hook: every module the host makes is counted (vka_shader_mod_stats), a pixel module's twin with it as one
 static _Atomic uint64_t g_mod_made, g_mod_freed;
 // ---------- Compute shaders whose workgroups wait for one another (DM_VK_FAIR, vka_spv_fair) ----------
 // On by default for Turnip, the driver that reads the request; DM_VK_FAIR=0 leaves every module as it is. A patched module is a new pipeline to the driver
 static VkResult VKAPI_CALL csm_fair_(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     size_t on = 0; uint32_t *o = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && VKA_ENV("DM_VK_FAIR", 1) && ci && ci->pCode ? vka_spv_fair(ci->pCode, ci->codeSize / 4, &on) : NULL;
-    if (!o) return csm_wcb(d, ci, a, m);
+    if (!o) return csm_rl(d, ci, a, m);
     static _Atomic uint64_t made;
     uint64_t n = atomic_fetch_add(&made, 1) + 1;
     if (!(n & (n - 1))) VLOGQ(shader, "fair scheduling: %llu compute modules wait on other workgroups and ask for it (DM_VK_FAIR=0 off)", (unsigned long long)n);
     VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
-    VkResult r = csm_wcb(d, &c2, a, m);
+    VkResult r = csm_rl(d, &c2, a, m);
     free(o); return r;
 }
 // ---------- Half floats rounded as the consoles round them (DM_VK_HALF_EVEN, vka_spv_round_even) ----------
@@ -585,7 +567,7 @@ static void VKAPI_CALL dsm_pfb(VkDevice d, VkShaderModule m, const VkAllocationC
     if (t.full) dsm_twins(d, t.full, a);
     dsm_twins(d, m, a);
 }
-// The last rewrites of a module's words, after every one that looks for the translator's own forms (and so on each twin those make): DM_VK_LOW_BITS, then DM_VK_LOAD_SINK, then DM_VK_WORDIDX, then DM_VK_NARROW, then DM_VK_SAME_SIZE, then DM_VK_KILL_DEMOTE
+// The last rewrites of a module's words, after every one that looks for the translator's own forms (and so on each twin those make): DM_VK_LOW_BITS, then DM_VK_LOAD_SINK, then DM_VK_SAME_SIZE, then DM_VK_KILL_DEMOTE
 static PFN_vkCreateShaderModule g_lb_next;
 static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     if (!ci || !ci->pCode) return g_lb_next(d, ci, a, m);
@@ -602,18 +584,6 @@ static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci
         static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
         if (!(n & (n - 1))) VLOGQ(shader, "load sink: %llu vertex modules with their memory reads next to their uses (DM_VK_LOAD_SINK=0 leaves them)", (unsigned long long)n);
     }
-    uint32_t *wi = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && VKA_ENV("DM_VK_WORDIDX", 0) ? vka_spv_wordidx(c2.pCode, c2.codeSize / 4, VKA_ENV("DM_VK_WORDIDX", 0), &on, &folds) : NULL;   // (Turnip alone: vka_spv_wordidx.inc)
-    if (wi) {
-        c2.codeSize = on * 4; c2.pCode = wi;
-        static _Atomic uint64_t made, words; uint64_t n = atomic_fetch_add(&made, 1) + 1, t = atomic_fetch_add(&words, (uint64_t)folds) + (uint64_t)folds;
-        if (!(n & (n - 1))) VLOGQ(shader, "word indices: %llu modules, %llu storage buffer words with their neighbours in sight (DM_VK_WORDIDX=%d, signed; 0 off)", (unsigned long long)n, (unsigned long long)t, (int)VKA_ENV("DM_VK_WORDIDX", 0));
-    }
-    uint32_t *na = V.store_sizes && VKA_ENV("DM_VK_NARROW", 0) ? vka_spv_narrow(c2.pCode, c2.codeSize / 4, V.store_sizes, &on, &folds) : NULL;
-    if (na) {
-        c2.codeSize = on * 4; c2.pCode = na;
-        static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
-        if (!(n & (n - 1))) VLOGQ(shader, "narrow writes: %llu modules write half words and bytes of a buffer directly (DM_VK_NARROW=0: through a compare-exchange loop)", (unsigned long long)n);
-    }
     uint32_t *ss = VKA_ENV("DM_VK_SAME_SIZE", 1) ? vka_spv_samesize(c2.pCode, c2.codeSize / 4, &on, &folds) : NULL;
     if (ss) {
         c2.codeSize = on * 4; c2.pCode = ss;
@@ -627,7 +597,7 @@ static VkResult VKAPI_CALL csm_lb(VkDevice d, const VkShaderModuleCreateInfo *ci
         static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
         if (!(n & (n - 1))) VLOGQ(shader, "discards: %llu pixel modules whose discarded pixels go on as helpers (%d in this one; DM_VK_KILL_DEMOTE=0 leaves them)", (unsigned long long)n, folds);
     } else if (why[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("a module's discards could not be read: %s", why); }
-    VkResult r = g_lb_next(d, &c2, a, m); free(lb); free(sk); free(wi); free(na); free(ss); free(kd); return r;
+    VkResult r = g_lb_next(d, &c2, a, m); free(lb); free(sk); free(ss); free(kd); return r;
 }
 void vka_shader_pfb_hook(void) {
     if (!vk.vkCreateShaderModule || vk.vkCreateShaderModule == csm_pfb || !vk.vkDestroyShaderModule) return;
@@ -810,37 +780,6 @@ static void fs_nan_zero(uint64_t key, int clear_only, uint32_t **w, size_t *nb) 
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("pixel shader %016llx: NaN / infinite colour outputs written as 0 at %d stores%s (DM_VK_FS_NAN_ZERO=0: off)", (unsigned long long)key, sites, clear_only ? " where alpha is 0" : "");
     free(*w); *w = o; *nb = on * 4;
 }
-// Buffer textures read directly (vka_spv_rows.inc, DM_VK_TBUF_DIRECT). Which bindings of entry e are read as rows in every module it has: the binding records say what the
-// descriptors are for all of them, so one module that reads a slot otherwise keeps it an image. The library is not changed, and no game is prepared again
-enum { ROWS_MAX = 32 };
-static int rows_on(void) {   // read once: a shader's records and its modules, made later, must agree
-    static _Atomic int on = -1; int v = atomic_load(&on), now;
-    if (v < 0) { now = VKA_ENV("DM_VK_TBUF_DIRECT", 0) && VKA_ENV("DM_VK_TBUF", 1); if (atomic_compare_exchange_strong(&on, &v, now)) v = now; }
-    return v;
-}
-static int rows_slots(const vka_shlib *L, const dmsh_vk_entry *e, uint16_t out[ROWS_MAX]) {
-    const dmsh_vk_bind *b = vka_shlib_binds(L, e); int n = 0, base = e->stage == DMSH_VK_STAGE_VS ? vka_vs_base : 0;
-    for (unsigned i = 0; i < e->bind_count; i++)
-        if (n < ROWS_MAX && b[i].set == DMSH_VK_SET_DRAW && (b[i].kind == DMSH_VK_KIND_TEX || b[i].kind == DMSH_VK_KIND_TEX_UBO) && b[i].count == 1 && !(b[i].flags & DMSH_VK_BF_NOSLOT) &&
-            b[i].dim == 1 && (b[i].desc == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || b[i].desc == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)) out[n++] = (uint16_t)(b[i].binding + base);
-    for (unsigned j = 0; n && j < e->mod_count; j++) {
-        char err[128]; size_t nb = 0, on; uint16_t got[ROWS_MAX]; int k = 0, left = 0;
-        uint32_t *w = vka_shlib_spirv(L, L->mod + e->mod + j, &nb, err, sizeof err);
-        if (w) free(vka_spv_rows(w, nb / 4, out, n, got, ROWS_MAX, &k, &on));
-        free(w);
-        for (int i = 0; i < n; i++) for (int q = 0; q < k; q++) if (out[i] == got[q]) { out[left++] = out[i]; break; }
-        n = left;
-    }
-    return n;
-}
-void vka_shader_rows(const vka_shlib *L, const dmsh_vk_entry *e, uint32_t **w, size_t *nb) {
-    uint16_t only[ROWS_MAX], got[ROWS_MAX]; int k = 0; size_t on = 0;
-    if (!*w || !e || !rows_on()) return;
-    uint32_t *o = vka_spv_rows(*w, *nb / 4, NULL, 0, got, ROWS_MAX, &k, &on);   // (few modules have such a slot: the others stop here)
-    free(o); if (!o) return;
-    int n = rows_slots(L, e, only);
-    if (n && (o = vka_spv_rows(*w, *nb / 4, only, n, got, ROWS_MAX, &k, &on))) { free(*w); *w = o; *nb = on * 4; }
-}
 static int spv_rays(const uint32_t *w, size_t n) { for (size_t i = 5; i + 1 < n && w[i] == (2u << 16 | 17); i += 2) if (w[i + 1] == 4472) return 1; return 0; }
 // Whether a compute program is refused only because this device traces no rays (lib_words): no failure of a preparation
 static int cs_no_rays(const vka_shlib *L, const dmsh_vk_entry *e) {
@@ -888,7 +827,6 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
         if (o) { free(w); w = o; *nb = on * 4; }
         else if (e2[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: per-primitive inputs not made flat (%s): its pipelines are refused", (unsigned long long)e->key, e2); }
     }
-    vka_shader_rows(L, e, &w, nb);
     return w;
 }
 // Remember the answer while the import is reading the output components. Most modules have no mark and need no second unpack.
@@ -1474,8 +1412,7 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
     for (unsigned i = 0; e && i < e->bind_count; i++)
         if (vka_mixed_candidate(&binds[i])) { mixed = 1; break; }
     const int moved = vka_vs_base && e && e->stage == DMSH_VK_STAGE_VS;
-    uint16_t rows[ROWS_MAX]; const int nrows = e && rows_on() ? rows_slots(L, e, rows) : 0;
-    size_t copy_bytes = e && (moved || mixed || nrows || vka_texel_bindings(binds, e->bind_count, NULL)) ? e->bind_count * sizeof *binds : 0;
+    size_t copy_bytes = e && (moved || mixed || vka_texel_bindings(binds, e->bind_count, NULL)) ? e->bind_count * sizeof *binds : 0;
     size_t vin_bytes = e && e->stage == DMSH_VK_STAGE_VS ? sizeof *e : 0;
     vka_shader *s = calloc(1, sizeof *s + vin_bytes + copy_bytes); if (!s) return NULL;
     dmsh_vk_entry *vin = vin_bytes ? memcpy(s + 1, e, vin_bytes) : NULL;
@@ -1497,13 +1434,6 @@ static vka_shader *make_new(const vka_shlib *L, uint64_t key, int private_parent
         if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module_(V.dev, L, e, m, key, &why, err, sizeof err,
             e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, mixed ? legacy : NULL, vin, s, deferred);
         if (legacy) vka_texel_bindings(legacy, e->bind_count, legacy);  // after mixed-handle recovery, which uses the sampler metadata
-        for (int k = 0; k < nrows; k++) for (unsigned i = 0; i < e->bind_count; i++) if (legacy[i].set == DMSH_VK_SET_DRAW && legacy[i].binding == rows[k]) {
-            legacy[i].desc = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER; legacy[i].dim = 5; legacy[i].skind = 0;
-        }
-        if (nrows) {
-            static _Atomic uint64_t made; uint64_t n = atomic_fetch_add(&made, 1) + 1;
-            if (!(n & (n - 1))) VLOGQ(shader, "buffer textures: %llu shaders read theirs directly (%d in %016llx; DM_VK_TBUF_DIRECT)", (unsigned long long)n, nrows, (unsigned long long)key);
-        }
         if (!why && e->stage == DMSH_VK_STAGE_GS && (vka_importing || VKA_ENV("DM_VK_GS_CLAIM", 1))) {   // the parts pass always excludes writers
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
             if (vka_importing && !VKA_ENV("DM_VK_GS_CLAIM", 1)) s->gs_fx = s->gs_fx ? -1 : 0;   // keep the unclaimed layout
@@ -2634,7 +2564,7 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
     program_cache(p->serial, out);
     return 1;
 }
-// A compute shader's words as its own pipeline takes them (cs_variant), for vka_join.inc, or a task / mesh shader's base words for its compute form (vka_memu.c): the library's module, with the one-invocation subgroup rewrite where the device's compute stage
+// A compute shader's words as its own pipeline takes them (cs_variant), or a task / mesh shader's base words for its compute form (vka_memu.c): the library's module, with the one-invocation subgroup rewrite where the device's compute stage
 // needs it, else the half-subgroup broadcasts where it runs at 64 lanes (sg_plan's compute row, not the mesh stage's; sub_words). malloc'd
 uint32_t *vka_shader_memu_words(vka_shader *s, size_t *nb, char *err, size_t errn) {
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, cs_variant(s));
