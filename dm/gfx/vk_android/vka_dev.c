@@ -1765,7 +1765,7 @@ static void up_load_note(int waiting, VkDeviceSize bytes) {
     static unsigned counts[2];
     unsigned n = ++counts[waiting];
     if (n <= 4 || !(n & (n - 1)))
-        VLOGQ(mem, "Strong load staging: %s #%u at %.1f MiB", waiting ? "early throttle" : "early batch", n, bytes / 1048576.0);
+        VLOGQ(mem, "RAM saver load staging: %s #%u at %.1f MiB", waiting ? "early throttle" : "early batch", n, bytes / 1048576.0);
 }
 // Replay thread only. Remember confirmed progress across throttle calls and
 // slot reuse if later queries fail. Staging retirement still queries directly.

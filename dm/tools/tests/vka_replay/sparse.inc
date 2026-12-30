@@ -95,6 +95,11 @@ static void load_staging(void) {
     assert(!vka_load_staging());
     set_number("DM_VK_IMG_LOAD_STAGE", 1);
     set_number("DM_VK_RAM_SAVER", 1);
+    assert(vka_mem_total() == (8ull << 30) && vka_load_staging());
+    set_number("DM_VK_IMG_LOAD_STAGE", 0);
+    assert(!vka_load_staging());
+    set_number("DM_VK_IMG_LOAD_STAGE", 1);
+    set_number("DM_VK_RAM_SAVER", 0);
     assert(!vka_load_staging());
 }
 static void sparse_usage(void) {

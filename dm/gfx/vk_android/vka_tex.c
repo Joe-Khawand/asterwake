@@ -3034,8 +3034,10 @@ static void stage_update(const vktl_load *l, uint64_t made, uint64_t now) {
 }
 int vka_load_staging(void) {
     uint64_t until = atomic_load_explicit(&g_stage_until, memory_order_relaxed);
-    return until && vktl_load_stage(VKA_ENV("DM_VK_RAM_SAVER", 0), VKA_ENV("DM_VK_IMG_LOAD_STAGE", 1),
-                                    until, until == UINT64_MAX ? 0 : now_ns());
+    if (!until) return 0;
+    int saver = VKA_ENV("DM_VK_RAM_SAVER", 0);
+    return vktl_load_stage(saver, saver == 1 ? vka_mem_total() : 0, VKA_ENV("DM_VK_IMG_LOAD_STAGE", 1),
+                           until, until == UINT64_MAX ? 0 : now_ns());
 }
 static int g_img_pinned;    // DM_VK_IMG_LIMIT_MB is set: the pinned limit replaces the policy's rule, its working set and its guard (vktl_ws_active)
 // The texture cache's switches (vka_texlimit.h): DM_VK_IMG_RESERVE_MB picks the RAM reserve's rule, DM_VK_IMG_PSI the pressure policy, and the three marks its thresholds
@@ -3768,7 +3770,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         if (load) { eb = g_img_evict_b; g_load_end_ns = 0; }
         else g_load_end_ns = now_ns();
         if (atomic_load(&n) < 64 && vka_load_staging())
-            VLOGQ(tex, "Strong load staging: %s, %.1f MiB in image spares", load ? "start" : "tail", vka_imem_spare_bytes() / 1048576.0);
+            VLOGQ(tex, "RAM saver load staging: %s, %.1f MiB in image spares", load ? "start" : "tail", vka_imem_spare_bytes() / 1048576.0);
         if (atomic_fetch_add(&n, 1) < 64) VLOGQ(tex, "image cache: %s (images %.0f MiB, working set %.0f MiB, %.0f MiB evicted meanwhile)", load ? "an area loads, the last one's images go (DM_VK_IMG_LOAD_DROP)" : "the area is loaded",
                                                 imgs / 1048576.0, in.ws_bytes / 1048576.0, load ? 0.0 : (g_img_evict_b - eb) / 1048576.0);
     }

@@ -12,7 +12,8 @@ static VkResult next_error;
 static pthread_t self;
 uint64_t vka_mem_total(void) { return 16ull << 30; }
 void vka_ram_now(uint64_t *t, uint64_t *a) { *t = 16ull << 30; *a = avail_mb << 20; }
-int vka_load_staging(void) { return 0; }
+static int loading;
+int vka_load_staging(void) { return loading; }
 uint64_t now_ns(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -206,7 +207,13 @@ static vka_imem run(iblock *b, int n, int align) {
 }
 static void load_fit(void) {
     unsetenv("DM_VK_IMGMEM_BLOCK_MB");
+    loading = 1;
+    set_number("DM_VK_RAM_SAVER", 1);
+    assert(spare_age(&g_sps, 0) == 10000000000ull);
     set_number("DM_VK_RAM_SAVER", 2);
+    assert(!spare_age(&g_sps, 0));
+    loading = 0;
+    assert(spare_age(&g_sps, 0) == 10000000000ull);
     V.props.limits.maxMemoryAllocationCount = UINT32_MAX;
     assert(BLOCK == 4ull << 20);
     set_number("DM_VK_RAM_SAVER", 0);

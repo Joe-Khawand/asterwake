@@ -107,7 +107,9 @@ static uint64_t spare_age(const vksp_tab *s, int drop) {
     if (drop) return 0;
     if (s == &g_sp) return (uint64_t)VKA_ENV("DM_VK_IMG_SPARE_S", 30) * 1000000000ull;
     double age = VKA_ENVF("DM_VK_IMG_SPARE_SMALL_S", NAN);
-    return (uint64_t)(isnan(age) ? (vka_load_staging() ? 0 : 10) : (int)age) * 1000000000ull;
+    // Smaller upload batches on 8 GB Normal do not change the lifetime of reusable images.
+    if (isnan(age)) age = vka_load_staging() && vklr_strong(VKA_ENV("DM_VK_RAM_SAVER", 0)) ? 0 : 10;
+    return (uint64_t)(int)age * 1000000000ull;
 }
 static int spare_free_tab(vksp_tab *s, int drop) {
     for (int n = 0; ; n++) {

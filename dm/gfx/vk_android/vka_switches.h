@@ -276,7 +276,7 @@
     X(DM_VK_IMG_LOAD_DROP,       1, live, tex, "", 0, "0: with RAM saver, a loading screen does not drop the last area's images early") \
     X(DM_VK_IMG_LOAD_GPU,        0, live, tex, "", 0, "GPU-written targets at a loading screen: 1 keeps history, 0 keeps all, 2 allows history (the pressure gate is independent)") \
     X(DM_VK_IMG_LOAD_PACK,       1, live, tex, "", 0, "0: disable packing existing image blocks under pressure before a load is confirmed on Strong") \
-    X(DM_VK_IMG_LOAD_STAGE,      1, live, tex, "", 0, "Strong uses 16 MiB batches with 32 MiB in flight and releases small image spares during area loads and for 3 s after") \
+    X(DM_VK_IMG_LOAD_STAGE,      1, live, tex, "", 0, "Strong and 8 GB Normal use 16 MiB batches with 32 MiB in flight during area loads and for 3 s after. Strong also releases small image spares") \
     X(DM_VK_IMG_GPU_AVAIL_MB,    0, live, tex, "", 0, "=<MiB>: GPU-written images unused for 120 frames may be evicted while MemAvailable is under this many MiB") \
     X(DM_VK_IMG_GPU_REDRAWN,     1, live, tex, "", 0, "=0: under memory pressure any GPU-written image unused 120 frames may go, also one drawn once (its content is lost: Ocarina's plaid floor); default 1: only one the game draws again before reading") \
     X(DM_VK_IMG_CAP_MB,          0, live, tex, "", 0, "=<MiB>: at most that many MiB of images kept, however much memory is free (default 0: off)") \
@@ -635,8 +635,8 @@
     X(DM_VK_UNPLACE_SPARSE,      0, live, mem, "", 0, "Copy back only populated pages when returning pool memory.") \
     X(DM_VK_UPLOAD_ASYNC,        1, live, tex, "", 0, "=0: write-protects and deswizzles a new texture on the replay thread, not on the vk-upload helpers beside it") \
     X(DM_VK_UPLOAD_BATCH,        1, live, tex, "", 0, "=0: records a new image's first content into the submission being recorded instead of an upload batch whose...") \
-    X(DM_VK_UPLOAD_BATCH_MB,     VKS_AT_USE, live, tex, "", 0, "=<MiB>: the staging an upload batch takes before it goes to the queue (64 MiB, 16 during Strong load staging)") \
-    X(DM_VK_UPLOAD_INFLIGHT_MB,  VKS_AT_USE, live, tex, "", 0, "=<MiB>: the batch staging in flight above which the replay thread waits for the oldest upload batch (256 MiB, 32 during Strong load staging)") \
+    X(DM_VK_UPLOAD_BATCH_MB,     VKS_AT_USE, live, tex, "", 0, "=<MiB>: the staging an upload batch takes before it goes to the queue (64 MiB, 16 during load staging on Strong or 8 GB Normal)") \
+    X(DM_VK_UPLOAD_INFLIGHT_MB,  VKS_AT_USE, live, tex, "", 0, "=<MiB>: the batch staging in flight above which the replay thread waits for the oldest upload batch (256 MiB, 32 during load staging on Strong or 8 GB Normal)") \
     X(DM_VK_UPLOAD_MT,           3, live, tex, "", 0, "=<n>: helper threads (vk-upload) deswizzle big block-linear texture uploads with the replay thread, in runs...") \
     X(DM_VK_UPLOAD_MT_LATE_US,   2000, live, tex, "", 0, "=<us>: after a wait this long for a helper's last part, uploads under 4 MiB stay on one thread for 250 ms") \
     X(DM_VK_UPLOAD_MT_MIN,       256 << 10, live, tex, "", 0, "=<bytes>: the smallest texture upload DM_VK_UPLOAD_MT spreads over the helper threads") \

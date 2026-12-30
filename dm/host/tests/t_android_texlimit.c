@@ -632,10 +632,11 @@ int main(void) {
       CHECK(vktl_saver_prune_due(651 * MIB, 600 * MIB, 600 * MIB, 0, 650 * MIB), "cache growth can retry the dry pass");
       CHECK(vktl_saver_prune_due(650 * MIB, 600 * MIB, 600 * MIB, 0, 0), "a limit update can retry the dry pass"); }
     { uint64_t until = 100 + VKTL_LOAD_TAIL_NS;
-      CHECK(!vktl_load_stage(0, 1, UINT64_MAX, 100) && !vktl_load_stage(1, 1, UINT64_MAX, 100), "only Strong changes staging");
-      CHECK(!vktl_load_stage(2, 0, UINT64_MAX, 100) && !vktl_load_stage(2, 1, 0, 100), "disabled or no load");
-      CHECK(vktl_load_stage(2, 1, UINT64_MAX, 100) && vktl_load_stage(2, 1, until, 3000000099ull), "load and the next three seconds");
-      CHECK(!vktl_load_stage(2, 1, until, 3000000100ull), "normal staging after the load"); }
+      CHECK(!vktl_load_stage(0, 8 * GIB, 1, UINT64_MAX, 100) && !vktl_load_stage(1, 0, 1, UINT64_MAX, 100), "off or Normal with unknown RAM");
+      CHECK(vktl_load_stage(1, 9 * GIB, 1, UINT64_MAX, 100) && !vktl_load_stage(1, 9 * GIB + 1, 1, UINT64_MAX, 100), "Normal limits staging on the 8 GB tier");
+      CHECK(!vktl_load_stage(2, 0, 0, UINT64_MAX, 100) && !vktl_load_stage(2, 0, 1, 0, 100), "disabled or no load");
+      CHECK(vktl_load_stage(2, 0, 1, UINT64_MAX, 100) && vktl_load_stage(2, 12 * GIB, 1, until, 3000000099ull), "load and the next three seconds");
+      CHECK(!vktl_load_stage(2, 0, 1, until, 3000000100ull) && !vktl_load_stage(1, 8 * GIB, 1, until, 3000000100ull), "normal staging after the load"); }
     { vktl_load l = {0};   // a loading screen: little drawn, and much made meanwhile
       CHECK(!vktl_load_update(&l, 1, 1000, 1800 * MIB, 900 * MIB, 5 * GIB) && !l.frame, "a scene that draws half the cache is no load");
       CHECK(!vktl_load_update(&l, 1, 1060, 1800 * MIB, 60 * MIB, 5 * GIB) && l.frame == 1060, "little drawn: not a load yet (a menu draws as little)");

@@ -326,7 +326,7 @@ void vka_scratch_retire(uint64_t fence);            // everything handed out sin
 // be begun, the upload stops). vka_up_cur: after such a loop, the open batch when cb was a batch. vka_up_flush: the open batch to the queue (before every part or
 // submission the replay hands to the queue)
 extern _Thread_local int vka_scr_up;
-int vka_load_staging(void);   // Strong during area loads and the drain tail, safe outside the texture lock
+int vka_load_staging(void);   // shorter uploads during an area load and its tail, safe outside the texture lock
 int vka_up_on(void);
 VkCommandBuffer vka_up_begin(void);
 void vka_up_end(void);

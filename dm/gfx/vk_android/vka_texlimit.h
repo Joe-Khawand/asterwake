@@ -391,8 +391,8 @@ static inline int vktl_gpu_gate(const vktl_cfg *c, int pressed, double psi_some1
 typedef struct { uint64_t frame, made; int on; } vktl_load;   // frame: where the fall was seen (0: none now); made: the bytes of images made until then
 #define VKTL_LOAD_BYTES (256 * VKTL_MIB)
 #define VKTL_LOAD_TAIL_NS 3000000000ull
-static inline int vktl_load_stage(int saver, int enabled, uint64_t until, uint64_t now) {
-    return saver >= 2 && enabled && until > now;
+static inline int vktl_load_stage(int saver, uint64_t total, int enabled, uint64_t until, uint64_t now) {
+    return enabled && until > now && (saver >= 2 || (saver == 1 && vktl_8gb(total)));
 }
 static inline int vktl_load_update(vktl_load *s, int use, uint64_t cur_frame, uint64_t img_bytes, uint64_t ws_bytes, uint64_t made) {
     if (!use || ws_bytes >= img_bytes / 4) { s->frame = s->made = 0; return s->on = 0; }

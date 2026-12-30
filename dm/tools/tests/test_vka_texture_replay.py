@@ -267,7 +267,7 @@ int main(int argc, char **argv) {
     def test_sparse_usage_with_view_formats(self):
         run_texture("sparse_usage")
 
-    def test_strong_limits_staging_between_load_polls(self):
+    def test_saver_limits_staging_between_load_polls(self):
         run_texture("load_staging")
 
     def test_sparse_size_limit_then_transient_failure(self):
