@@ -70,6 +70,8 @@ The profile's `recommend` rows (game.tsv; [titles/README.md](../README.md)) give
 
 ## Shadow range
 
+**Shadow layers** (Game settings › Advanced, experimental, `DM_OOT_SHADOW_CASCADES`). Use at most two or one moving shadow layers. The last layer still reaches the selected Shadow range. Auto restores the original count. This uses the same v131072 gate as Shadow range and has no effect on unknown builds. Adapted from [Evenwake](https://github.com/Royal-Leiru/evenwake/commit/9a5884b56). Device measurements on Asterwake are pending.
+
 Current, 2026-11-16, not phone-checked (built and unit-tested only; no capture of its effect yet). Game settings › Advanced › **Shadow range** (Long 500 / Medium 200 / Short 100 / Very short 50, Auto = the game's own) sets `DM_OOT_SHADOW_RANGE=<game units>`: the dynamic shadow's last cascade split is capped at that view distance, in `runtime/extras/oot_shadow.c`, on one observation gate (`patches.py` `OBS`, `_OOT_SHADOW`, main build `e0f3ccfaf50065ae4ea01eb5aeb13b1a`). It is a `live` row: the in-game panel's Performance tab offers it as a slider, and the host reads it at every cascade fit (`platform/android/tools/nxctl.sh env DM_OOT_SHADOW_RANGE=200`). A per-game rule: the host sees only the depth passes' draws, not the slices the game fits its cascades to.
 
 **Where the game sets it (findings, read-only study of the build and the update's RomFS).**
