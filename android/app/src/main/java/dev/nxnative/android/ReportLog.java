@@ -264,16 +264,17 @@ final class ReportLog {
         }
     }
 
-    // Use the same frame counters in the attachment and the issue summary.
-    static final List<String> FRAME_METRICS = List.of(
-            "[vk] fps: ", "[nvn] timing up to frame ", "[nvn] on-screen up to frame ",
-            "[vk] memory: ", "[nvn] retained at frame ");
+    // Keep the same measurements in the attachment and summary. The prewarm target
+    // alone doesn't say how much work finished before the memory reserve stopped it.
+    static final List<String> RUN_METRICS = List.of(
+            "[vk] fps: ", "[vk] prepare: the game goes on (", "[vk] image cache limit ",
+            "[nvn] timing up to frame ", "[nvn] on-screen up to frame ", "[vk] memory: ", "[nvn] retained at frame ");
 
     // Reserve the latest samples before the crash, even when the crash handler keeps logging.
     private static int[] recentMetrics(String raw, int before) {
-        int[] at = new int[FRAME_METRICS.size() + 1 + LogDigest.MEMORY_SAMPLES];
+        int[] at = new int[RUN_METRICS.size() + 1 + LogDigest.MEMORY_SAMPLES];
         int n = 0;
-        for (String metric : FRAME_METRICS) at[n++] = raw.lastIndexOf(metric, before - 1);
+        for (String metric : RUN_METRICS) at[n++] = raw.lastIndexOf(metric, before - 1);
         at[n++] = raw.lastIndexOf(LogDigest.RAM_SAVER, before - 1);
         for (int i = n; i < at.length; i++) {
             before = raw.lastIndexOf(LogDigest.MEMORY, before - 1);

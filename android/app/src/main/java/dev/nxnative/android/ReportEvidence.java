@@ -29,6 +29,7 @@ final class ReportEvidence {
                 case "FPS_TARGET": case "FPS_LIMIT": case "FPS_DECOUPLE": case "FPSLOCKER": case "FPS_HOLD60":
                 case "PRESENT_HZ": case "PRESENT_INTERVAL": case "VK_LAYER": case "VK_PSO_ASYNC":
                 case "AUTO_MODE": case "DRS": case "SCENE_HOLD": case "OPMODE": case "VK_RAM_SAVER":
+                case "VK_RAM_BUDGET_MB": case "VK_TEX_SOFT_AUTO":
                 case "VK_TEX_SOFT": case "VK_TEX_SOFT_LEVELS": case "VK_STRETCH": case "VK_PICTURE_SIZE":
                     settings.put(key, value.matches("-?\\d{1,5}(?:[.,]\\d{1,5})?|auto|display|sharp|fast|on|off")
                             ? value : "custom");
@@ -227,7 +228,7 @@ final class ReportEvidence {
         out.append(ReportLog.limit(rendered.substring(at), 1850)).append('\n');
         if (d.ramSaver != null) out.append(d.ramSaver).append('\n');
         int before = LogDigest.firstCrash(log);
-        for (String metric : ReportLog.FRAME_METRICS) fact(out, log, metric, before);
+        for (String metric : ReportLog.RUN_METRICS) fact(out, log, metric, before);
         fact(out, log, "[nxlaunch] settings:");
         fact(out, log, "[nxlaunch] resolution ");
         fact(out, log, "[nxlaunch] texture detail ");

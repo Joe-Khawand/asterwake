@@ -329,6 +329,12 @@ public final class ReportJvmTest {
         String opts = ReportEvidence.options(java.util.List.of("DM_VK_DRIVER=/private/location", "DM_USER=Test Player",
                 "DM_FPS_LIMIT=60", "DM_FPS_LIMIT=30", "DM_AUTO_MODE=fast", "DM_OPMODE=personal", "DM_SAVE=personal"));
         check(opts.equals(" VK_DRIVER=set FPS_LIMIT=30 AUTO_MODE=fast OPMODE=custom"), "launch choices " + opts);
+        String ram = ReportEvidence.options(java.util.List.of("DM_VK_RAM_SAVER=1", "DM_VK_TEX_SOFT=0",
+                "DM_VK_TEX_SOFT_AUTO=0", "DM_VK_RAM_BUDGET_MB=4951"));
+        check(ram.equals(" VK_RAM_SAVER=1 VK_TEX_SOFT=0 VK_TEX_SOFT_AUTO=0 VK_RAM_BUDGET_MB=4951"),
+                "explicit RAM and texture overrides " + ram);
+        check(ReportEvidence.options(java.util.List.of("DM_VK_RAM_BUDGET_MB=path/private"))
+                .equals(" VK_RAM_BUDGET_MB=custom"), "non-numeric RAM override");
         String choice = "[nxlaunch] GPU driver: first (picked in the launcher)\n";
         String actual = "[dm] [vk] driver: actual driver ID 18\n";
         check(ReportEvidence.driver(choice).equals("Selected at launch: first"), "selection");
@@ -482,18 +488,35 @@ public final class ReportJvmTest {
                 + "\n[dm] [nvn] retained at frame 9200: 18000 program copies, 16500 compact keys (3.71 MiB together), dirty tables 51.32 MiB (2.56 replaced)"
                 + "\n[dm] [nvn] on-screen up to frame " + "x".repeat(142) + "\n" + SAVER + "\n";
         String fault = nativeCrash.substring(nativeCrash.indexOf("[dm] CRASH"));
-        String later = "[dm] [vk] fps: 0.0\n[dm] [nvn] retained at frame 9300: after exit\n";
-        String metrics = game(rules, Source.PREVIOUS, counters + fault + later, "running", ExitNotice.SIGNALED, 11).digest;
+        String warm = "[dm] [vk] prepare: the game goes on (memory reserve reached) after 0.4 s: "
+                + "0 of 4500 pipeline keys checked, 0 ready (read from the saved cache or compiled now)\n";
+        String cacheLimit = "[dm] [vk] image cache limit 1194 MiB: images 1216 MiB, MemTotal 11000 MiB, "
+                + "MemAvailable 434 MiB (reserve 512), image heap 9000 MiB, budget 3466 MiB, usage 3074 MiB\n";
+        String later = "[dm] [vk] fps: 0.0\n[dm] [nvn] retained at frame 9300: after exit\n"
+                + cacheLimit.replace("1194", "9000") + warm.replace("0 ready", "4500 ready");
+        String metrics = game(rules, Source.PREVIOUS, warm + cacheLimit + counters + fault + later, "running", ExitNotice.SIGNALED, 11).digest;
         check(metrics.contains("[vk] fps: 29.7") && metrics.contains("[nvn] retained at frame 9200:")
                 && !metrics.contains("after exit") && !metrics.contains("[vk] fps: 0.0"), "pre-crash frame metrics");
+        check(metrics.contains("memory reserve reached") && metrics.contains("0 of 4500 pipeline keys checked, 0 ready")
+                && metrics.contains("image cache limit 1194 MiB") && !metrics.contains("4500 ready")
+                && !metrics.contains("image cache limit 9000 MiB"), "pre-crash shader and heap measurements");
+        String launch = "[nxlaunch] run version=65536 texture=0 VK_RAM_SAVER=1 VK_TEX_SOFT=0\n"
+                + "[report] exit state=running androidReason=3 background=false loggedSeconds=37\n";
+        String reclaimed = game(rules, Source.PREVIOUS, launch + warm + cacheLimit + counters + samples,
+                "running", ExitNotice.LOW_MEMORY, 0).digest;
+        String issue = ReportLog.limit(new ReportLog().clean(reclaimed), 4096);
+        check(issue.contains("0 of 4500 pipeline keys checked, 0 ready") && issue.contains("budget 3466 MiB, usage 3074 MiB"),
+                "shader completion or heap budget missing from low-memory issue");
         String compact = ReportLog.compact(noise + counters + samples + fault + noise.repeat(2), 60 * 1024);
         check(compact.contains(counters) && compact.contains(samples.substring(samples.indexOf('\n') + 1))
                 && compact.contains(fault), "lost memory or timing evidence in smallest upload");
         String longWarning = "[dm] request failed " + "x".repeat(3800) + "\n";
-        String dense = noise + longWarning + counters + noise + gpu + noise + oom + noise + samples + fault + noise.repeat(2);
+        String dense = noise + warm + noise + longWarning + counters + noise + gpu + noise + oom + noise
+                + cacheLimit + noise + samples + fault + later + noise.repeat(2);
         for (int limit : new int[]{96, 60}) {
             dense = ReportLog.compact(dense, limit * 1024);
             check(dense.length() <= limit * 1024 && dense.contains(longWarning) && dense.contains(counters)
+                    && dense.contains(warm) && dense.contains(cacheLimit)
                     && dense.contains("the device is lost") && dense.contains(oom) && dense.contains(fault)
                     && dense.contains(samples.substring(samples.indexOf('\n') + 1)), "repeated compaction lost evidence");
         }
