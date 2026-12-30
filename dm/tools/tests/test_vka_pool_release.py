@@ -32,8 +32,14 @@ class PoolRelease(unittest.TestCase):
 #define VKFB_PG 4096
 #define VKA_ENV(key,d) saver
 #define VLOGQ(kind,...) do { if (verbose) fprintf(stderr, __VA_ARGS__); } while (0)
+#define VRED(...) ((void)0)
 #define die(...) abort()
-typedef struct { uintptr_t lo, hi; } seg_t;
+#define close(fd) ((void)0)
+typedef struct { uintptr_t lo, hi, head; int fd_alias, join_fd, mem, buf; } seg_t;
+typedef struct { seg_t *s; int n, cap; } segvec;
+static seg_t g_sg[1], *g_pend;
+static int g_nsg, g_npend, g_pendcap;
+static _Atomic uint64_t g_sg_gen, g_placed_bytes;
 static seg_t g_give_region[2], seg;
 static const seg_t *g_give_ready;
 static _Atomic int g_give_visible;
@@ -56,11 +62,19 @@ static void pend_done(uintptr_t a, uintptr_t b) {
     pthread_mutex_unlock(&g_pendmu);
 }
 static void *give_stage(const seg_t *s) { return memset(stage_bytes, 0, sizeof stage_bytes); }
-static void unplace_after(const seg_t *s, uint64_t fence, int waited, int worker) { syncs++; }
-static void seg_free(const seg_t *s, int ok, uint64_t fence) {
+static void release_memory(int dev, int mem, void *alloc) {
     assert(!pending && published == 1);
+    assert(g_placed_bytes == sizeof arena + seg.head);
     retired++;
 }
+static void unmap(int dev, int mem) {}
+static void destroy(int dev, int buf, void *alloc) {}
+static struct { int dev; } V;
+static struct {
+    void (*vkUnmapMemory)(int, int);
+    void (*vkDestroyBuffer)(int, int, void *);
+    void (*vkFreeMemory)(int, int, void *);
+} vk = {unmap, destroy, release_memory};
 #define vka_hung() 0
 #define nvn_dirty_give_hold(p,n) (!tracked)
 #define nvn_dirty_give_unhold(u) assert((u) == !tracked)
@@ -76,6 +90,14 @@ static size_t vkg_copy(void *d, const void *s, size_t n) {
 static void *vkg_publish(void *p, size_t n, uintptr_t lo) {
     published++;
     return memcpy((void *)lo, p, n);
+}
+"""
+        code += section("static void detach(", "static void unplace_after(")
+        code += r"""
+static void unplace_after(const seg_t *s, uint64_t fence, int waited, int worker) {
+    assert(!waited && worker);
+    unplace_free(s, waited, fence);
+    syncs++;
 }
 """
         code += section("static struct { uintptr_t lo, hi; } g_give_drop;", "int dm_gfx_guest_open(")
@@ -98,7 +120,12 @@ static void test(int strong, int alias, int live, int partial, int fence, int re
     waiting = copies = published = retired = syncs = 0;
     pending = 1;
     memset(arena, 0xab, sizeof arena);
-    seg = (seg_t){(uintptr_t)arena, (uintptr_t)arena + sizeof arena};
+    seg = (seg_t){(uintptr_t)arena, (uintptr_t)arena + sizeof arena, .head = 4096, .fd_alias = 1};
+    g_placed_bytes = sizeof arena + seg.head;
+    g_sg[0] = seg; g_nsg = 1; g_npend = 0;
+    segvec v = {0};
+    detach(0, &v);
+    assert(v.n == 1 && !g_nsg && g_placed_bytes == sizeof arena + seg.head);
     g_give_region[1] = alias ? seg : (seg_t){0};
     pthread_t a, b;
     assert(!pthread_create(&a, NULL, waiter, release ? arena : NULL));
@@ -107,7 +134,9 @@ static void test(int strong, int alias, int live, int partial, int fence, int re
     assert(!pthread_create(&b, NULL, waiter, NULL));
     while (waiting != 2) pthread_cond_wait(&cv, &g_pendmu);
     pthread_mutex_unlock(&g_pendmu);
-    give_segment(&seg, 1, fence);
+    give_segment(v.s, 1, fence);
+    free(v.s);
+    assert(g_placed_bytes == (fence ? 0 : sizeof arena + seg.head));
     assert(!pthread_join(a, NULL));
     assert(!pthread_join(b, NULL));
     assert(!g_give_drop.hi && !g_give_visible && !g_give_ready);
