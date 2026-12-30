@@ -276,12 +276,14 @@ static void automatic_detail(void) {
 static void large_detail(int larger_device) {
     total_mb = larger_device ? 11113 : 7073;
     available_mb = 421;
-    unsigned char src;
-    tex_t t = {.has_layout = 1, .mem = &src, .L.size = 56 * VKTL_MIB};
-    t.d.width = t.d.height = 1365;
-    t.d.levels = 11;
-    t.d.target = NVN_TEXTURE_TARGET_2D_ARRAY;
-    vka_fmt f = {.bw = 8, .bh = 8, .bpb = 16};
+    test_pool_flags = CACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED;
+    tex_t t = {.has_layout = 1, .mem = storage, .pool = &test_pool,
+               .d = {.width = 1365, .height = 1365, .depth = 90, .levels = 11, .samples = 1,
+                     .flags = NVN_TEXTURE_FLAGS_IMAGE, .target = NVN_TEXTURE_TARGET_2D_ARRAY, .format = NVN_FORMAT_RGBA_ASTC_8x8}};
+    vka_fmt f;
+    nvn_tex_layout(&t.d, &t.L);
+    assert(t.L.layers == 90 && t.L.size >= 56 * VKTL_MIB && vka_fmt_of(t.d.format, &f));
+    assert(storage_mode(&t, storage, &f, 0, 1) == ST_TRACK);
     assert(!soft_want(&t, &f, ST_TRACK));
     set_number("DM_VK_RAM_SAVER", 1);
     if (larger_device) {
@@ -290,6 +292,9 @@ static void large_detail(int larger_device) {
     }
     unsigned generation = vka_env_gen;
     assert(soft_want(&t, &f, ST_TRACK));
+    t.d.format = NVN_FORMAT_RGBA_ASTC_8x8_SRGB;
+    assert(vka_fmt_of(t.d.format, &f) && soft_want(&t, &f, ST_TRACK));
+    t.L.size = 56 * VKTL_MIB;   // Test the reserve boundary in whole MiB.
     available_mb = 512 + 56;
     assert(!soft_want(&t, &f, ST_TRACK));
     available_mb--;
@@ -301,6 +306,9 @@ static void large_detail(int larger_device) {
     assert(!g_soft_auto && !g_soft_tight && vka_env_gen == generation);
     int before = meminfo_reads;
     assert(!soft_want(&t, &f, ST_ZERO));
+    t.has_layout = 0;
+    assert(!soft_want(&t, &f, ST_TRACK));
+    t.has_layout = 1;
     t.L.size = 16 * VKTL_MIB - 1;
     assert(!soft_want(&t, &f, ST_TRACK));
     t.L.size++;
@@ -311,6 +319,10 @@ static void large_detail(int larger_device) {
     assert(!soft_want(&t, &f, ST_TRACK));
     set_number("DM_VK_TEX_SOFT", 1);
     assert(soft_want(&t, &f, ST_TRACK));
+    assert(vksoft_add(&g_soft_hard, (uintptr_t)t.mem));
+    assert(!soft_want(&t, &f, ST_TRACK));   // a copy needs every level, even with Softer
+    free(g_soft_hard.k);
+    g_soft_hard = (vksoft_set){0};
     assert(meminfo_reads == before);
 }
 
