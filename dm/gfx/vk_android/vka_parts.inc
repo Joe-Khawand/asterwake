@@ -305,15 +305,19 @@ static int parts_load(pstate *P, const vka_gkey *k, gpl_parts *G, int frame) {
         else if (frame) { atomic_fetch_add(&g_late[LATE_ABSENT], 1); return 0; }   // (one part must be compiled: the background thread takes the other from here)
     }
     if (!n && (have == 3 || P->sh[1] || !(have & 1))) return have == 3;   // (3: another thread made both since the caller asked)
+    if (n) la_start();
     uint64_t t0 = now_ns();
     if (frame) { if (t0 - window > PT_WINDOW_NS) { window = t0; spent = 0; } if (spent > (uint64_t)VKA_ENV("DM_VK_PARTS_FRAME_MS", 8) * 1000000) { atomic_fetch_add(&g_late[LATE_TIME], 1); return 0; } }
     int ok = 0, bad = 0;
     for (int i = 0; i < 2; i++) if (r[i]) {
-        if ((t_part_pc[i] = pt_cache(r[i]))) { t_part_raw[i] = r[i]->raw; atomic_fetch_add(&g_pt_raw, r[i]->raw); }
+        if ((t_part_pc[i] = pt_cache(r[i]))) t_part_raw[i] = r[i]->raw;
         else bad = 1;
     }
     if (!(frame && bad)) { VkPipeline part[2]; uint32_t np = 0; ok = gpl_shader_parts(P, G, part, &np, PART_CACHED); }
-    for (int i = 0; i < 2; i++) { if (t_part_pc[i]) vk.vkDestroyPipelineCache(V.dev, t_part_pc[i], NULL); t_part_pc[i] = VK_NULL_HANDLE; }
+    for (int i = 0; i < 2; i++) {
+        if (t_part_pc[i]) vk.vkDestroyPipelineCache(V.dev, t_part_pc[i], NULL);
+        t_part_pc[i] = VK_NULL_HANDLE; t_part_raw[i] = 0;
+    }
     // An older store may have only the matching pixel part for a program with more stages.
     int pixel = !ok && !bad && !r[0] && r[1] && (P->sh[2] || P->sh[3] || P->sh[4]) && (gpl_made(G) & 2);
     atomic_fetch_add(ok || pixel ? &g_pt_loads : bad ? &g_pt_bad : &g_pt_other, 1);
@@ -341,6 +345,7 @@ static void parts_absent(const pstate *P, const vka_gkey *k, const gpl_parts *G)
     }
 }
 static uint64_t parts_bytes(void) { return atomic_load(&g_pt_raw); }   // loaded and not given back (parts_freed)
+static void parts_kept(uint64_t raw) { atomic_fetch_add(&g_pt_raw, raw); }
 static void parts_freed(uint64_t raw) { atomic_fetch_sub(&g_pt_raw, raw); }
 static int parts_line(char *out, size_t n) {
     uint64_t l = atomic_load(&g_pt_loads), o = atomic_load(&g_pt_other), b = atomic_load(&g_pt_bad), all = l + o + b;

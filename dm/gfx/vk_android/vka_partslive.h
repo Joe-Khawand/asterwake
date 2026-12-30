@@ -1,5 +1,5 @@
-// The shader parts loaded ahead of their first draw (DM_VK_PARTS, vka_pso.c la_one), oldest first when memory runs short. A part given back is in the store.
-// Only parts loaded ahead are in here, never one compiled in play. One owner (vk-pslib). Tested by dm/host/tests/t_android_partslive.c
+// Shader parts from the store, loaded ahead or on demand, oldest first when memory runs short. Never evict a part compiled in play.
+// g_mu protects the live list and its index. Only vk-pslib samples memory and sweeps. Tested by dm/host/tests/t_android_partslive.c
 #pragma once
 #include <math.h>
 #include <stdint.h>
@@ -7,7 +7,14 @@
 #include <string.h>
 
 enum { VKPL_BUCKETS = 4096 };
-typedef struct vkpl_part { struct vkpl_part *chain, *older, *newer; void *lib, *key; uint64_t h, t; int kind; uint32_t raw; } vkpl_part;   // key, h: the caller's map entry; t: last named by a new program; raw: its bytes in the budget
+typedef struct vkpl_part {
+    struct vkpl_part *chain, *older, *newer;
+    void *lib;
+    uint64_t h, t;   // map hash, last named by a new program
+    int kind;
+    uint32_t raw;   // bytes in the budget
+    char key[];
+} vkpl_part;
 typedef struct { vkpl_part *b[VKPL_BUCKETS], *oldest, *newest; uint32_t n; int trim; uint64_t next_read, avail; } vkpl_state;
 
 // Loading and giving back share vk-pslib's reading. Below the loading reserve nothing more is loaded ahead; only below three quarters of it do the oldest go back, until
@@ -37,17 +44,18 @@ static inline void vkpl_unlink(vkpl_state *s, vkpl_part *q) {
     if (q->newer) q->newer->older = q->older; else s->newest = q->older;
 }
 // A new program names lib. fresh: loaded for it just now; else it counts only if it is in here already (one compiled in play is not: it stays)
-static inline void vkpl_note(vkpl_state *s, void *lib, int fresh, int kind, const void *key, size_t klen, uint64_t h, uint32_t raw, uint64_t now_ns) {
+// Returns whether the library is tracked. A fresh library without a record must not stay in the map.
+static inline int vkpl_note(vkpl_state *s, void *lib, int fresh, int kind, const void *key, size_t klen, uint64_t h, uint32_t raw, uint64_t now_ns) {
     vkpl_part **p = vkpl_slot(s, lib), *q = *p;
     if (q) vkpl_unlink(s, q);
     else {
-        if (!fresh || !(q = (vkpl_part *)calloc(1, sizeof *q))) return;
-        if (!(q->key = malloc(klen))) { free(q); return; }
+        if (!fresh || klen > SIZE_MAX - sizeof *q || !(q = (vkpl_part *)calloc(1, sizeof *q + klen))) return 0;
         memcpy(q->key, key, klen); q->lib = lib; q->h = h; q->kind = kind; q->raw = raw; *p = q; s->n++;
     }
     q->t = now_ns; q->newer = NULL; q->older = s->newest;
     if (s->newest) s->newest->newer = q; else s->oldest = q;
     s->newest = q;
+    return 1;
 }
 static inline int vkpl_due(const vkpl_state *s, uint64_t now_ns, uint32_t keep, uint64_t age_ns) { return s->n > keep && now_ns >= s->oldest->t && now_ns - s->oldest->t >= age_ns; }
 // The oldest part past the newest keep ones and at least age_ns old, out of the state: the caller's (vkpl_free). NULL: none
@@ -56,4 +64,4 @@ static inline vkpl_part *vkpl_take(vkpl_state *s, uint64_t now_ns, uint32_t keep
     vkpl_part *q = s->oldest; vkpl_unlink(s, q); *vkpl_slot(s, q->lib) = q->chain; q->chain = NULL; s->n--;
     return q;
 }
-static inline void vkpl_free(vkpl_part *q) { free(q->key); free(q); }
+static inline void vkpl_free(vkpl_part *q) { free(q); }

@@ -15,7 +15,12 @@ def function(src, name):
 
 
 MODEL = r'''
+#include <stdlib.h>
+static int fail_alloc;
+static void *test_calloc(size_t n, size_t size) { return fail_alloc ? NULL : calloc(n, size); }
+#define calloc test_calloc
 #include "vka_partslive.h"
+#undef calloc
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -39,7 +44,11 @@ static struct { int dev; } V;
 static void destroy(int dev, void *p, void *a) { destroyed++; }
 static void drop(int dev, void *p, void *a) {}
 static struct { int (*vkGetPipelineCacheData)(int, int, size_t *, void *); void (*vkDestroyPipeline)(int,void*,void*), (*vkDestroyPipelineCache)(int,void*,void*); } vk = {NULL, destroy, drop};
-static void **km_slot(int *lib, const void *k, uint64_t h) { return NULL; }
+static void *live[4097];
+static void **km_slot(int *lib, const void *k, uint64_t h) {
+    assert(lib == &g_lib[1] && !memcmp(k, "key", 4) && h && h <= 4096);
+    return &live[h];
+}
 typedef struct { int chash; struct { int stage; } *e; } vka_shader;
 typedef struct { vka_shader *sh[5]; struct { int id; } fs_lay, pre_lay; int picked[2]; } pstate;
 typedef struct { int len, raw; } ptrec;
@@ -53,9 +62,15 @@ static ptrec g_pt[2] = {{1, 100}, {1, 100}};
 static uint32_t g_pt_n = 2, slots[] = {1, 2};
 static uint32_t *pt_find(int id) { return slots + id; }
 #define pt_name(p, k, g, i) (i)
-static void *pt_cache(const ptrec *r) { loads++; return (void *)r; }
+static const ptrec *fail;
+static void *pt_cache(const ptrec *r) { loads++; return r == fail ? NULL : (void *)r; }
 static void *t_part_pc[2];
 static uint32_t t_part_raw[2];
+static int started;
+#define la_start() (started = 1)
+enum { L_PRE = 1, L_FS, L_PREFS };
+#define LIB_REFUSED ((void *)(uintptr_t)1)
+#define LIB_BUSY ((void *)(uintptr_t)2)
 enum { LATE_ABSENT, LATE_TIME, LATE_OTHER, PART_CACHED, PT_WINDOW_NS = 16000000 };
 static _Atomic uint64_t g_late[3], g_pt_raw, g_pt_loads, g_pt_bad, g_pt_other, g_pt_max, g_pt_ns;
 static int gpl_shader_parts(pstate *p, gpl_parts *g, VkPipeline *part, uint32_t *n, int mode) {
@@ -85,16 +100,57 @@ static vka_shader *vka_shader_by_key(uint64_t key) { lookups++; return NULL; }
         code += worker[:worker.index('    uint64_t k5[')] + '}\n'
         code += r'''
 int main(void) {
-    for (int i = 1; i <= 4096; i++) vkpl_note(&g_pl, (void *)((uintptr_t)i << 8), 1, 1, "key", 4, i, 100, i);
-    g_pt_raw = g_pl.n * 100;
+    uint64_t start = now;
+    void *slot = LIB_BUSY;
+    t_part_pc[0] = &g_pt[0]; t_part_raw[0] = 100;
+    lib_publish(&slot, NULL, PART_CACHED, L_PRE, "key", 4, 1);
+    assert(!slot && !parts_bytes());
+    slot = LIB_BUSY;
+    lib_publish(&slot, NULL, 0, L_PRE, "key", 4, 1);
+    assert(slot == LIB_REFUSED);
+    slot = LIB_BUSY;
+    lib_publish(&slot, (void *)3, 0, L_PRE, "key", 4, 1);
+    assert(slot == (void *)3);
+    slot = LIB_BUSY;
+    lib_publish(&slot, (void *)4, PART_CACHED, L_FS, "key", 4, 1);
+    assert(slot == (void *)4 && !g_pl_parts);
+    slot = LIB_BUSY;
+    lib_publish(&slot, (void *)5, PART_CACHED, L_PREFS, "key", 4, 1);
+    assert(slot == (void *)5 && !g_pl_parts && !parts_bytes());
+    // If there is no room for the tracking record, the caller must release the handle.
+    slot = LIB_BUSY; fail_alloc = 1;
+    assert(!lib_publish(&slot, (void *)6, PART_CACHED, L_PRE, "key", 4, 1));
+    assert(!slot && !g_pl_parts && !parts_bytes());
+    fail_alloc = 0;
+    for (int i = 1; i <= 4096; i++) {
+        now = i;
+        live[i] = LIB_BUSY;
+        lib_publish(&live[i], (void *)((uintptr_t)i << 8), PART_CACHED, L_PRE, "key", 4, i);
+    }
+    now = start;
+    assert(g_pl_parts == 4096 && parts_bytes() == 409600);
     assert(!la_over_budget());
     la_sweep();
     assert(g_pl.n == 4096 && !destroyed && reads == 1);
     g_pt_raw = 448ull << 20; now += 1000000000;   // near the 512 MiB that may be loaded ahead, with memory to spare
+    live[2] = (void *)7;   // a replacement in the same slot must survive
     la_sweep();
     assert(g_pl.n == 3840 && destroyed == 256 && !la_over_budget());
-    for (int i = 5001; i <= 5256; i++) vkpl_note(&g_pl, (void *)((uintptr_t)i << 8), 1, 1, "key", 4, i, 100, 4096);
-    g_pt_raw = g_pl.n * 100; destroyed = 0; reads = 1;
+    assert(!live[1] && live[2] == (void *)7 && !live[256] && live[257]);
+    live[2] = NULL;
+    // Reload the same 256 evicted parts on demand. Repeated references add no second charge.
+    g_pt_raw = 384000; destroyed = 0; reads = 1;
+    for (int i = 1; i <= 256; i++) {
+        void *lib = (void *)((uintptr_t)i << 8);
+        live[i] = LIB_BUSY;
+        lib_publish(&live[i], lib, PART_CACHED, L_PRE, "key", 4, i);
+        // The work completed after a replacement took the slot. Neither a success nor a failure may displace it.
+        lib_publish(&live[i], (void *)((uintptr_t)lib + 1), PART_CACHED, L_PRE, "key", 4, i);
+        lib_publish(&live[i], NULL, PART_CACHED, L_PRE, "key", 4, i);
+        assert(live[i] == lib);
+    }
+    t_part_pc[0] = NULL; t_part_raw[0] = 0;
+    assert(g_pl_parts == 4096 && parts_bytes() == 409600);
     now += 1000000000; avail = 2047; la_sweep();
     assert(la_over_budget() && reads == 2 && g_pl.n == 4096 && !destroyed);   // nothing more is loaded, nothing goes back
     now += 1000000000; avail = 1535;
@@ -112,6 +168,7 @@ int main(void) {
     vka_shader sh = {1}; pstate p = {.sh = {&sh, &sh}}; gpl_parts g = 0; vka_gkey k = 0;
     for (int i = 0; i < 1000; i++) { now += 1000000000; assert(parts_load(&p, &k, &g, i & 1)); }
     assert(loads == 2000 && reads == 6);
+    assert(started);   // even if no prefetch ever supplied a key
     p.sh[2] = &sh;
     assert(parts_load(&p, &k, &g, 1) && loads == 2002 && reads == 6);
     // An old store only has the pixel part. The frame defers the draw and the worker
@@ -120,6 +177,15 @@ int main(void) {
     assert(!parts_load(&p, &k, &g, 1) && loads == 2002);
     assert(!parts_load(&p, &k, &g, 0) && loads == 2003 && made == 2);
     assert(g_pt_loads == 1002 && !g_pt_bad && !g_pt_other);
+    // One valid cache and one damaged cache on the frame path. Neither becomes a library.
+    slots[0] = 1; made = 0; fail = &g_pt[1];
+    uint64_t held = parts_bytes();
+    for (int i = 0; i < 50; i++) assert(!parts_load(&p, &k, &g, 1));
+    assert(g_pt_bad == 50 && parts_bytes() == held);
+    assert(!t_part_pc[0] && !t_part_pc[1] && !t_part_raw[0] && !t_part_raw[1]);
+    // A concurrent winner can also leave the caller with no new libraries to charge.
+    fail = NULL;
+    assert(parts_load(&p, &k, &g, 0) && parts_bytes() == held);
     // Speculation must not materialize a shader for a load we already know we have to skip.
     la_job job = {.n = 1, .key = {7}};
     g_pt_raw = 0; now += 1000000000; avail = 2047;
@@ -135,6 +201,14 @@ int main(void) {
     compiling = 1; now += 1000000000;
     la_one(&job);
     assert(lookups == 2 && g_la_unres == 2 && g_la_budget == 2 && reads == 9);
+    // Do not evict a library while a draw is linking. Retry on the next sweep.
+    avail = 1024; g_pt_raw = held;
+    assert(!pthread_rwlock_rdlock(&g_lib_use));
+    now += 1000000000; la_sweep();
+    assert(g_pl_parts == 3328 && parts_bytes() == held);
+    assert(!pthread_rwlock_unlock(&g_lib_use));
+    now += 1000000000; la_sweep();
+    assert(g_pl_parts == 3072 && parts_bytes() == held - 25600);
     while (g_pl.n) vkpl_free(vkpl_take(&g_pl, now, 0, 0));
 }
 '''
