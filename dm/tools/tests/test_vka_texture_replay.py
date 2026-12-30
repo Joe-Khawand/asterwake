@@ -1664,13 +1664,19 @@ static void sblk_free(sblk *b) {
         code += part("static uint64_t g_n_ubatch,", "int vka_up_on(")
         code += r"""
 typedef int VkCommandBuffer;
-static int g_ui, flushed;
-static struct { VkCommandBuffer cb; } g_ub[1] = {{1}};
-static void vka_up_flush(void) { flushed++; }
-static VkCommandBuffer vka_up_begin(void) { return 2; }
-static VkCommandBuffer up_fallback(void) { assert(0); return 0; }
+#define NUP 2
+static int g_ui, flushed, fail_begin;
+static struct { VkCommandBuffer cb; } g_ub[NUP] = {{1}, {2}};
+static void vka_up_flush(void) { flushed++; g_ui = -1; }
+static VkCommandBuffer vka_rp_cb(void) { return 3; }
+static VkCommandBuffer vka_up_begin(void) {
+    if (fail_begin) { fail_begin = 0; return 0; }
+    vka_scr_up = 1;
+    g_ui = 1;
+    return g_ub[g_ui].cb;
+}
 """
-        code += part("VkCommandBuffer vka_up_point(", "void vka_up_flush(")
+        code += part("void vka_up_end(void) {", "void vka_up_flush(")
         code += part("void vka_up_throttle(", "void vka_up_stats(")
         code += r"""
 static void allocation_pressure(void) {
@@ -1699,6 +1705,16 @@ int main(void) {
     assert(vka_up_point(1) == 1 && !flushed);
     batch_mb = NAN;
     assert(vka_up_point(1) == 2 && flushed == 1);
+    assert(vka_up_cur(1) == 2);   // the original batch was sent
+    fail_begin = 1;
+    VkCommandBuffer last_copy = vka_up_point(2);
+    assert(last_copy == vka_rp_cb() && !vka_scr_up && flushed == 2);
+    assert(vka_up_point(last_copy) == last_copy);
+    // The final barrier must follow the last mip's copy, even if a batch could start again now.
+    assert(vka_up_cur(1) == last_copy && !vka_scr_up && g_ui < 0);
+    vka_up_end();
+    assert(vka_up_begin() == 2 && vka_up_cur(2) == 2 && vka_scr_up);
+    vka_up_end();
     g_ubytes = 0;
     g_utl = 1; query_error = 1; assert(up_done() == 0); query_error = 0;
     sblk b[16] = {0};

@@ -1798,6 +1798,8 @@ static int is_batch(VkCommandBuffer cb) { for (int i = 0; i < NUP; i++) if (cb &
 static VkCommandBuffer up_fallback(void) { vka_scr_up = 0; return vka_rp_cb(); }
 VkCommandBuffer vka_up_cur(VkCommandBuffer cb) {   // the open batch when cb was one (vka_up_point may have sent it), else cb
     if (!is_batch(cb)) return cb;
+    // After a failed restart the remaining copies use the replay buffer. Keep their barrier there too.
+    if (!vka_scr_up) return vka_rp_cb();
     if (g_ui >= 0) return g_ub[g_ui].cb;
     VkCommandBuffer n = vka_up_begin(); return n ? n : up_fallback();
 }
