@@ -105,10 +105,12 @@ static inline const char *vkrs_mib(char b[24], int64_t bytes) {
     return b;
 }
 static inline void vkrs_sample(char *line, size_t n, uint64_t ms, const char *status, const char *meminfo, int64_t vk_bytes) {
-    char rss[24], peak[24], avail[24], vk[24];
-    snprintf(line, n, "[nxlaunch] memory: t=%llums rss=%s peak=%s avail=%s vkAlloc=%s",
+    char rss[24], peak[24], avail[24], vk[24], anon[24], swap[24], free_swap[24];
+    snprintf(line, n, "[nxlaunch] memory: t=%llums rss=%s peak=%s avail=%s vkAlloc=%s anon=%s swap=%s swapFree=%s",
              (unsigned long long)ms, vkrs_mib(rss, vkrs_bytes(status, "VmRSS")), vkrs_mib(peak, vkrs_bytes(status, "VmHWM")),
-             vkrs_mib(avail, vkrs_bytes(meminfo, "MemAvailable")), vkrs_mib(vk, vk_bytes));
+             vkrs_mib(avail, vkrs_bytes(meminfo, "MemAvailable")), vkrs_mib(vk, vk_bytes),
+             vkrs_mib(anon, vkrs_bytes(status, "RssAnon")), vkrs_mib(swap, vkrs_bytes(status, "VmSwap")),
+             vkrs_mib(free_swap, vkrs_bytes(meminfo, "SwapFree")));
 }
 static inline int vkrs_read(const char *path, char *buf, size_t size) {
     if (!size) return 0;

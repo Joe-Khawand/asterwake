@@ -214,7 +214,7 @@ static uint64_t memory_ms(void) {
     return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 static void memory_sample(uint64_t ms) {
-    char status[2048], info[512], line[160];
+    char status[2048], info[1024], line[224];
     vkrs_read("/proc/self/status", status, sizeof status);
     vkrs_read("/proc/meminfo", info, sizeof info);
     vkrs_sample(line, sizeof line, ms, status, info, nxhost_vk_allocated_bytes ? nxhost_vk_allocated_bytes() : -1);

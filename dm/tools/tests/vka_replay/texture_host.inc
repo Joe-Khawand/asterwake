@@ -69,6 +69,7 @@ void vka_retire(uint64_t submit, void (*fn)(void *), void *arg) {
 }
 void vka_rp_image_move(void) {}
 uint64_t vka_rp_prep_fence(void) { return prep == UINT64_MAX ? fence : prep; }
+uint64_t vka_scratch_bytes(uint32_t *blocks) { if (blocks) *blocks = 1; return sizeof staging; }
 int vka_scratch(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     assert(allow_scratch && n && n <= sizeof staging && align);
     if (fail_scratch || (pages.im && !begin_sparse_upload())) return 0;

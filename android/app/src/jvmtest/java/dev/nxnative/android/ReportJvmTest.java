@@ -280,7 +280,7 @@ public final class ReportJvmTest {
     private static final String SAVER = "[dm] [vk] RAM saver: budget 7680 MiB, total 8000.5 MiB "
             + "(anon 900.5, swap 3200.0, GPU 2400.0 MiB via KGSL), allocated cache 1500.5 MiB, "
             + "cap 1180.0 MiB, bound no, working set 1100 MiB, soft threshold yes, 6 soft textures (15.0 MiB omitted), "
-            + "0.0 MiB free in blocks, drain freed 0.0 MiB of live images, saver evicted 7 images (11.0 MiB), "
+            + "30.0 MiB free in blocks, 299.0 MiB spare, 72.0 MiB scratch, drain freed 0.0 MiB of live images, saver evicted 7 images (11.0 MiB), "
             + "2 (3.0 MiB) made again within 1800 frames, 1500.0 MiB of placed pools";
 
     private static void large(Path dir) throws IOException {
@@ -447,10 +447,11 @@ public final class ReportJvmTest {
         check(ReportEvidence.needsContext(live.end) && ReportEvidence.needsContext(past.end)
                 && !ReportEvidence.needsContext(prompt.end) && !ReportEvidence.needsContext(automatic.end), "report hint");
         String samples = "";
-        for (int i = 1; i <= 5; i++) samples += "[nxlaunch] memory: t=" + i + "ms rss=300MiB\n";
+        for (int i = 1; i <= 5; i++) samples += "[nxlaunch] memory: t=" + i + "000000ms rss=3000MiB peak=10496MiB avail=1024MiB "
+                + "vkAlloc=3200MiB anon=1200MiB swap=2400MiB swapFree=3200MiB\n";
         String digest = game(rules, Source.PREVIOUS, samples + nativeCrash + "[nxlaunch] memory: t=6ms\n",
                 "running", ExitNotice.SIGNALED, 11).digest;
-        check(digest.contains(samples.substring(samples.indexOf('\n') + 1)) && !digest.contains("t=1ms")
+        check(digest.contains(samples.substring(samples.indexOf('\n') + 1)) && !digest.contains("t=1000000ms")
                 && !digest.contains("t=6ms"), "last four pre-crash samples");
         String saver = SAVER.replace("8000.5", "1000.5") + "\n" + SAVER + "\n";
         String low = game(rules, Source.PREVIOUS, saver, "running", ExitNotice.LOW_MEMORY, 0).digest;
@@ -459,6 +460,13 @@ public final class ReportJvmTest {
         String saved = game(rules, Source.PREVIOUS, saver + nativeCrash + after, "running", ExitNotice.SIGNALED, 11).digest;
         check(saved.contains(SAVER) && !saved.contains("2000.5"), "pre-crash RAM saver reading");
         String noise = "line\n".repeat(4096);
+        String counters = "[dm] [vk] fps: 29.7\n[dm] [vk] memory: " + "x".repeat(128)
+                + "\n[dm] [nvn] timing up to frame " + "x".repeat(285)
+                + "\n[dm] [nvn] on-screen up to frame " + "x".repeat(142) + "\n" + SAVER + "\n";
+        String fault = nativeCrash.substring(nativeCrash.indexOf("[dm] CRASH"));
+        String compact = ReportLog.compact(noise + counters + samples + fault + noise.repeat(2), 60 * 1024);
+        check(compact.contains(counters) && compact.contains(samples.substring(samples.indexOf('\n') + 1))
+                && compact.contains(fault), "lost memory or timing evidence in smallest upload");
         for (String crash : new String[]{"[dm] CRASH sig=11 pc=main+0x123\n", javaCrash.replace("\n", "\r\n")}) {
             String raw = noise + "[dm] CRASH sig=0\n" + ExitNotice.JAVA_CRASH + "truncated\n" + noise
                     + samples + noise + crash + noise + "[nxlaunch] memory: t=6ms\n" + noise;

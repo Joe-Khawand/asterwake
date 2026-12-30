@@ -14,13 +14,15 @@ The app captures these details when available.
 | Graphics | Prefer the driver actually loaded. A selected driver is labeled when Vulkan never got that far. Check resolution, texture detail, frame generation, active overrides, overlays and cheats before reproducing. |
 | Performance | Compare frame rate, timings, dropped frames, p99, memory footprint and thermal state near the failure. A short session may end before the first sample. Played time is cumulative for the title. Logged seconds cover the recorded run. |
 | Memory | The last four samples show elapsed time, process RSS and peak RSS, system RAM available and live tracked Vulkan allocations. Vulkan allocations can overlap RSS and exclude driver internals. Do not add the counters together. A `?` means unavailable. |
-| RAM saver | Compare the last recorded budget and estimated total with the texture cache allocation and cap. The budget is a target. The eviction count includes only images the ordinary cache policy would have kept. A missing reading can mean the run ended before the first measurement. |
+| RAM saver | Compare the estimated total with its budget, then check working set, omitted texture bytes, free block space, spare allocations and scratch memory. The budget is a target. The bound flag says whether the saver lowered the ordinary cache limit. The eviction count covers only images the ordinary policy would have kept. |
 | Crash or exit | Match the run’s exit record, signal, address, program counter or Java exception class and the Android exit reason with the first errors, stack and last completed stage. The collapsible digest uses the same rules as the launcher. Its line numbers refer to the uploaded excerpt. |
 | Prepare | Inspect the failing step, stage, counters, retry and interruption state, free space, input type, job build, error and current tool output. A failure before a job exists has only the available identification and error details. |
 
 The digest identifies the source of each game report. An in-game snapshot records what was happening while the game was alive. A previous run, startup error, exit prompt or automatic crash report uses the evidence available for that run.
 
 The launcher records memory before startup, every two seconds for the first minute and every ten seconds afterward. A sudden kill can leave a gap after the last sample. Android may supply its own earlier RSS sample for an exited process (`androidSampleRssMiB`). Neither source measures the exact instant of death.
+
+For longer sessions, compare readings from the same part of the game. `anon` is the anonymous part of resident memory. Falling RSS with rising process `swap` can mean pages moved out of RAM. `avail` and `swapFree` describe the whole device. Tracked Vulkan allocations can overlap the other counters. Avoid adding them to RSS. A question mark means the counter was unavailable.
 
 When Prepare stops advancing, compare the following details.
 

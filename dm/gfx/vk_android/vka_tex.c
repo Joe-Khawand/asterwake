@@ -3396,7 +3396,7 @@ static uint64_t g_img_lim, g_lim_frame, g_prune_dry, g_img_ws, g_img_keep, g_img
 static uint64_t g_img_base_lim;   // the ordinary limit also governs eviction of GPU-written images
 static uint64_t g_atlas_lim;      // the same without DM_VK_IMG_CAP_MB: light atlases are made ahead by what the device holds, a cap must not make them late
 static struct {
-    uint64_t budget, anon, swap, gpu, placed, cache, cap, slack, keep, dry_bytes, dry_frame, drain_freed, remade, remade_bytes, evicted, evicted_bytes;   // placed: the placed pools in the total (vktl_saver_total_placed)
+    uint64_t budget, anon, swap, gpu, placed, cache, cap, slack, spares, keep, dry_bytes, dry_frame, drain_freed, remade, remade_bytes, evicted, evicted_bytes;   // placed: the placed pools in the total (vktl_saver_total_placed)
     uint64_t made;   // image bytes made as of the MemAvailable sample
     const char *gpu_source;
     int cpu_known, keep_frames;
@@ -3536,13 +3536,15 @@ int vka_kgsl_counter(const char *counter, uint64_t *bytes) {
 static void img_saver_log(void) {   // caller holds g_tmu
     VLOG("RAM saver: budget %.0f MiB, total %.1f MiB (anon %.1f, swap %.1f, GPU %.1f MiB via %s%s), allocated cache %.1f MiB, cap %.1f MiB, bound %s, "
          "working set %.0f MiB, soft threshold %s, %llu soft textures (%.1f MiB omitted), "
-         "%.1f MiB free in blocks, drain freed %.1f MiB of live images, saver evicted %llu images (%.1f MiB), %llu (%.1f MiB) made again within %d frames, %.1f MiB of placed pools",
+         "%.1f MiB free in blocks, %.1f MiB spare, %.1f MiB scratch, drain freed %.1f MiB of live images, "
+         "saver evicted %llu images (%.1f MiB), %llu (%.1f MiB) made again within %d frames, %.1f MiB of placed pools",
          g_img_saver.budget / (double)VKTL_MIB, (g_img_saver.anon + g_img_saver.swap + g_img_saver.gpu + g_img_saver.placed) / (double)VKTL_MIB,
          g_img_saver.anon / (double)VKTL_MIB, g_img_saver.swap / (double)VKTL_MIB, g_img_saver.gpu / (double)VKTL_MIB,
          g_img_saver.gpu_source, g_img_saver.cpu_known ? "" : ", /proc/self/status unavailable", g_img_saver.cache / (double)VKTL_MIB,
          g_img_saver.cap / (double)VKTL_MIB, g_img_lim < g_img_base_lim ? "yes" : "no",
          g_img_ws / (double)VKTL_MIB, g_soft_auto ? "yes" : "no", (unsigned long long)g_soft_n, g_soft_bytes / (double)VKTL_MIB,
-         g_img_saver.slack / (double)VKTL_MIB, g_img_saver.drain_freed / (double)VKTL_MIB, (unsigned long long)g_img_saver.evicted, g_img_saver.evicted_bytes / (double)VKTL_MIB,
+         (g_img_saver.slack - g_img_saver.spares) / (double)VKTL_MIB, g_img_saver.spares / (double)VKTL_MIB, vka_scratch_bytes(NULL) / (double)VKTL_MIB,
+         g_img_saver.drain_freed / (double)VKTL_MIB, (unsigned long long)g_img_saver.evicted, g_img_saver.evicted_bytes / (double)VKTL_MIB,
          (unsigned long long)g_img_saver.remade, g_img_saver.remade_bytes / (double)VKTL_MIB, VKTL_SHIELD_WINDOW, g_img_saver.placed / (double)VKTL_MIB);
 }
 static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg);
@@ -3713,7 +3715,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         g_img_saver.anon = g_img_saver.swap = 0;
         g_img_saver.cpu_known = vkrs_status(&g_img_saver.anon, &g_img_saver.swap);
         in.saver_budget = vktl_saver_budget(&cfg, VKA_ENV("DM_VK_RAM_BUDGET_MB", 0), vka_mem_total());
-        in.cache_allocated = vka_imem_cache_bytes(&g_img_saver.slack);
+        in.cache_allocated = vka_imem_cache_bytes(&g_img_saver.slack, &g_img_saver.spares);
         uint64_t cpu_bytes = g_img_saver.anon + g_img_saver.swap;
         // Image memory of the app's own pages is in cpu_bytes: only KGSL's counters leave it out, so the other two estimates must not add it again
         uint64_t own = vka_imem_own_pages() && !g_img_saver.kgsl.known ? in.cache_allocated : 0;

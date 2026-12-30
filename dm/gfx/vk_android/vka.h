@@ -424,7 +424,7 @@ uint64_t vka_imem_spare_bytes(void);   // bytes of freed images' memory kept for
 void vka_imem_ahead_want(uint64_t serial, VkImage img, uint32_t type, const VkMemoryRequirements *mr); int vka_imem_ahead_make(void); int vka_imem_ahead_age(void); void vka_imem_ahead_gone(uint64_t serial);
 extern _Thread_local uint64_t vka_imem_ahead_for;
 void vka_imem_spare_tick(int drop);   // frees the spares kept too long, or all of them (drop)
-uint64_t vka_imem_cache_bytes(uint64_t *slack);   // allocated image memory and the free bytes in its blocks
+uint64_t vka_imem_cache_bytes(uint64_t *slack, uint64_t *spares);   // allocated image memory. Slack includes spare allocations and free block space
 void vka_imem_avoid(const void *const *blks, int n);   // blocks no image is placed in until the next call (n 0: none; at most 16): the ones a move pass empties
 uint64_t vka_imem_allocations(void);   // VkDeviceMemory objects the images hold (blocks + dedicated)
 typedef struct vka_img {

@@ -286,11 +286,12 @@ final class ReportLog {
         int tail = raw.indexOf('\n', raw.length() - budget / 2);
         int from = head + 1, to = tail < 0 ? raw.length() : tail + 1;
         StringBuilder out = new StringBuilder(raw.substring(0, from));
-        int prev = from, context = 0, first = budget / 16, crash = budget / 10, facts = budget / 16;
+        int prev = from, context = 0, first = budget / 16, crash = budget / 10, facts = budget / 24;
         boolean failed = false, crashed = false;
         int firstCrash = LogDigest.firstCrash(raw);
         int[] latest = recentMetrics(raw, firstCrash);
-        int metrics = budget / 48;
+        // Fit the four pre-crash samples, RAM Saver and frame counters even in a 60 KiB excerpt.
+        int metrics = budget / 16;
         for (int i = from; i < to; ) {
             int e = raw.indexOf('\n', i);
             if (e < 0) break;

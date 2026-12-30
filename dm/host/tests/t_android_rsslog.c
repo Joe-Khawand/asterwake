@@ -51,16 +51,16 @@ int main(void) {
     char small[64]; vkrs_format(small, sizeof small, &s, roll, mi);   // a short buffer is cut, never overrun (ASan checks)
     CHECK(strlen(small) < sizeof small, "bounded");
     // The game log needs a baseline even if the game never reaches Vulkan or presents a frame.
-    char sample[128];
-    const char status[] = "Name:\tworker\nVmHWM:\t  24576 kB\nVmRSS:\t  16384 kB\nRssAnon:   8192 kB\n";
+    char sample[192];
+    const char status[] = "Name:\tworker\nVmHWM:\t  24576 kB\nVmRSS:\t  16384 kB\nRssAnon:   8192 kB\nVmSwap:\t  32768 kB\n";
     vkrs_sample(sample, sizeof sample, 0, status, mi, -1);
-    CHECK(!strcmp(sample, "[nxlaunch] memory: t=0ms rss=16MiB peak=24MiB avail=1024MiB vkAlloc=?"), "baseline: %s", sample);
-    vkrs_sample(sample, sizeof sample, 12000, "VmRSS: 0 kB\nVmHWM: 409", "MemAvailable: 512 kB\n", 360LL << 20);
-    CHECK(!strcmp(sample, "[nxlaunch] memory: t=12000ms rss=0MiB peak=? avail=<1MiB vkAlloc=360MiB"), "short read: %s", sample);
+    CHECK(!strcmp(sample, "[nxlaunch] memory: t=0ms rss=16MiB peak=24MiB avail=1024MiB vkAlloc=? anon=8MiB swap=32MiB swapFree=5120MiB"), "baseline: %s", sample);
+    vkrs_sample(sample, sizeof sample, 12000, "VmRSS: 0 kB\nVmSwap: 0 kB\nRssAnon: 409", "MemAvailable: 512 kB\n", 360LL << 20);
+    CHECK(!strcmp(sample, "[nxlaunch] memory: t=12000ms rss=0MiB peak=? avail=<1MiB vkAlloc=360MiB anon=? swap=0MiB swapFree=?"), "short read: %s", sample);
     vkrs_sample(sample, sizeof sample, 70000, "VmRSS: invalid kB\n", "MemFree: 2048 kB\n", 0);
-    CHECK(!strcmp(sample, "[nxlaunch] memory: t=70000ms rss=? peak=? avail=? vkAlloc=0MiB"), "missing fields: %s", sample);
+    CHECK(!strcmp(sample, "[nxlaunch] memory: t=70000ms rss=? peak=? avail=? vkAlloc=0MiB anon=? swap=? swapFree=?"), "missing fields: %s", sample);
     vkrs_sample(sample, sizeof sample, 80000, "", "", -1);
-    CHECK(!strcmp(sample, "[nxlaunch] memory: t=80000ms rss=? peak=? avail=? vkAlloc=?"), "unavailable: %s", sample);
+    CHECK(!strcmp(sample, "[nxlaunch] memory: t=80000ms rss=? peak=? avail=? vkAlloc=? anon=? swap=? swapFree=?"), "unavailable: %s", sample);
     CHECK(!vkrs_read("", sample, sizeof sample) && !sample[0], "failed read leaves no stale data");
     CHECK(!vkrs_read("", NULL, 0), "empty destination");
     printf(fails ? "rsslog: %d failures\n" : "rsslog passed\n", fails);

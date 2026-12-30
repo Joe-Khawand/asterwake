@@ -247,8 +247,8 @@ final class LogDigest {
         if (crash == null && java == null) {
             if (line.startsWith(MEMORY)) {
                 if (memory.size() == MEMORY_SAMPLES) memory.removeFirst();
-                memory.addLast(cut(line, 128));
-            } else if (line.startsWith(RAM_SAVER)) ramSaver = cut(line, 512);
+                memory.addLast(cut(line, 224));
+            } else if (line.startsWith(RAM_SAVER)) ramSaver = cut(line, 640);
         }
         if (line.startsWith(NATIVE_CRASH)) crash(ln, line);
         else if (line.startsWith(ExitNotice.JAVA_CRASH) && java == null) {
