@@ -1,4 +1,4 @@
-/* Banana Native: libnxcpk, CRI CRILAYLA decompression for CRI CPK archives in C.
+/* libnxcpk: CRI CRILAYLA decompression for CRI CPK archives in C.
  * dm/gfx/tools/cpk.py loads it through ctypes (DM_CPK_LIB, or libnxcpk.so on Android,
  * where the APK's lib/ has it) and keeps the Python decoder for machines without it.
  *
