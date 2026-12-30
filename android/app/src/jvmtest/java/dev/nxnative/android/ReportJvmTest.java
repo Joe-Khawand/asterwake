@@ -460,6 +460,21 @@ public final class ReportJvmTest {
         String saved = game(rules, Source.PREVIOUS, saver + nativeCrash + after, "running", ExitNotice.SIGNALED, 11).digest;
         check(saved.contains(SAVER) && !saved.contains("2000.5"), "pre-crash RAM saver reading");
         String noise = "line\n".repeat(4096);
+        String warned = noise + "[dm] [RED] unrelated request failed\n" + noise;
+        for (String driver : new String[]{gpu, "[dm] GPU hang: fence\n"}) {
+            String crowded = ReportLog.compact(warned + driver + noise.repeat(2), 60 * 1024);
+            check(game(rules, Source.EXIT_PROMPT, crowded, "running", ExitNotice.EXIT_SELF, 0).end.equals("GPU loss"),
+                    "earlier warning displaced GPU loss");
+        }
+        String oom = "[dm] Scudo ERROR: Out of memory\n";
+        for (String memory : new String[]{oom, "[dm] bt: scudo::reportMapError+0x18\n",
+                "terminating due to uncaught exception of type std::bad_alloc\n"}) {
+            String pressure = ReportLog.compact(warned + memory + noise + abort + noise.repeat(2), 60 * 1024);
+            String rule = memory.contains("bad_alloc") ? "bad-alloc" : "scudo-oom";
+            check(pressure.contains(memory) && pressure.contains(abort)
+                    && game(rules, Source.PREVIOUS, pressure, "running", ExitNotice.CRASH_NATIVE, 0).digest.contains(rule),
+                    "earlier warning displaced " + rule + " or crash");
+        }
         String counters = "[dm] [vk] fps: 29.7\n[dm] [vk] memory: " + "x".repeat(128)
                 + "\n[dm] [nvn] timing up to frame " + "x".repeat(285)
                 + "\n[dm] [nvn] retained at frame 9200: 18000 program copies, 16500 compact keys (3.71 MiB together), dirty tables 51.32 MiB (2.56 replaced)"
@@ -472,6 +487,14 @@ public final class ReportJvmTest {
         String compact = ReportLog.compact(noise + counters + samples + fault + noise.repeat(2), 60 * 1024);
         check(compact.contains(counters) && compact.contains(samples.substring(samples.indexOf('\n') + 1))
                 && compact.contains(fault), "lost memory or timing evidence in smallest upload");
+        String longWarning = "[dm] request failed " + "x".repeat(3800) + "\n";
+        String dense = noise + longWarning + counters + noise + gpu + noise + oom + noise + samples + fault + noise.repeat(2);
+        for (int limit : new int[]{96, 60}) {
+            dense = ReportLog.compact(dense, limit * 1024);
+            check(dense.length() <= limit * 1024 && dense.contains(longWarning) && dense.contains(counters)
+                    && dense.contains("the device is lost") && dense.contains(oom) && dense.contains(fault)
+                    && dense.contains(samples.substring(samples.indexOf('\n') + 1)), "repeated compaction lost evidence");
+        }
         for (String crash : new String[]{"[dm] CRASH sig=11 pc=main+0x123\n", javaCrash.replace("\n", "\r\n")}) {
             String raw = noise + "[dm] CRASH sig=0\n" + ExitNotice.JAVA_CRASH + "truncated\n" + noise
                     + samples + noise + crash + noise + "[nxlaunch] memory: t=6ms\n" + noise;

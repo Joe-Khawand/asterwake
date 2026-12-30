@@ -3,6 +3,7 @@ package dev.nxnative.android;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Why the game's process (":game") ended, in one plain sentence for the launcher's notice (ExitWatch; pure Java: dm/tools/tests/test_android_exitnotice.py runs it on
@@ -106,6 +107,11 @@ final class ExitNotice {
         return totalMem <= (9L << 30) ? 2 : 1;
     }
 
+    // Keep these clues in large report excerpts even if the first warning was unrelated.
+    static final Pattern GPU_LOSS = Pattern.compile("GPU hang|VK_ERROR_DEVICE_LOST|[Dd]evice lost|the device is lost");
+    static final Pattern OUT_OF_MEMORY = Pattern.compile(
+            "(?i:out of memory)|scudo::reportMapError|terminating due to uncaught exception .{0,256}bad_alloc");
+
     /**
      * The sentence for a run's end, or null when there is nothing to tell (the player stopped it, swiped it away, the app was updated, the game ended by itself).
      * reason / status / desc: the process's ApplicationExitInfo (reason NONE without one); background: Android's importance for it was below visible; logTail: the
@@ -114,10 +120,9 @@ final class ExitNotice {
     static String cause(Map<String, String> rec, int reason, int status, String desc, boolean background, String logTail) {
         if (!pending(rec)) return null;
         String st = rec.get("state"), log = logTail == null ? "" : logTail;
-        boolean gpu = log.contains("GPU hang") || log.contains("VK_ERROR_DEVICE_LOST") || log.contains("device lost")
-                || log.contains("Device lost") || log.contains("the device is lost");
+        boolean gpu = GPU_LOSS.matcher(log).find();
         boolean crashLine = log.contains("CRASH sig="), fatal = log.contains("FATAL ");
-        boolean oomLine = log.toLowerCase(Locale.ROOT).contains("out of memory");
+        boolean oomLine = OUT_OF_MEMORY.matcher(log).find();
         // What the player did or an update: no notice
         if (reason == USER_REQUESTED || reason == USER_STOPPED || reason == PACKAGE_UPDATED || reason == PACKAGE_STATE_CHANGE) return null;
         if (gpu) return GPU();

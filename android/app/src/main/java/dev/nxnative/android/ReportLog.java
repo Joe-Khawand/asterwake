@@ -30,6 +30,7 @@ final class ReportLog {
     }
     private static final int CHUNK = 1024 * 1024;
     private static final int SCAN = 32 * CHUNK;
+    private static final int MAX_LINE = 4096;
     private static final String GAP = "\n[log excerpt]\n";
     // crash.c prints the pointer targets and stack one word at a time. A kill can truncate
     // a row, and another logger can insert a record before the remaining indented words.
@@ -78,7 +79,7 @@ final class ReportLog {
     }
 
     private String line(String raw) {
-        if (raw.length() > 4096) return "[long line removed]";
+        if (raw.length() > MAX_LINE) return "[long line removed]";
         String s = CONTROLS.matcher(raw).replaceAll(" ").replace("\\/", "/");
         if (override(s) || SECRET.matcher(s).find()) return "[sensitive line removed]";
         s = maskPath(s);
@@ -281,24 +282,33 @@ final class ReportLog {
         return at;
     }
 
+    private static int firstMatch(Pattern pattern, String raw) {
+        Matcher m = pattern.matcher(raw);
+        return m.find() ? m.start() : -1;
+    }
+
     // Preserve whole lines around the first failure and a crash even when a repeating message
     // fills the tail. Keep the launch settings, loaded driver and last stage in chronological order.
     static String compact(String raw, int budget) {
         if (raw.length() <= budget) return raw;
-        int head = raw.lastIndexOf('\n', budget / 5);
-        int tail = raw.indexOf('\n', raw.length() - budget / 2);
-        int from = head + 1, to = tail < 0 ? raw.length() : tail + 1;
+        int from = raw.lastIndexOf('\n', budget / 5) + 1;
+        int gpu = firstMatch(ExitNotice.GPU_LOSS, raw), oom = firstMatch(ExitNotice.OUT_OF_MEMORY, raw);
+        int clues = gpu >= from || oom >= from ? Math.min(budget / 24, 2 * (MAX_LINE + 1 + GAP.length())) : 0;
+        int first = budget / 16, crash = budget / 10, facts = budget / 24, metrics = budget / 16;
+        // Reserve both lead-ins (first warning and crash) and a final excerpt boundary.
+        int lead = Math.min(budget / 32, 2048);
+        int room = budget - from - first - crash - facts - metrics - clues - 2 * lead - 3 * GAP.length();
+        int tail = raw.indexOf('\n', raw.length() - Math.min(budget / 2, room));
+        int to = tail < 0 ? raw.length() : tail + 1;
         StringBuilder out = new StringBuilder(raw.substring(0, from));
-        int prev = from, context = 0, first = budget / 16, crash = budget / 10, facts = budget / 24;
+        int prev = from, context = 0;
         boolean failed = false, crashed = false;
         int firstCrash = LogDigest.firstCrash(raw);
         int[] latest = recentMetrics(raw, firstCrash);
-        // Fit the four pre-crash samples, RAM Saver and frame counters even in a 60 KiB excerpt.
-        int metrics = budget / 16;
         for (int i = from; i < to; ) {
             int e = raw.indexOf('\n', i);
             if (e < 0) break;
-            if (e - i <= 4096) {
+            if (e - i <= MAX_LINE) {
                 String line = raw.substring(i, e);
                 boolean fatal = i == firstCrash || line.contains("Fatal signal") || line.contains("Traceback (most recent call last)");
                 boolean error = line.contains("[RED]") || line.contains("FATAL") || line.contains("failed")
@@ -307,7 +317,7 @@ final class ReportLog {
                         || line.startsWith("[prepare] ") || line.contains("[vk] prepare limit:")
                         || line.startsWith("[nxlaunch] nxnative ") || line.startsWith("[nxlaunch] run ");
                 if ((!crashed && fatal) || (!failed && error)) {
-                    int start = Math.max(prev, i - Math.min(budget / 32, 2048));
+                    int start = Math.max(prev, i - lead);
                     if (start > prev) start = raw.indexOf('\n', start) + 1;
                     if (prev < start) out.append(GAP);
                     out.append(raw, start, i);
@@ -317,15 +327,20 @@ final class ReportLog {
                     failed = true;
                 }
                 int cost = e + 1 - i + (prev < i ? GAP.length() : 0);
+                // The first warning can fill its allowance while the following lines still
+                // contain essential frame counters or an unrelated driver failure.
                 boolean metric = false;
-                for (int at : latest) if (at >= i && at < e) metric = true;
-                if (context > 0 ? (crashed ? crash : first) >= cost : metric ? metrics >= cost : setup && facts >= cost) {
+                for (int at : latest) if (at >= i && at < e) metric = cost <= metrics;
+                boolean clue = cost <= clues && ((i <= gpu && gpu < e) || (i <= oom && oom < e));
+                int available = context > 0 ? (crashed ? crash : first) : (setup ? facts : 0);
+                if (clue || metric || cost <= available) {
                     if (prev < i) out.append(GAP);
                     out.append(raw, i, e + 1);
                     prev = e + 1;
-                    if (context > 0 && crashed) crash -= cost;
-                    else if (context > 0) first -= cost;
+                    if (clue) clues -= cost;
                     else if (metric) metrics -= cost;
+                    else if (context > 0 && crashed) crash -= cost;
+                    else if (context > 0) first -= cost;
                     else facts -= cost;
                 }
                 if (context > 0) context--;
