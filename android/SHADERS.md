@@ -261,6 +261,8 @@ Settings › Shader workers sets the upper limit for both translation and GPU pr
 
 The pass drains each group before saving a checkpoint every 100 entries. `vka_pso_checkpoint` must save the driver cache and its shader-library stamp before the progress file advances. A deliberate pause clears the active compile records. If the process dies during a group, the next import retries its keys one at a time. The existing single-key rule can then isolate a failed shader. The library remains usable if this optional pass cannot finish.
 
+After a memory stop, `PackService` starts another process while the driver saves new work. `ComputeProgress.Saved` tracks the highest completed count minus skips separately for compute, shader parts and recorded pipelines. Changing the plan or repeating an earlier checkpoint earns no extra retry. Disconnects and stops without new work share a limit of 24 retries per pass, even if other processes advance between them.
+
 ### Discovery on a provisional profile
 
 When the ordinary readers find no shader, `shader_split.py` also checks for LZ4 blocks with a stored length in the preceding four words and raw deflate at the start, at offsets 8 and 16, or at offsets named in the first 64 bytes. A new copy cannot displace a shader already found by a reader or saved from play. Curated profiles keep their existing readers.

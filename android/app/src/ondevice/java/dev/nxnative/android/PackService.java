@@ -1089,12 +1089,13 @@ public final class PackService extends Service {
         dropWork(j);   // (left when the driver's pass of its first preparation was stopped)
     }
 
-    /** New GPU preparation processes after one that ended or ran out of room, before the job says it did not finish */
+    /** Replacements after a disconnect or a memory stop without new saved work, across the whole pass. */
     private static final int GPU_AGAIN = 24;
 
     /** Only an acknowledged native success completes the optional pass. The published pack stays playable through every outcome. */
     private boolean finishGpu(Job j) throws InterruptedException {
-        int again = 0;
+        int stalled = 0;
+        ComputeProgress.Saved saved = new ComputeProgress.Saved();
         boolean started = false;
         File scope = GpuCacheLease.scope(getNoBackupFilesDir(), j.titleId(), j.buildKey());
         keepOlder(j);
@@ -1121,6 +1122,7 @@ public final class PackService extends Service {
                     j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), detail, PrepareText.FIX_RETRY));
                     return false;
                 }
+                saved.advanced(this, j.titleId(), j.buildKey());   // baseline before the first process
                 j.startGpuAttempt();   // only an actual start replaces the previous pass's diagnostics
                 started = true;
             }
@@ -1136,11 +1138,14 @@ public final class PackService extends Service {
             stepLog(j, gpu.message);
             if (stopReason != null) break;
             if (gpu.complete) { j.finishGpu(this); return true; }
-            if (gpu.again && again < GPU_AGAIN) {
-                // A replacement process can skip the shader that ended the last one.
-                again++;
-                j.gpuRetry();
-                continue;
+            if (gpu.again) {
+                // Sample even on a disconnect so the next process cannot claim its progress.
+                boolean advanced = saved.advanced(this, j.titleId(), j.buildKey());
+                if (gpu.disconnected || !advanced) stalled++;
+                if (stalled <= GPU_AGAIN) {
+                    j.gpuRetry();
+                    continue;
+                }
             }
             if (!gpu.cancelled) {
                 j.fail(new PrepareText.Failure(getString(R.string.prepare_gpu_failed), gpu.message, PrepareText.FIX_RETRY));

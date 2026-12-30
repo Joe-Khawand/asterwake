@@ -254,12 +254,14 @@ public final class GpuPrepareService extends Service {
 
     static final class Result {
         final String message;
-        private final boolean disconnected;
+        final boolean disconnected;
+        private final String outcome;
         private final int nativeError;
         final boolean cancelled, complete, again;   // again: the process ended, or stopped at its memory limit: a new one goes on
         Result(String message, String outcome) { this(message, outcome, 0); }
         private Result(String message, String outcome, int nativeError) {
             this.message = message;
+            this.outcome = outcome;
             this.nativeError = nativeError;
             cancelled = "cancelled".equals(outcome) || "busy".equals(outcome);
             complete = "complete".equals(outcome);
@@ -280,7 +282,7 @@ public final class GpuPrepareService extends Service {
         // On a full volume the step log itself can fail. Keep the native result in the next job checkpoint.
         if (result.nativeError < 0) job.gpuError(result.nativeError);
         if (result.complete || result.cancelled) return result;
-        return new Result(result.message + "\nGPU preparation log: " + log, result.again ? "again" : "failed");
+        return new Result(result.message + "\nGPU preparation log: " + log, result.outcome, result.nativeError);
     }
 
     static Result run(Context context, Bundle requestData, BooleanSupplier cancelled,

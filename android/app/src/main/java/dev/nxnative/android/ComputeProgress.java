@@ -62,6 +62,31 @@ final class ComputeProgress {
         return parts == null ? new ComputeProgress(compute.done, compute.total + 1, compute.skipped, true) : compute.plus(parts);
     }
 
+    /** One preparation can need many memory-limited processes. Count new work saved in
+     * each phase, even when the displayed percentage is unchanged or the plan is recounted. */
+    static final class Saved {
+        private int compute, parts, logged;
+
+        private static int made(ComputeProgress p) { return p == null ? 0 : p.done - p.skipped; }
+
+        boolean advanced(Context c, String title, String build) {
+            File root = c.getExternalFilesDir(null);
+            if (root == null) return false;
+            File base = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
+            ComputeProgress cursor = read(base);
+            if (cursor == null) return false;
+            int nextCompute = made(cursor);
+            int nextParts = partsWanted(c, title) ? made(read(new File(base + ".parts"))) : 0;
+            int nextLogged = made(read(new File(base + ".logged")));
+            // A reset or a return to a previous high is not another reason to retry.
+            boolean advanced = nextCompute > compute || nextParts > parts || nextLogged > logged;
+            compute = Math.max(compute, nextCompute);
+            parts = Math.max(parts, nextParts);
+            logged = Math.max(logged, nextLogged);
+            return advanced;
+        }
+    }
+
     /** Only the service filters out an earlier pass's counts. Follow driver installation until the first change. */
     static final class Pass {
         private File file;

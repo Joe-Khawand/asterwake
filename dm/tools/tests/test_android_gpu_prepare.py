@@ -182,6 +182,7 @@ METHOD
             c.binder.die(); r = f.get(3, TimeUnit.SECONDS);
             check(!r.complete && r.cancelled == mode.equals("busy"), "wrong resume/failure semantics for " + mode);
             check(r.again == mode.equals("again"), "lost retry policy for " + mode);
+            check(!r.disconnected, "a reply was mistaken for a disconnect");
             boolean nativeFailure = mode.equals("failed") || mode.equals("storage");
             check(Job.error == (nativeFailure ? -28 : 0), "wrong checkpoint status for " + mode);
         }
@@ -189,7 +190,7 @@ METHOD
         c = new Context(); f = start(c, new AtomicBoolean());
         await(c.binder.requested); c.binder.die();
         r = f.get(3, TimeUnit.SECONDS);
-        check(!r.cancelled && !r.complete && r.again, "compiler death must retry the pass");
+        check(!r.cancelled && !r.complete && r.again && r.disconnected, "compiler death must retry the pass");
         check(r.message.contains("process exited before returning a result"), "missing compiler exit reason");
         check(r.message.contains(new File("job/logs/gpu.log").getPath()), "missing GPU log path");
         check(Job.disconnects == 1, "missing interval for an unexpected compiler exit");
@@ -575,8 +576,20 @@ public class Handoff {
         static class JobProfile { String buildKey="key"; }
         static Found now=new Found(); static Found find(File f) { return now; } static Found find(File f, boolean anyBuild, int asked) { return now; }
     }
+    static class ComputeProgress {
+        static class Saved {
+            int high;
+            boolean advanced(Handoff context, String title, String build) {
+                int made = GpuPrepareService.built;
+                if (made <= high) return false;
+                high = made;
+                return true;
+            }
+        }
+    }
     static class GpuPrepareService {
-        static class Result { boolean complete, cancelled, again; String message="test result"; }
+        static int built;
+        static class Result { boolean complete, cancelled, again, disconnected; String message="test result"; }
         static String mode; static int calls; static boolean dropped;
         static Result run(Handoff h, Job j, BooleanSupplier interrupted) {
             check(dropped || !j.packOk); calls++; Result r=new Result();   // the pass has the room the work files took
@@ -590,7 +603,12 @@ public class Handoff {
                 case "succeed": r.complete=true; break;
                 case "partial": break;
                 case "lose worker": throw new LostOwner();
-                case "dies": r.again=true; break;
+                case "dies": built++; r.again=r.disconnected=true; break;
+                case "limited":
+                    if (calls <= GPU_AGAIN + 3) { built++; r.again=true; } else r.complete=true;
+                    break;
+                case "stalled": r.again=true; break;
+                case "alternating": built++; r.again=true; r.disconnected=(calls % 2 == 1); break;
                 case "dies once": mode="succeed"; r.again=true; break;
                 default: throw new AssertionError(mode);
             }
@@ -623,6 +641,13 @@ public class Handoff {
         j = new Job(); j.stage="running"; GpuPrepareService.mode="dies"; GpuPrepareService.calls=0;
         check(!service.finishGpu(j) && j.state().equals("failed") && !j.completed && GpuPrepareService.calls==1+GPU_AGAIN);
         check(j.retries==GPU_AGAIN && j.launches==1+GPU_AGAIN);
+        // Saved work can take more than 24 processes. Disconnects and stalls still share a finite budget.
+        j = new Job(); GpuPrepareService.mode="limited"; GpuPrepareService.calls=0;
+        check(service.finishGpu(j) && j.completed && j.retries==GPU_AGAIN+3);
+        j = new Job(); GpuPrepareService.mode="stalled"; GpuPrepareService.calls=0;
+        check(!service.finishGpu(j) && !j.completed && j.retries==GPU_AGAIN);
+        j = new Job(); GpuPrepareService.mode="alternating"; GpuPrepareService.calls=0;
+        check(!service.finishGpu(j) && !j.completed && j.retries==2*GPU_AGAIN);
         j = new Job(); GpuPrepareService.mode="progress";
         check(service.finishGpu(j) && j.completed);
         GpuPrepareService.calls=4;
@@ -1081,6 +1106,25 @@ class ProgressTest {
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // full while a pass runs: the screen may not say 100%
         AdvancedSettings.parts = "1";   // a game prepared before the parts were asked for: not complete until their pass ran
         assert !ComputeProgress.forBuild(context, "title", null).measures();   // only the uncounted parts are left
+        // A checkpoint can advance within one percent or change scale without making anything.
+        ComputeProgress.Saved saved = new ComputeProgress.Saved();
+        assert saved.advanced(context, "title", null);
+        File baseRecord = ComputeProgress.file(context, cache, "title");
+        File plan = new File(baseRecord + ".parts"), recipes = new File(baseRecord + ".logged");
+        Files.writeString(plan.toPath(), stamp+"0 20000 0");
+        assert !saved.advanced(context, "title", null);
+        Files.writeString(plan.toPath(), stamp+"1 20000 0");
+        assert saved.advanced(context, "title", null);
+        for (String counts : new String[]{"1 20000 0", "3 20000 2", "0 24000 0", "1 24000 0", "broken"}) {
+            Files.writeString(plan.toPath(), stamp+counts);
+            assert !saved.advanced(context, "title", null) : counts;
+        }
+        Files.writeString(plan.toPath(), stamp+"2 24000 0");
+        assert saved.advanced(context, "title", null);
+        Files.writeString(recipes.toPath(), stamp+"1 700 0");
+        assert saved.advanced(context, "title", null);
+        Files.delete(plan.toPath()); Files.delete(recipes.toPath());
+        assert !saved.advanced(context, "title", null);
         // A successful pass with parts switched off writes no .parts file. Home must agree with the pass on each return from play.
         Job published = new Job(new File(cache, "published"));
         published.finishGpu(context);
