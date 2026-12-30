@@ -1,6 +1,11 @@
 // Ocarina of Time foliage distance gate (runtime/extras/oot_foliage.c): unset, 100 and invalid values leave the game's own load; a percent scales the value the load reads through a copy,
 // the game's object is never written (repeated gates do not accumulate), the value follows the switch live, and another main build does nothing (its own process: checked once).
+#include <time.h>
+static struct timespec sample_time;
+static int sample_clock(clockid_t clock_id, struct timespec *out) { (void)clock_id; *out = sample_time; return 0; }
+#define clock_gettime sample_clock
 #include "extras/oot_foliage.c"
+#undef clock_gettime
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -80,6 +85,55 @@ static void cases(void) {
     callbacks[OBS_OOT_FOLIAGE](r, -1); assert(r[19] == (uintptr_t)o);
 }
 
+// DM_OOT_FOLIAGE_AUTO: a model of a view that costs `base` ms with no plants and 0.027 ms a percent, read a few steps late
+static double settle(double pct, double base, double period, int *turns) {
+    double seen[3]; int dir = 0; *turns = 0;
+    for (int i = 0; i < 3; i++) seen[i] = base + pct * 0.027;
+    for (int i = 0; i < 400; i++) {
+        double was = pct; pct = foliage_step(pct, seen[i % 3], period, 50); seen[i % 3] = base + pct * 0.027;
+        int d = pct > was ? 1 : pct < was ? -1 : 0; if (d && dir && d != dir) ++*turns;
+        if (d) dir = d;
+    }
+    return pct;
+}
+static int cap;
+static double gpu;
+int dm_fps_cap_get(void) { return cap; }
+uint64_t vka_frame(void) { return 50; }
+double mtl_gpu_ms(uint64_t f) { assert(f >= 31 && f <= 42); return gpu; }
+static void adaptive(void) {
+    setenv("DM_OOT_FOLIAGE_AUTO", "1", 1);
+    assert(foliage_auto(75) == 75);
+    cap = 30; gpu = 45;
+    assert(foliage_auto(75) == 75);
+    sample_time.tv_sec++;
+    assert(foliage_auto(75) == 67);
+    assert(foliage_auto(75) == 67);
+    sample_time.tv_sec++;
+    gpu = -1;
+    assert(foliage_auto(75) == 75);
+    sample_time.tv_sec++;
+    gpu = 20;
+    assert(foliage_auto(75) == 77);
+    cap = 40;
+    assert(foliage_auto(75) == 75);
+    sample_time.tv_sec++;
+    gpu = 30;
+    assert(foliage_auto(75) == 67);
+    unsetenv("DM_OOT_FOLIAGE_AUTO");
+    assert(foliage_auto(75) == 75);
+}
+
+static void follows_load(void) {
+    int turns;
+    assert(settle(50, 31.5, 1000 / 30.0, &turns) == FA_MIN && !turns);    // too much whatever the plants do: the least
+    assert(settle(50, 20, 1000 / 30.0, &turns) == FA_MAX && !turns);      // plenty of room: the game's own
+    assert(settle(50, 28, 1000 / 30.0, &turns) == 50 && !turns);          // 29.4 ms: fits, stays
+    assert(settle(30, 28.5, 1000 / 30.0, &turns) == 50 && !turns);        // the least after a load, room for the setting (29.85 ms): back to it, no further
+    double p = settle(100, 29, 1000 / 30.0, &turns); assert(p > 40 && p < 75 && !turns);   // from full distance at 31.7 ms down to where it fits
+    for (double b = 5; b < 40; b += 0.1) { settle(70, b, 1000 / 30.0, &turns); assert(!turns); }
+}
+
 static void other_build(void) {
     _Alignas(16) unsigned char o[0x68];
     g_nmod = 1;
@@ -102,6 +156,8 @@ static int in_child(void (*fn)(void)) {
 int main(void) {
     assert(callbacks[OBS_OOT_FOLIAGE]);
     assert(in_child(cases));
+    assert(in_child(follows_load));
+    assert(in_child(adaptive));
     assert(in_child(other_build));
     printf("t_oot_foliage: ok\n");
     return 0;
