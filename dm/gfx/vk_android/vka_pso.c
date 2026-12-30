@@ -2363,8 +2363,8 @@ static _Atomic uint32_t g_pw_next, g_pw_next_mesh, g_pw_tix, g_pw_done, g_pw_mad
 // -3 some recipes failed, -4 the session is warm but its files could not be saved.
 static _Atomic int g_prepare_state = -2;
 static _Atomic uint32_t g_pw_checked, g_pw_failed, g_pw_left, g_pw_later;   // later: left to their first draw, which joins them from stored parts (DM_VK_PREPARE_CACHED)
-// A prewarm can make a pipeline object from the cache or try and fail. Neither adds work to save.
-static _Atomic uint32_t g_pw_compiled;
+// Only successful builds need saving. Count confirmed cache restores separately from refusals.
+static _Atomic uint32_t g_pw_compiled, g_pw_restored;
 static uint32_t g_pw_target;
 __attribute__((visibility("default"))) int nxhost_prepare_progress(void) {
     int state = atomic_load(&g_prepare_state);
@@ -3367,7 +3367,7 @@ static void *pw_main(void *a) {
         }
         la_prewarmed(r.kind, built);
         if (built) {
-            if (vka_importing && !cache_hit) atomic_fetch_add(&g_pw_compiled, 1);
+            if (vka_importing) atomic_fetch_add(cache_hit ? &g_pw_restored : &g_pw_compiled, 1);
             uint64_t elapsed = now_ns() - start;
             pthread_mutex_lock(&g_pw_mu);
             pw_observe(g_pw_build_hash, elapsed, 0);
@@ -3533,8 +3533,12 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     uint32_t checked = atomic_load(&g_pw_checked), made = atomic_load(&g_pw_compiled);
     if (made && !saved) return -3;
     int again = workers < 0 ? checked < g_pw_target : atomic_load(&g_prep_low) && made;
-    // A short pass can stop between progress samples. Credit only keys built by this pass.
-    if (again && checked < g_pw_target) pass_progress("logged", checked, g_pw_target, checked > made ? checked - made : 0);
+    // Each process starts checking at zero. Two equal batches can extend the cache
+    // when the next restores the previous keys. Restores alone never earn a retry.
+    if (again && checked < g_pw_target) {
+        uint32_t ready = made ? made + atomic_load(&g_pw_restored) : 0;
+        pass_progress("logged", checked, g_pw_target, checked > ready ? checked - ready : 0);
+    }
     if (!again) { pass_progress("logged", g_pw_target, g_pw_target, 0); vka_pck_drop_other(g_pc_path); }   // (what failed is made at the start, as before)
     return again;
 }

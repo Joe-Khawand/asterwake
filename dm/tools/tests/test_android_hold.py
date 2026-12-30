@@ -171,7 +171,7 @@ int main(void) {
 #define VKA_ENV(k, d) (d)
 enum { VK_DRIVER_ID_MESA_TURNIP = 18 };
 static struct { int driver_id, qcom_old; } V;
-static _Atomic int g_prep_low, g_pw_checked, g_pw_made, g_pw_compiled;
+static _Atomic int g_prep_low, g_pw_checked, g_pw_made, g_pw_compiled, g_pw_restored;
 static pthread_mutex_t g_prep_mu = PTHREAD_MUTEX_INITIALIZER;
 static int vka_importing, g_pw_load_n = 10, g_pw_target = 10, g_pw_threads, g_prep_decided, g_pc_path;
 static int saved, closed, full, checks, fail_save;
@@ -207,9 +207,14 @@ int main(void) {
     g_pw_compiled = g_pw_made = g_pw_checked = 2;
     assert(run(2, 0) == 1 && !closed && !full && saved);
     assert(made_on_disk == 2);   // below the first one-second UI sample
-    g_pw_made = g_pw_checked = 4;   // two more pipeline objects, from cache or rejected
+    g_pw_made = g_pw_checked = 4;   // two more attempts, both rejected
     assert(run(2, -1) == 1 && !closed && !full && saved);
     assert(made_on_disk == 2);   // checking two more keys without building does not advance the saved count
+    g_pw_restored = 2;   // next process restores the previous pair and builds two new ones
+    assert(run(2, 0) == 1 && !closed && !full && saved && made_on_disk == 4);
+    g_pw_checked = g_pw_made = 6;
+    g_pw_restored = 4;
+    assert(run(2, -1) == 1 && !closed && !full && saved && made_on_disk == 6);
     fail_save = 1;
     assert(run(2, -1) == -3 && !closed && !full && saved);
     assert(run(2, 0) == -3 && !closed && !full && saved);
@@ -217,7 +222,7 @@ int main(void) {
     fail_save = 1;
     assert(run(2, 2) == -3 && !closed && !full && saved);
     g_pw_compiled = 0;
-    g_pw_made = g_pw_checked = 1;
+    g_pw_restored = g_pw_made = g_pw_checked = 1;
     assert(run(2, -1) == 1 && !closed && !full && saved && !made_on_disk);   // heat, cache hit only
     assert(run(2, 0) == 0 && closed && full && saved);   // no new work to resume from on low memory
     g_pw_target = 1;
