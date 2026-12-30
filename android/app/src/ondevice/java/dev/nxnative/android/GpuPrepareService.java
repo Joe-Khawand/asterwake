@@ -65,7 +65,9 @@ public final class GpuPrepareService extends Service {
                         BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
                 if (library == null) throw new IOException("no validated shader library");
                 File log = new File(request.getString("log"));
-                if (Native.openLog(log.getPath()) != 0) throw new IOException("cannot open GPU preparation log");
+                int opened = Native.openLog(log.getPath());
+                if (opened < 0) data.putInt("nativeError", opened);
+                if (opened != 0) throw new IOException("cannot open GPU preparation log");
                 List<String> env = new ArrayList<>();
                 // The renderer's settings of the game first: a pipeline made in another state than play's is never found there. The lines below win over them
                 ThorProfile.ensureDriver(this, title);

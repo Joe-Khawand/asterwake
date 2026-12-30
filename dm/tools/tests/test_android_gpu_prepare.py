@@ -157,6 +157,9 @@ METHOD
     }
     public static void main(String[] args) throws Exception {
         GpuPrepareService gpu = new GpuPrepareService();
+        gpu.openLog(0);
+        gpu.openLog(-1);
+        gpu.openLog(-28);
         check(gpu.prepare(1).equals("again"), "wrong retry");
         check(gpu.prepare(0).equals("complete"), "lost completed pass");
         check(gpu.prepare(-3).equals("failed"), "lost checkpoint failure");
@@ -212,12 +215,27 @@ METHOD
 '''
 
 def client_source(service):
+    opened = service[service.index('File log = new File(request.getString("log"));'):service.index('List<String> env = new ArrayList<>();')]
     native = service[service.index('int rc = Native.prepareCompute('):service.index('result = "GPU import preparation returned')]
     prepare = r'''
     static class Prefs { static int shaderWorkerLimit(GpuPrepareService c, int cap) { return cap; } }
     static class Native {
         static int rc, limit;
+        static int openLog(String file) { return rc; }
         static int prepareCompute(java.util.function.IntSupplier workers) { limit = workers.getAsInt(); return rc; }
+    }
+    void openLog(int code) {
+        Native.rc = code;
+        String outcome = "failed";
+        Bundle data = new Bundle(), request = new Bundle();
+        request.putString("log", "example.log");
+        try {
+''' + opened + '''
+            check(code == 0, "continued after log failure");
+        } catch (IOException e) {
+            check(code != 0, "rejected valid log");
+        }
+        check(data.getInt("nativeError") == code, "lost log open failure");
     }
     String prepare(int code) {
         Native.rc = code; int requested = 3;
