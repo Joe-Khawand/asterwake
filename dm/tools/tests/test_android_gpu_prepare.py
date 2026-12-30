@@ -539,7 +539,8 @@ public class Handoff {
         void beginGpu(Handoff h) {}
         void beginLogs(String stage) { check(stage.equals("gpu")); launches++; }
         int launches;
-        int owners, retries;
+        int owners, retries, stalled;
+        void gpuNoProgress() { stalled++; }
         void gpuRetry() { retries++; }
         int gpuStarts() { return owners; }
         int startGpuAttempt() { retries=0; return ++owners; }
@@ -641,11 +642,14 @@ public class Handoff {
         j = new Job(); j.stage="running"; GpuPrepareService.mode="dies"; GpuPrepareService.calls=0;
         check(!service.finishGpu(j) && j.state().equals("failed") && !j.completed && GpuPrepareService.calls==1+GPU_AGAIN);
         check(j.retries==GPU_AGAIN && j.launches==1+GPU_AGAIN);
+        check(j.stalled==0);
         // Saved work can take more than 24 processes. Disconnects and stalls still share a finite budget.
         j = new Job(); GpuPrepareService.mode="limited"; GpuPrepareService.calls=0;
         check(service.finishGpu(j) && j.completed && j.retries==GPU_AGAIN+3);
+        check(j.stalled==0);
         j = new Job(); GpuPrepareService.mode="stalled"; GpuPrepareService.calls=0;
         check(!service.finishGpu(j) && !j.completed && j.retries==GPU_AGAIN);
+        check(j.stalled==GPU_AGAIN+1);  // include the final stop that could not be retried
         j = new Job(); GpuPrepareService.mode="alternating"; GpuPrepareService.calls=0;
         check(!service.finishGpu(j) && !j.completed && j.retries==2*GPU_AGAIN);
         j = new Job(); GpuPrepareService.mode="progress";
@@ -1125,6 +1129,20 @@ class ProgressTest {
         assert saved.advanced(context, "title", null);
         Files.delete(plan.toPath()); Files.delete(recipes.toPath());
         assert !saved.advanced(context, "title", null);
+        // The first launch can replace a previous library's large cursor. A new identity
+        // alone earns nothing. New work in the replacement library must count from zero.
+        String replacement = "1 fedcba0987654321 ";
+        Files.writeString(baseRecord.toPath(), replacement+"0 4000 0");
+        assert !saved.advanced(context, "title", null);
+        for (int pass = 1; pass <= 27; pass++) {
+            Files.writeString(baseRecord.toPath(), replacement+(pass * 100)+" 4000 0");
+            assert saved.advanced(context, "title", null) : pass;
+        }
+        for (String identity : new String[]{stamp, replacement, stamp, replacement}) {
+            Files.writeString(baseRecord.toPath(), identity+"2700 4000 0");
+            assert !saved.advanced(context, "title", null);
+        }
+        Files.writeString(baseRecord.toPath(), stamp+"8092 8092 0");
         // A successful pass with parts switched off writes no .parts file. Home must agree with the pass on each return from play.
         Job published = new Job(new File(cache, "published"));
         published.finishGpu(context);
@@ -1228,6 +1246,7 @@ class ProgressTest {
         assert recent.contains("40113/44901") && recent.contains("40112/44901")
                 && recent.contains("40111/44901") && !recent.contains("40110/44901") : recent;
         assert Files.readString(manifest.toPath()).equals(checkpoint) : "extra progress write";
+        job.gpuNoProgress();
         job.gpuRetry();
         job.gpuDisconnected(12000L, 18000L);
         job.gpuRetry();
@@ -1238,6 +1257,8 @@ class ProgressTest {
         assert job.progressReport(0).contains("gpuStatus=-28") : "storage pause lost native error without a log";
         job.state("failed", null, "failed");
         assert job.progressReport(0).contains("gpuRetries=2") : "failed pass lost retries";
+        assert job.progressReport(0).contains("gpuNoProgress=1") && job.progressReport(0).contains("gpuDisconnects=1")
+                : "a stalled process and a crash must be distinguishable";
         assert job.gpuLossStart() == 12000L && job.gpuLossEnd() == 18000L : "failed pass lost disconnect";
         job = new Job(manifest);
         assert job.gpuStarts() == 1 : "making progress should permit another interruption";
@@ -1245,6 +1266,7 @@ class ProgressTest {
         String resumed = job.progressReport(System.currentTimeMillis());
         assert !resumed.contains("/44901") && resumed.contains("gpuRetries=0") : "stale attempt: " + resumed;
         assert job.gpuLossStart() == 0 && job.gpuLossEnd() == 0 : "stale disconnect";
+        assert !resumed.contains("gpuNoProgress=") && !resumed.contains("gpuDisconnects=") : "stale stop counts";
         assert !resumed.contains("gpuStatus=") : "stale compiler error";
         job.beginGpu(context);
         Files.writeString(laterParts.toPath(), stamp+"34111 62357 0");

@@ -972,9 +972,15 @@ final class Job {
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
+    /** Stops include the terminal one, even if no replacement can start. */
+    synchronized void gpuNoProgress() {
+        try { o.put("gpu_no_progress", o.optInt("gpu_no_progress") + 1); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
     /** Keep just the last unexpected compiler disconnect during this pass, across child retries. */
     synchronized void gpuDisconnected(long from, long to) {
-        try { o.put("gpu_loss_start", from).put("gpu_loss_end", to); }
+        try { o.put("gpu_loss_start", from).put("gpu_loss_end", to).put("gpu_disconnects", o.optInt("gpu_disconnects") + 1); }
         catch (JSONException e) { throw new IllegalStateException(e); }
     }
     synchronized long gpuLossStart() { return o.optLong("gpu_loss_start"); }
@@ -990,6 +996,8 @@ final class Job {
         o.remove("log_offset");
         o.remove("previous_compiler");
         o.remove("gpu_retries");
+        o.remove("gpu_no_progress");
+        o.remove("gpu_disconnects");
         o.remove("gpu_loss_start");
         o.remove("gpu_loss_end");
         o.remove("gpu_error");
@@ -1029,6 +1037,8 @@ final class Job {
                 out.append(' ').append(gpu.done).append('/').append(gpu.total)
                         .append(" skipped=").append(gpu.skipped).append(" stillCounting=").append(gpu.uncounted);
             if (o.has("gpu_retries")) out.append(" gpuRetries=").append(o.optInt("gpu_retries"));
+            if (o.has("gpu_no_progress")) out.append(" gpuNoProgress=").append(o.optInt("gpu_no_progress"));
+            if (o.has("gpu_disconnects")) out.append(" gpuDisconnects=").append(o.optInt("gpu_disconnects"));
             if (o.has("gpu_error")) out.append(" gpuStatus=").append(o.optInt("gpu_error"));
             for (int i = 1; i <= 2; i++) {
                 long at = o.optLong("gpu_seen_" + i);

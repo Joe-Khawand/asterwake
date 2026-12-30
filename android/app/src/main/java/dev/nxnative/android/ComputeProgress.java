@@ -13,7 +13,11 @@ import java.util.UUID;
 final class ComputeProgress {
     final int done, total, skipped;   // skipped: counted as done but not made
     final boolean uncounted;  // the shader parts are still to come and nobody knows how many: total holds one step for all of them
-    ComputeProgress(int done, int total, int skipped, boolean uncounted) { this.done = done; this.total = total; this.skipped = skipped; this.uncounted = uncounted; }
+    private final String identity;  // native cache identity for a single record, absent on combined or UI counts
+    ComputeProgress(int done, int total, int skipped, boolean uncounted) { this(done, total, skipped, uncounted, null); }
+    private ComputeProgress(int done, int total, int skipped, boolean uncounted, String identity) {
+        this.done = done; this.total = total; this.skipped = skipped; this.uncounted = uncounted; this.identity = identity;
+    }
 
     private ComputeProgress plus(ComputeProgress other) {
         return new ComputeProgress(done + other.done, total + other.total, skipped + other.skipped, false);
@@ -44,7 +48,7 @@ final class ComputeProgress {
             if (fields.length != 5 || !fields[0].equals("1") || !fields[1].matches("[0-9a-f]{16}")) return null;
             int done = Integer.parseInt(fields[2]), total = Integer.parseInt(fields[3]);
             int skipped = Integer.parseInt(fields[4]);
-            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total, skipped, false) : null;
+            return total >= 0 && done >= 0 && done <= total && skipped >= 0 && skipped <= done ? new ComputeProgress(done, total, skipped, false, fields[1]) : null;
         } catch (IOException | NumberFormatException e) { return null; }
     }
 
@@ -66,6 +70,8 @@ final class ComputeProgress {
      * each phase, even when the displayed percentage is unchanged or the plan is recounted. */
     static final class Saved {
         private int compute, parts, logged;
+        private String identity;
+        private boolean replaced;
 
         private static int made(ComputeProgress p) { return p == null ? 0 : p.done - p.skipped; }
 
@@ -75,6 +81,15 @@ final class ComputeProgress {
             File base = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
             ComputeProgress cursor = read(base);
             if (cursor == null) return false;
+            // Native can reject the previous library's cursor when this pass first opens
+            // its cache. Only one replacement belongs to a pass. Alternation must stop.
+            if (identity == null) identity = cursor.identity;
+            if (!identity.equals(cursor.identity)) {
+                if (replaced) return false;
+                replaced = true;
+                identity = cursor.identity;
+                compute = 0;
+            }
             int nextCompute = made(cursor);
             int nextParts = partsWanted(c, title) ? made(read(new File(base + ".parts"))) : 0;
             int nextLogged = made(read(new File(base + ".logged")));

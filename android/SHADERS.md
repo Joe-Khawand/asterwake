@@ -263,6 +263,8 @@ The pass drains each group before saving a checkpoint every 100 entries. `vka_ps
 
 After a memory stop, `PackService` starts another process while the driver saves new work. `ComputeProgress.Saved` tracks the highest completed count minus skips separately for compute, shader parts and recorded pipelines. Changing the plan or repeating an earlier checkpoint earns no extra retry. Disconnects and stops without new work share a limit of 24 retries per pass, even if other processes advance between them.
 
+When a new library replaces the previous compute cache, the first change in cache identity starts its own compute count. A failed cache save with new work returns an error. In a preparation report, `gpuRetries` counts replacements. `gpuNoProgress` and `gpuDisconnects` count stops without progress and unexpected process losses respectively, including a final stop after the retries run out.
+
 ### Discovery on a provisional profile
 
 When the ordinary readers find no shader, `shader_split.py` also checks for LZ4 blocks with a stored length in the preceding four words and raw deflate at the start, at offsets 8 and 16, or at offsets named in the first 64 bytes. A new copy cannot displace a shader already found by a reader or saved from play. Curated profiles keep their existing readers.

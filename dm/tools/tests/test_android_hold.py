@@ -170,6 +170,7 @@ int main(void) {
     assert(run(2, -1) == 1 && !closed && !full && saved);
     fail_save = 1;
     assert(run(2, -1) == -3 && !closed && !full && saved);
+    assert(run(2, 0) == -3 && !closed && !full && saved);
     fail_save = 0;
     g_pw_checked = g_pw_target;
     assert(run(2, -1) == 0 && closed && full && saved);

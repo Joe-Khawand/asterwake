@@ -1141,6 +1141,7 @@ public final class PackService extends Service {
             if (gpu.again) {
                 // Sample even on a disconnect so the next process cannot claim its progress.
                 boolean advanced = saved.advanced(this, j.titleId(), j.buildKey());
+                if (!gpu.disconnected && !advanced) j.gpuNoProgress();
                 if (gpu.disconnected || !advanced) stalled++;
                 if (stalled <= GPU_AGAIN) {
                     j.gpuRetry();

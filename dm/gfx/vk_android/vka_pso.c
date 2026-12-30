@@ -3520,7 +3520,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
         if (now_ns() - saved > 30000000000ull) { saved = now_ns(); vka_pso_checkpoint(); }   // (Play ends this process: what it made stays)
     }
     int saved = vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
-    if (workers < 0 && !saved && atomic_load(&g_pw_made)) return -3;
+    if (workers <= 0 && !saved && atomic_load(&g_pw_made)) return -3;   // neither a heat nor a memory stop can resume unsaved work
     int again = workers < 0 ? atomic_load(&g_pw_checked) < g_pw_target : atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
     if (!again) { pass_progress("logged", g_pw_target, g_pw_target, 0); vka_pck_drop_other(g_pc_path); }   // (what failed is made at the start, as before)
     return again;
