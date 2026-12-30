@@ -32,6 +32,8 @@ run: $(RUN_TESTS)
 	@$(MAKE) --no-print-directory -j1 $(addprefix check_,$(RUN_TESTS))
 t_gfx_suspend t_nvn: %: %.c ../../nvn/hle_nvn.c $(GFX) $(GFX_H)
 	$(CLANG) $(CFLAGS) -o $@ $(GFX) $< -framework CoreFoundation
+t_oot_cube: t_oot_cube.c ../vka_oot_cube.h
+	$(CLANG) $(CFLAGS) -Werror -fsanitize=address,undefined -o $@ $<
 t_uprun: t_uprun.c ../vka_uprun.h
 	$(CLANG) -O1 -g -Wall -Werror -Wno-parentheses -fsanitize=undefined -o $@ t_uprun.c
 	./t_uprun

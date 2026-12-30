@@ -10,6 +10,7 @@
 #include "vka_spvpatch.h"
 #include "vka_texprobe.h"
 #include "vka_tf.h"
+#include "vka_oot_cube.h"
 #include "vka_ub_defer.h"
 #include "vka_late_write.h"
 #include "vka_skipwarn.h"
@@ -5019,6 +5020,15 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (expand && ind && !(expand == 1 && dw && !dw->mdi_cnt && vka_qdx_args(ind, NULL, NULL)))
         SKIP("an indirect draw of %s is not on Vulkan yet: skipped", expand == 1 ? (di ? "indexed quads" : dw->mdi_cnt ? "multi-draw quads" : "quads (conversion unavailable)") : "a line loop");
     if (!mesh && sh[1] && skip_fs(sh[1]->key)) { COUNT_SKIP(VKS_OTHER); return; }
+    if (has_rt && rt->n == 1 && rt->color[0] && rt->color[0]->d.target == NVN_TEXTURE_TARGET_CUBEMAP) {
+        static oot_cube cube;
+        unsigned every = VKA_ENV("DM_OOT_CUBE_EVERY", 1);
+        if (every == 1) cube.every = 0;
+        else if (!strcmp(DM_GAME_ID, "0400486024DEC000")) {
+            uint64_t vka_frame(void);
+            if (oot_cube_skip(&cube, rt, vka_frame(), every)) { COUNT_SKIP(VKS_OTHER); return; }
+        }
+    }
     tint_save tint __attribute__((cleanup(tint_restore))) = {0};
     if (sh[1] && tint_fs(sh[1]->key)) tint_apply(&tint, d);
     if (bisect_drop(sh) || vka_cap_dry()) { COUNT_SKIP(VKS_OTHER); return; }   // (a dry capture: nothing more goes to the GPU, vka_capture.c)
