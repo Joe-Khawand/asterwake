@@ -144,20 +144,23 @@ static void destroyed_slots(void) {
     vkps_put(&g_sv[0], 1, new, 10, NULL);
     vkps_put(&g_sv[2], 2, new, 10, NULL);
     load_budget lim = {4, 8, 4096, 1, 1};
-    assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && stats.slot == 1);
+    assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && stats.budget == 1 && !stats.slot);
+    lim = (load_budget){4, 8, 0, 2, 1};
+    assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && stats.budget == 2 && !stats.slot);
     vkps_put(&g_sv[2], 2, new, 20, NULL);
     lim = (load_budget){4, 8, 4096, 2, 1};
-    assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && stats.slot == 2);
+    assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && stats.slot == 1 && stats.budget == 2);
+    assert(move_slots(&im, NULL, NULL) == MOVE_SLOTS_CONFLICT);
     vkps_put(&g_sv[2], 2, new, 10, NULL);
     lim = (load_budget){4, 8, 4096, 2, 1};
     // Sufficient slot budget reaches the allocator. The only block is the
     // source itself, so the real allocator cannot find a destination.
     assert(!load_reserve(&e, 1, NULL, &lim, &stats, 0) && !lim.visits && !lim.writes);
-    assert(stats.slot == 2 && stats.no_fit == 1 && !stats.skipped);
+    assert(stats.slot == 1 && stats.budget == 2 && stats.no_fit == 1 && !stats.skipped);
     vka_imem_free(&im.m);
     view_ent replacement = {.v = old}; vka_img dest = {.views = &replacement, .serial = 10};
     expected = old;
-    assert(move_slots(&im, &dest, NULL));
+    assert(move_slots(&im, &dest, NULL) == MOVE_SLOTS_OK);
     assert(writes[0][1] == 1 && writes[2][2] == 1 && g_sv[0].e[1].v == old && g_sv[2].e[2].v == old);
     vkps_free(&g_sv[0]); vkps_free(&g_sv[2]);
 }

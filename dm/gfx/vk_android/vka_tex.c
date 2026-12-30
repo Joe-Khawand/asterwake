@@ -4125,7 +4125,8 @@ static int img_unmovable(const vka_img *im) {
          : im->samples != 1 ? 8 : late_names(im->serial) ? 9 : -1;
 }
 static int img_movable(const vka_img *im) { return im->img && !im->m.z && img_unmovable(im) < 0; }
-static int move_slots(const vka_img *im, const vka_img *n, load_budget *idle);
+typedef enum { MOVE_SLOTS_OK, MOVE_SLOTS_CONFLICT, MOVE_SLOTS_BUDGET } move_slots_result;
+static move_slots_result move_slots(const vka_img *im, const vka_img *n, load_budget *idle);
 static int drain_view(drain_slots *slots, uint64_t serial, VkImageView old, VkImageView replacement);
 // A move preserves the image's creation parameters and does not count as load traffic.
 // Packing reserves the run separately and needs every cached view. The ordinary drain
@@ -4178,8 +4179,10 @@ static int load_reserve(drain_ent *e, int count, vka_img **dst, load_budget *lef
     }
     // Reject a pass over its slot budget before reserving. Cancelling a
     // reservation caches a failed fit, which would also suppress the next load.
-    if (left->bounded) for (int i = 0; i < count; i++) if (!move_slots(e[i].im, NULL, left)) {
-        stats->slot++;
+    if (left->bounded) for (int i = 0; i < count; i++) {
+        move_slots_result result = move_slots(e[i].im, NULL, left);
+        if (result == MOVE_SLOTS_OK) continue;
+        if (result == MOVE_SLOTS_BUDGET) stats->budget++; else stats->slot++;
         return 0;
     }
     int fit = vka_imem_plan(src, plan, (uint32_t)count);
@@ -4187,7 +4190,7 @@ static int load_reserve(drain_ent *e, int count, vka_img **dst, load_budget *lef
         if (fit < 0) stats->skipped++; else stats->no_fit++;
         return 0;
     }
-    if (!left->bounded) for (int i = 0; i < count; i++) if (!move_slots(e[i].im, NULL, NULL)) {
+    if (!left->bounded) for (int i = 0; i < count; i++) if (move_slots(e[i].im, NULL, NULL) != MOVE_SLOTS_OK) {
         stats->slot++;
         vka_imem_finish(src[0], plan, (uint32_t)count, VKA_PACK_CANCEL);
         return 0;
@@ -6839,16 +6842,16 @@ static int drain_view(drain_slots *slots, uint64_t serial, VkImageView old, VkIm
 // views in the same list order. A different serial with the same handle can
 // mean revival or handle reuse. Leave that block alone in either case. Under
 // g_tmu no other writer can change a slot between these two passes.
-static int move_slots(const vka_img *im, const vka_img *n, load_budget *idle) {
-    if (!im->views || !g_set) return 1;
+static move_slots_result move_slots(const vka_img *im, const vka_img *n, load_budget *idle) {
+    if (!im->views || !g_set) return MOVE_SLOTS_OK;
     // Reserve visits for both validation and replacement. Charge all slots of this serial as potential writes.
     // A matching serial alone is conservative. A foreign serial naming this image's view still vetoes the move.
-    if (idle && !vktl_pack_visits(&idle->visits, g_sv[0].n, g_sv[2].n)) return 0;
+    if (idle && !vktl_pack_visits(&idle->visits, g_sv[0].n, g_sv[2].n)) return MOVE_SLOTS_BUDGET;
     for (int b = 0; b <= 2; b += 2) for (uint32_t id = 1; id < g_sv[b].n; id++) {
         vkps_ent slot = g_sv[b].e[id];
         if (!slot.v) continue;
         if (!n && slot.serial == im->serial) {
-            if (idle && !idle->writes) return 0;
+            if (idle && !idle->writes) return MOVE_SLOTS_BUDGET;
             if (idle) idle->writes--;
             continue;
         }
@@ -6856,10 +6859,10 @@ static int move_slots(const vka_img *im, const vka_img *n, load_budget *idle) {
         view_ent *v = im->views, *w = n ? n->views : NULL;
         while (v && (const void *)v->v != slot.v) { v = v->next; if (w) w = w->next; }
         if (!v) continue;
-        if (!n) return 0;
+        if (!n) return MOVE_SLOTS_CONFLICT;
         move_slot(b, id, w->v, slot.serial);
     }
-    return 1;
+    return MOVE_SLOTS_OK;
 }
 // DM_VK_POOL_HANDLES_LOG=<lines> (live) with DM_VK_BIND_LOG=<compute key>: each dispatch of that shader logs the handles of its uniform buffers that name a registered
 // texture and sampler, and what the texture ID's pool slot names at record time (a diagnostic: which image a pass that reads the pool reads)
