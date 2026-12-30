@@ -6,24 +6,6 @@ prepare formats>pack nup_pack pack_dump
 prepare shaders>pack shader_split pack_dump
 prepare shaders>rewrite shader_split nro_collect
 prepare shaders>rewrite shader_split nso_syms
-prepare shaders>shaders vk_android_build text of build_keys
-prepare shaders>shaders vk_android_build text of c2_array
-prepare shaders>shaders vk_android_build text of compute_facts
-prepare shaders>shaders vk_android_build text of compute_key
-prepare shaders>shaders vk_android_build text of compute_layout
-prepare shaders>shaders vk_android_build text of const_sampler
-prepare shaders>shaders vk_android_build text of ctl_len
-prepare shaders>shaders vk_android_build text of decode_tex
-prepare shaders>shaders vk_android_build text of decode_ubo_tex
-prepare shaders>shaders vk_android_build text of early_fragment_tests
-prepare shaders>shaders vk_android_build text of job_for
-prepare shaders>shaders vk_android_build text of key_ctl
-prepare shaders>shaders vk_android_build text of load_pairs
-prepare shaders>shaders vk_android_build text of nvn2_ctl
-prepare shaders>shaders vk_android_build text of record_index
-prepare shaders>shaders vk_android_build text of skey
-prepare shaders>shaders vk_android_build text of tf_layout
-prepare shaders>shaders vk_android_build text of vertex_ab
 prepare survey>pack android_profile pack_dump
 prepare survey>rewrite profile_guess nso_syms
 prepare survey>shaders android_profile dmsh_chain
@@ -68,11 +50,7 @@ runtime input>extras nxhost_fps_limit_get
 runtime input>media dm_audio_reset
 runtime input>media dm_audio_set_volume
 runtime input>media dm_audio_suspend
-runtime input>nvn dm_gfx_passdump_next
 runtime input>nvn dm_gfx_suspend
-runtime input>nvn dm_gfx_texdump_next
-runtime input>nvn dm_gfx_texlist
-runtime input>nvn dm_gfx_texraw
 runtime input>nvn nvn_game_fps
 runtime input>services dm_applet_enter
 runtime input>services dm_applet_leave
