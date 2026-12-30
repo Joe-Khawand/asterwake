@@ -122,6 +122,7 @@ static int spare_free_tab(vksp_tab *s, int drop) {
 }
 static int ready_drop(void);
 static int ready_held(void);
+static int ready_on(void);
 // Memory of very large textures ahead (DM_VK_BIG_AHEAD; vka_tex.c big_ahead_ask): a texture of 64 MiB or more got its memory at its first draw, on the thread that records the drawing, 0.25 ms a
 // MiB (Metroid Prime 4: five 3D textures of 189 MiB in one frame, 256 of its 499 ms). The game creates it earlier, so a helper asks for the memory then. The first draw takes the memory got for
 // its texture when it is ready and of its type and size, waits when it is being made, and otherwise asks itself. It only changes when the memory is asked for, except for a texture that is never drawn: so at most
@@ -170,9 +171,16 @@ static VkDeviceMemory ahead_take(uint32_t type, uint64_t size) {
         VLOGQ(mem, "large texture ahead: %.0f MiB made for serial %llu taken %.0f ms after it was ready, waited %.1f ms", size / 1048576.0, (unsigned long long)e.serial, (t1 - e.t) / 1e6, (t1 - t0) / 1e6); }
     return (VkDeviceMemory)(uintptr_t)e.mem;
 }
-static int spare_free(int drop) { return (drop ? ready_drop() + ahead_free(0, 0) : 0) + spare_free_tab(&g_sp, drop) + spare_free_tab(&g_sps, drop); }
+enum spare_action { SPARE_AGE, SPARE_PRESSURE, SPARE_OOM };
+static int spare_free(enum spare_action action) {
+    int n = 0, drop = action != SPARE_AGE;
+    // A type keeps one empty block even without the helper. Only an allocation failure needs that last block.
+    if (drop && (action == SPARE_OOM || ready_on())) n += ready_drop();
+    if (drop) n += ahead_free(0, 0);
+    return n + spare_free_tab(&g_sp, drop) + spare_free_tab(&g_sps, drop);
+}
 static _Atomic int g_sp_freeing;
-static void *spare_free_main(void *drop) { spare_free(drop != NULL); atomic_store(&g_sp_freeing, 0); return NULL; }
+static void *spare_free_main(void *drop) { spare_free(drop ? SPARE_PRESSURE : SPARE_AGE); atomic_store(&g_sp_freeing, 0); return NULL; }
 // Called at each prune. drop: the system is short of memory. Freed on a thread of its own: giving back hundreds of MiB takes tens of ms
 void vka_imem_spare_tick(int drop) {
     uint64_t now = now_ns();
@@ -217,7 +225,8 @@ static VkResult dedicated(VkImage img, uint32_t type, int kind, const VkMemoryRe
         uint64_t t0 = now_ns();
         VkImage target = spare ? VK_NULL_HANDLE : img;   // a spare may hold another image later
         r = image_allocate(target, type, mr->size, &m->dm);
-        if (r && spare_free(1)) r = image_allocate(target, type, mr->size, &m->dm);
+        if ((r == VK_ERROR_OUT_OF_DEVICE_MEMORY || r == VK_ERROR_OUT_OF_HOST_MEMORY) && spare_free(SPARE_OOM))
+            r = image_allocate(target, type, mr->size, &m->dm);
         atomic_fetch_add_explicit(&g_ded_ns, now_ns() - t0, memory_order_relaxed);
         if (r) { m->dm = VK_NULL_HANDLE; return r; }
         atomic_fetch_add_explicit(&g_ded_n, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_ded_b, mr->size, memory_order_relaxed);
@@ -535,8 +544,8 @@ void vka_imem_stats(char *o, size_t n) {
 }
 static int ready_drop(void) {   // frees the empty blocks
     iblock *gone = NULL; int n = 0;
-    if (!ready_on()) return 0;
     pthread_mutex_lock(&g_imu);
+    g_ready_after = now_ns() + READY_PAUSE_NS;
     for (int t = 0; t < VK_MAX_MEMORY_TYPES; t++) for (iblock **p = &g_blocks[t]; *p;) {
         iblock *b = *p;
         if (!vke_empty(&b->free)) { p = &b->next; continue; }

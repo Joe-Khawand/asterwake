@@ -8,6 +8,7 @@
 static uint64_t avail_mb = 8192, skip_ns;
 static _Atomic int fail, made, mine, live, allocating;
 static int accept_anon, fail_once;
+static VkResult next_error;
 static pthread_t self;
 uint64_t vka_mem_total(void) { return 16ull << 30; }
 void vka_ram_now(uint64_t *t, uint64_t *a) { *t = 16ull << 30; *a = avail_mb << 20; }
@@ -19,6 +20,7 @@ uint64_t now_ns(void) {
 }
 static void release(VkDevice dev, VkDeviceMemory dm, const VkAllocationCallbacks *a) { live--; }
 static VkResult allocate(VkDevice d, const VkMemoryAllocateInfo *ai, const VkAllocationCallbacks *a, VkDeviceMemory *m) {
+    if (next_error) { VkResult r = next_error; next_error = VK_SUCCESS; return r; }
     for (const VkBaseInStructure *p = ai->pNext; p; p = p->pNext) {
         if (p->sType != VKA_ANON_HINT) continue;
         const vka_anon_hint *hint = (const vka_anon_hint *)p;
@@ -78,6 +80,27 @@ static vka_imem holes_image(uint64_t size, VkImage img) {
     vka_imem m; VkMemoryRequirements mr = {.size = size, .alignment = 4096};
     assert(!vka_imem_bind_kind(img, 0, &mr, 0, &m) && m.size >= size && !(m.off % 4096)); return m;
 }
+static void allocation_pressure(void) {
+    set_number("DM_VK_RAM_SAVER", 1);
+    vka_imem x = blocks_image(), y, z;
+    VkMemoryRequirements mr = {.size = MB, .alignment = 4096};
+    assert(!vka_imem_bind(VK_NULL_HANDLE, 1, &mr, &y) && y.blk);
+    vka_imem_free(&y);
+    // Routine trimming retains the empty block for type 1. Type 0 still has an image.
+    assert(!spare_free(SPARE_PRESSURE) && live == 2 && S.blocks == 2 && S.runs == 1);
+    VkImage img = (VkImage)(uintptr_t)1;
+    next_error = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    assert(!vka_imem_bind(img, 0, &mr, &z));
+    assert(live == 2 && S.blocks == 1 && S.freed == 1 && S.runs == 1 && x.blk == g_blocks[0]);
+    vka_imem_free(&z); vka_imem_free(&x);
+    next_error = VK_ERROR_DEVICE_LOST;
+    assert(vka_imem_bind(img, 0, &mr, &z) == VK_ERROR_DEVICE_LOST && live == 1);
+    next_error = VK_ERROR_OUT_OF_HOST_MEMORY;
+    assert(!vka_imem_bind(img, 0, &mr, &z) && !S.blocks && live == 1);
+    vka_imem_free(&z);
+    next_error = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    assert(vka_imem_bind(img, 0, &mr, &z) == VK_ERROR_OUT_OF_DEVICE_MEMORY && !live);
+}
 static void mixed(void) {
     V.driver_id = VK_DRIVER_ID_MESA_TURNIP;
     set_number("DM_VK_IMG_ANON", 1);
@@ -128,7 +151,7 @@ static void holes(void) {
     vka_imem *all[] = {&a, &s, &c, &d, &e, &g, &h, &i, &j, &k};
     for (unsigned n = 0; n < sizeof all / sizeof *all; n++) vka_imem_free(all[n]);
     assert(!S.runs && !S.run_bytes && !S.ded && S.blocks == 1);
-    spare_free(1); assert(live == 1);                                                   // the one empty block
+    spare_free(SPARE_PRESSURE); assert(live == 1);                                                   // the one empty block
 }
 
 static const VkMemoryRequirements BIG = {.size = 189 * MB, .alignment = 4096};
@@ -153,16 +176,16 @@ static void ahead(void) {
     m[2] = ahead_image(4, VK_NULL_HANDLE); pthread_join(th, NULL); assert(made == 3 && !mine && !g_ba.n);
     m[3] = ahead_image(3, (VkImage)(uintptr_t)1); assert(made == 4 && mine == 1);
     for (int i = 0; i < 4; i++) vka_imem_free(&m[i]);
-    spare_free(1); assert(!live && !S.ded && !S.ded_bytes);
+    spare_free(SPARE_PRESSURE); assert(!live && !S.ded && !S.ded_bytes);
     // never drawn: given back with its texture, after a minute, or when memory runs short
     vka_imem_ahead_want(5, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(6, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(7, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 3);
     vka_imem_ahead_gone(5); assert(live == 2 && vka_imem_ahead_age() == 2);
     skip_ns = BA_AGE_NS; assert(!vka_imem_ahead_age() && !live);
-    vka_imem_ahead_want(8, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 1); spare_free(1); assert(!live && !g_ba.n);
+    vka_imem_ahead_want(8, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(live == 1); spare_free(SPARE_PRESSURE); assert(!live && !g_ba.n);
     // too little memory left, or none to be had: nothing is kept, and the draw asks itself
     int n = made; avail_mb = 2100; vka_imem_ahead_want(9, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n); avail_mb = 8192;
     fail = 1; vka_imem_ahead_want(10, VK_NULL_HANDLE, 0, &BIG); helper(NULL); assert(made == n && !g_ba.n && !live); fail = 0;
-    m[0] = ahead_image(10, VK_NULL_HANDLE); assert(live == 1); vka_imem_free(&m[0]); spare_free(1); assert(!live);
+    m[0] = ahead_image(10, VK_NULL_HANDLE); assert(live == 1); vka_imem_free(&m[0]); spare_free(SPARE_PRESSURE); assert(!live);
 }
 
 static iblock *block(void) {
@@ -244,6 +267,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "holes")) holes();
     else if (!strcmp(argv[1], "ahead")) ahead();
     else if (!strcmp(argv[1], "mixed")) mixed();
+    else if (!strcmp(argv[1], "oom")) allocation_pressure();
     else if (!strcmp(argv[1], "load_fit")) load_fit();
     else abort();
 }

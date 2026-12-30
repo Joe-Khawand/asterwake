@@ -1637,7 +1637,18 @@ static int wait_upload(int dev, const VkSemaphoreWaitInfo *wi, uint64_t timeout)
     waited = *wi->pValues;
     return VK_SUCCESS;
 }
-static struct { typeof(&counter) vkGetSemaphoreCounterValue; typeof(&wait_upload) vkWaitSemaphores; } vk = {counter, wait_upload};
+typedef int VkMemoryAllocateInfo;
+enum { VK_ERROR_OUT_OF_HOST_MEMORY = -1, VK_ERROR_OUT_OF_DEVICE_MEMORY = -2 };
+static int attempts;
+static VkResult allocation_error;
+static VkResult allocate(int dev, const VkMemoryAllocateInfo *info, void *allocator, VkDeviceMemory *mem) {
+    return ++attempts == 1 ? allocation_error : VK_SUCCESS;
+}
+static struct {
+    typeof(&counter) vkGetSemaphoreCounterValue;
+    typeof(&wait_upload) vkWaitSemaphores;
+    typeof(&allocate) vkAllocateMemory;
+} vk = {counter, wait_upload, allocate};
 #define vka_hung() hung
 """
         code += part("typedef struct sblk {", "static sblk *sblk_new(")
@@ -1662,7 +1673,26 @@ static VkCommandBuffer up_fallback(void) { assert(0); return 0; }
         code += part("VkCommandBuffer vka_up_point(", "void vka_up_flush(")
         code += part("void vka_up_throttle(", "void vka_up_stats(")
         code += r"""
+static void allocation_pressure(void) {
+    // Graphics and upload fences are independent. Retain an upload still in use.
+    sblk uploading = {.up=1, .size=16*MB, .fence=4};
+    sblk done = {.next=&uploading, .size=16*MB, .fence=7};
+    g_busy = &done; g_utl = 1; g_scratch_bytes = 32*MB;
+    allocation_error = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    assert(sblk_allocate(NULL, NULL, 0) == allocation_error && attempts == 1 && done.size);
+    attempts = 0; allocation_error = VK_ERROR_DEVICE_LOST;
+    assert(sblk_allocate(NULL, NULL, 1) == allocation_error && attempts == 1 && done.size);
+    attempts = 0; allocation_error = VK_ERROR_OUT_OF_HOST_MEMORY; timeout_on_query = 1;
+    assert(sblk_allocate(NULL, NULL, 1) == allocation_error && attempts == 1 && done.size && hung);
+    hung = timeout_on_query = attempts = 0;
+    assert(!sblk_allocate(NULL, NULL, 1) && attempts == 2 && !done.size && g_busy == &uploading);
+    attempts = 0; allocation_error = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    assert(sblk_allocate(NULL, NULL, 1) == allocation_error && attempts == 1 && uploading.size);
+    attempts = 0; uploading.fence = 3;
+    assert(!sblk_allocate(NULL, NULL, 1) && attempts == 2 && !g_busy && !g_scratch_bytes);
+}
 int main(void) {
+    allocation_pressure();
     g_ubytes = 16*MB;
     assert(vka_up_point(1) == 1 && !flushed);
     loading = 1; batch_mb = 64;
@@ -1737,6 +1767,9 @@ int main(void) {
 
     def test_mixed_image_backing(self):
         run_replay("imem", "mixed")
+
+    def test_empty_block_on_allocation_failure(self):
+        run_replay("imem", "oom")
 
     def staging_fixture(self):
         worker = (DM / "gfx/vk_android/vka_worker.c").read_text()
