@@ -16,7 +16,7 @@ static void t_before_store(const volatile void *object);
     __c11_atomic_store(object_, desired_, __ATOMIC_SEQ_CST); \
 } while (0)
 #define mprotect t_mprotect
-#include "nvn/nvn_dirty.c"
+#include "gpu/nvn_dirty.c"
 #undef mprotect
 int mprotect(void *, size_t, int);
 #include <fcntl.h>

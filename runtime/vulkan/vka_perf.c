@@ -10,7 +10,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_pace.h"
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <stdlib.h>

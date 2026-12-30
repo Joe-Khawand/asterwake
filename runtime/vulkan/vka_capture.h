@@ -1,9 +1,9 @@
 // NVN frame capture on Android (DM_NVN_CAPTURE, vka_capture.c) and its replayer on the phone (vka_replay.c, nxhost_replay): what the two share. The file format is
-// runtime/nvn/nvn_capture.h's, with the Vulkan replay's answers where the Mac's are Metal's: texture contents and the presented frame carry VkFormats, a program's interface hash is
+// runtime/gpu/nvn_capture.h's, with the Vulkan replay's answers where the Mac's are Metal's: texture contents and the presented frame carry VkFormats, a program's interface hash is
 // its library entries' binding records, and the header says "backend vulkan" (a Mac capture does not replay here, nor this one on the Mac)
 #pragma once
 #include "vka.h"
-#include "nvn/nvn_capture.h"
+#include "gpu/nvn_capture.h"
 #include "gpu/nvn_mtl.h"
 #include "versions.h"
 

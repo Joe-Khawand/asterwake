@@ -9,7 +9,7 @@ static void t_before_cas(void);
 #undef atomic_compare_exchange_strong
 #define atomic_compare_exchange_strong(object, expected, desired) \
     (t_before_cas(), __c11_atomic_compare_exchange_strong(object, expected, desired, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
-#include "nvn/nvn_dirty.c"
+#include "gpu/nvn_dirty.c"
 #include <fcntl.h>
 #include <errno.h>
 #include <stdio.h>

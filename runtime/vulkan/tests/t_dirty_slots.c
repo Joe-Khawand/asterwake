@@ -1,4 +1,4 @@
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include "base/dm.h"
 #include <sys/mman.h>
 #include <stdint.h>

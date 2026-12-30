@@ -10,7 +10,7 @@
 #include "gpu/nvn_mtl.h"
 #include "gpu/nvn_deswizzle.h"
 #include "gpu/dmsh_abi_vk.h"
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>

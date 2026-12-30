@@ -19,7 +19,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "gpu/nvn_mtl.h"
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include "vka_place.h"
 #include "vka_placesoon.h"
 #include "vka_gmem.h"

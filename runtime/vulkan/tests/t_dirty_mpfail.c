@@ -7,7 +7,7 @@
 // protected (a write faults instead of being missed), and the failures are counted.
 #include <stdatomic.h>
 #define mprotect t_mprotect
-#include "nvn/nvn_dirty.c"
+#include "gpu/nvn_dirty.c"
 #undef mprotect
 int mprotect(void *, size_t, int);
 #include <stdio.h>

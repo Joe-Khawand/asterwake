@@ -562,8 +562,8 @@ $(B)/t_svc_memory_16k: $(MEM_DEPS) | $(B)
 	$(CLANG) $(MEM_FLAGS) -fsanitize=address,undefined -DTEST_PAGE_16K -o $@ t_svc_memory.c
 $(B)/t_svc_memory_tsan: $(MEM_DEPS) | $(B)
 	$(CLANG) $(MEM_FLAGS) -fsanitize=thread -o $@ t_svc_memory.c
-$(B)/t_svc_memory_dirty: $(MEM_DEPS) ../nvn/nvn_dirty.c ../nvn/nvn_dirty.h | $(B)
-	$(CLANG) $(MEM_FLAGS) -DTEST_REAL_DIRTY -o $@ t_svc_memory.c ../nvn/nvn_dirty.c
+$(B)/t_svc_memory_dirty: $(MEM_DEPS) ../gpu/nvn_dirty.c ../gpu/nvn_dirty.h | $(B)
+	$(CLANG) $(MEM_FLAGS) -DTEST_REAL_DIRTY -o $@ t_svc_memory.c ../gpu/nvn_dirty.c
 .PHONY: memory memory-tsan memory-dirty memory-profile
 memory: $(B)/t_svc_memory $(B)/t_svc_memory_unlimited $(B)/t_svc_memory_16k $(B)/t_svc_memory_stacks
 	$(B)/t_svc_memory
@@ -719,7 +719,7 @@ $(B)/t_android_driverpath: t_android_driverpath.c $(VKA)/vka_driverpath.h | $(B)
 $(B)/t_android_rsslog: t_android_rsslog.c $(VKA)/vka_rsslog.h $(VKA)/vka_mapbudget.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -o $@ t_android_rsslog.c
 # The descriptor pools' ranges: a finalized pool's range is used again (nvn_dpool.h; hle_nvn.c "Descriptor pools")
-$(B)/t_nvn_dpool: t_nvn_dpool.c ../nvn/nvn_dpool.h | $(B)
+$(B)/t_nvn_dpool: t_nvn_dpool.c ../gpu/nvn_dpool.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ t_nvn_dpool.c
 run: $(B)/t_nvn_dpool
 # The program table keeps its size while levels come and go (vka_progtab.h; vka_shader.c "Programs")

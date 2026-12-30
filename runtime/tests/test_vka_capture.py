@@ -19,7 +19,7 @@ class Capture(unittest.TestCase):
         dec = (GFX / 'vulkan/vka_replay.c').read_text()
         mem = (GFX / 'vulkan/vka_mem.c').read_text()
         code = r"""
-#include "nvn/nvn_capture.h"
+#include "gpu/nvn_capture.h"
 #include <assert.h>
 #include <pthread.h>
 static pthread_rwlock_t g_rw = PTHREAD_RWLOCK_INITIALIZER;
@@ -166,7 +166,7 @@ int main(void) {
     def test_contents_of_textures_outside_the_captured_pools_are_read_back(self):
         enc = (GFX / 'vulkan/vka_capture.c').read_text()
         code = r"""
-#include "nvn/nvn_capture.h"
+#include "gpu/nvn_capture.h"
 #include "gpu/nvn_hmap.h"
 #include <assert.h>
 #define CRED(...) ((void)0)

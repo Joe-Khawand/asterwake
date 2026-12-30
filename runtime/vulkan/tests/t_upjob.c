@@ -12,7 +12,7 @@
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include "base/dm.h"
 module_t *g_mod;
 int g_nmod;

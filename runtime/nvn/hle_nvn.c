@@ -13,7 +13,7 @@
 #include "gpu/nvn_protos.h"
 #include "nvn_count.h"
 #include "gpu/nvn_tex.h"
-#include "nvn_dpool.h"
+#include "gpu/nvn_dpool.h"
 #include "gpu/nvn_deswizzle.h"
 #include "gpu/nvn_mtl.h"
 #include "nvn_pace.h"
@@ -21,7 +21,7 @@
 #include "nvn_fstep.h"
 #include "gpu/nvn_timestamp.h"
 #include "base/front.h"
-#include "nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include <unistd.h>
 #include <sys/mman.h>
 #include <errno.h>
@@ -143,7 +143,7 @@ HLE_FORCE("nvnBootstrapLoader", "the NVN graphics API is replaced wholesale with
 
 #include "gpu/nvn_obj.h"
 #include "gpu/nvn_push.h"
-#include "nvn_capture.h"   // DM_NVN_CAPTURE hooks
+#include "gpu/nvn_capture.h"   // DM_NVN_CAPTURE hooks
 
 // ---------- Device ----------
 static _Atomic int g_integer_clears, g_sparse_copies, g_control_records;

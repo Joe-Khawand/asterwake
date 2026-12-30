@@ -12,7 +12,7 @@
 //              compaction must bring the count back under the budget, and coarse blocks keep it there.
 #include <stdatomic.h>
 #define mprotect t_mprotect
-#include "nvn/nvn_dirty.c"
+#include "gpu/nvn_dirty.c"
 #undef mprotect
 int mprotect(void *, size_t, int);
 #include "vulkan/vka_mapbudget.h"

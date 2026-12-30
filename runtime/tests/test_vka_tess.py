@@ -24,7 +24,7 @@ class PatchPipelines(unittest.TestCase):
         source = r'''
 #include <assert.h>
 #include <vulkan/vulkan_core.h>
-#include "nvn/nvn_capture.h"
+#include "gpu/nvn_capture.h"
 #include "vulkan/vka_bind.h"
 #include "vulkan/vka_shlib.h"
 #include "vulkan/vka_pwlist.h"
@@ -405,7 +405,7 @@ int main(void) {
             subprocess.run(['cc', '-std=gnu11', '-Werror', '-fsanitize=address,undefined',
                             *INCLUDES, '-I', VK, '-I', DM / 'third_party/vulkan-headers/include',
                             '-I', DM / 'runtime/nvn', '-I', DM / 'runtime/gpu',
-                            fixture, DM / 'runtime/nvn/nvn_capture.c', '-o', exe], check=True)
+                            fixture, DM / 'runtime/gpu/nvn_capture.c', '-o', exe], check=True)
             subprocess.run([exe], check=True)
 
 

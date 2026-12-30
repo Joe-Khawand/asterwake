@@ -13,7 +13,7 @@
 #include "vka_capture.h"
 #include "vka_tf.h"
 #include "gpu/nvn_mtl.h"
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include "gpu/nvn_hmap.h"
 #include "gpu/nvn_timestamp.h"
 #include "gpu/nvn_deswizzle.h"

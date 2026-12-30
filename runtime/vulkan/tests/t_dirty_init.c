@@ -2,7 +2,7 @@
 // thread keeps doing host pre-writes (a file read into guest memory). Every pool must be tracked and see a direct write (through the fault hook) and a host write
 // (through the pre-write hook). Under ThreadSanitizer (tsan-dirty-init) the run must also be free of races: setup used to run at the first registration behind a plain
 // flag, and the pre-write thread read crash.c's hook table while that registration grew it.
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include "base/dm.h"
 #include <pthread.h>
 #include <stdatomic.h>

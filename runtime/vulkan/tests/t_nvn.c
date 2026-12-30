@@ -537,7 +537,7 @@ static void device_handle_queries(void) {
     EXPECT("address discards low bits", 0x200000000001ULL, handle(&dev, 31, 1));
 }
 
-#include "nvn/nvn_capture.h"
+#include "gpu/nvn_capture.h"
 typedef struct { uint64_t from, to, length; int hits; } push_reloc;
 static int move_push(void *ctx, uint64_t *field, uint64_t len, int writable) {
     push_reloc *r = ctx;

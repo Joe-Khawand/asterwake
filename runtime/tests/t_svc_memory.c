@@ -65,7 +65,7 @@ module_t *module_of(const void *p) {
 }
 
 #ifdef TEST_REAL_DIRTY
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 static void (*write_prepare)(void *, size_t);
 static int (*fault_hook)(void *, int, void *);
 void dm_fault_hook_register(int (*fn)(void *, int, void *)) { fault_hook = fn; }

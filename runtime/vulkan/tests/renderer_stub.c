@@ -1,9 +1,9 @@
 // CPU-only NVN tests. A test can replace any renderer entry with a strong definition.
 #include "gpu/nvn_mtl.h"
-#include "nvn/nvn_capture.h"
+#include "gpu/nvn_capture.h"
 #include "gpu/nvn_accel.h"
 #include "gpu/nvn_timestamp.h"
-#include "nvn/nvn_dirty.h"
+#include "gpu/nvn_dirty.h"
 #include "gpu/nvn_deswizzle.h"
 #include "game_profile.h"
 #include <assert.h>

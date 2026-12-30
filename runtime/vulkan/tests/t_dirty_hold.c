@@ -1,7 +1,7 @@
 // A swap holds the tracker over its own pages only (nvn_dirty_hold, DM_DIRTY_HOLD_RANGE; docs/reference/memory.md "A new texture waited for unrelated memory being moved").
 // While this thread holds part of pool A: protecting pool B, registering a pool and retiring one elsewhere finish; protecting the held pages waits and lands after the
 // unhold; a pool retired while a protection of it waits ends untracked and writable. With the switch at 0 (run again as a child) the unrelated protection waits, as it did.
-#include "nvn/nvn_dirty.c"
+#include "gpu/nvn_dirty.c"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
