@@ -579,6 +579,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private final PlayTime playTime = new PlayTime();
+    // The host lives for one run. A new screen can attach with a fresh interval timer.
+    private static long runForegroundMs;
     private boolean playSurface;
 
     private void updatePlayTime() {
@@ -588,7 +590,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private void trackPlayTime(boolean playing) {
         long elapsed = playTime.sample(android.os.SystemClock.uptimeMillis(), playing);
-        if (elapsed > 0) Prefs.addPlayedMs(this, titleId(), elapsed);
+        if (elapsed > 0) {
+            Prefs.addPlayedMs(this, titleId(), elapsed);
+            runForegroundMs += elapsed;
+            Native.note("foreground this run " + runForegroundMs / 1000 + " s");
+        }
     }
 
     private String saveHow = "new", saveNote;

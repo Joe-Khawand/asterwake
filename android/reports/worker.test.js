@@ -72,7 +72,7 @@ test("only append operations, private file links, literal note, digest and devic
     assert.equal(issues.length, 1);
     const {labels, body} = issues[0];
     assert.deepEqual(labels, ["bug", "game", "crash"]);
-    for (const text of ["Phone", "4096", "System", "<details>", "One line", "ABCD-EFGH-2.jpg"])
+    for (const text of ["Phone", "4096", "System", "45 s across runs", "<details>", "One line", "ABCD-EFGH-2.jpg"])
         assert.ok(body.includes(text));
     assert.ok(!body.includes("@someone") && !body.includes(report.log));
 });

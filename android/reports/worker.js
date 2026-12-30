@@ -98,7 +98,7 @@ function issue(p, path, repo, branch, marker) {
         `Asterwake ${p.app}   ${p.title}   ${p.auto ? "Automatic" : "Manual"}`,
         `Device    ${p.model}   ${p.chip}   ${p.ram} MiB   Android ${p.android}`,
         `Driver    ${p.driver}`,
-        `Played    ${p.played} s   End: ${p.end}`
+        `Played    ${p.played} s across runs   End: ${p.end}`
     ];
     const link = `https://github.com/${repo}/blob/${branch}/${path}`;
     const files = [`[Log](${link}.log.gz)`, ...p.pictures.map((_, i) => `[Screenshot ${i+1}](${link}-${i+1}.jpg)`)];

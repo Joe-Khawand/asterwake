@@ -277,6 +277,7 @@ final class ReportLog {
     // Keep the same measurements in the attachment and summary. The prewarm target
     // alone doesn't say how much work finished before the memory reserve stopped it.
     static final List<String> RUN_METRICS = List.of(
+            "[nxlaunch] foreground this run ",
             "[vk] GPU state ", "[vk] fps: ", "[vk] prepare: the game goes on (", "[vk] image cache limit ",
             "[nvn] timing up to frame ", "[nvn] on-screen up to frame ", "[vk] memory: ", "[nvn] retained at frame ",
             "[vk] GPU priority: ", "[vk] texture detail: ");

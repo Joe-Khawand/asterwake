@@ -307,7 +307,7 @@ public final class ReportJvmTest {
 
     private static final String SAVER = "[dm] [vk] RAM saver: budget 7680 MiB, total 8000.5 MiB "
             + "(anon 900.5, swap 3200.0, GPU 2400.0 MiB via KGSL), allocated cache 1500.5 MiB, "
-            + "cap 1180.0 MiB, bound no, base limit 1024 MiB, keep 1180 MiB (300 frames), "
+            + "cap 1180.0 MiB, bound no, sample frame 9180, base limit 1024 MiB, keep 1180 MiB (300 frames), "
             + "MemAvailable 461 MiB, PSI some10 4.25%, total evicted 432.0 MiB, "
             + "working set 1100 MiB, soft threshold yes, 6 soft textures (15.0 MiB omitted), "
             + "30.0 MiB free in blocks, 299.0 MiB spare, 72.0 MiB scratch, drain freed 0.0 MiB of live images, saver evicted 7 images (11.0 MiB), "
@@ -571,6 +571,14 @@ public final class ReportJvmTest {
                 + "\n[dm] [nvn] retained at frame 9200: 18000 program copies, 16500 compact keys (3.71 MiB together), dirty tables 51.32 MiB (2.56 replaced)"
                 + "\n[dm] [nvn] on-screen up to frame " + "x".repeat(142) + "\n" + SAVER + "\n";
         String fault = nativeCrash.substring(nativeCrash.indexOf("[dm] CRASH"));
+        String play = "[nxlaunch] foreground this run 305 s\n";
+        String timed = noise + "[nxlaunch] foreground this run 15 s\n" + noise + play + counters
+                + samples + noise + fault + "[nxlaunch] foreground this run 320 s\n" + noise.repeat(2);
+        for (int limit : new int[]{96, 60}) timed = ReportLog.compact(timed, limit * 1024);
+        String timing = game(rules, Source.PREVIOUS, timed, "running", ExitNotice.SIGNALED, 11).digest;
+        String detail = ReportLog.limit(new ReportLog().clean(timing), 4096);
+        check(detail.contains(play) && !detail.contains("this run 15 s") && !detail.contains("this run 320 s")
+                && detail.contains("sample frame 9180"), "foreground and budget before the crash");
         String warm = "[dm] [vk] prepare: the game goes on (memory reserve reached) after 0.4 s: "
                 + "0 of 4500 pipeline keys checked, 0 ready (read from the saved cache or compiled now)\n";
         String cacheLimit = "[dm] [vk] image cache limit 1194 MiB: images 1216 MiB, MemTotal 11000 MiB, "

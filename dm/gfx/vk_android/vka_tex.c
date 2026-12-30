@@ -3576,7 +3576,7 @@ static void img_saver_log(void) {   // caller holds g_tmu
     if (g_ram_avail) snprintf(avail, sizeof avail, "%.0f MiB", g_ram_avail / (double)VKTL_MIB);
     if (g_img_saver.psi_some10 >= 0) snprintf(psi, sizeof psi, "%.2f%%", g_img_saver.psi_some10);
     VLOG("RAM saver: budget %.0f MiB, total %.1f MiB (anon %.1f, swap %.1f, GPU %.1f MiB via %s%s), allocated cache %.1f MiB, cap %.1f MiB, bound %s, "
-         "base limit %.0f MiB, keep %.0f MiB (%d frames), MemAvailable %s, PSI some10 %s, total evicted %.1f MiB, "
+         "sample frame %llu, base limit %.0f MiB, keep %.0f MiB (%d frames), MemAvailable %s, PSI some10 %s, total evicted %.1f MiB, "
          "working set %.0f MiB, soft threshold %s, %llu soft textures (%.1f MiB omitted), "
          "%.1f MiB free in blocks, %.1f MiB spare, %.1f MiB scratch, drain freed %.1f MiB of live images, "
          "saver evicted %llu images (%.1f MiB), %llu (%.1f MiB) made again within %d frames, %.1f MiB of placed pools",
@@ -3584,7 +3584,7 @@ static void img_saver_log(void) {   // caller holds g_tmu
          g_img_saver.anon / (double)VKTL_MIB, g_img_saver.swap / (double)VKTL_MIB, g_img_saver.gpu / (double)VKTL_MIB,
          g_img_saver.gpu_source, g_img_saver.cpu_known ? "" : ", /proc/self/status unavailable", g_img_saver.cache / (double)VKTL_MIB,
          g_img_saver.cap / (double)VKTL_MIB, g_img_lim < g_img_base_lim ? "yes" : "no",
-         g_img_base_lim / (double)VKTL_MIB, g_img_saver.keep / (double)VKTL_MIB, g_img_saver.keep_frames, avail, psi, g_img_evict_b / (double)VKTL_MIB,
+         (unsigned long long)g_lim_frame, g_img_base_lim / (double)VKTL_MIB, g_img_saver.keep / (double)VKTL_MIB, g_img_saver.keep_frames, avail, psi, g_img_evict_b / (double)VKTL_MIB,
          g_img_ws / (double)VKTL_MIB, g_soft_auto ? "yes" : "no", (unsigned long long)g_soft_n, g_soft_bytes / (double)VKTL_MIB,
          (g_img_saver.slack - g_img_saver.spares) / (double)VKTL_MIB, g_img_saver.spares / (double)VKTL_MIB, vka_scratch_bytes(NULL) / (double)VKTL_MIB,
          g_img_saver.drain_freed / (double)VKTL_MIB, (unsigned long long)g_img_saver.evicted, g_img_saver.evicted_bytes / (double)VKTL_MIB,

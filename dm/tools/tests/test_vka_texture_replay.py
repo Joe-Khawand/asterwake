@@ -2162,6 +2162,8 @@ int main(void) {
         self.assertEqual(sum("soft threshold yes, 6 soft textures (15.0 MiB omitted)" in s for s in samples), 10)
         self.assertIn("working set 960 MiB", samples[-1])
         self.assertIn("MemAvailable n/a, PSI some10 n/a", samples[0])
+        self.assertIn("sample frame 102,", samples[0])
+        self.assertIn("sample frame 1252,", samples[-1])
         self.assertIn("MemAvailable 715 MiB, PSI some10 4.25%", samples[-1])
         self.assertIn("base limit 1024 MiB, keep 960 MiB", samples[-1])
         self.assertIn("total evicted 432.0 MiB", samples[-1])
