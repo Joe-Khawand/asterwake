@@ -1,6 +1,6 @@
 """prepare/formats/nup.py, the NUP reader (platform/android/NUP.md), against files written by the clean-room writer prepare/formats/nup_pack.py: raw, zstd, empty and shared (dedup) files,
 the package selectors and paths after them, romfs.py's views of a package (read, seek, mmap), damaged files refused (SPEC §6.1), and the tools that take a game folder
-(pack_dump.py, pack_android.py, romfs_image.py) giving the same result from the folder and from the .nup of it. No game files needed."""
+(gamedump.py, pack_android.py) giving the same result from the folder and from the .nup of it. No game files needed."""
 import contextlib
 import hashlib
 import io
@@ -20,8 +20,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO), str(REPO / 'app/tests')]; import prepare  # noqa: E702 (its folders)
 import nup
 import romfs
-import romfs_image
-import pack_dump
+import gamedump
 import nso
 
 TID = 0x040074A01BF12000   # Donkey Kong Bananza: a profile in titles (modules main sdk)
@@ -60,7 +59,7 @@ BIG = bytes(range(256)) * 4096 + b'tail'   # 1 MiB + 4: compresses (zstd), and i
 
 
 def dump(root):
-    """A folder dump (pack_dump.py's layout) with every kind of file the writer stores: compressible (zstd), incompressible (raw), empty, equal files (one extent)"""
+    """A folder dump (gamedump.py's layout) with every kind of file the writer stores: compressible (zstd), incompressible (raw), empty, equal files (one extent)"""
     rnd = hashlib.sha256(b'seed').digest() * 64   # 2 KiB that zstd does not shrink much: stored raw
     for v, sub in ((0, 'base'), (VER, f'updates/{VER}')):
         d = root / sub
@@ -383,7 +382,7 @@ class Editions(unittest.TestCase):
         for label, reverse, nested in [(SWITCH, True, False), (0, False, False), (EDITION, True, True), (SWITCH, False, True)]:
             with self.subTest(label=label, reverse=reverse, nested=nested), tempfile.TemporaryDirectory() as tmp:
                 f = two_bases(Path(tmp), reverse, record=label, nested=nested, compressed=nested and have_zstd())
-                self.assertEqual(pack_dump.scan(f)[0], SWITCH)
+                self.assertEqual(gamedump.scan(f)[0], SWITCH)
                 n = nup.open_nup(f)
                 self.assertEqual(n.select('program/1').title_id, EDITION)
                 self.assertEqual(n.read(n.node('base/romfs/which')), b'original')
@@ -418,17 +417,17 @@ class Editions(unittest.TestCase):
         for reverse in (True, False):
             with self.subTest(reverse=reverse), tempfile.TemporaryDirectory() as tmp:
                 f = two_bases(Path(tmp).resolve(), reverse)
-                app, versions, dlc = pack_dump.scan(f)
+                app, versions, dlc = gamedump.scan(f)
                 self.assertEqual((app, list(versions), list(dlc)), (SWITCH, [VER], [SWITCH + 0x1001]))
                 n = nup.open_nup(f)
                 self.assertEqual(n.select('base').title_id, SWITCH)
                 self.assertEqual(n.default().version, VER)
                 self.assertEqual(n.read(n.node('base/romfs/which')), b'original')
                 self.assertEqual(n.read(n.node('program/1/romfs/which')), b'edition')
-                ver, p = pack_dump.program_dir(f, 1)
-                self.assertEqual((ver, pack_dump.program_id(p / 'exefs/main.npdm')), (0, EDITION))
+                ver, p = gamedump.program_dir(f, 1)
+                self.assertEqual((ver, gamedump.program_id(p / 'exefs/main.npdm')), (0, EDITION))
                 self.assertEqual((p / 'exefs/main').read_bytes(), module(b'edition'))
-                self.assertIsNone(pack_dump.program_dir(f, 2))
+                self.assertIsNone(gamedump.program_dir(f, 2))
 
     def test_collection(self):   # programs of the application's own platform, and program 0 only in its update, as an imported base and update are
         with tempfile.TemporaryDirectory() as tmp:
@@ -441,7 +440,7 @@ class Editions(unittest.TestCase):
             write_toc(f, b)
             n = nup.Nup(f)
             self.assertEqual([p.selector for p in n.packages if p.kind != nup.ADDON], [f'update/{VER - 1}', 'program/1', f'update/{VER}'])
-            self.assertEqual(pack_dump.scan(f)[0], SWITCH)
+            self.assertEqual(gamedump.scan(f)[0], SWITCH)
             self.assertEqual(n.read(n.node('program/1/romfs/which')), b'edition')
 
     def test_sibling_game_is_not_an_update(self):
@@ -452,24 +451,24 @@ class Editions(unittest.TestCase):
             (src / 'updates/1').rename(root / 'other')
             (src / f'updates/{VER}').rename(src / f'updates/{VER + 1}')
             write_nup(src, root / 'Sibling.nup', '--raw')
-            self.assertEqual(list(pack_dump.scan(f)[1]), [VER])
+            self.assertEqual(list(gamedump.scan(f)[1]), [VER])
 
     def test_refuse_unrelated_duplicate_or_mislabeled(self):
         for tid, record in [(SWITCH, None), (EDITION + 0x2000, None), (SWITCH, EDITION),
                             (EDITION + 0x2000, SWITCH), (EDITION, EDITION + 0x2000)]:
             with self.subTest(tid=tid, record=record), tempfile.TemporaryDirectory() as tmp:
                 f = two_bases(Path(tmp), second=tid, record=record)
-                with self.assertRaisesRegex(pack_dump.Error, 'base packages|program ID'):
-                    pack_dump.scan(f)
+                with self.assertRaisesRegex(gamedump.Error, 'base packages|program ID'):
+                    gamedump.scan(f)
 
 
 class Tools(Fixture):
     def test_pack_dump_scan(self):
-        app, vers, dlc = pack_dump.scan(self.nup)
+        app, vers, dlc = gamedump.scan(self.nup)
         self.assertEqual((app, {v: str(p) for v, p in vers.items()}, {t: str(p) for t, p in dlc.items()}),
                          (TID, {VER: f'{self.nup}:update/{VER}'}, {DLC: f'{self.nup}:addon/{DLC:016x}/romfs'}))
-        self.assertEqual(str(pack_dump.version_dir(self.nup, vers, 0)), f'{self.nup}:base')
-        self.assertEqual(pack_dump.scan(self.dump)[0], app)
+        self.assertEqual(str(gamedump.version_dir(self.nup, vers, 0)), f'{self.nup}:base')
+        self.assertEqual(gamedump.scan(self.dump)[0], app)
 
     def test_program_1_nup(self):   # BananaNative #356: a .nup of a folder whose base/ is a Switch 2 Edition's program 1 is that program's, as the folder is; its add-ons index as the folder's
         src = self.root / 'Edition'; self.addCleanup(shutil.rmtree, src, True)
@@ -478,23 +477,9 @@ class Tools(Fixture):
         (src / 'base/romfs/a.txt').write_text('program 0\'s RomFS'); (src / 'dlc' / f'{DLC:016x}/0/romfs/dlcfile').write_text('dlc')
         n = write_nup(src, self.root / 'Edition.nup'); self.addCleanup(n.unlink)
         for s in (src, n):
-            app, _, dlc = pack_dump.scan(s)
-            self.assertEqual((app, list(dlc), pack_dump.dlc_index(DLC, app)), (TID + 1, [DLC], 1), s)
-            self.assertEqual([str(r) for r in pack_dump.split_addons(app, dlc)], [str(dlc[DLC])], s)
-
-    def test_pack_version_and_dlc_images_match_the_folder(self):
-        out = self.root / 'packed'; self.addCleanup(shutil.rmtree, out, True)
-        quiet = lambda s: None
-        for tag, src in (('folder', self.dump), ('nup', self.nup)):
-            app, vers, dlc = pack_dump.scan(src)
-            pack_dump.pack_version(pack_dump.version_dir(src, vers, VER), app, out / tag / 'v', quiet)
-            pack_dump.pack_dlc(app, dlc, out / tag / 'aoc', quiet)
-        for f in ('v/ExeFS/main', 'v/ExeFS/sdk', 'v/ExeFS/main.npdm', 'v/RomFS.img', 'aoc/1.img'):
-            self.assertEqual((out / 'nup' / f).read_bytes(), (out / 'folder' / f).read_bytes(), f)
-        self.assertEqual(sorted(p.name for p in (out / 'nup/v/ExeFS').iterdir()), ['main', 'main.npdm', 'sdk'])
-        before = os.stat(out / 'nup/v/RomFS.img').st_mtime_ns   # a reuse keeps the image from the .nup as it does one from a folder
-        romfs_image.pack(f'{self.nup}:update/{VER}/romfs', out / 'nup/v/RomFS.img', reuse=True)
-        self.assertEqual(os.stat(out / 'nup/v/RomFS.img').st_mtime_ns, before)
+            app, _, dlc = gamedump.scan(s)
+            self.assertEqual((app, list(dlc), gamedump.dlc_index(DLC, app)), (TID + 1, [DLC], 1), s)
+            self.assertEqual([str(r) for r in gamedump.split_addons(app, dlc)], [str(dlc[DLC])], s)
 
     def test_pack_android_same_pack(self):
         try: import capstone, lz4.block   # noqa: F401  (pack_android.py checks them before any work)
@@ -547,7 +532,7 @@ class Descriptor(Fixture):
         self.assertEqual(os.fstat(self.fd).st_size, os.stat(self.nup).st_size)   # and it stays open
 
     def test_tools(self):
-        app, vers, dlc = pack_dump.scan(self.stand)
+        app, vers, dlc = gamedump.scan(self.stand)
         self.assertEqual((app, {v: str(p) for v, p in vers.items()}, {t: str(p) for t, p in dlc.items()}),
                          (TID, {VER: f'{self.stand}:update/{VER}'}, {DLC: f'{self.stand}:addon/{DLC:016x}/romfs'}))
         self.assertEqual(romfs.Path(f'{self.stand}:update/{VER}/exefs/main').read_bytes(), (self.dump / f'updates/{VER}/exefs/main').read_bytes())
@@ -720,13 +705,9 @@ class Lz4b(unittest.TestCase):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         path = tmp / 'game.nup'
         shutil.copyfile(self.root / 'unsupported.nup', path)
-        with self.assertRaisesRegex(pack_dump.Error, 'unsupported codec 2.*retry'): pack_dump.scan(path)
+        with self.assertRaisesRegex(gamedump.Error, 'unsupported codec 2.*retry'): gamedump.scan(path)
         shutil.copyfile(self.root / 'blocks.nup', path)
-        self.assertEqual(pack_dump.scan(path)[0], TID)
-        for src, dest in ((path, 'out-lz4b'), (self.root / 'raw.nup', 'out-raw')):
-            pack_dump.pack_version(pack_dump.version_dir(src, {}, 0), TID, tmp / dest, lambda message: None)
-        for name in ('ExeFS/main', 'ExeFS/main.npdm', 'RomFS.img'):
-            self.assertEqual((tmp / 'out-lz4b' / name).read_bytes(), (tmp / 'out-raw' / name).read_bytes())
+        self.assertEqual(gamedump.scan(path)[0], TID)
         src = romfs.Path(f'{path}:base/exefs/main')
         plain = pack_android.rewriter_src(src, tmp / 'out', 'main')
         self.assertEqual(nso.read(plain).image, nso.read(self.root / 'src/base/exefs/main').image)

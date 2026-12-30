@@ -13,7 +13,7 @@ try:
     from tkinter import ttk, filedialog, messagebox
 except ImportError:
     sys.exit(f'[RED] {sys.executable} has no Tk: use the environment of platform/android/environment.yml (conda-forge Python has Tk), or brew install python-tk')
-import pack_dump
+import gamedump
 import game
 import bananative_env
 
@@ -28,7 +28,7 @@ RE_MOD = re.compile(r'^  (\S+): (rewriting|done|unchanged)')  # pack_android.rew
 
 def inspect(path):
     """(title ID, name or None, [versions], DLC count, default pack folder, profile note) of a game folder or .nup file"""
-    app, vers, dlc = pack_dump.scan(path)
+    app, vers, dlc = gamedump.scan(path)
     tid = f'{app:016X}'
     try: g = game.load(tid); name, note = g.get('name', '?'), f'profile titles/{tid}'
     except SystemExit: name, note = None, f'no profile titles/{tid}: this game cannot be packed yet'
@@ -109,7 +109,7 @@ class App:
         self.about.configure(text='reading…', foreground='gray')
         def work():
             try: self.q.put(('game', path, inspect(path)))
-            except (pack_dump.Error, OSError, ValueError) as e: self.q.put(('game', path, e))
+            except (gamedump.Error, OSError, ValueError) as e: self.q.put(('game', path, e))
         threading.Thread(target=work, daemon=True).start()
 
     def update_go(self):

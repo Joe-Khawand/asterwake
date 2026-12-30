@@ -2,7 +2,7 @@
 # Format: see titles/README.md
 # Bandai Namco / Sora's engine (namespaces app, lib, phx, nu) on SDK 8.2.1 with NVN; modules main + subsdk0 (NintendoSDK_movie) + sdk, the same sdk and movie builds as Catherine: Full Body.
 # RomFS: everything in data.arc (17.6 GB, read by prepare/formats/smash_arc.py: zstd files named by hash40) beside 14 NRRs. The fighter, item and common scripts are 98 NRO modules in data.arc
-# (prebuilt:/nro/release/lua2cpp_<name>.nro, 193 MB) that the game loads with nn::ro::LoadModule (collected by prepare/rewrite/nro_collect.py, embedded in the iOS app); the NRRs also list 666 earlier versions the archive still holds.
+# (prebuilt:/nro/release/lua2cpp_<name>.nro, 193 MB) that the game loads with nn::ro::LoadModule (collected by prepare/formats/nro_collect.py, embedded in the iOS app); the NRRs also list 666 earlier versions the archive still holds.
 # Shaders: GLSLC outputs in the SSBH shader databases (.nushdb), BNSH in the effects (EFFN) and UI layouts (SARC), and 77 in main
 
 # ---- Identity ----

@@ -1,11 +1,3 @@
-prepare formats>pack dump_layout pack_dump
-prepare formats>pack nup_pack pack_dump
-prepare shaders>pack shader_split pack_dump
-prepare shaders>rewrite shader_split nro_collect
-prepare shaders>rewrite shader_split nso_syms
-prepare survey>pack android_profile pack_dump
-prepare survey>rewrite profile_guess nso_syms
-prepare survey>shaders android_profile dmsh_chain
 runtime vulkan>nvn dm_copy_span
 runtime vulkan>nvn dm_gfx_enter
 runtime vulkan>nvn dm_gfx_leave

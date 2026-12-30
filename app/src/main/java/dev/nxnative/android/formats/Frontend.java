@@ -13,7 +13,7 @@ import java.util.Locale;
 public final class Frontend {
     private Frontend() {}
 
-    /** A title ID without its platform byte (01 Switch, 04 Switch 2): prepare/pack/pack_dump.py TITLE_NUMBER */
+    /** A title ID without its platform byte (01 Switch, 04 Switch 2): prepare/formats/gamedump.py TITLE_NUMBER */
     public static final long TITLE_NUMBER = 0x00FFFFFFFFFFFFFFL;
 
     /** The shared storage's other names (the same files by every one of them) → the name the host's paths use */

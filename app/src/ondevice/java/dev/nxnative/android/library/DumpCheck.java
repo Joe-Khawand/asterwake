@@ -12,7 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Whether a picked folder is a dump this APK can prepare: a Switch 2 dump folder (prepare/pack/pack_dump.py's layout: base/, updates/&lt;version&gt;/, dlc/) or a .nup
+ * Whether a picked folder is a dump this APK can prepare: a Switch 2 dump folder (prepare/formats/gamedump.py's layout: base/, updates/&lt;version&gt;/, dlc/) or a .nup
  * (NUP.md), with the base alone, an update alone or both (DumpLayout.find), of one of the APK's games (Profile) with one of its profile's builds (game.tsv build
  * rows, Profile.buildMap), checked by the NSO build IDs of the version's modules; then the free space beside it. Reads a few headers only; a refusal says why in
  * a sentence the user can act on.

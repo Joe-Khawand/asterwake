@@ -1568,7 +1568,7 @@ def ttdat_shaders(path, rel, ents, out):
 
 def runtime_nros(romfs, mainnso):
     """[(name, bytes)] the NROs the game runs that no RomFS file holds, read like main: DM_NRO_DIR's *.nro when it is set (the desktop packer's collection, the NSP script's
-    capture), else the NROs a boot stub packs into main (prepare/rewrite/boot_nro.py) that the RomFS's NRRs register (Mario Tennis Fever's whole game code). The phone's Prepare
+    capture), else the NROs a boot stub packs into main (prepare/formats/boot_nro.py) that the RomFS's NRRs register (Mario Tennis Fever's whole game code). The phone's Prepare
     runs the split without DM_NRO_DIR, so the split takes them from the version's own ExeFS itself; loose NROs in the RomFS are scanned as RomFS files anyway"""
     d = os.environ.get('DM_NRO_DIR')
     if d: return [(os.path.basename(n), open(n, 'rb').read()) for n in sorted(glob.glob(os.path.join(d, '*.nro')))]
@@ -6198,8 +6198,8 @@ def program_romfs(roots, mains):
     A flattened dump can already name the latter as its only root."""
     dump = os.environ.get('DM_SPLIT_DUMP')
     if not dump or GAME.get('provisional', '') != '1' or not (index := GAME.title_id & 0xff): return {}
-    import pack_dump
-    paired = pack_dump.program_dir(pack_dump.Path(dump), index)
+    import gamedump
+    paired = gamedump.program_dir(gamedump.Path(dump), index)
     if not paired: return {}
     package = paired[1]
     # A data-only update can still run the base executable. Only add a mount
@@ -6388,15 +6388,15 @@ def split(require_complete):
 
 def dump_addons(dump, identities=None):
     """DM_SPLIT_DUMP (the phone's split step, PackService): the dump folder or .nup the RomFS argument is of → the add-on RomFS roots its program's split reads,
-    as pack_android.py passes them (prepare/pack/pack_dump.py split_addons: a program n > 0, a Switch 2 Edition's program 1, keeps its shaders in its application's
+    as pack_android.py passes them (prepare/formats/gamedump.py split_addons: a program n > 0, a Switch 2 Edition's program 1, keeps its shaders in its application's
     add-ons; none for program 0). [] when unset"""
     if not dump: return []
-    import pack_dump
-    try: app, _, dlc = pack_dump.scan(pack_dump.Path(dump))
-    except pack_dump.Error as e: red(f'DM_SPLIT_DUMP: {e}')
+    import gamedump
+    try: app, _, dlc = gamedump.scan(gamedump.Path(dump))
+    except gamedump.Error as e: red(f'DM_SPLIT_DUMP: {e}')
     job = os.environ.get('DM_GAME', '')   # the phone's job (PackService): program n > 0 of this application when it prepares a Switch 2 Edition's program 1, for which scan gives program 0
-    if re.fullmatch(r'[0-9A-Fa-f]{16}', job) and int(job, 16) & pack_dump.TITLE_NUMBER & ~0xFF == app & pack_dump.TITLE_NUMBER & ~0xFF: app = int(job, 16)
-    roots = [str(r) for r in pack_dump.split_addons(app, dlc)]
+    if re.fullmatch(r'[0-9A-Fa-f]{16}', job) and int(job, 16) & gamedump.TITLE_NUMBER & ~0xFF == app & gamedump.TITLE_NUMBER & ~0xFF: app = int(job, 16)
+    roots = [str(r) for r in gamedump.split_addons(app, dlc)]
     if identities is not None:
         identities.update({str(root): f'{tid:016X}' for tid, root in dlc.items()})
     if roots: print(f'split: program {app:016X} keeps shaders in its application\'s add-ons: {", ".join(roots)}', flush=True)

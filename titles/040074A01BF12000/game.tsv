@@ -1,6 +1,6 @@
 # Donkey Kong Bananza (Switch 2, update v458752). In bring-up
 # Nintendo EPD's engine (sead / agl / gsys, Phive), SDK 20.5.19, NVN2 (the Switch 2's NVN: Ampere shaders, DLSS); modules main + sdk.
-# Packed from a dump folder (base/, updates/<version>/, dlc/) with prepare/pack/pack_dump.py. Shaders: Shader/*.Nin_Ounce_NVN2.bfsha.zs (BNSH with Ampere code).
+# Packed from a dump folder (base/, updates/<version>/, dlc/) with prepare/formats/gamedump.py. Shaders: Shader/*.Nin_Ounce_NVN2.bfsha.zs (BNSH with Ampere code).
 
 # ---- Identity ----
 title_id	040074A01BF12000

@@ -3,6 +3,7 @@
 // MiiResource: and, refused, crashed later reading a texture file's part sizes through a null pointer. Expectations are written from the games' readers, not from this code
 #include "files/hle_fs.c"
 int dm_sdk_ounce(void) { return 0; }
+#include "files/mii_models.c"
 #include "services/hle_mii.c"
 #include <sys/stat.h>
 #include <sys/wait.h>

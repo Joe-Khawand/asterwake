@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NROs a boot stub packs into main (prepare/rewrite/boot_nro.py), on synthetic streams made by the inverse of its decoding, and what nro_collect.py takes from them:
+"""NROs a boot stub packs into main (prepare/formats/boot_nro.py), on synthetic streams made by the inverse of its decoding, and what nro_collect.py takes from them:
 the registered hashes of a version 1 NRR, and a decoded NRO kept only when an NRR registers it. The real check is Mario Tennis Fever 1.1.1's main, whose six parts make
 the NRO its NRR registers (boot_nro.py's docstring); this keeps the format from drifting without the game's files."""
 import hashlib, os, struct, sys, tempfile, unittest

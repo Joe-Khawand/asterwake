@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-# Puts a game's dump folder in the console's layout, the one prepare/pack/pack_dump.py describes: one folder for each content meta record (base/, updates/<version>/,
+# Puts a game's dump folder in the console's layout, the one prepare/formats/gamedump.py describes: one folder for each content meta record (base/, updates/<version>/,
 # dlc/<DLC title ID>/<version>/base/ and .../updates/<patch version>/), each content at its program index (program/<index>/exefs, romfs, control, meta). OunceCake
 # serves a game this way; a flattened dump keeps program 0's folders in the version folder (base/exefs/), another program as program<index>/, and an add-on's
 # RomFS as dlc/<DLC title ID>/<version>/romfs/; Yoink keeps a Switch 2 Edition's program 1 at switch2/ and an add-on's data patch as a folder of its own, and some
 # tools name dlc/ addons/ or leave a one-version game in the dump folder itself (plan lists them all). The files are moved, not copied (the same drive: a rename each), and every move is written to
-# <dump folder>/.layout-moves.tsv first, so --undo puts each one back. The run checks that pack_dump.py reads the same game before and after, and undoes its moves
+# <dump folder>/.layout-moves.tsv first, so --undo puts each one back. The run checks that gamedump.py reads the same game before and after, and undoes its moves
 # when it does not. Without --apply it only lists the moves.
 # NSP-Box and nxnative read only the flattened layout: --undo gives a folder they take back.
 # Usage: dump_layout.py <dump folder> [--apply | --undo]   (exit 1 on error)
 import argparse, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
-import pack_dump
+import gamedump
 
 SECTIONS = ('exefs', 'romfs', 'control', 'meta', 'logo')   # a content's folders as OunceCake names them (its program content: exefs, romfs, logo; meta; control)
 LOG = '.layout-moves.tsv'
@@ -60,8 +60,8 @@ def plan(dump):
         return out
     for d in folders:
         t = tid(d)
-        try: addon = pack_dump.data_patch_of(d, t)
-        except pack_dump.Error as e: raise Error(str(e)) from None
+        try: addon = gamedump.data_patch_of(d, t)
+        except gamedump.Error as e: raise Error(str(e)) from None
         if addon is None:   # an add-on: each version at <version>/base/program/0/, under dlc/
             moves.extend((n / s, dump / 'dlc' / d.name / v / 'base/program/0' / s) for n, v in versions(d) for s in SECTIONS if (n / s).is_dir())
             continue
@@ -78,15 +78,15 @@ def plan(dump):
 
 
 def read(dump):
-    """What pack_dump.py finds in the dump, for the check: the title ID; each version's main.npdm and RomFS (what its top holds); each add-on's RomFS (what its
+    """What gamedump.py finds in the dump, for the check: the title ID; each version's main.npdm and RomFS (what its top holds); each add-on's RomFS (what its
     top holds). The paths are left out: they are what changes"""
-    app, vers, dlc = pack_dump.scan(dump)
+    app, vers, dlc = gamedump.scan(dump)
     top = lambda d: sorted(p.name for p in d.iterdir()) if d.is_dir() else None
     def npdm(v):
-        f = pack_dump.version_part(dump, vers, v, 'exefs') / 'main.npdm'
+        f = gamedump.version_part(dump, vers, v, 'exefs') / 'main.npdm'
         return f.read_bytes() if f.is_file() else None
-    p1 = pack_dump.program_dir(dump, 1)   # a Switch 2 Edition's program 1: its version, main.npdm and RomFS
-    return app, {v: (npdm(v), top(pack_dump.version_part(dump, vers, v, 'romfs'))) for v in [0, *vers]}, {t: top(r) for t, r in dlc.items()}, \
+    p1 = gamedump.program_dir(dump, 1)   # a Switch 2 Edition's program 1: its version, main.npdm and RomFS
+    return app, {v: (npdm(v), top(gamedump.version_part(dump, vers, v, 'romfs'))) for v in [0, *vers]}, {t: top(r) for t, r in dlc.items()}, \
         p1 and (p1[0], (p1[1] / 'exefs/main.npdm').read_bytes(), top(p1[1] / 'romfs'))
 
 
@@ -112,7 +112,7 @@ def undo(dump, say=print):
 
 def apply(dump, moves, say=print):
     try: before = read(dump)
-    except pack_dump.Error:   # a one-version folder (exefs/ and romfs/ in the dump folder) is not read before the moves: after them it must be
+    except gamedump.Error:   # a one-version folder (exefs/ and romfs/ in the dump folder) is not read before the moves: after them it must be
         if not content(dump): raise
         before = None
     with open(dump / LOG, 'a', encoding='utf-8') as log:
@@ -122,7 +122,7 @@ def apply(dump, moves, say=print):
             (dump / b).parent.mkdir(parents=True, exist_ok=True); (dump / a).rename(dump / b); tidy(dump, (dump / a).parent)
             say(f'  {a.as_posix()} -> {b.as_posix()}')
     try: after = read(dump)
-    except pack_dump.Error as e: after = e
+    except gamedump.Error as e: after = e
     if after != before and not (before is None and not isinstance(after, Exception)):
         say('the dump does not read the same after the moves; undoing them')
         undo(dump, say)
@@ -149,7 +149,7 @@ def main(argv=None):
         apply(dump, moves)
         print(f'done: {dump} is in the console layout; {LOG} lists the moves (--undo puts them back)')
         return 0
-    except (Error, pack_dump.Error, OSError) as e:
+    except (Error, gamedump.Error, OSError) as e:
         print(f'error: {e}', file=sys.stderr); return 1
 
 

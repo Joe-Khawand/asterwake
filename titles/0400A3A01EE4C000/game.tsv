@@ -1,6 +1,6 @@
 # Pokemon Pokopia (Switch 2, update v655360). Plays on the Mac
 # Koei Tecmo's KTGL (KTSL2 sound), SDK 20.5.25 built for the Switch 2 (Ounce), NVN2. Modules main + subsdk0 (NintendoSDK_movie: WebM movies) + sdk.
-# Packed from a dump folder (base/exefs, updates/<version>/) with prepare/pack/pack_dump.py. RomFS: the newer RDB of ROMANCE OF THE THREE KINGDOMS 8 REMAKE under motor_asset_re/KIDS_PLATFORM_OUNCE
+# Packed from a dump folder (base/exefs, updates/<version>/) with prepare/formats/gamedump.py. RomFS: the newer RDB of ROMANCE OF THE THREE KINGDOMS 8 REMAKE under motor_asset_re/KIDS_PLATFORM_OUNCE
 
 # ---- Identity ----
 title_id	0400A3A01EE4C000

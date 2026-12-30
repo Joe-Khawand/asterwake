@@ -1570,7 +1570,7 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_SPLIT_HAD", !Pack.libraryVersions(pack).isEmpty() ? "1" : "0");   // a search that finds no shader is then a fault, not a game without a reader (split_android.py)
         PackEngine.setenv("DM_SPLIT_RESUME", splitScan.getPath());   // the split's kept scan results (only shader_split.py reads it)
         // the dump the split's RomFS is of: a program n > 0 (a Switch 2 Edition's program 1) keeps its shaders in its application's add-ons, which the split then
-        // reads too, as pack_android.py does (prepare/pack/pack_dump.py split_addons; BananaNative issue #356: only the base's RomFS was read)
+        // reads too, as pack_android.py does (prepare/formats/gamedump.py split_addons; BananaNative issue #356: only the base's RomFS was read)
         PackEngine.setenv("DM_SPLIT_DUMP", pair == null && s.equals("split") ? dump.getPath() : "");
         // a profile with a selected set: the split keeps the code of only those shaders (and their pixel shaders), as the shaders step builds only them; a full
         // package of Pokopia held 4.3 GB and its scan ran out of memory (docs/reference/memory.md, A shader split that keeps every shader's code in memory)

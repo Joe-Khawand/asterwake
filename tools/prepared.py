@@ -53,9 +53,9 @@ def main():
             bad = differs('survey', 'DM_SURVEY_VERSION', *survey) | differs('code', 'DM_CODE_VERSION', *code)
             title = next((work / 'new/survey').iterdir()).name
             if a.shaders:
-                import pack_dump
-                _, versions, _ = pack_dump.scan(game); newest = max(versions, default=0)
-                source, main_file = pack_dump.version_part(game, versions, newest, 'romfs'), pack_dump.version_part(game, versions, newest, 'exefs') / 'main'
+                import gamedump
+                _, versions, _ = gamedump.scan(game); newest = max(versions, default=0)
+                source, main_file = gamedump.version_part(game, versions, newest, 'romfs'), gamedump.version_part(game, versions, newest, 'exefs') / 'main'
                 package, tables = work / 'split/pkg', [work / f'split/{t}.tsv' for t in ('shader_map', 'shader_facts', 'shader_pairs', 'pso_pairs')]
                 package.parent.mkdir()
                 run(ROOT, 'prepare/pack/split_android.py', source, main_file, package, *tables, DM_GAME=title, DM_GAMES_DIR=str(work / 'new/survey'), DM_GAMES_FIRST='1',

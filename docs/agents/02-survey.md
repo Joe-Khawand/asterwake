@@ -1,6 +1,6 @@
 # 02 — Surveying a new title
 
-The Android packer uses `prepare/survey/android_profile.py` and `prepare/survey/profile_guess.py` for a game without a bundled profile. Check its choices against the game files before adding profile rows.
+The Android packer uses `prepare/pack/android_profile.py` and `prepare/survey/profile_guess.py` for a game without a bundled profile. Check its choices against the game files before adding profile rows.
 
 ## Identity and versions
 
@@ -11,7 +11,7 @@ Record the base title ID, selected program, version, NSO build IDs and SDK versi
 Set `EXEFS` to the selected program's code directory. Compare imports with the host. A missing import matters when the game calls it.
 
 ```sh
-python3 prepare/rewrite/nso_syms.py runtime - "$EXEFS"
+python3 prepare/formats/nso_syms.py runtime - "$EXEFS"
 ```
 
 ## SVCs and instructions to rewrite

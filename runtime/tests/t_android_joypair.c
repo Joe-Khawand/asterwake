@@ -2,6 +2,8 @@
 // The NDK headers are stand-ins (android_stub), the host's side is recorded here; how the game sees a pair is t_hid.c's t_joy_pair
 #define CLOCK_BOOTTIME CLOCK_MONOTONIC
 #include "input/input_android.c"
+#include "shell/launcher.c"
+#include "shell/dialogs.c"
 #include "input/input_map.c"
 
 static int checks, fails;

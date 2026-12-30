@@ -252,7 +252,7 @@ public final class DumpLayout {
     }
 
     /**
-     * A version folder's package, the folder that holds its exefs/ and romfs/ (prepare/pack/pack_dump.py package_root): the folder itself, or in OunceCake's layout
+     * A version folder's package, the folder that holds its exefs/ and romfs/ (prepare/formats/gamedump.py package_root): the folder itself, or in OunceCake's layout
      * program/0/ in it (each content at program/&lt;index&gt;/, with program/ below that when a data content shares the index). Program 0 is the application's own;
      * a Switch 2 Edition's program/1/ is another program (programDir)
      */
@@ -265,7 +265,7 @@ public final class DumpLayout {
     }
 
     /**
-     * Program n &gt; 0 of a folder dump (a Switch 2 Edition's program 1, prepare/pack/pack_dump.py program_dir): the package (the folder with exefs/ and romfs/) of the
+     * Program n &gt; 0 of a folder dump (a Switch 2 Edition's program 1, prepare/formats/gamedump.py program_dir): the package (the folder with exefs/ and romfs/) of the
      * newest version that has its exefs/main.npdm, an update's, else the base's. Where the dump tools keep it: program/&lt;n&gt;/ in the version folder in the
      * console's layout (program/&lt;n&gt;/program/ when a data content shares the index), program&lt;n&gt;/ beside the version's exefs/ and romfs/ in the flattened one
      * (updates/&lt;v&gt;/program1/, leading zeros allowed), and Yoink's switch2/updates/&lt;v&gt;/ and switch2/base/ (program 1); a one-version folder's own
@@ -277,7 +277,7 @@ public final class DumpLayout {
     }
 
     /**
-     * The version programDir's folder is of (its updates/&lt;v&gt;, 0 for the base's), -1 when there is none: the version pack_android.py --program packs (pack_dump.py
+     * The version programDir's folder is of (its updates/&lt;v&gt;, 0 for the base's), -1 when there is none: the version pack_android.py --program packs (gamedump.py
      * program_dir picks the same folder) and writes as pack.tsv's version, so a generated program's build key (Profile.buildKey, Pack.generatedKey) is made from it
      */
     static long programVersion(File dump, int n) {

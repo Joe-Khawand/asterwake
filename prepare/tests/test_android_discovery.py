@@ -18,7 +18,7 @@ import android_profile
 import dmsh_chain
 import game
 import pack_android
-import pack_dump
+import gamedump
 import split_android
 from app.tests.test_nup import EDITION, SWITCH, VER, npdm, two_bases, write_nup
 
@@ -86,14 +86,14 @@ class Discovery(unittest.TestCase):
         # The console's layout keeps each content at program/0/, with the code in program/0/program/ when another content shares the index
         nested = self.base / 'program/0/program'; nested.mkdir(parents=True)
         for part in ('exefs', 'romfs'): (self.base / part).rename(nested / part)
-        package = pack_dump.base_dir(self.dump)
+        package = gamedump.base_dir(self.dump)
         self.assertEqual(package, nested)
         places = (self.base / 'control', self.base / 'program/0/control', nested / 'control')
         for i, place in enumerate(places):
             if i: places[i - 1].rename(place)
-            g = android_profile.discover(self.root / f'p{i}', TITLE, 0, nested / 'exefs', nested / 'romfs', pack_dump.control_roots(package), {}, can_create=True)
+            g = android_profile.discover(self.root / f'p{i}', TITLE, 0, nested / 'exefs', nested / 'romfs', gamedump.control_roots(package), {}, can_create=True)
             self.assertEqual((g.get('name'), g.builds()['v0']['display']), ('Test App', '1.2.3'), place)
-        self.assertEqual(pack_dump.control_roots(self.base), [self.base])   # never the dump's own folder
+        self.assertEqual(gamedump.control_roots(self.base), [self.base])   # never the dump's own folder
 
     def test_switch_program(self):
         app = 0x0100ACED00001000

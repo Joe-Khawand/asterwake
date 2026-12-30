@@ -1,4 +1,4 @@
-"""prepare/pack/pack_android.py's NROs (the modules a game loads at run time with nn::ro): collected from the dump by prepare/rewrite/nro_collect.py into the work folder (reused while
+"""prepare/pack/pack_android.py's NROs (the modules a game loads at run time with nn::ro): collected from the dump by prepare/formats/nro_collect.py into the work folder (reused while
 its inputs are unchanged), rewritten with the modules, and listed in the pack's nro.tsv, which the host reads beside the modules (loader.c preload_nros). The phone's pack step
 (--keep-code) checks that every NRO's rewrite finished, as it does for the modules."""
 import errno

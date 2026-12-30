@@ -12,7 +12,7 @@ from app.tests.test_nup import DLC, TID, VER, npdm
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import import_nx  # noqa: E402
 import pack_android  # noqa: E402
-import pack_dump  # noqa: E402
+import gamedump  # noqa: E402
 
 
 class ImportNx(unittest.TestCase):
@@ -48,12 +48,12 @@ class ImportNx(unittest.TestCase):
     def test_import_keeps_versions_programs_and_dlc(self):
         with mock.patch.object(import_nx.subprocess, 'run', side_effect=self.extract):
             import_nx.import_nx(self.archive, self.output)
-        app, versions, dlc = pack_dump.scan(self.output)
+        app, versions, dlc = gamedump.scan(self.output)
         self.assertEqual(app, TID)
         self.assertEqual(versions.keys(), {VER})
         self.assertEqual((versions[VER] / 'romfs/fixture').read_text(), 'update')
         self.assertEqual((dlc[DLC] / 'fixture').read_text(), 'dlc')
-        self.assertEqual(pack_dump.program_dir(self.output, 1), (0, self.output / 'base/program/1'))
+        self.assertEqual(gamedump.program_dir(self.output, 1), (0, self.output / 'base/program/1'))
         self.assertEqual(self.archive.read_bytes(), b'archive')
 
     def test_partial_conversion_is_removed(self):
@@ -62,7 +62,7 @@ class ImportNx(unittest.TestCase):
             raise subprocess.CalledProcessError(1, cmd)
 
         with mock.patch.object(import_nx.subprocess, 'run', side_effect=fail):
-            with self.assertRaisesRegex(pack_dump.Error, 'could not extract'):
+            with self.assertRaisesRegex(gamedump.Error, 'could not extract'):
                 import_nx.import_nx(self.archive, self.output)
         self.assertEqual(list(self.root.iterdir()), [self.archive])
 
@@ -70,7 +70,7 @@ class ImportNx(unittest.TestCase):
         """What pack_android.py does with the archive as its game, up to the scan of the dump: the scanned folder"""
         class Scanned(Exception): pass
         with mock.patch.object(sys, 'argv', ['pack_android.py', str(self.archive)]), \
-                mock.patch.object(pack_dump, 'scan', side_effect=Scanned) as scan:
+                mock.patch.object(gamedump, 'scan', side_effect=Scanned) as scan:
             with self.assertRaises(Scanned):
                 pack_android.main()
         return scan.call_args.args[0]
@@ -80,7 +80,7 @@ class ImportNx(unittest.TestCase):
         import_nx.subprocess.run, real = mock.Mock(side_effect=self.extract), import_nx.subprocess.run
         self.addCleanup(setattr, import_nx.subprocess, 'run', real)
         self.assertEqual(import_nx.dump_of(self.archive), dump)
-        self.assertEqual(pack_dump.scan(dump)[0], TID)
+        self.assertEqual(gamedump.scan(dump)[0], TID)
         self.assertEqual(self.pack(), dump)
         self.assertEqual(import_nx.subprocess.run.call_count, 1, 'the second run uses the dump of the first')
 
@@ -93,5 +93,5 @@ class ImportNx(unittest.TestCase):
     def test_archive_of_several_games_asks_for_one(self):
         for app in (TID, TID + 0x2000):
             (self.root / f'Source/switch2-{app:016x}/base').mkdir(parents=True)
-        with self.assertRaisesRegex(pack_dump.Error, f'several games.*switch2-{TID:016x}'):
+        with self.assertRaisesRegex(gamedump.Error, f'several games.*switch2-{TID:016x}'):
             import_nx.dump_of(self.archive)

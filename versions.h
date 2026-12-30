@@ -9,5 +9,5 @@
 #define DM_LIBRARY_VERSION "d6172bd66067"
 // The rewritten game code (prepare/rewrite/patch_nso.py and what it uses). Games then rewrite their code again, which takes minutes. The shaders stay.
 #define DM_CODE_VERSION "202612300001"
-// What preparation finds out about a game by itself (prepare/survey/android_profile.py). Games are then surveyed again at their next preparation.
+// What preparation finds out about a game by itself (prepare/pack/android_profile.py). Games are then surveyed again at their next preparation.
 #define DM_SURVEY_VERSION "202612300001"

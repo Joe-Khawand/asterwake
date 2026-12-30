@@ -515,7 +515,7 @@ static void relocate(module_t *m) {
 
 // ---- NRO modules (nn::ro, hle_ro.c) ----
 // A game may load modules at run time: nn::ro::LoadModule hands over an NRO image it read from its files (Super Smash Bros. Ultimate: the fighters' code, 98 NROs in data.arc, whose
-// exports main imports: 1,045 lua2cpp::create_agent_* functions). iOS runs no code loaded at run time, so the NROs are rewritten offline like the other modules (prepare/rewrite/nro_collect.py,
+// exports main imports: 1,045 lua2cpp::create_agent_* functions). iOS runs no code loaded at run time, so the NROs are rewritten offline like the other modules (prepare/formats/nro_collect.py,
 // patch_nso.py) and listed in <patched dir>/nro.tsv with their SHA-256. All are mapped at start (code read-only + execute from then on); none takes part in symbol lookups until the game
 // loads it. A load restores the NRO's data and bss as rewritten (after the first), relocates it against the modules loaded then, in load order (Horizon's rtld does the same), and binds the
 // symbol relocations of the modules loaded before it that it defines and nothing loaded defined (Horizon: BindVariables, and functions bound lazily at their first call): main's lua2cpp
@@ -557,7 +557,7 @@ static void preload_nros(const char *dir, FILE *f) {
         if (line[0] == '#' || line[0] == '\n') continue;
         char name[16], hex[65]; unsigned size;
         if (sscanf(line, "%15s %64s %u", name, hex, &size) != 3 || strlen(hex) != 64) die("%s: bad row %s", path, line);
-        if (!strcmp(name, "refused")) {   // an online SDK the pack left out (prepare/rewrite/nro_collect.py ONLINE_SDKS): LoadModule refuses its hash
+        if (!strcmp(name, "refused")) {   // an online SDK the pack left out (prepare/formats/nro_collect.py ONLINE_SDKS): LoadModule refuses its hash
             if (g_nrefused < (int)(sizeof g_refused / sizeof *g_refused)) for (int k = 0; k < 32; k++) sscanf(hex + 2 * k, "%2hhx", &g_refused[g_nrefused][k]);
             g_nrefused++; continue;
         }

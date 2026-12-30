@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Unpacks plaintext NSPs, as NSP Box (github.com/smarkyie/NSP-Box) writes them, into a dump folder in the flattened layout prepare/pack/pack_dump.py reads. No keys: an
+# Unpacks plaintext NSPs, as NSP Box (github.com/smarkyie/NSP-Box) writes them, into a dump folder in the flattened layout prepare/formats/gamedump.py reads. No keys: an
 # encrypted NCA, a patch and anything else this does not know is refused (prepare/formats/nsp.py). An NSP Box game NSP is a complete snapshot of one version (the update is
 # already laid over the base), so it becomes updates/<version>/ (base/ for version 0): exefs/, romfs/, control/ (control.nacp, icon_<Language>.dat) and meta/<record>.cnmt;
 # a DLC NSP becomes dlc/<DLC title ID>/<version>/romfs/ with its record in meta/. An existing folder is never overwritten (that package is refused, nothing is written for it).
@@ -18,7 +18,7 @@ def target(out, pkg):
     """The folder of a package in the dump folder: base/ or updates/<version>/ of a game, dlc/<ID>/<version>/ of an add-on"""
     if pkg.kind == nsp.ADDON: return out / 'dlc' / f'{pkg.id:016X}' / str(pkg.version)
     version = out / 'updates' / str(pkg.version) if pkg.version else out / 'base'
-    return version / f'program{pkg.program}' if pkg.program else version   # another program of the application (pack_dump.program_dir)
+    return version / f'program{pkg.program}' if pkg.program else version   # another program of the application (gamedump.program_dir)
 
 
 def check_destination(out, dest):

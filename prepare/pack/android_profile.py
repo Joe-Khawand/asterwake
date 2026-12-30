@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # 
 import dmsh_chain
 import game
 import nacp
-import pack_dump
+import gamedump
 import profile_guess as pg
 import versions
 
@@ -113,7 +113,7 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
         sysres = 32 << 20
         print('split survey: ID and version from index, no NPDM, using host memory defaults', flush=True)
     else:
-        if pack_dump.program_id(npdm) != app: raise ValueError(f'{npdm}: program ID differs from the selected title')
+        if gamedump.program_id(npdm) != app: raise ValueError(f'{npdm}: program ID differs from the selected title')
         with npdm.open('rb') as f: header = f.read(0x80)
         sysres = struct.unpack_from('<I', header, 0x14)[0]
         if sysres & 0xfff: raise ValueError(f'{npdm}: system resource size {sysres:#x} is not page aligned')
@@ -181,7 +181,7 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
                              ['provisional\t1', *key_skip, *(['split_index\t' + header.hex()] if split_index is not None else []), f'survey_key\t{key}', f'survey_revision\t{version_key}', f'graphics\t{api}', f'graphics_imports\t{api}', *[f'source_build\t{m}={i}' for m, i in ids.items()]])
         verified(staged)
         if lost: staged = kept_split(path, staged, Path(temp) / 'kept' / path.name)
-        pack_dump.settle()
+        gamedump.settle()
         if lost: shutil.rmtree(path)
         # A concurrent prepare of this build can win the rename. Only a complete directory is ever visible.
         try: staged.rename(path)

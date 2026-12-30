@@ -200,7 +200,7 @@ class Screen {
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class ResumedBeforeStart(unittest.TestCase):
     # onResume returns before Native.lifecycle(3) while the game has not started (the readiness check of a first start after an install comes first). The host then never
-    # learned the screen was resumed, and the first Pause > Continue left the game OutOfFocus for good (input_android.c suspend_apply: InFocus only when resumed):
+    # learned the screen was resumed, and the first Pause > Continue left the game OutOfFocus for good (runtime/shell/launcher.c suspend_apply: InFocus only when resumed):
     # Ocarina of Time stopped its frames at a loading screen and waited for focus that never came. hostSetup, which every start and attach runs, sends it
     def test_host_setup_tells_the_host_it_is_resumed(self):
         t = (SRC / 'GameActivity.java').read_text()
@@ -308,7 +308,7 @@ class Screen extends Activity {
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.Screen'], check=True)
 
     def test_continue_gives_focus_only_when_resumed(self):   # the host rule the fix relies on
-        t = (REPO / 'runtime/input/input_android.c').read_text()
+        t = (REPO / 'runtime/shell/launcher.c').read_text()
         self.assertIn('if (g_resumed) dm_focus_set(1);', t)
         self.assertIn('case 3: g_resumed = 1;', t)
 

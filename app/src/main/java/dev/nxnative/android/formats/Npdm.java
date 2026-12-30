@@ -11,7 +11,7 @@ import java.util.Locale;
 public final class Npdm {
     private Npdm() {}
 
-    /** The ACI0 program ID of a main.npdm, as 16 upper-case hex digits (prepare/pack/pack_dump.py program_id). */
+    /** The ACI0 program ID of a main.npdm, as 16 upper-case hex digits (prepare/formats/gamedump.py program_id). */
     public static String programId(File npdm) throws IOException {
         try (RandomAccessFile r = new RandomAccessFile(npdm, "r")) {
             byte[] h = new byte[0x80];

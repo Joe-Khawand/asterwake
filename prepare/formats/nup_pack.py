@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # A small clean-room NUP writer (github.com/a55uka/nup SPEC.md, format 1.0-draft), for test fixtures: a folder dump in the layout
-# prepare/pack/pack_dump.py reads (base/, updates/<version>/, dlc/<title id>/<version>/, the console's or the flattened one) becomes one .nup.
+# prepare/formats/gamedump.py reads (base/, updates/<version>/, dlc/<title id>/<version>/, the console's or the flattened one) becomes one .nup.
 # Not a tool for users: they make their .nup files with the format's reference implementation (github.com/a55uka/nup
 # tools/nup). Written from the spec alone, so the host's and prepare/formats/nup.py's readers are checked against
 # a second implementation, not against themselves.
@@ -13,7 +13,7 @@
 import argparse, hashlib, os, re, struct, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
-import pack_dump   # the dump layout (package_root, dlc_romfs): one reading of it for the packer and this writer
+import gamedump   # the dump layout (package_root, dlc_romfs): one reading of it for the packer and this writer
 
 KIND = {'base': 0, 'update': 1, 'addon': 2}
 NONE = 0xFFFFFFFF
@@ -54,8 +54,8 @@ def discover(src, only):
         for sub in ('exefs', 'romfs'):
             if os.path.isdir(os.path.join(p, sub)): root.kids.append(tree(sub.encode(), os.path.join(p, sub)))
         return root
-    # the packages where prepare/pack/pack_dump.py finds them, in either layout (the console's: <version folder>/program/0/, or the flattened one)
-    root = lambda p: str(pack_dump.package_root(Path(p)))
+    # the packages where prepare/formats/gamedump.py finds them, in either layout (the console's: <version folder>/program/0/, or the flattened one)
+    root = lambda p: str(gamedump.package_root(Path(p)))
     base = root(os.path.join(src, 'base'))
     base_tid = npdm_program_id(os.path.join(base, 'exefs', 'main.npdm'))
     has_base = os.path.isdir(os.path.join(src, 'base'))
@@ -69,8 +69,8 @@ def discover(src, only):
     dl = os.path.join(src, 'dlc')
     if os.path.isdir(dl) and 'addon' in only:
         for t in sorted(t for t in os.listdir(dl) if re.fullmatch(r'[0-9a-fA-F]{16}', t)):
-            try: rom = pack_dump.dlc_romfs(Path(dl, t))   # the add-on's RomFS (its newest data patch's in the console layout)
-            except pack_dump.Error as e: sys.exit(str(e))
+            try: rom = gamedump.dlc_romfs(Path(dl, t))   # the add-on's RomFS (its newest data patch's in the console layout)
+            except gamedump.Error as e: sys.exit(str(e))
             pk.append((2, int(t, 16), 0, 0, content(str(rom.parent))))
     if not pk: sys.exit(f'{src}: no base/, updates/<version>/ or dlc/<title id>/<n>/ to pack')
     return pk

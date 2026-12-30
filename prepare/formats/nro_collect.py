@@ -12,8 +12,8 @@ read by prepare/formats/smash_arc.py: 98 NROs, while the NRRs of every older rel
 other RomFS files for stored NROs and zstd frames that inflate to one (on data.arc: all 764 registered hashes in 7 minutes), with the game's own dictionaries (Tears of the
 Kingdom's Switch 2 edition), and for files packed as a whole, told by their first bytes, not their names: Yaz0 (Breath of the Wild's Switch 2 edition), one LZ4 block behind its
 big-endian size (Super Mario Sunshine in 3D All-Stars) and a zlib stream with the NROs anywhere inside (Nintendo 64 Classics). Which game packs its modules how comes from
-nxnative's prepare/rewrite/nro_collect.py, Copyright (c) 2026 seedds, MIT License (LICENSE-MIT). Also the NROs a boot stub in the ExeFS beside the
-RomFS packs into its own data segment (prepare/rewrite/boot_nro.py: Mario Tennis Fever's main), kept like any other only when an NRR registers its SHA-256. --exefs names that
+nxnative's prepare/formats/nro_collect.py, Copyright (c) 2026 seedds, MIT License (LICENSE-MIT). Also the NROs a boot stub in the ExeFS beside the
+RomFS packs into its own data segment (prepare/formats/boot_nro.py: Mario Tennis Fever's main), kept like any other only when an NRR registers its SHA-256. --exefs names that
 ExeFS when it is not the one beside the RomFS (an update without its own RomFS: pack_android.py). DM_NRO_COLLECT_J=1 scans in this process, without a pool (the phone's
 packer must not fork)."""
 import contextlib, hashlib, struct, sys, zlib

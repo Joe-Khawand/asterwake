@@ -1,6 +1,6 @@
 # Fire Emblem Fortune's Weave (Switch 2, v131072). Plays on the Mac: see README.md
 # Intelligent Systems' engine on NintendoWare (G3d / Ui2d / Vfx / Atk), PhysX 5.6, SDK 22.2.0, NVN2 (Ampere shaders); modules main + subsdk2 (movie) + sdk. subsdk0 (DLSS) and subsdk1 (CUDA) are not loaded: main imports nothing from them.
-# Packed from a dump folder with prepare/pack/pack_dump.py. Shaders: Shaders/*.bfsha.zst (zstd of FSHA).
+# Packed from a dump folder with prepare/formats/gamedump.py. Shaders: Shaders/*.bfsha.zst (zstd of FSHA).
 
 # ---- Identity ----
 title_id	04007EF01F8AE000

@@ -113,9 +113,9 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
   readlink). Tests: t_fs "NUP container" (an update and a zstd file through the descriptor, its position unmoved, the add-on
   link, a closed descriptor refused).
 - Tools: `DM_NUP_FD=<fd>:<path>` (`nup.py` `fd_of`, `open_fd`, `stat`): that path, compared after realpath, is read through a
-  duplicate of `<fd>` whether or not anything is there, so `pack_android.py`, `pack_dump.py` and `shader_split.py` take the
+  duplicate of `<fd>` whether or not anything is there, so `pack_android.py`, `gamedump.py` and `shader_split.py` take the
   stand-in path as any `.nup` path. The phone's packer sets it per run (`PackService`); empty means none. Tests: test_nup.py
-  `Descriptor` (the trees, streams and mmap, pack_dump.scan, and pack_android.py's pack equal to the file's own).
+  `Descriptor` (the trees, streams and mmap, gamedump.scan, and pack_android.py's pack equal to the file's own).
 - Launcher: `Nup.Source` (a channel read by position, its size, its cache key) for every read; `Nup.opener` (`PickedNup`,
   installed by `NxApp` in every process) answers for the stand-in paths `files/picked/<key>/<name>`. Tests: NupJvmTest
   `picked` (the stand-in read through an opener, its DM_ROMFS and add-on link in the host's form, a lost file).
@@ -127,7 +127,7 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
   and gives walk / list / stat / read and seekable streams. zstd: in memory up to 64 MiB (a read near the start decodes only that far), streamed above that, a temp file in
   `$DM_TEMP` only when a caller needs a descriptor for mmap. CLI: `packages`, `ls`, `cat`, `verify`.
 - `prepare/formats/romfs.py` (`Path`, `open`, `os`, `mmap` for paths inside images) is the access layer: a path with `.nup:` goes to
-  a NUP view, so `shader_split.py`, `romfs_image.py` and `pack_dump.py` (scan, pack_version, pack_dlc) take `.nup` paths with
+  a NUP view, so `shader_split.py`, `romfs_image.py` and `gamedump.py` (scan, pack_version, pack_dlc) take `.nup` paths with
   no code of their own. `<file>.nup:` with an empty selector is the container root (folders `base`, `program/<n>`, `update/<v>`,
   `addon/<tid>`); a path naming a missing package is not found.
 - The phone uses `compression.zstd` in CPython 3.14. Other Python builds can use
@@ -180,13 +180,13 @@ storage, which `Nup.companions` also looks in. The space an import needs is chec
 - Package of a game NSP: `update/<version>` (a base-less update, flag 1: the NSP is a whole snapshot of that version, the update already laid over the base) or
   `base` for version 0; of a DLC NSP: `addon/<title ID>`. Version and title ID come from the content meta record (CNMT), the program ID from `main.npdm`.
 - **DLC and other versions are found by content, not by name or folder layout**: an NSP of the same game in the game's folder, beside an NSP or a `.nup` game (a DLC whose ID is the game's + 0x1000 +
-  an index of 1 to 2000, or a game snapshot of the same program ID) is one of its companions, whatever it is called (`Nup.companions`, `pack_dump.nup_scan`). Add game
+  an index of 1 to 2000, or a game snapshot of the same program ID) is one of its companions, whatever it is called (`Nup.companions`, `gamedump.nup_scan`). Add game
   lists the newest game NSP of a folder only, and no NSP of a game that a `.nup` with a base package beside it stands for (the `.nup` finds it). A game with a base package also finds `.nup` files beside it that have none (an update, DLC: a split NUP; the tools write one file, so this is for files split by hand), and Add game does not list those; a `.nup` with a base package is a game of its own and is never taken as a part of another. `pack.tsv` rows name the file that holds each version and add-on (`other.nsp:update/<v>/romfs`); the host's
   `DM_AOC_DIR/<index>.nsp` links to the DLC's NSP. A picked file without All files access has no folder to look in: it is used alone.
 - Readers: `prepare/formats/nsp.py` (`nup_toc`; `nup.py` takes a file starting with `PFS0` as a synthetic NUP: no TOC hash, any alignment), `runtime/files/nsp_toc.h` (the host:
   RomFS only), `Nsp.java` (the launcher: ExeFS and RomFS). NSP Box's own NCAs are checked by `nsp.py --verify` / `prepare/formats/nsp_extract.py` (SHA-256 of each NCA against
   its name and record); the in-place readers check structure and bounds, not content hashes (a damaged file is the user's to notice, as a `.nup` read by the host).
-- Tests: `app/tests/test_nsp.py` (a writer of the layout written from nsp.py's header, the Python view, `pack_dump.scan` with DLC and versions beside,
+- Tests: `app/tests/test_nsp.py` (a writer of the layout written from nsp.py's header, the Python view, `gamedump.scan` with DLC and versions beside,
   `t_nup_dump` against the folder `nsp_extract.py` unpacks to, the launcher's `NspJvmTest`); NSP-Box's own writer's NSP was checked by hand against all three.
 
 ## Setting an icon

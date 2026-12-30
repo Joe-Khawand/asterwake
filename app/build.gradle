@@ -539,7 +539,7 @@ if (nxPackEngine == 'native') {
     def hostHooks = tasks.register('nxPackHostHooks', Exec) {
         workingDir repo
         inputs.files(fileTree(repo) {
-            include 'prepare/survey/profile_guess.py', 'prepare/rewrite/nso_syms.py'
+            include 'prepare/survey/profile_guess.py', 'prepare/formats/nso_syms.py'
             include 'runtime/*/*.c'
         })
         outputs.file(hooksFile)

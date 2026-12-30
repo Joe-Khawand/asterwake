@@ -328,7 +328,7 @@ $(B)/t_fs_commit_list_tsan: t_fs_commit_list.c t_fs_stub.c ../files/hle_fs.c ../
 fs-tsan: $(B)/t_fs_commit_list_tsan
 	TMPDIR="$(abspath $(B))" $(B)/t_fs_commit_list_tsan
 run: $(B)/t_mii_sysdata
-$(B)/t_mii_sysdata: t_mii_sysdata.c ../files/hle_fs.c ../services/hle_mii.c ../../third_party/ryujinx/mii_defaults.inc ../files/save_sync.c ../files/save_sync.h ../guest/hle_bigstack.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
+$(B)/t_mii_sysdata: t_mii_sysdata.c ../files/hle_fs.c ../files/mii_models.c ../services/hle_mii.c ../../third_party/ryujinx/mii_defaults.inc ../files/save_sync.c ../files/save_sync.h ../guest/hle_bigstack.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wall -Wno-unused-function $(GINC) -o $@ t_mii_sysdata.c ../guest/hle_bigstack.c ../files/save_sync.c -lz
 $(B)/t_fs_case: t_fs_case.c ../files/hle_fs.c ../files/save_sync.c ../files/save_sync.h ../guest/hle_bigstack.c ../guest/hle.h ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function $(GINC) -o $@ t_fs_case.c ../guest/hle_bigstack.c ../files/save_sync.c
@@ -659,7 +659,7 @@ $(B)/t_android_movie_end: t_android_movie_end.c ../media/hle_codec_video.c ../me
 $(B)/t_android_input: t_android_input.c ../input/input_map.c ../input/input_map.h ../vulkan/vka_present_fit.h ../input/motion_fusion.h ../input/dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -o $@ t_android_input.c
 # Two separate Joy-Con as one player (android/input_android.c, with stand-ins for the NDK's headers)
-$(B)/t_android_joypair: t_android_joypair.c ../input/input_android.c ../input/input_android.h ../input/input_map.c ../input/pad_motion.h ../input/pad_slots.h ../input/hle_haptics.c ../input/hle_haptics.h ../input/dm_input.h $(wildcard android_stub/*/*.h) $(GAME_H) | $(B)
+$(B)/t_android_joypair: t_android_joypair.c ../input/input_android.c ../input/input_android.h ../shell/launcher.c ../shell/dialogs.c ../shell/launcher.h ../input/input_map.c ../input/pad_motion.h ../input/pad_slots.h ../input/hle_haptics.c ../input/hle_haptics.h ../input/dm_input.h $(wildcard android_stub/*/*.h) $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -Wl,-dead_strip -Iandroid_stub $(GINC) -o $@ t_android_joypair.c ../input/hle_haptics.c
 # The Android Vulkan replay's shader library reader and binding walker (runtime/vulkan/vka_shlib.c, vka_bind.c) with the vendored zstd decoder and the write log (vka_gml.h); DM_VK_SHLIB=<dmsh_vk.lib> adds the real library
 VKA = ../vulkan

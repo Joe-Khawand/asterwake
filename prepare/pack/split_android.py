@@ -74,13 +74,13 @@ def publish(g, pkg, sources, unreadable=0):
         for name in TABLES[2:]:
             if any(len(row) != 2 or not keys.issuperset(row) for row in records(tmp / name)):
                 raise ValueError(f'invalid pair of shader keys in {name}')
-        android_profile.pack_dump.settle()
+        android_profile.gamedump.settle()
         for name in TABLES: os.replace(tmp / name, g.table(name))
         if g.get('graphics') == 'unknown': android_profile.replace_value(g, 'graphics', 'nvn')
         stamp = f'game\t{g.id}\ninputs\t{dmsh_chain.inputs(g)}\ncount\t{len(keys)}\n'
         if unreadable: stamp += f'unreadable\t{unreadable}\nreader\t{reader}\n'
         (tmp / marker.name).write_text(stamp, encoding='utf-8')
-        android_profile.pack_dump.settle()   # the tables are in place on storage before the marker says so
+        android_profile.gamedump.settle()   # the tables are in place on storage before the marker says so
         os.replace(tmp / marker.name, marker)
     print(f'shaders: published {len(keys):,} shader keys for {g.id}', flush=True)
     if keys: g.table(FOUND).touch()
@@ -146,7 +146,7 @@ def main():
             raise ValueError('split index changed since survey')
         app, _, _ = split_source.validate(index, Path(sys.argv[1]).parent, None, print)
     else:
-        app = android_profile.pack_dump.program_id(exe / 'main.npdm')
+        app = android_profile.gamedump.program_id(exe / 'main.npdm')
     if (app != g.title_id or
             g.values('source_build') != [[f'{m}={i}'] for m, i in observed.items()]):
         raise ValueError('the selected ExeFS changed after the profile survey; prepare this build again')

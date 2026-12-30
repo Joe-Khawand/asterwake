@@ -1,6 +1,5 @@
-#!/usr/bin/env python3
-# A game's dump folder (its files already extracted, made from your own console) → the layout a pack is made from. pack_android.py uses its functions; run on its own, it writes
-# the build folder below.
+# Reads a game's dump folder (its files already extracted, made from your own console): what it holds and where. The packer, the shader split and the launcher's checks find
+# a game's parts through these functions.
 # The dump folder holds the console's packages, one folder for each content meta record (the console's layout; prepare/formats/dump_layout.py puts a dump in it):
 #   base/program/<index>/{exefs,romfs,control,meta}/   the application (exefs: main, main.npdm, sdk, rtld, subsdk*); each content at its program index
 #   updates/<version>/program/<index>/...               its updates (patches); <version> is the title version in decimal, 458752 = 0x70000
@@ -11,19 +10,14 @@
 # and dlc/<DLC title ID>/<version>/romfs/ (the add-on's RomFS with its patch applied); NSP-Box and nxnative take only that one.
 # An update's RomFS in such a dump is the patched RomFS (base + the update's BKTR patch, the tree the game sees), not a patch: it is packed on its own, never laid over the base
 # (Donkey Kong Bananza 458752 drops 42 base files, among them the Product.100 tables its Product.200 ones replace).
-# Writes, under the build folder (<dump folder>/<title ID>_build unless --work-dir names another):
-#   extract/v<version>/ExeFS/   the newest version's code modules (APFS clones, or copies on another volume)
-#   extract/v<version>/RomFS.img   its RomFS as one image (prepare/formats/romfs_image.py: the host's DM_ROMFS)
-#   aoc/<index>.img   each DLC's RomFS (index = DLC title ID − base title ID − 0x1000), the host's DM_AOC_DIR
-# A dump in the console's layout has its control data (control/ with control.nacp and the icons; the launcher shows them, Nacp.java), which is not packed here.
+# A dump in the console's layout has its control data (control/ with control.nacp and the icons; the launcher shows them, Nacp.java).
 # A NUP file (one file holding base, updates and add-ons, platform/android/NUP.md) stands for such a folder: its base, update/<version> and addon/<title ID> packages are
-# read in place (prepare/formats/nup.py through romfs.py) as base/, updates/<version>/ and dlc/<title ID>/<n>/ are, and the build folder goes beside it.
-# The title ID is the program ID in main.npdm. A repeat run keeps code modules that are the same and an image whose source tree, packer and image are unchanged (romfs_image.py --reuse).
-# Usage: pack_dump.py <dump folder | .nup file> [--version N] [--work-dir DIR]   (exit 1 on error)
-import argparse, filecmp, os, re, shutil, subprocess, sys
+# read in place (prepare/formats/nup.py through romfs.py) as base/, updates/<version>/ and dlc/<title ID>/<n>/ are.
+# The title ID is the program ID in main.npdm.
+import os, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
-import cnmt, nup, romfs, romfs_image
+import cnmt, nup, romfs
 
 
 def settle():
@@ -49,36 +43,6 @@ def program_id(npdm):   # the ACI0 program ID of main.npdm
 
 
 def in_nup(p): return nup.split(p) is not None   # a path inside a NUP file (romfs.Path), read through romfs.py
-
-
-def clone(src, dst):   # an APFS clone on the same volume, else a copy (Windows has no cp); a file of a NUP package is written out
-    if in_nup(src): dst.write_bytes(src.read_bytes()); return
-    try: cloned = os.name != 'nt' and subprocess.run(['cp', '-c', src, dst], capture_output=True).returncode == 0
-    except OSError: cloned = False
-    if not cloned:
-        shutil.copyfile(src, dst)
-        try: shutil.copystat(src, dst)
-        except OSError: pass   # exFAT/FAT storage through Android's FUSE refuses chmod/utime (issue #360): the data is what counts
-
-
-def same(f, d): return d.is_file() and (f.read_bytes() == d.read_bytes() if in_nup(f) else filecmp.cmp(f, d, shallow=False))
-
-
-def exefs(src, dst):
-    files = sorted(f for f in src.iterdir() if f.is_file() and not f.name.startswith('.'))
-    if dst.is_dir() and {f.name for f in files} == {f.name for f in dst.iterdir()} and all(same(f, dst / f.name) for f in files): return
-    tmp = dst.with_name(dst.name + '.partial')
-    shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
-    for f in files: clone(f, tmp / f.name)
-    shutil.rmtree(dst, ignore_errors=True); os.replace(tmp, dst)
-
-
-def pack(src, img, say=print):
-    img.parent.mkdir(parents=True, exist_ok=True)
-    say(f'packing {src} → {img}')
-    try: n = romfs_image.pack(src, img, reuse=True)
-    except RuntimeError as e: raise Error(f'{src}: {e}') from e   # the files changed while packing
-    say(f'  {n:,} entries, {img.stat().st_size / 2**30:.2f} GB')
 
 
 def package_root(v):
@@ -286,44 +250,3 @@ def dlc_required_version(rom):
     metas = [m for m in (rom.parent / 'meta', rom.parent.parent / 'meta') if m.is_dir()][:1]
     try: return max((cnmt.read(f).required_version for m in metas for f in sorted(m.glob('*.cnmt'))), default=0)
     except cnmt.Error as e: raise Error(str(e)) from None
-
-
-def pack_version(src, app, out, say=print):   # one version's folder (base/ or updates/<version>/) → out/ExeFS and out/RomFS.img
-    if not (src / 'exefs/main').is_file() or not (src / 'exefs/main.npdm').is_file() or not (src / 'romfs').is_dir(): raise Error(f'{src}: no exefs/main, exefs/main.npdm and romfs')
-    if (pid := program_id(src / 'exefs/main.npdm')) != app: raise Error(f'{src}: program ID {pid:016X}, the base is {app:016X}')
-    exefs(src / 'exefs', out / 'ExeFS')
-    pack(src / 'romfs', out / 'RomFS.img', say)
-
-
-def pack_dlc(app, dlc, aoc, say=print):   # {DLC title ID: its RomFS folder} → aoc/<index>.img; images of DLC no longer in the folder go
-    want = {f'{dlc_index(tid, app)}.img': roms for tid, roms in dlc.items()}
-    if aoc.is_dir():
-        for f in aoc.iterdir():
-            if f.name.removesuffix('.inputs.json') not in want: f.unlink()
-    for name, roms in want.items(): pack(roms, aoc / name, say)
-
-
-def main():
-    ap = argparse.ArgumentParser(description='Pack a dumped game (base/, updates/<version>/, dlc/) into the extraction layout of build_ipa_from_nsp.py')
-    ap.add_argument('dump', type=Path, help='the dump folder (holds base/exefs, and base/romfs or an update\'s romfs), or a .nup file')
-    ap.add_argument('--version', type=int, help='the update version to pack (default: the newest in updates/; 0 = the base game)')
-    ap.add_argument('--work-dir', type=Path, help='the build folder (default: <dump>/<title ID>_build)')
-    a = ap.parse_args()
-    dump = a.dump.resolve()
-    try:
-        app, vers, dlc = scan(dump)
-        ver = a.version if a.version is not None else max(vers, default=0)
-        if ver and ver not in vers: raise Error(f'no updates/{ver} (have: {", ".join(map(str, sorted(vers))) or "none"})')
-        src = version_dir(dump, vers, ver)
-        work = (a.work_dir or (dump.parent if nup.is_nup(dump) else dump) / f'{app:016X}_build').resolve()
-        out = work / 'extract' / f'v{ver}'
-        print(f'{app:016X} version {ver}: {src}', flush=True)
-        say = lambda s: print(s, flush=True)
-        pack_version(src, app, out, say)
-        pack_dlc(app, dlc, work / 'aoc', say)
-    except Error as e: sys.exit(f'[RED] {e}')
-    print(f'done: {out}' + (f', {len(dlc)} DLC in {work / "aoc"}' if dlc else ''))
-
-
-if __name__ == '__main__':
-    main()

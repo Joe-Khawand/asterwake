@@ -858,11 +858,11 @@ class EditionSave {
 
 
 class DumpLayouts(unittest.TestCase):
-    """prepare/pack/pack_dump.py's side of the three layouts (what pack_android.py packs from, as the launcher's DumpLayout reads them): the base alone, an update alone that
+    """prepare/formats/gamedump.py's side of the three layouts (what pack_android.py packs from, as the launcher's DumpLayout reads them): the base alone, an update alone that
     carries the whole game, both; a version's exefs and romfs its own, else the base's. Each as a folder and as a .nup of it (nup_pack.py --raw)"""
 
     def test_layouts(self):
-        import pack_dump
+        import gamedump
         tid = int(FIX2, 16)
         npdm = bytearray(0x100); npdm[:4] = b'META'; npdm[0x70] = 0x80; npdm[0x74] = 0x20; npdm[0x80:0x84] = b'ACI0'; npdm[0x90:0x98] = tid.to_bytes(8, 'little')
 
@@ -882,12 +882,12 @@ class DumpLayouts(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 for d in (folder, t / f'{name}.nup'):
                     with self.subTest(d.name):
-                        if d.is_dir(): self.assertTrue(pack_dump.is_dump(d))
-                        app, vers, dlc = pack_dump.scan(d)
+                        if d.is_dir(): self.assertTrue(gamedump.is_dump(d))
+                        app, vers, dlc = gamedump.scan(d)
                         self.assertEqual(app, tid)
                         ver = max(vers, default=0)
                         self.assertEqual(ver, 0 if name == 'base-only' else 65537)
-                        exe, rom = pack_dump.version_part(d, vers, ver, 'exefs'), pack_dump.version_part(d, vers, ver, 'romfs')
+                        exe, rom = gamedump.version_part(d, vers, ver, 'exefs'), gamedump.version_part(d, vers, ver, 'romfs')
                         self.assertTrue((exe / 'main.npdm').is_file() and rom.is_dir(), (exe, rom))
                         own = 'base' if name == 'base-only' else 'update/65537' if d.suffix == '.nup' else 'updates/65537'
                         base = 'base'

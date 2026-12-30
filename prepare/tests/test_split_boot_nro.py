@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The NROs the shader split reads (prepare/shaders/shader_split.py runtime_nros): DM_NRO_DIR's when it is set (the desktop packer's collection, the NSP script's capture),
-else the ones a boot stub packs into main that an NRR registers (prepare/rewrite/boot_nro.py, nro_collect.boot_stub_nros). No RomFS file holds those, so without them the split
+else the ones a boot stub packs into main that an NRR registers (prepare/formats/boot_nro.py, nro_collect.boot_stub_nros). No RomFS file holds those, so without them the split
 of Mario Tennis Fever finds neither its archive's file table nor the shaders in the game's own code; the phone's Prepare runs the split without DM_NRO_DIR."""
 import hashlib, os, struct, sys, tempfile, unittest
 from unittest import mock

@@ -1,5 +1,5 @@
 """prepare/formats/nsp.py and prepare/formats/nsp_extract.py: the plaintext NSP NSP Box writes (PFS0 of unsigned NCAs), against NSPs built here by a small writer written from the
-layout in nsp.py's header: a game snapshot, a game with a version, a DLC, the folder dump they extract to (read by pack_dump.scan), and what is refused (an encrypted NCA,
+layout in nsp.py's header: a game snapshot, a game with a version, a DLC, the folder dump they extract to (read by gamedump.scan), and what is refused (an encrypted NCA,
 a patch, a damaged NCA, a stray file, an existing folder). No game files needed."""
 import hashlib
 import os
@@ -20,7 +20,7 @@ from encrypted_nsp_fixture import Fixture
 import nsp
 import nsp_extract
 import nup
-import pack_dump
+import gamedump
 import romfs as romfs_tool
 
 TID = 0x0400AAAA00002000
@@ -222,11 +222,11 @@ class Programs(Base):
                 self.assertEqual(n.read(n.node('program/2/romfs/game/two.bin')), PROGRAMS[2]['game/two.bin'])
                 self.assertEqual(n.read(n.node('program/1/exefs/main.npdm')), npdm(TID + 1))
                 self.assertEqual([c for c, _ in n.children('program')], ['1', '2'])
-                app, vers, _ = pack_dump.scan(n.path)
+                app, vers, _ = gamedump.scan(n.path)
                 self.assertEqual((app, list(vers)), (TID, [version] if version else []))
-                found, folder = pack_dump.program_dir(Path(n.path), 2)
+                found, folder = gamedump.program_dir(Path(n.path), 2)
                 self.assertEqual((found, (folder / 'romfs/e').read_bytes()), (version, b''))
-                self.assertIsNone(pack_dump.program_dir(Path(n.path), 3))
+                self.assertIsNone(gamedump.program_dir(Path(n.path), 3))
 
     def test_program_of_another_title_refused(self):
         raw = bytearray(build('game', TID, 0, GAME0, programs={1: GAME0}))
@@ -274,7 +274,7 @@ class Extract(Base):
         self.assertEqual((v / 'exefs/main.npdm').read_bytes(), npdm(TID))
         self.assertTrue((v / 'control/control.nacp').is_file() and any((v / 'meta').glob('*.cnmt')))
         self.assertEqual((out / f'dlc/{DLC:016X}/0/romfs/x/y.bin').read_bytes(), b'1')
-        app, vers, dlc = pack_dump.scan(out)   # the tools read it as any flattened dump
+        app, vers, dlc = gamedump.scan(out)   # the tools read it as any flattened dump
         self.assertEqual(app, TID)
         self.assertEqual(list(vers), [131072])
         self.assertEqual(list(dlc), [DLC])
@@ -282,7 +282,7 @@ class Extract(Base):
     def test_version_zero_is_base(self):
         out = self.run_extract(self.write('g.nsp', build('game', TID, 0, GAME0)))
         self.assertEqual((out / 'base/romfs/a.bin').read_bytes(), GAME0['a.bin'])
-        self.assertEqual(pack_dump.scan(out)[0], TID)
+        self.assertEqual(gamedump.scan(out)[0], TID)
 
     def test_existing_folder_kept(self):
         p = self.write('g.nsp', build('game', TID, 0, GAME0))
@@ -347,7 +347,7 @@ class Extract(Base):
 
 
 class InPlace(Base):
-    """An NSP read where it is, as a NUP file (nup.py's synthetic TOC): paths `<file>.nsp:update/<version>/romfs/...`, romfs.py, pack_dump.scan, the descriptor"""
+    """An NSP read where it is, as a NUP file (nup.py's synthetic TOC): paths `<file>.nsp:update/<version>/romfs/...`, romfs.py, gamedump.scan, the descriptor"""
     def setUp(self):
         super().setUp()
         self.g = self.write('game.nsp', build('game', TID, 131072, GAME1))
@@ -372,7 +372,7 @@ class InPlace(Base):
         self.assertEqual(sorted(c.name for c in p.iterdir()), sorted({k.split('/')[0] for k in GAME1}))
 
     def test_scan_with_dlc_beside(self):
-        app, vers, dlc = pack_dump.scan(self.g)
+        app, vers, dlc = gamedump.scan(self.g)
         self.assertEqual(app, TID)
         self.assertEqual(list(vers), [131072])
         self.assertEqual(list(dlc), [DLC])
@@ -380,7 +380,7 @@ class InPlace(Base):
 
     def test_other_version_beside_is_found(self):
         self.write('other.nsp', build('game', TID, 196608, GAME0))
-        app, vers, dlc = pack_dump.scan(self.g)
+        app, vers, dlc = gamedump.scan(self.g)
         self.assertEqual(sorted(vers), [131072, 196608])
         self.assertTrue(str(vers[196608]).endswith('other.nsp:update/196608'))
 
@@ -388,11 +388,11 @@ class InPlace(Base):
         with tempfile.TemporaryDirectory() as t:
             (Path(t) / 'other.nsp').write_bytes(build('game', TID, 196608, GAME0))
             with mock.patch.dict(os.environ, DM_NUP_IMPORTS=t):
-                self.assertEqual(sorted(pack_dump.scan(self.g)[1]), [131072, 196608])
+                self.assertEqual(sorted(gamedump.scan(self.g)[1]), [131072, 196608])
 
     def test_nup_scan_with_nup_beside(self):
         d = self.nup_split('nn')
-        app, vers, dlc = pack_dump.scan(d / 'game.nup')
+        app, vers, dlc = gamedump.scan(d / 'game.nup')
         self.assertEqual(app, TID)
         self.assertEqual(list(vers), [131072])
         self.assertTrue(str(vers[131072]).endswith('update.nup:update/131072'))
@@ -401,7 +401,7 @@ class InPlace(Base):
 
     def test_nup_scan_with_nsp_beside(self):
         d = self.nup_beside('nb')
-        app, vers, dlc = pack_dump.scan(d / 'game.nup')
+        app, vers, dlc = gamedump.scan(d / 'game.nup')
         self.assertEqual(app, TID)
         self.assertEqual(list(vers), [131072])
         self.assertTrue(str(vers[131072]).endswith('update.nsp:update/131072'))
