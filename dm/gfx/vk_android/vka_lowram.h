@@ -74,7 +74,7 @@ static inline int vklr_half_map(int saver, int gpu_depth, uint32_t w, uint32_t h
 }
 // Whether rarely used pipelines wait for their first use, 5 to 12 ms each on the drawing thread when their scene comes: with RAM saver on, or on a device of 8 GB or less (MemTotal at
 // most 9 GiB, as Prefs' start rule). ponytail: a guess at who is short of memory; what the pipelines take on the Thor is not measured yet, a small cost makes this Strong's alone
-static inline int vklr_prewarm_pick(int saver, uint64_t mem_total) { return saver > 0 || (mem_total && mem_total <= 9 * 1024 * VKTL_MIB); }
+static inline int vklr_prewarm_pick(int saver, uint64_t mem_total) { return saver > 0 || vktl_8gb(mem_total); }
 static inline int vklr_prewarm_pct(int saver) { return vklr_strong(saver) ? VKLR_STRONG_PREWARM_PCT : 12; }
 // The size from which pools are placed by parts: the profile's key where it applies (profile_mb, 0 = none), Strong's, the smaller when both; 0 = the host's default
 static inline int vklr_place_part_mb(int profile_mb, int saver) {

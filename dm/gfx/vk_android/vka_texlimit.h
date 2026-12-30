@@ -18,6 +18,7 @@ enum { VKTL_KEEP_FRAMES = 2,      // an image used in the current or the previou
 #define VKTL_FLOOR (512 * VKTL_MIB)
 #define VKTL_SAVER_KEEP_FRAMES 300
 #define VKTL_12GB (12 * 1024 * VKTL_MIB)   // the 12 GB class: the reserve rules below treat MemTotal at or under this differently
+static inline int vktl_8gb(uint64_t mem_total) { return mem_total && mem_total <= 9 * 1024 * VKTL_MIB; }
 
 typedef struct {
     uint64_t mem_total, mem_avail;     // /proc/meminfo MemTotal and MemAvailable (0 = not known)

@@ -31,7 +31,9 @@ static int vka_env_str(const char *k, char *buf, size_t n) {
     assert(!strcmp(k, "DM_VK_PSO_LIBS_AHEAD_MB"));
     return opt_ahead;
 }
-#define vklr_strong(s) ((s) >= 2)
+#include "vka_lowram.h"
+static uint64_t total;
+uint64_t vka_mem_total(void) { return total; }
 #define VLOG(...) ((void)0)
 #define VKA_ENV(k,d) (!strcmp(k, "DM_VK_RAM_SAVER") ? opt_saver : (d))
 #define VKA_ENVF(k,d) (!strcmp(k, "DM_VK_PARTS_KEEP") ? opt_keep : (d))
@@ -256,6 +258,7 @@ int main(int argc, char **argv) {
     assert(g_pl_parts == 3072 && parts_bytes() == held - 25600);
     // Only limit speculation once a large set of whole pipelines is actually ready.
     compiling = 0; avail = 4096; now += 1000000000;
+    total = 7073 * VKTL_MIB;
     opt_saver = 2;
     for (int i = 0; i < 2047; i++) la_prewarmed(VKA_PW_GFX, 1);
     la_prewarmed(VKA_PW_CS, 1);
@@ -271,12 +274,21 @@ int main(int argc, char **argv) {
         assert(!g_pl_parts && !parts_bytes());
         return 0;
     }
-    assert(la_over_budget());
+    assert(la_store_limit(NAN) == 1024 && la_over_budget());
+    total = 0;
+    assert(la_store_limit(NAN) == 2048);
     opt_keep = -1;
     assert(!la_over_budget());
     opt_keep = NAN;
     for (int i = 0; i < 5; i++) { now += 1000000000; la_sweep(); }
     assert(g_pl_parts == 1792 && !la_over_budget());
+    total = 9ull << 30;
+    assert(la_over_budget());
+    opt_keep = 2048;
+    assert(!la_over_budget());
+    opt_keep = NAN;
+    ++total;
+    assert(!la_over_budget());
     opt_saver = 2;
     assert(la_over_budget());
     la_one(&job);
@@ -306,7 +318,7 @@ int main(int argc, char **argv) {
         live[i] = LIB_BUSY;
         assert(lib_publish(&live[i], (void *)((uintptr_t)i << 8), PART_CACHED, L_PRE, "key", 4, i));
     }
-    opt_saver = 2;
+    opt_saver = 1; total = 7073 * VKTL_MIB;
     g_la_at[1] = &sh; g_la_at[2] = &sh;
     vka_shader *pixel[VKA_NSTAGE] = {NULL, &sh};
     la_alone(pixel, (uint64_t[5]){0, 1});

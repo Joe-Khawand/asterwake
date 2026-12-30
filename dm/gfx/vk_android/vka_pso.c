@@ -2044,7 +2044,8 @@ static uint32_t la_store_limit(double keep) {
         custom_mb = vka_env_str("DM_VK_PSO_LIBS_AHEAD_MB", value, sizeof value);
     }
     if (custom_mb) return 0;
-    uint32_t limit = vklr_strong(saver) ? 1024 : 2048;
+    // On 8 GB the first area can need the room before the one-minute grace period ends.
+    uint32_t limit = (vklr_strong(saver) || vktl_8gb(vka_mem_total())) ? 1024 : 2048;
     if (!told) {
         told = 1;
         VLOG("RAM saver: %u graphics pipelines ready at prewarm, stop loading ahead at %u shader parts, keep %u under pressure (%u held, %.1f MiB in the store)",
