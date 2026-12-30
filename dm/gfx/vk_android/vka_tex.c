@@ -3522,15 +3522,16 @@ int vka_kgsl_counter(const char *counter, uint64_t *bytes) {
     if (ok) *bytes = value;
     return ok;
 }
-static void img_saver_log(int requested) {   // caller holds g_tmu
-    static unsigned logged;
-    if (!requested && ++logged > 8 && logged % 8) return;
+// img_limit_update limits these to one per 30 s of play. Reports retain the last one before the failure.
+static void img_saver_log(void) {   // caller holds g_tmu
     VLOG("RAM saver: budget %.0f MiB, total %.1f MiB (anon %.1f, swap %.1f, GPU %.1f MiB via %s%s), allocated cache %.1f MiB, cap %.1f MiB, bound %s, "
-         "%.1f MiB free in blocks, drain freed %.1f MiB of live images, saver evicted %llu images (%.1f MiB), %llu (%.1f MiB) made again within %d frames: kept until unused that long; the total counts %.1f MiB of placed pools",
+         "working set %.0f MiB, soft threshold %s, %llu soft textures (%.1f MiB omitted), "
+         "%.1f MiB free in blocks, drain freed %.1f MiB of live images, saver evicted %llu images (%.1f MiB), %llu (%.1f MiB) made again within %d frames, %.1f MiB of placed pools",
          g_img_saver.budget / (double)VKTL_MIB, (g_img_saver.anon + g_img_saver.swap + g_img_saver.gpu + g_img_saver.placed) / (double)VKTL_MIB,
          g_img_saver.anon / (double)VKTL_MIB, g_img_saver.swap / (double)VKTL_MIB, g_img_saver.gpu / (double)VKTL_MIB,
          g_img_saver.gpu_source, g_img_saver.cpu_known ? "" : ", /proc/self/status unavailable", g_img_saver.cache / (double)VKTL_MIB,
          g_img_saver.cap / (double)VKTL_MIB, g_img_lim < g_img_base_lim ? "yes" : "no",
+         g_img_ws / (double)VKTL_MIB, g_soft_auto ? "yes" : "no", (unsigned long long)g_soft_n, g_soft_bytes / (double)VKTL_MIB,
          g_img_saver.slack / (double)VKTL_MIB, g_img_saver.drain_freed / (double)VKTL_MIB, (unsigned long long)g_img_saver.evicted, g_img_saver.evicted_bytes / (double)VKTL_MIB,
          (unsigned long long)g_img_saver.remade, g_img_saver.remade_bytes / (double)VKTL_MIB, VKTL_SHIELD_WINDOW, g_img_saver.placed / (double)VKTL_MIB);
 }
@@ -3539,7 +3540,7 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
     vktl_cfg c = img_cfg();
     pthread_mutex_lock(&g_tmu);
     if (c.saver > 0) {
-        if (g_img_saver.cap) img_saver_log(1);
+        if (g_img_saver.cap) img_saver_log();
         else img_limit_update(vka_frame(), c);   // the first limit update logs its sample
         if (vklr_strong(c.saver) && VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0)) saver_diag_log();
     }
@@ -3744,7 +3745,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
     else if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 1) && !g_soft_auto && (g_soft_tight = vksoft_auto(g_soft_tight, in.ws_bytes, cap ? uncapped : lim)) >= VKSOFT_AUTO_RUN) {
         g_soft_auto = 1; VLOGQ(tex, "soft textures: Automatic threshold reached, the scene's images take %.0f MiB of the %.0f MiB cache limit (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, (cap ? uncapped : lim) / 1048576.0);
     }
-    if (saver_log_due) { saver_log_ns = tnow; img_saver_log(0); }
+    if (saver_log_due) { saver_log_ns = tnow; img_saver_log(); }
     uint64_t d = lim > old ? lim - old : old - lim;
     static _Atomic int nl;
     if ((!old || d >= 512 * VKTL_MIB) && atomic_fetch_add(&nl, 1) < 16) {

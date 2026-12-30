@@ -169,6 +169,14 @@ static void automatic_detail(void) {
     }
     assert(g_soft_auto && generation == vka_env_gen);
     assert(soft_on());
+    // A long run still needs a recent sample. Crossing the threshold alone saves no storage.
+    g_soft_n = 6;
+    g_soft_bytes = 15 * VKTL_MIB;
+    for (int i = 0; i < 10; i++) {
+        test_time += 30000000000ull;
+        image.last_frame = ++frame;
+        img_limit_update(frame, cfg);
+    }
     set_number("DM_VK_TEX_SOFT", 0);
     assert(!soft_on());
     g_soft_auto = 0;

@@ -2003,7 +2003,11 @@ int main(void) {
         run_texture("keep_windows")
 
     def test_automatic_texture_detail_follows_memory_pressure(self):
-        run_texture("automatic_detail")
+        log = run_texture("automatic_detail", capture=True)
+        samples = [line for line in log.splitlines() if "RAM saver: budget" in line]
+        self.assertIn("soft threshold no, 0 soft textures (0.0 MiB omitted)", samples[0])
+        self.assertEqual(sum("soft threshold yes, 6 soft textures (15.0 MiB omitted)" in s for s in samples), 10)
+        self.assertIn("working set 960 MiB", samples[-1])
 
     def test_area_trim_does_not_reduce_texture_detail(self):
         run_texture("loading_detail")

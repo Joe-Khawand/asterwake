@@ -46,14 +46,15 @@ def _compile(name, sources):
     return exe
 
 
-def run_replay(name, *args, sources=()):
+def run_replay(name, *args, sources=(), capture=False):
     # A developer's live renderer switches must not select another test path.
     env = {k: v for k, v in os.environ.items() if not k.startswith("DM_")}
-    subprocess.run([_compile(name, tuple(sources)), *args], check=True, env=env)
+    output = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) if capture else {}
+    return subprocess.run([_compile(name, tuple(sources)), *args], check=True, env=env, **output).stdout
 
 
-def run_texture(*args):
-    run_replay("texture", *args, sources=(
+def run_texture(*args, capture=False):
+    return run_replay("texture", *args, capture=capture, sources=(
         HERE / "sample_draw.c", VKA / "vka_imgmem.c",
         DM / "gfx/nvn/nvn_tex.c", DM / "gfx/tex/nvn_deswizzle.c",
     ))

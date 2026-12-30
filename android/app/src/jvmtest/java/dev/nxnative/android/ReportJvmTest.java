@@ -279,8 +279,9 @@ public final class ReportJvmTest {
 
     private static final String SAVER = "[dm] [vk] RAM saver: budget 7680 MiB, total 8000.5 MiB "
             + "(anon 900.5, swap 3200.0, GPU 2400.0 MiB via KGSL), allocated cache 1500.5 MiB, "
-            + "cap 1180.0 MiB, bound no, 0.0 MiB free in blocks, drain freed 0.0 MiB of live images, "
-            + "saver evicted 7 images (11.0 MiB)";
+            + "cap 1180.0 MiB, bound no, working set 1100 MiB, soft threshold yes, 6 soft textures (15.0 MiB omitted), "
+            + "0.0 MiB free in blocks, drain freed 0.0 MiB of live images, saver evicted 7 images (11.0 MiB), "
+            + "2 (3.0 MiB) made again within 1800 frames, 1500.0 MiB of placed pools";
 
     private static void large(Path dir) throws IOException {
         // The fault is more than 4 MiB from either end. Make a credential straddle a read boundary.
