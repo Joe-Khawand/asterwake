@@ -111,6 +111,27 @@ static void soft_cpu(void) {
         VkImage old = im->img;
         uint64_t bytes = g_img_bytes, saved = g_soft_bytes;
         capture_retire = &retired;
+        refuse_image = 1;
+        assert(!soft_harden(im, vka_rp_cb(), "allocation"));
+        assert(!retired && im->img == old && im->soft && g_img_bytes == bytes && g_soft_bytes == saved);
+        refuse_image = 0;
+        // The fixture marks the pages as absent but keeps its backing buffer readable.
+        // A missing temporary copy must never authorize a read from those guest pages.
+        uploaded_levels = 0;
+        nan_scan = unmapped = 1;
+        watch_lo = (uintptr_t)t.mem;
+        watch_hi = watch_lo + t.L.size;
+        hashed = 0;
+        refuse_scratch = t.L.size;
+        assert(!soft_harden(im, vka_rp_cb(), "unmapped"));
+        assert(retired && retired->img != old && !uploaded_levels && im->img == old && im->soft);
+        assert(im->stamp == 13 && im->gw_seen == 5 && g_img_bytes == bytes && g_soft_bytes == saved);
+        assert(!hashed);
+        watch_lo = watch_hi = 0;
+        img_destroy(retired);
+        retired = NULL;
+        refuse_scratch = 0;
+        unmapped = 0;
         for (unsigned partial = 0; partial <= 1; partial++) {
             uploaded_levels = 0;
             fail_scratch = !partial;
@@ -128,6 +149,23 @@ static void soft_cpu(void) {
         assert(retired && retired->img == old && im->img != old && !im->soft && !im->base);
         assert(uploaded_levels == 15 && !g_soft_n && !g_soft_bytes && im->gw_seen == 6);
         assert(!track || im->stamp == generation);
+        if (track) {
+            assert(im->hash && im->snap);
+            unmapped = 1;
+            watch_lo = (uintptr_t)t.mem;
+            watch_hi = watch_lo + t.L.size;
+            hashed = 0;
+            vka_img *images[] = {im};
+            g_live = images;
+            g_nlive = 1;
+            watch_scan(VK_NULL_HANDLE);   // skip the unrelated placed-memory device probe
+            g_nlive = 0;
+            g_live = NULL;
+            watch_lo = watch_hi = 0;
+            unmapped = 0;
+            assert(!hashed);
+        }
+        nan_scan = 0;
         capture_retire = NULL;
         img_destroy(retired);
         g_img_bytes -= im->bytes;

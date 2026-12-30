@@ -62,7 +62,9 @@ static void *grow(void *old, size_t n) {
 #define realloc grow
 static int count_scratch;
 static size_t scratch_bytes;
+static size_t refuse_scratch;
 static void *track_scratch(size_t n) {
+    if (refuse_scratch && n == refuse_scratch) return NULL;
     if (count_scratch) {
         scratch_bytes += n;
         if (n > (16u << 20)) return NULL;
@@ -70,6 +72,8 @@ static void *track_scratch(size_t n) {
     return malloc(n);
 }
 #define malloc track_scratch
+static int refuse_image;
+#define calloc(n, size) (refuse_image && (size) == sizeof(vka_img) ? NULL : calloc(n, size))
 // The renderer passes const image pointers to two cache helpers.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincompatible-pointer-types-discards-qualifiers"
@@ -79,6 +83,7 @@ static int renderer_errors;
 #include "vka_tex.c"
 #pragma clang diagnostic pop
 #undef malloc
+#undef calloc
 #undef realloc
 #undef open
 #undef memcpy

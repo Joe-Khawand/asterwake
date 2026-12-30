@@ -39,7 +39,8 @@ void vka_mem_grew(uint64_t bytes) {}
 uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid) {
     assert(sparse_device && bits == 1); return 0;
 }
-int vka_nan_on(void) { return 0; }
+static int nan_scan;
+int vka_nan_on(void) { return nan_scan; }
 int vka_ok(void) { return 1; }
 void vka_pso_kept_every(uint64_t ns) {}
 static int pruning;

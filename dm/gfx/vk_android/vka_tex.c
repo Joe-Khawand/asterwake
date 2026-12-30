@@ -1025,6 +1025,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     const nvn_texdesc *d = &t->d;
     if (d->target == NVN_TEXTURE_TARGET_BUFFER) { VRED_ONCE("texture buffers are not images yet (first: serial %llu)", (unsigned long long)t->serial); return NULL; }
     vka_img *im = calloc(1, sizeof *im);
+    if (!im) { if (why) *why = 2; return NULL; }
     im->serial = t->serial; im->mem = t->mem; im->d = *d; im->L = t->L; im->f = *f; im->refs = 1;
     im->last_frame = vka_frame();
     img_used(im);
@@ -1625,13 +1626,18 @@ static int img_pool_dead(vka_img *im) {
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(tex, "texture serial %llu (storage %p): its pool %p was finalized: its image keeps its content, its storage is not read again", (unsigned long long)im->serial, (void *)im->mem, im->pool);
     return 1;
 }
+// A tracked allocation can lose guest pages after the original upload.
+static int watch_readable(vka_img *im) {
+    return im->track && !im->gpu_owned && im->mem && !img_pool_dead(im) &&
+           !dm_guest_unmapped((uintptr_t)im->mem, im->L.size);
+}
 static void watch_scan(VkCommandBuffer cb) {   // caller holds g_tmu and nvn_pool_use
     ptest(cb);
     static int nlog;
     if (nlog >= 24) return;
     for (int i = 0; i < g_nlive && nlog < 24; i++) {
         vka_img *im = g_live[i];
-        if (!im->track || im->gpu_owned || !im->mem || !im->up_fence || img_pool_dead(im)) continue;
+        if (!im->up_fence || !watch_readable(im)) continue;
         uint64_t h = mem_hash(im->mem, im->L.size < 64 ? im->L.size : 64);
         if (h == im->head) continue;
         im->head = h;
@@ -1959,13 +1965,16 @@ const char *vka_tex_index_read(uint64_t addr, size_t n, void *out) {
 // Storage the guest has not mapped (all or part of it): its content as zeros, in a copy (NULL: all mapped). A memory pool is placed memory only once the GPU gets an address
 // in it (vka_mem.c mtl_pool_need); before, placing mapped the whole pool read-write, and Mario Kart World 1.8.0 uploads a texture of a CPU_NO_ACCESS pool whose pages its
 // SDK has not mapped (SIGSEGV in the deswizzle at 0x4074003000, phone m22)
-static uint8_t *unmapped_content(const tex_t *t) {
-    uint64_t u = dm_guest_unmapped((uintptr_t)t->mem, t->L.size); if (!u) return NULL;
-    uint8_t *c = malloc(t->L.size); if (!c) return NULL;
+// A failed allocation is not permission to read the original, partially unmapped storage.
+static int unmapped_content(const tex_t *t, uint8_t **copy) {
+    *copy = NULL;
+    uint64_t u = dm_guest_unmapped((uintptr_t)t->mem, t->L.size); if (!u) return 1;
+    uint8_t *c = malloc(t->L.size); if (!c) return 0;
     dm_guest_read_mapped(c, (uintptr_t)t->mem, t->L.size);
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("texture serial %llu: %llu of its %llu storage pages at %p are not mapped by the guest: read as zeros", (unsigned long long)t->serial,
                                                               (unsigned long long)u, (unsigned long long)((t->L.size + 4095) >> 12), (const void *)t->mem);
-    return c;
+    *copy = c;
+    return 1;
 }
 static uint64_t ft_hash(uintptr_t lo, uintptr_t hi) {
     const uint8_t *p = (const uint8_t *)lo; size_t n = hi - lo, i = 0; uint64_t h = 0x9e3779b97f4a7c15ull ^ n, w;
@@ -2099,7 +2108,8 @@ static int upload_tracked_sync(vka_img *im, const tex_t *t, VkCommandBuffer cb, 
     // img_edges_take invalidates the baseline if there was a write since the stamp taken above.
     int late_edges = first && compressed(&im->f) && VKA_ENV("DM_VK_FIRST_EDGES_AFTER_UPLOAD", 1);
     if (first) atomic_fetch_add_explicit(&g_first_prot_ns, t1 - t0, memory_order_relaxed);
-    if (vka_nan_on()) { first_read(); im->hash = mem_hash(t->mem, t->L.size); }
+    int inspect = vka_nan_on() && !im->vpool && !dm_guest_unmapped((uintptr_t)t->mem, t->L.size);
+    if (inspect) { first_read(); im->hash = mem_hash(t->mem, t->L.size); }
     if (first && mip_moves && mip_restore(im, cb)) { img_edges_forget(im); return 1; }
     uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);   // (a sparse pool's storage is read through its page table: upload_)
     int overlay = c != NULL;
@@ -2111,12 +2121,12 @@ static int upload_tracked_sync(vka_img *im, const tex_t *t, VkCommandBuffer cb, 
         img_edges_take(im);
         if (first) atomic_fetch_add_explicit(&g_first_edge_ns, now_ns() - start, memory_order_relaxed);
     }
-    if (!c && !im->vpool) c = unmapped_content(t);
+    if (!c && !im->vpool && !unmapped_content(t, &c)) return 0;
     if (vka_grid_enabled) grid_source(im, t, c, overlay, first);
     int direct = !c, ok;
     if (c) { tex_t tc = *t; tc.mem = c; ok = upload(im, &tc, cb); free(c); g_gw_over++; } else ok = upload(im, t, cb);
     if (late_edges && !overlay) late_hash(im, direct);
-    if (vka_nan_on()) { im->head = mem_hash(t->mem, t->L.size < 64 ? t->L.size : 64); im->up_fence = vka_fence_last() + 1;
+    if (inspect) { im->head = mem_hash(t->mem, t->L.size < 64 ? t->L.size : 64); im->up_fence = vka_fence_last() + 1;
         if (!im->snap) im->snap = malloc(256); if (im->snap) memcpy(im->snap, t->mem, t->L.size < 256 ? t->L.size : 256); }
     return ok;
 }
@@ -2127,7 +2137,7 @@ static void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, int 
 }
 static int upload_fill(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // the same without tracking (ST_FILL)
     uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);
-    if (!c && !im->vpool) c = unmapped_content(t);
+    if (!c && !im->vpool && !unmapped_content(t, &c)) return 0;
     if (c) { tex_t tc = *t; tc.mem = c; int ok = upload(im, &tc, cb); free(c); g_gw_over++; return ok; }
     return upload(im, t, cb);
 }
@@ -7404,7 +7414,7 @@ void vka_tex_id_check(int id) {
     const treg_ent *te = direct_texture(id);
     if (id <= 0 || !te || !te->t.serial) { pthread_mutex_unlock(&g_tmu); nvn_pool_use(0); return; }
     smap_ent *e = map_get(te->t.serial); vka_img *im = e ? e->im : NULL;
-    if (im && im->track && !im->gpu_owned && im->mem && im->hash && !img_pool_dead(im)) {
+    if (im && im->hash && watch_readable(im)) {
         uint64_t h = mem_hash(im->mem, im->L.size); int dirty = nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp);
         static _Atomic int n; if (h != im->hash && atomic_fetch_add(&n, 1) < 32) { char why[600]; nvn_dirty_debug(im->span, im->mem, im->L.size, im->stamp, why, sizeof why);
             {   // the mapping's protection as the kernel has it (diagnostic)
