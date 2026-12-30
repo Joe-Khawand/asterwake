@@ -103,6 +103,10 @@ final class PrepareFacts {
 
     private void osError(String line) {
         if (line.startsWith("[pack] thread placement:")) return;
+        // plat_maps_count can use the kernel default when Android hides this limit.
+        // Keep the diagnostic in the log without replacing the failed operation's errno.
+        if (line.contains("vm.max_map_count: /proc/sys/vm/max_map_count could not be read (")
+                && line.endsWith("65530, the kernel's default, assumed")) return;
         if (line.contains("errno") || line.contains("Errno")) {
             Matcher number = ERRNO.matcher(ReportLog.maskPath(line));
             if (number.find()) {

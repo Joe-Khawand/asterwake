@@ -265,6 +265,21 @@ public final class ReportJvmTest {
         String digest = ReportEvidence.prepare(ReportLog.snapshot(large));
         check(digest.contains("driver: driver") && digest.contains("prepare limit: memory")
                 && digest.contains("compiler stopped") && digest.length() <= 4096, "GPU evidence missing from digest");
+        String assumed = "[dm] vm.max_map_count: /proc/sys/vm/max_map_count could not be read "
+                + "(open, errno 13): 65530, the kernel's default, assumed\n";
+        String stop = "prepare limit: phase=parts reason=memory-reserve workerLimit=4 availableMiB=1701 "
+                + "reserveMiB=2048 maps=1990 stopMaps=32765 maxMaps=65530";
+        Files.writeString(logs.resolve("gpu.log"), assumed + noise + "[dm] [vk] " + stop + "\n"
+                + "GPU import preparation returned 1; log: /storage/card/private/" + "a".repeat(64) + "\n");
+        String attempt = f.prepareText("[report] Prepare gpu failed gpuRetries=24 gpuNoProgress=25 skipped=1\n")
+                + f.prepareLogs(root, "gpu", LEGACY, true);
+        for (String text : new String[]{attempt, ReportEvidence.prepare(ReportLog.snapshot(attempt))}) {
+            check(!text.contains("errno=EACCES"), "handled map limit reported as a permission failure");
+            check(text.contains(stop) && text.contains("status=1") && text.contains("gpuNoProgress=25")
+                    && !text.contains("private") && !text.contains("a".repeat(64)), "lost GPU stop evidence");
+        }
+        check(f.prepareText("write failed, errno 28\n" + assumed).contains("errno=ENOSPC")
+                && f.prepareText(assumed + "open failed, errno 13").contains("errno=EACCES"), "lost real OS errors");
         // The GPU process truncates its own log. Its driver line can precede more than a scan window of warnings.
         try (var out = Files.newBufferedWriter(logs.resolve("gpu.log"))) {
             out.write("[vk] driver: active\n");

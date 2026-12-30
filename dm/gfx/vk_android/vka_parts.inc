@@ -580,9 +580,9 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     vka_pass_typed(TYPED_PASS);
     pt_layouts();
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
-    if (n == UINT32_MAX) { free(all); return 1; }   // never compact or sign off on an incomplete list
+    if (n == UINT32_MAX) { VLOG("prepare limit: phase=parts reason=allocation object=pairs"); free(all); return 1; }
     int opened = (n || g_pw_load_n || pt_stage_list(NULL)) && gpl_on() && !g_pre_adapt ? pt_open(1) : 0;
-    if (opened < 0) { free(all); return 1; }
+    if (opened < 0) { VLOG("prepare limit: phase=parts reason=allocation object=index"); free(all); return 1; }
     if (!opened) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
     pt_short(0);
     uint64_t t0 = now_ns(), noted = t0; uint32_t kept = 0;
@@ -650,8 +650,11 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         held += (now_ns() - from) * (uint64_t)(nt + 1); busy += g.busy; drv += g.drv;
         at += g.next; made += g.made; none += g.none; kept += g.kept; left -= g.made + g.none + g.kept;
         if (g.failed) rc = -3;
-        else if (g.oom) rc = 1;
-        else if (left) pt_progress(total - left, total, 0);
+        else {
+            // The other workers can finish and save parts after one allocation failed.
+            if (g.oom) { VLOG("prepare limit: phase=parts reason=allocation object=pipeline-state"); rc = 1; }
+            if (left) pt_progress(total - left, total, 0);
+        }
     }
     if (!rc) for (uint32_t i = 0; i < plan.links; i++) {
         const ptname *l = &plan.names[i];

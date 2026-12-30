@@ -127,6 +127,39 @@ int main(void) {
             subprocess.run(['clang', '-Werror', '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
             subprocess.run([exe], cwd=td, check=True, timeout=5)
 
+    def test_parts_allocation_stop_keeps_the_last_partial_count(self):
+        parts = (VK / 'vka_parts.inc').read_text()
+        fixture = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+static char log_line[256];
+#define VLOG(...) snprintf(log_line, sizeof log_line, __VA_ARGS__)
+static unsigned progress;
+static void pt_progress(uint32_t done, uint32_t total, uint32_t skipped) {
+    assert(total == 100 && !skipped);
+    progress = done;
+}
+static int finish(int failed, int oom, unsigned left) {
+    struct { int failed, oom; } g = {failed, oom};
+    int rc = 0;
+    unsigned total = 100;
+''' + section(parts, '        if (g.failed) rc = -3;', '\n    }\n    if (!rc) for') + r'''
+    return rc;
+}
+int main(void) {
+    assert(finish(0, 0, 4) == 0 && progress == 96 && !*log_line);
+    assert(finish(1, 1, 3) == -3 && progress == 96 && !*log_line);
+    assert(finish(0, 1, 2) == 1 && progress == 98);
+    assert(strstr(log_line, "prepare limit: phase=parts reason=allocation"));
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'parts-allocation'
+            subprocess.run(['clang', '-Werror', '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
+            subprocess.run([exe], cwd=td, check=True, timeout=5)
+
     def test_import_logged_yields_without_closing_the_record(self):
         pso = (VK / 'vka_pso.c').read_text()
         fixture = r'''
