@@ -52,6 +52,7 @@ int main(void) {
     fb_fresh(p+1, 64*p, 27*p-2);
     assert(calls == 3 && cleared == 0xfe007f00ffULL);
     assert(g_fr.n == 1 && g_fr.fresh == 22*p && !g_fbmu);
+    assert(g_fr.bytes == 24*p-2);  // partial pages count, the gap does not
     cleared = calls = 0;
     fb_fresh(17*p, 64*p, 3*p);
     assert(!calls && g_fr.n == 1);
@@ -59,6 +60,7 @@ int main(void) {
     assert(!calls && !g_fbmu);
     fb_fresh(9*p, 64*p, 13*p);
     assert(calls == 1 && cleared == 255 && g_fr.runs.bytes == 2*p);
+    assert(g_fr.bytes == 34*p-2);
     cleared = calls = 0;
     resident = 1;
     fb_fresh(p, 64*p, 27*p);
@@ -67,6 +69,7 @@ int main(void) {
     release_tail = 1;
     fb_fresh(p, 64*p, 27*p);
     assert(calls == 1 && cleared == 0xff00000000ULL && !g_fbmu);
+    assert(g_fr.bytes == 66*p-2);  // last copy saw only the first piece
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
