@@ -10,6 +10,12 @@
 set -euo pipefail
 MESA_COMMIT=c5ef4bdfabf2e1a76d5e41ab8e5d75ddbc121275
 API=35
+# Optional register-pressure scheduling for a separate, user-installed driver.
+case ${3:-} in
+  "") registers=0 ;;
+  --fewer-registers) registers=1 ;;
+  *) echo "usage: $0 <clean mesa worktree> <work dir> [--fewer-registers]" >&2; exit 2 ;;
+esac
 src=$1 work=$2 here=$(cd "$(dirname "$0")" && pwd)
 base=$here/patches ours=$here/..
 bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64/bin
@@ -51,6 +57,9 @@ pa sparse-a740 "$base/sparse-a740.patch"   # sparse residency images on the Adre
 pa compiler-initialize "$base/compiler-initialize.patch"   # Initialize allocator state before use.
 pa compiler-index "$base/compiler-index.patch"   # Look up register ranges directly. Keep the same choice order.
 pa paired "$base/paired.patch"   # Only marked fragment libraries can omit an unused alternate.
+if [ "$registers" = 1 ]; then
+  ap fewer-registers "$base/fewer-registers.patch"   # different instruction order, so a different pipeline cache ID
+fi
 # Every patch in these folders is applied above or named here with its reason (sparse.patch was left behind unnoticed at aw404). The zip's meta.json then lists what went in
 python3 - "$here/.." "$here/meta-universal.json" "$work/zip/meta.json" "${used[@]}" <<'PY'
 import hashlib, json, os, sys
@@ -60,13 +69,19 @@ left_out = {'oqnowfi.patch': 'no wait after an occlusion query: the GPU hung twi
 rel = lambda f: os.path.relpath(os.path.realpath(f), os.path.realpath(top))
 used = {rel(f): hashlib.sha256(open(f, 'rb').read()).hexdigest()[:12] for f in used}
 have = {rel(os.path.join(d, f)) for d, _, fs in os.walk(top) for f in fs if f.endswith('.patch')}
+scheduler = 'universal/patches/fewer-registers.patch'
+if scheduler not in used: left_out[scheduler] = 'optional IR3 scheduling experiment (--fewer-registers)'
 if missing := sorted(have - used.keys() - left_out.keys()): sys.exit('not applied, and not named in left_out: ' + ', '.join(missing))
 if wrong := sorted(left_out.keys() & used.keys()): sys.exit('applied, but named in left_out: ' + ', '.join(wrong))
 m = json.load(open(meta)); m['patches'] = dict(sorted(used.items())); m['left_out'] = left_out
+if scheduler in used:
+    m['name'] += '_lowregs'
+    m['description'] = 'Experimental IR3 scheduling for lower register pressure. ' + m['description']
 with open(out, 'w') as f: json.dump(m, f, indent=2, ensure_ascii=False); f.write('\n')
 PY
 sysmem_key=$(shasum -a 256 "$base/sysmem-binning.patch" | cut -c1-16)
 name=turnip-c5ef-universal   # (the driver's own name keeps the test builds' _oq: players' picks and pipeline caches are stored under it)
+if [ "$registers" = 1 ]; then name=$name-lowregs; fi
 build_id=$( { echo "$MESA_COMMIT"; cat "${ids[@]}"; } | shasum -a 1 | cut -d' ' -f1)
 echo "tu-build-id $build_id"
 

@@ -12,3 +12,11 @@
 - The412Banner for documenting the A740 UBWC hint, demonstrating A8xx feature gating in Banners-Turnip, and finding the KGSL zero-timeout stall fixed in the Mesa base. and for SSBO emulation fixes for MIO: Memories in Orbit and UNCHARTED: Legacy of Thieves Collection. [A740 fix](https://github.com/The412Banner/Banners-Turnip/commit/3a83927f3dbe3c46cd55100963a33a199c0f1b50) · [One](https://github.com/The412Banner/Banners-Turnip/tree/3e058f6/patches/one) · [Mesa fix](https://gitlab.freedesktop.org/mesa/mesa/-/commit/e984ef29)
   . [MIO](https://github.com/The412Banner/Banners-Turnip/commit/22ed1e9e90ecd55d9d5cf6645043aa2497b87ed1) · [UNCHARTED](https://github.com/The412Banner/Banners-Turnip/commit/6b6cf2875b598ded02ba8a8656bff0861343c98a)
 - steinpdh for the two Adreno 740 changes in `patches/a740-fixes.patch`: registers only the render thread may write, and the wait between draws whose vertex shader spills and draws whose doesn't ([ocarina-native](https://github.com/steinpdh/ocarina-native) at 5475f48, `0004-turnip-a7xx-rb-registers-from-br-alone` and `0003-turnip-a740-wait-between-spilling-and-other-draws`, under Mesa's MIT license). Asterwake extended the wait to pass ends, secondary command buffers, clears and the binning shader.
+
+## Optional IR3 scheduling experiment
+
+[Evenwake's scheduler change](https://github.com/Royal-Leiru/evenwake/commit/ee52aeb4d029d0ffb529ec737fcc2ea95c9d725e) (Royal-Leiru, MIT) gives priority to instructions that release registers once a block has at least 32 live components. It skips fragment shaders. The tradeoff is more instruction stalls in exchange for more waves in flight. Evenwake measured an improvement in Hyrule Field on an Adreno 740. Other scenes, chips and games can regress.
+
+Run `build-universal.sh <clean mesa worktree> <fresh work dir> --fewer-registers` for a separate `turnip-c5ef-universal-lowregs.zip`. Import it as a custom driver for testing. Its name and pipeline cache ID differ from the normal build. The two-argument build keeps the usual scheduler and cache ID.
+
+Compare both drivers on the same device, game version, save and camera angle with frame generation off and the same frame cap. Warm each cache before comparing GPU time and frame rate. Check for visual changes in the field and in town.
