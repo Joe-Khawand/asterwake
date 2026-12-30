@@ -120,7 +120,69 @@ static void groups(void) {
     EXPECT("groups: both answers came up", 1, dirty > 1000 && dirty < 960 * TEXTURES - 1000);
     nvn_dirty_remove_range(m); munmap(m, PAGES * pg);
 }
+// A new area can register the same sizes in a different order. Neither a large
+// table nor its old generations should accumulate on each trip.
+static void pool_turnover(void) {
+    size_t pg = (size_t)getpagesize(), big = 2048 * pg, guest = pg / 4;
+    uint8_t *p = mmap(NULL, big + pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (p == MAP_FAILED) { perror("mmap"); exit(2); }
+    nvn_dirty_add_range(p, pg);
+    nvn_dirty_add_range(p + pg, big);
+    const void *old = nvn_dirty_span(p + pg, big);
+    uint64_t stamp = nvn_dirty_now(), bytes, replaced, after, discarded;
+    nvn_dirty_protect(p + pg, big);
+    nvn_dirty_remove_range(p);
+    nvn_dirty_remove_range(p + pg);
+    nvn_dirty_table_bytes(&bytes, &replaced);
+
+    p[big] = 1;
+    nvn_dirty_add_range(p + pg, big - guest);
+    EXPECT("old handle sees the pool replaced", 1, nvn_dirty_since_span(old, p + pg, big - guest, stamp));
+    const void *probe = nvn_dirty_span(p + big, PROBE);
+    uint8_t *neighbour = p + pg + big - guest;
+    nvn_dirty_add_range(neighbour, guest);   // shares the last page after rounding
+    stamp = nvn_dirty_now();
+    nvn_dirty_protect(p + big, PROBE);
+    EXPECT("reused table starts clean after protection", 0, nvn_dirty_since_span(probe, p + big, PROBE, stamp));
+    p[big] = 2;
+    EXPECT("retained handle sees the write on the shared page", 1, nvn_dirty_since_span(probe, p + big, PROBE, stamp));
+    nvn_dirty_table_bytes(&after, &discarded);
+    EXPECT("reversed pool sizes reuse existing tables", bytes, after);
+    EXPECT("no tables superseded by that trip", replaced, discarded);
+    nvn_dirty_remove_range(neighbour);
+    nvn_dirty_remove_range(p + pg);
+    munmap(p, big + pg);
+}
+// The texture stays alive in B while both its neighbours change. Its cached
+// lookup originally selected A on the same page. C now takes A's position but
+// can use a larger table left by the distant pool.
+static void recycled_neighbour(void) {
+    size_t pg = (size_t)getpagesize(), guest = pg / 4;
+    uint8_t *m = mmap(NULL, 4 * pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (m == MAP_FAILED) { perror("mmap"); exit(2); }
+    uint8_t *a = m + pg, *b = a + guest, *d = b + guest, *other = m + 2 * pg;
+    nvn_dirty_add_range(a, guest);
+    nvn_dirty_add_range(b, guest);
+    nvn_dirty_add_range(other, 2 * pg);
+    const void *probe = nvn_dirty_span(b, PROBE);
+    nvn_dirty_remove_range(a);
+    nvn_dirty_remove_range(other);
+    nvn_dirty_add_range(m, pg + guest);
+    nvn_dirty_add_range(d, guest);
+    uint64_t stamp = nvn_dirty_now();
+    nvn_dirty_protect(b, PROBE);
+    b[0] = 3;
+    EXPECT("shared texture sees writes after neighbour reuse", 1, nvn_dirty_since_span(probe, b, PROBE, stamp));
+    size_t lo, hi;
+    EXPECT("shared texture has dirty bounds too", 1, nvn_dirty_bounds_since(probe, b, PROBE, stamp, &lo, &hi));
+    nvn_dirty_remove_range(d);
+    nvn_dirty_remove_range(m);
+    nvn_dirty_remove_range(b);
+    munmap(m, 4 * pg);
+}
 int main(void) {    crash_install();
+    pool_turnover();
+    recycled_neighbour();
 
     for (int i = 0; i < 65; i++) {
         void *p = page_map();

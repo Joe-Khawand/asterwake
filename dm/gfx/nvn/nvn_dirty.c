@@ -46,6 +46,15 @@ typedef struct { uintptr_t base, end, mem; _Atomic uint8_t *state; _Atomic uint6
 enum { GROUP_SHIFT = 6, GROUP = 1 << GROUP_SHIFT };
 static _Atomic(range_t *) g_blk[NBLK];
 static inline range_t *rg(int i) { return &atomic_load_explicit(&g_blk[i >> BLK_SHIFT], memory_order_acquire)[i & (BLK - 1)]; }
+// The fault handler scans the fixed descriptors above. A kept texture handle
+// names a position in first-free registration order. Even if a neighbouring
+// pool is destroyed and replaced, protection and the handle must still choose
+// the same range on their shared page. Only vacant positions can change tables.
+typedef _Atomic(range_t *) range_slot_t;
+static range_slot_t g_order[MAX_RANGE];
+static inline range_t *range_of(const range_slot_t *slot) {
+    return slot ? atomic_load_explicit(slot, memory_order_acquire) : NULL;
+}
 static _Atomic int g_nr;
 static uintptr_t g_pg, g_shift;
 // Protection changes in blocks of this many bytes, aligned to it, less one (DM_DIRTY_BLOCK_KB; 0 = by the page). Android's GPU memory is mapped by the kernel driver, and such maps never merge
@@ -124,35 +133,41 @@ static int live_at(int i) { return atomic_load_explicit(&rg(i)->live, memory_ord
 // several ranges hold one span, and only the one that was protected has its writes stamped. A scan of Mario Kart World's 5,000 pools per look is a large share of its
 // submit thread's time, so each thread keeps its last SPAN_CACHE selections, each with the bounds that made every earlier live range fail that lookup: a hit must keep
 // failing them too, so it is the scan's own answer. Registration and retirement bracket their changes with an odd epoch, which drops every thread's cached selections.
-// Only descriptors are cached, never page generations or clean/dirty answers (nxnative a2c731e3)
+// Only slots are cached, never page generations or clean/dirty answers (nxnative a2c731e3)
 static _Atomic uint64_t g_range_epoch;
-typedef struct { range_t *r; uintptr_t base, end, start_ub, end_lb; uint64_t epoch; } span_cache_t;   // start_ub / end_lb: exclusive bounds from the earlier ranges
+typedef struct { range_slot_t *slot; uintptr_t base, end, start_ub, end_lb; uint64_t epoch; } span_cache_t;   // start_ub / end_lb: exclusive bounds from the earlier ranges
 enum { SPAN_CACHE = 8, SPAN_CACHE_MASK = SPAN_CACHE - 1 };   // a power of two, so the insertion counter wraps
-static range_t *find_span(uintptr_t a, size_t len) {
+static range_slot_t *find_slot(uintptr_t a, size_t len) {
     static _Thread_local span_cache_t sc[SPAN_CACHE]; static _Thread_local unsigned next;
     uintptr_t e = a + len;
     uint64_t ep = atomic_load_explicit(&g_range_epoch, memory_order_acquire);
     if (!(ep & 1))
         for (unsigned k = 0; k < SPAN_CACHE; k++) {   // newest first: lookups come in runs over one pool
             const span_cache_t *c = &sc[(next - 1 - k) & SPAN_CACHE_MASK];
-            if (!c->r || c->epoch != ep || a < c->base || e > c->end) continue;
+            if (!c->slot || c->epoch != ep || a < c->base || e > c->end) continue;
             if (a >= c->start_ub || e <= c->end_lb) continue;   // an earlier range would hold this span
-            if (atomic_load_explicit(&g_range_epoch, memory_order_acquire) == ep) return c->r;
+            if (atomic_load_explicit(&g_range_epoch, memory_order_acquire) == ep) return c->slot;
         }
     uintptr_t start_ub = UINTPTR_MAX, end_lb = 0;
     int n = atomic_load(&g_nr);
     for (int i = 0; i < n; i++) {
-        range_t *r = rg(i);
-        if (!live_at(i)) continue;
+        range_t *r = range_of(&g_order[i]);
+        if (!atomic_load_explicit(&r->live, memory_order_acquire)) continue;
         uintptr_t b = r->base, l = r->end;
         if (a < b) { if (b < start_ub) start_ub = b; continue; }   // later hits must keep starting before this range
         if (e > l) { if (l > end_lb) end_lb = l; continue; }       // and keep ending past this one
         if (!(ep & 1) && atomic_load_explicit(&g_range_epoch, memory_order_acquire) == ep)
-            sc[next++ & SPAN_CACHE_MASK] = (span_cache_t){ r, b, l, start_ub, end_lb, ep };
-        return r;
+            sc[next++ & SPAN_CACHE_MASK] = (span_cache_t){ &g_order[i], b, l, start_ub, end_lb, ep };
+        return &g_order[i];
     }
     return NULL;
 }
+static range_t *holding(const range_slot_t *slot, uintptr_t a, size_t len) {
+    range_t *r = range_of(slot);
+    // A reader outside g_slot_mu may have raced retirement and reuse.
+    return r && atomic_load_explicit(&r->live, memory_order_acquire) && a >= r->base && a + len <= r->end ? r : NULL;
+}
+static range_t *find_span(uintptr_t a, size_t len) { return holding(find_slot(a, len), a, len); }
 // Pages p..q widened to their blocks, within the range
 static void block_bounds(const range_t *r, uintptr_t *p, uintptr_t *q) {
     uintptr_t a = (r->base + (*p << g_shift)) & ~g_bmask, b = (r->base + (*q << g_shift)) | g_bmask;
@@ -299,6 +314,25 @@ static void dirty_env(void) {
     e = getenv("DM_DIRTY_FAULT_RUN_KB"); { size_t kb2 = e ? strtoul(e, NULL, 0) : 1024; g_frun = (kb2 << 10) >> g_shift; }
     e = getenv("DM_DIRTY_HOLD_RANGE"); g_hold_range = !e || atoi(e);
 }
+// A level change can register the same pools in a new order. Growing the first
+// vacancy each time retains another set of tables for the life of the process.
+// Under g_slot_mu, find both the first vacancy and the smallest table that fits.
+static int vacant_slot(int n, size_t pages, int *fit) {
+    int first = -1;
+    size_t best = SIZE_MAX;
+    *fit = -1;
+    for (int i = 0; i < n; i++) {
+        range_t *r = range_of(&g_order[i]);
+        if (atomic_load_explicit(&r->live, memory_order_acquire)) continue;
+        if (first < 0) first = i;
+        if (r->cap >= pages && r->cap < best) {
+            best = r->cap;
+            *fit = i;
+            if (best == pages) break;
+        }
+    }
+    return first;
+}
 void nvn_dirty_add_range(const void *mem, size_t size) {
     static pthread_once_t env_once = PTHREAD_ONCE_INIT;
     pthread_once(&env_once, dirty_env);   // before the range is published (the release store of live), so a fault in it sees the block settings
@@ -307,8 +341,8 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     uintptr_t base = (uintptr_t)mem & ~(g_pg - 1), end = ((uintptr_t)mem + size + g_pg - 1) & ~(g_pg - 1);
     while (held_overlaps(base, end)) pthread_cond_wait(&g_held_cv, &g_slot_mu);
     int n = atomic_load(&g_nr);
-    int slot = -1;
-    for (int i = 0; i < n; i++) if (!live_at(i)) { slot = i; break; }
+    size_t np = (end - base) >> g_shift;
+    int fit, slot = vacant_slot(n, np, &fit);
     if (slot < 0) {
         if (n >= MAX_RANGE) {
             int expected = 0;
@@ -323,8 +357,21 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     }
     atomic_fetch_add(&g_range_epoch, 1);   // odd while the registry changes: find_span's cached selections are dropped
     { int lv = atomic_fetch_add(&g_live, 1) + 1, pk = atomic_load(&g_live_peak); while (lv > pk && !atomic_compare_exchange_weak(&g_live_peak, &pk, lv)) {} }
-    range_t *r = rg(slot);
-    size_t np = (end - base) >> g_shift;
+    // Swap vacant positions only. Never move or shrink the descriptors or
+    // tables underneath a signal handler that may still be reading them.
+    range_t *r;
+    if (slot == n) {
+        r = rg(slot);
+        atomic_store_explicit(&g_order[slot], r, memory_order_release);
+    } else {
+        r = range_of(&g_order[slot]);
+        if (fit > slot) {
+            range_t *reuse = range_of(&g_order[fit]);
+            atomic_store_explicit(&g_order[fit], r, memory_order_release);
+            atomic_store_explicit(&g_order[slot], reuse, memory_order_release);
+            r = reuse;
+        }
+    }
     _Atomic uint8_t *state = r->state;
     _Atomic uint64_t *gen = r->gen, *top = r->top;
     size_t ng = (np + GROUP - 1) >> GROUP_SHIFT;
@@ -353,7 +400,10 @@ void nvn_dirty_remove_range(const void *mem) {
     range_t *r;
     for (;;) {
         r = NULL; int n = atomic_load(&g_nr);
-        for (int i = 0; i < n && !r; i++) if (live_at(i) && rg(i)->mem == (uintptr_t)mem) r = rg(i);   // Match by the pool's exact start: an adjacent pool sharing a page may have the same rounded base
+        for (int i = 0; i < n; i++) {   // adjacent pools can have the same rounded base
+            range_t *candidate = range_of(&g_order[i]);
+            if (atomic_load(&candidate->live) && candidate->mem == (uintptr_t)mem) { r = candidate; break; }
+        }
         if (!r || !held_overlaps(r->base, r->end)) break;
         pthread_cond_wait(&g_held_cv, &g_slot_mu);   // a swap of its pages: the slot may be another range's afterwards, so look again
     }
@@ -364,7 +414,7 @@ int nvn_dirty_tracked(const void *addr, size_t len) {
     return find_span((uintptr_t)addr, len) != NULL;
 }
 // The tracked range holding [addr, addr+len), as a handle a caller keeps (packaged textures: the scan over every range ran twice per texture lookup). NULL = untracked
-const void *nvn_dirty_span(const void *addr, size_t len) { return len ? find_span((uintptr_t)addr, len) : NULL; }
+const void *nvn_dirty_span(const void *addr, size_t len) { return len ? find_slot((uintptr_t)addr, len) : NULL; }
 // Set read-only: mark the pages BUSY first and mark them PROT only after mprotect has landed (for the order and the invariant see the state notes at the top of the file)
 void nvn_dirty_protect(const void *addr, size_t len) {
     // Keep this descriptor live through the last mprotect. Retirement restores
@@ -511,10 +561,13 @@ void nvn_dirty_release_all(void) {
     pthread_mutex_unlock(&g_slot_mu);
 }
 uint64_t nvn_dirty_now(void) { return atomic_load(&g_now); }
+static range_t *resolve_span(const void *span, uintptr_t a, size_t len) {
+    range_t *r = holding(span, a, len);
+    return r ? r : find_span(a, len);
+}
 int nvn_dirty_since_span(const void *span, const void *addr, size_t len, uint64_t stamp) {
     if (!len) return 0;
-    range_t *r = (range_t *)span; uintptr_t a0 = (uintptr_t)addr;   // the kept handle still holds the span (a slot reused by another pool over the same memory holds it too, and a stamp older than that pool's registration then counts as written: born): no scan
-    if (!r || !atomic_load_explicit(&r->live, memory_order_acquire) || a0 < r->base || a0 + len > r->end) r = find_span(a0, len);
+    range_t *r = resolve_span(span, (uintptr_t)addr, len);
     if (!r) return 1;   // When untracked, conservatively treat as dirty: better to upload more than to show stale content
     if (stamp < atomic_load_explicit(&r->born, memory_order_relaxed)) return 1;   // checked before this pool was registered over the memory: what was written there in between left no generation (born)
     uintptr_t a = (uintptr_t)addr, p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift;
@@ -524,8 +577,8 @@ int nvn_dirty_since_span(const void *span, const void *addr, size_t len, uint64_
 int nvn_dirty_bounds_since(const void *span, const void *addr, size_t len, uint64_t stamp, size_t *lo, size_t *hi) {
     *lo = 0; *hi = len;
     if (!len) return 0;
-    range_t *r = (range_t *)span; uintptr_t a = (uintptr_t)addr;
-    if (!r || !atomic_load_explicit(&r->live, memory_order_acquire) || a < r->base || a + len > r->end) r = find_span(a, len);
+    uintptr_t a = (uintptr_t)addr;
+    range_t *r = resolve_span(span, a, len);
     if (!r) return 1;
     if (stamp < atomic_load_explicit(&r->born, memory_order_relaxed)) return 1;   // all of it: checked before this pool was registered over the memory (born)
     uintptr_t p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift, f = first_written(r, p, q, stamp), l = f;
@@ -536,7 +589,7 @@ int nvn_dirty_bounds_since(const void *span, const void *addr, size_t len, uint6
     return 1;
 }
 void nvn_dirty_debug(const void *span, const void *addr, size_t len, uint64_t stamp, char *out, size_t n) {   // diagnostics (DM_VK_NANSCAN): the kept range, the range now, page states and generations
-    range_t *k = (range_t *)span, *r = find_span((uintptr_t)addr, len);
+    range_t *k = range_of(span), *r = find_span((uintptr_t)addr, len);
     int live = k && atomic_load(&k->live), np = 0, nn = 0, nb = 0, nl = 0; uint64_t mg = 0;
     if (r) { uintptr_t a = (uintptr_t)addr, p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift;
         for (uintptr_t i = p; i <= q; i++) { uint8_t st = atomic_load(&r->state[i]); np += st == PG_PROT; nn += st == PG_NONE; nb += st == PG_BUSY; uint64_t g = atomic_load(&r->gen[i]); if (g > mg) mg = g; nl++; } }
