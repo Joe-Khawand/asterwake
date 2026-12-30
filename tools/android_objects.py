@@ -19,7 +19,7 @@ def tool(name):
                                                       for l in f.read_text().splitlines() if l.startswith('sdk.dir=')), '')
         found = sorted((Path(sdk) / 'ndk').glob('*')) if sdk else []
         if not found: sys.exit('no Android NDK: set ANDROID_HOME or ANDROID_NDK_HOME')
-        ndk = found[-1]
+        ndk = os.environ['ANDROID_NDK_HOME'] = str(found[-1])   # for the other commit's copy of this script too
     return str(next(Path(ndk).glob(f'toolchains/llvm/prebuilt/*/bin/{name}')))
 
 
@@ -83,7 +83,8 @@ def compare(rev):
     with tempfile.TemporaryDirectory() as tmp:
         old = checkout(rev, Path(tmp) / 'old')
         script = old / 'tools/android_objects.py'
-        before = functions(compile_host(old, Path(tmp) / 'a') if not script.exists() else json.loads(subprocess.check_output([sys.executable, script, Path(tmp) / 'a'], text=True)))
+        tool('clang')
+        before = functions(compile_host(old, Path(tmp) / 'a') if not script.exists() else json.loads(subprocess.check_output([sys.executable, script, Path(tmp) / 'a'], text=True).splitlines()[-1]))
         after = functions(compile_host(ROOT, Path(tmp) / 'b'))
     print(f'{len(after)} functions, {len(before - after)} of {rev} changed or gone, {len(after - before)} changed or new')
     for name in sorted({n for n, _ in before ^ after})[:60]: print(' ', name)
