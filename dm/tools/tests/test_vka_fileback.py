@@ -312,7 +312,7 @@ static int reclaimed;
         start = hdr.index("typedef struct { uintptr_t lo, hi; uint64_t off; } vkfb_piece;")
         code += hdr[start:hdr.index("\n}", hdr.index("static inline int vkfb_take(", start)) + 2]
         start = hdr.index("enum { VKFB_NOTES")
-        code += "\n" + hdr[start:hdr.index("\n", hdr.index("static inline int vkfb_noted(", start))]
+        code += "\n" + hdr[start:hdr.index("// Bytes the file holds on disk", start)]
         code += r"""
 static vkfb_tab g_fb, g_fbk;
 static vkfb_notes g_fb_notes;
@@ -366,6 +366,22 @@ static int g_fb_fd = 1, deny_malloc;
         a = src.index("static int fb_take(")
         code += src[a:src.index("\n}", src.index("static void fb_gone(", a)) + 2]
         code += r"""
+typedef struct { uintptr_t mem; uint64_t size, pbytes; int lazy; uint64_t *gmap; } pool_ent;
+#define part_gran() VKFB_PG
+"""
+        a = src.index("static int parts_placed(")
+        code += src[a:src.index("\n}", a) + 2]
+        code += r"""
+static void finish(uintptr_t lo, uintptr_t hi, int segments, int lazy, uint64_t bytes, uint64_t mask) {
+    pool_ent e = {lo, hi-lo, bytes, lazy, mask ? &mask : NULL};
+    struct { int list; } work = {segments};
+"""
+        stop = src.index("    free(e.gmap);", src.index("void mtl_pool_del("))
+        unlock = "    pthread_mutex_unlock(&g_pmu);"
+        code += src[src.rindex(unlock, 0, stop) + len(unlock):stop]
+        code += r"""
+    fb_gone(e.mem, e.mem + e.size, 1);
+}
 int main(void) {
     memset(arena, 0xac, sizeof arena);
     run();  // staging allocation failed before any data reached the file
@@ -489,6 +505,30 @@ int main(void) {
     assert(!vkfb_noted(&g_fb_notes, lo, hi));
     fb_placed(mid, hi);
     assert(!g_fb.n && vkfb_noted(&g_fb_notes, lo, hi));
+    // An anonymous reuse has no file pieces. Only keep skipping the move
+    // if the replacement pool also went to the GPU in full.
+    finish(lo, hi, 2, 1, hi-lo, 0);  // no bitmap
+    assert(vkfb_noted(&g_fb_notes, lo, hi));
+    finish(lo, hi, 2, 0, mid-lo, 1);  // finished by a whole placement
+    assert(vkfb_noted(&g_fb_notes, lo, hi));
+    finish(lo, hi, 2, 1, mid-lo, 3);  // one granule borrowed from another pool
+    assert(vkfb_noted(&g_fb_notes, lo, hi));
+    finish(lo, hi, 1, 1, mid-lo, 1);  // used only the prefix
+    assert(!vkfb_noted(&g_fb_notes, lo, hi));
+    run();
+    fb_placed(lo, hi);
+    assert(vkfb_noted(&g_fb_notes, lo, hi));
+    finish(lo, hi, 0, 1, 0, 0);
+    assert(!vkfb_noted(&g_fb_notes, lo, hi));
+    // Finalizing another pool must not clear a collision in the table.
+    uintptr_t delta = VKFB_PG;
+    while (vkfb_note_at(lo+delta, hi+delta) != vkfb_note_at(lo, hi)) {
+        delta += VKFB_PG;
+        assert(delta <= 65536ull * VKFB_PG);
+    }
+    vkfb_note(&g_fb_notes, lo+delta, hi+delta);
+    finish(lo, hi, 0, 1, 0, 0);
+    assert(vkfb_noted(&g_fb_notes, lo+delta, hi+delta));
     assert(!g_pl && !g_fbmu && !temp && !held);
     free(g_fb.p);
 

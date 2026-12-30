@@ -182,7 +182,8 @@ static inline int vkfb_to_anon(int fd, uint64_t off, uintptr_t lo, size_t n, con
     }
     return vkfb_move_pool(t, lo, n, fd, off, 0, lost_map);
 }
-// Pools whose file-backed pages a placement took: moved to the file for nothing. A pool made again at the same place and size is left alone (vka_mem.c dm_gfx_pool_fileback).
+// A move to the file was wasted if the GPU took all its pages. Skip the same
+// range until a new pool there finishes without being fully placed.
 // EVERSPACE 2 makes and frees the same 2 MiB pools every few seconds: 1.3 GiB written to flash in nine minutes, and nearly every long frame (2026-12-25)
 // ponytail: a lossy direct-mapped table (a collision drops the older note: that pool is moved once more)
 enum { VKFB_NOTES = 1024 };
@@ -208,6 +209,9 @@ static inline void vkfb_placed(vkfb_notes *t, uintptr_t lo, uintptr_t hi, uint64
     if (hi == t->end && lo != t->start) vkfb_note(t, t->start, hi);
 }
 static inline int vkfb_noted(const vkfb_notes *t, uintptr_t lo, uintptr_t hi) { unsigned k = vkfb_note_at(lo, hi); return hi && t->lo[k] == lo && t->hi[k] == hi; }
+static inline void vkfb_forget(vkfb_notes *t, uintptr_t lo, uintptr_t hi) {
+    if (vkfb_noted(t, lo, hi)) t->hi[vkfb_note_at(lo, hi)] = 0;
+}
 // Bytes the file holds on disk (its allocated blocks); -1 unknown
 static inline int64_t vkfb_disk(int fd) { struct stat s; return fstat(fd, &s) ? -1 : (int64_t)s.st_blocks * 512; }
 // The pieces still mapped from the file, sorted by lo and disjoint.

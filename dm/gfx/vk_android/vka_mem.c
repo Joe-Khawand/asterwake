@@ -53,6 +53,7 @@
 
 static void fb_placed(uintptr_t lo, uintptr_t hi);           // File-backed pools (below): a placement took [lo, hi) from the file
 static void fb_gone(uintptr_t lo, uintptr_t hi, int back);   // a pool's range finalized (back 1: its pieces go back to anonymous memory) or released (0: dropped)
+static void fb_forget(uintptr_t lo, uintptr_t hi);
 static int rk_on(void); static void rk_start(void);          // Resident keeper (below, DM_MEM_KEEP)
 static int64_t rk_avail_mb(void);
 typedef struct { uintptr_t lo, hi; VkDeviceMemory mem; VkBuffer buf; VkDeviceAddress bda; int refs, fd_alias;
@@ -2384,6 +2385,11 @@ void mtl_pool_del(const void *mem) {
         break;
     }
     pthread_mutex_unlock(&g_pmu);
+    // An anonymous reuse leaves no file pieces for fb_gone to inspect.
+    // A whole placement clears lazy. For parts, pbytes counts new allocations
+    // while the bitmap also includes granules shared with another pool.
+    int full = work.list && (!e.lazy || e.pbytes >= e.size || parts_placed(&e, e.mem, e.mem + e.size));
+    if (e.size && !full) fb_forget(e.mem, e.mem + e.size);
     free(e.gmap);
     if (!work.list) { free(e.segs.lo); fb_gone((uintptr_t)mem, (uintptr_t)mem + e.size, 1); return; }
     segvec v = {0}; uint64_t t0 = mono_ns();
@@ -3310,6 +3316,11 @@ static int fb_take(uintptr_t lo, uintptr_t hi, int back, vkfb_piece *piece) {
         g_fbs.cut += piece->hi - piece->lo;
     }
     return 1;
+}
+static void fb_forget(uintptr_t lo, uintptr_t hi) {
+    pthread_mutex_lock(&g_fbmu);
+    vkfb_forget(&g_fb_notes, lo, hi);
+    pthread_mutex_unlock(&g_fbmu);
 }
 // A placement replaced [lo, hi) (caller holds g_pl).
 static void fb_placed(uintptr_t lo, uintptr_t hi) {
