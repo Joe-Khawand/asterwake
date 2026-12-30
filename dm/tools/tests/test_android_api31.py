@@ -37,7 +37,7 @@ class Api31(unittest.TestCase):
         self.assertEqual(bad, [], '\n'.join(bad))
 
     def test_default_min_sdk_stays_33(self):
-        s = (SRC / '../build.gradle').resolve().read_text(encoding='utf-8')
+        s = (launcher_src.SOURCES.parent / 'build.gradle').read_text(encoding='utf-8')
         self.assertIn("getOrElse('33')", s)
         self.assertIn('minSdk nxMinSdk', s)
 
