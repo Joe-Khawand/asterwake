@@ -2084,8 +2084,11 @@ static int lib_publish(void **slot, VkPipeline p, int cached, int kind, const vo
     if (!slot || *slot != LIB_BUSY) return 0;
     *slot = p ? (void *)p : cached ? NULL : LIB_REFUSED;
     if (!p || cached != PART_CACHED || (kind != L_PRE && kind != L_FS)) return 1;
-    if (!t_part_pc[kind == L_FS]) return 1;   // this stage came from the driver's own cache
-    uint32_t raw = t_part_raw[kind == L_FS];
+    // A partial store hit can also bring in the other stage from the driver's cache.
+    // Charge that speculative handle to the worker's count, with no store bytes.
+    int stored = t_part_pc[kind == L_FS] != VK_NULL_HANDLE;
+    if (!stored && !g_la_self) return 1;
+    uint32_t raw = stored ? t_part_raw[kind == L_FS] : 0;
     uint32_t before = g_pl.n;
     if (!vkpl_note(&g_pl, *slot, 1, kind, key, klen, h, raw, now_ns())) {
         *slot = NULL;
@@ -2166,6 +2169,8 @@ static void la_alone(vka_shader *sh[VKA_NSTAGE], const uint64_t k5[5]) {
     for (int c = sh[0] ? PT_STARTS - 1 : 1; c < PT_STARTS; c++) {
         vka_shader *q[VKA_NSTAGE] = {sh[0] ? sh[0] : atomic_load(&g_la_at[c]), sh[1]}; vka_layout none = {0}, lay = none; vka_gkey k;
         if (!q[0]) continue;
+        // One pixel shader can try several descriptor starts. Stop when an earlier one filled the budget.
+        if (sh[1] && c > 1 && la_over_budget()) { atomic_fetch_add(&g_la_budget, 1); return; }
         // A pixel shader's own layout is all its part needs. The one joined with the stand-in would serve no draw, and layouts are never freed (Kirby Air Riders: 12,000 such programs)
         if (sh[1]) lay = part_layout_of(q, &none, 1);
         if (!lay.id && !vka_layout_of(q, 0, &lay)) continue;

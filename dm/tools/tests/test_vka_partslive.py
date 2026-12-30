@@ -47,6 +47,7 @@ static int la_compile(void) { return compiling; }
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_rwlock_t g_lib_use = PTHREAD_RWLOCK_INITIALIZER, g_pc_access = PTHREAD_RWLOCK_INITIALIZER;
 static int g_pc, g_lib[4];
+static _Thread_local int g_la_self;
 static _Atomic uint64_t g_la_made_pre, g_la_made_fs;
 static int pc_host_sync(void) { return 0; }
 static struct { int dev; } V;
@@ -103,7 +104,30 @@ static int lookups;
 static int gpl_on(void) { return 1; }
 static int vka_nvn_stage(int stage) { return stage; }
 static vka_shader *vka_shader_by_key(uint64_t key) { lookups++; return NULL; }
+// Two descriptor starts for the same pixel shader. Each worker lookup makes one library.
+enum { PT_STARTS = 3 };
+typedef struct { int id; } vka_layout;
+static pthread_mutex_t g_la_mu = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic(vka_shader *) g_la_at[PT_STARTS];
+static _Atomic uint64_t g_la_known;
+static int stores;
+#define vkla_prog_has(...) 0
+#define vkla_prog_add(...) ((void)0)
+#define vkla_last_get(...) NULL
+#define pad_start_of(...) 1
+#define part_layout_of(...) ((vka_layout){1})
+#define vka_layout_of(...) 1
+#define vkla_guess(s, vs, fs, dyn, k) (*(k) = 1)
+#define la_plain(k) (*(k) = 0)
+#define parts_has(...) 1
+static void la_first_start(void) {}
+static void la_store(vka_shader **q, vka_layout *lay, vka_gkey k) {
+    int i = 1023 + ++stores;
+    live[i] = LIB_BUSY;
+    assert(lib_publish(&live[i], (void *)((uintptr_t)i << 8), PART_CACHED, L_PRE, "key", 4, i));
+}
 '''
+        code += function(PSO, 'la_alone')
         worker = function(PSO, 'la_one')
         code += worker[:worker.index('    uint64_t k5[')] + '}\n'
         code += r'''
@@ -257,6 +281,28 @@ int main(int argc, char **argv) {
     assert(g_pl_parts == 512 && live[4097] == (void *)0x100100);
     opt_keep = 0;
     for (int i = 0; i < 2; i++) { now += 1000000000; la_sweep(); }
+    assert(!g_pl_parts && !parts_bytes());
+    // One stored shader, one missing stage supplied by the driver cache. A worker's
+    // speculative library is reclaimable, but has no bytes in the store.
+    opt_saver = 0; opt_keep = NAN; avail = 4096; now += 1000000000;
+    g_la_self = 1; t_part_pc[0] = NULL; t_part_raw[0] = 0;
+    live[1] = LIB_BUSY;
+    assert(lib_publish(&live[1], (void *)0x100, PART_CACHED, L_PRE, "key", 4, 1));
+    assert(g_pl_parts == 1 && !parts_bytes());
+    t_part_pc[0] = &g_pt[0]; t_part_raw[0] = 100;
+    for (int i = 2; i <= 1023; i++) {
+        live[i] = LIB_BUSY;
+        assert(lib_publish(&live[i], (void *)((uintptr_t)i << 8), PART_CACHED, L_PRE, "key", 4, i));
+    }
+    opt_saver = 2;
+    g_la_at[1] = &sh; g_la_at[2] = &sh;
+    vka_shader *pixel[VKA_NSTAGE] = {NULL, &sh};
+    la_alone(pixel, (uint64_t[5]){0, 1});
+    assert(stores == 1 && g_pl_parts == 1024 && parts_bytes() == 102300);
+    now += 61000000000ull; la_sweep();
+    assert(!live[1] && !live[256] && live[257] && g_pl_parts == 768 && parts_bytes() == 76800);
+    opt_keep = 0;
+    for (int i = 0; i < 3; i++) { now += 1000000000; la_sweep(); }
     assert(!g_pl_parts && !parts_bytes());
 }
 '''

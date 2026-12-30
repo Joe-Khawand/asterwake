@@ -1,4 +1,4 @@
-// Shader parts from the store, loaded ahead or on demand, oldest first when memory runs short. Never evict a part compiled in play.
+// Shader parts loaded from the store or speculatively from the driver's cache, oldest first when memory runs short. Never evict a part compiled in play.
 // g_mu protects the live list and its index. Only vk-pslib samples memory and sweeps. Tested by dm/host/tests/t_android_partslive.c
 #pragma once
 #include <math.h>
