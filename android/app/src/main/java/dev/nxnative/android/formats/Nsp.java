@@ -1,6 +1,5 @@
 package dev.nxnative.android.formats;
 
-import dev.nxnative.android.Pack;
 import dev.nxnative.android.base.Words;
 
 import java.io.ByteArrayOutputStream;
@@ -703,7 +702,7 @@ public final class Nsp {
             if (name.equals("main")) main = file[2];
             if (!name.equals("main.npdm")) continue;
             need(file[2] <= (4L << 20), "main.npdm exceeds the maximum metadata size");
-            id = Long.parseUnsignedLong(Pack.checkedProgramId(rd(r, file[3], file[2], name), name), 16);
+            id = Long.parseUnsignedLong(Npdm.checkedProgramId(rd(r, file[3], file[2], name), name), 16);
         }
         need(main > 0 && Nup.isProgramOf(id, app) && (id & 0xff) == program, "its ExeFS is not that program's (" + Long.toHexString(id) + ")");
         return id;
@@ -823,7 +822,7 @@ public final class Nsp {
                     need(main != null && !main.dir && main.size > 0 && npdm != null && !npdm.dir && npdm.size > 0,
                             "The game has no main or main.npdm in ExeFS");
                     need(npdm.size <= (4L << 20), "main.npdm exceeds the maximum metadata size");
-                    Pack.programId(nup.read(npdm, -1), pkg.selector() + "/exefs/main.npdm");
+                    Npdm.programId(nup.read(npdm, -1), pkg.selector() + "/exefs/main.npdm");
                 }
             }
             checkStopped(cancelled);

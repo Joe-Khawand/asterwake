@@ -1,5 +1,6 @@
 package dev.nxnative.android.library;
 
+import dev.nxnative.android.formats.Npdm;
 import dev.nxnative.android.Pack;
 import dev.nxnative.android.Profile;
 import dev.nxnative.android.formats.Nup;
@@ -41,7 +42,7 @@ public final class Edition {
         String key = npdm.getAbsolutePath() + ":" + npdm.length() + ":" + npdm.lastModified();
         synchronized (cache) { if (cache.containsKey(key)) { String v = cache.get(key); return v.isEmpty() ? null : v; } }
         String id = "";
-        try { id = Pack.programId(npdm); if (!id.startsWith("04") || !isEdition(id, Pack.titleIdOf(game))) id = ""; } catch (IOException e) { /* unreadable: no edition offered (Play reports the dump's problem) */ }
+        try { id = Npdm.programId(npdm); if (!id.startsWith("04") || !isEdition(id, Pack.titleIdOf(game))) id = ""; } catch (IOException e) { /* unreadable: no edition offered (Play reports the dump's problem) */ }
         synchronized (cache) { cache.put(key, id); }
         return id.isEmpty() ? null : id;
     }

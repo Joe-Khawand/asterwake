@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.formats.Npdm;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -103,7 +104,7 @@ public final class PackFindJvmTest {
                 check(e.getMessage().contains(pick.equals(folder) ? "not an NPDM" : "no NUP magic"), "detail: " + e);
             }
         }
-        try { Pack.programId(bad, "base/exefs/main.npdm"); check(false, "accepted damaged metadata"); }
+        try { Npdm.programId(bad, "base/exefs/main.npdm"); check(false, "accepted damaged metadata"); }
         catch (Nsp.Refused e) { check(e.plain.equals(Nsp.CUT_OFF), "damaged metadata: " + e.plain); }
 
         Words.source = new Words.Source() {

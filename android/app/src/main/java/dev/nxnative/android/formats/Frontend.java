@@ -13,6 +13,9 @@ import java.util.Locale;
 public final class Frontend {
     private Frontend() {}
 
+    /** A title ID without its platform byte (01 Switch, 04 Switch 2): scripts/pack_dump.py TITLE_NUMBER */
+    public static final long TITLE_NUMBER = 0x00FFFFFFFFFFFFFFL;
+
     /** The shared storage's other names (the same files by every one of them) → the name the host's paths use */
     private static final String PRIMARY = "/storage/emulated/0";
     private static final String[] ALIASES = {"/sdcard", "/mnt/sdcard", "/storage/self/primary", "/mnt/user/0/primary", "/storage/emulated/legacy"};

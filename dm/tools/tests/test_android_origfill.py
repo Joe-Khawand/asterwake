@@ -31,7 +31,7 @@ class BuildConfig {
     static final String NX_FPS_PLANS = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = "",
         NX_DMSH_VK_ABI = "";
 }''')
-            srcs = [SRC / f'{n}.java' for n in ('OrigFill', 'BuildCheck', 'Pack', 'DumpLayout', 'RomfsCheck', 'Nup', 'Nsp', 'Pace', 'NspCrypto',
+            srcs = [SRC / f'{n}.java' for n in ('OrigFill', 'BuildCheck', 'Pack', 'DumpLayout', 'RomfsCheck', 'Nup', 'Npdm', 'Nsp', 'Pace', 'NspCrypto',
                                                 'Nacp', 'Zstd', 'Frontend', 'Profile', 'VersionExtras', 'ShaderLibs', 'Streams', 'Words')]
             r = subprocess.run(['javac', '-Xlint:all,-serial,-try', '-Werror', '-encoding', 'UTF-8', '-d', d, *stub.glob('*.java'), *srcs, TEST],
                                capture_output=True, text=True)

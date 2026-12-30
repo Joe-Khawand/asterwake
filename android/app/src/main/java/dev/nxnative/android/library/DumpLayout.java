@@ -1,5 +1,6 @@
 package dev.nxnative.android.library;
 
+import dev.nxnative.android.formats.Npdm;
 import dev.nxnative.android.Pack;
 import dev.nxnative.android.Profile;
 import dev.nxnative.android.base.Words;
@@ -298,7 +299,7 @@ public final class DumpLayout {
             return p == null ? null : p.titleIdHex();
         }
         File dir = programDir(dump, n);
-        return dir == null ? null : Pack.programId(new File(dir, "exefs/main.npdm"));
+        return dir == null ? null : Npdm.programId(new File(dir, "exefs/main.npdm"));
     }
 
     /** The indexes of the dump's programs beside the game (program 0), lowest first: a Switch 2 Edition's 1, a collection's games. Empty when it cannot be read */
@@ -459,16 +460,16 @@ public final class DumpLayout {
         } catch (IOException | RuntimeException e) { return null; }
     }
 
-    /** What version v of the game (0 the base) says of its threads in its own main.npdm (Pack.npdmEnv), read at each start; empty when it cannot be read */
+    /** What version v of the game (0 the base) says of its threads in its own main.npdm (Npdm.env), read at each start; empty when it cannot be read */
     public static List<String> npdmEnv(File dump, int program, long v) {
         try {
             if (Nup.isNup(dump)) {
                 byte[] b = Nup.npdm(dump, program > 0 ? "program/" + program : v == 0 ? "base" : "update/" + v);
-                return b == null ? List.of() : Pack.npdmEnv(b);
+                return b == null ? List.of() : Npdm.env(b);
             }
             File d = program > 0 ? programDir(dump, program) : dir(dump, v), f = d == null ? null : new File(d, "exefs/main.npdm");
             if (program == 0 && (f == null || !f.isFile())) f = Pack.npdmOf(dump);
-            return f == null || !f.isFile() || f.length() > (4L << 20) ? List.of() : Pack.npdmEnv(java.nio.file.Files.readAllBytes(f.toPath()));
+            return f == null || !f.isFile() || f.length() > (4L << 20) ? List.of() : Npdm.env(java.nio.file.Files.readAllBytes(f.toPath()));
         } catch (IOException | RuntimeException e) { return List.of(); }   // the host keeps its own answer
     }
 
@@ -824,13 +825,13 @@ public final class DumpLayout {
 
     /** The program ID of a version's main.npdm (its own, else the base's) */
     static String npdmTitle(File dump, long v) throws IOException {
-        if (!Nup.isNup(dump)) return Pack.programId(new File(path(dump, v, "exefs/main.npdm")));
+        if (!Nup.isNup(dump)) return Npdm.programId(new File(path(dump, v, "exefs/main.npdm")));
         String sel = selector(dump, v, false);
         Nup n = Nup.open(Nup.holder(dump, sel));   // an update can be a file of its own
         Nup.Pkg p = n.find(sel);
         Nup.Node x = p == null ? null : n.lookup(p, "exefs/main.npdm");
         if (x == null || x.dir) throw new IOException("no exefs/main.npdm");
-        return Pack.programId(n.read(x, -1), dump.getName() + ":" + sel + "/exefs/main.npdm");
+        return Npdm.programId(n.read(x, -1), dump.getName() + ":" + sel + "/exefs/main.npdm");
     }
 
     /**
@@ -869,7 +870,7 @@ public final class DumpLayout {
             Nacp.Control own = pd == null ? null : Nacp.read(new File(pd, "control"), Nacp.phoneLanguage());
             label = pd == null ? title(dump) : own == null ? null : own.title;
         }
-        if (!Pack.checkedProgramId(npdm, "main.npdm").equals(id)) throw new IOException("The selected version belongs to another title.");
+        if (!Npdm.checkedProgramId(npdm, "main.npdm").equals(id)) throw new IOException("The selected version belongs to another title.");
         if (label == null) {
             int end = 0x20;
             while (end < 0x30 && npdm[end] != 0) end++;

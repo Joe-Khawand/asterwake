@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.formats.Npdm;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -38,7 +39,7 @@ public final class NupJvmTest {
 
     static final String TID = "040074A01BF12000", AOC = "040074a01bf13001";
 
-    /** A main.npdm: META with its ACI0 at 0x80, the program ID at ACI0+0x10 (what Pack.programId and nup_pack.py read) */
+    /** A main.npdm: META with its ACI0 at 0x80, the program ID at ACI0+0x10 (what Npdm.programId and nup_pack.py read) */
     static byte[] npdm(long id, int extra) {
         byte[] b = new byte[0x100 + extra];
         b[0] = 'M'; b[1] = 'E'; b[2] = 'T'; b[3] = 'A';
@@ -165,25 +166,25 @@ public final class NupJvmTest {
         }
         check(DumpLayout.npdmEnv(new File(dir, "none.nup"), 0, 0).isEmpty() && DumpLayout.npdmEnv(new File(dir, "none"), 0, 0).isEmpty(), "threads: no file");
         byte[] good = npdm(1, 0);
-        check(Pack.coreMask(good) == 7 && Pack.prioMask(good) == 0x0FFFFFFFF0000000L, "threads: a whole file");
+        check(Npdm.coreMask(good) == 7 && Npdm.prioMask(good) == 0x0FFFFFFFF0000000L, "threads: a whole file");
         byte[] deep = good.clone(); deep[0x1c] = deep[0x1d] = 0; deep[0x1e] = 0; deep[0x1f] = 1;
-        check(Pack.npdmEnv(deep).contains("DM_NPDM_STACK=16777216") && !Pack.npdmEnv(good).toString().contains("STACK"), "threads: a first thread that needs 16 MiB of stack");
-        for (int n = 0; n < 0xc8; n++) check(Pack.npdmEnv(Arrays.copyOf(good, n)).isEmpty(), "threads: cut at " + n);
+        check(Npdm.env(deep).contains("DM_NPDM_STACK=16777216") && !Npdm.env(good).toString().contains("STACK"), "threads: a first thread that needs 16 MiB of stack");
+        for (int n = 0; n < 0xc8; n++) check(Npdm.env(Arrays.copyOf(good, n)).isEmpty(), "threads: cut at " + n);
         int[][] damage = {{0, 'X'}, {0x70, 0x10}, {0x77, 0x7f}, {0xb0, 0x3c}, {0xb7, 0x7f}, {0xc4, 0x3f}, {0xc6, 3}, {0xc7, 8}};   // magic, ACI0 place and size, list place and size, no ThreadInfo, first core after the last, core 8
         for (int[] x : damage) {
             byte[] bad = good.clone(); bad[x[0]] = (byte) x[1];
-            check(Pack.coreMask(bad) == 0, "threads: damaged at " + Integer.toHexString(x[0]));
+            check(Npdm.coreMask(bad) == 0, "threads: damaged at " + Integer.toHexString(x[0]));
         }
         byte[] b = good.clone(); b[0xe] = 30; b[0xf] = 2;
-        check(Pack.npdmEnv(b).contains("DM_NPDM_MAIN=30,2"), "threads: the main thread's place");
+        check(Npdm.env(b).contains("DM_NPDM_MAIN=30,2"), "threads: the main thread's place");
         for (int[] x : new int[][] {{0xe, 27}, {0xe, 60}, {0xe, 200}, {0xf, 3}, {0xf, 255}}) {
             b = good.clone(); b[x[0]] = (byte) x[1];
-            check(Pack.npdmEnv(b).size() == 2, "threads: a main thread the file does not allow, " + x[1]);
+            check(Npdm.env(b).size() == 2, "threads: a main thread the file does not allow, " + x[1]);
         }
         b = good.clone(); b[0xc4] = (byte) 0xf7; b[0xc5] = 3;   // lowest 63, highest 0
-        check(Pack.prioMask(b) == -1L, "threads: every priority");
+        check(Npdm.prioMask(b) == -1L, "threads: every priority");
         b[0xc4] = 0x07; b[0xc5] = 4;   // lowest 0, highest 1
-        check(Pack.prioMask(b) == 0, "threads: priorities the wrong way round");
+        check(Npdm.prioMask(b) == 0, "threads: priorities the wrong way round");
     }
 
     /** The version a game is told: the played package's own, else the file's name, never another package's */

@@ -873,8 +873,6 @@ public final class Profile {
         return Words.s("err_app_does_not_include", "This app version does not include %1$s (%2$s). Install a build that includes it.", name == null || name.isEmpty() || name.equals(titleId) ? Words.s("err_this_game", "this game") : name, titleId);
     }
 
-    /** A title ID without its platform byte (01 Switch, 04 Switch 2): scripts/pack_dump.py TITLE_NUMBER */
-    public static final long TITLE_NUMBER = 0x00FFFFFFFFFFFFFFL;
 
     /** The program index of a program ID: its low byte (0 for the game itself, 1 for a Switch 2 Edition's program beside it) */
     public static int program(String titleId) {
@@ -894,7 +892,7 @@ public final class Profile {
         for (Profile p : all()) {
             long id;
             try { id = Long.parseUnsignedLong(p.titleId, 16); } catch (NumberFormatException e) { continue; }
-            if ((id & 0xFF) != 0 && (id & TITLE_NUMBER & ~0xFFL) == (app & TITLE_NUMBER) && curated(p.titleId) != null) out.add(p);
+            if ((id & 0xFF) != 0 && (id & Frontend.TITLE_NUMBER & ~0xFFL) == (app & Frontend.TITLE_NUMBER) && curated(p.titleId) != null) out.add(p);
         }
         out.sort((x, y) -> Integer.compare(program(x.titleId), program(y.titleId)));
         return out;

@@ -1,7 +1,5 @@
 package dev.nxnative.android.formats;
 
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.Profile;
 
 import java.io.Closeable;
 import java.io.EOFException;
@@ -423,7 +421,7 @@ public final class Nup {
     /** Whether id is program n &gt; 0 of the application app: the same title with n in the low byte, on the application's platform or the Switch 2 (04) beside a Switch game (01) */
     static boolean isProgramOf(long id, long app) {
         long platform = id >>> 56, own = app >>> 56;
-        return app != 0 && (app & 0xfff) == 0 && (id & 0xff) != 0 && (id & Profile.TITLE_NUMBER & ~0xffL) == (app & Profile.TITLE_NUMBER)
+        return app != 0 && (app & 0xfff) == 0 && (id & 0xff) != 0 && (id & Frontend.TITLE_NUMBER & ~0xffL) == (app & Frontend.TITLE_NUMBER)
                 && (platform == own || platform == 4 && own == 1);
     }
 
@@ -434,9 +432,9 @@ public final class Nup {
         if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20) || meta.extentSize <= 0 || meta.extentSize > (4L << 20))
             throw new IOException(where + " has no usable exefs/main.npdm.");
         if (main == null || main.dir || main.size <= 0) throw new IOException(where + " has no usable exefs/main.");
-        String id = Pack.checkedProgramId(read(meta, -1), where + " exefs/main.npdm");
+        String id = Npdm.checkedProgramId(read(meta, -1), where + " exefs/main.npdm");
         long program = Long.parseUnsignedLong(id, 16);
-        if (p.titleId != 0 && ((p.titleId ^ program) & Profile.TITLE_NUMBER & ~0xffL) != 0)
+        if (p.titleId != 0 && ((p.titleId ^ program) & Frontend.TITLE_NUMBER & ~0xffL) != 0)
             throw new IOException(where + " belongs to a different title than program ID " + id + ".");
         return program;
     }
@@ -445,7 +443,7 @@ public final class Nup {
     private long codeId(Pkg p) throws IOException {
         Node meta = p.exefsDir == NONE ? null : lookup(p, "exefs/main.npdm");
         if (meta == null || meta.dir || meta.size <= 0 || meta.size > (4L << 20)) return 0;
-        return Long.parseUnsignedLong(Pack.programId(read(meta, -1), file.getName() + ":" + p.selector() + "/exefs/main.npdm"), 16);
+        return Long.parseUnsignedLong(Npdm.programId(read(meta, -1), file.getName() + ":" + p.selector() + "/exefs/main.npdm"), 16);
     }
 
     // ---- NSPs beside an NSP ----
@@ -558,7 +556,7 @@ public final class Nup {
         if (p == null) throw new IOException(file.getName() + " has neither a base package nor an update");
         Node npdm = lookup(p, "exefs/main.npdm");
         if (npdm != null && npdm.size > (4L << 20)) throw new IOException("main.npdm exceeds the maximum metadata size");
-        if (npdm != null && !npdm.dir) return Pack.programId(read(npdm, -1), file.getName() + ":" + p.selector() + "/exefs/main.npdm");
+        if (npdm != null && !npdm.dir) return Npdm.programId(read(npdm, -1), file.getName() + ":" + p.selector() + "/exefs/main.npdm");
         return p.titleIdHex();
     }
 
