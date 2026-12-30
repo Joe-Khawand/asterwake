@@ -25,7 +25,7 @@ gen/vpx/%.o: $(VPX)/%.c $(wildcard $(VPX)/config/*.h)
 	clang -O2 -g -I$(VPX) -I$(VPX)/config -c $< -o $@
 $(VPX_LIB): $(VPX_OBJ)
 	rm -f $@; ar rcs $@ $^
-# Third party: dav1d, the AV1 decoder where VideoToolbox has none (hle_movie_av1.c), with its arm64 NEON assembly and its configuration in config/. Its *_tmpl.c files are built
+# Third party: dav1d, the software AV1 decoder (hle_movie_av1.c), with its arm64 NEON assembly and its configuration in config/. Its *_tmpl.c files are built
 # through the per-bit-depth wrappers in config/tmpl, and the assembly files other assembly files include (*_tmpl.S, util.S) are not built on their own: the list meson builds.
 # As upstream's (seedds/nxnative dm/host/Makefile): the Android build had brought hle_movie_av1.c and dm/third_party/dav1d but not these rules, so the Mac host did not build
 DAV1D=../third_party/dav1d

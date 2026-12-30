@@ -186,7 +186,7 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 
 ## AudioOut and devices
 
-### Periodic diagnostics outside the AudioUnit callback
+### Periodic diagnostics outside the audio callback
 
 - **Symptom:** RealtimeSanitizer reports stdio locking in `au_render` at its 2,000-callback diagnostic boundary. A busy log writer can block that callback even when its PCM queue is full.
 - **Cause:** `LOG` takes `stderr`'s stream lock and formats its message on the calling thread. The callback previously called it directly for its frame-count, queue-depth and underrun statistics.
@@ -206,16 +206,16 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 
 - **Symptom:** FMOD waits for buffer release after stopping an AudioOut, hanging the game during a scene transition.
 - **Cause:** the host stopped its backend but left unplayed and partially played buffers in the pending queue, so no callback could release them.
-- **Fix:** after stopping a started backend, `au_release_pending` moves the pending buffers to the released queue in order, resets the partial-buffer position and signals the client's release event and the host waiter. Calling Stop on an already stopped output preserves buffers queued for its next Start.
+- **Fix:** after stopping a started backend, `out_release_pending` moves the pending buffers to the released queue in order, resets the partial-buffer position and signals the client's release event and the host waiter. Calling Stop on an already stopped output preserves buffers queued for its next Start.
 - **Found on:** [Pokémon Brilliant Diamond](../../dm/games/0100000011D90000/README.md): reported on 1.0.0 in [PR #190](https://github.com/seedds/nxnative/pull/190); the 1.3.0 bring-up passed that transition before this fix.
 - **Check:** `t_audio_spsc` covers a partially consumed buffer, queue wraparound, release notification, repeated Stop and buffers queued before Start, then runs its 100,000-buffer producer/consumer stress test.
 
-### AudioUnit construction before output publication
+### Stream construction before output publication
 
-- **Symptom:** TSan reports `au_create` writing `a->au` while `au_watchdog` reads it under `g_aos_lock` when a second real output opens (issue #410).
-- **Cause:** `au_open_at` put the output into the lifecycle/watchdog registry before joining its AudioUnit construction helper. The registry lock did not order the helper's writes.
+- **Symptom:** TSan reports `out_create` writing `a->stream` while `out_watchdog` reads it under `g_aos_lock` when a second real output opens (issue #410).
+- **Cause:** `out_open_at` put the output into the lifecycle/watchdog registry before joining its stream construction helper. The registry lock did not order the helper's writes.
 - **Fix:** construct and join while the output is private, then publish it under `g_aos_lock`. Suspend, resume, reset and watchdog readers only discover the completed output. Construction remains outside that lock because joining the helper can yield the guest core.
-- **Check:** `t_audio_device` asserts from inside AudioUnit creation that the pending output is absent from the registry; it failed before the fix. `t_audio` exercises real output lifetimes and watchdog recovery under TSan with the `au_create` suppression removed.
+- **Check:** `t_audio` checks from inside the AAudio stand-in that the output under construction is absent from the registry. It also exercises output lifetimes and watchdog recovery under TSan.
 - **Found on:** host unit tests; no particular game's failure was attributed to this race.
 
 ### Audio across a background round trip on the Mac
@@ -279,7 +279,7 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 
 - **Symptom:** `game called nn::diag abort: Result 0xe15, call site sdk+0x1f8704`, i.e. inside `nn::audio::CreateAudioOutManagerByHipc+0xb4`, before any audio device opened.
 - **Cause:** SDK 22 calls **`nn::audio::OpenAudioOut(AudioOut*, const char*, const AudioOutParameter&)`** (`sdk+0x1f7914`, `nn::audio::OpenAudioOut(AudioOut*, const char*, const AudioOutParameter&)`'s failure path) — the overload without the `SystemEvent` the host implemented (`_ZN2nn5audio12OpenAudioOutEPNS0_8AudioOutEPKcRKNS0_17AudioOutParameterEPNS_2os11SystemEventE`). With no hook the SDK's own IPC path ran and the audout service is not there.
-- **Fix:** `hle_audio.c` gained the 4-argument hook, which opens through the same `au_open_at` and leaves the release event NULL (`au_open_at(g, NULL, name, param, __builtin_return_address(0))`), so the output polls its released buffers. The log then reads `OpenAudioOut … , no release event (the game polls)`.
+- **Fix:** `hle_audio.c` gained the 4-argument hook, which opens through the same `out_open_at` and leaves the release event NULL (`out_open_at(g, NULL, name, param, __builtin_return_address(0))`), so the output polls its released buffers. The log then reads `OpenAudioOut … , no release event (the game polls)`.
 - **Found on:** [Well Dweller](../../dm/games/0100217023F6C000/README.md) (SDK 22.2.0); the game's first `AudioOut` is the "DeviceOut" form, the second its 48 kHz music output.
 
 ### AudioOut at another rate than 48 kHz

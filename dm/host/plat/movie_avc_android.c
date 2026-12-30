@@ -1,8 +1,8 @@
 // H.264 for the movie and video codec decoders (hle_movie_avc.h) on Android: the phone's AMediaCodec "video/avc" decoder, ByteBuffer output asked as NV12 (COLOR_FormatYUV420SemiPlanar),
-// copied out through the output format's stride, slice height and crop (av_android.h). The interface is the one hle_movie_avc.c gives on VideoToolbox: SPS / PPS from Configure
+// copied out through the output format's stride, slice height and crop (av_android.h). SPS / PPS from Configure
 // (csd-0 / csd-1, Annex B or length-prefixed) or the avcC box, or from the stream; one access unit per mavc_decode; pictures in presentation order from mavc_take, all of them with flush.
 // MediaCodec reorders by itself and its pictures come in presentation order, so no reorder queue is needed: a picture is handed out as soon as the decoder gives it. The decoder is
-// asynchronous inside: mavc_decode waits briefly for a picture while none is held, and a flush sends end-of-stream and drains. A new SPS / PPS makes a new decoder, as on Apple.
+// asynchronous inside: mavc_decode waits briefly for a picture while none is held, and a flush sends end-of-stream and drains. A new SPS / PPS makes a new decoder.
 // Android takes the decoder away from an app in the background when another app needs it (and a decoder can fail by itself): it then answers only errors. The packets since the last key
 // frame are kept, so a new decoder starts from that key frame and the pictures the game already has are left out: the movie goes on where it was
 #include "../dm.h"

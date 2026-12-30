@@ -1,6 +1,6 @@
 // The SDK's movie library (subsdk0 = NintendoSDK_movie, Engage): Extractor demuxes, Decoder uses NVIDIA's hardware decoder (NVOMX → NvRmChannelOpen opens the nvdrv device).
 // The host has no nvdrv: the SDK aborts when the decoder thread opens the device. Extractor::SetDataSource returns 0x1000 (the same code the SDK returns when it has no implementation object); Engage's Unity demuxes WebM itself and does not use it.
-// The host takes over Decoder (below; VP8 / VP9 are decoded with libvpx, H.264 with VideoToolbox in hle_movie_avc.c, Vorbis audio with stb_vorbis): Engage's movies are 103 VP9 WebM files under RomFS/Data/StreamingAssets/Movie (2.7 GB, no audio track), and the game does not go on until the opening movie S01F has played.
+// The host takes over Decoder (below; VP8 / VP9 are decoded with libvpx, H.264 with MediaCodec in plat/movie_avc_android.c, Vorbis audio with stb_vorbis): Engage's movies are 103 VP9 WebM files under RomFS/Data/StreamingAssets/Movie (2.7 GB, no audio track), and the game does not go on until the opening movie S01F has played.
 #include "hle.h"
 #include "arm32_hooks.h"
 #include <arm_neon.h>
@@ -9,14 +9,10 @@
 #include <unistd.h>
 #include "vpx/vpx_decoder.h"
 #include "vpx/vp8dx.h"
-#include "hle_movie_avc.h"   // H.264 on VideoToolbox
+#include "hle_movie_avc.h"   // H.264 on MediaCodec
 #include "hle_movie_aac.h"   // AAC's configuration (esds, SBR)
 #include "hle_movie_yuv.h"   // md_nv12 / md_rgba, shared with hle_codec_video.c
-#if PLAT_APPLE
-#include <AudioToolbox/AudioToolbox.h>   // AAC
-#else
 #include "android/aac_android.h"         // AAC on AMediaCodec
-#endif
 // Vorbis (movie audio tracks, Link's Awakening): stb_vorbis, built into this file (dm/third_party/stb_vorbis); only its push-data API, floats out
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PULLDATA_API
@@ -99,12 +95,7 @@ typedef struct {
     uint8_t *vhdr[2]; int vhdr_n[2]; stb_vorbis *vb; int ch, rate, sbr;   // sbr: HE-AAC, 2,048 samples a frame at twice the core's rate (rate is the decoded one)
     uint32_t ogg_seq; int64_t ogg_gran; int red_vb;
     int16_t *hold; size_t hold_n, hold_cap; int vb_prev;   // decoded samples (interleaved values) not handed out yet, and the last packet's blocksize, 0 at a stream's start (md_vorbis)
-    // AAC (Monster Hunter Rise's movies): AudioToolbox's converter, opened at the first packet from the AudioSpecificConfig (Configure's csd-0, kept in vhdr[0]); the packet being fed
-#if PLAT_APPLE
-    AudioConverterRef aac; const uint8_t *aac_pkt; UInt32 aac_pkt_n; AudioStreamPacketDescription aac_desc;
-#else
-    maac *aac;   // AMediaCodec (android/aac_android.c), opened at the first packet as on the Mac
-#endif
+    maac *aac;   // MediaCodec, opened at the first packet with the AudioSpecificConfig in vhdr[0]
     uint64_t dec_n, dec_ns, dec_max;            // decode timing (on the host thread, per packet)
     unsigned long ncall[24];
 } mdec_t;
@@ -514,59 +505,6 @@ static int md_vorbis(mdec_t *d, const uint8_t *p, int n, int slot) {
     return md_vorbis_emit(d, slot, (size_t)((prev + cur) / 4) * ch);
 }
 // ---------- AAC ----------
-// The demuxer hands over raw AAC frames (1024 samples each) and the AudioSpecificConfig in csd-0. AudioToolbox takes the configuration as an MPEG-4 ES descriptor (the magic cookie built
-// here as FFmpeg's AudioToolbox decoder builds it), or in "esds" (h_movie_Configure); without either an AAC-LC configuration is made from the sample rate and channel count
-#if PLAT_APPLE
-static uint8_t *esds_descr(uint8_t *p, int tag, unsigned n) { *p++ = (uint8_t)tag; for (int i = 3; i > 0; i--) *p++ = (uint8_t)(n >> (7 * i) | 0x80); *p++ = (uint8_t)(n & 0x7f); return p; }
-static OSStatus aac_feed(AudioConverterRef c, UInt32 *np, AudioBufferList *bl, AudioStreamPacketDescription **pd, void *ud) {
-    (void)c; mdec_t *d = ud;
-    if (!d->aac_pkt) { *np = 0; return 1; }   // this packet is used up: a non-zero status ends the fill with what was decoded
-    bl->mNumberBuffers = 1; bl->mBuffers[0].mData = (void *)d->aac_pkt; bl->mBuffers[0].mDataByteSize = d->aac_pkt_n; bl->mBuffers[0].mNumberChannels = (UInt32)d->ch;
-    d->aac_desc = (AudioStreamPacketDescription){0, 0, d->aac_pkt_n}; if (pd) *pd = &d->aac_desc;
-    *np = 1; d->aac_pkt = NULL; return 0;
-}
-static int md_aac_open(mdec_t *d) {
-    static const int rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
-    uint8_t asc[64]; int an = d->vhdr_n[0] > 0 && d->vhdr_n[0] <= (int)sizeof asc ? d->vhdr_n[0] : 0;
-    if (an) memcpy(asc, d->vhdr[0], (size_t)an);
-    if (d->rate <= 0) d->rate = 48000; if (d->ch <= 0) d->ch = 2;
-    if (!an) { int fi = 3; for (int i = 0; i < 13; i++) if (rates[i] == d->rate) fi = i; asc[0] = (uint8_t)(2 << 3 | fi >> 1); asc[1] = (uint8_t)((fi & 1) << 7 | (d->ch & 15) << 3); an = 2; }
-    AudioStreamBasicDescription in = {.mSampleRate = d->rate, .mFormatID = d->sbr ? kAudioFormatMPEG4AAC_HE : kAudioFormatMPEG4AAC, .mFramesPerPacket = 1024u << d->sbr, .mChannelsPerFrame = (UInt32)d->ch};
-    AudioStreamBasicDescription out = {.mSampleRate = d->rate, .mFormatID = kAudioFormatLinearPCM, .mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
-                                       .mBytesPerPacket = 2u * d->ch, .mFramesPerPacket = 1, .mBytesPerFrame = 2u * d->ch, .mChannelsPerFrame = (UInt32)d->ch, .mBitsPerChannel = 16};
-    OSStatus st = AudioConverterNew(&in, &out, &d->aac);
-    if (st) { if (!d->red_vb++) LOG("[RED] movie: AudioToolbox cannot create an AAC decoder (%d; %d channels %d Hz), outputting silence", (int)st, d->ch, d->rate); d->aac = NULL; return 0; }
-    uint8_t ck[128], *p = ck;
-    p = esds_descr(p, 3, 3 + 5 + 13 + 5 + (unsigned)an); *p++ = 0; *p++ = 0; *p++ = 0;   // ES descriptor: ES ID 0, no flags
-    p = esds_descr(p, 4, 13 + 5 + (unsigned)an); *p++ = 0x40; *p++ = 0x15; memset(p, 0, 11); p += 11;   // decoder configuration: MPEG-4 audio, audio stream; buffer size and bit rates 0
-    p = esds_descr(p, 5, (unsigned)an); memcpy(p, asc, (size_t)an); p += an;
-    st = AudioConverterSetProperty(d->aac, kAudioConverterDecompressionMagicCookie, (UInt32)(p - ck), ck);
-    if (st && !d->red_vb++) LOG("[RED] movie: AAC configuration not accepted by AudioToolbox (%d)", (int)st);
-    LOG("[movie] AAC: %d channels %d Hz, AudioSpecificConfig %d bytes (object type %d)", d->ch, d->rate, an, asc[0] >> 3);
-    return 1;
-}
-// one packet → PCM16 interleaved in the slot; 1 when there are samples (the decoder's start-up delay may give none for the first packet)
-static int md_aac(mdec_t *d, const uint8_t *p, int n, int slot) {
-    if (!d->aac && !md_aac_open(d)) return 0;
-    if (n <= 0) return 0;
-    if (d->out[slot].cap < MD_PCM_CAP) { free(d->out[slot].frm); d->out[slot].frm = malloc(MD_PCM_CAP); d->out[slot].cap = MD_PCM_CAP; }
-    d->aac_pkt = p; d->aac_pkt_n = (UInt32)n;
-    UInt32 frames = (UInt32)(MD_PCM_CAP / (2 * d->ch));
-    AudioBufferList ob = {1, {{(UInt32)d->ch, frames * 2u * d->ch, d->out[slot].frm}}};
-    OSStatus st = AudioConverterFillComplexBuffer(d->aac, aac_feed, d, &frames, &ob, NULL);
-    d->aac_pkt = NULL;
-    if (st && st != 1 && !d->red_dec++) LOG("[RED] movie: AAC decode error (AudioToolbox %d, first case)", (int)st);
-    d->out[slot].bytes = (size_t)frames * 2 * d->ch;
-    return frames > 0;
-}
-static void md_aac_close(mdec_t *d) { AudioConverterDispose(d->aac); d->aac = NULL; }
-// Flush: the converter forgets the frames it holds (a seek is a discontinuity); one it cannot reset is made again at the next packet
-static void md_aac_flush(mdec_t *d) {
-    OSStatus st = AudioConverterReset(d->aac);
-    if (st) { LOG("[RED] movie: AAC flush failed (AudioToolbox %d), reopening the converter", (int)st); md_aac_close(d); }
-    d->aac_pkt = NULL; d->aac_pkt_n = 0;
-}
-#else
 // one packet → at most one AAC frame of PCM16 in the slot (the size GetOutputBufferSize promised); samples the decoder gave beyond it wait in maac for the next packet
 static int md_aac(mdec_t *d, const uint8_t *p, int n, int slot) {
     if (!d->aac && !n) return 0;
@@ -584,7 +522,6 @@ static int md_aac(mdec_t *d, const uint8_t *p, int n, int slot) {
 static void md_aac_close(mdec_t *d) { maac_free(d->aac); d->aac = NULL; }
 // Flush: the AMediaCodec decoder is closed and made again at the next packet (maac has no flush), so the samples it holds from before the seek are dropped
 static void md_aac_flush(mdec_t *d) { md_aac_close(d); }
-#endif
 // The H.264 decoder, made by Configure (when the stream's parameter sets come with it) or by the first packet; RGBA pictures in the native texture mode either way.
 // Absolum's movies bring csd-0 / csd-1 to Configure, and a decoder made there used to stay NV12: the frames' bytes went into the RGBA texture as they were
 static void md_avc_open(mdec_t *d) { if (!d->avc) { d->avc = mavc_new(); if (d->fmt == MD_FMT_ABGR) mavc_set_rgba(d->avc); } }
@@ -686,9 +623,9 @@ static void md_pump(mdec_t *d) {
         memmove(d->pend, d->pend + 1, --d->npend * sizeof *d->pend);
         d->out[slot].used = 1;
         pthread_mutex_unlock(&d->mu);
-        int got = 0, delayed = d->type == MD_TYPE_AVC || (!PLAT_APPLE && d->type == MD_TYPE_AAC);
+        int got = 0, delayed = d->type == MD_TYPE_AVC || d->type == MD_TYPE_AAC;
         int eos = (pk.flags & 4) != 0;   // MediaCodec BUFFER_FLAG_END_OF_STREAM
-        if (eos && (pk.pts < 0 || (uint32_t)pk.size >= d->incap)) pk.size = 0;   // Monster Hunter Rise ends a stream with time -1 and the whole input buffer (4 MB) as its length: no data (decoding it gave VideoToolbox -12909 and AudioToolbox -50); an end-of-stream packet as long as the whole buffer is the same, with a real time (from PR #36)
+        if (eos && (pk.pts < 0 || (uint32_t)pk.size >= d->incap)) pk.size = 0;   // Monster Hunter Rise ends a stream with time -1 and the whole input buffer (4 MB) as its length: no data; an end-of-stream packet as long as the whole buffer is the same, with a real time (from PR #36)
         // H.264 end of stream: this packet's output takes the first queued picture (jflush). Taking none put a black picture without the flag ahead of the last
         // `depth` pictures, a black flash before the movie's last frames. No picture carries the flag: CRI Sofdec2 (Catherine: Full Body) drops a picture flagged end-of-stream and then
         // waits for it for good, so every picture leaves as a frame of the movie and an output without one ends it, as for VP9 and Baseline streams whose end-of-stream packet has no data
@@ -709,14 +646,12 @@ static void md_pump(mdec_t *d) {
     pthread_mutex_unlock(&d->dmu);
 }
 
-HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeEi", "movie decoder: host implementation (no NVIDIA hardware decoder; VP8 / VP9 with libvpx, AVC with VideoToolbox)",
+HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeEi", "movie decoder: host implementation (no NVIDIA hardware decoder; VP8 / VP9 with libvpx, AVC with MediaCodec)",
           void, h_movie_Decoder, void *self, int type, int fmt, int mode, int prio) {
     static void *vt; if (!vt) { uint8_t *t = guest_sym("_ZTVN5movie7DecoderE"); if (!t) die("movie: missing the vtable of movie::Decoder"); vt = t + (g_is_arm32 ? 8 : 0x10); }
     md_syms();
     md_attach(self, vt, NULL);
-    // Only video (AVC / VP8 / VP9 = 1..3): NV12 output (Engage's Unity, CPU buffers), or RGBA output into the client's NVN texture (mode 2: Metroid Dread's VP9, Monster Hunter Rise's AVC);
-    // anything else (audio) keeps a null impl and every method returns the SDK's failure code. VP8 / VP9 use libvpx, AVC uses VideoToolbox (hle_movie_avc.c)
-    // Audio: Vorbis to PCM16 (Link's Awakening's movies carry a Vorbis track; without a decoder the SDK's player plays them silent), AAC to PCM16 with AudioToolbox (Monster Hunter Rise)
+    // AVC / VP8 / VP9 use NV12 or ARGB in CPU buffers and RGBA in native textures. Vorbis and AAC give PCM16.
     int audio = (type == MD_TYPE_VORBIS || type == MD_TYPE_AAC) && fmt == MD_FMT_PCM16;
     int argb = !audio && fmt == MD_FMT_ARGB && mode != MD_MODE_TEX; if (argb) fmt = MD_FMT_NV12;
     if (!audio && (type < 1 || type > 3 || (fmt != MD_FMT_NV12 && !(fmt == MD_FMT_ABGR && mode == MD_MODE_TEX)))) { LOG("[RED] movie: decoder type %d output %d mode %d not supported by the host, every method returns failure", type, fmt, mode); return; }
@@ -898,7 +833,7 @@ HLE_FORCE("_ZN5movie7Decoder23AcquireInputBufferIndexEPiS1_", "movie decoder: ac
     dm_host_mutex_lock(&d->mu);
     int r = MD_NO_INPUT; *idx = -1; *left = 0;
     // An input the client held across a flush (md_reset) is not handed out again for MD_STALE_NS unless the client sends it first: handing it out while the client still meant to send
-    // it gave the client one buffer twice (a packet dropped as sent twice, VideoToolbox -12909). A client that abandons it gets it back after that time instead of losing a buffer
+    // it gave the client one buffer twice (a packet dropped as sent twice). A client that abandons it gets it back after that time instead of losing a buffer
     // No input after an end-of-stream packet until Flush / Stop either, as with MediaCodec, which movie::Decoder wraps (ACodec keeps the input buffers once the input port saw EOS).
     // DRAGON QUEST XI S's movie player sends an end-of-stream packet (length 0, time 0) for every input it gets once its extractor is done, until the game stops the movie: when the
     // prologue movie was skipped, each became an end-of-stream output, the player made each one an audio sample, and 2.25 GB were mapped within seconds (the allocator then broke)
@@ -922,7 +857,7 @@ HLE_FORCE("_ZN5movie7Decoder14GetInputBufferEiPNS_6BufferE", "movie decoder: han
     G.set_data(buf, d->in[i], d->incap); G.set_range(buf, 0, (int)d->incap);
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", "movie decoder: send a packet for decoding (VP8 / VP9 with libvpx, AVC with VideoToolbox)", int, h_movie_SendIn,
+HLE_FORCE("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", "movie decoder: send a packet for decoding (VP8 / VP9 with libvpx, AVC with MediaCodec)", int, h_movie_SendIn,
           void *self, int i, int off, int size, int64_t pts, uint32_t flags) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (i < 0 || i >= MD_NIN || off < 0 || size < 0 || (uint32_t)off + (uint32_t)size > d->incap) return 0x100b;
@@ -941,7 +876,7 @@ HLE_FORCE("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", "movie decoder: s
     }
     if (d->npend == MD_NIN) { pthread_mutex_unlock(&d->mu); if (!d->red_dec++) LOG("[RED] movie: more packets pending than input buffers, one dropped (first case)"); return 0x100b; }
     // An index the client acquired before a Flush and sends after it (Big Brain Academy: Brain vs. Brain loops its activity previews this way): the flush put it back in the free list,
-    // so it is claimed from there now. Before, it could be handed out a second time, two packets shared one buffer (VideoToolbox -12909 on the overwritten one) and the fifth pending
+    // so it is claimed from there now. Before, it could be handed out a second time, two packets shared one buffer and the fifth pending
     // packet wrote past pend[] into npend and dmu (the process died destroying dmu, 2 runs in 5)
     for (int k = 0; k < d->ninfree; k++) if (d->infree[k] == i) {
         memmove(d->infree + k, d->infree + k + 1, (size_t)(--d->ninfree - k) * sizeof *d->infree);

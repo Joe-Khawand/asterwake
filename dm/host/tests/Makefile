@@ -208,22 +208,24 @@ $(B)/t_audren_work: t_audren_work.c ../hle_audren.c ../audren_service.h ../audio
 .PHONY: audren-work
 audren-work: $(B)/t_audren_work
 	$(B)/t_audren_work
-# The Android output path of hle_audio.c (the feeder ring, DM_AUDIO_FEED; a six-channel output through the stereo device callback) built for Linux: the NDK and arm64 headers
-# are stand-ins in stub_aaudio/, GAME only picks a profile header. make audio-feed, in `run` on a Linux host
-$(B)/t_audio_feed: t_audio_feed.c ../hle_audio.c ../hle.h ../dm.h stub_aaudio/aaudio/AAudio.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Wno-unused-function -D__ANDROID__ -D__aarch64__ -Istub_aaudio -I.. $(GINC) -o $@ t_audio_feed.c -lpthread
+# Drive the AAudio callback on the Mac too. Linux also needs the stand-ins for the arm64 headers.
+AAUDIO = stub_aaudio/aaudio.c
+AUDIO_DEPS = ../hle_audio.c ../android/av_android.h $(AAUDIO) stub_aaudio/aaudio/AAudio.h
+ifeq ($(shell uname -s),Linux)
+FEED_FLAGS = -D__ANDROID__ -D__aarch64__
+endif
+$(B)/t_audio_feed: t_audio_feed.c $(AUDIO_DEPS) ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-unused-function $(FEED_FLAGS) -Istub_aaudio -I.. $(GINC) -o $@ t_audio_feed.c $(AAUDIO) -lpthread
 .PHONY: audio-feed
 audio-feed: $(B)/t_audio_feed
 	$(B)/t_audio_feed
-ifeq ($(shell uname -s),Linux)
 run: audio-feed
-endif
 run: audren-service
 .PHONY: audren-service
 audren-service: $(B)/t_audren_service
 	$(B)/t_audren_service
-$(B)/t_audren_service: t_audren_service.c audren_output.c ../hle_audio.c ../hle_audren_svc.c ../audren_fx.h ../audren_pitch.h ../audren_service.h ../hle_audren.c ../audio_sync.c ../audio_sync.h ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c audren_output.c ../audio_sync.c -framework AudioToolbox
+$(B)/t_audren_service: t_audren_service.c audren_output.c $(AUDIO_DEPS) ../hle_audren_svc.c ../audren_fx.h ../audren_pitch.h ../audren_service.h ../hle_audren.c ../audio_sync.c ../audio_sync.h ../hle_sf.c ../hle_svc.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_service.c audren_output.c ../audio_sync.c -Istub_aaudio $(AAUDIO)
 
 run: $(B)/t_audren_layout
 $(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../audren_service.h ../audio_sync.c ../audio_sync.h ../hle.h ../dm.h $(GAME_H) | $(B)
@@ -347,23 +349,17 @@ save-sync: $(B)/t_save_sync $(B)/t_save_sync_metadata $(B)/t_android_save_sync
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_save_sync_metadata $(QUIET)
 	TMPDIR="$(abspath $(B))" $(B)/t_android_save_sync $(QUIET)
-$(B)/t_audio: t_audio.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_audio.c ../hle_bigstack.c -framework AudioToolbox
-$(B)/t_output_stream: t_output_stream.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_output_stream.c ../hle_bigstack.c -framework AudioToolbox
-$(B)/t_audio_spsc: t_audio_spsc.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_audio_spsc.c ../hle_bigstack.c -framework AudioToolbox
-$(B)/t_audio_stats: t_audio_stats.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audio_stats.c ../hle_bigstack.c -framework AudioToolbox
+$(B)/t_audio: t_audio.c $(AUDIO_DEPS) ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_audio.c ../hle_bigstack.c -Istub_aaudio $(AAUDIO)
+$(B)/t_output_stream: t_output_stream.c $(AUDIO_DEPS) ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_output_stream.c ../hle_bigstack.c -Istub_aaudio $(AAUDIO)
+$(B)/t_audio_spsc: t_audio_spsc.c $(AUDIO_DEPS) ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_audio_spsc.c ../hle_bigstack.c -Istub_aaudio $(AAUDIO)
+$(B)/t_audio_stats: t_audio_stats.c $(AUDIO_DEPS) ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audio_stats.c ../hle_bigstack.c -Istub_aaudio $(AAUDIO)
 run: $(B)/t_audio_stats
-$(B)/t_audio_device: t_audio_device.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audio_device.c ../hle_bigstack.c -framework AudioToolbox
-.PHONY: audio-device
-audio-device: $(B)/t_audio_device
-	$(B)/t_audio_device
-run: audio-device
-$(B)/t_audio_spsc_tsan: t_audio_spsc.c ../hle_audio.c ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -O1 -fsanitize=thread -Wno-unused-function -I.. $(GINC) -o $@ t_audio_spsc.c ../hle_bigstack.c -framework AudioToolbox
+$(B)/t_audio_spsc_tsan: t_audio_spsc.c $(AUDIO_DEPS) ../hle_bigstack.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -O1 -fsanitize=thread -Wno-unused-function -I.. $(GINC) -o $@ t_audio_spsc.c ../hle_bigstack.c -Istub_aaudio $(AAUDIO)
 run: fpslocker-plan
 .PHONY: fpslocker-plan
 fpslocker-plan: $(B)/t_fpslocker_plan
@@ -516,11 +512,14 @@ $(B)/t_vorbis_divides: t_vorbis.c ../../third_party/stb_vorbis/stb_vorbis.c | $(
 	$(CLANG) -O1 -g -DSTB_VORBIS_DIVIDES_IN_RESIDUE -Wno-unused-function -Wno-tautological-compare -o $@ t_vorbis.c
 run: $(B)/t_movie_vpx
 run: $(B)/t_codec_video
-$(B)/t_movie_vpx: t_movie_vpx.c ../hle_movie.c $(GAME_H) ../gen/vpx/libvpx.a | $(B)
-	$(CLANG) -O1 -g -Wno-unused-function -Wno-tautological-compare $(GINC) -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis -Wl,-dead_strip $(WEAK_HOST) -o $@ t_movie_vpx.c ../gen/vpx/libvpx.a -framework AudioToolbox
-$(B)/t_codec_video: t_codec_video.c ../hle_codec_video.c ../hle_movie.c ../hle_movie_avc.c ../hle_movie_avc.h ../hle_movie_yuv.h $(GAME_H) ../gen/vpx/libvpx.a | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-tautological-compare -fsanitize=address,undefined $(GINC) -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis $(WEAK_HOST) -o $@ t_codec_video.c ../gen/vpx/libvpx.a \
-		-framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreFoundation
+MEDIA_STUB = stub_mediacodec/media/NdkMediaCodec.h stub_mediacodec/media/NdkMediaFormat.h
+MOVIE_SRC = ../android/aac_android.c ../plat/movie_avc_android.c
+MOVIE_DEPS = ../hle_movie.c ../hle_movie_aac.h ../hle_movie_avc.h ../hle_movie_yuv.h ../android/aac_android.h ../android/av_android.h $(MOVIE_SRC) $(MEDIA_STUB) ../gen/vpx/libvpx.a
+MOVIE_INC = -Istub_mediacodec -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis
+$(B)/t_movie_vpx: t_movie_vpx.c $(MOVIE_DEPS) $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wno-unused-function -Wno-tautological-compare $(GINC) $(MOVIE_INC) -Wl,-dead_strip $(WEAK_HOST) -o $@ t_movie_vpx.c ../gen/vpx/libvpx.a
+$(B)/t_codec_video: t_codec_video.c ../hle_codec_video.c ../hle_movie_av1.h $(MOVIE_DEPS) $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-tautological-compare -fsanitize=address,undefined $(GINC) $(MOVIE_INC) $(WEAK_HOST) -o $@ t_codec_video.c ../gen/vpx/libvpx.a
 ../gen/vpx/libvpx.a: FORCE
 	$(MAKE) -C .. GAME=$(GAME) gen/vpx/libvpx.a
 .PHONY: FORCE
@@ -603,7 +602,7 @@ include ../../sanitizers/sanitizers.mk
 asan:
 	@$(call san_fresh,$(B)/asan,$(ASAN_FLAGS))
 	$(ASAN_ENV) $(MAKE) B=$(B)/asan SAN="$(ASAN_FLAGS)" run
-TSAN_T = t_audio t_audio_stats t_audio_device t_thread_leak t_oe t_fs_commit_list t_fs_case t_save_sync t_condvar t_condvar_old t_preempt t_system_event t_notify_sched t_altstack t_arbitrate_lock
+TSAN_T = t_audio t_audio_stats t_thread_leak t_oe t_fs_commit_list t_fs_case t_save_sync t_condvar t_condvar_old t_preempt t_system_event t_notify_sched t_altstack t_arbitrate_lock
 TSAN_T += t_android_placesoon t_sync_wait t_sync_stress t_thread_activity t_thread_close
 tsan-threads:
 	@$(call san_fresh,$(B)/tsan,$(TSAN_FLAGS))
@@ -615,7 +614,6 @@ tsan-threads-run: $(addprefix $(B)/,$(TSAN_T))
 	$(B)/t_thread_activity
 	$(B)/t_audio
 	DM_LOG=all $(B)/t_audio_stats
-	$(B)/t_audio_device
 	$(B)/t_thread_leak
 	$(B)/t_thread_close
 	$(B)/t_oe
@@ -647,7 +645,7 @@ coverage:
 run: $(B)/t_android_av1_slow $(B)/t_android_codec_lost $(B)/t_android_aac_lost $(B)/t_android_staging $(B)/t_android_av $(B)/t_android_input $(B)/t_android_joypair $(B)/t_android_shlib $(B)/t_android_spvpatch $(B)/t_android_imgmem $(B)/t_android_hwm $(B)/t_android_zshare $(B)/t_android_texlimit $(B)/t_android_tstick $(B)/t_android_present_handoff $(B)/t_android_lowram $(B)/t_android_livemap $(B)/t_android_smap $(B)/t_android_mapbudget $(B)/t_android_rsslog $(B)/t_android_hostmem $(B)/t_android_psogate $(B)/t_android_hangparts $(B)/t_android_wbfollow $(B)/t_android_pckeep $(B)/t_android_pwlist $(B)/t_android_placesoon $(B)/t_android_bigahead $(B)/t_android_fmtlist $(B)/t_android_place $(B)/t_android_ovl $(B)/t_android_pace $(B)/t_android_tick $(B)/t_lse_unaligned $(B)/t_android_skipwarn $(B)/t_android_gmem $(B)/t_android_vdef $(B)/t_android_fpenv $(B)/t_android_soft $(B)/t_android_chunk $(B)/t_android_qsched $(B)/t_android_poolslot $(B)/t_android_prepass $(B)/t_android_tlsig $(B)/t_android_texown $(B)/t_android_gbar $(B)/t_android_memu $(B)/t_android_memu_occ $(B)/t_android_auto $(B)/t_log_groups $(B)/t_android_layerreq $(B)/t_android_driverpath $(B)/t_android_placefail $(B)/t_android_rplist $(B)/t_android_quad_ind
 $(B)/t_android_av: t_android_av.c ../android/av_android.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. $(WEAK_HOST) -o $@ t_android_av.c
-CODEC_LOST = t_android_codec_lost.c ../plat/movie_avc_android.c ../android/aac_android.c ../android/av_android.h stub_mediacodec/media/NdkMediaCodec.h stub_mediacodec/media/NdkMediaFormat.h
+CODEC_LOST = t_android_codec_lost.c $(MOVIE_SRC) ../android/av_android.h $(MEDIA_STUB)
 CODEC_LOST_C = $(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-misleading-indentation -fsanitize=address,undefined -I.. -Istub_mediacodec $(GINC) $(WEAK_HOST)
 $(B)/t_android_codec_lost: $(CODEC_LOST) $(GAME_H) | $(B)
 	$(CODEC_LOST_C) -o $@ t_android_codec_lost.c
@@ -656,8 +654,8 @@ $(B)/t_android_av1_slow: t_android_av1_slow.c ../hle_movie_av1.c ../hle_movie_av
 $(B)/t_android_aac_lost: $(CODEC_LOST) $(GAME_H) | $(B)
 	$(CODEC_LOST_C) -DT_AAC -o $@ t_android_codec_lost.c
 run: $(B)/t_android_movie_end
-$(B)/t_android_movie_end: t_android_movie_end.c ../hle_movie.c ../hle_codec_video.c ../hle_movie_av1.c ../android/aac_android.h $(CODEC_LOST) $(GAME_H) ../gen/vpx/libvpx.a | $(B)
-	$(CODEC_LOST_C) -Wno-tautological-compare -I../../third_party/dav1d/include -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis -o $@ t_android_movie_end.c ../android/aac_android.c ../plat/movie_avc_android.c ../gen/vpx/libvpx.a
+$(B)/t_android_movie_end: t_android_movie_end.c ../hle_codec_video.c ../hle_movie_av1.c ../hle_movie_av1.h $(MOVIE_DEPS) $(GAME_H) | $(B)
+	$(CODEC_LOST_C) -Wno-tautological-compare -I../../third_party/dav1d/include $(MOVIE_INC) -o $@ t_android_movie_end.c $(MOVIE_SRC) ../gen/vpx/libvpx.a
 $(B)/t_android_input: t_android_input.c ../android/input_map.c ../android/input_map.h ../../gfx/vk_android/vka_present_fit.h ../motion_fusion.h ../dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_input.c
 # Two separate Joy-Con as one player (android/input_android.c, with stand-ins for the NDK's headers)
@@ -1063,6 +1061,5 @@ $(B)/t_arm32_draw: t_arm32_load.c arm32_program/draw.c arm32_program/draw.h arm3
 	for f in $(ARM32_GFX); do $(CLANG) $(ARM32_GFX_FLAGS) -c -o $(B)/arm32_gfx/`basename $$f`.o $$f || exit 1; done
 	python3 arm32_program/no_backend.py $(B)/arm32_gfx
 	$(CLANG) $(ARM32_GFX_FLAGS) -o $@ t_arm32_load.c arm32_program/draw.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S $(B)/arm32_gfx/*.o $(B)/arm32_gfx/no_backend.s -framework CoreFoundation
-$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../hle_ro.c ../hle_sf.c ../audren_service.h ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h arm32_program/film.c ../hle_movie.c ../gen/vpx/libvpx.a $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/arm32_program $(GINC) -I../../third_party/libvpx -I../../third_party/libvpx/config -I../../third_party/stb_vorbis -Wno-tautological-compare -Wl,-dead_strip -o $@ t_arm32_load.c arm32_program/film.c ../hle_movie_avc.c $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../gen/vpx/libvpx.a \
-		-framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreFoundation
+$(B)/t_arm32_load: t_arm32_load.c ../hle.c ../loader.c ../hle_ro.c ../hle_sf.c ../audren_service.h ../arm32_hooks.h ../arm32_bridge.h ../arm32_custom.h arm32_program/film.c $(MOVIE_DEPS) $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../arm32.h ../hle.h ../dm.h $(B)/arm32_program/kinds.c $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. -I$(B)/arm32_program $(GINC) $(MOVIE_INC) -Wno-tautological-compare -Wl,-dead_strip -o $@ t_arm32_load.c arm32_program/film.c $(MOVIE_SRC) $(ARM32_SRC) ../hle_svc.c ../hle_thread.c ../thread.c ../entry.S ../gen/vpx/libvpx.a

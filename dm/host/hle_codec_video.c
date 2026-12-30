@@ -23,8 +23,8 @@
 #include "vpx/vpx_decoder.h"
 #include "vpx/vp8dx.h"
 #include "hle_movie_yuv.h"
-#include "hle_movie_avc.h"   // H.264 on VideoToolbox
-#include "hle_movie_av1.h"   // AV1 on VideoToolbox
+#include "hle_movie_avc.h"   // H.264 on MediaCodec
+#include "hle_movie_av1.h"   // AV1 on MediaCodec
 
 #define CV_MAGIC 0x56436d44u        // 'DmCV'
 #define CV_SYNC 0x53436d44u         // 'DmCS': a sync handle the host made (dec id, index, generation)
@@ -50,16 +50,12 @@ typedef struct { uint16_t w, h; uint32_t fmt, mode, magic; uint32_t pad[2]; } cv
 typedef struct { uint32_t magic; uint16_t w, h; uint32_t fmt, count; vpx_image_t **img; uint8_t *mem; uint64_t size; int slot; _Atomic int native; _Atomic uint64_t gen; } cv_pool;   // mem, size: the game's pool memory; native: a handle was asked for (RGBA kept in mem); slot: its place in g_cv_pools + 1
 typedef struct { uint32_t magic, dec, idx, gen; } cv_sync;   // nn::gs::NativeSyncHandle (16 bytes)
 enum { CV_VP8, CV_VP9, CV_H264, CV_AV1 };
-#ifdef __ANDROID__
 #define CV_AVC_NAME "MediaCodec"
-#else
-#define CV_AVC_NAME "VideoToolbox"
-#endif
 static const char *const k_cv_name[] = {"VP8", "VP9", "H.264", "AV1"};
 typedef struct {
     uint32_t magic, id; pthread_mutex_t mu; vpx_codec_ctx_t vpx; int vpx_ok; void *event; uint8_t event32[0x80]; uint64_t submits, pictures;
-    int codec; uint16_t w, h; mavc *avc; uint8_t *csd; size_t csd_n;   // H.264: VideoToolbox and the parameter sets Initialize gave
-    mav1 *av1;   // AV1: VideoToolbox, or dav1d where the chip has no AV1 decoder (hle_movie_av1.c)
+    int codec; uint16_t w, h; mavc *avc; uint8_t *csd; size_t csd_n;   // H.264: MediaCodec and the parameter sets Initialize gave
+    mav1 *av1;   // AV1: MediaCodec, or dav1d where the chip has no AV1 decoder (hle_movie_av1.c)
     struct { cv_pool *pool; uint32_t pidx; int reg, filled; uint32_t gen, filled_gen; uint16_t w, h; int64_t ts; uint8_t eos, passed, first; } buf[CV_BUFS];   // passed: cv_pass; first: spt_first
     uint32_t fifo[8], fhead, fcount;          // acquirable indices
     uint32_t pend[CV_BUFS], phead, pcount;    // released, waiting for a picture
@@ -532,7 +528,7 @@ HLE_FORCE("_ZN2nn5codec26ReadDecoderOutputImageNv12EPKNS0_25VideoDecoderImagePoo
 }
 
 // One host decoder for every codec the SDK has a decoder type for (Vp8 / Vp9 / H264 / Av1DecoderType: the same layout, its event at +8 in the SDK, all calls taken over here):
-// VP8 and VP9 through libvpx, H.264 through VideoToolbox and AV1 through VideoToolbox or dav1d (hle_movie_avc.c, hle_movie_av1.c, whose NV12 pictures are copied into the pool as I420)
+// VP8 and VP9 through libvpx, H.264 through MediaCodec and AV1 through MediaCodec or dav1d (plat/movie_avc_android.c, hle_movie_av1.c, whose NV12 pictures are copied into the pool as I420)
 static void cv_open(cv_dec *d) {   // (re)creates the codec state: a new stream starts at the next key frame
     if (d->codec == CV_AV1) {
         if (!d->av1) d->av1 = mav1_new(); else mav1_reset(d->av1);
@@ -689,7 +685,7 @@ static int cv_hold(cv_dec *d, vpx_image_t *c, int64_t ts) {   // a decoded pictu
     if (d->nheld >= CV_HOLDMAX) { static int n; if (n++ < 4) LOG("[RED] nn::codec %s: a packet gave more pictures than the host holds: one dropped", k_cv_name[d->codec]); cv_img_free(c); return 0; }
     d->held[d->nheld] = c; d->held_ts[d->nheld] = ts; d->held_eos[d->nheld] = 0; d->nheld++; return 1;
 }
-static vpx_image_t *nv12_to_i420(const uint8_t *nv12, unsigned w, unsigned h) {   // VideoToolbox's NV12 as the I420 the pool keeps
+static vpx_image_t *nv12_to_i420(const uint8_t *nv12, unsigned w, unsigned h) {   // MediaCodec's NV12 as the I420 the pool keeps
     vpx_image_t *c = vpx_img_alloc(NULL, VPX_IMG_FMT_I420, w, h, 1); if (!c) return NULL;
     for (unsigned y = 0; y < h; y++) memcpy(c->planes[0] + (size_t)y * c->stride[0], nv12 + (size_t)y * w, w);
     const uint8_t *uv = nv12 + (size_t)w * h;
@@ -742,7 +738,7 @@ static int cv_decode(cv_dec *d, const void *data, uint64_t size, int64_t ts, boo
         if (eos) mav1_flush(d->av1, cv_fp_take, &c);
         return c.n;
     }
-    if (d->codec == CV_H264 && d->avc) {   // VideoToolbox reorders: pictures leave in presentation order, all of them at the end of the stream
+    if (d->codec == CV_H264 && d->avc) {   // MediaCodec reorders: pictures leave in presentation order, all of them at the end of the stream
         if (size && mavc_decode(d->avc, data, (int)size, ts / 1000) < 0) { static int k; if (k++ < 4) LOG("[RED] nn::codec H.264: %s could not decode a packet (configuration bytes=%zu, packet bytes=%zu)", CV_AVC_NAME, d->csd_n, (size_t)size); }
         uint8_t *nv12 = malloc((size_t)d->w * d->h * 3 / 2); int64_t p = 0;
         while (nv12 && n < cap && mavc_take(d->avc, eos, nv12, d->w, d->h, &p) == 1) { vpx_image_t *c = nv12_to_i420(nv12, d->w, d->h); if (c) { pic[n] = c; pts[n++] = p * 1000; } }
@@ -1039,7 +1035,7 @@ CV_FAMILY(av1, "_ZN2nn5codec29CalculateAv1DecoderWorkBufferEPmS1_mtt",
 #undef CV_INIT
 #undef CV_FAMILY
 HLE_FORCE("_ZN2nn5codec21InitializeH264DecoderEPNS0_15H264DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeEPKvm",
-          "decoded with VideoToolbox on the host", Result, h_cv_h264init3, void *t, void *work, uint64_t wsize, uint64_t bs, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint64_t out,
+          "decoded with MediaCodec on the host", Result, h_cv_h264init3, void *t, void *work, uint64_t wsize, uint64_t bs, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint64_t out,
           uint64_t mode, const void *csd, uint64_t csd_n) {   // past the registers: 8-byte slots, as the SDK 22 forms below
     (void)work; (void)wsize; (void)bs; (void)refs; (void)mode; return cv_dec_init(__func__, t, CV_H264, (uint16_t)w, (uint16_t)h, in, (uint32_t)out, csd, csd_n);
 }
@@ -1060,11 +1056,11 @@ CV_SDK22(av1, CV_AV1, "_ZN2nn5codec36InitializeAv1DecoderByTransferMemoryEPNS0_1
     "_ZN2nn5codec33GetAv1DecoderSubmissionReadyEventEPNS0_14Av1DecoderTypeE")
 #undef CV_SDK22
 HLE_FORCE("_ZN2nn5codec37InitializeH264DecoderByTransferMemoryEPNS0_15H264DecoderTypeEPvmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeEPKvm",
-          "decoded with VideoToolbox on the host", Result, h_cv_h264tm, void *t, void *work, uint64_t wsize, uint64_t bs, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint64_t out, uint64_t mode, const void *csd, uint64_t csd_n) {
+          "decoded with MediaCodec on the host", Result, h_cv_h264tm, void *t, void *work, uint64_t wsize, uint64_t bs, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint64_t out, uint64_t mode, const void *csd, uint64_t csd_n) {
     (void)work; (void)wsize; (void)bs; (void)refs; (void)mode; return cv_dec_init(__func__, t, CV_H264, (uint16_t)w, (uint16_t)h, in, (uint32_t)out, csd, csd_n);
 }
 HLE_FORCE("_ZN2nn5codec35InitializeH264DecoderByRemoteMemoryEPNS0_15H264DecoderTypeEmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatENS0_22VideoDecoderOutputModeEPKvm",
-          "decoded with VideoToolbox on the host", Result, h_cv_h264rm, void *t, uint64_t bs, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint32_t out, uint32_t mode, const void *csd, uint64_t csd_n) {
+          "decoded with MediaCodec on the host", Result, h_cv_h264rm, void *t, uint64_t bs, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint32_t out, uint32_t mode, const void *csd, uint64_t csd_n) {
     (void)bs; (void)refs; (void)mode; return cv_dec_init(__func__, t, CV_H264, (uint16_t)w, (uint16_t)h, in, out, csd, csd_n);
 }
 HLE_FORCE("_ZN2nn5codec34GetH264DecoderSubmissionReadyEventEPNS0_15H264DecoderTypeE", "signalled while the host decoder takes packets", void *, h_cv_h264ev22, void *t) { cv_dec *d = cv_of(t); return d ? d->event : NULL; }
@@ -1086,7 +1082,7 @@ CV_SDK19(av1, CV_AV1, "_ZN2nn5codec20InitializeAv1DecoderEPNS0_14Av1DecoderTypeE
     "_ZN2nn5codec35GetAv1DecoderOutputBufferPropertiesEPtS1_S1_S1_PNS_5movie10ColorSpaceEPNS_8TimeSpanEPbPNS0_14Av1DecoderTypeEj")
 #undef CV_SDK19
 HLE_FORCE("_ZN2nn5codec21InitializeH264DecoderEPNS0_15H264DecoderTypeEmmttjNS0_23VideoDecoderInputFormatENS0_24VideoDecoderOutputFormatEPKvm",
-          "decoded with VideoToolbox on the host", Result, h_cv_h264rm19, void *t, uint64_t bs, uint64_t mem, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint32_t out, const void *csd, uint64_t csd_n) {
+          "decoded with MediaCodec on the host", Result, h_cv_h264rm19, void *t, uint64_t bs, uint64_t mem, uint64_t w, uint64_t h, uint32_t refs, uint32_t in, uint32_t out, const void *csd, uint64_t csd_n) {
     (void)bs; (void)mem; (void)refs; return cv_dec_init(__func__, t, CV_H264, (uint16_t)w, (uint16_t)h, in, out, csd, csd_n);
 }
 HLE_FORCE("_ZN2nn5codec36GetH264DecoderOutputBufferPropertiesEPtS1_S1_S1_PNS_5movie10ColorSpaceEPNS_8TimeSpanEPbPNS0_15H264DecoderTypeEj",

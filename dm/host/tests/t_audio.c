@@ -1,6 +1,7 @@
 // hle_audio.c unit test (silent sink): 3 buffers of 100 ms each -> released in order at about 100/200/300 ms, each release triggering the event.
 // Expected values are computed directly from the sample rate and block length: 4800 frames / 48 kHz = 100 ms.
 #include "../hle_audio.c"
+#include <assert.h>
 #include <time.h>
 #include <sys/mman.h>
 __thread _Atomic int dm_host_work;   // defined by the graphics host in a full build
@@ -35,8 +36,8 @@ static int test_surround_output(void) {
         aout a = {.ch = 6, .rate = RATE};
         atomic_init(&a.state, STATE_STARTED); atomic_init(&a.vol, 0x3f800000u);
         a.q[0] = b; a.q[1] = b + 1; atomic_init(&a.q_tail, 2);
-        AudioBufferList bl = {.mNumberBuffers = 1, .mBuffers = {{2, sizeof out, out}}};
-        au_render(&a, NULL, NULL, 0, FRAMES, &bl);
+        struct aa_out stream = {.a = &a, .rate = RATE, .ch = device_channels(&a)};
+        aa_render(NULL, &stream, out, FRAMES);
         for (int f = 0; f < FRAMES; f++) for (int ch = 0; ch < 2; ch++) {
             if (out[f * 2 + ch] != expected[test][ch]) {
                 printf("FAIL surround callback: case %d frame %d channel %d expected %d got %d\n", test, f, ch, expected[test][ch], out[f * 2 + ch]); return 1;
@@ -49,7 +50,7 @@ static int test_surround_output(void) {
     puts("surround callback: all six channels audible, saturation and split-buffer release verified");
     return 0;
 }
-// The guest AudioOut's front as the SDK fills it (au_info), and its lifetime under a guard like the middleware's: open, play, go to the background, close only if the first word says open,
+// The guest AudioOut's front as the SDK fills it (out_info), and its lifetime under a guard like the middleware's: open, play, go to the background, close only if the first word says open,
 // make the PCM inaccessible (a consumer left running would fault on it) and come back, 12 times (PR #109). Old pages stay mapped PROT_NONE, so no new buffer lands at a stale address
 static int test_output_lifetime(void) {
     enum { CYCLES = 12 };
@@ -100,8 +101,8 @@ static int test_app_volume(void) {
         h_au_SetVol(&key, own[t]);
         if (t) dm_audio_set_volume(app[t]);
         memset(out, 0x5a, sizeof out);
-        AudioBufferList bl = {.mNumberBuffers = 1, .mBuffers = {{2, sizeof out, out}}};
-        au_render(&a, NULL, NULL, 0, FRAMES, &bl);
+        struct aa_out stream = {.a = &a, .rate = RATE, .ch = device_channels(&a)};
+        aa_render(NULL, &stream, out, FRAMES);
         float back = h_au_GetVol(&key);
         objmap_del(&key);
         if (back != own[t]) { printf("FAIL app volume case %d: GetAudioOutVolume %.3f, set %.3f\n", t, back, own[t]); return 1; }
@@ -191,7 +192,15 @@ static int test_not_open(void) {
     h_os_Gain(g, 1.f, 0); h_os_Purge(g); h_os_Stop(g); h_os_SetName(g, "x"); h_os_GetName(name, g); h_os_Close(g);
     return name[0] != 0;
 }
+// A stream under construction must still be private to the opening thread.
+static void check_open(void *ctx) {
+    aout *pending = ((struct aa_out *)ctx)->a;
+    pthread_mutex_lock(&g_aos_lock);
+    for (int i = 0; i < AOMAX; i++) assert(g_aos[i] != pending);
+    pthread_mutex_unlock(&g_aos_lock);
+}
 int main(void) {
+    setenv("DM_AUDIO", "0", 1);
     if (open_errors()) return 1;
     if (test_not_open() || test_app_volume() || test_flush() || test_surround_output() || test_output_lifetime() || test_contains() || test_microphone()) return 1;
     char out[64], ev[64]; uint8_t prm[16]; gbuf b[3]; static int16_t pcm[3][4800 * 2];
@@ -216,6 +225,8 @@ int main(void) {
 
     // Scenario 2: the real audio output sink (PCM all 0, inaudible) plays 6 blocks of 100 ms each, pausing at 150 ms (app to background / incoming call) and resuming at 350 ms.
     // Expected: during the pause the silent sink takes over and consumes in real time, all 6 blocks are released in order with 6 events; total duration ~ 600 ms (real time, neither stalled by the pause nor sped up).
+    stub_aaudio_open = check_open;
+    setenv("DM_AUDIO_STALL_MS", "200", 1);
     setenv("DM_AUDIO", "1", 1);
     if (test_output_lifetime()) return 1;
     char out2[64]; gbuf b2[6]; static int16_t pcm2[6][4800 * 2]; g_sig = 0;
@@ -238,12 +249,8 @@ int main(void) {
     printf("suspend / resume: released %d/6 in order=%d events %d (expected 6), total duration lower bound 520 ms, got %.0f ms %s\n", got2, order_ok, sig2, total, ok2 ? "✓" : "✗");
     if (!ok2) return 1;
 
-    // Scenario 3: the device stops calling back while the output plays (iOS does this when another audio session takes over, without telling the AudioUnit). 20 blocks of 100 ms; at 150 ms the AudioUnit is stopped behind the host's back.
-    // Expected: the watchdog sees no callback for 200 ms, the silent sink takes over (all 20 blocks still released in order, about 2 s plus the 200-250 ms gap), and the AudioUnit is restarted 1 s later and calls back again
-    // Allow 5 s for scheduling and AudioUnit stop/start delays on virtual CI Macs; buffer order, the playback lower bound and resumed callbacks still have to hold.
-    // The virtual output of a CI Mac can also pause by itself for more than 200 ms after the restart: the watchdog then rightly stands the silent sink in again and retries 1 s later, which can fall after the
-    // last release (CI: "AudioUnit restarted", a second "has not called back for 204 ms", then Close 1 s later, "calling back again=0"). So the backend is followed on every poll until a restarted AudioUnit
-    // has called back, up to 20 s (the watchdog's back-off of 1, 2, 4 s fits), instead of being read once 100 ms after the last release; it still fails when no restarted AudioUnit ever calls back
+    // Scenario 3: stop callbacks behind the host's back at 150 ms. After 200 ms the silent sink takes over.
+    // Check that all 20 blocks of 100 ms come back in order and callbacks resume after the watchdog restarts the stream.
     char out3[64]; gbuf b3[20]; static int16_t pcm3[20][4800 * 2]; g_sig = 0;
     if (h_au_Open(out3, ev, NULL, prm)) return 1;
     for (int i = 0; i < 20; i++) h_au_SetBuf(&b3[i], pcm3[i], sizeof pcm3[i], sizeof pcm3[i]);
@@ -252,11 +259,11 @@ int main(void) {
     int got3 = 0, order3 = 1, cut = 0, standins = 0, sink = 0, restarted = 0, back = 0; uint64_t cb_restart = 0; double total3 = 0;
     while (!(got3 == 20 && back) && now_ns() - t0 < 20000000000ull) {
         uint64_t ms = (now_ns() - t0) / 1000000;
-        if (!cut && ms >= 150) { AudioOutputUnitStop(a3->au); cut = 1; }
         // The watchdog changes the backend under g_aos_lock, and a restart comes at least 1 s after the silent sink stood in, so a 1 ms poll sees every stand-in and every restart
         pthread_mutex_lock(&g_aos_lock);
+        if (!cut && ms >= 150) { AAudioStream_requestStop(a3->stream->s); cut = 1; }
         if (cut && a3->backend == BK_NULL && a3->stalled) { standins += !sink; sink = 1; restarted = 0; }
-        else if (standins && a3->backend == BK_AU && !a3->stalled) {
+        else if (standins && a3->backend == BK_STREAM && !a3->stalled) {
             uint64_t n = atomic_load(&a3->cb_n); sink = 0;
             if (!restarted) { restarted = 1; cb_restart = n; } else if (n > cb_restart) back = 1;   // callbacks counted after the restart was seen
         }
@@ -270,6 +277,6 @@ int main(void) {
     double waited3 = (now_ns() - t0) / 1e6;
     h_au_Close(out3);
     int ok3 = got3 == 20 && order3 && total3 > 1900 && total3 < 5000 && back;
-    printf("device stall: released %d/20 in order=%d in %.0f ms (expected 1900-5000), AudioUnit restarted and calling back again=%d (silent sink stood in %d times, %.0f ms) %s\n", got3, order3, total3, back, standins, waited3, ok3 ? "✓" : "✗");
+    printf("device stall: released %d/20 in order=%d in %.0f ms (expected 1900-5000), stream restarted and calling back again=%d (silent sink stood in %d times, %.0f ms) %s\n", got3, order3, total3, back, standins, waited3, ok3 ? "✓" : "✗");
     return !ok3;
 }

@@ -102,7 +102,7 @@ int dm_movie_playing(void);   // hle_movie.c: a video decoder of the SDK's movie
 void dm_audio_suspend(int on);
 void dm_audio_set_volume(float gain);   // the app's volume, 0 muted to 1 full, on every output from now on (hle_audio.c; DM_AUDIO_VOLUME gives the start value)
 uint64_t dm_audio_render_calls(void);   // Cumulative sound card callback count (the silent sink is not counted)
-void dm_audio_reset(void);   // iOS media services reset: recreate the AudioUnits (hle_audio.c)
+void dm_audio_reset(void);   // recreate AAudio streams after a route change (hle_audio.c)
 // An nn::gs::NativeSyncHandle (16 bytes, magic first) the host made that never signals: GameChat's camera pictures, which never come (no camera; hle_misc.c). nn::gs::TryWaitNativeSync (hle_codec_video.c) reads it as not reached
 #define DM_SYNC_NEVER 0x4e436d44u   // 'DmCN'
 uint32_t dm_sf_host_session(const char *name);   // hle_sf.c: a session the host answers (success, zeroed output) for a service the game reaches without sm

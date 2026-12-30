@@ -7,7 +7,7 @@
 #include <time.h>
 
 enum { REV1 = 0x31564552, REV4 = 0x34564552, NO_MIX = 0x7fffffff,
-       LANES = 24, CHANNELS = 6, WAVES = 4, FRAME = 240, BLOCKS = PLAT_APPLE ? 4 : 8,
+       LANES = 24, CHANNELS = 6, WAVES = 4, FRAME = 240, BLOCKS = 8,
        KERNEL_OUT_OF_RESOURCE = 0xce01 };
 typedef struct {
     uint32_t rate, samples, buffers, submixes, voices, sinks, effects, perf;

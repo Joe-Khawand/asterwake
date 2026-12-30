@@ -1,5 +1,5 @@
 // AAC for the movie decoder on AMediaCodec (aac_android.h). Synchronous use from the decoder's host thread: each frame is queued and the outputs that are ready are taken
-// (waiting up to 5 ms while nothing is held), so a frame comes out about one frame after it went in, as AudioToolbox's converter primes on the Mac.
+// (waiting up to 5 ms while nothing is held), so a frame comes out about one frame after it went in.
 // A decoder that answers an error (Android takes them from an app in the background) is made again and goes on with the frame at hand: about two frames of sound are lost
 #include "../dm.h"
 #include "aac_android.h"

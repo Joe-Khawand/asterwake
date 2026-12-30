@@ -3,12 +3,8 @@
 #include "../hle.h"
 #undef HLE_FORCE
 #define HLE_FORCE(mangled, why, ret, cname, ...) static ret cname(__VA_ARGS__)
-#undef PLAT_APPLE
-#define PLAT_APPLE 0
 #include "../hle_movie.c"
 #include "../hle_codec_video.c"
-#undef PLAT_ANDROID
-#define PLAT_ANDROID 1
 #include "../hle_movie_av1.c"
 #include <assert.h>
 

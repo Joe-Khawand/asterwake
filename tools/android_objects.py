@@ -25,7 +25,7 @@ def tool(name):
 
 def sources(root):
     host, gfx = root / 'dm/host', root / 'dm/gfx'
-    found = [p for p in host.glob('*.c') if p.name != 'hle_movie_avc.c'] + [host / 'plat' / n for n in ('plat_android.c', 'movie_avc_android.c', 'front_android.c')]
+    found = [*host.glob('*.c')] + [host / 'plat' / n for n in ('plat_android.c', 'movie_avc_android.c', 'front_android.c')]
     for folder in (host / 'android', gfx, gfx / 'nvn', gfx / 'tex', gfx / 'vk_android', gfx / 'vk_android/fsr4npu', gfx / 'vk_android/lsfg', root / 'android/host/generic'): found += folder.glob('*.c')
     return sorted(found + [root / 'android/npu/client.c'])
 

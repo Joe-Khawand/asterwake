@@ -3,10 +3,6 @@
 #include "plat/plat.h"
 #include <unistd.h>
 #define sysconf(k) 8   // the cores of a phone, whatever runs the test
-#undef PLAT_APPLE
-#undef PLAT_ANDROID
-#define PLAT_APPLE 0
-#define PLAT_ANDROID 1
 #include "../hle_movie_av1.c"
 static int checks, fails;
 #define CHECK(c, ...) do { checks++; int ok = !!(c); fails += !ok; printf("%s ", ok ? "✓" : "✗"); printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -49,7 +45,8 @@ static int in_order(int to) { int ok = nseen == to && !badtime; for (int i = 0; 
 static void restart(void) { g_mc_slow = -1; g_mc_av1 = -1; g_made = g_opened = nseen = badtime = 0; }
 
 int main(void) {
-    char note[64]; snprintf(note, sizeof note, "/tmp/t_av1_slow.%d", (int)getpid()); char film[80]; snprintf(film, sizeof film, "%s.film", note); remove(film);
+    const char *tmp = getenv("TMPDIR"); char note[1024], film[1040];
+    snprintf(note, sizeof note, "%s/t_av1_slow.%d", tmp ? tmp : "/tmp", (int)getpid()); snprintf(film, sizeof film, "%s.film", note); remove(film);
     setenv("DM_AUTO_FILE", note, 1);
     restart(); mav1 *a = mav1_new();
     for (int i = 1; i <= 40; i++) packet(a, i, i % 16 == 1);

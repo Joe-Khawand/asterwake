@@ -1,11 +1,13 @@
 // The Switch 2's video decoder API as the host serves it (hle_codec_video.c), without a guest: the buffer protocol, results, sync handles, sync point events and the
-// readback, on synthetic red key frames: 16x16 VP9 and VP8 (the ones t_movie_vpx.c decodes) and a 64x64 H.264 baseline frame (ffmpeg's libx264, SEI removed); no game data. The SystemEvent functions are stubs that record each event's state.
+// readback, on synthetic red key frames: 16x16 VP9 and VP8 (the ones t_movie_vpx.c decodes) and a 64x64 H.264 baseline frame (stub MediaCodec supplies its red NV12 picture). The SystemEvent functions are stubs that record each event's state.
 #include "../hle.h"
 #undef HLE_FORCE
 #define HLE_FORCE(mangled, why, ret, cname, ...) static ret cname(__VA_ARGS__)
 #include "../hle_movie.c"
 #include "../hle_codec_video.c"
-#include "../hle_movie_avc.c"
+#define drain avc_drain   // hle_codec_video.c has its own drain
+#include "../plat/movie_avc_android.c"
+#undef drain
 #include <assert.h>
 void *objmap_get(const void *k) { (void)k; return NULL; } void objmap_put(const void *k, void *v) { (void)k; (void)v; } void *objmap_del(const void *k) { (void)k; return NULL; }   // hle_os.c: 32-bit games only
 
@@ -24,7 +26,7 @@ void hle_clear_system_event(void *e) { g_ev[ev_slot(e)].set = 0; }
 static int ev_set(void *e) { return g_ev[ev_slot(e)].set; }
 static void destroy_ev(void *e) { g_ev[ev_slot(e)].bound = g_ev[ev_slot(e)].set = 0; }   // nn::os::DestroySystemEvent: closing the handle unbinds the event
 void *guest_sym(const char *n) { return !strcmp(n, "_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE") ? (void *)destroy_ev : NULL; }
-// AV1 (hle_movie_av1.c, VideoToolbox or dav1d) is not linked here: its decoders are made and freed through these stand-ins, and decode nothing
+// AV1 (hle_movie_av1.c, MediaCodec or dav1d) is not linked here: its decoders are made and freed through these stand-ins, and decode nothing
 static int g_av1_live;
 mav1 *mav1_new(void) { g_av1_live++; return (mav1 *)&g_av1_live; }
 void mav1_free(mav1 *a) { assert(a == (mav1 *)&g_av1_live); g_av1_live--; }
@@ -287,7 +289,7 @@ int main(void) {
     for (int i = 0; i < 2; i++) assert(!h_cv_vp9unreg(dec, i));
     assert(!h_cv_vp9fin(dec) && !cv_of(dec) && !g_ev[ev_slot(ev)].bound);
     for (int i = 0; i < 3; i += 2) { h_cv_poolfin(pool[i]); assert(!pool_of(pool[i])); }
-    // VP8 (libvpx) and H.264 (VideoToolbox) take the same protocol: one released buffer, one key frame, its picture read back red
+    // VP8 (libvpx) and H.264 (MediaCodec) take the same protocol: one released buffer, one key frame, its picture read back red
     {   _Alignas(16) static uint8_t d8[0x400], p8[0x40], m8[16 * 16 * 4];
         assert(!h_cv_poolsize(&size, &align, &pref, 1) && !h_cv_pool(p8, m8, size, &pref, 1, 0));
         assert(!h_cv_vp8init2(d8, 0x10000, 16, 16, 1, 1, 3) && cv_of(d8) && cv_of(d8)->codec == CV_VP8 && cv_of(d8)->vpx_ok);
@@ -352,7 +354,11 @@ int main(void) {
         assert(!h_cv_h264init2(dh, 0x10000, 64, 64, 1, 1, 3, NULL, 0) && cv_of(dh) && cv_of(dh)->codec == CV_H264 && cv_of(dh)->avc);
         assert(!h_cv_h264reg(dh, 0, ph, 0) && !h_cv_h264acq(&idx, &sync, dh));
         h_cv_h264rel(dh, 0, sync); assert(!h_cv_h264acq(&idx, &sync, dh) && !h_gs_trywait(&sync));
-        assert(!h_cv_h264submit(&id, dh, h264, sizeof h264, 5000000, true) && h_gs_trywait(&sync));   // end of stream: VideoToolbox gives its picture out
+        assert(!h_cv_h264submit(&id, dh, h264, sizeof h264, 5000000, true) && h_gs_trywait(&sync));   // the end drains the delayed picture
+        // The Android decoder sends the parameter sets separately and prefixes the IDR with a four-byte start code.
+        mavc *a = cv_of(dh)->avc;
+        assert(a->nsps == 21 && !memcmp(a->sps, h264 + 4, 21) && a->npps == 4 && !memcmp(a->pps, h264 + 29, 4));
+        assert(!memcmp(a->c->in, "\0\0\0\1", 4) && !memcmp(a->c->in + 4, h264 + 36, sizeof h264 - 36));
         assert(!h_cv_h264props(&w, &h, &cw, &ch, &ts, &eos, dh, 0) && w == 64 && h == 64 && ts == 5000000 && eos);
         assert(!h_cv_nv12(ph, 0, 0, 0, 64, 64, yuv, 64, 4096, yuv + 4096, 64, 2048));
         for (int i = 0; i < 4096; i++) assert(abs(yuv[i] - 81) <= 4);
@@ -395,7 +401,7 @@ int main(void) {
         for (int i = 0; i < 3; i++) (void)h_cv_vp9submit(&id, dt, vp9, sizeof vp9, 90000 + i, false);   // finalize with packets still queued
         assert(!h_cv_vp9fin(dt) && !cv_of(dt)); h_cv_poolfin(pt);
     }
-    {   _Alignas(16) uint8_t da[0x400]; memset(da, 0xab, sizeof da);   // AV1: a host decoder (VideoToolbox or dav1d; the stand-ins here), freed with it
+    {   _Alignas(16) uint8_t da[0x400]; memset(da, 0xab, sizeof da);   // AV1: a host decoder (MediaCodec or dav1d; the stand-ins here), freed with it
         assert(!h_cv_av1init2(da, 0x10000, 16, 16, 1, 1, 3) && cv_of(da) && cv_of(da)->codec == CV_AV1 && !h_cv_av1fin(da) && !cv_of(da) && !g_av1_live); }
     for (g_fp = 1; g_fp <= 2; g_fp++) {   // frame-parallel dav1d while the player takes nothing (Ocarina loading behind its title film): however many pictures a packet brings, none is lost
         _Alignas(16) static uint8_t df[0x400], pf[0x40], mf[16 * 16 * 4]; memset(df, 0, sizeof df); g_nfly = 0;

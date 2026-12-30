@@ -2,7 +2,7 @@
 
 dav1d 1.5.4 (upstream commit `54706fc`, 2026-07-14), unmodified. Upstream: <https://code.videolan.org/videolan/dav1d>.
 License: BSD 2-Clause, see `COPYING`; the contributors are in `THANKS.md`.
-The host decodes the games' AV1 movies with it where VideoToolbox has no AV1 decoder (Apple chips before M3 and A17 Pro), and on any chip with `DM_AV1_DAV1D=1` (`dm/host/hle_movie_av1.c`; Fire Emblem Fortune's Weave's movies are AV1). `dm/host/Makefile` builds it into `gen/dav1d/libdav1d.a`; the iOS build compiles the same files (`dm/ios/tools/gen_build.py` reads them from the Makefile).
+The host decodes the games' AV1 movies with it where the phone has no hardware AV1 decoder, and everywhere with `DM_AV1_DAV1D=1` (`dm/host/hle_movie_av1.c`; Fire Emblem Fortune's Weave's movies are AV1). `android/host/CMakeLists.txt` compiles it into the host.
 
 Only what an arm64 build needs is kept: `include/` (the public headers and `common/`), the C sources and headers of `src/`, and `src/arm/` with the 64-bit NEON assembly; the x86, 32-bit ARM, PowerPC, RISC-V and LoongArch code, the tools, tests and meson files are left out. The files compiled are those `src/meson.build` lists for aarch64 with both bit depths and the assembly on:
 

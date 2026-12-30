@@ -1,4 +1,4 @@
-// hle_audio.c unit test (silent sink): SDK 21's OutputStream on the host's AudioOut. A write of interleaved float frames becomes one 16-bit interleaved block,
+// hle_audio.c unit test: SDK 21's OutputStream on the host's AudioOut. A write of interleaved float frames becomes one 16-bit interleaved block,
 // the free frame count is the capacity less the frames queued, played blocks come back (the release event fires) and the count recovers; a purge after a stop
 // drops what was queued; the states are 0 not open, 1 stopped, 2 started.
 // A copy out of a queued block that takes 3 ms while g_slow is set, and a free that notices when that block is given away meanwhile
@@ -12,6 +12,7 @@ static void slow_copy(void *d, const void *s, size_t n) {
     memcpy(d, s, n);
 }
 static void watch_free(void *p, size_t span) { const char *f = atomic_load(&g_from); if (f && f >= (char *)p && f < (char *)p + span) atomic_store(&g_lost, 1); free(p); }
+#undef memcpy
 #define memcpy(d, s, n) slow_copy(d, s, n)
 #define free(p) watch_free(p, sizeof *(p) + 4 * 960)
 #include "../hle_audio.c"
@@ -83,7 +84,7 @@ int main(void) {
       if (h_os_Start(s2) || !signalled(before)) FAIL("no event at the start");
       h_os_Stop(s2); h_os_Close(s2); atomic_store(&g_sig, 0); }
 
-    // started, the silent sink plays the 100 ms in real time: the frames come back and the event fired
+    // started, AAudio plays the 100 ms in real time: the frames come back and the event fired
     if (h_os_Start(stream) || h_os_State(stream) != OS_STARTED) FAIL("start");
     uint64_t t0 = now_ns();
     while (h_os_Free(stream) != CAP && now_ns() - t0 < 5000000000ull) usleep(2000);

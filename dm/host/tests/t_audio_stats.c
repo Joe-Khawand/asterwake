@@ -53,13 +53,12 @@ static int checks, failures;
 #define CHECK(v, why) do { checks++; if (!(v)) { failures++; printf("FAIL: %s\n", why); } } while (0)
 static int wait_for(dispatch_semaphore_t s) { return !dispatch_semaphore_wait(s, dispatch_time(DISPATCH_TIME_NOW, 2000000000)); }
 static int render(void *out, int count, int with_pcm) {
-    aout *a = ao(out);
+    aout *a = ao(out); struct aa_out stream = {.a = a, .rate = a->rate, .ch = device_channels(a)};
     for (int i = 0; i < count; i++) {
         int frames = 1 + (i & 1); int16_t input[] = {123, -456, 789, -1234}, played[4] = {0};
         gbuf b = {.ptr = input, .cap = sizeof input, .size = (uint64_t)frames * 4};
         if (with_pcm && !h_au_Append(out, &b)) return 0;
-        AudioBufferList bl = {.mNumberBuffers = 1, .mBuffers = {{2, frames * 4, played}}};
-        in_callback = 1; au_render(a, NULL, NULL, 0, frames, &bl); in_callback = 0;
+        in_callback = 1; aa_render(NULL, &stream, played, frames); in_callback = 0;
         if (with_pcm) {
             int woke = !a->event || wait_for(released_event);
             int same = !memcmp(input, played, (size_t)frames * 4);
