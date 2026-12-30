@@ -331,8 +331,9 @@ int vka_up_on(void);
 VkCommandBuffer vka_up_begin(void);
 void vka_up_end(void);
 VkCommandBuffer vka_up_point(VkCommandBuffer cb);
+VkCommandBuffer vka_up_next(VkCommandBuffer cb, VkDeviceSize next);   // before reserving the next complete run
 VkCommandBuffer vka_up_cur(VkCommandBuffer cb);
-void vka_up_flush(void);
+int vka_up_flush(void);
 void vka_tex_uploads_wait(void);                     // vka_tex.c: the uploads helpers still fill the open batch's staging for (DM_VK_UPLOAD_ASYNC)
 void vka_up_throttle(void);                         // waits while more than DM_VK_UPLOAD_INFLIGHT_MB of batch staging is in flight (no lock held)
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms);

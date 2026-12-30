@@ -85,6 +85,7 @@ VkCommandBuffer vka_up_begin(void) { abort(); }
 VkCommandBuffer vka_up_cur(VkCommandBuffer cb) { return cb; }
 void vka_up_end(void) { abort(); }
 int vka_up_on(void) { return 0; }
+VkCommandBuffer vka_up_next(VkCommandBuffer cb, VkDeviceSize next) { abort(); }
 VkCommandBuffer vka_up_point(VkCommandBuffer cb) {
     return pages.fail == COMMAND_FAIL && pages.count == pages.at ? VK_NULL_HANDLE : cb;
 }

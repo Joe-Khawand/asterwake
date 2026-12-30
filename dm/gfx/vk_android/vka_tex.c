@@ -4945,7 +4945,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             if (vka_atlas_on() && (mode == ST_TRACK || mode == ST_FILL)) atlas_arrival(im);
             img_first_use(im, t, ucb ? ucb : cb, mode);
             if (touch_active()) touch_faults(0);
-            if (ucb) { tb0 = now_ns(); vka_up_point(vka_up_cur(ucb)); vka_up_end(); tb += now_ns() - tb0; }   // (an upload of many pieces, upload_mt or the helpers', checks the batch budget only here)
+            if (ucb) { tb0 = now_ns(); vka_up_point(vka_up_cur(ucb)); vka_up_end(); tb += now_ns() - tb0; }   // the last group, including small uploads done beside the recording
             atomic_fetch_add_explicit(&g_first_batch_ns, tb, memory_order_relaxed);
             if (block_candidate) block_discover(im, cb);
             throttle = ucb != VK_NULL_HANDLE;
@@ -5071,6 +5071,45 @@ static int upload_(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint64_t *nb
 #include "vka_uprun.h"
 #include "vka_upmt.h"   // the parts, their helper threads and the back-off after a late helper; whole uploads beside the recording
 static up_job *g_up_job;   // set by upload_beside around upload(): upload_mt fills it and queues it (g_tmu, the replay thread)
+typedef struct up_piece {
+    vka_span s;
+    uint32_t lv, ly, w, h, z, bx, by;
+    size_t pitch;
+    _Atomic int bad;
+    uint32_t run;   // layers from this one on in one staging span
+} up_piece;
+// A group ends on a complete run. Every helper must finish before the batch can
+// release its staging. Only the small asynchronous case hands off the parts array.
+static uint64_t upload_group(vka_img *im, const tex_t *t, VkCommandBuffer cb, up_piece *pc, uint32_t k,
+                             up_part *parts, uint32_t np, uint64_t size, up_job *job) {
+    const nvn_texdesc *d = &t->d; const vka_fmt *f = &im->f;
+    int fail = 0;
+    if (np) first_read();   // staging ready: dispatch the reads to the helpers and the caller
+    if (job) {
+        for (uint32_t i = 0; i < np; i++) parts[i].bad = NULL;
+        job->p = parts; job->n = np; up_job_queue(job); g_up_job = NULL;
+    } else if (np && !up_parallel(parts, np, size, &fail)) {
+        for (uint32_t i = 0; i < np; i++) {
+            up_part *a = &parts[i];
+            if (nvn_deswizzle_rows(a->d, a->lv, a->ly, a->src, a->dst, a->pitch, a->y0, a->y1))
+                fail = *a->bad = 1;
+        }
+    }
+    // A piece that could not be deswizzled ends the upload there, as on the serial path: the pieces before it are copied, it and those after it are not
+    if (fail) VRED_ONCE("texture serial %llu format %#x target %d: no CPU deswizzle", (unsigned long long)t->serial, d->format, d->target);
+    uint64_t bytes = 0;
+    for (uint32_t i = 0, n; i < k; i += n) {
+        up_piece *q = &pc[i];
+        for (n = 0; n < q->run && i + n < k && !atomic_load(&q[n].bad); n++) {}
+        if (!n) break;
+        VkBufferImageCopy c = {q->s.off, q->bx * f->bw, q->by * f->bh, {im->aspect, q->lv, q->ly, n}, {0, 0, 0}, {q->w, q->h, q->z}};
+        vk.vkCmdCopyBufferToImage(cb, q->s.buf, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+        if (vka_grid_enabled && !q->lv && !q->ly) grid_upload(im, q->s.ptr, q->pitch * q->by * q->z);
+        bytes += (uint64_t)q->pitch * q->by * q->z * n;
+        if (n < q->run && i + n < k) break;
+    }
+    return bytes;
+}
 // The block-linear pieces of a texture of at least DM_VK_UPLOAD_MT_MIN bytes, deswizzled in parallel into their scratch spans and copied; 1 = complete, -1 = incomplete, 0 = not taken (the serial path does it)
 static int upload_mt(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint64_t *nbytes) {
     const nvn_texdesc *d = &t->d; const vka_fmt *f = &im->f;
@@ -5085,51 +5124,78 @@ static int upload_mt(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint64_t *
     int minb = job ? 1 : VKA_ENV("DM_VK_UPLOAD_MT_MIN", 256 << 10);
     if (job && total >= UPMT_SMALL) return 0;   // (a large one is spread over the helpers at once, not one helper's)
     if (total < (uint64_t)(minb > 0 ? minb : 1) || npieces > 4096 || VKA_ENV("DM_VK_UPLOAD_MT", 3) <= 0) return 0;
-    typedef struct { vka_span s; uint32_t lv, ly, w, h, z, bx, by; size_t pitch; _Atomic int bad; uint32_t run; } piece_t;   // run: the layers from this one on in one staging span
-    piece_t *pc = malloc(npieces * sizeof *pc); up_part *parts = NULL; uint32_t np = 0, cap = 0;
+    up_piece *pc = malloc(npieces * sizeof *pc); up_part *parts = NULL; uint32_t np = 0, cap = 0;
     if (!pc) return 0;
     uint32_t k = 0;
+    // A failed restart may continue on the replay buffer only outside a render pass.
+    int loading = total > STAGE_BYTES && vka_load_staging();
+    int split = loading && !job && vka_scr_up && !vka_rp_is_open();
+    unsigned sent = 0;
+    uint64_t scratch = 0;
+    uint64_t group = 0, bytes = 0;
     for (uint32_t lv = 0; lv < im->levels; lv++) {
         uint32_t w = im->w >> lv ? im->w >> lv : 1, h = im->h >> lv ? im->h >> lv : 1, z = is3d ? (im->depth >> lv ? im->depth >> lv : 1) : 1;
         uint32_t bx = (w + f->bw - 1) / f->bw, by = (h + f->bh - 1) / f->bh; size_t pitch = (size_t)bx * f->bpb, piece = pitch * by * z;
         int rows = nvn_deswizzle_block_rows(d, lv + im->base);   // (the texture's level: image level lv is texture level lv + base, a soft texture's)
-        if (rows < 0 || (uint32_t)rows != by) { free(pc); free(parts); return 0; }   // (a shape the serial path reports)
+        if (rows < 0 || (uint32_t)rows != by) goto decline;
         for (uint32_t ly = 0, run = 0; ly < im->layers; ly++, run--, k++) {
-            piece_t *q = &pc[k]; *q = (piece_t){{0}, lv, ly, w, h, z, bx, by, pitch, 0, 0};
-            if (run) q->s = (vka_span){q[-1].s.buf, q[-1].s.ptr + piece, q[-1].s.off + piece};
-            else if (!vka_scratch(piece * (run = vur_layers(piece, im->layers - ly)), 16, &q->s)) goto cut;   // (no scratch: as the serial path, the pieces before it are uploaded)
+            int start = !run;
+            if (start) {
+                run = vur_layers(piece, im->layers - ly);
+                if (split && group && group + piece * run > STAGE_BYTES) {
+                    uint64_t copied = upload_group(im, t, cb, pc, k, parts, np, group, NULL);
+                    bytes += copied;
+                    uint64_t used = vka_scratch_bytes(NULL);
+                    if (used > scratch) scratch = used;
+                    VkCommandBuffer prev = cb;
+                    if (copied != group || !(cb = vka_up_next(cb, piece * run))) goto done;
+                    if (cb != prev) sent++;
+                    // The previous spans may already have retired. Start the next group from scratch.
+                    k = np = 0; group = 0;
+                    if (!vka_scr_up) split = 0;
+                }
+            }
+            up_piece *q = &pc[k]; *q = (up_piece){{0}, lv, ly, w, h, z, bx, by, pitch, 0, 0};
+            if (!start) q->s = (vka_span){q[-1].s.buf, q[-1].s.ptr + piece, q[-1].s.off + piece};
+            else if (!vka_scratch(piece * run, 16, &q->s)) goto cut;
+            group += piece;
             q->run = run;
             // Runs of block rows of at least ~64 KB (all slices of a 3D level in each)
             uint32_t per = (uint32_t)((65536 + pitch * z - 1) / (pitch * z)); if (!per) per = 1;
             for (uint32_t y = 0; y < by; y += per) {
-                if (np == cap) { cap = cap ? cap * 2 : 64; up_part *n2 = realloc(parts, cap * sizeof *parts); if (!n2) { free(pc); free(parts); return 0; } parts = n2; }
+                if (np == cap) {
+                    cap = cap ? cap * 2 : 64;
+                    up_part *n2 = realloc(parts, cap * sizeof *parts);
+                    if (!n2) goto decline;
+                    parts = n2;
+                }
                 parts[np++] = (up_part){job ? &job->d : d, t->mem, q->s.ptr, pitch, lv + im->base, ly, y, y + per < by ? y + per : by, &q->bad};
             }
         }
     }
-cut:;
-    int fail = 0;
-    if (np) first_read();   // staging ready: dispatch the reads to the helpers and the caller
-    if (job) { for (uint32_t i = 0; i < np; i++) parts[i].bad = NULL; job->p = parts; job->n = np; parts = NULL; up_job_queue(job); g_up_job = NULL; }
-    else if (!up_parallel(parts, np, total, &fail)) { for (uint32_t i = 0; i < np; i++) if (nvn_deswizzle_rows(parts[i].d, parts[i].lv, parts[i].ly, parts[i].src, parts[i].dst, parts[i].pitch, parts[i].y0, parts[i].y1)) { fail = 1; *parts[i].bad = 1; } }
-    free(parts);
-    // A piece that could not be deswizzled ends the upload there, as on the serial path: the pieces before it are copied, it and those after it are not
-    if (fail) VRED_ONCE("texture serial %llu format %#x target %d: no CPU deswizzle", (unsigned long long)t->serial, d->format, d->target);
-    uint64_t bytes = 0;
-    for (uint32_t i = 0, n; i < k; i += n) {
-        piece_t *q = &pc[i];
-        for (n = 0; n < q->run && i + n < k && !atomic_load(&q[n].bad); n++) {}
-        if (!n) break;
-        VkBufferImageCopy c = {q->s.off, q->bx * f->bw, q->by * f->bh, {im->aspect, q->lv, q->ly, n}, {0, 0, 0}, {q->w, q->h, q->z}};
-        vk.vkCmdCopyBufferToImage(cb, q->s.buf, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
-        if (vka_grid_enabled && !q->lv && !q->ly) grid_upload(im, q->s.ptr, q->pitch * q->by * q->z);
-        bytes += (uint64_t)q->pitch * q->by * q->z * n;
-        if (n < q->run && i + n < k) break;
+cut:
+    bytes += upload_group(im, t, cb, pc, k, parts, np, group, job);
+    if (job) parts = NULL;
+done:
+    free(parts); free(pc);
+    if (loading) {
+        // The device can still own earlier groups. Sample all staging at group
+        // boundaries, including the case where the upload could not be split.
+        static unsigned count;   // replay thread
+        unsigned n = ++count;
+        if (n <= 4 || !(n & (n - 1)) || VKA_ENV("DM_VK_RAM_SAVER_DIAG", 0)) {
+            uint64_t used = vka_scratch_bytes(NULL);
+            VLOGQ(mem, "RAM saver load upload #%u: serial %llu, %.1f/%.1f MiB, %u early batches, scratch up to %.1f MiB",
+                  n, (unsigned long long)im->serial, bytes / 1048576.0, total / 1048576.0, sent, (used > scratch ? used : scratch) / 1048576.0);
+        }
     }
-    free(pc);
     if (bytes != total) im->mip_pgen = 0;   // Never write uninitialized levels back to the pool.
     *nbytes = bytes;
     return bytes == total ? 1 : -1;
+decline:
+    if (bytes) goto done;   // No serial restart after a copy was recorded.
+    free(parts); free(pc);
+    return 0;
 }
 void vka_tex_first_stats(uint64_t out[9]) {   // vka_perf.c's long-frame line: first contents' write protection, edge hashes, upload batch; new images' minor faults; upload_mt's wait; late edges (count, wall ns, CPU us, major faults)
     out[0] = atomic_load_explicit(&g_first_prot_ns, memory_order_relaxed); out[1] = atomic_load_explicit(&g_first_edge_ns, memory_order_relaxed);

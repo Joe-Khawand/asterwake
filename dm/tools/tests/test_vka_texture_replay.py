@@ -1679,9 +1679,10 @@ static VkResult sblk_new(VkDeviceSize n, int indices, int required, sblk **out) 
         code += r"""
 typedef int VkCommandBuffer;
 #define NUP 2
-static int g_ui, flushed, fail_begin;
+#define VK_NULL_HANDLE 0
+static int g_ui, flushed, fail_begin, fail_submit;
 static struct { VkCommandBuffer cb; } g_ub[NUP] = {{1}, {2}};
-static void vka_up_flush(void) { flushed++; g_ui = -1; }
+static int vka_up_flush(void) { flushed++; g_ui = -1; return !fail_submit; }
 static VkCommandBuffer vka_rp_cb(void) { return 3; }
 static VkCommandBuffer vka_up_begin(void) {
     if (fail_begin) { fail_begin = 0; return 0; }
@@ -1690,7 +1691,7 @@ static VkCommandBuffer vka_up_begin(void) {
     return g_ub[g_ui].cb;
 }
 """
-        code += part("void vka_up_end(void) {", "void vka_up_flush(")
+        code += part("void vka_up_end(void) {", "int vka_up_flush(")
         code += part("void vka_up_throttle(", "void vka_up_stats(")
         code += r"""
 static void allocation_pressure(void) {
@@ -1749,10 +1750,15 @@ int main(void) {
     small_pressure();
     g_ubytes = 16*MB;
     assert(vka_up_point(1) == 1 && !flushed);
+    assert(vka_up_next(1, 2*MB) == 1 && !flushed);   // ordinary 64 MiB threshold
     loading = 1; batch_mb = 64;
     assert(vka_up_point(1) == 1 && !flushed);
+    g_ubytes = 14*MB; batch_mb = 16;
+    assert(vka_up_next(1, 3*MB) == 1 && !flushed);   // explicit threshold is not projected
     batch_mb = NAN;
-    assert(vka_up_point(1) == 2 && flushed == 1);
+    assert(vka_up_next(1, 2*MB) == 1 && !flushed);   // the next run fits exactly
+    assert(vka_up_next(1, 3*MB) == 2 && flushed == 1);
+    g_ubytes = 16*MB;
     assert(vka_up_cur(1) == 2);   // the original batch was sent
     fail_begin = 1;
     VkCommandBuffer last_copy = vka_up_point(2);
@@ -1766,6 +1772,13 @@ int main(void) {
     assert(g_ui >= 0 && vka_up_cur(1) == last_copy && !vka_scr_up);
     vka_up_end();
     assert(vka_up_begin() == 2 && vka_up_cur(2) == 2 && vka_scr_up);
+    fail_submit = 1;
+    assert(!vka_up_next(2, MB) && flushed == 3 && g_ui < 0);
+    fail_submit = 0;
+    assert(vka_up_begin() == 2);
+    hung = fail_begin = 1;
+    assert(!vka_up_point(2) && !vka_up_cur(2));
+    hung = fail_begin = 0;
     vka_up_end();
     g_ubytes = 0;
     g_utl = 1; query_error = 1; assert(up_done() == 0); query_error = 0;

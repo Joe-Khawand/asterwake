@@ -1821,29 +1821,35 @@ void vka_up_end(void) { vka_scr_up = 0; }
 static int is_batch(VkCommandBuffer cb) { for (int i = 0; i < NUP; i++) if (cb && g_ub[i].cb == cb) return 1; return 0; }
 // No batch can be begun (a slot's batch still runs after the hang time): the upload goes on in the submission being recorded, with its staging (the batch before it was sent,
 // so its image's first barrier and copies come before; an upload stopped half-way would leave a tracked image with part of its content for good)
-static VkCommandBuffer up_fallback(void) { vka_scr_up = 0; return vka_rp_cb(); }
+static VkCommandBuffer up_fallback(void) { vka_scr_up = 0; return vka_hung() ? VK_NULL_HANDLE : vka_rp_cb(); }
 VkCommandBuffer vka_up_cur(VkCommandBuffer cb) {   // the open batch when cb was one (vka_up_point may have sent it), else cb
     if (!is_batch(cb)) return cb;
+    if (vka_hung()) return VK_NULL_HANDLE;
     // After a failed restart the remaining copies use the replay buffer. Keep their barrier there too.
     if (!vka_scr_up) return vka_rp_cb();
     if (g_ui >= 0) return g_ub[g_ui].cb;
     VkCommandBuffer n = vka_up_begin(); return n ? n : up_fallback();
 }
-VkCommandBuffer vka_up_point(VkCommandBuffer cb) {
+VkCommandBuffer vka_up_next(VkCommandBuffer cb, VkDeviceSize next) {
     if (g_ui < 0 || cb != g_ub[g_ui].cb) return cb;
     pthread_mutex_lock(&g_smu); VkDeviceSize n = g_ubytes; pthread_mutex_unlock(&g_smu);
     double configured = VKA_ENVF("DM_VK_UPLOAD_BATCH_MB", NAN);
-    double mb = vkhw_upload_mb(configured, vka_load_staging(), VKHW_BATCH_MB, VKHW_LOAD_BATCH_MB);
-    if ((double)n < mb * 1048576.0) return cb;
+    int load = vka_load_staging();
+    double mb = vkhw_upload_mb(configured, load, VKHW_BATCH_MB, VKHW_LOAD_BATCH_MB);
+    // Finish the current block before a large array's next run spills into another.
+    // Keep user thresholds based on the bytes actually reserved.
+    int spill = next && n && load && isnan(configured) && n + next > (VKHW_LOAD_BATCH_MB << 20);
+    if (!spill && (double)n < mb * 1048576.0) return cb;
     if (isnan(configured) && n < (VKHW_BATCH_MB << 20)) up_load_note(0, n);
-    vka_up_flush();
+    if (!vka_up_flush()) return VK_NULL_HANDLE;
     VkCommandBuffer nb = vka_up_begin(); return nb ? nb : up_fallback();
 }
-void vka_up_flush(void) {
+VkCommandBuffer vka_up_point(VkCommandBuffer cb) { return vka_up_next(cb, 0); }
+int vka_up_flush(void) {
     vka_tex_uploads_wait();   // staging filled beside the recording: this batch's, and that of the re-uploads recorded in the part that goes after it (DM_VK_REUP_ASYNC)
-    if (g_ui < 0) return;
+    if (g_ui < 0) return 1;
     unsigned k = (unsigned)g_ui; g_ui = -1;
-    if (vka_hung()) return;   // abandon the open buffer and its staging for the lifetime of the failed device
+    if (vka_hung()) return 0;   // abandon the open buffer and its staging for the lifetime of the failed device
     VkCommandBuffer cb = g_ub[k].cb;
     vka_barrier(cb);   // everything the batch wrote, for every later submission on the queue
     vka_xp_ts(cb, 2);
@@ -1868,6 +1874,7 @@ void vka_up_flush(void) {
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("upload batch %llu: %d (its images keep what they held)", (unsigned long long)v, r); }
     g_ub[k].val = v; g_n_ubatch++;
     retire(1, v);
+    return !r;
 }
 // Backpressure: the batches in flight hold at most DM_VK_UPLOAD_INFLIGHT_MB of staging (the oldest is waited for; the GPU runs them in queue order). Called where the
 // replay thread holds no lock (vka_tex_get after the table lock, chunk, the commit): the present and other threads that take the image table do not wait for the GPU
