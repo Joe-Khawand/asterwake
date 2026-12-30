@@ -93,6 +93,21 @@ class Stream(unittest.TestCase):
             at = ss.InFile('x', 1 << 40); at.t -= 5; at.now(10)
         self.assertEqual(out.getvalue(), '', 'not in a pool worker (J > 1)')
 
+    def test_prepare_names_the_work_before_a_large_read_without_paths(self):
+        out = io.StringIO()
+        with mock.patch.object(ss, 'PREPARE_SCAN', object()), mock.patch.object(ss, 'AT', (3, 79)), \
+                contextlib.redirect_stdout(out):
+            ss.InFile('/secret/game.fdata', 700 << 20)
+            cache = ss.ScanCache(str(self.tmp / 'secret'), 'one')
+            cache.add(0, [self.scan()])
+            cache.flush()
+            with mock.patch.object(ss, 'LARGE', 1):
+                resumed = ss.ScanCache(cache.d, 'one')
+        self.assertEqual(set(resumed.have), {0})
+        self.assertIn('split: reading file 4/79 (700 MiB)', out.getvalue())
+        self.assertIn('split: restoring batch 0 (', out.getvalue())
+        self.assertNotIn('secret', out.getvalue())
+
 
 class Signature(unittest.TestCase):
     """shader_sig agrees with same_shader, which compared the bytes of two copies"""

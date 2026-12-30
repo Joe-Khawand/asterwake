@@ -1058,7 +1058,11 @@ AT = None   # (files done, files in all) while pooled scans in this process (J=1
 class InFile:
     """Progress inside one large file (the phone's card sat still for minutes on Pokopia's 2.38 GiB .fdata): 'progress: <done>/<total> <n>%' at most every 2 s, the files'
     count as pooled prints it and how far into this file; only for a file over LARGE bytes and in this process (AT)"""
-    def __init__(self, label, size): self.size, self.t = size, time.monotonic()
+    def __init__(self, label, size):
+        self.size, self.t = size, time.monotonic()
+        if PREPARE_SCAN and size > LARGE:
+            position = f' {AT[0] + 1}/{AT[1]}' if AT else ''
+            print(f'split: reading file{position} ({size >> 20} MiB)', flush=True)
     def now(self, pos):
         if AT and self.size > LARGE and time.monotonic() - self.t >= 2:
             print(f'progress: {AT[0]}/{AT[1]} {min(99, pos * 100 // self.size)}%', flush=True); self.t = time.monotonic()
@@ -5790,7 +5794,16 @@ class ScanCache:
         if not d: return
         try: self._open(d, digest)
         except OSError as e: self._off(e)
-        if self.have: print(f'resuming the split: {len(self.have)} file(s) already scanned ({d})', flush=True)
+        if self.have:
+            location = '' if PREPARE_SCAN else f' ({d})'
+            print(f'resuming the split: {len(self.have)} file(s) already scanned{location}', flush=True)
+
+    def _read(self, name):
+        # On a low-memory stop the last line distinguishes restoring a large batch from reading the next game file.
+        with open(os.path.join(self.d, name), 'rb') as f:
+            if PREPARE_SCAN and (size := os.fstat(f.fileno()).st_size) > LARGE:
+                print(f'split: restoring batch {int(name[:-4])} ({size >> 20} MiB)', flush=True)
+            return ResultUnpickler(f).load()
 
     def _open(self, d, digest):
         os.makedirs(d, exist_ok=True)
@@ -5817,7 +5830,7 @@ class ScanCache:
                 if f not in ('digest', 'jobs'): _remove(os.path.join(d, f))   # a temporary file a stop left
                 continue
             try:
-                with open(os.path.join(d, f), 'rb') as fh: part = ResultUnpickler(fh).load()
+                part = self._read(f)
                 if not isinstance(part, dict) or not all(isinstance(k, int) for k in part): raise ValueError('not {job index: result}')
             except Refused as e:   # a class the allow-list does not know: a planted file, or a result type ResultUnpickler must learn. Said, never silent
                 print(f'[RED] {os.path.join(d, f)}: {e}; the file is dropped and its files are scanned again', flush=True)
@@ -5848,7 +5861,7 @@ class ScanCache:
                        if len(v[2]) > 0x880 and not nvn2_ctl(v[2]))
         for f in os.listdir(d):
             try:
-                with open(os.path.join(d, f), 'rb') as h: part = ResultUnpickler(h).load()
+                part = self._read(f)
             except Exception: _remove(os.path.join(d, f)); continue   # cut short: its jobs are scanned again
             self._write(f, {moved[i]: result for i, result in part.items() if i in moved and current(result)})
 
