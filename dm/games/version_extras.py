@@ -19,7 +19,7 @@ import game
 GATES = REPO / 'dm/tools/version_gates.py'
 JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android/VersionExtras.java'
 SHAPE = {28, 29, 30, 31, 32, 38}   # dm/host/dm.h: the gates that follow the picture's shape (OBS_PKP_*, OBS_OOT_WIDE, OBS_DKB_WIDE, OBS_MTF_WIDE)
-KINDS = SHAPE | {34, 41}           # and OBS_MTF_SIZE (a scene smaller than the game's own sizes), OBS_MTF_GLYPH (no lost glyphs at half rate)
+KINDS = SHAPE | {34, 35, 36, 41}   # and OBS_MTF_SIZE (a scene smaller than the game's own sizes), OBS_OOT_SHADOW and OBS_OOT_FOLIAGE (shorter distances), OBS_MTF_GLYPH (no lost glyphs at half rate)
 # How a version starts until the player picks something, where Fast or Sharp's own first start is worse than the size its profile was tuned to: the 3D scene in pixels at Sharp and Fast as
 # a start of it notes them (oe_auto.h: the smaller one is used, from the first start on instead of the second), or the window's size
 SIZES = {'9ede03836568bcd34434dfc29bc61e04': '1327104/2073600',   # Kirby Air Riders: 1536x864, 1920x1080 (logs of Dev 813)
@@ -71,6 +71,15 @@ def scenes(g):   # build.gradle sceneOf's scene_arg rows: game arguments, nothin
     return ';'.join('|'.join(clean(x).replace(';', ',').replace('|', ',') for x in (r[0], ' '.join(r[3:]) or r[0], r[1], 'arg', ' '.join(r[2].split()).replace('{s}', r[1]))) for r in g.values('scene_arg'))
 
 
+def options(g, main):   # build.gradle optionsOf, for the options of stubs that patch_nso.py places without the profile (OPTIONS in the patches.py)
+    if main not in patches(g).get('OPTIONS', {}): return ''
+    rows = []
+    for env, label, about, *more in g.values('option'):
+        words = ' '.join(more).split(); named = dict(w.split('=', 1) for w in words if '=' in w)
+        if 'needs' in named: rows.append('|'.join(clean(x).replace(';', ',').replace('|', ',') for x in (env, label, about, words[0], named.get('implies', ''), named['needs'], named.get('value', ''))))
+    return ';'.join(rows)
+
+
 def start(g, main):
     if main in SIZES: return SIZES[main]
     if any(r[0] == main for r in g.values('window_fn')): return next((r[0] for r in g.values('android_window')), '1920x1080')   # the launcher's default, Prefs.WINDOW_DEFAULT
@@ -92,7 +101,7 @@ def fps60(g, main):
 
 
 def make():
-    gates, rows = {}, []
+    gates, stubs, rows = {}, {}, []
     for g in game.all_games():
         mains = [b['main'] for b in g.builds().values() if 'main' in b]
         obs = {b: [r for r in rs if r[1] & 0xff in KINDS] for b, rs in patches(g).get('OBS', {}).items()} if (g.dir / 'patches.py').is_file() else {}
@@ -106,7 +115,8 @@ def make():
             variants = ','.join(f'{r[0]}={label.strip()}' for r in g.values('variant') if main in patches(g).get('VARIANT_CUTS', {}).get(r[0], {}) for label in (r[2] if len(r) > 2 else r[0]).split('|'))
             cheat = next((p.read_text(encoding='utf-8') for p in g.cheats() if p.stem == main[:16].upper()), '')
             row = [main, res, '1' if named('drs_ctl') else '', scenes(g), variants, module + '|' + ','.join(r[0] for r in g.values('aspect')) if module and g.values('aspect') else '',
-                   '1' if ['sead'] in g.values('fps_decouple') else '', start(g, main), 'DM_AV1_DAV1D_FP=1' if ['dav1d'] in g.values('av1_decoder') else '', fps60(g, main)]   # (films the phone's decoder drops pictures of)
+                   '1' if ['sead'] in g.values('fps_decouple') else '', start(g, main), 'DM_AV1_DAV1D_FP=1' if ['dav1d'] in g.values('av1_decoder') else '', fps60(g, main), options(g, main), '1' if g.values('mesh_vegetation_cut') else '']   # (films the phone's decoder drops pictures of)
+            if options(g, main): stubs[main] = g.id
             if any(row[1:]) or cheat: rows.append((g.get('name', g.id), row, cheat))
     py = ['# Made by dm/games/version_extras.py from the games\' patches.py: do not edit. The observation gates of choices only one build has, by the module\'s NSO build ID:',
           '# (offset, gate number and parameter, the instruction there, what it is). patch_nso.py places them for a game that is prepared without its profile', 'GATES = {']
@@ -115,7 +125,8 @@ def make():
     j = lambda s: '"' + s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n') + '"'
     java = ['    private static final String[][] TABLE = {']
     for name, row, cheat in rows: java.append(f'        {{{", ".join(j(c) for c in [*row[:9], cheat, *row[9:]])}}},   // {clean(name)}')
-    return '\n'.join(py + ['}', '']), '\n'.join(java + ['    };', ''])
+    py += ['}', '# Stubs of one build that do nothing until the player picks their option: the game whose patches.py has them (OPTIONS), by main build ID', f'OPTIONS = {stubs!r}']
+    return '\n'.join(py + ['']), '\n'.join(java + ['    };', ''])
 
 
 def main():

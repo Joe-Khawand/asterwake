@@ -35,6 +35,13 @@ GATES = {
         (0x3b5c758, 0x5d1f, 'a941a269', 'movie layer draw, after its viewport struct at x29-0x28 is built (ldp x9,x8,[x19,#0x18]); the viewport pulled into the middle 16:9'),
         (0x284824, 0x601f, 'f9400108', "save picture: the viewport helper's SetViewport call (ldr x8,[x8]; x1..x4 = x, y, w, h); the middle 16:9 fills the texture"),
         (0x4753c8, 0x931f, '38746b08', 'scene manager view update (ldrb w8,[x24,x20]); x19 the manager, whose LOD start coefficient (+0xd90) and ModelLodParam MaxLevelDistScale are scaled'),
+        (0x568be8, 0x4824, 'bd404a68', 'foliage update: ldr s8,[x19,#0x48] Dist_Undergrowth0'),
+        (0x568c04, 0x4c24, 'bd404e60', 'foliage update: ldr s0,[x19,#0x4c] Dist_Undergrowth1'),
+        (0x569228, 0x4424, 'bd404668', 'foliage update: ldr s8,[x19,#0x44] Dist_Ornament'),
+        (0x569244, 0x4024, 'bd404269', 'foliage update: ldr s9,[x19,#0x40] Dist_LowTreeShootLeaf'),
+        (0x569260, 0x3824, 'bd403a6b', 'foliage update: ldr s11,[x19,#0x38] Dist_LowTree'),
+        (0x56927c, 0x3c24, 'bd403e6c', 'foliage update: ldr s12,[x19,#0x3c] Dist_LowTreeShadow'),
+        (0x712f60, 0x23, 'b9425008', 'depth shadow cascade fit (ldr w8,[x0,#0x250], the cascade count); x0 the depth shadow, its split distances at [x0+0x330]'),
     ],
     'e25c90c1c136638885659fd55bf8a03b': [
         (0x45e238, 0x1320, 'bd410660', 'scene camera updater projection update, before it reads the fovy (ldr s0,[x19,#0x104]); x19 the updater (aspect +0x100, fovy degrees +0x104)'),
@@ -46,3 +53,5 @@ GATES = {
         (0x13cb50, 0x6020, 'a95e4ff4', "the game's own layout class's build main+0x13c94c, done (ldp x20,x19,[sp,#0x1e0]: x19 is still the layout); the root pane at +0x18"),
     ],
 }
+# Stubs of one build that do nothing until the player picks their option: the game whose patches.py has them (OPTIONS), by main build ID
+OPTIONS = {'e0f3ccfaf50065ae4ea01eb5aeb13b1a': '0400486024DEC000'}

@@ -26,7 +26,7 @@ if capstone.cs_version()[0] != 5:   # the rewriter uses Capstone 5's names (CS_A
     sys.exit(f'[RED] Capstone {capstone.__version__} is unsupported; the rewriter requires Capstone 5.x. Run: {shlex.join([sys.executable, "-m", "pip", "install", "capstone>=5,<6"])}')
 from capstone import *
 from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
-import nso, nso_asm
+import nso, nso_asm, version_gates
 from nso_asm import *   # the instruction encoders (B, ADRP, LDRX, ...), shared with the per-build patch files
 
 # The NSP script terminates a failed or cancelled rewrite with SIGTERM. Exit through the pool's context manager so it reaps the workers too.
@@ -216,6 +216,13 @@ FS_MATCH = None
 if NAME == 'main' and BUILD_ID not in PATCHES['FRAME_STEP']:
     from nso_match import locate_stub
     FS_MATCH = locate_stub(IMG, TEXT_END, PATCHES['MATCH_FRAME_STEP'].get(os.path.basename(os.environ.get('DM_GAME', '').rstrip('/')), {}).get(NAME, []))
+# Options of one build: without the games' own patches, the stubs its patches.py calls OPTIONS, which do nothing until the player picks an option. They use the frame step's state page and
+# leave the frame step itself alone, so the host paces the game as any other (OPTIONS_ONLY in the fixups table)
+OPTIONS_ONLY = SHARED_ONLY and TARGET == 'android' and NAME == 'main' and BUILD_ID in version_gates.OPTIONS
+if OPTIONS_ONLY:
+    import runpy
+    STATE_STUBS = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games', version_gates.OPTIONS[BUILD_ID], 'patches.py'))['OPTIONS'][BUILD_ID]
+else: STATE_STUBS = FS_MATCH[0]['stub'] if FS_MATCH else PATCHES['FRAME_STEP'].get(BUILD_ID) if NAME == 'main' else None
 # Ordinary matched stubs do not declare a frame step. Keep their FPS dependency
 # separate: finding the engine interval alone does not prove every consumer scales.
 STUB_RULES = PATCHES['MATCH_STUBS'].get(os.path.basename(os.environ.get('DM_GAME', '').rstrip('/')), {}).get(NAME, [])
@@ -228,7 +235,7 @@ if STUB_RULES and BUILD_ID not in PATCHES['STUBS']:
 # The frame step state page is the page after the key page. An appended patch area starts on the first 64 KB boundary after the key page, which is that page itself when the key
 # page ends on such a boundary (Hades II's v0 main): a main that gets the state page then starts its patch area 64 KB later. Nothing has been written to the patch area yet, and
 # every other module keeps its layout
-if (BUILD_ID in PATCHES['FRAME_STEP'] or FS_MATCH) and NAME == 'main' and not FAR and PATCH_OFF < KEY_PAGE_OFF + 0x4000 + 0x1000:
+if STATE_STUBS and not FAR and PATCH_OFF < KEY_PAGE_OFF + 0x4000 + 0x1000:
     PATCH_OFF += 0x10000
 for off, ob, nb, why in cuts:
     ob, nb = bytes.fromhex(ob), bytes.fromhex(nb)
@@ -1623,7 +1630,6 @@ for n_site, a in enumerate(sorted(kinds)):
 
 # Without the games' own patches, a build named in version_gates.py still gets its gates for the choices only it has (the picture's shape, a smaller scene, no lost glyphs at half
 # rate). They do nothing until the player picks one, so a gate that has no room leaves all of them out instead of stopping the rewrite
-import version_gates
 def gate_room(off, ow):
     return (off < TEXT_END and f'{struct.unpack_from("<I", IMG, off)[0]:08x}' == ow and off not in kinds
             and not any(lo <= off < hi for wseg in windows for lo, hi in [(wseg[0].address, wseg[-1].address + 4)]))
@@ -1741,13 +1747,12 @@ obs += region_obs
 # ctx.others the other functions a MATCH_FRAME_STEP rule names, ctx.found what an anchored rule's find returned, ctx.address(offset) the data address an adrp there and the add / load / store after it make (in the original
 # text: the fingerprints mask those pages, so a matched stub reads the globals it needs from its functions), and ctx.capabilities.add(name) declares a launcher capability the
 # stubs provide (written as CAPABILITIES are)
-FRAME_STEP = PATCHES['FRAME_STEP']
 FS_STATE_OFF = 0
 STEP_MAX = 0   # n = the stubs give the game steps of at most n vsyncs (ctx.step_max): the fixups table says so (STEP_MAX n), and the host holds frames at most n vsyncs (nvn_fstep.h smax)
 RENDER_SCALE = 0   # n = the build has a render-scale stub (state +0x10) that takes scales up to n: the fixups table says so (RENDER_SCALE n), the loader holds DM_RENDER_SCALE to it and the launcher offers the setting up to it (dm/games/settings.tsv)
 FS_CAPABILITIES = set()   # capabilities the frame step stubs declare (ctx.capabilities)
 OOT_PATCHES = 0
-if (BUILD_ID in FRAME_STEP or FS_MATCH) and NAME == 'main':
+if STATE_STUBS:
     FS_STATE_OFF = KEY_PAGE_OFF + 0x4000
     if FAR:
         # The loader supplies zero-filled BSS/key pages for a front patch area.
@@ -1782,7 +1787,7 @@ if FS_STATE_OFF:   # the build's stubs (FRAME_STEP of its patches.py), or those 
                                             state=FS_STATE_OFF, render_scale=0, step_max=0, base=FS_MATCH[1] if FS_MATCH else 0, others=FS_MATCH[2] if FS_MATCH else {},
                                             found=FS_MATCH[3] if FS_MATCH else None, capabilities=set(), address=lambda off, lo_off=None: stub_address(off, 'frame step', lo_off),
                                             counter=lambda reg, off: emit_registered_gate('cntpct', reg, off), build_id=MOD.build_id.hex(), oot_patches=0)
-    (FS_MATCH[0]['stub'] if FS_MATCH else FRAME_STEP[BUILD_ID])(fs); RENDER_SCALE = fs.render_scale; STEP_MAX = fs.step_max; FS_CAPABILITIES = fs.capabilities; OOT_PATCHES = fs.oot_patches
+    STATE_STUBS(fs); RENDER_SCALE = fs.render_scale; STEP_MAX = fs.step_max; FS_CAPABILITIES = fs.capabilities; OOT_PATCHES = fs.oot_patches
 
 # ---- Stubs (the modules whose patch file has STUBS of their build) ----
 # A fix of the game's own code that needs more instructions than its sites hold: STUBS[build ID](ctx) in its patches.py assembles them into the patch area and branches there from
@@ -2181,6 +2186,7 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     if TARGET == 'android': f.write('# TARGET_ANDROID\t1\n')   # the slot base of Targets above: an Apple host refuses this module, an Android host every other
     if FS_STATE_OFF: f.write(f'# FPS_STATE_OFF\t{FS_STATE_OFF:#x}\n')   # frame step state page (FRAME_STEP): the loader writes the target fps there
     if OOT_PATCHES: f.write('# OOT_PATCHES\t1\n')
+    if OPTIONS_ONLY: f.write('# OPTIONS_ONLY\t1\n')   # the state page holds the options' switches and no frame step
     if UE_CALLS:
         f.write(f'# UE_MALLOC_VT\t{UE_VT:#x}\n# UE_MALLOC_SLOT\t{UE_SLOT:#x}\n')   # Unreal's FMallocBinned3 (ue_malloc.py): its vtable and the slot of its name getter, which names the slot layout
         if UE_PTR is not None: f.write(f'# UE_MALLOC_PTR\t{UE_PTR:#x}\n')   # static FMallocBinned3* pointer stored by the cut constructor

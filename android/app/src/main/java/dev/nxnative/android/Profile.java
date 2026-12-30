@@ -797,7 +797,7 @@ public final class Profile {
         if (fps != null) p.fpsProfileCaps = java.util.Arrays.stream(fps[1].trim().split(" +")).mapToInt(Integer::parseInt).toArray();
         java.util.regex.Matcher main = java.util.regex.Pattern.compile("(?:^| )main=([0-9a-f]{32})").matcher(builds);
         VersionExtras e = p.extras = main.find() ? VersionExtras.of(main.group(1)) : VersionExtras.ofPacks(packDirs(id));
-        if (e != null) { p.resolution = e.resolution; p.drs = e.drs; p.scenes = e.scenes; p.variants = e.variants; p.cheats = !e.cheats.isEmpty(); if (e.fps60.contains("DM_FPS_LIMIT=60")) p.fpsLimit = 60; }   // offered; the game's own until picked (Prefs.picked)
+        if (e != null) { p.options = parseOptions(e.options); p.vegetationDetail = e.vegetation; p.resolution = e.resolution; p.drs = e.drs; p.scenes = e.scenes; p.variants = e.variants; p.cheats = !e.cheats.isEmpty(); if (e.fps60.contains("DM_FPS_LIMIT=60")) p.fpsLimit = 60; }   // offered; the game's own until picked (Prefs.picked)
         p.dlss = VersionExtras.dlss(packDirs(id)) || new File(new File(registry, id), "dlss").isFile();   // found in its code by the preparation, or seen while it ran (dlssSeen)
         p.gamesDir = games;
         p.buildKey = games == null ? null : games.getParentFile().getName();

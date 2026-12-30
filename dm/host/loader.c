@@ -300,6 +300,7 @@ static void read_layout(module_t *m, const char *dir) {
         else if (!strcmp(key, "DATA_OFF")) m->data_off = v;
         else if (!strcmp(key, "FPS_STATE_OFF")) m->fps_state_off = v;
         else if (!strcmp(key, "OOT_PATCHES")) m->oot_patches = v == 1;
+        else if (!strcmp(key, "OPTIONS_ONLY")) m->options_only = v == 1;
         else if (!strcmp(key, "UE_MALLOC_VT")) m->ue_malloc_vt = v;
         else if (!strcmp(key, "UE_MALLOC_SLOT")) m->ue_malloc_slot = (unsigned)v;
         else if (!strcmp(key, "UE_MALLOC_PTR")) m->ue_malloc_ptr = v;
@@ -358,12 +359,14 @@ static void read_layout(module_t *m, const char *dir) {
 uint8_t *dm_fps_state;
 int dm_fps_step_max;   // the largest step the stubs give the game (STEP_MAX in its fixups table; 0 = FSTEP_MAX): the frame step holds frames and pays back within it (hle_nvn.c)
 static const char *g_fps_mod;   // the module holding the state page (for the log)
-static unsigned g_oot_patches;
+static uint8_t *g_oot_patches;   // the state page of a main with Ocarina's options
 static void install_fps_state(module_t *m) {
     size_t used = m->oot_patches ? 0x48 : 0x40;
     if (m->fps_state_off + used > m->size || m->fps_state_off < m->key_page_off + m->key_page_size) die("%s: frame step state page out of range", m->name);
-    dm_fps_state = m->base + m->fps_state_off; g_fps_mod = m->name; dm_fps_step_max = (int)m->step_max;
-    g_oot_patches = m->oot_patches;
+    uint8_t *page = m->base + m->fps_state_off;
+    if (m->oot_patches) g_oot_patches = page;
+    if (m->options_only) return;
+    dm_fps_state = page; g_fps_mod = m->name; dm_fps_step_max = (int)m->step_max;
 }
 
 static void oot_patches_apply(void) {
@@ -378,8 +381,8 @@ static void oot_patches_apply(void) {
         if (flags) LOG("[RED] Ocarina add-ons require a rewritten main with OOT_PATCHES support");
         return;
     }
-    memcpy(dm_fps_state + 0x38, &flags, sizeof flags);
-    LOGQ(boot, "%s: Ocarina add-ons: Max Resolution %s, Texture Pool x2 %s, FPS Unlock %s", g_fps_mod,
+    memcpy(g_oot_patches + 0x38, &flags, sizeof flags);
+    LOGQ(boot, "main: Ocarina add-ons: Max Resolution %s, Texture Pool x2 %s, FPS Unlock %s",
         max_res ? "on" : "off", pool_x2 ? "on" : "off", fps_unlock ? "on" : "off");
 }
 // The settings in the state page, written when the game starts (main.c, after host loading): on iOS the loading runs at app launch, before the launcher has set DM_FPS_TARGET and

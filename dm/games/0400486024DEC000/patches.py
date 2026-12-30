@@ -167,6 +167,8 @@ def frame_step(ctx):
         lichii_options(ctx)
 
 FRAME_STEP = {'e0f3ccfaf50065ae4ea01eb5aeb13b1a': frame_step}
+# The part of it that does nothing until its player picks one of the options: a preparation without the profile makes this alone (patch_nso.py "Options of one build")
+OPTIONS = {'e0f3ccfaf50065ae4ea01eb5aeb13b1a': lichii_options}
 
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
 # purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
