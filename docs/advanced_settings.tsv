@@ -258,6 +258,7 @@ DM_OOT_MAX_RESOLUTION	developer	Game			text			both
 DM_OOT_SHADOW_RANGE	friendly	Graphics	Shadow range	the game is slow in a field or town (a shorter range draws fewer shadow casters)	choice	Long (500)=500;Medium (200)=200;Short (100)=100;Very short (50)=50	Full (the game's own)	game	Shadows end nearer to Link; at Short and Very short distant shadows stop at a line.			0400486024DEC000	slow;fps;lag		live
 DM_OOT_SHORT_YIELD	developer	Game			text		2	both							
 DM_OOT_TEXTURE_POOL_X2	developer	Memory			text			both							
+DM_OOT_TURF_DENSITY	advanced	Graphics	Grass density	dense lawns slow down the game	choice	High (75%)=75;Half (50%)=50;Low (25%)=25	Full density	game	Lawns look thinner. Restart the game to apply.			0400486024DEC000	slow;fps;lag		
 DM_OOT_WIDE_KEEP	developer	Diagnostics			text			both							
 DM_OPEN_USERS	internal	Diagnostics			text			both						set by the launcher	
 DM_OPMODE	developer	Game			text			both							
