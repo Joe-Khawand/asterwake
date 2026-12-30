@@ -2002,6 +2002,9 @@ int main(void) {
     def test_automatic_texture_detail_follows_memory_pressure(self):
         run_texture("automatic_detail")
 
+    def test_area_trim_does_not_reduce_texture_detail(self):
+        run_texture("loading_detail")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -129,6 +129,26 @@ static void keep_windows(void) {
     assert(g_img_tight && img_keep_frames_env() == 18 && g_img_saver.keep_frames == 32);
 }
 
+// A deliberate trim between areas is not a measure of what fits in memory.
+static void loading_detail(void) {
+    set_number("DM_VK_RAM_SAVER", 1);
+    available_mb = 4096;
+    vktl_cfg cfg = {.saver = 1};
+    vka_img scene = {.bytes = 480 * VKTL_MIB}, old = {.bytes = 1800 * VKTL_MIB};
+    vka_img *images[] = {&scene, &old};
+    g_live = images;
+    g_nlive = 2;
+    g_img_bytes = scene.bytes + old.bytes;
+    for (int i = 0; i <= VKSOFT_AUTO_RUN; i++) {
+        frame += 60;
+        scene.last_frame = frame;
+        g_img_made_b += VKTL_LOAD_BYTES;
+        img_limit_update(frame, cfg);
+        if (i) assert(g_img_load.on && g_img_lim == VKTL_FLOOR && g_img_ws == scene.bytes);
+    }
+    assert(!g_soft_auto && !g_soft_tight && !soft_on());
+}
+
 // Automatic starts at full detail on On. New textures must follow the working
 // set even when the player has not changed a setting since the first upload.
 static void automatic_detail(void) {
