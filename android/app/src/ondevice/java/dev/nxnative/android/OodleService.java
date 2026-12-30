@@ -115,7 +115,7 @@ public final class OodleService extends Service {
             Os.setenv("DM_OODLE_MODULES", dir, true);
             if (r.getString("dmLog") != null) Os.setenv("DM_LOG", r.getString("dmLog"), true);
             GameHost.load(title);
-            GameHost.configure(title, modules, r.getString("build"), new File(r.getString("profile")));
+            GameHost.configure(title, modules, r.getString("build"), r.getString("profile") == null ? null : new File(r.getString("profile")));
             if (Native.startDecoder(new String[] {"nxhost", dir}) != 0) throw new IOException("cannot start the host thread");
         } catch (Exception | LinkageError e) {
             String reason = "[RED] archive decoder service: " + e;

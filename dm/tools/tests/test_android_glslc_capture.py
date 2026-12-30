@@ -181,7 +181,7 @@ METHOD
         static File capture;
         static int start(String[] args, String[] env, String log, String cwd) throws IOException {
             boots++;
-            assert Arrays.equals(args, new String[]{"nxhost", root.getPath(), "main", "sdk"});
+            assert Arrays.equals(args, new String[]{"nxhost", root.getPath()});
             assert new File(cwd).equals(new File(root, "glslc-boot"));
             assert new File(cwd, "save").isDirectory() && new File(cwd, "temp").isDirectory();
             assert List.of(env).containsAll(List.of("DM_SAVE=" + new File(cwd, "save"), "HOME=" + cwd,
