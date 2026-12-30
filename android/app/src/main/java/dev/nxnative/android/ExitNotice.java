@@ -1,7 +1,6 @@
 package dev.nxnative.android;
 
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -89,11 +88,15 @@ final class ExitNotice {
         return "java".equals(st) || "native".equals(st) || "host_exit".equals(st);
     }
 
-    /** An end Android reports as for memory: its low-memory reason, or a kill whose description names the low-memory killer */
+    // Match Android's kill reason, not a substring of an exception message or an oom_score_adj field.
+    // Keep the same vocabulary as MEMORY_KILL in log_digest.py.
+    private static final Pattern MEMORY_KILL = Pattern.compile(
+            "(?i)\\b(?:(?:lmkd?|low[ _-]?mem(?:ory)?|oom)(?:[ _-]?kill(?:er|ed)?)?|out[ _-]of[ _-]memory)\\b");
+
     static boolean memoryKill(int reason, String desc) {
         if (reason == LOW_MEMORY) return true;
-        String d = desc == null ? "" : desc.toLowerCase(Locale.ROOT);
-        return d.contains("lmk") || d.contains("low memory") || d.contains("lowmemory") || d.contains("oom");
+        // An allocator abort or Java exception can mention OOM and still have a useful crash trace.
+        return reason != CRASH && reason != CRASH_NATIVE && desc != null && MEMORY_KILL.matcher(desc).find();
     }
 
     /** What the host measured of a game's memory on this device (Prefs.memoryNote; vka_lowram.h vklr_need): nothing yet, it reached 70 % of RAM, or it stayed under half */

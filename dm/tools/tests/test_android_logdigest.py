@@ -113,6 +113,12 @@ class LauncherDigest(unittest.TestCase):
         self.assertEqual(v, ['out_of_memory', '-', '-', '-'])          # no line says why: no likely cause, no link
         _, v = self.same(start() + frames(1), RUN, SIGNALED, 9)
         self.assertEqual(v[0], 'killed')
+        for desc in ('LowMemoryKiller', 'low_memory', 'OOM', 'oom-kill', 'out of memory'):
+            _, v = self.same(start() + frames(1), RUN, SIGNALED, 9, desc)
+            self.assertEqual(v[0], 'out_of_memory', desc)
+        for desc in ('boom', 'oom_score_adj=0'):
+            _, v = self.same(start() + frames(1), RUN, SIGNALED, 9, desc)
+            self.assertEqual(v[0], 'killed', desc)
 
     def test_java_crash(self):
         _, v = self.same(start() + ['[RED] crash: uncaught exception on thread main, the game process ends',

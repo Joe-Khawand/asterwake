@@ -107,6 +107,10 @@ class ExitNotice(unittest.TestCase):
         mem = 'Android closed it: the phone ran out of memory. Closing other apps before playing can help.'
         self.assertEqual(self.cause(RUN, LOW_MEMORY), mem)
         self.assertEqual(self.cause(RUN, SIGNALED, 9, 'lmk'), mem)                               # phones that report the low-memory killer as a signal
+        for desc in ('lmkd', 'LowMemoryKiller', 'low_memory', 'oom-kill', 'OOM killer', 'out of memory'):
+            self.assertEqual(self.cause(RUN, SIGNALED, 9, desc), mem, desc)
+        for desc in ('boom', 'zoom service', 'oom_score_adj=0'):
+            self.assertEqual(self.cause(RUN, SIGNALED, 9, desc), self.cause(RUN, SIGNALED, 9), desc)
         self.assertTrue(self.cause(RUN, LOW_MEMORY, bg=True).startswith('Android closed it while it was in the background'))
         self.assertTrue(self.cause(RUN, SIGNALED, 9).startswith('Android closed it without saying why'))
         self.assertEqual(self.cause(RUN, ANR), 'Android closed it because it stopped responding.')

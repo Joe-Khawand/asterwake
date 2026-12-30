@@ -668,6 +668,8 @@ DRIVER_ID_RX = re.compile(r'driver ID (\d+)')
 APP_ID_RX = re.compile(r'/Android/data/([\w.]+)/files')
 CRASH_RX = re.compile(r'^\[dm\] CRASH sig=(\d+)(.*)$')
 GAME_MOD = re.compile(r'^(main|sdk|subsdk\d*|rtld)\+0x[0-9a-f]+$')
+# Same kill descriptions as ExitNotice.memoryKill. An am_kill event alone can be routine cleanup.
+MEMORY_KILL = re.compile(r'(?i)\b(?:(?:lmkd?|low[ _-]?mem(?:ory)?|oom)(?:[ _-]?kill(?:er|ed)?)?|out[ _-]of[ _-]memory)\b')
 JAVA_CRASH_RX = re.compile(r'\[RED\] crash: uncaught exception on thread (.+?), the game process ends')
 
 # logcat
@@ -813,8 +815,9 @@ class Digest:
             r = self.rules_rx.search(line)
             if r >= 0: self._hit(r, 0, msg, 'logcat')
             if lvl == 'F' and tag == 'libc' and ':game' in msg: self.flags['logcat_signal'] += 1
-            if 'lowmemorykiller' in tag.lower() or 'am_kill' in tag or 'lowmemorykiller' in msg:
-                if ':game' in msg: self.flags['logcat_lmk'] += 1
+            if ':game' in msg and ('lowmemorykiller' in tag.lower() or 'lowmemorykiller' in msg
+                                   or tag == 'am_kill' and MEMORY_KILL.search(msg)):
+                self.flags['logcat_lmk'] += 1
         if tomb is not None and keep: self.tomb = tomb
 
     # -- results
@@ -835,11 +838,12 @@ class Digest:
         except ValueError: reason = -1
         try: status = int(rec.get('android_status', 0))
         except ValueError: status = 0
-        desc = rec.get('android_description', '').lower()
+        desc = rec.get('android_description', '')
         bg = int(rec.get('android_importance', '100') or 100) > 200 if rec.get('android_importance', '').isdigit() else False
         gpu = self.first_rule(('driver',))
         oom = self.first_rule(('oom',))
-        lmk = self.flags['logcat_lmk'] > 0 or reason == R_LOW_MEMORY or any(w in desc for w in ('lmk', 'low memory', 'lowmemory', 'oom'))
+        lmk = self.flags['logcat_lmk'] > 0 or reason == R_LOW_MEMORY or (
+            reason not in (R_CRASH, R_CRASH_NATIVE) and MEMORY_KILL.search(desc))
         crash = self.crash is not None or st == 'native' or reason == R_CRASH_NATIVE or self.flags['logcat_signal'] > 0 or self.tomb is not None
         fatal = self.first_rule(('fatal',))
         hang = self.first_rule(('hang',))

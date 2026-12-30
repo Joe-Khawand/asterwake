@@ -163,6 +163,13 @@ class Verdicts(Base):
         self.assertEqual((d['verdict']['kind'], d['verdict']['rule']), ('out_of_memory', 'lmk-kill'))
         self.assertEqual(d['verdict']['sentence'], L.NOTICE['MEMORY'])
 
+    def test_kill_event_needs_a_memory_reason(self):
+        lc = self.root / 'logcat.txt'
+        for why, memory in [('cached #17', False), ('LowMem', True)]:
+            lc.write_text('11-09 10:12:00.000   700   720 I am_kill : [0,4242,dev.nxnative.android:game,900,' + why + ']\n')
+            d = self.digest(start() + frames(2), logcat=lc)
+            self.assertEqual(d['verdict']['kind'] == 'out_of_memory', memory, why)
+
     def test_oom_from_exit_info_and_native_record(self):
         info = self.root / 'exitinfo.txt'
         info.write_text('  package: dev.nxnative.android\n        ApplicationExitInfo #0:\n          timestamp=x pid=4242\n'

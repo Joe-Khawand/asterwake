@@ -34,7 +34,7 @@ final class LogDigest {
     private static final int FLAGS = "The Android Project".equals(System.getProperty("java.vendor")) ? 0 : Pattern.UNICODE_CHARACTER_CLASS;
 
     // ApplicationExitInfo.REASON_* (as ExitNotice; the tool's R_*)
-    private static final int R_EXIT_SELF = 1, R_SIGNALED = 2, R_LOW_MEMORY = 3, R_CRASH = 4, R_CRASH_NATIVE = 5, R_ANR = 6, R_RESOURCES = 9;
+    private static final int R_EXIT_SELF = 1, R_SIGNALED = 2, R_CRASH = 4, R_CRASH_NATIVE = 5, R_ANR = 6, R_RESOURCES = 9;
 
     // ---------------------------------------------------------------- tables
 
@@ -340,8 +340,6 @@ final class LogDigest {
         return -1;
     }
 
-    private static String lower(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT); }
-
     /**
      * The tool's verdict for this log, the run's exit record (last-exit.txt's keys: state, rc) and Android's exit info for its process (reason ExitNotice.NONE without
      * one; background: its importance was below visible)
@@ -352,9 +350,8 @@ final class LogDigest {
 
     private Verdict verdict0(Map<String, String> rec, int reason, int status, String desc, boolean background) {
         String st = rec.get("state");
-        String d = lower(desc);
         int gpu = firstRule("driver"), oom = firstRule("oom"), fatal = firstRule("fatal"), hang = firstRule("hang");
-        boolean lmk = reason == R_LOW_MEMORY || d.contains("lmk") || d.contains("low memory") || d.contains("lowmemory") || d.contains("oom");
+        boolean lmk = ExitNotice.memoryKill(reason, desc);
         boolean crashed = crash != null || "native".equals(st) || reason == R_CRASH_NATIVE;
         Verdict v = new Verdict();
         int rule = -1;

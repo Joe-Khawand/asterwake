@@ -485,6 +485,11 @@ public final class ReportJvmTest {
                 "a restored task can still report an exit that was already shown");
         Map<String, String> running = Map.of("state", "running");
         check(ReportEvidence.automaticCandidate(running, ExitNotice.NONE, 0, null), "a missing exit may still have a crash log");
+        check(ReportEvidence.automaticCandidate(running, ExitNotice.CRASH, 0, "java.lang.IllegalStateException: boom"),
+                "an exception message containing oom is not a low-memory kill");
+        check(ReportEvidence.automaticCandidate(running, ExitNotice.CRASH, 0, "java.lang.OutOfMemoryError: out of memory")
+                && ReportEvidence.automaticCandidate(running, ExitNotice.CRASH_NATIVE, 0, "Scudo OOM"),
+                "a recorded allocator crash needs a trace even when its message names memory");
         check(!ReportEvidence.automaticCandidate(running, ExitNotice.SIGNALED, 9, null)
                 && !ReportEvidence.automaticCandidate(running, ExitNotice.UNKNOWN, 0, "lmkd"),
                 "a killed process should not start an automatic log scan");
