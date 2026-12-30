@@ -837,6 +837,25 @@ final class Prefs {
         }
         return texDetail(titleId, saver, null, null) > 0;
     }
+    static final class MemoryDefaults {
+        final boolean saver, detail;
+        MemoryDefaults(boolean saver, boolean detail) { this.saver = saver; this.detail = detail; }
+    }
+    // Which per-game rows prevent the 8 GB default from taking effect? Resetting the rows
+    // cannot remove a separate override in a file, the game's environment or global Advanced.
+    static MemoryDefaults memoryDefaults(Context c, String id, int recommended, java.util.List<String> extra) {
+        if (recommended != 2 || AdvancedSettings.effective(c, "DM_VK_RAM_SAVER", id) != null
+                || AdvancedSettings.own(c, "DM_VK_TEX_SOFT", null) != null
+                || AdvancedSettings.own(c, "DM_VK_TEX_SOFT_LEVELS", null) != null) return null;
+        for (String kv : extra) {
+            if (kv.startsWith("DM_VK_RAM_SAVER=") || kv.startsWith("DM_VK_TEX_SOFT=") || kv.startsWith("DM_VK_TEX_SOFT_LEVELS=")) return null;
+        }
+        boolean saver = ramSaverLevel(c, id) < recommended;
+        // Evaluate the texture choice with Strong, since it can already be Softest after that one change.
+        boolean detail = texDetail(id, recommended, AdvancedSettings.own(c, "DM_VK_TEX_SOFT", id),
+                AdvancedSettings.own(c, "DM_VK_TEX_SOFT_LEVELS", id)) < 2;
+        return saver || detail ? new MemoryDefaults(saver, detail) : null;
+    }
     /** Match soft_on and soft_levels at startup. The explicit choice wins over Strong. */
     static int texDetail(String titleId, int saver, String on, String lv) {
         if (on == null || on.isEmpty() ? saver < 2 && texDetailDefault(titleId) == 0 : textureNumber(on) == 0) return 0;

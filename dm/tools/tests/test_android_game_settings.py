@@ -135,10 +135,18 @@ class Prefs {
                 || !Objects.equals(levels, AdvancedSettings.own(null, "DM_VK_TEX_SOFT_LEVELS", "g")))
             throw new AssertionError("partial texture choice " + prefs.disk);
     }
+    static void advice(int recommended, boolean changeSaver, boolean changeDetail, String... extra) {
+        Map<String,Object> before = new HashMap<>(prefs.disk);
+        MemoryDefaults tip = memoryDefaults(null, "g", recommended, List.of(extra));
+        if ((tip != null) != (changeSaver || changeDetail)
+                || tip != null && (tip.saver != changeSaver || tip.detail != changeDetail) || !prefs.disk.equals(before))
+            throw new AssertionError("memory advice " + saver + " " + recommended + " " + before);
+    }
     public static void main(String[] args) {
         if (texDetail(null, "g") != 0) throw new AssertionError("automatic full");
         saver = 2;
         if (texDetail(null, "g") != 2 || ownTexDetail(null, "g")) throw new AssertionError("automatic Strong");
+        advice(2, false, false);
         if (texDetail("g", 2, "0", null) != 0 || texDetail("g", 2, null, "1") != 1 ||
                 texDetail("g", 2, "1", null) != 2 || texDetail("g", 1, null, "2") != 0 ||
                 texDetail("g", 1, "0.0", null) != 0 || texDetail("g", 2, null, "1.0") != 1 ||
@@ -151,11 +159,28 @@ class Prefs {
             throw new AssertionError("next launch overrides");
         saver = 1;
         if (texDetail(null, "g") != 0) throw new AssertionError("ordinary saver");
+        advice(1, false, false);
+        advice(2, true, false);
+        advice(2, false, false, "DM_VK_RAM_SAVER=1");
+        cut(() -> texDetail(null, "g", 0), "0", null);
+        advice(2, true, true);
+        advice(1, false, false);
+        advice(2, false, false, "DM_VK_TEX_SOFT=0");
+        prefs.disk.put("adv:DM_VK_TEX_SOFT", "0");
+        advice(2, false, false);
+        prefs.disk.remove("adv:DM_VK_TEX_SOFT");
+        saver = 2;
+        advice(2, false, true);
+        cut(() -> texDetail(null, "g", 1), "1", "1");
+        advice(2, false, true);
+        saver = 1;
         cut(() -> texDetail(null, "g", 2), "1", "2");
+        advice(2, true, false);
         cut(() -> texDetail(null, "g", null), null, null);
         prefs.disk.put("ram_saver_strong@g", true);
         cut(() -> strongMoved(null, "g"), "1", "2");
         if (prefs.contains("ram_saver_strong@g") || !prefs.getBoolean("ram_saver2@g", false)) throw new AssertionError("migration");
+        advice(2, true, false);
         for (int hold : new int[]{0, 1}) {
             prefs.disk.put("scene_hold@g", hold);
             prefs.disk.put("scene_hold@other", 1 - hold);

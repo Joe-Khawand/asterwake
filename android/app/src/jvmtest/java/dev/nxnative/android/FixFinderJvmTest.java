@@ -29,6 +29,12 @@ public final class FixFinderJvmTest {
         List<AdvancedTable.Row> table = AdvancedTable.parse(new String(Files.readAllBytes(Paths.get(a[0])), StandardCharsets.UTF_8));
         List<FixFinder.Fix> real = FixFinder.parse(new String(Files.readAllBytes(Paths.get(a[1])), StandardCharsets.UTF_8));
         check(!real.isEmpty(), "the table has rows");
+        check(FixFinder.advice(true, false, "out_of_memory") == FixFinder.Advice.MEMORY, "foreground memory kill");
+        check(FixFinder.advice(true, false, null) == FixFinder.Advice.MEMORY, "Android kill without a log");
+        check(FixFinder.advice(true, true, "out_of_memory") == FixFinder.Advice.NONE, "background memory kill");
+        check(FixFinder.advice(true, true, null) == FixFinder.Advice.NONE, "background kill without a log");
+        check(FixFinder.advice(true, false, "driver_lost") == FixFinder.Advice.STANDARD, "driver verdict wins");
+        check(FixFinder.advice(false, false, "out_of_memory") == FixFinder.Advice.STANDARD, "native allocation error");
         String id = "0400000000000001";
         Mem strong = new Mem();
         strong.soft = id;

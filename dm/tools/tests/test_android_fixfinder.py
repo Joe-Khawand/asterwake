@@ -27,6 +27,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('FixOffer.find(a, v, rec)', s)
         self.assertIn('FixOffer.add(a, b, fix, rec)', s)    # the notice
         self.assertIn('FixOffer.add(a, mb, fix, rec)', s)   # What it means
+        self.assertIn('FixOffer.memoryTip(a, id)', s)
 
     def test_fix_offer_sets_the_game_row(self):
         s = (JAVA / 'FixOffer.java').read_text(encoding='utf-8')

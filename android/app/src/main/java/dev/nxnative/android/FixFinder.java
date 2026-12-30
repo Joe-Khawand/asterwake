@@ -47,6 +47,15 @@ final class FixFinder {
         return "";
     }
 
+    enum Advice { STANDARD, MEMORY, NONE }
+
+    // Only suggest recovering the device defaults for a foreground Android memory kill.
+    // A driver reset or another more specific verdict takes priority over the exit record.
+    static Advice advice(boolean memoryKill, boolean background, String kind) {
+        if (!memoryKill || kind != null && !"out_of_memory".equals(kind)) return Advice.STANDARD;
+        return background ? Advice.NONE : Advice.MEMORY;
+    }
+
     /** The key of a run's end: its digest rule's id, else "exit:" and the verdict's kind; null without either */
     static String key(String rule, String kind) {
         if (rule != null && !rule.isEmpty()) return rule;

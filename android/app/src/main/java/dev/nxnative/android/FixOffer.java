@@ -39,6 +39,18 @@ final class FixOffer {
         };
     }
 
+    /** Advice only. A saved On choice can override Strong even after a foreground memory kill. */
+    static String memoryTip(Context c, String id) {
+        int recommended = Prefs.ramSaverDefault(c, id);
+        if (recommended != 2) return "";
+        Prefs.MemoryDefaults tip = Prefs.memoryDefaults(c, id, recommended, RendererEnv.extraLines(c, id));
+        if (tip == null) return "";
+        String text = "\n\n" + Tx.s(R.string.game_recommended_for_this_phone);
+        if (tip.saver) text += "\n" + Tx.s(R.string.game_ram_saver) + " › " + Tx.s(R.string.game_default_value, Tx.s(R.string.game_ram_saver_strong));
+        if (tip.detail) text += "\n" + Tx.s(R.string.game_texture_detail) + " › " + Tx.s(R.string.game_automatic);
+        return text;
+    }
+
     /** The fix for this end (v: the log's digest, rec: the exit record), or null; a fix found is remembered as offered for the game */
     static FixFinder.Fix find(Context c, LogDigest.Verdict v, Map<String, String> rec) {
         if (v == null) return null;

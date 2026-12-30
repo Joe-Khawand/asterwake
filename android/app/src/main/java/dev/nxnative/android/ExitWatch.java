@@ -303,7 +303,10 @@ final class ExitWatch {
             LogDigest.Verdict v = digest(a, log, rec, end);
             // Check the next launch's files off the UI thread. Keep this result in memory only.
             String id = rec.get("title");
-            if (v != null && id != null && !"1".equals(rec.get("soft_textures"))) {
+            FixFinder.Advice advice = FixFinder.advice(ExitNotice.memoryKill(end.reason, end.desc), end.background, v == null ? null : v.kind);
+            String tip = advice == FixFinder.Advice.MEMORY && id != null ? FixOffer.memoryTip(a, id) : "";
+            boolean offer = advice != FixFinder.Advice.NONE && tip.isEmpty();
+            if (offer && v != null && id != null && !"1".equals(rec.get("soft_textures"))) {
                 String key = FixFinder.key(v.rule, v.kind);
                 for (FixFinder.Fix f : FixOffer.fixes(a)) {
                     if (!f.rule.equals(key) || !f.name.equals("DM_VK_TEX_SOFT")) continue;
@@ -320,8 +323,8 @@ final class ExitWatch {
                 File dg = log == null ? null : digestOf(log);
                 String url = v == null ? null : v.docUrl();
                 String likely = LogDigest.likely(v, end.why);
-                FixFinder.Fix fix = FixOffer.find(a, v, rec);   // "Try: <row>" for this end (FixFinder), on the notice and on What it means
-                AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE()).setMessage(ExitNotice.message(rec.get("name"), end.why, likely, log != null))
+                FixFinder.Fix fix = offer ? FixOffer.find(a, v, rec) : null;
+                AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE()).setMessage(ExitNotice.message(rec.get("name"), end.why, likely, log != null) + tip)
                         .setPositiveButton(android.R.string.ok, null);
                 android.widget.LinearLayout actions = FixOffer.add(a, b, fix, rec);
                 a.reports.crash(b, actions, log, rec, end);
