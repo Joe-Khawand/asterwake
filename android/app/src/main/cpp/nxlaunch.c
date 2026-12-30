@@ -219,7 +219,8 @@ static void memory_sample(uint64_t ms) {
     vkrs_read("/proc/meminfo", info, sizeof info);
     if (!vkrs_due(&history, ms, info)) return;
     vkrs_read("/proc/self/status", status, sizeof status);
-    vkrs_sample(line, sizeof line, &history, status, info, nxhost_vk_allocated_bytes ? nxhost_vk_allocated_bytes() : -1);
+    int64_t anon = -1, allocated = nxhost_vk_allocated_bytes ? nxhost_vk_allocated_bytes(&anon) : -1;
+    vkrs_sample(line, sizeof line, &history, status, info, allocated, anon);
     fprintf(stderr, "%s\n", line);
 }
 static void *memory_thread(void *p) {

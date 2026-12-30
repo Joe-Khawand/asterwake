@@ -518,7 +518,7 @@ public final class ReportJvmTest {
                 && !ReportEvidence.needsContext(prompt.end) && !ReportEvidence.needsContext(automatic.end), "report hint");
         String samples = "";
         for (int i = 1; i <= 5; i++) samples += "[nxlaunch] memory: t=" + i + "000000ms rss=3000MiB peak=10496MiB avail=1024MiB "
-                + "vkAlloc=3200MiB anon=1200MiB swap=2400MiB swapFree=3200MiB minAvail=293MiB minAt=123400ms\n";
+                + "vkAlloc=3200MiB vkAnon=850MiB anon=1200MiB swap=2400MiB swapFree=3200MiB minAvail=293MiB minAt=123400ms\n";
         String digest = game(rules, Source.PREVIOUS, samples + nativeCrash + "[nxlaunch] memory: t=6ms\n",
                 "running", ExitNotice.SIGNALED, 11).digest;
         check(digest.contains(samples.substring(samples.indexOf('\n') + 1)) && !digest.contains("t=1000000ms")

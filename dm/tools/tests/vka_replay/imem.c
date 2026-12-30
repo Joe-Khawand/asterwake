@@ -113,11 +113,16 @@ static void mixed(void) {
     vka_imem b = holes_image(300 * MB, img);
     uint64_t slack;
     assert(vka_imem_cache_bytes(&slack, NULL) == 400 * MB);
-    assert(nxhost_vk_allocated_bytes() == 400 * MB && vka_imem_own_bytes() == 100 * MB);
+    int64_t anon = 0;
+    assert(nxhost_vk_allocated_bytes(&anon) == 400 * MB && anon == 100 * MB);
+    assert(vka_imem_own_bytes() == 100 * MB);
+    pthread_mutex_lock(&g_dmu);
+    assert(nxhost_vk_allocated_bytes(&anon) == -1 && anon == -1);
+    pthread_mutex_unlock(&g_dmu);
     vka_imem_free(&a);
-    assert(nxhost_vk_allocated_bytes() == 300 * MB && !vka_imem_own_bytes());
+    assert(nxhost_vk_allocated_bytes(&anon) == 300 * MB && anon == 0 && !vka_imem_own_bytes());
     vka_imem_free(&b);
-    assert(!live && !nxhost_vk_allocated_bytes());
+    assert(!live && !nxhost_vk_allocated_bytes(&anon) && anon == 0);
     // The handle keeps its backing while spare and when taken again.
     accept_anon = 1;
     vka_imem p = holes_image(12 * MB, VK_NULL_HANDLE);
@@ -130,9 +135,9 @@ static void mixed(void) {
     // The first attempt writes the hint but fails. The retry releases the spare and ignores the hint.
     accept_anon = fail_once = 1;
     vka_imem c = holes_image(100 * MB, img);
-    assert(!fail_once && live == 1 && nxhost_vk_allocated_bytes() == 100 * MB && !vka_imem_own_bytes());
+    assert(!fail_once && live == 1 && nxhost_vk_allocated_bytes(&anon) == 100 * MB && anon == 0 && !vka_imem_own_bytes());
     vka_imem_free(&c);
-    assert(!live && !nxhost_vk_allocated_bytes());
+    assert(!live && !nxhost_vk_allocated_bytes(&anon) && anon == 0);
 }
 static void holes(void) {
     vka_imem a = holes_image(12 * MB, VK_NULL_HANDLE); assert(!a.blk && made == 1);           // no block there: an allocation of its own, and none is made for it

@@ -61,24 +61,28 @@ static vka_modmap g_dmh;   // handle -> (site + 1) << 48 | size
 static pthread_mutex_t g_dmu = PTHREAD_MUTEX_INITIALIZER;
 
 // Under g_dmu. Reject a full site table or a mismatch with the live handles (e.g. the map could not grow).
-static int64_t dms_bytes(uint32_t mask) {
-    int64_t bytes = 0, handles = 0;
+static int64_t dms_bytes(int64_t *anon) {
+    int64_t bytes = 0, handles = 0, images = 0;
     for (int i = 0; i < g_dms_n; i++) {
-        if (!mask || (g_dms[i].flags & mask)) bytes += g_dms[i].bytes;
+        bytes += g_dms[i].bytes;
+        if (g_dms[i].flags & DMS_ANON) images += g_dms[i].bytes;
         handles += g_dms[i].n;
     }
     int known = g_dms_n > 0 && g_dms_n < DMS_N && handles == (int64_t)g_dmh.n;
+    *anon = known ? images : -1;
     return known ? bytes : -1;
 }
-int64_t nxhost_vk_allocated_bytes(void) {
+int64_t nxhost_vk_allocated_bytes(int64_t *anon) {
+    *anon = -1;
     if (pthread_mutex_trylock(&g_dmu)) return -1;   // the launcher skips a busy tracker
-    int64_t bytes = dms_bytes(0);
+    int64_t bytes = dms_bytes(anon);
     pthread_mutex_unlock(&g_dmu);
     return bytes;
 }
 uint64_t vka_imem_own_bytes(void) {
+    int64_t bytes;
     pthread_mutex_lock(&g_dmu);
-    int64_t bytes = dms_bytes(DMS_ANON);
+    dms_bytes(&bytes);
     pthread_mutex_unlock(&g_dmu);
     return bytes > 0 ? (uint64_t)bytes : 0;
 }

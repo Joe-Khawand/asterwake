@@ -25,7 +25,9 @@ The digest identifies the source of each game report. An in-game snapshot record
 
 The launcher checks available memory before startup and every two seconds. It writes a line at each check through the first minute, then every ten seconds. A new low below 1 GiB also triggers a line the first time it enters a lower 128 MiB band. Each line carries the lowest observed device-wide `MemAvailable` (`minAvail`) and when it first occurred (`minAt`, milliseconds since launch). A sudden kill can leave a gap after the last sample. Android may supply its own earlier RSS sample for an exited process (`androidSampleRssMiB`). Neither source measures the exact instant of death.
 
-For longer sessions, compare readings from the same part of the game. `anon` is the anonymous part of resident memory. Falling RSS with rising process `swap` can mean pages moved out of RAM. `avail` and `swapFree` describe the whole device. Tracked Vulkan allocations can overlap the other counters. Avoid adding them to RSS. A question mark means the counter was unavailable.
+For longer sessions, compare readings from the same part of the game. `anon` is the anonymous part of resident memory. Falling RSS with rising process `swap` can mean pages moved out of RAM. `avail` and `swapFree` describe the whole device.
+
+`vkAlloc` tracks live Vulkan allocations made by the app. `vkAnon` is the portion the driver confirmed uses anonymous image pages. Zero means no such pages were confirmed. A driver can ignore the request. These pages can also appear in `anon` or `swap`, so avoid adding the counters together. A question mark means the reading was unavailable.
 
 When Prepare stops advancing, compare the following details.
 
