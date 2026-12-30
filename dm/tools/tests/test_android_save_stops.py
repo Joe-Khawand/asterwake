@@ -11,12 +11,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import launcher_src
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import javatext  # noqa: E402
 
-SRC = (Path(__file__).resolve().parents[3]
-       / 'android/app/src/main/java/dev/nxnative/android')
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 UID = '0' * 31 + '2'
 ID = '040074A01BF12000'
 APP = 'files/saves/' + ID
@@ -316,7 +316,7 @@ def sources():
         ('folders', 'Folders',
          'static File save(', '/** The default save folder'),
         ('lock', 'GameActivity',
-         'private static File saveLocked;', '/** Environment keys'),
+         'private static File saveLocked;', 'private final List<String> refused'),
         ('mkdir', 'GameActivity',
          'private static File mkdirs(', '/**'),
         ('start', 'GameActivity',

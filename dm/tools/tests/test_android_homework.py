@@ -6,8 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-APP = Path(__file__).resolve().parents[3] / 'android/app/src'
+APP = launcher_src.APP
 SRC = APP / 'main/java/dev/nxnative/android'
 STATES = re.compile(r'static final int TILE_RUNNING = [^;]*;')
 
@@ -20,7 +21,7 @@ class HomeWork(unittest.TestCase):
             stub = Path(tmp) / 'Ondevice.java'
             stub.write_text('package dev.nxnative.android;\nfinal class Ondevice { %s }\n' % states)
             test = APP / 'jvmtest/java/dev/nxnative/android/HomeWorkJvmTest.java'
-            r = subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', tmp, str(stub), str(SRC / 'HomeWork.java'), str(test)], capture_output=True, text=True)
+            r = subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', tmp, str(stub), str(SRC / 'HomeWork.java'), str(SRC / 'SkyPace.java'), str(test)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             r = subprocess.run(['java', '-cp', tmp, 'dev.nxnative.android.HomeWorkJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -41,7 +42,7 @@ class HomeWork(unittest.TestCase):
         for words in ('state_offer', 'home_ready_shaders_need_one_update', 'state_update_paused', 'state_tap'):
             for m in re.finditer(r'state\(st, [^\n]*R\.string\.%s\b[^\n]*\n((?:[^\n]*\n){2})' % words, check):
                 self.assertIn('st.setOnClickListener(', m.group(1), words)
-        self.assertIn('state_update_paused, GroupsHome.percent(part)', check)   # its last step has its own count: every step before it is done, so overall() said 100 %
+        self.assertIn('state_update_paused, Tx.percent(part)', check)   # its last step has its own count: every step before it is done, so overall() said 100 %
         self.assertLess(check.index('state_update_paused'), check.index('autoCodeUpdate'))   # the automatic update leaves a paused job alone: it must not say that it goes on soon
 
         home = (SRC / 'GroupsHome.java').read_text()

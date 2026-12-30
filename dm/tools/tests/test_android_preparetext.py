@@ -9,12 +9,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-ONDEVICE = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PrepareTextJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+ONDEVICE = launcher_src.APP / 'ondevice/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PrepareTextJvmTest.java'
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
     public static final String NX_FPS_PLANS = "";

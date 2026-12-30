@@ -11,18 +11,19 @@ import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import vk_android_delta as delta   # noqa: E402
 from test_android_shader_delta import spirv, write_lib   # noqa: E402
 
-J = REPO / 'android/app/src'
+J = launcher_src.APP
 MAIN = J / 'main/java/dev/nxnative/android'
 SRC = [MAIN / f'{n}.java' for n in ('ShaderState', 'ShaderLibs', 'Pace')]
 TEST = J / 'jvmtest/java/dev/nxnative/android/ShaderStateJvmTest.java'

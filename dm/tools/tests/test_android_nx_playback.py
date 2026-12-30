@@ -5,9 +5,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
 
-JAVA = Path(__file__).resolve().parents[3] / 'android/app/src/main/java/dev/nxnative/android'
+JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 
 def nxformat_source():
@@ -351,7 +352,7 @@ class NxPlayback {
     }
 ''' + methods('    private static JSONObject read(', '    private static JSONObject stored(') + methods(
             '    private static boolean only(', '    static boolean only(') + methods(
-            '    static File index(', '    private static void idle(') + methods(
+            '    static File index(', '    interface Busy ') + methods(
             '    static boolean ownCopy(', '    private static boolean matches(') + r'''
     interface Action { void run() throws IOException; }
     static void refuse(Action action) throws IOException {

@@ -47,9 +47,9 @@ interface PackEngine {
         if ("fake".equals(BuildConfig.NX_PACK_ENGINE)) return new FakeEngine();
         PackNative.context(c);
         return new PackEngine() {
-            public int run(String tool, String[] argv, String logPath) { return PackNative.packRun(tool, argv, logPath); }
-            public void interrupt() { PackNative.packInterrupt(); }
-            public boolean simulated() { return false; }
+            @Override public int run(String tool, String[] argv, String logPath) { return PackNative.packRun(tool, argv, logPath); }
+            @Override public void interrupt() { PackNative.packInterrupt(); }
+            @Override public boolean simulated() { return false; }
         };
     }
 

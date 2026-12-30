@@ -1,17 +1,16 @@
 """The Prepare job's card is shown only in its sheet (Ondevice.sheet), never on Home: the source checks (no JVM, no phone)."""
 import re
 import unittest
-from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-J = REPO / 'android/app/src'
+J = launcher_src.APP
 ONDEVICE = (J / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
 MAIN = (J / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
 
 
 class PrepareSheet(unittest.TestCase):
     def test_home_never_attaches_the_panel_view(self):
-        m = re.search(r'static void attach\(MainActivity a\) \{(.*?)\n    \}', ONDEVICE, re.S)
+        m = re.search(r'static void attach\(HomeScreen a\) \{(.*?)\n    \}', ONDEVICE, re.S)
         self.assertIsNotNone(m)
         self.assertNotIn('addView', m.group(1))
         self.assertNotIn('Ondevice.attach(this, content', MAIN)
@@ -27,7 +26,8 @@ class PrepareSheet(unittest.TestCase):
         self.assertIn('autoSheet(needsTap(job));', ONDEVICE)
         self.assertRegex(ONDEVICE, r'if \(news && resumed && !sheetShowing\(\)\) reveal\(a\);')
         # the Groups look opens the game's own page, every other look the sheet
-        self.assertRegex(ONDEVICE, r'GroupsWork\.on\(g\)\) GameSettings\.openWork\(a, g\); else sheet\(a\);')
+        self.assertRegex(ONDEVICE, r'if \(g != null && working\(g\)\) a\.openWork\(g\); else sheet\(a\);')
+        self.assertIn('void openWork(Game g) { GameSettings.openWork(this, g); }', MAIN)
         # a job that only runs asks for nothing
         self.assertNotRegex(ONDEVICE, r'return "running"')
 
@@ -37,7 +37,7 @@ class PrepareSheet(unittest.TestCase):
         self.assertIn('j.titleId().equals(g.titleId)', shows)
         self.assertNotIn('packDir', shows)
         for page in ('GroupsGame', 'GroupsWork'):
-            source = (REPO / f'android/app/src/main/java/dev/nxnative/android/{page}.java').read_text()
+            source = (launcher_src.APP / f'main/java/dev/nxnative/android/{page}.java').read_text()
             self.assertIn('a.launch(g.listed(a))', source)
             self.assertNotIn('a.launch(g)', source)
 

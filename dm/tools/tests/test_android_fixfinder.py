@@ -7,13 +7,14 @@ import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/FixFinderJvmTest.java'
+JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/FixFinderJvmTest.java'
 
 
 class Wiring(unittest.TestCase):

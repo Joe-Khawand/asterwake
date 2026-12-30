@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -133,13 +134,13 @@ int main(int argc, char **argv) {
 class CaptureInputs(unittest.TestCase):
     def test_capture_sources_belong_to_this_version(self):
         from dm.tools.tests.test_android_discovery import module
-        service = (ROOT / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java').read_text()
-        gpu = (ROOT / 'android/app/src/ondevice/java/dev/nxnative/android/GpuPrepareService.java').read_text()
+        service = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackService.java').read_text()
+        gpu = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/GpuPrepareService.java').read_text()
         boot = gpu[gpu.index('    private void startCapture('):gpu.index('    /** Only atomically')]
         start = service.index('    private List<String> prepareGlslc(')
         end = service.index('\n    }', service.index('    static java.util.Set<String> glslcFiles(', start))
         methods = service[start:end + 6]
-        profile = (ROOT / 'android/app/src/main/java/dev/nxnative/android/Profile.java').read_text()
+        profile = (launcher_src.APP / 'main/java/dev/nxnative/android/Profile.java').read_text()
         start = profile.index('    static String buildKey(')
         identity = profile[start:profile.index('\n    static String dumpKey(', start)]
         probe = r'''
@@ -174,10 +175,10 @@ METHOD
     }
     static class PickedPath { static String forHost(String r, File f, int fd) { throw new AssertionError(); } }
     static class GpuDriver { static void env(GpuPrepareService s, String id, List<String> env) {} }
+    static class GameHost { static void load(String t) {} }
     static class Native {
         static int boots;
         static File capture;
-        static void load(String t) {}
         static String host() { return "test"; }
         static String configureGeneric(String p, String t, String m, String b) { throw new AssertionError(); }
         static int start(String[] args, String[] env, String log, String cwd) throws IOException {

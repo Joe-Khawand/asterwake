@@ -9,16 +9,17 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 sys.path.insert(0, str(REPO / 'dm/tools'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import log_digest as L   # noqa: E402
 from test_log_digest import CRASH, TID, frames, start   # noqa: E402
 
-JAVA_DIR = REPO / 'android/app/src/main/java/dev/nxnative/android'
-SRC = [JAVA_DIR / 'LogDigest.java', JAVA_DIR / 'ExitNotice.java', REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/LogDigestJvmTest.java']
+JAVA_DIR = launcher_src.APP / 'main/java/dev/nxnative/android'
+SRC = [JAVA_DIR / 'LogDigest.java', JAVA_DIR / 'ExitNotice.java', launcher_src.APP / 'jvmtest/java/dev/nxnative/android/LogDigestJvmTest.java']
 RULES, NOISE = REPO / 'dm/tools/log_rules.tsv', REPO / 'dm/tools/log_noise.tsv'
 GRADLE = REPO / 'android/app/build.gradle'
 DOCS = 'https://github.com/Link-248/asterwake/blob/main/'

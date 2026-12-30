@@ -5,11 +5,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/CopyPlan.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/CopyPlan.java'
 PACE = SRC.with_name('Pace.java')
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/CopyPlanJvmTest.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/CopyPlanJvmTest.java'
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -98,7 +98,7 @@ class Probe {
 
     def test_a_job_of_another_app_is_neither_read_nor_written(self):
         """Two installed apps share the job.json beside a game file in Download: an update of one wrote its pack into the other's folder (2026-12-25)"""
-        job = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Job.java').read_text(encoding='utf-8')
+        job = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Job.java').read_text(encoding='utf-8')
         check = 'private static void notAnotherApps(File f, JSONObject o) throws IOException {' + job.split('private static void notAnotherApps(File f, JSONObject o) throws IOException {', 1)[1].split('\n    }\n', 1)[0] + '\n    }\n'
         self.assertLess(job.index('notAnotherApps(f, o);'), job.index('return new Job(f, o);', job.index('static Job read(File f)')))
         self.assertIn('synchronized void save() throws IOException {\n        notAnotherApps(file, o);\n', job)

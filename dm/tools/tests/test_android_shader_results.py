@@ -10,10 +10,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/ondevice/java/dev/nxnative/android/ShaderResults.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ShaderResultsJvmTest.java'
+SRC = launcher_src.APP / 'ondevice/java/dev/nxnative/android/ShaderResults.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/ShaderResultsJvmTest.java'
 TOOL = REPO / 'dm/gfx/tools/vk_android_build.py'
 
 

@@ -3,11 +3,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-MAIN = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PadAxesJvmTest.java'
+MAIN = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PadAxesJvmTest.java'
 
 
 class Wiring(unittest.TestCase):

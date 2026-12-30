@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/gfx/tools')); sys.path.insert(0, str(REPO / 'dm/games')); sys.path.insert(0, str(REPO / 'dm/tools/tests'))
@@ -386,9 +387,9 @@ class Split(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    J = REPO / 'android/app/src'
+    J = launcher_src.APP
 
-    def text(self, p): return (REPO / p).read_text(encoding='utf-8')
+    def text(self, p): return launcher_src.path(p).read_text(encoding='utf-8')
 
     def test_chain_files_untouched(self):
         """The sampled keep is not one of the chain's files: the version covers exactly these five (vk_android_build.py VK_FILES), and none of them is named in the new tool's imports as one to change"""

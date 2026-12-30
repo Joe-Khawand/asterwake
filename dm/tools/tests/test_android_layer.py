@@ -9,14 +9,15 @@ import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-J = REPO / 'android/app/src'
-SRC = [J / f'main/java/dev/nxnative/android/{n}.java' for n in ('LayerPending', 'LayerDir', 'LayerGuard', 'LayerStatus', 'ShaderLibs', 'LayerKept', 'Pace')] + [J / 'ondevice/java/dev/nxnative/android/PackLock.java']
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+J = launcher_src.APP
+SRC = [J / f'main/java/dev/nxnative/android/{n}.java' for n in ('LayerPending', 'LayerDir', 'LayerGuard', 'LayerStatus', 'LayerLabel', 'ShaderLibs', 'LayerKept', 'Pace')] + [J / 'ondevice/java/dev/nxnative/android/PackLock.java']
 TEST = J / 'jvmtest/java/dev/nxnative/android/LayerPendingJvmTest.java'
 
 
@@ -137,10 +138,10 @@ class Pending(unittest.TestCase):
             self.assertEqual(self.java('verifytext', v, 'false', 0, 0), '0 -')                          # none to verify and none checked
         finally:
             shutil.rmtree(d, ignore_errors=True)
-        main = REPO / 'android/app/src/main/java/dev/nxnative/android'
-        od = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
+        main = launcher_src.APP / 'main/java/dev/nxnative/android'
+        od = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('verifyCounted.put(key, left);', od); self.assertIn('LayerStatus.verifyLeft(new File(vj.getParentFile(), LayerStatus.VERIFY_LEFT))', od)
-        self.assertIn('LayerStatus.writeVerifyLeft(new File(root, "lib/v-" + version), left);', (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8'))
+        self.assertIn('LayerStatus.writeVerifyLeft(new File(root, "lib/v-" + version), left);', (launcher_src.APP / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8'))
         self.assertIn('Ondevice.verifyWanted(pack)', (main / 'MainActivity.java').read_text(encoding='utf-8'))
         self.assertIn('keptVerifyRow(a, content, g, again)', (main / 'GameSettings.java').read_text(encoding='utf-8'))
 
@@ -664,7 +665,7 @@ class Details extends Panel {
         self.assertIn('ShaderLibs.keptVerifies(lib)', od); self.assertIn('k.toVerify(root, BuildConfig.NX_DMSH_VK_CHAIN)', od)
         self.assertIn('LayerWatch.checkPause(c, true, false)', od)
         self.assertIn('if (!launcherVisible', od)
-        self.assertIn('sampleUi.removeCallbacks(VERIFY_RUN)', od[od.index('static void pause(MainActivity'):])
+        self.assertIn('sampleUi.removeCallbacks(VERIFY_RUN)', od[od.index('static void pause(HomeScreen'):])
         self.assertIn('putExtra(LayerService.EXTRA_IDLE, true)', od); self.assertIn('c.startForegroundService(i);', od[od.index('private static void startVerify'):])
         self.assertIn('if (verifyRunning != null) stopVerify(sampleCtx);', od[od.index('static void playTakesLead'):])   # Play stops it
         self.assertIn('busyNow() || verifyRunning != null', od)   # a sampled check does not start beside it

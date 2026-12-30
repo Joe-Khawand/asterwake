@@ -7,10 +7,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/FrontendJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/FrontendJvmTest.java'
 MANIFEST = REPO / 'android/app/src/main/AndroidManifest.xml'
 
 
@@ -42,7 +43,7 @@ class FrontendManifest(unittest.TestCase):
         self.assertIn('pathPattern', op.group(1))
 
     def test_a_switch_2_editions_own_id_finds_its_games_card(self):   # Metroid Prime 4 on 821: "No game with title ID ... is on Home"
-        src = (REPO / 'android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java').read_text()
+        src = (launcher_src.APP / 'main/java/dev/nxnative/android/FrontendLaunch.java').read_text()
         by = src.split('private void byTitleId(', 1)[1].split('private void byGame(', 1)[0]
         self.assertIn('Edition.offered(g) && tid.equalsIgnoreCase(Edition.program1(', by)
 

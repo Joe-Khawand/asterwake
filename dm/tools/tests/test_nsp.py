@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / 'dm/tools'), str(REPO / 'scripts'), str(Path(__file__).resolve().parent)]
@@ -467,10 +468,10 @@ public final class BuildConfig {
 }
 """
     def compile_launcher(self):
-        src = REPO / 'android/app/src/main/java/dev/nxnative/android'
+        src = launcher_src.APP / 'main/java/dev/nxnative/android'
         (self.dir / 'BuildConfig.java').write_text(self.STUB)
         subprocess.run(['javac', '-d', str(self.dir / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'Pace', 'NspCrypto', 'NspDump', 'ImportLine', 'Ncz', 'NcaSections', 'Nacp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Frontend', 'Profile', 'VersionExtras', 'Streams', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'PackFind', 'Words', 'GameInput', 'PageFiles')]
-                       + [str(REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/NspJvmTest.java'), str(self.dir / 'BuildConfig.java')], check=True, capture_output=True, text=True)
+                       + [str(launcher_src.APP / 'jvmtest/java/dev/nxnative/android/NspJvmTest.java'), str(self.dir / 'BuildConfig.java')], check=True, capture_output=True, text=True)
 
     def test_validate_imported_keys(self):
         self.compile_launcher()

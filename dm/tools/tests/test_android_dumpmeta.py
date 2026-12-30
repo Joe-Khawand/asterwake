@@ -10,11 +10,12 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/DumpMetaJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/DumpMetaJvmTest.java'
 sys.path[:0] = [str(REPO / 'dm/tools'), str(REPO / 'scripts')]
 import nacp  # noqa: E402
 import nup_meta  # noqa: E402

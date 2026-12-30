@@ -10,11 +10,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/LauncherJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/LauncherJvmTest.java'
 RES = REPO / 'android/app/src/main/res/values/strings.xml'   # the labels LauncherJvmTest checks (Profile.renderOutLabel)
 PLAT = REPO / 'dm/host/plat/plat_android.c'
 STUB = '''package dev.nxnative.android;
@@ -307,13 +308,14 @@ class Sync {
     def test_import_cleanup(self):
         """Drive the real staging, confirmation and restore callbacks with separate UI and worker queues."""
         ui = (SRC / 'SaveUi.java').read_text()
-        home = (SRC / 'MainActivity.java').read_text()
+        home = (SRC / 'HomeScreen.java').read_text()
+        main = (SRC / 'MainActivity.java').read_text()
         dialog = (SRC / 'Ui.java').read_text()
         code = ui[ui.index('    /** Runs work off'):ui.index('    private static boolean hasSave(')]
         code += ui[ui.index('    private static void stage('):ui.index('    private static String name(')]
         code += ui[ui.index('    private static void confirm('):ui.rindex('}')]
         danger = dialog[dialog.rindex('    static ', 0, dialog.index(' confirmDanger(')):dialog.rindex('}')]
-        destroy = home[home.index('protected void onDestroy()'):home.index('super.onDestroy();')]
+        destroy = main[main.index('protected void onDestroy()'):main.index('super.onDestroy();')]
         stub = '''package dev.nxnative.android;
 import java.io.*;
 import java.nio.file.*;
@@ -332,7 +334,7 @@ class Import {
         void start() { workers.add(job); }
     }
     static class Activity {}
-    static class MainActivity extends Activity {
+    static class HomeScreen extends Activity {
         boolean dead;
         ContentResolver getContentResolver() { return new ContentResolver(); }
         boolean isFinishing() { return mode.equals("finishing"); }
@@ -346,9 +348,9 @@ class Import {
         }
     }
     static class Game { String name = "game"; String saveId() { return "owner"; } }
-    static class Folders { static SaveStore.Target userSave(MainActivity a, Game g) { return new SaveStore.Target(save, save); } }
+    static class Folders { static SaveStore.Target userSave(HomeScreen a, Game g) { return new SaveStore.Target(save, save); } }
     static class Uri {}
-    static class AppStorage { static File root(MainActivity a) { return app; } }
+    static class AppStorage { static File root(HomeScreen a) { return app; } }
     static class ContentResolver {
         InputStream openInputStream(Uri doc) throws IOException {
             if (mode.equals("unreadable")) throw new IOException("read failed");
@@ -372,7 +374,7 @@ class Import {
     }
     static class PadFocus { static class Builder {
         AlertDialog d = new AlertDialog();
-        Builder(Activity a) { if (((MainActivity)a).dead) throw new AssertionError("dialog on destroyed screen"); }
+        Builder(Activity a) { if (((HomeScreen)a).dead) throw new AssertionError("dialog on destroyed screen"); }
         Builder setTitle(String t) { return this; }
         Builder setMessage(CharSequence s) { return this; }
         Builder setPositiveButton(String s, BiConsumer<AlertDialog,Integer> l) { d.accept = l; return this; }
@@ -403,12 +405,14 @@ class Import {
             return from;
         }
     }
-    static boolean take(String id) { if (busy) return false; busy = true; return true; }
-    static void give(String id) { busy = false; }
-    static boolean ready(MainActivity a, Game g,String what) { return true; }
-    static boolean ready(MainActivity a, Game g,String what, SaveStore.Target target) { return !mode.equals("player changed"); }
+    static class SaveWork {
+        static boolean take(String id) { if (busy) return false; busy = true; return true; }
+        static void give(String id) { busy = false; }
+        static File target(HomeScreen a, Game g) { return backups; }
+    }
+    static boolean ready(HomeScreen a, Game g,String what) { return true; }
+    static boolean ready(HomeScreen a, Game g,String what, SaveStore.Target target) { return !mode.equals("player changed"); }
     static String stamp() { return "20261201-101010"; }
-    static File target(MainActivity a, Game g) { return backups; }
     static String name(ContentResolver cr, Uri u,String or) { return or; }
     static void copyTree(ContentResolver cr, Uri u, File to) {}
     static void dispatch() { while (!ui.isEmpty()) ui.remove().run(); }
@@ -426,7 +430,7 @@ class Import {
             mode = pick;
             if (pick.equals("old sibling")) assert live.getParent().toFile().setLastModified(1000);
             question = null;
-            MainActivity a = new MainActivity();
+            HomeScreen a = new HomeScreen();
             stage(a, new Game(), new Uri(), pick.equals("folder"));
             if (pick.equals("late")) a.destroy();
             workers.remove().run();
@@ -464,7 +468,7 @@ class Import {
             assert backups.exists() == pick.equals("restore") : pick;
         }
         File backup = new File(backups, stamp() + SaveStore.BEFORE_RESTORE);
-        confirm(new MainActivity(), new Game(), backup, "backup", null);
+        confirm(new HomeScreen(), new Game(), backup, "backup", null);
         question.dismiss();
         dispatch();
         assert workers.isEmpty() && Files.readString(new File(backup, "main/slot").toPath()).equals("old");
@@ -492,8 +496,7 @@ import java.util.*;
 import java.util.concurrent.*;
 public class Pick {
     static File old, picked;
-    static class SaveUi {
-        static final Set<String> busy = new HashSet<>();
+    static class SaveWork {
         @busy@
     }
     static Game current = new Game();
@@ -502,24 +505,24 @@ public class Pick {
         String saveId() { return "application"; }
         String currentSaveId() { return saveId(); }
     }
-    static File save(MainActivity a, Game g) { return old; }
-    static class MainActivity {
+    static File save(HomeScreen a, Game g) { return old; }
+    static class HomeScreen {
         CountDownLatch end = new CountDownLatch(1);
         boolean asked;
         void runOnUiThread(Runnable r) {
-            check(SaveUi.busy() && SaveUi.busy(current.saveId()), "update could start before the copy returned");
+            check(SaveWork.busy() && SaveWork.busy(current.saveId()), "update could start before the copy returned");
             r.run();
         }
         void error(String s) { end.countDown(); }
     }
-    static class Prefs { static void folder(MainActivity a, String k, String path) { check(k.equals("save_application"), "wrong save key"); picked = new File(path); } }
-    static void dialog(MainActivity a, Game g) { a.end.countDown(); }
+    static class Prefs { static void folder(HomeScreen a, String k, String path) { check(k.equals("save_application"), "wrong save key"); picked = new File(path); } }
+    static void dialog(HomeScreen a, Game g) { a.end.countDown(); }
     static class R { static class string { static int prepare_copy_the_save, prepare_copy_save_question, prepare_copy_and_use, err_copy_failed_save_unchanged, err_save_still_working, prepare_use_it_empty, common_cancel, err_cannot_be_read; } }
     static class Tx { static String s(int id, Object... args) { return Arrays.toString(args); } }
     interface Click { void run(Object x, int w); }
     static class PadFocus { static class Builder {
-        MainActivity a; Click copy;
-        Builder(MainActivity a) { this.a = a; }
+        HomeScreen a; Click copy;
+        Builder(HomeScreen a) { this.a = a; }
         Builder setTitle(String t) { return this; }
         Builder setMessage(String t) { return this; }
         Builder setPositiveButton(String t, Click c) { copy = c; return this; }
@@ -573,17 +576,17 @@ public class Pick {
             File record = new File(SaveMigrate.staging(to) + SaveStore.MANIFEST);
             if (mode.equals("record")) put(record, "mine");
             if (mode.equals("all")) {
-                MainActivity busy = new MainActivity();
-                check(SaveUi.take(current.saveId()), "start another save operation");
+                HomeScreen busy = new HomeScreen();
+                check(SaveWork.take(current.saveId()), "start another save operation");
                 savePicked(busy, to);
-                check(busy.asked && busy.end.getCount() == 0 && picked == null && SaveUi.busy(current.saveId()), "busy copy button gave no answer or changed the save");
-                SaveUi.give(current.saveId());
+                check(busy.asked && busy.end.getCount() == 0 && picked == null && SaveWork.busy(current.saveId()), "busy copy button gave no answer or changed the save");
+                SaveWork.give(current.saveId());
             }
-            MainActivity a = new MainActivity();
+            HomeScreen a = new HomeScreen();
             try (SaveStore.Lock lock = mode.equals("locked") ? SaveStore.lock(from) : null) {
                 savePicked(a, to);
                 check(a.end.await(5, TimeUnit.SECONDS), mode + " did not finish");
-                check(!SaveUi.busy(), mode + " held the save after the copy");
+                check(!SaveWork.busy(), mode + " held the save after the copy");
             }
             if (List.of("all", "user", "device").contains(mode)) {
                 check(a.asked && to.equals(picked), mode + " copy question and selection");
@@ -609,7 +612,7 @@ public class Pick {
                 if (mode.equals("changed")) {
                     check(Files.readString(new File(from, "sub/slot").toPath()).equals("new"), "source changed during copy");
                     old = from;
-                    MainActivity retry = new MainActivity();
+                    HomeScreen retry = new HomeScreen();
                     savePicked(retry, to);
                     check(retry.end.await(5, TimeUnit.SECONDS) && to.equals(picked) && SaveStore.scan(from).diff(SaveStore.scan(to)) == null, "retry after a failed check");
                 }
@@ -620,8 +623,8 @@ public class Pick {
 '''
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'Pick.java'
-            ui = (SRC / 'SaveUi.java').read_text()
-            busy = ui[ui.index('static synchronized boolean busy()'):ui.index('/**', ui.index('static synchronized void give('))]
+            work = (SRC / 'SaveWork.java').read_text()
+            busy = work[work.index('private static final Set<String> busy'):work.index('/**', work.index('static synchronized void give('))]
             src.write_text(stub.replace('@busy@', busy) + code + '}\n')
             r = subprocess.run(['javac', '-cp', str(self.classes), '-d', d, str(src)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)

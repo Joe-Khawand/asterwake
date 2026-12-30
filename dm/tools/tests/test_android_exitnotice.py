@@ -6,11 +6,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/ExitNotice.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ExitNoticeJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/ExitNotice.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/ExitNoticeJvmTest.java'
 NXLAUNCH = REPO / 'android/app/src/main/cpp/nxlaunch.c'
 
 # ApplicationExitInfo.REASON_*

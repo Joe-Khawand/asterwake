@@ -8,11 +8,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/tools'
 sys.path[:0] = [str(TOOLS), str(TOOLS / 'tests')]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 NOP, RET, ADRP = 0xd503201f, 0xd65f03c0, 0x90000009
 STUB = 'package dev.nxnative.android; public final class BuildConfig { public static final String NX_PROFILES = "", NX_FPS_PLANS = ""; }'
 
@@ -107,7 +108,7 @@ class VersionExtras(unittest.TestCase):
     def test_launcher(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'BuildConfig.java').write_text(STUB, encoding='utf-8')
-            files = [SRC / f'{n}.java' for n in ('Words', 'Frontend', 'Profile', 'Streams', 'VersionExtras')] + [REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/VersionExtrasJvmTest.java', Path(d) / 'BuildConfig.java']
+            files = [SRC / f'{n}.java' for n in ('Words', 'Frontend', 'Profile', 'Streams', 'VersionExtras')] + [launcher_src.APP / 'jvmtest/java/dev/nxnative/android/VersionExtrasJvmTest.java', Path(d) / 'BuildConfig.java']
             c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *map(str, files)], capture_output=True, text=True); self.assertEqual(c.returncode, 0, c.stderr)
             r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.VersionExtrasJvmTest', d], capture_output=True, text=True); self.assertEqual((r.returncode, r.stdout.strip()), (0, 'ok'), r.stderr)
 

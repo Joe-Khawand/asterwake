@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
 VK = Path(__file__).resolve().parents[2] / 'gfx/vk_android'
 REPO = Path(__file__).resolve().parents[3]
@@ -372,7 +373,7 @@ int main(int argc, char **argv) {
         # the library's compute pass in the boot hold (vka_pso.c hold_compute, vka_shader.c vka_compute_pass_list / vka_compute_pass_done): it runs while the import's
         # record is not complete for this driver and cache, and writes it complete only when every entry was made or skipped, none failed, nothing stopped, the cache saved
         pso, shc = ((VK / n).read_text() for n in ('vka_pso.c', 'vka_shader.c'))
-        game = (VK.parents[2] / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java').read_text()
+        game = (launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java').read_text()
         self.assertIn('env.add("DM_VK_IMPORT_PROGRESS=" + ComputeProgress.file(this, temp, id));', game)   # the record the import service writes (GpuPrepareService)
         self.assertIn('hold_compute();   // (the library', pso)
         fixture = hold_fixture() + r"""

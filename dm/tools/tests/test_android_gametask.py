@@ -7,10 +7,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RunGuardJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/RunGuardJvmTest.java'
 MANIFEST = REPO / 'android/app/src/main/AndroidManifest.xml'
 
 
@@ -54,7 +55,10 @@ class Wiring(unittest.TestCase):
         home = g[g.index('    void backToHome() {'):]; home = home[:home.index('\n    }\n')]
         self.assertNotIn('getBooleanExtra("frontend"', home)
         self.assertIn('new Intent(this, ProgramLaunch.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK', home)
-        self.assertIn('new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
+        app = (SRC / 'App.java').read_text(encoding='utf-8')
+        self.assertIn('static final String HOME = "dev.nxnative.android.MainActivity";', app)
+        self.assertIn('static Intent home(Context c) { return new Intent().setClassName(c, HOME); }', app)
+        self.assertIn('App.home(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)', (SRC / 'ProgramLaunch.java').read_text(encoding='utf-8'))
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_frontend_stop(self):

@@ -9,18 +9,19 @@ import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 sys.path.insert(0, str(REPO / 'dm/tools')); sys.path.insert(0, str(REPO / 'dm/games'))
 import game   # noqa: E402
 import recommend   # noqa: E402
 
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RecommendJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/RecommendJvmTest.java'
 FACTS = REPO / 'android/app/src/jvmtest/honor-pnm-n49.readiness.txt'
 GRADLE = REPO / 'android/app/build.gradle'
 FE = '04007EF01F8AE000'
@@ -84,8 +85,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('Recommend.ramSaver(ramSaverLevel(c, titleId), ownRamSaver(c, titleId), ramSaverDefault(c, titleId))', prefs)
         self.assertIn('paceLabel(titleId,', prefs.split('static String recName(')[1].split('static boolean drsGame(')[0])
         driver = (SRC / 'GpuDriver.java').read_text(encoding='utf-8')
-        self.assertIn('ThorProfile.mainDefault()', driver.split('static void dialog(')[1])
-        self.assertNotIn('891.14', driver + (SRC / 'DriverFetch.java').read_text(encoding='utf-8'))
+        dialogs = (SRC / 'DriverUi.java').read_text(encoding='utf-8')
+        self.assertIn('ThorProfile.mainDefault()', dialogs.split('static void dialog(')[1])
+        self.assertNotIn('891.14', driver + dialogs + (SRC / 'DriverFetch.java').read_text(encoding='utf-8'))
 
     def test_settings_and_start(self):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')

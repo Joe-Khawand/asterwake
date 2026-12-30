@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import unittest
+import launcher_src
 
 from dm.tools.tests import test_nsp as fx
 from encrypted_nsp_fixture import Fixture, aes, xts_header
@@ -240,7 +241,7 @@ class Formats(fx.Base):
 
     def compile_dialog(self):
         # Run the dialog's real convert method with synchronous UI callbacks.
-        java = fx.REPO / 'android/app/src/main/java/dev/nxnative/android'
+        java = launcher_src.APP / 'main/java/dev/nxnative/android'
         ui = (java / 'NspImport.java').read_text()
         convert = ui[ui.index('    private Nsp.Built convert('):ui.index('    /** Whether the game of an application')]
         driver = self.dir / 'Dialog.java'
@@ -251,31 +252,31 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.function.LongConsumer;
 public class Dialog {
-    static class MainActivity {
+    static class HomeScreen {
         File getNoBackupFilesDir() { return new File("."); }
         void runOnUiThread(Runnable r) { r.run(); }
     }
     static class Uri {}
-    static class Prefs { static SharedPreferences open(MainActivity a, String name) { return new SharedPreferences(); } }
+    static class Prefs { static SharedPreferences open(HomeScreen a, String name) { return new SharedPreferences(); } }
     static class SharedPreferences {
         String getString(String k, String value) { return remembered == null ? value : remembered.getPath(); }
         Editor edit() { return new Editor(); }
         static class Editor { Editor putString(String k, String v) { return this; } void apply() {} }
     }
     static class PickedNup {
-        static File picked(MainActivity a, Uri u) { throw new AssertionError(); }
-        static File real(MainActivity a, File f) { return f; }
+        static File picked(HomeScreen a, Uri u) { throw new AssertionError(); }
+        static File real(HomeScreen a, File f) { return f; }
     }
     static File remembered;
     static List<Game> games = new ArrayList<>();
-    static class Game { String titleId, gameDir; static List<Game> load(MainActivity a) { return games; } }
-    static boolean listed(MainActivity a, long id) { return !games.isEmpty(); }
-    static File keyFile(MainActivity a) { return new File("prod.keys"); }
+    static class Game { String titleId, gameDir; static List<Game> load(HomeScreen a) { return games; } }
+    static boolean listed(HomeScreen a, long id) { return !games.isEmpty(); }
+    static File keyFile(HomeScreen a) { return new File("prod.keys"); }
     static class R { static class string {
         static final int home_decrypted_progress = 1, home_check_progress = 2, home_unpack_progress = 3;
     } }
     static class Tx { static String s(int label, Object... args) { return label + " " + args[0]; } }
-    static class Formatter { static String formatFileSize(MainActivity a, long n) { return Long.toString(n); } }
+    static class Formatter { static String formatFileSize(HomeScreen a, long n) { return Long.toString(n); } }
     static class TextView {
         void setText(String line) { System.out.println((out.exists() ? "after " : "before ") + line); }
     }
@@ -297,7 +298,7 @@ public class Dialog {
                 }
             };
         }
-        Nsp.Built built = new Dialog().convert(new MainActivity(), new File(args[0]), null, out, new TextView(), n -> {
+        Nsp.Built built = new Dialog().convert(new HomeScreen(), new File(args[0]), null, out, new TextView(), n -> {
             if (!out.exists() && !args[0].endsWith(".nsz")) throw new AssertionError("check counted as saved work");
         });
         if (remembered != null) System.out.println("base " + built.baseSource);

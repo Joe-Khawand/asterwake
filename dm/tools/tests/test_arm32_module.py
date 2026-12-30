@@ -1,6 +1,7 @@
 """A 32-bit program's way through the preparation: read by the survey, translated by the packer. A module made here, no game files needed; macOS with a C compiler."""
 from pathlib import Path
 import hashlib, importlib.util, os, re, struct, subprocess, sys, tempfile, unittest
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(REPO / 'dm/tools'), str(REPO / 'scripts')]
@@ -64,8 +65,7 @@ class Module(unittest.TestCase):
         return arm32_module.translate(self.tmp / 'main', self.tmp / 'out', self.tmp / 'log')
 
     def test_one_version(self):   # the host, the preparation and the app's import refuse files of another one
-        root = Path(__file__).resolve().parents[3]
-        found = {re.search(r'ARM32_TR_VERSION\s*=?\s*(\d+)', (root / p).read_text()).group(1) for p in
+        found = {re.search(r'ARM32_TR_VERSION\s*=?\s*(\d+)', launcher_src.path(p).read_text()).group(1) for p in
                  ('dm/host/arm32.h', 'scripts/pack_android.py', 'android/app/src/main/java/dev/nxnative/android/PackZip.java')}
         self.assertEqual(len(found), 1, found)
 

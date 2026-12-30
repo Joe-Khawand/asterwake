@@ -6,11 +6,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/Profile.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ProfileOptionsJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/Profile.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/ProfileOptionsJvmTest.java'
 GRADLE = REPO / 'android/app/build.gradle'
 OOT_TSV = REPO / 'dm/games/0400486024DEC000/game.tsv'
 
@@ -53,7 +54,7 @@ class OptionTsv(unittest.TestCase):
         self.assertIn('needs=OOT_PATCHES', fps_attrs)
 
     def test_live_option_reaches_the_panel_and_ctl(self):
-        panel = (REPO / 'android/app/src/main/java/dev/nxnative/android/SidePanel.java').read_text(encoding='utf-8')
+        panel = (launcher_src.APP / 'main/java/dev/nxnative/android/SidePanel.java').read_text(encoding='utf-8')
         self.assertIn('if (!opt.live) continue;', panel)            # only a live option gets a panel row
         self.assertIn('if (opt.live || opt.settingsOnly) continue;', panel)   # a settings-only option has no Next start row either
         self.assertIn('pushLiveOption(opt.env, on);', panel)        # the switch is sent to the running game ...

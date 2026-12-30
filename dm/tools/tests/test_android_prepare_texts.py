@@ -7,12 +7,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/tools'))
 import i18n_xml as X  # noqa: E402
 
-APP = REPO / 'android/app/src'
+APP = launcher_src.APP
 MAIN = APP / 'main/java/dev/nxnative/android'
 DEVICE = APP / 'ondevice/java/dev/nxnative/android'
 SCREENS = [(411, 891), (891, 411), (731, 411), (360, 640)]
@@ -181,7 +182,7 @@ class PrepareTexts(unittest.TestCase):
         for src in (between(JOB, 'String summary(', 'String statusText('), NOTE,
                     between(HOME, 'static String working(', 'private static String join')):
             self.assertNotRegex(src, r'\.stepText\(\)|statusText\(|prepare_step_n_of_m_pct|prepare_progress_step|…|\.\.\.')
-        self.assertIn('setContentText(Tx.s(state)).setStyle(new Notification.BigTextStyle().bigText(detail))', JOB)
+        self.assertIn('setContentText(Tx.s(state)).setStyle(new Notification.BigTextStyle().bigText(detail))', (DEVICE / 'ModBuildService.java').read_text())
         self.assertEqual(NOTE.count('.setContentText('), 3)
         self.assertEqual(NOTE.count('new Notification.BigTextStyle().bigText('), 3)
 
@@ -314,7 +315,7 @@ class PrepareTexts(unittest.TestCase):
             side_pad = num(btn, r'return button\(i, (\d+)')
             check('page action', page - 2*side_pad - 32, (floor, 'HEAVY', btn_lines),
                   [fmt(k, pct) for k in ('groups_getting_ready', 'groups_paused', 'groups_updating', 'prepare_could_not_prepare', 'home_prepare_newer')] + [d[k] for k in steps | compact], 1)
-            charge = between(SLAB, 'static View charging(', 'return b;')
+            charge = between(WORK, 'static View charging(', 'return b;')
             size, pad = map(int, match(charge, r'Skin.Kind.ROW, (\d+), (\d+)'))
             track = num(SLAB, r'getIntrinsicWidth\(\) \{ return Math.round\((\d+)') + num(SLAB, r'track.getIntrinsicWidth\(\) \+ s.px\((\d+)')
             check('charging', min(work, row + constant(HOME, 'ROOM') + side) - 2*pad - track,

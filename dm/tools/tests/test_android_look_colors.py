@@ -1,9 +1,9 @@
 """The Overhaul look is dark whatever the phone's mode is: every palette colour that differs between light and dark has one of the look's own in its place."""
 import re
 import unittest
-from pathlib import Path
+import launcher_src
 
-MAIN = Path(__file__).resolve().parents[3] / 'android/app/src/main'
+MAIN = launcher_src.APP / 'main'
 
 
 class LookColors(unittest.TestCase):

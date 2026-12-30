@@ -7,9 +7,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-JAVA = REPO / 'android/app/src'
+JAVA = launcher_src.APP
 SRC = JAVA / 'main/java/dev/nxnative/android/AdbControl.java'
 TEST = JAVA / 'jvmtest/java/dev/nxnative/android/AdbControlJvmTest.java'
 # The handlers MainActivity.fromIntent calls (and start(), which reads no_pause from the launcher's intent)

@@ -6,8 +6,9 @@ import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import launcher_src
 
-MAIN = Path(__file__).resolve().parents[3] / 'android/app/src/main'
+MAIN = launcher_src.APP / 'main'
 SRC = MAIN / 'java/dev/nxnative/android'
 RES = MAIN / 'res'
 

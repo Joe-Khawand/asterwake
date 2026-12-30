@@ -4,9 +4,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
-ROOT = Path(__file__).resolve().parents[3]
-JAVA = ROOT / 'android/app/src/main/java/dev/nxnative/android'
+JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 
 @unittest.skipUnless(shutil.which('java') and shutil.which('javac'), 'JDK required')
@@ -14,7 +14,7 @@ class KirbyDefaults(unittest.TestCase):
     def test_driver_scope_and_user_choices(self):
         thor = (JAVA / 'ThorProfile.java').read_text()
         driver = (JAVA / 'GpuDriver.java').read_text()
-        selection = driver[driver.index('    private static String selectedName('):driver.index('    private static Info find(')]
+        selection = driver[driver.index('    static String selectedName('):driver.index('    private static Info find(')]
         up = (JAVA / 'GameUpscaler.java').read_text()
         mode = up[up.index('    static int mode(Context c, String titleId)'):up.index('    static void mode(Context c, String titleId')]
         src = thor[thor.index('import java.io.File;'):] + '''

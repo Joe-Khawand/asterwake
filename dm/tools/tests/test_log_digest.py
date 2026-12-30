@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import sys as _sys
 from pathlib import Path as _Path
+import launcher_src
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder, for javatext (unittest by file name does not add it)
 import javatext  # noqa: E402
 import unittest.mock
@@ -467,7 +468,7 @@ class Tables(unittest.TestCase):
                 self.assertEqual(m.search(line), want, line)
 
     def test_notice_sentences_are_the_launchers(self):
-        java = (REPO / 'android/app/src/main/java/dev/nxnative/android/ExitNotice.java').read_text()
+        java = (launcher_src.APP / 'main/java/dev/nxnative/android/ExitNotice.java').read_text()
         for k, v in L.NOTICE.items():
             m = re.search(rf'\b{k}\(\) \{{ return Words\.s\("[a-z0-9_]+", "([^"]*)"\)', java) or re.search(rf'\b{k} = "([^"]*)"', java)
             assert m, k

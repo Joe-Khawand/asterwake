@@ -7,11 +7,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/StorageScanJvmTest.java'
+WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/StorageScanJvmTest.java'
 
 
 class StorageNames(unittest.TestCase):
@@ -50,11 +50,13 @@ class RemoveCopy {
     static File root;
     static StorageScan.Roots paths;
     static class Context {}
-    static class AppStorage { static File root(Context c) { return root; } }
+    static class AppStorage {
+        static File root(Context c) { return root; }
+        static StorageScan.Roots roots(Context c, List<Game> games) { return paths; }
+    }
     static class R { static class string { static int err_not_all_deleted; } }
     static class Tx { static String s(int key, String path) { return path; } }
     static class Game { String gameDir; static List<Game> load(Context c) { return List.of(); } }
-    static class StorageUi { static StorageScan.Roots roots(Context c, List<Game> games) { return paths; } }
     static void checkTotal(File copy) throws Exception {
         Context app = new Context();
         Game g = new Game();
@@ -103,10 +105,13 @@ class RemoveCopy {
     def test_paused_copy_with_no_card(self):
         """A paused job can outlive its service. Repeat the real scan and confirmation with a job appearing while the dialog is up."""
         ui = (SRC / 'StorageUi.java').read_text()
-        roots = ui[ui.index('static StorageScan.Roots roots('):ui.index('static List<StorageScan.Listed> listed(')]
-        scan = ui[ui.index('StorageScan.Roots r = roots(app, games);'):ui.index('List<StorageScan.Item> items = StorageScan.scan')]
+        storage = (SRC / 'AppStorage.java').read_text()
+        start = storage.index('static StorageScan.Roots roots(')
+        roots = storage[start:storage.index('/**', start)]
+        protect = ui[ui.index('private static final java.util.regex.Pattern JOB_PATH'):ui.index('static List<StorageScan.Listed> listed(')]
+        scan = ui[ui.index('StorageScan.Roots r = AppStorage.roots(app, games);'):ui.index('List<StorageScan.Item> items = StorageScan.scan')]
         remove = ui[ui.index('new Thread(() -> {', ui.index('private static void confirm(')):].split('-> {', 1)[1].split('a.runOnUiThread', 1)[0]
-        od = REPO / 'android/app/src/ondevice/java/dev/nxnative/android'
+        od = launcher_src.APP / 'ondevice/java/dev/nxnative/android'
         service = (od / 'PackService.java').read_text()
         start = service[service.index('public int onStartCommand('):service.index('if (ACTION_QUEUE_FIRST.equals(action))')]
         receiver = service[service.index('private static android.os.ResultReceiver replyReceiver('):service.index('private static boolean recoverable(')]
@@ -147,7 +152,7 @@ class Check {
             assert pack.exists() : "removed before asking the service";
             assert PackService.ACTION_CANCEL_QUEUED.equals(i.action);
             if (promoted) {
-                List<String> waiting = PackService.queued(this);
+                List<String> waiting = PrepareLine.queued(this);
                 assert waiting.remove(i.path) && new PackService().storeQueue(waiting, i.path);
             }
             new PackService().onStartCommand(i, 0, 1);
@@ -170,13 +175,13 @@ class Check {
         static File oldSaveDefault(File f, String t) { return null; } static String folder(Context c, String k) { return null; } }
     static class Folders { static File save(Context c, Game g) { return null; } }
     static class AppStorage {
+        ''' + roots + '''
         static File root(Context c) { return ext; }
         static File save(Context c, String t) { return null; }
         static boolean away(Context c, File f) { return CopyPlan.unseen(f, !c.cardOut || CopyPlan.inApp(ext, f.getPath())); }
     }
     static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
-    static class PackService extends Context {
-        static final String ACTION_CANCEL_QUEUED = "cancel", EXTRA_JOB = "job", EXTRA_RESUME_REPLY = "reply";
+    static class PrepareLine {
         static File file() { return new File(ext, "queue"); }
         static File queueFile(Context c) { return file(); }
         static List<String> queue(Context c) {
@@ -185,12 +190,15 @@ class Check {
         }
         static List<String> queued(Context c) { List<String> q = queue(c); q.remove(0); return q; }
         static String active(Context c) { return queue(c).get(0); }
+    }
+    static class PackService extends Context {
+        static final String ACTION_CANCEL_QUEUED = "cancel", EXTRA_JOB = "job", EXTRA_RESUME_REPLY = "reply";
         static Job queuedJob(Context c, String path) throws IOException { return Job.read(new File(path)); }
         static Job readJob(List<String> q, String path) {
             try { return Job.read(new File(path)); } catch (IOException e) { return null; }
         }
         boolean storeQueue(List<String> waiting, String active) {
-            try { PrepareQueue.write(file(), waiting, active); return true; }
+            try { PrepareQueue.write(PrepareLine.file(), waiting, active); return true; }
             catch (IOException e) { return false; }
         }
         Object worker;
@@ -227,7 +235,7 @@ class Check {
             catch (Exception e) { throw new AssertionError(e); }
         }
     }
-    ''' + roots + '''
+    ''' + protect + '''
     static StorageScan.Roots before(Context app, List<Game> games) {
         ''' + scan + '''
         return r;
@@ -271,7 +279,7 @@ class Check {
         Job.last = null;
         Job.pending = List.of();
         c.cardOut = true;
-        PrepareQueue.write(PackService.file(), List.of(), job.getPath());
+        PrepareQueue.write(PrepareLine.file(), List.of(), job.getPath());
         assert StorageScan.gameData(before(c, games), listed, List.of(listed)).isEmpty() : "active job without request";
         c.cardOut = false;
     }
@@ -321,20 +329,20 @@ class Check {
             List<Game> games = List.of(g);
             String other = new File(ext, "other-job").getPath(), active = new File(ext, "active").getPath();
             List<String> waiting = List.of(job.getPath(), other);
-            PrepareQueue.write(PackService.file(), waiting, active);
+            PrepareQueue.write(PrepareLine.file(), waiting, active);
             List<StorageScan.Item> only = List.of(new StorageScan.Item(StorageScan.Kind.UNUSED_PACKS, pack, "pack", 4));
-            assert !after(c, games, old, only).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "protected job";
+            assert !after(c, games, old, only).problems.isEmpty() && pack.exists() && PrepareLine.queued(c).equals(waiting) : "protected job";
             Job.status = "done";
             File temp = put(new File(ext, "temp/" + id + "/shader")).getParentFile();
             StorageScan.Roots r = before(c, games);
             List<StorageScan.Item> clear = List.of(new StorageScan.Item(StorageScan.Kind.GAME_TEMP, temp, "temp", 4));
-            assert after(c, games, r, clear).problems.isEmpty() && !temp.exists() && pack.exists() && PackService.queued(c).equals(waiting);
+            assert after(c, games, r, clear).problems.isEmpty() && !temp.exists() && pack.exists() && PrepareLine.queued(c).equals(waiting);
             StorageScan.Listed listed = new StorageScan.Listed(id, g.gameDir, g.packDir);
             List<StorageScan.Item> pick = build.isEmpty() ? StorageScan.gameData(r, listed, List.of(listed)) : only;
             // A job can live beside a removable dump while its pack is still in app storage.
             File away = new File(job + ".away");
             assert job.renameTo(away);
-            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "lost pack while job away";
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PrepareLine.queued(c).equals(waiting) : "lost pack while job away";
             File version = put(new File(ext, "packs/" + id + "-65536-abc/main.patched.bin")).getParentFile();
             File unrelated = put(new File(ext, "packs/0100000000002000/main.patched.bin")).getParentFile();
             List<StorageScan.Item> both = List.of(new StorageScan.Item(StorageScan.Kind.GAME_DATA, version, "version", 4),
@@ -342,18 +350,18 @@ class Check {
             assert after(c, games, r, both).problems.size() == 1 && version.exists() && !unrelated.exists() : "wrong title protected";
             assert away.renameTo(job);
             c.refuseStart = true;
-            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "service unavailable";
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PrepareLine.queued(c).equals(waiting) : "service unavailable";
             c.refuseStart = false;
             c.promoted = true;
-            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.active(c).equals(job.getPath()) : "promoted during removal";
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PrepareLine.active(c).equals(job.getPath()) : "promoted during removal";
             c.promoted = false;
-            PrepareQueue.write(PackService.file(), waiting, active);
-            File fail = new File(PackService.file() + ".tmp");
+            PrepareQueue.write(PrepareLine.file(), waiting, active);
+            File fail = new File(PrepareLine.file() + ".tmp");
             assert fail.mkdir();
-            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PackService.queued(c).equals(waiting) : "removed without saving the queue";
+            assert !after(c, games, r, pick).problems.isEmpty() && pack.exists() && PrepareLine.queued(c).equals(waiting) : "removed without saving the queue";
             assert fail.delete();
             assert after(c, games, r, pick).problems.isEmpty() && !pack.exists() && dump.exists() && job.exists();
-            assert PackService.queue(c).equals(List.of(active, other)) : "would prepare again: " + PackService.queue(c);
+            assert PrepareLine.queue(c).equals(List.of(active, other)) : "would prepare again: " + PrepareLine.queue(c);
             Job.status = "paused";
         }
     }

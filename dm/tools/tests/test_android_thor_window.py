@@ -4,9 +4,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-ACTIVITY = REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java'
+ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
 PRESENT = REPO / 'dm/gfx/vk_android/vka_present.c'
 
 

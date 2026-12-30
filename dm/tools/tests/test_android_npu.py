@@ -7,9 +7,10 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+import launcher_src
 
 ROOT = Path(__file__).resolve().parents[3]
-JAVA = ROOT / 'android/app/src/main/java/dev/nxnative/android'
+JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 spec = importlib.util.spec_from_file_location('stage_npu', ROOT / 'android/tools/stage_npu.py')
 stage_npu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stage_npu)

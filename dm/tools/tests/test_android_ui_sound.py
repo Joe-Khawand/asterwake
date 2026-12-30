@@ -4,8 +4,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
-MAIN = Path(__file__).resolve().parents[3] / 'android/app/src/main/java/dev/nxnative/android'
+MAIN = launcher_src.APP / 'main/java/dev/nxnative/android'
 STUBS = {
     'content/Context': '''public class Context {
         public java.io.File getFilesDir() { return new java.io.File("."); }
@@ -63,6 +64,7 @@ class R { static class string { static final int common_back = 1; } }
 class Tx { static String s(int id) { return "Back"; } }
 class Check {
     public static void main(String[] args) {
+        SOUND_PREFS
         Context c = new Context();
         UiSound.press(new View(c, "Open"));
         UiSound.press(new View(c, "Back"));
@@ -79,7 +81,9 @@ class MenuSound(unittest.TestCase):
                 path = Path(tmp, 'android', name + '.java')
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('package android.' + path.parent.name + ';\n' + body)
-            Path(tmp, 'Check.java').write_text(CHECK)
+            app = (MAIN / 'NxApp.java').read_text()
+            hooks = '\n'.join(line for line in app.splitlines() if line.strip().startswith(('UiSound.on =', 'UiSound.volume =')))
+            Path(tmp, 'Check.java').write_text(CHECK.replace('SOUND_PREFS', hooks))
             subprocess.run(['javac', '-d', tmp, MAIN / 'UiSound.java', *Path(tmp).rglob('*.java')], cwd=tmp, check=True)
             got = subprocess.check_output(['java', '-cp', tmp, 'dev.nxnative.android.Check'], cwd=tmp, text=True)
             self.assertEqual(got.splitlines(), ['game', 'ui2_select.wav', 'ui2_back.wav'])

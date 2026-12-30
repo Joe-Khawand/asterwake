@@ -14,6 +14,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
@@ -21,8 +22,8 @@ sys.path.insert(0, str(REPO / 'scripts'))
 import pack_android  # noqa: E402
 from dm.tools.tests.test_pack_android import module_files  # noqa: E402
 
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/RewriteKey.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RewriteKeyJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/RewriteKey.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/RewriteKeyJvmTest.java'
 GAME = '0100000000000000'
 
 

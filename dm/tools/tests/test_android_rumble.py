@@ -4,8 +4,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
-APP = Path(__file__).resolve().parents[3] / 'android/app/src'
+APP = launcher_src.APP
 MAIN = APP / 'main/java/dev/nxnative/android'
 TEST = APP / 'jvmtest/java/dev/nxnative/android/RumbleJvmTest.java'
 STUBS = {

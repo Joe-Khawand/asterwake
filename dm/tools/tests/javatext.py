@@ -6,9 +6,9 @@ Tx.s(R.string.key) shown as its English text ("..." in the source) and each Tx.a
 """
 import re
 from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-APP = REPO / 'android/app/src'
+APP = launcher_src.APP
 XML = APP / 'main/res/values/strings.xml'
 
 

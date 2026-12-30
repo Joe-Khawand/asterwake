@@ -17,13 +17,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_nup  # noqa: E402
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PackCheckJvmTest.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PackCheckJvmTest.java'
 HAVE_JDK = bool(shutil.which('javac') and shutil.which('java'))
 try:
     from compression import zstd as pyzstd

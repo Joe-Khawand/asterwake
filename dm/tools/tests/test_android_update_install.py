@@ -5,8 +5,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
-SRC = Path(__file__).resolve().parents[3] / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 HARNESS = r'''
 package dev.nxnative.android;
@@ -75,7 +76,8 @@ class Updater {
         }
     }
     static class Activity extends Context { boolean isFinishing() {return died;} boolean isDestroyed() {return died;} }
-    static class MainActivity extends Activity { CAN_INSTALL }
+    static class HomeScreen extends Activity { CAN_INSTALL }
+    static class MainActivity extends HomeScreen {}
     static class ActivityManager {
         static class RunningAppProcessInfo {
             static final int IMPORTANCE_CACHED=400;
@@ -97,17 +99,19 @@ class Updater {
     static class GameCopy { static boolean running() {return copying;} }
     static class NspImport { static boolean running() {return importing;} }
     static class NxPlayback { static boolean checking() {return test.equals("converting");} }
-    static class Ondevice { static boolean busy(MainActivity a) {ui();return prepare;} static boolean gameRunning(Context c) {return game || test.equals("live-cached");} }
+    static class Ondevice { static boolean busy(HomeScreen a) {ui();return prepare;} }
     static class PackUi { static boolean busy(String... id) {return export;} }
-    static class ExitWatch { static File record(Context c) {return new File("last-exit.txt");} }
-    static class SaveUi {
-        static final Set<String> busy = new HashSet<>();
+    static class ExitWatch {
+        static File record(Context c) {return new File("last-exit.txt");}
+        static boolean gameRunning(Context c) {return game || test.equals("live-cached");}
+    }
+    static class SaveWork {
         SAVE_WORK
     }
     static void restore(File f) throws IOException {
-        check(SaveUi.take("one"), "restore blocked");
+        check(SaveWork.take("one"), "restore blocked");
         try { Files.writeString(f.toPath(),"replaced"); }
-        finally { SaveUi.give("one"); }
+        finally { SaveWork.give("one"); }
     }
     static class Prefs { static boolean backupBeforeUpdate(Context c) {return backup;} }
     static class AppStorage { static File root(Context c) {return new File("app");} }
@@ -117,7 +121,7 @@ class Updater {
         void dismiss() {
             ui();
             if (backing && test.equals("after-backup")) game=true;
-            if (backing && test.equals("during-backup")) SaveUi.give("one");
+            if (backing && test.equals("during-backup")) SaveWork.give("one");
         }
     }
     interface Button {void press(AlertDialog a,int which);}
@@ -148,7 +152,7 @@ class Updater {
         static void add(LinearLayout box,Object v,int n) {}
         static PadFocus.Builder sheet(Activity a,String title,LinearLayout box) {
             backing=true;
-            if (test.equals("during-backup")) check(SaveUi.take("one"),"save blocked");
+            if (test.equals("during-backup")) check(SaveWork.take("one"),"save blocked");
             return new PadFocus.Builder(a);
         }
         static PadFocus.Builder explain(Activity a,String title,String msg,String text) {return new PadFocus.Builder(a).setTitle(title).setMessage(msg);}
@@ -229,7 +233,7 @@ class Updater {
                     case "late-destroy" -> died=true;
                     case "late-gone" -> Files.delete(apk.toPath());
                     case "late-save-backup" -> restore(new File(folder,"player"));
-                    case "late-save" -> check(SaveUi.take("one"),"save blocked");
+                    case "late-save" -> check(SaveWork.take("one"),"save blocked");
                     case "late-account-backup" -> {
                         Files.writeString(Files.createDirectories(new File(folder+"_user_"+"a".repeat(32)).toPath()).resolve("new"), "new");
                         Files.writeString(ExitWatch.record(null).toPath(),"state=stopped");
@@ -265,7 +269,7 @@ class Updater {
     // Every exit must allow a second request. An answer to the first session is no answer to the new one.
     static void again(MainActivity a) throws Exception {
         game=pack=prepare=copying=importing=export=returningFromPlay=died=false;
-        if (SaveUi.busy("one")) SaveUi.give("one");
+        if (SaveWork.busy("one")) SaveWork.give("one");
         access=allowed=resumed=true;
         if (lock!=null) {lock.close(); lock=null;}
         if (!apk.exists()) Files.write(apk.toPath(),data);
@@ -311,7 +315,7 @@ class Updater {
             case "prepare" -> prepare=true;
             case "copy" -> copying=true;
             case "import" -> importing=true;
-            case "save" -> check(SaveUi.take("one"),"save blocked");
+            case "save" -> check(SaveWork.take("one"),"save blocked");
             case "export" -> export=true;
             case "permission", "permission-backup", "denied", "gone-permission", "cancel-permission" -> allowed=false;
             case "both-permissions" -> access=allowed=false;
@@ -431,7 +435,7 @@ class Updater {
                 Files.writeString(owned.toPath(),"replaced");
                 resumed=true; resume(a);
             }
-            if (test.equals("confirm-save")) check(SaveUi.take("one"),"save blocked");
+            if (test.equals("confirm-save")) check(SaveWork.take("one"),"save blocked");
             if (test.equals("confirm-prepare")) prepare=true;
             if (test.equals("confirm-background")) resumed=false;
             if (test.equals("confirm-permission")) allowed=false;
@@ -479,11 +483,12 @@ def build():
     fields = updater.split('static void seen(Context', 1)[1].split('\n', 1)[1].split('/** A message for the player', 1)[0]
     body = HARNESS.replace('BACKUPS', backup[backup.index('private static String label('):backup.rindex('}')])
     home = (SRC / 'MainActivity.java').read_text()
-    body = body.replace('CAN_INSTALL', home[home.index('boolean canInstall()'):home.index('boolean homeForeground()')])
-    saves = (SRC / 'SaveUi.java').read_text()
-    busy = saves[saves.index('static synchronized boolean busy()'):saves.index('/**', saves.index('static synchronized void give('))]
+    methods = ('boolean canInstall()', 'boolean preparing()')
+    body = body.replace('CAN_INSTALL', '\n'.join(home[home.index(m):].split('\n', 1)[0] for m in methods))
+    saves = (SRC / 'SaveWork.java').read_text()
+    busy = saves[saves.index('private static final Set<String> busy'):saves.index('/**', saves.index('static synchronized void give('))]
     body = body.replace('SAVE_WORK', busy).replace('FIELDS', fields)
-    body = body.replace('\n    INSTALL\n', '\n' + updater[updater.index('private static void backupThenInstall('):updater.rindex('}')] + '\n')
+    body = body.replace('\n    INSTALL\n', '\n' + updater[updater.index('private static void backupThenInstall('):updater.index('    static String channel(')] + '\n')
     keys = sorted(set(re.findall(r'R\.string\.(\w+)', body)))
     strings = (SRC.parents[3] / 'res/values/strings.xml').read_text()
     for key in keys:

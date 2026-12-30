@@ -6,11 +6,12 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/PadOrder.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PadOrderJvmTest.java'
-ACTIVITY = REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android/PadOrder.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PadOrderJvmTest.java'
+ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
 
 
 class Wiring(unittest.TestCase):

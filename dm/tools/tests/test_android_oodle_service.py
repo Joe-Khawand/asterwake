@@ -4,8 +4,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
-APP = Path(__file__).resolve().parents[3] / 'android/app/src'
+APP = launcher_src.APP
 
 
 @unittest.skipUnless(shutil.which('java') and shutil.which('javac'), 'requires a JDK with source-file launch')
@@ -13,11 +14,11 @@ class OodleProcess(unittest.TestCase):
     def test_cancel_before_hello_and_client_death(self):
         java = Path('java/dev/nxnative/android')
         source = (APP / 'ondevice' / java / 'OodleService.java').read_text()
-        lifecycle = source[source.index('public final class OodleService'):]
+        lifecycle = source[source.index('final class OodleService'):]
         a = lifecycle.index('    private static void serve(')
         b = lifecycle.index('    /** Owned by one serial split', a)
         lifecycle = (lifecycle[:a] + '    private static void serve(Bundle r, Messenger reply) {}\n' +
-                     lifecycle[b:]).replace('public final class OodleService', 'static final class OodleService', 1)
+                     lifecycle[b:]).replace('final class OodleService', 'static final class OodleService', 1)
         self.assertNotIn('BIND_AUTO_CREATE', lifecycle)
         name = 'OodleServiceJvmTest.java'
         fixture = (APP / 'jvmtest' / java / name).read_text()

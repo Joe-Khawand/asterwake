@@ -5,10 +5,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
 from dm.tools.tests import test_nsp as fx
 
-SRC = fx.REPO / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 PROFILES = [
     '0400AAAA00002000\tOne\t0\t\t0 main=' + '1' * 32 + '\trequired|extra|1|One feature: test;degraded|optional|1|Extra feature: test\tplayable',
     '0400AAAA00004000\tTwo\t0\t\t0 main=' + '1' * 32 + '\trequired|extra|2|Two feature: test\tplayable',

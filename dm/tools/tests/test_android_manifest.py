@@ -3,9 +3,10 @@
 import re
 import unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 MANIFEST = REPO / 'android/app/src/main/AndroidManifest.xml'
 
 

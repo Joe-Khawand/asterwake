@@ -4,8 +4,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
-APP = Path(__file__).resolve().parents[3] / 'android/app/src'
+APP = launcher_src.APP
 HOME = APP / 'main/java/dev/nxnative/android'
 PACK = APP / 'ondevice/java/dev/nxnative/android'
 
@@ -104,14 +105,14 @@ class Check {
     static class Game { String gameDir = "/game.nup", titleId, name; String saveId() { return titleId; } }
     static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
     static class GameCopy { static boolean running() { return false; } }
-    static class SaveUi { static boolean busy(String id) { return false; } }
-    static class PackUi extends SaveUi {}
+    static class SaveWork { static boolean busy(String id) { return false; } }
+    static class PackUi extends SaveWork {}
     static class R { static class string { static int game_prepare_or_a_shader_build, game_backup_or_export_running, game_a_copy_into_the_app; } }
     static class Tx { static String s(int key, Object... args) { return "busy"; } }
     record Job(File dump) {}
+    static class PrepareLine { static String active(Context c) { return "/work/ondevice/job.json"; } }
     static class PackService {
         static Job job;
-        static String active(Context c) { return "/work/ondevice/job.json"; }
         static Job queuedJob(Context c, String path) throws IOException {
             if (job == null) throw new IOException();
             return job;
@@ -546,11 +547,13 @@ class Check {
         int turn = -1;
         boolean first, ready;
     }
-    static class PackService {
+    static class PrepareLine {
         static List<String> paths = new ArrayList<>(List.of("/a", "/b"));
         static List<String> queued(Context c) { return paths; }
         static String active;
         static String active(Context c) { return active; }
+    }
+    static class PackService {
         static String identifier(Job j) { return j.file.getPath(); }
         static Job queuedJob(Context c, String path) throws IOException { return Job.jobs.get(path); }
         static String ACTION_QUEUE_FIRST = "first", ACTION_CANCEL_QUEUED = "remove", EXTRA_JOB = "job";
@@ -577,7 +580,7 @@ class Check {
     %s
     %s
     static Item waiting(String dump, boolean work) {
-        List<String> paths = PackService.paths;
+        List<String> paths = PrepareLine.paths;
         List<Job> queue = Ondevice.line(paths);
         Item i = new Item();
         Tile ti = i.ti;
@@ -593,11 +596,11 @@ class Check {
         Game other = new Game(a.titleId(), "/c");
         assert !Ondevice.waits(home.a, other) : "a queued copy blocked deletion of a separate copy";
         assert Ondevice.waits(home.a, new Game(b.titleId(), "/b"));
-        PackService.active = "/a";
+        PrepareLine.active = "/a";
         assert !Ondevice.waits(home.a, other) : "the active copy blocked a separate copy";
         other.packDir = a.pack().getPath();
         assert Ondevice.waits(home.a, other) : "a shared pack must stay protected";
-        PackService.active = null;
+        PrepareLine.active = null;
         Item item = waiting("/b", false);
         assert item.queued == b && item.first && item.turn == 1;
         assert waiting("/a", false).queued == a && !waiting("/a", false).first;
@@ -626,9 +629,9 @@ class Check {
         Ondevice.taps.clear();
         Ondevice.gpuQueue.put(b.file, b);
         Ondevice.gpuQueue.put(c.file, c);
-        assert Ondevice.line(PackService.queued(home.a)).equals(List.of(a, b, c));
+        assert Ondevice.line(PrepareLine.queued(home.a)).equals(List.of(a, b, c));
         Ondevice.panel.activeSeen = c.file.getPath();
-        assert Ondevice.line(PackService.queued(home.a)).equals(List.of(a, b)) : "active also appeared in the waiting list";
+        assert Ondevice.line(PrepareLine.queued(home.a)).equals(List.of(a, b)) : "active also appeared in the waiting list";
         Ondevice.panel.activeSeen = null;
         new Job("/b");   // a different request replaced the one on screen
         home.doFirst(item);
@@ -642,7 +645,7 @@ class Check {
         assert PadFocus.dialog.action.equals("resume");
         PadFocus.dialog.positive.click(0,0);
         assert Ondevice.taps.equals(List.of("resume"));
-        PackService.paths.remove("/a");  // the game was promoted since the dialog opened
+        PrepareLine.paths.remove("/a");  // the game was promoted since the dialog opened
         PadFocus.dialog.positive.click(0,0);
         assert Ondevice.taps.equals(List.of("resume"));
     }
@@ -651,7 +654,7 @@ class Check {
        next(line for line in home.splitlines() if 'private static boolean inWork(' in line),
        next(line for line in home.splitlines() if 'private static boolean leads(' in line),
        method(panel, 'static boolean waits('), method(panel, 'static List<Job> line(').replace('android.util.Log', 'Log'),
-       panel[panel.index('    static int queuedTurn('):panel.index('    private static final class Panel ')].replace('android.util.Log', 'Log').replace('MainActivity', 'Context'),
+       panel[panel.index('    static int queuedTurn('):panel.index('    private static final class Panel ')].replace('android.util.Log', 'Log').replace('HomeScreen', 'Context'),
        panel[panel.index('        void showQueued('):panel.index('        private void resumeQueue(')],
        method(home, 'private void doFirst('),
        method(home, 'private void details('),
@@ -721,6 +724,16 @@ class Check {
         static void rememberCompleted(PackService s, Job j) {}
     }
     static class ChargingPrepare { static void schedule(PackService s) { s.scheduled = true; } }
+    static class PrepareLine {
+        static final File file = new File("queue");
+        static File queueFile(PackService s) { return file; }
+        static PrepareQueue.Line queue(PackService s) {
+            try { return PrepareQueue.read(file); } catch (IOException e) { throw new AssertionError(e); }
+        }
+        static String active(PackService s) { String path = queue(s).get(0); return path.isEmpty() ? null : path; }
+        static List<String> queued(PackService s) { return PrepareQueue.waiting(queue(s), f -> false); }
+        static boolean awaitingCharge(PackService s) { return queue(s).charging; }
+    }
     static class PackService {
         static PackService live;
         static final String EXTRA_JOB = "job", ACTION_START = "start", ACTION_GPU_RECHECK = "gpu", ACTION_RESUME_QUEUE = "resume";
@@ -760,20 +773,12 @@ class Check {
             %s
         }
         static final int NOTE = 1, STOP_FOREGROUND_DETACH = 2, STOP_FOREGROUND_REMOVE = 3;
-        static final File file = new File("queue");
-        static File queueFile(PackService s) { return file; }
-        static PrepareQueue.Line queue(PackService s) {
-            try { return PrepareQueue.read(file); } catch (IOException e) { throw new AssertionError(e); }
-        }
-        static String active(PackService s) { String path = queue(s).get(0); return path.isEmpty() ? null : path; }
-        static List<String> queued(PackService s) { return PrepareQueue.waiting(queue(s), f -> false); }
         static Job readJob(String path) { return Job.disk.get(path); }
         static Job readJob(List<String> waiting, String path) {
             Job j = readJob(path);
             String saved = PrepareQueue.request(waiting, path);
             return saved == null || j != null && saved.equals(j.request) ? j : null;
         }
-        static boolean awaitingCharge(PackService s) { return queue(s).charging; }
         void writeFailed(File file, Exception e) { throw new AssertionError(e); }
         long lastSave;
         boolean shuttingDown, queueFailed;
@@ -816,11 +821,11 @@ class Check {
         s.storeQueue(List.of("/a"), "/b");
         s.prepareWorker(b, false, false, null);
         s.onTimeout(1, 0);
-        assert s.scheduled && PackService.awaitingCharge(s);
+        assert s.scheduled && PrepareLine.awaitingCharge(s);
         b.state("running", null, null);
         s.save(b, true);
         assert b.reason.equals("timeout") : "late worker undid timeout";
-        s.storeQueue(PackService.queued(s), "/b");
+        s.storeQueue(PrepareLine.queued(s), "/b");
         s.worker = null; s.finished();
         s = PackService.live = new PackService();
         Job c = new Job("/c", "new game"), d = new Job("/d", "update");
@@ -834,14 +839,14 @@ class Check {
         s.join(c, false);   // repeated tap
         assert PackService.visible == b : "queuing removed the held notification";
         assert s.promotions == 0 && s.foregroundStarts == 0;
-        assert PackService.queued(s).equals(List.of("/a", "/c", "/e"));
+        assert PrepareLine.queued(s).equals(List.of("/a", "/c", "/e"));
         Runnable owner = () -> {};
         assert PackService.goOnInJob(owner);
         assert s.job == b : "charging resumed " + s.job.file + " instead of /b";
         s.join(d, true);
-        assert s.inJob == owner && PackService.awaitingCharge(s) : "an update took over charging";
+        assert s.inJob == owner && PrepareLine.awaitingCharge(s) : "an update took over charging";
         assert s.promotions == 0 && s.foregroundStarts == 0;
-        assert PackService.queued(s).equals(List.of("/a", "/c", "/e", "/d"));
+        assert PrepareLine.queued(s).equals(List.of("/a", "/c", "/e", "/d"));
         assert !PackService.stopInJob(() -> {}) && s.stopReason == null;
         assert PackService.stopInJob(owner);
         s.worker = null; s.finished();
@@ -857,12 +862,12 @@ class Check {
         s.onTimeout(1, 0);
         assert b.reason.equals("user");
         s.worker = null; s.finished();
-        assert !PackService.goOnInJob(owner) && !PackService.awaitingCharge(s);
+        assert !PackService.goOnInJob(owner) && !PrepareLine.awaitingCharge(s);
 
         s.storeQueue(List.of("/b"), "/a");
         b.state("pending", null, null);
         assert s.holdForCharge(b, "refused") : "foreground refused at handover";
-        assert PackService.active(s).equals("/b") && PackService.queued(s).isEmpty();
+        assert PrepareLine.active(s).equals("/b") && PrepareLine.queued(s).isEmpty();
         s.finished();
         assert PackService.goOnInJob(owner) && s.job == b;
         s.onTimeout(1, 0);
@@ -903,7 +908,7 @@ class Check {
         for (String state : List.of("done", "failed", "user", "storage")) {
             s.storeQueue(List.of(), "/b", true);
             b.state(List.of("user", "storage").contains(state) ? "paused" : state, state, null);
-            assert !PackService.goOnInJob(owner) && !PackService.awaitingCharge(s) : state;
+            assert !PackService.goOnInJob(owner) && !PrepareLine.awaitingCharge(s) : state;
         }
         s.storeQueue(List.of(), "/b", true);
         Job newer = new Job("/b", "different request");
@@ -921,7 +926,7 @@ class Check {
         s.prepareWorker(a, false, false, null);
         s.join(c, false);
         assert s.foregroundStarts == 1 && s.promotions == 1 && PackService.visible == a;
-        assert PackService.queued(s).equals(List.of("/c"));
+        assert PrepareLine.queued(s).equals(List.of("/c"));
 
         List<String> failures = new ArrayList<>();
         for (String state : List.of("done", "failed")) for (String event : List.of("death", "limit", "unplug", "normal")) {
@@ -939,7 +944,7 @@ class Check {
                 s = PackService.live = new PackService();
                 PackService.goOnInJob(owner);
             }
-            if (s.job != c || s.inJob != owner || !PackService.queued(s).equals(List.of("/d"))
+            if (s.job != c || s.inJob != owner || !PrepareLine.queued(s).equals(List.of("/d"))
                     || !state.equals(a.state())) failures.add(event + " stranded " + state);
         }
         s = PackService.live = new PackService();
@@ -950,7 +955,7 @@ class Check {
         if (PackService.visible != a) failures.add("stale action removed held notification");
         s.pauseSelected(new Intent(a), "/a");
         assert "user".equals(a.reason()) && !PackService.goOnInJob(owner);
-        assert PackService.queued(s).equals(List.of("/c"));
+        assert PrepareLine.queued(s).equals(List.of("/c"));
         s.refused = true; PackService.visible = null;
         if (s.startForeground(a) || PackService.visible != a || !s.scheduled) failures.add("refused start lost notification");
         sdk = 34;
@@ -994,11 +999,13 @@ class Check {
         boolean bindService(Intent i, ServiceConnection run, int flags) { return bindings.add(run); }
         void unbindService(ServiceConnection run) { assert bindings.remove(run); }
     }
-    static class PackService {
-        static Runnable owner;
+    static class PrepareLine {
         static boolean pending = true;
         static boolean awaitingCharge(Context app) { return pending; }
-        static boolean goOnInJob(Runnable run) { if (!pending) return false; owner = run; return true; }
+    }
+    static class PackService {
+        static Runnable owner;
+        static boolean goOnInJob(Runnable run) { if (!PrepareLine.pending) return false; owner = run; return true; }
         static boolean stopInJob(Runnable run) { assert owner == run; return true; }
     }
     static final int BIND_AUTO_CREATE = 1;
@@ -1030,7 +1037,7 @@ class Check {
         next.onServiceConnected(null, null);
         next.run();
         assert c.finished == 1 && c.app.bindings.isEmpty();
-        PackService.pending = false;
+        PrepareLine.pending = false;
         assert c.onStartJob(two);
         c.current.onServiceConnected(null, null);
         assert c.finished == 2 && c.app.bindings.isEmpty();
@@ -1058,7 +1065,7 @@ class Check {
         String state() { return state; } String reason() { return ""; }
         long updated() { return changed; }
     }
-    static class PackService {
+    static class PrepareLine {
         static String active;
         static List<String> paths = new ArrayList<>();
         static String active(Check a) { return active; }
@@ -1093,11 +1100,11 @@ class Check {
         c.busy = true;
         c.confirm(selected, () -> {});
         c.busy = false;
-        PackService.paths.add("/b");
+        PrepareLine.paths.add("/b");
         c.confirm(selected, () -> {});
-        PackService.paths.clear();
-        c.confirm(selected, () -> PackService.active = "/b");
-        PackService.active = null;
+        PrepareLine.paths.clear();
+        c.confirm(selected, () -> PrepareLine.active = "/b");
+        PrepareLine.active = null;
         c.confirm(selected, () -> Job.disk.state = "running");
         Job.disk.state = "failed";
         Job.disk.changed++;
@@ -1112,7 +1119,7 @@ class Check {
         c.confirm(selected, () -> {});
         assert c.refused == 7 && c.deleted == 0 && c.job == selected;
         Job.disk = new Job();
-        PackService.paths.add("/a");
+        PrepareLine.paths.add("/a");
         c.confirm(selected, () -> {});
         assert c.deleted == 1 && c.job == null && Job.remembered == null;
     }

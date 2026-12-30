@@ -4,9 +4,10 @@ dm/third_party/eden-duo-mods/packages.tsv. javac compiles CompanionFile.java wit
 org.json (Android's own is not on the desktop). Skipped without a JDK."""
 import shutil, subprocess, tempfile, unittest
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-APP = REPO / 'android/app/src'
+APP = launcher_src.APP
 PINNED = REPO / 'dm/third_party/eden-duo-mods/packages.tsv'
 
 STUBS = {

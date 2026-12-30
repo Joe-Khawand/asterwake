@@ -90,7 +90,7 @@ public final class ReportJvmTest {
         check(!f.clean("z".repeat(4097)).contains("zzz"), "overlong line");
     }
 
-    private static final ReportLog.Window LEGACY = new ReportLog.Window(1, 0, 0);
+    private static final LogWindow LEGACY = new LogWindow(1, 0, 0);
 
     private static void scope(Path dir) throws IOException {
         ReportLog f = new ReportLog();
@@ -121,14 +121,14 @@ public final class ReportJvmTest {
         reject(() -> f.game(root, other, TITLE));
         Path stage = Files.writeString(logs.resolve("shaders.log"), "failed translating\n");
         check(f.prepareLogs(root, "shaders", LEGACY, false).contains("failed translating"), "stage");
-        check(f.prepareLogs(root, "shaders", new ReportLog.Window(stage.toFile().lastModified() + 5000, 0, 0), false).isEmpty(), "stale stage");
+        check(f.prepareLogs(root, "shaders", new LogWindow(stage.toFile().lastModified() + 5000, 0, 0), false).isEmpty(), "stale stage");
         check(f.prepareLogs(root, "pack", LEGACY, false).isEmpty(), "missing stage");
         Path pack = Files.writeString(logs.resolve("pack.log"),
                 "[pack] earlier attempt\nold tool output\n[pack] GPU service failed to bind\n/storage/card/path\n");
         String bind = f.prepareLogs(root, "gpu", LEGACY, false);
         check(bind.contains("pack.log") && bind.contains("failed to bind") && !bind.contains("earlier")
                 && !bind.contains("storage") && !bind.contains("old tool"), "GPU failed before log");
-        check(f.prepareLogs(root, "gpu", new ReportLog.Window(pack.toFile().lastModified() + 5000, 0, 0), false).isEmpty(), "stale GPU status");
+        check(f.prepareLogs(root, "gpu", new LogWindow(pack.toFile().lastModified() + 5000, 0, 0), false).isEmpty(), "stale GPU status");
         Files.writeString(logs.resolve("gpu.log"), "compiler failed\n");
         check(f.prepareLogs(root, "gpu", LEGACY, true).contains("compiler failed"), "GPU log");
         Files.writeString(logs.resolve("glslc.log"), "compiler message\n");
@@ -143,13 +143,13 @@ public final class ReportJvmTest {
         long from = Files.size(split);
         long previousCompiler = logs.resolve("glslc.log").toFile().lastModified();
         Files.writeString(split, "\n[pack] preflight failed\n", java.nio.file.StandardOpenOption.APPEND);
-        String preflight = f.prepareLogs(root, "split", new ReportLog.Window(1, from, previousCompiler), false);
+        String preflight = f.prepareLogs(root, "split", new LogWindow(1, from, previousCompiler), false);
         check(preflight.contains("preflight failed") && !preflight.contains("ENOSPC")
                 && !preflight.contains("compiler message"), "reused old tool and compiler failure");
         long previousGpu = logs.resolve("gpu.log").toFile().lastModified();
         long gpuFrom = Files.size(pack);
         Files.writeString(pack, "\n[pack] bind error\n", java.nio.file.StandardOpenOption.APPEND);
-        String failedBind = f.prepareLogs(root, "gpu", new ReportLog.Window(1, gpuFrom, previousGpu), false);
+        String failedBind = f.prepareLogs(root, "gpu", new LogWindow(1, gpuFrom, previousGpu), false);
         check(failedBind.contains("bind error") && !failedBind.contains("compiler failed"), "reused earlier GPU attempt");
         Files.writeString(pack, "[pack] GPU import preparation returned -4\nOSError: [Errno 28] old\n"
                 + "[pack] 2026-05-01 12:34:56 GPU import preparation returned -28, log /storage/" + "deadcafe".repeat(8) + "\n");
@@ -157,9 +157,9 @@ public final class ReportJvmTest {
         check(outcome.contains("status=-28") && !outcome.contains("ENOSPC") && !outcome.contains("deadcafe")
                 && !outcome.contains("old") && !outcome.contains("-4"), "GPU outcome redacted or mixed across passes");
         Files.writeString(pack, "old tool output\n");
-        check(f.prepareLogs(root, "gpu", new ReportLog.Window(1, 0, previousGpu), false).isEmpty(), "unrelated pack log");
+        check(f.prepareLogs(root, "gpu", new LogWindow(1, 0, previousGpu), false).isEmpty(), "unrelated pack log");
         Files.writeString(stage, "token=private-fragment\ncurrent failure\n");
-        String changed = f.prepareLogs(root, "shaders", new ReportLog.Window(1, 6, 0), false);
+        String changed = f.prepareLogs(root, "shaders", new LogWindow(1, 6, 0), false);
         check(!changed.contains("private-fragment") && changed.contains("current failure"), "partial line at checkpoint");
         String retry = "== 2026-04-16 01:02:03 test, engine native: tool ";
         Files.writeString(stage, retry + "old\nold error\n" + "~".repeat(1024 * 1024 - 88)

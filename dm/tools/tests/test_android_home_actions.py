@@ -6,8 +6,9 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+import launcher_src
 
-APP = Path(__file__).resolve().parents[3] / 'android/app/src'
+APP = launcher_src.APP
 SRC = APP / 'main/java/dev/nxnative/android'
 RES = APP / 'main/res'
 JDK = shutil.which('javac') and shutil.which('java')
@@ -240,7 +241,7 @@ class Check {
         static Job read(File f) throws IOException { if (saved == null) throw new IOException(); return saved; }
         %s
     }
-    static class PackService {
+    static class PrepareLine {
         static String active = "other";
         static String active(Check a) { return active; }
         static List<String> line = new ArrayList<>();
@@ -277,8 +278,8 @@ class Check {
         Job.saved = new Job();
         home.tap(selected);
         if (Ondevice.resumed != Job.saved) throw new AssertionError("wrong preparation");
-        PackService.line.add("job"); home.stale(selected); PackService.line.clear();
-        PackService.active = "job"; home.stale(selected); PackService.active = null;
+        PrepareLine.line.add("job"); home.stale(selected); PrepareLine.line.clear();
+        PrepareLine.active = "job"; home.stale(selected); PrepareLine.active = null;
         for (String state : List.of("running", "done", "failed")) { Job.saved.state = state; home.stale(selected); }
         Job.saved.state = "paused"; Job.saved.reason = "storage"; home.stale(selected);
         Job.saved.reason = "user"; Job.saved.created++; home.stale(selected); Job.saved.created--;
@@ -288,7 +289,7 @@ class Check {
     }
 }
 ''' % (between(job, 'boolean sameRequest(Job original)', '/**'),
-       between(panel, 'static void resumeUpdate(', '/**').replace('MainActivity', 'Check'),
+       between(panel, 'static void resumeUpdate(', '/**').replace('HomeScreen', 'Check'),
        between(panel, 'private void resumeChecked(', '/**'), tap))
 
     @unittest.skipUnless(JDK, 'no JDK')
@@ -598,7 +599,7 @@ class Check {
 }
 ''' % (between(panel, 'if (done != null && (ready(done)', 'else if (done != null'),
        between(panel[panel.index('void addGame(Job j)'):], 'if (listed(j)', 'Pack p;'),
-       methods, between(panel, 'static boolean shows(Game g)', 'static boolean activityResult'),
+       methods, between(panel, 'static boolean shows(Game g)', '/**'),
        between(panel, 'Game listedGame(Job j)', '/** The finished job'),
        between(panel, 'boolean ready(Job j)', '/** What a background check'),
        between(panel, 'void show() {', 'view.setVisibility(View.VISIBLE);') + 'view.setVisibility(View.VISIBLE);',
@@ -676,6 +677,7 @@ class Check {
     def test_default_picture_matches_next_start(self):
         prefs = (SRC / 'Prefs.java').read_text()
         game = (SRC / 'GameSettings.java').read_text()
+        labels = (SRC / 'SettingLabels.java').read_text()
         self.run_java('''
 class Check {
     static class Context {}
@@ -701,9 +703,10 @@ class Check {
                       game_size_room = "room", game_size_note = "note";
     } }
     static class Tx { static String s(String key, Object... args) { return String.format(key, args); } }
+    static class SettingLabels { %s }
     %s
     static void check(String id, String name, String start, String hint) {
-        String got = pictureSizeName(null, id) + " " + pictureSizeDefault(null, id) + " " + pictureSizeNote(null, id);
+        String got = pictureSizeName(null, id) + " " + SettingLabels.pictureSizeDefault(null, id) + " " + SettingLabels.pictureSizeNote(null, id);
         if (!got.equals(name + " Default (" + start + ") " + hint)) failures.add(id + " " + got + ", expected " + name + " / " + start);
     }
     public static void main(String[] args) throws Exception {
@@ -734,7 +737,8 @@ class Check {
         if (!failures.isEmpty()) throw new AssertionError(failures);
     }
 }''' % (between(prefs, '/** The picture a game without a choice', '/** What the host learned'),
-         between(game, 'static String[] pictureSizes', 'private static void pictureSize(').replace('android.content.', '')),
+         between(labels, 'static String[] pictureSizes', '\n}').replace('android.content.', ''),
+         between(game, 'private static String pictureSizeName', 'private static void pictureSize(').replace('android.content.', '')),
          'VersionExtras.java')
 
     def test_long_values_can_wrap(self):

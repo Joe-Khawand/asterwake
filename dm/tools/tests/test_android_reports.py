@@ -4,9 +4,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import launcher_src
 
 ROOT = Path(__file__).resolve().parents[3]
-ANDROID = ROOT / 'android/app/src'
+ANDROID = launcher_src.APP
 PKG = Path('java/dev/nxnative/android')
 
 
@@ -18,7 +19,7 @@ class ReportsTest(unittest.TestCase):
         cls.addClassCleanup(cls.work.cleanup)
         cls.classes = Path(cls.work.name) / 'classes'
         src = [ANDROID / 'main' / PKG / (name + '.java') for name in
-               ('ReportLog', 'PrepareFacts', 'ReportQueue', 'ReportEvidence', 'LogDigest', 'ExitNotice', 'Words')]
+               ('ReportLog', 'LogWindow', 'PrepareFacts', 'ReportQueue', 'ReportEvidence', 'LogDigest', 'ExitNotice', 'Words')]
         src.append(ANDROID / 'jvmtest' / PKG / 'ReportJvmTest.java')
         subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', cls.classes, *src], check=True)
 

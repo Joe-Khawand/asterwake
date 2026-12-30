@@ -7,11 +7,12 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/ondevice/java/dev/nxnative/android/PackPolicy.java'
-TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PackPolicyJvmTest.java'
-SERVICE = REPO / 'android/app/src/ondevice/java/dev/nxnative/android/PackService.java'
+SRC = launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackPolicy.java'
+TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PackPolicyJvmTest.java'
+SERVICE = launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackService.java'
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -145,7 +146,7 @@ class Job {
 
     def test_the_line_of_games_is_whole_for_a_reader_in_another_process(self):
         with tempfile.TemporaryDirectory() as d:
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC.with_name('PrepareQueue.java')), str(REPO / 'android/app/src/main/java/dev/nxnative/android/Streams.java'), str(TEST.with_name('PrepareQueueJvmTest.java'))], check=True)
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC.with_name('PrepareQueue.java')), str(launcher_src.APP / 'main/java/dev/nxnative/android/Streams.java'), str(TEST.with_name('PrepareQueueJvmTest.java'))], check=True)
             r = subprocess.run(['java', '-Dfile.encoding=UTF-8', '-cp', d, 'dev.nxnative.android.PrepareQueueJvmTest', d], capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stdout), (0, 'ok\n'), r.stderr)
 
@@ -378,7 +379,7 @@ public class Notify {
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_work_does_not_promise_smooth_play_or_a_single_pass(self):
-        main = REPO / 'android/app/src/main'
+        main = launcher_src.APP / 'main'
         work = (main / 'java/dev/nxnative/android/GroupsWork.java').read_text()
         self.assertIn('R.string.groups_work_once', work)
         text = ET.parse(main / 'res/values/strings.xml').find('string[@name="groups_work_once"]').text
@@ -387,9 +388,9 @@ public class Notify {
         self.assertIn('play', text)
 
     def test_keep_screen_on(self):   # Settings › Keep the screen on while preparing: on by default, applied by Home's card while the job runs
-        prefs = (REPO / 'android/app/src/main/java/dev/nxnative/android/Prefs.java').read_text(encoding='utf-8')
+        prefs = (launcher_src.APP / 'main/java/dev/nxnative/android/Prefs.java').read_text(encoding='utf-8')
         self.assertIn('getBoolean("keep_screen_preparing", true)', prefs)
-        card = (REPO / 'android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
+        card = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('keepScreen(running && Prefs.keepScreenPreparing(a));', card)
         self.assertIn('FLAG_KEEP_SCREEN_ON', card[card.index('void keepScreen('):])
 

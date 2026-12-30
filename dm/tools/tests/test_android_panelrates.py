@@ -5,10 +5,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-J = REPO / 'android/app/src'
+J = launcher_src.APP
 SRC = J / 'main/java/dev/nxnative/android/PanelRates.java'
 TEST = J / 'jvmtest/java/dev/nxnative/android/PanelRatesJvmTest.java'
 LSFG = J / 'main/java/dev/nxnative/android/Lsfg.java'

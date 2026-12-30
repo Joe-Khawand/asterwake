@@ -5,9 +5,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
-SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
+SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 
 def between(source, first, after):
