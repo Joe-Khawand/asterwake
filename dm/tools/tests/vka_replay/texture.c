@@ -25,6 +25,7 @@ static int proc_open(const char *path, int flags, ...) {
     int fd[2];
     assert(!pipe(fd));
     if (status) assert(dprintf(fd[1], "%s", proc_status) > 0);
+    else if (available_mb < 0) assert(dprintf(fd[1], "MemTotal: 8388608 kB\nMemAvailable:") > 0);
     else assert(dprintf(fd[1], "MemTotal: 8388608 kB\nMemAvailable: %d kB\n", available_mb * 1024) > 0);
     close(fd[1]);
     return fd[0];

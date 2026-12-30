@@ -177,9 +177,10 @@ static void keep_windows(void) {
     set_number("DM_VK_RAM_SAVER", 2);
     vktl_cfg cfg = {.saver = 2};
     unsigned generation = vka_env_gen;
-    const int available[] = {1200, 500, 300, 500, 800};
-    const int expected[] = {60, 60, 12, 12, 60};
-    for (int i = 0; i < 5; ++i) {
+    // A measured zero must keep pressure on. Only an absent reading is unknown.
+    const int available[] = {1200, 500, 300, 0, 500, 800, 0, -1};
+    const int expected[] = {60, 60, 12, 12, 12, 60, 12, 60};
+    for (size_t i = 0; i < sizeof available / sizeof available[0]; ++i) {
         available_mb = available[i];
         frame += 300;
         img_limit_update(frame, cfg);

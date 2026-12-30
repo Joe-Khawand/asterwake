@@ -3475,7 +3475,6 @@ static void saver_diag_log(void) {
          g_sd.eligible, g_sd.same, g_sd.same_bytes / 1048576.0, g_sd.same_ns / 1e6, g_sd.kept, g_sd.high_total / 1048576.0, g_sd.high_cache / 1048576.0);
 }
 static vktl_psi g_psi;   // the pressure policy across updates (vktl_psi_update: hysteresis, so a spike does not flap the limit)
-static uint64_t meminfo_kb(const char *buf, const char *key) { const char *p = strstr(buf, key); return p ? strtoull(p + strlen(key), NULL, 10) : 0; }
 // /proc/pressure/memory: the share of the last 10 s that some (full: every) task stalled on memory, in percent (-1 = not known). Android's lmkd decides by these, not by MemAvailable
 static void psi_read(double *some, double *full) {   // either may be NULL
     if (some) *some = -1;
@@ -3615,7 +3614,13 @@ void vka_ram_now(uint64_t *total, uint64_t *avail) {
     *total = *avail = 0;
     int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC); if (fd < 0) return;
     char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
-    if (n > 0) { buf[n] = 0; *total = meminfo_kb(buf, "MemTotal:") << 10; *avail = meminfo_kb(buf, "MemAvailable:") << 10; }
+    if (n > 0) {
+        buf[n] = 0;
+        *total = vkrs_kb(buf, "MemTotal") << 10;
+        int64_t bytes = vkrs_bytes(buf, "MemAvailable");
+        // The memory controls reserve zero for an unknown reading. Keep a measured zero under pressure.
+        if (bytes >= 0) *avail = bytes ? (uint64_t)bytes : 1;
+    }
     mem_pretend(total, avail);
 }
 // MemTotal in bytes, read once (it does not change): the RAM saver's budget needs it on every path, also with DM_VK_IMG_LIMIT_MB, which skips the meminfo read below; 0 = not known
