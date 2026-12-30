@@ -465,6 +465,10 @@ public final class ReportJvmTest {
                 + "\n[dm] [nvn] retained at frame 9200: 18000 program copies, 16500 compact keys (3.71 MiB together), dirty tables 51.32 MiB (2.56 replaced)"
                 + "\n[dm] [nvn] on-screen up to frame " + "x".repeat(142) + "\n" + SAVER + "\n";
         String fault = nativeCrash.substring(nativeCrash.indexOf("[dm] CRASH"));
+        String later = "[dm] [vk] fps: 0.0\n[dm] [nvn] retained at frame 9300: after exit\n";
+        String metrics = game(rules, Source.PREVIOUS, counters + fault + later, "running", ExitNotice.SIGNALED, 11).digest;
+        check(metrics.contains("[vk] fps: 29.7") && metrics.contains("[nvn] retained at frame 9200:")
+                && !metrics.contains("after exit") && !metrics.contains("[vk] fps: 0.0"), "pre-crash frame metrics");
         String compact = ReportLog.compact(noise + counters + samples + fault + noise.repeat(2), 60 * 1024);
         check(compact.contains(counters) && compact.contains(samples.substring(samples.indexOf('\n') + 1))
                 && compact.contains(fault), "lost memory or timing evidence in smallest upload");

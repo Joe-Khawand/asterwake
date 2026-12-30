@@ -41,7 +41,11 @@ final class ReportEvidence {
     }
 
     static String last(String log, String marker) {
-        int i = log.lastIndexOf(marker);
+        return last(log, marker, log.length());
+    }
+
+    private static String last(String log, String marker, int before) {
+        int i = log.lastIndexOf(marker, before - 1);
         if (i < 0) return "";
         int end = log.indexOf('\n', i);
         return log.substring(i + marker.length(), end < 0 ? log.length() : end).trim();
@@ -78,7 +82,11 @@ final class ReportEvidence {
     }
 
     private static void fact(StringBuilder out, String log, String marker) {
-        String value = last(log, marker);
+        fact(out, log, marker, log.length());
+    }
+
+    private static void fact(StringBuilder out, String log, String marker, int before) {
+        String value = last(log, marker, before);
         if (!value.isEmpty()) out.append(ReportLog.limit(marker + value, 300)).append('\n');
     }
 
@@ -218,10 +226,8 @@ final class ReportEvidence {
         if (at < 0) return out + rendered;
         out.append(ReportLog.limit(rendered.substring(at), 1850)).append('\n');
         if (d.ramSaver != null) out.append(d.ramSaver).append('\n');
-        fact(out, log, "[vk] fps: ");
-        fact(out, log, "[nvn] timing up to frame ");
-        fact(out, log, "[nvn] on-screen up to frame ");
-        fact(out, log, "[vk] memory: ");
+        int before = LogDigest.firstCrash(log);
+        for (String metric : ReportLog.FRAME_METRICS) fact(out, log, metric, before);
         fact(out, log, "[nxlaunch] settings:");
         fact(out, log, "[nxlaunch] resolution ");
         fact(out, log, "[nxlaunch] texture detail ");

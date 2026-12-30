@@ -263,16 +263,18 @@ final class ReportLog {
         }
     }
 
-    private static final String[] METRICS = {
-            "[vk] fps: ", "[vk] memory: ", "[nvn] timing up to frame ", "[nvn] on-screen up to frame ",
-            "[nvn] retained at frame ", LogDigest.RAM_SAVER
-    };
+    // Use the same frame counters in the attachment and the issue summary.
+    static final List<String> FRAME_METRICS = List.of(
+            "[vk] fps: ", "[nvn] timing up to frame ", "[nvn] on-screen up to frame ",
+            "[vk] memory: ", "[nvn] retained at frame ");
 
     // Reserve the latest samples before the crash, even when the crash handler keeps logging.
     private static int[] recentMetrics(String raw, int before) {
-        int[] at = new int[METRICS.length + LogDigest.MEMORY_SAMPLES];
-        for (int i = 0; i < METRICS.length; i++) at[i] = raw.lastIndexOf(METRICS[i], before - 1);
-        for (int i = METRICS.length; i < at.length; i++) {
+        int[] at = new int[FRAME_METRICS.size() + 1 + LogDigest.MEMORY_SAMPLES];
+        int n = 0;
+        for (String metric : FRAME_METRICS) at[n++] = raw.lastIndexOf(metric, before - 1);
+        at[n++] = raw.lastIndexOf(LogDigest.RAM_SAVER, before - 1);
+        for (int i = n; i < at.length; i++) {
             before = raw.lastIndexOf(LogDigest.MEMORY, before - 1);
             at[i] = before;
         }
