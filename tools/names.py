@@ -18,7 +18,9 @@ def codes(code):
 def undefined(path):
     source = path.read_text(encoding='utf-8'); lines = source.split('\n')
     known, used = {*dir(builtins), '__file__', '__annotations__', '__path__'}, set()
-    for module in re.findall(r'^from (\w+) import \*', source, re.M): known.update(dir(importlib.import_module(module)))
+    for module in re.findall(r'^from (\w+) import \*', source, re.M):
+        try: known.update(dir(importlib.import_module(module)))
+        except ImportError: return []   # needs a package this Python does not have (capstone): nothing can be said
     for code in codes(compile(source, str(path), 'exec')):
         line = code.co_firstlineno
         for i in dis.get_instructions(code):

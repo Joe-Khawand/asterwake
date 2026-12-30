@@ -158,7 +158,7 @@ def fps_profile(g):
 
 # The shared host's optional extras: the rows below of every game's profile, each naming the exact build it is for. The host does nothing with them until the player picks one of
 # the choices they are for (DM_GAME_EXTRAS: loader.c, hle_render.c, probe.c), so no game needs its row to start or to look right
-EXTRA_TABLES = 'WINDOW_FN', 'SHAPE_TABLE', 'FPS_HALF_DRAW', 'DRS_CTL', 'RENDER_CFG', 'RT_POOL', 'RES_LEVELS', 'MESH_VEGETATION_CUT'
+EXTRA_TABLES = 'WINDOW_FN', 'SHAPE_TABLE', 'FPS_HALF_DRAW', 'DRS_CTL', 'RENDER_CFG', 'RT_POOL', 'RES_LEVELS', 'MESH_VEGETATION_CUT', 'FPS_STEPS'
 EXTRA_KEYS = tuple(k.lower() for k in EXTRA_TABLES)
 
 

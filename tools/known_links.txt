@@ -11,9 +11,7 @@ prepare survey>rewrite profile_guess nso_syms
 prepare survey>shaders android_profile dmsh_chain
 runtime base>vulkan mmap
 runtime base>vulkan munmap
-runtime extras>shell dm_generic
 runtime files>services dm_mii_standin
-runtime files>shell dm_generic
 runtime files>shell g_flag
 runtime files>shell g_t0_ns
 runtime files>vulkan mmap
@@ -31,7 +29,6 @@ runtime guest>services dm_applet_leave
 runtime guest>services dm_sk_seterr
 runtime guest>services dm_web_page
 runtime guest>services sf_send_sync_request
-runtime guest>shell dm_generic
 runtime guest>shell g_flag
 runtime guest>shell g_t0_ns
 runtime guest>vulkan mmap
@@ -77,8 +74,6 @@ runtime media>vulkan munmap
 runtime nvn>extras dm_cheats_present
 runtime nvn>extras dm_fpslocker_interval
 runtime nvn>services dm_sizemode
-runtime nvn>shell dm_generic
-runtime nvn>shell dm_generic_render_cond
 runtime nvn>shell front_screen_max_fps
 runtime nvn>shell g_t0_ns
 runtime services>input dm_kbd_press
@@ -90,7 +85,6 @@ runtime services>media aud_service_command
 runtime services>media dm_audio_suspend
 runtime services>nvn dm_gfx_suspend
 runtime services>nvn dm_host_work
-runtime services>shell dm_generic
 runtime services>shell front_text_input
 runtime services>shell front_touch_mode
 runtime services>shell front_web_page
@@ -182,8 +176,5 @@ runtime vulkan>nvn nvn_tex_parent_off
 runtime vulkan>nvn nvn_tex_sparse_tiles
 runtime vulkan>nvn prog_key
 runtime vulkan>services dm_sizemode
-runtime vulkan>shell dm_generic
-runtime vulkan>shell dm_generic_render_cond
 runtime vulkan>shell dm_host_shutdown
 runtime vulkan>shell g_t0_ns
-runtime vulkan>shell generic_render_configure

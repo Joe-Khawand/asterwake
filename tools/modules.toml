@@ -5,10 +5,10 @@
 # The game process (C). Links: symbols one compiled file takes from another.
 [runtime.base]
 uses = []
-files = ["plat_android", "audio_sync"]
+files = ["plat_android", "audio_sync", "generic_profile"]
 [runtime.shell]
 uses = ["base", "guest", "files", "services", "media", "input", "vulkan", "nvn", "extras"]
-files = ["main", "front_android", "jni_android", "generic_profile", "probe", "window_test", "hle_lifecycle"]
+files = ["main", "front_android", "jni_android", "probe", "window_test", "hle_lifecycle"]
 [runtime.guest]
 uses = ["base"]
 files = ["loader", "hle", "hle_table", "hle_sdkinit", "hle_ro", "hle_unopened", "hle_jit", "hle_count", "hle_svc", "hle_thread", "thread", "hle_guestthread", "hle_bigstack", "hle_os", "arm32_*", "crash", "hle_err"]
