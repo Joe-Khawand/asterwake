@@ -16,7 +16,7 @@ ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
 
 class Wiring(unittest.TestCase):
     def test_activity_uses_it(self):
-        t = ACTIVITY.read_text()
+        t = ACTIVITY.read_text() + ACTIVITY.with_name('GamePads.java').read_text()
         self.assertIn('order.start(now)', t)
         self.assertIn('order.plays(device)', t)   # keys and axes of a device without a player wait for PadOrder.active
         self.assertNotIn('Native.deviceAdded(id, d.getName(), false)', t)   # every device goes through PadOrder

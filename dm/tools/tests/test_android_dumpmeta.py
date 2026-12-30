@@ -174,7 +174,7 @@ class DumpMetaJvm(unittest.TestCase):
 
     def test_game_update_offer(self):
         # Exercise the card's chosen update file. Its own display version beats the file name.
-        card = (SRC / 'MainActivity.java').read_text().split('// A newer version is there', 1)[1].split('// an untested build:', 1)[0]
+        card = (SRC / 'GameChecks.java').read_text().split('// A newer version is there', 1)[1].split('// an untested build:', 1)[0]
         self.assertNotIn('R.string.state_offer', card, 'a fixed label drops the update version')
         self.assertIn('GroupsHome.playNow(gameOffer)', card)
         d = self.tmp / 'offers'

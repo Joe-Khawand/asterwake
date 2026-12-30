@@ -13,8 +13,8 @@ SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 
 
 def settings_body():
-    t = (SRC / 'MainActivity.java').read_text(encoding='utf-8')
-    return t[t.index('private void buildSettings('):t.index('private LinearLayout defaultsGroup(')]
+    t = (SRC / 'SettingsPage.java').read_text(encoding='utf-8')
+    return t[t.index('void buildSettings('):t.index('private LinearLayout defaultsGroup(')]
 
 
 class Grouping(unittest.TestCase):
@@ -22,7 +22,7 @@ class Grouping(unittest.TestCase):
         b = settings_body()
         self.assertIn('LinearLayout perf = defaultsGroup(content);', b)
         # rows added to the group: only the defaults a game's page can override and that are not input
-        in_group = set(re.findall(r'perf\.addView\(new Ui\.Setting\(this, "[^"]+", "([^"]+)"', b))
+        in_group = set(re.findall(r'perf\.addView\(new Ui\.Setting\(a, "[^"]+", "([^"]+)"', b))
         in_group |= set(re.findall(r'perf\.addView\((\w+)Row\.view', b))
         self.assertEqual(in_group, {'Fast cores', 'res', 'cap', 'ups', 'sharp', 'drs'})
 
@@ -31,11 +31,11 @@ class Grouping(unittest.TestCase):
         for row in ('"Check for updates"', '"Asterwake on GitHub"', '"Discord"', '"Folders"', '"Free up space"', '"Keep the screen on while preparing"', '"Graphics driver"', '"All switches"',
                     '"Can this phone run it?"', '"Test the graphics"', '"Share a log"', '"Tester settings"', '"Control by computer"', '"Time of day"', '"Frame generation"'):
             self.assertIn(row, b)
-        for row in ('ctl.addView(new Ui.Setting(this, "📳", "Rumble"', 'ctl.addView(xbox.view)', 'ctl.addView(padMap.view)', 'ctl.addView(touch.view)', 'ctl.addView(padPanel.view)', 'play.addView(rot.view)'):
+        for row in ('ctl.addView(new Ui.Setting(a, "📳", "Rumble"', 'ctl.addView(xbox.view)', 'ctl.addView(padMap.view)', 'ctl.addView(touch.view)', 'ctl.addView(padPanel.view)', 'play.addView(rot.view)'):
             self.assertIn(row, b)
 
     def test_group_is_closed_and_focusable(self):
-        t = (SRC / 'MainActivity.java').read_text(encoding='utf-8')
+        t = (SRC / 'SettingsPage.java').read_text(encoding='utf-8')
         g = t[t.index('private LinearLayout defaultsGroup('):]
         g = g[:g.index('private LinearLayout settingsCard')]
         self.assertIn('Defaults for all games', g)
@@ -60,7 +60,8 @@ class PerGameInput(unittest.TestCase):
 
     def test_game_start_reads_game_value(self):
         a = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        for c in ('Prefs.panelPad(this, id)', 'TouchMode.mode(this, id)', 'Prefs.rotationAuto(this, titleId())', 'Prefs.rumble(', 'Prefs.xboxButtons(this, id)', 'Prefs.padMap(this, id)'):
+        a += (SRC / 'GamePads.java').read_text(encoding='utf-8')
+        for c in ('Prefs.panelPad(act, id)', 'TouchMode.mode(this, id)', 'Prefs.rotationAuto(this, titleId())', 'Prefs.rumble(', 'Prefs.xboxButtons(act, id)', 'Prefs.padMap(act, id)'):
             if c.startswith('Prefs.rumble'): continue
             self.assertIn(c, a)
 

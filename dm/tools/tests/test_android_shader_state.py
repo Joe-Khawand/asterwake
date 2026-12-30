@@ -94,8 +94,8 @@ class Wiring(unittest.TestCase):
         ma, gs, pack, pu = read(MAIN / 'MainActivity.java'), read(MAIN / 'GameSettings.java'), read(MAIN / 'Pack.java'), read(MAIN / 'PackUi.java')
         od = read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
         # (1) a covered game whose switch is off: the card's Why? names the switch, Play offers to turn it on, the page shows the switch in its Shaders needed row
-        self.assertIn('GameSettings.neededText(pd, g.titleId, s.off, dump)', ma)
-        self.assertIn('"Turn on and play"', ma)
+        self.assertIn('GameSettings.neededText(pd, g.titleId, s.off, dump)', read(MAIN / 'GameChecks.java'))
+        self.assertIn('"Turn on and play"', read(MAIN / 'StartGame.java'))
         self.assertIn('shadersNeededRow(a, content, g, again)', gs)
         self.assertIn('off == ShaderState.Off.SWITCH', gs)
         # (4) no folder the layer can be built in: not on demand
@@ -119,7 +119,7 @@ class Wiring(unittest.TestCase):
         pt = read(MAIN / 'PrepareText.java')
         self.assertIn('static String OLDER_LAYER_TITLE()', pt); self.assertIn('"Shaders: older, built while playing"', pt); self.assertIn('static String olderLayerText(boolean same, boolean dump)', pt)
         # not a dump: no card that says the update starts by itself
-        self.assertIn('problem.playable && !problem.prepare', ma)
+        self.assertIn('problem.playable && !problem.prepare', read(MAIN / 'GameChecks.java'))
 
     def test_optional_shaders_wiring(self):
         """Ondevice.checked decides with ShaderState.need; a code update of a pack that plays keeps its library (code only, shaders recommended); an automatic update
@@ -143,16 +143,16 @@ class Wiring(unittest.TestCase):
         for part in ('!Prefs.shaderUpdateDismissed(', 'Pack.sampledKeepCandidate(', 'ownPack(dump, packDir, titleId)', 'gameRunning(a) || !autoTried.add("shaders:"', 'panel.picked(dump, true, packDir, false, true);'):
             self.assertIn(part, renew)
         self.assertNotIn('withoutShaders(', renew)   # true of every pack whose code alone was renewed
-        home = read(J / 'main/java/dev/nxnative/android/MainActivity.java')
+        home = read(J / 'main/java/dev/nxnative/android/GameChecks.java')
         self.assertLess(home.index('Ondevice.autoShaderUpdate('), home.index('else if (offer) {'))
         # prepare-on-tap.txt (a test build that makes everything anew): none of the three starts by itself
         self.assertIn('!onTapOnly(c) &&', renew)
-        self.assertIn('if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);', home)
+        self.assertIn('if (gpu != null && !held) Ondevice.queueGpuRecheck(a, gpu);', home)
         # a game held back is tapped: Home offers it, and the tap reaches the done job that lacks only the driver's pass
         offer = home[home.index('if (gpu != null && held && !verifying'):][:500]
         self.assertIn('Update graphics', offer)
         self.assertNotIn('Prepare game update', offer)
-        self.assertIn('Ondevice.prepare(this, new File(g.gameDir), false)', offer)
+        self.assertIn('Ondevice.prepare(a, new File(g.gameDir), false)', offer)
         self.assertIn('&& (held || Pack.shadersKnownStale(', home)
         tapped = od[od.index('void checked(Found f'):]; tapped = tapped[tapped.index('j.needsPublishedGpuPass(a) && f.build == null'):][:300]
         self.assertIn('startService(j, card);', tapped); self.assertNotIn('confirm(', tapped)
@@ -178,22 +178,23 @@ class Wiring(unittest.TestCase):
 
     def test_first_play_asks_while_not_everything_is_built(self):
         """Every start by the player asks first (Home, a shortcut, a frontend); a test's start over adb never does; the answer Build shaders asks nothing more"""
-        ma, fl = read(MAIN / 'MainActivity.java'), read(MAIN / 'FrontendLaunch.java')
+        ma, fl = read(MAIN / 'StartGame.java'), read(MAIN / 'FrontendLaunch.java')
         launch = ma[ma.index('    private void launch(Game card, Game artCard) {'):ma.index('    private static final java.util.Set<String> playAnyway')]
-        self.assertLess(launch.index('if (buildsFirst(this, g)) { askBuildFirst(g, artCard, program); return; }'), launch.index('start(g, artCard)'))
-        self.assertIn('MainActivity.buildsFirst(this, card)', fl[fl.index('private void dispatch('):])
-        self.assertIn('{ startEarly.add(g.gameDir); launch(g); break; }', ma)
+        self.assertLess(launch.index('if (buildsFirst(a, g)) { askBuildFirst(g, artCard, program); return; }'), launch.index('start(g, artCard)'))
+        self.assertIn('StartGame.buildsFirst(this, card)', fl[fl.index('private void dispatch('):])
+        self.assertIn('void launchEarly(Game g) { startEarly.add(g.gameDir); launch(g); }', ma)
+        self.assertIn('{ a.starter.launchEarly(g); break; }', read(MAIN / 'AddGames.java'))
         od = read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
         self.assertIn('panel.wantShaders = true;\n        panel.picked(new File(g.gameDir), true, null, false, false, false, program);', od)
         self.assertIn('alsoShaders(covered, true)', od, 'a new Prepare makes everything unless the player unticks it')
 
     def test_prepare_is_a_ring_on_the_tile(self):   # the job shows as the tile's ring in every state, its details in the sheet; no wide card in the game list
-        ma, od = read(MAIN / 'MainActivity.java'), read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
+        ma, od = read(MAIN / 'GameGrid.java'), read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java')
         for s in ('TILE_RUNNING', 'TILE_QUEUED', 'TILE_PAUSED', 'TILE_FAILED', 'TILE_DONE'): self.assertIn(s, od); self.assertIn(s, ma, s)
         self.assertIn('static int tileState()', od); self.assertNotIn('static View cardView()', od)
-        self.assertIn('v -> Ondevice.sheet(this)', ma); self.assertIn('ti.ring.look(', ma)
-        self.assertNotIn('Ondevice.cardView()', ma)
-        self.assertNotIn('sampleCard', ma)
+        self.assertIn('v -> Ondevice.sheet(a)', ma); self.assertIn('ti.ring.look(', ma)
+        self.assertNotIn('Ondevice.cardView()', ma + read(MAIN / 'MainActivity.java'))
+        self.assertNotIn('sampleCard', ma + read(MAIN / 'MainActivity.java'))
 
     def test_texts(self):
         """Menu paths with ›, Prepare shaders as elsewhere, no Prepare again for a game the phone cannot prepare"""

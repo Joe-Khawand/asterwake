@@ -178,7 +178,7 @@ typedef struct {
     int sparse_res;                                 // sparse residency images can be made (vka_sparse.c): binding on the queue, 2D residency, standard block shape, strict non-resident reads
     uint64_t tl_queued;                             // the highest timeline value (tick) a vkQueueSubmit so far signals (under qmu): what a later submission on the queue may wait for
     int tl_host;                                    // the GPU signals no timeline: submissions get fences and the host signals their values (vka_dev.c "Host-signalled timelines")
-    int cube_views, image_cube_array;   // sampled single-cube views experiment and the enabled Vulkan feature
+    int cube_views, image_cube_array;   // sampled single-cube views (DM_VK_CUBE_VIEWS, default 1) and the enabled Vulkan feature
 } vka_dev;
 extern vka_dev V;
 

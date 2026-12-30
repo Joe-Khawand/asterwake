@@ -21,8 +21,10 @@ class Mods(unittest.TestCase):
         result = main[main.index('protected void onActivityResult('):]
         self.assertLess(result.index('ModsUi.documentResult(this, request, result, data)'), result.index('if (result != RESULT_OK || data == null'))
         self.assertIn('modTick();', main[main.index('protected void onResume()'):main.index('protected void onPause()')])
-        self.assertIn('updateUi.removeCallbacks(modRun);', main[main.index('protected void onPause()'):main.index('super.onPause()')])
-        self.assertIn('Mods.addTo(env, ModsUi.overlay(this, id));', (SRC / 'GameActivity.java').read_text(encoding='utf-8'))
+        checks = (SRC / 'GameChecks.java').read_text()
+        self.assertIn('updateUi.removeCallbacks(modRun);', checks[checks.index('void pause()'):checks.index('void reset()')])
+        self.assertIn('gameChecks.pause();', main[main.index('protected void onPause()'):main.index('super.onPause()')])
+        self.assertIn('Mods.addTo(env, ModsUi.overlay(act, id));', (SRC / 'GameEnv.java').read_text(encoding='utf-8'))
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_jvm(self):
@@ -126,6 +128,9 @@ class Check {
     static class HomeScreen extends Context {
         static final int RESULT_OK = -1;
         Game settingsGame;
+        HomeScreen a = this;
+        Game currentGame() { return settingsGame; }
+        boolean resumed() { return resumed; }
         Bundle pendingMod;
         Row modsRow = new Row();
         final Handler updateUi = new Handler();
@@ -146,7 +151,7 @@ class Check {
         }
         void restore(Bundle saved) { ''' + next(line for line in main.splitlines() if 'saved.getBundle("mod_pick"' in line) + ''' }
         private final Runnable modRun = this::modTick;
-        ''' + method(main, 'void modTick()') + '''
+        ''' + method((SRC / 'GameChecks.java').read_text(), 'void modTick()') + '''
     }
     static class ModsUi {
         ''' + ui[ui.index('static final int PICK_MOD'):ui.index('/** The row')] + method(ui, 'private static String summary(') + '''

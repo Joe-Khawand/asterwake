@@ -19,9 +19,9 @@ import android.widget.TextView;
 
 /**
  * Home's two scrolling layouts besides the sideways row (Settings › Appearance › Home layout, {@link Prefs#homeLayout}): a grid with the game's name under each
- * tile, and a list with one row per game (a small cover, the name, the version and state). The row itself stays in MainActivity.tileRow.
+ * tile, and a list with one row per game (a small cover, the name, the version and state). The row itself stays in GameGrid.tileRow.
  *
- * A game's artwork tile (MainActivity.artTile: the picture, the state veil, the Prepare ring) is the same view in all three layouts. Here it sits in an {@link Item}
+ * A game's artwork tile (GameGrid.artTile: the picture, the state veil, the Prepare ring) is the same view in all three layouts. Here it sits in an {@link Item}
  * that takes the focus, the tap and the long press for it (so the focus ring, the controller and the reorder menu behave as on the row) and carries the caption.
  */
 public final class HomeLayout {
@@ -114,9 +114,9 @@ public final class HomeLayout {
         return list;
     }
 
-    /** Puts a game's artwork tile (MainActivity.artTile) into the grid or the list, with its name, version and state */
+    /** Puts a game's artwork tile (GameGrid.artTile) into the grid or the list, with its name, version and state */
     public static void add(MainActivity a, ViewGroup box, int mode, FrameLayout tile) {
-        MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
+        GameGrid.TileInfo ti = (GameGrid.TileInfo) tile.getTag();
         boolean list = mode == LIST;
         Item it = new Item(a);
         it.setOrientation(list ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -133,7 +133,7 @@ public final class HomeLayout {
         } else it.setPadding(0, 0, 0, Ui.dp(a, 6));
         it.setOnClickListener(v -> tile.performClick());
         it.setOnLongClickListener(v -> tile.performLongClick());
-        it.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN) a.selectTile(it, false); return false; });
+        it.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN) a.grid.selectTile(it, false); return false; });
         tile.setForeground(null);   // the item draws the ring
         tile.setFocusable(false);
         tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -169,7 +169,7 @@ public final class HomeLayout {
     }
 
     /** A list cover (56 dp high at most) has no room for the veil's words or the bar: the ring and the small corner ring only; the state is in the row's second line */
-    private static void compact(MainActivity a, MainActivity.TileInfo ti) {
+    private static void compact(MainActivity a, GameGrid.TileInfo ti) {
         if (ti.ot.getParent() == ti.ov) ((ViewGroup) ti.ov).removeView(ti.ot);
         if (ti.pb.getParent() == ti.ov) ((ViewGroup) ti.ov).removeView(ti.pb);
         ViewGroup.LayoutParams rp = ti.ring.getLayoutParams();
@@ -183,13 +183,13 @@ public final class HomeLayout {
     }
 
     /** The caption's second line: the version, then the state when there is one to tell (Ready says nothing); while a game is prepared, the step */
-    public static void caption(MainActivity.TileInfo ti) {
+    public static void caption(GameGrid.TileInfo ti) {
         if (ti.changed != null) ti.changed.run();
         if (ti.sub == null) return;
         StringBuilder sb = new StringBuilder();
         if (ti.version != null && !ti.version.isEmpty()) sb.append(ti.version);
         String s = ti.work && ti.workLine != null ? ti.workLine : ti.st.getText().toString().replaceFirst("^[\\u25CF\\u2022\\s]+", "").trim();
-        boolean hidden = !ti.work && (MainActivity.kindOf(ti.st) & MainActivity.ST_HIDDEN) != 0;
+        boolean hidden = !ti.work && (GameGrid.kindOf(ti.st) & GameGrid.ST_HIDDEN) != 0;
         if (!s.isEmpty() && !hidden) { if (sb.length() > 0) sb.append(" · "); sb.append(s); }
         ti.sub.setText(sb);
         ti.sub.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);

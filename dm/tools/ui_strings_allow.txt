@@ -215,58 +215,58 @@ main/java/dev/nxnative/android/play/TouchControls.java	 (the automatic one)
 main/java/dev/nxnative/android/library/Folders.java	 is another app's (
 ondevice/java/dev/nxnative/android/library/Job.java	), which this app does not change. 
 ondevice/java/dev/nxnative/android/library/Job.java	Prepare the game again to make this app's own copy.
-main/java/dev/nxnative/android/GameActivity.java	a save restore or swap that was stopped was finished first
-main/java/dev/nxnative/android/GameActivity.java	.txt (test app)
-main/java/dev/nxnative/android/GameActivity.java	), using the app's private folder
-main/java/dev/nxnative/android/GameActivity.java	, checked); that folder is kept as it was
-main/java/dev/nxnative/android/GameActivity.java	copied once from 
-main/java/dev/nxnative/android/GameActivity.java	): this start plays the save in 
-main/java/dev/nxnative/android/GameActivity.java	; the next start tries again
-main/java/dev/nxnative/android/GameActivity.java	not copied into the app's storage (
-main/java/dev/nxnative/android/GameActivity.java	the game's settings
-main/java/dev/nxnative/android/GameActivity.java	: 16:9 or wider, as shipped
-main/java/dev/nxnative/android/GameActivity.java	: about 16:9, nothing passed
-main/java/dev/nxnative/android/GameActivity.java	unchecked=the GPU check did not answer in 
-main/java/dev/nxnative/android/GameActivity.java	 (start-up check)
-main/java/dev/nxnative/android/GameActivity.java	 GiB as Android reports it.
-main/java/dev/nxnative/android/GameActivity.java	 in the pack (Prepare again brings the game's own) and none imported
-main/java/dev/nxnative/android/GameActivity.java	 (imported only: the pack has no profile cheat file)
-main/java/dev/nxnative/android/GameActivity.java	 cheats for build 
-main/java/dev/nxnative/android/GameActivity.java	); this start runs without cheats
+main/java/dev/nxnative/android/play/SaveChoice.java	a save restore or swap that was stopped was finished first
+main/java/dev/nxnative/android/play/SaveChoice.java	.txt (test app)
+main/java/dev/nxnative/android/play/SaveChoice.java	), using the app's private folder
+main/java/dev/nxnative/android/play/SaveChoice.java	, checked); that folder is kept as it was
+main/java/dev/nxnative/android/play/SaveChoice.java	copied once from 
+main/java/dev/nxnative/android/play/SaveChoice.java	): this start plays the save in 
+main/java/dev/nxnative/android/play/SaveChoice.java	; the next start tries again
+main/java/dev/nxnative/android/play/SaveChoice.java	not copied into the app's storage (
+main/java/dev/nxnative/android/play/GameEnv.java	the game's settings
+main/java/dev/nxnative/android/play/GameEnv.java	: 16:9 or wider, as shipped
+main/java/dev/nxnative/android/play/GameEnv.java	: about 16:9, nothing passed
+main/java/dev/nxnative/android/play/ReadinessHold.java	unchecked=the GPU check did not answer in 
+main/java/dev/nxnative/android/play/ReadinessHold.java	 (start-up check)
+main/java/dev/nxnative/android/play/ReadinessHold.java	 GiB as Android reports it.
+main/java/dev/nxnative/android/play/GameEnv.java	 in the pack (Prepare again brings the game's own) and none imported
+main/java/dev/nxnative/android/play/GameEnv.java	 (imported only: the pack has no profile cheat file)
+main/java/dev/nxnative/android/play/GameEnv.java	 cheats for build 
+main/java/dev/nxnative/android/play/GameEnv.java	); this start runs without cheats
 main/java/dev/nxnative/android/GameActivity.java	no RomFS in 
-main/java/dev/nxnative/android/GameActivity.java	 requests the shader library already has are dropped
-main/java/dev/nxnative/android/GameActivity.java	): the host uses the phone's own fonts
-main/java/dev/nxnative/android/GameActivity.java	): button icons in game text draw as '?'
-main/java/dev/nxnative/android/GameActivity.java	 (nothing chosen: the earlier settings' match or the default)
-main/java/dev/nxnative/android/GameActivity.java	the game's own palette
-main/java/dev/nxnative/android/GameActivity.java	 environment lines (all but the paths), set before the GPU driver's first device
+main/java/dev/nxnative/android/play/GpuSetup.java	 requests the shader library already has are dropped
+main/java/dev/nxnative/android/play/GameEnv.java	): the host uses the phone's own fonts
+main/java/dev/nxnative/android/play/GameEnv.java	): button icons in game text draw as '?'
+main/java/dev/nxnative/android/play/GameEnv.java	 (nothing chosen: the earlier settings' match or the default)
+main/java/dev/nxnative/android/play/GameEnv.java	the game's own palette
+main/java/dev/nxnative/android/play/ReadinessHold.java	 environment lines (all but the paths), set before the GPU driver's first device
 main/java/dev/nxnative/android/GameActivity.java	[RED] 
-main/java/dev/nxnative/android/GameActivity.java	); it applies at the next start
-main/java/dev/nxnative/android/GameActivity.java	 % (the in-game panel)
-main/java/dev/nxnative/android/GameActivity.java	 (the in-game panel): 
-main/java/dev/nxnative/android/GameActivity.java	 exists but cannot be read (
-main/java/dev/nxnative/android/GameActivity.java	): no switches from it this run; after writing it with adb, chmod 666 it
+main/java/dev/nxnative/android/play/GameEnv.java	); it applies at the next start
+main/java/dev/nxnative/android/play/GameEnv.java	 % (the in-game panel)
+main/java/dev/nxnative/android/play/GamePads.java	 (the in-game panel): 
+main/java/dev/nxnative/android/play/GameEnv.java	 exists but cannot be read (
+main/java/dev/nxnative/android/play/GameEnv.java	): no switches from it this run; after writing it with adb, chmod 666 it
 main/java/dev/nxnative/android/home/GameSettings.java	DM_WATCH_STALL=25
 main/java/dev/nxnative/android/MainActivity.java	 ignored: ADB control is off (Settings › Help › ADB control)
-main/java/dev/nxnative/android/MainActivity.java	Donkey Kong Bananza
-main/java/dev/nxnative/android/MainActivity.java	Mario Kart World
-main/java/dev/nxnative/android/MainActivity.java	Zelda: Ocarina of Time
-main/java/dev/nxnative/android/MainActivity.java	Mario Tennis Fever
-main/java/dev/nxnative/android/MainActivity.java	Not in this app version
-main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 Update available
-main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 updating shaders
-main/java/dev/nxnative/android/MainActivity.java	You can play now \u00b7 checking shaders
-main/java/dev/nxnative/android/MainActivity.java	 is not whole: replacing it did not finish.
-main/java/dev/nxnative/android/MainActivity.java	The code of 
-main/java/dev/nxnative/android/MainActivity.java	 taken over as v-
-main/java/dev/nxnative/android/MainActivity.java	: same build IDs, same code
-main/java/dev/nxnative/android/MainActivity.java	 (shaders on demand)
-main/java/dev/nxnative/android/MainActivity.java	no usable pack
-main/java/dev/nxnative/android/MainActivity.java	 newer or unknown version(s) of it on the list
-main/java/dev/nxnative/android/MainActivity.java	 by its build IDs
-main/java/dev/nxnative/android/MainActivity.java	Game: 
-main/java/dev/nxnative/android/MainActivity.java	\nPack: 
-main/java/dev/nxnative/android/MainActivity.java	Pack: 
+main/java/dev/nxnative/android/home/GameGrid.java	Donkey Kong Bananza
+main/java/dev/nxnative/android/home/GameGrid.java	Mario Kart World
+main/java/dev/nxnative/android/home/GameGrid.java	Zelda: Ocarina of Time
+main/java/dev/nxnative/android/home/GameGrid.java	Mario Tennis Fever
+main/java/dev/nxnative/android/home/GameGrid.java	Not in this app version
+main/java/dev/nxnative/android/home/GameGrid.java	You can play now \u00b7 Update available
+main/java/dev/nxnative/android/home/GameGrid.java	You can play now \u00b7 updating shaders
+main/java/dev/nxnative/android/home/GameGrid.java	You can play now \u00b7 checking shaders
+main/java/dev/nxnative/android/home/GameChecks.java	 is not whole: replacing it did not finish.
+main/java/dev/nxnative/android/home/GameChecks.java	The code of 
+main/java/dev/nxnative/android/home/GameChecks.java	 taken over as v-
+main/java/dev/nxnative/android/home/AddGames.java	: same build IDs, same code
+main/java/dev/nxnative/android/home/AddGames.java	 (shaders on demand)
+main/java/dev/nxnative/android/home/AddGames.java	no usable pack
+main/java/dev/nxnative/android/home/AddGames.java	 newer or unknown version(s) of it on the list
+main/java/dev/nxnative/android/home/AddGames.java	 by its build IDs
+main/java/dev/nxnative/android/home/StartGame.java	Game: 
+main/java/dev/nxnative/android/home/StartGame.java	\nPack: 
+main/java/dev/nxnative/android/home/StartGame.java	Pack: 
 main/java/dev/nxnative/android/prepare/PackUi.java	Pack folder: 
 main/java/dev/nxnative/android/prepare/PackUi.java	Into: 
 main/java/dev/nxnative/android/library/PrepareText.java	translator does not match the lock file: 
@@ -292,7 +292,7 @@ ondevice/java/dev/nxnative/android/prepare/Ondevice.java	 moved in, no check
 ondevice/java/dev/nxnative/android/prepare/Ondevice.java	; the sampled check decides)
 main/java/dev/nxnative/android/play/SelftestActivity.java	DM_VK_DRIVER=
 # A log line (Native.note), not shown in the interface
-main/java/dev/nxnative/android/GameActivity.java	 by the player
+main/java/dev/nxnative/android/play/PrepareOverlay.java	 by the player
 
 # Android's own name for the title view of a pop-up, looked up by name, not shown
 main/java/dev/nxnative/android/ui/GroupsDialog.java	alertTitle

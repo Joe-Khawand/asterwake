@@ -75,7 +75,7 @@ import java.util.List;
  * controls. All are stored per title ID (Prefs.gameKey,
  * GpuDriver.choice). Each starts as "Default", which follows the main screen's Settings (global), or this phone's recommendation (Recommend); a value set here wins
  * for this game only. The in-game panel's frame rate cap is this game's too. GameActivity reads them at start. **Saves** and **Storage** are the game's
- * actions (MainActivity.gameTab).
+ * actions (GameFilesPage.gameTab).
  * <p>
  * Performance: a chip with the GPU and the driver the game starts with, Recommended / Custom where the profile recommends settings for this phone, then the
  * sections Picture, Speed and Advanced; Game has Game options and Controls. A phone shows them one under the other, Advanced folded; a wide window (an unfolded foldable, a
@@ -432,10 +432,10 @@ public final class GameSettings {
             content = outer;
         }
         if (missing != null) Ui.add(content, Ui.small(a, missing), 12);
-        if (tab.equals(STORAGE)) a.nxPlaybackCard(content, g, nxSource, convertible);
+        if (tab.equals(STORAGE)) a.nx.nxPlaybackCard(content, g, nxSource, convertible);
         if (tab.equals(PERFORMANCE) && grouped) GroupsNx.offer(a, content, g);
         else if (tab.equals(PERFORMANCE) && convertible)
-            a.nxAdvice(content, g, () -> { tab = STORAGE; a.gameSettingsTop(); });
+            a.nx.nxAdvice(content, g, () -> { tab = STORAGE; a.gameSettingsTop(); });
         long played = grouped ? 0 : Prefs.playedMs(a, id);   // Groups says it at the foot
         if (played > 0) {
             LinearLayout stats = Ui.add(content, Ui.listCard(a), 12);
@@ -454,7 +454,7 @@ public final class GameSettings {
         }
         if (!grouped || t == 0) shaderUpdateCard(a, content, g, again);
         if (tab.equals(STORAGE)) GroupsGame.looks(a, content, g, again);
-        if (tab.equals(SAVES) || tab.equals(STORAGE)) { a.gameTab(content, g, tab.equals(SAVES)); return; }
+        if (tab.equals(SAVES) || tab.equals(STORAGE)) { GameFilesPage.gameTab(a, content, g, tab.equals(SAVES)); return; }
         boolean perf = !tab.equals(GAME);
         if (perf) {
             if (!grouped) Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());
@@ -991,8 +991,8 @@ public final class GameSettings {
     }
 
     static String capLabel(MainActivity a, String id) {
-        String l = Prefs.wants60(a, id) ? MainActivity.capLabel(60) : Prefs.ownRateCaps(a, id) ? (Prefs.ownFpsCap(a, id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : Tx.s(R.string.game_this_game_picks_its_own))
-                : Prefs.limited(id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : MainActivity.capLabel(Prefs.fpsCap(a, id));
+        String l = Prefs.wants60(a, id) ? SettingsPage.capLabel(60) : Prefs.ownRateCaps(a, id) ? (Prefs.ownFpsCap(a, id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : Tx.s(R.string.game_this_game_picks_its_own))
+                : Prefs.limited(id) ? Prefs.paceLabel(id, Prefs.paceCap(a, id)) : SettingsPage.capLabel(Prefs.fpsCap(a, id));
         return l;
     }
 
@@ -1292,7 +1292,7 @@ public final class GameSettings {
             String[] labels = new String[list.length + (timing ? 2 : 1)];
             int pl = Prefs.profileLimit(g.titleId);   // the profile's own default (fps_limit), else the main screen's
             Integer rc = Prefs.recCap(a, g.titleId);
-            labels[0] = own60 ? Tx.s(R.string.game_default_value, MainActivity.capLabel(60)) : Prefs.ownRateCaps(a, g.titleId) ? Tx.s(R.string.game_this_game_picks_its_own) : rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(g.titleId, rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(g.titleId, Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(g.titleId, Prefs.paceOf(Prefs.fpsCap(a))));
+            labels[0] = own60 ? Tx.s(R.string.game_default_value, SettingsPage.capLabel(60)) : Prefs.ownRateCaps(a, g.titleId) ? Tx.s(R.string.game_this_game_picks_its_own) : rc != null ? Tx.s(R.string.game_recommended_value, Prefs.paceLabel(g.titleId, rc)) : pl > 0 ? Tx.s(R.string.game_default_this_games, Prefs.paceLabel(g.titleId, Prefs.paceOf(pl))) : Tx.s(R.string.game_default_settings_value, Prefs.paceLabel(g.titleId, Prefs.paceOf(Prefs.fpsCap(a))));
             int cur = Prefs.paceCap(a, g.titleId);
             int checked = timing && cur == 0 ? labels.length - 1 : 0;
             if (timing) labels[labels.length - 1] = Tx.s(R.string.game_the_game_s_own);
@@ -1307,14 +1307,14 @@ public final class GameSettings {
         int n = caps.length;
         String[] labels = new String[n + 2];
         Integer rc = Prefs.recCap(a, g.titleId);
-        labels[0] = firstLabel(rc != null ? MainActivity.capLabel(rc) : null, MainActivity.capLabel(own60 ? 60 : Prefs.fpsCap(a)));
-        labels[1] = MainActivity.capLabel(-1);
+        labels[0] = firstLabel(rc != null ? SettingsPage.capLabel(rc) : null, SettingsPage.capLabel(own60 ? 60 : Prefs.fpsCap(a)));
+        labels[1] = SettingsPage.capLabel(-1);
         int checked = 0;
         boolean own = Prefs.ownFpsCap(a, g.titleId);
         int cur = Prefs.fpsCap(a, g.titleId);
         if (own && cur < 0) checked = 1;
         for (int k = 0; k < n; k++) {
-            labels[k + 2] = MainActivity.capLabel(caps[k]);
+            labels[k + 2] = SettingsPage.capLabel(caps[k]);
             if (own && caps[k] == cur) checked = k + 2;
         }
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_title_for, Tx.s(R.string.common_frame_rate_cap), g.name)).setSingleChoiceItems(labels, checked, (x, w) -> {

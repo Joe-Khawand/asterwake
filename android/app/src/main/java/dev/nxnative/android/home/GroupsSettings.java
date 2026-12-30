@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-/** Asterwake's settings in the Groups look. The rows are the ones MainActivity.buildSettingsInto makes for every look; here they are sorted into six sections
+/** Asterwake's settings in the Groups look. The rows are the ones SettingsPage.buildSettingsInto makes for every look; here they are sorted into six sections
  *  by what a person looks for, the plain ones first. A row this list does not know still shows, in the section its card belongs to (HOME_OF) */
 public final class GroupsSettings {
     private GroupsSettings() {}
@@ -67,7 +67,7 @@ public final class GroupsSettings {
         a.groupsPage = page;
         // The page has measured the window and knows whether it has a help panel.
         LinearLayout built = new LinearLayout(a);
-        a.buildSettingsInto(built);
+        a.settings.buildSettingsInto(built);
         LinearLayout card = null;
         for (Item i : sorted(built)) {
             if (i.section >= 0 && i.section != open) continue;
@@ -84,7 +84,7 @@ public final class GroupsSettings {
         int card = -1;
         for (int k = 1; k < built.getChildCount(); k++) {   // child 0 is the page's header
             View v = built.getChildAt(k);
-            if (MainActivity.sectionLabel(v) != null) card++;
+            if (SettingsPage.sectionLabel(v) != null) card++;
             else if (card < 0) all.add(new Item(v, -1, 0));
             else if (rows(v)) for (int j = 0; j < ((ViewGroup) v).getChildCount(); j++) {
                 Item i = item(((ViewGroup) v).getChildAt(j), card, k * 100 + j);

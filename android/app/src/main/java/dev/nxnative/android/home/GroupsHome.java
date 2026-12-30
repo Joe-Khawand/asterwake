@@ -72,15 +72,15 @@ public final class GroupsHome extends FrameLayout {
     private static final Map<String, String> LAST = new HashMap<>();
     /** What each game's check said last: a new Home looks as the one before it */
     private static final Map<String, String> SAID = new HashMap<>();
-    /** Whether Play asks first because not everything is built (MainActivity.buildsFirst) */
+    /** Whether Play asks first because not everything is built (StartGame.buildsFirst) */
     private static final Map<String, Boolean> ASKS = new HashMap<>();
     private Set<String> updates = Set.of();   // the games that can be played and are listed as getting ready too
-    private MainActivity.TileInfo checking;
+    private GameGrid.TileInfo checking;
 
     /** One game in one group */
     static final class Item {
         final TextView tile;   // holds its picture
-        final MainActivity.TileInfo ti;
+        final GameGrid.TileInfo ti;
         final Game g;
         final String name, id;
         String suffix = "";   // only on Getting ready, when the name alone is ambiguous
@@ -90,7 +90,7 @@ public final class GroupsHome extends FrameLayout {
         boolean first;   // it can be done first
         Cover cover;
 
-        Item(TextView tile, MainActivity.TileInfo ti, String name, String id) {
+        Item(TextView tile, GameGrid.TileInfo ti, String name, String id) {
             this.tile = tile;
             this.ti = ti;
             this.g = ti == null ? null : ti.g;
@@ -169,7 +169,7 @@ public final class GroupsHome extends FrameLayout {
     }
 
     public void add(View tile) {
-        MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
+        GameGrid.TileInfo ti = (GameGrid.TileInfo) tile.getTag();
         tiles.add(tile);
         keep(tile);
         ti.changed = () -> changed(ti);
@@ -199,7 +199,7 @@ public final class GroupsHome extends FrameLayout {
         postDelayed(regroup, REGROUP_MS);
     }
 
-    private void changed(MainActivity.TileInfo ti) {
+    private void changed(GameGrid.TileInfo ti) {
         if (!ready || now == null) return;
         if (ti.g != null && ti.prep != null && (!ti.prep.equals(PREP.put(ti.g.orderId(), ti.prep)) || ti == checking)) {
             if (ti == checking) checking = null;
@@ -267,7 +267,7 @@ public final class GroupsHome extends FrameLayout {
         List<Item> all = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>(), waiting = new ArrayList<>();
         Set<String> updated = new HashSet<>();
         for (View tile : tiles) {
-            MainActivity.TileInfo ti = (MainActivity.TileInfo) tile.getTag();
+            GameGrid.TileInfo ti = (GameGrid.TileInfo) tile.getTag();
             Item i = new Item((TextView) ((ViewGroup) tile).getChildAt(0), ti, ti.name, ti.id == null ? HomeWork.ADDING : ti.id);
             if (ti.g != null && !ti.work) for (int n = 0; n < queue.size(); n++) {
                 Job j = queue.get(n);
@@ -395,14 +395,14 @@ public final class GroupsHome extends FrameLayout {
     private long playedMs(Item i) { return Prefs.playedMs(a, i.g.titleId) + i.ti.editionMs; }
 
     /** Whether a game that can be played gets an update: it runs, is paused, failed, or waits */
-    private boolean updating(MainActivity.TileInfo ti, int turn) {
+    private boolean updating(GameGrid.TileInfo ti, int turn) {
         // The worker may move on before a playable game's new card finds its paused update.
         // Keep the selected row through that check unless the player leaves the page.
         if (ti.prep == null && !ti.work && turn < 0 && HomeWork.READY.equals(openKey) && ti.id != null && ti.id.equals(chosen)) {
             checking = ti;
             return true;
         }
-        return HomeWork.lists(true, ti.work && Ondevice.tileState() != Ondevice.TILE_DONE, turn, a.updating(ti.st));
+        return HomeWork.lists(true, ti.work && Ondevice.tileState() != Ondevice.TILE_DONE, turn, a.gameChecks.updating(ti.st));
     }
 
     /** A game that has to be prepared before it can be played. One that only gets an update stays where it is, and is listed as getting ready besides (updating). */
@@ -432,7 +432,7 @@ public final class GroupsHome extends FrameLayout {
         buildTop(none);
         if (none) { main.setFocusedByDefault(true); foot(); Look.set(Look.OWN, false); }
         else fill(open, item(groups.get(open), chosen), 0);
-        View chip = a.buildKindChip();
+        View chip = a.dock.buildKindChip();
         if (chip != null) {
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, (s.wide ? Gravity.BOTTOM : Gravity.TOP) | Gravity.START);
             lp.setMargins(s.px(s.wide ? 16 : 150) + edge.left, s.px(20) + edge.top, s.px(16) + edge.right, s.px(12) + edge.bottom);
@@ -669,7 +669,7 @@ public final class GroupsHome extends FrameLayout {
         if (now == null) return false;
         Game g = now.g != null ? now.g : now.queued != null ? Ondevice.game(now.queued) : Ondevice.jobGame();   // the last two: not in the list yet
         if (g == null) return false;
-        a.optionsMenu(g);
+        a.grid.optionsMenu(g);
         return true;
     }
 
@@ -810,25 +810,25 @@ public final class GroupsHome extends FrameLayout {
         String name = now == null ? Tx.s(R.string.groups_empty) : now.displayName();
         set(title, name);
         set(line, now == null ? Tx.s(R.string.home_add_a_game_to_start) : line(now));
-        boolean blocked = now == null ? a.lacksAccess(null) : now.g != null && a.lacksAccess(now.g);
+        boolean blocked = now == null ? a.addGames.lacksAccess(null) : now.g != null && a.addGames.lacksAccess(now.g);
         more.setVisibility(now == null && !blocked ? GONE : VISIBLE);
         line.setOnClickListener(null);
         line.setClickable(false);
         if (now == null) {
             act(R.string.home_add_game, v -> a.addGame());
             set(more, Tx.s(R.string.home_allow_file_access));
-            more.setOnClickListener(v -> a.openAccessSettings());
+            more.setOnClickListener(v -> a.addGames.openAccessSettings());
             return;
         }
         Item i = now;
         // (an update: its words come before what a tap on them does, and this runs in between)
-        if (i.turn < 0 && i.ti != null && !i.ti.work && (i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(v -> i.ti.st.performClick());
+        if (i.turn < 0 && i.ti != null && !i.ti.work && (i.ti.st.hasOnClickListeners() || a.gameChecks.updating(i.ti.st))) line.setOnClickListener(v -> i.ti.st.performClick());
         set(more, Tx.s(i.ready ? R.string.groups_options : R.string.home_more));
         more.setOnClickListener(v -> { if (i.ti != null && !i.ti.work) a.manage(i.g); else if (i.ti != null && i.ready) a.manage(i.g); else details(i); });
         boolean work = i.ti != null && i.ti.work;
         TextView go = work && !i.ready ? Ondevice.goButton(i.ti.workJob) : null;
         if (work && !i.ready && Ondevice.tileState() == Ondevice.TILE_FAILED) set(more, Tx.s(R.string.common_details));
-        if (blocked) act(R.string.home_allow_file_access, v -> a.openAccessSettings());
+        if (blocked) act(R.string.home_allow_file_access, v -> a.addGames.openAccessSettings());
         else if (go != null) {
             set(main, go.getText());
             main.setOnClickListener(v -> work(i));
@@ -854,10 +854,10 @@ public final class GroupsHome extends FrameLayout {
     }
 
     /** An update the player paused, of a game whose job the launcher does not show (it remembers another's) */
-    private static boolean paused(Item i) { return i.turn < 0 && i.ti != null && !i.ti.work && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_PAUSED) != 0; }
+    private static boolean paused(Item i) { return i.turn < 0 && i.ti != null && !i.ti.work && (GameGrid.kindOf(i.ti.st) & GameGrid.ST_PAUSED) != 0; }
 
     /** An update that waits for a tap ("Tap to update"): on "Getting ready" the row starts it, as it says; Play is the large button */
-    private static boolean tapUpdates(Item i) { return i.ready && i.ti != null && !i.ti.work && i.turn < 0 && (MainActivity.kindOf(i.ti.st) & MainActivity.ST_UPDATE) != 0 && i.ti.st.hasOnClickListeners(); }
+    private static boolean tapUpdates(Item i) { return i.ready && i.ti != null && !i.ti.work && i.turn < 0 && (GameGrid.kindOf(i.ti.st) & GameGrid.ST_UPDATE) != 0 && i.ti.st.hasOnClickListeners(); }
 
     /** Do this first: the game goes to the front of those that wait */
     private void doFirst(Item i) {
@@ -901,9 +901,9 @@ public final class GroupsHome extends FrameLayout {
     private String line(Item i) {
         if (i.ti == null) return queued(false, false);
         if (i.ti.work) return Ondevice.current(i.ti.workJob) ? working(i.ready, asks(i.g)) : "";
-        if (i.g != null && a.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
+        if (i.g != null && a.addGames.lacksAccess(i.g)) return Tx.s(R.string.groups_needs_access);
         if (i.turn >= 0) return queued(i.ready, asks(i.g));
-        boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & MainActivity.ST_HIDDEN) != 0;
+        boolean hidden = i.ti.st.getTag() instanceof Integer kind && (kind & GameGrid.ST_HIDDEN) != 0;
         String said = i.ti.st.getText().toString().replaceFirst("^[\\u25CF\\u2022\\s]+", "");
         if (i.ti.prep == null && SAID.containsKey(i.id)) return SAID.get(i.id);   // until this check is done
         SAID.remove(i.id);
@@ -913,7 +913,7 @@ public final class GroupsHome extends FrameLayout {
         return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : Tx.s(R.string.groups_ready_to_play);
     }
 
-    /** Whether Play asks first, as MainActivity.workTick last found */
+    /** Whether Play asks first, as GameGrid.workTick last found */
     public static boolean asks(Game g) { return g != null && ASKS.getOrDefault(g.orderId(), false); }
 
     public static void asks(Game g, boolean asks) { ASKS.put(g.orderId(), asks); }

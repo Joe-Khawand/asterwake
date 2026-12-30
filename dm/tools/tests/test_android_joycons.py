@@ -13,7 +13,7 @@ ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
 
 class Wiring(unittest.TestCase):
     def test_activity_sends_a_pair_as_one_device(self):
-        t = ACTIVITY.read_text(encoding='utf-8')
+        t = ACTIVITY.read_text() + ACTIVITY.with_name('GamePads.java').read_text(encoding='utf-8')
         for call in ('Native.key(e.getDeviceId()', 'Native.axes(e.getDeviceId()', 'order.plays(e.getDeviceId())'):
             self.assertNotIn(call, t)
         self.assertIn('joyKey(raw, joys.paired(raw.getDeviceId()))', t)

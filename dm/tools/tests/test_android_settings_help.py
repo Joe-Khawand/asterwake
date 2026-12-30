@@ -101,6 +101,7 @@ class Ui {
         }
     }
     static class MainActivity extends Context {
+        MainActivity a=this, settings=this;
         GroupsPage groupsPage; int settingsGroup, height;
         void build() {} void page(boolean open) {}
         Setting ordinary, online, waits;
@@ -170,7 +171,7 @@ class Ui {
 class Help(unittest.TestCase):
     def test_rows_before_activation(self):
         ui, main, game, app, page, slab = ((SRC / (f + '.java')).read_text()
-                                         for f in ('Ui', 'MainActivity', 'GameSettings', 'GroupsSettings', 'GroupsPage', 'Slab'))
+                                         for f in ('Ui', 'SettingsPage', 'GameSettings', 'GroupsSettings', 'GroupsPage', 'Slab'))
         self.assertIn('R.string.game_skip_query_waits, R.string.help_skip_waits', (SRC / 'GroupsHelp.java').read_text())
         setting = ui[ui.index('    static final class Setting {'):]
         fields = between(setting, '        final LinearLayout view;', '        Setting(Context c,')
@@ -185,7 +186,7 @@ class Help(unittest.TestCase):
                   .replace('WIDE', between(slab, 'wide = conf.', 'unit ='))
                   .replace('PANEL', between(page, 'Ui.Setting.hush =', 'Look.wideRows'))
                   .replace('SHOW', show)
-                  .replace('BUILD', between(main, '    private void buildSettings(LinearLayout target)', '        boolean narrow ='))
+                  .replace('BUILD', between(main, '    void buildSettings(LinearLayout target)', '        boolean narrow ='))
                   .replace('ONLINE;', binding(main, 'settings_online_details_note') + ';')
                   .replace('WAITS;', binding(game, 'game_skip_query_waits_note') + ';'))
         with tempfile.TemporaryDirectory() as d:

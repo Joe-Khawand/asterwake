@@ -15,6 +15,9 @@ TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PadPanelJvmTest.jav
 class Wiring(unittest.TestCase):
     def test_activity(self):
         t = (JAVA / 'GameActivity.java').read_text()
+        self.assertIn('devices.key(e)', t)
+        self.assertIn('devices.bind(controls, panel, id)', t)
+        t += (JAVA / 'GamePads.java').read_text()
         self.assertIn('combo.key(', t)                  # every pad key goes through the combination first
         self.assertIn('panel.padMotion(e)', t)          # sticks and the hat move through the open panel, never the game
         self.assertIn('releaseGameInput', t)            # the game's held buttons are released when the panel opens
@@ -39,7 +42,7 @@ class Wiring(unittest.TestCase):
             self.assertNotIn(gone, t)
 
     def test_settings(self):
-        self.assertIn('R.array.arr_pad_open', open(JAVA / 'MainActivity.java', encoding='utf-8').read(), 'the launcher shows the translated names of PadPanel.OPEN_NAMES')
+        self.assertIn('R.array.arr_pad_open', open(JAVA / 'SettingsPage.java', encoding='utf-8').read(), 'the launcher shows the translated names of PadPanel.OPEN_NAMES')
         self.assertIn('panel_pad', (JAVA / 'Prefs.java').read_text())
 
 

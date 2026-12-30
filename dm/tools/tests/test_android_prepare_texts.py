@@ -19,7 +19,7 @@ DEVICE = APP / 'ondevice/java/dev/nxnative/android'
 SCREENS = [(411, 891), (891, 411), (731, 411), (360, 640)]
 SLAB, HOME, SHELF, COVER, WORK, PAGE, BOOT, UI = [
     (MAIN / (name + '.java')).read_text() for name in
-    ('Slab', 'GroupsHome', 'Shelf', 'Cover', 'GroupsWork', 'GroupsPage', 'GameActivity', 'Ui')]
+    ('Slab', 'GroupsHome', 'Shelf', 'Cover', 'GroupsWork', 'GroupsPage', 'PrepareOverlay', 'Ui')]
 JOB, PANEL, SERVICE = [(DEVICE / (name + '.java')).read_text() for name in ('Job', 'Ondevice', 'PackService')]
 DIALOG = (MAIN / 'GroupsDialog.java').read_text()
 SKIN = (MAIN / 'PanelSkin.java').read_text()

@@ -173,9 +173,9 @@ class ThorLowerScreen extends Activity {
     def test_window_redraw(self):
         src = ACTIVITY.read_text()
         start = src.index('    private SurfaceView thorGameSurface;')
-        stop = src.index('\n    }', src.index('    private void refreshThorWindow()', start)) + 6
+        stop = src.index('\n    }', src.index('    void refreshThorWindow()', start)) + 6
         self.assertIn('if (ThorLowerScreen.supported()) thorGameSurface = surface;', src)
-        self.assertIn('private void fpsTick() {\n        refreshThorWindow();', src)
+        self.assertIn('void fpsTick() {\n        act.refreshThorWindow();', ACTIVITY.with_name('PrepareOverlay.java').read_text())
         self.assertIn('ui.removeCallbacksAndMessages(null);', src[src.index('void onDestroy()'):])
         code = '''
 public class WindowTest {

@@ -31,6 +31,7 @@ The work folder's `run/see.sh <run> [secs]` boots on a fresh save (or `SV=<save>
 
 ## Found on this game
 
+- **Single-cube sampled views on Android Vulkan** (`DM_VK_CUBE_VIEWS=1` by default): `modelshaderpls*` character shaders (e.g. `43fe31aa214e9a60` `modelshaderpls06_bxnxx.pso`, `f23cd5a03f0cdca5` `modelshaderpls01_bxxmx.pso`) sample `32x32x6` `2D_ARRAY` environment lighting cubemaps through `CUBEMAP` views with `layers 0 + 1`, rendering Bayonetta as a pitch-black silhouette with `DM_VK_CUBE_VIEWS=0` and properly lit with `DM_VK_CUBE_VIEWS=1`: [rendering.md](../../../docs/reference/rendering.md#single-cube-sampled-views-on-vulkan).
 - **Native C CRILAYLA decoder (`libnxcpk.so`) and parallel CPK workers (`prepare_split.py`)**: [packing.md](../../../docs/reference/packing.md#the-phones-split-of-cri-cpk-archives-takes-over-half-an-hour-on-one-core-android) (also covers Bayonetta 2 and other CRI CPK titles). The CPK reader and the two rendering fixes made for [Bayonetta 2](../01007960049A0000/README.md#found-on-this-game) cover the rest.
 
 ## Open

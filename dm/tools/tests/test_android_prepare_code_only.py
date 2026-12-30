@@ -129,8 +129,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (!chosen(c, app)) set(c, app, true)', body('preparesFirst'), "the player's own choice stands")
         self.assertIn('return !chosen(c, app) || on(c, app)', body('wouldPrepareFirst'))
         self.assertNotIn(' set(', body('wouldPrepareFirst'), 'a look at Home makes no choice')
-        self.assertNotIn('preparesFirst(', (MAIN / 'MainActivity.java').read_text(encoding='utf-8'))
-        self.assertIn('Folders.repack(this, Edition.shown(this, card))', (MAIN / 'MainActivity.java').read_text(encoding='utf-8'))   # the card's state is of what Play starts
+        for name in ('MainActivity', 'GameChecks', 'StartGame', 'GameGrid', 'AddGames', 'SettingsPage', 'GameFilesPage', 'HomeDock', 'NxConvertUi'):
+            self.assertNotIn('preparesFirst(', (MAIN / f'{name}.java').read_text(encoding='utf-8'))
+        self.assertIn('Folders.repack(a, Edition.shown(a, card))', (MAIN / 'GameChecks.java').read_text(encoding='utf-8'))   # the card's state is of what Play starts
 
     def test_an_app_update_leaves_what_was_prepared_and_chosen(self):
         read = lambda d, n: (d / n).read_text(encoding='utf-8')
@@ -151,7 +152,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('(ready(done) || playable(done))', done, 'and one that plays on its older shaders gets it now')
         show = ondevice.split('void show() {', 1)[1].split('boolean was =', 1)[0]
         self.assertIn('&& (ready || playable(job))) addGame(job);', show, 'the last preparation has no receipt: its card comes from the remembered job')
-        self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'GameActivity.java'))
+        self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'SaveChoice.java'))
         self.assertIn('if (card && packOverride != null && standsIn(r.dump, packOverride)) return;', ondevice, 'no update by itself of a pack that stands in for one on a card that is out')
 
     def test_a_preparation_stopped_in_the_drivers_pass_leaves_no_working_files(self):

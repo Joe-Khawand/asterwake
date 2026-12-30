@@ -123,7 +123,8 @@ class Controls(unittest.TestCase):
         body = body.replace('LABELS', between(gs, 'String[] labels = new String[GameLanguage.', 'String m = Prefs.gameLang'))
         body = body.replace('PHONE', between(gs, 'static String phoneTag()', '/** Game language') if 'static String phoneTag()' in gs else '')
         body = body.replace('SYSTEM', between(lang, 'private static LocaleList phoneLocales()', '/** The language "System default"') if 'phoneLocales()' in lang else '')
-        tag = re.search(r'GameLanguage.env\(Prefs.gameLang\(this, id\), ([\w.]+\(\))\)', act)[1]
+        settings = (SRC / 'GameEnv.java').read_text()
+        tag = re.search(r'GameLanguage.env\(Prefs.gameLang\(act, id\), ([\w.]+\(\))\)', settings)[1]
         file = cls.tmp / 'Controls.java'
         file.write_text(body.replace('TAG', tag.replace('GameSettings.', '')))
         subprocess.run(['javac', '-d', cls.tmp, file, SRC / 'Words.java', SRC / 'GameLanguage.java', SRC / 'Readiness.java'], check=True)
@@ -181,7 +182,7 @@ class Controls(unittest.TestCase):
             for k in ('game_menu_hint', 'game_by_touch_swipe_or_back'):
                 with self.subTest(folder=folder, key=k):
                     self.assertIn(edge, w[k])
-        self.assertIn('lp.setMarginEnd(', between(act, 'private void panelHint(', 'private void releaseGameInput('))
+        self.assertIn('lp.setMarginEnd(', between(act, 'private void panelHint(', '/** The in-game menu\'s Pause'))
 
 
 class ReadinessText(unittest.TestCase):

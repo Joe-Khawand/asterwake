@@ -42,12 +42,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The overlay's top-right text over the game (GameActivity polls it twice a second while the overlay is on; nothing is read while it is off): the frame rate and frame
+ * The overlay's top-right text over the game (PrepareOverlay polls it twice a second while the overlay is on; nothing is read while it is off): the frame rate and frame
  * time (nxhost_fps), the throttle dot, the GPU's time a frame (nxhost_fps), the CPU clock caps, the battery and the memory (MemText: the game process's VmRSS and
  * the phone's RAM in use, read every 2 s on a thread of its own). The text is drawn into a bitmap when it changes and handed to the host, whose present draws it into
  * the game's own images (Block, nxhost_overlay_set): Android views over the SurfaceView made the app's window draw a new buffer on the GPU at every change and the
  * compositor take a second changing layer, which cost a GPU-bound game frames (issue #34). The views show it only where the present does not. Each item has its own
- * switch (Prefs.overlayItem), all on by default, under the master switch (Prefs.overlay). The build tag top left is one of them too (GameActivity), on by default
+ * switch (Prefs.overlayItem), all on by default, under the master switch (Prefs.overlay). The build tag top left is one of them too (PrepareOverlay), on by default
  * like the rest, so screenshots and recordings name their build; the log's first line names it either way.
  *
  * <p>The throttle dot, worst of three readings:
@@ -371,7 +371,7 @@ public final class Overlay {
         if (libsText != null) line(s, libsText);
         if (pausedCompute) line(s, Tx.s(R.string.compute_paused, offline.percent()));
         if (layerMessage != null) line(s, layerMessage);
-        return s.length() == 0 ? null : s;   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
+        return s.length() == 0 ? null : s;   // every line at the overlay's one size (PrepareOverlay.OVERLAY_SP): at 8 sp a smaller second size would no longer read
     }
 
     /** The text with its colours (the dot's, "low"), so that a change of colour alone counts as a change of the text */
@@ -398,7 +398,7 @@ public final class Overlay {
         private boolean sent;
         private int inL, inT, inR;   // transparent margin round the text (OverlayInset): the host draws the bitmap flush in its corner, so this keeps the text clear of a rounded one
 
-        /** The margin (px) from the window's rounded corners and cutout (GameActivity.insetOverlay); the block is drawn again at the next host() when it changed */
+        /** The margin (px) from the window's rounded corners and cutout (PrepareOverlay.insetOverlay); the block is drawn again at the next host() when it changed */
         public void inset(int left, int top, int right) {
             if (left == inL && top == inT && right == inR) return;
             inL = left; inT = top; inR = right;

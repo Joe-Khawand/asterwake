@@ -64,7 +64,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual([(n, a) for n, _, a, _ in game.scene_args(game.load('0400E88025B1A000'))], [tuple(p.split('|')[0::4]) for p in s.split(';')], "game.py's reading and build.gradle's agree")
         g = GRADLE.read_text(encoding='utf-8')
         self.assertIn("tsvRows(game, 'scene_arg')", g); self.assertIn("it.replace('{s}', c[2].trim())", g)
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
+        act = (SRC / 'GameEnv.java').read_text(encoding='utf-8')
         self.assertLess(act.index('SceneRes.argLine(scenes, sceneName)'), act.index('env.addAll(user);'), "the player's own DM_GAME_ARGS_ADD line comes later and wins")
 
     def test_games_without_the_palette_have_none(self):
@@ -72,7 +72,7 @@ class Wiring(unittest.TestCase):
             self.assertEqual(scene_of(game), '', game)
 
     def test_start_and_settings(self):
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
+        act = (SRC / 'GameEnv.java').read_text(encoding='utf-8')
         self.assertIn('SceneRes.overlay(scenes, pack.scenes, packDir, sceneName)', act)
         self.assertLess(act.index('SceneRes.envLine(ov)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
         gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')

@@ -38,10 +38,10 @@ class HomeActions(unittest.TestCase):
     def test_progress_checks_each_arriving_card_once(self):
         # Run the real card registration and polling loop, counting visits in
         # place of the per-card job and storage checks.
-        main = (SRC / 'MainActivity.java').read_text()
+        main = (SRC / 'GameChecks.java').read_text()
         registration = between(main, 'state(st, Tx.s(R.string.home_ready_updating_shaders)', '} else if (problem.playable)').split(';', 1)[1]
-        poll = between(main, 'private void updateTick()', 'private void pickSound()')
-        body = between(poll, 'shaderProgress.remove(e.getKey());', '\n        }\n        if (done)')
+        poll = between(main, 'void updateTick()', '    /** Why a game cannot start')
+        body = between(poll, 'a.grid.shaderProgress.remove(e.getKey());', '\n        }\n        if (done)')
         self.run_java('''
 class Check {
     static class TextView { Object getParent() { return this; } }
@@ -59,7 +59,9 @@ class Check {
     }
     Handler updateUi = new Handler();
     Runnable updateRun = this::updateTick;
+    Check a = this;
     boolean resumed = true;
+    boolean resumed() { return resumed; }
     Map<TextView, Game> updating = new HashMap<>();
     void refresh() { throw new AssertionError(); }
     void add(TextView st, Game g) { %s }
@@ -187,28 +189,28 @@ class Check {
 
     def test_default_routes(self):
         home = (SRC / 'GroupsHome.java').read_text()
-        main = (SRC / 'MainActivity.java').read_text()
+        main = (SRC / 'SettingsPage.java').read_text()
         settings = (SRC / 'GroupsSettings.java').read_text()
         rows = re.findall(r'\{(R.string.[^}]+)\}', between(settings, 'int[][] ROWS', '};'))
         pages = re.findall(r'part\(R.string.(\w+),', between(settings, 'List<GroupsPage.Part> parts', 'GroupsPage page ='))
         self.assertRegex(home, r'line_sliders, .*a.page\(true\)')
-        for page, label, action in [('groups_saves_files', 'home_import_keys_file', 'pickNspKeys(null)'),
-                                    ('common_help', 'common_check_for_updates', 'Updater.checkNow(this)')]:
+        for page, label, action in [('groups_saves_files', 'home_import_keys_file', 'a.addGames.pickNspKeys(null)'),
+                                    ('common_help', 'common_check_for_updates', 'Updater.checkNow(a)')]:
             self.assertIn('R.string.' + label, rows[pages.index(page)])
             self.assertIn('R.string.' + label + '), v -> ' + action, main)
         self.assertRegex(home, r'groups_options .*\n.*a.manage\(i.g\)')
         self.assertIn('case GameSettings.SAVES -> part(R.string.game_saves', (SRC / 'GroupsGame.java').read_text())
-        self.assertIn('R.string.home_back_up_saves), v -> SaveUi.backup(this, g)', main)
+        self.assertIn('R.string.home_back_up_saves), v -> SaveUi.backup(a, g)', (SRC / 'GameFilesPage.java').read_text())
 
     def test_tap_names_the_action(self):
-        check = between((SRC / 'MainActivity.java').read_text(), 'private void check(Game card', '// an untested build: the tile')
+        check = between((SRC / 'GameChecks.java').read_text(), 'void check(Game card', '// an untested build: the tile')
         for start, tap in [('if (gpu != null && held', 'Ondevice.prepare('), ('else if (offer)', 'updateShaders(g)')]:
             offer = check[check.index(start):].split('st.setOnClickListener', 1)
             with self.subTest(tap=tap):
                 self.assertIn('GroupsHome.playNow(Tx.s(R.string.game_update_shaders))', offer[0])
                 self.assertIn(tap, offer[1].splitlines()[0])
         self.assertIn('GroupsHome.playNow(gameOffer)', check[check.index('// A newer version is there'):])
-        self.assertRegex(check, r'playNow\(gameOffer\).*\n.*st.setOnClickListener\(v -> prepareNewer\(g\)\)')
+        self.assertRegex(check, r'playNow\(gameOffer\).*\n.*st.setOnClickListener\(v -> a\.addGames\.prepareNewer\(g\)\)')
         self.assertLess(check.index('DumpLayout.updateOffer('), check.index('runOnUiThread('))
         for path in RES.glob('values*/strings.xml'):
             w = words(path)
@@ -219,7 +221,7 @@ class Check {
     def test_resume_uses_the_paused_update(self):
         # The row forwards its tap to this status button. Another job can own
         # the progress panel, so a new Prepare or a click on that panel is wrong.
-        main = (SRC / 'MainActivity.java').read_text()
+        main = (SRC / 'GameChecks.java').read_text()
         row = between(main, 'if (paused != null && !Ondevice.shows(g)', 'if (!Boolean.FALSE.equals(code))')
         tap = next(line for line in row.splitlines() if 'st.setOnClickListener' in line)
         source = APP / 'ondevice/java/dev/nxnative/android'
@@ -267,7 +269,7 @@ class Check {
     void refresh() {}
     void setOnClickListener(java.util.function.Consumer<Object> listener) { listener.accept(null); }
     void tap(Job paused) {
-        Check st = this;
+        Check st = this, a = this;
         Ondevice.resumed = null;
         %s
     }
@@ -294,7 +296,7 @@ class Check {
 
     @unittest.skipUnless(JDK, 'no JDK')
     def test_nx_warning_sizes_one_file(self):
-        main = (SRC / 'MainActivity.java').read_text()
+        main = (SRC / 'NxConvertUi.java').read_text()
         labels = words(RES / 'values/strings.xml')
         self.run_java('''
 class Check {
@@ -311,7 +313,7 @@ class Check {
        between(main, 'static String nxReason(', '/**')))
 
     def test_play_dialog_reports_saved_progress_and_rechecks_start(self):
-        home = (SRC / 'MainActivity.java').read_text()
+        home = (SRC / 'StartGame.java').read_text()
         dialog = between(home, 'private void askBuildFirst(', '/**')
         self.assertIn('Tx.s(R.string.home_built_so_far, made.percent())', dialog)
         self.assertNotIn('R.string.compute_tile', dialog)
@@ -320,7 +322,7 @@ class Check {
         self.assertNotIn('Ondevice.buildFirst', early)
         update = between(home, 'private boolean startWhenUpdated(', '/**')
         self.assertIn('!d.isShowing()', update)
-        self.assertIn('if (resumed) launch(g, artCard)', update)
+        self.assertIn('if (a.resumed()) launch(g, artCard)', update)
 
     def test_preparation_messages_name_their_actions(self):
         actions = {
@@ -448,7 +450,7 @@ class Check {
     def test_completed_preparation_after_relink(self):
         """Run the panel and Home's placement again with the same pack under a relinked game."""
         panel = (APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
-        main = (SRC / 'MainActivity.java').read_text()
+        main = (SRC / 'GameGrid.java').read_text()
         methods = '\n'.join(line for line in panel.splitlines() if any(key in line for key in
                             ('static boolean showing()', 'static Job currentJob()', 'static String addedKey(Job j)')))
         self.run_java('''

@@ -32,7 +32,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('EXTRA_STOP', o)
 
     def test_play_takes_the_lead(self):
-        m = text('android/app/src/main/java/dev/nxnative/android/MainActivity.java')
+        m = text('android/app/src/main/java/dev/nxnative/android/StartGame.java')
         start = m[m.index('private void start(Game g, Game artCard)'):]
         self.assertIn('Ondevice.playTakesLead', start[:400])
 
@@ -61,8 +61,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('stopSelf();   // (not stopSelf(startId)', on)
 
     def test_the_card_words_name_no_old_library(self):
-        for rel in ('android/app/src/main/java/dev/nxnative/android/SampleQueue.java', 'android/app/src/main/java/dev/nxnative/android/PrepareText.java',
-                    'android/app/src/main/java/dev/nxnative/android/MainActivity.java'):
+        for name in ('SampleQueue', 'PrepareText', 'MainActivity', 'GameChecks', 'GameGrid', 'StartGame', 'AddGames',
+                     'GameFilesPage', 'SettingsPage', 'HomeDock', 'NxConvertUi'):
+            rel = f'android/app/src/main/java/dev/nxnative/android/{name}.java'
             for ln in text(rel).splitlines():
                 for lit in re.findall(r'"(?:[^"\\]|\\.)*"', ln.split('//')[0]):   # string literals only, not comments
                     if re.search(r'(older|old) librar', lit): self.fail(f'{rel}: {lit}')

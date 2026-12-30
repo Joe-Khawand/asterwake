@@ -57,14 +57,14 @@ public final class PackCheck {
     }
 
     /** The job with which the service replaces this pack folder's code at this moment, so it cannot start (rewriting), else null */
-    static Job updating(Context c, File packDir, File game, String titleId) {
+    public static Job updating(Context c, File packDir, File game, String titleId) {
         Job j = rewriting(c, packDir, game, titleId);
         String active = j == null || !"running".equals(j.state()) ? null : PrepareLine.active(c);
         return active != null && new File(active).getParentFile().getAbsolutePath().equals(j.dir().getAbsolutePath()) ? j : null;
     }
 
     /** The job whose rewrite step (running in job.json, or stopped in it) left this pack folder without whole code: the first one, or the moment the new code goes in. Else null */
-    static Job rewriting(Context c, File packDir, File game, String titleId) {
+    public static Job rewriting(Context c, File packDir, File game, String titleId) {
         try { if (Pack.read(packDir).unfinishedModule() == null) return null; } catch (IOException e) { /* no pack yet */ }
         Job j = jobOf(c, packDir, game, titleId);
         return j != null && "running".equals(j.stepState("rewrite")) ? j : null;
@@ -74,7 +74,7 @@ public final class PackCheck {
      * The older shader library to play while an update builds the graphics driver's shaders of the new one (PackService.finishGpu): those of the older one are built, those
      * of the new one would be compiled as the game draws. null when the new library is the one to play: its shaders are built, their build failed, or the older one's never were
      */
-    static File olderWhileBuilding(Context c, File packDir, File game, String titleId) {
+    public static File olderWhileBuilding(Context c, File packDir, File game, String titleId) {
         if (Pack.libraryProblem(packDir, titleId) != null) return null;   // the new one is not in the pack yet: the host plays the older one by itself
         Job j = jobOf(c, packDir, game, titleId);
         if (j == null || !j.preparesGpu() || j.gpuComplete() || j.gpuRecheck() || "failed".equals(j.state())) return null;

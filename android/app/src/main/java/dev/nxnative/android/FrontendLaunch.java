@@ -3,6 +3,7 @@ package dev.nxnative.android;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.formats.Frontend;
 import dev.nxnative.android.formats.PathUtil;
+import dev.nxnative.android.home.StartGame;
 import dev.nxnative.android.library.Edition;
 import dev.nxnative.android.library.Folders;
 import dev.nxnative.android.library.Game;
@@ -129,7 +130,7 @@ public final class FrontendLaunch extends Activity {
      * The game's card when it can start now: its card (or a new one, saved, when its pack is found), a game this APK has, no save backup or restore working, a pack
      * that reads, is of this title and of this game build (PackCheck.blocking), has a RomFS for it and this version's shader library. null: Home asks (launch)
      */
-    static Game ready(Context c, File game, String id, boolean add) {
+    public static Game ready(Context c, File game, String id, boolean add) {
         if (Profile.missing(id, "This game") != null) return null;
         List<Game> list = Game.load(c);
         Game sibling = null;
@@ -185,7 +186,7 @@ public final class FrontendLaunch extends Activity {
 
     /** Use Home's Play flow for edition choice, missing folders and unfinished work, including from shortcuts. */
     private void dispatch(Game card, File game, String error) {
-        boolean ask = card != null && (Edition.offered(card) || Folders.goneSave(this, card) != null || MainActivity.buildsFirst(this, card));
+        boolean ask = card != null && (Edition.offered(card) || Folders.goneSave(this, card) != null || StartGame.buildsFirst(this, card));
         runOnUiThread(() -> {
             if (isFinishing()) return;
             if (error != null) fail(error);
@@ -214,7 +215,7 @@ public final class FrontendLaunch extends Activity {
         finish();
     }
 
-    /** Home, with the game when there is one (MainActivity.fromFrontend: its card's Play, or the steps a picked game takes) */
+    /** Home, with the game when there is one (StartGame.fromFrontend: its card's Play, or the steps a picked game takes) */
     private void home(File game) {
         Intent h = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (game != null) h.putExtra("frontend_game", game.getPath());

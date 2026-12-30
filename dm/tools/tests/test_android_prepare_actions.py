@@ -227,7 +227,7 @@ class Check {
 }''' % (method(service, 'private int drop(Intent'), method(service, 'static boolean uses('), method(service, 'private void finished(Thread')))
 
     def test_prepare_after_restore_waits_for_success(self):
-        home = (HOME / 'MainActivity.java').read_text()
+        home = (HOME / 'NxConvertUi.java').read_text()
         service = (PACK / 'NxConvertService.java').read_text()
         finish = service[service.index('void finish(String error)'):service.index('else if (mode == Conversion.VERIFY_EXTERNAL)')]
         self.run_java('''
@@ -247,7 +247,8 @@ class Check {
         }
     }
     int errors, updates, starts;
-    Game settingsGame;
+    Check a = this;
+    Game currentGame() { return null; }
     NxConvertService.Session nxConversion;
     boolean isFinishing() { return false; }
     boolean isDestroyed() { return false; }
@@ -283,7 +284,8 @@ class TextView {
     void performClick() { clicks++; }
     boolean hasOnClickListeners() { return true; }
 }
-class MainActivity {
+class MainActivity { GameChecks gameChecks = new GameChecks(); }
+class GameGrid {
     static final int ST_PAUSED = 1, ST_UPDATE = 2;
     static class TileInfo {
         Game g;
@@ -294,7 +296,9 @@ class MainActivity {
         String id;
     }
     static int kindOf(TextView st) { return st.state; }
-    boolean updating(TextView st) { return (kindOf(st) & ST_UPDATE) != 0; }
+}
+class GameChecks {
+    boolean updating(TextView st) { return (GameGrid.kindOf(st) & GameGrid.ST_UPDATE) != 0; }
 }
 class Game {
     String titleId, id;
@@ -309,12 +313,12 @@ class Check {
         Job queued;
         boolean ready = true;
         int turn = -1;
-        MainActivity.TileInfo ti = new MainActivity.TileInfo();
+        GameGrid.TileInfo ti = new GameGrid.TileInfo();
         Item(String copy) { ti.id = id = copy; ti.g = g = new Game("game", copy); }
     }
     record Group(String key, List<Item> items) {}
     MainActivity a = new MainActivity();
-    MainActivity.TileInfo checking;
+    GameGrid.TileInfo checking;
     List<Group> groups = new ArrayList<>();
     static Map<String, Boolean> PREP = new HashMap<>();
     String openKey = HomeWork.READY, chosen = "b", coming;
@@ -367,7 +371,7 @@ class Check {
         target = new Item("b");
         home.refresh(target, HomeWork.READY, "next worker, checking the card");
         target.ti.prep = false;
-        target.ti.st.state = MainActivity.ST_PAUSED | MainActivity.ST_UPDATE;
+        target.ti.st.state = GameGrid.ST_PAUSED | GameGrid.ST_UPDATE;
         home.refresh(target, HomeWork.READY, "checked");
         assert paused(target);
         home.work(target);
@@ -386,7 +390,7 @@ class Check {
         home.coming = target.g.titleId;
         home.chosen = "a";
         home.recent = true;
-        target.ti.st.state = MainActivity.ST_UPDATE;
+        target.ti.st.state = GameGrid.ST_UPDATE;
         home.refresh(target, HomeWork.READY, "update offered");
         home.work(target);
         assert target.ti.st.clicks == 2 && Ondevice.go.clicks == 1;

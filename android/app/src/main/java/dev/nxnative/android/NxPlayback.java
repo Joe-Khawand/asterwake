@@ -131,7 +131,7 @@ public final class NxPlayback {
     }
 
     /** Use the same version, companion and base selection as Play. Never use this hint to validate a launch. */
-    static long largestCompressed(Context c, Game g) {
+    public static long largestCompressed(Context c, Game g) {
         try {
             File game = new File(g.gameDir);
             Pack pack = Pack.read(new File(g.packDir));
@@ -209,7 +209,7 @@ public final class NxPlayback {
         return markers;
     }
 
-    static void choose(Context c, Game g, Uri uri) throws IOException {
+    public static void choose(Context c, Game g, Uri uri) throws IOException {
         if (!beginCheck()) throw new IOException(Tx.s(R.string.nx_checking));
         try {
             saveChoice(c, g, uri);
@@ -280,9 +280,9 @@ public final class NxPlayback {
         EXTERNAL, VERIFY_EXTERNAL, USE_ORIGINAL, REPLACE, KEEP, RESTORE;
 
         boolean verifyExternal() { return this == VERIFY_EXTERNAL || this == USE_ORIGINAL; }
-        boolean reuse() { return this == KEEP || verifyExternal(); }
+        public boolean reuse() { return this == KEEP || verifyExternal(); }
         boolean replace() { return this == REPLACE || this == KEEP; }
-        boolean toOriginal() { return this == RESTORE || this == USE_ORIGINAL; }
+        public boolean toOriginal() { return this == RESTORE || this == USE_ORIGINAL; }
     }
 
     static File currentArchive(Context c, Game g, Conversion mode) throws IOException {
@@ -542,14 +542,14 @@ public final class NxPlayback {
      * Whether the app can bring a converted game's own file back from its NX archive (Conversion.RESTORE): the file was the app's copy. Also true when the app was
      * stopped after the file came back and before the archive went: RESTORE then checks that file once more and finishes
      */
-    static boolean restorable(Context c, String title, File game) {
+    public static boolean restorable(Context c, String title, File game) {
         return CopyPlan.isCopy(AppStorage.root(c), game.getPath()) && only(c, title, game);
     }
 
     /** Whether Prepare can work on this game: its file is there, or can be made again from the NX archive first (MainActivity.backToOriginal) */
     public static boolean canPrepare(Context c, String title, File game) { return Pack.isDump(game) || restorable(c, title, game); }
 
-    static boolean appLocal(Context c, Game g) {
+    public static boolean appLocal(Context c, Game g) {
         File root = AppStorage.root(c);
         if (CopyPlan.inApp(root, g.gameDir)) return true;
         if (!only(c, g.titleId, new File(g.gameDir)) || !CopyPlan.inApp(root, g.packDir)) return false;
@@ -575,7 +575,7 @@ public final class NxPlayback {
     }
 
     /** Whether NX can take the original's place: it holds one program, so add-ons and packages in files beside it still need the original */
-    static boolean standsAlone(File game) {
+    public static boolean standsAlone(File game) {
         try {
             Nup nup = Nup.open(game);
             return nup.base() != null && nup.of(Nup.ADDON).isEmpty() && nup.of(Nup.PROGRAM).isEmpty() && Nup.companions(game).isEmpty();
@@ -618,7 +618,7 @@ public final class NxPlayback {
                 && String.join("\n", buildRows(pack)).equals(data.optString("builds"));
     }
 
-    static BuildCheck.Result build(Context c, Pack pack, File game) {
+    public static BuildCheck.Result build(Context c, Pack pack, File game) {
         if (!only(c, pack.titleId, game)) return BuildCheck.build(pack, game);
         try (Selection nx = selection(c, pack.titleId, game, pack)) {
             if (nx == null) throw new IOException(Tx.s(R.string.nx_only_unavailable));

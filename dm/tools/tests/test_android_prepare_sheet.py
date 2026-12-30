@@ -5,6 +5,8 @@ import launcher_src
 
 J = launcher_src.APP
 ONDEVICE = (J / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
+DOCK = (J / 'main/java/dev/nxnative/android/HomeDock.java').read_text()
+GRID = (J / 'main/java/dev/nxnative/android/GameGrid.java').read_text()
 MAIN = (J / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
 
 
@@ -14,7 +16,8 @@ class PrepareSheet(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertNotIn('addView', m.group(1))
         self.assertNotIn('Ondevice.attach(this, content', MAIN)
-        self.assertIn('Ondevice.attach(this);', MAIN)
+        self.assertNotIn('Ondevice.attach(a, content', DOCK)
+        self.assertIn('Ondevice.attach(a);', DOCK)
         # the only place the card's view goes into a parent is the sheet's scroll view
         self.assertNotRegex(ONDEVICE, r'addView\((panel\.)?view[,)]')
         self.assertIn('View v = panel.view;', ONDEVICE)
@@ -48,17 +51,17 @@ class PrepareSheet(unittest.TestCase):
         self.assertIn('Tx.s(R.string.common_close)', ONDEVICE)
         self.assertIn('setCanceledOnTouchOutside(true)', ONDEVICE)
         self.assertIn('Gravity.BOTTOM', ONDEVICE)
-        self.assertIn('R.string.home_tile_details', MAIN)
+        self.assertIn('R.string.home_tile_details', GRID)
 
     def test_a_started_prepare_opens_the_sheet_but_an_automatic_update_or_resume_does_not(self):
         self.assertIn('userAsked = !card && resume == null;', ONDEVICE)
         self.assertRegex(ONDEVICE, r'if \(userAsked\) \{ userAsked = false;')
 
     def test_no_text_under_the_tall_tile(self):
-        self.assertNotIn('portraitName', MAIN)
+        self.assertNotIn('portraitName', MAIN + GRID)
 
     def test_tile_opens_the_sheet(self):
-        self.assertIn('Ondevice.sheet(this)', MAIN)
+        self.assertIn('Ondevice.sheet(a)', GRID)
 
 
 if __name__ == '__main__':

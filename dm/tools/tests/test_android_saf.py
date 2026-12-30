@@ -107,20 +107,23 @@ class Provider {
 
     def test_cancel_relink(self):
         """Use the real picker dispatch, including a delayed document read and the last-owner permission check."""
-        m = (SRC / 'MainActivity.java').read_text()
+        main = (SRC / 'MainActivity.java').read_text()
+        m = (SRC / 'AddGames.java').read_text()
         p = (SRC / 'PickedNup.java').read_text()
         nx = (SRC / 'NxPlayback.java').read_text()
 
-        def part(a, b):
-            start = m.index(a)
-            return m[start:m.index(b, start)]
+        def part(a, b, source=m):
+            start = source.index(a)
+            return source[start:source.index(b, start)]
 
         src = '''
 import java.io.*;
 import java.util.*;
 class Picker {
     static final int RESULT_OK = 1;
-    ''' + part('private static final int PICK_GAME', 'private final List<Game> games') + '''
+    ''' + part('static final int PICK_GAME', 'static final int RELINK_NUP', main) + part('static final int RELINK_NUP', ';', main) + ';' + '''
+    static class MainActivity extends Picker {}
+    Picker a = this, addGames = this;
     int request, adds, links;
     Game target;
     Runnable done;
@@ -177,23 +180,27 @@ class Picker {
     void error(String s) {} boolean needAccess() { return false; }
     void startActivityForResult(Intent i, int n) { request = n; } void pickFolder(int n, String title) { request = n; }
     void relinkTo(Game g, File f) { links++; target = g; PickedNup.forget(this, f); }
-    ''' + part('void addGame() {', '/** A file of a dump') + part('private void documentPicked(', '/** The picked file in the card') + '''
-    ''' + part('private void nupHere(', 'new Thread(') + '''
+    ''' + part('void addGame() {', '/** A file of a dump') + part('void documentPicked(', '/** The picked file in the card') + '''
+    ''' + part('void nupHere(', 'new Thread(') + '''
         File ff = new File("b.nup");
         done = () -> {
             ''' + part('if (ff == null) {', 'if (GameInput.imports(ff))').rsplit('                }', 1)[1] + '''
             adds++;
         };
     }
-    ''' + part('private void pickNup(', '@Override public void askImportFile(') + '''
+    ''' + part('private void pickNup(', 'void askImportFile(') + '''
+    ''' + part('Game takeRelink()', 'void folderPicked(') + '''
     void result(int result, Intent data) {
         int request = this.request;
-        ''' + part('if (request == ReadinessActivity.REQUEST)', 'if (request == PICK_BG)').split('\n', 1)[1] + '''
-        ''' + part('if (request == PICK_NUP_HERE)', 'if (request == PICK_DLL)') + '''
-        ''' + part('String path = PathUtil.treeToPath(data.getData());', 'if (Folders.activityResult') + '''
-        ''' + part('if (request == PICK_GAME) gamePicked(', 'else if (request == PICK_PACK') + '''
+        ''' + part('if (request == ReadinessActivity.REQUEST)', 'if (request == PICK_BG)', main).split('\n', 1)[1] + '''
+        ''' + part('if (request == PICK_NUP_HERE)', 'if (request == PICK_DLL)', main) + '''
+        ''' + part('String path = PathUtil.treeToPath(data.getData());', 'if (Folders.activityResult', main) + '''
+        ''' + part('addGames.folderPicked(request, dir, target);', '\n', main) + '''
     }
-    ''' + part('private void gamePicked(File picked)', 'if (GameInput.imports(game))') + '''
+    void folderPicked(int request, File dir, Game target) {
+        ''' + part('if (request == MainActivity.PICK_GAME) gamePicked(', 'else if (request == PICK_PACK') + '''
+    }
+    ''' + part('void gamePicked(File picked)', 'if (GameInput.imports(game))') + '''
         adds++;
     }
     void choose() { result(RESULT_OK, new Intent(0)); if (done != null) { done.run(); done = null; } }

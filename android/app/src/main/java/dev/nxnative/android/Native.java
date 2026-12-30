@@ -50,21 +50,21 @@ public final class Native {
     public static native boolean hasInput();
 
     /** A gamepad connected (player 0..7, -1 when every player is taken) or gone. */
-    static native int deviceAdded(int device, String name, boolean labelled);
+    public static native int deviceAdded(int device, String name, boolean labelled);
 
-    static native void deviceRemoved(int device);
+    public static native void deviceRemoved(int device);
 
     /** A gamepad / D-pad key; true when it is a pad button (the event is consumed). */
-    static native boolean key(int device, int keyCode, boolean down);
+    public static native boolean key(int device, int keyCode, boolean down);
 
     /** One joystick MotionEvent: the axes the device has (MotionEvent.AXIS_*) and their values. True when any is used. */
-    static native boolean axes(int device, int[] axes, float[] values);
+    public static native boolean axes(int device, int[] axes, float[] values);
 
     /** A keyboard's key: KeyEvent.getScanCode() (0: all are let go) and getMetaState(). False when the game reads no keyboard. */
-    static native boolean keyboard(int scanCode, boolean down, int metaState);
+    public static native boolean keyboard(int scanCode, boolean down, int metaState);
 
     /** A captured mouse's relative movement and MotionEvent.getButtonState(). False when the game reads no mouse. */
-    static native boolean mouse(float dx, float dy, int buttons);
+    public static native boolean mouse(float dx, float dy, int buttons);
 
     /** One pointer: MotionEvent.getActionMasked(), the pointer ID, the position divided by the view's width and height. */
     public static native void touch(int action, int pointer, float x, float y);
@@ -101,9 +101,9 @@ public final class Native {
     /** Whether the host is paused (4 until 5; nxhost_paused): 1 or 0, -1 when this host has no such entry point. */
     static native int paused();
 
-    static native void audioInterrupt(boolean on);
+    public static native void audioInterrupt(boolean on);
 
-    static native void audioRouteChanged();
+    public static native void audioRouteChanged();
 
     /** The app's volume, 0 muted to 1 full, live on every output (AppVolume; nxhost_audio_volume) */
     public static native void audioVolume(float gain);
@@ -111,7 +111,7 @@ public final class Native {
     /** The overlay's frame rate (nxhost_fps): out[0] game frames a second, out[1] images presented a second, out[2] the game's frame time in ms, out[3] frame generation
      *  (0 off, 1 generating, 2 on and not generating, -1 unavailable), out[4] images per game frame, out[5] GPU ms a game frame (-1: none), optional out[6] milliseconds since publication. False when stale (no present for 2.5 s) or not in this host. */
     public static native boolean fps(float[] out);
-    static native long gamePresent();
+    public static native long gamePresent();
 
     /** The overlay's block for the present to draw into the game's images (nxhost_overlay_set): slot 0 top left (the build tag), 1 top right (the frame rate and the other items);
      *  px a direct buffer with an ARGB_8888 bitmap's pixels (stride bytes a row), null to empty the slot. False: the present does not draw it, the launcher's views show it */
@@ -157,7 +157,7 @@ public final class Native {
     public static native int devicePlayer(int device);
 
     /** The gamepad becomes player 1 (PadOrder); player 1's device moves to its old player. 0, or -1 (every player taken, or not in this host). */
-    static native int deviceFirst(int device, String name);
+    public static native int deviceFirst(int device, String name);
 
     /** The controller applet's join screen (CtrlScreen): its state as UTF-8 text (nxhost_ctrl_state: "closed", or "open" and a line per player). */
     public static native byte[] ctrlState();
@@ -166,7 +166,7 @@ public final class Native {
     public static native void ctrlButton(int what);
 
     /** The device is a left and a right Joy-Con together (JoyCons), or one of them again. After deviceAdded. */
-    static native void devicePair(int device, boolean on);
+    public static native void devicePair(int device, boolean on);
 
     /** Rumble (Rumble.java): the listener's onRumble(player, intensity, sharpness) gets every change of a player's vibration; set once, before start. False without rumble in this host. */
     public static native boolean setRumbleListener(Object listener);
@@ -205,17 +205,17 @@ public final class Native {
     /** The shader libraries made ahead (vka_pso.c nxhost_pso_libs_progress): percent of the programs queued so far, -1 off or nothing waiting */
     public static native int psoLibsProgress();
     public static native int sourceProgress();
-    static native long[] computeCacheReport();
+    public static native long[] computeCacheReport();
     /** Headless import pass: compute pipelines only, graphics need actual draw state. */
     public static native int prepareCompute(java.util.function.IntSupplier workerLimit);
     public static native void stopImport();
     /** The FSR 4.1 Lite mode's state for the overlay (vka_ndsr_fsr4.inc nxhost_fsr4_status): whether the NPU or the GPU runs it, or why not; empty when the mode is not in use */
-    static native String fsr4Status(boolean mode, boolean time, boolean size);
+    public static native String fsr4Status(boolean mode, boolean time, boolean size);
     public static native int npuProbe(String dspDir);
     /** The skipped-work warning (vka_exec.c nxhost_skip_status): "<percent> <causes>" once the replay skipped a large share of the game's draws for causes of the GPU driver or for shaders missing from the pack, "" before or when it is off; SkipNotice reads it */
-    static native String skipStatus();
+    public static native String skipStatus();
     /** The compiling-shaders screen (vka_pso.c nxhost_pso_prepare_status): "<checked> <total> <seconds left or -1>" while the host's boot hold runs (DM_VK_PREPARE), "" otherwise or from a host without it; PrepareScreen reads it */
-    static native String prepareStatus();
+    public static native String prepareStatus();
     /** Ends the boot hold: the game goes on and the rest of the pipelines are made beside it (vka_pso.c nxhost_pso_prepare_skip; nothing from a host without it) */
-    static native void prepareSkip();
+    public static native void prepareSkip();
 }

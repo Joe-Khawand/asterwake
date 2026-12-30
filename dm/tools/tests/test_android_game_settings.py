@@ -1,4 +1,4 @@
-"""The launcher's game page (android/app GameSettings.java with MainActivity.gameTab, Ui.java: ⋯ on a card opens it; tabs Performance, Saves, Storage): every per-game setting still has its row and its
+"""The launcher's game page (android/app GameSettings.java with GameFilesPage.gameTab, Ui.java: ⋯ on a card opens it; tabs Performance, Saves, Storage): every per-game setting still has its row and its
 picker or switch, rows keep their titles short enough for one line on a phone, and the page's parts (Recommended / Custom, the sections, the wide window's rail)
 are there. The texture controls also run on the JVM. The look is checked on the phone (android/README.md, The launcher)."""
 import re
@@ -52,20 +52,20 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('getBoolean(gameKey("gpu_diagnostics", titleId), false)', prefs)
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"gpu_diagnostics"', 'Reset to defaults clears it')
         self.assertIn('.toggle(a, Prefs.gpuDiagnostics(a, id), (b, on) -> Prefs.gpuDiagnostics(a, id, on))', self.gs)
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
+        act = (SRC / 'GameEnv.java').read_text(encoding='utf-8')
         before_user = act.split('env.addAll(user);')[0]
-        block = before_user.split('if (Prefs.gpuDiagnostics(this, id)) {')[1].split('}')[0]
+        block = before_user.split('if (Prefs.gpuDiagnostics(act, id)) {')[1].split('}')[0]
         self.assertIn('env.add("DM_VK_CRUMBS=2")', block)
         self.assertIn('if (ThorProfile.OOT.equals(id)) env.add("DM_VK_GRID_TRACE=2")', block)
-        self.assertIn('!Prefs.debugLogs(this) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG="))', block)
+        self.assertIn('!Prefs.debugLogs(act) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG="))', block)
         self.assertIn('env.add("DM_LOG=perf,draw,sync,shader,tex,present")', block)
 
     def test_keep_gpu_clock_up(self):   # honors the player's setting and the profile, with off as the default for games without a recommendation
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('getBoolean(gameKey("vk_adpf_span_any", titleId), Recommend.bool(rec(c, titleId, Recommend.KEEP_GPU_UP), false))', prefs)
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"vk_adpf_span_any"', 'Reset to defaults clears it')
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('if (Prefs.keepGpuUp(this, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");', act, 'only the switch on passes the env line')
+        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8') + (SRC / 'GameEnv.java').read_text(encoding='utf-8')
+        self.assertIn('if (Prefs.keepGpuUp(act, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");', act, 'only the switch on passes the env line')
         self.assertNotIn('DM_VK_ADPF_SPAN=', act, 'the launcher never sets the share itself')
         self.assertRegex(self.gs, r'speed\.add\(track\(recRows, Recommend\.KEEP_GPU_UP, new Ui\.Setting\(a, "[^"]+", "Keep the chip awake", null\)\s*\.toggle\(a, Prefs\.keepGpuUp\(a, id\)', 'a Speed row with a recommendation on the Performance tab')
         self.assertIn('the phone runs warmer', self.gs, 'the row says the cost')
@@ -78,8 +78,8 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('memoryFile(c, titleId).delete();', prefs, 'Reset to defaults forgets what was measured')
         self.assertIn('if (strong && !ownTexDetail(c, titleId)) editTexDetail(e, titleId, 2);', prefs, 'Strong starts Texture detail at Softest')
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"ram_saver_strong", "ram_saver2", "ram_saver_level"', 'Reset to defaults clears the old and new keys')
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('if (Prefs.ramSaver(this, id) || Prefs.ownRamSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));', act, 'On passes 1, Strong 2, a chosen Off 0')
+        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8') + (SRC / 'GameEnv.java').read_text(encoding='utf-8')
+        self.assertIn('if (Prefs.ramSaver(act, id) || Prefs.ownRamSaver(act, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(act, id));', act, 'On passes 1, Strong 2, a chosen Off 0')
         self.assertNotIn('env.add("DM_VK_TEX_SOFT', act, 'Texture detail is the Advanced rows: they come with the Advanced lines, once')
         self.assertIn('editTexDetail(e, titleId, null);   // (kept in its Advanced rows', prefs, 'Reset to defaults resets Texture detail')
         self.assertIn('picture.add(new Ui.Setting(a, "🧶", "Texture detail", v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')
@@ -277,10 +277,13 @@ class Prefs {
         bar = self.gs.split('private static void topBar(')[1].split('\n    }\n')[0]
         self.assertIn('v -> a.launch(g)', bar, 'Play in the top bar (a round button on a narrow window, the left column has it on a wide one)')
         self.assertIn('name.setMaxLines(play ? 2 : 1)', bar, 'a long name wraps on a narrow window')
-        m = ma.split('void gameTab(LinearLayout content, Game g, boolean savesTab) {')[1].split('\n    }\n')[0]
+        files = (SRC / 'GameFilesPage.java').read_text()
+        self.assertNotIn('Ui.sheet(a, null, box)', files)
+        self.assertIn('GameFilesPage.gameTab(a, content, g, tab.equals(SAVES))', self.gs)
+        m = files.split('void gameTab(MainActivity a, LinearLayout content, Game g, boolean savesTab) {')[1].split('\n    }\n')[0]
         for s in titles(m): self.assertLessEqual(len(s), MAX_TITLE, s)
-        for call in ('SaveUi.backup(this, g)', 'SaveUi.restoreList(this, g)', 'SaveUi.importPick(this, g)', 'Ondevice.prepare(this, new File(g.gameDir), true)',
-                     'Ondevice.manageJob(this)', 'PackUi.exportPick(this, g)', 'PackUi.importPick(this, g)', 'Folders.dialog(this, g)', 'Shortcuts.pin(this, g)', 'shareLog(g.titleId)', 'confirmRemove(g)'):
+        for call in ('SaveUi.backup(a, g)', 'SaveUi.restoreList(a, g)', 'SaveUi.importPick(a, g)', 'Ondevice.prepare(a, new File(g.gameDir), true)',
+                     'Ondevice.manageJob(a)', 'PackUi.exportPick(a, g)', 'PackUi.importPick(a, g)', 'Folders.dialog(a, g)', 'Shortcuts.pin(a, g)', 'a.shareLog(g.titleId)', 'a.addGames.confirmRemove(g)'):
             self.assertIn(call, m, f'{call}: the page lost it')
         self.assertIn('void gameSettings(Game g)', ma)
         self.assertIn('out.putString("game_settings", settingsGame.gameDir)', ma, 'a fold or unfold keeps the page')

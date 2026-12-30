@@ -28,7 +28,8 @@ class GameOrderJvm(unittest.TestCase):
 
 
 class GameOrderSource(unittest.TestCase):
-    main = (SRC / 'MainActivity.java').read_text()
+    activity = (SRC / 'MainActivity.java').read_text()
+    main = (SRC / 'GameGrid.java').read_text()
 
     def test_long_press_opens_the_menu(self):
         card = self.main[self.main.index('private View gameCard(Game g)'):]
@@ -40,11 +41,11 @@ class GameOrderSource(unittest.TestCase):
             self.assertIn('R.string.' + key, menu)
 
     def test_move_mode_keys(self):
-        move = self.main[self.main.index('private boolean moveKey'):]
-        move = move[:move.index('// ---- The hint bar')]
+        move = self.main[self.main.index('boolean moveKey'):]
+        move = move[:move.index('\n    }')]
         for key in ('KEYCODE_DPAD_LEFT', 'KEYCODE_DPAD_UP', 'KEYCODE_BUTTON_A', 'KEYCODE_BUTTON_B' if False else 'isBack'):
             self.assertIn(key, move)
-        self.assertIn('KEYCODE_BUTTON_X', self.main[self.main.index('public boolean dispatchKeyEvent'):])
+        self.assertIn('KEYCODE_BUTTON_X', self.activity[self.activity.index('public boolean dispatchKeyEvent'):])
 
     def test_add_game_button_is_always_there(self):
         # #381: with no game the round Add game button was hidden and the welcome card had no button of its own
@@ -53,7 +54,7 @@ class GameOrderSource(unittest.TestCase):
         self.assertNotIn('View.GONE', refresh[:refresh.index('workTiles.clear()')])
         self.assertIn('addFab.setVisibility(View.VISIBLE)', refresh)
         self.assertIn('addFab.requestFocus()', refresh)
-        self.assertNotIn('emptyCard', self.main)
+        self.assertNotIn('emptyCard', self.main + self.activity)
 
     def test_preparing_tile_opens_the_menu_too(self):
         work = self.main[self.main.index('private void workTile(View c)'):]
@@ -62,13 +63,13 @@ class GameOrderSource(unittest.TestCase):
         self.assertIn('optionsMenu(g)', prep[:prep.index('return c;')])
 
     def test_pad_button_opens_it(self):
-        key = self.main[self.main.index('public boolean dispatchKeyEvent'):]
+        key = self.activity[self.activity.index('public boolean dispatchKeyEvent'):]
         key = key[:key.index('return super.dispatchKeyEvent')]
         self.assertIn('KEYCODE_BUTTON_Y', key)
         self.assertIn('performLongClick', key)
 
     def test_home_sorts_by_stored_order(self):
-        self.assertRegex(self.main, r'GameOrder\.sort\(games, Prefs\.gameOrder\(this\)')
+        self.assertRegex(self.main, r'GameOrder\.sort\(games, Prefs\.gameOrder\(a\)')
         prefs = (SRC / 'Prefs.java').read_text()
         self.assertIn('static List<String> gameOrder(Context c)', prefs.replace('java.util.List', 'List'))
 

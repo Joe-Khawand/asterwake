@@ -59,7 +59,7 @@ final class GroupsGame {
         boolean ready = !GroupsHome.needsPreparing(g);
         if (!ready && Ondevice.shows(g)) page.act(() -> Ondevice.working(g) ? GroupsWork.brief(false) : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> GameSettings.work(a));
         if (play != null) page.act(() -> ready || !Ondevice.working(g) ? play : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> a.launch(g.listed(a)));
-        if (ready && !Ondevice.shows(g) && a.updateOf(g) != null) page.act(() -> Tx.s(R.string.home_prepare_newer), "", KeyEvent.KEYCODE_UNKNOWN, v -> a.prepareNewer(g));
+        if (ready && !Ondevice.shows(g) && a.addGames.updateOf(g) != null) page.act(() -> Tx.s(R.string.home_prepare_newer), "", KeyEvent.KEYCODE_UNKNOWN, v -> a.addGames.prepareNewer(g));
         if (reset != null) page.act(() -> Tx.s(resetText), "Y", KeyEvent.KEYCODE_BUTTON_Y, v -> reset.run());
         if (ready && Ondevice.shows(g)) page.act(() -> Ondevice.working(g) ? GroupsWork.brief(true) : null, "", KeyEvent.KEYCODE_UNKNOWN, v -> GameSettings.work(a));
         show(a, outer, g, page);
@@ -86,7 +86,7 @@ final class GroupsGame {
         CheatsUi.rows(a, g, s -> card.addView(s.view), again);
         card.addView(CoverUi.row(a, g, again).view);
         if (!Ui.groups()) return;
-        card.addView(new Ui.Setting(a, "✏️", Tx.s(R.string.game_name_row), v -> a.renameGame(g, again)).value(g.name).chevron(a).view);
+        card.addView(new Ui.Setting(a, "✏️", Tx.s(R.string.game_name_row), v -> a.grid.renameGame(g, again)).value(g.name).chevron(a).view);
         if (Game.renamed(a, g)) card.addView(new Ui.Setting(a, "↩️", Tx.s(R.string.home_reset_name), v -> { Game.rename(a, g, ""); a.refresh(); again.run(); }).view);
     }
 }

@@ -24,7 +24,7 @@ public final class Pack {
 
     public final File dir;
     public final String titleId, name, version;
-    final String romfsRel;
+    public final String romfsRel;
     final String shadersRel;   // the shader library's path in the pack (its "shaders" row), null when the pack has none
     public final boolean simulated;   // made by the on-device flow's simulated engine (FakeEngine): a placeholder, never started
     public final Map<Integer, String> aoc = new LinkedHashMap<>();   // DLC index → its RomFS folder inside the game folder (a .nup game: <name>.nup:addon/<tid>/romfs beside it)
@@ -302,7 +302,7 @@ public final class Pack {
     /** In the pack while scripts/pack_android.py replaces its code (swap_in: only renames, once every module is rewritten beside the old code) */
     static final String SWAPPING = ".swapping";
 
-    static boolean swapping(File dir) { return new File(dir, SWAPPING).exists(); }
+    public static boolean swapping(File dir) { return new File(dir, SWAPPING).exists(); }
 
     /**
      * The first module whose code is unfinished: the code is being replaced now or was cut short in it (SWAPPING), or its &lt;module&gt;.android.key is missing
@@ -644,7 +644,7 @@ public final class Pack {
     }
 
     /** The package of a .nup game's RomFS: pack.tsv's romfs selector when it names a .nup package, else the pack's version's */
-    String romfsSelector() {
+    public String romfsSelector() {
         if (program > 0) return programSelector();
         Nup.Ref r;
         try {
@@ -677,13 +677,13 @@ public final class Pack {
      * mount (Forgejo #30, docs/reference/packing.md)
      */
     /** Makes a symbolic link (GameActivity: Os.symlink, its errno in the message; the JVM tests: Files.createSymbolicLink) */
-    interface Linker { void link(String target, String path) throws IOException; }
+    public interface Linker { void link(String target, String path) throws IOException; }
 
     /**
      * Makes the links of aocLinks in dir, after removing what an earlier run left there. Each target goes through target (a .nup used where it is: fd:&lt;n&gt;/&lt;name&gt;).
      * Returns one line for each link that could not be made (the game then runs without that DLC): the launcher logs each one as a [RED] line
      */
-    static List<String> makeAocLinks(File dir, Map<String, String> links, java.util.function.UnaryOperator<String> target, Linker linker) {
+    public static List<String> makeAocLinks(File dir, Map<String, String> links, java.util.function.UnaryOperator<String> target, Linker linker) {
         List<String> failed = new ArrayList<>();
         File[] old = dir.listFiles();
         if (old != null) for (File f : old) if (!f.delete()) failed.add("cannot remove " + f + " (left from an earlier run)");
@@ -695,7 +695,7 @@ public final class Pack {
     }
 
     /** Removes a folder of links (its entries, never what they point to; it holds no subfolders), then the folder; nothing when it is not there */
-    static void removeDir(File dir) {
+    public static void removeDir(File dir) {
         File[] l = dir.listFiles();
         if (l != null) for (File f : l) f.delete();
         dir.delete();
@@ -703,7 +703,7 @@ public final class Pack {
 
     Map<String, String> aocLinks(File game) { return aocLinks(game, null); }
 
-    Map<String, String> aocLinks(File game, List<String> skipped) {
+    public Map<String, String> aocLinks(File game, List<String> skipped) {
         Map<String, String> out = new LinkedHashMap<>();
         boolean nup = Nup.isNup(game);
         for (Map.Entry<Integer, String> e : aoc.entrySet()) {

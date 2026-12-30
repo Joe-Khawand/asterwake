@@ -44,10 +44,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('vka_layer_root_of(root, sizeof root, getenv("DM_VK_LAYER_DIR")', sh)
         self.assertIn('LayerService', (J / 'ondevice/AndroidManifest.xml').read_text(encoding='utf-8'))
         self.assertIn('shader_layer.py', (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8'))
-        ga = (J / 'main/java/dev/nxnative/android/GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('new LayerWatch', ga)
+        ga = (J / 'main/java/dev/nxnative/android/GameEnv.java').read_text(encoding='utf-8')
+        self.assertIn('new LayerWatch', (J / 'main/java/dev/nxnative/android/PrepareOverlay.java').read_text())
         self.assertIn('"DM_VK_LAYER_DIR="', ga)   # the layer's folder in the pack (LayerDir), told to the host
-        self.assertIn('LayerDir.resolve', ga)
+        self.assertIn('LayerDir.resolve', (J / 'main/java/dev/nxnative/android/GpuSetup.java').read_text())
         svc = (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
         self.assertIn('PackLock.tryLayer()', svc); self.assertIn('PackLock.endLayer()', svc); self.assertIn('PackLock.layerStopAsked()', svc)   # one lock over the packer's Python
         self.assertIn('LayerPending.BEAT_MS', svc); self.assertIn('LayerPending.lastTiming(log)', svc)   # the marker is touched while the build runs
@@ -61,29 +61,30 @@ class Wiring(unittest.TestCase):
     def test_safeguards_wired(self):
         main = J / 'main/java/dev/nxnative/android'
         ga, svc = (main / 'GameActivity.java').read_text(encoding='utf-8'), (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
-        self.assertIn('"DM_VK_LAYER=0"', ga)   # Shaders while playing off
-        self.assertIn('if (!runLayer) return;', ga)   # no watcher then: the switch as the host got it at the start (the in-game panel's switch is for the next start)
-        worker = ga.split('private void prepareLayer(', 1)[1].split('private void start()', 1)[0]
+        self.assertIn('"DM_VK_LAYER=0"', (main / 'GameEnv.java').read_text())   # Shaders while playing off
+        hud = (main / 'PrepareOverlay.java').read_text()
+        self.assertIn('if (!runLayer) return;', hud)   # no watcher then: the switch as the host got it at the start (the in-game panel's switch is for the next start)
+        worker = (main / 'GpuSetup.java').read_text().split('void prepareLayer(', 1)[1].split('\n    }', 1)[0]
         scan, resume = worker.split('new Thread(() -> {', 1)[1].split('ui.post(() -> {', 1)
         self.assertIn('LayerDir.tidy(', scan)
         self.assertIn('ShaderLibs.hostLibrary(', scan)
         self.assertIn('enabled && scan == null ? LayerGuard.dropCovered(root, hostLib, id) : 0', scan)
         self.assertLess(resume.index('isDestroyed()'), resume.index('layerReady = true'))
         self.assertLess(resume.index('layerReady = true'), resume.index('start();'))
-        launch = ga.split('private void start()', 1)[1]
-        self.assertLess(launch.index('if (!layerReady) { prepareLayer(id, packDir, temp); return; }'), launch.index('PickedNup.detachedFd'))
+        launch = ga.split('void start()', 1)[1]
+        self.assertLess(launch.index('if (!gpu.layerReady()) { gpu.prepareLayer(id, packDir, temp, settings); return; }'), launch.index('PickedNup.detachedFd'))
         sp = (main / 'SidePanel.java').read_text(encoding='utf-8')
         self.assertIn('Advanced › Shaders while playing', sp); self.assertNotIn('CheckBox', sp[sp.index('private void shaderRows'):sp.index('private void general')]); self.assertIn('layerShown()', sp)
-        self.assertIn('new LayerWatch(this, titleId(), layerRoot,', ga)   # the layer folder itself (LayerWatch no longer adds shader_layer to it)
-        self.assertIn('layer.profile(runProfileKey);', ga)
+        self.assertIn('new LayerWatch(act, act.titleId(), layerRoot,', hud)   # the layer folder itself (LayerWatch no longer adds shader_layer to it)
+        self.assertIn('layer.profile(GameEnv.runProfileKey);', hud)
         self.assertIn('"--max-bytes"', svc); self.assertIn('LayerWatch.pauseReason(this)', svc); self.assertIn('LayerPending.markerText(', svc); self.assertIn('LayerPending.BUILDING', svc)
         self.assertIn('Integer.toString(procs)', svc)
-        for f in ('GameSettings', 'MainActivity', 'Folders', 'PackUi', 'FrontendLaunch'):   # the rules that decide Play read the switch
+        for f in ('GameSettings', 'MainActivity', 'GameChecks', 'StartGame', 'AddGames', 'Folders', 'PackUi', 'FrontendLaunch'):   # the rules that decide Play read the switch
             t = (main / f'{f}.java').read_text(encoding='utf-8')
             self.assertNotRegex(t, r'(shadersOnDemand|layerCovers|libraryBlock|shaderUpdateOptional)\([^;]*Prefs\.gameEnv\(', f)
         gs = (main / 'GameSettings.java').read_text(encoding='utf-8')
         self.assertIn('"Shaders while playing"', gs); self.assertIn('"Import a library"', gs); self.assertIn('R.plurals.game_n_built_while_you_play', gs); self.assertIn('Prefs.layerBuild(a, g.titleId, !on)', gs)   # the one small row and its dialog
-        self.assertIn('Prefs.layerExplained', (main / 'MainActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('Prefs.layerExplained', (main / 'StartGame.java').read_text(encoding='utf-8'))
         lw = (main / 'LayerWatch.java').read_text(encoding='utf-8')
         self.assertIn('RETRY_MS = 5000', lw); self.assertIn('MAX_EMPTY_RUNS = 5', lw)
         adv = [l.split('\t') for l in (REPO / 'docs/advanced_settings.tsv').read_text(encoding='utf-8').splitlines() if l.startswith('DM_VK_LAYER\t')]
@@ -142,7 +143,7 @@ class Pending(unittest.TestCase):
         od = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('verifyCounted.put(key, left);', od); self.assertIn('LayerStatus.verifyLeft(new File(vj.getParentFile(), LayerStatus.VERIFY_LEFT))', od)
         self.assertIn('LayerStatus.writeVerifyLeft(new File(root, "lib/v-" + version), left);', (launcher_src.APP / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8'))
-        self.assertIn('Ondevice.verifyWanted(pack)', (main / 'MainActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('Ondevice.verifyWanted(pack)', (main / 'GameChecks.java').read_text(encoding='utf-8'))
         self.assertIn('keptVerifyRow(a, content, g, again)', (main / 'GameSettings.java').read_text(encoding='utf-8'))
 
     def test_pending(self):
@@ -301,10 +302,11 @@ class Pending(unittest.TestCase):
 
     def test_label_wired(self):   # the watcher builds independently of its top-right HUD line
         main = J / 'main/java/dev/nxnative/android'
-        lw, ga = (main / 'LayerWatch.java').read_text(encoding='utf-8'), (main / 'GameActivity.java').read_text(encoding='utf-8')
+        lw, ga = (main / 'LayerWatch.java').read_text(encoding='utf-8'), (main / 'PrepareOverlay.java').read_text(encoding='utf-8')
         self.assertIn('String label = gaveUp ? null : LayerStatus.shown(Prefs.layerLabel(ctx), n,', lw); self.assertIn('shown.show(label)', lw)   # computed on the work thread, shown on the main thread
         self.assertIn('new HandlerThread("nxlayer-watch")', lw, 'the tick reads the request folder off the main thread (it delivers the controller input)')
         self.assertLess(lw.index('LayerStatus.shown('), lw.index('if (LayerStatus.buildDue('), 'the label is decided before, and apart from, the build condition')
+        self.assertNotIn('LayerStatus.shown', (main / 'GameActivity.java').read_text())
         self.assertNotIn('LayerStatus.shown', ga.split('private void layerShow')[0])
         show = ga.split('private void layerShow(String text)')[1].split('private void skipShow')[0]
         with (main / 'Overlay.java').open(encoding='utf-8') as source:
@@ -317,7 +319,7 @@ class Pending(unittest.TestCase):
         self.assertIn('line(s, layerMessage)', overlay)
         self.assertNotIn('overlayItem', show)
         self.assertIn('Prefs.layerLabel(act, w)', (main / 'SidePanel.java').read_text(encoding='utf-8'))
-        self.assertIn('Prefs.layerLabel(this, w)', (main / 'MainActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('Prefs.layerLabel(a, w)', (main / 'SettingsPage.java').read_text(encoding='utf-8'))
 
     def test_label_honest(self):
         # "Building shaders" only while the packer builds; between runs that settled nothing the label says it waits and when it tries again
@@ -371,11 +373,11 @@ class Pending(unittest.TestCase):
     def test_panel_after_the_last_request(self):
         # Run the watcher's snapshot and the game's panel line together, with a prepared library.
         watch = (WORDS.parent / 'LayerWatch.java').read_text()
-        game = (WORDS.parent / 'GameActivity.java').read_bytes().decode()
+        game = (WORDS.parent / 'PrepareOverlay.java').read_bytes().decode()
         fields = watch[watch.index('    private volatile int nPending'):watch.index('    /** root:')]
         read = watch[watch.index('    int pending()'):watch.index('    static final String EXTRA_BUILD')]
         publish = watch[watch.index('        nPending = n;'):watch.index('        long wait = LayerStatus.retryWait')]
-        line = game[game.index('    String layerLine()'):game.index('    /** Whether the running game takes live switches')]
+        line = game[game.index('    String layerLine()'):game.rindex('}')]
         code = '''package dev.nxnative.android;
 import java.io.File;
 import java.nio.file.Files;
@@ -402,7 +404,9 @@ class Panel {
     static class BuildConfig { static String NX_DMSH_VK_CHAIN = "abc"; }
     String runDriverLine = "driver";
     boolean runLibrary = true, runLayer = true;
-    String runProfileKey; String titleId() { return "game"; }
+    Panel act = this;
+    static class GameEnv { static String runProfileKey; }
+    String titleId() { return "game"; }
     Stats stats = new Stats(); Watch layer = new Watch();
     LINE
     public static void main(String[] args) throws Exception {
@@ -660,8 +664,8 @@ class Details extends Panel {
         od = (J / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
         svc = (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
         lw = (J / 'main/java/dev/nxnative/android/LayerWatch.java').read_text(encoding='utf-8')
-        ma = (J / 'main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
-        self.assertIn('Ondevice.keptVerify(this, new File(g.packDir), g.titleId)', ma)
+        ma = (J / 'main/java/dev/nxnative/android/GameChecks.java').read_text(encoding='utf-8')
+        self.assertIn('Ondevice.keptVerify(a, new File(g.packDir), g.titleId)', ma)
         self.assertIn('ShaderLibs.keptVerifies(lib)', od); self.assertIn('k.toVerify(root, BuildConfig.NX_DMSH_VK_CHAIN)', od)
         self.assertIn('LayerWatch.checkPause(c, true, false)', od)
         self.assertIn('if (!launcherVisible', od)
