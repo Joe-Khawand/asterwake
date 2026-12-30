@@ -2118,6 +2118,10 @@ static void la_alone(vka_shader *sh[VKA_NSTAGE], const uint64_t k5[5]) {
 }
 static void la_one(const la_job *j) {
     if (!gpl_on()) { atomic_fetch_add(&g_la_gpl, 1); return; }
+    // Resolving a key can retain a layer copy and a uniform buffer even when the store load is skipped.
+    // Keep the later checks too: memory can change during lookup. Draws load their parts independently.
+    const int store = !la_compile();
+    if (store && la_over_budget()) { atomic_fetch_add(&g_la_budget, 1); return; }
     vka_shader *sh[VKA_NSTAGE]; memset(sh, 0, sizeof sh);
     for (unsigned i = 0; i < j->n; i++) {
         // As a prewarm record's: the game's library, else the run-time layer, and a sampled keep's differing layer entry (vka_pwshader.inc). Thread-safe: the prewarm
@@ -2132,14 +2136,13 @@ static void la_one(const la_job *j) {
         sh[st] = s;
     }
     uint64_t k5[5]; for (int i = 0; i < 5; i++) k5[i] = sh[i] ? sh[i]->key : 0;
-    if (vka_free_parts && !la_compile() && !sh[0] != !sh[1] && !sh[2] && !sh[3] && !sh[4]) { la_alone(sh, k5); return; }
+    if (vka_free_parts && store && !sh[0] != !sh[1] && !sh[2] && !sh[3] && !sh[4]) { la_alone(sh, k5); return; }
     if (!sh[0]) { atomic_fetch_add(&g_la_other, 1); return; }
     vka_gkey k; int known, donor = 0;
     pthread_mutex_lock(&g_la_mu);
     known = vkla_prog_has(&la_state()->known, k5);
     if (!known) donor = vkla_guess(la_state(), k5[0], k5[1], (uint32_t)!V.vin_dyn, &k);
     pthread_mutex_unlock(&g_la_mu);
-    const int store = !la_compile();
     if (store && !donor) { la_plain(&k); donor = 1; }
     if (known) { atomic_fetch_add(&g_la_known, 1); return; }
     if (!donor) { atomic_fetch_add(&g_la_nodonor, 1); return; }

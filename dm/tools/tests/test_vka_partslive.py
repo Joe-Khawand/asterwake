@@ -28,7 +28,8 @@ static uint64_t now = 70000000000ull, avail = 4096;
 static int reads, destroyed, loads;
 static uint64_t now_ns(void) { return now; }
 static uint64_t mem_avail_mb(void) { reads++; return avail; }
-static int la_compile(void) { return 0; }
+static int compiling;
+static int la_compile(void) { return compiling; }
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_rwlock_t g_lib_use = PTHREAD_RWLOCK_INITIALIZER, g_pc_access = PTHREAD_RWLOCK_INITIALIZER;
 static int g_pc, g_lib[4];
@@ -39,7 +40,7 @@ static void destroy(int dev, void *p, void *a) { destroyed++; }
 static void drop(int dev, void *p, void *a) {}
 static struct { int (*vkGetPipelineCacheData)(int, int, size_t *, void *); void (*vkDestroyPipeline)(int,void*,void*), (*vkDestroyPipelineCache)(int,void*,void*); } vk = {NULL, destroy, drop};
 static void **km_slot(int *lib, const void *k, uint64_t h) { return NULL; }
-typedef struct { int chash; } vka_shader;
+typedef struct { int chash; struct { int stage; } *e; } vka_shader;
 typedef struct { vka_shader *sh[5]; struct { int id; } fs_lay, pre_lay; int picked[2]; } pstate;
 typedef struct { int len, raw; } ptrec;
 typedef int gpl_parts, vka_gkey;
@@ -69,6 +70,19 @@ class PartsLive(unittest.TestCase):
         code = MODEL + PARTS[PARTS.index('static uint64_t parts_bytes('):PARTS.index('static int parts_line(')]
         code += PSO[PSO.index('static vkpl_state g_pl;'):PSO.index('static void la_hold(')]
         code += function(PSO, 'la_sweep') + function(PARTS, 'parts_load')
+        # Run the worker through shader lookup, stopping before it needs the real layouts and driver.
+        code += PSO[PSO.index('typedef struct la_job '):PSO.index('static la_job *g_la_head')]
+        code += r'''
+#define VKA_NSTAGE 6
+#define VLOG(...) ((void)0)
+static _Atomic uint64_t g_la_gpl, g_la_unres, g_la_other, g_la_budget;
+static int lookups;
+static int gpl_on(void) { return 1; }
+static int vka_nvn_stage(int stage) { return stage; }
+static vka_shader *vka_shader_by_key(uint64_t key) { lookups++; return NULL; }
+'''
+        worker = function(PSO, 'la_one')
+        code += worker[:worker.index('    uint64_t k5[')] + '}\n'
         code += r'''
 int main(void) {
     for (int i = 1; i <= 4096; i++) vkpl_note(&g_pl, (void *)((uintptr_t)i << 8), 1, 1, "key", 4, i, 100, i);
@@ -106,6 +120,21 @@ int main(void) {
     assert(!parts_load(&p, &k, &g, 1) && loads == 2002);
     assert(!parts_load(&p, &k, &g, 0) && loads == 2003 && made == 2);
     assert(g_pt_loads == 1002 && !g_pt_bad && !g_pt_other);
+    // Speculation must not materialize a shader for a load we already know we have to skip.
+    la_job job = {.n = 1, .key = {7}};
+    g_pt_raw = 0; now += 1000000000; avail = 2047;
+    la_one(&job);
+    assert(!lookups && g_la_budget == 1 && !g_la_unres && reads == 7);
+    now += 1000000000; avail = 2048;
+    la_one(&job);
+    assert(lookups == 1 && g_la_unres == 1 && g_la_budget == 1 && reads == 8);
+    now += 1000000000; g_pt_raw = 512ull << 20;
+    la_one(&job);
+    assert(lookups == 1 && g_la_budget == 2 && reads == 9);
+    // Optional compilation uses the driver's pipeline cache, independent of the parts store.
+    compiling = 1; now += 1000000000;
+    la_one(&job);
+    assert(lookups == 2 && g_la_unres == 2 && g_la_budget == 2 && reads == 9);
     while (g_pl.n) vkpl_free(vkpl_take(&g_pl, now, 0, 0));
 }
 '''
