@@ -469,12 +469,6 @@ class Test {
             subprocess.run(['javac', '-d', d, JAVA / 'NpuPolicy.java', main], check=True)
             subprocess.run(['java', '-ea', '-cp', d, 'dev.nxnative.android.Test'], check=True)
 
-    def test_reset_game_clears_npu_choices(self):
-        prefs = (JAVA / 'Prefs.java').read_text(encoding='utf-8')
-        settings = prefs.split('String[] GAME_SETTINGS = {', 1)[1].split('};', 1)[0]
-        for key in ('npu_enabled', 'npu_flow', 'npu_fsr', 'npu_mlfg'):
-            self.assertIn(f'"{key}"', settings)
-
     def test_fastrpc_manifest_entry_is_optional(self):
         import xml.etree.ElementTree as xml
         android = '{http://schemas.android.com/apk/res/android}'

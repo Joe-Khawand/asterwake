@@ -8,7 +8,7 @@ import dev.nxnative.android.controllers.PadMotion;
 import dev.nxnative.android.controllers.PadOrder;
 import dev.nxnative.android.controllers.Rumble;
 import dev.nxnative.android.settings.PadPanel;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 
 import android.content.Context;
 import android.hardware.input.InputManager;
@@ -51,9 +51,9 @@ public final class GamePads {
     public void bind(TouchControls controls, SidePanel panel, String id) {
         this.controls = controls;
         this.panel = panel;
-        combo = new PadPanel.Combo(Prefs.panelPad(act, id));   // Settings › Controller: in-game panel
-        String padSpec = Prefs.padMap(act, id);
-        int padLabels = Prefs.xboxButtons(act, id) == 2 ? 2 : 0;
+        combo = new PadPanel.Combo(Setting.PANEL_BUTTON.get(act, id));   // Settings › Controller: in-game panel
+        String padSpec = Setting.BUTTON_MAP.get(act, id);
+        int padLabels = Setting.XBOX_LABELS.get(act, id) == 2 ? 2 : 0;
         panel.padButtons(PadPanel.confirmBack(padSpec, padLabels), PadPanel.confirmBack(padSpec, padLabels == 2 ? 2 : 1));
         panel.onOpen = this::releaseGameInput;
     }
@@ -61,13 +61,13 @@ public final class GamePads {
     public void startRumble(String id) {
         // Rumble (Game settings, Settings) once the host has its environment and the log (Native.start): its DM_RUMBLE / DM_RUMBLE_GAIN are read then, and the
         // setup lines reach the game's log. Pads registered before get their vibrator now
-        if (Prefs.rumble(act, id)) { rumble = new Rumble(act); if (!rumble.start()) rumble = null; else for (int p : pads) rumble.route(p, joys); }
+        if (Setting.RUMBLE.get(act, id)) { rumble = new Rumble(act); if (!rumble.start()) rumble = null; else for (int p : pads) rumble.route(p, joys); }
     }
 
     public void listen() {
         inputManager = (InputManager) act.getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(act, ui);
-        joys = new JoyCons(Prefs.joyPair(act));
+        joys = new JoyCons(Setting.JOY_PAIR.get(act));
         padMotion = new PadMotion(joys);
         order = new PadOrder(new PadOrder.Host() {
             @Override public int add(PadOrder.Pad p) {
@@ -82,7 +82,7 @@ public final class GamePads {
                 return pl;
             }
             @Override public int player(int id) { return Native.devicePlayer(id); }
-        }, Prefs.padFirst(act));
+        }, Setting.PLAYER_ONE.get(act));
         ui.postDelayed(padPlayers, 1000);
         java.util.List<PadOrder.Pad> now = new java.util.ArrayList<>();
         int[] ids = inputManager.getInputDeviceIds();
@@ -109,7 +109,7 @@ public final class GamePads {
      * set once a process: Native.setRumbleListener), on unmutes it, or starts it when the game started with rumble off
      */
     public void rumble(boolean on) {
-        Prefs.rumble(act, act.titleId(), on);
+        Setting.RUMBLE.set(act, act.titleId(), on);
         if (!act.started()) return;
         if (rumble == null && on) {
             Rumble r = new Rumble(act);
@@ -123,7 +123,7 @@ public final class GamePads {
     public PadOrder.Pad playerOne() { return order != null ? order.first() : null; }
     /** Player 1: this device from now on and at later starts (a descriptor; "" = automatic, PadOrder) */
     public void choosePlayerOne(String key) {
-        Prefs.padFirst(act, key);
+        Setting.PLAYER_ONE.set(act, key);
         if (order == null) return;
         order.choose(key);
         PadOrder.Pad one = order.first();

@@ -14,6 +14,7 @@ import dev.nxnative.android.library.Job;
 import dev.nxnative.android.prepare.Ondevice;
 import dev.nxnative.android.settings.GameOrder;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.PadFocus;
 import dev.nxnative.android.ui.ProgressRing;
 import dev.nxnative.android.ui.Ui;
@@ -155,7 +156,7 @@ public final class GameGrid {
         games.addAll(Game.load(a));
         if (a.currentGame() != null && games.stream().noneMatch(x -> x.titleId.equals(a.currentGame().titleId)) && !Ondevice.working(a.currentGame())) { a.page(false); return; }   // removed: its page goes too
         if (gameBox == null) return;
-        if (BuildConfig.DEBUG && Prefs.demoGames(a)) { refreshDemo(); return; }   // test builds only: sample tiles to judge the look
+        if (BuildConfig.DEBUG && Setting.SAMPLE_GAMES.get(a)) { refreshDemo(); return; }   // test builds only: sample tiles to judge the look
         if (!merged && games.size() > 1) {   // a list an older version left with two entries of one game: one card each (GameList.collapse; reads the dumps: off the main thread)
             merged = true;
             new Thread(() -> { if (Game.collapse(a)) a.runOnUiThread(() -> { if (!a.isFinishing()) refresh(); }); }, "nx-list-merge").start();
@@ -347,7 +348,7 @@ public final class GameGrid {
     public void workTick() {
         workUi.removeCallbacks(workRun);
         if (!a.resumed() || workTiles.isEmpty()) return;
-        boolean demo = BuildConfig.DEBUG && Prefs.demoGames(a);   // the sample tiles: a made-up progress
+        boolean demo = BuildConfig.DEBUG && Setting.SAMPLE_GAMES.get(a);   // the sample tiles: a made-up progress
         float p = demo ? (System.currentTimeMillis() / 150 % 100) / 100f : Ondevice.progress();
         String line = demo ? Tx.s(R.string.common_preparing) : Ondevice.progressLine();
         int state = demo ? Ondevice.TILE_RUNNING : Ondevice.tileState();
@@ -465,7 +466,7 @@ public final class GameGrid {
         return b;
     }
 
-    private int layoutNow = HomeLayout.ROW;   // the layout Home was built in (Prefs.homeLayout, read at each refresh)
+    private int layoutNow = HomeLayout.ROW;   // the layout Home was built in (Setting.HOME_LAYOUT, read at each refresh)
 
     /** The box Home's tiles go into, for the chosen layout: the sideways row, or the grid or the list (HomeLayout) */
     private ViewGroup homeBox() {

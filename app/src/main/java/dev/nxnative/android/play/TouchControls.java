@@ -6,6 +6,7 @@ import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.settings.PictureFit;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.settings.TouchMode;
 import dev.nxnative.android.ui.Look;
 import dev.nxnative.android.ui.Slab;
@@ -148,7 +149,7 @@ public final class TouchControls extends View {
 
     /** The in-game panel's switch: kept, and applied at once */
     void setToggleButton(boolean on) {
-        TouchMode.toggleButton(getContext(), on);
+        Setting.TOUCH_BUTTON.set(getContext(), on);
         button = on;
         Native.note("on-screen controls: show / hide button " + (on ? "on" : "off"));
         apply();
@@ -343,7 +344,7 @@ public final class TouchControls extends View {
     }
 
     private void load() {
-        button = TouchMode.toggleButton(getContext());
+        button = Setting.TOUCH_BUTTON.get(getContext());
         for (int g = 0; g < GROUPS; g++) {
             String[] v = prefs().getString("group" + g + "@" + prof, "0 0 1").split(" ");
             try { gdx[g] = Float.parseFloat(v[0]); gdy[g] = Float.parseFloat(v[1]); gsc[g] = Float.parseFloat(v[2]); }
@@ -734,8 +735,8 @@ public final class TouchControls extends View {
         mg.check(4000 + mode);
         mg.setOnCheckedChangeListener((g, id) -> {
             int m = id - 4000;
-            if (ctx instanceof GameActivity a && TouchMode.ownMode(ctx, a.titleId())) TouchMode.mode(ctx, a.titleId(), m);   // the game has a choice of its own: that one changes, not every game's
-            else TouchMode.mode(ctx, m);
+            if (ctx instanceof GameActivity a && Setting.TOUCH_CONTROLS.own(ctx, a.titleId())) Setting.TOUCH_CONTROLS.set(ctx, a.titleId(), m);   // the game has a choice of its own: that one changes, not every game's
+            else Setting.TOUCH_CONTROLS.set(ctx, m);
             setMode(m);
         });
         box.addView(mg);

@@ -113,7 +113,7 @@ class Updater {
         try { Files.writeString(f.toPath(),"replaced"); }
         finally { SaveWork.give("one"); }
     }
-    static class Prefs { static boolean backupBeforeUpdate(Context c) {return backup;} }
+    static class Setting { static class One { boolean get(Context c) {return backup;} } static final One BACKUP_BEFORE_UPDATE = new One(); }
     static class AppStorage { static File root(Context c) {return new File("app");} }
     static class Environment { static boolean isExternalStorageManager() {return access;} }
     static class AlertDialog {

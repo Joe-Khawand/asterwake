@@ -9,6 +9,7 @@ import dev.nxnative.android.library.Edition;
 import dev.nxnative.android.library.Game;
 import dev.nxnative.android.library.GameMeta;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 
 import android.app.Activity;
 import android.app.ActivityManager;
@@ -174,7 +175,7 @@ public final class ThorLowerScreen extends Activity {
         int mode = Prefs.LOWER_OFF;
         if (onLowerScreen(this)) {
             String id = game.getIntent().getStringExtra("title_id");
-            mode = CompanionFile.active(this, id) == null ? Prefs.lowerScreen(this) : Prefs.companionMode(this, id);
+            mode = CompanionFile.active(this, id) == null ? Setting.LOWER_SCREEN.get(this) : Setting.COMPANION.get(this, id);
         }
         if (mode == Prefs.LOWER_COMPANION) {
             companion = new CompanionPage(this);
@@ -188,8 +189,8 @@ public final class ThorLowerScreen extends Activity {
         companion = null;
         if (game == null) return;
         // With the lower screen switch off the cover was only there for the companion (GameActivity.onStart): the lower screen goes back to the player
-        if (!Prefs.of(this).getBoolean(Prefs.gameKey("quiet_lower_screen", game.titleId()), true)) { release(game); return; }
-        showMode(Prefs.lowerScreen(this));
+        if (!Setting.QUIET_LOWER_SCREEN.get(this, game.titleId())) { release(game); return; }
+        showMode(Setting.LOWER_SCREEN.get(this));
         startWorker();
     }
 

@@ -14,7 +14,7 @@ import java.io.InputStream;
 
 /**
  * The launcher's UI sounds: a soft tick when the focus moves, two rising notes on a confirm and two falling ones on the way back. All are made in code (16-bit PCM
- * written to the cache), so the app carries no sound file. A sound the user picked (Settings › Appearance) replaces them. Off with Prefs.uiSounds; the game's process
+ * written to the cache), so the app carries no sound file. A sound the user picked (Settings › Appearance) replaces them. Off with Setting.UI_SOUNDS; the game's process
  * never plays them. They follow the media volume, as the games do: as system sounds (up to Dev 776) a silent or vibrating device muted them, and nothing said so.
  */
 public final class UiSound {

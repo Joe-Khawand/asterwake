@@ -6,7 +6,7 @@ import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.library.Game;
 import dev.nxnative.android.library.Job;
 import dev.nxnative.android.prepare.Ondevice;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.Look;
 import dev.nxnative.android.ui.Skin;
 import dev.nxnative.android.ui.Slab;
@@ -211,9 +211,9 @@ final class GroupsWork extends GroupsPage {
     /** The switch that keeps preparing for the times the device is plugged in, as a row */
     static View charging(Slab s) {
         Slab.Btn b = new Slab.Btn(s, Tx.s(R.string.groups_charging), Skin.Kind.ROW, 15, 16, v -> {
-            Prefs.onlyCharging(s.c, !Prefs.onlyCharging(s.c));
+            Setting.ONLY_CHARGING.set(s.c, !Setting.ONLY_CHARGING.get(s.c));
             ((Slab.Btn) v).told();
-        }).toggle(() -> Prefs.onlyCharging(s.c));
+        }).toggle(() -> Setting.ONLY_CHARGING.get(s.c));
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setEllipsize(null);
         b.setMaxLines(2);

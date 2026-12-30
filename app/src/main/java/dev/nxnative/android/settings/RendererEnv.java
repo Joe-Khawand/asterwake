@@ -25,20 +25,20 @@ public final class RendererEnv {
     public static void settings(Context c, String id, List<String> env) {
         Profile prof = Profile.of(id);
         if (prof != null) {
-            if (prof.vegetationDetail && !Prefs.fullVegetation(c, id)) env.add("DM_VK_VEGETATION=0");
+            if (prof.vegetationDetail) Setting.VEGETATION.env(c, id, env);
             List<String> options = prof.optionsEnv(optEnv -> Prefs.gameOption(c, id, optEnv));
             if (options.contains("DM_VK_OCCLUSION=0") && GpuDriver.turnip8xx(c, GpuDriver.selected(c, id)))
                 Readiness.keepOcclusionCounts(options);
             env.addAll(options);
         }
-        if (Prefs.instancedDraws(c, id)) env.add("DM_VK_INSTANCE=1");   // Game settings › Instanced draws
-        if (Prefs.classicPasses(c, id)) env.add("DM_VK_CLASSIC_RP=1");   // Game settings › Classic render passes
-        if (Prefs.skipLayersGame(id) && Prefs.skipLayers(c, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Skip hidden layers
+        Setting.INSTANCED_DRAWS.env(c, id, env);   // Game settings › Instanced draws
+        Setting.CLASSIC_PASSES.env(c, id, env);   // Game settings › Classic render passes
+        if (Prefs.skipLayersGame(id) && Setting.SKIP_LAYERS.get(c, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Skip hidden layers
         if (partsByDefault(c, id)) { env.add("DM_VK_PARTS=1"); env.add("DM_VK_CLIP_CONTROL=1"); }   // (without depth clip control: two versions of a vertex shader)
         if (partsByDefault(c, id) && Readiness.turnip(facts(c, id), bundled(c, id))) env.add("DM_VK_VIN_RAW=1");   // right only where vertex fetch goes by the format alone
-        String tu = Readiness.tuDebug(Prefs.fp16(c, id), Prefs.driverFeatures(c, id));   // Game settings › Fast FP16 shader math, GPU driver features
+        String tu = Readiness.tuDebug(Setting.FP16.get(c, id), Setting.DRIVER_FEATURES.get(c, id));   // Game settings › Fast FP16 shader math, GPU driver features
         if (!tu.isEmpty()) env.add(tu);
-        if (Prefs.fp16(c, id)) env.add("FD_MESA_DEBUG=fp16");
+        if (Setting.FP16.get(c, id)) env.add("FD_MESA_DEBUG=fp16");
     }
 
     /**
@@ -71,7 +71,7 @@ public final class RendererEnv {
         File files = c.getExternalFilesDir(null);
         List<String> out = new ArrayList<>();
         out.addAll(quietEnv(new File(files, "env.txt")));
-        out.addAll(envLines(Prefs.gameEnv(c, id)));
+        out.addAll(envLines(Setting.EXTRA_LINES.get(c, id)));
         out.addAll(quietEnv(new File(files, "env-" + id + ".txt")));
         return out;
     }

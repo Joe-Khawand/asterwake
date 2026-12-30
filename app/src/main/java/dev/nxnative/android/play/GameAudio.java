@@ -2,7 +2,7 @@ package dev.nxnative.android.play;
 
 import dev.nxnative.android.GameActivity;
 import dev.nxnative.android.Native;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 
 import android.content.Context;
 import android.media.AudioAttributes;
@@ -37,10 +37,10 @@ public final class GameAudio {
 
     public void start() {
         audio = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
-        // Settings › Play with other apps' sound (Prefs.mixAudio, off by default). On: no audio focus, so the game plays beside a video in picture-in-picture or music,
+        // Settings › Play with other apps' sound (Setting.MIX_AUDIO, off by default). On: no audio focus, so the game plays beside a video in picture-in-picture or music,
         // and only a phone call interrupts it, through the audio mode (AudioFocus.interrupts), which also ends an interruption the screen that went saw once the call is
         // over. Off: the focus request
-        if (Prefs.mixAudio(act)) {
+        if (Setting.MIX_AUDIO.get(act)) {
             audioMode = m -> Native.audioInterrupt(AudioFocus.interrupts(m));
             audio.addOnModeChangedListener(act.getMainExecutor(), audioMode);
             Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));

@@ -193,9 +193,8 @@ class Check {
     }
     static class Prefs {
         static String driverChoice(Check c, String id) { return "system"; }
-        static boolean fp16(Check c, String id) { return false; }
     }
-    static class ComputeProgress {
+    ''' + launcher_src.settings('static class', FP16='Boolean false') + '''    static class ComputeProgress {
         ''' + part(progress, 'final int done, total, skipped;', '/** Only the service filters').replace('Context', 'Check') + '''
         static boolean partsWanted(Check c, String id) { return false; }
         static boolean partsFitNow(Check c, String id, String build) { return false; }

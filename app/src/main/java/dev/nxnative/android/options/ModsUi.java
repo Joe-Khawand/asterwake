@@ -44,7 +44,7 @@ public final class ModsUi {
 
     /** The row, into Game settings' Game options */
     public static void row(HomeScreen a, Game g, java.util.function.Consumer<Ui.Setting> add, Runnable again) {
-        a.modsRow = new Ui.Setting(a, "🧩", Tx.s(R.string.game_mods), v -> sheet(a, g, again))
+        a.modsRow = new Ui.Setting(a, "🧩", Tx.s(R.string.game_mods), R.string.help_mods, v -> sheet(a, g, again))
                 .value(summary(a, g)).badge(Tx.s(R.string.game_experimental)).note(Tx.s(R.string.game_mods_note)).chevron(a);
         if (current != null && current.titleId.equals(g.titleId)) a.modsRow.status(current.progress(a));
         add.accept(a.modsRow);

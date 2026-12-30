@@ -4,7 +4,7 @@ import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.library.Game;
 import dev.nxnative.android.settings.PadMap;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.Ui;
 
 import android.app.Activity;
@@ -28,21 +28,21 @@ public final class PadMapUi {
 
     /** Settings › Button mapping: the default of every game */
     public static void forDefault(Activity a, Runnable done) {
-        edit(a, Tx.s(R.string.common_button_mapping), Tx.s(R.string.game_for_every_game_without_its), Prefs.padMap(a), labelled(Prefs.xboxButtons(a)),
-                spec -> { Prefs.padMapDefault(a, spec); done.run(); }, Tx.s(R.string.game_reset_to_default), () -> { Prefs.padMapDefault(a, ""); done.run(); });
+        edit(a, Tx.s(R.string.common_button_mapping), Tx.s(R.string.game_for_every_game_without_its), Setting.BUTTON_MAP.get(a), labelled(Setting.XBOX_LABELS.get(a)),
+                spec -> { Setting.BUTTON_MAP.set(a, spec); done.run(); }, Tx.s(R.string.game_reset_to_default), () -> { Setting.BUTTON_MAP.set(a, ""); done.run(); });
     }
 
     /** Game settings › Button mapping: this game's own; Reset follows Settings again */
     public static void forGame(Activity a, Game g, Runnable done) {
         String id = g.titleId;
-        edit(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_button_mapping), g.name), Tx.s(R.string.game_mapping_for_game_only, g.name), Prefs.padMap(a, id),
-                labelled(Prefs.xboxButtons(a, id)), spec -> { Prefs.padMap(a, id, spec); done.run(); }, Tx.s(R.string.game_reset_to_default), () -> { Prefs.padMap(a, id, null); done.run(); });
+        edit(a, Tx.s(R.string.game_title_for, Tx.s(R.string.common_button_mapping), g.name), Tx.s(R.string.game_mapping_for_game_only, g.name), Setting.BUTTON_MAP.get(a, id),
+                labelled(Setting.XBOX_LABELS.get(a, id)), spec -> { Setting.BUTTON_MAP.set(a, id, spec); done.run(); }, Tx.s(R.string.game_reset_to_default), () -> { Setting.BUTTON_MAP.set(a, id, null); done.run(); });
     }
 
     /** The value a settings row shows */
     public static String label(Activity a, String titleId) {
-        if (titleId == null) return PadMap.summary(Prefs.padMap(a), labelled(Prefs.xboxButtons(a)));
-        return PadMap.gameLabel(Prefs.ownPadMap(a, titleId), Prefs.padMap(a, titleId), labelled(Prefs.xboxButtons(a, titleId)));
+        if (titleId == null) return PadMap.summary(Setting.BUTTON_MAP.get(a), labelled(Setting.XBOX_LABELS.get(a)));
+        return PadMap.gameLabel(Setting.BUTTON_MAP.own(a, titleId), Setting.BUTTON_MAP.get(a, titleId), labelled(Setting.XBOX_LABELS.get(a, titleId)));
     }
 
     /** On the Thor, show the built-in pad's defaults before the player starts remapping buttons. */

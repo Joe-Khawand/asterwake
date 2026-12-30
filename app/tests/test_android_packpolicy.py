@@ -279,7 +279,7 @@ class Job {
 
     def test_service_uses_policy(self):   # PackService decides with PackPolicy, and logs each pause and each going on to the step's log
         src = SERVICE.read_text(encoding='utf-8')
-        self.assertIn('PackPolicy.reason(batteryPct, charging, playing, Prefs.onlyCharging(this))', src)
+        self.assertIn('PackPolicy.reason(batteryPct, charging, playing, Setting.ONLY_CHARGING.get(this))', src)
         self.assertIn('stepLog(j, "pausing: "', src)
         self.assertIn('stepLog(j, "going on after the "', src)
         self.assertNotIn('THERMAL_STATUS_SEVERE', src)
@@ -400,10 +400,8 @@ public class Notify {
         self.assertIn('play', text)
 
     def test_keep_screen_on(self):   # Settings › Keep the screen on while preparing: on by default, applied by Home's card while the job runs
-        prefs = (launcher_src.APP / 'main/java/dev/nxnative/android/Prefs.java').read_text(encoding='utf-8')
-        self.assertIn('getBoolean("keep_screen_preparing", true)', prefs)
         card = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
-        self.assertIn('keepScreen(running && Prefs.keepScreenPreparing(a));', card)
+        self.assertIn('keepScreen(running && Setting.KEEP_SCREEN_ON.get(a));', card)
         self.assertIn('FLAG_KEEP_SCREEN_ON', card[card.index('void keepScreen('):])
 
 

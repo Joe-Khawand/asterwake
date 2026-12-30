@@ -3,7 +3,7 @@ package dev.nxnative.android.home;
 import dev.nxnative.android.MainActivity;
 import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.Ui;
 
 import android.content.Context;
@@ -18,7 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * Home's two scrolling layouts besides the sideways row (Settings › Appearance › Home layout, {@link Prefs#homeLayout}): a grid with the game's name under each
+ * Home's two scrolling layouts besides the sideways row (Settings › Appearance › Home layout, {@link Setting#HOME_LAYOUT}): a grid with the game's name under each
  * tile, and a list with one row per game (a small cover, the name, the version and state). The row itself stays in GameGrid.tileRow.
  *
  * A game's artwork tile (GameGrid.artTile: the picture, the state veil, the Prepare ring) is the same view in all three layouts. Here it sits in an {@link Item}
@@ -29,7 +29,7 @@ public final class HomeLayout {
 
     public static final int ROW = 0, GRID = 1, LIST = 2, GROUPS = 3;   // GROUPS: GroupsHome
 
-    public static int mode(Context c) { return Math.max(ROW, Math.min(GROUPS, Prefs.homeLayoutOr(c, GROUPS))); }
+    public static int mode(Context c) { return Setting.HOME_LAYOUT.get(c); }
 
     /** The layouts as Settings lists them: Overhaul (GROUPS) first, then the three older ones in the order of their numbers */
     public static String[] names() {
@@ -43,11 +43,11 @@ public final class HomeLayout {
     public static int place(int layout) { return layout == GROUPS ? 0 : layout + 1; }
     public static int at(int place) { return place == 0 ? GROUPS : place - 1; }
 
-    /** The shape of a game's card (Settings › Appearance › Card style, {@link Prefs#cardStyle}), in all three layouts: square, portrait 3:4 (a box's shape) or wide 16:9.
+    /** The shape of a game's card (Settings › Appearance › Card style, {@link Setting#CARD_STYLE}), in all three layouts: square, portrait 3:4 (a box's shape) or wide 16:9.
      *  The picture fills the card without stretching (Ui.tileIcon crops it to the card's shape) */
     static final int SQUARE = 0, PORTRAIT = 1, WIDE = 2;
 
-    public static int style(Context c) { return Math.max(SQUARE, Math.min(WIDE, Prefs.cardStyle(c))); }
+    public static int style(Context c) { return Math.max(SQUARE, Math.min(WIDE, Setting.CARD_STYLE.get(c))); }
 
     /** A card's width and height for a square card of side s: portrait keeps the height and narrows, wide is a 16:9 card three quarters as high */
     public static int[] size(int style, int s) {

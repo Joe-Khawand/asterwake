@@ -7,6 +7,7 @@ import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.library.ComputeProgress;
 import dev.nxnative.android.settings.LayerLabel;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 
 import android.app.ActivityManager;
 import android.content.Context;
@@ -47,7 +48,7 @@ import java.util.concurrent.Executors;
  * the phone's RAM in use, read every 2 s on a thread of its own). The text is drawn into a bitmap when it changes and handed to the host, whose present draws it into
  * the game's own images (Block, nxhost_overlay_set): Android views over the SurfaceView made the app's window draw a new buffer on the GPU at every change and the
  * compositor take a second changing layer, which cost a GPU-bound game frames (issue #34). The views show it only where the present does not. Each item has its own
- * switch (Prefs.overlayItem), all on by default, under the master switch (Prefs.overlay). The build tag top left is one of them too (PrepareOverlay), on by default
+ * switch (Prefs.overlayItem), all on by default, under the master switch (Setting.OVERLAY). The build tag top left is one of them too (PrepareOverlay), on by default
  * like the rest, so screenshots and recordings name their build; the log's first line names it either way.
  *
  * <p>The throttle dot, worst of three readings:
@@ -119,7 +120,7 @@ public final class Overlay {
         CheckBox master = lower ? null : new CheckBox(c);
         if (master != null) {
             master.setText(R.string.game_show_overlay);
-            master.setChecked(Prefs.overlay(c));
+            master.setChecked(Setting.OVERLAY.get(c));
             box.addView(master);
         }
         SharedPreferences p = Prefs.of(c);
@@ -139,7 +140,7 @@ public final class Overlay {
             box.addView(b, lp);
             items.add(b);
         }
-        if (master != null) master.setOnCheckedChangeListener((v, on) -> { Prefs.overlay(c, on); for (CheckBox b : items) b.setEnabled(on); });
+        if (master != null) master.setOnCheckedChangeListener((v, on) -> { Setting.OVERLAY.set(c, on); for (CheckBox b : items) b.setEnabled(on); });
     }
 
     // ---- Readings ----

@@ -4,11 +4,11 @@ import dev.nxnative.android.R;
 import dev.nxnative.android.library.CompanionFile;
 import dev.nxnative.android.settings.Mods;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.PadFocus;
 import dev.nxnative.android.ui.Ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -61,8 +61,8 @@ public final class CompanionImport extends Activity {
     private void choose(String id, String title) {
         String[] choices = Arrays.copyOf(getResources().getStringArray(R.array.arr_lower_screen), 4);
         choices[Prefs.LOWER_COMPANION] = getString(R.string.companion_title);
-        new PadFocus.Builder(this).setTitle(title).setSingleChoiceItems(choices, Prefs.companionMode(this, id), (d, mode) -> {
-            Prefs.companionMode(this, id, mode); d.dismiss(); menu();
+        new PadFocus.Builder(this).setTitle(title).setSingleChoiceItems(choices, Setting.COMPANION.get(this, id), (d, mode) -> {
+            Setting.COMPANION.set(this, id, mode); d.dismiss(); menu();
         }).setNegativeButton(R.string.common_back, (d, w) -> menu()).setOnCancelListener(d -> menu()).show();
     }
     private String filename(Uri uri) {

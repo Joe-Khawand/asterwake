@@ -44,8 +44,8 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
     private double phase;   // seconds of drift so far
     private final java.util.HashMap<Long, Long> popped = new java.util.HashMap<>();   // BananaGrid.key → uptime (ms) of its burst
     private Runnable onPop;
-    private Bitmap picture;   // the user's background (Prefs.background 2), else null
-    private int mode;         // Prefs.background: 0 stars, 1 plain, 2 picture
+    private Bitmap picture;   // the user's background (Setting.BACKGROUND 2), else null
+    private int mode;         // Setting.BACKGROUND: 0 stars, 1 plain, 2 picture
     private final Paint scrim = new Paint(), picPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     public BananaBackgroundView(Context c) {
@@ -60,7 +60,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    /** The background the user chose (Prefs.background): the stars, nothing, or their picture under a veil that keeps the text readable */
+    /** The background the user chose (Setting.BACKGROUND): the stars, nothing, or their picture under a veil that keeps the text readable */
     public void setLook(int m) {
         mode = m;
         picture = null;

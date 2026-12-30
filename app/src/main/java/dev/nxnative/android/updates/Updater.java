@@ -42,7 +42,6 @@ import android.text.style.URLSpan;
 import android.util.Log;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 

@@ -21,16 +21,16 @@ class Grouping(unittest.TestCase):
         b = settings_body()
         self.assertIn('LinearLayout perf = defaultsGroup(content);', b)
         # rows added to the group: only the defaults a game's page can override and that are not input
-        in_group = set(re.findall(r'perf\.addView\(new Ui\.Setting\(a, "[^"]+", "([^"]+)"', b))
+        in_group = set(re.findall(r'perf\.addView\(Setting\.(\w+)\.', b))
         in_group |= set(re.findall(r'perf\.addView\((\w+)Row\.view', b))
-        self.assertEqual(in_group, {'Fast cores', 'res', 'cap', 'ups', 'sharp', 'drs'})
+        self.assertEqual(in_group, {'FAST_CORES', 'res', 'cap', 'ups', 'sharp', 'drs'})
 
     def test_top_level_rows(self):
         b = settings_body()
-        for row in ('"Check for updates"', '"Asterwake on GitHub"', '"Discord"', '"Folders"', '"Free up space"', '"Keep the screen on while preparing"', '"Graphics driver"', '"All switches"',
-                    '"Can this phone run it?"', '"Test the graphics"', '"Share a log"', '"Tester settings"', '"Control by computer"', '"Time of day"', '"Frame generation"'):
+        for row in ('"Check for updates"', '"Asterwake on GitHub"', '"Discord"', '"Folders"', '"Free up space"', 'Setting.KEEP_SCREEN_ON.', 'Setting.GPU_DRIVER.', '"All switches"',
+                    '"Can this phone run it?"', '"Test the graphics"', '"Share a log"', 'Setting.TESTER_ROWS.', 'Setting.ADB_CONTROL.', 'Setting.TIME_OF_DAY.', 'Setting.FRAME_GENERATION.'):
             self.assertIn(row, b)
-        for row in ('ctl.addView(new Ui.Setting(a, "📳", "Rumble"', 'ctl.addView(xbox.view)', 'ctl.addView(padMap.view)', 'ctl.addView(touch.view)', 'ctl.addView(padPanel.view)', 'play.addView(rot.view)'):
+        for row in ('ctl.addView(Setting.RUMBLE.', 'ctl.addView(xbox.view)', 'ctl.addView(padMap.view)', 'ctl.addView(touch.view)', 'ctl.addView(padPanel.view)', 'play.addView(rot.view)'):
             self.assertIn(row, b)
 
     def test_group_is_closed_and_focusable(self):
@@ -45,29 +45,15 @@ class Grouping(unittest.TestCase):
 
 
 class PerGameInput(unittest.TestCase):
-    def test_resolve_order(self):
-        p = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        self.assertIn('getBoolean(gameKey("rumble", titleId), rumble(c))', p)
-        self.assertIn('getBoolean(gameKey("rotation_auto", titleId), rotationAuto(c))', p)
-        self.assertIn('getInt(gameKey("panel_pad", titleId), panelPad(c))', p)
-        self.assertIn('getBoolean("rotation_auto", false)', p)   # built-in
-        tc = (SRC / 'TouchMode.java').read_text(encoding='utf-8')
-        self.assertIn('getInt(Prefs.gameKey("mode", titleId), mode(c))', tc)
-        self.assertIn('getInt("mode", MODE_AUTO)', tc)
-        # a stored key of the main screen is untouched
-        for key in ('"rumble"', '"rotation_auto"', '"panel_pad"', '"xbox_buttons"'): self.assertIn(key, p)
-
     def test_game_start_reads_game_value(self):
         a = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         a += (SRC / 'GamePads.java').read_text(encoding='utf-8')
-        for c in ('Prefs.panelPad(act, id)', 'TouchMode.mode(this, id)', 'Prefs.rotationAuto(this, titleId())', 'Prefs.rumble(', 'Prefs.xboxButtons(act, id)', 'Prefs.padMap(act, id)'):
-            if c.startswith('Prefs.rumble'): continue
+        for c in ('Setting.PANEL_BUTTON.get(act, id)', 'Setting.TOUCH_CONTROLS.get(this, id)', 'Setting.ROTATION.get(this, titleId())', 'Setting.XBOX_LABELS.get(act, id)', 'Setting.BUTTON_MAP.get(act, id)'):
             self.assertIn(c, a)
 
     def test_game_page_rows(self):
         g = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        for title in ('Rumble', 'On-screen buttons', 'Screen rotation', 'Open the in-game panel'):
-            self.assertRegex(g, r'controls\.add\(new Ui\.Setting\(a, "[^"]+", "%s"' % re.escape(title))
+        for name in ('RUMBLE', 'TOUCH_CONTROLS', 'ROTATION', 'PANEL_BUTTON'): self.assertIn(f'controls.add(Setting.{name}.row(a, v -> ownChoice(', g)
         self.assertIn('Default (Settings: %1$s)', g)
         self.assertIn('SettingLabels.ownLabel(', g)
         self.assertIn('As in Settings: %1$s', (SRC / 'SettingLabels.java').read_text(encoding='utf-8'))

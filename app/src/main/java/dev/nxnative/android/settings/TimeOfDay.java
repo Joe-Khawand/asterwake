@@ -5,12 +5,11 @@ import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.ui.PadFocus;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.widget.Toast;
 
 /**
- * The game's clock (Prefs.timeOverride → DM_TIME): Settings › System › Time of day for every game, and the same row on the Game tab of a game whose
+ * The game's clock (Setting.TIME_OF_DAY → DM_TIME): Settings › System › Time of day for every game, and the same row on the Game tab of a game whose
  * profile has time_of_day 1 (a day/night cycle that follows the user clock). One setting; the next game start hands the host the chosen time, which
  * the game's user clock then runs on from. The phone's own clock is never changed.
  */
@@ -19,7 +18,7 @@ public final class TimeOfDay {
 
     /** The row's value: the chosen time, or the phone's clock */
     public static String label(Context c) {
-        String t = Prefs.timeOverride(c);
+        String t = Setting.TIME_OF_DAY.get(c);
         return t.isEmpty() ? Tx.s(R.string.game_the_phone_s_clock) : t.replace('T', ' ');
     }
 
@@ -27,14 +26,14 @@ public final class TimeOfDay {
     public static void dialog(Activity a, Runnable done) {
         String[] items = {Tx.s(R.string.game_pick_a_date_and_time), Tx.s(R.string.game_the_phone_s_clock)};
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.common_time_of_day))
-                .setItems(items, (d, w) -> { if (w == 0) pickDate(a, done); else { Prefs.timeOverride(a, null); done.run(); } })
+                .setItems(items, (d, w) -> { if (w == 0) pickDate(a, done); else { Setting.TIME_OF_DAY.set(a, null); done.run(); } })
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
     /** The system date picker, then the system time picker; the result goes through valid() before it is stored (DM_TIME's format) */
     private static void pickDate(Activity a, Runnable done) {
         final java.util.Calendar cal = java.util.Calendar.getInstance();
-        String cur = Prefs.timeOverride(a);
+        String cur = Setting.TIME_OF_DAY.get(a);
         java.text.SimpleDateFormat in = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT);
         if (!cur.isEmpty()) { try { cal.setTime(in.parse(cur.length() == 16 ? cur + ":00" : cur)); } catch (java.text.ParseException ignored) { } }
         new android.app.DatePickerDialog(a, (dp, y, m, d) -> {
@@ -43,7 +42,7 @@ public final class TimeOfDay {
                 cal.set(java.util.Calendar.HOUR_OF_DAY, h); cal.set(java.util.Calendar.MINUTE, min); cal.set(java.util.Calendar.SECOND, 0);
                 String v = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.ROOT).format(cal.getTime());
                 if (!valid(v)) { Toast.makeText(a, Tx.s(R.string.game_not_a_valid_date_time, v), Toast.LENGTH_LONG).show(); return; }
-                Prefs.timeOverride(a, v); done.run();
+                Setting.TIME_OF_DAY.set(a, v); done.run();
             }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true).show();
         }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show();
     }

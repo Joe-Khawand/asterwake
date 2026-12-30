@@ -242,11 +242,8 @@ class Screen extends Activity {
         static void motionRotation(int r) {} static void audioInterrupt(boolean b) {} static void note(String s) {}
     }
     static class Prefs {
-        static boolean pause;
-        static boolean pauseOnReturn(Screen a, String id) { return pause; }
-        static int volume(Screen a, String id) { return 0; }
     }
-    static class AppVolume { static int gain(int n) { return n; } }
+    ''' + launcher_src.settings('static class', PAUSE_ON_RETURN='Boolean false', VOLUME='Integer 0') + '''    static class AppVolume { static int gain(int n) { return n; } }
     static class GameHold { static void start(Screen s) {} static void stop() {} }
     static class GameReturn { static void homeInRecents(Screen s, boolean b) {} }
     static class GameUpscaler { static void shown(Screen s, String id) {} }
@@ -286,7 +283,7 @@ class Screen extends Activity {
         Native.events = ""; normal.onPause(); normal.onResume();
         assert Native.events.equals("03") : Native.events;
         for (int mode = 0; mode < 4; mode++) for (boolean early : new boolean[]{true, false}) {
-            Screen s = new Screen(); Prefs.pause = mode != 1; s.noPause = mode == 2; s.changing = mode == 3;
+            Screen s = new Screen(); Setting.PAUSE_ON_RETURN.now = mode != 1; s.noPause = mode == 2; s.changing = mode == 3;
             Native.events = "";
             s.show(); s.leave();
             if (early) s.complete();
@@ -297,7 +294,7 @@ class Screen extends Activity {
             assert Native.events.equals(mode == 0 ? "4view3" : "3") && s.paused == (mode == 0) : Native.events;
             s.leave(); s.show(); assert s.starts == 1;
         }
-        Screen shade = new Screen(); Prefs.pause = true; shade.show(); shade.onPause(); shade.complete();
+        Screen shade = new Screen(); Setting.PAUSE_ON_RETURN.now = true; shade.show(); shade.onPause(); shade.complete();
         assert shade.starts == 0; shade.onResume(); assert shade.starts == 1 && !shade.paused;
         Screen gone = new Screen(); gone.show(); gone.leave(); gone.complete(); gone.finishing = true; gone.show();
         assert gone.starts == 0;

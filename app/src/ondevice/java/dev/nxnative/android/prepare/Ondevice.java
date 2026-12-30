@@ -38,6 +38,7 @@ import dev.nxnative.android.library.ShaderLibs;
 import dev.nxnative.android.library.ShaderState;
 import dev.nxnative.android.settings.BigPages;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.PadFocus;
 import dev.nxnative.android.ui.Ui;
 import dev.nxnative.android.updates.ExitWatch;
@@ -1491,7 +1492,7 @@ public final class Ondevice {
             update.setVisibility(broken && Updater.available(a) ? View.VISIBLE : View.GONE);
             anyway.setVisibility(!alive && failed && !noFix && PrepareText.FIX_ANYWAY.equals(job.fix()) && !job.tryAnyway() ? View.VISIBLE : View.GONE);
             skip.setVisibility(notIncluded == null && !broken && canSkip(job) ? View.VISIBLE : View.GONE);
-            keepScreen(running && Prefs.keepScreenPreparing(a));
+            keepScreen(running && Setting.KEEP_SCREEN_ON.get(a));
             play.setEnabled(ready && (!running || job.gpuPhase()) || !ready && playsOld(job));
             play.setVisibility(noFix ? View.GONE : View.VISIBLE);   // Play stays (disabled while it cannot start) so the card's layout does not jump; gone only when it never can
             autoSheet(needsTap(job));

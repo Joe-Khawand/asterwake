@@ -38,6 +38,7 @@ import dev.nxnative.android.settings.MesaGl;
 import dev.nxnative.android.settings.Mods;
 import dev.nxnative.android.settings.PictureFit;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.settings.Readiness;
 import dev.nxnative.android.settings.Recommend;
 import dev.nxnative.android.settings.RendererEnv;
@@ -86,7 +87,7 @@ public final class GameEnv {
     /** Where a user line with this key came from, for the [RED] line: the last of env.txt, the game's settings, env-<id>.txt that has it */
     private String switchFrom(String key, File files, String id) {
         String from = "env.txt";
-        if (has(RendererEnv.envLines(Prefs.gameEnv(act, id)), key)) from = "the game's settings";
+        if (has(RendererEnv.envLines(Setting.EXTRA_LINES.get(act, id)), key)) from = "the game's settings";
         if (has(RendererEnv.quietEnv(new File(files, "env-" + id + ".txt")), key)) from = "env-" + id + ".txt";
         return from;
     }
@@ -123,7 +124,7 @@ public final class GameEnv {
         int size = Profile.autoMode(prof) && !live && !inHand && (opMode >= 0 || tuned == null || tuned.window.isEmpty()) ? Prefs.sizeChoice(act, id) : 2;   // Fast or Sharp: the player's pick, else the game's own (hle_oe.c, oe_auto.h)
         if (size < 2 && (opMode < 0 || !live)) env.add("DM_AUTO_MODE=" + (size == 0 ? "sharp" : size == 1 ? "fast" : "1"));
         else if (!live && opMode >= 0) env.add("DM_OPMODE=" + opMode);
-        int hold = Prefs.sceneHold(act, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size (Dynamic resolution's range does, below)
+        int hold = Setting.SCENE_HOLD.get(act, id);   // Hold full resolution: the player's On or Off, else automatic where no profile written by hand sets the scene's size (Dynamic resolution's range does, below)
         if (tuned != null && !tuned.sizes.isEmpty()) env.add("DM_AUTO_SIZES=" + tuned.sizes);
         if (tuned != null && !tuned.env.isEmpty()) env.add(tuned.env);
         if (tuned != null && tuned.touch) env.add("DM_START_IN_HAND=1");
@@ -133,13 +134,13 @@ public final class GameEnv {
         // pool for it, and the in-game panel compares a pick with it (Profile.renderRestartNote)
         if (picked && prof.renderCfg()) { startRender = Prefs.render(act, prof, id); env.addAll(Profile.renderEnv(startRender)); }
         {   // Time of day (the launcher's System › Time of day): the host's DM_TIME, so a game with a day/night cycle can be started at a chosen time
-            String tod = Prefs.timeOverride(act);
+            String tod = Setting.TIME_OF_DAY.get(act);
             if (!tod.isEmpty()) env.add("DM_TIME=" + tod);
         }
         RendererEnv.settings(act, id, env);   // what reaches the shaders and pipelines: the pass before play reads the same
         gpu.frameGeneration(env);
         GameUpscaler.env(act, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
-        if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(act, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
+        if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Setting.DRS.get(act, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
         if (Prefs.fpsLocker(act, id)) env.add("DM_FPSLOCKER=1");
         int cap = Prefs.fpsCap(act, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
         hostPacedRun = Prefs.hostCapped(act, id);
@@ -157,31 +158,31 @@ public final class GameEnv {
         } else if (Prefs.paced(id) || hostPacedRun) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
             int pace = Prefs.paceCap(act, id);
             env.add("DM_PRESENT_INTERVAL=display"); env.add("DM_PRESENT_HZ=" + displayHz()); env.add("DM_FPS_TARGET=0"); env.add("DM_FPS_LIMIT=" + (pace > 0 ? pace : 60));
-            if (!Prefs.decouple(act, id)) env.add("DM_FPS_DECOUPLE=0");   // Full game speed at low frame rates off (the in-game panel changes it live)
+            if (!Setting.FULL_SPEED.get(act, id)) env.add("DM_FPS_DECOUPLE=0");   // Full game speed at low frame rates off (the in-game panel changes it live)
         } else if (Prefs.limited(id)) {   // a profile's default frame limit (fps_limit), which the host applies itself: only the player's own choice is passed (60 fps = none: the game's own interval)
             if (Prefs.chosenFpsCap(act, id)) { int pace = Prefs.paceCap(act, id); env.add("DM_FPS_LIMIT=" + Math.max(pace, 0)); }   // the player's or the recommended cap
         } else if (cap >= 0) env.add("DM_FPS_TARGET=" + cap);
-        if (Prefs.frameSkip(id) && !Prefs.decouple(act, id)) env.add("DM_FPS_DECOUPLE=0");   // Full game speed at low frame rates off for a frame-skip game (the in-game panel changes it live); its presentation stays the game's interval
-        if (Prefs.steps(id) && Prefs.hold60(act, id)) env.add("DM_FPS_HOLD60=1");   // Hold 60 fps: one step a frame at the cap of 60 (the in-game panel changes it live)
+        if (Prefs.frameSkip(id) && !Setting.FULL_SPEED.get(act, id)) env.add("DM_FPS_DECOUPLE=0");   // Full game speed at low frame rates off for a frame-skip game (the in-game panel changes it live); its presentation stays the game's interval
+        if (Prefs.steps(id) && Setting.HOLD_60.get(act, id)) env.add("DM_FPS_HOLD60=1");   // Hold 60 fps: one step a frame at the cap of 60 (the in-game panel changes it live)
         gpu.acceleratorEnv(env);
         String gpuNote = GpuDriver.env(act, id, env);   // the game's GPU driver, else the main screen's (DM_VK_DRIVER)
-        String ts = Prefs.gpuTs(act, id);   // Game settings › GPU timing; unset: the profile's gpu_timestamps (a DM_NVN_GPU_TS line of env.txt or the game's own lines comes later and wins)
+        String ts = Setting.GPU_TIMING.get(act, id);   // Game settings › GPU timing; unset: the profile's gpu_timestamps (a DM_NVN_GPU_TS line of env.txt or the game's own lines comes later and wins)
         if (ts != null) env.add("DM_NVN_GPU_TS=" + ts);
-        int xb = Prefs.xboxButtons(act, id);   // Xbox button label swap (Game settings, Settings)
+        int xb = Setting.XBOX_LABELS.get(act, id);   // Xbox button label swap (Game settings, Settings)
         if (xb > 0) env.add("DM_XBOX_LABELS=1");
         if (xb == 2) env.add("DM_PAD_LABELLED=2");
-        if (Prefs.keepGpuUp(act, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");   // Game settings › Keep GPU clock up (off: the ADPF reports keep the span only for the ADPF floor)
-        if (!Prefs.layerBuild(act, id)) env.add("DM_VK_LAYER=0");   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
-        env.add("DM_VK_PSO_ASYNC=" + (Prefs.psoAsync(act, id) ? 2 : 0));   // Game settings › Background pipelines (an env.txt line of the player's comes later and wins)
+        Setting.KEEP_GPU_UP.env(act, id, env);   // Game settings › Keep GPU clock up (off: the ADPF reports keep the span only for the ADPF floor)
+        Setting.SHADERS_WHILE_PLAYING.env(act, id, env);   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
+        Setting.BACKGROUND_PIPELINES.env(act, id, env);   // Game settings › Background pipelines (an env.txt line of the player's comes later and wins)
         if (ComputeProgress.partsBuilt(act, id, runProfileKey)) env.add("DM_VK_PREWARM_SEED=0");   // nine minutes at Ocarina of Time's first start for less than the parts give (the Thor, 2026-12-22)
         if (Prefs.ramSaver(act, id) || Prefs.ownRamSaver(act, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(act, id));   // Game settings › RAM saver: 1 On (70% of MemTotal for the process, one background compile in play), 2 Strong (also softest textures, fewer pipelines made ahead); env.txt lines win
         // (Game settings › Texture detail is the Advanced rows DM_VK_TEX_SOFT and DM_VK_TEX_SOFT_LEVELS: they come with the Advanced lines; unset, Automatic: full detail until memory runs short)
-        String padMap = Prefs.padMap(act, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
+        String padMap = Setting.BUTTON_MAP.get(act, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
         if (!padMap.isEmpty()) env.add("DM_PAD_MAP=" + padMap);
         Prefs.stickEnv(act, id, env);   // the sticks' dead zone and sensitivity (env.txt lines come later and win)
         env.add("DM_MOTION_SENS=" + Prefs.motionFactor(act, id));   // Game settings › Controls › Motion sensitivity (the phone's gyro, 50 % unless the player chose; env.txt lines come later and win)
-        if (Prefs.stretch(act, id)) env.add("DM_VK_STRETCH=1");   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
-        String aspect = Prefs.aspect(act, id), variant = aspect == null || Profile.of(id) == null ? null : Profile.of(id).aspectVariant(aspect);
+        Setting.STRETCH.env(act, id, env);   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
+        String aspect = Setting.ASPECT.get(act, id), variant = aspect == null || Profile.of(id) == null ? null : Profile.of(id).aspectVariant(aspect);
         if (variant != null && ScreenShape.CHOICE.equals(aspect)) {   // Screen shape on a native-aspect variant that follows the shape (game.tsv variant label "screen", loader.c shape_apply): the window's shape, 1:1 to 16:9
             android.graphics.Rect b = act.getWindowManager().getCurrentWindowMetrics().getBounds();
             String shape = ScreenShape.tall(ScreenShape.ratio(b.width(), b.height(), act.orientationFixed()));
@@ -201,11 +202,11 @@ public final class GameEnv {
             if (shape != null) env.add("DM_VK_PICTURE_ASPECT=" + shape);
             shapeNote = ("[nxlaunch] aspect ratio: screen shape, window " + b.width() + "x" + b.height() + (act.orientationFixed() ? " (landscape)" : "") + (shape == null ? ": about 16:9, nothing passed" : " -> " + shape));
         }
-        int picSize = Prefs.pictureSize(act, id);   // the in-game panel's Picture size; 100 (the default) is not passed
+        int picSize = Setting.PICTURE_SIZE.get(act, id);   // the in-game panel's Picture size; 100 (the default) is not passed
         if (picSize < PictureFit.SIZE_MAX) env.add("DM_VK_PICTURE_SIZE=" + picSize);
-        String vol = AppVolume.envLine(Prefs.volume(act, id));   // the app's volume (Settings, Game settings, the in-game panel); 100 (full) is not passed
+        String vol = AppVolume.envLine(Setting.VOLUME.get(act, id));   // the app's volume (Settings, Game settings, the in-game panel); 100 (full) is not passed
         if (vol != null) env.add(vol);
-        String lang = GameLanguage.env(Prefs.gameLang(act, id), Languages.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
+        String lang = GameLanguage.env(Setting.LANGUAGE.get(act, id), Languages.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
         env.addAll(Users.env(act));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
         String images = UserImages.env(act);
@@ -233,7 +234,7 @@ public final class GameEnv {
     public List<Cheats.Entry> cheats() { return cheatList; }
 
     private void cheatsEnv(String id, Pack pack, File packDir, List<String> env) {
-        if (!Prefs.cheats(act, id)) return;
+        if (!Setting.CHEATS.get(act, id)) return;
         java.util.Set<String> builds = Cheats.builds16(String.join(" ", pack.builds));
         String build = builds.isEmpty() ? null : builds.iterator().next();
         if (build == null) { unknownNotes.add("[nxlaunch] Cheats: the pack names no main build; this start runs without cheats"); return; }
@@ -332,8 +333,8 @@ public final class GameEnv {
     public void picture(TouchControls controls, boolean stretch, int sizePct) {
         String id = act.titleId();
         int sz = PictureFit.size(sizePct);
-        Prefs.stretch(act, id, stretch);
-        Prefs.pictureSize(act, id, sz);
+        Setting.STRETCH.set(act, id, stretch);
+        Setting.PICTURE_SIZE.set(act, id, sz);
         if (!act.live()) return;
         try (java.io.FileWriter w = new java.io.FileWriter(runCtl, true)) {
             w.write("env DM_VK_STRETCH=" + (stretch ? 1 : 0) + "\nenv DM_VK_PICTURE_SIZE=" + sz + "\n");
@@ -373,7 +374,7 @@ public final class GameEnv {
             List<String> envTxt = guard(userEnv(new File(files, "env.txt")), "env.txt", false);
             user.addAll(envTxt);   // diagnostic switches (every game: never DM_SAVE) (DM_SVC=1, DM_FS=1, ...), as the iPhone's Documents/env.txt
             user.addAll(guard(LinkPlay.env(act, id), "Link Play", false));   // Game settings › Link Play (before the typed lines, which win)
-            List<String> extra = guard(RendererEnv.envLines(Prefs.gameEnv(act, id)), "the game's settings", false);
+            List<String> extra = guard(RendererEnv.envLines(Setting.EXTRA_LINES.get(act, id)), "the game's settings", false);
             user.addAll(extra);   // the game's own lines (its Game settings): after env.txt, so they win for this game
             List<String[]> fromFiles = new ArrayList<>();   // for the log's [adv] lines
             for (String l : envTxt) fromFiles.add(new String[] {l, "env.txt"});
@@ -458,7 +459,7 @@ public final class GameEnv {
             }
             Mods.addTo(env, ModsUi.overlay(act, id));   // the player's mods (Game settings › Mods), after the Resolution choice's overlay; a DM_ROMFS_OVERLAY line of the user's comes later and wins
             resNote = resPresets.isEmpty() ? null   // the choice in force, for the log: which preset (or Advanced), and the window and scene it gave
-                    : "[nxlaunch] resolution " + Prefs.resolutionChoice(act, id) + (Prefs.resPreset(act, id).isEmpty() ? " (nothing chosen: the earlier settings' match or the default)" : "")
+                    : "[nxlaunch] resolution " + Prefs.resolutionChoice(act, id) + (Setting.RES_PRESET.get(act, id).isEmpty() ? " (nothing chosen: the earlier settings' match or the default)" : "")
                     + ": window " + Prefs.startWindow(act, id) + ", scene " + (sceneName.isEmpty() ? "the game's own palette" : sceneName);
         }
 
@@ -466,13 +467,13 @@ public final class GameEnv {
             // DM_TEST_CRASH (a test crash, ExitWatch): the test app only
             if (!App.testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
             // Per-game GPU diagnostics. Honor Debug logs and explicit user overrides.
-            if (Prefs.gpuDiagnostics(act, id)) {
+            if (Setting.GPU_DIAGNOSTICS.get(act, id)) {
                 env.add("DM_VK_CRUMBS=2");
                 if (ThorProfile.OOT.equals(id)) env.add("DM_VK_GRID_TRACE=2");
-                if (!Prefs.debugLogs(act) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG=")))
+                if (!Setting.DEBUG_LOGS.get(act) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG=")))
                     env.add("DM_LOG=perf,draw,sync,shader,tex,present");
             }
-            if (Prefs.debugLogs(act)) env.add("DM_LOG=all");   // Debug logs (Settings); a DM_LOG line of the player's (user, next) wins: the last line wins
+            if (Setting.DEBUG_LOGS.get(act)) env.add("DM_LOG=all");   // Debug logs (Settings); a DM_LOG line of the player's (user, next) wins: the last line wins
             if (gpu.olderLib != null) env.add("DM_VK_SHLIB=" + gpu.olderLib.getPath());
             env.addAll(user);
             if (gpu.verifyScan != null && ShaderLibs.layerCovers(id, String.join("\n", user)))
@@ -550,7 +551,7 @@ public final class GameEnv {
             }
             if (testSave != null) Native.note("[nxlaunch] test app: DM_SAVE from env-" + id + ".txt: " + testSave);
             gpu.note();
-            Native.note("frame generation: " + (Lsfg.on(act) ? "on" : "off") + "; " + Lsfg.note);
+            Native.note("frame generation: " + (Setting.FRAME_GENERATION.get(act) ? "on" : "off") + "; " + Lsfg.note);
             Native.note(ReportEvidence.textureDetail(runDetail, runSoft, runSaver));
             Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             Native.note(Recommend.logLine(Prefs.recStates(act, id)));   // each recommended setting with its value and source (yours / recommended / default); env.txt lines come later and win

@@ -815,9 +815,10 @@ public final class Ui {
             }
         }
 
-        private final String help;   // the Groups look's plain line for this setting (GroupsHelp), instead of the row's own note; null: none
+        private final String help;   // the Groups look's plain line for this row, instead of the row's own note; null: none
 
-        public Setting(Context c, String emoji, String title, View.OnClickListener l) {
+        public Setting(Context c, String emoji, String title, View.OnClickListener l) { this(c, emoji, title, 0, l); }
+        public Setting(Context c, String emoji, String title, int helpText, View.OnClickListener l) {
             view = new Row(c, this);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
@@ -833,7 +834,7 @@ public final class Ui {
             col = new LinearLayout(c);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(c, 12), 0, dp(c, 8), 0);
-            help = GroupsHelp.of(title);
+            help = groups() && helpText != 0 ? Tx.s(helpText) : null;
             this.title = text(c, title, 14, R.color.bn_text, 600);
             this.title.setMaxLines(3);   // one line at the normal font scale (titles are kept short); a large font scale wraps it rather than cut it
             this.title.setEllipsize(TextUtils.TruncateAt.END);

@@ -18,8 +18,6 @@ class Wiring(unittest.TestCase):
             self.assertNotIn(call, t)
         self.assertIn('joyKey(raw, joys.paired(raw.getDeviceId()))', t)
 
-    def test_setting_is_on_by_default(self):
-        self.assertIn('getBoolean("joy_pair", true)', ACTIVITY.with_name('Prefs.java').read_text(encoding='utf-8'))
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

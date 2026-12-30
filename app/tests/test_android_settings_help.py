@@ -172,7 +172,7 @@ class Help(unittest.TestCase):
     def test_rows_before_activation(self):
         ui, main, game, app, page, slab = ((SRC / (f + '.java')).read_text()
                                          for f in ('Ui', 'SettingsPage', 'GameSettings', 'GroupsSettings', 'GroupsPage', 'Slab'))
-        self.assertIn('R.string.game_skip_query_waits, R.string.help_skip_waits', (SRC / 'GroupsHelp.java').read_text())
+        self.assertIn('R.string.game_skip_query_waits).help(R.string.help_skip_waits)', (SRC / 'Setting.java').read_text())
         setting = ui[ui.index('    static final class Setting {'):]
         fields = between(setting, '        final LinearLayout view;', '        Setting(Context c,')
         lines = between(setting, '        private static final int SHORT', '        private void line()')

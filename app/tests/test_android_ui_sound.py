@@ -55,11 +55,7 @@ STUBS = {
 CHECK = '''package dev.nxnative.android;
 import android.content.Context;
 import android.view.View;
-class Prefs {
-    static boolean uiSounds(Context c) { return true; }
-    static int volume(Context c) { return 100; }
-}
-class AppVolume { static float gain(int percent) { return percent / 100f; } }
+''' + launcher_src.settings(UI_SOUNDS='Boolean true', VOLUME='Integer 100') + '''class AppVolume { static float gain(int percent) { return percent / 100f; } }
 class R { static class string { static final int common_back = 1; } }
 class Tx { static String s(int id) { return "Back"; } }
 class Check {

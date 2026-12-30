@@ -120,11 +120,11 @@ class Controls(unittest.TestCase):
         gs = (SRC / 'GameSettings.java').read_text()
         lang = (SRC / 'Languages.java').read_text()
         body = HARNESS.replace('HANDLE', between(act, 'handle = new View(this);', '// Auto with a gamepad'))
-        body = body.replace('LABELS', between(gs, 'String[] labels = new String[GameLanguage.', 'String m = Prefs.gameLang'))
+        body = body.replace('LABELS', between(gs, 'String[] labels = new String[GameLanguage.', 'String m = Setting.LANGUAGE'))
         body = body.replace('PHONE', between(gs, 'static String phoneTag()', '/** Game language') if 'static String phoneTag()' in gs else '')
         body = body.replace('SYSTEM', between(lang, 'private static LocaleList phoneLocales()', '/** The language "System default"') if 'phoneLocales()' in lang else '')
         settings = (SRC / 'GameEnv.java').read_text()
-        tag = re.search(r'GameLanguage.env\(Prefs.gameLang\(act, id\), ([\w.]+\(\))\)', settings)[1]
+        tag = re.search(r'GameLanguage.env\(Setting.LANGUAGE.get\(act, id\), ([\w.]+\(\))\)', settings)[1]
         file = cls.tmp / 'Controls.java'
         file.write_text(body.replace('TAG', tag.replace('GameSettings.', '')))
         subprocess.run(['javac', '-d', cls.tmp, file, SRC / 'Words.java', SRC / 'GameLanguage.java', SRC / 'Readiness.java'], check=True)

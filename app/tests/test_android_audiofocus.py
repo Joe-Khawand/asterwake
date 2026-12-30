@@ -37,7 +37,7 @@ class Wiring(unittest.TestCase):
         # Off (the default): the focus above; on: no focus, and the audio mode stands in for a phone call
         activity = ACTIVITY.read_text(encoding='utf-8')
         t = ACTIVITY.with_name('GameAudio.java').read_text(encoding='utf-8')
-        i = t.index('if (Prefs.mixAudio(act)) {')
+        i = t.index('if (Setting.MIX_AUDIO.get(act)) {')
         on, off = t[i:t.index('// The callback first reports the devices', i)].split('} else {')
         self.assertIn('Native.audioInterrupt(AudioFocus.interrupts(m))', on)              # the mode listener goes through AudioFocus
         self.assertIn('addOnModeChangedListener(', on)
@@ -50,13 +50,6 @@ class Wiring(unittest.TestCase):
         start = start.replace('sound.resumeFocus();', t[t.index('void resumeFocus()'):t.index('boolean ready()')])
         self.assertIn('if (audio != null && audioMode != null) Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));', start)
         self.assertLess(start.index('AudioFocus.interrupts(audio.getMode())'), start.index('Native.lifecycle(2)'))   # the return follows the mode as it is now
-        self.assertIn('getBoolean("mix_audio", false)', PREFS.read_text(encoding='utf-8'))  # off by default
-        # Settings' row: the switch saves the setting, and its line says what each state does
-        s = SETTINGS.read_text(encoding='utf-8')
-        row = s[s.index('R.string.settings_play_with_other_apps_sound'):]
-        row = row[:row.index('.view);')]
-        self.assertIn('.toggle(a, Prefs.mixAudio(a), (b, on) -> Prefs.mixAudio(a, on))', row)
-        self.assertIn('.says(Tx.s(R.string.settings_music_or_a_video_keeps), Tx.s(R.string.settings_starting_a_game_pauses_music))', row)
 
     def test_constants_match_android(self):
         # AudioManager.AUDIOFOCUS_GAIN / _LOSS / _LOSS_TRANSIENT / _LOSS_TRANSIENT_CAN_DUCK

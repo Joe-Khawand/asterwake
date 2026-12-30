@@ -43,7 +43,6 @@ class Wiring(unittest.TestCase):
 
     def test_settings(self):
         self.assertIn('R.array.arr_pad_open', open(JAVA / 'SettingsPage.java', encoding='utf-8').read(), 'the launcher shows the translated names of PadPanel.OPEN_NAMES')
-        self.assertIn('panel_pad', (JAVA / 'Prefs.java').read_text())
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

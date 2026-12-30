@@ -29,6 +29,7 @@ import dev.nxnative.android.prepare.PackEngine;
 import dev.nxnative.android.prepare.PrepareResumeActivity;
 import dev.nxnative.android.prepare.ShaderResults;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.updates.ExitWatch;
 
 import android.app.ActivityManager;
@@ -821,7 +822,7 @@ public final class PackService extends Service {
     private void policy() {
         Job j = job;
         boolean playing = !gpuRecheckOnly && (j == null || !j.gpuPhase()) && ExitWatch.gameRunning(this);
-        String r = PackPolicy.reason(batteryPct, charging, playing, Prefs.onlyCharging(this));
+        String r = PackPolicy.reason(batteryPct, charging, playing, Setting.ONLY_CHARGING.get(this));
         String was = autoReason;
         autoReason = r;
         boolean working = worker != null && worker.isAlive();
@@ -1609,7 +1610,7 @@ public final class PackService extends Service {
         // Re-evaluate at each shader step, including Resume. Limit the thread pool too:
         // one interpreter can otherwise fan out to all the threads in J.
         if (s.equals("shaders")) {
-            int shaderWorkers = PackService.shaderWorkerLimit(this, Prefs.shaderWorkers(this));
+            int shaderWorkers = PackService.shaderWorkerLimit(this, Setting.SHADER_WORKERS.get(this));
             PackEngine.setenv("J", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf((shaderWorkers + 1) / 2));

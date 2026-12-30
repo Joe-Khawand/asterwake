@@ -3,7 +3,6 @@ package dev.nxnative.android.library;
 import dev.nxnative.android.base.Words;
 
 import java.text.NumberFormat;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 

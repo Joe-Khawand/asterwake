@@ -14,6 +14,7 @@ import dev.nxnative.android.prepare.PrepareScreen;
 import dev.nxnative.android.settings.GpuDriver;
 import dev.nxnative.android.settings.LayerLabel;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.ProgressRing;
 import dev.nxnative.android.ui.Ui;
 import dev.nxnative.android.updates.ExitWatch;
@@ -133,14 +134,14 @@ public final class PrepareOverlay {
         v.requestLayout();
     }
 
-    private boolean overlayOn() { return !act.clean() && (overlayEnv != null ? overlayEnv : Prefs.overlay(act)); }
+    private boolean overlayOn() { return !act.clean() && (overlayEnv != null ? overlayEnv : Setting.OVERLAY.get(act)); }
 
     private boolean logOverlayVisible() {
         return !act.clean() && (!drawing || failed || TouchControls.showLog(act));
     }
 
     /** The overlay shows the log's tail (Show startup log, the touch controls' log switch, or a failure); otherwise, until the first frame, one "starting" line */
-    private boolean fullLog() { return failed || Prefs.startupLog(act) || TouchControls.showLog(act); }
+    private boolean fullLog() { return failed || Setting.STARTUP_LOG.get(act) || TouchControls.showLog(act); }
     public boolean drawing() { return drawing; }
     public boolean failed() { return failed; }
 
@@ -291,7 +292,7 @@ public final class PrepareOverlay {
     private String layerMessage;
     private int shaderBatchStart = -1;
     // The run's own values, static like runCtl (a screen that attaches to the running game has them): the layer's folder (LayerDir: the pack's shaders/layer, told to the host as DM_VK_LAYER_DIR;
-    // else DM_TEMP/shader_layer), whether the host started with the layer (Prefs.layerBuild at the start: the host reads DM_VK_LAYER once, so a later change of the switch is for the next start),
+    // else DM_TEMP/shader_layer), whether the host started with the layer (Setting.SHADERS_WHILE_PLAYING at the start: the host reads DM_VK_LAYER once, so a later change of the switch is for the next start),
     // and whether the game started with a shader library
     static java.io.File layerRoot;
     private static boolean runLayer, runLibrary;
@@ -457,7 +458,7 @@ public final class PrepareOverlay {
 
     /**
      * The in-game panel's Shaders section (SidePanel › General), only for a game the layer covers: the switch's value and the status line, which is the label's own state
-     * (LayerWatch) in words (LayerStatus.panelLine). The switch is Prefs.layerBuild, which the host reads at its start only
+     * (LayerWatch) in words (LayerStatus.panelLine). The switch is Setting.SHADERS_WHILE_PLAYING, which the host reads at its start only
      */
     public boolean layerShown() { return ShaderLibs.layerCovers(act.titleId(), null); }
     public String layerLine() {

@@ -4,7 +4,7 @@ import dev.nxnative.android.R;
 import dev.nxnative.android.library.Covers;
 import dev.nxnative.android.library.Game;
 import dev.nxnative.android.settings.PanelLook;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.GroupsDialog;
 import dev.nxnative.android.ui.Look;
 import dev.nxnative.android.ui.Skin;
@@ -69,8 +69,8 @@ public final class PanelSkin {
     /** The room the leaning end takes beside the rows */
     int lean() { return s.px(LEAN + EDGE_2); }
 
-    private float text() { return PanelLook.textScale(Prefs.panelText(a)); }
-    private int high() { return PanelLook.rowPx(Prefs.panelSize(a), a.getResources().getDisplayMetrics().density); }
+    private float text() { return PanelLook.textScale(Setting.PANEL_TEXT.get(a)); }
+    private int high() { return PanelLook.rowPx(Setting.PANEL_SIZE.get(a), a.getResources().getDisplayMetrics().density); }
 
     // ---- The menu's column ----
 

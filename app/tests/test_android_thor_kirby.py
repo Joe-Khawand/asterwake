@@ -44,6 +44,13 @@ class Prefs extends java.util.HashMap<String,Object> {
     static String rec(Context c,String id,String k) { return "040077201BE50000".equals(id) ? "bilinear" : null; }   // game.tsv recommend row on the Adreno 740
     static boolean dlssGame(String id) { return false; }
 }
+class Setting<T> {   // the list of settings: the app's value or null, a game's own or null
+    static final Setting<String> GPU_DRIVER = new Setting<>("gpu_driver");
+    static final Setting<Integer> UPSCALER = new Setting<>("ndsr_choice2");
+    final String key; Setting(String key) { this.key = key; }
+    @SuppressWarnings("unchecked") T get(Context c) { return (T) Prefs.in.get(key); }
+    @SuppressWarnings("unchecked") T chosen(Context c, String id) { return (T) Prefs.in.get(Prefs.gameKey(key, id)); }
+}
 class GpuDriver {
     static String driver = ThorProfile.DRIVER, selected = null;
     static int installs; static boolean full, noStamp;

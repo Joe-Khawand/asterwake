@@ -1,6 +1,5 @@
 package dev.nxnative.android.library;
 
-import dev.nxnative.android.BuildConfig;
 import dev.nxnative.android.Pack;
 import dev.nxnative.android.Profile;
 import dev.nxnative.android.formats.GameInput;

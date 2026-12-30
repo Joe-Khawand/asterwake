@@ -6,6 +6,7 @@ import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.settings.AdvancedSettings;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.settings.RendererEnv;
 
 import android.content.Context;
@@ -41,7 +42,7 @@ public final class ComputeProgress {
     public float share() { return uncounted ? -1f : total == 0 ? 1f : (float) done / total; }
 
     public static File file(Context c, File cache, String title) {
-        String choice = Prefs.driverChoice(c, title) + "\n" + Prefs.fp16(c, title);
+        String choice = Prefs.driverChoice(c, title) + "\n" + Setting.FP16.get(c, title);
         // Older imports compiled before the device's global descriptor layouts existed.
         // Keep the driver's cache and learned recipes, but recheck the pipelines with the gameplay layout.
         return new File(cache, "compute-v2-" + UUID.nameUUIDFromBytes(choice.getBytes(StandardCharsets.UTF_8)) + ".progress");

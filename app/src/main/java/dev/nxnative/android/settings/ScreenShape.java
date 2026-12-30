@@ -9,7 +9,7 @@ package dev.nxnative.android.settings;
 public final class ScreenShape {
     private ScreenShape() {}
 
-    /** The stored Aspect ratio choice that means "the window's own shape" (Prefs.aspect) */
+    /** The stored Aspect ratio choice that means "the window's own shape" (Setting.ASPECT) */
     public static final String CHOICE = "screen";
 
     // Within this share of 16:9 the game's own picture is already the screen's shape: nothing is passed, the game and every code path stay as shipped

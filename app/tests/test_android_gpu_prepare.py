@@ -285,7 +285,7 @@ class GpuPrepareClient(unittest.TestCase):
         self.assertIn('RendererEnv.settings(act, id, env)', start)
         start += (java / 'ReadinessHold.java').read_text()
         self.assertIn('RendererEnv.lines(act, id)', start)
-        for own in ('optionsEnv(', 'Prefs.fullVegetation(', 'Prefs.instancedDraws(', 'Prefs.classicPasses(', 'Prefs.skipLayersKeys(', 'Prefs.fp16('):
+        for own in ('optionsEnv(', 'Setting.VEGETATION.', 'Setting.INSTANCED_DRAWS.', 'Setting.CLASSIC_PASSES.', 'Prefs.skipLayersKeys(', 'Setting.FP16.'):
             self.assertIn(own, shared, own)
             self.assertNotIn(own, start, own)
 
@@ -356,9 +356,7 @@ class GpuPrepareClient(unittest.TestCase):
     static class Log { static void i(String t, String m) {} }
     static class Engine { int stops; void interrupt() { stops++; } }
     static class ExitWatch { static boolean playing; static boolean gameRunning(Object o) { return playing; } }
-    static class Prefs {
-        static boolean only; static boolean onlyCharging(Object c) { return only; }
-    }
+    """ + launcher_src.settings('static class', ONLY_CHARGING='Boolean false') + """
     static class Wake { volatile boolean held = true; int renewed, released; void release() { held = false; released++; } boolean isHeld() { return held; } void acquire(long ms) { held = true; renewed++; } }
     static final String TAG = ""; final Object lock = new Object(); final Engine engine = new Engine(); final Wake wake = new Wake();
     Job job = new Job(); Thread worker; boolean gpuRecheckOnly, inTool, charging; int batteryPct = 50;
@@ -422,14 +420,14 @@ class GpuPrepareClient(unittest.TestCase):
         r.batteryPct = 50; r.wake.held = false; r.policy(); check(!r.wake.held, "a lock the worker let go");
         r.worker.interrupt();
         r.worker.join();
-        Prefs.only = true;
+        Setting.ONLY_CHARGING.now = true;
         for (boolean recheck : new boolean[] {false, true}) {
             r.gpuRecheckOnly = recheck;
             r.policy(); check("charger".equals(r.autoReason), "off charger, recheck=" + recheck);
             r.charging = true; r.policy(); check(r.autoReason == null, "connected");
             r.charging = false; r.policy(); check("charger".equals(r.autoReason), "unplugged again");
         }
-        Prefs.only = false; r.policy(); check(r.autoReason == null, "preference turned off");
+        Setting.ONLY_CHARGING.now = false; r.policy(); check(r.autoReason == null, "preference turned off");
         r.gpuRecheckOnly = false;
         ExitWatch.playing = r.inTool = true; r.policy(); check(r.stopWaits == 1, "a game's start gives the tool its time");
         r.inTool = false; r.playStop.run(); check(r.ended == 0, "a tool that stopped in time");
@@ -1005,12 +1003,10 @@ import java.util.List;
 import android.content.Context;
 class Prefs {
     static String driver = "driver";
-    static String extra = "";
-    static String gameEnv(Context c, String t) { return extra; }
     ''' + number + '''
     static String driverChoice(Context c, String t) { return driver; }
-    static boolean fp16(Context c, String t) { return false; }
 }
+''' + launcher_src.settings(EXTRA_LINES='String ""', FP16='Boolean false') + '''
 class AdvancedSettings {
     static String parts;
     static String effective(Context c, String name, String title) { return name.equals("DM_VK_PARTS") ? parts : null; }
@@ -1224,7 +1220,7 @@ class ProgressTest {
         published.state("done", null, null);
         published.save();
         assert published.homeGpuPass(context);
-        Prefs.extra = "DM_VK_PARTS=0";
+        Setting.EXTRA_LINES.now = "DM_VK_PARTS=0";
         assert RendererEnv.lines(context, "title").equals(List.of("DM_VK_PARTS=1", "DM_VK_PARTS=0"));
         assert !published.homeGpuPass(context) : "requeued a successful pass with parts disabled";
         AdvancedSettings.parts = null;
@@ -1245,10 +1241,10 @@ class ProgressTest {
         assert published.homeGpuPass(context);
         Files.delete(local);
         AdvancedSettings.parts = "0";
-        Prefs.extra = "DM_VK_PARTS=1";
+        Setting.EXTRA_LINES.now = "DM_VK_PARTS=1";
         Files.delete(global);
         assert published.homeGpuPass(context);
-        Prefs.extra = "";
+        Setting.EXTRA_LINES.now = "";
         AdvancedSettings.parts = "1";
         Files.writeString(global, "DM_VK_PARTS=1\\nDM_VK_PARTS=0 # skip parts");
         assert !published.homeGpuPass(context);

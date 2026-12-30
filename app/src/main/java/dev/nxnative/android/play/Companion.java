@@ -5,6 +5,7 @@ import dev.nxnative.android.Pack;
 import dev.nxnative.android.library.BuildCheck;
 import dev.nxnative.android.library.CompanionFile;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 
 import android.content.Context;
 import android.os.Handler;
@@ -62,7 +63,7 @@ public final class Companion {
     }
 
     /** A companion installed for the game with its lower-screen mode chosen: it starts, and the lower screen's cover (its page is in it) shows even with the lower screen switch off */
-    public static boolean wanted(android.content.Context c, String id) { return CompanionFile.active(c, id) != null && Prefs.companionMode(c, id) == Prefs.LOWER_COMPANION; }
+    public static boolean wanted(android.content.Context c, String id) { return CompanionFile.active(c, id) != null && Setting.COMPANION.get(c, id) == Prefs.LOWER_COMPANION; }
 
     public static void finish() {
         Companion s = session;

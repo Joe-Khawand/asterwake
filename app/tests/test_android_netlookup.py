@@ -26,7 +26,6 @@ class NetLookupSource(unittest.TestCase):
         meta = (SRC / 'GameMeta.java').read_text()
         self.assertIn('m != null && m.title != null ? null : NetIcons.name(', meta)
         self.assertIn('m != null && m.icon != null ? null : NetIcons.get(', meta)
-        self.assertIn('getBoolean("online_details", true)', (SRC / 'Prefs.java').read_text())
 
     def test_a_game_being_prepared_shows_its_cards_picture(self):
         card = (SRC.parents[4] / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()

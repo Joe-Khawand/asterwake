@@ -201,7 +201,7 @@ class Check {
             self.assertIn('R.string.' + label + '), v -> ' + action, main)
         self.assertRegex(home, r'groups_options .*\n.*a.manage\(i.g\)')
         self.assertIn('case GameSettings.SAVES -> part(R.string.game_saves', (SRC / 'GroupsGame.java').read_text())
-        self.assertIn('R.string.home_back_up_saves), v -> SaveUi.backup(a, g)', (SRC / 'GameFilesPage.java').read_text())
+        self.assertIn('R.string.home_back_up_saves), R.string.help_back_up_saves, v -> SaveUi.backup(a, g)', (SRC / 'GameFilesPage.java').read_text())
 
     def test_tap_names_the_action(self):
         check = between((SRC / 'GameChecks.java').read_text(), 'void check(Game card', '// an untested build: the tile')
@@ -630,7 +630,7 @@ class Check {
     def test_inherited_and_selected_values_differ(self):
         gs = (SRC / 'GameSettings.java').read_text()
         up = (SRC / 'GameUpscaler.java').read_text()
-        row = next(l for l in gs.splitlines() if 'common_screen_scaling' in l and 'picture.add' in l)
+        row = next(l for l in gs.splitlines() if 'Setting.SCREEN_SCALING.row(' in l)
         self.run_java('''
 class Check {
     static class Context {}
@@ -645,6 +645,7 @@ class Check {
     }
     static int mode;
     static Integer stored;
+    static class Setting { static class One { Integer chosen(Context c, String id) { return stored; } } static final One SCREEN_SCALING = new One(); }
     static class GameUpscaler {
         %s
         static int liveMode(Context c, String id) { return mode; }
@@ -746,8 +747,8 @@ class Check {
 
     def test_long_values_can_wrap(self):
         game = (SRC / 'GameSettings.java').read_text()
-        for label in ('game_fit_to_screen', 'common_screen_scaling'):
-            row = next(l for l in game.splitlines() if label in l and 'picture.add' in l)
+        for label in ('STRETCH', 'SCREEN_SCALING'):
+            row = next(l for l in game.splitlines() if f'Setting.{label}.row(' in l)
             ui = (SRC / 'Ui.java').read_text()
             end = re.search(r'value.setMaxLines\(end \? (\d+)', ui)
             if '.wrapValue()' not in row:

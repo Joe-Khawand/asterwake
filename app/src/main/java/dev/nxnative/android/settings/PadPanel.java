@@ -16,7 +16,7 @@ public final class PadPanel {
     static final int KEY_DPAD_UP = 19, KEY_DPAD_DOWN = 20, KEY_DPAD_LEFT = 21, KEY_DPAD_RIGHT = 22, KEY_BUTTON_A = 96, KEY_BUTTON_B = 97,
             KEY_L1 = 102, KEY_R1 = 103, KEY_START = 108, KEY_SELECT = 109, KEY_MODE = 110;
 
-    /** Settings › Controller: in-game panel (Prefs.panelPad), for every game */
+    /** Settings › Controller: in-game panel (Setting.PANEL_BUTTON), for every game */
     public static final int OPEN_BOTH = 0, OPEN_HOME = 1, OPEN_MINUS_PLUS = 2, OPEN_OFF = 3;
     static final String[] OPEN_NAMES = {"Home, or hold − and + (half a second)", "Home button only", "Hold − and + only (half a second)", "Off"};
     static final long HOLD_MS = 500;

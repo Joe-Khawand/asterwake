@@ -14,6 +14,7 @@ import dev.nxnative.android.library.SaveStore;
 import dev.nxnative.android.library.ShaderLibs;
 import dev.nxnative.android.prepare.Ondevice;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.settings.Readiness;
 import dev.nxnative.android.ui.AppVolume;
 import dev.nxnative.android.ui.Look;
@@ -61,9 +62,9 @@ public final class NxApp extends Application {
                 return id == 0 ? null : getResources().getQuantityText(id, count).toString();
             }
         };
-        Ui.haptics = Prefs::uiHaptics;
-        UiSound.on = Prefs::uiSounds;
-        UiSound.volume = c -> AppVolume.gain(Prefs.volume(c));
+        Ui.haptics = Setting.UI_HAPTICS::get;
+        UiSound.on = Setting.UI_SOUNDS::get;
+        UiSound.volume = c -> AppVolume.gain(Setting.VOLUME.get(c));
         Sky.preparing = () -> Ondevice.showing() && Ondevice.tileState() == Ondevice.TILE_RUNNING;   // (without a job the tile's state says running too)
         NxPlayback.busy = StorageUi::busy;
         NxPlayback.preparing = Ondevice::shows;
@@ -81,12 +82,12 @@ public final class NxApp extends Application {
         applyTheme(this);
     }
 
-    /** The theme the user picked (Prefs.theme): the app's night mode, for every screen of the launcher (minSdk 33: UiModeManager.setApplicationNightMode) */
+    /** The theme the user picked (Setting.THEME): the app's night mode, for every screen of the launcher (minSdk 33: UiModeManager.setApplicationNightMode) */
     public static void applyTheme(android.content.Context c) {
         boolean groups = HomeLayout.mode(c) == HomeLayout.GROUPS;   // it has colours of its own, always on night
         Ui.groups(c, groups);
-        Look.follow(Prefs.gameColours(c), false);
-        int t = groups ? 2 : Prefs.theme(c);
+        Look.follow(Setting.GAME_COLOURS.get(c), false);
+        int t = groups ? 2 : Setting.THEME.get(c);
         android.app.UiModeManager m = c.getSystemService(android.app.UiModeManager.class);
         if (m != null) m.setApplicationNightMode(t == 1 ? android.app.UiModeManager.MODE_NIGHT_NO : t == 2 ? android.app.UiModeManager.MODE_NIGHT_YES : android.app.UiModeManager.MODE_NIGHT_AUTO);
     }

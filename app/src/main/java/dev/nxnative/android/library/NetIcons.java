@@ -13,7 +13,7 @@ import java.util.Locale;
 /**
  * A game's icon and name from the internet, for a game whose own data (GameMeta) has none. NetLookup has the sources and the rules for asking them. The picture is cut
  * to its middle square and kept in the app's files (net-icons/&lt;title ID&gt;.jpg, the name beside it as .name), so it is fetched once. With Settings › System's
- * switch off (Prefs.onlineDetails) nothing is asked and what was kept still shows. Runs on GameMeta's loader thread: nothing waits for it, and a game starts without it.
+ * switch off (Setting.ONLINE_DETAILS) nothing is asked and what was kept still shows. Runs on GameMeta's loader thread: nothing waits for it, and a game starts without it.
  */
 public final class NetIcons {
     private NetIcons() {}

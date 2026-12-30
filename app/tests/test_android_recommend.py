@@ -88,9 +88,11 @@ class Wiring(unittest.TestCase):
 
     def test_settings_and_start(self):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        for getter in ('Recommend.VEGETATION), true)', 'Recommend.OPTION + env), false)', 'Recommend.HOLD60), false)', 'Recommend.SKIP_LAYERS), false)', 'Recommend.SKIP_QUERY_WAITS), false)',
-                       'Integer r = recCap(c, titleId);', 'rec(c, titleId, Recommend.DRS)', 'rec(c, titleId, Recommend.RES_PRESET)'):
+        for getter in ('Recommend.OPTION + env), false)', 'Integer r = recCap(c, titleId);'):
             self.assertIn(getter, prefs, 'a getter whose default is the recommendation')
+        listed = (SRC / 'Setting.java').read_text(encoding='utf-8')
+        for name in ('VEGETATION', 'HOLD60', 'SKIP_LAYERS', 'SKIP_QUERY_WAITS', 'KEEP_GPU_UP', 'DRS', 'RES_PRESET'):
+            self.assertIn(f'.recommend(Recommend.{name}', listed)
         self.assertIn('Recommend.UPSCALERS, Prefs.rec(c, titleId, Recommend.UPSCALER)', (SRC / 'GameUpscaler.java').read_text(encoding='utf-8'))
         self.assertIn('Recommend.DLSS_MODES, Prefs.rec(c, titleId, Recommend.UPSCALER)', (SRC / 'GameUpscaler.java').read_text(encoding='utf-8'))
         self.assertIn('if (s == null) s = Prefs.recommendedDriver(c, titleId);', (SRC / 'GpuDriver.java').read_text(encoding='utf-8'))
@@ -113,7 +115,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('Default (Settings: %1$s)', gs, "a list's first choice still says Default")
         for s in ('RES_PRESET', 'DRIVER', 'UPSCALER', 'HOLD60', 'FPS_CAP', 'DRS', 'VEGETATION', 'SKIP_LAYERS', 'SKIP_QUERY_WAITS', 'RAM_SAVER'):
             self.assertIn(f'track(recRows, Recommend.{s}, ', gs, f'{s}: its row carries the tag')
-        for t in ('fullVegetation', 'skipLayers', 'skipQueryWaits', 'hold60'): self.assertIn(f'Prefs.{t}(a, id, on); refresh[0].run();', gs, f'{t}: the tag follows a toggle')
+        for t in ('VEGETATION', 'SKIP_LAYERS', 'SKIP_QUERY_WAITS', 'HOLD_60'): self.assertIn(f'Setting.{t}.toggle(a, id, () -> refresh[0].run())', gs, f'{t}: the tag follows a toggle')
         ui = (SRC / 'Ui.java').read_text(encoding='utf-8')
         self.assertIn('static TextView tag(Context c, CharSequence s, boolean warn)', ui)
         self.assertIn('R.color.bn_warn_tint', ui)

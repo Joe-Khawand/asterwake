@@ -17,8 +17,10 @@ SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 MAX_TITLE = 25   # the game page's controller row shares Settings' "Controller: in-game panel"
 
 
-def titles(src):
-    return re.findall(r'new Ui\.Setting\((?:a|this), "[^"]+", "([^"]+)"', src)
+def titles(src):   # the page's own rows and those of the list (Setting.java)
+    listed = dict(re.findall(r'Setting<\w+> (\w+) = [^;]*?\.row\("[^"]+", R\.string\.(\w+)\)', (SRC / 'Setting.java').read_text(encoding='utf-8')))
+    english = dict(re.findall(r'<string name="(\w+)">([^<]*)', (launcher_src.APP / 'main/res/values/strings.xml').read_text(encoding='utf-8')))
+    return re.findall(r'new Ui\.Setting\((?:a|this), "[^"]+", "([^"]+)"', src) + [english[listed[k]] for k in re.findall(r'Setting\.(\w+)\.(?:row|toggle)\(', src)]
 
 
 class GameSettingsPage(unittest.TestCase):
@@ -31,55 +33,52 @@ class GameSettingsPage(unittest.TestCase):
                      'driver(a, g, again)', 'gpuTiming(a, g, again)', 'ramSaver(a, g, again)', 'language(a, g, again)', 'consoleMode(a, g, again)', 'xbox(a, g, again)', 'PadMapUi.forGame(a, g, again)', 'env(a, g, again)',
                      'Prefs.resetGame(a, id)', 'Prefs.backToRecommended(a, id)'):
             self.assertIn(call, self.gs, f'{call}: its row is gone')
-        for setter in ('fullVegetation', 'skipLayers', 'hold60', 'decouple', 'instancedDraws', 'classicPasses', 'keepGpuUp', 'psoAsync', 'pauseOnReturn', 'pinThreads'):
-            self.assertIn(f'Prefs.{setter}(a, id, on)', self.gs, f'{setter}: its switch is gone')
-        self.assertIn('Prefs.rumbleOwn(a, id, ', self.gs)
+        for name in ('VEGETATION', 'SKIP_LAYERS', 'HOLD_60', 'FULL_SPEED', 'INSTANCED_DRAWS', 'CLASSIC_PASSES', 'KEEP_GPU_UP', 'BACKGROUND_PIPELINES', 'PAUSE_ON_RETURN', 'FAST_CORES'):
+            self.assertIn(f'Setting.{name}.toggle(a, id', self.gs, f'{name}: its switch is gone')
+        self.assertIn('Setting.RUMBLE.set(a, id, ', self.gs)
         self.assertIn('Prefs.gameOption(a, id, opt.env, checked)', self.gs, "the profile's options")
 
-    def test_reset_clears_every_choice(self):   # a new per-game setting is in GAME_SETTINGS, or here because it is no choice in the game's settings
-        prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        cleared = set(re.findall(r'"(\w+)"', prefs.split('GAME_SETTINGS = {')[1].split('};')[0]))
-        kept = {'env', 'lp_mode', 'opt_', 'ndsr_seen', 'layer_build', 'layer_explained', 'big_pages', 'save_migrated', 'shader_update_dismissed',   # reset by a line of its own, or a note of the app's
-                'save_initialized', 'companion_screen', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_', 'mode'}
+    def test_reset_clears_every_choice(self):   # the settings of a game reset themselves (Setting.reset); a key beside the list is in RESET_TOO, or here because it is no choice in the game's settings
+        prefs, setting = (SRC / 'Prefs.java').read_text(encoding='utf-8'), (SRC / 'Setting.java').read_text(encoding='utf-8')
+        cleared = set(re.findall(r'"(\w+)"', prefs.split('RESET_TOO = {')[1].split('};')[0]))
+        kept = {'lp_mode', 'opt_', 'ndsr_seen', 'layer_explained', 'big_pages', 'save_migrated', 'shader_update_dismissed',   # reset by a line of its own, or a note of the app's
+                'save_initialized', 'own_rate', 'cheats_on', 'mods_off', 'edition_program1', 'lp_'}
         self.assertEqual(sorted(set(re.findall(r'gameKey\("(\w+)"', prefs)) - cleared - kept), [])
-        self.assertIn('TouchMode.mode(c, titleId, null);', prefs.split('static void resetGame')[1].split('\n    }')[0])
+        stays = [m[1] for m in re.finditer(r'= (?:game|both)\("(\w+)".*?;\n', setting, re.S) if '.kept()' in m[0]]
+        self.assertEqual(sorted(stays), ['companion_screen', 'env', 'layer_build'])
 
     def test_gpu_diagnostics(self):
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        self.assertIn('getBoolean(gameKey("gpu_diagnostics", titleId), false)', prefs)
-        self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"gpu_diagnostics"', 'Reset to defaults clears it')
-        self.assertIn('.toggle(a, Prefs.gpuDiagnostics(a, id), (b, on) -> Prefs.gpuDiagnostics(a, id, on))', self.gs)
+        self.assertIn('Setting.GPU_DIAGNOSTICS.toggle(a, id)', self.gs)
         act = (SRC / 'GameEnv.java').read_text(encoding='utf-8')
         before_user = act.split('env.addAll(user);')[0]
-        block = before_user.split('if (Prefs.gpuDiagnostics(act, id)) {')[1].split('}')[0]
+        block = before_user.split('if (Setting.GPU_DIAGNOSTICS.get(act, id)) {')[1].split('}')[0]
         self.assertIn('env.add("DM_VK_CRUMBS=2")', block)
         self.assertIn('if (ThorProfile.OOT.equals(id)) env.add("DM_VK_GRID_TRACE=2")', block)
-        self.assertIn('!Prefs.debugLogs(act) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG="))', block)
+        self.assertIn('!Setting.DEBUG_LOGS.get(act) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG="))', block)
         self.assertIn('env.add("DM_LOG=perf,draw,sync,shader,tex,present")', block)
 
     def test_keep_gpu_clock_up(self):   # honors the player's setting and the profile, with off as the default for games without a recommendation
-        prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        self.assertIn('getBoolean(gameKey("vk_adpf_span_any", titleId), Recommend.bool(rec(c, titleId, Recommend.KEEP_GPU_UP), false))', prefs)
-        self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"vk_adpf_span_any"', 'Reset to defaults clears it')
+        setting = (SRC / 'Setting.java').read_text(encoding='utf-8')
+        self.assertRegex(setting, r'KEEP_GPU_UP = game\("vk_adpf_span_any", false\)\.recommend\(Recommend\.KEEP_GPU_UP\)[^;]*\.passes\("DM_VK_ADPF_SPAN_ANY=1", null\)', 'only the switch on passes the env line')
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8') + (SRC / 'GameEnv.java').read_text(encoding='utf-8')
-        self.assertIn('if (Prefs.keepGpuUp(act, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");', act, 'only the switch on passes the env line')
+        self.assertIn('Setting.KEEP_GPU_UP.env(act, id, env);', act)
         self.assertNotIn('DM_VK_ADPF_SPAN=', act, 'the launcher never sets the share itself')
-        self.assertRegex(self.gs, r'speed\.add\(track\(recRows, Recommend\.KEEP_GPU_UP, new Ui\.Setting\(a, "[^"]+", "Keep the chip awake", null\)\s*\.toggle\(a, Prefs\.keepGpuUp\(a, id\)', 'a Speed row with a recommendation on the Performance tab')
-        self.assertIn('the phone runs warmer', self.gs, 'the row says the cost')
+        self.assertIn('speed.add(track(recRows, Recommend.KEEP_GPU_UP, Setting.KEEP_GPU_UP.toggle(a, id', self.gs, 'a Speed row with a recommendation on the Performance tab')
 
     def test_ram_saver_and_texture_detail(self):   # RAM saver is one switch; Texture detail (soft textures) is its own Picture row; old Strong moves to both, once
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('if (p.contains(gameKey("ram_saver2", titleId))) return p.getBoolean(gameKey("ram_saver2", titleId), false) ? 1 : 0;', prefs, 'a stored switch is On or Off, never Strong')
         self.assertIn('Profile.switch2(titleId), memoryNote(c, titleId), m.totalMem);', prefs, 'never set: by the device and what the game needs, no profile (test_android_exitnotice.py test_ram_saver_start)')
-        self.assertRegex(prefs, r'static int ramSaverLevel\(.*\n(.*\n){2}.*"ram_saver_level".*\n.*"ram_saver2".*\n.*return ramSaverDefault', 'the player\'s own choice comes first')
+        self.assertRegex(prefs, r'static int ramSaverLevel\(.*\n(.*\n){2}.*Setting.RAM_SAVER.chosen.*\n.*return level.*\n.*"ram_saver2".*\n.*return ramSaverDefault', 'the player\'s own choice comes first')
         self.assertIn('memoryFile(c, titleId).delete();', prefs, 'Reset to defaults forgets what was measured')
         self.assertIn('if (strong && !ownTexDetail(c, titleId)) editTexDetail(e, titleId, 2);', prefs, 'Strong starts Texture detail at Softest')
-        self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"ram_saver_strong", "ram_saver2", "ram_saver_level"', 'Reset to defaults clears the old and new keys')
+        self.assertRegex(prefs, r'RESET_TOO = \{[^}]*"ram_saver_strong", "ram_saver2"', 'Reset to defaults clears the old and new keys')
         act = (SRC / 'GameActivity.java').read_text(encoding='utf-8') + (SRC / 'GameEnv.java').read_text(encoding='utf-8')
         self.assertIn('if (Prefs.ramSaver(act, id) || Prefs.ownRamSaver(act, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(act, id));', act, 'On passes 1, Strong 2, a chosen Off 0')
         self.assertNotIn('env.add("DM_VK_TEX_SOFT', act, 'Texture detail is the Advanced rows: they come with the Advanced lines, once')
         self.assertIn('editTexDetail(e, titleId, null);   // (kept in its Advanced rows', prefs, 'Reset to defaults resets Texture detail')
-        self.assertIn('picture.add(new Ui.Setting(a, "🧶", "Texture detail", v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')
+        self.assertIn('v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')
         self.assertIn('return p != null && p.texSoft ? 1 : 0;', prefs, 'the default is Full unless the profile says tex_soft on')
         self.assertIn('return ownTexDetail(c, titleId) ? v + 1 : 0;', prefs, 'nothing chosen shows as Automatic, the first choice')
         self.assertIn('v == null || v == 0 ? null : v - 1', self.gs, 'Automatic clears the stored choice')
@@ -98,7 +97,7 @@ class Prefs {
         boolean texSoft; static Profile of(String id) { return null; }
         static class Option { String env; } Option[] options;
     }
-    static class TouchMode { static void mode(Context c, String id, String v) {} }
+    static class Setting { static void reset(Context c, String id, SharedPreferences.Editor e) { for (String k : new String[] {"scene_hold", "op_mode", "dlss_mode"}) e.remove(gameKey(k, id)); } }
     static java.io.File memoryFile(Context c, String id) { return new java.io.File("note"); }
     static String gameKey(String k, String id) { return k + "@" + id; }
     static final SharedPreferences prefs = new SharedPreferences();
@@ -199,41 +198,7 @@ class Prefs {
 }'''
         code = code.replace('@advanced@', a[a.index('private static String key('):a.index('/** Auto again')])
         code = code.replace('@texture@', p[p.index('private static void strongMoved('):p.index("/** The dialog's choices: Automatic")])
-        code = code.replace('@reset@', p[p.index('static final String[] GAME_SETTINGS'):p.index('// ---- Recommended settings')])
-        with tempfile.TemporaryDirectory() as d:
-            Path(d, 'Prefs.java').write_text(code)
-            subprocess.run(['java', 'Prefs.java'], cwd=d, check=True)
-
-    @unittest.skipUnless(shutil.which('java'), 'no JDK')
-    def test_switches_when_stopped_before_the_background_write(self):
-        p = (SRC / 'Prefs.java').read_text()
-        setter = p[p.index('static void fpsLocker('):p.index('static int fpsCap(Context c)')]
-        lower = self.gs.split('String lowerKey = ', 1)[1].split('.says(', 1)[0]
-        code = '''import java.util.*;
-class Prefs {
-    static class Context {}
-    static String gameKey(String k, String id) { return k + "@" + id; }
-    static Prefs of(Context c) { return new Prefs(); }
-    static Map<String,Boolean> disk = new HashMap<>(), memory = new HashMap<>();
-    Prefs edit() { return this; }
-    Prefs putBoolean(String k, boolean v) { memory.put(k, v); return this; }
-    void apply() {}   // the queued write has not run yet
-    boolean commit() { disk.putAll(memory); return true; }
-    @setter@
-    public static void main(String[] args) {
-        Context a = new Context();
-        String id = "g", lowerKey = @key@;
-        boolean on = false;
-        @toggle@;
-        memory.clear();   // launcher stopped
-        fpsLocker(a, id, true);
-        memory.clear();
-        if (!disk.equals(Map.of("quiet_lower_screen@g", false, "fps_locker@g", true)))
-            throw new AssertionError("saved switches " + disk);
-    }
-}'''
-        code = code.replace('@setter@', setter).replace('@key@', lower.split(';')[0])
-        code = code.replace('@toggle@', lower.split('(b, on) -> ')[1].rstrip()[:-1])
+        code = code.replace('@reset@', p[p.index('private static final String[] RESET_TOO'):p.index('// ---- Recommended settings')])
         with tempfile.TemporaryDirectory() as d:
             Path(d, 'Prefs.java').write_text(code)
             subprocess.run(['java', 'Prefs.java'], cwd=d, check=True)

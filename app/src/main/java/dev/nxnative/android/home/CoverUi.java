@@ -22,7 +22,7 @@ public final class CoverUi {
     /** The row of the game page: opens a small menu with Set cover image and, when there is one, Reset cover. again redraws the page after a change */
     static Ui.Setting row(HomeScreen a, Game g, Runnable again) {
         boolean has = Covers.has(a, g);
-        return new Ui.Setting(a, "🖼️", Tx.s(R.string.game_cover_image), v -> menu(a, g, again)).value(Tx.s(has ? R.string.game_cover_own : R.string.game_cover_default)).chevron(a);
+        return new Ui.Setting(a, "🖼️", Tx.s(R.string.game_cover_image), R.string.help_cover, v -> menu(a, g, again)).value(Tx.s(has ? R.string.game_cover_own : R.string.game_cover_default)).chevron(a);
     }
 
     private static void menu(HomeScreen a, Game g, Runnable again) {

@@ -2,7 +2,6 @@ package dev.nxnative.android.library;
 
 import dev.nxnative.android.base.Words;
 
-import java.util.Locale;
 
 /**
  * The launcher's words for a game whose pack lacks this APK's shader library and has none it can play on (platform/android/SHADERS.md "Launcher states for shaders"): why the
@@ -17,7 +16,7 @@ public final class ShaderState {
     public enum Off { NONE, PLATFORM, SWITCH, ENV, UNWRITABLE }
 
     /**
-     * titleId: the game's; switchOn: Game settings › Shaders while playing (Prefs.layerBuild); ownEnv: the game's own lines (Prefs.gameEnv, without what layerEnv adds);
+     * titleId: the game's; switchOn: Game settings › Shaders while playing (Setting.SHADERS_WHILE_PLAYING); ownEnv: the game's own lines (Prefs.gameEnv, without what layerEnv adds);
      * writable: a folder the layer can be built in (ShaderLibs.layerWritable). The order is the order the player meets them: the title first (nothing to change), then the switch,
      * the line, the folder
      */

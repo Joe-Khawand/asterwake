@@ -44,7 +44,7 @@ class UpscalerStretch(unittest.TestCase):
         body = body[:body.index('\n    }\n')]
         normal = body.split('if (Prefs.dlssGame(titleId))', 1)[1]
         self.assertIn('"DM_VK_NDSR=" + NDSR[m]', normal)
-        self.assertIn('DlssTune.screenLines(DlssTune.screen(storedScreen(c, titleId), m), s)', normal)
+        self.assertIn('DlssTune.screenLines(DlssTune.screen(Setting.SCREEN_SCALING.chosen(c, titleId), m), s)', normal)
         panel = (JAVA / 'SidePanel.java').read_text()
         self.assertIn('\n        GameUpscaler.screenRows(', panel)
         resolution = panel.split('private void resolutionRow() {', 1)[1].split('note(now ?', 1)[0]

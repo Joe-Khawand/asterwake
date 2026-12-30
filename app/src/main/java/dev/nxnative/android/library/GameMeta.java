@@ -3,7 +3,7 @@ package dev.nxnative.android.library;
 import dev.nxnative.android.base.App;
 import dev.nxnative.android.formats.Nacp;
 import dev.nxnative.android.formats.Nup;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.Ui;
 
 import android.graphics.Bitmap;
@@ -66,7 +66,7 @@ public final class GameMeta {
         boolean nup = Nup.isNup(dump) || Nup.picked(dump);
         boolean local = nup || control != null || dump.isDirectory();
         if (!local && iconId == null && nameId == null) return;
-        String key = dump + "|" + control + "|" + iconId + "|" + nameId + "|" + Nacp.phoneLanguage() + "|" + Prefs.onlineDetails(App.context);
+        String key = dump + "|" + control + "|" + iconId + "|" + nameId + "|" + Nacp.phoneLanguage() + "|" + Setting.ONLINE_DETAILS.get(App.context);
         GameMeta known;
         synchronized (shown) { known = shown.get(key); }
         boolean again = known != null && Looper.myLooper() == Looper.getMainLooper();
@@ -74,7 +74,7 @@ public final class GameMeta {
         new Thread(() -> {
             GameMeta m = !local ? null : control == null ? read(dump) : readFolder(control);
             if (m != null && !again) main.post(() -> done.accept(m));
-            boolean online = Prefs.onlineDetails(App.context) && (dump.exists() || Nup.picked(dump) || Nup.records(dump) != null);   // a game on a card that is out may well have its own
+            boolean online = Setting.ONLINE_DETAILS.get(App.context) && (dump.exists() || Nup.picked(dump) || Nup.records(dump) != null);   // a game on a card that is out may well have its own
             String name = nameId == null || m != null && m.title != null ? null : NetIcons.name(App.context, nameId, online);
             Bitmap icon = iconId == null || m != null && m.icon != null ? null : NetIcons.get(App.context, iconId, online);
             GameMeta all = name == null && icon == null ? m : new GameMeta(icon != null || m == null ? icon : m.icon, name != null || m == null ? name : m.title,

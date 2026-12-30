@@ -15,7 +15,7 @@ import dev.nxnative.android.library.PrepareText;
 import dev.nxnative.android.library.SaveStore;
 import dev.nxnative.android.library.ShaderLibs;
 import dev.nxnative.android.settings.GpuDriver;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.settings.RendererEnv;
 import dev.nxnative.android.settings.ThorProfile;
 
@@ -102,7 +102,7 @@ public final class GpuPrepareService extends Service {
                 env.add("DM_VK_CS_ASYNC=0");
                 env.add("DM_VK_LAYER=0");
                 Native.selftestEnv(env.toArray(new String[0]));
-                int requested = Prefs.shaderWorkers(this);
+                int requested = Setting.SHADER_WORKERS.get(this);
                 importing = true;
                 int rc = Native.prepareCompute(() -> PackService.shaderWorkerLimit(this, requested));
                 if (rc < 0) data.putInt("nativeError", rc);

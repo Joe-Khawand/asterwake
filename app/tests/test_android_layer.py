@@ -58,7 +58,7 @@ class Wiring(unittest.TestCase):
     def test_safeguards_wired(self):
         main = J / 'main/java/dev/nxnative/android'
         ga, svc = (main / 'GameActivity.java').read_text(encoding='utf-8'), (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
-        self.assertIn('"DM_VK_LAYER=0"', (main / 'GameEnv.java').read_text())   # Shaders while playing off
+        self.assertIn('Setting.SHADERS_WHILE_PLAYING.env(act, id, env)', (main / 'GameEnv.java').read_text())   # Shaders while playing off
         hud = (main / 'PrepareOverlay.java').read_text()
         self.assertIn('if (!runLayer) return;', hud)   # no watcher then: the switch as the host got it at the start (the in-game panel's switch is for the next start)
         worker = (main / 'GpuSetup.java').read_text().split('void prepareLayer(', 1)[1].split('\n    }', 1)[0]
@@ -80,7 +80,7 @@ class Wiring(unittest.TestCase):
             t = (main / f'{f}.java').read_text(encoding='utf-8')
             self.assertNotRegex(t, r'(shadersOnDemand|layerCovers|libraryBlock|shaderUpdateOptional)\([^;]*Prefs\.gameEnv\(', f)
         gs = (main / 'GameSettings.java').read_text(encoding='utf-8')
-        self.assertIn('"Shaders while playing"', gs); self.assertIn('"Import a library"', gs); self.assertIn('R.plurals.game_n_built_while_you_play', gs); self.assertIn('Prefs.layerBuild(a, g.titleId, !on)', gs)   # the one small row and its dialog
+        self.assertIn('"Shaders while playing"', gs); self.assertIn('"Import a library"', gs); self.assertIn('R.plurals.game_n_built_while_you_play', gs); self.assertIn('Setting.SHADERS_WHILE_PLAYING.set(a, g.titleId, !on)', gs)   # the one small row and its dialog
         self.assertIn('Prefs.layerExplained', (main / 'StartGame.java').read_text(encoding='utf-8'))
         lw = (main / 'LayerWatch.java').read_text(encoding='utf-8')
         self.assertIn('RETRY_MS = 5000', lw); self.assertIn('MAX_EMPTY_RUNS = 5', lw)
@@ -315,8 +315,8 @@ class Pending(unittest.TestCase):
         self.assertEqual(javatext.english()[0]['building_pipelines'], 'Building pipelines · %1$s')
         self.assertIn('line(s, layerMessage)', overlay)
         self.assertNotIn('overlayItem', show)
-        self.assertIn('Prefs.layerLabel(act, w)', (main / 'SidePanel.java').read_text(encoding='utf-8'))
-        self.assertIn('Prefs.layerLabel(a, w)', (main / 'SettingsPage.java').read_text(encoding='utf-8'))
+        self.assertIn('Setting.SHADER_LABEL.set(act, w)', (main / 'SidePanel.java').read_text(encoding='utf-8'))
+        self.assertIn('Setting.SHADER_LABEL.set(a, w)', (main / 'SettingsPage.java').read_text(encoding='utf-8'))
 
     def test_label_honest(self):
         # "Building shaders" only while the packer builds; between runs that settled nothing the label says it waits and when it tries again

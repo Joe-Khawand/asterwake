@@ -41,7 +41,7 @@ final class GameFilesPage {
         String noProfile = Profile.missing(g.titleId, g.name);
         if (savesTab) {
             LinearLayout saves = Ui.add(content, Ui.listCard(a), 16);
-            saves.addView(new Ui.Setting(a, "💾", Tx.s(R.string.home_back_up_saves), v -> SaveUi.backup(a, g)).value(SaveUi.backupLine(a, g)).chevron(a).view);
+            saves.addView(new Ui.Setting(a, "💾", Tx.s(R.string.home_back_up_saves), R.string.help_back_up_saves, v -> SaveUi.backup(a, g)).value(SaveUi.backupLine(a, g)).chevron(a).view);
             saves.addView(new Ui.Setting(a, "♻️", Tx.s(R.string.home_restore_saves), v -> SaveUi.restoreList(a, g)).value(Tx.s(R.string.home_from_a_backup_the_current)).chevron(a).view);
             saves.addView(new Ui.Setting(a, "📥", Tx.s(R.string.home_import_save), v -> SaveUi.importPick(a, g)).value(Tx.s(R.string.home_a_zip_or_a_save)).chevron(a).view);
             if (Ui.groups()) return;   // the path stays out of the new look: Back up and Restore need none

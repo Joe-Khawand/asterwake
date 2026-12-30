@@ -5,6 +5,7 @@ import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.library.Game;
 import dev.nxnative.android.library.HomeScreen;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.settings.SettingLabels;
 import dev.nxnative.android.ui.AppVolume;
 import dev.nxnative.android.ui.StepSlider;
@@ -12,7 +13,7 @@ import dev.nxnative.android.ui.Ui;
 
 import java.util.function.Consumer;
 
-/** The gamepad sticks' dead zone and sensitivity (Prefs.deadzone, Prefs.stickSens): a row each in Settings (g null) and on a game's page, in steps of 5 % and 10 % */
+/** The gamepad sticks' dead zone and sensitivity (Setting.DEAD_ZONE, Setting.STICK_SENSITIVITY): a row each in Settings (g null) and on a game's page, in steps of 5 % and 10 % */
 public final class StickUi {
     private static final int DEAD_STEP = 5, SENS_STEP = 10;
 
@@ -31,15 +32,15 @@ public final class StickUi {
     public static Ui.Setting deadzone(HomeScreen a, Game g, Runnable done) {
         String id = g == null ? null : g.titleId;
         return row(a, g, "🕹️", R.string.common_stick_dead_zone, R.string.help_stick_dead_zone, 0, Prefs.DEADZONE_MAX, DEAD_STEP,
-                g == null ? Prefs.deadzone(a) : Prefs.deadzone(a, id), Prefs.deadzone(a), g == null || Prefs.ownDeadzone(a, id),
-                pct -> { if (g == null) Prefs.deadzoneDefault(a, pct); else Prefs.deadzone(a, id, pct); }, done);
+                g == null ? Setting.DEAD_ZONE.get(a) : Setting.DEAD_ZONE.get(a, id), Setting.DEAD_ZONE.get(a), g == null || Setting.DEAD_ZONE.own(a, id),
+                pct -> { if (g == null) Setting.DEAD_ZONE.set(a, pct); else Setting.DEAD_ZONE.set(a, id, pct); }, done);
     }
 
     public static Ui.Setting sensitivity(HomeScreen a, Game g, Runnable done) {
         String id = g == null ? null : g.titleId;
         return row(a, g, "🎚️", R.string.common_stick_sensitivity, R.string.help_stick_sensitivity, Prefs.STICK_MIN, Prefs.STICK_MAX, SENS_STEP,
-                g == null ? Prefs.stickSens(a) : Prefs.stickSens(a, id), Prefs.stickSens(a), g == null || Prefs.ownStickSens(a, id),
-                pct -> { if (g == null) Prefs.stickSensDefault(a, pct); else Prefs.stickSens(a, id, pct); }, done);
+                g == null ? Setting.STICK_SENSITIVITY.get(a) : Setting.STICK_SENSITIVITY.get(a, id), Setting.STICK_SENSITIVITY.get(a), g == null || Setting.STICK_SENSITIVITY.own(a, id),
+                pct -> { if (g == null) Setting.STICK_SENSITIVITY.set(a, pct); else Setting.STICK_SENSITIVITY.set(a, id, pct); }, done);
     }
 
     private static Ui.Setting row(HomeScreen a, Game g, String icon, int label, int help, int lo, int hi, int step, int now, int settings, boolean own,

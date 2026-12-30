@@ -9,6 +9,7 @@ import dev.nxnative.android.library.Game;
 import dev.nxnative.android.library.HomeScreen;
 import dev.nxnative.android.settings.Cheats;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.PadFocus;
 import dev.nxnative.android.ui.Ui;
 
@@ -59,7 +60,7 @@ public final class CheatsUi {
     /** The rows, into Game settings' Game options */
     public static void rows(HomeScreen a, Game g, java.util.function.Consumer<Ui.Setting> add, Runnable again) {
         String id = g.titleId;
-        Ui.Setting sw = new Ui.Setting(a, "🧪", a.getString(R.string.cheats_title), null).toggle(a, Prefs.cheats(a, id), (b, on) -> Prefs.cheats(a, id, on));
+        Ui.Setting sw = Setting.CHEATS.toggle(a, id);
         sw.badge(Tx.s(R.string.game_experimental)).says(a.getString(R.string.cheats_on), a.getString(R.string.cheats_off));
         add.accept(sw);
         int n = Cheats.importedFiles(folder(a, id)).size();
@@ -123,14 +124,14 @@ public final class CheatsUi {
                     c = Cheats.readZip(in, g.titleId, builds);
                 }
                 int n = Cheats.takeZip(folder, c, builds);
-                if (c.master != null) Prefs.cheats(a, g.titleId, c.master);
+                if (c.master != null) Setting.CHEATS.set(a, g.titleId, c.master);
                 if (c.on != null) Prefs.cheatsOn(a, g.titleId, c.on);
                 Toast.makeText(a, a.getString(R.string.cheats_zip_done, n), Toast.LENGTH_LONG).show();
             } else {
                 String build = builds.isEmpty() ? "" : builds.iterator().next();
                 try (OutputStream os = cr.openOutputStream(doc)) {
                     if (os == null) throw new IOException("the place picked cannot be written");
-                    Cheats.exportZip(os, g.titleId, build, folder, Prefs.cheats(a, g.titleId), Prefs.cheatsOn(a, g.titleId));
+                    Cheats.exportZip(os, g.titleId, build, folder, Setting.CHEATS.get(a, g.titleId), Prefs.cheatsOn(a, g.titleId));
                 }
                 Toast.makeText(a, a.getString(R.string.cheats_exported), Toast.LENGTH_LONG).show();
             }

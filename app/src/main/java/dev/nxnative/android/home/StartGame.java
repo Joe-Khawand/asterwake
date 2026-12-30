@@ -21,13 +21,13 @@ import dev.nxnative.android.library.GameList;
 import dev.nxnative.android.library.Job;
 import dev.nxnative.android.library.PrepareText;
 import dev.nxnative.android.library.SaveWork;
-import dev.nxnative.android.library.ShaderLibs;
 import dev.nxnative.android.library.ShaderState;
 import dev.nxnative.android.play.GameReturn;
 import dev.nxnative.android.play.ThorLowerScreen;
 import dev.nxnative.android.prepare.Ondevice;
 import dev.nxnative.android.prepare.PackUi;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.PadFocus;
 import dev.nxnative.android.ui.Ui;
 
@@ -172,7 +172,7 @@ public final class StartGame {
                 && Pack.libraryOf(new File(g.packDir)) == null) {   // only the player's switch keeps it from playing now: say so, and offer to turn it on
             AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(Tx.s(R.string.home_shaders_missing))
                     .setMessage(GameSettings.neededText(new File(g.packDir), g.titleId, ShaderState.Off.SWITCH, dump))
-                    .setPositiveButton(Tx.s(R.string.home_turn_on_and_play), (d, w) -> { Prefs.layerBuild(a, g.titleId, true); a.refresh(); launch(g, artCard); })
+                    .setPositiveButton(Tx.s(R.string.home_turn_on_and_play), (d, w) -> { Setting.SHADERS_WHILE_PLAYING.set(a, g.titleId, true); a.refresh(); launch(g, artCard); })
                     .setNegativeButton(Tx.s(R.string.common_cancel), null);
             if (dump) b.setNeutralButton(Tx.s(R.string.common_prepare), (d, w) -> Ondevice.prepareNow(a, gd, false));
             else b.setNeutralButton(Tx.s(R.string.home_pick_pack_folder), (d, w) -> pickPack.run());
@@ -266,7 +266,7 @@ public final class StartGame {
         Ondevice.playTakesLead(a);   // a running shader check stops and waits at the front of the line; the game does not wait for it
         Game.touch(a, g.titleId.equals(artCard.titleId) ? g : artCard);   // a paired edition starts its own pack from the application's card
         Intent intent = new Intent(a, GameActivity.class).putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir);
-        if (ThorLowerScreen.presentationDisplay(a) != null && Prefs.lowerScreen(a) == Prefs.LOWER_COVER) {
+        if (ThorLowerScreen.presentationDisplay(a) != null && Setting.LOWER_SCREEN.get(a) == Prefs.LOWER_COVER) {
             intent.putExtra(ThorLowerScreen.COVER_TITLE, artCard.titleId).putExtra(ThorLowerScreen.COVER_PACK, artCard.packDir);
         }
         if (a.getIntent().getBooleanExtra("no_pause", false)) intent.putExtra("no_pause", true);

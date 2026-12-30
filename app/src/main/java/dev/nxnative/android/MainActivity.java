@@ -41,6 +41,7 @@ import dev.nxnative.android.saves.UsersUi;
 import dev.nxnative.android.settings.Lsfg;
 import dev.nxnative.android.settings.PadPanel;
 import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.settings.ThorProfile;
 import dev.nxnative.android.ui.BananaBackgroundView;
 import dev.nxnative.android.ui.HintBar;
@@ -157,7 +158,7 @@ public final class MainActivity extends HomeScreen {
             bananas.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             settings.popped(n);
         });
-        bananas.setLook(Prefs.background(this));
+        bananas.setLook(Setting.BACKGROUND.get(this));
         getWindow().setDecorFitsSystemWindows(false);   // the page reaches under the bars; only Ui.page said so, and the Overhaul pages are not made by it (purple bars before Android 15)
         setContentView(frame);
         frame.getViewTreeObserver().addOnGlobalFocusChangeListener((o, n) -> {
@@ -167,7 +168,7 @@ public final class MainActivity extends HomeScreen {
             hintUpdate();
         });   // a controller or keyboard moves the focus
         PadFocus.watch(getWindow());   // a controller: the focus frame (PadFocus)
-        if (Prefs.uiSounds(this)) UiSound.init(this);   // ready before the first press
+        if (Setting.UI_SOUNDS.get(this)) UiSound.init(this);   // ready before the first press
         build();
         if (saved == null) { setIntent(gated(getIntent())); fromIntent(getIntent()); GameReturn.back(this, getIntent()); }   // start() reads no_pause from getIntent() too; GameReturn: Home made anew by the app's icon while a game runs
         resumeImport();
@@ -750,7 +751,7 @@ public final class MainActivity extends HomeScreen {
         }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         if (request == PICK_BG) {
-            if (UiLook.pickBackground(this, data.getData())) { Prefs.background(this, 2); bananas.setLook(2); }
+            if (UiLook.pickBackground(this, data.getData())) { Setting.BACKGROUND.set(this, 2); bananas.setLook(2); }
             else Toast.makeText(this, Tx.s(R.string.home_that_file_is_not_a), Toast.LENGTH_LONG).show();
             if (settingsPage) build();
             return;

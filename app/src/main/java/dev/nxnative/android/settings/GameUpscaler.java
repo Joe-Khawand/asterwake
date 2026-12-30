@@ -32,6 +32,7 @@ public final class GameUpscaler {
      *  New choices go at the end: the stored choice is an index into this list */
     static final String[] MODES = {"Nearest neighbor (fastest, blocky)", "Bilinear (fastest, softest)", "FSR 1 (sharp, fast; too bright on Qualcomm's driver in some games)", "Native (sharpest, slowest)", "SGSR 1 (sharp, fast, one pass)"};
     static final int[] NDSR = {3, 1, 2, 0, 4, 5};   // 5: AMD FSR 4.1.2 Lite INT8 on the Hexagon NPU (the GPU until its graph is compiled)
+    static final int COUNT = BuildConfig.NX_FSR4 ? NDSR.length : MODES.length;
     static final int MODE_DEFAULT = 4;   // SGSR 1 (FSR 1 is too bright on Qualcomm's driver in Ocarina of Time: open, docs/reference/shaders.md)
     public static final int MODE_FSR = 2, MODE_NATIVE = 3, MODE_FSR4 = 5;
     /** RCAS sharpness in stops (0 the strongest, each stop halves it); below 0: no RCAS */
@@ -39,61 +40,48 @@ public final class GameUpscaler {
     static final String[] SHARP_NAMES = {"Off", "Softer", "Soft", "Default", "Max"};
 
     /** The choice's index in MODES (stored as ndsr_choice2: the earlier key's indices meant another order): the main screen's default, then each game's own */
-    public static int mode(Context c) { int m = Prefs.of(c).getInt("ndsr_choice2", MODE_DEFAULT); return m >= 0 && m < (BuildConfig.NX_FSR4 ? NDSR.length : MODES.length) ? m : MODE_DEFAULT; }
-    public static void modeDefault(Context c, int m) { Prefs.of(c).edit().putInt("ndsr_choice2", m).commit(); }
-    public static boolean ownMode(Context c, String titleId) { return Prefs.of(c).contains(Prefs.gameKey("ndsr_choice2", titleId)); }
+    public static int mode(Context c) { return Setting.UPSCALER.get(c); }
     /** The game's own choice, else the recommended one (Prefs.recommended), else the main screen's */
     public static int mode(Context c, String titleId) {
         int r = Prefs.dlssGame(titleId) ? -1 : Recommend.index(Recommend.UPSCALERS, Prefs.rec(c, titleId, Recommend.UPSCALER)), d = r >= 0 ? r : mode(c);
-        int m = Prefs.of(c).getInt(Prefs.gameKey("ndsr_choice2", titleId), d);
-        return m >= 0 && m < (BuildConfig.NX_FSR4 ? NDSR.length : MODES.length) ? m : d;
+        Integer m = Setting.UPSCALER.chosen(c, titleId);
+        return m != null ? m : d;
     }
     public static void mode(Context c, String titleId, Integer m) {
-        if (m == null) Prefs.of(c).edit().remove(Prefs.gameKey("ndsr_choice2", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("ndsr_choice2", titleId), m).commit();
+        Setting.UPSCALER.set(c, titleId, m);
         if (!liteNextStart(c) || !fsr4(c, titleId)) push(c, titleId);
     }
-    public static float sharp(Context c) { return Prefs.of(c).getFloat("ndsr_sharp", 0.25f); }   // AMD's default
-    public static void sharpDefault(Context c, float s) { Prefs.of(c).edit().putFloat("ndsr_sharp", s).commit(); }
-    public static boolean ownSharp(Context c, String titleId) { return Prefs.of(c).contains(Prefs.gameKey("ndsr_sharp", titleId)); }
-    public static float sharp(Context c, String titleId) { return Prefs.of(c).getFloat(Prefs.gameKey("ndsr_sharp", titleId), sharp(c)); }
     public static void sharp(Context c, String titleId, Float s) {
-        if (s == null) Prefs.of(c).edit().remove(Prefs.gameKey("ndsr_sharp", titleId)).commit(); else Prefs.of(c).edit().putFloat(Prefs.gameKey("ndsr_sharp", titleId), s).commit();
+        Setting.SHARPNESS.set(c, titleId, s);
         push(c, titleId);
     }
     public static String sharpName(float s) { for (int i = 0; i < SHARPS.length; i++) if (SHARPS[i] == s) return Tx.arr(R.array.arr_fsr_sharp)[i]; return Tx.arr(R.array.arr_fsr_sharp)[0]; }
-    public static String sharpName(Context c, String titleId) { return sharpName(sharp(c, titleId)); }
+    public static String sharpName(Context c, String titleId) { return sharpName(Setting.SHARPNESS.get(c, titleId)); }
     public static int sharpIndex(float s) { for (int i = 0; i < SHARPS.length; i++) if (SHARPS[i] == s) return i; return 0; }
 
     // A game whose DLSS runs on the host's GSR2 stand-in (Prefs.dlssGame): Motion clarity and Temporal sharpness (DlssTune), each game's own or the default, sent live like the rest
-    public static boolean ownClarity(Context c, String titleId) { return Prefs.of(c).contains(Prefs.gameKey("gsr2_clarity", titleId)); }
-    public static int clarity(Context c, String titleId) { return DlssTune.clamp(Prefs.of(c).getInt(Prefs.gameKey("gsr2_clarity", titleId), DlssTune.CLARITY_DEFAULT), DlssTune.CLARITY_NAMES.length, DlssTune.CLARITY_DEFAULT); }
     public static void clarity(Context c, String titleId, Integer v) {
-        if (v == null) Prefs.of(c).edit().remove(Prefs.gameKey("gsr2_clarity", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("gsr2_clarity", titleId), v).commit();
+        Setting.MOTION_CLARITY.set(c, titleId, v);
         push(c, titleId);
     }
-    public static boolean ownDlssSharp(Context c, String titleId) { return Prefs.of(c).contains(Prefs.gameKey("dlss_sharp", titleId)); }
-    /** The index into DlssTune.SHARPS */
-    public static int dlssSharp(Context c, String titleId) { return DlssTune.clamp(Prefs.of(c).getInt(Prefs.gameKey("dlss_sharp", titleId), DlssTune.SHARP_DEFAULT), DlssTune.SHARPS.length, DlssTune.SHARP_DEFAULT); }
     public static void dlssSharp(Context c, String titleId, Integer v) {
-        if (v == null) Prefs.of(c).edit().remove(Prefs.gameKey("dlss_sharp", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("dlss_sharp", titleId), v).commit();
+        Setting.DLSS_SHARPNESS.set(c, titleId, v);
         push(c, titleId);
     }
 
     // A game on the DLSS stand-in: its Upscaler row is the stand-in's mode (Tx.arr(R.array.arr_dlss_modes)), stored per game only (no main-screen default: no other game has the stand-in)
-    public static boolean ownDlssMode(Context c, String titleId) { return Prefs.of(c).contains(Prefs.gameKey("dlss_mode", titleId)); }
     public static int dlssMode(Context c, String titleId) {   // the game's own, else the recommended one (Prefs.recommended), else the stand-in's default
         int r = Recommend.index(Recommend.DLSS_MODES, Prefs.rec(c, titleId, Recommend.UPSCALER)), d = r >= 0 ? r : DlssTune.MODE_DEFAULT;
-        return DlssTune.clamp(Prefs.of(c).getInt(Prefs.gameKey("dlss_mode", titleId), d), Tx.arr(R.array.arr_dlss_modes).length, d);
+        Integer v = Setting.DLSS_MODE.chosen(c, titleId);
+        return DlssTune.clamp(v == null ? d : v, Tx.arr(R.array.arr_dlss_modes).length, d);
     }
     public static void dlssMode(Context c, String titleId, Integer v) {
-        if (v == null) Prefs.of(c).edit().remove(Prefs.gameKey("dlss_mode", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("dlss_mode", titleId), v).commit();
+        Setting.DLSS_MODE.set(c, titleId, v);
         if (!liteNextStart(c) || !fsr4(c, titleId)) push(c, titleId);
     }
 
     // Screen scaling, the present's scaling of the window to the screen (DlssTune.SCREEN_NAMES, DM_VK_PRESENT_SCALE), stored per game only;
     // unset, it follows the stored Upscaler choice (DlssTune.screenOf: SGSR 1 for the default SGSR 1, else as before, with no line of its own)
-    static boolean ownScreen(Context c, String titleId) { return Prefs.of(c).contains(Prefs.gameKey("screen_scale", titleId)); }
-    public static Integer storedScreen(Context c, String titleId) { return ownScreen(c, titleId) ? Prefs.of(c).getInt(Prefs.gameKey("screen_scale", titleId), -1) : null; }
     /** The screen of a running game (GameActivity): whether its start made FSR 4 Lite ready */
     public interface Running { boolean liteReady(); }
 
@@ -102,7 +90,7 @@ public final class GameUpscaler {
         int requested = mode(c, id);
         return c instanceof Running && requested == MODE_FSR4 && liteNextStart(c) ? activeMode : requested;
     }
-    public static int screen(Context c, String titleId) { return DlssTune.screen(storedScreen(c, titleId), liveMode(c, titleId)); }
+    public static int screen(Context c, String titleId) { return DlssTune.screen(Setting.SCREEN_SCALING.chosen(c, titleId), liveMode(c, titleId)); }
     /** Native and Lite map to a different scaler, and a DLSS game chooses its first stage separately. */
     public static String screenDefaultLabel(Context c, String titleId) {
         int mode = liveMode(c, titleId);
@@ -110,18 +98,18 @@ public final class GameUpscaler {
         return Tx.s(R.string.game_default_value, Tx.arr(R.array.arr_screen_scale)[DlssTune.screenOf(mode)]);
     }
     public static void screen(Context c, String titleId, Integer v) {
-        if (v == null) Prefs.of(c).edit().remove(Prefs.gameKey("screen_scale", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("screen_scale", titleId), v).commit();
+        Setting.SCREEN_SCALING.set(c, titleId, v);
         push(c, titleId);
     }
 
     /** Launch and live control use the same two stages. Without a screen override the original choice drives both. */
     static List<String> lines(Context c, String titleId) {
-        int m = mode(c, titleId); float s = sharp(c, titleId);
-        if (Prefs.dlssGame(titleId)) return DlssTune.lines(dlssMode(c, titleId), clarity(c, titleId), dlssSharp(c, titleId), m, s, storedScreen(c, titleId));
+        int m = mode(c, titleId); float s = Setting.SHARPNESS.get(c, titleId);
+        if (Prefs.dlssGame(titleId)) return DlssTune.lines(dlssMode(c, titleId), Setting.MOTION_CLARITY.get(c, titleId), Setting.DLSS_SHARPNESS.get(c, titleId), m, s, Setting.SCREEN_SCALING.chosen(c, titleId));
         List<String> lines = new java.util.ArrayList<>();
         lines.add("DM_VK_NDSR=" + NDSR[m]);
         lines.add("DM_VK_NDSR_SHARP=" + s);
-        lines.addAll(DlssTune.screenLines(DlssTune.screen(storedScreen(c, titleId), m), s));
+        lines.addAll(DlssTune.screenLines(DlssTune.screen(Setting.SCREEN_SCALING.chosen(c, titleId), m), s));
         return lines;
     }
     public static void env(Context c, String titleId, List<String> env) {
@@ -147,8 +135,8 @@ public final class GameUpscaler {
             // to its one-shot initializer. Independent screen scaling still works.
             List<String> ls;
             if (deferred)
-                ls = DlssTune.screenLines(screen(c, titleId), sharp(c, titleId));
-            else ls = Prefs.dlssGame(titleId) ? DlssTune.ctlLines(dlssMode(c, titleId), clarity(c, titleId), dlssSharp(c, titleId), mode(c, titleId), sharp(c, titleId), storedScreen(c, titleId)) : lines(c, titleId);
+                ls = DlssTune.screenLines(screen(c, titleId), Setting.SHARPNESS.get(c, titleId));
+            else ls = Prefs.dlssGame(titleId) ? DlssTune.ctlLines(dlssMode(c, titleId), Setting.MOTION_CLARITY.get(c, titleId), Setting.DLSS_SHARPNESS.get(c, titleId), mode(c, titleId), Setting.SHARPNESS.get(c, titleId), Setting.SCREEN_SCALING.chosen(c, titleId)) : lines(c, titleId);
             StringBuilder b = new StringBuilder(); for (String l : ls) b.append("env ").append(l).append('\n');
             w.write(b.toString());
             if (!deferred) activeMode = mode(c, titleId);
@@ -196,7 +184,7 @@ public final class GameUpscaler {
             b.setId(3400 + i);
             g.addView(b);
         }
-        Integer choice = storedScreen(c, titleId);
+        Integer choice = Setting.SCREEN_SCALING.chosen(c, titleId);
         g.check(DlssTune.screenValid(choice) ? 3400 + choice : 3399);
         box.addView(g);
         boolean gameFsr = gameScaler && !Prefs.dlssGame(titleId) && liveMode(c, titleId) == MODE_FSR;
@@ -205,7 +193,7 @@ public final class GameUpscaler {
         box.addView(l);
         RadioGroup s = new RadioGroup(c);
         s.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < SHARPS.length; i++) { RadioButton b = new RadioButton(c); b.setText(Tx.arr(R.array.arr_fsr_sharp)[i]); b.setId(3500 + i); s.addView(b); if (SHARPS[i] == sharp(c, titleId)) b.setChecked(true); }
+        for (int i = 0; i < SHARPS.length; i++) { RadioButton b = new RadioButton(c); b.setText(Tx.arr(R.array.arr_fsr_sharp)[i]); b.setId(3500 + i); s.addView(b); if (SHARPS[i] == Setting.SHARPNESS.get(c, titleId)) b.setChecked(true); }
         s.setOnCheckedChangeListener((gr, id) -> sharp(c, titleId, SHARPS[id - 3500]));
         box.addView(s);
         Runnable shown = () -> { int v = gameFsr || DlssTune.showsScreenSharp(screen(c, titleId)) ? android.view.View.VISIBLE : android.view.View.GONE; l.setVisibility(v); s.setVisibility(v); };
@@ -224,17 +212,17 @@ public final class GameUpscaler {
         for (int i = 0; i < Tx.arr(R.array.arr_dlss_modes).length; i++) { RadioButton b = new RadioButton(c); b.setText(modeLabel(c, Tx.arr(R.array.arr_dlss_modes)[i], i == DlssTune.MODE_FSR4)); b.setId(3300 + i); g.addView(b); if (i == dlssMode(c, titleId)) b.setChecked(true); }
         box.addView(g);
         TextView clHead = new TextView(c); box.addView(clHead);
-        android.view.View cl = StepSlider.view(c, Tx.s(R.string.game_motion_clarity), DlssTune.clarityNames(), clarity(c, titleId), DlssTune.CLARITY_LEFT, DlssTune.CLARITY_RIGHT,
+        android.view.View cl = StepSlider.view(c, Tx.s(R.string.game_motion_clarity), DlssTune.clarityNames(), Setting.MOTION_CLARITY.get(c, titleId), DlssTune.CLARITY_LEFT, DlssTune.CLARITY_RIGHT,
                                                clHead::setText, i -> clarity(c, titleId, i));
         box.addView(cl);
         TextView shHead = new TextView(c); box.addView(shHead);
-        android.view.View sh = StepSlider.view(c, DlssTune.sharpTitle(dlssMode(c, titleId)), DlssTune.sharpNames(), dlssSharp(c, titleId), Tx.s(R.string.game_softer), Tx.s(R.string.game_sharper),
+        android.view.View sh = StepSlider.view(c, DlssTune.sharpTitle(dlssMode(c, titleId)), DlssTune.sharpNames(), Setting.DLSS_SHARPNESS.get(c, titleId), Tx.s(R.string.game_softer), Tx.s(R.string.game_sharper),
                                                t -> shHead.setText(DlssTune.sharpTitle(dlssMode(c, titleId)) + t.substring(t.indexOf(':'))), i -> dlssSharp(c, titleId, i));
         box.addView(sh);
         Runnable shown = () -> {
             int m = dlssMode(c, titleId), vc = DlssTune.showsClarity(m) ? android.view.View.VISIBLE : android.view.View.GONE, vs = DlssTune.showsSharp(m) ? android.view.View.VISIBLE : android.view.View.GONE;
             clHead.setVisibility(vc); cl.setVisibility(vc); shHead.setVisibility(vs); sh.setVisibility(vs);
-            shHead.setText(StepSlider.title(DlssTune.sharpTitle(m), DlssTune.sharpNames(), dlssSharp(c, titleId)));
+            shHead.setText(StepSlider.title(DlssTune.sharpTitle(m), DlssTune.sharpNames(), Setting.DLSS_SHARPNESS.get(c, titleId)));
         };
         shown.run();
         g.setOnCheckedChangeListener((gr, id) -> { dlssMode(c, titleId, id - 3300); shown.run(); });

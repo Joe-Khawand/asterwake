@@ -10,7 +10,7 @@ import dev.nxnative.android.library.SaveStore;
 import dev.nxnative.android.library.SaveWork;
 import dev.nxnative.android.library.SaveZip;
 import dev.nxnative.android.library.Users;
-import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.PadFocus;
 import dev.nxnative.android.ui.Ui;
 
@@ -23,7 +23,6 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.util.Log;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -85,7 +84,7 @@ final class UpdateBackupUi {
 
     /** Backs up the saves before install runs (when the setting is on); askLater: Open settings was picked, the update waits for the return; cancel: the update is dropped */
     static void beforeInstall(Activity a, Runnable install, Runnable askLater, Runnable cancel) {
-        if (!Prefs.backupBeforeUpdate(a)) { install.run(); return; }
+        if (!Setting.BACKUP_BEFORE_UPDATE.get(a)) { install.run(); return; }
         Context app = a.getApplicationContext();
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.settings_update_backing_up)).setCancelable(false).show();
         new Thread(() -> {   // listing the games' folders reads the storage

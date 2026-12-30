@@ -85,10 +85,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('SceneRes.overlay(pack.scenes, packDir, rp.id)', act)
         self.assertLess(act.index('SceneRes.envLine(ov)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
         gs = (SRC / 'GameSettings.java').read_text(encoding='utf-8')
-        self.assertIn('"Resolution", v -> presets(a, g, again)', gs)
-        self.assertIn('"Window", v -> resolution(a, g, again)', gs); self.assertIn('"3D scene", v -> scene(a, g, again)', gs)
-        prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
-        self.assertIn('"res_preset"', prefs.split('GAME_SETTINGS')[1].split(';')[0], 'Reset to defaults forgets it')
+        self.assertIn('Setting.WINDOW.row(a, v -> presets(a, g, again))', gs)
+        self.assertIn('"Window", v -> resolution(a, g, again)', gs); self.assertIn('Setting.SCENE_RES.row(a, v -> scene(a, g, again))', gs)
         side = (SRC / 'SidePanel.java').read_text(encoding='utf-8')
         self.assertIn('p.resolutionLive(p.inMode(Prefs.startWindow(act, game()), Prefs.opMode(act, game())))', side, 'the in-game panel changes the preset\'s window live')
 

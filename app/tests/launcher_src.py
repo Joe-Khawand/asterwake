@@ -68,3 +68,9 @@ def path(name):
     """A file of the repository by its path in it, a Java class of the launcher as it is in APP"""
     app = 'app/src/'
     return APP / name[len(app):] if name.startswith(app) and name.endswith(('.java', '.c', 'AndroidManifest.xml')) else SOURCES.parents[1] / name
+
+
+def settings(kind='class', **values):
+    """A stand-in for the list of settings (Setting.java) in a compiled test: settings(RUMBLE='Boolean true') gives Setting.RUMBLE, which answers true until a test sets its .now"""
+    return (f'{kind} Setting {{\n    static class One<T> {{ T now; One(T v) {{ now = v; }} T get(Object... of) {{ return now; }} T chosen(Object... of) {{ return now; }} }}\n'
+            + ''.join('    static final One<{0}> {1} = new One<>({2});\n'.format(v.split(' ', 1)[0], k, v.split(' ', 1)[1]) for k, v in values.items()) + '}\n')

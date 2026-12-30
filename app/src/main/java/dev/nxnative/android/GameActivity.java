@@ -45,7 +45,7 @@ import dev.nxnative.android.settings.GameUpscaler;
 import dev.nxnative.android.settings.Lsfg;
 import dev.nxnative.android.settings.PadPanel;
 import dev.nxnative.android.settings.Prefs;
-import dev.nxnative.android.settings.TouchMode;
+import dev.nxnative.android.settings.Setting;
 import dev.nxnative.android.ui.AppVolume;
 import dev.nxnative.android.ui.GroupsDialog;
 import dev.nxnative.android.ui.PadFocus;
@@ -183,7 +183,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.addView(handle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.END | Gravity.TOP));
         // Auto with a gamepad connected, or Off: the handle goes with the controls (Back or a gamepad's Home button opens the menu, and the panel from it)
         controls.onSwitch = v -> updateHandle(v);
-        controls.setMode(TouchMode.mode(this, id));
+        controls.setMode(Setting.TOUCH_CONTROLS.get(this, id));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> handle.setTranslationY((b - t) * 0.3f - 70 * dp));
         // Paused (pause(): the in-game panel's Pause, or the screen coming back with pause-on-return on): the game is suspended until a tap, or A / Start on a gamepad.
         // Under the panel and its handle, so Stop stays reachable
@@ -200,7 +200,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         panelHint(root);
         root.setOnApplyWindowInsetsListener((v, in) -> { hud.insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
         setContentView(root);
-        clean(Prefs.clean(this));   // the saved clean picture applies to the controls and the panel strip too, not only to the overlay/log settings
+        clean(Setting.CLEAN_PICTURE.get(this));   // the saved clean picture applies to the controls and the panel strip too, not only to the overlay/log settings
         immersive();
         TextInput.screen(this);
         GameMessage.screen(this);
@@ -234,7 +234,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      *  alone (the host's present stops drawing because overlayOn() is false); Back / Home still opens the menu and the panel from it, where the same button restores them. */
     public void clean(boolean hidden) {
         clean = hidden;
-        Prefs.clean(this, hidden);
+        Setting.CLEAN_PICTURE.set(this, hidden);
         hud.clean(hidden);
         if (controls != null) controls.setClean(hidden);
         updateHandle(controls == null || controls.normalVisible());
@@ -254,7 +254,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** At the start and when a recreated screen attaches to the running game (attach: the old screen's loops were stopped); one loop, never two */
     private void pinStart() {
         ui.removeCallbacks(pinRun);
-        if (Prefs.pinThreads(this, titleId())) ui.postDelayed(pinRun, 2000);
+        if (Setting.FAST_CORES.get(this, titleId())) ui.postDelayed(pinRun, 2000);
     }
 
     private FrameLayout rootView;
@@ -460,7 +460,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         int hostPaused = Native.paused();
         if (hostPaused < 0) Native.lifecycle(5);   // a host without nxhost_paused: its pause is not known, so it is continued and paused again by the setting alone
         // Pause-on-return only after a real trip to the background: a screen recreated while it showed (a wallpaper colour or theme change) does not pause the game
-        if (hostPaused == 1 || hostInBackground && Prefs.pauseOnReturn(this, titleId())) { paused = true; Native.lifecycle(4); pausedView.setVisibility(View.VISIBLE); }
+        if (hostPaused == 1 || hostInBackground && Setting.PAUSE_ON_RETURN.get(this, titleId())) { paused = true; Native.lifecycle(4); pausedView.setVisibility(View.VISIBLE); }
         ui.postDelayed(hud::fpsTick, 500);
         pinStart();
         hud.skipStart();
@@ -735,7 +735,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private void panelHint(FrameLayout root) {
         if (Prefs.panelHinted(this)) return;
         Prefs.panelHinted(this, true);
-        int how = Prefs.panelPad(this, titleId());
+        int how = Setting.PANEL_BUTTON.get(this, titleId());
         String pad = how == PadPanel.OPEN_OFF ? "" : how == PadPanel.OPEN_HOME ? "\n" + Tx.s(R.string.game_controller_press_home) : how == PadPanel.OPEN_MINUS_PLUS ? "\n" + Tx.s(R.string.game_controller_hold_minus_plus)
                 : "\n" + Tx.s(R.string.game_controller_press_home_or_hold);
         TextView h = new TextView(this);
@@ -803,7 +803,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         android.view.Display d = getDisplay();
         if (d != null && d.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) return false;
         android.graphics.Rect b = getWindowManager().getMaximumWindowMetrics().getBounds();
-        return GameOrientation.fixedLandscape(b.width(), b.height(), getResources().getDisplayMetrics().density, Prefs.rotationAuto(this, titleId()));
+        return GameOrientation.fixedLandscape(b.width(), b.height(), getResources().getDisplayMetrics().density, Setting.ROTATION.get(this, titleId()));
     }
 
     /** Full screen: the status and navigation bars (and the swipe handle) are hidden, a swipe from the edge shows them for a moment; the picture also runs under a display cutout */
@@ -849,7 +849,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      */
     private void lowerScreen() {
         if (ThorLowerScreen.supported()
-                && (Prefs.of(this).getBoolean(Prefs.gameKey("quiet_lower_screen", titleId()), true) || Companion.wanted(this, titleId()))) {   // (the companion's page is in the cover)
+                && (Setting.QUIET_LOWER_SCREEN.get(this, titleId()) || Companion.wanted(this, titleId()))) {   // (the companion's page is in the cover)
             ThorLowerScreen.showFor(this);
         }
     }
@@ -858,7 +858,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         super.onStart();
         GameHold.stop();
         if (!started) return;
-        Native.audioVolume(AppVolume.gain(Prefs.volume(this, titleId())));   // a volume changed in the launcher meanwhile (the game's own, or the default)
+        Native.audioVolume(AppVolume.gain(Setting.VOLUME.get(this, titleId())));   // a volume changed in the launcher meanwhile (the game's own, or the default)
         pauseAfterReturn();
         sound.resumeFocus();
         if (sound.ready()) lowerScreen();   // As in hostSetup, request focus while the game is still in front on the Thor.
@@ -867,7 +867,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private void pauseAfterReturn() {
         // back from the background: stays suspended (4 before 2, so the host never lets it run in between) until the tap
-        if (stopped && !paused && Prefs.pauseOnReturn(this, titleId()) && !getIntent().getBooleanExtra("no_pause", false)) {
+        if (stopped && !paused && Setting.PAUSE_ON_RETURN.get(this, titleId()) && !getIntent().getBooleanExtra("no_pause", false)) {
             paused = true; Native.lifecycle(4);
             if (!controls.editing()) pausedView.setVisibility(View.VISIBLE);   // the layout editor stays usable; its Done shows Paused (onEditEnd)
         }

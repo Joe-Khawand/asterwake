@@ -7,7 +7,7 @@ package dev.nxnative.android.play;
  * sound suspended (Native.audioInterrupt) after returning, with everything else running. A focus that is lost for good, or was refused, is asked for again on the return.
  * A permanent loss while the game is on screen (the other app plays on a second screen of a dual-screen handheld (issue 389), in split screen, in a floating window, or was started from the notification
  * shade) does not interrupt the sound: no return follows that could ask again, so the game would stay silent on screen; both apps sound together instead.
- * With Settings › Play with other apps' sound on (Prefs.mixAudio, off by default) the game asks for no focus, so it plays beside a video in picture-in-picture, music or a
+ * With Settings › Play with other apps' sound on (Setting.MIX_AUDIO, off by default) the game asks for no focus, so it plays beside a video in picture-in-picture, music or a
  * frontend's sounds, and their playing never silences it. No loss reaches the game for a phone call then either, so the audio mode stands in (AudioManager.OnModeChangedListener,
  * interrupts): a call interrupts the sound from the ringing to the hang-up. A voice chat (MODE_IN_COMMUNICATION) does not
  */

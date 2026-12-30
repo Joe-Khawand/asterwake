@@ -66,7 +66,8 @@ public final class GpuDriver {
     }
 
     public static String selectedName(Context c) {
-        return Prefs.of(c).getString("gpu_driver", ThorProfile.mainDefault());   // "" once the player picks the system's
+        String s = Setting.GPU_DRIVER.get(c);
+        return s == null ? ThorProfile.mainDefault() : s;   // "" once the player picks the system's
     }
 
     /** Resolve the folder before looking it up. A GPU import may first need to install that bundled build. */
@@ -85,17 +86,15 @@ public final class GpuDriver {
     /** The picked driver, null = the system's (also when the picked one was removed) */
     public static Info selected(Context c) { return find(c, selectedName(c)); }
 
-    public static void select(Context c, Info i) { Prefs.of(c).edit().putString("gpu_driver", i == null ? "" : i.dir.getName()).commit(); }   // commit: the game runs in its own process (:game), which reads the file at start
+    public static void select(Context c, Info i) { Setting.GPU_DRIVER.set(c, i == null ? "" : i.dir.getName()); }   // commit: the game runs in its own process (:game), which reads the file at start
 
     /** A game's own pick (its Game settings), stored per title ID: absent = the default above, SYSTEM = the phone's own driver, else a driver's folder name
      *  (":" is never in one, DriverZip.safe()) */
     public static final String SYSTEM = Recommend.SYSTEM;
-    public static String choice(Context c, String titleId) { return Prefs.of(c).getString(Prefs.gameKey("gpu_driver", titleId), null); }
+    public static String choice(Context c, String titleId) { return Setting.GPU_DRIVER.chosen(c, titleId); }
     /** null: back to the default */
     public static void choice(Context c, String titleId, String v) {
-        String k = Prefs.gameKey("gpu_driver", titleId);
-        if (v == null) Prefs.of(c).edit().remove(k).commit();
-        else Prefs.of(c).edit().putString(k, v).commit();
+        Setting.GPU_DRIVER.set(c, titleId, v);
     }
 
     /** The driver a game starts with: its own pick, else the recommended one for this phone (Prefs.recommendedDriver: only one installed here), else the default; null = the
@@ -119,7 +118,7 @@ public final class GpuDriver {
     }
 
     public static void queryWaitEnv(Context c, String titleId, List<String> env) {
-        if (!Prefs.skipQueryWaits(c, titleId)) return;
+        if (!Setting.SKIP_QUERY_WAITS.get(c, titleId)) return;
         Info driver = selected(c, titleId);
         if (queryWaitSupported(c, driver)) Readiness.addQueryWaitSkip(env, driver.dir.getPath());
     }
