@@ -596,8 +596,8 @@ final class Updater {
 
     /** A save operation or game may have started and finished since the backup began. */
     private static boolean ready(Activity a) {
-        if (a != front.get() || gone(a) || !(a instanceof MainActivity home) || !home.canInstall() || Ondevice.busy(home)
-                || GameCopy.running() || NspImport.running() || NxPlayback.checking() || SaveUi.busy() || PackUi.busy()
+        if (a != front.get() || gone(a) || !(a instanceof HomeScreen home) || !home.canInstall() || home.preparing()
+                || GameCopy.running() || NspImport.running() || NxPlayback.checking() || SaveUi.busy()
                 || SaveUi.finished() != saveWork || ExitWatch.record(a).lastModified() != lastPlay) return false;
         try {
             ActivityManager am = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
@@ -609,7 +609,7 @@ final class Updater {
                 if (!p.processName.startsWith(prefix)) continue;
                 boolean cached = p.importance >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED;
                 String name = p.processName.substring(prefix.length());
-                if (name.equals("game") && (!cached || Ondevice.gameRunning(a))) return false;
+                if (name.equals("game") && (!cached || ExitWatch.gameRunning(a))) return false;
                 if (!cached && (name.equals("pack") || name.equals("gpu_prepare") || name.equals("oodle") || name.equals("nx_convert"))) return false;
             }
         } catch (SecurityException e) { return false; }
@@ -624,7 +624,7 @@ final class Updater {
             catch (RuntimeException e) { UI.post(() -> retry(a, apk)); return; }
             UI.post(() -> {
                 if (checkedApk != apk || gone(a)) return;
-                if (busy || !ready(a)) retry(a, apk, a instanceof MainActivity h && !h.canInstall() ? null : Tx.s(R.string.settings_update_waits));   // (Home left meanwhile: nothing need be running)
+                if (busy || !ready(a)) retry(a, apk, a instanceof HomeScreen h && !h.canInstall() ? null : Tx.s(R.string.settings_update_waits));   // (Home left meanwhile: nothing need be running)
                 else if (!apk.isFile() || needPermission && !a.getPackageManager().canRequestPackageInstalls()) retry(a, apk);
                 else handoff.run();
             });

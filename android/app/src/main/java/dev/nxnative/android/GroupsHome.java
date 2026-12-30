@@ -861,7 +861,7 @@ final class GroupsHome extends FrameLayout {
         boolean work = i.ti != null && i.ti.work;
         if (work && !Ondevice.current(i.ti.workJob)) return;
         float done = work ? Ondevice.progress() : -1;
-        String state = line(i), tag = i.ready ? "" : work && done >= 0 ? percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
+        String state = line(i), tag = i.ready ? "" : work && done >= 0 ? Tx.percent(done) : i.turn == 0 ? Tx.s(R.string.groups_next) : i.turn > 0 ? Tx.s(R.string.groups_waiting) : "";
         i.cover.say(state, tag, i.ready ? -1 : done, i.displayName() + ", " + state);
         Slab.Btn b = touch.get(i.id);
         if (b == null) return;
@@ -871,9 +871,6 @@ final class GroupsHome extends FrameLayout {
         b.setVisibility(b.length() == 0 ? GONE : VISIBLE);
         i.cover.room(b.length() == 0 && tag.isEmpty() ? 12 : ROOM);   // without a button the words have the whole row
     }
-
-    /** Empty below 0: how much there is to do is not known yet */
-    static String percent(float part) { return part < 0 ? "" : NumberFormat.getPercentInstance().format(Math.floor(part * 100 + .01) / 100); }
 
     private String line(Item i) {
         if (i.ti == null) return queued(false, false);
@@ -907,7 +904,7 @@ final class GroupsHome extends FrameLayout {
     /** How the running job stands; `ready` when its game can be started meanwhile, `asks` when Play then asks first */
     static String working(boolean ready, boolean asks) {
         float part = Ondevice.progress();
-        String done = percent(part), more = Ondevice.progressLine();
+        String done = Tx.percent(part), more = Ondevice.progressLine();
         if (Ondevice.paused()) {
             String pause = join(more, done);
             return ready && !asks ? playNow(pause) : pause;

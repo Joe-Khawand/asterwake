@@ -118,7 +118,7 @@ public class ProgramLaunch extends Activity {
         LowerEnd.close();   // before Home starts: the lower screen's task going last could take the keys with it
         boolean end = getIntent().getBooleanExtra(END, false);
         int program = getIntent().getIntExtra(Programs.PROGRAM, 0);
-        Intent to = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent to = App.home(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (!end && RunGuard.homeGoesOn(getIntent().getBooleanExtra(Programs.MISSING, false), program)) to.putExtra("frontend_game", game().getPath()).putExtra(Programs.PROGRAM, program);
         // the player went elsewhere meanwhile: Home does not come over it. A game started just now covers this screen before onStop says so
         if (!end || visible && !GameReturn.gameNext(this)) startActivity(to);

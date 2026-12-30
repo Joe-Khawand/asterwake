@@ -64,7 +64,7 @@ public final class LayerService extends Service {
         if (game == null || root == null || !game.matches("[0-9A-F]{16}")) { end(startId); return START_NOT_STICKY; }
         String paused = isSample || idle ? LayerWatch.checkPause(this, idle, false)
                 : LayerWatch.pauseReason(this);
-        if ((idle || isSample) && Ondevice.gameRunning(this)) paused = "a game runs";
+        if ((idle || isSample) && ExitWatch.gameRunning(this)) paused = "a game runs";
         if (paused != null) { refused(intent, root, "calm"); Log.i(TAG, "layer build waits: " + paused); end(startId); return START_NOT_STICKY; }
         if (!PackLock.tryLayer()) { refused(intent, root, "busy"); Log.i(TAG, "layer build waits: " + (PackLock.jobRunning() ? "a Prepare job runs" : "a build runs")); end(startId); return START_NOT_STICKY; }
         working = true;
@@ -146,7 +146,7 @@ public final class LayerService extends Service {
                 while (!Thread.currentThread().isInterrupted()) {
                     Thread.sleep(GAME_LOOK_MS);
                     String why = LayerWatch.checkPause(this, idle, true);
-                    if (Ondevice.gameRunning(this) || PackLock.layerStopAsked() || why != null) {
+                    if (ExitWatch.gameRunning(this) || PackLock.layerStopAsked() || why != null) {
                         Log.i(TAG, "shader check paused: " + (why == null ? "game or Prepare" : why));
                         stopCheck();
                         return;
@@ -173,13 +173,13 @@ public final class LayerService extends Service {
             if (!k.ok()) return;
             int before = -1;
             for (int run = 1; ; run++) {
-                if (sampleStop || PackLock.layerStopAsked() || Ondevice.gameRunning(this)) { sampleStop = true; return; }
+                if (sampleStop || PackLock.layerStopAsked() || ExitWatch.gameRunning(this)) { sampleStop = true; return; }
                 int left = k.toVerify(root, version).size();
                 LayerStatus.writeVerifyLeft(new File(root, "lib/v-" + version), left);
                 long used = left > 0 ? LayerGuard.usage(root, version) : 0, quota = LayerGuard.quota(root, version, used);
                 if (left > 0) LayerGuard.noteFull(root, used, quota);
                 String pause = LayerWatch.checkPause(this, true, true);
-                boolean playing = Ondevice.gameRunning(this), preparing = PackLock.layerStopAsked();
+                boolean playing = ExitWatch.gameRunning(this), preparing = PackLock.layerStopAsked();
                 String why = LayerGuard.idleVerifyStop(playing, sampleStop, preparing, pause, used > quota, left, before >= 0 && left >= before);
                 if (playing || preparing || pause != null) sampleStop = true;
                 if (why != null) { Log.i(TAG, "background verify ends: " + why + " (" + left + " played shaders of the kept library left to verify, " + (run - 1) + " runs)"); return; }

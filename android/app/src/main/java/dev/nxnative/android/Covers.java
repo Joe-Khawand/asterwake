@@ -60,7 +60,7 @@ final class Covers {
     }
 
     /** As delete(Context, id) with the app's own context: for Remove game, which has the game's orderId() at hand */
-    static void delete(String id) { delete(NxApp.app, id); }
+    static void delete(String id) { delete(App.context, id); }
 
     /** Keeps the cropped picture as the game's cover; false if it could not be written (the old cover stays) */
     static boolean save(Context c, String id, Bitmap b) {
@@ -107,12 +107,12 @@ final class Covers {
     // ---- The game page's row, the picker and the crop screen ----
 
     /** The row of the game page: opens a small menu with Set cover image and, when there is one, Reset cover. again redraws the page after a change */
-    static Ui.Setting row(MainActivity a, Game g, Runnable again) {
+    static Ui.Setting row(HomeScreen a, Game g, Runnable again) {
         boolean has = has(a, g);
         return new Ui.Setting(a, "🖼️", Tx.s(R.string.game_cover_image), v -> menu(a, g, again)).value(Tx.s(has ? R.string.game_cover_own : R.string.game_cover_default)).chevron(a);
     }
 
-    private static void menu(MainActivity a, Game g, Runnable again) {
+    private static void menu(HomeScreen a, Game g, Runnable again) {
         boolean has = has(a, g);
         String[] items = has ? new String[] {Tx.s(R.string.game_cover_set), Tx.s(R.string.game_cover_reset)} : new String[] {Tx.s(R.string.game_cover_set)};
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_cover_image)).setItems(items, (d, w) -> {
@@ -122,18 +122,18 @@ final class Covers {
     }
 
     /** The system picker (no storage permission: the grant is for the one picture), then the crop screen */
-    static void pick(MainActivity a, Game g, Runnable again) {
+    static void pick(HomeScreen a, Game g, Runnable again) {
         pendingGame = g;
         pendingAgain = again;
         a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK);
     }
 
     /** MainActivity.onActivityResult: true when the request was one of these */
-    static boolean activityResult(MainActivity a, int request, int result, Intent data) {
+    static boolean activityResult(HomeScreen a, int request, int result, Intent data) {
         if (request != PICK && request != CROP) return false;
         Game g = pendingGame;
         if (request == PICK) {
-            Uri u = result == MainActivity.RESULT_OK && data != null ? data.getData() : null;
+            Uri u = result == HomeScreen.RESULT_OK && data != null ? data.getData() : null;
             if (g == null || u == null) { pendingGame = null; return true; }
             a.startActivityForResult(new Intent(a, CropActivity.class).setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     .putExtra(CropActivity.EXTRA_ID, g.orderId()), CROP);

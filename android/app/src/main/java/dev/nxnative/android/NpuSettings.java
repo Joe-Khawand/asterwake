@@ -20,7 +20,7 @@ final class NpuSettings {
         Prefs.of(c).edit().putBoolean(Prefs.gameKey("npu_enabled", id), on).commit();
     }
 
-    static Ui.Setting toggle(MainActivity a, String id, Runnable again) {
+    static Ui.Setting toggle(HomeScreen a, String id, Runnable again) {
         boolean checked = enabled(a, id);
         String note = Tx.s(R.string.npu_enable_note);
         if (checked) {
@@ -61,7 +61,7 @@ final class NpuSettings {
     }
 
     /** After any setup: the switch goes on, and a game with nothing for the NPU to do is offered FSR 4.1 Lite. */
-    static void turnOn(MainActivity a, String id, Runnable again) {
+    static void turnOn(HomeScreen a, String id, Runnable again) {
         enable(a, id, true);
         again.run();
         if (!BuildConfig.NX_FSR4 || !BuildConfig.NX_HTP || workloads(a, id).graphics(true, true)) return;
@@ -75,7 +75,7 @@ final class NpuSettings {
                 }).show();
     }
 
-    static void offer(MainActivity a, String id) {
+    static void offer(HomeScreen a, String id) {
         if (NpuSetup.missing(a, workloads(a, id))) NpuSetup.feature(a, false);
     }
 
@@ -105,7 +105,7 @@ final class NpuSettings {
         return new NpuPolicy.Workloads(on, upscale(c, id), power(c, id), motion, mlfg);
     }
 
-    private static void choice(MainActivity c, String id, Consumer<Ui.Setting> add, Runnable again, String key,
+    private static void choice(HomeScreen c, String id, Consumer<Ui.Setting> add, Runnable again, String key,
                                String label, String[] names, int def, String note) {
         int now = Prefs.of(c).getInt(key, def);
         Ui.Setting row = new Ui.Setting(c, "⚡", label, v -> new PadFocus.Builder(c).setTitle(label)
@@ -117,7 +117,7 @@ final class NpuSettings {
                 }).show()).value(names[now]).chevron(c);
         add.accept(row.note(note));
     }
-    static void rows(MainActivity c, String id, Consumer<Ui.Setting> add, Runnable again) {
+    static void rows(HomeScreen c, String id, Consumer<Ui.Setting> add, Runnable again) {
         if (NpuSetup.missing(c, workloads(c, id)))
             add.accept(new Ui.Setting(c, "⚡", Tx.s(R.string.npu_support), v -> NpuSetup.feature(c, false))
                     .value(Tx.s(R.string.game_install)).chevron(c));

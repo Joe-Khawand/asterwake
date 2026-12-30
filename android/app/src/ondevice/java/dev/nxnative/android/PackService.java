@@ -307,14 +307,14 @@ public final class PackService extends Service {
         if (go && receiptOnly && !died) j.clearGpuStarts();   // e.g. the app was updated during an earlier pass
         // A full import originally started sticky can be killed just after publishing its pack.
         // Keep its GPU checkpoint for Home even if Android already scheduled that first restart.
-        if (go && intent == null && j.gpuPhase() && !j.apkChanged() && Ondevice.gameRunning(this)) {
+        if (go && intent == null && j.gpuPhase() && !j.apkChanged() && ExitWatch.gameRunning(this)) {
             j.deferGpuForPlay();
             save(j, true);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
         if (go && intent == null) {
-            boolean playing = Ondevice.gameRunning(this);
+            boolean playing = ExitWatch.gameRunning(this);
             stepLog(j, "going on after Android ended the job's process (a sticky restart; " + readings() + ")");
             if (!PackPolicy.killCounts(playing)) {
                 stepLog(j, "a game runs: this end does not count toward the step's failure, and the job waits for the game");
@@ -494,7 +494,7 @@ public final class PackService extends Service {
     private static Job readJob(List<String> line, String path) {
         try {
             Job j = Job.queued(new File(path), PrepareQueue.request(line, path));
-            if (line != null && (AppStorage.away(NxApp.app, j.file) || AppStorage.away(NxApp.app, j.dump()) || AppStorage.away(NxApp.app, j.pack()))) return null;
+            if (line != null && (AppStorage.away(App.context, j.file) || AppStorage.away(App.context, j.dump()) || AppStorage.away(App.context, j.pack()))) return null;
             return j;
         } catch (IOException | SecurityException e) {
             Log.w(TAG, "job: " + e.getMessage());
@@ -805,7 +805,7 @@ public final class PackService extends Service {
     /** The GPU pass handles play itself. All steps share the other automatic pauses. */
     private void policy() {
         Job j = job;
-        boolean playing = !gpuRecheckOnly && (j == null || !j.gpuPhase()) && Ondevice.gameRunning(this);
+        boolean playing = !gpuRecheckOnly && (j == null || !j.gpuPhase()) && ExitWatch.gameRunning(this);
         String r = PackPolicy.reason(batteryPct, charging, playing, Prefs.onlyCharging(this));
         String was = autoReason;
         autoReason = r;
@@ -888,7 +888,7 @@ public final class PackService extends Service {
     }
 
     private boolean acceptGpuRecheck(Job j) {
-        if (j == null || !j.homeGpuPass(this) || Ondevice.gameRunning(this)) return false;
+        if (j == null || !j.homeGpuPass(this) || ExitWatch.gameRunning(this)) return false;
         if (otherDone(j)) return true;
         try { return Job.read(Job.remembered(this)).stopped(); }
         catch (IOException e) { return false; }
@@ -1165,7 +1165,7 @@ public final class PackService extends Service {
     }
 
     private boolean gameNeedsGpu(Job j, File scope) {
-        return GpuCacheLease.playRequested(scope) || Ondevice.gameRunning(this);
+        return GpuCacheLease.playRequested(scope) || ExitWatch.gameRunning(this);
     }
 
     /** Before the driver builds the new library's shaders: an older library it has built completely plays until they are done (PackCheck.olderWhileBuilding) */
@@ -1216,7 +1216,7 @@ public final class PackService extends Service {
                 Pack p = pack == null ? null : FrontendLaunch.playable(c, dump, id, pack);
                 Ondevice.Refresh refresh = null;
                 if (p != null) {
-                    if (p.program != n || p.simulated || Ondevice.gameRunning(c) || !Ondevice.ownPack(dump, pack, id)
+                    if (p.program != n || p.simulated || ExitWatch.gameRunning(c) || !Ondevice.ownPack(dump, pack, id)
                             || Prefs.shaderUpdateDismissed(c, id, BuildConfig.NX_DMSH_VK_CHAIN)) continue;
                     refresh = Ondevice.refresh(c, dump, p);
                     if (refresh == null || !refresh.needed()) continue;
@@ -2258,7 +2258,7 @@ public final class PackService extends Service {
     }
 
     private Notification note(Job j) {
-        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent open = App.home(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_banana_mono).setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS).setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));

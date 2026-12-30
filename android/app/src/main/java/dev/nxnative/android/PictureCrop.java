@@ -27,7 +27,7 @@ final class PictureCrop extends View {
     private float lastX, lastY;
     private boolean drag;
 
-    private PictureCrop(MainActivity a, Bitmap source) {
+    private PictureCrop(HomeScreen a, Bitmap source) {
         super(a);
         this.source = source;
         image = new Rect(0, 0, source.getWidth(), source.getHeight());
@@ -44,7 +44,7 @@ final class PictureCrop extends View {
         });
     }
 
-    static boolean show(MainActivity a, String uid, Uri uri) {
+    static boolean show(HomeScreen a, String uid, Uri uri) {
         Bitmap source;
         try {
             source = ImageDecoder.decodeBitmap(ImageDecoder.createSource(a.getContentResolver(), uri),

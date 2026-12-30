@@ -32,7 +32,7 @@ final class GameMessage {
         if (kind != ERROR) {
             UI.post(() -> {
                 if (notice != null) notice.cancel();   // a game that saves often does not queue them up
-                notice = Toast.makeText(NxApp.app, notice(kind), Toast.LENGTH_LONG);
+                notice = Toast.makeText(App.context, notice(kind), Toast.LENGTH_LONG);
                 notice.show();
             });
             return;

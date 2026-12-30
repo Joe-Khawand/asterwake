@@ -7,7 +7,7 @@ import android.content.res.Resources;
 final class Tx {
     private Tx() {}
 
-    private static Resources res() { return NxApp.app.getResources(); }
+    private static Resources res() { return App.context.getResources(); }
 
     /** A string; with arguments it is a format string with positional %1$s / %2$d */
     static String s(int id, Object... args) { return args.length == 0 ? res().getString(id) : res().getString(id, args); }
@@ -22,4 +22,7 @@ final class Tx {
 
     /** A string that depends on a count (plurals; the language picks the form) */
     static String n(int id, int count, Object... args) { return res().getQuantityString(id, count, args); }
+
+    /** Empty below 0: how much there is to do is not known yet */
+    static String percent(float part) { return part < 0 ? "" : java.text.NumberFormat.getPercentInstance().format(Math.floor(part * 100 + .01) / 100); }
 }

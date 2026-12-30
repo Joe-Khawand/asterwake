@@ -66,7 +66,7 @@ final class UsersUi {
         invalidatePhoto(uid);
     }
 
-    static boolean setPhoto(MainActivity a, String uid, Uri uri) {
+    static boolean setPhoto(HomeScreen a, String uid, Uri uri) {
         return PictureCrop.show(a, uid, uri);
     }
 
@@ -129,7 +129,7 @@ final class UsersUi {
     // ---- The pages ----
 
     /** The players' page (editing null) or one player's page */
-    static void build(MainActivity a, LinearLayout content, String editing) {
+    static void build(HomeScreen a, LinearLayout content, String editing) {
         commitName(a);
         nameField = null;
         nameUid = null;
@@ -139,7 +139,7 @@ final class UsersUi {
         if (edit != null) player(a, content, edit); else players(a, content, l);
     }
 
-    private static void players(MainActivity a, LinearLayout content, List<Users.User> l) {
+    private static void players(HomeScreen a, LinearLayout content, List<Users.User> l) {
         content.addView(Ui.header(a, Ui.back(a, v -> a.leaveUsers()), Tx.s(R.string.common_users), null));
         LinearLayout card = Ui.add(content, Ui.card(a), 10);
         String def = Users.defaultUid(a);
@@ -226,7 +226,7 @@ final class UsersUi {
                 v -> a.startActivity(new Intent(a, MiiActivity.class))).chevron(a).view);
     }
 
-    private static void player(MainActivity a, LinearLayout content, Users.User user) {
+    private static void player(HomeScreen a, LinearLayout content, Users.User user) {
         content.addView(Ui.header(a, Ui.back(a, v -> a.usersBack()), user.name, null));
         // The picture and the name
         LinearLayout card = Ui.add(content, Ui.card(a), 10);

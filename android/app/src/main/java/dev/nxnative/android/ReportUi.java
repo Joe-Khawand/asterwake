@@ -32,6 +32,7 @@ final class ReportUi {
     private AlertDialog busy;
 
     ReportUi(Activity a) { this.a = a; }
+    static ReportUi of(HomeScreen a) { return a.part(ReportUi.class, () -> new ReportUi(a)); }
 
     private boolean alive() { return !a.isFinishing() && !a.isDestroyed(); }
 

@@ -5,6 +5,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 
 /** The launcher's own info lines in logcat, under the host's log groups (dm/host/dm.h "Log groups"): they print only while DM_LOG names "launch" or "all", so a
  *  default run writes none. Warnings and errors (Log.w, Log.e) print as before. DM_LOG comes from env.txt when the launcher starts (init) and from the game's
@@ -30,4 +32,16 @@ final class Logs {
     }
 
     static void i(String tag, String msg) { if (on) android.util.Log.i(tag, msg); }
+
+    /** The last bytes of a log; empty when it can't be read */
+    static String tail(File log, int bytes) {
+        if (log == null) return "";
+        try (RandomAccessFile r = new RandomAccessFile(log, "r")) {
+            long n = r.length(), from = Math.max(0, n - bytes);
+            byte[] b = new byte[(int) (n - from)];
+            r.seek(from);
+            r.readFully(b);
+            return new String(b, StandardCharsets.UTF_8);
+        } catch (IOException e) { return ""; }
+    }
 }

@@ -18,21 +18,21 @@ final class StickUi {
     /** The step nearest to pct */
     static int stepOf(int pct, int lo, int step) { return Math.round((pct - lo) / (float) step); }
 
-    static Ui.Setting deadzone(MainActivity a, Game g, Runnable done) {
+    static Ui.Setting deadzone(HomeScreen a, Game g, Runnable done) {
         String id = g == null ? null : g.titleId;
         return row(a, g, "🕹️", R.string.common_stick_dead_zone, R.string.help_stick_dead_zone, 0, Prefs.DEADZONE_MAX, DEAD_STEP,
                 g == null ? Prefs.deadzone(a) : Prefs.deadzone(a, id), Prefs.deadzone(a), g == null || Prefs.ownDeadzone(a, id),
                 pct -> { if (g == null) Prefs.deadzoneDefault(a, pct); else Prefs.deadzone(a, id, pct); }, done);
     }
 
-    static Ui.Setting sensitivity(MainActivity a, Game g, Runnable done) {
+    static Ui.Setting sensitivity(HomeScreen a, Game g, Runnable done) {
         String id = g == null ? null : g.titleId;
         return row(a, g, "🎚️", R.string.common_stick_sensitivity, R.string.help_stick_sensitivity, Prefs.STICK_MIN, Prefs.STICK_MAX, SENS_STEP,
                 g == null ? Prefs.stickSens(a) : Prefs.stickSens(a, id), Prefs.stickSens(a), g == null || Prefs.ownStickSens(a, id),
                 pct -> { if (g == null) Prefs.stickSensDefault(a, pct); else Prefs.stickSens(a, id, pct); }, done);
     }
 
-    private static Ui.Setting row(MainActivity a, Game g, String icon, int label, int help, int lo, int hi, int step, int now, int settings, boolean own,
+    private static Ui.Setting row(HomeScreen a, Game g, String icon, int label, int help, int lo, int hi, int step, int now, int settings, boolean own,
                                   Consumer<Integer> set, Runnable done) {
         Ui.Setting row = new Ui.Setting(a, icon, Tx.s(label), null).note(Tx.s(help)).chevron(a);
         row.value(g == null ? AppVolume.percent(now) : GameSettings.ownLabel(own, AppVolume.percent(now)));

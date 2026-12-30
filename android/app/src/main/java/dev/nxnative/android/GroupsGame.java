@@ -43,11 +43,11 @@ final class GroupsGame {
             return played > 0 ? Tx.s(R.string.groups_played, GameSettings.playedTime(a, played)) : "";
         }, close);
         boolean ready = !GroupsHome.needsPreparing(g);
-        if (!ready && Ondevice.shows(g)) page.act(() -> GroupsWork.on(g) ? GroupsWork.brief(false) : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> GameSettings.work(a));
-        if (play != null) page.act(() -> ready || !GroupsWork.on(g) ? play : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> a.launch(g.listed(a)));
+        if (!ready && Ondevice.shows(g)) page.act(() -> Ondevice.working(g) ? GroupsWork.brief(false) : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> GameSettings.work(a));
+        if (play != null) page.act(() -> ready || !Ondevice.working(g) ? play : null, "X", KeyEvent.KEYCODE_BUTTON_X, v -> a.launch(g.listed(a)));
         if (ready && !Ondevice.shows(g) && a.updateOf(g) != null) page.act(() -> Tx.s(R.string.home_prepare_newer), "", KeyEvent.KEYCODE_UNKNOWN, v -> a.prepareNewer(g));
         if (reset != null) page.act(() -> Tx.s(resetText), "Y", KeyEvent.KEYCODE_BUTTON_Y, v -> reset.run());
-        if (ready && Ondevice.shows(g)) page.act(() -> GroupsWork.on(g) ? GroupsWork.brief(true) : null, "", KeyEvent.KEYCODE_UNKNOWN, v -> GameSettings.work(a));
+        if (ready && Ondevice.shows(g)) page.act(() -> Ondevice.working(g) ? GroupsWork.brief(true) : null, "", KeyEvent.KEYCODE_UNKNOWN, v -> GameSettings.work(a));
         show(a, outer, g, page);
         return page;
     }

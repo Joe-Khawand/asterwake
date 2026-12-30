@@ -362,7 +362,7 @@ final class GameSettings {
         boolean convertible = NxPlayback.canConvert(a, g);
         if (convertible || nxSource != NxPlayback.Source.ORIGINAL) labels[labels.length - 1] += " · NX";
         boolean playNx = nxSource == NxPlayback.Source.NX;
-        if (grouped && tab.equals(WORK) && GroupsWork.on(g)) {
+        if (grouped && tab.equals(WORK) && Ondevice.working(g)) {
             Runnable sections = () -> { tab = keys[0]; a.gameSettingsTop(); };
             GroupsGame.show(a, outer, g, new GroupsWork(a, g, !GroupsHome.needsPreparing(g), sections, fromWork ? close : sections));
             return;
@@ -374,7 +374,7 @@ final class GameSettings {
         if (grouped) {
             boolean back = missing == null && hasRecommendations && Recommend.changedCount(Prefs.recStates(a, id)) > 0;
             content = GroupsGame.page(a, outer, g, keys, t, k -> { tab = keys[k]; a.gameSettingsTop(); }, missing != null ? null : nxSource == NxPlayback.Source.ORIGINAL ? Tx.s(R.string.common_play) : playLabel(playNx),
-                    R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, () -> { if (fromWork && GroupsWork.on(g)) work(a); else close.run(); }).pane;
+                    R.string.game_use_recommended, back ? () -> recommended(a, g, again) : null, () -> { if (fromWork && Ondevice.working(g)) work(a); else close.run(); }).pane;
         }
         else if (wide) content = split(a, outer, g, missing == null, keys, labels, t, close, playNx);
         else {

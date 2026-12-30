@@ -44,12 +44,11 @@ import java.util.Locale;
  * Each page sits in one ScrollView over the drifting bananas, so it scrolls on any screen (the folded phone's outer display, landscape, a split window), at a
  * readable width, centered on a wide window. The activity handles rotation itself (configChanges), so a size change builds the page again (onConfigurationChanged).
  */
-public final class MainActivity extends Activity {
+public final class MainActivity extends HomeScreen {
     private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_BG = 7, PICK_SND = 8, PICK_NSP_KEYS = 109, PICK_NSP_BASE = 110, PICK_NX = 111;
     private static final int RELINK_NUP = 112, RELINK_NUP_HERE = 113;
 
     private final List<Game> games = new ArrayList<>();
-    final List<AlertDialog> saveDialogs = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
     private View accessCard;
     private BananaBackgroundView bananas;   // the drifting starfield behind the screen
@@ -69,10 +68,8 @@ public final class MainActivity extends Activity {
     private boolean merged;   // the list's duplicates were merged (Game.collapse) since this activity started
     private File pendingNsp;
     private String pendingNx;
-    Bundle pendingSave;   // SaveUi: the system picker can outlive this process
-    Bundle pendingMod;
     private NspImport nspImport;
-    final ReportUi reports = new ReportUi(this);
+    final ReportUi reports = ReportUi.of(this);
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
     private String pendingId;
     private static boolean bundledCompanions;   // CompanionFile.installBundled started in this process
@@ -171,12 +168,15 @@ public final class MainActivity extends Activity {
     private boolean onHome() { return !settingsPage && !usersPage && settingsGame == null; }
 
     /** No installer hand-off while a game is about to take the screen or Home is in the background. */
-    boolean canInstall() { return resumed && !returningFromPlay; }
-    boolean homeForeground() { return resumed && onHome() && !advancedOpen; }
+    @Override boolean canInstall() { return resumed && !returningFromPlay; }
+    @Override boolean checking() { return checks > 0; }
+    @Override boolean preparing() { return Ondevice.busy(this) || PackUi.busy(); }
+    @Override void openWork(Game g) { GameSettings.openWork(this, g); }
+    @Override boolean homeForeground() { return resumed && onHome() && !advancedOpen; }
 
     /** Home ↔ Settings */
     /** The Advanced page in place of the current one (AdvancedPage); Back returns to it */
-    void openAdvanced(String titleId, String name) {
+    @Override void openAdvanced(String titleId, String name) {
         advancedOpen = true;
         advancedTitleId = titleId;
         advancedName = name;
@@ -202,13 +202,13 @@ public final class MainActivity extends Activity {
         if (resumed) onResumeViews();
     }
 
-    void leaveUsers() { page(usersFromSettings); }
+    @Override void leaveUsers() { page(usersFromSettings); }
 
     /** UsersUi: a player's own page, back to all players, a changed player (the dock's picture), the page built again */
-    void usersEdit(String uid) { usersEdit = uid; build(); }
-    void usersBack() { usersEdit = null; build(); }
-    void userChanged() { styleUserButton(); }
-    void rebuildUsers() { build(); }
+    @Override void usersEdit(String uid) { usersEdit = uid; build(); }
+    @Override void usersBack() { usersEdit = null; build(); }
+    @Override void userChanged() { styleUserButton(); }
+    @Override void rebuildUsers() { build(); }
 
     void page(boolean settings) {
         advancedOpen = false;
@@ -343,7 +343,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The game's page at its top (another tab) */
-    void gameSettingsTop() { if (settingsGame != null) build(); }
+    @Override void gameSettingsTop() { if (settingsGame != null) build(); }
 
     /** The page's ScrollView (Ui.page: the first view above the bananas) */
     private android.widget.ScrollView pageScroll() {
@@ -1420,10 +1420,9 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
-    Ui.Setting modsRow;
     private final Runnable modRun = this::modTick;
 
-    void modTick() {
+    @Override void modTick() {
         updateUi.removeCallbacks(modRun);
         if (resumed && !isFinishing() && !isDestroyed() && ModsUi.tick(this, settingsGame)) updateUi.postDelayed(modRun, 500);
     }
@@ -1439,7 +1438,7 @@ public final class MainActivity extends Activity {
     boolean updating(TextView st) { return updating.containsKey(st) || (kindOf(st) & ST_UPDATE) != 0; }
 
     /** The line of games that wait changed (Ondevice) */
-    void lineChanged() { if (groups != null) groups.lineChanged(); }
+    @Override void lineChanged() { if (groups != null) groups.lineChanged(); }
     // ---- The quick shader check (Ondevice.sampledKeep, SampleQueue): on Home its pack's tile shows the corner ring with the check's progress (updateTick; its words are the ring's
     // description), on the game's page a card with the bar and Skip (GameSettings.shaderCheckCard). Home is rebuilt when the line changes, a check starts, ends or is skipped ----
     private final java.util.Set<TextView> sampleSeen = new java.util.HashSet<>();   // tiles that showed the quick check of the shaders
@@ -1457,7 +1456,7 @@ public final class MainActivity extends Activity {
     private final java.util.Map<TextView, Game> verifyTiles = new java.util.HashMap<>();
     private final Runnable verifyRun = this::verifyTick;
 
-    void verifyTick() {
+    @Override void verifyTick() {
         updateUi.removeCallbacks(verifyRun);
         if (!resumed || verifyTiles.isEmpty()) return;
         boolean active = false;
@@ -1492,7 +1491,7 @@ public final class MainActivity extends Activity {
             if (j == null && Ondevice.sampling(new File(g.packDir))) {   // the quick check: its words and its bar on the tile's ring
                 Ondevice.SampleView sv = Ondevice.sampleView(new File(g.packDir));
                 String check = sv != null && !sv.running ? sv.waiting : Tx.s(R.string.prepare_check_graphics);
-                if (sv != null && sv.bar > 0) check += " · " + GroupsHome.percent(sv.bar / 1000f);
+                if (sv != null && sv.bar > 0) check += " · " + Tx.percent(sv.bar / 1000f);
                 state(e.getKey(), GroupsHome.playNow(check), R.color.bn_leaf, ST_SOFT | ST_WORKING);
                 if (sv != null && sv.bar > 0) shaderProgress.put(e.getKey(), sv.bar / 1000f);
                 sampleSeen.add(e.getKey());
@@ -1525,7 +1524,7 @@ public final class MainActivity extends Activity {
             }
             String line = j.summary(true);
             if (s.equals("running") || s.equals("paused")) {
-                String part = GroupsHome.percent(Ondevice.part(j));
+                String part = Tx.percent(Ondevice.part(j));
                 line = s.equals("running") ? Tx.s(R.string.groups_updating, part) : line + " · " + part;
             }
             state(e.getKey(), GroupsHome.playNow(line), R.color.bn_leaf, s.equals("running") ? ST_SOFT | ST_WORKING : ST_SOFT);
@@ -1541,7 +1540,7 @@ public final class MainActivity extends Activity {
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     /** Home's games: one artwork tile per game in a row that scrolls sideways (also a progress tile while a game is being prepared); with none, a single welcome */
-    void refresh() {
+    @Override void refresh() {
         updating.clear();
         verifyTiles.clear();
         sampleSig = Ondevice.sampleSignature();
@@ -1549,7 +1548,7 @@ public final class MainActivity extends Activity {
         if (Ondevice.sampleAny()) updateUi.postDelayed(sampleRun, 2000);
         games.clear();
         games.addAll(Game.load(this));
-        if (settingsGame != null && games.stream().noneMatch(x -> x.titleId.equals(settingsGame.titleId)) && !GroupsWork.on(settingsGame)) { page(false); return; }   // removed: its page goes too
+        if (settingsGame != null && games.stream().noneMatch(x -> x.titleId.equals(settingsGame.titleId)) && !Ondevice.working(settingsGame)) { page(false); return; }   // removed: its page goes too
         if (gameBox == null) return;
         if (BuildConfig.DEBUG && Prefs.demoGames(this)) { refreshDemo(); return; }   // test builds only: sample tiles to judge the look
         if (!merged && games.size() > 1) {   // a list an older version left with two entries of one game: one card each (GameList.collapse; reads the dumps: off the main thread)
@@ -2304,7 +2303,7 @@ public final class MainActivity extends Activity {
                 if (problem != null && problem.lost && !lacksAccess(g) && Ondevice.autoRepair(this, new File(g.gameDir), new File(g.packDir)))
                     state(st, GroupsHome.queued(false, false), R.color.bn_accent, ST_WORKING);
                 if (paused != null && !Ondevice.shows(g) && !Ondevice.liningUp(this, paused.dump())) {
-                    state(st, GroupsHome.playNow(part < 0 ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.state_update_paused, GroupsHome.percent(part))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
+                    state(st, GroupsHome.playNow(part < 0 ? Tx.s(R.string.prepare_paused) : Tx.s(R.string.state_update_paused, Tx.percent(part))), R.color.bn_accent, ST_SOFT | ST_UPDATE | ST_PAUSED);
                     st.setOnClickListener(v -> Ondevice.resumeUpdate(this, paused));
                     return;
                 }
@@ -2337,7 +2336,7 @@ public final class MainActivity extends Activity {
     }
 
     /** The game's Manage sheet, also from its progress card while it is being prepared (Ondevice) */
-    void manageGame(Game g) { manage(g); }
+    @Override void manageGame(Game g) { manage(g); }
 
     /** The optional shader update from the game's page: Home, then Prepare (Ondevice asks first and says what it will make) */
     void updateShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), true); }
@@ -2439,7 +2438,7 @@ public final class MainActivity extends Activity {
     }
 
     /** A game in app storage (Copy into the app, GameCopy) or a .nup picked in place (PickedNup: its stand-in path is in app storage) is read without All files access */
-    boolean needAccess(File game) { return (game == null || !CopyPlan.inApp(AppStorage.root(this), game.getPath())) && needAccess(); }
+    @Override boolean needAccess(File game) { return (game == null || !CopyPlan.inApp(AppStorage.root(this), game.getPath())) && needAccess(); }
 
     /** Whether file access is still off and this game cannot be read without it; null: whether it is off at all */
     boolean lacksAccess(Game g) { return !Environment.isExternalStorageManager() && (g == null || !NxPlayback.appLocal(this, g)); }
@@ -2453,16 +2452,16 @@ public final class MainActivity extends Activity {
     }
 
     /** An import that the end of the app cut off goes on by itself */
-    void resumeImport() { if (nspImport == null) nspImport = NspImport.resume(this); }
+    @Override void resumeImport() { if (nspImport == null) nspImport = NspImport.resume(this); }
 
     /** What Import made: one game goes on as a picked one (its Prepare comes next), several are added together */
-    void imported(List<File> made) {
+    @Override void imported(List<File> made) {
         if (made.size() == 1) { copied(made.get(0)); return; }
         addAll(made, false);
     }
 
     /** A game copied into the app (Add game › Copy into the app): it is added as a picked one */
-    void copied(File game) {
+    @Override void copied(File game) {
         Toast.makeText(this, Tx.s(R.string.home_copied_into_the_app, game.getName()), Toast.LENGTH_LONG).show();
         gamePicked(game);
     }
@@ -2474,7 +2473,7 @@ public final class MainActivity extends Activity {
         return true;
     }
 
-    void pickFolder(int request, String title) {
+    @Override void pickFolder(int request, String title) {
         Toast.makeText(this, title, Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
@@ -2486,7 +2485,7 @@ public final class MainActivity extends Activity {
      * (documentPicked). That folder is read where it is, which needs All files access: without it, the app asks for it once and adds the folder when the user comes
      * back with it on (dumpNeedsAccess)
      */
-    void addGame() {
+    @Override void addGame() {
         if (Environment.isExternalStorageManager()) pickNup(PICK_NUP);
         else pickNupHere(PICK_NUP_HERE);
     }
@@ -2620,7 +2619,7 @@ public final class MainActivity extends Activity {
         startActivityForResult(i, request);
     }
 
-    void askImportFile(File input, String why, boolean base) {
+    @Override void askImportFile(File input, String why, boolean base) {
         new PadFocus.Builder(this).setTitle(input.getName()).setMessage(why)
                 .setNegativeButton(android.R.string.cancel, (d, w) -> NspImport.forgetRest())
                 .setPositiveButton(base ? R.string.home_pick_base_dump : R.string.home_import_keys_file, (d, w) -> {
@@ -2840,7 +2839,7 @@ public final class MainActivity extends Activity {
      * Prepare of a game only its NX archive is left of: Prepare reads the game's own file, so that is made again first, and Prepare starts when it is there.
      * ask: false for the app's own updates, which leave such a game to the player. true: this file is such a game's, nothing else is to be done
      */
-    boolean backToOriginal(File game, boolean ask) {
+    @Override boolean backToOriginal(File game, boolean ask) {
         for (Game g : Game.load(this)) {
             if (!GameList.samePath(g.gameDir, game.getPath()) || !NxPlayback.restorable(this, g.titleId, game)) continue;
             if (!ask) return true;
@@ -3276,7 +3275,7 @@ public final class MainActivity extends Activity {
      * and Import pack… put it (the card says "Needs preparing" and its button prepares). An existing entry of the same file, or the same title and build
      * (GameList.matches), is kept as it is; one of another version that can be played keeps the card too (Game.put)
      */
-    Game cardFor(File game, String id) {
+    @Override Game cardFor(File game, String id) {
         List<Game> list = Game.load(this);
         List<Integer> same = GameList.matches(list, id, game.getPath(), Game.key(game.getPath(), id), Game::key);
         if (!same.isEmpty()) return list.get(same.get(0));
@@ -3287,7 +3286,7 @@ public final class MainActivity extends Activity {
     }
 
     /** Prepare's "Use an existing pack…": the picked pack folder becomes the game's (addWithPack; remembered for this title like a pack picked in Folders) */
-    void pickPackFor(File game, String id) {
+    @Override void pickPackFor(File game, String id) {
         pendingGame = game;
         pendingId = id;
         pickFolder(PICK_PACK, Tx.s(R.string.common_pick_the_pack_folder_the));
@@ -3375,7 +3374,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    void launch(Game card) {
+    @Override void launch(Game card) {
         launch(card, card);
     }
 
@@ -3545,7 +3544,7 @@ public final class MainActivity extends Activity {
         Job j = stoppedJob(new File(g.gameDir), g.titleId);
         if (j == null || !j.gpuPhase()) return compute.detail();
         ComputeProgress p = j.driverProgress();
-        return p == null ? j.gpuStepText() : p.detail(GroupsHome.percent(Ondevice.part(j)));
+        return p == null ? j.gpuStepText() : p.detail(Tx.percent(Ondevice.part(j)));
     }
 
     /** What is not built yet and what an early start costs: Build shaders (the preparation, or its progress when it runs already), Start anyway, or Cancel */
@@ -3652,7 +3651,7 @@ public final class MainActivity extends Activity {
     void shareLog(File log) { shareLog(log, null); }
 
     /** One log file, with its digest beside it when there is one (ExitWatch's notice: the log of the run that ended and LogDigest's text of it) */
-    void shareLog(File log, File digest) {
+    @Override void shareLog(File log, File digest) {
         Uri uri = LogProvider.uri(log);
         Intent send;
         if (digest == null) send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri);
@@ -3669,12 +3668,12 @@ public final class MainActivity extends Activity {
     }
 
     /** A web page (a rule's doc from ExitWatch's notice) in the phone's browser */
-    void openLink(String url) {
+    @Override void openLink(String url) {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
         catch (android.content.ActivityNotFoundException e) { error(Tx.s(R.string.err_no_app_can_open, url)); }
     }
 
-    void error(String msg) { new PadFocus.Builder(this).setMessage(msg).setPositiveButton(android.R.string.ok, null).show(); }
+    @Override void error(String msg) { new PadFocus.Builder(this).setMessage(msg).setPositiveButton(android.R.string.ok, null).show(); }
 
     private static String padPanelLabel(int v) {
         return Tx.arr(R.array.arr_pad_open)[v] + Tx.s(R.string.game_by_touch_swipe_or_back);

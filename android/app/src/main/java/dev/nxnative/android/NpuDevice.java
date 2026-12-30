@@ -42,7 +42,7 @@ final class NpuDevice {
         return soc.isEmpty() ? Build.HARDWARE : soc;
     }
 
-    static void row(MainActivity a, Consumer<Ui.Setting> add, Runnable again) {
+    static void row(HomeScreen a, Consumer<Ui.Setting> add, Runnable again) {
         add.accept(new Ui.Setting(a, "⚡", Tx.s(R.string.npu_test), v -> test(a, again))
                 .value(NpuHelper.label(a)).note(NpuHelper.note(a)).chevron(a));
     }
@@ -97,11 +97,11 @@ final class NpuDevice {
         }
     }
 
-    static void home(MainActivity a) {
+    static void home(HomeScreen a) {
         test(a, () -> home(a));
     }
 
-    private static void test(MainActivity a, Runnable changed) {
+    private static void test(HomeScreen a, Runnable changed) {
         AlertDialog dialog = new PadFocus.Builder(a).setTitle(Tx.s(R.string.npu_short) + " · " + soc())
                 .setMessage(Tx.s(R.string.ready_checking))
                 .setNeutralButton(Tx.s(R.string.npu_kit), (d, w) -> NpuHelper.pick(a, changed))

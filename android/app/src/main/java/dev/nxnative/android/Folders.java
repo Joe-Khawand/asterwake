@@ -94,7 +94,7 @@ final class Folders {
     }
 
     /** The picked save folder that is gone: the app's own save from now on (the picked one is forgotten), or the folder picker */
-    static void saveGoneDialog(MainActivity a, Game g, File gone) {
+    static void saveGoneDialog(HomeScreen a, Game g, File gone) {
         Ui.explain(a, Tx.s(R.string.prepare_save_folder_gone), GameFile.saveGoneText(gone.getName()), gone.getPath())
                 .setPositiveButton(Tx.s(R.string.prepare_use_the_app_s_save), (x, w) -> { if (gone.equals(goneSave(a, g))) Prefs.folder(a, "save_" + g.saveId(), null); a.refresh(); })
                 .setNeutralButton(Tx.s(R.string.prepare_pick_the_folder), (x, w) -> { current = g; a.pickFolder(PICK_SAVE, Tx.s(R.string.prepare_pick_folder_for_save, g.name)); })
@@ -158,7 +158,7 @@ final class Folders {
     }
 
     /** Settings › Folders: the only game's folders, else the user picks the game first */
-    static void dialog(MainActivity a) {
+    static void dialog(HomeScreen a) {
         List<Game> list = Game.load(a);
         if (list.isEmpty()) { a.error(Tx.s(R.string.prepare_no_games_yet_add_game)); return; }
         if (list.size() == 1) { dialog(a, list.get(0)); return; }
@@ -167,7 +167,7 @@ final class Folders {
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.prepare_folders_of_which_game)).setItems(names, (d, w) -> dialog(a, list.get(w))).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    static void dialog(MainActivity a, Game g) {
+    static void dialog(HomeScreen a, Game g) {
         current = g;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -205,7 +205,7 @@ final class Folders {
     }
 
     /** One folder: a soft card with its name, its path (selectable) and its buttons */
-    private static void row(MainActivity a, LinearLayout box, String title, String value, String b1, View.OnClickListener l1, String b2, View.OnClickListener l2) {
+    private static void row(HomeScreen a, LinearLayout box, String title, String value, String b1, View.OnClickListener l1, String b2, View.OnClickListener l2) {
         LinearLayout c = Ui.inner(a, R.color.bn_tint);
         c.addView(Ui.text(a, title, 16, R.color.bn_text, 700));
         TextView v = Ui.small(a, value);
@@ -223,7 +223,7 @@ final class Folders {
     }
 
     /** Every list entry of this title uses the pack folder from now on */
-    static void setPack(MainActivity a, String id, File pack) {
+    static void setPack(HomeScreen a, String id, File pack) {
         List<Game> list = Game.load(a);
         Profile profile = Pack.profileFor(pack, id);
         Profile title = Profile.of(id);
@@ -238,18 +238,18 @@ final class Folders {
     }
 
     /** Pick a pack folder for whichever game it holds (Prepare's "Pick another pack folder"), not for the game the dialog showed last */
-    static void pickPack(MainActivity a) {
+    static void pickPack(HomeScreen a) {
         current = null;
         a.pickFolder(PICK_PACK, Tx.s(R.string.common_pick_the_pack_folder_the));
     }
 
-    static boolean activityResult(MainActivity a, int request, File dir) {
+    static boolean activityResult(HomeScreen a, int request, File dir) {
         if (request == PICK_PACK) { packPicked(a, dir); return true; }
         if (request == PICK_SAVE) { savePicked(a, dir); return true; }
         return false;
     }
 
-    private static void packPicked(MainActivity a, File dir) {
+    private static void packPicked(HomeScreen a, File dir) {
         Pack p;
         try {
             p = Pack.read(dir);
@@ -269,7 +269,7 @@ final class Folders {
                 .setPositiveButton(android.R.string.ok, (x, w) -> { if (g != null) dialog(a, g); }).show();
     }
 
-    private static void savePicked(MainActivity a, File dir) {
+    private static void savePicked(HomeScreen a, File dir) {
         Game g = current;
         if (g == null) return;
         File old = save(a, g);
@@ -306,14 +306,14 @@ final class Folders {
         useSave(a, g, dir);
     }
 
-    private static void useSave(MainActivity a, Game g, File dir) {
+    private static void useSave(HomeScreen a, Game g, File dir) {
         String id = g.currentSaveId();
         if (id == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
         Prefs.folder(a, "save_" + id, dir == null ? null : dir.getPath());
         dialog(a, g);
     }
 
-    private static void copySave(MainActivity a, Game g, Runnable copy) {
+    private static void copySave(HomeScreen a, Game g, Runnable copy) {
         if (g.currentSaveId() == null) { a.error(Tx.s(R.string.err_cannot_be_read, g.name)); return; }
         if (!SaveUi.take(g.saveId())) { a.error(Tx.s(R.string.err_save_still_working, g.name)); return; }
         new Thread(copy, "nx-save-copy").start();
