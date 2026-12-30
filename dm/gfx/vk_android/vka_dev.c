@@ -1543,17 +1543,19 @@ static uint64_t up_done(void) {   // the upload timeline's value (every batch co
 }
 static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->fence <= (b->up ? udone : done); }
 static VkDeviceSize sblk_trim(uint64_t done, uint64_t udone, int cap_mb);
+static int sblk_oom(VkResult r) { return r == VK_ERROR_OUT_OF_DEVICE_MEMORY || r == VK_ERROR_OUT_OF_HOST_MEMORY; }
 static VkResult sblk_allocate(const VkMemoryAllocateInfo *ai, VkDeviceMemory *mem, int required) {
     VkResult r = vk.vkAllocateMemory(V.dev, ai, NULL, mem);
     // Only a required allocation holds g_smu. The speculative worker runs unlocked.
-    if (!required || (r != VK_ERROR_OUT_OF_DEVICE_MEMORY && r != VK_ERROR_OUT_OF_HOST_MEMORY) || vka_hung()) return r;
+    if (!required || !sblk_oom(r) || vka_hung()) return r;
     uint64_t done = vka_done(), udone = up_done();
     if (!sblk_trim(done, udone, 0) || vka_hung()) return r;
     return vk.vkAllocateMemory(V.dev, ai, NULL, mem);
 }
-static sblk *sblk_new(VkDeviceSize n, int indices, int required) {
+static VkResult sblk_new(VkDeviceSize n, int indices, int required, sblk **out) {
+    *out = NULL;
     sblk *b = calloc(1, sizeof *b);
-    if (!b) return NULL;
+    if (!b) return VK_ERROR_OUT_OF_HOST_MEMORY;
     b->size = n; b->indices = indices;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                                                          VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT};   // indirect: the {count, 1, 1} copies of indirect mesh draws (vka_exec.c mdx_copy)
@@ -1562,20 +1564,25 @@ static sblk *sblk_new(VkDeviceSize n, int indices, int required) {
     // Split vertex streams share the transfer-capable index scratch class.
     if (indices) bi.usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 #endif
-    if (vk.vkCreateBuffer(V.dev, &bi, NULL, &b->buf)) { free(b); return NULL; }
+    VkResult r = vk.vkCreateBuffer(V.dev, &bi, NULL, &b->buf);
+    if (r) { free(b); return r; }
     VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, b->buf, &mr);
     uint32_t t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
     if (t == UINT32_MAX) t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = t};
     void *p = NULL;
-    VkResult r = t == UINT32_MAX ? VK_ERROR_FEATURE_NOT_PRESENT : sblk_allocate(&ai, &b->mem, required);
-    if (r || vk.vkBindBufferMemory(V.dev, b->buf, b->mem, 0) || vk.vkMapMemory(V.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &p)) {
-        VRED("scratch block of %llu bytes not allocated", (unsigned long long)n);
+    r = t == UINT32_MAX ? VK_ERROR_FEATURE_NOT_PRESENT : sblk_allocate(&ai, &b->mem, required);
+    int allocated = r == VK_SUCCESS;
+    if (!r) r = vk.vkBindBufferMemory(V.dev, b->buf, b->mem, 0);
+    if (!r) r = vk.vkMapMemory(V.dev, b->mem, 0, VK_WHOLE_SIZE, 0, &p);
+    if (r) {
         vk.vkDestroyBuffer(V.dev, b->buf, NULL);
-        if (!r) vk.vkFreeMemory(V.dev, b->mem, NULL);
-        free(b); return NULL;
+        if (allocated) vk.vkFreeMemory(V.dev, b->mem, NULL);
+        free(b); return r;
     }
-    b->ptr = p; atomic_fetch_add(&g_scratch_bytes, n); atomic_fetch_add(&g_scratch_n, 1); vka_mem_grew(n); return b;
+    b->ptr = p; atomic_fetch_add(&g_scratch_bytes, n); atomic_fetch_add(&g_scratch_n, 1); vka_mem_grew(n);
+    *out = b;
+    return VK_SUCCESS;
 }
 uint64_t vka_scratch_bytes(uint32_t *blocks) { if (blocks) *blocks = atomic_load(&g_scratch_n); return atomic_load(&g_scratch_bytes); }
 void vka_mem_grew(uint64_t bytes) {
@@ -1642,7 +1649,9 @@ static void *ready_main(void *a) {
         while (g_nready >= ready_want()) pthread_cond_wait(&g_rcv, &g_smu);
         pthread_mutex_unlock(&g_smu);
         struct rusage u0, u1, u2; getrusage(RUSAGE_THREAD, &u0); uint64_t t0 = now_ns();
-        sblk *b = vka_hung() ? NULL : sblk_new(16u << 20, 1, 0);   // (index usage too: any request may take it)
+        sblk *b = NULL;
+        // Index usage too, so any request may take it. A shortage here just delays the refill.
+        if (!vka_hung() && sblk_new(16u << 20, 1, 0, &b) == VK_ERROR_DEVICE_LOST) vka_device_lost("a staging refill");
         getrusage(RUSAGE_THREAD, &u1); uint64_t t1 = now_ns();
         if (b) for (VkDeviceSize o = 0; o < b->size; o += 4096) ((volatile uint8_t *)b->ptr)[o] = 0;   // (its pages mapped here, not on the thread that writes it)
         getrusage(RUSAGE_THREAD, &u2);
@@ -1654,10 +1663,14 @@ static void *ready_main(void *a) {
         b->next = g_ready; g_ready = b; g_ready_bytes += b->size; g_nready++;
     }
 }
-static sblk *ready_take(void) {   // under g_smu: a ready block, or NULL (the helper is asked for another either way)
-    if (!g_rstate && ready_want()) { pthread_t th; g_rstate = pthread_create(&th, NULL, ready_main, NULL) ? 2 : 1; if (g_rstate == 1) pthread_detach(th); }
+static sblk *ready_pop(void) {   // under g_smu
     sblk *b = g_ready;
     if (b) { g_ready = b->next; g_ready_bytes -= b->size; g_nready--; atomic_fetch_add_explicit(&g_scr_ready, 1, memory_order_relaxed); }
+    return b;
+}
+static sblk *ready_take(void) {   // under g_smu: a ready block, or NULL (the helper is asked for another either way)
+    if (!g_rstate && ready_want()) { pthread_t th; g_rstate = pthread_create(&th, NULL, ready_main, NULL) ? 2 : 1; if (g_rstate == 1) pthread_detach(th); }
+    sblk *b = ready_pop();
     if (g_rstate == 1) pthread_cond_signal(&g_rcv);
     return b;
 }
@@ -1683,9 +1696,22 @@ static inline __attribute__((always_inline)) int scratch_span(VkDeviceSize n, Vk
         b = NULL; if (best) { b = *best; *best = b->next; }
         sblk_trim(done, udone, sblk_cap());
         if (!b && bytes == (16u << 20)) b = ready_take();
-        if (!b) { uint64_t t0 = now_ns(); b = sblk_new(bytes, indices, 1);
-                  if (b) { atomic_fetch_add_explicit(&g_scr_made, 1, memory_order_relaxed); atomic_fetch_add_explicit(&g_scr_made_ns, now_ns() - t0, memory_order_relaxed); } }
-        if (!b) { pthread_mutex_unlock(&g_smu); return 0; }
+        if (!b) {
+            uint64_t t0 = now_ns();
+            VkResult r = sblk_new(bytes, indices, 1, &b);
+            if (!r) {
+                atomic_fetch_add_explicit(&g_scr_made, 1, memory_order_relaxed);
+                atomic_fetch_add_explicit(&g_scr_made_ns, now_ns() - t0, memory_order_relaxed);
+            } else if (sblk_oom(r) && g_ready && bytes <= g_ready->size && !vka_hung()) {
+                // A small block failed. Use an already mapped block without asking for a replacement now.
+                b = ready_pop();
+            } else {
+                pthread_mutex_unlock(&g_smu);
+                if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("a staging allocation");
+                VRED("scratch block of %llu bytes not allocated (%d)", (unsigned long long)bytes, r);
+                return 0;
+            }
+        }
         b->used = 0; b->up = c; b->next = g_open[c]; g_open[c] = b; o = 0;
     }
     b->used = o + n; *out = (vka_span){b->buf, b->ptr + o, o};

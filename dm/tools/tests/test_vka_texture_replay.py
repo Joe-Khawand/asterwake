@@ -1608,9 +1608,9 @@ int main(void) {
 #include "vka_hwm.h"
 #define MB (1ull << 20)
 typedef uint64_t VkDeviceSize, VkBuffer, VkDeviceMemory, VkSemaphore;
-static int saver = 2, quiet_cap = -2, manual = -1;
+static int test_saver = 2, quiet_cap = -2, manual = -1;
 static double batch_mb = NAN;
-#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? (quiet_cap == -2 ? (d) : quiet_cap) : saver)
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? (quiet_cap == -2 ? (d) : quiet_cap) : test_saver)
 #define VKA_ENVF(k,d) (!strcmp(k, "DM_VK_UPLOAD_BATCH_MB") ? batch_mb : (d))
 #define VLOGQ(...) ((void)0)
 #define now_ns() 10000000000ull
@@ -1651,7 +1651,7 @@ static struct {
 } vk = {counter, wait_upload, allocate};
 #define vka_hung() hung
 """
-        code += part("typedef struct sblk {", "static sblk *sblk_new(")
+        code += part("typedef struct sblk {", "static VkResult sblk_new(")
         code += part("static vkhw g_hwm;", "static void sblk_free(")
         code += r"""
 static void sblk_free(sblk *b) {
@@ -1660,6 +1660,19 @@ static void sblk_free(sblk *b) {
 }
 """
         code += part("static sblk *g_ready;", "// Ready blocks:")
+        code += r"""
+typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
+static _Atomic uint64_t g_scr_made, g_scr_made_ns, g_scr_ready;
+static int g_nready, g_rstate, last_size;
+static sblk *ready_take(void) { assert(0); return NULL; }   // must not start or wake a helper
+static VkResult sblk_new(VkDeviceSize n, int indices, int required, sblk **out) {
+    assert(required);
+    last_size = n;
+    return allocation_error;
+}
+"""
+        code += part("static sblk *ready_pop(", "static sblk *ready_take(")
+        code += part("static inline __attribute__((always_inline)) int scratch_span(", "static void retire(int c,")
         code += part("static void retire(int c,", "// ---------- Upload batches")
         code += part("static uint64_t g_n_ubatch,", "int vka_up_on(")
         code += r"""
@@ -1697,8 +1710,25 @@ static void allocation_pressure(void) {
     attempts = 0; uploading.fence = 3;
     assert(!sblk_allocate(NULL, NULL, 1) && attempts == 2 && !g_busy && !g_scratch_bytes);
 }
+static void small_pressure(void) {
+    uint8_t byte;
+    sblk ready = {.buf=7, .ptr=&byte, .size=16*MB, .indices=1};
+    g_ready = &ready; g_nready = 1; g_ready_bytes = g_scratch_bytes = ready.size;
+    vka_span span;
+    allocation_error = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    assert(!vka_scratch(20*MB, 16, &span) && g_ready == &ready);   // too large
+    allocation_error = VK_ERROR_DEVICE_LOST;
+    assert(!vka_scratch(64, 16, &span) && g_ready == &ready && last_size == 4*MB && hung);
+    hung = 0;
+    allocation_error = VK_ERROR_OUT_OF_HOST_MEMORY;
+    assert(vka_scratch_indices(64, 16, &span) && last_size == 4*MB);
+    assert(span.ptr == &byte && span.buf == 7 && g_open[0] == &ready && !g_ready && !g_nready);
+    assert(!g_ready_bytes && g_scratch_bytes == ready.size && g_scr_ready == 1 && !g_scr_made);
+    g_open[0] = NULL; g_scratch_bytes = 0;
+}
 int main(void) {
     allocation_pressure();
+    small_pressure();
     g_ubytes = 16*MB;
     assert(vka_up_point(1) == 1 && !flushed);
     loading = 1; batch_mb = 64;
@@ -1712,6 +1742,10 @@ int main(void) {
     assert(vka_up_point(last_copy) == last_copy);
     // The final barrier must follow the last mip's copy, even if a batch could start again now.
     assert(vka_up_cur(1) == last_copy && !vka_scr_up && g_ui < 0);
+    // A nested upload can leave a batch open without moving the outer copy off replay.
+    assert(vka_up_begin() == 2);
+    vka_up_end();
+    assert(g_ui >= 0 && vka_up_cur(1) == last_copy && !vka_scr_up);
     vka_up_end();
     assert(vka_up_begin() == 2 && vka_up_cur(2) == 2 && vka_scr_up);
     vka_up_end();
@@ -1729,11 +1763,11 @@ int main(void) {
     vka_scratch_pressure(1, 0); retire(0, 8); assert(g_scratch_bytes == 100*MB);
     quiet_cap = -1; vka_scratch_pressure(1, 100); retire(0, 8); assert(g_scratch_bytes == 100*MB);
     quiet_cap = -2; manual = 32; vka_scratch_pressure(1, 200); retire(0, 8); assert(g_scratch_bytes == 100*MB);
-    manual = -1; saver = 1; vka_scratch_pressure(1, 300); retire(0, 8); assert(g_scratch_bytes == 100*MB);
-    saver = 2; timeout_on_query = 1; vka_scratch_pressure(1, 350); retire(0, 8);
+    manual = -1; test_saver = 1; vka_scratch_pressure(1, 300); retire(0, 8); assert(g_scratch_bytes == 100*MB);
+    test_saver = 2; timeout_on_query = 1; vka_scratch_pressure(1, 350); retire(0, 8);
     assert(hung && g_scratch_bytes == 100*MB && b[12].size);
     hung = timeout_on_query = 0;
-    saver = 2; vka_scratch_pressure(1, 400); retire(0, 8);
+    test_saver = 2; vka_scratch_pressure(1, 400); retire(0, 8);
     assert(g_scratch_bytes == 44*MB && !b[13].size && b[12].size && g_ready_bytes == 32*MB);
     sblk open = {.size=4*MB}, upload = {.size=4*MB};
     g_open[0] = &open; g_open[1] = &upload; g_scratch_bytes += 8*MB;
