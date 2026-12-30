@@ -103,7 +103,7 @@
     X(DM_VK_CS_SHARED_OVER,      0, live, shader, "", 0, "1: makes compute programs whose shared memory exceeds the device's maxComputeSharedMemorySize anyway (by...") \
     X(DM_VK_CS_STORAGE_ROBUST,   0, restart, dev, "", 0, "1: checks the bounds of storage buffer accesses in compute shaders too") \
     X(DM_VK_CS_WAIT_MS,         5000, live, pso, "", 0, "Compute fetch and compile wait in ms, plus up to as much time on the worker CPU. 0 skips the wait") \
-    X(DM_VK_CUBE_VIEWS,          0, restart, tex, "", 0, "1: honor sampled single-cube views and six-face cube arrays on compatible images") \
+    X(DM_VK_CUBE_VIEWS,          1, restart, tex, "", 0, "0: restore previous cube view selection; 1 (default): honor sampled single-cube views and six-face cube arrays on compatible images") \
     X(DM_VK_D16_ARRAY_UBWC,      0, restart, tex, "", 0, "1: D16 depth arrays that are drawn into and sampled keep their compression on the Adreno 740 with Turnip too") \
     X(DM_VK_DEAD_DRAWS,          1, live, draw, "", 0, "0: draws that change nothing (no colour, depth, stencil or memory write, no query counting) are drawn all the same...") \
     X(DM_VK_DEPTH_BOUNDS,        1, restart, dev, "", 0, "0: ignores NVN's depth bounds (nvnCommandBufferSetDepthBounds), as before they were applied; by default a...") \
