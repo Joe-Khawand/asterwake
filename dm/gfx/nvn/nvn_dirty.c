@@ -190,6 +190,15 @@ static inline uintptr_t first_written(range_t *r, uintptr_t p, uintptr_t q, uint
     }
     return q + 1;
 }
+// The last page of p..q written after stamp, from the end back: a texture written whole answers at its last page. Page p was written after it (first_written)
+static inline uintptr_t last_written(range_t *r, uintptr_t p, uintptr_t q, uint64_t stamp) {
+    for (uintptr_t i = q; i > p;) {
+        uintptr_t s = i & ~(uintptr_t)(GROUP - 1); if (s <= p) s = p + 1;
+        if (nvn_dirty_groups && atomic_load(&r->top[i >> GROUP_SHIFT]) <= stamp) { i = s - 1; continue; }
+        for (; i >= s; i--) if (atomic_load(&r->gen[i]) > stamp) return i;
+    }
+    return p;
+}
 static void stamp_page(range_t *r, uintptr_t p) {
     set_gen(r, p, atomic_fetch_add(&g_now, 1) + 1);
     // Publish completion after the generation: a checker may have cached "clean" using the incremented clock before the generation store. Both fault and host-write paths
@@ -581,10 +590,9 @@ int nvn_dirty_bounds_since(const void *span, const void *addr, size_t len, uint6
     range_t *r = resolve_span(span, a, len);
     if (!r) return 1;
     if (stamp < atomic_load_explicit(&r->born, memory_order_relaxed)) return 1;   // all of it: checked before this pool was registered over the memory (born)
-    uintptr_t p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift, f = first_written(r, p, q, stamp), l = f;
+    uintptr_t p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift, f = first_written(r, p, q, stamp);
     if (f > q) return 0;
-    for (uintptr_t i = f; (i = first_written(r, i + 1, q, stamp)) <= q;) l = i;
-    uintptr_t b0 = r->base + (f << g_shift), b1 = r->base + ((l + 1) << g_shift);
+    uintptr_t l = last_written(r, f, q, stamp), b0 = r->base + (f << g_shift), b1 = r->base + ((l + 1) << g_shift);
     *lo = b0 > a ? b0 - a : 0; *hi = b1 - a < len ? b1 - a : len;
     return 1;
 }
