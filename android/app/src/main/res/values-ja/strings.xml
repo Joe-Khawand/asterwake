@@ -136,7 +136,6 @@
     <string name="home_ready">準備完了</string>
     <string name="home_ready_lacks">一部の描画が欠けた状態でプレイ可能</string>
     <string name="home_ready_game_code_update_paused">今すぐ遊べます · ゲームコードの更新を一時停止中</string>
-    <string name="home_ready_shaders_need_one_update">プレイ可能 · 描画データの更新が必要です</string>
     <string name="home_ready_updating_game_code">今すぐ遊べます · ゲームコードを更新中</string>
     <string name="home_ready_updating_shaders">プレイ可能 · 描画データを変換中</string>
     <string name="home_remakes_what_does_not_fit">互換性のない部分を作り直します</string>
@@ -1370,7 +1369,6 @@
     <string name="prepare_this_game_s_file_is_2">" このゲームのファイルは端末で準備できません。PCでライブラリをビルドし（scripts/pack_android.py）、ゲームのページの「ライブラリをインポート」で追加してください。 "</string>
     <string name="prepare_the_game_s_code_is">）。</string>
     <string name="prepare_prepare_shaders_makes_them_from">" 「シェーダーを準備」でダンプから作成します（"</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" 「シェーダーを準備」で更新します。再変換は不要です。"</string>
     <string name="prepare_free_some_space_or_pick">空き容量を確保するか、アプリが書き込めるパックフォルダを選択してください（ゲームのページ › ファイルとMOD › フォルダ）。</string>
     <string name="prepare_turns_off_building_them_while">" によりプレイ中のビルドが無効です。削除すると今すぐプレイしながらビルドできます。"</string>
     <string name="prepare_to_play_now_and_build">）で今すぐプレイしながらビルドできます。</string>
@@ -1459,7 +1457,6 @@
     <string name="prepare_remove_that_game_with_its">）：先にそのゲームをコピーごと削除するか、そこで選択してください</string>
     <string name="prepare_base_game">ゲーム本体</string>
     <string name="prepare_rewriting_the_game_s_code">ゲームコードを書き換えています（バックグラウンドで数分かかります）。シェーダーは最新です。変換は不要です。</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">描画データは最新です</string>
     <string name="prepare_tap_resume_to_go_on">。「再開」をタップして続けてください。</string>
     <string name="prepare_ready_to_play_2">プレイできます。</string>
     <string name="prepare_shaders_up_to_date_nothing_3">描画データは最新です</string>
@@ -1481,7 +1478,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\n約1.5 GBの空き容量が必要です（現在"</string>
     <string name="prepare_in_the_background">、バックグラウンド）。</string>
     <string name="prepare_rewriting_the_game_s_code_2">ゲームコードを書き換え（数分）、ダンプからシェーダーを変換します（</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"ゲームコードを書き換えます（数分）。 "</string>
     <string name="prepare_the_pack_s_game_code_2">"アプリが更新されたため、このゲームのコードを作り直す必要があります。\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\n停止したところから再開します。"</string>
     <string name="prepare_translating_shaders_from_your_dump">ダンプからシェーダーを変換しています（</string>

@@ -9,7 +9,9 @@ GAME_DIR = ../../games/$(GAME)
 GAME_H = ../../host/gen/$(GAME)/game_profile.h
 
 CFLAGS=-O1 -g -Wall -Wno-unused-function -I../nvn/include -I$(dir $(GAME_H))
-GFX=../nvn/nvn_capture.c ../nvn/nvn_dirty.c ../nvn/nvn_tex.c ../nvn/nvn_thunks.S ../tex/nvn_deswizzle.c
+# Link the stub first so its per-image mtl_acquire_fence wins over the weak fallback in hle_nvn.c.
+GFX=renderer_stub.c t_host_stubs.c ../../host/crash.c ../../host/hle_bigstack.c ../nvn/nvn_entry.S \
+    ../nvn/nvn_capture.c ../nvn/nvn_dirty.c ../nvn/nvn_tex.c ../nvn/nvn_thunks.S ../tex/nvn_deswizzle.c
 GFX_H=$(wildcard ../nvn/*.h ../nvn/include/*.h ../tex/*.h) $(GAME_H)
 .DEFAULT_GOAL := t_nvn   # the profile header rule comes first, so keep the default goal as before
 $(GAME_H):
@@ -25,10 +27,8 @@ check_t_%: t_%
 .PHONY: run
 run: $(RUN_TESTS)
 	@$(MAKE) --no-print-directory -j1 $(addprefix check_,$(RUN_TESTS))
-t_gfx_suspend: t_gfx_suspend.c ../nvn/hle_nvn.c ../../host/crash.c ../../host/hle_bigstack.c t_host_stubs.c $(GFX) $(GFX_H)
-	clang $(CFLAGS) -o $@ t_gfx_suspend.c ../../host/crash.c ../../host/hle_bigstack.c t_host_stubs.c $(GFX)
-t_nvn: t_nvn.c ../nvn/hle_nvn.c ../../host/crash.c ../../host/hle_bigstack.c $(GFX) $(GFX_H)
-	clang $(CFLAGS) -o $@ t_nvn.c ../../host/crash.c ../../host/hle_bigstack.c $(GFX)
+t_gfx_suspend t_nvn: %: %.c ../nvn/hle_nvn.c $(GFX) $(GFX_H)
+	clang $(CFLAGS) -o $@ $(GFX) $< -framework CoreFoundation
 t_uprun: t_uprun.c ../vk_android/vka_uprun.h
 	clang -O1 -g -Wall -Werror -Wno-parentheses -fsanitize=undefined -o $@ t_uprun.c
 	./t_uprun

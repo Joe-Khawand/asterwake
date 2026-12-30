@@ -36,7 +36,7 @@ final class Reports {
     }
 
     private static String chains() {
-        return "dmsh=" + BuildConfig.NX_DMSH_CHAIN + " vk=" + BuildConfig.NX_DMSH_VK_CHAIN
+        return "vk=" + BuildConfig.NX_DMSH_VK_CHAIN
                 + " abi=" + BuildConfig.NX_DMSH_VK_ABI;
     }
 
@@ -50,7 +50,7 @@ final class Reports {
     private static String reporter() {
         return "[report] Asterwake " + BuildConfig.VERSION_NAME + " (" + BuildConfig.NX_COMMIT
                 + ") code=" + BuildConfig.VERSION_CODE + " engine=" + BuildConfig.NX_PACK_ENGINE + " " + chains()
-                + " xlate=" + BuildConfig.NX_XLATE_SOURCE + " cpuCount=" + Runtime.getRuntime().availableProcessors();
+                + " cpuCount=" + Runtime.getRuntime().availableProcessors();
     }
 
     // Use only names bundled with this APK, even if the game runs on the generic host.

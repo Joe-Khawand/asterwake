@@ -204,17 +204,6 @@ public final class ReportJvmTest {
         // The checkpoint keeps the last tool reason without its [RED] prefix.
         String stale = f.prepareText("Packing: exit code 1\n" + secret + ": rewritten code differs from this dump or provisional profile");
         check(stale.contains("category=code-mismatch") && !stale.contains(secret), "code-only mismatch");
-        String mismatch = "/data/user/0/private/dmsh_chain_vk.h does not hold the current Vulkan library version "
-                + "0123456789ab and ABI abcdef012345: run vk_android_build.py --header and commit it";
-        Files.writeString(logs.resolve("shaders.log"), header + "vk_android_build.py " + secret
-                + "\n[RED] " + mismatch + "\n[pack] failed: shaders stopped with code 1: " + mismatch + "\n");
-        String shaders = f.prepareLogs(root, "shaders", LEGACY, false);
-        for (String text : new String[]{f.prepareText(mismatch), shaders, ReportEvidence.prepare(shaders)}) {
-            check(text.contains("category=vulkan-version-mismatch") && !text.contains("private") && !text.contains(secret),
-                    "packaged Vulkan version mismatch lost");
-        }
-        check(f.prepareText("/data/user/0/private/dmsh_chain.h does not hold the current chain version 0123456789ab")
-                .contains("category=chain-version-mismatch"), "shader chain mismatch lost");
         check(f.prepareText("[RED] 3 result files are still cut short after translating them again (from /storage/card/private)")
                 .contains("category=truncated-results"), "lost persistent truncation");
         check(!f.prepareText("[RED] 3 result files are cut short (from /storage/card/private): translated again")

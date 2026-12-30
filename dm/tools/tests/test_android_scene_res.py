@@ -20,8 +20,7 @@ STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
     public static final String NX_FPS_PLANS = "";
     public static final String NX_PROFILES = "";
-    public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123", NX_DMSH_VK_ABI_COMPAT = "";
-    public static final String NX_DMSH_VK_ABI_SAME = "";
+    public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123";
 }
 '''
 

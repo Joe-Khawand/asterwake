@@ -7,7 +7,6 @@ unregistered build kept, and the NSP script reports it.
 import ast
 import contextlib
 import copy
-import glob
 import importlib.util
 import io
 import os
@@ -440,29 +439,6 @@ class Patches(unittest.TestCase):
         for bad in ({'name': 'region', 'functions': [f]}, {'name': 'region', 'functions': [f, f], 'size': 4},
                     {'name': 'region', 'functions': [f, dict(f, name='other')]}, {'name': 'region', 'functions': [f, dict(f, cuts=[])]}):
             with self.assertRaises(ValueError): validate(bad)
-
-    def test_pack_report(self):
-        # the NSP script's summary of what modules of unregistered builds kept (report_fix_coverage)
-        import importlib.util as iu
-        repo = TOOLS.parents[1]
-        sys.path.insert(0, str(repo / 'dm/games'))
-        spec = iu.spec_from_file_location('build_ipa_from_nsp', repo / 'scripts/build_ipa_from_nsp.py'); assert spec and spec.loader
-        nsp = iu.module_from_spec(spec); spec.loader.exec_module(nsp)
-        reg = type('Reg', (), {'dir': Path('/repo/dm/games/0100000000000001')})()
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp)
-            (out / 'main.match.tsv').write_text('# main\nregistered\t' + 'ab' * 16 + '\t13.0.5\t11\n')
-            (out / 'sdk.match.tsv').write_text('# sdk\npatch\tnode area\t0x10,0x20\timplementation 1 of 1\npatch\tregion\t-\tfunction 1 of 4: 0 matching functions\n')
-            (out / 'subsdk0.match.tsv').write_text('# sdk\nregistered\t' + 'cd' * 16 + '\t1.0\t2\nsdk\tnode area\t0x10,0x20\timplementation 1 of 1\nsdk\talignment\t-\t0 matching\n')
-            said = []
-            with patch.object(nsp, 'say', said.append): nsp.report_fix_coverage(out, ['main', 'sdk', 'subsdk0'], reg)
-        # an SDK-wide patch that applied carries the registered fixes: no red line, only what applied and what did not
-        self.assertEqual(said[3:], ["subsdk0: SDK-wide patches applied: 'node area';  with no reviewed implementation in this build, so not applied: 'alignment'"])
-        said = said[:3]
-        self.assertEqual(len(said), 3, said)
-        self.assertTrue(said[0].startswith('[RED] main: no function patch') and '13.0.5 (abababab…) has 11 cuts' in said[0], said[0])
-        self.assertTrue(said[1].startswith('[RED] sdk: function patches not applied') and "'region' (function 1 of 4" in said[1], said[1])
-        self.assertEqual(said[2], "sdk: function patches applied: 'node area'")
 
 
 if __name__ == '__main__': unittest.main()

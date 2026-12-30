@@ -18,7 +18,7 @@
 #include "../nvn/nvn_timestamp.h"
 #include "../tex/nvn_deswizzle.h"
 void nvn_pool_note(const void *pool);   // hle_nvn.c: the replay reads pools only through the live pool table
-#include "../nvn/dmsh_chain.h"
+#include "../../versions.h"
 #include <fcntl.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -231,7 +231,7 @@ static void check_programs(const char *cap_chain) {
         for (int st = 0; st < 6; st++) {
             if (now[st] == rp_prc[i].iface[st]) continue;
             if (!now[st] || !rp_prc[i].iface[st]) { missing++; printf("[RED] nxreplay: program #%u stage %d: %s in this build's library than at capture\n", i, st, now[st] ? "a shader now, none" : "no shader now, one"); continue; }
-            RFAIL("program #%u stage %d: the library's binding records differ from the ones the records were captured against (capture chain %s, this build %s): not replaying", i, st, cap_chain, DMSH_CHAIN);
+            RFAIL("program #%u stage %d: the library's binding records differ from the ones the records were captured against (capture chain %s, this build %s): not replaying", i, st, cap_chain, DM_SHADERS_VERSION);
         }
     }
     if (missing) RFAIL("%d program stages resolve differently than at capture: the same shader library is needed (DM_VK_SHLIB)", missing);
@@ -353,7 +353,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     if (strcmp(title, DM_GAME_ID)) RFAIL("the capture is of %s, this replayer is built for %s", title, DM_GAME_ID);
     if (!cap_layout_matches(lay, ln)) RFAIL("the capture's record layout differs from this build's (nvn_obj.h changed since the capture): capture again");
     if (!head_get(head, hn, "iface", v, sizeof v) || atoi(v) != VCAP_IFACE) RFAIL("the capture's shader interface hashes are of another kind: capture again");
-    printf("capture %s: %s frame %s, build %s, host %s, chain %s (this build: chain %s)\n", path, title, frame, build, commit, chain, DMSH_CHAIN);
+    printf("capture %s: %s frame %s, build %s, host %s, chain %s (this build: chain %s)\n", path, title, frame, build, commit, chain, DM_SHADERS_VERSION);
     apply_env(head, hn);
 #ifdef DM_GENERIC_HOST
     generic_render_configure(getenv("DM_VK_RENDER_COND"));   // as main.c does at the app's start: without it the game's conditional clears wipe what the live run kept

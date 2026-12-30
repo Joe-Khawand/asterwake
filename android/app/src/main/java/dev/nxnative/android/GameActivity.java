@@ -1193,7 +1193,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 File root = foreign ? new File(temp, LayerDir.TEMP_NAME) : LayerDir.resolve(packDir, temp);
                 boolean stale = LayerPending.clearStale(root, System.currentTimeMillis());
                 String tidy = LayerDir.tidy(root, BuildConfig.NX_DMSH_VK_CHAIN);
-                File hostLib = older != null ? older : ShaderLibs.hostLibrary(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+                File hostLib = older != null ? older : ShaderLibs.hostLibrary(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI);
                 String scan = Pack.verifyScan(packDir, id, older != null ? null : hostLib, enabled && LayerDir.inPack(root, temp), null);
                 int dropped = enabled && scan == null ? LayerGuard.dropCovered(root, hostLib, id) : 0;
                 File kept = scan != null || ShaderLibs.keptVerifies(hostLib) ? hostLib : null;

@@ -18,9 +18,10 @@ import unittest
 from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[2] / 'gfx/tools'
-sys.path.insert(0, str(TOOLS))
+sys.path[:0] = [str(TOOLS), str(TOOLS.parents[1] / 'tools')]
 import dmsh_chain
-import vk_android_delta as delta
+import shader_library as delta
+import versions
 
 
 def select(source, names, ns):
@@ -35,7 +36,7 @@ class Space(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.prepare = dict(hashlib=hashlib, json=json, os=os, Path=Path, re=re, runpy=runpy, stat=stat, sys=sys, tempfile=tempfile,
-                            dmsh_chain=dmsh_chain, BUILD=TOOLS / 'vk_android_build.py')
+                            dmsh_chain=dmsh_chain, versions=versions, BUILD=TOOLS / 'vk_android_build.py')
         select((TOOLS / 'prepare_shaders.py').read_text(),
                ('main', 'SplitLibrary', 'signature', 'digest', 'PROOF_JSON', 'split_resume', 'build_split', 'file_hash', 'stream_hash', 'atomic_write'), self.prepare)
         self.source = (TOOLS / 'vk_android_build.py').read_text()
@@ -55,7 +56,7 @@ class Space(unittest.TestCase):
             if interrupt is True and (out / 'dmsh_vk.lib.tmp').exists() and (out / 'dmsh_vk.lib.tmp').stat().st_size >= 1 << 20:
                 raise InterruptedError
 
-        ns = dict(**scope, collections=collections, hashlib=hashlib, json=json, os=os, re=re, struct=struct, sys=sys, delta=delta, dmsh_chain=dmsh_chain,
+        ns = dict(**scope, collections=collections, hashlib=hashlib, json=json, os=os, re=re, struct=struct, sys=sys, shader_library=delta, dmsh_chain=dmsh_chain, versions=versions,
                   RES=str(res), out=str(out), VK=delta.VK, RAW=True, VAL_ID='val',
                   VKV='a' * 12, INPUTS='b' * 12, CHAIN='chain', ABI='abcdef123456', abi=SimpleNamespace(C0_BASE_INSTANCE=0), GAME=SimpleNamespace(id='0' * 16),
                   TOOLS='a' * 12, STAGE_OF=dict.fromkeys(keys, 'cs'), STAGE={'cs': delta.VK['STAGE_CS']},
@@ -94,7 +95,7 @@ class Space(unittest.TestCase):
         (package / '.split-source').write_text('source')
         old = out / 'dmsh_vk.lib'
         old.write_bytes(b'previous')
-        argv = ['prepare', 'cache', 'apk', '--target', 'vulkan', str(package), str(out)]
+        argv = ['prepare', 'cache', '--target', 'vulkan', str(package), str(out)]
         def run(*args, **kwargs):
             return self.fixture(out, interrupt, **kwargs.get('init_globals', {}))
         log = io.StringIO()
@@ -114,7 +115,7 @@ class Space(unittest.TestCase):
         self.assertEqual((out / 'index.json').exists(), not disposable)
         self.assertEqual((out / '.split-source').read_text(), 'source ' + hashlib.sha256(old.read_bytes()).hexdigest())
         return [log.getvalue().replace(str(out), 'out')] + [(out / f).read_bytes() for f in
-                ('dmsh_vk.lib', 'vk_delta.tsv', '_vk_build.json', 'inputs.tsv')]
+                ('dmsh_vk.lib', '_vk_build.json', 'inputs.tsv')]
 
     def test_complete(self):
         self.assertEqual(self.build(False), self.build(True))

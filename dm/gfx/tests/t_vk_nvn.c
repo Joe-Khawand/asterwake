@@ -9,8 +9,7 @@ extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
 #include "nvn_protos.h"
 #include "nvn_count.h"
 #include "nvn_mtl.h"
-#include "dmsh_chain.h"
-#include "dmsh_chain_vk.h"
+#include "../../versions.h"
 #include "dm.h"
 #include "vka_tf.h"
 #include "vka_tess_default.h"
@@ -241,12 +240,12 @@ static void library(void) {
         m[nm++] = (dmsh_vk_module){(uint32_t)at, n, n, DMSH_VK_MOD_BASE, DMSH_VK_CODEC_RAW, 0}; at = (at + n + 15) & ~(size_t)15;
     }
     CHECK(blo + at <= sizeof L);
-    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "test", getenv("DM_VK_SHLIB") ? 0 : 4); memcpy(h->inputs, "test", 4); memcpy(h->abi, "test", 4);
+    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->shaders, DM_SHADERS_VERSION, strlen(DM_SHADERS_VERSION)); memcpy(h->game, "test", getenv("DM_VK_SHLIB") ? 0 : 4); memcpy(h->inputs, "test", 4); memcpy(h->abi, "test", 4);
     h->entry_count = ne; h->entry_off = eo; h->bind_count = nb; h->bind_off = bo; h->mod_count = nm; h->mod_off = mo; h->blob_off = blo; h->blob_size = at;
     if (g_free_group && getenv("T_FREE_DEPTH")) h->entry_count = 1;   // the file contains just the first vertex shader
     if (getenv("DM_VK_SHLIB")) { FILE *f = fopen(getenv("DM_VK_SHLIB"), "wb"); CHECK(f && fwrite(L, blo + at, 1, f) == 1 && !fclose(f)); }   // (the parts group: also the game's library)
     h->entry_count = ne;
-    static vka_shlib lib; char err[200]; if (!vka_shlib_check(&lib, L, blo + at, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, err, sizeof err)) { printf("library: %s\n", err); CHECK(0); }
+    static vka_shlib lib; char err[200]; if (!vka_shlib_check(&lib, L, blo + at, DM_SHADERS_VERSION, NULL, NULL, err, sizeof err)) { printf("library: %s\n", err); CHECK(0); }
     for (int i = 0; i < S_N; i++) if ((i != S_TE || V.tess) && (SH[i].stage != 3 || V.geom)) CHECK(g_sh[i] = vka_shader_make(&lib, KEY(i)));
 }
 static int g_sample, g_own_sample;   // the next programs' sample shading: the call's mode, the shader file's own
@@ -1944,7 +1943,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL s_make(VkDevice d, VkPipelineCache pc, uin
 }
 static int by_ms(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 static int prepare(const char *path, int pairs, int workers, const char *list) {
-    vka_shlib L; char err[200], *real; if (!vka_shlib_open(&L, path, NULL, NULL, NULL, NULL, err, sizeof err)) { printf("ERROR %s: %s\n", path, err); return 1; }
+    vka_shlib L; char err[200], *real; if (!vka_shlib_open(&L, path, NULL, NULL, NULL, err, sizeof err)) { printf("ERROR %s: %s\n", path, err); return 1; }
     uint64_t *k[2] = {calloc(L.h->entry_count, 8), calloc(L.h->entry_count, 8)}; unsigned n[2] = {0}; CHECK(k[0] && k[1] && pairs > 0 && (real = realpath(path, NULL)));
     for (unsigned i = 0; i < L.h->entry_count; i++) if (L.ent[i].stage == DMSH_VK_STAGE_VS || L.ent[i].stage == DMSH_VK_STAGE_FS) { int f = L.ent[i].stage == DMSH_VK_STAGE_FS; k[f][n[f]++] = L.ent[i].key; }
     if (!list && (unsigned)pairs > n[0]) pairs = n[0]; if (!list && (unsigned)pairs > n[1]) pairs = n[1];
@@ -1987,7 +1986,7 @@ static int prepare(const char *path, int pairs, int workers, const char *list) {
 #include "t_vk_nvn_rate.h"
 
 static void *layer_builder(void *arg) {   // as the launcher's packer: the layer appears by a rename while the game runs
-    char d[300] = "layer", f[340], g[340], b[4096]; mkdir(d, 0777); strcat(d, "/lib"); mkdir(d, 0777); strcat(d, "/v-" DMSH_VK_CHAIN); mkdir(d, 0777); snprintf(f, sizeof f, "%s/tmp", d); snprintf(g, sizeof g, "%s/dmsh_vk.lib", d);
+    char d[300] = "layer", f[340], g[340], b[4096]; mkdir(d, 0777); strcat(d, "/lib"); mkdir(d, 0777); strcat(d, "/v-" DM_SHADERS_VERSION); mkdir(d, 0777); snprintf(f, sizeof f, "%s/tmp", d); snprintf(g, sizeof g, "%s/dmsh_vk.lib", d);
     usleep(1500000); FILE *i = fopen("parts.dmsh", "rb"), *o = fopen(f, "wb"); CHECK(i && o); for (size_t n; (n = fread(b, 1, sizeof b, i));) CHECK(fwrite(b, 1, n, o) == n); fclose(i); CHECK(!fclose(o)); *(double *)arg = ms_now(); CHECK(!rename(f, g)); return NULL;
 }
 static void kept_box(const prog_t *p, NVNtexture *t, int clear, float x, float w, float r) {   // a box of colour r into t, its position and colour in uniform buffers the game writes again for the next
@@ -2001,7 +2000,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL s_slow(VkDevice d, VkPipelineCache pc, uin
 static int kept_seen(NVNtexture *t) { begin(); states(); read_rt(t, 0); submit(); return covered(0); }
 static void g_keptdraw(void) {   // alone (main): a picture drawn once with a shader that is still being built (vka_later.inc)
     extern void mtl_set_frame(uint64_t); uint64_t vka_frame(void), f = vka_frame(); extern int vka_later_n; uint64_t vka_later_taken(void);
-    static prog_t p = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; uint8_t key[6][8] = {{0}}; p.serial = nvn_new_serial(); unlink("layer/lib/v-" DMSH_VK_CHAIN "/dmsh_vk.lib");
+    static prog_t p = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; uint8_t key[6][8] = {{0}}; p.serial = nvn_new_serial(); unlink("layer/lib/v-" DM_SHADERS_VERSION "/dmsh_vk.lib");
     for (int i = 0; i < 8; i++) { key[0][i] = (uint8_t)(KEY(S_VS) >> (56 - 8 * i)); key[1][i] = (uint8_t)(KEY(S_FSF) >> (56 - 8 * i)); } nvn_prog_keys_set(&p, key, 3);
     static prog_t q = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}, g = {.magic = MAGIC('P', 'R', 'O', 'G'), .nstage = 2}; uint8_t kq[6][8]; memcpy(kq, key, sizeof kq); kq[1][0] ^= 0xff; q.serial = nvn_new_serial(); nvn_prog_keys_set(&q, kq, 3); g.serial = nvn_new_serial(); nvn_prog_keys_set(&g, key, 3);
     NVNtexture *t = rt32(), *u = rt32(), *v = rt32(), *never = rt32(); mtl_set_frame(++f); double slow = 0, t0;

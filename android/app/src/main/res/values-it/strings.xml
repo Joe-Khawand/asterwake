@@ -136,7 +136,6 @@
     <string name="home_ready">Pronto</string>
     <string name="home_ready_lacks">Giocabile con grafica incompleta</string>
     <string name="home_ready_game_code_update_paused">Puoi già giocare · aggiornamento del codice del gioco in pausa</string>
-    <string name="home_ready_shaders_need_one_update">Giocabile · Aggiorna la grafica</string>
     <string name="home_ready_updating_game_code">Puoi già giocare · aggiornamento del codice del gioco</string>
     <string name="home_ready_updating_shaders">Giocabile · Conversione grafica</string>
     <string name="home_remakes_what_does_not_fit">Rifà ciò che non va bene</string>
@@ -1351,7 +1350,6 @@
     <string name="prepare_this_game_s_file_is_2">" Il file di questo gioco non è uno che il telefono possa preparare: crea la libreria su un computer (scripts/pack_android.py) e aggiungila con «Importa una libreria» nella pagina del gioco, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" «Prepara shader» li crea dal tuo dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" «Prepara shader» li aggiorna; nessuno deve essere tradotto di nuovo."</string>
     <string name="prepare_free_some_space_or_pick">Libera dello spazio, oppure scegli una cartella di pacchetto in cui l\'app possa scrivere (pagina del gioco › File e mod › Cartelle).</string>
     <string name="prepare_turns_off_building_them_while">" disattiva la creazione durante il gioco. Rimuovilo per giocare subito e crearli mentre giochi."</string>
     <string name="prepare_to_play_now_and_build">) per giocare subito e crearli mentre giochi.</string>
@@ -1440,7 +1438,6 @@
     <string name="prepare_remove_that_game_with_its">): rimuovi prima quel gioco con la sua copia, oppure sceglilo lì</string>
     <string name="prepare_base_game">Gioco base</string>
     <string name="prepare_rewriting_the_game_s_code">Riscrittura del codice del gioco (qualche minuto, in background). Shader aggiornati: niente da tradurre.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Grafica aggiornata</string>
     <string name="prepare_tap_resume_to_go_on">. Tocca «Riprendi» per continuare.</string>
     <string name="prepare_ready_to_play_2">Pronto per giocare.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafica aggiornata</string>
@@ -1462,7 +1459,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nServono circa 1,5 GB di spazio libero ("</string>
     <string name="prepare_in_the_background">, in background).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Riscrittura del codice del gioco (qualche minuto) e traduzione degli shader dal tuo dump (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Riscrittura del codice del gioco (qualche minuto). "</string>
     <string name="prepare_the_pack_s_game_code_2">"L'app è stata aggiornata, quindi il codice di questo gioco va creato di nuovo.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nRiprende da dove si era fermato."</string>
     <string name="prepare_translating_shaders_from_your_dump">Traduzione degli shader dal tuo dump (</string>

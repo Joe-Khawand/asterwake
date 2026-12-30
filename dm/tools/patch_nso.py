@@ -891,24 +891,11 @@ starts = sorted(x for x in starts if x < TEXT_END)
 # Data blocks in the text (nso_code.py: Absolum's main starts with 1.7 MB of them) are not code: words there that read as rewrite sites are left alone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nso_code
-import hashlib
-from pathlib import Path
-
-# Renew these pins and the rewriter_equiv mapping together after comparing staged output.
-SCAN_BRIDGE_SHA256 = 'e9e71fd08fe4207bd979c1c6f2ddfd1b075048aed1d6c222cc7758052c169e21'
-SCAN_SOURCE_SHA256 = 'f5d133be70c4c208cf4f4760ed3186da83255989ce6b1a39fa0037b5bb5ab172'
-
 def native_scanner():
-    bridge = Path(__file__).with_name('rewrite_scan.py')
     try:
-        source = bridge.read_bytes()
-        if hashlib.sha256(source).hexdigest() != SCAN_BRIDGE_SHA256:
-            raise ValueError('native scanner bridge SHA-256 mismatch')
-        # Execute the verified bytes, including in a long-lived embedded interpreter.
-        ns = {'__name__': 'rewrite_scan', '__file__': str(bridge)}
-        exec(compile(source, str(bridge), 'exec'), ns)
-        return ns['load'](IMG, WORKERS, SCAN_SOURCE_SHA256)
-    except (OSError, ImportError, AttributeError, ValueError, capstone.CsError) as exc:
+        import rewrite_scan
+        return rewrite_scan.load(IMG, WORKERS)
+    except (OSError, ImportError, AttributeError, capstone.CsError) as exc:
         print(f'{NAME}: using Python scan: {exc}', flush=True)
         return None
 
@@ -2186,10 +2173,6 @@ if FAR:   # patch area before the base: file = text + ro + data (padded to 16K) 
     open(P('patched.bin'), 'wb').write(IMG + bytearray(FILE_IMAGE_LEN - len(IMG)) + patch)
 else:
     open(P('patched.bin'), 'wb').write(IMG + bytearray(PATCH_OFF - len(IMG)) + patch)
-from rewriter_source import canonical
-equiv_dir = Path(__file__).resolve().with_name('rewriter_equiv')
-with open(os.path.join(outdir, 'build_src.sha256'), 'w', encoding='utf-8', newline='\n') as f:   # canonical source identity, the same for equivalent implementations
-    for src_ in (os.path.abspath(__file__), nso.__file__, nso_code.__file__, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sead_view.py'), version_gates.__file__, nso_asm.__file__, ue_cvar.__file__, ue_malloc.__file__, fps_target.__file__, monolith_fps.__file__, ue_fixed_rate.__file__, unity_fps.__file__, unity_bucket.__file__, movie_network.__file__, ue_region.__file__, ue_ring.__file__, snowdrop_pools.__file__, os.path.join(os.path.dirname(ue_malloc.__file__), 'loader_census.py'), *PATCH_FILES): f.write(hashlib.sha256(canonical(src_, equiv_dir)).hexdigest() + f'  {os.path.relpath(os.path.abspath(src_), os.path.dirname(os.path.abspath(__file__))).replace(os.sep, "/")}\n')
 with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     f.write(f'# PATCH_OFF\t{PATCH_OFF:#x}\n# KEY_PAGE_OFF\t{KEY_PAGE_OFF:#x}\n# KEY_PAGE_SIZE\t0x4000\n# TEXT_END\t{TEXT_END:#x}\n# RO_OFF\t{RO_OFF:#x}\n# DATA_OFF\t{DATA_OFF:#x}\n')
     if FAR: f.write(f'# IMAGE_SIZE\t{IMAGE_SIZE:#x}\n# FILE_IMAGE_LEN\t{FILE_IMAGE_LEN:#x}\n')   # patch area before the base (negative PATCH_OFF): whole image size, length of the image part of the file

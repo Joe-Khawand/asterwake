@@ -72,8 +72,8 @@ public final class PackFindJvmTest {
     /** The judge of the phone, PackCheck.blocking, stands in as: the game's build is "aa"; any other build row is code of another game build */
     static final PackFind.Judge BUILD_AA = p -> p.builds.contains("main=aa") ? null : "another build";
 
-    static File best(File picked, File app, File game, File root, boolean dump) {
-        PackFind.Found f = PackFind.best(PackFind.candidates(picked, app, game, DKB, root), DKB, dump, BUILD_AA);
+    static File best(File picked, File app, File game, File root) {
+        PackFind.Found f = PackFind.best(PackFind.candidates(picked, app, game, DKB, root), DKB, BUILD_AA, false);
         return f == null ? null : f.dir;
     }
 
@@ -121,60 +121,51 @@ public final class PackFindJvmTest {
         write(game, "not read by the finder");
         File work = new File(sw, DKB + "-work");
 
-        // An older library the delta manifest knows, in android-pack (sorts first), and a current one in xlate2-pack: the current one wins
+        // An older library in android-pack (sorts first), and a current one in xlate2-pack: the current one wins
         File older = pack(new File(work, "android-pack"), DKB, "aa", "0ld000000001");
-        check(PackFind.shaderTier(older, DKB, true) == PackFind.UPDATE, "delta-known older library: update tier");
-        check(PackFind.shaderTier(older, DKB, false) == -1, "a delta update needs a dump");
-        check(same(best(null, null, game, root, true), older), "alone, the older pack is found in the ancestor's <id>-work/android-pack");
-        check(best(null, null, game, root, false) == null, "not a dump: the older pack is not usable");
+        check(PackFind.shaderTier(older, DKB, false) == -1 && best(null, null, game, root) == null, "an older library: only with the layer");
+        check(PackFind.shaderTier(older, DKB, true) == PackFind.ON_DEMAND, "the layer fills an older library");
         File xlate = pack(new File(work, "xlate2-pack"), DKB, "aa", cur);
-        check(same(best(null, null, game, root, true), xlate), "the ancestor's <id>-work/xlate2-pack (current library) beats the older android-pack");
-        check(PackFind.best(PackFind.candidates(null, null, game, DKB, root), DKB, true, BUILD_AA).tier == PackFind.READY, "ready tier");
+        check(same(best(null, null, game, root), xlate), "the ancestor's <id>-work/xlate2-pack (current library) beats the older android-pack");
+        check(PackFind.best(PackFind.candidates(null, null, game, DKB, root), DKB, BUILD_AA, false).tier == PackFind.READY, "ready tier");
 
         // Another game build's pack, current and nearest (the .nup's own folder): never chosen
         File other = pack(new File(nupTest, DKB + "-work/android-pack"), DKB, "bb", cur);
         check(PackFind.candidates(null, null, game, DKB, root).get(0).equals(other.getAbsoluteFile()), "the nearest (Pack.find's place) is the first candidate");
-        check(same(best(null, null, game, root, true), xlate), "another build's pack is refused, the fitting one chosen");
+        check(same(best(null, null, game, root), xlate), "another build's pack is refused, the fitting one chosen");
 
         // Another title's pack in this title's work folder, and a simulated pack: ignored
         pack(new File(work, "aaa-mkw"), MKW, "aa", cur);
         pack(new File(work, "aab-sim"), DKB, "aa", cur, "abcdef012345", true);
-        check(same(best(null, null, game, root, true), xlate), "another title's and a simulated pack are ignored");
+        check(same(best(null, null, game, root), xlate), "another title's and a simulated pack are ignored");
 
         // A library of other shader inputs: not current
         File inputs = pack(new File(t, "inputs-pack"), DKB, "aa", cur, "000000000000", false);
-        check(PackFind.shaderTier(inputs, DKB, true) == -1, "a library of other shader tables is not current");
+        check(PackFind.shaderTier(inputs, DKB, false) == -1, "a library of other shader tables is not current");
 
         // The app's pack: preferred when it fits; a fitting ancestor pack beats an app pack that needs an update
         File app = pack(new File(t, "app/packs/" + DKB), DKB, "aa", cur);
-        check(same(best(null, app, game, root, true), app), "the app's fitting pack is preferred");
+        check(same(best(null, app, game, root), app), "the app's fitting pack is preferred");
         File app2 = pack(new File(t, "app2/packs/" + DKB), DKB, "aa", "0ld000000001");
-        check(same(best(null, app2, game, root, true), xlate), "a fitting pack beats the app's pack that needs an update");
+        check(same(best(null, app2, game, root), xlate), "a fitting pack beats the app's pack that needs an update");
         File picked = pack(new File(t, "picked"), DKB, "aa", cur);
-        check(same(best(picked, app, game, root, true), picked), "the picked folder first when it fits");
+        check(same(best(picked, app, game, root), picked), "the picked folder first when it fits");
         File pickedOld = pack(new File(t, "picked-bb"), DKB, "bb", cur);
-        check(same(best(pickedOld, app, game, root, true), app), "a picked folder of another build is passed over");
+        check(same(best(pickedOld, app, game, root), app), "a picked folder of another build is passed over");
 
-        // A restamp row's older version: update tier without a dump
-        File st = pack(new File(t, "stamp-pack"), DKB, "aa", "57a000000001");
-        check(PackFind.shaderTier(st, DKB, false) == PackFind.UPDATE, "a library a stamp row names: update tier, dump or not");
-        check(PackFind.shaderTier(new File(t, "nothing"), DKB, true) == -1, "no pack: no tier");
+        check(PackFind.shaderTier(new File(t, "nothing"), DKB, false) == -1, "no pack: no tier");
 
         // The shader layer covers the game: a pack with no library of this version plays (on demand); with the layer off it does not; other tables are no gap the layer fills
         File none = pack(new File(t, "none-pack"), DKB, "aa", null);
-        check(PackFind.shaderTier(none, DKB, true) == -1 && PackFind.shaderTier(none, DKB, true, false) == -1, "no library at all: no tier without the layer");
-        check(PackFind.shaderTier(none, DKB, false, true) == PackFind.ON_DEMAND, "no library at all, the layer covers the game: plays on demand, dump or not");
-        check(PackFind.shaderTier(older, DKB, true, true) == PackFind.UPDATE, "an older library a delta knows stays the update tier");
-        check(PackFind.shaderTier(older, DKB, false, true) == PackFind.ON_DEMAND, "an older library with no delta (not a dump): plays on demand");
-        check(PackFind.shaderTier(inputs, DKB, true, true) == -1, "this version's library of other tables: not on demand (the host loads it)");
-        check(PackFind.shaderTier(new File(t, "nothing"), DKB, true, true) == -1, "no pack: no tier, layer or not");
-        PackFind.Found nf = PackFind.best(java.util.Arrays.asList(none), DKB, false, BUILD_AA, true);
+        check(PackFind.shaderTier(none, DKB, false) == -1, "no library at all: no tier without the layer");
+        check(PackFind.shaderTier(none, DKB, true) == PackFind.ON_DEMAND, "no library at all, the layer covers the game: plays on demand");
+        check(PackFind.shaderTier(inputs, DKB, true) == -1, "this version's library of other tables: not on demand (the host loads it)");
+        check(PackFind.shaderTier(new File(t, "nothing"), DKB, true) == -1, "no pack: no tier, layer or not");
+        PackFind.Found nf = PackFind.best(List.of(none), DKB, BUILD_AA, true);
         check(nf != null && nf.dir.equals(none) && nf.tier == PackFind.ON_DEMAND, "the only pack has no library: chosen, on demand");
-        check(PackFind.best(java.util.Arrays.asList(none), DKB, false, BUILD_AA, false) == null, "the same without the layer: none");
-        PackFind.Found nf2 = PackFind.best(java.util.Arrays.asList(none, older, xlate), DKB, true, BUILD_AA, true);
-        check(nf2 != null && nf2.dir.equals(xlate) && nf2.tier == PackFind.READY, "a pack with the library wins over on demand and update");
-        PackFind.Found nf3 = PackFind.best(java.util.Arrays.asList(none, older), DKB, true, BUILD_AA, true);
-        check(nf3 != null && nf3.dir.equals(older) && nf3.tier == PackFind.UPDATE, "an update beats on demand");
+        check(PackFind.best(List.of(none), DKB, BUILD_AA, false) == null, "the same without the layer: none");
+        PackFind.Found nf2 = PackFind.best(List.of(none, older, xlate), DKB, BUILD_AA, true);
+        check(nf2 != null && nf2.dir.equals(xlate) && nf2.tier == PackFind.READY, "a pack with the library wins over on demand");
 
         // Never above the volume root, never past LEVELS
         File deep = new File(root, "a/b/c/d/e");
@@ -183,12 +174,12 @@ public final class PackFindJvmTest {
         pack(new File(root.getParentFile(), DKB + "-work/above-root"), DKB, "aa", cur);
         pack(new File(root, "a/" + DKB + "-work/too-far"), DKB, "aa", cur);   // e, d, c, b are searched; a is four levels above e
         File near = new File(root, "a/b/" + DKB + "-work/near");
-        check(best(null, null, g2, root, true) == null, "nothing past LEVELS or above the volume root");
+        check(best(null, null, g2, root) == null, "nothing past LEVELS or above the volume root");
         pack(near, DKB, "aa", cur);
-        check(same(best(null, null, g2, root, true), near), "three levels above the .nup's folder is searched");
+        check(same(best(null, null, g2, root), near), "three levels above the .nup's folder is searched");
         File g3 = new File(root, "Game.nup");
         write(g3, "x");
-        check(best(null, null, g3, root, true) == null, "a game at the volume root: nothing above it");
+        check(best(null, null, g3, root) == null, "a game at the volume root: nothing above it");
         check(PackFind.volumeRoot(new File("/storage/emulated/0/Switch2/nup-test/x.nup")).getPath().equals("/storage/emulated/0"), "volume root of the shared storage");
         check(PackFind.volumeRoot(new File("/storage/1234-ABCD/Games/x.nup")).getPath().equals("/storage/1234-ABCD"), "volume root of an SD card");
         check(PackFind.volumeRoot(new File("/data/local/tmp/x.nup")) == null, "no volume root elsewhere");
@@ -197,7 +188,7 @@ public final class PackFindJvmTest {
         File dumpGame = new File(root, "Games/DKB");
         write(new File(dumpGame, "base/exefs/main.npdm"), "x");
         File inside = pack(new File(dumpGame, DKB + "-work/mac-pack"), DKB, "aa", cur);
-        check(same(best(null, null, dumpGame, root, true), inside), "a dump folder's own <id>-work/<any> pack");
+        check(same(best(null, null, dumpGame, root), inside), "a dump folder's own <id>-work/<any> pack");
     }
 
     // ---- The folder scan ----

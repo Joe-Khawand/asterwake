@@ -65,7 +65,7 @@ class ShaderWork(unittest.TestCase):
                 return argparse.Namespace(returncode=1)
 
             with patch.multiple(pack_android, WINDOWS=True, require_shaders=lambda g: None,
-                                vk_chain=lambda: 'test', library_current=lambda *a: False,
+                                library_current=lambda *a: False,
                                 shader_python=lambda p: 'python', child_env=lambda **kw: kw,
                                 selected_keys=lambda p: [p.name],
                                 absent_optional=lambda *a: set()):

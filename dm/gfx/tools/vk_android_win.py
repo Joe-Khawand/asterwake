@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # vk_android_build.py on Windows: the same build, with the arguments and environment it takes (scripts/pack_android.py starts this in its place there).
-# vk_android_build.py is one of the files of the Vulkan library version (DMSH_VK_CHAIN, VK_FILES): a change to it, even one that only runs on Windows, is a new version
-# and every library is built again. So what Windows needs is put around it here, in this process, and the script itself runs unchanged (runpy):
+# What Windows needs is put around it here, in this process, and the script itself runs unchanged (runpy):
 #   the translator   it starts XLATE (default dmsh_xlate_bin/dmsh_xlate, the Mac's apphost) as a program; on Windows that is tool_lock.xlate_command's
 #                    command: dmsh_xlate.exe when one is beside it, else `dotnet dmsh_xlate.dll` (the dlls are portable; the lock still checks them)
 #   spirv-val        it writes each module to a NamedTemporaryFile and has spirv-val open it by name, which Windows refuses while the file is open for

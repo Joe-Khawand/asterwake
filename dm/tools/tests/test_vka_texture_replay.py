@@ -592,7 +592,6 @@ int main(void) {
 static int gpu;
 #define VKA_ENV(k,d) (!strcmp(k, "DM_VK_RC_GPU") ? gpu : (d))
 #define VRED_ONCE(...) ((void)0)
-#define vka_shader_lib_differs() 0
 #define vka_static(...) 0
 #define vka_scratch(n,align,s) (*(s) = (vka_span){.ptr=scratch}, allow_scratch)
 #define vka_addr(a,n,b,c,d) ((n) == 1 ? ++source_reads : 1)
@@ -605,7 +604,7 @@ static int gpu;
 static const uint8_t *g_xret[17];
 static int g_nxret;
 static int allow_scratch, source_reads;
-static uint8_t scratch[VKA_GML_BITMAP_BYTES];
+static uint8_t scratch[VKA_GML_BYTES];
 typedef struct { VkBuffer buf; VkDeviceSize off; uint8_t *ptr; } vka_span;
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
 static struct { int sb_align, ub_join, ub_shadows, driver_id; } V;

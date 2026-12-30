@@ -136,7 +136,6 @@
     <string name="home_ready">Listo</string>
     <string name="home_ready_lacks">Jugable con gráficos incompletos</string>
     <string name="home_ready_game_code_update_paused">Ya puedes jugar · actualización del código del juego en pausa</string>
-    <string name="home_ready_shaders_need_one_update">Puedes jugar · Actualiza los gráficos</string>
     <string name="home_ready_updating_game_code">Ya puedes jugar · actualizando el código del juego</string>
     <string name="home_ready_updating_shaders">Puedes jugar · Convirtiendo gráficos</string>
     <string name="home_remakes_what_does_not_fit">Rehace lo que no encaja</string>
@@ -1351,7 +1350,6 @@
     <string name="prepare_this_game_s_file_is_2">" El archivo de este juego no es de los que el móvil puede preparar: crea la biblioteca en un ordenador (scripts/pack_android.py) y añádela con Importar una biblioteca en la página del juego, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Preparar shaders los crea a partir de tu volcado ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Preparar shaders los actualiza; ninguno necesita traducirse de nuevo."</string>
     <string name="prepare_free_some_space_or_pick">Libera espacio, o elige una carpeta de paquete en la que la app pueda escribir (página del juego › Archivos y mods › Carpetas).</string>
     <string name="prepare_turns_off_building_them_while">" desactiva crearlos mientras juegas. Quítalo para jugar ya y crearlos mientras juegas."</string>
     <string name="prepare_to_play_now_and_build">) para jugar ya y crearlos mientras juegas.</string>
@@ -1440,7 +1438,6 @@
     <string name="prepare_remove_that_game_with_its">): quita primero ese juego con su copia, o elígelo allí</string>
     <string name="prepare_base_game">Juego base</string>
     <string name="prepare_rewriting_the_game_s_code">Reescribiendo el código del juego (unos minutos, en segundo plano). Shaders al día: nada que traducir.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Gráficos al día</string>
     <string name="prepare_tap_resume_to_go_on">. Toca Reanudar para continuar.</string>
     <string name="prepare_ready_to_play_2">Listo para jugar.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Gráficos al día</string>
@@ -1462,7 +1459,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nNecesita unos 1,5 GB de espacio libre ("</string>
     <string name="prepare_in_the_background">, en segundo plano).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Reescribiendo el código del juego (unos minutos) y traduciendo shaders de tu volcado (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Reescribiendo el código del juego (unos minutos). "</string>
     <string name="prepare_the_pack_s_game_code_2">"La aplicación se actualizó, así que hay que volver a crear el código de este juego.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nContinúa desde donde se detuvo."</string>
     <string name="prepare_translating_shaders_from_your_dump">Traduciendo shaders de tu volcado (</string>

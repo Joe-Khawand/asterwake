@@ -7,9 +7,6 @@
 #                 a reason)
 #   --rebaseline  writes every current finding: only with a raised tool version in .github/requirements/lint.txt, whose findings change with it
 #   --against REV fails when the baseline has an entry or a count that REV's has not, unless that checker's pinned version increased (CI uses the PR's base)
-# Findings in files whose bytes are a version are left in the baseline, not fixed for the lint alone: any edit, even a noqa comment, moves that version for every
-# device. They are the rewriter's (scripts/pack_android.py REWRITER: every pack's code is rewritten again), the Vulkan chain's (vk_android_build.py VK_FILES: every
-# device rebuilds its shaders) and the shader chain's (dmsh_chain.py FILES). Fix them in a change that moves the version anyway.
 # Run it with the pinned tools, so the findings match CI's (other versions or other packages in the environment change them):
 #   python3 -m venv <dir> && <dir>/bin/pip install -r .github/requirements/lint.txt && <dir>/bin/python3 dm/tools/lint_python.py [--update]
 # Under GitHub Actions, new findings are annotated on their lines and a summary goes to $GITHUB_STEP_SUMMARY.

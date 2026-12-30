@@ -1286,30 +1286,6 @@ class PrepareShared(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'unreadable.*Content/N.uexp'): self.publish()
         self.assertFalse(self.marker.exists())
 
-    def test_desktop_migrates_predecode(self):
-        import build_ipa_from_nsp as build
-        shared(self.rom, 'Game.utoc', LIB, pixel(1), compressed=True)
-        copies = self.root / 'ue_shaders'
-        self.predecode(self.rom, copies)
-        manifest = copies / 'sources.json'
-        manifest.unlink()
-        (copies / 'stamp').write_text(f'Game.utoc\t{(self.rom / "Game.utoc").stat().st_size}\n')
-        # Only the Mac host process is simulated. Exercise the producer's real reuse decision and output.
-        decoder = Mock(side_effect=lambda data, raw: zlib.decompress(data))
-        with patch.object(build, 'build_mac_host'), patch.object(uepak, 'OodleHost', return_value=decoder), \
-                patch.object(build.rfs, 'source', return_value=build.rfs.Path(self.rom)):
-            def produce(): build.decode_ue_shaders(REPO, {'v0': self.root}, 'v0', None, self.root, {}, self.root, None)
-            produce()
-            self.assertTrue(manifest.exists())
-            self.assertEqual(decoder.call_count, 3)
-            produce()
-            self.assertEqual(decoder.call_count, 3)
-            manifest.unlink()   # even a current stamp cannot qualify a missing manifest
-            produce()
-            self.assertEqual(decoder.call_count, 6)
-        self.assertEqual([r[3] for r in self.publish()], ['39bded2c92589b48'])
-        self.decode.assert_not_called()
-
     def test_mixed_zen_package_skips_only_non_shader_export_blocks(self):
         # Export-map order is material, texture. Their serialization order is reversed.
         header = bytearray(256)

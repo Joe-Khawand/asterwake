@@ -136,7 +136,6 @@
     <string name="home_ready">Siap</string>
     <string name="home_ready_lacks">Bisa dimainkan, grafis belum lengkap</string>
     <string name="home_ready_game_code_update_paused">Kamu sudah bisa bermain · pembaruan kode game dijeda</string>
-    <string name="home_ready_shaders_need_one_update">Bisa dimainkan · Grafis perlu diperbarui</string>
     <string name="home_ready_updating_game_code">Kamu sudah bisa bermain · memperbarui kode game</string>
     <string name="home_ready_updating_shaders">Bisa dimainkan · Mengonversi grafis</string>
     <string name="home_remakes_what_does_not_fit">Membuat ulang bagian yang tidak cocok</string>
@@ -1370,7 +1369,6 @@
     <string name="prepare_this_game_s_file_is_2">" Ponsel tidak dapat menyiapkan file game ini. Buat pustaka di komputer (scripts/pack_android.py) lalu tambahkan dengan Impor pustaka di halaman game, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Siapkan shader membuatnya dari dump Anda ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Siapkan shader memperbaruinya tanpa perlu menerjemahkan ulang."</string>
     <string name="prepare_free_some_space_or_pick">Kosongkan ruang atau pilih folder paket yang bisa ditulisi aplikasi (halaman game › File dan mod › Folder).</string>
     <string name="prepare_turns_off_building_them_while">" menonaktifkan kompilasi saat bermain. Hapus opsi ini untuk bermain sekarang sambil mengompilasi shader."</string>
     <string name="prepare_to_play_now_and_build">) untuk bermain sekarang sambil mengompilasi shader.</string>
@@ -1459,7 +1457,6 @@
     <string name="prepare_remove_that_game_with_its">): hapus dahulu game beserta salinannya atau pilih di sana</string>
     <string name="prepare_base_game">Game dasar</string>
     <string name="prepare_rewriting_the_game_s_code">Menulis ulang kode game (beberapa menit di latar belakang). Shader sudah terbaru: tidak ada yang perlu diterjemahkan.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Grafis sudah terbaru</string>
     <string name="prepare_tap_resume_to_go_on">. Ketuk Lanjutkan untuk meneruskan.</string>
     <string name="prepare_ready_to_play_2">Siap dimainkan.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafis sudah terbaru</string>
@@ -1481,7 +1478,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nPerlu sekitar 1,5 GB ruang kosong ("</string>
     <string name="prepare_in_the_background">, di latar belakang).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Menulis ulang kode game (beberapa menit) dan menerjemahkan shader dari dump Anda (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Menulis ulang kode game (beberapa menit). "</string>
     <string name="prepare_the_pack_s_game_code_2">"Aplikasi diperbarui, jadi kode game ini harus dibuat ulang.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nProses dilanjutkan dari titik terakhir."</string>
     <string name="prepare_translating_shaders_from_your_dump">Menerjemahkan shader dari dump Anda (</string>

@@ -9,7 +9,7 @@
 extern const uint8_t nx_shader_edits[], nx_shader_edits_end[];
 extern const uint8_t nx_shader_edits_optional[], nx_shader_edits_optional_end[];
 #endif
-#include "vka_abi_compat.h"
+#include "../../versions.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -32,21 +32,18 @@ static int fail(char *err, size_t n, const char *fmt, ...) {
 void vka_shlib_str(const char field[16], char out[17]) { memcpy(out, field, 16); out[16] = 0; }
 static int str_is(const char field[16], const char *want) { char s[17]; vka_shlib_str(field, s); return !strcmp(s, want); }
 
-int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn) {
+int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *version, const char *game, const char *abi, char *err, size_t errn) {
     memset(L, 0, sizeof *L);
     if (!base || size < sizeof(dmsh_vk_header)) return fail(err, errn, "%zu bytes: shorter than the header", size);
     const dmsh_vk_header *h = base; char s[17];
     if (h->magic != DMSH_VK_LIB_MAGIC) return fail(err, errn, "magic %#x, not a Vulkan shader library", h->magic);
     if (h->version != DMSH_VK_LIB_VERSION) return fail(err, errn, "library format %u, this host reads %u", h->version, DMSH_VK_LIB_VERSION);
-    // Another version is taken only by the ABI the header records (12 characters, no NUL; zero in a library made before the field): what this host reads of it is the same
-    // or by an older ABI this host plays too (vka_abi_compat.h), when the ABI asked is this host's own: differs says what its modules do otherwise
-    int by_abi = 0, compat = -1;
-    if ((chain && !str_is(h->chain, chain)) || (vk_chain && !str_is(h->vk_chain, vk_chain))) {
+    // Another version is taken only by the library version the header records (12 characters, no NUL; zero in a library made before the field)
+    int by_abi = 0;
+    if (version && !str_is(h->shaders, version)) {
         by_abi = abi && strlen(abi) == sizeof h->abi && !memcmp(h->abi, abi, sizeof h->abi);
-        if (!by_abi && abi && !strcmp(abi, DMSH_VK_ABI) && (compat = vka_abi_compat_of(h->abi)) >= 0) by_abi = 2;
         char a[13]; memcpy(a, h->abi, 12); a[12] = 0; for (int i = 0; i < 12; i++) if (a[i] < 32 || a[i] > 126) { a[0] = 0; break; }
-        if (!by_abi && chain && !str_is(h->chain, chain)) { vka_shlib_str(h->chain, s); return fail(err, errn, "translator chain %s, this host has %s (library ABI %s, this host's %s)", s, chain, *a ? a : "none", abi ? abi : "not asked"); }
-        if (!by_abi) { vka_shlib_str(h->vk_chain, s); return fail(err, errn, "Vulkan chain %s, this host has %s (library ABI %s, this host's %s)", s, vk_chain, *a ? a : "none", abi ? abi : "not asked"); }
+        if (!by_abi) { vka_shlib_str(h->shaders, s); return fail(err, errn, "shaders version %s, this host has %s (library version %s, this host's %s)", s, version, *a ? a : "none", abi ? abi : "not asked"); }
     }
     if (game && !str_is(h->game, game)) { vka_shlib_str(h->game, s); return fail(err, errn, "built for game %s, this is %s", s, game); }
     uint64_t sz = size;
@@ -55,7 +52,7 @@ int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *cha
     if ((uint64_t)h->mod_off + (uint64_t)h->mod_count * sizeof(dmsh_vk_module) > sz || (h->mod_off & 7)) return fail(err, errn, "module table out of the file");
     if (h->blob_off > sz || h->blob_size > sz - h->blob_off) return fail(err, errn, "blob out of the file");
     const uint8_t *b = base;
-    L->base = b; L->size = size; L->h = h; L->by_abi = by_abi; L->differs = compat > 0 ? (unsigned)compat : 0;
+    L->base = b; L->size = size; L->h = h; L->by_abi = by_abi;
     L->ent = (const dmsh_vk_entry *)(b + h->entry_off); L->bind = (const dmsh_vk_bind *)(b + h->bind_off); L->mod = (const dmsh_vk_module *)(b + h->mod_off); L->blob = b + h->blob_off;
     for (uint32_t i = 0; i < h->entry_count; i++) {
         const dmsh_vk_entry *e = &L->ent[i];
@@ -94,10 +91,10 @@ void vka_shlib_find_same(vka_shlib *L) {   // L->same, when any two entries are
 }
 const dmsh_vk_entry *vka_shlib_same(const vka_shlib *L, const dmsh_vk_entry *e) { return L->same ? L->ent + L->same[e - L->ent] : e; }
 
-int vka_shlib_open(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn) {
-    return vka_shlib_open_file(L, path, chain, vk_chain, game, abi, err, errn, NULL) == 1;
+int vka_shlib_open(vka_shlib *L, const char *path, const char *version, const char *game, const char *abi, char *err, size_t errn) {
+    return vka_shlib_open_file(L, path, version, game, abi, err, errn, NULL) == 1;
 }
-int vka_shlib_open_file(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn, struct stat *opened) {
+int vka_shlib_open_file(vka_shlib *L, const char *path, const char *version, const char *game, const char *abi, char *err, size_t errn, struct stat *opened) {
     memset(L, 0, sizeof *L);
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return fail(err, errn, "cannot open %s", path);
@@ -108,29 +105,29 @@ int vka_shlib_open_file(vka_shlib *L, const char *path, const char *chain, const
     void *p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);
     close(fd);
     if (p == MAP_FAILED) return fail(err, errn, "%s: mmap failed", path);
-    if (!vka_shlib_check(L, p, (size_t)st.st_size, chain, vk_chain, game, abi, err, errn)) { munmap(p, (size_t)st.st_size); return -1; }
+    if (!vka_shlib_check(L, p, (size_t)st.st_size, version, game, abi, err, errn)) { munmap(p, (size_t)st.st_size); return -1; }
     L->mapped = 1;
     L->hash = calloc(L->h->entry_count, sizeof *L->hash);
     return 1;
 }
-int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *chain, const char *vk_chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *err, size_t errn) {
+int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *version, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *err, size_t errn) {
     memset(L, 0, sizeof *L); memset(h, 0, sizeof *h);
-    const char *from[3] = {chain, vk_chain, game}; char *to[3] = {h->chain, h->vk_chain, h->game};
-    for (int i = 0; i < 3; i++) if (from[i]) { size_t n = strlen(from[i]); if (n > 16) return fail(err, errn, "header string %s is longer than 16 characters", from[i]); memcpy(to[i], from[i], n); }
+    const char *from[2] = {version, game}; char *to[2] = {h->shaders, h->game};
+    for (int i = 0; i < 2; i++) if (from[i]) { size_t n = strlen(from[i]); if (n > 16) return fail(err, errn, "header string %s is longer than 16 characters", from[i]); memcpy(to[i], from[i], n); }
     if (abi) { if (strlen(abi) != sizeof h->abi) return fail(err, errn, "ABI %s is not %zu characters", abi, sizeof h->abi); memcpy(h->abi, abi, sizeof h->abi); }
     h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; h->subgroup_size = sg; h->ssbo_align = sa;
     h->blob_off = sizeof *h;   // (entry, binding and module tables: no records, at offset 0; an empty blob after the header)
-    return vka_shlib_check(L, h, sizeof *h, chain, vk_chain, game, NULL, err, errn);
+    return vka_shlib_check(L, h, sizeof *h, version, game, NULL, err, errn);
 }
-int vka_shlib_older_layer(const char *layers, const char *cur, const char *chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *out, size_t n) {
+int vka_shlib_older_layer(const char *layers, const char *cur, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *out, size_t n) {
     uint32_t have = 0, most = 0; time_t bt = 0; out[0] = 0;
     for (int pass = 0; pass < 2; pass++) {   // what this version has and the fullest of the others, then the choice
         DIR *d = opendir(layers); struct dirent *de;
         while (d && (de = readdir(d))) {
             char p[1200]; struct stat st; vka_shlib t;
             if (strncmp(de->d_name, DMSH_VK_DIR_PREFIX, strlen(DMSH_VK_DIR_PREFIX)) || snprintf(p, sizeof p, "%s/%s/" DMSH_VK_LIB_FILE, layers, de->d_name) >= (int)sizeof p) continue;
-            if (vka_shlib_open_file(&t, p, chain, cur, game, abi, NULL, 0, &st) != 1) continue;
-            uint32_t c = t.h->entry_count; int own = !strcmp(de->d_name + strlen(DMSH_VK_DIR_PREFIX), cur), fits = t.by_abi && !t.differs && t.h->subgroup_size == sg && t.h->ssbo_align == sa;
+            if (vka_shlib_open_file(&t, p, cur, game, abi, NULL, 0, &st) != 1) continue;
+            uint32_t c = t.h->entry_count; int own = !strcmp(de->d_name + strlen(DMSH_VK_DIR_PREFIX), cur), fits = t.by_abi && t.h->subgroup_size == sg && t.h->ssbo_align == sa;
             vka_shlib_close(&t);
             if (own) { have = c; continue; }
             if (!fits) continue;
@@ -165,8 +162,8 @@ int vka_shlib_extract(vka_shlib *out, const vka_shlib *L, const dmsh_vk_entry *e
         memcpy(b + blo + o, L->blob + vka_shlib_mod_off(m), m->stored);
         o += ((uint64_t)m->stored + 15) & ~15ull;
     }
-    if (!vka_shlib_check(out, b, blo + (size_t)blob, NULL, NULL, NULL, NULL, err, errn)) { free(b); memset(out, 0, sizeof *out); return 0; }
-    out->mapped = 2; out->by_abi = L->by_abi; out->differs = L->differs;
+    if (!vka_shlib_check(out, b, blo + (size_t)blob, NULL, NULL, NULL, err, errn)) { free(b); memset(out, 0, sizeof *out); return 0; }
+    out->mapped = 2; out->by_abi = L->by_abi;
     return 1;
 }
 void vka_shlib_close(vka_shlib *L) {

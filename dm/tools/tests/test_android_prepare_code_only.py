@@ -56,7 +56,7 @@ class OptionalShaders(unittest.TestCase):
             args.shader_pkg.mkdir()
             source = args.shader_pkg / 'source-programs.tsv'
             source.write_text('0123456789abcdef\t123456789abcdef0\t2\n')
-            lib = d / (pack_android.VK_PREFIX + pack_android.vk_chain())
+            lib = d / (pack_android.VK_PREFIX + pack_android.versions.SHADERS)
             lib.mkdir()
             (lib / pack_android.VK_LIB).write_bytes(b'fixture')
             (lib / pack_android.dmsh_chain.STAMP).write_text('stamp')

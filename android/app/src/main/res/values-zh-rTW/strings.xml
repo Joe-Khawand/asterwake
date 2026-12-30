@@ -136,7 +136,6 @@
     <string name="home_ready">就緒</string>
     <string name="home_ready_lacks">可遊玩，部分圖形缺失</string>
     <string name="home_ready_game_code_update_paused">現在就可以玩 · 遊戲程式碼更新已暫停</string>
-    <string name="home_ready_shaders_need_one_update">可以玩了 · 需要更新圖形</string>
     <string name="home_ready_updating_game_code">現在就可以玩 · 正在更新遊戲程式碼</string>
     <string name="home_ready_updating_shaders">可以玩了 · 正在轉換圖形資料</string>
     <string name="home_remakes_what_does_not_fit">重新生成不匹配的部分</string>
@@ -1333,7 +1332,6 @@
     <string name="prepare_this_game_s_file_is_2">" 此遊戲的檔案不是手機能夠準備的類型：請在電腦上生成庫（scripts/pack_android.py），再用遊戲頁面上的“匯入庫”新增，"</string>
     <string name="prepare_the_game_s_code_is">）。</string>
     <string name="prepare_prepare_shaders_makes_them_from">" “準備著色器”會根據你的傾印生成它們（"</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" “準備著色器”會更新它們；無需再次轉換。"</string>
     <string name="prepare_free_some_space_or_pick">請釋放一些空間，或選擇應用程式可寫入的遊戲包資料夾（遊戲頁面 › 檔案與模組 › 資料夾）。</string>
     <string name="prepare_turns_off_building_them_while">" 會關閉遊玩時生成它們的功能。移除它即可立即遊玩，並在遊玩時生成。"</string>
     <string name="prepare_to_play_now_and_build">）以立即遊玩並在遊玩時生成它們。</string>
@@ -1422,7 +1420,6 @@
     <string name="prepare_remove_that_game_with_its">）：請先移除該遊戲及其副本，或在那裡選取它</string>
     <string name="prepare_base_game">基礎遊戲</string>
     <string name="prepare_rewriting_the_game_s_code">正在重寫遊戲程式碼（需要幾分鐘，在背景進行）。著色器已是最新：無需轉換。</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">圖形資料已是最新</string>
     <string name="prepare_tap_resume_to_go_on">。點按“繼續”以接著進行。</string>
     <string name="prepare_ready_to_play_2">可以開始遊戲。</string>
     <string name="prepare_shaders_up_to_date_nothing_3">圖形資料已是最新</string>
@@ -1444,7 +1441,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\n需要約 1.5 GB 可用空間（當前 "</string>
     <string name="prepare_in_the_background">，在背景進行）。</string>
     <string name="prepare_rewriting_the_game_s_code_2">正在重寫遊戲程式碼（需要幾分鐘），並根據你的傾印轉換著色器（</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"正在重寫遊戲程式碼（需要幾分鐘）。 "</string>
     <string name="prepare_the_pack_s_game_code_2">"應用程式已更新，因此需要重新產生此遊戲的程式碼。\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\n它會從中斷處接著進行。"</string>
     <string name="prepare_translating_shaders_from_your_dump">正在根據你的傾印轉換著色器（</string>

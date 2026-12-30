@@ -722,7 +722,7 @@ int main(void) {
     // A real library (DM_VK_MEMU_LIB)
     const char *lp = getenv("DM_VK_MEMU_LIB"); g_out = getenv("DM_VK_MEMU_OUT");
     if (lp) {
-        vka_shlib S; CHECK(vka_shlib_open(&S, lp, NULL, NULL, NULL, NULL, err, sizeof err), "%s: %s", lp, err);
+        vka_shlib S; CHECK(vka_shlib_open(&S, lp, NULL, NULL, NULL, err, sizeof err), "%s: %s", lp, err);
         int nt = 0, nm = 0, nf = 0, bad = 0, refused = 0, nidx = 0, npts = 0, nprim = 0;
         for (uint32_t i = 0; S.h && i < S.h->entry_count; i++) {
             const dmsh_vk_entry *e = &S.ent[i];

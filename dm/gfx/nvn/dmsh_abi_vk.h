@@ -2,22 +2,17 @@
 // driver segment layout (c0 / c2 tables) and the binding kinds' meanings are dmsh_abi.h's; this file adds where each binding lands in Vulkan and the library's
 // file format. android/SHADERS.md explains it.
 // vk_android_build.py reads only the "#define DMSH_VK_<NAME> <value>" lines (hex or decimal integer, or a "string", an optional // comment after it); the structs
-// below are for C. It is not part of DMSH_CHAIN (the Apple libraries do not depend on it); it is part of DMSH_VK_CHAIN (dmsh_chain_vk.h): after changing it, run
-// vk_android_build.py --header and rebuild the Vulkan libraries.
+// below are for C. After a change of what the replay expects of a library or its modules, raise DM_SHADERS_VERSION and DM_LIBRARY_VERSION (dm/versions.h).
 #pragma once
 #include <stdint.h>
 
-// The library: <cache dir>/v-<DMSH_VK_CHAIN>/DMSH_VK_LIB_FILE, one file per game (index, binding records, module table, then the blob of SPIR-V words and c1 bytes).
-// All integers little-endian. The replay maps the file and takes it when its header names the DMSH_CHAIN and DMSH_VK_CHAIN it was compiled with, or, while that
-// version's library is being made, when its header's abi is the host's DMSH_VK_ABI (dmsh_chain_vk.h): the digest of this file and dmsh_abi.h without comments
-// (vk_android_delta.py abi_digest), so an older library of the same ABI plays while its delta update runs (android/SHADERS.md#delta-updates)
-// DMSH_VK_ABI_REV: raise it with any change of what the replay expects of a library or its modules that neither header shows (a convention in vk_android_spv.py or
-// vka_*.c), so such a change moves DMSH_VK_ABI and an older library is no longer played
-#define DMSH_VK_ABI_REV 2
+// The library: <cache dir>/v-<DM_SHADERS_VERSION>/DMSH_VK_LIB_FILE, one file per game (index, binding records, module table, then the blob of SPIR-V words and c1 bytes).
+// All integers little-endian. The replay maps the file and takes it when its header names the DM_SHADERS_VERSION it was compiled with, or, while that version's library is being
+// made, when its header names the host's DM_LIBRARY_VERSION, so an older library plays while its update runs (android/SHADERS.md#delta-updates)
 #define DMSH_VK_LIB_FILE "dmsh_vk.lib"
 #define DMSH_VK_LIB_MAGIC 0x4B56534D     // "MSVK"
 #define DMSH_VK_LIB_VERSION 1
-#define DMSH_VK_DIR_PREFIX "v-"          // the library directory: v-<DMSH_VK_CHAIN>
+#define DMSH_VK_DIR_PREFIX "v-"          // the library directory: v-<DM_SHADERS_VERSION>
 
 // Device answers the translator was given (Program.cs job keys subgroup_size / ssbo_align / gs_passthrough; android/SHADERS.md), also in the library header. A library built
 // before they existed has 0 in both header fields: 32-lane subgroups and storage buffers bound at their exact address.
@@ -151,17 +146,17 @@
 
 typedef struct {
     uint32_t magic, version;
-    char chain[16];          // DMSH_CHAIN of the translator front half (NUL padded, so not terminated when 16 characters long, as game is)
-    char vk_chain[16];       // DMSH_VK_CHAIN
+    char unused[16];         // (a second version until 2.0.5)
+    char shaders[16];        // DM_SHADERS_VERSION (NUL padded, so not terminated when 16 characters long, as game is)
     char game[16];           // title ID of the profile
-    char inputs[16];         // the profile's input digest (dmsh_chain.py inputs), as b-<V>/inputs.tsv records it
+    char inputs[16];         // the profile's input digest (dmsh_chain.py inputs)
     uint32_t entry_count, entry_off;   // entries sorted by key
     uint32_t bind_count, bind_off;
     uint32_t mod_count, mod_off;
     uint64_t blob_off, blob_size;      // module words and c1 bytes, offsets in the entries and modules relative to blob_off, 16-byte aligned
     uint16_t subgroup_size;  // DMSH_VK_SUBGROUP_SIZE the modules were built for; 0 in an older library: 32
     uint16_t ssbo_align;     // DMSH_VK_SSBO_ALIGN the modules were built for; 0 in an older library: bind storage buffers at their exact address
-    char abi[12];            // DMSH_VK_ABI of the tools that made it (12 hex digits, no NUL); zero in a library made before it, which plays only with its own version
+    char abi[12];            // DM_LIBRARY_VERSION of the tools that made it (12 hex digits, no NUL)
 } dmsh_vk_header;
 
 typedef struct {

@@ -36,7 +36,7 @@ import java.util.zip.ZipOutputStream;
  *     and, from a game's sheet, that game's. The pack is unpacked (or copied) into &lt;packs&gt;/&lt;title ID&gt;.partial; an entry whose name would land outside it
  *     (an absolute path, "..", a backslash: zip slip) refuses the whole zip. The copy is checked: Pack.read (its format, every module's patched.bin), its code
  *     finished and checked against the loader (checkCode). A shader library is not required: a pack of a code-only Prepare (or scripts/pack_android.py --no-shaders) has none, and the game builds its
- *     shaders while it plays (the shader layer) or Prepare shaders makes the set; an older library goes through the usual restamp / shader update at Play. Only then
+ *     shaders while it plays (the shader layer) or Prepare shaders makes the set; an older library goes through the usual shader update at Play. Only then
  *     is it swapped in (swapIn): the pack already in &lt;packs&gt;/&lt;title ID&gt; is kept as &lt;title ID&gt;.replaced until the new one has its name, then removed.
  *     A swap that stopped between the two renames is put back by recover.</li>
  * </ul>

@@ -368,6 +368,6 @@ static inline int vka_kept_kind(const char *marker) { return !marker ? VKA_KEPT_
 static inline int vka_kept_layer_wins(int kind, int program_lacks, int main_has, int same) {
     if (program_lacks || !main_has) return 1;
     if (same) return 0;                  // one shader: the played library's, whose pipelines the prewarm list and the driver's cache hold
-    return kind != VKA_KEPT_KNOWN;       // a known transition's differences have no visible effect and mix safely (vka_known_transitions.tsv); a sampled keep's differing entry is the layer's
+    return kind != VKA_KEPT_KNOWN;       // a known transition (a marker written up to version 2.0.5) differs in nothing visible and mixes safely; a sampled keep's differing entry is the layer's
 }
 #endif

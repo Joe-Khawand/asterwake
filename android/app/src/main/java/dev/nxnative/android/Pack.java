@@ -191,21 +191,8 @@ final class Pack {
         return ShaderLibs.scanToken(host, id, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.shaderInputs, p.shaderTotal);
     }
 
-    /** This version's library made from an older one by its header alone, when the profile's manifest has a "stamp" row for it (ShaderLibs.restamp; seconds, no job) */
-    static String restamp(File dir, String titleId) {
-        Profile p = profileFor(dir, titleId);
-        return p == null ? null : ShaderLibs.restamp(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.stamp);
-    }
-
-    /** Shaders a delta update of this pack translates (the profile's manifest rows for the pack's older libraries, ShaderLibs.toTranslate), -1 when the manifest has none of them */
-    static int deltaShaders(File dir, String titleId) {
-        Profile p = profileFor(dir, titleId);
-        return p == null ? -1 : ShaderLibs.toTranslate(p.delta, ShaderLibs.older(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN));
-    }
-
     /**
-     * A library of another version the host plays while the shader update makes this APK's (ShaderLibs.playable: the game's, with this APK's DMSH_VK_ABI, else with one of
-     * the older ABIs its host also plays, DMSH_VK_ABI_COMPAT), null when none; only asked when {@link #libraryProblem} finds this version's missing
+     * A library of another version the host plays while the shader update makes this APK's (ShaderLibs.playable: the game's, with this APK's library version), null when none; only asked when {@link #libraryProblem} finds this version's missing
      */
     static File playableLibrary(File dir, String titleId) {
         Profile p = Profile.of(titleId);
@@ -217,34 +204,22 @@ final class Pack {
             if (header != null && header.inputs.equals(scan.shaderInputs)) return null;
             // A Prepare drops this build's scan record before it scans again. The pack folder is this build's alone and only a finished Prepare puts a library there, so the
             // game plays on it until the next one is done, also when that Prepare stops or fails (Mario Kart World could not start any more, 2026-12-22)
-            lib = ShaderLibs.hostLibrary(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+            lib = ShaderLibs.hostLibrary(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI);
             header = lib == null ? null : ShaderLibs.header(lib);
             if (header == null || header.abi.isEmpty()) return null;   // no ABI: hostLibrary's last resort, never offered here
             if (!header.inputs.equals(scan.shaderInputs)) return lib;
             return ShaderLibs.playableScan(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN,
-                    BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, scan.shaderInputs, scan.shaderTotal);
+                    BuildConfig.NX_DMSH_VK_ABI, scan.shaderInputs, scan.shaderTotal);
         }
-        return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+        return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI);
     }
 
     /**
-     * An optional shader update: this APK's shader library is missing, an older one plays (ShaderLibs.playable) and no small delta update starts by itself
-     * ({@link #deltaAutomatic}: no manifest row for it, one that translates more than a quarter of the set, or a game the shader layer covers), so the card says an update
-     * is available and the game's page offers it. The game plays as before until the player asks. gameEnv: the player's own lines for the game (Prefs.layerEnv)
+     * An optional shader update: this APK's shader library is missing, and an older one plays (ShaderLibs.playable), so the card says an update
+     * is available and the game's page offers it. The game plays as before until the player asks
      */
-    static boolean shaderUpdateAvailable(File dir, String titleId, String gameEnv) {
-        return libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && !deltaAutomatic(dir, titleId, gameEnv);
-    }
-
-    /**
-     * Whether the delta update of this pack starts by itself (ShaderLibs.autoDelta): the profile's manifest knows its older library, and either nothing plays meanwhile or the
-     * update is small and not optional ({@link #shaderUpdateOptional}: the shader layer builds what the older library lacks). Otherwise the game's page offers it
-     * (shaderUpdateAvailable) and nothing starts. The one rule the page's card, the tile's words and the automatic start (Ondevice.autoUpdate) ask
-     */
-    static boolean deltaAutomatic(File dir, String titleId, String gameEnv) {
-        Profile p = Profile.of(titleId);
-        return p != null && ShaderLibs.autoDelta(deltaShaders(dir, titleId), p.shaderTotal, playableLibrary(dir, titleId) != null || legacyLibrary(dir, titleId) != null,
-                shaderUpdateOptional(dir, titleId, gameEnv));
+    static boolean shaderUpdateAvailable(File dir, String titleId) {
+        return libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null;
     }
 
     /** The current library is missing and this version's sample declined the older library the game plays. This takes priority over the ordinary layer row on the game page. */
@@ -269,7 +244,7 @@ final class Pack {
     static File sampledKeepCandidate(File dir, String titleId, String gameEnv) {
         Profile p = profileFor(dir, titleId);
         return p == null || p.generated || libraryOf(dir) != null ? null
-                : ShaderLibs.sampleCandidate(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, BuildConfig.NX_DMSH_VK_ABI_SAME, p.shaderInputs, gameEnv);
+                : ShaderLibs.sampleCandidate(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.shaderInputs, gameEnv);
     }
 
     /**
@@ -292,7 +267,7 @@ final class Pack {
      */
     static boolean shadersOnDemand(File dir, String titleId, String gameEnv) {
         Profile p = profileFor(dir, titleId);
-        return p != null && ShaderLibs.layerInputs(p.generated, p.shaderInputs) && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
+        return p != null && ShaderLibs.layerInputs(p.generated, p.shaderInputs) && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, gameEnv)
                 && ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId));
     }
 
@@ -314,13 +289,7 @@ final class Pack {
 
     /** The whole library of another version the host can play although this version's is there too (PackCheck.olderWhileBuilding), null when none */
     static File olderLibrary(File dir, String titleId) {
-        return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, true);
-    }
-
-    /** A library of another version made before versioned shader updates (no ABI): played with a warning when no playable one is there (ShaderLibs.legacy), null when none */
-    static File legacyLibrary(File dir, String titleId) {
-        Profile p = Profile.of(titleId);
-        return p != null && p.generated ? null : ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN);
+        return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, true);
     }
 
     /** In the pack while scripts/pack_android.py replaces its code (swap_in: only renames, once every module is rewritten beside the old code) */
@@ -390,7 +359,7 @@ final class Pack {
         File lib = libraryOf(dir);
         if (lib != null && prof != null && prof.generated) {
             ShaderLibs.Header header = ShaderLibs.header(lib);
-            String error = ShaderLibs.importProblem(header, lib.length(), titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, "", prof.shaderInputs);
+            String error = ShaderLibs.importProblem(header, lib.length(), titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, prof.shaderInputs);
             if (error != null) return error;
             if (!BuildConfig.NX_DMSH_VK_CHAIN.equals(header.vkChain)) return "The shader library belongs to another tool version.";
             if (header.entryCount + ShaderLibs.failed(lib) < prof.shaderTotal) return "The shader library is missing entries from this build's scan.";

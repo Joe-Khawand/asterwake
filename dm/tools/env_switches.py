@@ -76,8 +76,7 @@ def vendored_reads(reads):
         reads.setdefault(n, set()).add('dm/third_party/' + mod)
 
 
-def guess(name, files, player):   # a new row's class, for whoever writes its meaning to correct
-    if name in player: return 'player'
+def guess(name, files):   # a new row's class, for whoever writes its meaning to correct
     if all('/tests/' in f for f in files): return 'test'
     if re.search(r'_(DIR|PATH|FILE|ROOT)$', name): return 'path'
     return 'diagnostic'
@@ -87,7 +86,6 @@ def rows():
     """(table text, rows without a meaning or with an unknown class, names the docs quote that nothing reads)"""
     reads, docs = scan()
     vendored_reads(reads)
-    player = {l.split('\t')[0] for l in (REPO / 'dm/games/settings.tsv').read_text().split('\n') if l.startswith('DM_')}
     kept = {}
     if TABLE.exists():
         for l in TABLE.read_text().split('\n'):
@@ -95,7 +93,7 @@ def rows():
             if len(f) == 3 and f[0].startswith(('DM_', 'DMSH_VK_')): kept[f[0]] = f[1:]
     out, bad = [], []
     for n in sorted(reads):
-        cls, meaning = kept.get(n, [guess(n, reads[n], player), ''])
+        cls, meaning = kept.get(n, [guess(n, reads[n]), ''])
         if cls not in CLASSES or not meaning.strip(): bad.append(n)
         out.append(f'{n}\t{cls}\t{meaning}\n')
     families = [n[:-len('_<n>')] for n in reads if n.endswith('_<n>')]   # the docs name a family as `<NAME>_<n>` (quoted up to <NAME>) or by a member (`<NAME>_0`)

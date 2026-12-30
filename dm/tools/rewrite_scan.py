@@ -26,7 +26,7 @@ class Lane(SIZE):
         if self.value: self.close(ct.byref(self))
 
 
-def load(image, workers, source_sha256):
+def load(image, workers):
     if sys.byteorder != 'little' or sys.platform == 'win32':
         raise OSError('no native rewriter for this platform')
     if sys.platform == 'android':
@@ -34,10 +34,6 @@ def load(image, workers, source_sha256):
     else:
         path = Path(__file__).with_name('librewrite_scan.dylib' if sys.platform == 'darwin' else 'librewrite_scan.so')
     lib = ct.CDLL(str(path))
-    lib.rewrite_source_sha256.argtypes = []
-    lib.rewrite_source_sha256.restype = ct.c_char_p
-    if lib.rewrite_source_sha256() != source_sha256.encode('ascii'):
-        raise ValueError('native scanner source SHA-256 mismatch')
     return Scan(lib, image, workers)
 
 

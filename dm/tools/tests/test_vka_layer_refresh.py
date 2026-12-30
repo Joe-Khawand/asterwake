@@ -30,8 +30,7 @@ class LayerRefresh(unittest.TestCase):
 PRE = r"""
 #include "vka_shlib.h"
 #include "vka_layerreq.h"
-#include "../nvn/dmsh_chain.h"
-#include "../nvn/dmsh_chain_vk.h"
+#include "../../versions.h"
 #include <stdatomic.h>
 #include <assert.h>
 #include <utime.h>
@@ -56,11 +55,11 @@ static void *try_alloc(size_t n, size_t b) {
 
 RUN = r"""
 #undef calloc
-#define DIR "lib/" DMSH_VK_DIR_PREFIX DMSH_VK_CHAIN
+#define DIR "lib/" DMSH_VK_DIR_PREFIX DM_SHADERS_VERSION
 static void publish(unsigned key, unsigned sg) {
     struct { dmsh_vk_header h; dmsh_vk_entry e; dmsh_vk_module m; uint32_t data[5]; } file = {0};
     vka_shlib empty; char err[256];
-    assert(vka_shlib_empty(&empty, &file.h, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, sg, 16, err, sizeof err));
+    assert(vka_shlib_empty(&empty, &file.h, DMSH_CHAIN, DM_SHADERS_VERSION, DM_GAME_ID, DMSH_VK_ABI, sg, 16, err, sizeof err));
     file.h.entry_count = file.h.mod_count = 1;
     file.h.entry_off = sizeof file.h; file.h.mod_off = file.h.entry_off + sizeof file.e;
     file.h.blob_off = file.h.mod_off + sizeof file.m; file.h.blob_size = sizeof file.data;

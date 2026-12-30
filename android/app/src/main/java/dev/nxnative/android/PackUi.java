@@ -15,7 +15,7 @@ import java.util.Set;
  * A game's Export pack… and Import pack… (its Manage sheet), over PackZip. Export writes the game's pack as one stored zip (banana-pack-&lt;id&gt;-&lt;version&gt;.zip)
  * into a folder the user picks; Import takes such a zip, or a pack folder, checks it (its title is this game's, its code fits the game build in the game folder:
  * PackCheck.blocking, a shader library is in it) and puts it into the app's packs/&lt;id&gt; (AppStorage), keeping the pack that was there until the new one is in.
- * The game's card then uses it (a picked pack folder is let go). An older library goes through the usual restamp or shader update at Play. Both refuse while the
+ * The game's card then uses it (a picked pack folder is let go). An older library goes through the usual shader update at Play. Both refuse while the
  * game runs; Play waits while one works (busy).
  */
 final class PackUi {
@@ -121,7 +121,7 @@ final class PackUi {
             }
             try {
                 ShaderLibs.Header h = ShaderLibs.header(tmp);
-                String bad = ShaderLibs.importProblem(h, tmp.length(), g.titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT,
+                String bad = ShaderLibs.importProblem(h, tmp.length(), g.titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI,
                         prof == null ? null : prof.shaderInputs);
                 if (bad != null) throw new IOException(bad);
                 File dir = new File(shaders, "v-" + h.vkChain), lib = new File(dir, "dmsh_vk.lib");
@@ -243,7 +243,7 @@ final class PackUi {
             Folders.setPack(a, g.titleId, target);
             String lp = Pack.libraryProblem(target, g.titleId);
             String shaders = lp == null ? Tx.s(R.string.prepare_has_this_apps_library, BuildConfig.NX_DMSH_VK_CHAIN)
-                    : Pack.playableLibrary(target, g.titleId) != null || Pack.legacyLibrary(target, g.titleId) != null
+                    : Pack.playableLibrary(target, g.titleId) != null
                     ? Tx.s(R.string.prepare_its_shaders_are_of_an)
                     : Pack.shadersOnDemand(target, g.titleId, Prefs.layerEnv(a, g.titleId)) ? ShaderState.onDemandNote(Pack.isDump(new File(g.gameDir)))
                     : lp + " " + Tx.s(R.string.prepare_card_offers_fix);

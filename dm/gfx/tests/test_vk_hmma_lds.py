@@ -14,7 +14,7 @@ TOOLS = HERE.parents[0] / 'tools'
 sys.path.insert(0, str(TOOLS)); sys.path.insert(0, str(HERE))
 import vk_android_spv as spv  # noqa: E402
 
-SPIRV_CROSS = TOOLS / 'spirv_cross_bin' / 'spirv-cross'
+SPIRV_CROSS = shutil.which('spirv-cross')
 
 
 def helper_glsl():
@@ -158,11 +158,11 @@ class HmmaLdsRewrite(unittest.TestCase):
             self.assertEqual(m.data(), before)
 
 
-@unittest.skipUnless(shutil.which('glslangValidator') and shutil.which('xcrun') and shutil.which('clang') and SPIRV_CROSS.exists(), 'needs glslang, Xcode and spirv-cross')
+@unittest.skipUnless(shutil.which('glslangValidator') and shutil.which('xcrun') and shutil.which('clang') and SPIRV_CROSS, 'needs glslang, Xcode and spirv-cross')
 class HmmaLdsOnGpu(unittest.TestCase):
     def metallib(self, d, name, data):
         (d / f'{name}.spv').write_bytes(data)
-        subprocess.run([str(SPIRV_CROSS), str(d / f'{name}.spv'), '--msl', '--msl-version', '20300', '--msl-decoration-binding', '--rename-entry-point', 'main', 'check', 'comp',
+        subprocess.run([SPIRV_CROSS, str(d / f'{name}.spv'), '--msl', '--msl-version', '20300', '--msl-decoration-binding', '--rename-entry-point', 'main', 'check', 'comp',
                         '--output', str(d / f'{name}.metal')], check=True)
         subprocess.run(['xcrun', '-sdk', 'macosx', 'metal', '-c', '-O1', str(d / f'{name}.metal'), '-o', str(d / f'{name}.air')], check=True)
         subprocess.run(['xcrun', '-sdk', 'macosx', 'metallib', str(d / f'{name}.air'), '-o', str(d / f'{name}.metallib')], check=True)

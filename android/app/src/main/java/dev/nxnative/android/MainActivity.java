@@ -1428,7 +1428,7 @@ public final class MainActivity extends Activity {
         if (resumed && !isFinishing() && !isDestroyed() && ModsUi.tick(this, settingsGame)) updateUi.postDelayed(modRun, 500);
     }
 
-    // ---- A game card whose shaders are updated in the background (Ondevice.autoUpdate) while it stays playable: its state line carries the update's count and time left,
+    // ---- A game card whose shaders are updated in the background while it stays playable: its state line carries the update's count and time left,
     // every 2 s while Home shows ("Ready · updating shaders 1,234 / 22,852 · about 12 min left"); when the job is done the cards are checked again ----
     private final java.util.Map<TextView, Game> updating = new java.util.HashMap<>();
     private final android.os.Handler updateUi = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -1509,7 +1509,7 @@ public final class MainActivity extends Activity {
             }
             if (j == null) {   // no update runs for this card: say why instead of "updating" with no count
                 boolean busy = Ondevice.busy(this) || Ondevice.liningUp(this, new File(g.gameDir));
-                if (!busy && !Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {
+                if (!busy) {
                     done = true;   // recheck the idle tile, including whether its manual offer was dismissed
                     continue;
                 }
@@ -2050,7 +2050,6 @@ public final class MainActivity extends Activity {
         boolean interrupted;   // the warning offers Prepare again for an interrupted update
         boolean shadersOnly;   // only the shader library is missing
         boolean playable;      // ... and an older library of the same ABI plays while the update makes it (Pack.playableLibrary)
-        boolean legacy;        // ... or only one made before versioned updates, played with a warning (Pack.legacyLibrary)
         boolean onDemand;      // no library to play on at all, but the shader layer covers the game: Play starts it and the shaders are built as it runs (Pack.shadersOnDemand); Prepare shaders is optional
         boolean anyway;        // Play still starts it after a warning (an untested game version, another version's RomFS: MainActivity.launch)
         boolean converted;     // only an NX archive is left, which Prepare cannot read: a tap turns it back into the game's file first (backToOriginal)
@@ -2129,10 +2128,9 @@ public final class MainActivity extends Activity {
             Problem s = new Problem(Tx.s(dump ? R.string.home_needs_preparing : R.string.game_shaders_needed), dump);   // the button beside it prepares
             s.shadersOnly = true;
             s.playable = Pack.playableLibrary(pd, g.titleId) != null;
-            s.legacy = !s.playable && Pack.legacyLibrary(pd, g.titleId) != null;
             s.converted = nx;
-            s.lost = dump && !nx && !s.playable && !s.legacy && !started && stoppedJob(gd, g.titleId) == null && Ondevice.appMade(this, gd, pd, g.titleId);
-            if (!s.playable && !s.legacy) {
+            s.lost = dump && !nx && !s.playable && !started && stoppedJob(gd, g.titleId) == null && Ondevice.appMade(this, gd, pd, g.titleId);
+            if (!s.playable) {
                 // why the game cannot build them as it plays (the switch, a line of its own, no folder to build in, not a Switch 2 title) and what the player can do: ShaderState
                 s.off = GameSettings.layerOff(this, pd, g.titleId);
                 s.reason = GameSettings.neededText(pd, g.titleId, s.off, dump);
@@ -2181,14 +2179,11 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             Game g = Folders.repack(this, Edition.shown(this, card));   // a remembered pack folder that is gone: the usual search instead (app storage first)
             long editionMs = Edition.extraPlayedMs(this, card, g);
-            // An APK update whose shaders did not change: the pack's older library becomes this version's by its header (Pack.restamp), before anything else is decided
-            String restamped = CopyPlan.otherApp(g.packDir, BuildConfig.APPLICATION_ID) != null ? null : Pack.restamp(new File(g.packDir), g.titleId);   // (another app's pack is only read)
-            if (restamped != null) Logs.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
             Problem problem = problem(g);
             Profile fallback = problem != null && problem.playable ? Profile.of(g.titleId) : null;
             if (problem == null || fallback != null && fallback.generated)
                 Ondevice.keptVerify(this, new File(g.packDir), g.titleId);
-            boolean plays = problem == null || problem.onDemand || problem.playable || problem.legacy;
+            boolean plays = problem == null || problem.onDemand || problem.playable;
             long waits = -1;
             if (plays) try { waits = BuildCheck.update(Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { /* problem says it */ }
             if (waits >= 0) updates.add(g.gameDir); else updates.remove(g.gameDir);
@@ -2216,10 +2211,10 @@ public final class MainActivity extends Activity {
                     tile.editionMs = editionMs;
                     groups.regroupSoon();
                 }
-                tile.prep = problem != null && problem.prepare && !problem.playable && !problem.legacy;
+                tile.prep = problem != null && problem.prepare && !problem.playable;
                 if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);
-                // An APK update's new shaders: made in the background with no question when the pack's older library is one the delta manifest knows (Ondevice.autoUpdate)
-                if (!own && !inside && problem != null && problem.shadersOnly && problem.prepare && !problem.converted) Ondevice.autoUpdate(this, new File(g.gameDir), new File(g.packDir), g.titleId);
+                // An APK update's new shaders: the quick check of the pack's older library (Ondevice.autoCheck)
+                if (!own && !inside && problem != null && problem.shadersOnly && problem.prepare && !problem.converted) Ondevice.autoCheck(this, new File(g.gameDir), new File(g.packDir), g.titleId);
                 if (problem == null) {   // ready; while the launcher verifies a kept library's played shaders, the tile's ring says so (verifyTick)
                     File pack = new File(g.packDir);
                     boolean verifying = Ondevice.verifying(pack);
@@ -2232,17 +2227,14 @@ public final class MainActivity extends Activity {
                     else state(st, verifying ? PrepareText.CHECKING_SHADERS() : Tx.s(R.string.home_ready), R.color.bn_leaf, verifying ? ST_SOFT | ST_WORKING : ST_HIDDEN);
                     if (Ondevice.verifyWanted(pack)) { verifyTiles.put(st, g); verifyTick(); }
                 }
-                else if (problem.converted && (problem.onDemand || problem.playable || problem.legacy)) {
+                else if (problem.converted && (problem.onDemand || problem.playable)) {
                     state(st, asks ? Tx.s(R.string.state_tap) : GroupsHome.playNow(Tx.s(R.string.state_tap)), R.color.bn_accent, ST_SOFT | ST_UPDATE);
                     st.setOnClickListener(v -> Ondevice.prepareNow(this, new File(g.gameDir), false));
                 }
                 else if (problem.onDemand) state(st, problem.label, R.color.bn_leaf, ST_HIDDEN);   // Play starts it; the layer builds the shaders as it runs
                 else if (problem.playable && !problem.prepare) state(st, PrepareText.READY_OLDER(), R.color.bn_leaf, ST_SOFT);   // not a dump: nothing is updated on the phone (the page says where new ones come from)
                 else if (problem.playable && Ondevice.sampling(new File(g.packDir))) { state(st, PrepareText.CHECKING_SHADERS(), R.color.bn_leaf, ST_SOFT | ST_WORKING); watchUpdate(st, g); updateUi.removeCallbacks(sampleRun); updateUi.postDelayed(sampleRun, 2000); }   // the quick check of the older library (Ondevice.sampledKeep): the card follows it
-                else if (problem.playable && !held && Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))) {
-                    state(st, Tx.s(R.string.home_ready_updating_shaders), R.color.bn_leaf, ST_SOFT | ST_WORKING);
-                    watchUpdate(st, g);
-                } else if (problem.playable) {
+                else if (problem.playable) {
                     File pack = new File(g.packDir);
                     boolean offer = !Prefs.shaderUpdateDismissed(this, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN) && Ondevice.verifyText(pack) == null
                             && (held || Pack.shadersKnownStale(pack, g.titleId) || !Pack.shaderLayerFills(pack, g.titleId, Prefs.layerEnv(this, g.titleId)));
@@ -2254,12 +2246,8 @@ public final class MainActivity extends Activity {
                     }
                     else state(st, Tx.s(R.string.home_ready), R.color.bn_leaf, ST_HIDDEN);
                 }
-                else if (problem.legacy) {
-                    state(st, Tx.s(R.string.home_ready_shaders_need_one_update), R.color.bn_accent, ST_SOFT | ST_UPDATE);
-                    st.setOnClickListener(v -> updateShaders(g));
-                }
                 else state(st, problem.label, problem.prepare || problem.anyway ? R.color.bn_accent : R.color.bn_danger, problem.working ? ST_WORKING : 0);
-                if (problem != null && !problem.playable && !problem.legacy && !problem.onDemand && (!problem.reason.isEmpty() || !problem.detail.isEmpty())) {   // why, and what the chip does, behind a badge
+                if (problem != null && !problem.playable && !problem.onDemand && (!problem.reason.isEmpty() || !problem.detail.isEmpty())) {   // why, and what the chip does, behind a badge
                     TextView why = Ui.warnChip(this, Tx.s(R.string.home_why), problem.label, problem.reason);
                     why.setOnClickListener(v -> Ui.explain(this, problem.label, problem.reason.isEmpty() ? problem.label : problem.reason, problem.detail).setPositiveButton(android.R.string.ok, null).show());
                     LinearLayout.LayoutParams wl = Ui.wrap();
@@ -2286,13 +2274,7 @@ public final class MainActivity extends Activity {
                     st.setOnClickListener(v -> play.performClick());   // the state chip does what the state needs
                     st.setContentDescription(play.label.getText() + ": " + st.getText());
                 }
-                if (problem != null && problem.legacy) {   // Play stays Play; a chip says why the shaders want one more update
-                    TextView n = Ui.warnChip(this, Tx.s(R.string.home_shaders_need_one_update), Tx.s(R.string.home_shaders_need_one_update), ShaderLibs.legacyWarning(problem.prepare));
-                    LinearLayout.LayoutParams wl = Ui.wrap();
-                    wl.topMargin = dp(6);
-                    info.addView(n, wl);
-                }
-                if (problem != null && problem.prepare && !problem.playable && !problem.legacy) {   // the big button prepares (Ondevice asks first and says what it will make)
+                if (problem != null && problem.prepare && !problem.playable) {   // the big button prepares (Ondevice asks first and says what it will make)
                     play.setText(problem.resume ? Tx.s(R.string.home_continue_preparing)
                             : problem.interrupted ? Tx.s(R.string.common_prepare_again)
                             : problem.shadersOnly ? Tx.s(R.string.common_prepare_shaders) : Tx.s(R.string.common_prepare));
@@ -3078,7 +3060,7 @@ public final class MainActivity extends Activity {
                         long theirs = GameList.version(Game.key(list.get(i))), mine = GameList.version(k.key);
                         if (theirs < 0 || mine < 0 || theirs > mine) k.others.add(list.get(i));
                     }
-                Logs.i("nxnative", "Add game: " + g + " (" + k.id + ", " + k.key + "): " + (k.pack == null ? "no usable pack" : "pack " + k.pack.dir + (k.pack.tier == PackFind.READY ? " (ready)" : k.pack.tier == PackFind.ON_DEMAND ? " (shaders on demand)" : " (shader update)"))
+                Logs.i("nxnative", "Add game: " + g + " (" + k.id + ", " + k.key + "): " + (k.pack == null ? "no usable pack" : "pack " + k.pack.dir + (k.pack.tier == PackFind.READY ? " (ready)" : " (shaders on demand)"))
                         + (k.others.isEmpty() ? "" : "; " + k.others.size() + " newer or unknown version(s) of it on the list"));
             }
             runOnUiThread(() -> { if (!isFinishing()) added(out, single); });
@@ -3467,13 +3449,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (lp != null && Pack.playableLibrary(new File(g.packDir), g.titleId) != null) {   // the older library plays while the update makes this version's (vka_shader.c lib_load)
-            if (dump) Ondevice.autoUpdate(this, gd, new File(g.packDir), g.titleId);
-            start(g, artCard);
-            return;
-        }
-        if (lp != null && Pack.legacyLibrary(new File(g.packDir), g.titleId) != null) {   // made before versioned updates: never blocks Play, says so (the host warns in its log too)
-            if (dump) Ondevice.autoUpdate(this, gd, new File(g.packDir), g.titleId);
-            Toast.makeText(this, ShaderLibs.legacyWarning(dump), Toast.LENGTH_LONG).show();
+            if (dump) Ondevice.autoCheck(this, gd, new File(g.packDir), g.titleId);
             start(g, artCard);
             return;
         }
@@ -3537,7 +3513,7 @@ public final class MainActivity extends Activity {
         File pack = new File(g.packDir);
         if ("fake".equals(BuildConfig.NX_PACK_ENGINE) || startEarly.contains(g.gameDir) || ComputeProgress.builtOnce(c, pack, g.titleId)) return false;
         if (PackCheck.olderWhileBuilding(c, pack, new File(g.gameDir), g.titleId) != null) return false;   // an update builds the new shaders: the old ones play
-        boolean plays = Pack.libraryBlock(pack, g.titleId, Prefs.layerEnv(c, g.titleId)) == null || Pack.playableLibrary(pack, g.titleId) != null || Pack.legacyLibrary(pack, g.titleId) != null;
+        boolean plays = Pack.libraryBlock(pack, g.titleId, Prefs.layerEnv(c, g.titleId)) == null || Pack.playableLibrary(pack, g.titleId) != null;
         return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir)) || Ondevice.gpuRecheck(c, g) != null);   // (also from an NX copy, turned back first)
     }
 

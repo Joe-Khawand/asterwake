@@ -136,7 +136,6 @@
     <string name="home_ready">Bereit</string>
     <string name="home_ready_lacks">Spielbar mit Grafiklücken</string>
     <string name="home_ready_game_code_update_paused">Du kannst schon spielen · Spielcode-Update pausiert</string>
-    <string name="home_ready_shaders_need_one_update">Spielbar · Grafikupdate nötig</string>
     <string name="home_ready_updating_game_code">Du kannst schon spielen · Spielcode wird aktualisiert</string>
     <string name="home_ready_updating_shaders">Spielbar · Wandle Grafikdaten um</string>
     <string name="home_remakes_what_does_not_fit">Baut um, was nicht passt</string>
@@ -1343,7 +1342,6 @@
     <string name="prepare_this_game_s_file_is_2">" Die Datei dieses Spiels kann das Handy nicht vorbereiten: Baue die Bibliothek auf einem Computer (scripts/pack_android.py) und füge sie mit „Bibliothek importieren“ auf der Seite des Spiels hinzu, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" „Shader vorbereiten“ erstellt sie aus deinem Dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" „Shader vorbereiten“ aktualisiert sie; keiner muss erneut übersetzt werden."</string>
     <string name="prepare_free_some_space_or_pick">Schaffe Platz oder wähle einen Paketordner, den die App beschreiben kann (Spielseite › Dateien und Mods › Ordner).</string>
     <string name="prepare_turns_off_building_them_while">" schaltet das Bauen beim Spielen aus. Entferne es, um jetzt zu spielen und sie beim Spielen zu bauen."</string>
     <string name="prepare_to_play_now_and_build">), um jetzt zu spielen und sie beim Spielen zu bauen.</string>
@@ -1432,7 +1430,6 @@
     <string name="prepare_remove_that_game_with_its">): Entferne dieses Spiel zuerst mit seiner Kopie oder wähle es dort aus</string>
     <string name="prepare_base_game">Basisspiel</string>
     <string name="prepare_rewriting_the_game_s_code">Der Code des Spiels wird neu geschrieben (ein paar Minuten, im Hintergrund). Shader aktuell: nichts zu übersetzen.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Grafik ist aktuell</string>
     <string name="prepare_tap_resume_to_go_on">. Tippe auf „Fortsetzen“, um weiterzumachen.</string>
     <string name="prepare_ready_to_play_2">Bereit zum Spielen.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafik ist aktuell</string>
@@ -1454,7 +1451,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nBraucht etwa 1,5 GB freien Platz ("</string>
     <string name="prepare_in_the_background">, im Hintergrund).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Der Code des Spiels wird neu geschrieben (ein paar Minuten) und Shader werden aus deinem Dump übersetzt (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Der Code des Spiels wird neu geschrieben (ein paar Minuten). "</string>
     <string name="prepare_the_pack_s_game_code_2">"Die App wurde aktualisiert, deshalb muss der Code dieses Spiels neu erstellt werden.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nEs geht dort weiter, wo es angehalten wurde."</string>
     <string name="prepare_translating_shaders_from_your_dump">Shader werden aus deinem Dump übersetzt (</string>

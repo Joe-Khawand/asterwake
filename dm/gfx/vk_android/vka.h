@@ -709,7 +709,7 @@ VkSampler vka_samp_id(int id);                      // sampler ID id; VK_NULL_HA
 VkSampler vka_samp_default(void);                   // the sampler an unbound sampler slot reads with (nearest, clamp to edge)
 
 // ---------- Shaders (vka_shader.c) ----------
-// The game's Vulkan shader library, <pack>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib (DM_VK_SHLIB overrides the path), loaded at the first program the replay resolves.
+// The game's Vulkan shader library, <pack>/shaders/v-<DM_SHADERS_VERSION>/dmsh_vk.lib (DM_VK_SHLIB overrides the path), loaded at the first program the replay resolves.
 // A shader describes one library entry and lives as long as the process
 #include "vka_shlib.h"
 #include "vka_bind.h"
@@ -806,12 +806,11 @@ void vka_pso_cs_ahead(uint64_t key);   // DM_VK_CS_AHEAD: a compute, task or mes
 void vka_pso_libs_ahead(uint64_t serial, const uint64_t *key, int n);   // a program set (the game's thread, queued only): n stage keys; 0 a compute / task / mesh program, < 0 a key not known yet
 vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key);
 int vka_prepare_source_pair(uint64_t vertex, uint64_t fragment);
-const char *vka_shader_lib_path(void);   // the library file loaded ("" before or without one): this version's, or an older one of the same ABI or of a compatible older one (vka_abi_compat.h)
+const char *vka_shader_lib_path(void);   // the library file loaded ("" before or without one): this version's, or an older one of the same ABI
 uint64_t vka_shader_lib_id(void);        // the library played, as a hash of its header (loaded first if needed); 0 = none (the pipeline cache file's stamp, vka_pso.c)
 #include "vka_pckeep.h"
 uint64_t vka_shader_content(uint64_t key);           // key's entry in the game's library as a hash of its bytes (vka_shlib_entry_hash), 0 = not there (the cache stamp, vka_pckeep.h)
 vka_pck_ent *vka_shader_made(size_t *n);             // the game library's shaders this run made, with their entry hashes (malloc'd; the cache stamp)
-unsigned vka_shader_lib_differs(void);   // what the loaded library's modules do otherwise than this host's ABI (vka_abi_compat.h VKA_ABI_*; 0 = nothing, or none loaded yet)
 uint32_t vka_shader_lib_graphics(uint64_t **vs, uint32_t *nvs, uint64_t **fs);   // the vertex and pixel shaders of the game's library, each program once: malloc'd, returns the pixel count or UINT32_MAX on allocation failure. Free both lists even with only vertex shaders
 int vka_shader_lib_has(uint64_t key);       // key is an entry of the game's library
 int vka_shader_from_layer(const vka_shader *s);   // s came from the run-time layer (vka_shader.c layer_make), not the game's library

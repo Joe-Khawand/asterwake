@@ -20,7 +20,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / 'dm/gfx/tools')); sys.path.insert(0, str(REPO / 'dm/games'))
+sys.path.insert(0, str(REPO / 'dm/gfx/tools')); sys.path.insert(0, str(REPO / 'dm/games')); sys.path.insert(0, str(REPO / 'dm/tools'))
+import versions
 GAME = '0400A3A01EE4C000'
 with patch.dict(os.environ, DM_GAME=GAME):
     import shader_layer as L   # shader_split reads the profile on import
@@ -101,9 +102,9 @@ class Layer(unittest.TestCase):
         game = L.G.Game(profile)
         (m, ms), (p, ps), (q, qs), (v, vs) = stage(7, 1), stage(4, 2, (0, 1)), stage(4, 3, (1, 3)), stage(1, 4)
         for k, (ctl, code, _) in ((m, ms), (p, ps), (q, qs), (v, vs)): (self.req / f'{k}.ctl').write_bytes(ctl); (self.req / f'{k}.code').write_bytes(code)
-        pairs, version = self.req / 'pairs.tsv', L.chain_version()
+        pairs, version = self.req / 'pairs.tsv', versions.SHADERS
         path = L.built_path(self.d, version); runs = []
-        def build(pkg, lib, env, order, expected):
+        def build(pkg, lib, env, order):
             prof = Path(env['DM_GAMES_DIR']) / game.id
             digest = json.loads((path.parent / L.STATE).read_text())['layer']; res = path.parent / 'results'; res.mkdir(exist_ok=True); made = set()
             for k in order:
@@ -231,12 +232,12 @@ class Layer(unittest.TestCase):
         game = L.G.Game(profile)
         key = self.put(5, 1)
         args = ['--game', game.id, '--root', str(self.d), '--build', '--work', str(self.d / 'work')]
-        version = L.chain_version()
+        version = versions.SHADERS
         path = L.built_path(self.d, version)
         path.parent.mkdir(parents=True)
         path.write_text(f'{key}\tok\t{version}\n')   # before the layer supplied the missing layout
         attempts = []
-        def build(pkg, lib, env, order, expected):
+        def build(pkg, lib, env, order):
             facts = (Path(env['DM_GAMES_DIR']) / game.id / 'shader_facts.tsv').read_text()
             attempts.append(json.loads(facts.split('\t')[1])['local'])
             if len(attempts) == 2: return 137
@@ -315,12 +316,12 @@ class Layer(unittest.TestCase):
         v, w, p, q, ordinary = (self.put(0, i) for i in (4, 5, 20, 21, 22))
         game.table('shader_facts.tsv').write_text('0000000000000001\t' + json.dumps({'mesh': [3, 1, 0, -1, 4], 'pair': [p, q]}) + '\n')
         game.table('pso_pairs.tsv').write_text(f'0000000000000002\t{q}\n')   # a vertex outside the layer
-        version = L.chain_version()
+        version = versions.SHADERS
         path = L.built_path(self.d, version)
         pairs = self.req / 'pairs.tsv'
         args = ['--game', game.id, '--root', str(self.d), '--build', '--work', str(self.d / 'work')]
         attempts = []
-        def build(pkg, lib, env, order, expected):
+        def build(pkg, lib, env, order):
             digest = json.loads((path.parent / L.STATE).read_text())['layer']
             res = path.parent / 'results'
             res.mkdir(exist_ok=True)
@@ -356,10 +357,10 @@ class Layer(unittest.TestCase):
     def test_pair_acknowledgement(self):
         a, b, c, d = (self.put(0, i) for i in (4, 20, 5, 21))
         (self.req / 'pairs.tsv').write_text(f'{a}\t{b}\n{c}\t{d}\n')
-        version = L.chain_version()
+        version = versions.SHADERS
         path = L.built_path(self.d, version)
         args = ['--game', GAME, '--root', str(self.d), '--build', '--work', str(self.d / 'work'), '--batch', '1']
-        def build(pkg, lib, env, order, expected):
+        def build(pkg, lib, env, order):
             (path.parent / '_vk_build.json').write_text(json.dumps([{'key': k, 'st': 'ok'} for k in order]))
             return 0
         with patch.object(L, 'run_build', build):
@@ -377,7 +378,7 @@ class Layer(unittest.TestCase):
     def test_kept_pair_acknowledgement(self):
         v, p = self.put(0, 4), self.put(0, 20)
         (self.req / 'pairs.tsv').write_text(f'{v}\t{p}\n')
-        version = L.chain_version()
+        version = versions.SHADERS
         path = L.built_path(self.d, version)
         path.parent.mkdir(parents=True)
         path.write_text(f'{v}\tfail\t{version}\n{p}\tfail\t{version}\n')
@@ -388,7 +389,7 @@ class Layer(unittest.TestCase):
         # A verify-only batch has no authority to acknowledge an unresolved ordinary request.
         path.write_text('#pairs\t0\n')
         missing = self.put(0, 5)
-        def build(pkg, lib, env, order, expected):
+        def build(pkg, lib, env, order):
             self.assertNotIn(missing, order)
             (path.parent / '_vk_build.json').write_text(json.dumps([{'key': k, 'st': 'ok'} for k in order]))
             return 0
@@ -401,11 +402,11 @@ class Layer(unittest.TestCase):
         pairs = self.req / 'pairs.tsv'
         pair = f'{v}\t{p}'
         pairs.write_text(f'{pair}\n{a}\t{b}\tother\n{a}\t{b}\tlink\t\n{a}\tbad\tlink\n')
-        version = L.chain_version()
+        version = versions.SHADERS
         path = L.built_path(self.d, version)
         args = ['--game', GAME, '--root', str(self.d), '--build', '--work', str(self.d / 'work'), '--kept', str(self.d / 'kept'), '--batch', '1']
         builds = []
-        def build(pkg, lib, env, order, expected):
+        def build(pkg, lib, env, order):
             builds.append(set(order))
             rows = (Path(env['DM_GAMES_DIR']) / GAME / 'shader_pairs.tsv').read_text().splitlines()
             self.assertEqual(rows.count(pair), int(v in order))
@@ -431,7 +432,7 @@ class Layer(unittest.TestCase):
         v, p = self.put(0, 4), self.put(0, 20)
         pairs = self.req / 'pairs.tsv'
         pairs.write_text(f'{v}\t{p}\n{v}\t{p}\tlink\n')
-        version = L.chain_version()
+        version = versions.SHADERS
         path = L.built_path(self.d, version)
         results = path.parent / 'results'
         results.mkdir(parents=True)
@@ -440,7 +441,7 @@ class Layer(unittest.TestCase):
         for k in (v, p): (results / f'{k}.r').touch()
         args = ['--game', GAME, '--root', str(self.d), '--build', '--work', str(self.d / 'work')]
         attempts = []
-        def build(pkg, lib, env, order, expected):
+        def build(pkg, lib, env, order):
             attempts.append(set(order))
             self.assertEqual(set(order), {v, p})
             self.assertFalse(list(results.glob('*.r')))
@@ -517,32 +518,6 @@ class Layer(unittest.TestCase):
         self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=1), ['k1'])   # a compute shader asked first still goes before newer draw shaders
         self.assertEqual(L.pick(stages, pairs, built, 'v1', batch=3), ['k1', 'k6', 'k5', 'k2'])
 
-    def test_prior_library_only_supplies_proven_entries(self):
-        from dm.tools.tests.test_android_shader_delta import write_lib, spirv
-        import vk_android_delta as delta
-        current, old, inputs = '88438aab141a', '29046098b02d', '5dd843bed8d1'
-        vs, ps, cs = ('%016x' % i for i in (1, 2, 3))
-        run = {vs: (*nvn2(0, 1), 'vs'), ps: (*nvn2(4, 2), 'ps'), cs: (*nvn2(5, 3), 'cs')}
-        path = self.d / ('v-' + old)
-        pairs = {vs: [ps]}
-        L.save_state(path, 'game', inputs, pairs)
-        write_lib(path / 'dmsh_vk.lib', old, game=GAME, abi=delta.abi_digest(), codec=0,
-                  shaders=[(k, [spirv(20, 1)], b'') for k in run])
-        hashes = {k: k for k in run}
-        manifest = path / delta.MANIFEST
-        manifest.write_text(delta.format_manifest(old, GAME, inputs, hashes))
-        def reuse(version=current, game_in='game', partners=pairs):
-            return L.prior_layer(self.d, version, GAME, game_in, run, partners)[0]
-        self.assertEqual(reuse(), {vs: vs, ps: ps})   # compute layout is outside the request key
-        self.assertEqual(reuse(version='111111111111'), {})
-        self.assertEqual(reuse(game_in='updated'), {})
-        self.assertEqual(reuse(partners={}), {})
-        self.assertEqual(reuse(partners={'profile': [ps]}), {ps: ps})   # vertex changes, pixel still vertex-paired
-        manifest.write_text(delta.format_manifest(old, GAME, inputs, {vs: vs, ps: '-'}))
-        self.assertEqual(reuse(), {})   # no vertex padded using a failed pixel entry
-        manifest.write_bytes(b'cut')
-        self.assertEqual(reuse(), {})
-
     def test_carry_results(self):
         res = self.d / 'res'; res.mkdir()
         def result(key, inputs):
@@ -569,7 +544,7 @@ class Layer(unittest.TestCase):
         self.assertEqual(L.layer_bytes(root), 2000)
         self.assertEqual(L.main(['--game', GAME, '--root', str(root), '--max-bytes', '1000']), 3)
         # another version's folder (an older APK's, or the other app's) is not this version's to answer for: it never stops this build
-        v = L.chain_version()
+        v = versions.SHADERS
         (root / 'lib' / 'v-000000000000' / 'results').mkdir(parents=True); (root / 'lib' / 'v-000000000000' / 'dmsh_vk.lib').write_bytes(b'o' * 5000)
         (root / 'lib' / 'v-000000000000' / 'results' / 'k.r').write_bytes(b'r' * 5000)
         (root / 'lib' / f'v-{v}').mkdir(); (root / 'lib' / f'v-{v}' / 'dmsh_vk.lib').write_bytes(b'n' * 500)
@@ -582,12 +557,12 @@ class Layer(unittest.TestCase):
         root = self.d / 'layer'; root.mkdir()
         self.req = root / 'req'; self.req.mkdir()
         a = self.put(5, 1); b = self.put(5, 2)
-        v = L.chain_version(); vdir = root / 'lib' / f'v-{v}'
+        v = versions.SHADERS; vdir = root / 'lib' / f'v-{v}'
         seen = []
         def head(k):
             f = vdir / 'results' / f'{k}.r'; d = f.read_bytes(); return json.loads(d[12:12 + struct.unpack_from('<I', d, 8)[0]])
         def fake_build(killed):
-            def run(pkg, lib, env, order, expected=None):
+            def run(pkg, lib, env, order):
                 st = json.loads((vdir / L.STATE).read_text())   # saved before the build: the digest this run writes its results with
                 seen.append(st['layer'])
                 (vdir / 'results').mkdir(parents=True, exist_ok=True)
@@ -624,12 +599,12 @@ class Layer(unittest.TestCase):
         root = self.d / 'layer'; root.mkdir()
         self.req = root / 'req'; self.req.mkdir()
         many = [f'{i:016x}' for i in range(17)]
-        vdir = root / 'lib' / f'v-{L.chain_version()}'; (vdir / 'results').mkdir(parents=True)
+        vdir = root / 'lib' / f'v-{versions.SHADERS}'; (vdir / 'results').mkdir(parents=True)
         self.put(5, 1); live = []
         def result(k, digest):
             j = json.dumps({'vk': 't', 'inputs': digest, 'key': k}, separators=(',', ':')).encode()
             (vdir / 'results' / f'{k}.r').write_bytes(b'DMVKRES1' + struct.pack('<I', len(j)) + j)
-        def run(pkg, lib, env, order, expected=None):
+        def run(pkg, lib, env, order):
             live.append(env['DMSH_VK_LIVE']); return 1
         def go(published, digest=None):
             for k in published:
@@ -649,7 +624,7 @@ class Layer(unittest.TestCase):
         self.req = root / 'req'; self.req.mkdir()
         keys = [self.put(5, i) for i in range(1, 6)]
         seen = []
-        def run(pkg, lib, env, order, expected=None):
+        def run(pkg, lib, env, order):
             seen.append((env.get('DMSH_VK_BATCH'), len((Path(env['DM_GAMES_DIR']) / GAME / 'shader_map.tsv').read_text().splitlines()) - 1))
             return 1   # (no built.tsv, no verify record: only what the run was given counts here)
         orig = (L.run_build, L.kept_keys)
@@ -661,9 +636,6 @@ class Layer(unittest.TestCase):
         finally: L.run_build, L.kept_keys = orig
         self.assertEqual(seen, [('16', 3), (None, 5)])   # the background's batch and call size; the in-game run keeps the defaults (32 a run, the build's 64 a call)
         self.assertNotIn('DMSH_VK_BATCH', os.environ)
-
-    def test_chain_version(self):
-        self.assertRegex(L.chain_version(), r'^[0-9a-f]{12}$')
 
     def test_run_build_runs_the_tool_in_process(self):
         tool = L.HERE / 'vk_android_build.py'
@@ -709,24 +681,6 @@ class Layer(unittest.TestCase):
     def test_play_batch(self):
         self.assertEqual(L.play_batch(24, 10), 24); self.assertEqual(L.play_batch(24, 284), 94)   # a backlog: a third of it, not twelve runs of 24
         self.assertEqual(L.play_batch(24, 1278), L.PLAY_BATCH_MAX); self.assertEqual(L.play_batch(200, 1278), 200)
-
-    def test_kept_parse(self):
-        """The build tool's borrowed functions: the same result from the kept parse, which is made once for a text"""
-        tool, calls, kept = L.HERE / 'vk_android_build.py', [], {}
-        def parse(*a, **k): calls.append(a[1]); return ast.parse(*a, **k)
-        tree = ast.parse(tool.read_text())
-        names = ast.literal_eval(next(n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == 'BORROWED').value)
-        for name in ('dmsh_build.py', 'shader_split.py'):
-            f = L.HERE / name; full = ast.parse(f.read_text(), str(f))
-            runs = [L.kept_parse(tool, parse, kept)(f.read_text(), str(f)) for _ in range(2)]   # (two runs of the tool: a new wrapper each, one store)
-            for slim in runs:
-                wanted = names if name == 'dmsh_build.py' else ('nvn2_ctl', 'ctl_len', 'key_ctl', 'compute_facts', 'compute_layout', 'compute_key', 'skey')
-                pick = lambda t, wanted=wanted: [ast.dump(n) for n in t.body if isinstance(n, ast.Assign) or isinstance(n, ast.FunctionDef) and n.name in wanted]
-                self.assertEqual(pick(slim), pick(full))
-        self.assertEqual(len(calls), 2, 'parsed once a file')
-        L.kept_parse(tool, parse, kept)('A = 1', str(L.HERE / 'shader_split.py'))
-        self.assertEqual(len(calls), 3, 'a changed script is parsed again')
-        self.assertIs(L.ast.parse, ast.parse)
 
 
 class LiveBuild(unittest.TestCase):

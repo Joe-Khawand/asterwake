@@ -1,40 +1,21 @@
 package dev.nxnative.android;
 
+import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 /**
- * RewriteKey on the JVM, driven by dm/tools/tests/test_android_rewritekey.py. One run:
- * <pre>
- * &lt;tree&gt; &lt;module file&gt; &lt;game dir in the tree, ending in /&gt; &lt;module name&gt;  → one key a line, the current rewriter's first
- * </pre>
- * The tree stands for the APK's tools.zip: every file under it by its relative path, with the packer whose list of rewriter files counts (RewriteKey.rewriter). With -Dpack.game=&lt;file&gt;, that file is the pack's copy of game.tsv. With
- * -Dprofile.dir=&lt;folder&gt;, that folder is a generated profile's (RewriteKey.withProfile, as PackCheck.code for an imported build).
+ * RewriteKey on the JVM, driven by dm/tools/tests/test_android_rewritekey.py: &lt;code version&gt; &lt;module file&gt; &lt;the APK's profile folder&gt;
+ * &lt;a generated profile's folder, or -&gt; → the module's key
  */
 public final class RewriteKeyJvmTest {
     public static void main(String[] a) throws IOException {
-        Path root = Paths.get(a[0]), mod = Paths.get(a[1]);
         Map<String, byte[]> tools = new HashMap<>();
-        try (Stream<Path> s = Files.walk(root)) {
-            for (Path p : (Iterable<Path>) s::iterator) if (Files.isRegularFile(p)) tools.put(root.relativize(p).toString().replace('\\', '/'), Files.readAllBytes(p));
-        }
-        String pg = System.getProperty("pack.game");
-        byte[] packGame = pg == null ? null : Files.readAllBytes(Paths.get(pg));
-        String pd = System.getProperty("profile.dir");
-        if (pd != null) tools = RewriteKey.withProfile(tools, a[2], new java.io.File(pd));
-        List<String> keys = RewriteKey.keys(tools, RewriteKey.rewriter(tools), a[2], a[3], h -> {
-            try (InputStream in = Files.newInputStream(mod)) {
-                byte[] b = new byte[1 << 12]; int k;
-                while ((k = in.read(b)) > 0) h.update(b, 0, k);
-            }
-        }, packGame);
-        for (String k : keys) System.out.println(k);
+        for (String f : new String[]{"game.tsv", "patches.py"}) tools.put("game/" + f, Files.readAllBytes(new File(a[2], f).toPath()));
+        if (!a[3].equals("-")) tools = RewriteKey.withProfile(tools, "game/", new File(a[3]));
+        byte[] module = Files.readAllBytes(new File(a[1]).toPath());
+        System.out.println(RewriteKey.key(tools, a[0], "game/", "main", h -> h.update(module)));
     }
 }

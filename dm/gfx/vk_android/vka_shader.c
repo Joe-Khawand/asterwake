@@ -1,15 +1,14 @@
 // Shaders of the Vulkan replay: the game's library (android/SHADERS.md), its entries as VkShaderModules, and NVN programs resolved to one shader per stage.
-// The library is <pack folder>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib beside its inputs.tsv (the pack folder is the one the modules came from, dm_module_dir), or the file
+// The library is <pack folder>/shaders/v-<DM_SHADERS_VERSION>/dmsh_vk.lib beside its inputs.tsv (the pack folder is the one the modules came from, dm_module_dir), or the file
 // DM_VK_SHLIB names. One whose chain, Vulkan chain or game is not this host's is refused with a [RED] line: the game runs on with no draws. While this version's library is
-// not in the pack yet (the app's delta update makes it, android/SHADERS.md#delta-updates), another v-<V>/ of the pack whose header carries this host's DMSH_VK_ABI is played
+// not in the pack yet (the app's delta update makes it, android/SHADERS.md#delta-updates), another v-<V>/ of the pack whose header carries this host's DM_LIBRARY_VERSION is played
 // instead (the newest): what the replay reads of it is the same; the new library is taken from the next start. Modules are made at a program's first draw (the submit
 // thread), not at nvnProgramSetShaders
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_memu_spv.h"
 #include "../nvn/nvn_mtl.h"
-#include "../nvn/dmsh_chain.h"
-#include "../nvn/dmsh_chain_vk.h"
+#include "../../versions.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"
 #include "vka_layerreq.h"
@@ -160,7 +159,6 @@ VkShaderModule vka_shader_cs_module(vka_shader *s) {
 }
 
 const char *vka_shader_lib_path(void) { return g_lib_path; }
-unsigned vka_shader_lib_differs(void) { return g_lib_state > 0 ? g_lib.differs : 0; }
 
 // Match ShaderLibs.newer at launch, even when two libraries were installed together.
 static int library_newer(const char *p, time_t mtime, const char *best, time_t bt) {
@@ -172,66 +170,50 @@ static int library_newer(const char *p, time_t mtime, const char *best, time_t b
 static int verify_scan(const char *dir, const char *path, const char *marker) {
     const char *scan = getenv("DM_VK_VERIFY_SCAN");
     const dmsh_vk_header *h = g_lib.h;
-    if (!scan || g_lib.by_abi != 1 || !h->entry_count || h->blob_off < sizeof *h || !layer_root()) return 0;
+    if (!scan || !g_lib.by_abi || !h->entry_count || h->blob_off < sizeof *h || !layer_root()) return 0;
     static const char pad[4];
     const char *hex = "0123456789abcdef";
-    if (memcmp(h->vk_chain + 12, pad, sizeof pad) || memcmp(h->inputs + 12, pad, sizeof pad) ||
-        strspn(h->vk_chain, hex) != 12 || strspn(h->inputs, hex) != 12 || !strcmp(h->vk_chain, DMSH_VK_CHAIN)) return 0;
+    if (memcmp(h->shaders + 12, pad, sizeof pad) || memcmp(h->inputs + 12, pad, sizeof pad) ||
+        strspn(h->shaders, hex) != 12 || strspn(h->inputs, hex) != 12 || !strcmp(h->shaders, DM_SHADERS_VERSION)) return 0;
     char expected[40], file[1024];
-    snprintf(expected, sizeof expected, "%s:%s:%u", h->vk_chain, h->inputs, h->entry_count);
+    snprintf(expected, sizeof expected, "%s:%s:%u", h->shaders, h->inputs, h->entry_count);
     if (strcmp(scan, expected)) return 0;
-    int n = snprintf(file, sizeof file, "%s/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, dir, h->vk_chain);
+    int n = snprintf(file, sizeof file, "%s/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, dir, h->shaders);
     struct stat st;
     return n > 0 && (size_t)n < sizeof file && !strcmp(file, path) && lstat(marker, &st) < 0 && errno == ENOENT;
 }
 
 static int layer_older(char *out, size_t n) {   // (vka_shlib_older_layer in the layer folder)
     char libs[1100]; snprintf(libs, sizeof libs, "%s/lib", layer_root());
-    return vka_shlib_older_layer(libs, DMSH_VK_CHAIN, DMSH_CHAIN, DM_GAME_ID, DMSH_VK_ABI, DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN, out, n);
+    return vka_shlib_older_layer(libs, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN, out, n);
 }
 static int lib_load(void) {
     if (g_lib_state) return g_lib_state > 0;
     g_lib_state = -1;
     char path[1024], err[256]; const char *e = getenv("DM_VK_SHLIB"); const char *dir = dm_module_dir(); dir = dir && *dir ? dir : ".";
     if (e && *e) snprintf(path, sizeof path, "%s", e);
-    else snprintf(path, sizeof path, "%s/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, dir, DMSH_VK_CHAIN);
+    else snprintf(path, sizeof path, "%s/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, dir, DM_SHADERS_VERSION);
     int fallback = 0;
-    int have = !access(path, R_OK) && vka_shlib_open(&g_lib, path, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err);
-    if (!have && !(e && *e)) {   // this version's library not in the pack (yet): the newest other v-<V>/ that this host reads the same (its ABI), else the newest of a compatible older ABI
+    int have = !access(path, R_OK) && vka_shlib_open(&g_lib, path, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, err, sizeof err);
+    if (!have && !(e && *e)) {   // this version's library not in the pack (yet): the newest other v-<V>/ that this host reads the same (its library version)
         char why[256]; snprintf(why, sizeof why, "%s", access(path, R_OK) ? "missing" : err);
-        char sd[1024], best[1024] = "", cbest[1024] = "", old[1024] = ""; time_t bt = 0, cbt = 0, ot = 0; snprintf(sd, sizeof sd, "%s/shaders", dir);
+        char sd[1024], best[1024] = ""; time_t bt = 0; snprintf(sd, sizeof sd, "%s/shaders", dir);
         DIR *d = opendir(sd); struct dirent *de;
         while (d && (de = readdir(d))) {
             if (strncmp(de->d_name, DMSH_VK_DIR_PREFIX, strlen(DMSH_VK_DIR_PREFIX))) continue;
             char p[1024]; struct stat st; vka_shlib t; char e2[256];
             if (snprintf(p, sizeof p, "%s/%s/" DMSH_VK_LIB_FILE, sd, de->d_name) >= (int)sizeof p || stat(p, &st) || !strcmp(p, path)) continue;
-            if (vka_shlib_open(&t, p, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, e2, sizeof e2)) {
-                int compat = t.by_abi == 2; vka_shlib_close(&t);
-                if (compat) { if (library_newer(p, st.st_mtime, cbest, cbt)) { snprintf(cbest, sizeof cbest, "%s", p); cbt = st.st_mtime; } }
-                else if (library_newer(p, st.st_mtime, best, bt)) { snprintf(best, sizeof best, "%s", p); bt = st.st_mtime; }
-                continue;
-            }
-            // A library made before the abi field (all zero): its ABI is not known, so it is the last resort, played with a warning rather than nothing drawn
-            // (the user's choice: never block Play on it; the app suggests one more shader update, after which updates are deltas of the same ABI)
-            int legacy = vka_shlib_open(&t, p, NULL, NULL, DM_GAME_ID, NULL, e2, sizeof e2);
-            if (legacy) { static const char z[12]; legacy = !memcmp(t.h->abi, z, sizeof z); vka_shlib_close(&t); if (!legacy) snprintf(e2, sizeof e2, "another ABI than this host's %s", DMSH_VK_ABI); }
-            if (!legacy) { VLOGQ(shader, "shader library %s not usable here: %s", p, e2); continue; }
-            if (library_newer(p, st.st_mtime, old, ot)) { snprintf(old, sizeof old, "%s", p); ot = st.st_mtime; }
+            if (vka_shlib_open(&t, p, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, e2, sizeof e2)) {
+                vka_shlib_close(&t);
+                if (library_newer(p, st.st_mtime, best, bt)) { snprintf(best, sizeof best, "%s", p); bt = st.st_mtime; }
+            } else VLOGQ(shader, "shader library %s not usable here: %s", p, e2);
         }
         if (d) closedir(d);
-        if (!*best && *cbest) snprintf(best, sizeof best, "%s", cbest);   // (an older ABI's library: after every one of the host's own ABI)
-        if (*best && vka_shlib_open(&g_lib, best, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err)) {
-            char v[17], a[13]; vka_shlib_str(g_lib.h->vk_chain, v); memcpy(a, g_lib.h->abi, 12); a[12] = 0;
-            if (g_lib.by_abi == 2) VLOG("shader library %s: this host's version %s is %s (the app's shader update makes it); playing version %s, of the older ABI %s that this host's %s "
-                                        "still plays (vka_abi_compat.h: differences %#x)", path, DMSH_VK_CHAIN, why, v, a, DMSH_VK_ABI, g_lib.differs);
-            else VLOG("shader library %s: this host's version %s is %s (the app's shader update makes it); playing version %s, the same ABI %s", path, DMSH_VK_CHAIN, why, v, DMSH_VK_ABI);
+        if (*best && vka_shlib_open(&g_lib, best, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, err, sizeof err)) {
+            char v[17]; vka_shlib_str(g_lib.h->shaders, v);
+            VLOG("shader library %s: this host's version %s is %s (the app's shader update makes it); playing version %s, the same library version %s", path, DM_SHADERS_VERSION, why, v, DM_LIBRARY_VERSION);
             snprintf(path, sizeof path, "%s", best); have = 1; fallback = 1;
-        } else if (!*best && *old && vka_shlib_open(&g_lib, old, NULL, NULL, DM_GAME_ID, NULL, err, sizeof err)) {
-            char v[17]; vka_shlib_str(g_lib.h->vk_chain, v);
-            VRED("shader library %s: this host's version %s is %s; playing version %s, made before versioned shader updates (no ABI in its header, this host's is %s): "
-                 "it may draw wrong. Update the shaders once in the app; later updates are then partial", path, DMSH_VK_CHAIN, why, v, DMSH_VK_ABI);
-            snprintf(path, sizeof path, "%s", old); have = 1;
-        } else if (layer_root() && layer_older(best, sizeof best) && vka_shlib_open(&g_lib, best, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err)) {
+        } else if (layer_root() && layer_older(best, sizeof best) && vka_shlib_open(&g_lib, best, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, err, sizeof err)) {
             // No library, and an update left the run-time layer empty: the earlier version's layer is played like a sampled keep, so the game starts with its whole picture while
             // this version's is made, and each shader the new tools make differently takes its place when it arrives. Until 2026-12-22 every update started such a game black
             VLOG("shader library %s: none in the pack, and this version's shader layer has fewer shaders than an earlier one's: playing %s (%u shaders) while it is made", path, best, g_lib.h->entry_count);
@@ -241,12 +223,12 @@ static int lib_load(void) {
             // host's header, so every key is a miss (noted, requested, its draws skipped until the layer has it). Its translator answers are the ones this host's tools build
             // the layer with (DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN), so the subgroup plan below is the layer's
             char e2[256];
-            if (!vka_shlib_empty(&g_lib, &g_lib_empty_h, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN, e2, sizeof e2)) {
+            if (!vka_shlib_empty(&g_lib, &g_lib_empty_h, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN, e2, sizeof e2)) {
                 VRED("no shader library at %s and no empty one made (%s): nothing is drawn", path, e2); return 0; }
-            VRED("no shader library at %s (the pack's shaders/" DMSH_VK_DIR_PREFIX "%s: %s) and none of another version with this host's ABI %s: playing with an empty one; the shader "
-                 "layer (%s) makes each shader the game asks for while it runs, and the draws and dispatches that need one are skipped until it has it", path, DMSH_VK_CHAIN, why, DMSH_VK_ABI, layer_root());
+            VRED("no shader library at %s (the pack's shaders/" DMSH_VK_DIR_PREFIX "%s: %s) and none of another version with this host's library version %s: playing with an empty one; the shader "
+                 "layer (%s) makes each shader the game asks for while it runs, and the draws and dispatches that need one are skipped until it has it", path, DM_SHADERS_VERSION, why, DM_LIBRARY_VERSION, layer_root());
             g_lib_empty = 1; have = 1;
-        } else { VRED("no shader library at %s (the pack's shaders/" DMSH_VK_DIR_PREFIX "%s: %s) and none of another version with this host's ABI %s: nothing is drawn", path, DMSH_VK_CHAIN, why, DMSH_VK_ABI); return 0; }
+        } else { VRED("no shader library at %s (the pack's shaders/" DMSH_VK_DIR_PREFIX "%s: %s) and none of another version with this host's library version %s: nothing is drawn", path, DM_SHADERS_VERSION, why, DM_LIBRARY_VERSION); return 0; }
     }
     if (!have) { VRED("shader library %s refused: %s; nothing is drawn", path, access(path, R_OK) ? "missing" : err); return 0; }
     if (!g_lib_empty) snprintf(g_lib_path, sizeof g_lib_path, "%s", path);   // (empty: none named, vcap_shlib_path)
@@ -269,8 +251,8 @@ static int lib_load(void) {
     g_lib_sg = sg; vka_shader_sg_plan(sg); shuffle_plan(); half_bcast_plan(sg);
     if (sa && (sa % V.sb_align)) { VRED("shader library %s refused: built for storage buffers at %u-byte boundaries, the device needs %llu; nothing is drawn", path, sa, (unsigned long long)V.sb_align); vka_shlib_close(&g_lib); return 0; }
     char inputs[17]; vka_shlib_str(g_lib.h->inputs, inputs);
-    VLOGQ(shader, "shader library %s: %u shaders, %u modules, %.1f MB (chain %s, Vulkan chain %s, inputs %s; %u-lane subgroups, storage buffers at %u)", g_lib_empty ? "(none: empty, the shader layer only)" : path,
-         g_lib.h->entry_count, g_lib.h->mod_count, g_lib.size / 1e6, DMSH_CHAIN, DMSH_VK_CHAIN, inputs, sg, sa ? sa : 1);
+    VLOGQ(shader, "shader library %s: %u shaders, %u modules, %.1f MB (version %s, inputs %s; %u-lane subgroups, storage buffers at %u)", g_lib_empty ? "(none: empty, the shader layer only)" : path,
+         g_lib.h->entry_count, g_lib.h->mod_count, g_lib.size / 1e6, DM_SHADERS_VERSION, inputs, sg, sa ? sa : 1);
     g_lib_state = 1;
     // An earlier run's layer at once, not at the first present's poll: the prewarm threads take their shaders from it (vka_shader_by_key). Until 2026-11-24 only for a
     // pack without a library; with one, a prewarm record whose shader the layer holds was resolved before the layer was mapped (about 9 s in), counted "incompatible",
@@ -2149,7 +2131,7 @@ static int miss_note(const prog_t *p, unsigned i, uint64_t key) {   // 1 = a key
 // ---- The run-time layer (android/SHADERS.md "Shaders the library lacks"): a second, small library of the shaders the game asked for and the prepared one lacks, made while
 // the game runs by the app's packer (dm/gfx/tools/shader_layer.py) in $DM_TEMP/shader_layer/. Requests: for a program with a shader the library lacks, each stage's control section
 // (nvn_prog_ctl) and code as req/<key>.ctl and .code (.ctl last: it says the pair is whole), and the program's (vertex or mesh, pixel) pairs as req/pairs.tsv. The layer is
-// lib/v-<DMSH_VK_CHAIN>/dmsh_vk.lib, polled once a second (vka_layer_poll, from the present path). A new layer is a new mapping; the one it replaces is unmapped as soon as
+// lib/v-<DM_SHADERS_VERSION>/dmsh_vk.lib, polled once a second (vka_layer_poll, from the present path). A new layer is a new mapping; the one it replaces is unmapped as soon as
 // no lookup holds it (g_ly, vka_layerreq.h), which frees the disk space of the file the packer replaced: a shader made from a layer keeps a copy of its entry (layer_make,
 // vka_shlib_extract) and is found again by key and entry hash, so a rebuilt layer whose entry is unchanged gives the same shader, modules and pipelines. DM_VK_LAYER=0:
 // neither requests nor layer; the draws of a missing shader stay skipped. The prepared library is never changed, and an entry it has wins over the layer's.
@@ -2436,7 +2418,7 @@ static int layer_same(const struct stat *a, const struct stat *b) {
 static void layer_map(const char *root) {
     if (!root || g_lib_state <= 0) return;
     char path[1200]; struct stat sb;
-    snprintf(path, sizeof path, "%s/lib/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, root, DMSH_VK_CHAIN);
+    snprintf(path, sizeof path, "%s/lib/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, root, DM_SHADERS_VERSION);
     if (stat(path, &sb)) return;
     if (layer_same(&sb, &g_layer_seen)) {
         if (!g_layer_wait) return;
@@ -2446,7 +2428,7 @@ static void layer_map(const char *root) {
         g_layer_wait = g_layer_skip = 0;
     }
     vka_shlib *n = calloc(1, sizeof *n); char err[256];
-    int status = n ? vka_shlib_open_file(n, path, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err, &g_layer_seen) : 0;
+    int status = n ? vka_shlib_open_file(n, path, DM_SHADERS_VERSION, DM_GAME_ID, DM_LIBRARY_VERSION, err, sizeof err, &g_layer_seen) : 0;
     if (status == 1) {
         unsigned lsg = n->h->subgroup_size ? n->h->subgroup_size : 32, msg = g_lib.h->subgroup_size ? g_lib.h->subgroup_size : 32, lsa = n->h->ssbo_align;
         if (lsg != msg || (lsa && (lsa % V.sb_align))) {

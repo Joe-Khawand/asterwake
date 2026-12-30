@@ -16,8 +16,8 @@ import java.util.Set;
  *     (the game folder itself for a dump folder, the .nup's folder for a .nup) and its ancestors up to {@link #LEVELS} levels and never above the storage volume's
  *     root: every &lt;dir&gt;/&lt;id&gt;-work/&lt;any name&gt;/ with a pack.tsv (a pack made on the Mac and copied as xlate2-pack, android-pack-1.8.0, …) and
  *     &lt;dir&gt;/android-pack. Only a stat per folder; at most {@link #MAX_PACKS} pack.tsv are read. {@link #best} keeps the packs of this title whose code runs
- *     with the game (the Judge: PackCheck.blocking on the phone), and of those one with this APK's shader library ({@link #READY}) before one that the automatic
- *     restamp or delta shader update brings current ({@link #UPDATE}); within a tier the first candidate wins (the picked folder, then the app's, then the nearest).
+ *     with the game (the Judge: PackCheck.blocking on the phone), and of those one with this APK's shader library ({@link #READY}) before one
+ *     whose shaders are built as it runs ({@link #ON_DEMAND}); within a tier the first candidate wins (the picked folder, then the app's, then the nearest).
  *     A pack whose code is of another game build is never chosen.</li>
  * <li>{@link #gamesIn}: the games a picked folder holds (Add game on a folder adds all of them): each .nup in it and each dump subfolder (base/exefs/main.npdm
  *     or exefs/main.npdm) one level deep, not work or pack folders.</li>
@@ -26,14 +26,14 @@ import java.util.Set;
 final class PackFind {
     static final int LEVELS = 3;        // ancestors of the game's folder searched (the folder itself, then up to three above it)
     static final int MAX_PACKS = 48;    // pack.tsv files read for one game at most
-    static final int READY = 0, UPDATE = 1, ON_DEMAND = 2;
+    static final int READY = 0, ON_DEMAND = 1;
 
     private PackFind() {}
 
     /** Whether a pack's code runs with the game: null when it does, else why not (PackCheck.blocking: unfinished, being rewritten, another game build) */
     interface Judge { String code(Pack p); }
 
-    /** The chosen pack folder, its pack, and its tier (READY: plays now; UPDATE: its shaders need the automatic restamp or delta update; ON_DEMAND: plays now, its shaders are built as it runs) */
+    /** The chosen pack folder, its pack, and its tier (READY: plays now; ON_DEMAND: plays now, its shaders are built as it runs) */
     static final class Found {
         final File dir;
         final Pack pack;
@@ -73,7 +73,7 @@ final class PackFind {
         return out;
     }
 
-    /** Every subfolder of an &lt;id&gt;-work folder, sorted by name (a pack there may have any name); not the half-written ones (.partial, .replaced, .restamp-…) */
+    /** Every subfolder of an &lt;id&gt;-work folder, sorted by name (a pack there may have any name); not the half-written ones (.partial, .replaced, …) */
     private static void addWork(Set<File> c, File work) {
         File[] subs = work.listFiles(f -> f.isDirectory() && !f.getName().startsWith("."));
         if (subs == null) return;
@@ -82,53 +82,31 @@ final class PackFind {
     }
 
     /**
-     * The best pack of the candidates for the game of title id, null when none plays or can be brought current automatically. dump: the game is a dump Prepare
-     * starts from (Pack.isDump), so a delta shader update can run from it (Ondevice.autoUpdate); a restamp needs no dump
+     * The best pack of the candidates for the game of title id, null when none plays. layer: the shader layer covers the game (ShaderLibs.layerCovers), so a pack with no
+     * library of this version still plays (ON_DEMAND) and is chosen when no better one is there
      */
-    static Found best(List<File> candidates, String id, boolean dump, Judge judge) { return best(candidates, id, dump, judge, false); }
-
-    /** As above; layer: the shader layer covers the game (ShaderLibs.layerCovers), so a pack with no library of this version still plays (ON_DEMAND) and is chosen when no better one is there */
-    static Found best(List<File> candidates, String id, boolean dump, Judge judge, boolean layer) {
-        Found update = null, demand = null;
+    static Found best(List<File> candidates, String id, Judge judge, boolean layer) {
+        Found demand = null;
         for (File d : candidates) {
             Pack p;
             try { p = Pack.read(d); } catch (IOException e) { continue; }
             if (p.simulated || !p.titleId.equals(id)) continue;
-            int tier = shaderTier(d, id, dump, layer);
-            if (tier < 0 || tier == UPDATE && update != null || tier == ON_DEMAND && demand != null) continue;
+            int tier = shaderTier(d, id, layer);
+            if (tier < 0 || tier == ON_DEMAND && demand != null) continue;
             if (judge.code(p) != null) continue;   // its code would not run with this game (another build, unfinished): never chosen
             if (tier == READY) return new Found(d, p, READY);
-            if (tier == UPDATE) update = new Found(d, p, UPDATE);
-            else demand = new Found(d, p, ON_DEMAND);
+            demand = new Found(d, p, ON_DEMAND);
         }
-        return update != null ? update : demand;
+        return demand;
     }
 
     /**
-     * READY when the pack has this APK's shader library (Pack.libraryProblem null), UPDATE when it has an older one of the game that becomes this version's by
-     * its header alone (a "stamp" row of the profile names it: Pack.restamp) or, for a dump, that the profile's delta manifest knows (Pack.deltaShaders), else -1
+     * READY when the pack has this APK's shader library (Pack.libraryProblem null). ON_DEMAND when it has none of this version at all (one of other tables is not a gap the
+     * layer fills) and the layer covers the game: it plays, with the shaders it has and the ones the layer builds as the game runs. Else -1
      */
-    static int shaderTier(File packDir, String id, boolean dump) { return shaderTier(packDir, id, dump, false); }
-
-    /**
-     * As above; layer: the shader layer covers the game, so a pack that has no library of this version at all (one of other tables is not a gap the layer fills) is
-     * ON_DEMAND where it would be -1: it plays, with the shaders it has and the ones the layer builds as the game runs
-     */
-    static int shaderTier(File packDir, String id, boolean dump, boolean layer) {
-        int t = shaderTierBlocking(packDir, id, dump);
-        return t < 0 && layer && new File(packDir, "pack.tsv").isFile() && Pack.libraryOf(packDir) == null && Profile.of(id) != null ? ON_DEMAND : t;
-    }
-
-    private static int shaderTierBlocking(File packDir, String id, boolean dump) {
+    static int shaderTier(File packDir, String id, boolean layer) {
         if (Pack.libraryProblem(packDir, id) == null) return READY;
-        Profile prof = Profile.of(id);
-        if (prof == null) return -1;
-        List<String> older = ShaderLibs.older(packDir, id, BuildConfig.NX_DMSH_VK_CHAIN);
-        for (String row : prof.stamp.split(";")) {   // only named here: Pack.restamp checks the hashes when the card is shown (no big file is read now)
-            String[] c = row.trim().split(":");
-            if (c.length == 3 && older.contains(c[0])) return UPDATE;
-        }
-        return dump && Pack.deltaShaders(packDir, id) >= 0 ? UPDATE : -1;
+        return layer && new File(packDir, "pack.tsv").isFile() && Pack.libraryOf(packDir) == null && Profile.of(id) != null ? ON_DEMAND : -1;
     }
 
     /** The root of the storage volume a path is on: /storage/emulated/&lt;user&gt; or /storage/&lt;volume ID&gt;; null for a path elsewhere (then only LEVELS bounds the search) */

@@ -2178,10 +2178,9 @@ static int gmem_log(VkDescriptorBufferInfo *bi, const uint8_t *table, int count)
 #ifdef DM_GENERIC_HOST
     if (DM_GAME_RENDER_COND == 2) vka_rc_unlogged();   // the shader can still run with a scratch, sink or null log
 #endif
-    size_t n = vka_gml_bytes(vka_shader_lib_differs());   // (none free: a cleared one nobody reads, of the playing library's format, vka_gml.h)
-    vka_span s; if (!vka_scratch(n, V.sb_align, &s)) return 0;
-    memset(s.ptr, 0, n);
-    *bi = (VkDescriptorBufferInfo){s.buf, s.off, n}; return 1;
+    vka_span s; if (!vka_scratch(VKA_GML_BYTES, V.sb_align, &s)) return 0;   // (none free: a cleared one nobody reads)
+    memset(s.ptr, 0, VKA_GML_BYTES);
+    *bi = (VkDescriptorBufferInfo){s.buf, s.off, VKA_GML_BYTES}; return 1;
 }
 
 // Placeholders for unbound images when the device has no null descriptors: 1x1 images of the shapes a shader may declare, zero (float, sint and uint views)

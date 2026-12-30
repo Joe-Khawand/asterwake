@@ -10,8 +10,7 @@ static void *test_calloc(size_t n, size_t size) { return fail_alloc ? NULL : cal
 #define calloc test_calloc
 #include "../../gfx/vk_android/vka_layerreq.h"
 #undef calloc
-#include "../../gfx/nvn/dmsh_chain.h"
-#include "../../gfx/nvn/dmsh_chain_vk.h"
+#include "../../versions.h"
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -35,23 +34,23 @@ static void test_root(void) {
 
 static void test_empty(void) {
     vka_shlib L; dmsh_vk_header h; char err[256];
-    CHECK(vka_shlib_empty(&L, &h, DMSH_CHAIN, DMSH_VK_CHAIN, "040074A01BF12000", DMSH_VK_ABI, DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN, err, sizeof err), "empty library: %s", err);
-    CHECK(L.h == &h && L.h->entry_count == 0 && L.h->mod_count == 0 && L.by_abi == 0 && L.differs == 0 && !L.mapped, "empty library fields");
+    CHECK(vka_shlib_empty(&L, &h, DM_SHADERS_VERSION, "040074A01BF12000", DM_LIBRARY_VERSION, DMSH_VK_SUBGROUP_SIZE, DMSH_VK_SSBO_ALIGN, err, sizeof err), "empty library: %s", err);
+    CHECK(L.h == &h && L.h->entry_count == 0 && L.h->mod_count == 0 && L.by_abi == 0 && !L.mapped, "empty library fields");
     CHECK(h.subgroup_size == DMSH_VK_SUBGROUP_SIZE && h.ssbo_align == DMSH_VK_SSBO_ALIGN, "translator answers %u %u", h.subgroup_size, h.ssbo_align);
-    CHECK(!memcmp(h.abi, DMSH_VK_ABI, sizeof h.abi), "abi");
-    char s[17]; vka_shlib_str(h.vk_chain, s); CHECK(!strcmp(s, DMSH_VK_CHAIN), "vk chain %s", s);
+    CHECK(!memcmp(h.abi, DM_LIBRARY_VERSION, sizeof h.abi), "abi");
+    char s[17]; vka_shlib_str(h.shaders, s); CHECK(!strcmp(s, DM_SHADERS_VERSION), "vk chain %s", s);
     vka_shlib_str(h.game, s); CHECK(!strcmp(s, "040074A01BF12000"), "game %s", s);
     CHECK(!vka_shlib_find(&L, 0x0011223344556677ull) && !vka_shlib_find(&L, 0) && !vka_shlib_find(&L, ~0ull), "every key is a miss");
-    // The header passes the same checks a layer does (vka_layer_poll opens the layer with the host's chain, Vulkan chain, game and ABI)
-    vka_shlib L2; CHECK(vka_shlib_check(&L2, &h, sizeof h, DMSH_CHAIN, DMSH_VK_CHAIN, "040074A01BF12000", DMSH_VK_ABI, err, sizeof err), "empty header rechecked: %s", err);
+    // The header passes the same checks a layer does (vka_layer_poll opens the layer with the host's versions and game)
+    vka_shlib L2; CHECK(vka_shlib_check(&L2, &h, sizeof h, DM_SHADERS_VERSION, "040074A01BF12000", DM_LIBRARY_VERSION, err, sizeof err), "empty header rechecked: %s", err);
     vka_shlib_close(&L);   // (not mapped: only cleared)
     CHECK(!L.h, "closed");
-    CHECK(!vka_shlib_empty(&L, &h, DMSH_CHAIN, DMSH_VK_CHAIN, "0123456789abcdef0", DMSH_VK_ABI, 64, 64, err, sizeof err), "a 17-character game refused");
-    CHECK(!vka_shlib_empty(&L, &h, DMSH_CHAIN, DMSH_VK_CHAIN, "040074A01BF12000", "abc", 64, 64, err, sizeof err), "a short ABI refused");
+    CHECK(!vka_shlib_empty(&L, &h, DM_SHADERS_VERSION, "0123456789abcdef0", DM_LIBRARY_VERSION, 64, 64, err, sizeof err), "a 17-character game refused");
+    CHECK(!vka_shlib_empty(&L, &h, DM_SHADERS_VERSION, "040074A01BF12000", "abc", 64, 64, err, sizeof err), "a short ABI refused");
     // Two empty headers of one host are byte for byte the same (vka_shader_lib_id hashes the header: the pipeline cache's stamp stays across such runs)
     dmsh_vk_header h2; vka_shlib L3;
-    vka_shlib_empty(&L, &h, DMSH_CHAIN, DMSH_VK_CHAIN, "040074A01BF12000", DMSH_VK_ABI, 64, 64, err, sizeof err);
-    vka_shlib_empty(&L3, &h2, DMSH_CHAIN, DMSH_VK_CHAIN, "040074A01BF12000", DMSH_VK_ABI, 64, 64, err, sizeof err);
+    vka_shlib_empty(&L, &h, DM_SHADERS_VERSION, "040074A01BF12000", DM_LIBRARY_VERSION, 64, 64, err, sizeof err);
+    vka_shlib_empty(&L3, &h2, DM_SHADERS_VERSION, "040074A01BF12000", DM_LIBRARY_VERSION, 64, 64, err, sizeof err);
     CHECK(!memcmp(&h, &h2, sizeof h), "empty headers differ");
 }
 

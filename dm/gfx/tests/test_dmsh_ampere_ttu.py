@@ -63,13 +63,11 @@ class Rays(unittest.TestCase):
 
 
 class Jobs(unittest.TestCase):
-    def job(self, name, images, structures):   # dmsh_build.py's job for an NVN2 shader with these counts in its control section
-        tools = Path(__file__).resolve().parents[1] / 'tools'; sys.path.insert(0, str(tools)); import dmsh_ampere
-        tree = ast.parse((tools / 'dmsh_build.py').read_text()); fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('job_for', 'early_fragment_tests')]
-        ns = {'struct': struct, 'os': os, 'sys': sys, 'dmsh_ampere': dmsh_ampere, 'FACTS': {}}; exec(compile(ast.Module(fns, []), 'dmsh_build.py', 'exec'), ns)
+    def job(self, name, images, structures):   # the translator's job for an NVN2 shader with these counts in its control section
+        tools = Path(__file__).resolve().parents[1] / 'tools'; sys.path.insert(0, str(tools)); import dmsh_ampere, shader_job
         ctl = bytearray(0xc0); struct.pack_into('<II', ctl, 0, dmsh_ampere.CTL_MAGIC, dmsh_ampere.CTL_VERSION); struct.pack_into('<I', ctl, 0x38, 16); struct.pack_into('<II', ctl, 0x40, 16, 16)
         ctl[0xb2], ctl[0xb6], ctl[0xb7] = 1, images, structures; struct.pack_into('<H', ctl, 0xba, 0x28)
-        with tempfile.TemporaryDirectory() as d: return ns['job_for']('k', name, bytes(0x38) + EXIT + ctl, d)[0]
+        with tempfile.TemporaryDirectory() as d: return shader_job.job_for('k', name, bytes(0x38) + EXIT + ctl, d, {})[0]
 
     def test_only_a_program_with_structures_names_them(self):
         self.assertEqual(self.job('cs_k', 2, 1)['nvn2_cs'], [0, 1, 0, 0x28, 0, 0, 0, 0, 2, 1])

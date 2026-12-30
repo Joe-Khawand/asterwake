@@ -165,7 +165,7 @@ public final class LayerService extends Service {
             // The pack, library or layer preference may have changed while queued.
             File pack = root.getParentFile().getParentFile();
             if (buildKey == null || !root.equals(new File(new File(pack, "shaders"), LayerDir.NAME))) return;
-            File selected = ShaderLibs.hostLibrary(pack, game, version, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+            File selected = ShaderLibs.hostLibrary(pack, game, version, BuildConfig.NX_DMSH_VK_ABI);
             boolean enabled = ShaderLibs.layerCovers(game, Prefs.layerEnv(this, game));
             if (!lib.equals(selected) || Pack.verifyScan(pack, game, selected, enabled, buildKey) == null) return;
         }
@@ -306,7 +306,7 @@ public final class LayerService extends Service {
         if (sampleStop) { sampleEngine = null; Log.i(TAG, "sampled keep: stopped before it started"); return; }
         int code;
         try {
-            code = engine.run("dm/gfx/tools/shader_sample.py", new String[] {"--game", game, "--pack", pack.getPath(), "--old", old, "--abi", BuildConfig.NX_DMSH_VK_ABI, "--same-abis", BuildConfig.NX_DMSH_VK_ABI_SAME, "--inputs", prof.shaderInputs,
+            code = engine.run("dm/gfx/tools/shader_sample.py", new String[] {"--game", game, "--pack", pack.getPath(), "--old", old, "--inputs", prof.shaderInputs,
                 "--work", work.getPath(), "--romfs", DumpCheck.versionPath(dump, version, "romfs"), "--main", DumpCheck.versionPath(dump, version, "exefs/main"), "--n", Integer.toString(n), "--first", Integer.toString(first)},
                 new File(work, "sample.log").getPath());
         } finally { sampleEngine = null; }

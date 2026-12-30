@@ -178,7 +178,7 @@ class Check {
         boolean has(String k) { return containsKey(k); }
     }
     static class BuildConfig {
-        static String NX_PACK_ENGINE="real", NX_DMSH_CHAIN="one", NX_DMSH_VK_CHAIN="two", NX_XLATE_SOURCE="three";
+        static String NX_PACK_ENGINE="real", NX_DMSH_VK_CHAIN="two";
         static int VERSION_CODE = 2;
     }
     static class Profile { String name; static Profile of(String id) { return null; } }
@@ -211,7 +211,6 @@ class Check {
         ''' + part(pack, 'static final String SWAPPING', '/** Whether the pack\'s code is a 32-bit') + '''
         static String libraryProblem(File dir, String title) { return new File(dir, "missing-library").exists() ? "missing" : null; }
         static File playableLibrary(File dir, String title) { return new File(dir, "playable").isFile() ? dir : null; }
-        static File legacyLibrary(File dir, String title) { return null; }
         String generatedKey() { return "build"; }
     }
     static class Job {

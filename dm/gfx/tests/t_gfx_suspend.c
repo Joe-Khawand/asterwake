@@ -1,4 +1,4 @@
-// CPU-only lifecycle regression: the real NVN submit entry and graphics gate, with the prepare step (mtl_prepare) held by semaphores and the Metal replay and drain stubbed.
+// CPU-only lifecycle regression: the real NVN submit entry and graphics gate, with the prepare step (mtl_prepare) held by semaphores and a synchronous renderer.
 // Going to the background while the first submission prepares must not wait for it, and a second submission queued behind it must not hold the suspend either (docs/reference/nvn-objects.md,
 // "Going to the background during the prepare step")
 #include <pthread.h>
@@ -9,38 +9,12 @@
 
 static int observed_mutex_lock(pthread_mutex_t *mutex);
 #define pthread_mutex_lock observed_mutex_lock
-#define mtl_prepare test_prepare
-#define mtl_sub_begin test_sub_begin
-#define mtl_sub_commit test_sub_commit
-#define mtl_queue_activate test_queue_activate
-#define mtl_set_queue_origin_lower_left test_queue_origin
-#define mtl_sub_index test_sub_index
-#define mtl_exec_rest test_exec_rest
-#define mtl_drain test_drain
 #include "../nvn/hle_nvn.c"
 #undef pthread_mutex_lock
-#undef mtl_prepare
-#undef mtl_sub_begin
-#undef mtl_sub_commit
-#undef mtl_queue_activate
-#undef mtl_set_queue_origin_lower_left
-#undef mtl_sub_index
-#undef mtl_exec_rest
-#undef mtl_drain
-
-uint64_t g_t0_ns;
-_Atomic uint64_t dm_present_ns;
-module_t *g_mod; int g_nmod;
-void *front_metal_layer(void) { return NULL; }
-module_t *module_of(const void *p) { (void)p; return NULL; }
-void svc_thread_dump(void) {}
-int dm_guest_as_contains(uintptr_t address) { (void)address; return 0; }
-void dm_vi_layer_crop(int c[4]) { memset(c, 0, 4 * sizeof *c); }
-uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 
 static dispatch_semaphore_t preparing, second_waiting, finish_prepare, prepared, suspended, returned;
 static __thread int second_submit;
-static _Atomic int prepares, commits, drains;
+static _Atomic int prepares, drains;
 static int inflight_in_prepare, host_work_in_prepare, inflight_at_serial_wait, host_work_at_serial_wait;
 static int observed_mutex_lock(pthread_mutex_t *mutex) {
     if (mutex == &g_sub_mu && second_submit) {   // reached only when the lock is contended (dm_host_mutex_lock tries first)
@@ -51,7 +25,7 @@ static int observed_mutex_lock(pthread_mutex_t *mutex) {
     }
     return pthread_mutex_lock(mutex);
 }
-void test_prepare(void) {   // the first submission's prepare step
+void mtl_prepare(void) {   // the first submission's prepare step
     if (atomic_fetch_add(&prepares, 1)) return;
     pthread_mutex_lock(&g_susp_mu);
     inflight_in_prepare = g_inflight_api; host_work_in_prepare = dm_host_work;
@@ -60,13 +34,7 @@ void test_prepare(void) {   // the first submission's prepare step
     dispatch_semaphore_wait(finish_prepare, DISPATCH_TIME_FOREVER);
     dispatch_semaphore_signal(prepared);
 }
-void test_sub_begin(void) {}
-uint64_t test_sub_commit(void) { atomic_fetch_add(&commits, 1); return 0; }
-void test_queue_activate(uint64_t serial) { (void)serial; }
-void test_queue_origin(int on) { (void)on; }
-void test_sub_index(const uint64_t *handles, int count) { (void)handles; (void)count; }
-void test_exec_rest(const uint64_t *handles, int count) { (void)handles; (void)count; }
-void test_drain(void) { atomic_fetch_add(&drains, 1); }
+void mtl_drain(void) { atomic_fetch_add(&drains, 1); }
 
 static NVNqueue queues[2];
 static void *submit(void *which) {
@@ -106,11 +74,11 @@ int main(void) {
     dispatch_semaphore_signal(finish_prepare);
     if (!reached(prepared, "the prepare step finishes in the background")) return 1;
     CHECK("no submission returns while graphics are suspended", dispatch_semaphore_wait(returned, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)) != 0);
-    CHECK("no submission commits while graphics are suspended", atomic_load(&commits) == 0);
+    CHECK("no submission commits while graphics are suspended", mtl_last_fence() == 0);
     dm_gfx_suspend(0);
     if (!reached(returned, "a submission returns after resume") || !reached(returned, "both submissions return after resume")) return 1;
     pthread_join(first, NULL); pthread_join(second, NULL);
-    CHECK("both submissions commit", atomic_load(&commits) == 2);
+    CHECK("both submissions commit", mtl_last_fence() == 2);
     CHECK("graphics entries are balanced", g_inflight_api == 0);
     printf("graphics suspend: %d checks, %d failed\n", checks, failures);
     return failures != 0;

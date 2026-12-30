@@ -19,8 +19,10 @@ REPO = Path(__file__).resolve().parents[3]
 WORDS = REPO / 'android/app/src/main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
-import vk_android_delta as delta   # noqa: E402
-from test_android_shader_delta import spirv, write_lib   # noqa: E402
+sys.path.insert(0, str(REPO / 'dm/tools'))
+import shader_library as delta   # noqa: E402
+import versions   # noqa: E402
+from test_shader_library import spirv, write_lib   # noqa: E402
 
 J = REPO / 'android/app/src'
 MAIN = J / 'main/java/dev/nxnative/android'
@@ -120,7 +122,7 @@ class Wiring(unittest.TestCase):
 
     def test_optional_shaders_wiring(self):
         """Ondevice.checked decides with ShaderState.need; a code update of a pack that plays keeps its library (code only, shaders recommended); an automatic update
-        never starts a whole Prepare or a large delta, nor a job the player paused"""
+        never starts a whole Prepare nor a job the player paused"""
         od = read(J / 'ondevice/java/dev/nxnative/android/Ondevice.java'); ma = read(MAIN / 'MainActivity.java'); pack = read(MAIN / 'Pack.java')
         checked = od[od.index('void checked(Found f'):od.index('void askPrepare(')]
         self.assertIn('(again || r.buildKey != null) && !Boolean.TRUE.equals(f.code)', checked,
@@ -131,7 +133,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('PrepareText.recommendText(minutes, builds)', checked)
         self.assertIn('if (card && !repair && need == ShaderState.Need.CODE_AND_SHADERS) return;', checked)
         self.assertIn('if (card && s.equals("paused") && "user".equals(j.reason())) return;', checked)
-        self.assertIn('if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;', od)
         # two games' updates after an app update: the second one joins the service's line, also behind a Prepare that was cut off, and is not "stopped"
         self.assertNotIn('if (card && occupied())', od)
         start = od[od.index('static boolean autoCodeUpdate('):][:700]
@@ -145,14 +146,12 @@ class Wiring(unittest.TestCase):
         self.assertLess(home.index('Ondevice.autoShaderUpdate('), home.index('else if (offer) {'))
         # prepare-on-tap.txt (a test build that makes everything anew): none of the three starts by itself
         self.assertIn('!onTapOnly(c) &&', renew)
-        self.assertIn('panel.a != a || onTapOnly(a)) return;', od[od.index('static void autoUpdate('):][:200])   # before the quick check, which translates too
         self.assertIn('if (gpu != null && !held) Ondevice.queueGpuRecheck(this, gpu);', home)
         # a game held back is tapped: Home offers it, and the tap reaches the done job that lacks only the driver's pass
         offer = home[home.index('if (gpu != null && held && !verifying'):][:500]
         self.assertIn('Update graphics', offer)
         self.assertNotIn('Prepare game update', offer)
         self.assertIn('Ondevice.prepare(this, new File(g.gameDir), false)', offer)
-        self.assertIn('problem.playable && !held && Pack.deltaAutomatic(', home)   # not "updating" for ever
         self.assertIn('&& (held || Pack.shadersKnownStale(', home)
         tapped = od[od.index('void checked(Found f'):]; tapped = tapped[tapped.index('j.needsPublishedGpuPass(a) && f.build == null'):][:300]
         self.assertIn('startService(j, card);', tapped); self.assertNotIn('confirm(', tapped)
@@ -163,7 +162,6 @@ class Wiring(unittest.TestCase):
         select = od[od.index('void select(Job next) {'):]
         self.assertIn('if (occupied()) return;', select[:120])   # an update that joins the line never takes the place of the job Home shows
         # a Prepare cut off by an app update keeps its place in the line: no other game's check starts (Home checked every game again every 2 s), and it goes on by itself
-        self.assertIn('panel.occupied()', od[od.index('static void autoUpdate('):][:400])   # no shader check beside it
         self.assertIn('h.postDelayed(this::resumeCutOff, 2600);', od)
         self.assertIn('if (ran && !jobAlive && silentGpu == null) h.postDelayed(a::refresh, 1500);', od)   # one paused by the player: the others' updates start
         cut = od[od.index('private void resumeCutOff() {'):]
@@ -174,11 +172,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(rule('android/app/src/main/java/dev/nxnative/android/ShaderLibs.java', 'PAIRS_RULE'), rule('dm/gfx/tools/shader_split.py', 'SOURCE_PAIRS_RULE'))
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)
         self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)
-        self.assertIn('!Pack.deltaAutomatic(new File(g.packDir), g.titleId, Prefs.layerEnv(this, g.titleId))', ma)
-        self.assertIn('&& !deltaAutomatic(dir, titleId, gameEnv)', pack)
-        # one rule for "starts by itself": the page's card, the tile's words and the automatic start all ask Pack.deltaAutomatic, which knows an optional update never does
-        self.assertIn('shaderUpdateOptional(dir, titleId, gameEnv));', pack[pack.index('static boolean deltaAutomatic('):pack.index('static boolean shadersKnownStale(')])
-        self.assertIn('Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))', read(MAIN / 'GameSettings.java'))
+        self.assertIn('Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId)', read(MAIN / 'GameSettings.java'))
         self.assertIn('j.o.put("redo_code", code);', read(J / 'ondevice/java/dev/nxnative/android/Job.java'))
 
     def test_first_play_asks_while_not_everything_is_built(self):
@@ -254,20 +248,16 @@ class Jvm(unittest.TestCase):
 
     def test_needed_text(self):
         """Every cause names what the player can do: the switch's path, the line's, the folder; then Prepare shaders for a dump, Import a library for any other file"""
-        t = self.java('needed', 'SWITCH', 0, 1, -1, 22852)
+        t = self.java('needed', 'SWITCH', 0, 1)
         self.assertIn('Shaders while playing is off', t); self.assertIn('the game page › Performance › Advanced › Shaders while playing', t)
-        self.assertIn('Prepare shaders makes them from your dump (about 9-40 minutes', t)
-        t = self.java('needed', 'ENV', 0, 0, -1, 22852)
+        self.assertIn('Prepare shaders makes them from your dump (about 9-40 minutes)', t)
+        t = self.java('needed', 'ENV', 0, 0)
         self.assertIn('DM_VK_LAYER=0', t); self.assertIn('Extra environment', t); self.assertIn('Import a library', t); self.assertNotIn('Prepare shaders', t)
-        t = self.java('needed', 'UNWRITABLE', 0, 1, -1, 100)
+        t = self.java('needed', 'UNWRITABLE', 0, 1)
         self.assertIn('can be written', t); self.assertIn('Files and mods › Folders', t)
-        t = self.java('needed', 'PLATFORM', 0, 1, 512, 22852)
-        self.assertIn('translates the 512 new ones (the other 22,340 are reused', t); self.assertNotIn('Shaders while playing', t)
-        t = self.java('needed', 'PLATFORM', 0, 1, 0, 22852)
-        self.assertIn('none needs translating again', t); self.assertNotIn('up to date', t, 'never "up to date" on a card that says Shaders needed')
-        t = self.java('needed', 'SWITCH', 1, 1, -1, 10)
+        t = self.java('needed', 'SWITCH', 1, 1)
         self.assertIn('need making again', t); self.assertNotIn('Shaders while playing', t, 'the layer cannot fill a library of this version: the switch is no way forward')
-        t = self.java('needed', 'NONE', 0, 0, -1, 10)
+        t = self.java('needed', 'NONE', 0, 0)
         self.assertIn('scripts/pack_android.py', t); self.assertIn('Files and mods › Import pack', t)
 
     def test_on_demand_text(self):
@@ -275,7 +265,6 @@ class Jvm(unittest.TestCase):
         self.assertIn('Build all', row); self.assertIn('Settings › Free up space', row); self.assertIn('Build all', note); self.assertNotIn('Prepare again', row + note)
         row, note = self.java('ondemand', 0).split('\t')
         self.assertNotIn('Build all', row + note, 'not a dump: no Build all on its page'); self.assertIn('Import a library', row); self.assertIn('Import a library', note)
-        self.assertIn('Storage \u203a Prepare again', self.java('legacy', 1)); self.assertNotIn('Prepare', self.java('legacy', 0)); self.assertIn('Import a library', self.java('legacy', 0))
 
     def test_need(self):
         """Shaders are the player's choice whenever the game plays without them; required only when nothing plays (no library the host plays, the layer does not cover it).
@@ -292,22 +281,6 @@ class Jvm(unittest.TestCase):
         self.assertEqual(n(0, 1, 0, 1), 'need SHADERS_OPTIONAL')
         self.assertEqual(n(0, 0, 1, 1), 'need CODE_AND_SHADERS', 'nothing plays: the shaders are required')
         self.assertEqual(n(0, 0, 0, 1), 'need SHADERS')
-
-    def test_auto_delta(self):
-        """A delta update starts by itself when nothing plays meanwhile (required anyway), or when it is small (a quarter of the set at most); otherwise it is an offer"""
-        a = lambda d, t, p, optional=0: self.java('autodelta', d, t, p, optional)
-        self.assertEqual(a(-1, 22852, 0), 'autodelta false', 'no manifest row: never by itself')
-        self.assertEqual(a(-1, 22852, 1), 'autodelta false')
-        self.assertEqual(a(22396, 22852, 0), 'autodelta true', 'nothing plays: as before')
-        self.assertEqual(a(22396, 22852, 1), 'autodelta false', 'plays meanwhile, nearly the whole set: an offer')
-        self.assertEqual(a(2322, 22852, 1), 'autodelta true', 'the 2026-11-03 translator change: small')
-        self.assertEqual(a(5713, 22852, 1), 'autodelta true'); self.assertEqual(a(5714, 22852, 1), 'autodelta false')
-        self.assertEqual(a(0, 22852, 1), 'autodelta true')
-        # Ocarina of Time on the Thor, 2026-11-24: 615 of 11,238 to translate while the older library plays and the shader layer covers the game. Small, but the update is
-        # optional then and nothing starts by itself, so it must count as an offer: the page showed no card and the tile said "update" with nowhere to press
-        self.assertEqual(a(615, 11238, 1, 1), 'autodelta false', 'optional: an offer on the page, whatever its size')
-        self.assertEqual(a(615, 11238, 1, 0), 'autodelta true', 'the layer does not cover the game: a small one starts by itself')
-        self.assertEqual(a(615, 11238, 0, 0), 'autodelta true')
 
     def test_skip_shaders(self):
         """Finish without shaders: when the game plays without the set and the job makes something the pack lacks"""
@@ -370,27 +343,27 @@ class Jvm(unittest.TestCase):
         self.assertEqual(self.java('declined', pack, old, cur), 'declined false', 'accepted')
 
     def test_import_problem(self):
-        d = self.tmp / 'imp'; abi = delta.abi_digest(); cur = '76b097613f15'; inp = '5dd843bed8d1'
+        d = self.tmp / 'imp'; abi = versions.LIBRARY; cur = '76b097613f15'; inp = '5dd843bed8d1'
         sh = [('00000000000000aa', [spirv(10, 1)], b'')]
         def lib(name, version, **k):
             p = d / name / 'dmsh_vk.lib'; write_lib(p, version, shaders=k.pop('shaders', sh), codec=0, **k); return p
-        self.assertEqual(self.java('import', lib('own', cur, abi=abi), GAME, cur, abi, '-', inp), f'import ok v-{cur}')
-        self.assertEqual(self.java('import', lib('older', '111111111111', abi=abi), GAME, cur, abi, '-', inp), 'import ok v-111111111111', 'an older version of this ABI plays')
-        self.assertEqual(self.java('import', lib('compat', '674db0a4ff79', abi='674db0a4ff79'), GAME, cur, abi, '674db0a4ff79 0a0a0a0a0a0a', inp), 'import ok v-674db0a4ff79')
-        self.assertIn('cannot play', self.java('import', d / 'compat/dmsh_vk.lib', GAME, cur, abi, '-', inp), 'that ABI without the compat list')
-        self.assertIn('another game', self.java('import', lib('other', cur, abi=abi, game='0400000000001000'), GAME, cur, abi, '-', inp))
-        self.assertIn('before versioned', self.java('import', lib('legacy', '444444444444', abi=''), GAME, cur, abi, '-', inp))
-        self.assertIn('other shader tables', self.java('import', lib('inputs', cur, abi=abi, inputs='aaaaaaaaaaaa'), GAME, cur, abi, '-', inp))
-        self.assertEqual(self.java('import', d / 'inputs/dmsh_vk.lib', GAME, cur, abi, '-', '-'), f'import ok v-{cur}', 'inputs not known: not refused for them')
-        self.assertIn('no shaders', self.java('import', lib('empty', cur, abi=abi, shaders=()), GAME, cur, abi, '-', inp))
+        self.assertEqual(self.java('import', lib('own', cur, abi=abi), GAME, cur, abi, inp), f'import ok v-{cur}')
+        self.assertEqual(self.java('import', lib('older', '111111111111', abi=abi), GAME, cur, abi, inp), 'import ok v-111111111111', 'an older version of this ABI plays')
+        lib('compat', '674db0a4ff79', abi='674db0a4ff79')
+        self.assertIn('cannot play', self.java('import', d / 'compat/dmsh_vk.lib', GAME, cur, abi, inp), 'another library version')
+        self.assertIn('another game', self.java('import', lib('other', cur, abi=abi, game='0400000000001000'), GAME, cur, abi, inp))
+        self.assertIn('before versioned', self.java('import', lib('legacy', '444444444444', abi=''), GAME, cur, abi, inp))
+        self.assertIn('other shader tables', self.java('import', lib('inputs', cur, abi=abi, inputs='aaaaaaaaaaaa'), GAME, cur, abi, inp))
+        self.assertEqual(self.java('import', d / 'inputs/dmsh_vk.lib', GAME, cur, abi, '-'), f'import ok v-{cur}', 'inputs not known: not refused for them')
+        self.assertIn('no shaders', self.java('import', lib('empty', cur, abi=abi, shaders=()), GAME, cur, abi, inp))
         whole = lib('cut', cur, abi=abi).read_bytes()
         (d / 'cut/dmsh_vk.lib').write_bytes(whole[:len(whole) - 8])
-        self.assertIn('cut short', self.java('import', d / 'cut/dmsh_vk.lib', GAME, cur, abi, '-', inp))
+        self.assertIn('cut short', self.java('import', d / 'cut/dmsh_vk.lib', GAME, cur, abi, inp))
         (d / 'junk').mkdir(); (d / 'junk/dmsh_vk.lib').write_bytes(b'PK\3\4' + bytes(200))
-        self.assertIn('not a shader library', self.java('import', d / 'junk/dmsh_vk.lib', GAME, cur, abi, '-', inp))
+        self.assertIn('not a shader library', self.java('import', d / 'junk/dmsh_vk.lib', GAME, cur, abi, inp))
         bad = bytearray(whole); bad[24:40] = b'v-../../x'.ljust(16, b'\0')
         (d / 'badver').mkdir(); (d / 'badver/dmsh_vk.lib').write_bytes(bytes(bad))
-        self.assertIn('no version', self.java('import', d / 'badver/dmsh_vk.lib', GAME, cur, abi, '-', inp), 'the folder name comes from the header: only 12 hex digits')
+        self.assertIn('no version', self.java('import', d / 'badver/dmsh_vk.lib', GAME, cur, abi, inp), 'the folder name comes from the header: only 12 hex digits')
 
 
 def setUpModule():

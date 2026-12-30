@@ -25,10 +25,8 @@ typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;
 static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
 static struct { unsigned sb_align; int ub_join, ub_shadows; } V = {.ub_shadows = 1};
 static uint64_t done;
-static unsigned differs;
 static int buffers, deny, mip_moves;
 static uint64_t vka_done(void) { return done; }
-static unsigned vka_shader_lib_differs(void) { return differs; }
 static void vka_staging_gpu(uint64_t a, uint64_t n) {}
 #define VRED_ONCE(...) ((void)0)
 static int vka_static(size_t size, unsigned align, vka_span *s) {
@@ -86,11 +84,12 @@ int main(void) {
     uint64_t old[3][4] = {{0}, {0x1000,0x2000}, {0x4000,0x5000}};
     uint64_t newer[2][4] = {{0}, {0x9000,0xa000}};
     VkDescriptorBufferInfo bi, first;
+    deny = 1; assert(!vka_tex_gml_take(&bi, (uint8_t *)old, 2)); deny = 0;
     assert(vka_tex_gml_take(&first, (uint8_t *)old, 2));
     ((uint32_t *)first.buffer)[0] = 1u << 1;
     for (int i = 1; i < 512; i++) {
         assert(vka_tex_gml_take(&bi, (uint8_t *)old, 2));
-        assert(bi.range == VKA_GML_BITMAP_BYTES && bi.buffer != first.buffer);
+        assert(bi.range == VKA_GML_BYTES && bi.buffer != first.buffer);
         assert(g_gml_pending->map->refs == (size_t)i + 1);
     }
     ((uint32_t *)bi.buffer)[0] = 1u << 2;   // the last draw's write was previously discarded
@@ -111,21 +110,6 @@ int main(void) {
     assert(vka_tex_gml_take(&bi, (uint8_t *)old, 2));
     assert(buffers == before && !((uint32_t *)bi.buffer)[0]);
     vka_tex_gw_commit(18);
-    differs = VKA_ABI_LOG_PAGES;
-    deny = 1; assert(!vka_tex_gml_take(&bi, NULL, 0)); deny = 0;
-    for (int i = 0; i < 300; i++) {
-        assert(vka_tex_gml_take(&bi, NULL, 0) && bi.range == VKA_GML_PAGES_BYTES);
-        uint32_t *words = (uint32_t *)bi.buffer;
-        words[1] = 0x100 + i;
-        words[0] = i == 299;
-    }
-    assert(buffers == before + 300);
-    vka_tex_gw_commit(19);
-    done = 18; gml_poll(); assert(g_ngw == 4);
-    done = 19; gml_poll();
-    for (int i = 0; i < 300; i++) assert(seen((uint64_t)(0x100 + i) << 12, 19));
-    assert(g_gml_full == 1 && g_gml_none == 1 && !g_gml_pending);
-    differs = 0;
     for (fail_map = 0; fail_map <= 1; fail_map++) {
         bind_stage(VKA_R_GMEM_MAP);
         bind_stage(VKA_R_GMEM_LOG);

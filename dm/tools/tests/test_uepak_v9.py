@@ -159,9 +159,7 @@ class PakV9(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'LZ5-compressed'):
                     pk.read('Kizok/Content/Maps/Title.uasset')
 
-    def test_job_and_desktop_decode(self):
-        from test_split_shared import REPO
-        import build_ipa_from_nsp as build
+    def test_job_decode(self):
         for kind in ('legacy', 'frozen'):
             with self.subTest(kind=kind):
                 p, romfs = self.pak(kind)
@@ -173,16 +171,6 @@ class PakV9(unittest.TestCase):
                 for nm in uepak.finish(work, out):
                     b = open(os.path.join(out, nm), 'rb').read(); a = uepak.archive(b)
                     self.assertEqual([b[a['code'] + o:a['code'] + o + s] for o, s, _, _ in a['shaders']], self.raws)
-                root = Path(romfs).parent
-                decoder = Mock(side_effect=stub_decode)
-                with patch.object(build, 'build_mac_host') as host, patch.object(uepak, 'OodleHost', return_value=decoder), \
-                     patch.object(build.rfs, 'source', return_value=build.rfs.Path(romfs)):
-                    build.decode_ue_shaders(REPO, {'v0': root}, 'v0', None, root, {}, root, None)
-                host.assert_called_once()
-                self.assertEqual(decoder.call_count, 3)
-                decoder.close.assert_called_once()
-                for nm in ('ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode', 'ShaderArchive-kizok-GLSL_SWITCH.ushaderbytecode'):
-                    self.assertEqual((root / 'ue_shaders' / nm).read_bytes(), (Path(out) / nm).read_bytes())
 
     def test_shared_reader_decodes_pak_blocks(self):
         from test_split_shared import archive, pixel, split
@@ -254,18 +242,6 @@ class PakV9(unittest.TestCase):
                 struct.pack_into('<II', data, len(data) - back, MAGIC, version)
                 with self.assertRaisesRegex(ValueError, 'where that version has none'):
                     uepak.footer(io.BytesIO(data))
-
-    def test_locally_decoded_archives_do_not_build_host(self):
-        from test_split_shared import REPO
-        import build_ipa_from_nsp as build
-        local = {name: (data, method) for name, (data, method) in self.files.items() if method < 2}
-        _, romfs = self.pak('legacy', local)
-        root = Path(romfs).parent
-        with patch.object(build, 'build_mac_host') as host, patch.object(uepak, 'OodleHost') as decoder, \
-                patch.object(build.rfs, 'source', return_value=build.rfs.Path(romfs)):
-            build.decode_ue_shaders(REPO, {'v0': root}, 'v0', None, root, {}, root, None)
-            host.assert_not_called()
-            decoder.assert_not_called()
 
     def test_unread_footer_is_red(self):
         import contextlib, io

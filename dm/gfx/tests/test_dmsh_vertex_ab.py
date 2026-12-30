@@ -1,16 +1,12 @@
 """Check the two Maxwell VertexA/B constant layouts without game data."""
-import ast
 from pathlib import Path
 import struct
 import sys
 import unittest
 
 
-path = Path(__file__).resolve().parents[1] / 'tools/dmsh_build.py'
-function = next(n for n in ast.parse(path.read_text()).body if isinstance(n, ast.FunctionDef) and n.name == 'vertex_ab')
-scope = dict(struct=struct, sys=sys)
-exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), 'exec'), scope)
-vertex_ab = scope['vertex_ab']
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from shader_job import vertex_ab   # noqa: E402
 
 
 def paired_shader(c1_offset, trailing):

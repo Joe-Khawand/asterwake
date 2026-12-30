@@ -99,35 +99,22 @@ final class Ondevice {
         panel.picked(new File(g.gameDir), true, null, false, false, false, program);
     }
 
-    /** Shaders a delta update of this pack translates (the profile's manifest rows for the pack's older libraries, ShaderLibs.toTranslate), -1 when the manifest has none of them */
-    static int deltaShaders(File packDir, String titleId) { return Pack.deltaShaders(packDir, titleId); }
-
-    /** What making a pack's shaders does and takes, for Prepare's dialogs: an update of the changed ones when the manifest knows the pack's older library, else all of them */
+    /** What making a pack's shaders does and takes, for Prepare's dialogs */
     static String shadersText(File packDir, String titleId) {
-        int n = deltaShaders(packDir, titleId);
         Profile p = Pack.profileFor(packDir, titleId);   // (an unlisted game's shader count is its build's, from the scan)
-        if (n == 0) return Tx.s(R.string.prepare_shaders_up_to_date_nothing_2);
-        if (n > 0 && p != null) return String.format(Locale.getDefault(), "Translating %,d new shaders (the other %,d are reused; %s, in the background).",
-                n, p.shaderTotal - n, ShaderLibs.minutesText(n));
         return Tx.s(R.string.prepare_translating_shaders_from_your_dump) + ShaderLibs.minutesText(p != null ? p.shaderTotal : 0) + Tx.s(R.string.prepare_in_the_background);
     }
 
-    private static final java.util.Set<String> autoTried = new java.util.HashSet<>();
+    private static final java.util.Set<String> autoTried = new java.util.HashSet<>();   // what started by itself once in this process
 
     /**
-     * A shader update the user need not ask for: a dump whose pack has an older library the profile's delta manifest knows (deltaShaders) is updated in the background
-     * with no question, once per app process (a failed job, or one paused by anything but the player, is resumed once). The game card then shows it, and Play stays on
-     * when that library is playable (Pack.playableLibrary); otherwise Play waits for it as before. When the game plays meanwhile only a small delta starts by itself
-     * (Pack.deltaAutomatic, ShaderLibs.autoDelta): a larger one is an offer on the game's page, like an update with no manifest. Only the card's own pack is updated (card = true): never the pack Folders.packFor would pick
-     * (a game added with another pack, e.g. the play app's beside the dump), never a whole job, never a job for another pack folder
+     * After an app update with new shaders: a dump whose pack has an older library gets the quick check (sampledKeep), which may let that library stand as this version's. Only
+     * the card's own pack is looked at, never the pack Folders.packFor would pick (a game added with another pack, e.g. the play app's beside the dump)
      */
-    static void autoUpdate(MainActivity a, File dump, File packDir, String titleId) {
-        if (panel == null || panel.a != a || onTapOnly(a)) return;
+    static void autoCheck(MainActivity a, File dump, File packDir, String titleId) {
+        if (panel == null || panel.a != a || onTapOnly(a) || panel.occupied()) return;
         if (CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return;   // (another app's pack is only read)
-        if (panel.occupied() ? Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(a, titleId)) != null : sampledKeep(a, dump, packDir, titleId)) return;   // the quick check first (below): the older library may stand as this version's; a difference goes on to the update as before
-        // (never an optional update, which the layer makes unnecessary for play: Pack.deltaAutomatic is false for it, and the game's page offers it)
-        if (!Pack.deltaAutomatic(packDir, titleId, Prefs.layerEnv(a, titleId)) || !autoTried.add(dump.getPath())) return;
-        panel.picked(dump, true, packDir, false, true);
+        sampledKeep(a, dump, packDir, titleId);
     }
 
     /** The checks wait in one process-wide line (SampleQueue), one at a time; a pack is keyed by its folder */
@@ -155,7 +142,7 @@ final class Ondevice {
 
     /** Whether the pack's check runs now or waits in the line (its card is the check's card, a shader update waits for the verdict) */
     static boolean sampling(File packDir) {
-        return SAMPLES.active(packDir.getPath()) || knownRunning.contains(packDir.getPath()) || LayerPending.building(sampleWork(packDir), System.currentTimeMillis());
+        return SAMPLES.active(packDir.getPath()) || LayerPending.building(sampleWork(packDir), System.currentTimeMillis());
     }
 
     /** Whether any check runs or waits (the launcher's cards are rebuilt when {@link #sampleSignature} changes) */
@@ -218,8 +205,6 @@ final class Ondevice {
     private static boolean sampledKeep(Context c, File dump, File packDir, String titleId, boolean again) {
         Profile p = Profile.of(titleId);
         if (p == null || !isDump(dump) || CopyPlan.otherApp(packDir.getPath(), BuildConfig.APPLICATION_ID) != null) return false;
-        if (new File(packDir, "shaders/" + ShaderLibs.KNOWN_DIR + BuildConfig.NX_DMSH_VK_CHAIN).isDirectory())   // a known-transition move a crash left half done: finished, or put back
-            android.util.Log.i("nxnative", "sampled keep: known transition: " + (ShaderLibs.knownRecover(packDir, BuildConfig.NX_DMSH_VK_CHAIN, System.currentTimeMillis()) ? "a move left by a stop is finished" : ShaderLibs.knownWhy));
         File old = Pack.sampledKeepCandidate(packDir, titleId, Prefs.layerEnv(c, titleId));
         if (old == null) return false;
         String key = packDir.getPath();
@@ -228,7 +213,6 @@ final class Ondevice {
             if (SAMPLES.active(key) || !sampleSkipHolds(packDir) || !SampleQueue.skipFile(packDir, BuildConfig.NX_DMSH_VK_CHAIN).delete()) return false;
             SAMPLES.clearSkip(key);
         }
-        if (knownKeep(c, packDir, old)) return true;   // a known transition of the tools (vka_known_transitions.tsv): kept with no check, no card
         // a check's marker counts only while its process lives: a force-stopped app left one that would hold the pack as "checking" for minutes (LayerPending.building, own pid)
         if (LayerPending.selfPackage == null) LayerPending.selfPackage = c.getPackageName();
         // A manual retry joins the line even while the skipped worker stops. sampleStep waits for its marker to clear.
@@ -239,30 +223,6 @@ final class Ondevice {
         SAMPLES.enqueue(key);
         samplePump(c);
         return SAMPLES.active(key);
-    }
-
-    private static final java.util.Set<String> knownRunning = java.util.concurrent.ConcurrentHashMap.newKeySet(), knownTried = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /**
-     * The older library is one this APK's tools are known to make the same in effect (its header's VK chain is a row of dm/gfx/vk_android/vka_known_transitions.tsv for this chain,
-     * BuildConfig.NX_KNOWN_FROM): it is moved in as this version's on a thread of its own (ShaderLibs.knownKeep: two renames and a header rewrite, no copy), with no sampled check and no card; once per pack
-     * and process. → true while the copy runs (the card says "checking"; the other updates wait for it)
-     */
-    private static boolean knownKeep(Context c, File packDir, File old) {
-        String key = packDir.getPath();
-        if (knownRunning.contains(key)) return true;
-        ShaderLibs.Header h = ShaderLibs.header(old);
-        if (h == null || !ShaderLibs.knownTransition(BuildConfig.NX_KNOWN_FROM, h.vkChain) || !knownTried.add(key)) return false;
-        knownRunning.add(key);
-        Context app = c.getApplicationContext();
-        new Thread(() -> {
-            String took = null;
-            try { took = ShaderLibs.knownKeep(packDir, old, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_CHAIN, BuildConfig.NX_KNOWN_FROM, System.currentTimeMillis()); }
-            finally { knownRunning.remove(key); }
-            android.util.Log.i("nxnative", "sampled keep: known transition " + h.vkChain + " to " + BuildConfig.NX_DMSH_VK_CHAIN + (took != null ? ": library v-" + took + " moved in, no check" : ": not moved (" + ShaderLibs.knownWhy + "; the sampled check decides)"));
-            if (took != null) sampleUi.post(() -> android.widget.Toast.makeText(app, SampleQueue.UP_TO_DATE, android.widget.Toast.LENGTH_SHORT).show());
-        }, "nxknown").start();
-        return true;
     }
 
     private static void samplePump(Context c) {
@@ -426,7 +386,7 @@ final class Ondevice {
         File root = new File(new File(packDir, "shaders"), LayerDir.NAME);
         if (verifyItems.containsKey(key) && LayerPending.building(root, System.currentTimeMillis())) return;
         boolean enabled = ShaderLibs.layerCovers(titleId, Prefs.layerEnv(c, titleId)) && new File(root, "req").isDirectory();
-        File lib = enabled ? ShaderLibs.hostLibrary(packDir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT) : null;
+        File lib = enabled ? ShaderLibs.hostLibrary(packDir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI) : null;
         if (lib == null || (!ShaderLibs.keptVerifies(lib) && Pack.verifyScan(packDir, titleId, lib, enabled, null) == null)) {
             verifyItems.remove(key); verifyCounted.remove(key); verifyTried.remove(key);
             return;
@@ -777,7 +737,7 @@ final class Ondevice {
         return false;
     }
 
-    /** Whether a job (any game's) runs now, so a background shader update of another card waits for it (autoUpdate starts none while one is alive) */
+    /** Whether a job (any game's) runs now, so a background shader update of another card waits for it */
     static boolean busy(MainActivity a) { return panel != null && panel.a == a && panel.alive(); }
 
     /** Called by the ready tile's background check, including tiles for generated builds. */
@@ -1503,7 +1463,7 @@ final class Ondevice {
         private long oldAt; private boolean oldOk;
         boolean playsOld(Job j) {
             long now = android.os.SystemClock.uptimeMillis();
-            if (oldAt == 0 || now - oldAt > 5000) { oldAt = now; oldOk = listedGame(j) != null && (Pack.playableLibrary(j.pack(), j.titleId()) != null || Pack.legacyLibrary(j.pack(), j.titleId()) != null || playsOnLayer(j)); }
+            if (oldAt == 0 || now - oldAt > 5000) { oldAt = now; oldOk = listedGame(j) != null && (Pack.playableLibrary(j.pack(), j.titleId()) != null || playsOnLayer(j)); }
             return oldOk;
         }
 
@@ -1526,7 +1486,7 @@ final class Ondevice {
          */
         boolean canSkip(Job j) {
             if (j == null || j.buildKey() != null || !j.canSkipShaders() || alive()) return false;
-            boolean older = Pack.playableLibrary(j.pack(), j.titleId()) != null || Pack.legacyLibrary(j.pack(), j.titleId()) != null;
+            boolean older = Pack.playableLibrary(j.pack(), j.titleId()) != null;
             return ShaderState.canSkipShaders(ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(a, j.titleId())), older, j.redoesCode(), playsOld(j));
         }
 
@@ -1641,7 +1601,7 @@ final class Ondevice {
 
         void picked(File dump, boolean start, File packOverride, boolean again) { picked(dump, start, packOverride, again, false); }
 
-        /** card: an automatic update of a game card's pack (autoUpdate): packOverride is that pack, checked as the pack to keep; nothing else is started or asked */
+        /** card: an automatic update of a game card's pack: packOverride is that pack, checked as the pack to keep; nothing else is started or asked */
         void picked(File dump, boolean start, File packOverride, boolean again, boolean card) { picked(dump, start, packOverride, again, card, false); }
 
         /** anyBuild: Try anyway for a dump of a build this app does not list (asked first: untested); a job beside the dump that was tried anyway keeps it */
@@ -1809,16 +1769,15 @@ final class Ondevice {
                 // shaders depend on the profile's shader inputs, not on the code. Only a pack nothing can play needs the shaders
                 // an imported build (r.buildKey) is never on the shader layer: its generated profile has no layer coverage (this fork)
                 boolean onLayer = !repair && r.buildKey == null && Pack.shadersOnDemand(pd, r.titleId, env);
-                boolean older = Pack.libraryOf(pd) == null && (Pack.playableLibrary(pd, r.titleId) != null || Pack.legacyLibrary(pd, r.titleId) != null);
+                boolean older = Pack.libraryOf(pd) == null && (Pack.playableLibrary(pd, r.titleId) != null);
                 boolean builds = onLayer || r.buildKey == null && Pack.shaderLayerFills(pd, r.titleId, env);   // what is missing is built while the game runs (else it plays on the older shaders as they are)
                 ShaderState.Need need = ShaderState.need(onLayer, older, code, shaders);
                 if (need == ShaderState.Need.NOTHING) { adopt(r, pd, false, false, card, start && f.wantShaders); return; }
                 if (card && !repair && need == ShaderState.Need.CODE_AND_SHADERS) return;   // an automatic update never starts a whole Prepare: the card says what is needed
                 String why = (f.build != null ? f.build + "\n\n" : code ? Tx.s(R.string.prepare_the_pack_s_game_code_2) : "") + (lp != null ? lp + "\n\n" : "");
-                int delta = shaders ? deltaShaders(pd, r.titleId) : -1;
                 Profile scanned = Pack.profileFor(pd, r.titleId);
                 int total = (scanned != null ? scanned : Profile.of(r.titleId)).shaderTotal;
-                String minutes = ShaderLibs.minutesText(delta >= 0 ? delta : total);
+                String minutes = ShaderLibs.minutesText(total);
                 if (need == ShaderState.Need.CODE_SHADERS_OPTIONAL) {
                     // a code update of a pack that plays without new shaders: the code only, keeping the pack's older library; the shaders are recommended, not forced
                     if (card && start) { adopt(r, pd, true, false, true); return; }
@@ -1829,9 +1788,8 @@ final class Ondevice {
                 Runnable redo = () -> adopt(r, pd, code, shaders, card);
                 if (start) { redo.run(); return; }
                 boolean optional = need == ShaderState.Need.SHADERS_OPTIONAL;   // Prepare shaders for a pack that plays without them (code only, an older library): offered, recommended
-                String what = optional ? (delta > 0 ? shadersText(pd, r.titleId) + " " : "") + PrepareText.recommendText(minutes, builds)
-                        : code && shaders ? (delta >= 0 ? Tx.s(R.string.prepare_rewriting_the_game_s_code_3) + shadersText(pd, r.titleId)
-                                : Tx.s(R.string.prepare_rewriting_the_game_s_code_2) + ShaderLibs.jobMinutesText(total) + Tx.s(R.string.prepare_in_the_background))
+                String what = optional ? PrepareText.recommendText(minutes, builds)
+                        : code && shaders ? Tx.s(R.string.prepare_rewriting_the_game_s_code_2) + ShaderLibs.jobMinutesText(total) + Tx.s(R.string.prepare_in_the_background)
                         : code ? Tx.s(R.string.prepare_rewriting_the_game_s_code)
                         : shadersText(pd, r.titleId);
                 Ui.explain(a, code ? Tx.s(R.string.prepare_update_the_pack) : optional ? Tx.s(R.string.prepare_build_all_shaders_now) : Tx.s(R.string.prepare_prepare_shaders), what, why + "Pack: " + pd)

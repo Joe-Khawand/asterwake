@@ -493,7 +493,7 @@ class ZipRecords(unittest.TestCase):
         base = ss.skey(ctl, code)
         other = ctl[:0x58] + struct.pack('<I', 1) + ctl[0x5c:]
         members = [('a', zip_bahs(ctl, code)), ('b', zip_bahs(other, code))]
-        borrowed = vk['borrow_key']((0, 0))
+        borrowed = ss.skey
         self.assertEqual(vk['record_key'](ss.package_record(ctl, code), borrowed), base)
         expected = None
         for jobs in self.compute_splits(members):

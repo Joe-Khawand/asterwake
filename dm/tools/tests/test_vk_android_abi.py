@@ -42,8 +42,8 @@ class Abi(unittest.TestCase):
         self.assertEqual(struct.calcsize('<QQBBHIIHH3HBBIIII8x'), v['ENTRY_SIZE'])
         self.assertEqual(struct.calcsize('<BBHBBHhHBBhHHI'), v['BIND_SIZE'])
         self.assertEqual(struct.calcsize('<IIIBBH'), v['MOD_SIZE'])
-        # the header, entry and module layouts are vk_android_delta.py's (the build and the delta update read and write them alike), the binding record the build's
-        src = (TOOLS / 'vk_android_build.py').read_text() + (TOOLS / 'vk_android_delta.py').read_text()
+        # the header, entry and module layouts are shader_library.py's (the build and the delta update read and write them alike), the binding record the build's
+        src = (TOOLS / 'vk_android_build.py').read_text() + (TOOLS / 'shader_library.py').read_text()
         for fmt in ("'<II16s16s16s16sIIIIIIQQHH12s'", "'<QQBBHIIHH3HBBIIII8x'", "'<BBHBBHhHBBhHHI'", "'<IIIBBH'"):
             self.assertIn(fmt, src, 'the build packs another layout than this test checks')
 
@@ -59,25 +59,6 @@ class Abi(unittest.TestCase):
     def test_stage_ranges(self):
         v = vk_values()
         self.assertLessEqual(max(v['STAGE_VS'], v['STAGE_TCS'], v['STAGE_TES'], v['STAGE_GS'], v['STAGE_FS']) * v['STAGE_BINDINGS'] + v['STAGE_BINDINGS'], 0x10000)
-
-    def test_version_header_current(self):
-        r = subprocess.run([sys.executable, str(TOOLS / 'vk_android_build.py'), '--version'], capture_output=True, text=True, check=True)
-        self.assertIn(f'"{r.stdout.strip()}"', (REPO / 'dm/gfx/nvn/dmsh_chain_vk.h').read_text(),
-                      'dm/gfx/nvn/dmsh_chain_vk.h is stale: run dm/gfx/tools/vk_android_build.py --header and commit it')
-
-    def test_same_rows(self):
-        """vk_android_same.tsv: each row a tools digest, the earlier library version it was shown to reproduce, and the evidence; a version is never itself a
-        digest with a row (no chains: the row names the version the libraries carry), and --version is the row's version when the tree's digest has one"""
-        rows = [l.split('\t') for l in (TOOLS / 'vk_android_same.tsv').read_text().splitlines() if l and not l.startswith('#')]
-        digests = [r[0] for r in rows]
-        self.assertEqual(len(digests), len(set(digests)), 'a tools digest has two rows')
-        for r in rows:
-            self.assertEqual(len(r), 3, f'{r}: tools digest, library version, evidence')
-            self.assertRegex(r[0], r'^[0-9a-f]{12}$'); self.assertRegex(r[1], r'^[0-9a-f]{12}$'); self.assertTrue(r[2].strip(), f'{r[0]}: no evidence')
-            self.assertNotIn(r[1], digests, f'{r[1]} is itself a digest with a row: name the version its libraries carry')
-        run = lambda a: subprocess.run([sys.executable, str(TOOLS / 'vk_android_build.py'), a], capture_output=True, text=True, check=True).stdout.strip()
-        d = run('--digest')
-        self.assertEqual(run('--version'), dict((r[0], r[1]) for r in rows).get(d, d))
 
 
 # A vertex shader as the translator writes one: a position in gl_PerVertex, one vec4 output at location 1, FMax of two floats, no GLSL import, an unused Float64 capability

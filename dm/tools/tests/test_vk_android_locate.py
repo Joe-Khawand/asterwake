@@ -1,6 +1,7 @@
 """vk_android_build.py's package records found by their keys (locate), and pack_android.py's split check: a shader package from another split numbers its records
 otherwise than the profile's shader_map.tsv, so a record read by the map's number alone can be another shader's code. Each record's hash must be its key."""
 import ast
+import functools
 import hashlib
 import os
 import struct
@@ -12,7 +13,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
-sys.path.insert(0, str(REPO / 'scripts'))
+sys.path.insert(0, str(REPO / 'scripts')); sys.path.insert(0, str(TOOLS))
+import shader_job, shader_key   # noqa: E402
 
 
 def vk_functions(*names):
@@ -20,16 +22,14 @@ def vk_functions(*names):
     src = (TOOLS / 'vk_android_build.py').read_text()
     tree = ast.parse(src)
     keep = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
-    keep += [n for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('SPLIT', 'KEY_FNS', 'KEY_CONSTS') for t in n.targets)
-             or isinstance(n, ast.Assign) and any(isinstance(t, ast.Tuple) and any(isinstance(e, ast.Name) and e.id == 'KEY_FNS' for e in t.elts) for t in n.targets)]
-    ns = {'ast': ast, 'os': os, 'sys': sys, 'struct': struct, 'hashlib': hashlib, 'HERE': str(TOOLS)}
+    ns = {'ast': ast, 'os': os, 'sys': sys, 'struct': struct, 'hashlib': hashlib, 'HERE': str(TOOLS), 'functools': functools, 'shader_key': shader_key, 'shader_job': shader_job}
     keep.sort(key=lambda n: n.lineno)
     exec(compile(ast.Module(body=keep, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
     return ns
 
 
-NS = vk_functions('borrow_key', 'record_key', 'locate')
-SKEY = NS['borrow_key']((0, 0))
+NS = vk_functions('record_key', 'locate')
+SKEY = shader_key.skey
 
 
 def split_empty_record():
@@ -133,7 +133,7 @@ class OpenPacks(unittest.TestCase):
     def setUp(self):
         self.r = {t: record(t) for t in (b'a', b'b', b'c')}
         self.k = {t: v[1] for t, v in self.r.items()}
-        ns = vk_functions('borrow_key', 'record_key', 'locate', 'open_packs')
+        ns = vk_functions('record_key', 'locate', 'open_packs')
         recs = {'ps_x.bin': [EMPTY, self.r[b'b'][0], self.r[b'a'][0]]}   # a selected split of another build: c is not in it
         ns.update(packs={'ps_x.bin': (None, list(range(4)))}, index_packs=lambda: None, close_packs=lambda: None, _rec=lambda n, j: recs[n][j],
                   GAME={}, dm_dir='pkg', MISSING=set(), TOTAL=[3], ORDER=[self.k[b'a'], self.k[b'b'], self.k[b'c']],
@@ -162,15 +162,13 @@ class OpenPacks(unittest.TestCase):
     def test_real_package_files_and_windows_wrapper(self):
         """index_packs, _rec and close_packs on a real .bin package (with CR LF and 0x1a bytes in the shader code, which Windows text mode alters, and
         os.pread from vk_android_win.install on Windows)"""
-        import concurrent.futures as cf, mmap
+        import concurrent.futures as cf
         sys.path.insert(0, str(TOOLS))
         import vk_android_win
         if os.name == 'nt': vk_android_win.install()
         ra, ka = record(b'a\r\n\x1ab')
         rb, kb = record(b'c\x1a\r\nd')
-        ns = vk_functions('borrow', 'borrow_key', 'record_key', 'locate', 'index_packs', '_rec', 'open_packs', 'close_packs')
-        ns['BUILD'], ns['BORROWED'] = str(TOOLS / 'dmsh_build.py'), ('record_index',)
-        ns['NS'] = ns['borrow']({'os': os, 're': __import__('re'), 'mmap': mmap})
+        ns = vk_functions('record_key', 'locate', 'index_packs', '_rec', 'open_packs', 'close_packs')
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'ps_x.bin').write_bytes(ra + rb)
             ns.update(packs={}, dm_dir=d, GAME={}, MISSING=set(), TOTAL=[2], ORDER=[ka, kb], loc={ka: ('ps_x.bin', 0), kb: ('ps_x.bin', 1)})

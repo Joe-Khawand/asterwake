@@ -31,7 +31,7 @@ import java.util.Locale;
  *
  * <pre>
  * { "format": 1, "title_id", "name", "version", "dump", "work", "pack": the pack folder the job writes,
- *   "apk": { "engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source", "version_code" }: what the outputs depend on (a change restarts the translation, unless the pack's library was kept for the new Vulkan chain: settleKeptChain, "kept_from"),
+ *   "apk": { "engine", "dmsh_vk_chain", "version_code" }: what the outputs depend on (a change restarts the translation, unless the pack's library was kept for the new Vulkan chain: settleKeptChain, "kept_from"),
  *   "state": "pending" | "running" | "paused" | "done" | "failed", "reason": why paused (user, battery, play, charger, timeout) or "", "error": why failed,
  *   "step": the current step, "steps": { "&lt;step&gt;": { "state": "pending" | "running" | "done", "done", "total", "stage" } }, "code_only": true for a job with no shader translation (create / adopt codeOnly), "redo_code": an adopted job that rewrites the code (adopt; redoesCode), "updated": ms,
  *   "program": n &gt; 0 for a job of program n of the dump instead of the game (a Switch 2 Edition's program 1 without a profile: DumpCheck, pack_android.py --program; absent for the game) }
@@ -236,8 +236,8 @@ final class Job {
     /** What this APK's outputs depend on (ONDEVICE.md "Versions") */
     static JSONObject apk() {
         try {
-            return new JSONObject().put("engine", BuildConfig.NX_PACK_ENGINE).put("dmsh_chain", BuildConfig.NX_DMSH_CHAIN).put("dmsh_vk_chain", BuildConfig.NX_DMSH_VK_CHAIN)
-                    .put("xlate_source", BuildConfig.NX_XLATE_SOURCE).put("version_code", BuildConfig.VERSION_CODE);
+            return new JSONObject().put("engine", BuildConfig.NX_PACK_ENGINE).put("dmsh_vk_chain", BuildConfig.NX_DMSH_VK_CHAIN)
+                    .put("version_code", BuildConfig.VERSION_CODE);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -248,22 +248,19 @@ final class Job {
         if (codeOnly()) return false;   // no translated shaders in it
         JSONObject a = o.optJSONObject("apk"), b = apk();
         if (a == null) return true;
-        for (String k : new String[] {"engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source"}) if (!b.optString(k).equals(a.optString(k))) return true;
-        return false;
+        return !b.optString("engine").equals(a.optString("engine")) || !b.optString("dmsh_vk_chain").equals(a.optString("dmsh_vk_chain"));
     }
 
     /**
      * Whether the pack's library settles the job's shader step although apkChanged says otherwise: the job finished every step (its pack is published), the APK's versions
-     * differ from the job's only in dmsh_vk_chain, and the library the host plays from the pack is this version's and was kept for it (a known transition or a sampled keep:
-     * ShaderLibs.keptFor). The game plays that library and the layer verifies what is played (android/SHADERS.md "Known transitions"), so translating the whole set again
+     * differ from the job's only in dmsh_vk_chain, and the library the host plays from the pack is this version's and was kept for it (a sampled keep: ShaderLibs.keptFor). The game plays that library and the layer verifies what is played (android/SHADERS.md "Sampled keep"), so translating the whole set again
      * would only rebuild what the keep took over. A library that was not kept, or none, does not settle it: that job still translates
      */
     synchronized boolean keptLibrarySettles() {
         if (codeOnly() || next() >= 0) return false;
         JSONObject a = o.optJSONObject("apk"), b = apk();
         if (a == null || b.optString("dmsh_vk_chain").equals(a.optString("dmsh_vk_chain"))) return false;
-        for (String k : new String[] {"engine", "dmsh_chain", "xlate_source"}) if (!b.optString(k).equals(a.optString(k))) return false;
-        return ShaderLibs.keptFor(pack(), titleId(), BuildConfig.NX_DMSH_VK_CHAIN);
+        return b.optString("engine").equals(a.optString("engine")) && ShaderLibs.keptFor(pack(), titleId(), BuildConfig.NX_DMSH_VK_CHAIN);
     }
 
     /**
@@ -553,8 +550,7 @@ final class Job {
         progressDiagnostics(out, System.currentTimeMillis());
         JSONObject apk = o.optJSONObject("apk");
         if (apk != null) out.append("\njob code=").append(apk.optInt("version_code"))
-                .append(" engine=").append(apk.optString("engine")).append(" dmsh=").append(apk.optString("dmsh_chain"))
-                .append(" vk=").append(apk.optString("dmsh_vk_chain")).append(" xlate=").append(apk.optString("xlate_source"));
+                .append(" engine=").append(apk.optString("engine")).append(" vk=").append(apk.optString("dmsh_vk_chain"));
         for (int i = 0; i < STEPS.length; i++) {
             String s = STEPS[i];
             out.append('\n').append(s).append(' ').append(stepState(s)).append(' ').append(stepDone(i))
@@ -829,7 +825,7 @@ final class Job {
         try {
             if (Pack.read(pack()).unfinishedModule() != null) return true;
             return !codeOnly() && Pack.libraryProblem(pack(), titleId()) != null
-                    && Pack.playableLibrary(pack(), titleId()) == null && Pack.legacyLibrary(pack(), titleId()) == null;
+                    && Pack.playableLibrary(pack(), titleId()) == null;
         } catch (IOException e) { return true; }
     }
 

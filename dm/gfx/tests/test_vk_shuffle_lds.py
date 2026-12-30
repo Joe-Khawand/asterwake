@@ -15,7 +15,7 @@ TOOLS = HERE.parents[0] / 'tools'
 sys.path.insert(0, str(TOOLS))
 import vk_android_spv as spv  # noqa: E402
 
-SPIRV_CROSS = TOOLS / 'spirv_cross_bin' / 'spirv-cross'
+SPIRV_CROSS = shutil.which('spirv-cross')
 
 SHADER = '''#version 450
 #extension GL_KHR_shader_subgroup_basic : require
@@ -194,11 +194,11 @@ class ShuffleLdsRewrite(unittest.TestCase):
             self.assertEqual(m.data(), before)
 
 
-@unittest.skipUnless(shutil.which('glslangValidator') and sys.platform == 'darwin' and shutil.which('clang') and SPIRV_CROSS.exists(), 'needs glslang, Xcode and spirv-cross')
+@unittest.skipUnless(shutil.which('glslangValidator') and sys.platform == 'darwin' and shutil.which('clang') and SPIRV_CROSS, 'needs glslang, Xcode and spirv-cross')
 class ShuffleLdsOnGpu(unittest.TestCase):
     def run_module(self, d, name, data):
         (d / f'{name}.spv').write_bytes(data)
-        subprocess.run([str(SPIRV_CROSS), str(d / f'{name}.spv'), '--msl', '--msl-version', '20300', '--msl-decoration-binding', '--rename-entry-point', 'main', 'check', 'comp',
+        subprocess.run([SPIRV_CROSS, str(d / f'{name}.spv'), '--msl', '--msl-version', '20300', '--msl-decoration-binding', '--rename-entry-point', 'main', 'check', 'comp',
                         '--output', str(d / f'{name}.metal')], check=True)
         if not (d / 'run').exists():
             (d / 'run.m').write_text(RUNNER)

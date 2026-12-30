@@ -10,12 +10,12 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'dm/gfx/tools'))
-import android_survey_revision
 import dmsh_chain
 import game
 import nacp
 import pack_dump
 import profile_guess as pg
+import versions
 
 
 class StaleSurvey(ValueError):
@@ -69,12 +69,8 @@ SHADER_KEY_SKIP = '0x770+0x78'   # generic_profile.c accepts this range only
 
 @functools.cache
 def generator_revision():
-    """Include the facts reader, the rules, and the host hook set installed with this APK."""
-    h = hashlib.sha256()
-    for p in (Path(__file__), Path(pg.__file__), Path(pg.nso_syms.__file__), Path(nacp.__file__)):
-        h.update(p.name.encode() + b'\0' + p.read_bytes())
-    h.update('\n'.join(sorted(pg.host_hooks())).encode())
-    return android_survey_revision.equivalent(h.hexdigest())
+    """The survey's version and the hooks of the host installed with this app"""
+    return versions.SURVEY + '-' + hashlib.sha256('\n'.join(sorted(pg.host_hooks())).encode()).hexdigest()[:12]
 
 
 SPLIT_ROWS = ('survey_key', 'split_index', 'source_build', 'build', 'modules')   # what the shader split reads of the survey, besides the nvn_* and shader_* rows and the graphics

@@ -199,7 +199,7 @@ final class ComputeProgress {
     }
 
     private static boolean wholeLibrary(File pack, String title) {
-        return Pack.libraryProblem(pack, title) == null || Pack.playableLibrary(pack, title) != null || Pack.legacyLibrary(pack, title) != null;
+        return Pack.libraryProblem(pack, title) == null || Pack.playableLibrary(pack, title) != null;
     }
 
     /** Whether both shader parts of every graphics program are made before this game's first play (DM_VK_PARTS) */

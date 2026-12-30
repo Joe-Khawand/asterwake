@@ -62,7 +62,7 @@ public final class GpuPrepareService extends Service {
                     throw new IOException("this build's GPU cache is in use");
                 }
                 File library = ShaderLibs.hostLibrary(pack.dir, title, BuildConfig.NX_DMSH_VK_CHAIN,
-                        BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+                        BuildConfig.NX_DMSH_VK_ABI);
                 if (library == null) throw new IOException("no validated shader library");
                 File log = new File(request.getString("log"));
                 int opened = Native.openLog(log.getPath());

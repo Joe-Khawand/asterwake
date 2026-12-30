@@ -210,7 +210,7 @@ void vcap_shlib_path(char *out, size_t n) {
     const char *e = getenv("DM_VK_SHLIB"), *l = vka_shader_lib_path();
     if (l && *l) snprintf(out, n, "%s", l);   // the one loaded: an older library of the same ABI while the update runs
     else if (e && *e) snprintf(out, n, "%s", e);
-    else { const char *dir = dm_module_dir(); snprintf(out, n, "%s/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, dir && *dir ? dir : ".", DMSH_VK_CHAIN); }
+    else { const char *dir = dm_module_dir(); snprintf(out, n, "%s/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, dir && *dir ? dir : ".", DM_SHADERS_VERSION); }
 }
 
 // ---------- The capture ----------
@@ -557,7 +557,7 @@ static void cap_head(void) {
 #define KV(...) do { int n_ = snprintf(line, sizeof line, __VA_ARGS__); cap_buf_put(&h, line, (size_t)MIN(n_, (int)sizeof line - 1)); } while (0)
     const char *commit = getenv("DM_BUILD_COMMIT"), *tmp = getenv("DM_TEMP"), *pc = getenv("DM_VK_PCACHE");
     vcap_shlib_path(lib, sizeof lib);
-    KV("format\t%u\n", CAP_VERSION); KV("backend\tvulkan\n"); KV("iface\t%d\n", VCAP_IFACE); KV("chain\t%s\n", DMSH_CHAIN); KV("vk_chain\t%s\n", DMSH_VK_CHAIN);
+    KV("format\t%u\n", CAP_VERSION); KV("backend\tvulkan\n"); KV("iface\t%d\n", VCAP_IFACE); KV("chain\t%s\n", DM_SHADERS_VERSION);
     KV("commit\t%s\n", commit && *commit ? commit : "unknown"); KV("title\t%s\n", DM_GAME_ID); KV("build\t%s\n", dm_main_build());
     KV("frame\t%d\n", g_cap_frame); KV("frames\t1\n"); KV("mtl_frame\t%llu\n", (unsigned long long)vka_frame()); KV("vk_shlib\t%s\n", lib);
     if (pc && *pc) KV("vk_pcache\t%s\n", pc); else if (tmp && *tmp) { char dp[1100]; vka_pcache_name(dp, sizeof dp, tmp, vka_driver_tag(), vka_pcache_gen(V.sysmem_cache)); KV("vk_pcache\t%s\n", dp); }   // (vka_pso.c's default)

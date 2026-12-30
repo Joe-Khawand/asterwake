@@ -44,7 +44,7 @@ ruff	dm/tools/tests/test_android_discovery.py	F401	2	`lz4.block` imported but un
 ruff	dm/tools/tests/test_android_gameorder.py	F401	1	`re` imported but unused
 ruff	dm/tools/tests/test_android_logdigest.py	RUF017	1	Avoid quadratic list summation
 ruff	dm/tools/tests/test_android_profile_options.py	F401	1	`re` imported but unused
-ruff	dm/tools/tests/test_android_shader_delta.py	F821	1	Undefined name `d`
+ruff	dm/tools/tests/test_shader_library.py	F821	1	Undefined name `d`
 ruff	dm/tools/tests/test_gpuprof.py	F401	1	`os` imported but unused
 ruff	dm/tools/tests/test_gpuprof.py	F401	1	`sys` imported but unused
 ruff	dm/tools/tests/test_image_atomic_bounds.py	B023	1	Function definition does not bind loop variable `dependencies`

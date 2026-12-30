@@ -879,7 +879,7 @@ public final class PackService extends Service {
         String old = j.settleKeptChain();
         if (old == null) return;
         stepLog(j, "the job's shaders are from the Vulkan chain " + old + ", but the pack's library of " + BuildConfig.NX_DMSH_VK_CHAIN
-                + " was kept for this one (known transition or sampled keep): not translating them again");
+                + " was kept for this one (sampled keep): not translating them again");
         try {
             j.save();
         } catch (IOException | SecurityException e) {
@@ -1664,7 +1664,7 @@ public final class PackService extends Service {
                 PackEngine.setenv("DMSH_VK_PREPARE_INDEX", index.getPath());
                 // Legacy jobs on shared storage must keep strict split results temporary.
                 boolean legacySplit = j.dir().equals(xlate.getParentFile()) && new File(split, "pkg/.split-source").isFile();
-                argv = prepend(argv, prepareReuse.equals("1") && !legacySplit ? new File(cache, "shaders").getPath() : "", getApplicationInfo().sourceDir);
+                argv = prepend(argv, prepareReuse.equals("1") && !legacySplit ? new File(cache, "shaders").getPath() : "");
                 tool = "dm/gfx/tools/prepare_shaders.py";
             } else if (s.equals("rewrite")) {
                 argv = prepend(argv, "--prepare-reuse", prepareReuse);

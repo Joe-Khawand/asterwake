@@ -1,28 +1,14 @@
 // NVN null device unit tests: look up addresses from nvnBootstrapLoader the way the game does and go all the way to present; all expected values are hand-calculated, without calling the implementation under test.
 // For build and run see dm/gfx/tests/Makefile (make -C dm/gfx/tests).
 #include "../nvn/hle_nvn.c"
-uint64_t g_t0_ns;   // process start time from host main.c (used by hle_nvn's per-frame @t_s); unit test stub
-_Atomic uint64_t dm_present_ns;   // when the last present was made (hle_thread.c, DM_HITCH_DUMP); unit test stub
 #include "../tex/nvn_deswizzle.h"
 #include <time.h>
-void *front_metal_layer(void) { return NULL; }   // no window in unit tests: present only counts
-module_t *module_of(const void *p) { (void)p; return NULL; }   // no guest modules in unit tests
-module_t *g_mod; int g_nmod;                            // host symbols that crash.c depends on
-void svc_thread_dump(void) {}
-int dm_guest_as_contains(uintptr_t address) { (void)address; return 0; } // Tests use host-thread stacks.
-void dm_vi_layer_crop(int c[4]) { c[0] = c[1] = c[2] = c[3] = 0; }   // no vi layer crop in unit tests (hle_vi.c)
-// This fixture has no guest address space, display history or host frame limiter.
-uint64_t dm_guest_unmapped(uintptr_t address, size_t size) { (void)address; (void)size; return 0; }
-void dm_vi_frame_queued(uint64_t frame) { (void)frame; }
-int nxhost_fps_limit_get(void) { return 0; }
-int dm_fps_hold60(void) { return 0; }
 void crash_install(void);
 void nvn_present_config(int hz, int display_mode);
 #include <fcntl.h>
 #include <errno.h>
 #include <unistd.h>
 #include <sys/wait.h>
-uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 
 static int g_fail, g_n;
 #define EXPECT(name, want, got) do { long long w_ = (long long)(want), g_ = (long long)(got); g_n++;                 \
@@ -45,6 +31,17 @@ static void mem_cb(NVNcommandBuffer *c, NVNcommandBufferMemoryEvent ev, size_t m
     if (ev != NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_COMMAND_MEMORY) return;
     size_t n = minsz > 256 ? minsz : 256;
     P(nvnCommandBufferAddCommandMemory)(c, &g_cmdpool, (ptrdiff_t)g_cmdoff, n); g_cmdoff += n;
+}
+
+// Let a timed wait submit the work for a pending fence. Polls alone cannot complete it.
+static NVNqueue *pending_queue;
+static NVNcommandHandle pending_handle;
+int mtl_wait(uint64_t f, uint64_t timeout_ns) {
+    if (pending_queue && timeout_ns && f == mtl_last_fence() + 1) {
+        NVNqueue *q = pending_queue; pending_queue = NULL;
+        P(nvnQueueSubmitCommands)(q, 1, &pending_handle);
+    }
+    return f <= mtl_last_fence();
 }
 
 // Suspend unit test: do the submit on another thread
@@ -185,7 +182,6 @@ static void program_controls(void) {
     ((uint8_t *)ampere)[0xd7] = 0x37;
     NVNshaderData stages[] = {{(uintptr_t)code, maxwell}, {(uintptr_t)code, ampere}};
     prog_t *p = (prog_t *)&program;
-    setenv("DM_NVN_PREFETCH", "0", 1);   // (the Mac backend would load these synthetic programs' libraries in the background)
     P(nvnProgramInitialize)(&program, &dev);
     EXPECT("SetShaders takes both controls", 1, P(nvnProgramSetShaders)(&program, 2, stages));
     uint32_t size;
@@ -799,14 +795,22 @@ static void sample_queries(void) {
     P(nvnCommandBufferInitialize)(&cb, &dev);
     cmd_new_segment(CB(&cb), (uint8_t *)storage, sizeof storage);
     P(nvnCommandBufferBeginRecording)(&cb);
+    // Put distinct coordinates in the first eight positions that the replay takes.
+    P(nvnMultisampleStateSetSampleLocations)(s, 5, 3, values);
+    P(nvnCommandBufferBindMultisampleState)(&cb, s);
+    P(nvnMultisampleStateSetSampleLocationsEnable)(s, 0);
     P(nvnCommandBufferBindMultisampleState)(&cb, s);
     uint8_t *start = (uint8_t *)P(nvnCommandBufferEndRecording)(&cb);
     P(nvnMultisampleStateSetDefaults)(s);
     op_hdr h; memcpy(&h, start, sizeof h);
-    EXPECT("multisample bind size unchanged", 1, h.op == OP_BIND_STATE && h.size == 24);
+    EXPECT("multisample bind with sample positions", 1, h.op == OP_BIND_STATE && h.size == 32);
     p_bind_state *record = (p_bind_state *)(start + 8);
     const ms_st expected = {1,4,1,1,16,2,1,7,1,1};
     EXPECT("multisample snapshot matches replay layout", 1, record->kind==3 && !memcmp(&expected, record->bytes, sizeof expected));
+    const uint8_t pos[] = {0x88,0x88,0x88,0x88,0x88,0xff,0x01,0xd4};
+    EXPECT("multisample snapshot keeps the first eight positions", 0, memcmp(record->bytes + sizeof expected, pos, sizeof pos));
+    memcpy(&h, start + 32, sizeof h);
+    EXPECT("multisample bind without sample positions", 1, h.op == OP_BIND_STATE && h.size == 24);
     P(nvnCommandBufferFinalize)(&cb);
     read_xy(s, 15, 1, out);
     EXPECT("reset clears truncation and positions", 1, !get(s) && out[0]==0.5f && out[1]==0.5f);
@@ -1916,31 +1920,33 @@ int main(void) {
         P(nvnCommandBufferFinalize)(&c4); P(nvnCommandBufferFinalize)(&c5); P(nvnMemoryPoolFinalize)(&dp);
     }
 
-    // 5b. Sync must hold the CPU back: first queue 24 copies of 64 MiB to keep the GPU busy, with the last one copying src to dst;
-    //     the CPU rewrites src only after the fence wait returns. If the wait is released early, that last copy reads the rewritten src.
+    // 5b. A future fence times out on a poll. The timed wait submits its copy and sees it complete.
     {
-        size_t big = 64u << 20, pgsz = 16384;
-        uint8_t *heap; posix_memalign((void **)&heap, pgsz, 4 * big);
-        uint8_t *busy_a = heap, *busy_b = heap + big, *bsrc = heap + 2 * big, *bdst = heap + 3 * big;
-        memset(heap, 0, 4 * big); memset(bsrc, 0x5A, big);
-        NVNmemoryPoolBuilder hb; NVNmemoryPool hp; P(nvnMemoryPoolBuilderSetDefaults)(&hb); P(nvnMemoryPoolBuilderSetStorage)(&hb, heap, 4 * big);
+        size_t big = 64u << 20;
+        uint8_t *heap; posix_memalign((void **)&heap, 16384, 2 * big);
+        uint8_t *bsrc = heap, *bdst = heap + big;
+        memset(bsrc, 0x5A, big); memset(bdst, 0, big);
+        NVNmemoryPoolBuilder hb; NVNmemoryPool hp; P(nvnMemoryPoolBuilderSetDefaults)(&hb); P(nvnMemoryPoolBuilderSetStorage)(&hb, heap, 2 * big);
         P(nvnMemoryPoolInitialize)(&hp, &hb);
+        NVNsync sb, recorded; P(nvnSyncInitialize)(&sb, &dev); P(nvnSyncInitialize)(&recorded, &dev);
         P(nvnCommandBufferBeginRecording)(&cb);
-        for (int i = 0; i < 24; i++) P(nvnCommandBufferCopyBufferToBuffer)(&cb, (NVNbufferAddress)busy_a, (NVNbufferAddress)busy_b, big, 0);
         P(nvnCommandBufferCopyBufferToBuffer)(&cb, (NVNbufferAddress)bsrc, (NVNbufferAddress)bdst, big, 0);
-        NVNcommandHandle hb2 = P(nvnCommandBufferEndRecording)(&cb);
-        NVNsync sb; P(nvnSyncInitialize)(&sb, &dev);
-        uint64_t t0 = now_ns();
-        P(nvnQueueSubmitCommands)(&q, 1, &hb2); P(nvnQueueFenceSync)(&q, &sb, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
-        int w0 = P(nvnSyncWait)(&sb, 0);
-        int w1 = P(nvnSyncWait)(&sb, 10000000000ull);
-        double ms = (now_ns() - t0) / 1e6;
-        memset(bsrc, 0xC3, big);                                       // rewrite only after the wait is released
+        P(nvnCommandBufferFenceSync)(&cb, &recorded, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
+        pending_handle = P(nvnCommandBufferEndRecording)(&cb);
+        pending_queue = &q;
+        uint64_t next = mtl_last_fence() + 1;
+        ((sync_t *)&sb)->fenced = 1; ((sync_t *)&sb)->fence = next;
+        EXPECT("zero-timeout wait on a pending fence = timeout (2)", 2, P(nvnSyncWait)(&sb, 0));
+        EXPECT("poll leaves the copy pending", 1, pending_queue == &q && !bdst[0]);
+        EXPECT("long wait = condition satisfied (1)", 1, P(nvnSyncWait)(&sb, 10000000000ull));
+        pending_queue = NULL;
+        memset(bsrc, 0xC3, big);   // rewrite only after the wait is released
         size_t bad = 0; for (size_t i = 0; i < big; i += 4096) bad += bdst[i] != 0x5A;
-        printf("(GPU busy for about %.1f ms)\n", ms);
-        EXPECT("zero-timeout wait right after submit = timeout (2)", 2, w0);
-        EXPECT("long wait = condition satisfied (1)", 1, w1);
         EXPECT("dst holds only the pre-rewrite value (16384 samples)", 0, bad);
+        P(nvnQueueFenceSync)(&q, &sb, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
+        EXPECT("the queue fence covers the copy", next, ((sync_t *)&sb)->fence);
+        EXPECT("the recorded fence belongs to the copy submission", next, ((sync_t *)&recorded)->fence);
+        EXPECT("the submitted copy is already complete", 0, P(nvnSyncWait)(&recorded, 0));
         P(nvnMemoryPoolFinalize)(&hp); free(heap);
     }
 
@@ -1959,10 +1965,15 @@ int main(void) {
     P(nvnWindowBuilderSetTextures)(&wb, 2, missing_first);
     EXPECT("WindowInitialize with null first texture", 1, P(nvnWindowInitialize)(&win, &wb));
     P(nvnWindowBuilderSetTextures)(&wb, 2, scp); EXPECT("WindowInitialize succeeds", 1, P(nvnWindowInitialize)(&win, &wb));
-    int idx[4];
+    int idx[4]; uint64_t presented[2] = {0};
     for (int f = 0; f < 4; f++) {
         P(nvnWindowAcquireTexture)(&win, &s2, &idx[f]);
+        EXPECT("acquire sync takes this image's last present fence", presented[f % 2], ((sync_t *)&s2)->fence);
+        P(nvnCommandBufferBeginRecording)(&cb);
         for (int b = 0; b < 5; b++) P(nvnCommandBufferBarrier)(&cb, 0);
+        NVNcommandHandle draw = P(nvnCommandBufferEndRecording)(&cb);
+        P(nvnQueueSubmitCommands)(&q, 1, &draw);
+        presented[f % 2] = mtl_last_fence();
         P(nvnQueuePresentTexture)(&q, &win, idx[f]);
     }
     EXPECT("swapchain rotates 0,1,0,1", 0x0101, idx[0] << 12 | idx[1] << 8 | idx[2] << 4 | idx[3]);
@@ -1976,28 +1987,42 @@ int main(void) {
         static uint8_t rb[256 << 10] __attribute__((aligned(16384)));
         NVNmemoryPoolBuilder rpb; NVNmemoryPool rp; P(nvnMemoryPoolBuilderSetDefaults)(&rpb); P(nvnMemoryPoolBuilderSetStorage)(&rpb, rb, sizeof rb);
         P(nvnMemoryPoolInitialize)(&rp, &rpb);
-        uint8_t *stage = rb + 0x8000, *outb = rb + 0xC000;
+        uint8_t *stage = rb + 0x8000;
         for (int y = 0; y < 4; y++) for (int x = 0; x < 8; x++) for (int c = 0; c < 4; c++) stage[(y * 8 + x) * 4 + c] = PX(x, y, c);
         NVNtextureBuilder b; NVNtexture ta; P(nvnTextureBuilderSetDevice)(&b, &dev); P(nvnTextureBuilderSetDefaults)(&b);
         P(nvnTextureBuilderSetWidth)(&b, 8); P(nvnTextureBuilderSetHeight)(&b, 4); P(nvnTextureBuilderSetFormat)(&b, NVN_FORMAT_RGBA8);
         P(nvnTextureBuilderSetStorage)(&b, &rp, 0); P(nvnTextureInitialize)(&ta, &b);
-        NVNcopyRegion all = {0, 0, 0, 8, 4, 1}, sub = {2, 1, 0, 5, 3, 1}, cp = {1, 0, 0, 4, 2, 1};
-        P(nvnCommandBufferBeginRecording)(&cb);
-        P(nvnCommandBufferSetCopyRowStride)(&cb, 0);
-        P(nvnCommandBufferCopyBufferToTexture)(&cb, (NVNbufferAddress)stage, &ta, NULL, &all, 0);
-        P(nvnCommandBufferSetCopyRowStride)(&cb, 64);
-        P(nvnCommandBufferCopyTextureToBuffer)(&cb, &ta, NULL, &cp, (NVNbufferAddress)outb, 0);
-        NVNcommandHandle hr = P(nvnCommandBufferEndRecording)(&cb);
-        memset(outb, 0xEE, 256);
-        P(nvnQueueSubmitCommands)(&q, 1, &hr); P(nvnQueueFinish)(&q);
+        NVNcopyRegion all = {0, 0, 0, 8, 4, 1}, sub = {2, 1, 0, 5, 3, 1};
+        // The 8-byte header and 64-byte copy payload precede a 128-byte snapshot. Keep both copies in one segment.
+        NVNcommandBuffer copy; P(nvnCommandBufferInitialize)(&copy, &dev);
+        P(nvnCommandBufferAddCommandMemory)(&copy, &rp, 0x20000, 4096);
+        P(nvnCommandBufferBeginRecording)(&copy);
+        P(nvnCommandBufferCopyBufferToTexture)(&copy, (uintptr_t)stage, &ta, NULL, &all, 0);
+        P(nvnCommandBufferSetCopyRowStride)(&copy, 64);
+        NVNcopyRegion cp = {1, 0, 0, 4, 2, 1};
+        P(nvnCommandBufferCopyTextureToBuffer)(&copy, &ta, NULL, &cp, (uintptr_t)(rb + 0xc000), 0);
+        const uint8_t *p = (const uint8_t *)P(nvnCommandBufferEndRecording)(&copy);
+        op_hdr h; memcpy(&h, p, sizeof h);
+        const p_copy_b2t *upload = (const p_copy_b2t *)(p + 8);
+        EXPECT("buffer to texture records source, snapshot and region", 1, h.op == OP_COPY_B2T && h.size == 200 &&
+               upload->src == (uintptr_t)stage && upload->tex == (const tex_t *)(p + 72) && upload->tex->serial == CTX(&ta)->serial && !memcmp(&upload->r, &all, sizeof all));
+        p += 200; memcpy(&h, p, sizeof h);
+        const p_copy_stride *stride = (const p_copy_stride *)(p + 8);
+        EXPECT("copy row stride recorded before copy back", 1, h.op == OP_COPY_STRIDE && h.size == 24 && !stride->image && stride->stride == 64);
+        p += 24; memcpy(&h, p, sizeof h);
+        const p_copy_b2t *download = (const p_copy_b2t *)(p + 8);
+        EXPECT("texture to buffer records destination, snapshot and region", 1, h.op == OP_COPY_T2B && h.size == 200 &&
+               download->src == (uintptr_t)(rb + 0xc000) && download->tex == (const tex_t *)(p + 72) && download->tex->serial == CTX(&ta)->serial && !memcmp(&download->r, &cp, sizeof cp));
+        P(nvnCommandBufferFinalize)(&copy);
+
+        P(nvnTextureWriteTexels)(&ta, NULL, &all, stage);
         uint8_t got[5 * 3 * 4]; P(nvnTextureReadTexels)(&ta, NULL, &sub, got);
         int bad = 0; for (int y = 0; y < 3; y++) for (int x = 0; x < 5; x++) for (int c = 0; c < 4; c++) bad += got[(y * 5 + x) * 4 + c] != PX(x + 2, y + 1, c);
-        EXPECT("ReadTexels 5x3 sub-region byte for byte (GPU-written texture)", 0, bad);
+        EXPECT("ReadTexels 5x3 sub-region byte for byte (pool storage)", 0, bad);
         uint8_t gs[4 * 40]; memset(gs, 0xEE, sizeof gs); P(nvnTextureReadTexelsStrided)(&ta, NULL, &all, gs, 40, 0);
         bad = 0; for (int y = 0; y < 4; y++) { for (int x = 0; x < 8; x++) for (int c = 0; c < 4; c++) bad += gs[y * 40 + x * 4 + c] != PX(x, y, c); for (int k = 32; k < 40; k++) bad += gs[y * 40 + k] != 0xEE; }
         EXPECT("ReadTexelsStrided stride 40 (row padding untouched)", 0, bad);
-        bad = 0; for (int y = 0; y < 2; y++) { for (int x = 0; x < 4; x++) for (int c = 0; c < 4; c++) bad += outb[y * 64 + x * 4 + c] != PX(x + 1, y, c); for (int k = 16; k < 64; k++) bad += outb[y * 64 + k] != 0xEE; }
-        EXPECT("CopyTextureToBuffer stride 64 (GPU copy-back)", 0, bad);
+        P(nvnTextureFinalize)(&ta);
         // Packaged texture: the pool memory is the ground truth (block-linear); ReadTexels deswizzles and reads it directly
         uint8_t lin[16 * 8 * 4]; for (int y = 0; y < 8; y++) for (int x = 0; x < 16; x++) for (int c = 0; c < 4; c++) lin[(y * 16 + x) * 4 + c] = PX(x, y, c);
         NVNtexture tb; NVNpackagedTextureLayout lay = {{1, 0, 0, 0, 7, 0, 1, 0}};
@@ -2009,7 +2034,7 @@ int main(void) {
         P(nvnTextureReadTexels)(&tb, NULL, &s2, g2);
         bad = 0; for (int y = 0; y < 5; y++) for (int x = 0; x < 9; x++) for (int c = 0; c < 4; c++) bad += g2[(y * 9 + x) * 4 + c] != PX(x + 3, y + 2, c);
         EXPECT("ReadTexels packaged texture 9x5 (block-linear pool memory read directly)", 0, bad);
-        P(nvnMemoryPoolFinalize)(&rp);
+        P(nvnTextureFinalize)(&tb); P(nvnMemoryPoolFinalize)(&rp);
     }
 
     // 6b2. MINIMAL_LAYOUT storage: two 320x320 two-byte textures back to back, as before the mesh data in Tears of the Kingdom's Depths (GitHub issue #183). Each takes 204,800 bytes;
@@ -2057,75 +2082,48 @@ int main(void) {
         EXPECT("clearing packaged layout clears width too",0,((tex_builder_t*)&b)->d.pkg_layout);
     }
 
-    // 6c. Write-protected dirty pages: after a packaged texture is uploaded its pool pages are read-only; game write → page fault → mark dirty → re-upload on next use; a direct host read() write needs prepare first
+    // 6c. Protect registered pool pages directly, as the renderer does before reading them.
     {
         static uint8_t wb_[256 << 10] __attribute__((aligned(16384)));
         NVNmemoryPoolBuilder wpb; NVNmemoryPool wp; P(nvnMemoryPoolBuilderSetDefaults)(&wpb); P(nvnMemoryPoolBuilderSetStorage)(&wpb, wb_, sizeof wb_);
         P(nvnMemoryPoolInitialize)(&wp, &wpb);
-        NVNtextureBuilder b; NVNtexture tw; NVNpackagedTextureLayout lay = {{1, 0, 0, 0, 7, 0, 1, 0}};
-        P(nvnTextureBuilderSetDevice)(&b, &dev); P(nvnTextureBuilderSetDefaults)(&b); P(nvnTextureBuilderSetWidth)(&b, 16); P(nvnTextureBuilderSetHeight)(&b, 8);
-        P(nvnTextureBuilderSetFormat)(&b, NVN_FORMAT_RGBA8); P(nvnTextureBuilderSetPackagedTextureLayout)(&b, &lay);
-        P(nvnTextureBuilderSetStorage)(&b, &wp, 0x10000); P(nvnTextureInitialize)(&tw, &b);
-        nvn_texdesc dd = ((tex_t *)&tw)->d;
-        uint8_t lin[16 * 8 * 4], *store = wb_ + 0x10000, *outb = wb_ + 0x20000;
-        #define FILLPAT(k) for (int y = 0; y < 8; y++) for (int x = 0; x < 16; x++) for (int c = 0; c < 4; c++) lin[(y * 16 + x) * 4 + c] = (uint8_t)(x * 16 + y + (k) * 3 + c * 41)
-        FILLPAT(0); nvn_swizzle(&dd, 0, 0, lin, 64, store);
-        NVNcopyRegion all = {0, 0, 0, 16, 8, 1};
-        // Check the actual GPU-side contents with a GPU copy-back (CopyTextureToBuffer reading the MTLTexture): expected = pattern version k
-        #define GPU_READ_EQ(k, name) do { P(nvnCommandBufferBeginRecording)(&cb); P(nvnCommandBufferSetCopyRowStride)(&cb, 0); \
-            P(nvnCommandBufferCopyTextureToBuffer)(&cb, &tw, NULL, &all, (NVNbufferAddress)outb, 0); NVNcommandHandle hh = P(nvnCommandBufferEndRecording)(&cb); \
-            P(nvnQueueSubmitCommands)(&q, 1, &hh); P(nvnQueueFinish)(&q); FILLPAT(k); EXPECT(name, 0, memcmp(outb, lin, sizeof lin)); } while (0)
-        uint64_t up0, re0, fa0, pr0, up, re, fa, pr; mtl_pkg_stats(&up0, &re0); nvn_dirty_stats(&fa0, &pr0);
-        GPU_READ_EQ(0, "first upload: GPU-side contents = version 0");
-        mtl_pkg_stats(&up, &re); EXPECT("first uploads +1", 1, up - up0);
-        FILLPAT(1); nvn_swizzle(&dd, 0, 0, lin, 64, store);          // game-style CPU write: protected page → page fault → hook marks it dirty
+        uint8_t *store = wb_ + 0x10000;
+        uint8_t data[512]; memset(data, 0x5a, sizeof data);
+        uint64_t fa0, pr0, fa, pr, stamp = nvn_dirty_now();
+        nvn_dirty_stats(&fa0, &pr0);
+        nvn_dirty_protect(store, sizeof data);
+        EXPECT("pool starts clean", 0, nvn_dirty_since(store, sizeof data, stamp));
+        memset(store, 0xa5, sizeof data);
         nvn_dirty_stats(&fa, &pr); EXPECT("game write triggers ≥ 1 page fault (caught by the hook, no crash)", 1, fa - fa0 >= 1);
-        GPU_READ_EQ(1, "after re-upload: GPU-side contents = version 1");
-        mtl_pkg_stats(&up, &re); EXPECT("pool contents changed: re-uploads +1", 1, re - re0);
-        uint64_t fa1 = fa; GPU_READ_EQ(1, "reuse with unchanged contents: still version 1");
-        nvn_dirty_stats(&fa, &pr); mtl_pkg_stats(&up, &re); EXPECT("unchanged contents: page faults +0", 0, fa - fa1); EXPECT("unchanged contents: re-uploads still 1", 1, re - re0);
-        // Pitfall 1: host read() writing directly into protected pages. Without prepare the kernel returns EFAULT (no page fault); after prepare the read succeeds, the pages are marked dirty and re-uploaded next time
-        char path[1024]; snprintf(path, sizeof path, "%s/t_nvn_rd_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "."); int fd = mkstemp(path);   // per-user temp directory, do not write to /tmp
-        FILLPAT(2); uint8_t tmpst[sizeof lin * 4]; memset(tmpst, 0, sizeof tmpst);
-        static uint8_t full[0x10000]; memcpy(full, store, sizeof full);   // existing storage contents (block-linear); write version 2 into a copy and then save it to a file
-        nvn_swizzle(&dd, 0, 0, lin, 64, full); if (write(fd, full, ((tex_t *)&tw)->L.size) < 0) g_fail++;
-        ssize_t r0 = pread(fd, store, ((tex_t *)&tw)->L.size, 0); int e0 = errno;
+        EXPECT("game write marks the page dirty", 1, nvn_dirty_since(store, sizeof data, stamp));
+        stamp = nvn_dirty_now(); nvn_dirty_protect(store, sizeof data);
+        uint64_t fa1 = fa;
+        EXPECT("reprotected data stays readable", 0xa5, store[0]);
+        EXPECT("unchanged page stays clean", 0, nvn_dirty_since(store, sizeof data, stamp));
+        nvn_dirty_stats(&fa, &pr); EXPECT("unchanged contents: page faults +0", 0, fa - fa1);
+
+        // A kernel write into a protected page gets EFAULT until the host prepares the range.
+        char path[1024]; snprintf(path, sizeof path, "%s/t_nvn_rd_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "."); int fd = mkstemp(path);
+        EXPECT("write test data", sizeof data, write(fd, data, sizeof data));
+        ssize_t r0 = pread(fd, store, sizeof data, 0); int e0 = errno;
         EXPECT("without prepare: read() into protected pages returns -1 with EFAULT", 1, r0 == -1 && e0 == EFAULT);
-        dm_guest_write_prepare(store, ((tex_t *)&tw)->L.size);
-        ssize_t r1 = pread(fd, store, ((tex_t *)&tw)->L.size, 0);
-        EXPECT("read() succeeds after prepare", (long long)((tex_t *)&tw)->L.size, r1);
+        dm_guest_write_prepare(store, sizeof data);
+        ssize_t r1 = pread(fd, store, sizeof data, 0);
+        EXPECT("read() succeeds after prepare", sizeof data, r1);
         close(fd); unlink(path);
-        GPU_READ_EQ(2, "re-upload after host write: GPU-side contents = version 2");
-        mtl_pkg_stats(&up, &re); EXPECT("host write triggers a re-upload, 2 in total", 2, re - re0);
+        nvn_dirty_stats(&fa, &pr);
+        EXPECT("prepare unprotects one page", 1, pr - pr0);
+        EXPECT("host write marks the page dirty", 1, nvn_dirty_since(store, sizeof data, stamp));
+        EXPECT("host write reaches the pool", 0, memcmp(store, data, sizeof data));
+        // A write beside the data dirties their shared page each time it is protected again.
+        for (int i = 0; i < 3; i++) {
+            stamp = nvn_dirty_now(); nvn_dirty_protect(store, sizeof data);
+            store[sizeof data + i] ^= 0x5a;
+            EXPECT("neighbor write dirties the shared page", 1, nvn_dirty_since(store, sizeof data, stamp));
+            EXPECT("neighbor write leaves the data alone", 0, memcmp(store, data, sizeof data));
+        }
         P(nvnMemoryPoolFinalize)(&wp);
-    }
-    // 6c1. Writes beside a texture (pkg_edges_clean): the texture starts 4 KB into a host page whose first 4 KB hold other data (Pokémon Sword: the pool's object). A write there dirties the
-    //      page, but the texture's bytes are as uploaded: protected again, no re-upload; a write into the texture's own bytes in that page still re-uploads
-    {
-        static uint8_t eb_[256 << 10] __attribute__((aligned(16384)));
-        NVNmemoryPoolBuilder epb; NVNmemoryPool ep; P(nvnMemoryPoolBuilderSetDefaults)(&epb); P(nvnMemoryPoolBuilderSetStorage)(&epb, eb_, sizeof eb_);
-        P(nvnMemoryPoolInitialize)(&ep, &epb);
-        NVNtextureBuilder b; NVNtexture te; NVNpackagedTextureLayout lay = {{1, 0, 0, 0, 7, 0, 1, 0}};
-        P(nvnTextureBuilderSetDevice)(&b, &dev); P(nvnTextureBuilderSetDefaults)(&b); P(nvnTextureBuilderSetWidth)(&b, 16); P(nvnTextureBuilderSetHeight)(&b, 8);
-        P(nvnTextureBuilderSetFormat)(&b, NVN_FORMAT_RGBA8); P(nvnTextureBuilderSetPackagedTextureLayout)(&b, &lay);
-        P(nvnTextureBuilderSetStorage)(&b, &ep, 0x11000); P(nvnTextureInitialize)(&te, &b);
-        nvn_texdesc dd = ((tex_t *)&te)->d;
-        uint8_t lin[16 * 8 * 4], *store = eb_ + 0x11000, *outb = eb_ + 0x30000;
-        FILLPAT(5); nvn_swizzle(&dd, 0, 0, lin, 64, store);
-        NVNcopyRegion all = {0, 0, 0, 16, 8, 1};
-        #define GPU_READ_EQ_E(k, name) do { P(nvnCommandBufferBeginRecording)(&cb); P(nvnCommandBufferSetCopyRowStride)(&cb, 0); \
-            P(nvnCommandBufferCopyTextureToBuffer)(&cb, &te, NULL, &all, (NVNbufferAddress)outb, 0); NVNcommandHandle hh = P(nvnCommandBufferEndRecording)(&cb); \
-            P(nvnQueueSubmitCommands)(&q, 1, &hh); P(nvnQueueFinish)(&q); FILLPAT(k); EXPECT(name, 0, memcmp(outb, lin, sizeof lin)); } while (0)
-        uint64_t up0, re0, es0, up, re; mtl_pkg_stats(&up0, &re0); es0 = mtl_pkg_edge_skips();
-        GPU_READ_EQ_E(5, "texture sharing its host page: first upload = version 5");
-        for (int i = 0; i < 3; i++) { eb_[0x10800 + i] ^= 0x5a; GPU_READ_EQ_E(5, "a write beside the texture: still version 5"); }
-        mtl_pkg_stats(&up, &re);
-        EXPECT("writes beside the texture: no re-upload", 0, re - re0);
-        EXPECT("writes beside the texture: found clean three times", 3, mtl_pkg_edge_skips() - es0);
-        FILLPAT(6); nvn_swizzle(&dd, 0, 0, lin, 64, store);
-        GPU_READ_EQ_E(6, "a write into the texture's own bytes in that page: version 6");
-        mtl_pkg_stats(&up, &re); EXPECT("a write into the texture: re-upload +1", 1, re - re0);
-        P(nvnMemoryPoolFinalize)(&ep);
+        EXPECT("finalized pool is no longer tracked", 0, nvn_dirty_tracked(store, sizeof data));
     }
 
     // 6b3. A region that does not fit the level (a 3D texture's slices, a column past the edge) leaves the storage as it is, and one that fits is written
@@ -2225,21 +2223,13 @@ int main(void) {
         P(nvnMemoryPoolFinalize)(&mp);
     }
 
-    // 6d. Lifecycle: in-flight GPU work is 0 when suspend returns; submits are blocked during suspend and let through after resume
+    // 6d. Lifecycle: suspend drains submitted work and blocks new submissions until resume.
     {
-        size_t big = 64u << 20; uint8_t *heap; posix_memalign((void **)&heap, 16384, 2 * big); memset(heap, 0, 2 * big);
-        NVNmemoryPoolBuilder hb; NVNmemoryPool hp; P(nvnMemoryPoolBuilderSetDefaults)(&hb); P(nvnMemoryPoolBuilderSetStorage)(&hb, heap, 2 * big);
-        P(nvnMemoryPoolInitialize)(&hp, &hb);
-        P(nvnCommandBufferBeginRecording)(&cb);
-        for (int i = 0; i < 24; i++) P(nvnCommandBufferCopyBufferToBuffer)(&cb, (NVNbufferAddress)heap, (NVNbufferAddress)(heap + big), big, 0);
-        NVNcommandHandle hbusy = P(nvnCommandBufferEndRecording)(&cb);
-        P(nvnQueueSubmitCommands)(&q, 1, &hbusy);
-        uint64_t f = mtl_last_fence();
-        int busy_before = !mtl_wait(f, 0);
-        dm_gfx_suspend(1);
-        EXPECT("GPU really busy before suspend (zero-timeout wait not complete)", 1, busy_before);
-        EXPECT("in-flight work complete when suspend returns", 1, mtl_wait(f, 0));
         P(nvnCommandBufferBeginRecording)(&cb); P(nvnCommandBufferBarrier)(&cb, 0); NVNcommandHandle hsmall = P(nvnCommandBufferEndRecording)(&cb);
+        P(nvnQueueSubmitCommands)(&q, 1, &hsmall);
+        uint64_t f = mtl_last_fence();
+        dm_gfx_suspend(1);
+        EXPECT("submitted work complete when suspend returns", 1, mtl_wait(f, 0));
         g_sq = &q; g_sh = hsmall; g_sub = P(nvnQueueSubmitCommands); atomic_store(&g_sstarted, 0); atomic_store(&g_sdone, 0);
         pthread_t th; pthread_create(&th, NULL, susp_thr, NULL);
         int started = wait_started();
@@ -2247,10 +2237,11 @@ int main(void) {
         dm_gfx_suspend(0);
         pthread_join(th, NULL);
         EXPECT("that submit is let through and returns after resume", 1, atomic_load(&g_sdone));
-        P(nvnQueueFinish)(&q); P(nvnMemoryPoolFinalize)(&hp); free(heap);
+        EXPECT("the resumed submission advances the fence", f + 1, mtl_last_fence());
+        P(nvnQueueFinish)(&q);
     }
 
-    // 6e. Present pacing (real-device semantics): present returns immediately; blocking happens at acquire - swapchain of 3, interval 1, 60 Hz, the 4th acquire waits until texture 0 has been displayed for a full period
+    // 6e. A three-image swapchain wraps at the fourth acquire with pacing enabled.
     {
         nvn_present_config(60, 0);
         NVNwindowBuilder wb2; NVNwindow w2; P(nvnWindowBuilderSetDevice)(&wb2, &dev); P(nvnWindowBuilderSetDefaults)(&wb2);
@@ -2266,27 +2257,10 @@ int main(void) {
         P(nvnQueuePresentTexture)(&q, &w2, ix);
         P(nvnWindowAcquireTexture)(&w2, NULL, &ix);
         EXPECT("5th acquire returns texture 1", 1, ix);
+        P(nvnWindowFinalize)(&w2);
         nvn_present_config(0, 0);
     }
-
-    // 6f. Present thread: when the drawable stays unavailable for a long time (the present thread stalls 200 ms each time), the present call still returns immediately;
-    //     after the swapchain has gone a full round, re-acquiring texture 0 has to wait until its present has been processed (first enqueue + 200 ms)
-    {
-        nvn_present_config(0, 0);   // do not wait on the display link; only check that the present thread hands it back
-        const double S = 200;
-        mtl_present_test_stall((uint64_t)(S * 1e6));
-        NVNwindowBuilder wb3; NVNwindow w3; P(nvnWindowBuilderSetDevice)(&wb3, &dev); P(nvnWindowBuilderSetDefaults)(&wb3);
-        NVNtexture *sc3[3] = {&sc[0], &sc[1], &sc[0]};
-        P(nvnWindowBuilderSetTextures)(&wb3, 3, sc3); P(nvnWindowInitialize)(&w3, &wb3);
-        int ix;
-        for (int k = 0; k < 3; k++) {
-            P(nvnWindowAcquireTexture)(&w3, NULL, &ix);
-            P(nvnQueuePresentTexture)(&q, &w3, ix);
-        }
-        P(nvnWindowAcquireTexture)(&w3, NULL, &ix);
-        EXPECT("acquire returns texture 0", 0, ix);
-        mtl_present_test_stall(0); mtl_present_flush();
-    }
+    P(nvnWindowFinalize)(&win); P(nvnTextureFinalize)(&sc[0]); P(nvnTextureFinalize)(&sc[1]);
 
     // 7. Unimplemented functions: return 0, report a failure, report only once
     // Use whichever function is still unimplemented (a fixed name went stale twice: nvnBufferBuilderSetDefaults, then nvnBufferBuilderGetDevice, were implemented and crash on NULL)
@@ -2311,8 +2285,7 @@ int main(void) {
     }
 
     // 9. Shader-code pools (hle_nvn.c "Shader-code pools", DM_VK_PLACE_SHADER_POOLS=0, the Android default): the table of live SHADER_CODE pools, which uses are program
-    // addresses (not placed for) and which hand the GPU data (placed for), and the key hash's read of code there. Metal places nothing (mtl_pool_need is a no-op), so this
-    // checks the table and the answers, not a placement
+    // addresses (not placed for) and which hand the GPU data (placed for). The stub does no placement.
     {
         g_shp_place = 0; g_shp_log = 0;
         static uint8_t shm[3][64 * 1024] __attribute__((aligned(4096)));

@@ -5,7 +5,6 @@ entry in the sample is not, one outside it passes: the limit the documentation n
 the wiring (the host reads the marker, the service runs the tool, the chain's files are untouched). No game files, no translator: the translation is replaced."""
 import json
 import os
-import re
 import shutil
 import struct
 import sys
@@ -17,12 +16,14 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/gfx/tools')); sys.path.insert(0, str(REPO / 'dm/games')); sys.path.insert(0, str(REPO / 'dm/tools/tests'))
 GAME = '0400A3A01EE4C000'
 os.environ.setdefault('DM_GAME', GAME)
-import vk_android_delta as delta   # noqa: E402
+sys.path.insert(0, str(REPO / 'dm/tools'))
+import shader_library as delta   # noqa: E402
+import versions   # noqa: E402
 import shader_sample as SS         # noqa: E402
 import shader_layer as LAYER       # noqa: E402
-from test_android_shader_delta import write_lib, spirv, zstd   # noqa: E402
+from test_shader_library import write_lib, spirv, zstd   # noqa: E402
 
-ABI = delta.abi_digest(); INPUTS = '5dd843bed8d1'
+ABI = versions.LIBRARY; INPUTS = '5dd843bed8d1'
 
 
 def key(i): return f'{i:016x}'
@@ -167,12 +168,12 @@ class Check(unittest.TestCase):
         def fn(game, work, keys, infos, rom, main, jobs):
             sh = [(k, [spirv(33, 99)] if k in tamper else self.mods[k], b'\x01' * 8) for k in keys]
             out = Path(work) / 'new' / 'dmsh_vk.lib'
-            write_lib(out, LAYER.chain_version(), game=GAME, abi=ABI, shaders=sh, inputs=INPUTS)
+            write_lib(out, versions.SHADERS, game=GAME, abi=ABI, shaders=sh, inputs=INPUTS)
             return str(out), 0, len(keys)
         return fn
 
-    def run_check(self, n, seed=5, tamper=(), inputs=INPUTS, abi=ABI):
-        return SS.run(self.game, self.pack, '111111111111', abi, inputs, self.t / 'work', 'romfs', None, n, seed, 1, translate_fn=self.translate(tamper), out=lambda *_: None)
+    def run_check(self, n, seed=5, tamper=(), inputs=INPUTS):
+        return SS.run(self.game, self.pack, '111111111111', inputs, self.t / 'work', 'romfs', None, n, seed, 1, translate_fn=self.translate(tamper), out=lambda *_: None)
 
     def test_the_starter_set_is_drawn_first_and_logged(self):
         ks = list(self.mods)
@@ -180,7 +181,7 @@ class Check(unittest.TestCase):
         seen, lines = [], []
         def fn(game, work, keys, infos, rom, main, jobs):
             seen.extend(keys); return self.translate()(game, work, keys, infos, rom, main, jobs)
-        code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'wf', 'romfs', None, 10, 3, 1, translate_fn=fn, out=lines.append, n_first=4)
+        code, rec = SS.run(self.game, self.pack, '111111111111', INPUTS, self.t / 'wf', 'romfs', None, 10, 3, 1, translate_fn=fn, out=lines.append, n_first=4)
         self.assertEqual(code, SS.EXIT_ACCEPTED)
         self.assertTrue(set(ks[::-1][:4]) <= set(seen)); self.assertEqual(len(seen), 10); self.assertEqual(rec['from_first'], 4)
         self.assertIn('4 from the starter set, 6 random, 10 in all', lines[0])
@@ -188,10 +189,9 @@ class Check(unittest.TestCase):
     def test_identical_is_accepted_and_taken_over(self):
         code, rec = self.run_check(self.N)
         self.assertEqual(code, SS.EXIT_ACCEPTED); self.assertTrue(rec['accepted'])
-        V = LAYER.chain_version(); new = self.pack / f'shaders/v-{V}'
+        V = versions.SHADERS; new = self.pack / f'shaders/v-{V}'
         L = delta.Library(str(new / 'dmsh_vk.lib'))
         self.assertEqual((L.version, L.abi, L.game, L.inputs), (V, ABI, GAME, INPUTS), 'the header says this version')
-        self.assertEqual(L.chain, SS.chain_of_tree())
         self.assertEqual(len(L.index), self.N)
         old = (self.pack / 'shaders/v-111111111111/dmsh_vk.lib').read_bytes(); got = (new / 'dmsh_vk.lib').read_bytes()
         self.assertEqual(old[128:], got[128:], 'every byte after the header is the older library\'s'); self.assertTrue((self.pack / 'shaders/v-111111111111/dmsh_vk.lib').is_file(), 'the older library stays')
@@ -201,22 +201,10 @@ class Check(unittest.TestCase):
         self.assertTrue(json.loads(SS.result_path(self.pack / 'shaders', V).read_text())['accepted'])
         self.assertFalse((self.pack / f'shaders/.restamp-{V}').exists())
 
-    def test_older_abi_with_no_difference_is_stamped_forward(self):
-        """a library of an older ABI whose compat row differs in nothing (--same-abis): identical entries are what this ABI holds, the stamp sets the ABI; another older ABI is still refused"""
-        write_lib(self.pack / 'shaders/v-111111111111/dmsh_vk.lib', '111111111111', game=GAME, abi='228b73bd10f6', shaders=self.sh, inputs=INPUTS)
-        code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'work', 'romfs', None, self.N, 5, 1, translate_fn=self.translate(), out=lambda *_: None)
-        self.assertEqual(code, SS.EXIT_INELIGIBLE, 'without the list the older ABI is refused')
-        code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'work', 'romfs', None, self.N, 5, 1, translate_fn=self.translate(), out=lambda *_: None, same_abis=('228b73bd10f6',))
-        self.assertEqual(code, SS.EXIT_ACCEPTED)
-        L = delta.Library(str(self.pack / f'shaders/v-{LAYER.chain_version()}/dmsh_vk.lib'))
-        self.assertEqual(L.abi, ABI, 'the stamped library carries this ABI')
-        code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'work2', 'romfs', None, self.N, 5, 1, translate_fn=self.translate(), out=lambda *_: None, same_abis=('aaaaaaaaaaaa',))
-        self.assertNotEqual(code, SS.EXIT_ACCEPTED)
-
     def test_tampered_entry_in_the_sample_is_not_accepted(self):
         code, rec = self.run_check(self.N, tamper={key(7)})
         self.assertEqual(code, SS.EXIT_DIFFERENT); self.assertFalse(rec['accepted']); self.assertEqual(rec['mismatches'], 1)
-        V = LAYER.chain_version()
+        V = versions.SHADERS
         self.assertFalse((self.pack / f'shaders/v-{V}').exists(), 'nothing is taken over')
         self.assertTrue((self.pack / 'shaders/v-111111111111/dmsh_vk.lib').is_file())
         r = json.loads(SS.result_path(self.pack / 'shaders', V).read_text()); self.assertFalse(r['accepted']); self.assertEqual(r['old'], '111111111111')
@@ -230,10 +218,11 @@ class Check(unittest.TestCase):
         self.assertEqual(code, SS.EXIT_ACCEPTED); self.assertEqual(rec['sample'], 10)
 
     def test_not_eligible(self):
-        for kw, why in ((dict(inputs='bbbbbbbbbbbb'), 'inputs'), (dict(abi='aaaaaaaaaaaa'), 'ABI')):
+        for kw, why in ((dict(inputs='bbbbbbbbbbbb'), 'inputs'), ({}, 'library version')):
+            if not kw: write_lib(self.pack / 'shaders/v-111111111111/dmsh_vk.lib', '111111111111', game=GAME, abi='aaaaaaaaaaaa', shaders=self.sh, inputs=INPUTS)
             code, rec = self.run_check(self.N, **kw)
             self.assertEqual(code, SS.EXIT_INELIGIBLE, why); self.assertIn(why, rec['why'])
-            self.assertFalse((self.pack / f'shaders/v-{LAYER.chain_version()}').exists())
+            self.assertFalse((self.pack / f'shaders/v-{versions.SHADERS}').exists())
 
     def test_too_few_found(self):
         """Keys the game's files do not hold (not in the map) cannot be checked: a sample of what could be is too small to prove anything"""
@@ -242,8 +231,8 @@ class Check(unittest.TestCase):
         self.assertEqual((code, rec['accepted']), (SS.EXIT_ACCEPTED, True), 'the one shader that is in the map is compared: all of what could be')
         def fewer(game, work, keys, infos, rom, main, jobs):   # the translation lost every request
             return None, 0, 0
-        shutil.rmtree(self.pack / f'shaders/v-{LAYER.chain_version()}')
-        code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'w2', 'romfs', None, self.N, 1, 1, translate_fn=fewer, out=lambda *_: None)
+        shutil.rmtree(self.pack / f'shaders/v-{versions.SHADERS}')
+        code, rec = SS.run(self.game, self.pack, '111111111111', INPUTS, self.t / 'w2', 'romfs', None, self.N, 1, 1, translate_fn=fewer, out=lambda *_: None)
         self.assertEqual(code, SS.EXIT_INELIGIBLE)
 
     def test_a_stop_writes_no_verdict(self):
@@ -251,9 +240,9 @@ class Check(unittest.TestCase):
         def stopped(game, work, keys, infos, rom, main, jobs): return None, SS.INTERRUPTED, 0
         def raised(game, work, keys, infos, rom, main, jobs): raise KeyboardInterrupt
         for fn in (stopped, raised):
-            code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'ws', 'romfs', None, self.N, 1, 1, translate_fn=fn, out=lambda *_: None)
+            code, rec = SS.run(self.game, self.pack, '111111111111', INPUTS, self.t / 'ws', 'romfs', None, self.N, 1, 1, translate_fn=fn, out=lambda *_: None)
             self.assertEqual(code, SS.EXIT_STOPPED)
-            self.assertFalse(SS.result_path(self.pack / 'shaders', LAYER.chain_version()).exists(), 'no verdict recorded')
+            self.assertFalse(SS.result_path(self.pack / 'shaders', versions.SHADERS).exists(), 'no verdict recorded')
 
     def resumable(self, stop_after=None, made=None):
         """a translate_fn as the real one keeps its work: a result file a shader in work/layer (only the keys without one are 'translated', into made), then the library;
@@ -270,22 +259,22 @@ class Check(unittest.TestCase):
         return fn
 
     def run_resumable(self, work, fn, n=None, seed=None, rom='romfs', lines=None):
-        return SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, work, rom, None, n or self.N, seed, 1, translate_fn=fn, out=(lines.append if lines is not None else lambda *_: None), n_first=0)
+        return SS.run(self.game, self.pack, '111111111111', INPUTS, work, rom, None, n or self.N, seed, 1, translate_fn=fn, out=(lines.append if lines is not None else lambda *_: None), n_first=0)
 
     def test_the_seed_is_stable(self):
-        a = SS.stable_seed(GAME, '111111111111', 'aaaaaaaaaaaa', 'cccc')
-        self.assertEqual(a, SS.stable_seed(GAME, '111111111111', 'aaaaaaaaaaaa', 'cccc')); self.assertLess(a, 1 << 31)
-        self.assertNotEqual(a, SS.stable_seed(GAME, '111111111111', 'bbbbbbbbbbbb', 'cccc'), 'another version of the tools draws anew')
-        self.assertNotEqual(a, SS.stable_seed(GAME, '222222222222', 'aaaaaaaaaaaa', 'cccc'))
+        a = SS.stable_seed(GAME, '111111111111', 'aaaaaaaaaaaa')
+        self.assertEqual(a, SS.stable_seed(GAME, '111111111111', 'aaaaaaaaaaaa')); self.assertLess(a, 1 << 31)
+        self.assertNotEqual(a, SS.stable_seed(GAME, '111111111111', 'bbbbbbbbbbbb'), 'another version of the tools draws anew')
+        self.assertNotEqual(a, SS.stable_seed(GAME, '222222222222', 'aaaaaaaaaaaa'))
         code, rec = self.run_resumable(self.t / 'wseed', self.translate(), n=10)
-        self.assertEqual(rec['seed'], SS.stable_seed(GAME, '111111111111', LAYER.chain_version(), SS.chain_of_tree()), 'no seed given: the stable one')
+        self.assertEqual(rec['seed'], SS.stable_seed(GAME, '111111111111', versions.SHADERS), 'no seed given: the stable one')
 
     def test_a_stopped_check_resumes_from_what_it_translated(self):
         """A stop keeps the translations and writes stopped.json (counts only); the next run with the same key translates only the rest; a verdict removes it all"""
         w = self.t / 'wr'; made1, made2, lines = [], [], []
         code, rec = self.run_resumable(w, self.resumable(stop_after=15, made=made1))
         self.assertEqual(code, SS.EXIT_STOPPED); self.assertEqual(len(made1), 15)
-        self.assertFalse(SS.result_path(self.pack / 'shaders', LAYER.chain_version()).exists(), 'no verdict')
+        self.assertFalse(SS.result_path(self.pack / 'shaders', versions.SHADERS).exists(), 'no verdict')
         st = json.loads((w / SS.STOPPED_FILE).read_text())
         self.assertEqual((st['done'], st['total']), (15, self.N)); self.assertGreater(st['at_ms'], 0)
         self.assertNotIn(key(1), (w / SS.STOPPED_FILE).read_text() + (w / SS.RESUME_FILE).read_text(), 'counts and digests, no key')
@@ -296,7 +285,7 @@ class Check(unittest.TestCase):
         self.assertFalse((w / 'layer').exists() or (w / SS.RESUME_FILE).exists() or (w / SS.STOPPED_FILE).exists(), 'a verdict removes the resume state')
 
     def test_a_changed_key_starts_afresh(self):
-        """Another sample size, game file, seed (or chain, inputs: the same key) throws the earlier translations away"""
+        """Another sample size, game file, seed (or version, inputs: the same key) throws the earlier translations away"""
         w = self.t / 'wk'
         for change in (dict(n=self.N - 1), dict(rom='other-romfs'), dict(seed=99)):
             shutil.rmtree(w, ignore_errors=True)
@@ -304,43 +293,11 @@ class Check(unittest.TestCase):
             made = []
             self.run_resumable(w, self.resumable(stop_after=10 ** 6, made=made), **change)
             self.assertGreaterEqual(len(made), self.N - 1, f'{change}: translated afresh')
-            shutil.rmtree(self.pack / f'shaders/v-{LAYER.chain_version()}', ignore_errors=True); SS.result_path(self.pack / 'shaders', LAYER.chain_version()).unlink(missing_ok=True)
-        k1 = SS.resume_key(GAME, 'o', 'v', 'c', 'i', 'a', 'r', None, 300, 200, 5, ['a', 'b'])
-        for i, other in enumerate((SS.resume_key(GAME, 'o', 'v', 'c2', 'i', 'a', 'r', None, 300, 200, 5, ['a', 'b']), SS.resume_key(GAME, 'o', 'v', 'c', 'i2', 'a', 'r', None, 300, 200, 5, ['a', 'b']),
-                                   SS.resume_key(GAME, 'o', 'v2', 'c', 'i', 'a', 'r', None, 300, 200, 5, ['a', 'b']), SS.resume_key(GAME, 'o', 'v', 'c', 'i', 'a', 'r', None, 300, 200, 5, ['a', 'c']))):
+            shutil.rmtree(self.pack / f'shaders/v-{versions.SHADERS}', ignore_errors=True); SS.result_path(self.pack / 'shaders', versions.SHADERS).unlink(missing_ok=True)
+        k1 = SS.resume_key(GAME, 'o', 'v', 'i', 'a', 'r', None, 300, 200, 5, ['a', 'b'])
+        for i, other in enumerate((SS.resume_key(GAME, 'o', 'v', 'i2', 'a', 'r', None, 300, 200, 5, ['a', 'b']),
+                                   SS.resume_key(GAME, 'o', 'v2', 'i', 'a', 'r', None, 300, 200, 5, ['a', 'b']), SS.resume_key(GAME, 'o', 'v', 'i', 'a', 'r', None, 300, 200, 5, ['a', 'c']))):
             self.assertNotEqual(k1, other, i)
-
-    def test_a_known_transition_is_kept_with_no_sample(self):
-        """An older library whose header's VK chain the table pairs with this chain is MOVED in without translating anything (no copy: the older folder is gone), with a
-        known-transition marker; another pair still samples"""
-        V = LAYER.chain_version(); table = self.t / 'known.tsv'
-        table.write_text(f'# comment\n111111111111\t{V}\tsynthetic\nnot a row\n')
-        before = (self.pack / 'shaders/v-111111111111/dmsh_vk.lib').read_bytes()
-        def never(*a): raise AssertionError('no translation for a known transition')
-        code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'wkn', 'romfs', None, self.N, 5, 1, translate_fn=never, out=lambda *_: None, known=table)
-        self.assertEqual(code, SS.EXIT_ACCEPTED); self.assertEqual(rec['kind'], 'known-transition')
-        new = self.pack / f'shaders/v-{V}'
-        marker = json.loads((new / SS.KEEP_FILE).read_text())
-        self.assertEqual((marker['kind'], marker['old'], marker['from_chain'], marker['version'], marker['sample']), ('known-transition', '111111111111', '111111111111', V, 0))
-        L = delta.Library(str(new / 'dmsh_vk.lib')); self.assertEqual((L.version, L.abi, L.chain), (V, ABI, SS.chain_of_tree())); L.close()
-        self.assertEqual((new / 'dmsh_vk.lib').read_bytes()[128:], before[128:]); self.assertIn(INPUTS, (new / 'inputs.tsv').read_text())
-        self.assertFalse((self.pack / 'shaders/v-111111111111').exists(), 'moved, not copied')
-        self.assertFalse(list((self.pack / 'shaders').glob('.known-*')) or (new / SS.KNOWN_JOURNAL).exists())
-        self.assertTrue(json.loads(SS.result_path(self.pack / 'shaders', V).read_text())['accepted'])
-        os.rename(new, self.pack / 'shaders/v-111111111111'); (self.pack / 'shaders/v-111111111111' / SS.KEEP_FILE).unlink()
-        write_lib(self.pack / 'shaders/v-111111111111/dmsh_vk.lib', '111111111111', game=GAME, abi=ABI, shaders=self.sh, inputs=INPUTS); SS.result_path(self.pack / 'shaders', V).unlink()
-        table.write_text(f'222222222222\t{V}\tanother older chain\n111111111111\taaaaaaaaaaaa\tanother new chain\n')
-        made = []
-        code, rec = SS.run(self.game, self.pack, '111111111111', ABI, INPUTS, self.t / 'wkn2', 'romfs', None, self.N, 5, 1, translate_fn=self.resumable(made=made), out=lambda *_: None, known=table)
-        self.assertEqual(code, SS.EXIT_ACCEPTED); self.assertEqual(len(made), self.N, 'not in the table: the sample runs'); self.assertNotEqual(rec.get('kind'), 'known-transition')
-
-    def test_the_known_transitions_table(self):
-        """The repository's table: 12-hex columns, and the row the 2026-11-16 entry diff proved"""
-        rows = SS.known_transitions()
-        self.assertIn(('65883461079b', '19662e4c4a25'), rows)
-        for ln in SS.KNOWN_FILE.read_text().splitlines():
-            if ln.startswith('#') or not ln.strip(): continue
-            c = ln.split('\t'); self.assertGreaterEqual(len(c), 3, ln); self.assertRegex(c[0], r'^[0-9a-f]{12}$'); self.assertRegex(c[1], r'^[0-9a-f]{12}$'); self.assertTrue(c[2].strip(), 'each row says what the diff found')
 
     def test_progress_file(self):
         """work/progress.json: the requests written, then the results made, counts only"""
@@ -389,13 +346,6 @@ class Wiring(unittest.TestCase):
     J = REPO / 'android/app/src'
 
     def text(self, p): return (REPO / p).read_text(encoding='utf-8')
-
-    def test_chain_files_untouched(self):
-        """The sampled keep is not one of the chain's files: the version covers exactly these five (vk_android_build.py VK_FILES), and none of them is named in the new tool's imports as one to change"""
-        b = self.text('dm/gfx/tools/vk_android_build.py')
-        files = re.search(r'VK_FILES\s*=\s*([^\n]+)', b).group(1)
-        self.assertNotIn('shader_sample', files); self.assertNotIn('shader_layer', files)
-        self.assertNotIn('shader_sample', self.text('dm/gfx/tools/vk_android_delta.py'))
 
     def test_wired(self):
         host = self.text('dm/gfx/vk_android/vka_shader.c')

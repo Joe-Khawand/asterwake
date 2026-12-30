@@ -41,8 +41,7 @@ class Swap(unittest.TestCase):
         for m in self.MODULES: self.files(self.out, m, 'old'); (self.out / f'{m}.android.key').write_text('old\n')
         self.old = self.pack()
         self.ran, self.fail = [], None
-        for name, value in (('rewrite_keys', lambda src, g, out=None, prefixes=None: [f'new-{Path(src).name}']), ('rewriter_prefixes', list),
-                            ('nso_text_size', lambda src: 1), ('shared_patches_only', lambda g: '0'), ('rewrite_module_in_process', self.rewriter)):
+        for name, value in (('rewrite_key', lambda src, g: f'new-{Path(src).name}'), ('nso_text_size', lambda src: 1), ('shared_patches_only', lambda g: '0'), ('rewrite_module_in_process', self.rewriter)):
             self.enterContext(mock.patch.object(pack_android, name, value))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
@@ -253,7 +252,7 @@ class CodeMods(unittest.TestCase):
     def test_real_rewrite_with_each_patch_format_and_replacement(self):
         normal = self.root / 'normal'
         self.pack(normal, '--no-shaders')
-        ver = pack_android.VK_PREFIX + pack_android.vk_chain()
+        ver = pack_android.VK_PREFIX + pack_android.versions.SHADERS
         lib = normal / 'shaders' / ver
         lib.mkdir(parents=True)
         g = pack_android.game.load('040074A01BF12000')
@@ -330,7 +329,7 @@ class CodeMods(unittest.TestCase):
 
 
 class RewritePass(unittest.TestCase):
-    def test_modules_extend_independent_keys_within_each_pass(self):
+    def test_other_code_is_stale(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -340,15 +339,12 @@ class RewritePass(unittest.TestCase):
             for name, src in srcs.items():
                 src.write_bytes(name.encode())
                 (root / f'{name}.android.key').write_text(pack_android.rewrite_key(src, g))
-            with mock.patch.object(pack_android, 'canonical', wraps=pack_android.canonical) as read:
-                pack_android.upgrade_keys(srcs, root, g, require_current=True)
-                self.assertEqual(read.call_count, len(pack_android.REWRITER))
-            with mock.patch.object(pack_android, 'canonical', return_value=b'changed rewriter'):
-                with self.assertRaises(pack_android.StaleCode):
-                    pack_android.upgrade_keys(srcs, root, g, require_current=True)
+            pack_android.require_current_code(srcs, root, g)
+            with mock.patch.object(pack_android.versions, 'CODE', 'another version'), self.assertRaises(pack_android.StaleCode):
+                pack_android.require_current_code(srcs, root, g)
             srcs['sdk'].write_bytes(b'changed module')
             with self.assertRaisesRegex(pack_android.StaleCode, 'sdk'):
-                pack_android.upgrade_keys(srcs, root, g, require_current=True)
+                pack_android.require_current_code(srcs, root, g)
 
 
 class ShaderLibraryPace(unittest.TestCase):
@@ -452,7 +448,7 @@ class CopyOnExfat(unittest.TestCase):
         (cache / lib.name).write_bytes(prefix + b'b')
         chain.write_stamp(str(dst), g.id, 'old')
         chain.write_stamp(str(cache), g.id, chain.inputs(g))
-        with mock.patch.object(pack_android, 'vk_chain', return_value='test'), mock.patch.object(os, 'replace', wraps=os.replace) as publish:
+        with mock.patch.object(pack_android.versions, 'SHADERS', 'test'), mock.patch.object(os, 'replace', wraps=os.replace) as publish:
             pack_android.pack_shaders(args, g, root, root / 'out', root)
             self.assertEqual([c.args[1] for c in publish.call_args_list], [lib, dst / chain.STAMP])
             self.assertEqual(lib.read_bytes(), prefix + b'b')

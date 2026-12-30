@@ -5,8 +5,7 @@
 #include "vka.h"
 #include "../nvn/nvn_capture.h"
 #include "../nvn/nvn_mtl.h"
-#include "../nvn/dmsh_chain.h"
-#include "../nvn/dmsh_chain_vk.h"
+#include "../../versions.h"
 
 #define VCAP_IFACE 101   // header key iface: what vcap_iface hashes (the Mac's cap_iface is 2)
 

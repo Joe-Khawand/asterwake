@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 """Sampled keep: a quick check that lets a pack's older Android shader library stand as this version's (android/SHADERS.md, "Sampled keep").
 
-    python3 shader_sample.py --game <title ID> --pack <pack folder> --old <older version> --abi <12 hex> --inputs <12 hex> --work <folder>
+    python3 shader_sample.py --game <title ID> --pack <pack folder> --old <older version> --inputs <12 hex> --work <folder>
                              --romfs <spec> [--main <spec>] [--n 300] [--first 200] [--seed S] [--jobs J]
 
-An APK update that moves DMSH_VK_CHAIN leaves a pack with the older library (it plays meanwhile). When a full build, a delta manifest or a stamp row is not at hand, this tool
+An APK update that moves DM_SHADERS_VERSION leaves a pack with the older library (it plays meanwhile). This tool
 asks whether the new tools would have made the same library: it translates at most N shaders IN ALL (default 300, DM_SHADER_SAMPLE), a vertex shader counted with the
 pixel shaders paired with it. It draws the first F of the game's starter set (default 200, DM_SHADER_SAMPLE_FIRST; dm/games/<id>/shader_first.tsv in its order, the ones
 the older library has and the game's RomFS holds: what a start draws first), the rest a stratified random sample of the others (by stage and by size, the large and the rare
 ones included; a recorded seed, so a run can be repeated; all random for a game with no starter set), and takes them with their mates while the total stays within N: the
 random part is cut first, then the starter set's tail (draw_capped). It has the CURRENT tools translate just those from the game's own files (the requests shader_seed.py writes,
-translated by shader_layer.py, so every entry is the one a full build makes), and compares each entry's hash (vk_android_delta.entry_hash) with the older library's entry for the key.
-All the same: the older library is taken over as this version's (header version, abi and chain rewritten, as ShaderLibs.restamp does; the older one stays) with a marker,
-<library folder>/sampled-keep.json, that says what was proved. Any difference: nothing is taken over and the pack updates as before (delta, layer, full build).
+translated by shader_layer.py, so every entry is the one a full build makes), and compares each entry's hash (shader_library.entry_hash) with the older library's entry for the key.
+All the same: the older library is taken over as this version's (header version and abi rewritten; the older one stays) with a marker,
+<library folder>/sampled-keep.json, that says what was proved. Any difference: nothing is taken over and the pack updates as before (layer, full build).
 
 What it proves and does not: the starter set's entries are the ones a start uses first; the random part's identical entries show, at the usual confidence, that fewer than about 1 in N of the library's entries changed; a rare change below
 that can pass. The verify step covers it for what is played (shader_layer.py --verify: the shaders the game draws are translated again in the background and compared).
-Not one of the chain's files (android/SHADERS.md, Versions): no library version moves. Exit code: 0 accepted, 10 differences (not accepted), 11 not eligible or too few shaders
+Exit code: 0 accepted, 10 differences (not accepted), 11 not eligible or too few shaders
 could be checked, 2 a bad argument, other: a failure of the translation. The result is also written to <pack>/shaders/.sample-<V>.json, accepted or not, so it is not asked again.
 
 Resume: a check that is stopped (exit 12: the player started a game or skipped it) or killed keeps what it translated in <work>/layer (the requests and the layer's one result file
-a shader), with <work>/resume.json, the key of that run (the older version, this version, the chain, the profile's inputs, the ABI, the game file, the sample size, the seed and
+a shader), with <work>/resume.json, the key of that run (the older version, this version, the profile's inputs, the ABI, the game file, the sample size, the seed and
 the drawn keys' digest). A later run with the same key translates only the shaders that have no result yet; any other key starts afresh. The seed is stable for an older
 library and these tools (stable_seed; DM_SHADER_SAMPLE_SEED or --seed wins), so a rerun draws the same sample. A stop writes <work>/stopped.json (the time, counts only),
 which the launcher reads to hold the next start back (SampleQueue.BACKOFF_MS). A verdict removes all of it."""
@@ -45,8 +45,9 @@ def TMPWORK(game_id):
     """The translation's temporary profile folder: in the temp folder, never in the work folder (the phone's shared storage takes no symlinks, which the layer's profile uses)"""
     import tempfile
     return Path(tempfile.gettempdir()) / ('shader_sample_' + game_id)
-sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / 'games'))
-import vk_android_delta as delta   # noqa: E402  (read only: the entry hash and the library reader are the delta update's own)
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'tools'), str(HERE.parents[1] / 'games')]
+import shader_library   # noqa: E402
+import versions         # noqa: E402
 
 try: from compression import zstd   # Python 3.14; before it, backports.zstd (as vk_android_build.py)
 except ImportError:
@@ -70,7 +71,6 @@ RESUME_FILE = 'resume.json'         # in the work folder: the key of the run who
 STOPPED_FILE = 'stopped.json'       # in the work folder: {"at_ms": time of the stop, "done": n, "total": m} (counts only), written when the check is stopped (SampleQueue's backoff)
 RESUME_FORMAT = 1                   # what resume.json and the layer folder hold; another format starts afresh
 VERTEX = 0                          # the entry's stage byte of a vertex shader (dmsh_abi.h)
-CHAIN_AT, CHAIN_LEN = 8, 16         # the header's DMSH_CHAIN field (the STAMP_FIELDS are the version at 24 and the abi at 116)
 
 
 def sample_size(environ=None):
@@ -141,11 +141,11 @@ def draw_capped(infos, pairs, n, n_first, first_keys, seed, limit=MAX_MATES):
 
 
 def library_infos(L):
-    """[(key, stage, size)] of every entry of a delta.Library: the stage byte and the sum of its modules' SPIR-V sizes (no module is decoded)"""
+    """[(key, stage, size)] of every entry of a shader_library.Library: the stage byte and the sum of its modules' SPIR-V sizes (no module is decoded)"""
     out = []
     for i in range(L.ne):
-        key, _, stage, mc, _, m0, _, _ = struct.unpack_from('<QQBBHIIH', L.m, L.eo + delta.ENTRY.size * i)
-        size = sum(delta.MOD.unpack_from(L.m, L.mo + delta.MOD.size * j)[1] for j in range(m0, min(m0 + mc, L.nm)))
+        key, _, stage, mc, _, m0, _, _ = struct.unpack_from('<QQBBHIIH', L.m, L.eo + shader_library.ENTRY.size * i)
+        size = sum(shader_library.MOD.unpack_from(L.m, L.mo + shader_library.MOD.size * j)[1] for j in range(m0, min(m0 + mc, L.nm)))
         out.append((f'{key:016x}', stage, size))
     return out
 
@@ -215,8 +215,8 @@ def with_mates(sample, infos, pairs, limit=MAX_MATES):
 
 
 def compare(old, new_path, keys):
-    """(the keys compared, [keys whose entry differs or is missing in the new library]) of an older delta.Library and the new library file: entry hashes (vk_android_delta.entry_hash)"""
-    N = delta.Library(new_path)
+    """(the keys compared, [keys whose entry differs or is missing in the new library]) of an older shader_library.Library and the new library file: entry hashes (shader_library.entry_hash)"""
+    N = shader_library.Library(new_path)
     try:
         same, diff = [], []
         for k in keys:
@@ -231,33 +231,12 @@ def compare(old, new_path, keys):
     finally: N.close()
 
 
-def header_problem(old, game, inputs, abi, same_abis=()):
+def header_problem(old, game, inputs):
     """Why an older library cannot be kept by a sample, None when it can: it is the game's, of this ABI (a library of another ABI is read by the host another way) and of the profile's inputs"""
     if old.game != game: return f'the library is of {old.game}, not {game}'
-    if old.abi != abi and old.abi not in same_abis: return f'its ABI {old.abi or "(none)"} is not this APK\'s {abi}'
+    if old.abi != versions.LIBRARY: return f'its library version {old.abi or "(none)"} is not this app\'s {versions.LIBRARY}'
     if old.inputs != inputs: return f'its inputs {old.inputs} are not the profile\'s {inputs}'
     return None
-
-
-KNOWN_FILE = HERE.parent / 'vk_android' / 'vka_known_transitions.tsv'   # rows <old VK chain> <new VK chain> <note> (android/SHADERS.md, Known transitions)
-
-
-def known_transitions(path=KNOWN_FILE):
-    """{(old VK chain, new VK chain)} of the table (its '#' lines are comments); the empty set when it cannot be read"""
-    out = set()
-    try: lines = Path(path).read_text(encoding='utf-8').splitlines()
-    except OSError: return out
-    for ln in lines:
-        c = ln.split('\t')
-        if ln.startswith('#') or len(c) < 2 or not re.fullmatch(r'[0-9a-f]{12}', c[0]) or not re.fullmatch(r'[0-9a-f]{12}', c[1]): continue
-        out.add((c[0], c[1]))
-    return out
-
-
-def known_record(old_version, from_chain, version, when=None):
-    """The marker of a library kept by a known transition (no sample: the table's row is what was proved; ShaderLibs.knownRecord)"""
-    return {'kind': 'known-transition', 'old': old_version, 'from_chain': from_chain, 'version': version, 'sample': 0, 'mismatches': 0,
-            'date': time.strftime('%Y-%m-%d', time.gmtime(when if when is not None else time.time()))}
 
 
 def keep_record(old_version, version, n, requested, seed, diff, when=None):
@@ -265,27 +244,15 @@ def keep_record(old_version, version, n, requested, seed, diff, when=None):
             'date': time.strftime('%Y-%m-%d', time.gmtime(when if when is not None else time.time()))}
 
 
-def restamp_copy(src, dst, version, abi, chain, chunk=1 << 22):
-    """src copied to dst with the header's version, abi and chain fields set (delta.restamped_header, and the chain field)"""
-    with open(src, 'rb') as a, open(dst, 'wb') as b:
-        h = bytearray(delta.restamped_header(a.read(128), version, abi))
-        h[CHAIN_AT:CHAIN_AT + CHAIN_LEN] = chain.encode('ascii').ljust(CHAIN_LEN, b'\0')
-        b.write(h)
-        while True:
-            x = a.read(chunk)
-            if not x: break
-            b.write(x)
-        b.flush(); os.fsync(b.fileno())
-
-
-def accept(shaders, old_version, version, abi, chain, record):
+def accept(shaders, old_version, version, record):
     """Takes the older library over as this version's: shaders/v-<old>/dmsh_vk.lib copied with its header's fields set, with its inputs.tsv and the marker KEEP_FILE, into
     shaders/.restamp-<version>/, then moved to shaders/v-<version>/ by rename (a pack that has one meanwhile keeps its own). The older library stays. → whether it was moved"""
     shaders = Path(shaders); src, want, tmp = shaders / f'v-{old_version}', shaders / f'v-{version}', shaders / f'.restamp-{version}'
     if (want / 'dmsh_vk.lib').is_file(): return False
     shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
     try:
-        restamp_copy(src / 'dmsh_vk.lib', tmp / 'dmsh_vk.lib', version, abi, chain)
+        shutil.copyfile(src / 'dmsh_vk.lib', tmp / 'dmsh_vk.lib')
+        shader_library.restamp(tmp / 'dmsh_vk.lib', version, versions.LIBRARY)
         if (src / 'inputs.tsv').is_file(): shutil.copy2(src / 'inputs.tsv', tmp / 'inputs.tsv')
         (tmp / KEEP_FILE).write_text(json.dumps(record, sort_keys=True) + '\n')
         if want.is_dir() and not any(want.iterdir()): want.rmdir()
@@ -293,42 +260,6 @@ def accept(shaders, old_version, version, abi, chain, record):
         return True
     except OSError:
         shutil.rmtree(tmp, ignore_errors=True); raise
-
-
-def write_fields(lib, version, abi, chain):
-    """The header's version, abi and chain fields rewritten in place (zero-padded ASCII, as restamp_copy), synced"""
-    with open(lib, 'r+b') as f:
-        for at, ln, v in ((CHAIN_AT, CHAIN_LEN, chain), (24, 16, version), (116, 12, abi)):
-            f.seek(at); f.write((v or '').encode('ascii')[:ln].ljust(ln, b'\0'))
-        f.flush(); os.fsync(f.fileno())
-
-
-KNOWN_DIR, KNOWN_JOURNAL = '.known-', 'known-move.txt'   # as ShaderLibs.knownKeep
-
-
-def known_move(shaders, old_version, version, abi, chain, record):
-    """A known transition MOVES the older library in (ShaderLibs.knownKeep, the same steps): a journal in v-<old>, v-<old> renamed to .known-<version>, the header's fields
-    rewritten in place, the marker last, renamed to v-<version>. A first rename that fails leaves the older library where it was; a later failure puts it back. → whether it moved"""
-    shaders = Path(shaders); src, want, mid = shaders / f'v-{old_version}', shaders / f'v-{version}', shaders / f'{KNOWN_DIR}{version}'
-    if (want / 'dmsh_vk.lib').is_file() or mid.exists(): return False
-    if want.is_dir():
-        try: want.rmdir()
-        except OSError: return False
-    old = delta.Library(str(src / 'dmsh_vk.lib')); fields = (old.version, old.abi, old.chain); old.close()
-    (src / KNOWN_JOURNAL).write_text('\t'.join([old_version, record.get('from_chain', ''), fields[1] or '-', fields[2] or '-', version, abi, chain]) + '\n')
-    try: os.rename(src, mid)
-    except OSError: (src / KNOWN_JOURNAL).unlink(missing_ok=True); return False
-    try:
-        write_fields(mid / 'dmsh_vk.lib', version, abi, chain)
-        (mid / KEEP_FILE).write_text(json.dumps(record, sort_keys=True) + '\n')   # the marker last
-        (mid / KNOWN_JOURNAL).unlink(missing_ok=True)
-        os.rename(mid, want)
-        return True
-    except OSError:
-        write_fields(mid / 'dmsh_vk.lib', *fields)
-        (mid / KEEP_FILE).unlink(missing_ok=True); (mid / KNOWN_JOURNAL).unlink(missing_ok=True)
-        os.rename(mid, src)
-        return False
 
 
 def result_path(shaders, version): return Path(shaders) / f'.sample-{version}.json'
@@ -395,7 +326,7 @@ def translate(game, work, keys, infos, rom, main_spec, jobs):
         finally:
             if saved is None: os.environ.pop('DMSH_VK_BATCH', None)
     finally: ticker.stop()
-    lib = root / 'lib' / f'v-{LAYER.chain_version() or ""}' / 'dmsh_vk.lib'
+    lib = root / 'lib' / f'v-{versions.SHADERS}' / 'dmsh_vk.lib'
     return (str(lib) if lib.is_file() else None), rc, sum(1 for _ in (root / 'req').glob('*.ctl'))
 
 
@@ -419,7 +350,7 @@ def record_verify(root, version, kept_lib, layer_lib):
     → one log line (counts only)"""
     vdir = Path(root) / 'lib' / f'v-{version}'
     done = read_verified(vdir)
-    K, N = delta.Library(str(kept_lib)), delta.Library(str(layer_lib))
+    K, N = shader_library.Library(str(kept_lib)), shader_library.Library(str(layer_lib))
     try:
         new = []
         for k, i in sorted(N.index.items()):
@@ -437,10 +368,10 @@ def record_verify(root, version, kept_lib, layer_lib):
     return f'sampled keep verify: {n_same} of {n_same + n_diff} played shaders identical' + (f', {n_diff} differ (the layer\'s entries are used)' if n_diff else '')
 
 
-def stable_seed(game_id, old_version, version, chain):
-    """The seed of a check when none is given: the same for one older library and these tools (the game, the older version, DMSH_VK_CHAIN and DMSH_CHAIN), so a check that was
+def stable_seed(game_id, old_version, version):
+    """The seed of a check when none is given: the same for one older library and these tools (the game, the older version and this one), so a check that was
     stopped draws the same sample when it runs again and reuses what it translated; another version of the tools draws anew"""
-    h = hashlib.sha256(f'sampled-keep\0{game_id}\0{old_version}\0{version}\0{chain}'.encode()).digest()
+    h = hashlib.sha256(f'sampled-keep\0{game_id}\0{old_version}\0{version}'.encode()).digest()
     return int.from_bytes(h[:4], 'big') & 0x7fffffff
 
 
@@ -455,9 +386,9 @@ def file_stamp(spec):
     return [str(spec)]
 
 
-def resume_key(game_id, old_version, version, chain, inputs, abi, rom, main_spec, n, n_first, seed, keys):
-    """What the translations a stopped check left are valid for: another chain, inputs, game file, sample size or seed (another draw) starts afresh"""
-    return {'format': RESUME_FORMAT, 'game': game_id, 'old': old_version, 'version': version, 'chain': chain, 'inputs': inputs, 'abi': abi,
+def resume_key(game_id, old_version, version, inputs, abi, rom, main_spec, n, n_first, seed, keys):
+    """What the translations a stopped check left are valid for: another version, inputs, game file, sample size or seed (another draw) starts afresh"""
+    return {'format': RESUME_FORMAT, 'game': game_id, 'old': old_version, 'version': version, 'inputs': inputs, 'abi': abi,
             'files': [file_stamp(rom), file_stamp(main_spec)], 'n': n, 'first': n_first, 'seed': seed,
             'keys': hashlib.sha256('\n'.join(sorted(keys)).encode()).hexdigest()[:16], 'count': len(keys)}
 
@@ -495,18 +426,11 @@ def clear_resume(work):
     for f in (RESUME_FILE, STOPPED_FILE, PROGRESS_FILE): (work / f).unlink(missing_ok=True)
 
 
-def chain_of_tree():
-    """DMSH_CHAIN of these tools (dm/gfx/nvn/dmsh_chain.h)"""
-    m = re.search(r'#define DMSH_CHAIN "([0-9a-f]+)"', (HERE.parent / 'nvn' / 'dmsh_chain.h').read_text())
-    return m.group(1) if m else ''
-
-
-def run(game, pack, old_version, abi, inputs, work, rom, main_spec, n, seed, jobs, translate_fn=translate, out=print, same_abis=(), n_first=None, known=KNOWN_FILE):
+def run(game, pack, old_version, inputs, work, rom, main_spec, n, seed, jobs, translate_fn=translate, out=print, n_first=None):
     """The whole check → (exit code, result record). translate_fn(game, work, keys, infos, rom, main, jobs) → (new library path or None, the translation's exit code, requests written).
     seed None: stable_seed (the same draw for this older library and these tools, so a stopped check resumes)"""
-    import shader_layer as LAYER
-    version = LAYER.chain_version() or ''
-    if seed is None: seed = stable_seed(game.id, old_version, version, chain_of_tree())
+    version = versions.SHADERS
+    if seed is None: seed = stable_seed(game.id, old_version, version)
     shaders = Path(pack) / 'shaders'
     oldlib = shaders / f'v-{old_version}' / 'dmsh_vk.lib'
     rec = {'kind': 'sampled-keep', 'old': old_version, 'version': version, 'seed': seed, 'requested': 0, 'sample': 0, 'mismatches': 0, 'accepted': False, 'why': ''}
@@ -519,17 +443,11 @@ def run(game, pack, old_version, abi, inputs, work, rom, main_spec, n, seed, job
         except OSError: pass
         rec['why'] = 'stopped'; out(f'sampled keep: stopped, no verdict ({reused_results(work, keys)} of {len(keys)} shaders translated are kept for the next run)'); return EXIT_STOPPED, rec
     keys = []
-    try: old = delta.Library(str(oldlib))
+    try: old = shader_library.Library(str(oldlib))
     except (OSError, ValueError) as e: return done(EXIT_INELIGIBLE, f'the older library cannot be read: {e}')
     try:
-        bad = header_problem(old, game.id, inputs, abi, same_abis)
+        bad = header_problem(old, game.id, inputs)
         if bad: return done(EXIT_INELIGIBLE, bad)
-        if (old.version, version) in known_transitions(known):   # a known transition of the tools: kept with no sample (the host verifies what is played)
-            rec.update(kind='known-transition', from_chain=old.version)
-            old.close()   # (it is moved: nothing may hold it open)
-            if not known_move(shaders, old_version, version, abi, chain_of_tree(), known_record(old_version, rec['from_chain'], version)): return done(EXIT_INELIGIBLE, 'the known transition could not move the library (left where it was)')
-            rec['accepted'] = True
-            return done(EXIT_ACCEPTED, f'known transition {rec["from_chain"]} to {version}: the library moved in with no sample')
         infos = library_infos(old)
         srcs = rom_sources(game, {k for k, _, _ in infos})
         infos = [i for i in infos if i[0] in srcs]
@@ -540,7 +458,7 @@ def run(game, pack, old_version, abi, inputs, work, rom, main_spec, n, seed, job
             f' (at most {n}), of {len(infos)} shaders' + (f'; {len(dropped)} vertex shaders left out for their many pairs' if dropped else ''))
         rec['requested'] = len(sample); rec['from_first'] = from_first; rec['from_random'] = from_random; rec['total'] = len(keys)
         n_first_used = first_size() if n_first is None else n_first
-        if prepare_resume(work, resume_key(game.id, old_version, version, chain_of_tree(), inputs, old.abi, rom, main_spec, n, n_first_used, seed, keys)):
+        if prepare_resume(work, resume_key(game.id, old_version, version, inputs, old.abi, rom, main_spec, n, n_first_used, seed, keys)):
             rec['reused'] = reused_results(work, keys)
             out(f'sampled keep: resuming, {rec["reused"]} of {len(keys)} shaders translated by an earlier run that was stopped')
         try: new, rc, nreq = translate_fn(game, work, keys, infos, rom, main_spec, jobs)
@@ -554,7 +472,7 @@ def run(game, pack, old_version, abi, inputs, work, rom, main_spec, n, seed, job
         if verdict == 'different': return done(EXIT_DIFFERENT, f'not accepted: {len(diff)} of {len(checked)} checked shaders differ')   # (a count, never the keys)
         if verdict == 'few': return done(EXIT_INELIGIBLE, why)
         record = keep_record(old_version, version, len(checked), len(keys), seed, 0)
-        if not accept(shaders, old_version, version, abi, chain_of_tree(), record): return done(EXIT_INELIGIBLE, 'the pack has a library of this version already')
+        if not accept(shaders, old_version, version, record): return done(EXIT_INELIGIBLE, 'the pack has a library of this version already')
         rec['accepted'] = True
         return done(EXIT_ACCEPTED, f'sampled keep: {len(checked)} of {len(checked)} shaders identical')
     finally:
@@ -573,7 +491,7 @@ def rom_sources(game, keys):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--game', required=True); ap.add_argument('--pack', required=True); ap.add_argument('--old', required=True)
-    ap.add_argument('--same-abis', default=''); ap.add_argument('--abi', required=True); ap.add_argument('--inputs', required=True); ap.add_argument('--work', required=True)
+    ap.add_argument('--inputs', required=True); ap.add_argument('--work', required=True)
     ap.add_argument('--romfs', required=True); ap.add_argument('--main')
     ap.add_argument('--n', type=int); ap.add_argument('--first', type=int); ap.add_argument('--seed', type=int)
     ap.add_argument('--jobs', type=int, default=int(os.environ.get('J', '1')))
@@ -589,8 +507,7 @@ def main(argv=None):
     stacks = open(Path(a.work) / 'stacks.txt', 'w')   # (its own file: the packer's stdout is not a file descriptor faulthandler can write to)
     faulthandler.dump_traceback_later(90, repeat=True, file=stacks)   # where a slow or stuck check waits, every 1.5 minutes (cancelled at the end)
     try:
-        code, _ = run(G.load(a.game), a.pack, a.old, a.abi, a.inputs, a.work, a.romfs, a.main, n, seed, a.jobs, same_abis=tuple(a.same_abis.split()),
-                       n_first=first_size() if a.first is None else max(0, a.first))
+        code, _ = run(G.load(a.game), a.pack, a.old, a.inputs, a.work, a.romfs, a.main, n, seed, a.jobs, n_first=first_size() if a.first is None else max(0, a.first))
     finally:
         faulthandler.cancel_dump_traceback_later(); stacks.close()
     return code

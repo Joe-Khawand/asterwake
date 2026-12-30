@@ -133,12 +133,6 @@ class Results(unittest.TestCase):
         self.ns['VKV'] = 'vk1'
         self.assertEqual(self.ns['result_file'](str(p)), (None, False))
 
-    def test_same_version_other_tools_kept(self):   # tools vk_android_same.tsv maps to the same version: the result is still valid (a phone's layer is not rebuilt)
-        p = self.write('00000000000000ec')
-        self.ns['TOOLS'] = 'tools1'
-        h, cut = self.ns['result_file'](str(p))
-        self.assertEqual((h['key'], cut), ('00000000000000ec', False))
-
     def test_failure_without_modules(self):
         self.ns['STAGE_OF']['00000000000000ff'] = 'vs'
         self.ns['write_result']('00000000000000ff', 'translation failed', 'no spv', None, None)

@@ -34,10 +34,10 @@ final class ShaderState {
     /**
      * The "Shaders needed" text (the card's Why? and the page's row): what is missing, why the game cannot build it while it plays (off), and what the player can do.
      * otherInputs: the pack has this version's library made from other shader tables (the host would load it: the layer cannot fill it); dump: Prepare can start from the
-     * game's file (Pack.isDump); delta: shaders a delta update translates (-1: none known, Pack.deltaShaders); total: the profile's shader count; minutes: Prepare's time
+     * game's file (Pack.isDump); minutes: Prepare's time
      * for the whole set ("about 9-40 minutes", ShaderLibs.minutesText)
      */
-    static String neededText(Off off, boolean otherInputs, boolean dump, int delta, int total, String minutes) {
+    static String neededText(Off off, boolean otherInputs, boolean dump, String minutes) {
         StringBuilder s = new StringBuilder(otherInputs ? Words.s("prepare_the_pack_s_shaders_were", "The app was updated, and this game's shaders need making again.")
                 : Words.s("prepare_the_pack_has_no_shaders", "This game has no shaders for this app version yet."));
         if (!otherInputs) switch (off) {
@@ -48,9 +48,7 @@ final class ShaderState {
             default: break;
         }
         if (dump) {
-            if (delta == 0) s.append(Words.s("prepare_prepare_shaders_updates_them_none", " Prepare shaders updates them; none needs translating again."));
-            else if (delta > 0) s.append(String.format(Locale.US, " Prepare shaders translates the %,d new ones (the other %,d are reused).", delta, Math.max(0, total - delta)));
-            else s.append(Words.s("prepare_prepare_shaders_makes_them_from", " Prepare shaders makes them from your dump (") + minutes + Words.s("prepare_the_game_s_code_is", ")."));
+            s.append(Words.s("prepare_prepare_shaders_makes_them_from", " Prepare shaders makes them from your dump (") + minutes + Words.s("prepare_the_game_s_code_is", ")."));
         } else {
             s.append(Words.s("prepare_this_game_s_file_is_2", " This game's file is not one the phone can prepare: build the library on a computer (scripts/pack_android.py) and add it with Import a library on the game's page, ")
                     + Words.s("prepare_or_import_a_whole_pack", "or import a whole pack (the game page › Files and mods › Import pack…)."));
@@ -79,7 +77,7 @@ final class ShaderState {
 
     /**
      * covered: the shader layer builds what the game asks for while it runs with no library (Pack.shadersOnDemand, or ShaderLibs.layerCovers for a pack being made);
-     * olderPlays: the pack has an older library the host plays meanwhile (Pack.playableLibrary, Pack.legacyLibrary) or one the layer fills; code: the game's code needs
+     * olderPlays: the pack has an older library the host plays meanwhile (Pack.playableLibrary) or one the layer fills; code: the game's code needs
      * rewriting (another build, other tools); shaders: this APK's library is missing or stale (Pack.libraryProblem). A code update never needs new shaders: they depend on
      * the profile's shader inputs, not on the code, so the older library or the layer plays the rewritten code
      */

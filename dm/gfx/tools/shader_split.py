@@ -87,7 +87,8 @@ import nup
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../games')); import game as _game
 from profile_guess import glsl_sources
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import uepak
-import unmarked
+import shader_key, unmarked
+from shader_key import CTL_MAGIC, NVN2_KEY_CTL, compute_facts, compute_key, compute_layout, ctl_len, nvn2_ctl   # noqa: F401  (also used as this module's by its importers)
 GAME = _game.load()   # the current game profile (DM_GAME, required): source group rules and the table header note
 GROUPS, NOTE = GAME.pairs('shader_groups'), GAME.get('shader_note')
 KEY_SKIP = tuple(int(x, 0) for x in GAME.get('shader_key_skip', '0+0').split('+'))   # control bytes the keys hash as zeros (key_ctl); dm/games/game.py checks the form
@@ -95,7 +96,7 @@ KEY_SKIP = tuple(int(x, 0) for x in GAME.get('shader_key_skip', '0+0').split('+'
 # hle_glslc.c), the shader code archives of Unreal paks once decoded on the Mac (uepak.py, DM_OODLE_JOB, hle_oodle.c), the NSP script deciding from the files which of these two to make; and shaders the
 # host saved when the map did not have them (DM_NVN_SHDUMP, read from <version dir>/nvn_shdump or DM_NVN_SHDUMP_DIR: nvn_dumps)
 
-CTL_MAGIC, GFX_MAGIC, CS_MAGIC = bytes.fromhex('34127698'), bytes.fromhex('78563412'), bytes.fromhex('79563412')
+GFX_MAGIC, CS_MAGIC = bytes.fromhex('78563412'), bytes.fromhex('79563412')
 STAGES = ['vs', 'hs', 'ds', 'gs', 'ps', 'cs']
 # An NVN2 BNSH program has stage slots past those six: 7 holds the task shader and 8 the mesh shader (The Legend of Zelda: Ocarina of Time's Model and Foliage .bfsha,
 # 1,699 task and 1,739 mesh shaders; read from the six slots alone, every mesh-shaded draw was missing from the map and dropped). Slot 6 holds Nintendo Switch 2 Welcome Tour's ray tracing shader, which is left out (bnsh_shaders)
@@ -136,38 +137,11 @@ def zstd_mod():
         except ImportError: red(f'Python {sys.version_info[0]}.{sys.version_info[1]} has no compression.zstd (3.14+): pip install backports.zstd')
     return zstd
 
-NVN2_KEY_CTL = 0x48
-def nvn2_ctl(ctl):
-    """An NVN2 (Switch 2) control section: version 0xc9 at +4, the code area's length at +0x44 (dmsh_ampere.py). +0x30 holds the section's length in BNSH files (0xd8; 0xd0 in
-    effects, 0x930 / 0x338 in sead's primitive drawer) and 0 in agl's BAHS files and in memory, so the key takes the first 0x48 bytes with +0x30 as zero (the host's keys_hash)"""
-    return len(ctl) >= NVN2_KEY_CTL and ctl[:4] == CTL_MAGIC and ctl[4:8] == b'\xc9\0\0\0'
 
-def ctl_len(ctl):
-    """Number of control bytes in the key: an NVN2 section's own length (+0x30; the host's keys_hash takes the same); else control +0x20 holds the section's own length. Every control section of Mario, Fire Emblem Engage, Metroid Dread and 13 Sentinels is at least 0x880 bytes, so the first 0x880 are used;
-    SDK 10's Super Mario 3D World + Bowser's Fury has 2,888 that are only 0x850 bytes (the bfsha in ShaderData, 6 layouts), with other data right after them, so only their own length is used (the same as the host's keys_hash)"""
-    if nvn2_ctl(ctl): return NVN2_KEY_CTL
-    n = struct.unpack_from('<I', ctl, 0x20)[0]
-    return n if 0x760 <= n < 0x880 else 0x880
+def key_ctl(ctl): return shader_key.key_ctl(ctl, KEY_SKIP)
 
-def key_ctl(ctl):
-    """The control bytes in the key: ctl_len of them, with the profile's shader_key_skip range as zeros (the host's keys_hash does the same). Batman: Arkham Knight's engine shares one control section
-    among shaders whose sections differ only in GLSLC's compile information (+0x778..+0x791, +0x7d0..+0x7e7; its shader_key_skip 0x770+0x78): masked, its 24,721 sections are 5,615"""
-    c = ctl[:ctl_len(ctl)]
-    if nvn2_ctl(ctl): return c[:0x30] + bytes(4) + c[0x34:]
-    return c[:KEY_SKIP[0]] + bytes(KEY_SKIP[1]) + c[KEY_SKIP[0] + KEY_SKIP[1]:] if KEY_SKIP[1] and KEY_SKIP[0] + KEY_SKIP[1] <= len(c) else c
+def skey(ctl, code, layout=False): return shader_key.skey(ctl, code, layout, KEY_SKIP)
 
-def skey(ctl, code, layout=False):
-    h = hashlib.sha256(key_ctl(ctl)); h.update(code)
-    base = h.hexdigest()[:16]
-    return compute_key(base, ctl) if layout else base
-
-def compute_key(base, ctl):
-    # Only an NVN2 compute program with a complete layout can have a second identity.
-    # The first 8 bytes, original key, four little-endian words and 9 driver bytes match vka_shader.c.
-    if len(ctl) < 0xbc or not nvn2_ctl(ctl) or ctl[0x56] != 5: return None
-    local, shared, driver = compute_layout(ctl)
-    if not all(local) or shared > 0xffffffff: return None
-    return hashlib.sha256(b'NVN2-CS1' + bytes.fromhex(base) + struct.pack('<4I', *local, shared) + driver).hexdigest()[:16]
 
 def matches_key(key, ctl, code):
     base = skey(ctl, code)
@@ -266,11 +240,6 @@ def entry(where, st, ctl, code, key, sig=None):
     if PREPARE_SCAN is not None and not IN_WORKER: ctl, code = _BYTES.setdefault(ctl, ctl), _BYTES.setdefault(code, code)   # as share_bytes, but before the file's end: a pack that repeats others' shaders takes no room
     return (where, st, ctl, code, meta)
 
-def compute_layout(ctl):
-    """Translation inputs beyond the NVN2 lookup key. Match compute_facts and dmsh_build.job_for's nvn2_cs, ignoring padding."""
-    facts = compute_facts(ctl)
-    driver = ctl[0xa9:0xab] + ctl[0xb1:0xb6] + ctl[0xba:0xbc]
-    return tuple(facts['local']), facts['shared'], bytes(driver)
 
 def compute_rank(where):
     """For equivalent layouts prefer a reader over a scan hit, then base over add-on content."""
@@ -674,11 +643,6 @@ def glslc_stage(ctl, code):
     headerless_cs = code[:4] not in (CS_MAGIC, GFX_MAGIC) and len(ctl) >= 0x754 and all(struct.unpack_from('<3I', ctl, 0x748))
     return 'cs' if code[:4] == CS_MAGIC or headerless_cs else sph_stage(code) if code[:4] == GFX_MAGIC and len(code) >= 0x34 else None
 
-def compute_facts(ctl):
-    """The split and the run-time layer use the same workgroup dimensions and 16-byte shared memory alignment."""
-    at = 0x58 if nvn2_ctl(ctl) else 0x748
-    x, y, z, shared = struct.unpack_from('<4I', ctl, at)
-    return {'local': [x, y, z], 'shared': (shared + 15) // 16 * 16}
 
 def glslc_layout(d, h):
     """The header of the GLSLC output at h → (the whole output's length, section count, first section header, distance between section headers), all relative to the output.
@@ -5989,16 +5953,9 @@ def scan_digest(argv, jobs, sources=None, identities=None):
             except FileNotFoundError: identities[path] = None
         h.update(repr((j, identities[path])).encode())
     if KEEP is not None: h.update(('\0keep\0' + ','.join(sorted(KEEP))).encode())   # DM_SPLIT_SELECTED: which shaders' code the results hold
-    # Progress-only changes can retain the fingerprint of the exact source they were compared with.
-    tools = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(tools, 'split_scan_same.tsv')) as f:
-        same = {(name, bytes.fromhex(current)): bytes.fromhex(previous)
-                for name, current, previous in (line.split() for line in f if line.strip() and not line.startswith('#'))}
     for p in digest_sources() if sources is None else sources:
-        name = os.path.basename(p)
-        h.update(f'\0{name}\0'.encode())
-        with open(p, 'rb') as f: digest = hashlib.sha256(f.read()).digest()
-        h.update(same.get((name, digest), digest) if os.path.dirname(p) == tools else digest)
+        h.update(f'\0{os.path.basename(p)}\0'.encode())
+        with open(p, 'rb') as f: h.update(hashlib.sha256(f.read()).digest())
     return h.hexdigest()
 
 class ArchiveProgress:

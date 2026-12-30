@@ -1,9 +1,9 @@
 static void mip_bitmap(void) {
     done = 7;
-    uint32_t bits[2][VKA_GML_BITMAP_BYTES / 4] = {{123}, {456}};
+    uint32_t bits[2][VKA_GML_BYTES / 4] = {{123}, {456}};
     gml_log free_log = {.s.ptr=(uint8_t *)bits[1]};
     gml_log held = {.s.ptr=(uint8_t *)bits[0], .reuse_after=9, .next=&free_log};
-    g_gml_free[0]=&held;
+    g_gml_free=&held;
     uint8_t table[34 * DMSH_GMEM_MAP_ENTRY] = {0};
     for (unsigned i=1; i<=33; i++) {
         uint64_t r[2]={i*4096,(i+1)*4096};
@@ -11,7 +11,7 @@ static void mip_bitmap(void) {
     }
     VkDescriptorBufferInfo bi;
     assert(vka_tex_gml_take(&bi,table,33));
-    assert(g_gml_pending==&free_log && g_gml_free[0]==&held);
+    assert(g_gml_pending==&free_log && g_gml_free==&held);
     assert(bits[0][0]==123 && !bits[1][0]);
     mip_check out[MIP_CHECK_MAX];
     // Segment numbers include the sink at 0. Cross a word boundary.

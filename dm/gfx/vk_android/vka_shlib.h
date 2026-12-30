@@ -12,35 +12,33 @@ typedef struct {
     _Atomic uint64_t *hash;   // one cached content hash per entry in an immutable file mapping
     uint32_t *same;   // per entry the first one that is the same shader under another key (vka_shlib_same); NULL: every entry is its own
     int mapped;   // 1: base is a mapping of the file (vka_shlib_open); 2: base is a malloc'd image of one entry (vka_shlib_extract); vka_shlib_close undoes either
-    int by_abi;   // taken by its abi only: its chain or vk_chain is not the host's (an older library played while its update runs); 1 = the host's ABI, 2 = a compatible older one
-    unsigned differs;   // taken by an older ABI of vka_abi_compat.h (by_abi too): what its modules do otherwise (VKA_ABI_*); 0 for the host's own ABI
+    int by_abi;   // of another shaders version, taken by its library version (an older library played while its update runs)
 } vka_shlib;
 
-// Checks a library image against what the host was built with: magic, version, chain, vk_chain and game (NULL = not checked), then every table and range inside the file and the
-// entries' key order. abi (the host's DMSH_VK_ABI; NULL = versions only): a library whose chain or vk_chain differs is still taken when its header's abi is this one (by_abi),
-// or, when abi is this host's DMSH_VK_ABI, a compatible older one (vka_abi_compat.h; differs says what to follow), the rule for an older library while its delta update runs
-// (android/SHADERS.md#delta-updates). 1 = usable; else 0 and err says why (one line)
-int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn);
+// Checks a library image against what the host was built with: magic, format, version (DM_SHADERS_VERSION) and game (NULL = not checked), then every table and range inside the
+// file and the entries' key order. abi (DM_LIBRARY_VERSION; NULL = version only): a library of another shaders version is still taken when its header names this library version
+// (by_abi), the rule for an older library while its update runs (android/SHADERS.md#delta-updates). 1 = usable; else 0 and err says why (one line)
+int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *version, const char *game, const char *abi, char *err, size_t errn);
 // Maps path read-only and checks it as above
-int vka_shlib_open(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn);
+int vka_shlib_open(vka_shlib *L, const char *path, const char *version, const char *game, const char *abi, char *err, size_t errn);
 // For the live layer, report the file actually opened across a concurrent rename. Returns 1 on success,
 // 0 for a transient open/stat/map error, -1 for an invalid file. On 1 or -1, opened receives the file's identity.
 struct stat;
-int vka_shlib_open_file(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn, struct stat *opened);
+int vka_shlib_open_file(vka_shlib *L, const char *path, const char *version, const char *game, const char *abi, char *err, size_t errn, struct stat *opened);
 void vka_shlib_close(vka_shlib *L);
 // Entry e of L as a library of its own: one malloc'd image of L's header (translator answers, ABI) with e (rebased), its bindings, its module records and its blob bytes (c1
 // and every module), checked like a file. The run-time shader layer's shaders keep such a copy (vka_shader.c), so no shader points into a layer file that a newer one
 // replaces and its mapping can go. Its entry hash (vka_shlib_entry_hash) is e's in L. 1 = *out usable (vka_shlib_close frees it); 0 = out of memory or a bad entry (err)
 int vka_shlib_extract(vka_shlib *out, const vka_shlib *L, const dmsh_vk_entry *e, char *err, size_t errn);
-// An empty library: no entries, its header (h, the caller's storage, which must outlive L) the host's own (chain, vk_chain, game, abi; NULL = left zero) with the translator
+// An empty library: no entries, its header (h, the caller's storage, which must outlive L) the host's own (version, game, abi; NULL = left zero) with the translator
 // answers sg (subgroup_size) and sa (ssbo_align) the host's tools build with. Played when a pack has no library but the run-time shader layer may make every shader
 // (vka_shader.c lib_load, android/SHADERS.md "Shaders the library lacks"): every key is a miss. 1 = L usable (0 only for a header string of the wrong length)
-int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *chain, const char *vk_chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *err, size_t errn);
+int vka_shlib_empty(vka_shlib *L, dmsh_vk_header *h, const char *version, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *err, size_t errn);
 
 // After an update that moved the library version: the run-time layer an earlier version left in layers (<layer folder>/lib, folders v-<version>), to be played while this
 // version's is being made. It must read as this host's own ABI and translator answers and hold more shaders than this version's (cur, 12 hex digits) has so far; of several, the
 // newest that holds at least half of what the fullest does (one that only ran for a moment is passed over). 1 = its file's path in out
-int vka_shlib_older_layer(const char *layers, const char *cur, const char *chain, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *out, size_t n);
+int vka_shlib_older_layer(const char *layers, const char *cur, const char *game, const char *abi, uint16_t sg, uint16_t sa, char *out, size_t n);
 
 uint64_t vka_shlib_key(const uint8_t md[8]);   // the host's 8-byte program key (prog_key) as the library's sort key: its 16 hex digits read as one big-endian number
 const dmsh_vk_entry *vka_shlib_find(const vka_shlib *L, uint64_t key);   // NULL = not in the library
@@ -75,5 +73,5 @@ uint64_t vka_shlib_entry_hash(const vka_shlib *L, const dmsh_vk_entry *e);
 // when there is none, and before vka_shlib_find_same looked (once, for a library opened from its file). e: an entry of L's table
 void vka_shlib_find_same(vka_shlib *L);
 const dmsh_vk_entry *vka_shlib_same(const vka_shlib *L, const dmsh_vk_entry *e);
-// A header string (chain, vk_chain, game, inputs: 16 bytes NUL padded) as a C string
+// A header string (shaders, game, inputs: 16 bytes NUL padded) as a C string
 void vka_shlib_str(const char field[16], char out[17]);

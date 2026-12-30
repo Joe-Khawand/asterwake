@@ -2,7 +2,6 @@
 import bisect
 import ctypes
 from contextlib import ExitStack
-import hashlib
 import mmap
 import multiprocessing
 import os
@@ -43,15 +42,13 @@ class NativeScan(unittest.TestCase):
             path = cls.root / (name + '.c')
             path.write_bytes(data)
             lib = path.with_suffix(cls.lib.suffix)
-            digest = hashlib.sha256(data).hexdigest()
             subprocess.run(['cc', '-O2', '-dynamiclib' if mac else '-shared', '-fPIC', '-pthread',
-                            f'-DREWRITE_SOURCE_SHA256="{digest}"', *flags, str(path), '-o', str(lib)], check=True)
+                            *flags, str(path), '-o', str(lib)], check=True)
             return lib
         build(cls.lib.stem, source)
         cls.no_export = build('no_export', source, ['-Drewrite_function=other_function'])
         cls.unresolved = build('unresolved', b'extern int missing_rewrite_symbol; int *p = &missing_rewrite_symbol;',
                                ['-undefined', 'dynamic_lookup'] if mac else [])
-        cls.changed = build('changed', source.replace(b't == 0xd4 || ', b''))
 
     def test_words_and_decode_failures(self):
         rng = random.Random(18)
@@ -99,7 +96,7 @@ class NativeScan(unittest.TestCase):
         with patch.object(ctypes, 'CDLL', side_effect=lambda _: cdll(str(library))) as probe:
             rc, log, stage = self.run_embedded(workers)
         self.assertEqual(rc, 0, log)
-        self.assertEqual(probe.call_count, 0 if diagnostic == 'bridge SHA-256 mismatch' else 1)
+        self.assertEqual(probe.call_count, 1)
         if diagnostic:
             self.assertEqual(log.count('using Python scan:'), 1, log)
             self.assertIn(diagnostic, log)
@@ -115,8 +112,7 @@ class NativeScan(unittest.TestCase):
         expected = self.staged(self.root/'absent', 8, 'absent')
         for n in (1, 8):
             self.assertEqual(self.staged(self.lib, n), expected)
-        for lib, cause in [(self.unresolved, 'missing_rewrite_symbol'), (self.no_export, 'rewrite_function'),
-                           (self.changed, 'source SHA-256 mismatch')]:
+        for lib, cause in [(self.unresolved, 'missing_rewrite_symbol'), (self.no_export, 'rewrite_function')]:
             with self.subTest(library=lib.name):
                 self.assertEqual(self.staged(lib, 8, cause), expected)
 
@@ -127,10 +123,6 @@ class NativeScan(unittest.TestCase):
                 return getattr(cs, name)
         with patch.object(capstone, '_cs', MissingIterator()):
             self.assertEqual(self.staged(self.lib, 8, 'cs_disasm_iter'), expected)
-
-        read = Path.read_bytes
-        with patch.object(Path, 'read_bytes', lambda p: b'raise AssertionError("unaudited bridge ran")' if p.name == 'rewrite_scan.py' else read(p)):
-            self.assertEqual(self.staged(self.lib, 8, 'bridge SHA-256 mismatch'), expected)
 
     @unittest.skipUnless(sys.maxsize > 2**32, 'needs a 64-bit virtual address space')
     def test_large_nro_back_edges(self):

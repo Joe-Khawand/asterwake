@@ -116,7 +116,6 @@ uint64_t vka_done(void) { done_queries++; return done; }
 size_t nvn_dirty_block_bytes(void) { return block_size; }
 uint64_t nvn_dirty_now(void) { return generation; }
 int nvn_dirty_since_span(const void *span, const void *p, size_t len, uint64_t stamp) { return nvn_dirty_since(p, len, stamp); }
-unsigned vka_shader_lib_differs(void) { return 0; }
 int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) { return 0; }
 uint64_t vka_frame(void) { return frame; }
 uint64_t vka_rp_fence(void) { return fence; }

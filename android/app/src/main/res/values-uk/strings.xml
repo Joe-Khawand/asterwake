@@ -136,7 +136,6 @@
     <string name="home_ready">Готово</string>
     <string name="home_ready_lacks">Можна грати без частини графіки</string>
     <string name="home_ready_game_code_update_paused">Уже можна грати · оновлення коду гри на паузі</string>
-    <string name="home_ready_shaders_need_one_update">Можна грати · Оновіть графіку</string>
     <string name="home_ready_updating_game_code">Уже можна грати · оновлення коду гри</string>
     <string name="home_ready_updating_shaders">Можна грати · Обробка графіки</string>
     <string name="home_remakes_what_does_not_fit">Переробляє те, що не підходить</string>
@@ -1359,7 +1358,6 @@
     <string name="prepare_this_game_s_file_is_2">" Файл цієї гри телефон не може підготувати самостійно: зберіть бібліотеку на комп'ютері (scripts/pack_android.py) і додайте її через «Імпортувати бібліотеку» на сторінці гри, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" «Підготувати шейдери» створить їх із вашого дампа ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" «Підготувати шейдери» оновить їх; повторний переклад не потрібен."</string>
     <string name="prepare_free_some_space_or_pick">Звільніть трохи місця або оберіть папку паку, у яку додаток може записувати (сторінка гри › Файли та моди › Папки).</string>
     <string name="prepare_turns_off_building_them_while">вимикає їх збірку під час гри. Вимкніть цей параметр, щоб грати зараз і збирати шейдери на льоту.</string>
     <string name="prepare_to_play_now_and_build">), щоб грати зараз і збирати їх під час гри.</string>
@@ -1448,7 +1446,6 @@
     <string name="prepare_remove_that_game_with_its">): спершу видаліть ту гру разом із її копією або оберіть її там</string>
     <string name="prepare_base_game">Базова гра</string>
     <string name="prepare_rewriting_the_game_s_code">Перезапис коду гри (кілька хвилин, у фоновому режимі). Шейдери актуальні: перекладати нічого.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Графіку оновлено</string>
     <string name="prepare_tap_resume_to_go_on">. Натисніть «Продовжити», щоб іти далі.</string>
     <string name="prepare_ready_to_play_2">Готово до гри.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Графіку оновлено</string>
@@ -1470,7 +1467,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nПотрібно близько 1,5 ГБ вільного місця ("</string>
     <string name="prepare_in_the_background">, у фоновому режимі).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Перезапис коду гри (кілька хвилин) та переклад шейдерів із вашого дампа (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Перезапис коду гри (кілька хвилин). "</string>
     <string name="prepare_the_pack_s_game_code_2">"Застосунок оновився, тому код цієї гри треба створити знову.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nПроцес продовжиться з місця зупинки."</string>
     <string name="prepare_translating_shaders_from_your_dump">Переклад шейдерів із вашого дампа (</string>

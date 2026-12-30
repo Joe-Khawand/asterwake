@@ -15,7 +15,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[2] / 'gfx/tools'
 sys.path.insert(0, str(TOOLS))
 import dmsh_abi as abi
-import vk_android_delta as delta
+import shader_library as delta
 import vk_android_spv as spv
 
 KEY = '0000000000000001'
@@ -65,7 +65,7 @@ def builder(*partners, vertex=True, pixels=(KEY,)):
     # The builder is a command-line script. Run its actual pair classification and finish functions.
     src = (TOOLS / 'vk_android_build.py').read_text()
     facts = {i: {'pair': [KEY], 'mesh': [3, 1, 0, -1, *codes, -2, 1]} for i, codes in enumerate(partners)}
-    ns = dict(collections=collections, json=json, os=os, subprocess=subprocess, tempfile=tempfile, abi=abi, delta=delta, spv=spv,
+    ns = dict(collections=collections, json=json, os=os, subprocess=subprocess, tempfile=tempfile, abi=abi, shader_library=delta, spv=spv,
               FACTS=facts, PAIRS={'vs': pixels} if vertex else {}, VK=delta.VK, PS_INPUTS={},
               loc={KEY: ('ps.bin', 7)}, pc_of={KEY: 'pc'}, DUAL_WANT={KEY}, zstd=None)
     start = src.index('\n', src.index('DUAL_WANT = '))

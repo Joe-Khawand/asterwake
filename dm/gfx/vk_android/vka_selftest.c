@@ -8,8 +8,7 @@
 #include "vk_android.h"
 #include "vka_selftest_spv.h"
 #include "../nvn/nvn_mtl.h"
-#include "../nvn/dmsh_chain.h"
-#include "../nvn/dmsh_chain_vk.h"
+#include "../../versions.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,7 +37,7 @@ static uint8_t *lib_make(size_t *size) {
     uint8_t *L = calloc(1, blo + blob); *size = blo + blob;
     dmsh_vk_header *h = (dmsh_vk_header *)L;
     h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION;
-    memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "selftest", 8); memcpy(h->inputs, "selftest", 8);
+    memcpy(h->shaders, DM_SHADERS_VERSION, strlen(DM_SHADERS_VERSION)); memcpy(h->game, "selftest", 8); memcpy(h->inputs, "selftest", 8);
     h->entry_count = NE; h->entry_off = (uint32_t)eo; h->bind_count = NB; h->bind_off = (uint32_t)bo; h->mod_count = NM; h->mod_off = (uint32_t)mo; h->blob_off = blo; h->blob_size = blob;
     dmsh_vk_entry *e = (dmsh_vk_entry *)(L + eo);
     e[0] = (dmsh_vk_entry){.key = K_VS, .stage = DMSH_VK_STAGE_VS, .mod_count = 1, .mod = 0, .bind = 0, .bind_count = 1, .flags = DMSH_VK_F_GL_DEPTH, .vin_mask = 3};
@@ -104,7 +103,7 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
 
     // The library (kept for the process: the shaders made from it point into it) and its program objects
     static uint8_t *limg; static size_t lsz; static vka_shlib L; static int lib_ok = -1; char err[200] = "";
-    if (lib_ok < 0) { limg = lib_make(&lsz); lib_ok = vka_shlib_check(&L, limg, lsz, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, err, sizeof err); }
+    if (lib_ok < 0) { limg = lib_make(&lsz); lib_ok = vka_shlib_check(&L, limg, lsz, DM_SHADERS_VERSION, NULL, NULL, err, sizeof err); }
     if (!lib_ok) { VRED("selftest: its own shader library is refused: %s", err); bad++; }
     vka_progsh gps, cps; memset(&gps, 0, sizeof gps); memset(&cps, 0, sizeof cps);
     if (lib_ok) { gps.sh[0] = vka_shader_make(&L, K_VS); gps.sh[1] = vka_shader_make(&L, K_FS); cps.sh[5] = vka_shader_make(&L, K_CS); }
@@ -194,7 +193,7 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
     const char *gl = getenv("DM_VK_SHLIB");
     if (gl && *gl) {
         static vka_shlib G; char e2[256];
-        if (!vka_shlib_open(&G, gl, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, e2, sizeof e2)) { VRED("selftest: shader library %s refused: %s", gl, e2); bad++; }
+        if (!vka_shlib_open(&G, gl, DM_SHADERS_VERSION, NULL, NULL, e2, sizeof e2)) { VRED("selftest: shader library %s refused: %s", gl, e2); bad++; }
         else { char game[17]; vka_shlib_str(G.h->game, game); VLOG("selftest: shader library %s (game %s)", gl, game); bad += vka_shlib_check_all(&G) != 0; }
     }
     char pl[200]; mtl_pso_line(pl, sizeof pl);

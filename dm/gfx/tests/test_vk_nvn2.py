@@ -15,15 +15,16 @@ TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS))
 import dmsh_ampere
 import dmsh_abi as abi
+import shader_job
 import vk_android_spv as spv
 
 XLATE = os.environ.get('DMSH_TEST_XLATE')
 
 
 def functions():
-    ns = dict(os=os, struct=struct, dmsh_ampere=dmsh_ampere, FACTS={}, re=re, abi=abi,
+    ns = dict(os=os, struct=struct, dmsh_ampere=dmsh_ampere, re=re, abi=abi,
               VK=dict(DIM_UINT=128, DIM_SINT=64, DIM_MASK=7))
-    for file, names in [('dmsh_build.py', ('job_for', 'decode_ubo_tex', 'early_fragment_tests')), ('vk_android_build.py', ('dim_byte', 'fold_push_offsets'))]:
+    for file, names in [('vk_android_build.py', ('dim_byte', 'fold_push_offsets'))]:
         tree = ast.parse((TOOLS / file).read_text())
         funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
         exec(compile(ast.Module(funcs, []), file, 'exec'), ns)
@@ -53,7 +54,7 @@ class StageBanks(unittest.TestCase):
         ctl[0xaa] = words
         ctl[0xb3] = 3
         ctl[0xba] = 0x40
-        job, _ = NS['job_for']('k', stage, bytes(0x38) + code + ctl, self.work)
+        job, _ = shader_job.job_for('k', stage, bytes(0x38) + code + ctl, self.work, {})
         job.update(ssbo_align=16, local=[32, 1, 1])
         return job
 
@@ -61,8 +62,8 @@ class StageBanks(unittest.TestCase):
         for stage, bank in zip(('vs', 'hs', 'ds', 'gs', 'ps', 'ts', 'ms'), (25, 26, 27, 28, 29, 25, 26)):
             self.assertEqual(self.job(stage)['stage_bank'], bank)
         self.assertEqual(self.job('cs', words=6)['nvn2_cs'], [0, 0, 3, 64, 0, 0, 0, 24])
-        self.assertEqual(NS['decode_ubo_tex']('cp_t_cb24_40', push=True), ((21, 256), (21, 256)))
-        self.assertIsNone(NS['decode_ubo_tex']('cp_t_cb17_40', push=True))
+        self.assertEqual(shader_job.decode_ubo_tex('cp_t_cb24_40', push=True), ((21, 256), (21, 256)))
+        self.assertIsNone(shader_job.decode_ubo_tex('cp_t_cb17_40', push=True))
 
     @unittest.skipUnless(XLATE and shutil.which('spirv-val'), 'needs offline translator and spirv-val')
     def test_push_address_with_constant_offset(self):

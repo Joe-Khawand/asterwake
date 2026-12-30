@@ -149,7 +149,6 @@
     <string name="home_ready">Ready</string>
     <string name="home_ready_lacks">Playable with missing graphics</string>
     <string name="home_ready_game_code_update_paused">You can play now · game code update paused</string>
-    <string name="home_ready_shaders_need_one_update">You can play now · Graphics need an update</string>
     <string name="home_ready_updating_game_code">You can play now · updating game code</string>
     <string name="home_ready_updating_shaders">You can play now · Converting graphics</string>
     <string name="home_remakes_what_does_not_fit">Remakes what does not fit</string>
@@ -1453,7 +1452,6 @@
     <string name="prepare_this_game_s_file_is_2">" This game's file is not one the phone can prepare: build the library on a computer (scripts/pack_android.py) and add it with Import a library on the game's page, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Prepare shaders makes them from your dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Prepare shaders updates them; none needs translating again."</string>
     <string name="prepare_free_some_space_or_pick">Free some space, or pick a pack folder the app can write (the game page › Files and mods › Folders).</string>
     <string name="prepare_turns_off_building_them_while">" turns off building them while you play. Remove it to play now and build them as you play."</string>
     <string name="prepare_to_play_now_and_build">) to play now and build them as you play.</string>
@@ -1544,7 +1542,6 @@
     <!-- found by the whole-file sweep -->
     <string name="prepare_base_game">Base game</string>
     <string name="prepare_rewriting_the_game_s_code">Rewriting the game\'s code (a few minutes, in the background). Shaders up to date: nothing to translate.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Graphics up to date</string>
 
     <!-- sentences and clauses of the long messages (Prepare, readiness, shaders ...) -->
     <string name="prepare_tap_resume_to_go_on">. Tap Resume to go on.</string>
@@ -1568,7 +1565,6 @@
     <string name="prepare_n_nneeds_about_1_5">\n\nNeeds about 1.5 GB of free space (</string>
     <string name="prepare_in_the_background">, in the background).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Rewriting the game\'s code (a few minutes) and translating shaders from your dump (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Rewriting the game's code (a few minutes). "</string>
     <string name="prepare_the_pack_s_game_code_2">"The app was updated, so this game's code has to be made again.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">\n\nIt goes on from where it stopped.</string>
     <string name="prepare_translating_shaders_from_your_dump">Translating shaders from your dump (</string>

@@ -1,7 +1,7 @@
 """The launcher's digest of a run's log (LogDigest.java with android/app/src/jvmtest's LogDigestJvmTest; ExitWatch's "The game stopped unexpectedly" notice): on the
 same synthetic logs and exit records it prints what dm/tools/log_digest.py prints in the sections it keeps (the first line, verdict with its likely cause, crash,
 [RED] / error lines, rules), also for a log longer than the part it reads (line numbers counted from the file's start); every regex of dm/tools/log_rules.tsv and
-log_noise.tsv compiles under Java's java.util.regex; its key-line patterns are scripts/bug_report.py's; its redaction is the tool's; the notice's likely cause
+log_noise.tsv compiles under Java's java.util.regex; its key-line patterns and its redaction are the tool's; the notice's likely cause
 and doc link; and the APK takes the tables from dm/tools at build time, never from a copy. The JVM parts are skipped without a JDK."""
 import shutil
 import subprocess
@@ -209,7 +209,7 @@ class LauncherDigest(unittest.TestCase):
             self.assertIn(r['id'], jv_map)
             self.assertEqual(jv_map[r['id']], r['meaning'], f"meaning mismatch for {r['id']}")
 
-    def test_key_patterns_are_bug_reports(self):
+    def test_key_patterns_are_the_tools(self):
         k1, k2 = self.java('keys').split('\n')[:2]
         self.assertEqual([k1, k2], [L.KEY_LINE.pattern.replace("\\'", "'"), L.KEY_LINE2.pattern])
 

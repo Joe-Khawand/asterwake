@@ -1,14 +1,12 @@
 // The Android Vulkan replay's shader library reader and binding walker (dm/gfx/vk_android/vka_shlib.c, vka_bind.c), on the Mac: a library built here by hand (header checks,
 // lookups, a raw and a zstd module, refusals), the walker against hand-made NVN state, and, when it is on this machine, the real Donkey Kong Bananza library: every entry's
 // records walked, modules decompressed. The real library is game-derived and private: DM_VK_SHLIB=<path to dmsh_vk.lib> names it (the work folder's
-// android-shaders/lib/v-<DMSH_VK_CHAIN>/dmsh_vk.lib); without it that part is skipped. DM_VK_SHLIB_ALL=1 decompresses every module (about 1.7 GB of SPIR-V) instead of a sample
+// android-shaders/lib/v-<DM_SHADERS_VERSION>/dmsh_vk.lib); without it that part is skipped. DM_VK_SHLIB_ALL=1 decompresses every module (about 1.7 GB of SPIR-V) instead of a sample
 #include "../../gfx/vk_android/vka_shlib.h"
 #include "../../gfx/vk_android/vka_bind.h"
-#include "../../gfx/vk_android/vka_abi_compat.h"
 #include "../../gfx/vk_android/vka_gml.h"
 #include "../../gfx/vk_android/vka_mixed_binding.h"
-#include "../../gfx/nvn/dmsh_chain.h"
-#include "../../gfx/nvn/dmsh_chain_vk.h"
+#include "../../versions.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,7 +33,7 @@ static img_t make_lib(void) {
     img_t L = {calloc(1, blo + blob), blo + blob};
     dmsh_vk_header *h = (dmsh_vk_header *)L.p;
     h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION;
-    put_str(h->chain, DMSH_CHAIN); put_str(h->vk_chain, DMSH_VK_CHAIN); put_str(h->game, "0100000000001000"); put_str(h->inputs, "test");
+    put_str(h->shaders, DM_SHADERS_VERSION); put_str(h->game, "0100000000001000"); put_str(h->inputs, "test");
     h->entry_count = NE; h->entry_off = (uint32_t)eo; h->bind_count = NB; h->bind_off = (uint32_t)bo; h->mod_count = NM; h->mod_off = (uint32_t)mo; h->blob_off = blo; h->blob_size = blob;
     dmsh_vk_entry *e = (dmsh_vk_entry *)(L.p + eo);
     e[0] = (dmsh_vk_entry){.key = 0x0011223344556677ull, .stage = DMSH_VK_STAGE_VS, .mod_count = 1, .mod = 0, .bind = 0, .bind_count = 1, .vin_mask = 3, .flags = DMSH_VK_F_GL_DEPTH};
@@ -55,22 +53,21 @@ static img_t make_lib(void) {
 
 static void test_made(void) {
     img_t I = make_lib(); vka_shlib L; char err[256];
-    CHECK(vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, DMSH_VK_CHAIN, "0100000000001000", NULL, err, sizeof err), "made library refused: %s", err);
-    CHECK(!vka_shlib_check(&L, I.p, I.n, "000000000000", DMSH_VK_CHAIN, NULL, NULL, err, sizeof err) && strstr(err, "translator chain"), "chain mismatch: %s", err);
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, NULL, err, sizeof err) && strstr(err, "Vulkan chain"), "vk chain mismatch: %s", err);
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, DMSH_VK_CHAIN, "040074A01BF12000", NULL, err, sizeof err) && strstr(err, "game"), "game mismatch: %s", err);
-    CHECK(!vka_shlib_check(&L, I.p, I.n - 1, NULL, NULL, NULL, NULL, err, sizeof err), "a cut file passed");
+    CHECK(vka_shlib_check(&L, I.p, I.n, DM_SHADERS_VERSION, "0100000000001000", NULL, err, sizeof err), "made library refused: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, "000000000000", NULL, NULL, err, sizeof err) && strstr(err, "shaders version"), "version mismatch: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, DM_SHADERS_VERSION, "040074A01BF12000", NULL, err, sizeof err) && strstr(err, "game"), "game mismatch: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n - 1, NULL, NULL, NULL, err, sizeof err), "a cut file passed");
     // Another version is taken by the ABI its header records (an older library while the delta update runs), only with that exact ABI; one without the field never
     dmsh_vk_header *H = (dmsh_vk_header *)I.p;
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, DMSH_VK_ABI, err, sizeof err) && strstr(err, "ABI none"), "a library without abi taken by ABI: %s", err);
-    memcpy(H->abi, DMSH_VK_ABI, sizeof H->abi);
-    CHECK(vka_shlib_check(&L, I.p, I.n, "000000000000", "000000000000", "0100000000001000", DMSH_VK_ABI, err, sizeof err) && L.by_abi, "same ABI refused: %s", err);
-    CHECK(vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, DMSH_VK_ABI, err, sizeof err) && !L.by_abi, "own version marked by_abi");
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, NULL, err, sizeof err), "another version taken without an ABI asked");
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, "0123456789ab", err, sizeof err) && strstr(err, "Vulkan chain"), "another ABI taken: %s", err);
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", "040074A01BF12000", DMSH_VK_ABI, err, sizeof err) && strstr(err, "game"), "same ABI, other game taken: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, "000000000000", NULL, DM_LIBRARY_VERSION, err, sizeof err) && strstr(err, "library version none"), "a library without abi taken by ABI: %s", err);
+    memcpy(H->abi, DM_LIBRARY_VERSION, sizeof H->abi);
+    CHECK(vka_shlib_check(&L, I.p, I.n, "000000000000", "0100000000001000", DM_LIBRARY_VERSION, err, sizeof err) && L.by_abi, "same ABI refused: %s", err);
+    CHECK(vka_shlib_check(&L, I.p, I.n, DM_SHADERS_VERSION, NULL, DM_LIBRARY_VERSION, err, sizeof err) && !L.by_abi, "own version marked by_abi");
+    CHECK(!vka_shlib_check(&L, I.p, I.n, "000000000000", NULL, NULL, err, sizeof err), "another version taken without an ABI asked");
+    CHECK(!vka_shlib_check(&L, I.p, I.n, "000000000000", NULL, "0123456789ab", err, sizeof err) && strstr(err, "shaders version"), "another ABI taken: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, "000000000000", "040074A01BF12000", DM_LIBRARY_VERSION, err, sizeof err) && strstr(err, "game"), "same ABI, other game taken: %s", err);
     memset(H->abi, 0, sizeof H->abi);
-    vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err);
+    vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err);
     uint8_t md[8] = {0xa0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77};
     const dmsh_vk_entry *fs = vka_shlib_find(&L, vka_shlib_key(md)), *vs = vka_shlib_find(&L, 0x0011223344556677ull);
     CHECK(fs && fs->stage == DMSH_VK_STAGE_FS && vs && vs->stage == DMSH_VK_STAGE_VS, "lookup");
@@ -86,24 +83,24 @@ static void test_made(void) {
     w = vka_shlib_spirv(&L, &bad, &nb, err, sizeof err); CHECK(!w, "a short destination was accepted"); free(w);
     // Out-of-order entries are refused
     dmsh_vk_entry *e = (dmsh_vk_entry *)(I.p + 128); uint64_t k = e[0].key; e[0].key = e[1].key + 1;
-    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err) && strstr(err, "order"), "order: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err) && strstr(err, "order"), "order: %s", err);
     e[0].key = k;
     // NVN2 task and mesh entries (stages 6 and 7) are accepted; a stage past them is refused
-    e[0].stage = DMSH_VK_STAGE_TS; CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "task entry refused: %s", err);
-    e[0].stage = DMSH_VK_STAGE_MS; CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "mesh entry refused: %s", err);
-    e[0].stage = DMSH_VK_STAGE_MS + 1; CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err) && strstr(err, "stage"), "stage 8 accepted: %s", err);
+    e[0].stage = DMSH_VK_STAGE_TS; CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err), "task entry refused: %s", err);
+    e[0].stage = DMSH_VK_STAGE_MS; CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err), "mesh entry refused: %s", err);
+    e[0].stage = DMSH_VK_STAGE_MS + 1; CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err) && strstr(err, "stage"), "stage 8 accepted: %s", err);
     e[0].stage = DMSH_VK_STAGE_VS;
     // Offsets past 4 GiB (Pokemon Pokopia's 9.8 GB blob) take their high bits from c1_off_hi / off_hi; in this small file they point past the blob and are refused
     dmsh_vk_module *mm = (dmsh_vk_module *)(I.p + 128 + 2 * 64 + 3 * 24);
     mm[1].off_hi = 1;
-    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err) && strstr(err, "past the blob"), "module high offset bits ignored: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err) && strstr(err, "past the blob"), "module high offset bits ignored: %s", err);
     CHECK(vka_shlib_mod_off(&mm[1]) == (1ull << 32 | mm[1].off), "module offset %llx", (unsigned long long)vka_shlib_mod_off(&mm[1]));
     mm[1].off_hi = 0;
     e[1].c1_off_hi = 2;
-    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err) && strstr(err, "c1 bytes past the blob"), "c1 high offset bits ignored: %s", err);
+    CHECK(!vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err) && strstr(err, "c1 bytes past the blob"), "c1 high offset bits ignored: %s", err);
     CHECK(vka_shlib_c1_off(&e[1]) == (2ull << 32 | e[1].c1_off), "c1 offset %llx", (unsigned long long)vka_shlib_c1_off(&e[1]));
     e[1].c1_off_hi = 0;
-    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "library refused after the high bits were cleared: %s", err);
+    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err), "library refused after the high bits were cleared: %s", err);
     free(I.p);
 }
 
@@ -111,12 +108,12 @@ static void test_made(void) {
 // whatever its header says (a restamped library, a delta update's reused entry); another for a changed module or c1 byte
 static void test_entry_hash(void) {
     img_t I = make_lib(); vka_shlib L; char err[256];
-    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "made library refused: %s", err);
+    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err), "made library refused: %s", err);
     uint64_t h0 = vka_shlib_entry_hash(&L, &L.ent[0]), h1 = vka_shlib_entry_hash(&L, &L.ent[1]);
     CHECK(h0 && h1 && h0 != h1, "entry hashes %llx %llx", (unsigned long long)h0, (unsigned long long)h1);
     // Restamped: another header (inputs, ABI), the same entries
     img_t R = {malloc(I.n), I.n}; memcpy(R.p, I.p, I.n); dmsh_vk_header *rh = (dmsh_vk_header *)R.p; put_str(rh->inputs, "restamped"); memset(rh->abi, '7', sizeof rh->abi);
-    vka_shlib LR; CHECK(vka_shlib_check(&LR, R.p, R.n, NULL, NULL, NULL, NULL, err, sizeof err), "restamped library refused: %s", err);
+    vka_shlib LR; CHECK(vka_shlib_check(&LR, R.p, R.n, NULL, NULL, NULL, err, sizeof err), "restamped library refused: %s", err);
     CHECK(vka_shlib_entry_hash(&LR, &LR.ent[0]) == h0 && vka_shlib_entry_hash(&LR, &LR.ent[1]) == h1, "a restamped library changed the entry hashes");
     // Moved: the blob's bytes 16 further on (module and c1 offsets with them)
     const dmsh_vk_header *h = (const dmsh_vk_header *)I.p; size_t blo = (size_t)h->blob_off, blob = (size_t)h->blob_size;
@@ -124,7 +121,7 @@ static void test_entry_hash(void) {
     dmsh_vk_header *mh = (dmsh_vk_header *)M.p; mh->blob_size += 16;
     dmsh_vk_module *mm = (dmsh_vk_module *)(M.p + mh->mod_off); for (uint32_t i = 0; i < mh->mod_count; i++) mm[i].off += 16;
     dmsh_vk_entry *me = (dmsh_vk_entry *)(M.p + mh->entry_off); me[1].c1_off += 16;
-    vka_shlib LM; CHECK(vka_shlib_check(&LM, M.p, M.n, NULL, NULL, NULL, NULL, err, sizeof err), "moved library refused: %s", err);
+    vka_shlib LM; CHECK(vka_shlib_check(&LM, M.p, M.n, NULL, NULL, NULL, err, sizeof err), "moved library refused: %s", err);
     CHECK(vka_shlib_entry_hash(&LM, &LM.ent[0]) == h0 && vka_shlib_entry_hash(&LM, &LM.ent[1]) == h1, "moving the blob changed the entry hashes");
     // Changed: one byte of the pixel shader's stored module, then one of its c1 bytes; the vertex shader stays
     size_t zo = (size_t)((const dmsh_vk_module *)(I.p + h->mod_off))[1].off;
@@ -151,12 +148,12 @@ static void test_same(void) {
     }
     e[3].flags ^= 1; e[6].stage = e[7].stage = DMSH_VK_STAGE_CS; tm[4].off = (uint32_t)(n2 + zo); e[5].c1_off += (uint32_t)n2;
     char path[] = "/tmp/t_shlib_XXXXXX", err[256]; int fd = mkstemp(path); CHECK(fd >= 0 && write(fd, T.p, T.n) == (ssize_t)T.n, "temporary file"); close(fd);
-    vka_shlib L; CHECK(vka_shlib_open(&L, path, NULL, NULL, NULL, NULL, err, sizeof err), "twins' library refused: %s", err);
+    vka_shlib L; CHECK(vka_shlib_open(&L, path, NULL, NULL, NULL, err, sizeof err), "twins' library refused: %s", err);
     CHECK(vka_shlib_same(&L, L.ent + 2) == L.ent + 2, "not looked yet"); vka_shlib_find_same(&L);
     static const int want[NE] = {0, 1, 1, 3, 4, 5, 6, 7};
     for (int i = 0; L.h && i < NE; i++) CHECK(vka_shlib_same(&L, L.ent + i) == L.ent + want[i], "entry %d is the same as %d, expected %d", i, (int)(vka_shlib_same(&L, L.ent + i) - L.ent), want[i]);
     vka_shlib_close(&L);
-    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err) && vka_shlib_same(&L, L.ent + 1) == L.ent + 1, "a library in memory");
+    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err) && vka_shlib_same(&L, L.ent + 1) == L.ent + 1, "a library in memory");
     unlink(path); free(I.p); free(T.p);
 }
 
@@ -175,7 +172,7 @@ static void test_move_vertex(void) {
 static void test_extract(void) {
     img_t I = make_lib(); vka_shlib L; char err[256];
     dmsh_vk_header *H = (dmsh_vk_header *)I.p; H->subgroup_size = 64; H->ssbo_align = 16;
-    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err), "made library refused: %s", err);
+    CHECK(vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err), "made library refused: %s", err);
     for (uint32_t i = 0; i < L.h->entry_count; i++) {
         const dmsh_vk_entry *e = &L.ent[i]; uint64_t h = vka_shlib_entry_hash(&L, e);
         vka_shlib X; CHECK(vka_shlib_extract(&X, &L, e, err, sizeof err), "entry %u not extracted: %s", i, err);
@@ -192,7 +189,7 @@ static void test_extract(void) {
         CHECK(wa && wb && na == nb && !memcmp(wa, wb, na), "module words: %s", err);
         free(wa); free(wb);
         vka_shlib_close(&X); CHECK(!X.h, "closed");
-        free(I.p); I = make_lib(); H = (dmsh_vk_header *)I.p; H->subgroup_size = 64; H->ssbo_align = 16; vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, NULL, err, sizeof err);
+        free(I.p); I = make_lib(); H = (dmsh_vk_header *)I.p; H->subgroup_size = 64; H->ssbo_align = 16; vka_shlib_check(&L, I.p, I.n, NULL, NULL, NULL, err, sizeof err);
     }
     free(I.p);
 }
@@ -447,7 +444,7 @@ static void test_real(void) {
     const char *p = getenv("DM_VK_SHLIB");
     if (!p || access(p, R_OK)) { printf("t_android_shlib: no real library (DM_VK_SHLIB=%s): skipped\n", p ? p : "unset"); return; }
     vka_shlib L; char err[256];
-    if (!vka_shlib_open(&L, p, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, err, sizeof err)) { CHECK(0, "real library refused: %s", err); return; }
+    if (!vka_shlib_open(&L, p, DM_SHADERS_VERSION, NULL, NULL, err, sizeof err)) { CHECK(0, "real library refused: %s", err); return; }
     char game[17]; vka_shlib_str(L.h->game, game);
     int all = getenv("DM_VK_SHLIB_ALL") != NULL;
     static vka_bstate s; memset(&s, 0, sizeof s);   // every slot bound, at 256-byte aligned addresses
@@ -535,105 +532,43 @@ static void test_real(void) {
     vka_shlib_close(&L);
 }
 
-// ---------- Older ABIs played while the update runs (vka_abi_compat.h) ----------
-static void test_compat(void) {
-    // The table was checked against this host's ABI; when DMSH_VK_ABI moves, its rows are checked again and VKA_ABI_COMPAT_FOR raised (until then no row is used)
-    CHECK(!strcmp(VKA_ABI_COMPAT_FOR, DMSH_VK_ABI), "vka_abi_compat.h was checked against ABI %s, this tree's is %s: check its rows against the headers' diff", VKA_ABI_COMPAT_FOR, DMSH_VK_ABI);
-    // DMSH_VK_ABI_COMPAT (the launcher's list) is the table's ABIs in order, and no row is this host's own ABI
-    char list[256] = ""; size_t n = 0;
-    for (int i = 0; i < VKA_ABI_COMPAT_N; i++) {
-        CHECK(strlen(vka_abi_compat[i].abi) == 12 && strspn(vka_abi_compat[i].abi, "0123456789abcdef") == 12, "row %d: abi %s", i, vka_abi_compat[i].abi);
-        CHECK(strcmp(vka_abi_compat[i].abi, DMSH_VK_ABI), "row %d is the host's own ABI", i);
-        n += (size_t)snprintf(list + n, sizeof list - n, "%s%s", i ? " " : "", vka_abi_compat[i].abi);
-    }
-    CHECK(!strcmp(list, DMSH_VK_ABI_COMPAT), "DMSH_VK_ABI_COMPAT \"%s\", the table's rows \"%s\"", DMSH_VK_ABI_COMPAT, list);
-    CHECK(vka_abi_compat_of("674db0a4ff79") == (int)VKA_ABI_LOG_PAGES, "674db0a4ff79: differences %d", vka_abi_compat_of("674db0a4ff79"));
-    CHECK(vka_abi_compat_of(DMSH_VK_ABI) == -1 && vka_abi_compat_of("0123456789ab") == -1, "a row that is no older ABI");
-
-    // A library of another version with the older ABI is taken by the host's ABI (by_abi 2, its differences), not by another ABI asked, and never as its own version
-    img_t I = make_lib(); vka_shlib L; char err[256]; dmsh_vk_header *H = (dmsh_vk_header *)I.p;
-    memcpy(H->abi, "674db0a4ff79", 12);
-    CHECK(vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", "0100000000001000", DMSH_VK_ABI, err, sizeof err) && L.by_abi == 2 && L.differs == VKA_ABI_LOG_PAGES,
-          "the older ABI refused or unmarked: %s (by_abi %d, differs %#x)", err, L.by_abi, L.differs);
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, "0123456789ab", err, sizeof err), "the older ABI taken for another host ABI");
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, NULL, err, sizeof err), "the older ABI taken with no ABI asked");
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", "040074A01BF12000", DMSH_VK_ABI, err, sizeof err) && strstr(err, "game"), "the older ABI, other game taken: %s", err);
-    memcpy(H->abi, "0123456789ab", 12);
-    CHECK(!vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, DMSH_VK_ABI, err, sizeof err) && strstr(err, "Vulkan chain"), "an unknown ABI taken: %s", err);
-    memcpy(H->abi, DMSH_VK_ABI, 12);
-    CHECK(vka_shlib_check(&L, I.p, I.n, DMSH_CHAIN, "000000000000", NULL, DMSH_VK_ABI, err, sizeof err) && L.by_abi == 1 && !L.differs, "the host's ABI: by_abi %d, differs %#x", L.by_abi, L.differs);
-    free(I.p);
-}
-
 // ---------- After an update: the earlier version's run-time layer that is played while this version's is made (vka_shlib_older_layer) ----------
 static void put_layer(const char *root, const char *v, unsigned entries, const char *abi, long mtime) {
     char p[600]; snprintf(p, sizeof p, "%s/v-%s", root, v); mkdir(p, 0777); snprintf(p, sizeof p, "%s/v-%s/dmsh_vk.lib", root, v);
-    img_t I = make_lib(); dmsh_vk_header *H = (dmsh_vk_header *)I.p; memset(H->vk_chain, 0, sizeof H->vk_chain); memcpy(H->vk_chain, v, strlen(v)); memcpy(H->abi, abi, 12); H->entry_count = entries; H->subgroup_size = 64; H->ssbo_align = 64;
+    img_t I = make_lib(); dmsh_vk_header *H = (dmsh_vk_header *)I.p; memset(H->shaders, 0, sizeof H->shaders); memcpy(H->shaders, v, strlen(v)); memcpy(H->abi, abi, 12); H->entry_count = entries; H->subgroup_size = 64; H->ssbo_align = 64;
     FILE *f = fopen(p, "wb"); if (f) { fwrite(I.p, 1, I.n, f); fclose(f); } free(I.p);
     struct timeval t[2] = {{mtime, 0}, {mtime, 0}}; utimes(p, t);
 }
 static void test_older_layer(void) {
     char root[] = "/tmp/shlayerXXXXXX", got[600], cmd[64]; if (!mkdtemp(root)) { CHECK(0, "no folder"); return; }
-#define OLDER(sg) vka_shlib_older_layer(root, DMSH_VK_CHAIN, DMSH_CHAIN, "0100000000001000", DMSH_VK_ABI, sg, 64, got, sizeof got)
+#define OLDER(sg) vka_shlib_older_layer(root, DM_SHADERS_VERSION, "0100000000001000", DM_LIBRARY_VERSION, sg, 64, got, sizeof got)
     CHECK(!OLDER(64), "an empty folder gave %s", got);
-    put_layer(root, "aaaaaaaaaaaa", 2, DMSH_VK_ABI, 1000); put_layer(root, "bbbbbbbbbbbb", 2, "0123456789ab", 3000);
+    put_layer(root, "aaaaaaaaaaaa", 2, DM_LIBRARY_VERSION, 1000); put_layer(root, "bbbbbbbbbbbb", 2, "0123456789ab", 3000);
     CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "the one of this ABI, got %s", got);
     CHECK(!OLDER(32), "other translator answers taken: %s", got);
-    put_layer(root, "cccccccccccc", 1, DMSH_VK_ABI, 2000);
+    put_layer(root, "cccccccccccc", 1, DM_LIBRARY_VERSION, 2000);
     CHECK(OLDER(64) && strstr(got, "v-cccccccccccc/"), "the newest with at least half, got %s", got);
-    put_layer(root, "cccccccccccc", 0, DMSH_VK_ABI, 2000);
+    put_layer(root, "cccccccccccc", 0, DM_LIBRARY_VERSION, 2000);
     CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "a newer one that hardly ran is passed over, got %s", got);
-    put_layer(root, DMSH_VK_CHAIN, 1, DMSH_VK_ABI, 4000);
+    put_layer(root, DM_SHADERS_VERSION, 1, DM_LIBRARY_VERSION, 4000);
     CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "this version's still has fewer, got %s", got);
-    put_layer(root, DMSH_VK_CHAIN, 2, DMSH_VK_ABI, 4000);
+    put_layer(root, DM_SHADERS_VERSION, 2, DM_LIBRARY_VERSION, 4000);
     CHECK(!OLDER(64), "this version's has them all, got %s", got);
-    put_layer(root, "aaaaaaaaaaaa", 2, "674db0a4ff79", 1000); put_layer(root, "cccccccccccc", 0, "674db0a4ff79", 1000); put_layer(root, DMSH_VK_CHAIN, 0, DMSH_VK_ABI, 4000);
-    CHECK(!OLDER(64), "an ABI whose modules do something otherwise: %s", got);
-    put_layer(root, "aaaaaaaaaaaa", 2, "4e5aa1485a71", 1000);
-    CHECK(OLDER(64) && strstr(got, "v-aaaaaaaaaaaa/"), "an older ABI this host plays as its own, got %s", got);
-    CHECK(!OLDER(32), "and that one with other translator answers: %s", got);
     snprintf(cmd, sizeof cmd, "rm -r %s", root); if (system(cmd)) printf("%s stays\n", root);
 }
 
-// ---------- The write log's two formats (vka_gml.h), written as the modules write them ----------
-static void gml_store_bitmap(uint32_t *w, int entry) { w[entry >> 5] |= 1u << (entry & 31); }   // GlobalToStorage since a319e773: the entry's bit (a load, then an atomic or)
-static void gml_store_pages(uint32_t *w, uint64_t addr) {   // before it: the page into the hash set, 8 compare-and-swap probes, word 0 when none is free
-    uint32_t page = (uint32_t)(addr >> 32) << 20 | (uint32_t)addr >> 12, hash = (page * 0x9e3779b1u) >> (32 - VKA_GML_PAGES_LOG2);
-    for (int p = 0; p < 8; p++) { uint32_t *slot = &w[((hash + p) & ((1u << VKA_GML_PAGES_LOG2) - 1)) + 1]; if (*slot == 0 || *slot == page) { *slot = page; return; } }
-    w[0] = 1;
-}
-typedef struct { int entries[64], ne; uint64_t pages[2048]; int np; } gml_seen;
+// ---------- The write log (vka_gml.h), written as the modules write it ----------
+static void gml_store(uint32_t *w, int entry) { w[entry >> 5] |= 1u << (entry & 31); }
+typedef struct { int entries[64], ne; } gml_seen;
 static void seen_entry(void *a, int k) { gml_seen *s = a; if (s->ne < 64) s->entries[s->ne] = k; s->ne++; }
-static void seen_page(void *a, uint64_t p) { gml_seen *s = a; if (s->np < 2048) s->pages[s->np] = p; s->np++; }
-static int has_page(const gml_seen *s, uint64_t p) { for (int i = 0; i < s->np && i < 2048; i++) if (s->pages[i] == p) return 1; return 0; }
-static void test_gml(void) {
-    CHECK(vka_gml_bytes(0) == DMSH_GMEM_MAP_ENTRIES / 8 && vka_gml_bytes(VKA_ABI_LOG_PAGES) == 4100 && VKA_GML_MAX_BYTES == 4100, "log sizes %u %u %d",
-          vka_gml_bytes(0), vka_gml_bytes(VKA_ABI_LOG_PAGES), (int)VKA_GML_MAX_BYTES);
-    static uint32_t w[VKA_GML_MAX_BYTES / 4]; gml_seen s;
-    // The bitmap: every entry bit but entry 0's, high entries too (past the old table's 4096), in order
-    memset(w, 0, sizeof w); memset(&s, 0, sizeof s);
+static void test_gml(void) {   // every entry's bit but entry 0's, in order
+    static uint32_t w[VKA_GML_BYTES / 4]; gml_seen s = {0};
     int want[] = {1, 31, 32, 159, 4095, 4096, DMSH_GMEM_MAP_ENTRIES - 1};
-    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) { gml_store_bitmap(w, want[i]); gml_store_bitmap(w, want[i]); }
-    gml_store_bitmap(w, 0);
-    CHECK(!vka_gml_walk(w, 0, seen_entry, seen_page, &s), "the bitmap reported an overflow");
-    CHECK(s.ne == (int)(sizeof want / sizeof want[0]) && !s.np, "the bitmap: %d entries, %d pages", s.ne, s.np);
-    for (unsigned i = 0; i < sizeof want / sizeof want[0] && (int)i < s.ne; i++) CHECK(s.entries[i] == want[i], "the bitmap's entry %u: %d, want %d", i, s.entries[i], want[i]);
-    // The page-hash set of 674db0a4ff79's modules: each page once, whatever the store's offset in it, guest addresses past 4 GiB too
-    memset(w, 0, sizeof w); memset(&s, 0, sizeof s);
-    uint64_t pages[] = {0x80001000ull, 0x80002000ull, 0x123456000ull, 0x8000000000ull, 0xfff000ull};
-    for (unsigned i = 0; i < sizeof pages / sizeof pages[0]; i++) { gml_store_pages(w, pages[i] + 0x10); gml_store_pages(w, pages[i] + 0xffc); }
-    CHECK(!vka_gml_walk(w, VKA_ABI_LOG_PAGES, seen_entry, seen_page, &s), "the page set reported an overflow");
-    CHECK(s.np == (int)(sizeof pages / sizeof pages[0]) && !s.ne, "the page set: %d pages, %d entries", s.np, s.ne);
-    for (unsigned i = 0; i < sizeof pages / sizeof pages[0]; i++) CHECK(has_page(&s, pages[i]), "the page set lost page %#llx", (unsigned long long)pages[i]);
-    // Read as a bitmap, the same words name entries, not those pages: the format must be the library's
-    memset(&s, 0, sizeof s); vka_gml_walk(w, 0, seen_entry, seen_page, &s);
-    CHECK(!s.np && s.ne > 0, "the page set read as a bitmap: %d entries", s.ne);
-    // More pages than slots: word 0 says so, and the slots that were filled are all read
-    memset(w, 0, sizeof w); memset(&s, 0, sizeof s);
-    for (uint64_t i = 0; i < 2000; i++) gml_store_pages(w, 0x100000000ull + (i << 12));
-    int full = vka_gml_walk(w, VKA_ABI_LOG_PAGES, seen_entry, seen_page, &s);
-    int filled = 0; for (int k = 1; k <= 1 << VKA_GML_PAGES_LOG2; k++) filled += w[k] != 0;
-    CHECK(full && s.np == filled && filled <= 1 << VKA_GML_PAGES_LOG2, "the full page set: overflow %d, %d pages read, %d slots filled", full, s.np, filled);
+    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) { gml_store(w, want[i]); gml_store(w, want[i]); }
+    gml_store(w, 0);
+    vka_gml_walk(w, seen_entry, &s);
+    CHECK(s.ne == (int)(sizeof want / sizeof want[0]), "%d entries", s.ne);
+    for (unsigned i = 0; i < sizeof want / sizeof want[0] && (int)i < s.ne; i++) CHECK(s.entries[i] == want[i], "entry %u: %d, want %d", i, s.entries[i], want[i]);
 }
 
 int main(void) {
@@ -641,7 +576,6 @@ int main(void) {
     test_sampled_buffers();
     test_made();
     test_entry_hash(); test_same(); test_move_vertex(); test_extract();
-    test_compat();
     test_older_layer();
     test_gml();
     test_walk();

@@ -1471,17 +1471,13 @@ typedef struct gml_log {
     vka_span s;
     uint64_t fence;
     uint64_t reuse_after; // A later submission may also read this bitmap. Decode stores at the original fence.
-    unsigned differs;
     gml_table *map;
 } gml_log;
-static gml_log *g_gml_pending, *g_gml_free[2];  // free lists by log size
-static uint64_t g_gml_pages, g_gml_full, g_gml_none;
+static gml_log *g_gml_pending, *g_gml_free;
+static uint64_t g_gml_pages, g_gml_none;
 int vka_tex_gml_take(VkDescriptorBufferInfo *bi, const uint8_t *table, int count) {
-    unsigned differs = vka_shader_lib_differs();
-    uint32_t n = vka_gml_bytes(differs);
-    int pages = (differs & VKA_ABI_LOG_PAGES) != 0;
     pthread_mutex_lock(&g_tmu);
-    gml_log **slot = &g_gml_free[pages];
+    gml_log **slot = &g_gml_free;
     if (*slot && (*slot)->reuse_after) {
         uint64_t done = vka_done();
         while (*slot && (*slot)->reuse_after > done) slot = &(*slot)->next;
@@ -1490,32 +1486,28 @@ int vka_tex_gml_take(VkDescriptorBufferInfo *bi, const uint8_t *table, int count
     if (!log) {
         log = calloc(1, sizeof *log);
         if (!log) goto no_memory;
-        if (!vka_static(n, V.sb_align, &log->s)) { free(log); goto no_memory; }
+        if (!vka_static(VKA_GML_BYTES, V.sb_align, &log->s)) { free(log); goto no_memory; }
         *slot = log;
     }
-    gml_table *map = NULL;
-    if (!pages) {
-        if (g_gml_pending && !g_gml_pending->fence) map = g_gml_pending->map;
-        if (!map || map->table != table) {
-            map = malloc(sizeof *map + (size_t)count * sizeof map->ranges[0]);
-            if (!map) goto no_memory;
-            map->table = table;
-            map->count = count;
-            map->refs = 0;
-            for (int i = 0; i < count; i++)
-                memcpy(map->ranges[i], table + (size_t)(i + 1) * DMSH_GMEM_MAP_ENTRY, sizeof map->ranges[i]);
-        }
-        map->refs++;
+    gml_table *map = g_gml_pending && !g_gml_pending->fence ? g_gml_pending->map : NULL;
+    if (!map || map->table != table) {
+        map = malloc(sizeof *map + (size_t)count * sizeof map->ranges[0]);
+        if (!map) goto no_memory;
+        map->table = table;
+        map->count = count;
+        map->refs = 0;
+        for (int i = 0; i < count; i++)
+            memcpy(map->ranges[i], table + (size_t)(i + 1) * DMSH_GMEM_MAP_ENTRY, sizeof map->ranges[i]);
     }
+    map->refs++;
     log->map = map;
     log->fence = 0;
     log->reuse_after = 0;
-    log->differs = differs;
-    memset(log->s.ptr, 0, n);
+    memset(log->s.ptr, 0, VKA_GML_BYTES);
     *slot = log->next;
     log->next = g_gml_pending;
     g_gml_pending = log;
-    *bi = (VkDescriptorBufferInfo){log->s.buf, log->s.off, n};
+    *bi = (VkDescriptorBufferInfo){log->s.buf, log->s.off, VKA_GML_BYTES};
     pthread_mutex_unlock(&g_tmu);
     return 1;
 no_memory:
@@ -1572,11 +1564,6 @@ static void gml_entry(void *arg, int k) {
     vka_staging_gpu(a, b - a);
     gw_grow(); g_gw[g_ngw++] = (gw_t){a, b, 0, g_gwseq++, log->fence, GW_OPAQUE, 0, NULL}; g_gml_pages += (b - a) >> 12;
 }
-static void gml_page(void *arg, uint64_t a) {   // the page-hash set of an older ABI: the 4 KiB page at a was written
-    const gml_log *log = arg;
-    vka_staging_gpu(a, 4096);
-    gw_grow(); g_gw[g_ngw++] = (gw_t){a, a + 4096, 0, g_gwseq++, log->fence, GW_OPAQUE, 0, NULL}; g_gml_pages++;
-}
 static void gml_poll(void) {   // caller holds g_tmu
     uint64_t done = vka_done();
     if (!g_gml_pending) return;
@@ -1586,14 +1573,12 @@ static void gml_poll(void) {   // caller holds g_tmu
     while (*link) {
         gml_log *log = *link;
         if (!log->fence || log->fence > done) { link = &log->next; continue; }
-        int full = vka_gml_walk((const uint32_t *)log->s.ptr, log->differs, gml_entry, gml_page, log); g_gml_full += full;
-        if (full) VRED_ONCE("a raw global memory write log ran out of slots: some stores are not followed into textures");
+        vka_gml_walk((const uint32_t *)log->s.ptr, gml_entry, log);
         *link = log->next;
         if (log->map && !--log->map->refs) free(log->map);
         log->map = NULL;
-        int pages = (log->differs & VKA_ABI_LOG_PAGES) != 0;
-        log->next = g_gml_free[pages];
-        g_gml_free[pages] = log;
+        log->next = g_gml_free;
+        g_gml_free = log;
     }
     if (track && g_ngw != before) atomic_fetch_add_explicit(&g_ub_write_epoch, 1, memory_order_release);
 }
@@ -8064,7 +8049,7 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     if (vka_nan_on()) watch_scan(cb);
     static uint64_t nprep, kinds[4], ntake; nprep++;
     if (vka_nan_on()) { for (int i = 0; i < g_ngw; i++) if (g_gw[i].fence && g_gw[i].fence <= vka_done()) kinds[g_gw[i].kind]++;
-        if (nprep % 600 == 0) VLOG("NaN scan: GPU writes into guest memory done so far: %llu copies, %llu fills, %llu inline updates, %llu stores / texture → buffer copies (%llu pages from raw global memory logs, %llu logs full, %llu without a log); textures re-uploaded after them %llu", (unsigned long long)kinds[0], (unsigned long long)kinds[1], (unsigned long long)kinds[2], (unsigned long long)kinds[3], (unsigned long long)g_gml_pages, (unsigned long long)g_gml_full, (unsigned long long)g_gml_none, (unsigned long long)g_gw_late); }
+        if (nprep % 600 == 0) VLOG("NaN scan: GPU writes into guest memory done so far: %llu copies, %llu fills, %llu inline updates, %llu stores / texture → buffer copies (%llu pages from raw global memory logs, %llu without a log); textures re-uploaded after them %llu", (unsigned long long)kinds[0], (unsigned long long)kinds[1], (unsigned long long)kinds[2], (unsigned long long)kinds[3], (unsigned long long)g_gml_pages, (unsigned long long)g_gml_none, (unsigned long long)g_gw_late); }
     (void)ntake;
     if (g_ngw) {
         // The images whose content comes from their storage, by start address, searched for each done write (hundreds a frame, thousands of images). The live images with

@@ -17,7 +17,6 @@ Exit code: 0 (also for a log with problems), 2 the input cannot be read."""
 import argparse
 import collections
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -176,15 +175,9 @@ class Matcher:
 
 # ---------------------------------------------------------------- redaction and normalisation
 
-def _bug_report():
-    spec = importlib.util.spec_from_file_location('bug_report', REPO / 'scripts/bug_report.py')
-    assert spec and spec.loader
-    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-    return m
-
-
-_BR = _bug_report()
-KEY_LINE, KEY_LINE2 = _BR.KEY_LINE, _BR.KEY_LINE2     # scripts/bug_report.py's key-material patterns
+# "key" (title_key, master_key_00, "aes_kek_generation_source = ...") followed by only separators and then 32 or more hex characters: dropped, whatever wrote them
+KEY_LINE = re.compile(r'(?i)key\w*[\s=:"\'\[\],]*[0-9a-fA-F]{32,}')
+KEY_LINE2 = re.compile(r'(?i)(?:title|master|prod|common|aes|kek|rights)[\w ]*[=:]\s*"?[0-9a-fA-F]{32,}\b')   # "titlekek_source = <hex>" and the like
 HEX_RUN = re.compile(r'[0-9a-fA-F]{32,}')
 HEX_LONG = re.compile(r'[0-9a-fA-F]{32}')
 PATHS = [

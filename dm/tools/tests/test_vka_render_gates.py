@@ -11,6 +11,7 @@ GFX = Path(__file__).resolve().parents[2] / 'gfx'
 VK = GFX / 'vk_android'
 sys.path.insert(0, str(GFX / 'tools'))
 import dmsh_abi as abi
+import shader_job
 import vk_android_spv as spv
 
 
@@ -32,15 +33,11 @@ def draw_source():
 
 
 def bindings():
-    ns = {'abi': abi, 'spv': spv, 're': re, 'TEX_BASE': abi.C2_TEX, 'IMG_BASE': abi.C2_IMG,
-          'IMG_SLOTS': abi.C2_IMG_SLOTS, 'SEPTEX_BASE': abi.C2_SEPTEX, 'SEPTEX_SLOT0': abi.SEPTEX_SLOT0,
-          'SAMP_BASE': abi.C2_SAMP, 'POOL_SUFFIX': '_cb0_40000000', 'VK': {'BF_SAMP_RAW': 16}}
-    for file, names in [('dmsh_build.py', ('decode_ubo_tex', 'decode_tex', 'const_sampler', 'c2_array')),
-                        ('vk_android_build.py', ('classify', 'sampler_half'))]:
+    ns = {'abi': abi, 'spv': spv, 're': re, 'shader_job': shader_job, 'POOL_SUFFIX': '_cb0_40000000', 'VK': {'BF_SAMP_RAW': 16}}
+    for file, names in [('vk_android_build.py', ('classify', 'sampler_half'))]:
         tree = ast.parse((GFX / 'tools' / file).read_text())
         funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
         exec(compile(ast.Module(funcs, []), file, 'exec'), ns)
-    ns['NS'] = ns
     return ns['classify']
 
 

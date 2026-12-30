@@ -7,7 +7,7 @@ The host (dm/gfx/vk_android/vka_shader.c, DM_VK_LAYER) writes, for a program wit
 to <layer folder>/req/<key>.ctl and <key>.code, and the pairs (vertex or mesh key, pixel key) of its stages to <layer folder>/req/pairs.tsv. This tool makes a package of those records, a
 temporary profile folder that is the game's own with a shader_map.tsv of the requests (and their pairs added to shader_pairs.tsv) and runs vk_android_build.py on them
 (DM_GAMES_DIR + DM_GAMES_FIRST: the build tool reads that profile), so every module is the one a full build makes of the same shader. The library is
-<layer folder>/lib/v-<DMSH_VK_CHAIN>/dmsh_vk.lib; the prepared library (shaders/v-<V>/) is never touched, and this file is not one of the chain's files, so no library version moves.
+<layer folder>/lib/v-<DM_SHADERS_VERSION>/dmsh_vk.lib; the prepared library (shaders/v-<V>/) is never touched, and this file is not one of the chain's files, so no library version moves.
 The build's results are one file per shader (<layer folder>/lib/v-<V>/results), so a rerun with more requests translates only the new ones. What each version built is its own
 lib/v-<V>/built.tsv: two apps of other versions sharing a pack folder do not settle each other's requests.
 Without --build it only makes the package and the profile (--work, for tests). Exit code: the build's, 2 on a bad request, 3 when the layer folder is past --max-bytes.
@@ -19,7 +19,6 @@ every request again. carry_results moves the results of the last run over to the
 same, vertex padding unchanged, and mesh pixels still vertex-paired or still mesh-only). The state it compares with is saved before the
 build starts, so the results of a run that was killed (lmkd, a Prepare that stopped it) are carried as well as those of a run that ended."""
 import argparse
-import ast
 import functools
 import hashlib
 import json
@@ -34,14 +33,15 @@ from pathlib import Path
 
 T0 = time.time()
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / 'games'))
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'tools'), str(HERE.parents[1] / 'games')]
 if '--game' in sys.argv: os.environ.setdefault('DM_GAME', sys.argv[sys.argv.index('--game') + 1])   # (shader_split.py and the build tool read the profile of DM_GAME when imported)
 import shader_split as S   # noqa: E402
 import game as G           # noqa: E402
 import dmsh_chain          # noqa: E402
+import versions            # noqa: E402
 
 LONG = {'vs': 'vertex', 'hs': 'hull', 'ds': 'domain', 'gs': 'geometry', 'ps': 'pixel', 'cs': 'compute', 'ts': 'task', 'ms': 'mesh'}
-OWN = ('shader_map.tsv', 'shader_pairs.tsv', 'shader_seen.tsv', 'vk_delta.tsv')   # the tables the layer's profile makes itself (the manifest is the game's full build's)
+OWN = ('shader_map.tsv', 'shader_pairs.tsv', 'shader_seen.tsv')   # the tables the layer's profile makes itself
 STATE = 'layer_state.json'   # in lib/v-<V>/: the inputs digests and vertex pairs of the last run, saved as it starts (carry_results)
 BUILT = 'built.tsv'          # in lib/v-<V>/: what that version built (write_built); <layer folder>/built.tsv is the older place, read for its rows of that version
 GRACE_S = 60                 # a request pair younger than this that does not read back may still be being written by the host: left for the next run
@@ -78,13 +78,6 @@ def play_cores(backlog=0):
         except OSError: pass   # (a thread that ended meanwhile, or cores outside the process's cpuset: LayerWatch.bindCores)
     got = os.sched_getaffinity(0)
     print(f'[layer] a game plays: the packer on cores {sorted(got)}' + ('' if got == use else f', not {sorted(use)}: Android keeps it there'), flush=True)
-
-
-def chain_version():
-    """DMSH_VK_CHAIN of these tools (dm/gfx/nvn/dmsh_chain_vk.h, which the APK's tools.zip carries): the layer's lib/v-<V>/; None when the header cannot be read"""
-    try: m = re.search(r'#define DMSH_VK_CHAIN "([0-9a-f]+)"', (HERE.parent / 'nvn' / 'dmsh_chain_vk.h').read_text())
-    except OSError: return None
-    return m.group(1) if m else None
 
 
 def read_requests(req, game, now=None, grace=GRACE_S, with_size=False, links=None):
@@ -146,7 +139,7 @@ def built_path(root, version):
 
 
 def read_built(root, version=None):
-    """{key: (status, version[, compute layout or pairing])} of the version's lib/v-<version>/built.tsv (rows key, ok | fail, the DMSH_VK_CHAIN that built it). Without that file, the rows of that version in
+    """{key: (status, version[, compute layout or pairing])} of the version's lib/v-<version>/built.tsv (rows key, ok | fail, the DM_SHADERS_VERSION that built it). Without that file, the rows of that version in
     <root>/built.tsv, the older place every version shared (a row of another version settles nothing here: its shader is not in this version's library). version None: the
     older file as it is (every row)"""
     out = {}
@@ -162,7 +155,7 @@ def read_built(root, version=None):
 
 
 def settled(row, version):
-    """Whether a built.tsv row settles its request: built, or failed with this version of the tools (a failure is tried once more by the next DMSH_VK_CHAIN: a translator fix)"""
+    """Whether a built.tsv row settles its request: built, or failed with this version of the tools (a failure is tried once more by the next DM_SHADERS_VERSION: a translator fix)"""
     return row is not None and (row[0] == 'ok' or row[1] == version)
 
 
@@ -196,8 +189,8 @@ def pick(reqs, pairs, built, version, batch=None, repair_vs=()):
 def kept_keys(lib):
     """The keys of a kept library (shader_sample.py), the empty set when it cannot be read"""
     try:
-        import vk_android_delta as delta
-        L = delta.Library(str(lib)); keys = set(L.index); L.close(); return keys
+        import shader_library
+        L = shader_library.Library(str(lib)); keys = set(L.index); L.close(); return keys
     except (OSError, ValueError, ImportError): return set()
 
 
@@ -341,47 +334,6 @@ def mesh_pixels(game):
                 for p in json.loads(line.split('\t', 1)[1]).get('pair', ())}
 
 
-def prior_layer(lib, version, game, game_in, run, partners):
-    """Recover entries from real layer builds, never from a sampled base library.
-    The 2904 change affected Maxwell two-part vertices only. 8843 adds a cache
-    lookup, with identical translation. Other transitions require new evidence."""
-    if version != '88438aab141a': return {}, ''
-    import vk_android_delta as delta
-    expected, paths = {}, []
-    pixels = paired_pixels(partners)
-    for old in ('29046098b02d', 'ffef6249a256'):
-        d = lib / ('v-' + old)
-        try:
-            state = json.loads((d / STATE).read_bytes())
-            if not isinstance(state, dict) or state.get('game') != game_in: continue
-            manifest = delta.parse_manifest((d / delta.MANIFEST).read_text())
-            if (manifest['version'], manifest['game'], manifest['inputs']) != (old, game, state.get('layer')): continue
-            source = delta.Library(str(d / 'dmsh_vk.lib'))
-            try:
-                if (source.game, source.version, source.inputs, source.abi) != (game, old, state['layer'], delta.abi_digest()): continue
-            finally: source.close()
-            was = state['vs']
-            if not isinstance(was, dict) or any(not isinstance(ps, list) for ps in was.values()): continue
-            then = paired_pixels(was)
-        except (OSError, ValueError, KeyError, TypeError): continue
-        hashes = manifest['hashes']
-        eligible = set()
-        for k, (ctl, code, stage) in run.items():
-            if hashes.get(k, '-') == '-': continue
-            # The key covers the instructions but omits NVN2 compute layout
-            # fields and, for some NVN games, masked or trailing control bytes.
-            if S.nvn2_ctl(ctl):
-                if stage == 'cs': continue
-            elif S.KEY_SKIP[1] or len(ctl) < 0x24 or S.ctl_len(ctl) != len(ctl): continue
-            elif old == 'ffef6249a256' and stage == 'vs' and len(code) >= 0x80 and int.from_bytes(code[0x30:0x34], 'little') & 0x3c1f == 1: continue
-            if partners.get(k) != was.get(k) or (k in pixels) != (k in then): continue
-            eligible.add(k)
-        for k in eligible:
-            if all(p in eligible for p in partners.get(k, ())): expected.setdefault(k, hashes[k])
-        if eligible: paths.append(str(d))
-    return expected, os.pathsep.join(paths)
-
-
 def carry_results(res, state, game_in, layer_in, partners, changed=(), game=None):
     """The result files of the last run moved over to this run's profile inputs digest (layer_in), when only the layer's own request tables changed: the game's inputs are the
     state's (game_in), and the head's digest is the state's layer digest. A vertex shader whose paired pixel shaders among the layer's keys changed is removed (its padding
@@ -519,7 +471,7 @@ def main(argv=None):
     play_cores()
     game = G.load(a.game)
     root = Path(a.root)
-    version = chain_version() or ''
+    version = versions.SHADERS
     if a.max_bytes and (used := layer_bytes(root, version)) > a.max_bytes:
         print(f'[RED] shader_layer: the layer folder holds {used >> 20} MB, past its quota of {a.max_bytes >> 20} MB: nothing is built'); return 3
     links = set()
@@ -623,15 +575,12 @@ def main(argv=None):
     if lost: print(f'shader_layer: {len(lost)} shaders of the published library are translated again: it stays until they are done', flush=True)
     env['DMSH_VK_LIVE'] = '1' if a.live and lost <= set(keys) else '0'   # (one this run does not build: published at its end only)
     env['DMSH_VK_LIVE_FIRST'] = ' '.join(sorted(lost))
-    expected, sources = prior_layer(lib, version, game.id, game_in, run, partners)
-    for k in refresh: expected.pop(k, None)
-    if expected: env['DMSH_VK_DELTA_FROM'] = sources
     if a.live: env['DMSH_VK_ZSTD'] = '3'   # a full build's level 19 took 35 % of the packer's time in play (Mario Kart World, Thor); the file is 1.4 times the size
     if a.live and len(todo) <= SMALL_RUN: env['DMSH_VK_PROCS'] = '1'
     if a.xlate_batch > 0: env['DMSH_VK_BATCH'] = str(a.xlate_batch)   # (put back after the run, with the rest of env)
     clock = PhaseClock(clock=time.time); clock.t0 = T0   # (the run's start: argument parsing, the request list and the package are "setup")
     mem0 = clock.meminfo(); out0 = sys.stdout; sys.stdout = _Tee(out0, clock)
-    try: rc = run_build(str(pkg), str(lib), env, keys, expected)
+    try: rc = run_build(str(pkg), str(lib), env, keys)
     finally: sys.stdout = out0
     shutil.rmtree(work, ignore_errors=True)
     if rc == 0: write_built(root, keys, version, stamps, pair_bytes, repairs)
@@ -651,35 +600,19 @@ def save_state(vdir, game_in, layer_in, partners, layouts=None):
     tmp = vdir / (STATE + '.tmp'); tmp.write_text(json.dumps({'game': game_in, 'layer': layer_in, 'vs': partners, 'compute': layouts or {}})); os.replace(tmp, vdir / STATE)
 
 
-def kept_parse(tool, parse, kept):
-    """ast.parse for vk_android_build.py, which takes a few functions out of two large scripts by parsing them whole: 2.5 s of every run on the Thor's little cores. The app keeps
-    this process and Python's own modules between runs (dm_pack.c), so a later run finds what the tool looks up: the functions it names and the assignments. By the text's hash"""
-    named = set(re.findall(r"'(\w+)'", Path(tool).read_text()))
-    def run(source, filename='<unknown>', *a, **k):
-        if a or k or not isinstance(source, str) or not str(filename).endswith('.py'): return parse(source, filename, *a, **k)
-        key = hashlib.sha256(source.encode()).digest(), frozenset(named)
-        if kept.get(filename, (None,))[0] != key:
-            body = [n for n in parse(source, filename).body if isinstance(n, ast.Assign) or isinstance(n, ast.FunctionDef) and n.name in named]
-            kept[filename] = key, ast.Module(body=body, type_ignores=[])
-        return kept[filename][1]
-    return run
-
-
-def run_build(pkg, lib, env, order=None, expected=None):
+def run_build(pkg, lib, env, order=None):
     """vk_android_build.py in this process (the phone's app may not start programs: android/ONDEVICE.md, No subprocesses), as `python3 vk_android_build.py --target vulkan pkg lib` with env
     added to the environment; the environment and sys.argv are put back. Pass pick()'s order directly: the package and profile map are sorted and stamp the library."""
     tool = str(HERE / 'vk_android_build.py')
     saved = {k: os.environ.get(k) for k in env}; argv0 = sys.argv
     os.environ.update(env); sys.argv = [tool, '--target', 'vulkan', pkg, lib]
-    parse, ast.parse = ast.parse, kept_parse(tool, ast.parse, ast.__dict__.setdefault('_dm_kept', {}))
     try:
-        runpy.run_path(tool, run_name='__main__', init_globals={'VK_BUILD_ORDER': order, 'PREPARE_HASHES': expected}); return 0
+        runpy.run_path(tool, run_name='__main__', init_globals={'VK_BUILD_ORDER': order}); return 0
     except SystemExit as e:
         if e.code is None or e.code == 0: return 0
         if isinstance(e.code, int): return e.code
         print(e.code, file=sys.stderr); return 1
     finally:
-        ast.parse = parse
         sys.argv = argv0
         for k, v in saved.items():
             if v is None: os.environ.pop(k, None)
@@ -687,7 +620,7 @@ def run_build(pkg, lib, env, order=None, expected=None):
 
 
 def write_built(root, keys, version='', stamps=None, pair_bytes=None, repairs=None):
-    """lib/v-<version>/built.tsv: each key of this run with what the build did (ok, or fail) and the tools' version (DMSH_VK_CHAIN), so the app knows which requests are
+    """lib/v-<version>/built.tsv: each key of this run with what the build did (ok, or fail) and the tools' version (DM_SHADERS_VERSION), so the app knows which requests are
     settled (LayerPending: the pending ones are the requests it does not settle; a failure settles only for its own version, and each version has its own file). The rows of
     requests this run left out are kept; rows of keys no longer requested go. The status is this version's (lib/v-<version>/_vk_build.json). A fourth field records the compute layout or pairing
     when needed. The launcher reads the first three fields. Published together by rename."""

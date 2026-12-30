@@ -136,7 +136,6 @@
     <string name="home_ready">Gotowe</string>
     <string name="home_ready_lacks">Można grać bez części grafiki</string>
     <string name="home_ready_game_code_update_paused">Możesz już grać · aktualizacja kodu gry wstrzymana</string>
-    <string name="home_ready_shaders_need_one_update">Możesz grać · Zaktualizuj grafikę</string>
     <string name="home_ready_updating_game_code">Możesz już grać · aktualizacja kodu gry</string>
     <string name="home_ready_updating_shaders">Możesz grać · Konwersja grafiki</string>
     <string name="home_remakes_what_does_not_fit">Przerabia to, co nie pasuje</string>
@@ -1359,7 +1358,6 @@
     <string name="prepare_this_game_s_file_is_2">" Plik tej gry nie jest taki, który telefon umie przygotować: zbuduj bibliotekę na komputerze (scripts/pack_android.py) i dodaj ją przez Importuj bibliotekę na stronie gry, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Przygotuj shadery tworzy je z twojego zrzutu ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Przygotuj shadery aktualizuje je; żaden nie wymaga ponownego tłumaczenia."</string>
     <string name="prepare_free_some_space_or_pick">Zwolnij miejsce albo wybierz folder pakietu, do którego aplikacja może pisać (strona gry › Pliki i mody › Foldery).</string>
     <string name="prepare_turns_off_building_them_while">" wyłącza budowanie ich w trakcie gry. Usuń go, aby grać teraz i budować je w trakcie gry."</string>
     <string name="prepare_to_play_now_and_build">) aby grać teraz i budować je w trakcie gry.</string>
@@ -1448,7 +1446,6 @@
     <string name="prepare_remove_that_game_with_its">): najpierw usuń tę grę wraz z jej kopią albo wybierz ją tam</string>
     <string name="prepare_base_game">Gra podstawowa</string>
     <string name="prepare_rewriting_the_game_s_code">Przepisywanie kodu gry (kilka minut, w tle). Shadery aktualne: nie ma czego tłumaczyć.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Grafika jest aktualna</string>
     <string name="prepare_tap_resume_to_go_on">. Dotknij Wznów, aby kontynuować.</string>
     <string name="prepare_ready_to_play_2">Gotowe do gry.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafika jest aktualna</string>
@@ -1470,7 +1467,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nPotrzeba około 1,5 GB wolnego miejsca ("</string>
     <string name="prepare_in_the_background">, w tle).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Przepisywanie kodu gry (kilka minut) i tłumaczenie shaderów z twojego zrzutu (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Przepisywanie kodu gry (kilka minut). "</string>
     <string name="prepare_the_pack_s_game_code_2">"Aplikacja została zaktualizowana, więc kod tej gry trzeba utworzyć ponownie.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nKontynuuje od miejsca, w którym się zatrzymało."</string>
     <string name="prepare_translating_shaders_from_your_dump">Tłumaczenie shaderów z twojego zrzutu (</string>

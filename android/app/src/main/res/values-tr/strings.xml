@@ -136,7 +136,6 @@
     <string name="home_ready">Hazır</string>
     <string name="home_ready_lacks">Eksik grafiklerle oynanabilir</string>
     <string name="home_ready_game_code_update_paused">Şimdi oynayabilirsin · oyun kodu güncellemesi duraklatıldı</string>
-    <string name="home_ready_shaders_need_one_update">Oynanabilir · Grafikleri güncelle</string>
     <string name="home_ready_updating_game_code">Şimdi oynayabilirsin · oyun kodu güncelleniyor</string>
     <string name="home_ready_updating_shaders">Oynanabilir · Grafikler çevriliyor</string>
     <string name="home_remakes_what_does_not_fit">Uymayanı yeniden yapar</string>
@@ -1343,7 +1342,6 @@
     <string name="prepare_this_game_s_file_is_2">" Bu oyunun dosyası telefonun hazırlayabileceği türden değil: kitaplığı bir bilgisayarda oluşturun (scripts/pack_android.py) ve oyun sayfasındaki Kitaplık içe aktar ile ekleyin, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Gölgelendiricileri hazırla bunları dökümünüzden yapar ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Gölgelendiricileri hazırla bunları günceller; hiçbirinin yeniden çevrilmesi gerekmez."</string>
     <string name="prepare_free_some_space_or_pick">Biraz yer açın veya uygulamanın yazabileceği bir paket klasörü seçin (oyun sayfası › Dosyalar ve modlar › Klasörler).</string>
     <string name="prepare_turns_off_building_them_while">" bunları oynarken oluşturmayı kapatır. Şimdi oynamak ve oynarken oluşturmak için kaldırın."</string>
     <string name="prepare_to_play_now_and_build">) şimdi oynamak ve oynarken oluşturmak için.</string>
@@ -1432,7 +1430,6 @@
     <string name="prepare_remove_that_game_with_its">): önce o oyunu kopyasıyla birlikte kaldırın veya orada seçin</string>
     <string name="prepare_base_game">Temel oyun</string>
     <string name="prepare_rewriting_the_game_s_code">Oyunun kodu yeniden yazılıyor (birkaç dakika, arka planda). Gölgelendiriciler güncel: çevrilecek bir şey yok.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Grafikler güncel</string>
     <string name="prepare_tap_resume_to_go_on">. Devam etmek için Sürdür\'e dokunun.</string>
     <string name="prepare_ready_to_play_2">Oynamaya hazır.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Grafikler güncel</string>
@@ -1454,7 +1451,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nYaklaşık 1,5 GB boş yer gerekir ("</string>
     <string name="prepare_in_the_background">, arka planda).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Oyunun kodu yeniden yazılıyor (birkaç dakika) ve gölgelendiriciler dökümünüzden çevriliyor (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Oyunun kodu yeniden yazılıyor (birkaç dakika). "</string>
     <string name="prepare_the_pack_s_game_code_2">"Uygulama güncellendi, bu yüzden bu oyunun kodu yeniden oluşturulmalı.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nDurduğu yerden devam eder."</string>
     <string name="prepare_translating_shaders_from_your_dump">Gölgelendiriciler dökümünüzden çevriliyor (</string>

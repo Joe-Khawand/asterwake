@@ -8,10 +8,9 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-import zipfile
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(REPO / 'dm/gfx/tools'), str(REPO / 'scripts')]
+sys.path[:0] = [str(REPO / 'dm/gfx/tools'), str(REPO / 'scripts'), str(REPO)]
 with patch.dict(os.environ, DM_GAME='0400486024DEC000'):
     import prepare_shaders as shaders
     import prepare_split
@@ -113,37 +112,6 @@ class Prepare(unittest.TestCase):
             del records[p]
             self.assertEqual(set(proofs()), {c})
 
-    def test_seeded_index_checks_the_previous_tool_and_label_against_current_records(self):
-        g = type(shaders.split.GAME)(shaders.split.GAME.dir)
-        g.dir = self.root
-        g.rows = [('shader_versions', ['v65536'])]
-        key, entry = '0123456789abcdef', 'abcdef0123456789'
-        g.table('shader_map.tsv').write_text(f'ps.bin\t0\tt\t{key}\tsrc\n')
-        index = self.root / 'index'
-        def receipt(ver):
-            return index / f'{g.id}-{ver}-{"a" * 64}.tsv'
-        def producer(apk, previous):
-            previous[shaders.LABELLED_CHAIN] = 'prior'
-            return 'current'
-        def build(record):
-            args = ['tool', str(self.root / 'cache'), 'apk', '--target', 'vulkan', str(self.root), 'out']
-            with patch.object(sys, 'argv', args), patch.dict(os.environ, DMSH_VK_PREPARE_INDEX=str(receipt(65536))), \
-                 patch.object(shaders.split, 'GAME', g), patch.object(shaders, 'record_hashes', return_value={key: record}), \
-                 patch.object(shaders, 'tool_id', producer), patch.object(shaders.runpy, 'run_path', return_value={'RAW': True, '_hashes': {}, 'MANIFEST': None}) as run:
-                shaders.main()
-                return run.call_args.kwargs['init_globals']['PREPARE_HASHES']
-        common = shaders.signature(['prior', g.id, shaders.digest(b'shader_versions\tv0\n')])
-        record = shaders.signature([common, 'pixel', None, False, [], False])
-        old = shaders.signature([record, []])
-        shaders.save_index(receipt(0), {key: old}, {}, {key: entry})
-        self.assertEqual(build('pixel'), {key: entry})
-        self.assertEqual(build('other'), {})
-        receipt(0).rename(receipt(1))
-        self.assertEqual(build('pixel'), {})
-        g.rows.append(('shader_option', ['changed']))
-        receipt(1).rename(receipt(0))
-        self.assertEqual(build('pixel'), {})
-
     def test_only_whole_matching_results_and_their_dependents_survive(self):
         keys = ['pixel', 'vertex', 'compute', 'changed', 'interrupted']
         files = {k: self.result(k) for k in keys}
@@ -194,9 +162,9 @@ class Prepare(unittest.TestCase):
         argv = ['builder', '--target', 'vulkan', str(pkg), 'out']
         with patch.dict(os.environ, DMSH_VK_RESULTS=str(results), DMSH_VK_REQUIRE_ALL='1', DMSH_VK_LOOSE='0'), \
                 patch.object(sys, 'argv', argv), patch.object(shaders.split, 'GAME', game), \
-                patch.object(shaders, 'tool_id', return_value='tool') as producer:
+                patch.object(shaders, 'producer', return_value='tool') as producer:
             def setup(cache='enabled'):
-                return shaders.split_resume(cache, 'apk', marker, marker.read_text())
+                return shaders.split_resume(cache, marker, marker.read_text())
             first = setup()
             self.assertEqual(first[0], str(results / 'strict-split'))
             self.assertEqual(first, setup())
@@ -230,7 +198,7 @@ class Prepare(unittest.TestCase):
         library = bytes(131072) + b'x'
         (out / 'dmsh_vk.lib').write_bytes(library)
         cache = self.root / 'cache'
-        args = ['tool', str(cache), 'apk', '--target', 'vulkan', str(package), 'out']
+        args = ['tool', str(cache), '--target', 'vulkan', str(package), 'out']
         for replace in (True, False):
             marker.write_text('source')
             def build(*args, replace=replace, **kwargs):
@@ -240,7 +208,7 @@ class Prepare(unittest.TestCase):
                 if replace: marker.write_text('other')
                 return {'out': out}
             with patch.object(sys, 'argv', args), patch.dict(os.environ, DMSH_VK_RESULTS='previous'), \
-                 patch.object(shaders, 'tool_id', side_effect=AssertionError), patch.object(shaders.runpy, 'run_path', build):
+                 patch.object(shaders, 'producer', side_effect=AssertionError), patch.object(shaders.runpy, 'run_path', build):
                 if replace:
                     with self.assertRaisesRegex(SystemExit, 'split package changed'): shaders.main()
                     self.assertFalse(published.exists())
@@ -340,53 +308,6 @@ class Prepare(unittest.TestCase):
         self.assertEqual(shaders.indexed_hashes(self.root, {vs: 'changed', cs: proofs[cs]}), {cs: cs})
         path.write_bytes(path.read_bytes()[:-2])
         self.assertEqual(shaders.indexed_hashes(self.root, proofs), {vs: vs, ps: ps})
-
-    def test_only_a_checked_previous_result_can_migrate(self):
-        keys = ('verified', 'changed', 'damaged', 'other')
-        files = {}
-        for key in keys:
-            path = self.result(key)
-            raw = path.read_bytes()
-            head = json.loads(raw[12:-3])
-            head['vk'] = 'ffef6249a256' if key != 'other' else 'unknown'
-            h = json.dumps(head).encode()
-            path.write_bytes(raw[:8] + struct.pack('<I', len(h)) + h + raw[-3:])
-            files[key] = path
-        old = dict(keys=dict.fromkeys(keys, 'before'), inputs='old', results={k: shaders.file_hash(p) for k, p in files.items()})
-        (self.root / 'proofs.json').write_text(json.dumps(old))
-        files['damaged'].write_bytes(files['damaged'].read_bytes()[:-1] + b'x')
-        def migrate(v):
-            return {**old['keys'], 'changed': 'different'} if v == 'ffef6249a256' else {}
-        self.assertEqual(shaders.retained_results(self.root, dict.fromkeys(keys, 'after'), {}, 'new', migrate), 1)
-        self.assertEqual([p.stem for p in self.root.glob('*.r')], ['verified'])
-        self.assertEqual(json.loads(files['verified'].read_bytes()[12:-3])['vk'], '88438aab141a')
-
-    def test_a_same_output_tool_change_keeps_the_cache(self):
-        apk = self.root / 'a.apk'
-        with zipfile.ZipFile(apk, 'w') as z:
-            for n in ('assets/pack/python.zip', 'lib/arm64-v8a/libpython3.14.so', 'lib/arm64-v8a/libdmsh_xlate.so', 'lib/arm64-v8a/libSPIRV-Tools-shared.so'): z.writestr(n, n)
-        real = shaders.file_hash
-        def tool_id(**edited):   # the APK's tools with these files' contents changed
-            with patch.object(shaders, 'file_hash', lambda p: edited.get(p.name) or real(p)), \
-                 patch.dict(os.environ, XLATE='libdmsh_xlate.so', SPIRV_VAL='libSPIRV-Tools-shared.so'):
-                return shaders.tool_id(str(apk))
-        base = tool_id()
-        self.assertEqual(tool_id(**{'vk_android_build.py': 'edited', 'shader_split.py': 'edited', 'vk_android_same.tsv': 'a new row'}), base)
-        self.assertNotEqual(tool_id(**{'dmsh_chain_vk.h': 'another library version'}), base)
-        self.assertNotEqual(tool_id(**{'prepare_shaders.py': 'edited'}), base)
-
-    def test_variant_promotes_only_an_equivalent_key_with_its_own_suffix(self):
-        out = self.root / '43'
-        out.mkdir()
-        (out / 'main.patched.bin').write_bytes(b'code')
-        marker = out / 'main.android.key'
-        marker.write_text('old variant=43\n')
-        with patch.object(pack_android, 'variants', return_value=[('43', ['main'])]), \
-             patch.object(pack_android, 'shared_patches_only', return_value='0'), \
-             patch.object(pack_android, 'module_problem', return_value=None), \
-             patch.object(pack_android, 'rewrite_keys', return_value=['new', 'old']):   # b'code' stands for a whole module
-            pack_android.rewrite_variants(None, {'main': None}, self.root, None, reuse='1')
-        self.assertEqual(marker.read_text(), 'new variant=43\n')
 
 
 if __name__ == '__main__':

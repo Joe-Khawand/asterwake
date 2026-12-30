@@ -136,7 +136,6 @@
     <string name="home_ready">Sẵn sàng</string>
     <string name="home_ready_lacks">Chơi được nhưng thiếu đồ họa</string>
     <string name="home_ready_game_code_update_paused">Bạn có thể chơi ngay · đã tạm dừng cập nhật mã trò chơi</string>
-    <string name="home_ready_shaders_need_one_update">Chơi được · Cần cập nhật đồ họa</string>
     <string name="home_ready_updating_game_code">Bạn có thể chơi ngay · đang cập nhật mã trò chơi</string>
     <string name="home_ready_updating_shaders">Chơi được · Đang chuyển đổi đồ họa</string>
     <string name="home_remakes_what_does_not_fit">Tạo lại những phần không tương thích</string>
@@ -1370,7 +1369,6 @@
     <string name="prepare_this_game_s_file_is_2">" Điện thoại không chuẩn bị được tệp trò chơi này. Hãy tạo thư viện trên máy tính (scripts/pack_android.py) rồi thêm bằng Nhập thư viện trên trang trò chơi, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Chuẩn bị shader sẽ tạo shader từ bản trích xuất ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Chuẩn bị shader sẽ cập nhật shader, không cần chuyển đổi lại."</string>
     <string name="prepare_free_some_space_or_pick">Giải phóng dung lượng hoặc chọn thư mục gói mà ứng dụng có thể ghi (trang trò chơi › Tệp và mod › Thư mục).</string>
     <string name="prepare_turns_off_building_them_while">" tắt tính năng tạo shader trong khi chơi. Xóa mục này để chơi ngay và tạo shader trong khi chơi."</string>
     <string name="prepare_to_play_now_and_build">) để chơi ngay và tạo shader trong khi chơi.</string>
@@ -1459,7 +1457,6 @@
     <string name="prepare_remove_that_game_with_its">): trước tiên hãy gỡ trò chơi đó cùng bản sao hoặc chọn tại đó</string>
     <string name="prepare_base_game">Trò chơi gốc</string>
     <string name="prepare_rewriting_the_game_s_code">Đang viết lại mã trò chơi (mất vài phút, chạy trong nền). Shader đã cập nhật, không cần chuyển đổi.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Đồ họa đã cập nhật</string>
     <string name="prepare_tap_resume_to_go_on">. Chạm Tiếp tục để làm tiếp.</string>
     <string name="prepare_ready_to_play_2">Sẵn sàng chơi.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Đồ họa đã cập nhật</string>
@@ -1481,7 +1478,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nCần khoảng 1,5 GB dung lượng trống (hiện có"</string>
     <string name="prepare_in_the_background">, chạy trong nền).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Đang viết lại mã trò chơi (mất vài phút) và chuyển đổi shader từ bản trích xuất (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Đang viết lại mã trò chơi (mất vài phút). "</string>
     <string name="prepare_the_pack_s_game_code_2">"Ứng dụng đã được cập nhật nên mã của trò chơi này phải được tạo lại.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nTiếp tục từ chỗ đã dừng."</string>
     <string name="prepare_translating_shaders_from_your_dump">Đang chuyển đổi shader từ bản trích xuất (</string>

@@ -3,7 +3,7 @@
 #include "front.h"
 #include "pack_modules.h"
 #include "game_args.h"
-#include "../gfx/nvn/dmsh_chain.h"
+#include "../versions.h"
 #if PLAT_ANDROID
 #include "../gfx/vk_android/vk_android.h"
 #else
@@ -125,7 +125,7 @@ static void host_preload(int argc, char **argv) {
     crash_install();
     {   // Which build this is: the commit the packer stamped into the app (DMCommit; a run outside an app has none), the shader chain the host loads, the profile
         char cs[64] = "not recorded"; plat_build_commit(cs, sizeof cs);
-        LOG("build: commit %s, shader chain %s, profile %s", cs, DMSH_CHAIN, DM_GAME_ID);
+        LOG("build: commit %s, shaders version %s, profile %s", cs, DM_SHADERS_VERSION, DM_GAME_ID);
     }
     const char *race = getenv("DM_TEST_KEYRACE");
     if (race && *race) {

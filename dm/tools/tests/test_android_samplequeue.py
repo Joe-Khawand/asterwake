@@ -79,22 +79,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('watch = watchCheck(idle)', s)
         self.assertNotIn('newWakeLock(', s)
 
-    def test_known_transitions_need_no_check(self):
-        """A candidate whose older library's VK chain is a row of vka_known_transitions.tsv for this chain is kept with no check and no card (Ondevice.knownKeep before the line);
-        the APK carries the rows for its own chain (NX_KNOWN_FROM)"""
-        g = text('android/app/build.gradle')
-        self.assertIn("'NX_KNOWN_FROM'", g); self.assertIn('vka_known_transitions.tsv', g)
-        o = text('android/app/src/ondevice/java/dev/nxnative/android/Ondevice.java')
-        keep = o[o.index('static boolean sampledKeep'):]
-        self.assertLess(keep.index('knownKeep(c, packDir, old)'), keep.index('SAMPLES.enqueue(key)'))
-        self.assertIn('ShaderLibs.knownKeep(packDir, old, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_CHAIN, BuildConfig.NX_KNOWN_FROM', o)
-        self.assertTrue((REPO / 'dm/gfx/vk_android/vka_known_transitions.tsv').is_file())
-
-    def test_library_version_matches_header(self):
-        chain = re.search(r'DMSH_VK_CHAIN "([0-9a-f]{12})"', text('dm/gfx/nvn/dmsh_chain_vk.h')).group(1)
-        r = subprocess.run(['python3', str(REPO / 'dm/gfx/tools/vk_android_build.py'), '--version'], capture_output=True, text=True)
-        self.assertEqual(r.stdout.strip(), chain)
-
     def test_skip_backoff_and_resume_outlive_the_process(self):
         """A Skip and a check given up are recorded on disk (not queued again for 7 days or until the APK or tools change); an interrupted check waits BACKOFF_MS before the
         line starts it again and resumes from its translations; a verdict removes the work folder"""
@@ -194,8 +178,8 @@ class Ondevice {
     static void startSample(Context c, String k, SampleItem it, File old) { starts++; }
     static void log(String tag, String text) {}
 ''' + section('private static final class SampleItem', 'static boolean sampling(') + section(
-            'private static SampleQueue.Progress sampleProgress', 'private static final java.util.Set<String> knownRunning'
-        ).replace('android.util.Log.i', 'log') + section(
+            'private static SampleQueue.Progress sampleProgress', 'private static void samplePump('
+        ) + section(
             'private static void sampleStep(', 'private static boolean busyNow('
         ).replace('android.os.Process.getStartUptimeMillis()', '0') + section(
             'static boolean sampleSkipHolds(', 'static void sampleSkip('

@@ -175,8 +175,6 @@ static void *scan(void *arg) {
     return NULL;
 }
 
-const char *rewrite_source_sha256(void) { return REWRITE_SOURCE_SHA256; }
-
 int rewrite_scan(const uint8_t *img, size_t base, size_t count, uint8_t *flags,
                  const int64_t *heads, const uint32_t *stops, size_t nstops,
                  unsigned workers, const size_t *handles, const Decoder *cs, size_t operands) {

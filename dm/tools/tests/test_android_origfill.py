@@ -28,7 +28,7 @@ class CompanionFile {
             (stub / 'BuildConfig.java').write_text('''package dev.nxnative.android;
 class BuildConfig {
     static final String NX_FPS_PLANS = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = "",
-        NX_DMSH_VK_ABI = "", NX_DMSH_VK_ABI_COMPAT = "", NX_DMSH_VK_ABI_SAME = "";
+        NX_DMSH_VK_ABI = "";
 }''')
             srcs = [SRC / f'{n}.java' for n in ('OrigFill', 'BuildCheck', 'Pack', 'DumpLayout', 'RomfsCheck', 'Nup', 'Nsp', 'Pace', 'NspCrypto',
                                                 'Nacp', 'Zstd', 'Frontend', 'Profile', 'VersionExtras', 'ShaderLibs', 'Streams', 'Words')]

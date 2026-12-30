@@ -285,8 +285,6 @@ class Discovery(unittest.TestCase):
                 self.assertIn(b'provisional\t1', profile)
                 pack = (out / 'pack.tsv').read_text().splitlines()
                 self.assertEqual(len([l for l in pack if l.startswith('source_build\t')]), 6)
-                sources = (out / 'build_src.sha256').read_text()
-                self.assertIn('sdk_patches.py', sources); self.assertNotIn('/games/', sources)
                 results.append(([l for l in pack if l.startswith(('modules\t', 'source_build\t', 'build\t'))], (out / 'main.patched.bin').read_bytes()))
             self.assertEqual(*results)
             self.assertFalse(stand.exists())

@@ -136,7 +136,6 @@
     <string name="home_ready">Pronto</string>
     <string name="home_ready_lacks">Jogável com gráficos incompletos</string>
     <string name="home_ready_game_code_update_paused">Você já pode jogar · atualização do código do jogo pausada</string>
-    <string name="home_ready_shaders_need_one_update">Pode jogar · Atualize os gráficos</string>
     <string name="home_ready_updating_game_code">Você já pode jogar · atualizando o código do jogo</string>
     <string name="home_ready_updating_shaders">Pode jogar · Convertendo gráficos</string>
     <string name="home_remakes_what_does_not_fit">Refaz o que for incompatível</string>
@@ -1386,7 +1385,6 @@
     <string name="prepare_this_game_s_file_is_2">" O celular não consegue preparar o arquivo deste jogo. Compile a biblioteca em um computador (scripts/pack_android.py) e adicione-a com Importar biblioteca na página do jogo, "</string>
     <string name="prepare_the_game_s_code_is">).</string>
     <string name="prepare_prepare_shaders_makes_them_from">" Preparar shaders cria os shaders a partir do dump ("</string>
-    <string name="prepare_prepare_shaders_updates_them_none">" Preparar shaders atualiza os shaders sem precisar traduzi-los novamente."</string>
     <string name="prepare_free_some_space_or_pick">Libere espaço ou escolha uma pasta de pacote em que o app possa gravar (página do jogo › Arquivos e mods › Pastas).</string>
     <string name="prepare_turns_off_building_them_while">" desativa a compilação durante o jogo. Remova essa opção para jogar agora e compilar os shaders durante a partida."</string>
     <string name="prepare_to_play_now_and_build">) para jogar agora e compilar os shaders durante a partida.</string>
@@ -1475,7 +1473,6 @@
     <string name="prepare_remove_that_game_with_its">): primeiro remova o jogo e a cópia ou selecione-o lá</string>
     <string name="prepare_base_game">Jogo base</string>
     <string name="prepare_rewriting_the_game_s_code">Reescrevendo o código do jogo (leva alguns minutos, em segundo plano). Shaders atualizados: nada para traduzir.</string>
-    <string name="prepare_shaders_up_to_date_nothing_2">Gráficos em dia</string>
     <string name="prepare_tap_resume_to_go_on">. Toque em Retomar para continuar.</string>
     <string name="prepare_ready_to_play_2">Pronto para jogar.</string>
     <string name="prepare_shaders_up_to_date_nothing_3">Gráficos em dia</string>
@@ -1497,7 +1494,6 @@
     <string name="prepare_n_nneeds_about_1_5">"\n\nRequer cerca de 1,5 GB de espaço livre ("</string>
     <string name="prepare_in_the_background">, em segundo plano).</string>
     <string name="prepare_rewriting_the_game_s_code_2">Reescrevendo o código do jogo (leva alguns minutos) e traduzindo shaders do dump (</string>
-    <string name="prepare_rewriting_the_game_s_code_3">"Reescrevendo o código do jogo (leva alguns minutos). "</string>
     <string name="prepare_the_pack_s_game_code_2">"O aplicativo foi atualizado, então o código deste jogo precisa ser refeito.\n\n"</string>
     <string name="prepare_n_nit_goes_on_from">"\n\nContinua de onde parou."</string>
     <string name="prepare_translating_shaders_from_your_dump">Traduzindo shaders do dump (</string>

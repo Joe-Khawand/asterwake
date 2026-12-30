@@ -91,7 +91,7 @@ final class GameSettings {
         if (!stale && Pack.shaderLayerFills(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) { shadersOnDemandRow(a, content, g, again); return; }
         if (Ondevice.verifyText(new File(g.packDir)) != null) { keptVerifyRow(a, content, g, again); return; }   // a kept library whose played shaders the launcher verifies, or verified
         if (!canPrepare) { olderShadersRow(a, content, g, again); return; }   // the update is made on the phone from a dump only
-        if (!Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId))) return;
+        if (!Pack.shaderUpdateAvailable(new File(g.packDir), g.titleId)) return;
         boolean optional = Pack.shaderUpdateOptional(new File(g.packDir), g.titleId, Prefs.layerEnv(a, g.titleId));
         // one small row for every older library the game plays on (same ABI and inputs, or another ABI or tables the host still plays): never a big card that stays on top.
         // Not now hides the offer on the page and tile for this shader library version. Storage › Prepare again can still build it.
@@ -233,12 +233,12 @@ final class GameSettings {
     }
 
     /**
-     * A game the phone cannot prepare (not a dump or .nup with its code) that plays on an older shader library (ShaderLibs.playable, or one from before the ABI field): the
+     * A game the phone cannot prepare (not a dump or .nup with its code) that plays on an older shader library (ShaderLibs.playable): the
      * update cannot be made here, so the row says where it comes from (a computer) and offers Import a library; dismissible as the optional update's row
      */
     private static void olderShadersRow(MainActivity a, LinearLayout content, Game g, Runnable again) {
         File pd = new File(g.packDir);
-        if (Pack.libraryProblem(pd, g.titleId) == null || Pack.playableLibrary(pd, g.titleId) == null && Pack.legacyLibrary(pd, g.titleId) == null) return;
+        if (Pack.libraryProblem(pd, g.titleId) == null || Pack.playableLibrary(pd, g.titleId) == null) return;
         if (Prefs.shaderUpdateDismissed(a, g.titleId, BuildConfig.NX_DMSH_VK_CHAIN)) return;
         LinearLayout card = Ui.add(content, Ui.card(a), 12);
         card.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12));
@@ -264,7 +264,7 @@ final class GameSettings {
             return false;
         }
         File own = Pack.libraryOf(pd), plays = Pack.playableLibrary(pd, titleId);
-        return Pack.libraryProblem(pd, titleId) != null && (own != null && !own.equals(plays) || plays == null && Pack.legacyLibrary(pd, titleId) == null);
+        return Pack.libraryProblem(pd, titleId) != null && (own != null && !own.equals(plays) || plays == null);
     }
 
     /**
@@ -308,8 +308,7 @@ final class GameSettings {
     /** The "Shaders needed" text of a pack with no library the game plays (ShaderState.neededText; the card's Why? and the page's row): dump: Prepare can start from the game's file */
     static String neededText(File dir, String titleId, ShaderState.Off off, boolean dump) {
         Profile p = Profile.of(titleId);
-        int total = p == null ? 0 : p.shaderTotal;
-        return ShaderState.neededText(off, Pack.libraryOf(dir) != null, dump, Pack.deltaShaders(dir, titleId), total, ShaderLibs.minutesText(total));
+        return ShaderState.neededText(off, Pack.libraryOf(dir) != null, dump, ShaderLibs.minutesText(p == null ? 0 : p.shaderTotal));
     }
 
     /** A controller's L1 / R1: the next (+1) or previous (-1) tab of the game's page; false at the ends */

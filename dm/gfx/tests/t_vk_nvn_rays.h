@@ -11,9 +11,9 @@ static vka_shader *ray_program_shader(void) {
     const dmsh_vk_bind b[4] = {{.kind = DMSH_VK_KIND_SUPPORT, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = 0, .count = 1, .soff = 0xFFFF}, {.kind = DMSH_VK_KIND_DRVCB, .desc = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .binding = 1, .count = 1, .soff = 0xFFFF},
         {.kind = DMSH_VK_KIND_SBUF, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 2, .count = 1, .flags = DMSH_VK_BF_RW, .soff = 0xFFFF}, {.kind = DMSH_VK_KIND_GMEM_MAP, .desc = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .binding = 3, .count = 1, .soff = 0xFFFF}};
     memcpy(L + bo, b, sizeof b); *(dmsh_vk_module *)(L + mo) = (dmsh_vk_module){0, n, n, DMSH_VK_MOD_BASE, DMSH_VK_CODEC_RAW, 0}; memcpy(L + blo, spv_ray, n);
-    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->chain, DMSH_CHAIN, strlen(DMSH_CHAIN)); memcpy(h->vk_chain, DMSH_VK_CHAIN, strlen(DMSH_VK_CHAIN)); memcpy(h->game, "rays", 4); memcpy(h->inputs, "rays", 4); memcpy(h->abi, "rays", 4);
+    h->magic = DMSH_VK_LIB_MAGIC; h->version = DMSH_VK_LIB_VERSION; memcpy(h->shaders, DM_SHADERS_VERSION, strlen(DM_SHADERS_VERSION)); memcpy(h->game, "rays", 4); memcpy(h->inputs, "rays", 4); memcpy(h->abi, "rays", 4);
     h->entry_count = 1; h->entry_off = eo; h->bind_count = 4; h->bind_off = bo; h->mod_count = 1; h->mod_off = mo; h->blob_off = blo; h->blob_size = n;
-    if (!vka_shlib_check(&lib, L, blo + n, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, err, sizeof err)) { printf("library: %s\n", err); CHECK(0); }
+    if (!vka_shlib_check(&lib, L, blo + n, DM_SHADERS_VERSION, NULL, NULL, err, sizeof err)) { printf("library: %s\n", err); CHECK(0); }
     vka_shader *sh = vka_shader_make(&lib, key); CHECK(sh); return sh;
 }
 static NVNprogram *ray_program(void) {
