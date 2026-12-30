@@ -218,7 +218,7 @@ public class Cut extends Context {
         throw new IOException("storage error after move");
     }
 
-    String testSave;
+    Context act = this;
     static SaveStore.Lock saveLock;
 
     @lock@
@@ -249,7 +249,7 @@ public class Cut extends Context {
         }
         if (mode.equals("boot") || mode.startsWith("copy") || mode.startsWith("recover")) {
             File base = c.saveDir(
-                AppStorage.root(c),dump,g.titleId);
+                dump,g.titleId,null);
 
             if (mode.equals("boot")) {
                 File u = Users.saveDir(base,"@UID@");
@@ -315,15 +315,15 @@ def sources():
          'static boolean saveLocked(', '/** The index'),
         ('folders', 'Folders',
          'static File save(', '/** The default save folder'),
-        ('lock', 'GameActivity',
-         'private static File saveLocked;', 'private final List<String> refused'),
-        ('mkdir', 'GameActivity',
-         'private static File mkdirs(', '/**'),
-        ('start', 'GameActivity',
-         'private String saveHow', '// ---- The readiness'),
+        ('lock', 'SaveChoice',
+         'private static File saveLocked;', '\n}'),
+        ('mkdir', 'GameEnv',
+         'static File mkdirs(', '/**'),
+        ('start', 'SaveChoice',
+         'private String saveHow', 'void note(File save)'),
     ]
     for key, name, start, end in pieces:
-        code = section(name, start, end)
+        code = section(name, start, end).replace('GameEnv.mkdirs(', 'mkdirs(')
         # Remove only the Android notification calls.
         code = re.sub(r'(?m)^ *Toast\.makeText.*$', '', code)
         offset = read(name).split(start, 1)[0].count('\n')

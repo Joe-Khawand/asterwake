@@ -750,7 +750,7 @@ public final class SidePanel extends FrameLayout {
                     return;
                 }
                 Prefs.fpsCap(act, game(), v == 0 && Prefs.ownRateCaps(act, game()) ? null : v);   // 60 on a game that picks its own rate: back to its own (Game settings' 60 fps raises a game's own 30)
-                Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) || GameActivity.hostPacedRun ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval). Raising a game's own 30 takes a restart (Prefs.hostCapped)
+                Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) || GameEnv.hostPacedRun ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval). Raising a game's own 30 takes a restart (Prefs.hostCapped)
                 refresh();
             });
         } else {

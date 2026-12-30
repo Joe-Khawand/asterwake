@@ -151,7 +151,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('(ready(done) || playable(done))', done, 'and one that plays on its older shaders gets it now')
         show = ondevice.split('void show() {', 1)[1].split('boolean was =', 1)[0]
         self.assertIn('&& (ready || playable(job))) addGame(job);', show, 'the last preparation has no receipt: its card comes from the remembered job')
-        self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'GameActivity.java'))
+        self.assertIn('SaveStore.recoverAll(dir)', read(MAIN, 'SaveChoice.java'))
         self.assertIn('if (card && packOverride != null && standsIn(r.dump, packOverride)) return;', ondevice, 'no update by itself of a pack that stands in for one on a card that is out')
 
     def test_a_preparation_stopped_in_the_drivers_pass_leaves_no_working_files(self):

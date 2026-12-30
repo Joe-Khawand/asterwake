@@ -22,7 +22,7 @@ class Mods(unittest.TestCase):
         self.assertLess(result.index('ModsUi.documentResult(this, request, result, data)'), result.index('if (result != RESULT_OK || data == null'))
         self.assertIn('modTick();', main[main.index('protected void onResume()'):main.index('protected void onPause()')])
         self.assertIn('updateUi.removeCallbacks(modRun);', main[main.index('protected void onPause()'):main.index('super.onPause()')])
-        self.assertIn('Mods.addTo(env, ModsUi.overlay(this, id));', (SRC / 'GameActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('Mods.addTo(env, ModsUi.overlay(act, id));', (SRC / 'GameEnv.java').read_text(encoding='utf-8'))
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_jvm(self):

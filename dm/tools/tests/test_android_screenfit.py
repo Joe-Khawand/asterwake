@@ -25,8 +25,9 @@ class Wiring(unittest.TestCase):
 
     def test_screen_shape_and_rotation_wiring(self):
         a = (JAVA / 'GameActivity.java').read_text()
-        self.assertIn('ScreenShape.CHOICE.equals(aspect)', a)   # Aspect ratio > Screen shape passes the window's shape
-        self.assertIn('ScreenShape.ratio(', a)
+        settings = (JAVA / 'GameEnv.java').read_text()
+        self.assertIn('ScreenShape.CHOICE.equals(aspect)', settings)   # Aspect ratio > Screen shape passes the window's shape
+        self.assertIn('ScreenShape.ratio(', settings)
         self.assertIn('Prefs.rotationAuto(this, titleId())', a)   # Settings > Screen rotation: Automatic drops the orientation request
         gs = (JAVA / 'GameSettings.java').read_text()
         self.assertIn('ScreenShape.CHOICE', gs)
@@ -36,9 +37,10 @@ class Wiring(unittest.TestCase):
 
     def test_overlay_uses_insets(self):
         t = (JAVA / 'GameActivity.java').read_text()
-        self.assertIn('RoundedCorner.POSITION_TOP_RIGHT', t)
+        hud = (JAVA / 'PrepareOverlay.java').read_text()
+        self.assertIn('RoundedCorner.POSITION_TOP_RIGHT', hud)
         self.assertIn('setOnApplyWindowInsetsListener', t)   # recomputed whenever the insets change
-        self.assertIn('fpsBlock.inset(', t)   # the blocks the host draws too, not only the views
+        self.assertIn('fpsBlock.inset(', hud)   # the blocks the host draws too, not only the views
         self.assertIn('void inset(', (JAVA / 'Overlay.java').read_text())
 
 

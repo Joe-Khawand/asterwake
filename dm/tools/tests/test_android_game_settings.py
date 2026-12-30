@@ -52,20 +52,20 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('getBoolean(gameKey("gpu_diagnostics", titleId), false)', prefs)
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"gpu_diagnostics"', 'Reset to defaults clears it')
         self.assertIn('.toggle(a, Prefs.gpuDiagnostics(a, id), (b, on) -> Prefs.gpuDiagnostics(a, id, on))', self.gs)
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
+        act = (SRC / 'GameEnv.java').read_text(encoding='utf-8')
         before_user = act.split('env.addAll(user);')[0]
-        block = before_user.split('if (Prefs.gpuDiagnostics(this, id)) {')[1].split('}')[0]
+        block = before_user.split('if (Prefs.gpuDiagnostics(act, id)) {')[1].split('}')[0]
         self.assertIn('env.add("DM_VK_CRUMBS=2")', block)
         self.assertIn('if (ThorProfile.OOT.equals(id)) env.add("DM_VK_GRID_TRACE=2")', block)
-        self.assertIn('!Prefs.debugLogs(this) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG="))', block)
+        self.assertIn('!Prefs.debugLogs(act) && user.stream().noneMatch(kv -> kv.startsWith("DM_LOG="))', block)
         self.assertIn('env.add("DM_LOG=perf,draw,sync,shader,tex,present")', block)
 
     def test_keep_gpu_clock_up(self):   # honors the player's setting and the profile, with off as the default for games without a recommendation
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('getBoolean(gameKey("vk_adpf_span_any", titleId), Recommend.bool(rec(c, titleId, Recommend.KEEP_GPU_UP), false))', prefs)
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"vk_adpf_span_any"', 'Reset to defaults clears it')
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('if (Prefs.keepGpuUp(this, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");', act, 'only the switch on passes the env line')
+        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8') + (SRC / 'GameEnv.java').read_text(encoding='utf-8')
+        self.assertIn('if (Prefs.keepGpuUp(act, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");', act, 'only the switch on passes the env line')
         self.assertNotIn('DM_VK_ADPF_SPAN=', act, 'the launcher never sets the share itself')
         self.assertRegex(self.gs, r'speed\.add\(track\(recRows, Recommend\.KEEP_GPU_UP, new Ui\.Setting\(a, "[^"]+", "Keep the chip awake", null\)\s*\.toggle\(a, Prefs\.keepGpuUp\(a, id\)', 'a Speed row with a recommendation on the Performance tab')
         self.assertIn('the phone runs warmer', self.gs, 'the row says the cost')
@@ -78,8 +78,8 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn('memoryFile(c, titleId).delete();', prefs, 'Reset to defaults forgets what was measured')
         self.assertIn('if (strong && !ownTexDetail(c, titleId)) editTexDetail(e, titleId, 2);', prefs, 'Strong starts Texture detail at Softest')
         self.assertRegex(prefs, r'GAME_SETTINGS = \{[^}]*"ram_saver_strong", "ram_saver2", "ram_saver_level"', 'Reset to defaults clears the old and new keys')
-        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        self.assertIn('if (Prefs.ramSaver(this, id) || Prefs.ownRamSaver(this, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(this, id));', act, 'On passes 1, Strong 2, a chosen Off 0')
+        act = (SRC / 'GameActivity.java').read_text(encoding='utf-8') + (SRC / 'GameEnv.java').read_text(encoding='utf-8')
+        self.assertIn('if (Prefs.ramSaver(act, id) || Prefs.ownRamSaver(act, id)) env.add("DM_VK_RAM_SAVER=" + Prefs.ramSaverLevel(act, id));', act, 'On passes 1, Strong 2, a chosen Off 0')
         self.assertNotIn('env.add("DM_VK_TEX_SOFT', act, 'Texture detail is the Advanced rows: they come with the Advanced lines, once')
         self.assertIn('editTexDetail(e, titleId, null);   // (kept in its Advanced rows', prefs, 'Reset to defaults resets Texture detail')
         self.assertIn('picture.add(new Ui.Setting(a, "🧶", "Texture detail", v -> texDetail(a, g, again))', self.gs, 'a Picture row for every game')

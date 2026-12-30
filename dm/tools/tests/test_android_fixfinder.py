@@ -39,7 +39,10 @@ class Wiring(unittest.TestCase):
         act = (JAVA / 'GameActivity.java').read_text(encoding='utf-8')
         watch = (JAVA / 'ExitWatch.java').read_text(encoding='utf-8')
         offer = (JAVA / 'FixOffer.java').read_text(encoding='utf-8')
-        launch = act[act.index('env.addAll(user)'):act.index('int r = Native.start(')]
+        settings = (JAVA / 'GameEnv.java').read_text(encoding='utf-8')
+        self.assertLess(act.index('launch.applyOverrides(controls)'), act.index('int r = Native.start('))
+        launch = settings[settings.index('env.addAll(user)'):settings.index('void tagRun()')]
+        self.assertLess(launch.index('readBack(controls);'), launch.index('private void readBack('))
         self.assertIn('Prefs.texDetail(id, runSaver, runSoft, runLevels)', launch)
         self.assertIn('if (runDetail > 0) ExitWatch.softTextures()', launch)
         self.assertIn('if (owned) append(recordFile, "soft_textures=1', watch)

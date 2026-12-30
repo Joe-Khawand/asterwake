@@ -280,8 +280,10 @@ class GpuPrepareClient(unittest.TestCase):
         # The game's start reads them through the same class, and reads none of them beside it
         java = launcher_src.APP / 'main/java/dev/nxnative/android'
         start, shared = (java / 'GameActivity.java').read_text(), (java / 'RendererEnv.java').read_text()
-        self.assertIn('RendererEnv.settings(this, id, env)', start)
-        self.assertIn('RendererEnv.lines(this, id)', start)
+        start += (java / 'GameEnv.java').read_text()
+        self.assertIn('RendererEnv.settings(act, id, env)', start)
+        start += (java / 'ReadinessHold.java').read_text()
+        self.assertIn('RendererEnv.lines(act, id)', start)
         for own in ('optionsEnv(', 'Prefs.fullVegetation(', 'Prefs.instancedDraws(', 'Prefs.classicPasses(', 'Prefs.skipLayersKeys(', 'Prefs.fp16('):
             self.assertIn(own, shared, own)
             self.assertNotIn(own, start, own)

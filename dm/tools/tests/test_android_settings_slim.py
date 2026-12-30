@@ -60,7 +60,8 @@ class PerGameInput(unittest.TestCase):
 
     def test_game_start_reads_game_value(self):
         a = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
-        for c in ('Prefs.panelPad(this, id)', 'TouchMode.mode(this, id)', 'Prefs.rotationAuto(this, titleId())', 'Prefs.rumble(', 'Prefs.xboxButtons(this, id)', 'Prefs.padMap(this, id)'):
+        a += (SRC / 'GamePads.java').read_text(encoding='utf-8')
+        for c in ('Prefs.panelPad(act, id)', 'TouchMode.mode(this, id)', 'Prefs.rotationAuto(this, titleId())', 'Prefs.rumble(', 'Prefs.xboxButtons(act, id)', 'Prefs.padMap(act, id)'):
             if c.startswith('Prefs.rumble'): continue
             self.assertIn(c, a)
 

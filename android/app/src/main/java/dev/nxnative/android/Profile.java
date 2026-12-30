@@ -85,7 +85,7 @@ public final class Profile {
      * smallest is 1280x720); Original without a row sets nothing (the game's own). A row whose scale and mode a larger row also has is a size the scales do not give: it adds
      * DM_GRAPHICS_SIZE=&lt;its size&gt;, which the game's size gate draws (Mario Tennis Fever's 960x540, android/mtf_size.c). None for a game with neither.
      */
-    List<String> resolutionEnv(String choice) {
+    public List<String> resolutionEnv(String choice) {
         List<String> env = new ArrayList<>();
         if (resolution.equals("window")) env.add("DM_WINDOW_SIZE=" + choice);
         else {
@@ -497,7 +497,7 @@ public final class Profile {
     }
 
     /** The host's lines for a setting: DM_WINDOW_SIZE, DM_RENDER_PCT and DM_GFX_QUALITY (hle_render.c; the loader picks the render target pool from the first two) */
-    static List<String> renderEnv(Render r) {
+    public static List<String> renderEnv(Render r) {
         return List.of("DM_WINDOW_SIZE=" + r.out, "DM_RENDER_PCT=" + r.pct, "DM_GFX_QUALITY=" + (r.quality ? "quality" : "performance"));
     }
     /** The output height the in-game panel sends (Native.renderSet): 0 for Original */
@@ -756,7 +756,7 @@ public final class Profile {
     }
 
     /** The repo profile's timing plan of a game on the generic host (build.gradle nxFpsPlans): {title ID, caps, plan, memory}, null when it has none */
-    static String[] fpsPlan(String titleId) {
+    public static String[] fpsPlan(String titleId) {
         for (String row : BuildConfig.NX_FPS_PLANS.split("\n")) {
             String[] c = row.split("\t", -1);
             if (c.length == 4 && c[0].equals(titleId) && !c[1].isEmpty()) return c;

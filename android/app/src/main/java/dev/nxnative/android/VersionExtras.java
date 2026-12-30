@@ -70,12 +70,12 @@ public final class VersionExtras {
     // </table>
 
     final String resolution, scenes, variants, gates, aspects, cheats;   // as Profile's fields of these names; gates: the module whose fixups say that the shapes' gates are in place
-    final String env;             // an environment line of every start, no choice: a film decoder; empty: none
+    public final String env;             // an environment line of every start, no choice: a film decoder; empty: none
     public final String sizes, window;   // sizes: "<Sharp>/<Fast>" 3D scene pixels, for DM_AUTO_SIZES; window: DM_WINDOW_SIZE; empty: none
     public final boolean inHand, touch;  // starts in handheld mode: with its sizes (DM_OPMODE=0), or for its touch screen at the docked size (DM_START_IN_HAND)
     public final String fps60;          // the environment of a start at 60 fps where the game itself holds 30; empty: the version has none
     public final boolean hand60;        // and that start is in handheld mode
-    final boolean main60;        // and it needs a second main, made by the preparation (fps60Ready)
+    public final boolean main60;        // and it needs a second main, made by the preparation (fps60Ready)
     public final boolean fixed60;       // whose patches hold 60 only: another rate is a start from the game's own main. The others change their rate while they run
     public final boolean drs, measured;   // measured: the game steps its world by the frame rate it is told, so it can hold 45 and 40 fps (DM_SEAD_STEP=rate)
 

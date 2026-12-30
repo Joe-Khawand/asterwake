@@ -18,29 +18,36 @@ SETTINGS = launcher_src.APP / 'main/java/dev/nxnative/android/MainActivity.java'
 
 class Wiring(unittest.TestCase):
     def test_activity_uses_it(self):
-        t = ACTIVITY.read_text(encoding='utf-8')
+        activity = ACTIVITY.read_text(encoding='utf-8')
+        t = ACTIVITY.with_name('GameAudio.java').read_text(encoding='utf-8')
         self.assertIn('setOnAudioFocusChangeListener(this::focusChanged, ui)', t)
-        self.assertIn('boolean intr = focusState.changed(f, !stopped);', t)   # the listener goes through AudioFocus, which is told whether the game is on screen
+        self.assertIn('boolean intr = focusState.changed(f, !act.stopped());', t)   # the listener goes through AudioFocus, which is told whether the game is on screen
         self.assertIn('Native.audioInterrupt(intr);', t)
         self.assertIn('focusState.requested(g)', t)                          # every request's answer is recorded
-        setup = t[t.index('private void hostSetup()'):t.index('// The callback first reports the devices')]
+        setup = activity[activity.index('private void hostSetup()'):activity.index('sound.watchRoute();')]
+        focus = t[t.index('void start()'):t.index('void watchRoute()')]
+        setup = setup.replace('sound.start();', focus)
         self.assertLess(setup.index('requestFocus()'), setup.index('lowerScreen()'))
-        start = t[t.index('protected void onStart()'):t.index('protected void onResume()')]
+        start = activity[activity.index('protected void onStart()'):activity.index('protected void onResume()')]
+        start = start.replace('sound.resumeFocus();', t[t.index('void resumeFocus()'):t.index('boolean ready()')])
         self.assertIn('focusState.askAgain()', start)                        # the return asks again
         self.assertLess(start.index('focusState.askAgain()'), start.index('Native.lifecycle(2)'))   # before the host resumes the sound
 
     def test_play_with_other_apps_sound(self):
         # Off (the default): the focus above; on: no focus, and the audio mode stands in for a phone call
-        t = ACTIVITY.read_text(encoding='utf-8')
-        i = t.index('if (Prefs.mixAudio(this)) {')
+        activity = ACTIVITY.read_text(encoding='utf-8')
+        t = ACTIVITY.with_name('GameAudio.java').read_text(encoding='utf-8')
+        i = t.index('if (Prefs.mixAudio(act)) {')
         on, off = t[i:t.index('// The callback first reports the devices', i)].split('} else {')
         self.assertIn('Native.audioInterrupt(AudioFocus.interrupts(m))', on)              # the mode listener goes through AudioFocus
         self.assertIn('addOnModeChangedListener(', on)
         self.assertNotIn('requestFocus()', on)                                              # on: no focus asked for
         self.assertIn('new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)', off)   # off: the request as before
         self.assertIn('if (requestFocus()) Native.audioInterrupt(false);', off)
+        self.assertIn('sound.release();', activity[activity.index('void onDestroy()'):])
         self.assertIn('removeOnModeChangedListener(audioMode)', t)                          # the listener goes with the screen
-        start = t[t.index('protected void onStart()'):t.index('protected void onResume()')]
+        start = activity[activity.index('protected void onStart()'):activity.index('protected void onResume()')]
+        start = start.replace('sound.resumeFocus();', t[t.index('void resumeFocus()'):t.index('boolean ready()')])
         self.assertIn('if (audio != null && audioMode != null) Native.audioInterrupt(AudioFocus.interrupts(audio.getMode()));', start)
         self.assertLess(start.index('AudioFocus.interrupts(audio.getMode())'), start.index('Native.lifecycle(2)'))   # the return follows the mode as it is now
         self.assertIn('getBoolean("mix_audio", false)', PREFS.read_text(encoding='utf-8'))  # off by default

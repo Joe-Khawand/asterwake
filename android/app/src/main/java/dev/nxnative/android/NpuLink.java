@@ -39,7 +39,7 @@ public final class NpuLink implements ServiceConnection {
     }
 
     // Called off the UI thread, after device access checks. Binding and loading graphs are separate.
-    static boolean connect(Context c) {
+    public static boolean connect(Context c) {
         if (state(c) != State.READY) return false;
         try {
             synchronized (instance) {

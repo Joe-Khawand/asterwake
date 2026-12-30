@@ -17,7 +17,7 @@ FONTS = REPO / 'dm/third_party/fonts'
 
 class Wiring(unittest.TestCase):
     def test_activity_sets_the_folder_before_the_players_lines(self):
-        t = (JAVA / 'GameActivity.java').read_text(encoding='utf-8')
+        t = (JAVA / 'GameEnv.java').read_text(encoding='utf-8')
         self.assertIn('GameFonts.envLine(', t)
         self.assertLess(t.index('GameFonts.envLine('), t.index('env.addAll(user);'))   # the player's DM_FONT_DIR line comes later and wins
 

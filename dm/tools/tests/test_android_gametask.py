@@ -34,6 +34,24 @@ class Manifest(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
+    def test_start_order(self):
+        def ordered(source, *steps):
+            positions = [source.index(step) for step in steps]
+            self.assertEqual(positions, sorted(positions), steps)
+
+        game = (SRC / 'GameActivity.java').read_text()
+        start = game.split('    void start() {', 1)[1].split('\n    }', 1)[0]
+        ordered(start, 'gpu.takeGpuCache(', 'readiness.readinessHold(', 'gpu.prepareLayer(', 'PickedNup.detachedFd(',
+                'launch.readOverrides()', 'saves.saveDir(', 'launch.folders()', 'hud.openLog(', 'WebPage.of(',
+                'launch.configure(', 'pinStart()', 'showPreparation(', 'launch.applyOverrides(', 'launch.tagRun()',
+                'gpu.startingHost()', 'Native.start(', 'pauseAfterReturn()', 'devices.startRumble(', 'runNx = nx;',
+                '\n            nx = null;', 'hostRunning = true;', 'launch.log(', 'devices.hostInput()', 'started = true;', 'hostSetup();')
+        settings = (SRC / 'GameEnv.java').read_text()
+        configure = settings.split('    void configure(', 1)[1].split('\n        }', 1)[0]
+        ordered(configure, 'fonts();', 'settingsEnv(', 'cheatsEnv(', 'scene();')
+        overrides = settings.split('    void applyOverrides(', 1)[1].split('\n        }', 1)[0]
+        ordered(overrides, 'env.addAll(user);', 'GpuDriver.queryWaitEnv(', 'readBack(controls);')
+
     def test_screen_end_ends_process(self):
         g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         self.assertIn('RunGuard.endsProcess(isFinishing(), isChangingConfigurations())', g)
@@ -71,7 +89,7 @@ class Wiring(unittest.TestCase):
         program = (SRC / 'ProgramLaunch.java').read_text()
         self.assertIn('static final String RETURN_TO_FRONTEND = "return_to_frontend";', program)
         game = (SRC / 'GameActivity.java').read_text()
-        attach = game[game.index('if (hostRunning) {'):game.index('stats.offline = ComputeProgress.forBuild(this, id, runProfileKey);')]
+        attach = game[game.index('if (hostRunning) {'):game.index('hud.progress(id);')]
         src = """
 import java.util.HashMap;
 class Screen {
@@ -213,10 +231,13 @@ class ResumedBeforeStart(unittest.TestCase):
     def test_leave_during_shader_check(self):
         """Complete the shader callback on either side of the return. Count native starts and audio setup at their call sites."""
         g = (SRC / 'GameActivity.java').read_text()
-        callback = g[g.index('layerReady = true;'):g.index('});', g.index('layerReady = true;'))]
-        start = g[g.index('private void start() {'):g.index('String id = getIntent()', g.index('private void start() {'))]
-        launched = g[g.index('\n', g.index('if (r != 0) throw', g.index('int r = Native.start('))):g.index('// Rumble (Game settings, Settings) once')]
+        setup = (SRC / 'GpuSetup.java').read_text()
+        callback = setup[setup.index('layerReady = true;'):setup.index('});', setup.index('layerReady = true;'))]
+        start = g[g.index('void start() {'):g.index('String id = getIntent()', g.index('void start() {'))]
+        launched = g[g.index('\n', g.index('if (r != 0) throw', g.index('int r = Native.start('))):g.index('devices.startRumble(id);')]
         ready = g[g.index('started = true;', g.index('int r = Native.start(')):g.index('hostSetup();', g.index('int r = Native.start('))]
+        audio = (SRC / 'GameAudio.java').read_text()
+        focus = audio[audio.index('    void resumeFocus()'):audio.index('    void release()')]
         events = g[g.index('@Override protected void onStart()'):g.index('@Override public void onConfigurationChanged(')]
         src = '''
 class Activity {
@@ -224,9 +245,12 @@ class Activity {
 }
 class Screen extends Activity {
     boolean started, stopped, paused, hostInBackground, layerReady, startPending, awaitingHelper, destroyed, changing, finishing, noPause;
+    Screen act = this, gpu = this;
+    boolean layerReady() { return layerReady; }
+    boolean awaitingHelper() { return awaitingHelper; }
     int starts, audioSetups, lastWindowPresent;
     Object focus, audioMode;
-    Screen controls = this, pausedView = this, audio, padMotion;
+    Screen controls = this, pausedView = this, audio, devices = this, sound = this;
     AudioFocus focusState = new AudioFocus();
     static class Native {
         static String events = "";
@@ -253,7 +277,7 @@ class Screen extends Activity {
     boolean requestFocus() { Native.events += "focus"; focusState.requested(true); return true; } int getMode() { return 0; }
     String titleId() { return ""; } void trackPlayTime(boolean b) {} void updatePlayTime() {}
     void lowerScreen() { Native.events += "cover"; }
-    void resume() {} void pause() {} void setVisibility(int n) { Native.events += "view"; }
+    void resumeMotion() {} void pauseMotion() {} void setVisibility(int n) { Native.events += "view"; }
     void hostSetup() { audioSetups++; if (resumedNow) Native.lifecycle(3); }
     void complete() {
         ''' + callback + '''
@@ -263,7 +287,7 @@ class Screen extends Activity {
         ''' + launched + ready + '''
         hostSetup();
     }
-    ''' + events + '''
+    ''' + focus + events + '''
     void show() { onStart(); onResume(); }
     void leave() { onPause(); onStop(); }
     public static void main(String[] args) {
