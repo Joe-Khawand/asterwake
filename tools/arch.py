@@ -46,7 +46,7 @@ def runtime_links(root):
 def prepare_links(root):
     """{file: path}, {(from, to): {name}} over the preparation tools: imports, and functions cut out of another tool's text"""
     files = {}
-    for folder in ('scripts', 'dm/tools', 'dm/gfx/tools', 'dm/games', 'prepare'):
+    for folder in ('scripts', 'prepare', 'prepare/shaders', 'titles', 'prepare'):
         for path in sorted((root / folder).glob('**/*.py' if folder == 'prepare' else '*.py')):
             files[path.stem] = path
     links = collections.defaultdict(set)
@@ -67,7 +67,7 @@ def prepare_links(root):
 
 def launcher_links(root):
     """{class: path}, {(from, to): {class}} over the launcher's classes, from the source without comments and strings"""
-    files = {p.stem: p for d in ('main', 'ondevice') for p in sorted((root / 'android/app/src' / d / JAVA_PACKAGE).glob('**/*.java'))}
+    files = {p.stem: p for d in ('main', 'ondevice') for p in sorted((root / 'app/src' / d / JAVA_PACKAGE).glob('**/*.java'))}
     links = {}
     for name, path in files.items():
         text = JAVA_LEX.sub(lambda m: '""' if m[0][0] == '"' else ' ', path.read_text())
@@ -123,5 +123,5 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import prepare  # noqa: E702 (its folders)
     sys.exit(main())

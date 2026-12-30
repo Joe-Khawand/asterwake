@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Prepare one of your games with this source tree and with an earlier commit, and compare what comes out: says which number of dm/versions.h a change has to raise.
+"""Prepare one of your games with this source tree and with an earlier commit, and compare what comes out: says which number of versions.h a change has to raise.
   tools/prepared.py GAME [--against COMMIT] [--shaders N]
 GAME is a dump folder or .nup, COMMIT defaults to origin/main. The code of every module is compared, and N shaders spread over the game (default 200, 0 = none).
 Needs what a pack on a PC needs (docs/guides/pc-mac-packing.md). Run it with the Python that makes packs."""
 import argparse, hashlib, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import prepare  # noqa: E702 (its folders)
 
 ROOT = Path(__file__).resolve().parents[1]
 NOT_COMPARED = ('.log', '.key', 'pack.tsv')   # times, paths, and the keys that hold the version number itself
@@ -23,7 +24,7 @@ def run(tree, script, *args, **env):
 
 def prepare(tree, game, work):
     """The survey and the rewritten code, as the launcher makes them for a game it has no profile for."""
-    run(tree, 'scripts/pack_android.py', game, '--out', work / 'pack', '--code-only', DM_GAMES_DIR=str(work / 'survey'), DM_GAMES_FIRST='1')
+    run(tree, 'prepare/pack/pack_android.py', game, '--out', work / 'pack', '--code-only', DM_GAMES_DIR=str(work / 'survey'), DM_GAMES_FIRST='1')
     return files(work / 'survey'), files(work / 'pack')
 
 
@@ -35,7 +36,7 @@ def differs(what, number, old, new):
 
 def translate(tree, title, package, survey, keys, work):
     shutil.copytree(survey, work / 'survey')
-    run(tree, 'dm/gfx/tools/vk_android_build.py', '--target', 'vulkan', package, work / 'lib', *keys,
+    run(tree, 'prepare/shaders/vk_android_build.py', '--target', 'vulkan', package, work / 'lib', *keys,
         DM_GAME=title, DM_GAMES_DIR=str(work / 'survey'), DM_GAMES_FIRST='1', DMSH_VK_LOOSE='1', DMSH_VK_REQUIRE_ALL='0')
     return {k: v for k, v in files(next((work / 'lib').glob('v-*'))).items() if k.endswith('.spv')}
 
@@ -52,12 +53,12 @@ def main():
             bad = differs('survey', 'DM_SURVEY_VERSION', *survey) | differs('code', 'DM_CODE_VERSION', *code)
             title = next((work / 'new/survey').iterdir()).name
             if a.shaders:
-                sys.path.insert(0, str(ROOT / 'scripts')); import pack_dump
+                import pack_dump
                 _, versions, _ = pack_dump.scan(game); newest = max(versions, default=0)
                 source, main_file = pack_dump.version_part(game, versions, newest, 'romfs'), pack_dump.version_part(game, versions, newest, 'exefs') / 'main'
                 package, tables = work / 'split/pkg', [work / f'split/{t}.tsv' for t in ('shader_map', 'shader_facts', 'shader_pairs', 'pso_pairs')]
                 package.parent.mkdir()
-                run(ROOT, 'scripts/split_android.py', source, main_file, package, *tables, DM_GAME=title, DM_GAMES_DIR=str(work / 'new/survey'), DM_GAMES_FIRST='1',
+                run(ROOT, 'prepare/pack/split_android.py', source, main_file, package, *tables, DM_GAME=title, DM_GAMES_DIR=str(work / 'new/survey'), DM_GAMES_FIRST='1',
                     DM_SPLIT_TARGETED='0', DM_SPLIT_SELECTED='0', DM_SPLIT_DUMP=str(game), NX_PACK_WORK=str(work / 'new'), NX_PACK_VERSION=str(newest))
                 keys = [r[3] for r in (l.split('\t') for l in tables[0].read_text().splitlines()) if len(r) == 5 and len(r[3]) == 16]
                 keys = [keys[i * len(keys) // a.shaders] for i in range(min(a.shaders, len(keys)))]

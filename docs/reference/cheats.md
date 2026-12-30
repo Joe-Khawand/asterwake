@@ -1,6 +1,6 @@
 # Cheats on a Switch
 
-How cheat codes work on a Switch running Atmosphère, read from Atmosphère's own source and documentation (tag 1.12.1, commit `6b0c077b`; [Sources](#sources)), so that the host's engine (`dm/host/hle_cheats.c`, described in [docs/development.md, Cheats](../development.md#cheats)) can be held to it. In the quotes below, `vm.cpp` is `stratosphere/dmnt/source/cheat/impl/dmnt_cheat_vm.cpp` and `api.cpp` is `dmnt_cheat_api.cpp` beside it. `main+X` and `heap+X` mean memory type 0 or 1 with offset X.
+How cheat codes work on a Switch running Atmosphère, read from Atmosphère's own source and documentation (tag 1.12.1, commit `6b0c077b`; [Sources](#sources)), so that the host's engine (`runtime/extras/hle_cheats.c`, described in [docs/development.md, Cheats](../development.md#cheats)) can be held to it. In the quotes below, `vm.cpp` is `stratosphere/dmnt/source/cheat/impl/dmnt_cheat_vm.cpp` and `api.cpp` is `dmnt_cheat_api.cpp` beside it. `main+X` and `heap+X` mean memory type 0 or 1 with offset X.
 
 ## How cheats work on a Switch with Atmosphère
 
@@ -198,7 +198,7 @@ The read copies only T bytes into the 64-bit register (`ReadCheatProcessMemoryUn
 
 ## What this host does differently
 
-The host side is what [docs/development.md, Cheats](../development.md#cheats) states, each row checked against `hle_cheats.c` and `dm/host/tests/t_cheats.c` on 2026-10-26.
+The host side is what [docs/development.md, Cheats](../development.md#cheats) states, each row checked against `hle_cheats.c` and `runtime/tests/t_cheats.c` on 2026-10-26.
 
 | Point | Switch (Atmosphère 1.12.1) | Host (development.md) | | Consequence for a player |
 |---|---|---|---|---|
@@ -248,4 +248,4 @@ All read on 2026-10-26 at Atmosphère commit [`6b0c077b4c608a3a2ee712b8dc35fee87
 - `libraries/libstratosphere/source/hid/hid_api.cpp`: `GetKeysHeld`.
 - `libraries/libmesosphere/source/kern_k_debug_base.cpp` (`ReadMemory`, `WriteMemory`), `kern_k_page_table_base.cpp` (`CanReadWriteDebugMemory`, `ReadDebugMemory`, `WriteDebugMemory`, `SetHeapSize`), `svc/kern_svc_debug.cpp`, `svc/kern_svc_physical_memory.cpp` (`MapPhysicalMemory`): which pages a debugger reaches, where the heap and virtual address memory live.
 
-No secondary source was needed. The host column comes from [docs/development.md, Cheats](../development.md#cheats) and `dm/host/hle_cheats.c` as of 2026-10-26 (the engine was brought to this table's reference semantics that day: failed accesses, reachable memory, the per-pass register reset).
+No secondary source was needed. The host column comes from [docs/development.md, Cheats](../development.md#cheats) and `runtime/extras/hle_cheats.c` as of 2026-10-26 (the engine was brought to this table's reference semantics that day: failed accesses, reachable memory, the per-pass register reset).

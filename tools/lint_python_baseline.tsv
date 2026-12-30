@@ -1,0 +1,67 @@
+# tool	file	rule	count	message   (tools/lint_python.py; shrink with --update, never edit by hand to add)
+ruff	prepare/survey/game.py	B904	1	Within an `except` clause, raise exceptions with `raise ... from err` or `raise ... from None` to distinguish them from errors in exception handling
+ruff	prepare/survey/game.py	invalid-syntax	4	Cannot use an escape sequence (backslash) in f-strings on Python 3.10 (syntax was added in Python 3.12)
+ruff	prepare/shaders/dmsh_build.py	F841	1	Local variable `sb_cb` is assigned to but never used
+ruff	prepare/shaders/shader_seed.py	B904	2	Within an `except` clause, raise exceptions with `raise ... from err` or `raise ... from None` to distinguish them from errors in exception handling
+ruff	prepare/shaders/shader_seed.py	F841	1	Local variable `st` is assigned to but never used
+ruff	prepare/shaders/shader_split.py	B006	1	Do not use mutable data structures for argument defaults
+ruff	prepare/shaders/shader_split.py	B023	1	Function definition does not bind loop variable `c`
+ruff	prepare/shaders/shader_split.py	B023	1	Function definition does not bind loop variable `order`
+ruff	prepare/shaders/shader_split.py	B023	1	Function definition does not bind loop variable `tab`
+ruff	prepare/shaders/shader_split.py	B023	3	Function definition does not bind loop variable `r`
+ruff	prepare/shaders/shader_split.py	B023	3	Function definition does not bind loop variable `sec`
+ruff	prepare/shaders/shader_split.py	B023	3	Function definition does not bind loop variable `secs`
+ruff	prepare/shaders/shader_split.py	F841	1	Local variable `pre` is assigned to but never used
+ruff	prepare/formats/unityfs.py	B023	2	Function definition does not bind loop variable `buf`
+ruff	prepare/shaders/vk_android_build.py	B904	1	Within an `except` clause, raise exceptions with `raise ... from err` or `raise ... from None` to distinguish them from errors in exception handling
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `block`
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `body`
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `c0`
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `c1`
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `pre`
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `stage`
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `uses`
+ruff	prepare/shaders/vk_android_spv.py	B023	1	Function definition does not bind loop variable `vi`
+ruff	prepare/shaders/vk_android_spv.py	B023	10	Function definition does not bind loop variable `defs`
+ruff	prepare/shaders/vk_android_spv.py	B023	2	Function definition does not bind loop variable `b4`
+ruff	prepare/shaders/vk_android_spv.py	B023	2	Function definition does not bind loop variable `out`
+ruff	prepare/shaders/vk_android_spv.py	B023	3	Function definition does not bind loop variable `at`
+ruff	prepare/shaders/vk_android_spv.py	E743	1	Ambiguous function name: `I`
+ruff	tools/advanced_fix.py	B023	1	Function definition does not bind loop variable `k`
+ruff	tools/advanced_fix.py	B023	1	Function definition does not bind loop variable `n`
+ruff	tools/advanced_switches.py	B023	1	Function definition does not bind loop variable `n`
+ruff	prepare/formats/nsp.py	B023	2	Function definition does not bind loop variable `files`
+ruff	prepare/formats/nup_pack.py	B023	1	Function definition does not bind loop variable `h`
+ruff	prepare/rewrite/patch_nso.py	PIE808	1	Unnecessary `start` argument in `range`
+ruff	prepare/rewrite/patch_nso.py	invalid-syntax	1	Cannot reuse outer quote character in f-strings on Python 3.10 (syntax was added in Python 3.12)
+ruff	prepare/rewrite/patch_nso.py	invalid-syntax	1	Cannot use an escape sequence (backslash) in f-strings on Python 3.10 (syntax was added in Python 3.12)
+ruff	prepare/pr_risk.py	PIE810	1	Call `startswith` once with a `tuple`
+ruff	prepare/survey/recommend.py	B023	2	Function definition does not bind loop variable `k`
+ruff	prepare/survey/recommend.py	B023	2	Function definition does not bind loop variable `v`
+ruff	tools/sdis.py	F841	1	Local variable `lo` is assigned to but never used
+ruff	prepare/tests/test_android_discovery.py	F401	1	`capstone` imported but unused; consider using `importlib.util.find_spec` to test for availability
+ruff	prepare/tests/test_android_discovery.py	F401	2	`lz4.block` imported but unused; consider using `importlib.util.find_spec` to test for availability
+ruff	app/tests/test_android_gameorder.py	F401	1	`re` imported but unused
+ruff	app/tests/test_android_logdigest.py	RUF017	1	Avoid quadratic list summation
+ruff	app/tests/test_android_profile_options.py	F401	1	`re` imported but unused
+ruff	app/tests/test_shader_library.py	F821	1	Undefined name `d`
+ruff	prepare/tests/test_gpuprof.py	F401	1	`os` imported but unused
+ruff	prepare/tests/test_gpuprof.py	F401	1	`sys` imported but unused
+ruff	prepare/tests/test_image_atomic_bounds.py	B023	1	Function definition does not bind loop variable `dependencies`
+ruff	app/tests/test_log_digest.py	ISC001	1	Implicitly concatenated string literals on one line
+ruff	prepare/tests/test_nsp_dump.py	F401	1	`io` imported but unused
+ruff	prepare/tests/test_nsp_incremental.py	B023	1	Function definition does not bind loop variable `build`
+ruff	prepare/tests/test_nsp_incremental.py	B023	1	Function definition does not bind loop variable `own`
+ruff	prepare/tests/test_nsp_incremental.py	B023	1	Function definition does not bind loop variable `roots`
+ruff	prepare/tests/test_nsp_incremental.py	B023	1	Function definition does not bind loop variable `sh`
+ruff	prepare/tests/test_pack_android_nro.py	PLW0108	2	Lambda may be unnecessary; consider inlining inner function
+ruff	app/tests/test_shader_sample.py	F401	1	`struct` imported but unused
+ruff	prepare/tests/test_spin_waits.py	F401	1	`sys` imported but unused
+ruff	prepare/tests/test_split_targeted.py	PIE808	1	Unnecessary `start` argument in `range`
+ruff	runtime/tests/test_vk_ndsr_sgsr.py	B023	2	Function definition does not bind loop variable `values`
+ruff	runtime/tests/test_vka_memu.py	F401	1	`os` imported but unused
+ruff	tools/ui_strings.py	F841	1	Local variable `cur` is assigned to but never used
+ruff	prepare/pack/bananative_env.py	F401	1	`subprocess` imported but unused
+ruff	prepare/pack/bench.py	B023	1	Function definition does not bind loop variable `ok`
+ruff	prepare/pack/build_ipa_from_nsp.py	B020	1	Loop control variable `note` overrides iterable it iterates
+ruff	prepare/pack/pack_android.py	F541	1	f-string without any placeholders
