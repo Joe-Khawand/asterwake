@@ -504,9 +504,9 @@ public class Left {
         limit = next(line for line in worker.splitlines() if 'private static final int MAX_STARTS =' in line)
         self.assertIn('if (missing == null) runGpuRecheck(j);\n                return;', worker)
         self.assertIn('gpuRecheckOnly = receiptOnly || j.gpuRecheck()', worker)
-        main = (launcher_src.APP / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
-        self.assertIn('Ondevice.gpuRecheck(this, g)', main)
-        self.assertIn('Ondevice.queueGpuRecheck(this, gpu)', main)
+        main = (launcher_src.APP / 'main/java/dev/nxnative/android/GameChecks.java').read_text()
+        self.assertIn('Ondevice.gpuRecheck(a, g)', main)
+        self.assertIn('Ondevice.queueGpuRecheck(a, gpu)', main)
         self.assertNotIn('needsPublishedGpuPass', panel[panel.index('void tick()'):panel.index('void load()')])
         fixture = r"""
 import java.io.File;
@@ -966,8 +966,8 @@ class Home {
         env = ''.join(renderer[renderer.index('    static List<String> ' + name + '('):].split('\n    }', 1)[0] + '\n    }\n'
                       for name in ('envLines', 'quietEnv'))
         tx = (src.parent / 'Tx.java').read_text()
-        main = (src.parent / 'MainActivity.java').read_text()
-        detail = main[main.index('    private String computeDetail('):main.index('    /** What is not built yet')]
+        main = (src.parent / 'GameFilesPage.java').read_text()
+        detail = main[main.index('    private static String computeDetail('):main.rindex('}')]
         words = next(line for line in tx.splitlines() if 'static String percent(float part)' in line)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -1087,7 +1087,7 @@ class ProgressTest {
     }
     static class Game { String titleId = "title", gameDir = "dump"; }
     static class Ondevice { static float part(Job j) { return ProgressTest.part(j); } }
-    Job own; Job stoppedJob(File dump, String title) { return own; }
+    static class GameChecks { static Job own; static Job stoppedJob(File dump, String title) { return own; } }
     ''' + part + detail + '''
     public static void main(String[] args) throws Exception {
         java.util.Locale.setDefault(java.util.Locale.US);
@@ -1344,9 +1344,9 @@ class ProgressTest {
         job.saveProgress(context, false);
         assert job.percent() == 94 : "stuck after 14,000 more: " + job.percent();
         assert job.driverProgress().done == 54110;
-        ProgressTest info = new ProgressTest(); info.own = job;
+        GameChecks.own = job;
         Game game = new Game();
-        assert info.computeDetail(game, more).equals("[94%, 54,110, 68,356]");
+        assert computeDetail(game, more).equals("[94%, 54,110, 68,356]");
         after = part(job);
         job = new Job(manifest);
         job.beginGpu(context);
@@ -1370,7 +1370,7 @@ class ProgressTest {
         job.beginGpu(context);
         for (int i=0; i<10; i++) job.saveProgress(context, false);   // a slow bind, even another pass's partial count must not appear
         assert job.percent() == 0 && job.driverProgress() == null : "stale " + job.percent();
-        info.own = job; assert info.computeDetail(game, more).equals("preparing");
+        GameChecks.own = job; assert computeDetail(game, more).equals("preparing");
         job.gpu = false;
         Job code = new Job(new File(cache, "rewrite.json")); code.gpu = false;
         code.step("rewrite").put("state", "running").put("stage", "code").put("done", 412).put("total", 1000).put("rewrite_phase", "scan");
@@ -1594,32 +1594,33 @@ class ProgressTest {
         self.assertIn('outdated ? Tx.s(R.string.game_update_shaders) : "done".equals(st) ? Tx.s(R.string.prepare_prepared)', screen)
         now = screen[screen.index('static void prepareNow('):]
         self.assertIn('panel.picked(dump, true, null, again);', now[:now.index('\n    }')])
-        main = (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        main = (android / 'main/java/dev/nxnative/android/StartGame.java').read_text()
         launch = main[main.index('home_turn_on_and_play'):main.index('home_start_anyway')]
-        self.assertEqual(launch.count('Ondevice.prepareNow(this, gd, false)'), 2)
+        self.assertEqual(launch.count('Ondevice.prepareNow(a, gd, false)'), 2)
 
     def test_an_added_update_starts_by_itself(self):
         """An update added to a prepared game stood under "Getting ready" until Prepare was tapped (Sparking! Zero, Dev 811); a game not prepared yet keeps its button"""
-        main = (launcher_src.APP / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        main = (launcher_src.APP / 'main/java/dev/nxnative/android/AddGames.java').read_text()
         self.assertIn('k.start = k.offer && update >= 0 && played >= 0;', main)
         self.assertIn('if (k.start) startUpdate(g);', main)
         self.assertIn('if (k.owner != null && k.start && started.add(k.owner.gameDir)) startUpdate(k.owner);', main)
         begin = main[main.index('private void startUpdate(Game g)'):]
-        self.assertIn('Ondevice.prepareNow(this, new File(g.gameDir), true)', begin[:begin.index('\n')])
+        self.assertIn('Ondevice.prepareNow(a, new File(g.gameDir), true)', begin[:begin.index('\n')])
 
     def test_a_converted_game_gets_its_file_back_before_prepare(self):
         """A game converted to NX with no shader library said "Ready", and nothing could prepare it: Prepare reads the .nup, which the conversion had deleted (EVERSPACE, Dev 812)"""
         java = launcher_src.APP
-        main = (java / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        main = (java / 'main/java/dev/nxnative/android/NxConvertUi.java').read_text()
         screen = (java / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
         picked = screen[screen.index('void picked(File dump, boolean start, File packOverride, boolean again, boolean card, boolean anyBuild, int asked) {'):]
         self.assertLess(picked.index('if (a.backToOriginal(dump, !card)) return;'), picked.index('DumpCheck.check('))   # every way to Prepare
-        self.assertIn('return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir))', main)   # Play asks to build first with only an NX copy left too
-        self.assertIn('StorageUi.busy(this, Game.load(this), mode == NxPlayback.Conversion.RESTORE ? g : null)', main)   # another game's preparation does not refuse it; anything but turning back still waits
+        self.assertIn('return plays && (NxPlayback.canPrepare(c, g.titleId, new File(g.gameDir))', (java / 'main/java/dev/nxnative/android/StartGame.java').read_text())   # Play asks to build first with only an NX copy left too
+        self.assertIn('StorageUi.busy(a, Game.load(a), mode == NxPlayback.Conversion.RESTORE ? g : null)', main)   # another game's preparation does not refuse it; anything but turning back still waits
         back = main[main.index('boolean backToOriginal('):]
         back = back[:back.index('\n    }\n')]
         self.assertLess(back.index('if (!ask) return true;'), back.index('NxPlayback.Conversion.RESTORE'))   # the app's own updates never convert
-        self.assertIn('if (Ondevice.isDump(game)) Ondevice.prepareNow(this, game, false);', back)
+        self.assertIn('if (Ondevice.isDump(game)) Ondevice.prepareNow(a, game, false);', back)
+        main = (java / 'main/java/dev/nxnative/android/GameChecks.java').read_text()
         problem = main[main.index('private Problem problem(Game g) {'):main.index('String gone(Game g) {')]
         self.assertEqual(problem.count('s.converted = nx'), 2)
         self.assertEqual(problem.count('s.lost = dump && !nx &&'), 2)
@@ -1760,7 +1761,7 @@ public class Lost { String state, name; boolean code; boolean codeOnly() { retur
         repair = screen[screen.index('static boolean autoRepair('):]
         repair = repair[:repair.index('\n    }')]
         self.assertIn('ExitWatch.gameRunning(a) || !autoTried.add("repair:"', repair, 'not beside a game, and once')
-        main = (android / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        main = (android / 'main/java/dev/nxnative/android/GameChecks.java').read_text()
         self.assertIn('Ondevice.autoRepair(', main)
         problem = main[main.index('String lost = Pack.libraryProblem('):main.index('s.off = GameSettings.layerOff(')]
         self.assertIn('if (lost != null && (!dump || nx || started) && Pack.shadersOnDemand(', problem, 'a game file without its library is not "Ready" (EVERSPACE, Dev 810)')
@@ -1769,7 +1770,7 @@ public class Lost { String state, name; boolean code; boolean codeOnly() { retur
 
     def test_play_starts_during_a_renewal(self):
         """Play asks by what was built once, and the note is taken before the pass opens the record (Mario Kart World on Dev 758 asked for the 57 s of a renewal)"""
-        main = (launcher_src.APP / 'main/java/dev/nxnative/android/MainActivity.java').read_text()
+        main = (launcher_src.APP / 'main/java/dev/nxnative/android/StartGame.java').read_text()
         ask = main[main.index('static boolean buildsFirst('):]
         self.assertIn('ComputeProgress.builtOnce(c, pack, g.titleId)) return false;', ask[:ask.index('\n    }')])
         service = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackService.java').read_text()

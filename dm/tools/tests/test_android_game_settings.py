@@ -1,4 +1,4 @@
-"""The launcher's game page (android/app GameSettings.java with MainActivity.gameTab, Ui.java: ⋯ on a card opens it; tabs Performance, Saves, Storage): every per-game setting still has its row and its
+"""The launcher's game page (android/app GameSettings.java with GameFilesPage.gameTab, Ui.java: ⋯ on a card opens it; tabs Performance, Saves, Storage): every per-game setting still has its row and its
 picker or switch, rows keep their titles short enough for one line on a phone, and the page's parts (Recommended / Custom, the sections, the wide window's rail)
 are there. The texture controls also run on the JVM. The look is checked on the phone (android/README.md, The launcher)."""
 import re
@@ -277,10 +277,13 @@ class Prefs {
         bar = self.gs.split('private static void topBar(')[1].split('\n    }\n')[0]
         self.assertIn('v -> a.launch(g)', bar, 'Play in the top bar (a round button on a narrow window, the left column has it on a wide one)')
         self.assertIn('name.setMaxLines(play ? 2 : 1)', bar, 'a long name wraps on a narrow window')
-        m = ma.split('void gameTab(LinearLayout content, Game g, boolean savesTab) {')[1].split('\n    }\n')[0]
+        files = (SRC / 'GameFilesPage.java').read_text()
+        self.assertNotIn('Ui.sheet(a, null, box)', files)
+        self.assertIn('GameFilesPage.gameTab(a, content, g, tab.equals(SAVES))', self.gs)
+        m = files.split('void gameTab(MainActivity a, LinearLayout content, Game g, boolean savesTab) {')[1].split('\n    }\n')[0]
         for s in titles(m): self.assertLessEqual(len(s), MAX_TITLE, s)
-        for call in ('SaveUi.backup(this, g)', 'SaveUi.restoreList(this, g)', 'SaveUi.importPick(this, g)', 'Ondevice.prepare(this, new File(g.gameDir), true)',
-                     'Ondevice.manageJob(this)', 'PackUi.exportPick(this, g)', 'PackUi.importPick(this, g)', 'Folders.dialog(this, g)', 'Shortcuts.pin(this, g)', 'shareLog(g.titleId)', 'confirmRemove(g)'):
+        for call in ('SaveUi.backup(a, g)', 'SaveUi.restoreList(a, g)', 'SaveUi.importPick(a, g)', 'Ondevice.prepare(a, new File(g.gameDir), true)',
+                     'Ondevice.manageJob(a)', 'PackUi.exportPick(a, g)', 'PackUi.importPick(a, g)', 'Folders.dialog(a, g)', 'Shortcuts.pin(a, g)', 'a.shareLog(g.titleId)', 'a.addGames.confirmRemove(g)'):
             self.assertIn(call, m, f'{call}: the page lost it')
         self.assertIn('void gameSettings(Game g)', ma)
         self.assertIn('out.putString("game_settings", settingsGame.gameDir)', ma, 'a fold or unfold keeps the page')

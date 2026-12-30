@@ -42,7 +42,7 @@ class Wiring(unittest.TestCase):
             self.assertNotIn(gone, t)
 
     def test_settings(self):
-        self.assertIn('R.array.arr_pad_open', open(JAVA / 'MainActivity.java', encoding='utf-8').read(), 'the launcher shows the translated names of PadPanel.OPEN_NAMES')
+        self.assertIn('R.array.arr_pad_open', open(JAVA / 'SettingsPage.java', encoding='utf-8').read(), 'the launcher shows the translated names of PadPanel.OPEN_NAMES')
         self.assertIn('panel_pad', (JAVA / 'Prefs.java').read_text())
 
 

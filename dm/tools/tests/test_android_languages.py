@@ -60,7 +60,7 @@ class Resources(unittest.TestCase):
 
     def test_screens_use_start_and_end(self):
         # the redesigned screens mirror for Arabic: no one-sided left/right margins or gravity (the game's own HUD in GameActivity and Overlay is placed by pixel and stays)
-        for name in ('MainActivity', 'Ui', 'GameSettings', 'Folders', 'SidePanel', 'SaveUi', 'StorageUi'):
+        for name in ('MainActivity', 'SettingsPage', 'AddGames', 'GameFilesPage', 'GameGrid', 'GameChecks', 'StartGame', 'NxConvertUi', 'HomeDock', 'Ui', 'GameSettings', 'Folders', 'SidePanel', 'SaveUi', 'StorageUi'):
             t = (APP / f'main/java/dev/nxnative/android/{name}.java').read_text(encoding='utf-8')
             self.assertIsNone(re.search(r'Gravity\.(LEFT|RIGHT)\b', t), name)
             self.assertIsNone(re.search(r'\b(?<!\.)\w+\.(leftMargin|rightMargin) = [^=]*;', re.sub(r'\w+\.leftMargin = \w+\.rightMargin = ', '', t)), name)
@@ -101,7 +101,7 @@ class Versions(unittest.TestCase):
 
 class Picker(unittest.TestCase):
     def test_no_game_names_only_the_pick(self):
-        main = (APP / 'main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
+        main = (APP / 'main/java/dev/nxnative/android/AddGames.java').read_text(encoding='utf-8')
         self.assertIn('gamePicked(picked, picked.getName(), null)', main)
         self.assertIn('gamePicked(game, f.getName(), target)', main)   # a document can stand for its whole folder
         self.assertIn('Tx.s(R.string.err_no_game_in_folder, pickedName)', main)

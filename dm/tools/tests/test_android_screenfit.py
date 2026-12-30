@@ -32,7 +32,7 @@ class Wiring(unittest.TestCase):
         gs = (JAVA / 'GameSettings.java').read_text()
         self.assertIn('ScreenShape.CHOICE', gs)
         self.assertIn('Screen shape', gs)
-        self.assertIn('"Screen rotation"', (JAVA / 'MainActivity.java').read_text())
+        self.assertIn('"Screen rotation"', (JAVA / 'SettingsPage.java').read_text())
         self.assertIn('defY()', (JAVA / 'TouchControls.java').read_text())   # a portrait window puts the picture at the top
 
     def test_overlay_uses_insets(self):

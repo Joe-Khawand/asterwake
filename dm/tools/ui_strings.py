@@ -99,7 +99,9 @@ def is_text(lit):
 SENTENCE_CLASSES = ('MainActivity', 'GameSettings', 'SidePanel', 'Overlay', 'TouchControls', 'Ui', 'StepSlider', 'DrsSlider', 'GameUpscaler', 'DlssTune', 'StorageUi', 'SaveUi',
                     'PackUi', 'Folders', 'CheatsUi', 'Lsfg', 'LinkPlay', 'PadMapUi', 'UsersUi', 'CtrlScreen', 'GpuDriver', 'Ondevice', 'Prefs', 'ReadinessActivity', 'GameActivity',
                     'Updater', 'ReleasePage', 'DriverFetch', 'FrontendLaunch', 'PrepareText', 'Readiness', 'LayerStatus', 'ShaderState', 'BuildCheck', 'Job', 'StorageScan',
-                    'ExitNotice', 'ExitWatch', 'Profile', 'Recommend', 'PackService', 'GameCopy', 'FixOffer', 'SelftestActivity', 'TimeOfDay', 'Shortcuts', 'UserPicker', 'TextInput')
+                    'ExitNotice', 'ExitWatch', 'Profile', 'Recommend', 'PackService', 'GameCopy', 'FixOffer', 'SelftestActivity', 'TimeOfDay', 'Shortcuts', 'UserPicker', 'TextInput',
+                    'AddGames', 'NxConvertUi', 'GameChecks', 'GameGrid', 'SettingsPage', 'StartGame', 'HomeDock', 'GameFilesPage',   # Home's parts
+                    'PrepareOverlay', 'GameEnv', 'SaveChoice', 'ReadinessHold', 'GpuSetup', 'GamePads', 'GameAudio')   # the game screen's parts
 QUIET = re.compile(r'(Native\.\w+\(|Logs?\.[a-z]\(|Exception\(|Error\(|\.put\w*\(|getString\(|\.equals\(|equalsIgnoreCase\(|startsWith\(|endsWith\(|contains\(|\.has\(|opt\w*\(|gameKey\(|Pattern|\.split\(|\.replace\w*\(|case |indexOf\(|matches\(|System\.|getExtra|putExtra|setAction|Uri\.|File\(|ClipData|\.note\("\[|Json|BuildConfig)')
 
 

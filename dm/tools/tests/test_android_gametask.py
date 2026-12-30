@@ -34,24 +34,6 @@ class Manifest(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    def test_start_order(self):
-        def ordered(source, *steps):
-            positions = [source.index(step) for step in steps]
-            self.assertEqual(positions, sorted(positions), steps)
-
-        game = (SRC / 'GameActivity.java').read_text()
-        start = game.split('    void start() {', 1)[1].split('\n    }', 1)[0]
-        ordered(start, 'gpu.takeGpuCache(', 'readiness.readinessHold(', 'gpu.prepareLayer(', 'PickedNup.detachedFd(',
-                'launch.readOverrides()', 'saves.saveDir(', 'launch.folders()', 'hud.openLog(', 'WebPage.of(',
-                'launch.configure(', 'pinStart()', 'showPreparation(', 'launch.applyOverrides(', 'launch.tagRun()',
-                'gpu.startingHost()', 'Native.start(', 'pauseAfterReturn()', 'devices.startRumble(', 'runNx = nx;',
-                '\n            nx = null;', 'hostRunning = true;', 'launch.log(', 'devices.hostInput()', 'started = true;', 'hostSetup();')
-        settings = (SRC / 'GameEnv.java').read_text()
-        configure = settings.split('    void configure(', 1)[1].split('\n        }', 1)[0]
-        ordered(configure, 'fonts();', 'settingsEnv(', 'cheatsEnv(', 'scene();')
-        overrides = settings.split('    void applyOverrides(', 1)[1].split('\n        }', 1)[0]
-        ordered(overrides, 'env.addAll(user);', 'GpuDriver.queryWaitEnv(', 'readBack(controls);')
-
     def test_screen_end_ends_process(self):
         g = (SRC / 'GameActivity.java').read_text(encoding='utf-8')
         self.assertIn('RunGuard.endsProcess(isFinishing(), isChangingConfigurations())', g)

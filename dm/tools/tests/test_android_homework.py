@@ -34,11 +34,11 @@ class HomeWork(unittest.TestCase):
         self.assertIn('HomeWork.pages(all.size()', home)
         self.assertIn('return HomeWork.opens(pages, openKey,', home)
         self.assertIn('HomeWork.says(Ondevice.tileState(), ready, asks)', home)
-        self.assertIn('boolean asks = buildsFirst(this, g);', (SRC / 'MainActivity.java').read_text())
+        self.assertIn('boolean asks = StartGame.buildsFirst(a, g);', (SRC / 'GameGrid.java').read_text())
 
     def test_an_update_offered_or_paused_can_be_tapped(self):
         """Metroid Prime 4 on 821: paused by the player, then another game's job; its line read "You can play now · Update available" and a tap did nothing"""
-        check = (SRC / 'MainActivity.java').read_text().split('private void check(Game card', 1)[1].split('/** The game\'s Manage sheet', 1)[0]
+        check = (SRC / 'GameChecks.java').read_text().split('void check(Game card', 1)[1]
         for words in ('state_offer', 'home_ready_shaders_need_one_update', 'state_update_paused', 'state_tap'):
             for m in re.finditer(r'state\(st, [^\n]*R\.string\.%s\b[^\n]*\n((?:[^\n]*\n){2})' % words, check):
                 self.assertIn('st.setOnClickListener(', m.group(1), words)
@@ -47,7 +47,7 @@ class HomeWork(unittest.TestCase):
 
         home = (SRC / 'GroupsHome.java').read_text()
         self.assertIn('go(i, shown != null ? shown : ', home)   # the "Getting ready" card opens at the game it shows, not at an update listed before it
-        self.assertIn('(i.ti.st.hasOnClickListeners() || a.updating(i.ti.st))) line.setOnClickListener(', home)   # said before the tap is set
+        self.assertIn('(i.ti.st.hasOnClickListeners() || a.gameChecks.updating(i.ti.st))) line.setOnClickListener(', home)   # said before the tap is set
         self.assertIn('paused(i) ? Tx.s(R.string.prepare_resume)', home)
 
     def test_a_card_in_work_opens_its_page(self):

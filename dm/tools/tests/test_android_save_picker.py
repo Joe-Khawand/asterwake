@@ -13,6 +13,8 @@ SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 class SavePicker(unittest.TestCase):
     def test_recreate(self):
         m = (SRC / 'MainActivity.java').read_text()
+        nx = (SRC / 'NxConvertUi.java').read_text()
+        add = (SRC / 'AddGames.java').read_text()
         home = (SRC / 'HomeScreen.java').read_text()
         s = (SRC / 'SaveUi.java').read_text()
 
@@ -30,6 +32,7 @@ class HomeScreen {
     static class Bundle {
         Map<String,Object> data = new HashMap<>();
         void putString(String key, String s) { data.put(key, s); } String getString(String key) { return (String)data.get(key); }
+        boolean getBoolean(String key) { return (boolean)data.getOrDefault(key, false); }
         void putInt(String key, int n) { data.put(key, n); } int getInt(String key) { return (int)data.getOrDefault(key, 0); }
         void putBundle(String key, Bundle b) { data.put(key, b); } Bundle getBundle(String key) { return (Bundle)data.get(key); }
     }
@@ -70,15 +73,24 @@ class HomeScreen {
     String error;
     void error(String text) { error = text; }
     void startActivityForResult(Intent i, int n) { request = n; }
-    ''' + part(m, 'private String pendingNx;', 'private NspImport') + '''
+    static class NxConvertUi {
+        ''' + part(nx, 'private String pendingNx;', 'void close()') + '''
+    }
+    static class AddGames {
+        ''' + part(add, 'private File pendingNsp;', 'private NspImport') + '''
+        ''' + part(add, 'void restore(Bundle saved)', 'void stop()') + '''
+    }
+    NxConvertUi nx = new NxConvertUi();
+    AddGames addGames = new AddGames();
+    boolean settingsPage;
     ''' + part(home, 'Bundle pendingSave', '\n') + '''
     Bundle save() {
         Bundle out = new Bundle();
-        ''' + part(m, 'if (pendingNx != null) out.putString', 'if (settingsGame != null) out.putString') + '''
+        ''' + part(m, 'addGames.save(out);', 'if (settingsGame != null) out.putString') + '''
         return out;
     }
     void restore(Bundle saved) {
-        ''' + part(m, 'pendingNx = saved.getString', '\n        }') + '''
+        ''' + part(m, 'addGames.restore(saved);', 'if (saved != null && saved.getString("game_settings")') + '''
     }
     void result(int request, int result, Intent data) {
         ''' + '\n'.join(dispatch) + '''
@@ -110,12 +122,18 @@ class HomeScreen {
         return a;
     }
     static HomeScreen recreate(HomeScreen a) throws Exception {
+        a.nx.pendingNx = "card";
+        a.addGames.pendingNsp = new File("update.nsp");
         Bundle b = a.save();
+        assert "card".equals(b.getString("nx_card"));
+        assert "update.nsp".equals(b.getString("nsp_input"));
         for (var f : SaveUi.class.getDeclaredFields())
             if (f.getType() == Game.class && java.lang.reflect.Modifier.isStatic(f.getModifiers())) f.set(null, null);
         Game.list.set(0, new Game());
         HomeScreen next = new HomeScreen();
         next.restore(b);
+        assert "card".equals(next.nx.pendingNx);
+        assert a.addGames.pendingNsp.equals(next.addGames.pendingNsp);
         return next;
     }
     public static void main(String[] args) throws Exception {

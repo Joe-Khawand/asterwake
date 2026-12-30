@@ -24,7 +24,7 @@ public final class Pack {
 
     public final File dir;
     public final String titleId, name, version;
-    final String romfsRel;
+    public final String romfsRel;
     final String shadersRel;   // the shader library's path in the pack (its "shaders" row), null when the pack has none
     public final boolean simulated;   // made by the on-device flow's simulated engine (FakeEngine): a placeholder, never started
     public final Map<Integer, String> aoc = new LinkedHashMap<>();   // DLC index → its RomFS folder inside the game folder (a .nup game: <name>.nup:addon/<tid>/romfs beside it)
@@ -199,7 +199,7 @@ public final class Pack {
     }
 
     /** This version's library made from an older one by its header alone, when the profile's manifest has a "stamp" row for it (ShaderLibs.restamp; seconds, no job) */
-    static String restamp(File dir, String titleId) {
+    public static String restamp(File dir, String titleId) {
         Profile p = profileFor(dir, titleId);
         return p == null ? null : ShaderLibs.restamp(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.stamp);
     }
@@ -675,7 +675,7 @@ public final class Pack {
     }
 
     /** The package of a .nup game's RomFS: pack.tsv's romfs selector when it names a .nup package, else the pack's version's */
-    String romfsSelector() {
+    public String romfsSelector() {
         if (program > 0) return programSelector();
         Nup.Ref r;
         try {

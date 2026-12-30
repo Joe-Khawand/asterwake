@@ -557,7 +557,7 @@ public final class Profile {
     }
 
     /** Whether any game of this APK has Game resolution (Settings shows its default only then) */
-    static boolean anyResolution() { for (Profile p : all()) if (p.hasResolution()) return true; return false; }
+    public static boolean anyResolution() { for (Profile p : all()) if (p.hasResolution()) return true; return false; }
 
     Profile(String titleId, String name, int shaderTotal, String shaderInputs, String builds, String reqs, String status) {
         this.reqs = reqs;

@@ -30,7 +30,7 @@ class NetLookupSource(unittest.TestCase):
 
     def test_a_game_being_prepared_shows_its_cards_picture(self):
         card = (SRC.parents[4] / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text()
-        home = (SRC / 'MainActivity.java').read_text()
+        home = (SRC / 'GameGrid.java').read_text()
         for text in (card, home[home.index('private View prepTile()'):home.index('private void workTile(')]):
             self.assertIn('Covers.show(tile, g)', text)
             self.assertRegex(text, r'GameMeta\.loadControl\(.*g\.titleId, null, m ->')   # with a title ID: the kept or online picture too

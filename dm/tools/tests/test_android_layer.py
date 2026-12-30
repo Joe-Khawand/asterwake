@@ -79,12 +79,12 @@ class Wiring(unittest.TestCase):
         self.assertIn('layer.profile(GameEnv.runProfileKey);', hud)
         self.assertIn('"--max-bytes"', svc); self.assertIn('LayerWatch.pauseReason(this)', svc); self.assertIn('LayerPending.markerText(', svc); self.assertIn('LayerPending.BUILDING', svc)
         self.assertIn('Integer.toString(procs)', svc)
-        for f in ('GameSettings', 'MainActivity', 'Folders', 'PackUi', 'FrontendLaunch'):   # the rules that decide Play read the switch
+        for f in ('GameSettings', 'MainActivity', 'GameChecks', 'StartGame', 'AddGames', 'Folders', 'PackUi', 'FrontendLaunch'):   # the rules that decide Play read the switch
             t = (main / f'{f}.java').read_text(encoding='utf-8')
             self.assertNotRegex(t, r'(shadersOnDemand|layerCovers|libraryBlock|shaderUpdateOptional)\([^;]*Prefs\.gameEnv\(', f)
         gs = (main / 'GameSettings.java').read_text(encoding='utf-8')
         self.assertIn('"Shaders while playing"', gs); self.assertIn('"Import a library"', gs); self.assertIn('R.plurals.game_n_built_while_you_play', gs); self.assertIn('Prefs.layerBuild(a, g.titleId, !on)', gs)   # the one small row and its dialog
-        self.assertIn('Prefs.layerExplained', (main / 'MainActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('Prefs.layerExplained', (main / 'StartGame.java').read_text(encoding='utf-8'))
         lw = (main / 'LayerWatch.java').read_text(encoding='utf-8')
         self.assertIn('RETRY_MS = 5000', lw); self.assertIn('MAX_EMPTY_RUNS = 5', lw)
         adv = [l.split('\t') for l in (REPO / 'docs/advanced_settings.tsv').read_text(encoding='utf-8').splitlines() if l.startswith('DM_VK_LAYER\t')]
@@ -143,7 +143,7 @@ class Pending(unittest.TestCase):
         od = (launcher_src.APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('verifyCounted.put(key, left);', od); self.assertIn('LayerStatus.verifyLeft(new File(vj.getParentFile(), LayerStatus.VERIFY_LEFT))', od)
         self.assertIn('LayerStatus.writeVerifyLeft(new File(root, "lib/v-" + version), left);', (launcher_src.APP / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8'))
-        self.assertIn('Ondevice.verifyWanted(pack)', (main / 'MainActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('Ondevice.verifyWanted(pack)', (main / 'GameChecks.java').read_text(encoding='utf-8'))
         self.assertIn('keptVerifyRow(a, content, g, again)', (main / 'GameSettings.java').read_text(encoding='utf-8'))
 
     def test_pending(self):
@@ -319,7 +319,7 @@ class Pending(unittest.TestCase):
         self.assertIn('line(s, layerMessage)', overlay)
         self.assertNotIn('overlayItem', show)
         self.assertIn('Prefs.layerLabel(act, w)', (main / 'SidePanel.java').read_text(encoding='utf-8'))
-        self.assertIn('Prefs.layerLabel(this, w)', (main / 'MainActivity.java').read_text(encoding='utf-8'))
+        self.assertIn('Prefs.layerLabel(a, w)', (main / 'SettingsPage.java').read_text(encoding='utf-8'))
 
     def test_label_honest(self):
         # "Building shaders" only while the packer builds; between runs that settled nothing the label says it waits and when it tries again
@@ -664,8 +664,8 @@ class Details extends Panel {
         od = (J / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
         svc = (J / 'ondevice/java/dev/nxnative/android/LayerService.java').read_text(encoding='utf-8')
         lw = (J / 'main/java/dev/nxnative/android/LayerWatch.java').read_text(encoding='utf-8')
-        ma = (J / 'main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
-        self.assertIn('Ondevice.keptVerify(this, new File(g.packDir), g.titleId)', ma)
+        ma = (J / 'main/java/dev/nxnative/android/GameChecks.java').read_text(encoding='utf-8')
+        self.assertIn('Ondevice.keptVerify(a, new File(g.packDir), g.titleId)', ma)
         self.assertIn('ShaderLibs.keptVerifies(lib)', od); self.assertIn('k.toVerify(root, BuildConfig.NX_DMSH_VK_CHAIN)', od)
         self.assertIn('LayerWatch.checkPause(c, true, false)', od)
         self.assertIn('if (!launcherVisible', od)

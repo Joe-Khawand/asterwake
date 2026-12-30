@@ -167,16 +167,25 @@ class Launch extends Context {
     void fail(String s) { throw new AssertionError(s); }
     void home(File f) { if (f == null) result = "library"; else new MainActivity().fromFrontend(f, 0); }
     void play(Game g) { result = "direct " + new File(g.gameDir).getName(); }
-    static class MainActivity extends Launch {
+    static class StartGame {
         static boolean buildsFirst(Context c, Game g) { return build; }
+    }
+    static class MainActivity extends Launch {
+        MainActivity a = this, addGames = this;
+        void leavingForPlay() { returningFromPlay = true; }
         boolean onHome() { return true; } void page(boolean b) {}
         boolean returningFromPlay, refreshed;
-        Object gameBox = this;
+        static class GameGrid {
+            List<Game> games = Launch.games;
+            boolean showing() { return true; }
+        }
+        GameGrid grid = new GameGrid();
         void refresh() { refreshed = true; }
         void resume(List<Game> games) {
-            ''' + part('MainActivity', 'if (gameBox != null && (returningFromPlay', 'returningFromPlay = false;') + '''
+            grid.games = games;
+            ''' + part('MainActivity', 'if (grid.showing() && (returningFromPlay', 'returningFromPlay = false;') + '''
         }
-        ''' + part('MainActivity', 'private void start(Game g, Game artCard)', 'Intent intent =') + '''
+        ''' + part('StartGame', 'private void start(Game g, Game artCard)', 'Intent intent =') + '''
         }
         boolean needAccess(File f) { if (!access) result = "access"; return !access; }
         void gamePicked(File f) { result = "add"; }
@@ -186,7 +195,7 @@ class Launch extends Context {
             result = chosen == null ? "prepare" : Folders.goneSave(this, chosen) != null ? "save" :
                     SaveWork.busy(chosen.saveId()) ? "saving" : PackUi.busy(chosen.titleId) ? "busy" : "home " + chosen.titleId + " " + new File(g.gameDir).getName();
         }
-        ''' + part('MainActivity', 'private void fromFrontend(').replace('FrontendLaunch.ready', 'Launch.ready') + '''
+        ''' + part('StartGame', 'void fromFrontend(').replace('FrontendLaunch.ready', 'Launch.ready') + '''
     }
     ''' + part('FrontendLaunch', 'static Game ready(', 'private void play(') + '''
     void recent(String tid) {
@@ -200,7 +209,7 @@ class Launch extends Context {
     ''' + part('GroupsHome', 'private long playedMs(Item i)', '\n') + '''
     void history(Game card, long expected) {
         Game g = Edition.shown(this, card);
-        ''' + part('MainActivity', 'long editionMs = Edition.extraPlayedMs', '// An APK update') + '''
+        ''' + part('GameChecks', 'long editionMs = Edition.extraPlayedMs', '// An APK update') + '''
         Tile ti = new Tile(card, editionMs);
         Item i = new Item(card, ti, true);
         List<Item> waiting = new ArrayList<>(), recent = new ArrayList<>(), fresh = new ArrayList<>();
@@ -423,13 +432,13 @@ class Update {
         """Run the service's list and the current card's branch on generated program packs. Supply the verdicts, job storage and Android calls."""
         java = launcher_src.APP / 'ondevice/java/dev/nxnative/android'
         service, panel, job = [(java / name).read_text() for name in ('PackService.java', 'Ondevice.java', 'Job.java')]
-        home = (SRC / 'MainActivity.java').read_text()
+        home = (SRC / 'GameChecks.java').read_text()
         programs = service[service.index('private List<String> otherPrograms('):service.index('private void finished(Thread')]
         refresh = panel[panel.index('\n    }', panel.index('static boolean unreadOld(')) + 6:panel.index('private static final java.util.Set<String> lining')]
         checks = home[home.index('static int checks;'):home.index("/** The card's state, checked")]
         end = home.index('}, "nx-pack-check").start();')
-        finish = home[home.rindex('runOnUiThread(', 0, end):end]
-        verdict = home[home.index('Boolean ok = null;', home.index('private void check(Game card')):home.index('boolean asks = problem != null')]
+        finish = home[home.rindex('a.runOnUiThread(', 0, end):end]
+        verdict = home[home.index('Boolean ok = null;', home.index('void check(Game card')):home.index('boolean asks = problem != null')]
         card = home[home.index('if (!Boolean.FALSE.equals(code))'):home.index("// The app's own pack whose code")]
         adopt = job[job.index('static Job adopt('):job.index('\n    }', job.index('static Job adopt(')) + 6]
         probe = self.tmp / 'ProgramsCheck.java'
@@ -506,6 +515,7 @@ class ProgramsCheck extends Context {
         boolean onDemand, playable, legacy;
     }
     static class HomeScreen extends Context {
+        HomeScreen a = this;
         ''' + checks + '''
         boolean homeForeground() { return visible; }
         void runOnUiThread(Runnable r) { r.run(); }

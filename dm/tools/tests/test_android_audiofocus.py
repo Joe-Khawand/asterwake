@@ -13,7 +13,7 @@ SRC = launcher_src.APP / 'main/java/dev/nxnative/android/AudioFocus.java'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/AudioFocusJvmTest.java'
 ACTIVITY = launcher_src.APP / 'main/java/dev/nxnative/android/GameActivity.java'
 PREFS = launcher_src.APP / 'main/java/dev/nxnative/android/Prefs.java'
-SETTINGS = launcher_src.APP / 'main/java/dev/nxnative/android/MainActivity.java'
+SETTINGS = launcher_src.APP / 'main/java/dev/nxnative/android/SettingsPage.java'
 
 
 class Wiring(unittest.TestCase):
@@ -55,7 +55,7 @@ class Wiring(unittest.TestCase):
         s = SETTINGS.read_text(encoding='utf-8')
         row = s[s.index('R.string.settings_play_with_other_apps_sound'):]
         row = row[:row.index('.view);')]
-        self.assertIn('.toggle(this, Prefs.mixAudio(this), (b, on) -> Prefs.mixAudio(this, on))', row)
+        self.assertIn('.toggle(a, Prefs.mixAudio(a), (b, on) -> Prefs.mixAudio(a, on))', row)
         self.assertIn('.says(Tx.s(R.string.settings_music_or_a_video_keeps), Tx.s(R.string.settings_starting_a_game_pauses_music))', row)
 
     def test_constants_match_android(self):

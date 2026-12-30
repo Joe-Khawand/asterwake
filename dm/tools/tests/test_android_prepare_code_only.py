@@ -129,8 +129,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (!chosen(c, app)) set(c, app, true)', body('preparesFirst'), "the player's own choice stands")
         self.assertIn('return !chosen(c, app) || on(c, app)', body('wouldPrepareFirst'))
         self.assertNotIn(' set(', body('wouldPrepareFirst'), 'a look at Home makes no choice')
-        self.assertNotIn('preparesFirst(', (MAIN / 'MainActivity.java').read_text(encoding='utf-8'))
-        self.assertIn('Folders.repack(this, Edition.shown(this, card))', (MAIN / 'MainActivity.java').read_text(encoding='utf-8'))   # the card's state is of what Play starts
+        for name in ('MainActivity', 'GameChecks', 'StartGame', 'GameGrid', 'AddGames', 'SettingsPage', 'GameFilesPage', 'HomeDock', 'NxConvertUi'):
+            self.assertNotIn('preparesFirst(', (MAIN / f'{name}.java').read_text(encoding='utf-8'))
+        self.assertIn('Folders.repack(a, Edition.shown(a, card))', (MAIN / 'GameChecks.java').read_text(encoding='utf-8'))   # the card's state is of what Play starts
 
     def test_an_app_update_leaves_what_was_prepared_and_chosen(self):
         read = lambda d, n: (d / n).read_text(encoding='utf-8')
