@@ -1719,6 +1719,14 @@ enum { NUP = 16 };
 static struct { VkCommandBuffer cb; uint64_t val; } g_ub[NUP];
 static VkCommandPool g_upool; static uint64_t g_uval; static int g_ui = -1; static unsigned g_unext;   // g_ui: the open batch's slot (-1: none); replay thread only
 static uint64_t g_n_ubatch, g_n_uwait, g_uwait_ns;
+// Replay thread only. Count where the smaller load limits actually changed a
+// decision, including short bursts that finish before the next cache poll.
+static void up_load_note(int waiting, VkDeviceSize bytes) {
+    static unsigned counts[2];
+    unsigned n = ++counts[waiting];
+    if (n <= 4 || !(n & (n - 1)))
+        VLOGQ(mem, "Strong load staging: %s #%u at %.1f MiB", waiting ? "early throttle" : "early batch", n, bytes / 1048576.0);
+}
 // Replay thread only. Remember confirmed progress across throttle calls and
 // slot reuse if later queries fail. Staging retirement still queries directly.
 static uint64_t g_up_reached;
@@ -1782,8 +1790,10 @@ VkCommandBuffer vka_up_cur(VkCommandBuffer cb) {   // the open batch when cb was
 VkCommandBuffer vka_up_point(VkCommandBuffer cb) {
     if (g_ui < 0 || cb != g_ub[g_ui].cb) return cb;
     pthread_mutex_lock(&g_smu); VkDeviceSize n = g_ubytes; pthread_mutex_unlock(&g_smu);
-    double mb = vkhw_upload_mb(VKA_ENVF("DM_VK_UPLOAD_BATCH_MB", NAN), vka_load_staging(), 64.0, VKHW_LOAD_BATCH_MB);
+    double configured = VKA_ENVF("DM_VK_UPLOAD_BATCH_MB", NAN);
+    double mb = vkhw_upload_mb(configured, vka_load_staging(), VKHW_BATCH_MB, VKHW_LOAD_BATCH_MB);
     if ((double)n < mb * 1048576.0) return cb;
+    if (isnan(configured) && n < (VKHW_BATCH_MB << 20)) up_load_note(0, n);
     vka_up_flush();
     VkCommandBuffer nb = vka_up_begin(); return nb ? nb : up_fallback();
 }
@@ -1821,13 +1831,16 @@ void vka_up_flush(void) {
 // replay thread holds no lock (vka_tex_get after the table lock, chunk, the commit): the present and other threads that take the image table do not wait for the GPU
 void vka_up_throttle(void) {
     if (!g_utl) return;
-    double cap = vkhw_upload_mb(VKA_ENVF("DM_VK_UPLOAD_INFLIGHT_MB", NAN), vka_load_staging(), 256.0, VKHW_LOAD_INFLIGHT_MB) * 1048576.0;
+    double configured = VKA_ENVF("DM_VK_UPLOAD_INFLIGHT_MB", NAN);
+    double cap = vkhw_upload_mb(configured, vka_load_staging(), VKHW_INFLIGHT_MB, VKHW_LOAD_INFLIGHT_MB) * 1048576.0;
     for (;;) {
         uint64_t udone = up_progress(), oldest = UINT64_MAX; VkDeviceSize fl = 0;
         pthread_mutex_lock(&g_smu);
         for (sblk *b = g_busy; b; b = b->next) if (b->up && b->fence > udone) { fl += b->size; if (b->fence < oldest) oldest = b->fence; }
         pthread_mutex_unlock(&g_smu);
-        if ((double)fl <= cap || oldest == UINT64_MAX || !up_wait(oldest)) break;
+        if ((double)fl <= cap || oldest == UINT64_MAX) break;
+        if (isnan(configured) && fl <= (VKHW_INFLIGHT_MB << 20)) up_load_note(1, fl);
+        if (!up_wait(oldest)) break;
     }
 }
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (batches) *batches = g_n_ubatch; if (waits) *waits = g_n_uwait; if (wait_ms) *wait_ms = g_uwait_ns / 1e6; }

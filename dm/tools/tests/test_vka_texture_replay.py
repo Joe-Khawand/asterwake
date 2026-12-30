@@ -267,6 +267,9 @@ int main(int argc, char **argv) {
     def test_sparse_usage_with_view_formats(self):
         run_texture("sparse_usage")
 
+    def test_strong_limits_staging_between_load_polls(self):
+        run_texture("load_staging")
+
     def test_sparse_size_limit_then_transient_failure(self):
         run_texture("sparse_floor")
 
@@ -1606,8 +1609,9 @@ int main(void) {
 #define MB (1ull << 20)
 typedef uint64_t VkDeviceSize, VkBuffer, VkDeviceMemory, VkSemaphore;
 static int saver = 2, quiet_cap = -2, manual = -1;
+static double batch_mb = NAN;
 #define VKA_ENV(k,d) (!strcmp(k, "DM_VK_SCRATCH_IDLE_MB") ? manual : !strcmp(k, "DM_VK_SCRATCH_QUIET_MB") ? (quiet_cap == -2 ? (d) : quiet_cap) : saver)
-#define VKA_ENVF(k,d) (d)
+#define VKA_ENVF(k,d) (!strcmp(k, "DM_VK_UPLOAD_BATCH_MB") ? batch_mb : (d))
 #define VLOGQ(...) ((void)0)
 #define now_ns() 10000000000ull
 #define vka_done() 7
@@ -1616,7 +1620,8 @@ typedef int VkResult;
 typedef struct { int type, semaphoreCount; VkSemaphore *pSemaphores; const uint64_t *pValues; } VkSemaphoreWaitInfo;
 #define vka_device_lost(why) (hung = 1)
 #define vka_hang_ns() 1000
-#define vka_load_staging() 1
+static int loading;
+#define vka_load_staging() loading
 #define VRED(...) ((void)0)
 static int hung, timeout_on_query, query_error;
 static struct { int dev; } V;
@@ -1646,9 +1651,25 @@ static void sblk_free(sblk *b) {
         code += part("static sblk *g_ready;", "// Ready blocks:")
         code += part("static void retire(int c,", "// ---------- Upload batches")
         code += part("static uint64_t g_n_ubatch,", "int vka_up_on(")
+        code += r"""
+typedef int VkCommandBuffer;
+static int g_ui, flushed;
+static struct { VkCommandBuffer cb; } g_ub[1] = {{1}};
+static void vka_up_flush(void) { flushed++; }
+static VkCommandBuffer vka_up_begin(void) { return 2; }
+static VkCommandBuffer up_fallback(void) { assert(0); return 0; }
+"""
+        code += part("VkCommandBuffer vka_up_point(", "void vka_up_flush(")
         code += part("void vka_up_throttle(", "void vka_up_stats(")
         code += r"""
 int main(void) {
+    g_ubytes = 16*MB;
+    assert(vka_up_point(1) == 1 && !flushed);
+    loading = 1; batch_mb = 64;
+    assert(vka_up_point(1) == 1 && !flushed);
+    batch_mb = NAN;
+    assert(vka_up_point(1) == 2 && flushed == 1);
+    g_ubytes = 0;
     g_utl = 1; query_error = 1; assert(up_done() == 0); query_error = 0;
     sblk b[16] = {0};
     for (int i = 0; i < 16; i++) {

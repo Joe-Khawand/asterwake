@@ -5,7 +5,7 @@
 #include <math.h>
 
 // The upload thresholds follow the load window unless explicitly set (including zero).
-enum { VKHW_LOAD_BATCH_MB = 16, VKHW_LOAD_INFLIGHT_MB = 32 };
+enum { VKHW_BATCH_MB = 64, VKHW_INFLIGHT_MB = 256, VKHW_LOAD_BATCH_MB = 16, VKHW_LOAD_INFLIGHT_MB = 32 };
 static inline double vkhw_upload_mb(double configured, int load, double normal, double loading) {
     return isnan(configured) ? (load ? loading : normal) : configured;
 }

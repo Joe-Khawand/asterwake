@@ -23,6 +23,7 @@
 #include "vka_zshare.h"
 #include "vka_gml.h"
 #include "vka_texlimit.h"
+#include "vka_hwm.h"
 #include "vka_texprobe.h"
 #include "vka_rsslog.h"
 #include "vka_lowram.h"
@@ -214,6 +215,19 @@ static void atlas_feedback(unsigned k, const uint32_t *bits);
 // Since start, for the diagnostics (`ctl stats`, the `image cache pressure` line): what the cache made and what it took back. An eviction a scene undoes by asking for the same
 // texture again is the cost the whole limit exists to weigh, so both sides are counted
 static uint64_t g_img_made_n, g_img_made_b, g_img_evict_n, g_img_evict_b;
+static vktl_load g_img_load;   // working set as of the last limit update
+// Uploads and the spare worker run without g_tmu. Publish only the deadline, never the cache state.
+static _Atomic uint64_t g_stage_until;
+#define STAGE_BYTES (VKHW_LOAD_BATCH_MB * VKTL_MIB)
+static void img_made(uint64_t bytes) {
+    uint64_t before = g_img_made_b;
+    g_img_made_n++;
+    g_img_made_b += bytes;
+    // A whole area can arrive between cache polls. Start the temporary limits at
+    // the first batch, leaving load detection and eviction to vktl_load_update.
+    if (g_img_load.frame && before - g_img_load.made < STAGE_BYTES && g_img_made_b - g_img_load.made >= STAGE_BYTES)
+        atomic_store_explicit(&g_stage_until, UINT64_MAX, memory_order_relaxed);
+}
 // The images made since the last ctl stats, by storage and shape (diagnostic, printed with the ctl stats: made_log): which images a scene makes again and again. One key is
 // one storage address with one shape and format, so a key made more than once is a texture made again (after an eviction, a finalized texture object made again over the
 // same storage, or a view change). Ocarina of Time at Lon Lon Ranch makes 1.5-1.7 GiB of images every 10 s, about 20 a frame, most over a storage and shape made before.
@@ -1165,7 +1179,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
             VLOGQ(tex, "zero-shared image: texture serial %llu %ux%u layers %u levels %u format %#x flags %#x: %.1f MiB of zeroed memory %s (memory of its own at its first write)", (unsigned long long)t->serial,
                  im->w, im->h, im->layers, im->levels, d->format, d->flags, mr.size / 1048576.0, zb ? "read from one small block" : fresh ? "made for its create info" : "shared with images of the same create info");
     } else { im->bytes = mr.size; g_img_bytes += mr.size; vka_mem_grew(mr.size); }
-    g_img_made_n++; g_img_made_b += im->bytes ? im->bytes : fresh ? mr.size : 0;   // (a zero-shared image's bytes are the shared allocation's: counted once, when it is made)
+    img_made(im->bytes ? im->bytes : fresh ? mr.size : 0);  // count a zero-shared allocation only once
     made_note((uint64_t)(uintptr_t)t->mem, im->w, im->h, im->layers, im->levels, d->format, d->flags, mr.size);
     if (mr.size >= (VkDeviceSize)(VKA_ENVF("DM_VK_BIGIMG_MB", 64.0) * 1048576.0)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32)   // large images, for memory walls
         VLOGQ(tex, "large image: texture serial %llu %ux%ux%u layers %u levels %u (base %u) samples %u format %#x target %d flags %#x: %.1f MiB of image memory (storage %.1f MiB at %p, pool flags %#x)",
@@ -3008,13 +3022,11 @@ void vka_tex_soft_stats(char *b, size_t n) { pthread_mutex_lock(&g_tmu); soft_li
 // 3.9 GB on a 12 GB device) this says which lever helps - smaller texture assets (soft textures, compressed or resized), render targets (resolution), or images kept by a rule
 static int g_psi_shrink;    // the pressure policy is pressed past its shrink mark, or MemAvailable under DM_VK_IMG_GPU_AVAIL_MB, at the last update: GPU-written images may go too (vktl_gpu_gate, vktl_evictable)
 static uint64_t g_load_end_ns;
-// Uploads and the spare worker run without g_tmu. Publish only the deadline, never the cache state.
-static _Atomic uint64_t g_stage_until;
 // Use the same low working set as load eviction, but react after one batch of new images.
 // This only controls temporary memory. Eviction of live images still needs the full load test.
 static void stage_update(const vktl_load *l, uint64_t made, uint64_t now) {
     uint64_t until = atomic_load_explicit(&g_stage_until, memory_order_relaxed);
-    if (l->on || (l->frame && made - l->made >= 16 * VKTL_MIB)) until = UINT64_MAX;
+    if (l->on || (l->frame && made - l->made >= STAGE_BYTES)) until = UINT64_MAX;
     else if (until == UINT64_MAX) until = now + VKTL_LOAD_TAIL_NS;
     else if (until <= now) until = 0;
     atomic_store_explicit(&g_stage_until, until, memory_order_relaxed);
@@ -3024,7 +3036,6 @@ int vka_load_staging(void) {
     return until && vktl_load_stage(VKA_ENV("DM_VK_RAM_SAVER", 0), VKA_ENV("DM_VK_IMG_LOAD_STAGE", 1),
                                     until, until == UINT64_MAX ? 0 : now_ns());
 }
-static vktl_load g_img_load;   // a loading screen (vktl_load_update), as of the last limit update
 static int g_img_pinned;    // DM_VK_IMG_LIMIT_MB is set: the pinned limit replaces the policy's rule, its working set and its guard (vktl_ws_active)
 // The texture cache's switches (vka_texlimit.h): DM_VK_IMG_RESERVE_MB picks the RAM reserve's rule, DM_VK_IMG_PSI the pressure policy, and the three marks its thresholds
 static vktl_cfg img_cfg(void) {

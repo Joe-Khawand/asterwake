@@ -75,6 +75,28 @@ static vka_img *try_image(tex_t t, int res, int *why) {
     assert(vka_fmt_of(t.d.format, &fmt));
     return img_create_(&t, &fmt, 0, res, why, &request);
 }
+// Two ordinary images made during a single frame between cache updates.
+static void load_staging(void) {
+    sparse_setup();
+    set_number("DM_VK_RAM_SAVER", 2);
+    tex_t gpu = sparse_array(NVN_FORMAT_RGBA8, 1024, 2, 1, 0);
+    actual = 8 * VKTL_MIB;
+    g_img_load = (vktl_load){.frame = 80, .made = g_img_made_b};
+    for (int i = 0; i < 2; i++) {
+        int why = 0;
+        gpu.serial++;
+        vka_img *im = try_image(gpu, 0, &why);
+        assert(im && im->bytes == actual);
+        assert(!g_img_load.on && vka_load_staging() == i);
+        vka_imem_free(&im->m);
+        free(im);
+    }
+    set_number("DM_VK_IMG_LOAD_STAGE", 0);
+    assert(!vka_load_staging());
+    set_number("DM_VK_IMG_LOAD_STAGE", 1);
+    set_number("DM_VK_RAM_SAVER", 1);
+    assert(!vka_load_staging());
+}
 static void sparse_usage(void) {
     assert(res_fits(9, 9, 2, 2, 8, 8, 16, 160));
     assert(!res_fits(9, 9, 2, 2, 8, 8, 16, 159));

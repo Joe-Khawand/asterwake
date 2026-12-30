@@ -226,6 +226,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "region_writes")) region_writes();
     else if (!strcmp(argv[1], "reject_published")) reject_published();
     else if (!strcmp(argv[1], "sparse_usage")) sparse_usage();
+    else if (!strcmp(argv[1], "load_staging")) load_staging();
     else if (!strcmp(argv[1], "sparse_floor")) sparse_floor();
     else if (!strcmp(argv[1], "pooled_views")) pooled_views(argv[2]);
     else if (!strcmp(argv[1], "image_room")) image_room(argv[2]);
