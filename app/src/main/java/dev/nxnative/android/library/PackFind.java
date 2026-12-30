@@ -18,7 +18,7 @@ import java.util.Set;
  * <li>{@link #candidates} and {@link #best}: the pack folders that may hold a game's pack, and the best of them. The candidates, in this order: the picked pack
  *     folder (Folders), the app's packs/&lt;id&gt; (AppStorage), the places beside and inside the game as before (Pack.find), then, for the folder holding the game
  *     (the game folder itself for a dump folder, the .nup's folder for a .nup) and its ancestors up to {@link #LEVELS} levels and never above the storage volume's
- *     root: every &lt;dir&gt;/&lt;id&gt;-work/&lt;any name&gt;/ with a pack.tsv (a pack made on the Mac and copied as xlate2-pack, android-pack-1.8.0, …) and
+ *     root: every &lt;dir&gt;/&lt;id&gt;-work/&lt;any name&gt;/ with a pack.tsv (a pack copied as xlate2-pack, android-pack-1.8.0, …) and
  *     &lt;dir&gt;/android-pack. Only a stat per folder; at most {@link #MAX_PACKS} pack.tsv are read. {@link #best} keeps the packs of this title whose code runs
  *     with the game (the Judge: PackCheck.blocking on the phone), and of those one with this APK's shader library ({@link #READY}) before one
  *     whose shaders are built as it runs ({@link #ON_DEMAND}); within a tier the first candidate wins (the picked folder, then the app's, then the nearest).

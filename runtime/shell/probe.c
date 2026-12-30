@@ -1,4 +1,4 @@
-// Probes DM_PROBE: when the debugger needs a system authorization prompt on the Mac, use this to print registers and a backtrace at a guest address.
+// Probes DM_PROBE: print registers and a backtrace at a guest address.
 #include "base/dm.h"
 #include "drs_steps.h"
 #include <math.h>
@@ -578,7 +578,7 @@ static void devtools_start(void) {
     LOG("dev tools on (DM_DEVTOOLS): DM_PROBE_LIVE, DM_PROBE_WATCH, DM_TELEPORT, DM_POSE_SET, DM_POSE_GET and DM_TEST_WINDOW are read again at each live control change");
 }
 
-#if PLAT_ANDROID   // the launcher's Dynamic resolution setting; the Mac and iOS builds leave the game's own range
+#if PLAT_ANDROID   // the launcher's Dynamic resolution setting
 // ---------- A game's dynamic resolution range (the profile's drs_ctl rows: Donkey Kong Bananza) ----------
 // The game picks its render size between NdsrUpscaleMinRate and NdsrUpscaleMaxRate below its upscaler's target (ProjectGraphicsParam; the level's 1.375 and 2.0: 73 % to
 // 50 % of the target on each side), holding the GPU near MaintainGpuPercentage. Its controller reads both from their parameter objects on every decision (update

@@ -3,8 +3,8 @@
 //   - a texel buffer descriptor (UNIFORM_TEXEL_BUFFER, or STORAGE_TEXEL_BUFFER for an image slot): a VkBufferView over the placed guest memory, the segment's own buffer
 //     (vka_mem.c), so it reads and writes the memory itself, in GPU order. Views are kept per (buffer, offset, range, format) and made again once a segment's buffer is
 //     destroyed (vka_seg_gen); a view that goes is destroyed when the GPU is past the submission recorded then (vka_after)
-//   - a sampled image: the translator reads a 1D fetch it cannot tell from a buffer read as 2D at (x & 0x3FFF, x >> 14) (third_party/ryujinx/README.md, the Mac host's
-//     tbuf_as_2d), or as a 1D image. Vulkan cannot sample a buffer through an image descriptor, so the buffer is copied into an image of 16384-texel rows (or a 1D image) on
+//   - a sampled image: the translator reads a 1D fetch it cannot tell from a buffer read as 2D at (x & 0x3FFF, x >> 14) (third_party/ryujinx/README.md),
+//     or as a 1D image. Vulkan cannot sample a buffer through an image descriptor, so the buffer is copied into an image of 16384-texel rows (or a 1D image) on
 //     the GPU, from the same guest memory, outside the render pass and between full barriers: at its first use in a submission (the CPU may have
 //     written it since the one before) and again after a GPU write into its memory was recorded since its last copy (vka_tbuf_wrote, from the texture code's write
 //     tracking, vka_tex.c gw_add), so it reads what the work before it wrote

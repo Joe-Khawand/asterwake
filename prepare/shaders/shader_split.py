@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# All of Mario's shaders → the "package directory" dmsh_build.py understands + the shader map + the translation query answer table (thread group / shared memory of compute shaders).
+# All of Mario's shaders → the "package directory" vk_android_build.py understands + the shader map + the translation query answer table (thread group / shared memory of compute shaders).
 # Sources (a full scan, not relying on file names): every file under RomFS (a zstd file is decompressed first, whatever its name: Mario's .zs, Paper Mario: The Thousand-Year Door's .zst; Yaz0 is decompressed, SARC is expanded member by member) and ExeFS main (NSO, lz4-decompressed), looking for
 #   · BNSH ('BNSH\0\0\0\0', carried by bfsha / particle effect esetb / UI layout blarc / embedded in main):
 #       +0x60 grsc block; +0x7c variation count u32; +0x80 variation table pointer (pointers are relative to the BNSH start). A variation is 0x40 bytes; the binary program is at +0x10;
@@ -21,19 +21,19 @@
 #       ROMANCE OF THE THREE KINGDOMS 8 REMAKE's newer RDB keeps them in .fdata files (a PDRK header, then IDRK entries of zlib or LZ4 chunks)
 #   · SPKG (the older KTGL of Fire Emblem: Three Houses): shader packages of G2S containers, loose and inside the LINKDATA archive DATA0.bin / DATA1.bin, see kt_shaders and linkdata_jobs
 #   · SDF (Capcom's RE Engine, Monster Hunter Rise): shader definitions inside the PAK archives (KPKA, entries zstd / deflate compressed), only the newest copy of each path, see kpka_jobs and sdf_shaders
-#   · Trinity packs (Game Freak, Pokémon Legends: Z-A): BNSH inside the files of arc/data.trpfs (Oodle Mermaid, decoded by the game's own decoder in the Mac host), see trpfs_jobs and trinity_shaders
+#   · Trinity packs (Game Freak, Pokémon Legends: Z-A): BNSH inside the files of arc/data.trpfs (Oodle Mermaid, decoded by the game's own decoder in the host), see trpfs_jobs and trinity_shaders
 #   · SPK (Capcom's MT Framework, The Great Ace Attorney Chronicles): the shader package inside an ARC archive (zlib entries), code area + control section per shader, see mtarc_members and mtspk_shaders
 #   · BEA (NintendoWare Bezel Engine archives, Big Brain Academy: Brain vs. Brain): BNSH in the .bfsha entries of the archives (zstd entries), see bea_members
 #   · MGFX (MonoGame effects, Celeste, Bastion): the effects in its XNB files and SpriteBatch's in main, each shader a control section and a code area (version 5: a whole GLSLC output), see mgfx_effect
 #   · dvdbnd (FromSoftware, Dark Souls Remastered): GLSLC outputs in the BND3 archives (DCX zlib entries) of the .bdt files, indexed by the .bhd5 beside each, see bhd5_entries and bdt_shaders
 #   · data.arc (Super Smash Bros. Ultimate, smash_arc.py): GLSLC outputs in its SSBH shader databases and BNSH in its effects and UI layouts, each of its current files (zstd) scanned, see smash_arc_jobs
 #   · PKZ (PlatinumGames, Bayonetta 3): shader objects (VSO / PSO / CSO / HSO / DSO, a control section and a code area each) in the DAT archives of the PKZ entries (Oodle Kraken, decoded by the
-#       game's own decoder in the Mac host), see pkz_entries, pgdat_members and pg_shader
+#       game's own decoder in the host), see pkz_entries, pgdat_members and pg_shader
 #   · CRA (Camelot, Mario Tennis Fever): BNSH in the FSHA, VFXB and SARC members of the NARC containers in rom:/42, its files scrambled and listed only in the NRO the game decodes at run time, see cra.py and cra_jobs
 #   · CPK (CRI's file system, Bayonetta 2): BNSH files ('.vso' / '.pso') in the PlatinumGames DAT archives of the CPK entries (CRILAYLA entries, cpk.py), see cpk_jobs
 #       NieR:Automata's DAT members instead prefix length-delimited NVN code and control sections with a binding table (pg_sized_shader)
 #   · HNSHV002 (Needle, Persona 5 Royal): NVN section descriptors in the shader containers embedded in main and the GSC files of its CPK archives, see needle_shaders
-#   · GFPAK (Game Freak, Pokémon Sword, Pokémon Legends: Arceus): BNSH entries of the archives under bin/archive (Sword's LZ4; Arceus's Oodle Kraken, decoded by the game's own decoder in the Mac host), see gfpak_members
+#   · GFPAK (Game Freak, Pokémon Sword, Pokémon Legends: Arceus): BNSH entries of the archives under bin/archive (Sword's LZ4; Arceus's Oodle Kraken, decoded by the game's own decoder in the host), see gfpak_members
 #   · DRPF (New Pokémon Snap): the entries of its 1,034 .drp files, each decrypted in one XorShift stream under a seed the entry carries (drp.py), its Oodle payload decoded by the game's own
 #       decoder (oodle) and checked against its seed, then scanned like a loose file (the shaders are GLSLC outputs in the SSBH shader databases of its .nushdb entries), see the DRPF branch of scan_file_in
 #   · TT Games' DAT archives (LEGO CITY UNDERCOVER): BNSH files in the .nnx_shaders resources of its RFPK-compressed files, found by the archive's index (ttdat.py), see ttdat_jobs
@@ -50,9 +50,9 @@
 #   · Heaps (Dead Cells): whole GLSLC outputs in base64 after the GLSL of the engine's shader cache (shaders.cache.nx), inside its PAK archive, see heaps_pak_files and heaps_shaders
 #   · igArchive (Vicarious Visions' Alchemy, Crash Team Racing Nitro-Fueled): whole GLSLC outputs in the shader .igz files of its .pak archives (LZMA in 0x8000-byte blocks), see iga_entries and iga_shaders
 #   · Frostbite (EA SPORTS FC 27): the CompiledBytecode resources of the bundles its superbundle tables (.toc) list, in its cas files (Oodle Leviathan, decoded by the game's own decoder in the
-#       Mac host), each a VNVN record with one code area and control section (frostbite.py), see frostbite_jobs and frostbite_shaders
+#       host), each a VNVN record with one code area and control section (frostbite.py), see frostbite_jobs and frostbite_shaders
 #   · PDAT (the engine with the namespace phx, Kirby Air Riders): flatbuffer records tagged PMAP, zstd frames in the .dat archives, each holding a program's control sections and code areas, see pdat_jobs and pdat_shaders
-#   · Unreal Engine 3 (Batman: Arkham Knight): shader records in its global shader cache (BMSG) and in the packages (the combined shader cache), whose compressed chunks are Oodle blocks decoded by the game's own decoder in the Mac host, see ue3_body and ue3_shaders
+#   · Unreal Engine 3 (Batman: Arkham Knight): shader records in its global shader cache (BMSG) and in the packages (the combined shader cache), whose compressed chunks are Oodle blocks decoded by the game's own decoder in the host, see ue3_body and ue3_shaders
 #   · any other container, on a provisional profile (no curated reader yet, Metroid Prime 4: Beyond's zstd SNVN records): control sections, code areas and BNSH found anywhere
 #       in a file and in its zstd, LZ4, zlib and gzip streams, bounded by size, time and nesting, and a file whose reader stops read that way instead, see generic_programs
 # Code area: 0x30 header + (graphics) 0x50 SPH + instructions; header magic 0x12345678 for graphics, 0x12345679 for compute. The control section starts with 0x98761234, +0x704 = code area length,
@@ -78,7 +78,7 @@
 #   shaders paired with them (what vk_android_build.py builds from a key list); every other shader's record is empty (KEEP, Shaders). The tables (shader_map.tsv ...) are those of a full split
 # Memory: the shaders are deduplicated by key as they are found (Shaders), and a large compressed container is inflated into a temporary file rather than memory (idrk_shaders); a file of
 #   RomFS over LARGE bytes prints 'progress: <done>/<total> <n>%' as it is read, when the scan runs in this process (J=1)
-# Pair table: (vertex key, pixel key) of every BNSH variation (every Unity program); dmsh_build uses it to give vertex shaders the outputs their pixel shaders read but they do not write (see dmsh_build.py vs_pad)
+# Pair table: (vertex key, pixel key) of every BNSH variation (every Unity program); vk_android_build.py uses it to give vertex shaders the outputs their pixel shaders read but they do not write (see vk_android_build.py finish)
 import base64, collections, concurrent.futures as cf, contextlib, contextvars, errno, functools, glob, hashlib, heapq, io, itertools, json, os, pickle, posixpath, re, struct, subprocess, sys, time, zlib
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
@@ -94,7 +94,7 @@ GAME = _game.load()   # the current game profile (DM_GAME, required): source gro
 GROUPS, NOTE = GAME.pairs('shader_groups'), GAME.get('shader_note')
 KEY_SKIP = tuple(int(x, 0) for x in GAME.get('shader_key_skip', '0+0').split('+'))   # control bytes the keys hash as zeros (key_ctl); prepare/survey/game.py checks the form
 # The sources are what the game files hold, with no profile switch: GLSLC outputs in main (glslc_shaders), the outputs the game compiles at run time when a capture is there (DM_GLSLC_CAPTURE,
-# hle_glslc.c), the shader code archives of Unreal paks once decoded on the Mac (uepak.py, DM_OODLE_JOB, hle_oodle.c), the NSP script deciding from the files which of these two to make; and shaders the
+# hle_glslc.c), the shader code archives of Unreal paks once decoded (uepak.py, DM_OODLE_JOB, hle_oodle.c); and shaders the
 # host saved when the map did not have them (DM_NVN_SHDUMP, read from <version dir>/nvn_shdump or DM_NVN_SHDUMP_DIR: nvn_dumps)
 
 GFX_MAGIC, CS_MAGIC = bytes.fromhex('78563412'), bytes.fromhex('79563412')
@@ -432,7 +432,7 @@ def bahs_shaders(d, label):
     spans = {(c, c + ctl_len(s[2])) for _, c, s in found}
     out = {a: s for a, _, s in found if not any(lo <= a < hi for lo, hi in spans)}
     # An NVN2 section gives the length of its fixed part at +0xc4 (0xd0, 0xd8 or 0xe0, by the SDK). A compute entry shorter than that is a row of another table whose distance
-    # lands on a section (Tears of the Kingdom's Switch 2 Edition, AglShader.sharcb@0x46bc: 0xa0), and dmsh_build.py job_for, which reads the section up to +0xbb, stops at it.
+    # lands on a section (Tears of the Kingdom's Switch 2 Edition, AglShader.sharcb@0x46bc: 0xa0), and shader_job.py job_for, which reads the section up to +0xbb, stops at it.
     # A graphics entry stays: job_for reads none of that for it, and a profile's shader_map.tsv may list one (Donkey Kong Bananza's agl_common.sharcb@0x33a04).
     # Left out after the test above, as the section it points at is a real one: no entry inside that section comes back
     out = {a: s for a, s in out.items() if s[1] != 'cs' or not nvn2_ctl(s[2]) or len(s[2]) >= 0xc8 and len(s[2]) >= struct.unpack_from('<I', s[2], 0xc4)[0]}
@@ -3782,7 +3782,7 @@ def unzs(path, d=None):
     did = zs_dict_id(d)
     if not did:
         if _ZSTD_CMD: return subprocess.run([_ZSTD_CMD, '-d', '-c', '-q'], input=d, capture_output=True, check=True).stdout
-        return zstd_mod().decompress(d)   # no zstd command (the phone, android/ONDEVICE.md): the module, the same bytes
+        return zstd_mod().decompress(d)   # no zstd command (the phone): the module, the same bytes
     return unzs_dict(d, did, path)
 
 def frame_size(f):
@@ -6253,7 +6253,7 @@ def split(require_complete):
         if not i:
             nros = runtime_nros(romfs, mainnso)
             for n, body in nros: scan_blob(body, f'main/{n}', found)
-        # GLSLC outputs the game compiles at run time, captured on the Mac (hle_glslc.c): <version dir>/glslc_capture, or DM_GLSLC_CAPTURE. A game needs them when main holds GLSL sources and
+        # GLSLC outputs the game compiles at run time, captured (hle_glslc.c): <version dir>/glslc_capture, or DM_GLSLC_CAPTURE. A game needs them when main holds GLSL sources and
         # calls glslcCompile in a module it loads (Fire Emblem: Three Houses; profile_guess.py shader_sources). Captain Toad: Treasure Tracker imports it with agl's GLSL sources, but no module defines it
         cap = os.environ.get('DM_GLSLC_CAPTURE') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'glslc_capture')
         captures = sys.argv[9:]   # profile-driven Prepare supplies the validated files after the DLC argument
@@ -6270,7 +6270,7 @@ def split(require_complete):
         # Shaders the host saved because the map did not have them (DM_NVN_SHDUMP, nvn_dumps): <version dir>/nvn_shdump, or DM_NVN_SHDUMP_DIR. Taken last, after every
         # file (below): a saved copy has only the control bytes the host keeps, so a shader a file also holds takes the file's copy
         dumps += nvn_dumps(os.environ.get('DM_NVN_SHDUMP_DIR') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'nvn_shdump'))
-        # Unreal Engine shader code archives decoded on the Mac (uepak.py): <version dir>/ue_shaders, or DM_UE_SHADERS; needed when the RomFS has Unreal paks
+        # Unreal Engine shader code archives decoded (uepak.py): <version dir>/ue_shaders, or DM_UE_SHADERS; needed when the RomFS has Unreal paks
         ued = os.environ.get('DM_UE_SHADERS') or os.path.join(os.path.dirname(os.path.abspath(romfs)), 'ue_shaders')
         reason = main_budget.short or main_budget.issue
         main_extra = ('unreadable', reason) if reason else {}
@@ -6555,12 +6555,12 @@ def scan_jobs(files, want=None, mains=(), nros=(), archive_sizes=None):
     big = [j for p, r in files for j in (linkdata_jobs(p, r) or [])]   # Three Houses' 6.9 GB DATA1.bin: one job per range of entries, not one read of the whole file
     linkdata = {j[0] for j in big}
     pak_jobs, paks = kpka_jobs(files)   # Monster Hunter Rise's PAKs: the newest copy of each path, in ranges of entries
-    tr_jobs, trp = trpfs_jobs(files)   # Pokémon Legends: Z-A's Trinity packs (data.trpfs and its index data.trpfd), decoded by the game's own Oodle in the Mac host
+    tr_jobs, trp = trpfs_jobs(files)   # Pokémon Legends: Z-A's Trinity packs (data.trpfs and its index data.trpfd), decoded by the game's own Oodle in the host
     ue_jobs, uep = ue_legacy_jobs(files, mains=mains, sizes=archive_sizes,
                                  names=ue_map_entries(files) if want is not None else None)
     bd_jobs, bdts = bdt_jobs(files)   # Dark Souls Remastered's dvdbnd archives: the entries of each .bdt by its .bhd5 index, in ranges
     arc_jobs, arcs = smash_arc_jobs(files)   # Super Smash Bros. Ultimate's data.arc: its current files, in ranges
-    pz_jobs, pkzs = pkz_jobs(files)   # Bayonetta 3's PKZ archives, Oodle Kraken decoded by the game's own decoder in the Mac host
+    pz_jobs, pkzs = pkz_jobs(files)   # Bayonetta 3's PKZ archives, Oodle Kraken decoded by the game's own decoder in the host
     ck_jobs, cpks = cpk_jobs(files, names=cpk_map_entries(files) if want is not None else None)   # Bayonetta 2's CRI CPK archives (CRILAYLA entries); targeted, the map's entries only
     # Portal's game.zip (Deflate members), Mario Tennis Fever's CRA archive, and Kirby Air Riders' PDAT archives. Each is found by its first bytes, so this opens each
     # file it is given: only the wanted ones, since none of them needs another file (Mario Kart World's 206,326 RomFS files took 29 s here on a Mac and minutes on a
@@ -6570,7 +6570,7 @@ def scan_jobs(files, want=None, mains=(), nros=(), archive_sizes=None):
     cr_jobs, cras = cra_jobs(cra_files, nros=nros)
     zp_jobs, zips = zip_jobs(zip_files)
     ah_jobs, arhs = arh_jobs(files)   # Monolith's ARH1/ARD archives and embedded XBC1/HCPS programs
-    fb_jobs, fbs = frostbite_jobs(files)   # EA SPORTS FC 27's Frostbite bundles, Oodle Leviathan decoded by the game's own decoder in the Mac host
+    fb_jobs, fbs = frostbite_jobs(files)   # EA SPORTS FC 27's Frostbite bundles, Oodle Leviathan decoded by the game's own decoder in the host
     pd_jobs, pdats = pdat_jobs(pdat_files)
     big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs
     files = [(p, r) for p, r in files if p not in linkdata and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats]
@@ -6788,7 +6788,7 @@ def layout_shader(where):
 def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout, report_bad=True):
     """The package (each record written as it is made: the package is never in memory whole) and the tables of split_tables"""
     bad = t['bad']
-    if bad and report_bad: print(f'[RED] {len(bad)} file(s) could not be read, their shaders are left out (first: {bad[0]})', flush=True)   # build_ipa_from_nsp.py reads this line
+    if bad and report_bad: print(f'[RED] {len(bad)} file(s) could not be read, their shaders are left out (first: {bad[0]})', flush=True)
     for why in bad: print(f'unreadable: {why}', flush=True)
     if t.get('generic'): print(f'[RED] {len(t["generic"])} file(s) whose reader stopped were read by the generic program finder instead (first: {t["generic"][0]})', flush=True)   # each one, also those a resumed split kept: the phone's shaders step says why the map differs (PackService.splitMatchesProfile)
     keys = t['keys']

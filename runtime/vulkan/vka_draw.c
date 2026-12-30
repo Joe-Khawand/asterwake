@@ -1,4 +1,4 @@
-// Draws and dispatches of the Vulkan replay: nvn_mtl.m's draw path on Vulkan. vka_exec.c walks the records; state records land in the queue's vka_dstate (vka_state_op),
+// Draws and dispatches of the Vulkan replay. vka_exec.c walks the records; state records land in the queue's vka_dstate (vka_state_op),
 // and each draw resolves its program to shaders (vka_shader.c), opens the dynamic-rendering pass of the bound targets if none is open, takes a pipeline keyed on the state
 // Vulkan cannot set dynamically here (vka_pso.c), writes set 0 from the binding records (vka_bind.c's walker: push descriptors when they fit, else a set from the submission
 // slot's pool), sets the dynamic state and draws. The pass stays open across draws and closes at anything else (vka_rp_end), followed by a full barrier.
@@ -56,7 +56,7 @@ static int inst_device_ok(void) {
     }
     return v;
 }
-static int g_vattr_clear = 1;   // DM_VK_VATTR_CLEAR: a BindVertexAttribState replaces the whole attribute state, as the Metal backend does (S.nattr = b->n);
+static int g_vattr_clear = 1;   // DM_VK_VATTR_CLEAR: a BindVertexAttribState replaces the whole attribute state;
                                 // 0 = the old merge, where the attributes past its count keep the earlier binds' formats and offsets
 uint64_t vka_n_rp;   // render passes the draws opened (vka_exec.c replay statistics)
 uint64_t vka_n_jobs;   // dispatches recorded, without skipped ones (vka_exec.c chunk_check)
@@ -101,7 +101,7 @@ static int draws_on(void) {
 }
 
 // ---------- State ----------
-void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_reset)
+void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults
     memset(d, 0, sizeof *d); d->inited = 1; d->line_width = d->point_size = 1.0f;
     d->ms.enable = 1; d->sample_mask = 0xffff; d->shading.mode = 1;
     for (int i = 0; i < 8; i++) d->blend[i] = (blend_st){i, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_EQUATION_ADD, NVN_BLEND_EQUATION_ADD};
@@ -245,7 +245,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
     case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: { int tex = op == OP_SET_TEX_POOL, b = nvn_dpool_base(((const p_set_pool *)a)->pool, tex); if (tex) d->b.tex_base = b; else d->b.samp_base = b; break; }
     case OP_BIND_PROGRAM: { const p_bind_program *b = a;
         if (b->stages & 0x20) d->cprog = b->prog;
-        for (int st = 0; st < VKA_NSTAGE; st++) if (st != 5 && (b->stages >> st & 1)) d->bst[st] = b->prog;   // NVN binds per stage (nvn_mtl.m bind_stages); 6 / 7: NVN2's task and mesh
+        for (int st = 0; st < VKA_NSTAGE; st++) if (st != 5 && (b->stages >> st & 1)) d->bst[st] = b->prog;   // NVN binds per stage; 6 / 7: NVN2's task and mesh
         break; }
     case OP_BIND_STATE: {
         const p_bind_state *b = a; blend_st bs;
@@ -296,7 +296,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
         }
         break; }
     case OP_BIND_VATTR: { const p_bind_vattr *b = a; d->s_vfmt = vka_stamp();
-        // The bind replaces the attribute state, as the Metal backend does (S.nattr = b->n): shader inputs past its count read NVN's default attribute (vin_build).
+        // The bind replaces the attribute state: shader inputs past its count read NVN's default attribute (vin_build).
         // Merging kept the attributes past the count from earlier binds, so such an input read another mesh's format and offset from this mesh's stream.
         if (b->first >= 0 && b->first + b->n <= 32) {   // NVN2: 32 attributes
             if (g_vattr_clear) { memset(d->attr, 0, sizeof d->attr); d->nattr = 0; }
@@ -1291,8 +1291,8 @@ void vka_rp_set_rt(const p_set_rt *rt) { if (R.on && rt && rt_same(rt, 1, &R.rt,
 // A game barrier (nvnCommandBufferBarrier) with a draw pass open. NVN orders the work before it against the work after it (ORDER_PRIMITIVES / ORDER_FRAGMENTS, the cache
 // invalidations); the replay used to end the pass there and record a full barrier, so every barrier between draws into the same targets cost a pass end, a store and a
 // load of every attachment on a tiler (the next draw reopens it with LOAD). Inside a pass Vulkan already keeps the attachment writes of draws in rasterization order, so
-// what a barrier between two draws of one pass can order is: memory the earlier draws wrote with shader stores (the pass then ends at once, as nvn_mtl.m's OP_BARRIER
-// does for a pass with shader writes), and an attachment of the pass that a later draw samples (a feedback read: the pass ends before that draw, bar_hazard). Everything
+// what a barrier between two draws of one pass can order is: memory the earlier draws wrote with shader stores (the pass then ends at once
+// ), and an attachment of the pass that a later draw samples (a feedback read: the pass ends before that draw, bar_hazard). Everything
 // else the draws read was written before the pass began, behind the barrier that ended what wrote it. DM_VK_BAR_KEEP=1 takes such barriers inside the pass (live;
 // default 0 until phone-checked); the counts are in the replay statistics line either way
 int vka_rp_game_barrier(uint32_t bits) {
@@ -1375,7 +1375,7 @@ static VkFormat vin_format(int f, int want, int *changed, int *retype) {
     *changed = 0; *retype = 0;
     int n = 0, col = -1;   // row (components) and column of VROW, or a scaled / packed format
     if (f >= 0x01 && f <= 0x30) { n = (f - 1) / 12 + 1; col = (f - 1) % 12; }
-    else if (f >= 0x51 && f <= 0x68) {   // integers read as floats (nvn_mtl.m vconv_i2f): USCALED / SSCALED, none for 32 bits (ponytail: read as signed there: an unsigned value from 2^31 up turns negative; a mask of its own in the pipeline key if a game has one)
+    else if (f >= 0x51 && f <= 0x68) {   // integers read as floats: USCALED / SSCALED, none for 32 bits (ponytail: read as signed there: an unsigned value from 2^31 up turns negative; a mask of its own in the pipeline key if a game has one)
         int i = (f - 0x51) >> 1, sg = (f - 0x51) & 1, bits = 8 << (i % 3); n = i / 3 + 1;
         if (bits < 32 && want == DMSH_VK_TYPE_FLOAT) return VSCALED[n - 1][bits == 16][sg];
         col = bits == 8 ? 2 + sg : bits == 16 ? 7 + sg : 10 + sg;
@@ -1426,7 +1426,7 @@ static VkBlendFactor bfac(int f) {
 static VkBlendOp bop(int e) { return e >= 1 && e <= 5 ? (VkBlendOp)(e - 1) : VK_BLEND_OP_ADD; }
 static int is_src1(int f) { return f >= NVN_BLEND_FUNC_SRC1_COLOR && f <= NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA; }
 static int uses_src1(const blend_st *b) { return is_src1(b->src_rgb) || is_src1(b->dst_rgb) || is_src1(b->src_a) || is_src1(b->dst_a); }
-// DM_NVN_DUAL_WANT=<file>, as on the Mac host (nvn_mtl.m want_note): appends the key of each pixel shader a pipeline blends with a SRC1 factor
+// DM_NVN_DUAL_WANT=<file>: appends the key of each pixel shader a pipeline blends with a SRC1 factor
 // while it has no MOD_DUAL module, once per key in this run, for the profile's dual_want.tsv
 // ponytail: a linear scan of up to 1024 keys, and no reading of the file's earlier keys (a key listed twice is harmless); a set if a game needs more
 static void dual_want_note(uint64_t key) {
@@ -1446,7 +1446,7 @@ static void dual_want_note(uint64_t key) {
     pthread_mutex_unlock(&mu);
 }
 static int zero_src1(int f) { return f == NVN_BLEND_FUNC_SRC1_COLOR || f == NVN_BLEND_FUNC_SRC1_ALPHA ? NVN_BLEND_FUNC_ZERO : f == NVN_BLEND_FUNC_ONE_MINUS_SRC1_COLOR || f == NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA ? NVN_BLEND_FUNC_ONE : f; }
-// An advanced blend mode as fixed-function factors where one exists: the Porter-Duff modes with uncorrelated overlap (nvn_mtl.m adv_blend), and those of NV_blend_equation_advanced whose formula
+// An advanced blend mode as fixed-function factors where one exists: the Porter-Duff modes with uncorrelated overlap, and those of NV_blend_equation_advanced whose formula
 // comes down to factors for a premultiplied source: screen S + D - SD, exclusion S + D - 2SD, minus D - S, red / green / blue (one channel of the source, adv_mask). Exact over an opaque target:
 // multiply SD + D(1 - As), invert RGB S(1 - D) + D(1 - As), linear dodge S + D (there only where Cs + Cd <= 1: brighter colours come out too bright). ponytail: overlay, darken, dodge, burn, the lights, difference and the HSL modes need
 // the target's colour in the shader (VK_KHR_dynamic_rendering_local_read, which Turnip has); logged
@@ -2612,7 +2612,7 @@ static inline __attribute__((always_inline)) int stage_write_descriptors(const v
                 if (tid && v) class_note(sh, st, &r[i], tid, storage, v);
                 if (tid) tex_peek(sh->key, st, &r[i], v, storage);
                 // A 2D texture in a 3D or cube slot: what the game leaves bound where a shader's branch does not sample (DKB's materials keep a 1x1 2D texture in their volume slot 12).
-                // It reads as unbound, zeros, as nvn_mtl.m's zero 3D / zero cube fallback does; noted once. Other mismatches are reported
+                // It reads as unbound, zeros; noted once. Other mismatches are reported
                 int dd = r[i].dim & DMSH_VK_DIM_MASK, tt = tid && !v ? vka_tex_id_target(tid) : -1;
                 if (tid && !v && (((dd == 2 || dd == 3) && (tt == NVN_TEXTURE_TARGET_2D || tt == NVN_TEXTURE_TARGET_2D_ARRAY)) || (dd == 3 && !vka_tex_id_can_cube(tid)))) {
                     static _Atomic int noted; if (!atomic_exchange(&noted, 1)) { char why[320]; vka_tex_id_desc(tid, why, sizeof why);
@@ -4050,7 +4050,7 @@ static uint32_t vp_swizzle(const vka_dstate *d) {
     return !all || all == 0x100 || s[3] ? 0 : s[0] | (uint32_t)s[1] << 3 | (uint32_t)s[2] << 6;
 }
 // A draw's Vulkan viewport (the draw site's, and the occlusion test's header in vka_memu_draw.inc); fw x fh: the implicit full-target viewport's size. The translator writes
-// clip space for Metal (y up, origin upper left): Metal's viewport, flipped for a lower-left window origin as on Metal, then given a negative height, maps it as Metal does
+// clip space with y up, origin upper left: the viewport is flipped for a lower-left window origin, then given a negative height
 // (platform/android/SHADERS.md "Depth and Y")
 static VkViewport draw_viewport_i(const vka_dstate *d, uint32_t fw, uint32_t fh, int i) {
     const float *dr = i ? d->drx[i] : d->dr; if (!(d->vp_mask >> i & 1)) i = 0;   // (a viewport never set: viewport 0's rectangle)
@@ -4413,7 +4413,7 @@ static int vegetation_cut(const vka_dstate *d, vka_shader *const *sh) {
 // A prepass draw is cut only into a depth image of the shape the pair's colour draws tested EQUAL against within the last few frames (g_pp_dep, vka_prepass.h: by
 // shape, since the game initializes its scene depth texture anew each frame): a depth-only draw of the same mesh
 // module elsewhere (a shadow map: Ocarina of Time's task-shaded foliage programs serve both) is drawn as the game asks, and so is the first one, before any colour draw
-// was seen (its colour draw then keeps EQUAL). The rows come from prepare/shaders/mesh_prepass_pairs.py; a depth-only mesh draw followed by an EQUAL colour draw from the
+// was seen (its colour draw then keeps EQUAL). A depth-only mesh draw followed by an EQUAL colour draw from the
 // same indirect record that no row lists gets a [RED] line once per pair (prepass_unlisted), so a missing row shows in a log.
 // On Qualcomm's driver (driverID) by default; DM_VK_MESH_PREPASS_SKIP=0 off, =1 on every driver; DM_VK_MESH_PREPASS_DEPTH=0 never the depth draw (the old cut)
 typedef struct {
@@ -5393,7 +5393,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     DY_SET(sc, scr, vk.vkCmdSetScissor(g_cb, 0, 1, &scr));
     // Rasterizer and depth / stencil
     DY_SET1(cull, (uint32_t)(d->poly.cull == NVN_FACE_FRONT ? VK_CULL_MODE_FRONT_BIT : d->poly.cull == NVN_FACE_BACK ? VK_CULL_MODE_BACK_BIT : d->poly.cull == NVN_FACE_FRONT_AND_BACK ? VK_CULL_MODE_FRONT_AND_BACK : VK_CULL_MODE_NONE), vk.vkCmdSetCullMode(g_cb, DY.cull));
-    DY_SET1(ff, (uint32_t)((d->poly.front == NVN_FRONT_FACE_CCW) != vka_queue_origin_ll() ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE), vk.vkCmdSetFrontFace(g_cb, DY.ff));   // as nvn_mtl.m's winding
+    DY_SET1(ff, (uint32_t)((d->poly.front == NVN_FRONT_FACE_CCW) != vka_queue_origin_ll() ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE), vk.vkCmdSetFrontFace(g_cb, DY.ff));
     // A mesh pipeline has no input assembly: the topology and primitive restart are not set for it, and set again at the next draw that has them (its pipeline bind may
     // have left them undefined)
     if (mesh) DY.topo = DY.pr = ~0u;
@@ -6373,7 +6373,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
 #if DM_SSBO_DISPATCH_DIAG
     if (g_cs_miss.first > 0) cs_storage_report(sh[5]->key, g_wk.r[5], g_wk.n[5]);
 #endif
-    if (dp->ind && c0.buf) {   // the group counts the GPU wrote, into c0's dispatch words before the dispatch reads them (nvn_mtl.m g_c0_dim_buf); NVN2 reads them at c0 + 4 too
+    if (dp->ind && c0.buf) {   // the group counts the GPU wrote, into c0's dispatch words before the dispatch reads them; NVN2 reads them at c0 + 4 too
         vka_disp_settle(g_cb);   // (a copy: after the dispatches before it, as before; "Dispatch order")
         VkBufferCopy c[2] = {{io, c0.off + DMSH_C0_DISPATCH, 12}, {io, c0.off + DMSH_C0_DISPATCH_NVN2, 12}};
         vk.vkCmdCopyBuffer(g_cb, ib, c0.buf, d->b.nvn2 ? 2 : 1, c);

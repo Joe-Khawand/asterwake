@@ -35,7 +35,7 @@ The look is the Nintendo Switch 2 home screen with banana-yellow accents.
 7. **Right to left (Arabic):** use start and end (`setMarginStart`, `setPaddingRelative`, `Gravity.START`), never `Gravity.LEFT`, `leftMargin` or `rightMargin` in a redesigned screen (a test checks it). The in-game overlay and the on-screen controls keep their pixel positions on purpose.
 8. **Both orientations:** a screen has a wide form (width of 600 dp or more) and a narrow one. Check Home, the game's page and Settings upright and sideways.
 9. **Focus and a controller:** every control that takes a tap must take the focus (`setFocusable(true)`) and show the banana ring (`MainActivity.ring`), and a page must be usable with the D-pad alone (`PadFocus`).
-10. **Tests:** the source-check tests read `Tx.s(R.string.key)` as its English text through `app/tests/javatext.py`, so a test can look for a row's English title; it patches file reading only between `javatext.install()` and `uninstall()` in a test module, so it never changes another test. Run the Python tests in `prepare/tests` (`test_android_*.py`, `test_ui_strings.py`, `test_docs.py`).
+10. **Tests:** the source-check tests read `Tx.s(R.string.key)` as its English text through `app/tests/javatext.py`, so a test can look for a row's English title; it patches file reading only between `javatext.install()` and `uninstall()` in a test module, so it never changes another test. Run the Python tests in `app/tests` (`test_android_*.py`) and `prepare/tests/test_docs.py`.
 
 ## Adding a language
 

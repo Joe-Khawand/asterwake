@@ -9,14 +9,14 @@ void dm_vi_layer_crop(int c[4]) { uint64_t v = nvn_crop; c[0] = (int)(v & 0xffff
 
 int nvn_hz = -1, nvn_display_mode;
 _Atomic uint64_t nvn_itv2_since;   // start of the game's current run of intervals >= 2 (now_ns; 0 = it is 1 now)
-__attribute__((weak)) int dm_thermal_now(void) { return -1; }   // Default (Mac); overridden by iOS front_ios.m   // default (Mac); the strong definition in the iOS front end front_ios.m overrides it
+__attribute__((weak)) int dm_thermal_now(void) { return -1; }
 __attribute__((weak)) uint8_t *dm_fps_state;   // loader.c; graphics unit tests have no loader
 int nvn_engine_stub = 1;   // the weak dm_fps_lock_engine's answer, for graphics unit tests (t_nvn sets it)
 __attribute__((weak)) int dm_fps_lock_engine(void) { return nvn_engine_stub; }   // hle_fpslock.c: the host writes fps_target into an engine limiter of this main
 __attribute__((weak)) int dm_movie_playing(void) { return 0; }   // hle_movie.c: a movie's pictures are being handed out; graphics unit tests have no movie decoder
-// Thermal cap (iOS): while the device is thermally serious or worse (NSProcessInfo thermalState >= 2) the frame step holds 30 fps, and it goes back to the cap after the device
-// has been fair or better for THERMAL_CALM_NS, so it does not flap. At "serious" iOS caps the GPU clock to about a third: Breath of the Wild's vistas (about 3,000 G-buffer draws)
-// then took 17-26 ms a frame and dropped a frame in most windows; a steady 30 instead also lets the device cool. DM_THERMAL_CAP=0 turns it off; the Mac reports no thermal state
+// Thermal cap: while the device is thermally serious or worse (thermalState >= 2) the frame step holds 30 fps, and it goes back to the cap after the device
+// has been fair or better for THERMAL_CALM_NS, so it does not flap.
+// DM_THERMAL_CAP=0 turns it off.
 #define THERMAL_CALM_NS 30000000000ull
 int nvn_thermal_capped(void) {
     // Acquire, present and the display-link configuration can ask on different
@@ -80,7 +80,6 @@ int nvn_fps_present_cap(void) {
 }
 _Atomic int nvn_fs_k;   // the hold presentation follows (0 = not decided yet)
 // The frame rate the game itself asks for: 30 in game mode when the present interval has been >= 2 for a full second (the display link follows at 30 Hz, mtl_fps_target), otherwise 60; back to 60 at once when the interval returns to 1. Intervals of 3 or more (20 fps or less) have no matching display-link mode and run at 30.
-// The one-second hold: Mario 1.2.1 picks the interval from the previous frame's time (main+0xcfd24), setting 2 for the frame after a slow one and then 1 again (123 times in two minutes on an iPhone). Following that frame by frame would flap the display-link mode;
-//   a single interval-2 frame is instead kept on screen for its own period by the display-link callback, and the next acquire waits as many ticks (mtl_link_wait_tick, nvn_mtl.m), without changing the mode
+// The one-second hold: Mario 1.2.1 picks the interval from the previous frame's time (main+0xcfd24), setting 2 for the frame after a slow one and then 1 again (123 times in two minutes).
 // The display link runs at 30 Hz at a 30 cap, except while the game fixes its own step at 1 (BotW's VFR override)
 int nvn_game_fps(void) { int c = nvn_fps_present_cap(); if (c) return c == 30 && atomic_load(&nvn_fs_k) == 1 && nvn_fstep_on() ? 60 : c; uint64_t s = atomic_load(&nvn_itv2_since); return nvn_hz > 0 && !nvn_display_mode && s && now_ns() - s >= 1000000000ull ? 30 : 60; }

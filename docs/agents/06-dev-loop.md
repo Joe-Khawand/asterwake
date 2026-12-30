@@ -25,7 +25,7 @@ A shader can write an indirect draw count. A later draw reads the count after a 
 From the checkout root, run the [host fixtures](../../prepare/tests/test_vka_render_gates.py) for that decision. They use Python 3 and a C compiler, with no game or device.
 
 ```sh
-python3 -B -m unittest -v dm.tools.tests.test_vka_render_gates.RenderGates.test_mesh_producer_before_indirect_copy
+python3 -B -m unittest -v prepare.tests.test_vka_render_gates.RenderGates.test_mesh_producer_before_indirect_copy
 ```
 
 ## When something is wrong

@@ -80,7 +80,7 @@ near = 0 before presenting a frame, missing the route's deadline. The corrected
 profile then passes the unchanged 180-second route: first frame in 1.9 seconds,
 frame 5,324, 29.9 fps, p50/p99 33.28/38.54 ms and no dropped frames under Metal
 API validation. The shader input digest is unchanged. This is the
-existing [per-depth-mode entry-point mechanism](../../docs/reference/shaders.md#depth-mode-near--0-needs-the-per-mode-entry-points).
+existing [per-depth-mode entry-point mechanism](../../docs/reference/shaders.md#depth-mode-near--0).
 
 ## Mac routes and validation
 
@@ -235,7 +235,7 @@ existing [per-depth-mode entry-point mechanism](../../docs/reference/shaders.md#
   `main+0x9a41a4`, the park is `main+0x9a4604`, and the completer at
   `main+0x28f872c` sets the flag (+0x14) and reads the state word (+0x28). The
   rewriter now puts a barrier between those two
-  ([the mechanism](../../docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores)).
+  ([the mechanism](../../docs/reference/threads.md#trinitys-rendezvous-loses-its-release)).
   Checked by disassembly and a standalone test, not in the game: no base NSP or
   4.0.0 files are on the drive. Open until long clean runs of a build that froze.
 
@@ -261,5 +261,5 @@ existing [per-depth-mode entry-point mechanism](../../docs/reference/shaders.md#
 - A frame capture runs under the standard thread policy.
 - A capture refused after a change to the reflection structs.
 - [Conservative rasterization remains unimplemented](../../docs/reference/rendering.md#conservative-rasterization-remains-unimplemented).
-- [Trinity's rendezvous loses its release on Apple cores](../../docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores).
+- [Trinity's rendezvous loses its release on Apple cores](../../docs/reference/threads.md#trinitys-rendezvous-loses-its-release).
 - Metal's build folders left by pipeline archive flushes.

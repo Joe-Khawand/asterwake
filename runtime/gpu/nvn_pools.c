@@ -39,8 +39,8 @@ uint64_t nvn_pool_live(const void *pool, unsigned *flags, int *sparse) { return 
 // (vka_mem.c mtl_pool_need) as soon as the game took their address (nvnMemoryPoolGetBufferAddress, to compute program addresses) or made a buffer object over them: Ocarina
 // of Time (Anka Native's fb8) holds 205 of them, 345 MiB, all placed, the largest 244 MiB, unswappable driver memory the GPU never reads; placed, they also undo the
 // file-backed pools' shader kind (vka_mem.c "File-backed pools": the placement punches the pool out of the file at once).
-// DM_VK_PLACE_SHADER_POOLS=0 (read once; the default on Android, every game; 1 = placed for their address as before, the default on the Metal host, whose mtl_pool_need
-// does nothing) places such a pool only for a use that hands the GPU data in it:
+// DM_VK_PLACE_SHADER_POOLS=0 (read once; the default on Android, every game; 1 = placed for their address as before)
+// places such a pool only for a use that hands the GPU data in it:
 //   - a command that gives the GPU an address inside it, recorded (shp_bind, at record time, on the game's thread, as every other placement): vertex, index, uniform,
 //     storage and transform-feedback buffers, indirect and multi-draw arguments and counts, buffer copies and clears (both ends), buffer <-> texture copies, uniform
 //     updates, counter reports, conditional render. That is every NVN command that carries an address (the list of NVNbufferAddress parameters in nvn.h); the replay
@@ -134,7 +134,7 @@ int nvn_dpool_alloc(nvn_dpool_tab *t, const void *pool, int n, const char *kind)
     return b;
 }
 void nvn_dpool_free(nvn_dpool_tab *t, const void *pool) { pthread_mutex_lock(&nvn_dpool_mu); nvn_dpool_release(t, pool); pthread_mutex_unlock(&nvn_dpool_mu); }
-int nvn_dpool_base(const void *pool, int tex) { return dpool_base(tex ? &nvn_tpt : &nvn_spt, pool); }   // the replay's bound pools (nvn_mtl.m state_op)
+int nvn_dpool_base(const void *pool, int tex) { return dpool_base(tex ? &nvn_tpt : &nvn_spt, pool); }   // the replay's bound pools (vka_draw.c vka_state_op)
 // The Android frame replayer (runtime/vulkan/vka_replay.c), which runs in the host library without the game: a captured descriptor pool's bases, as its Initialize gave them
 void nvn_dpool_base_set(const void *pool, int tex_base, int samp_base) {
     pthread_mutex_lock(&nvn_dpool_mu);

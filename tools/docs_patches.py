@@ -282,7 +282,7 @@ def frame_step_sites(fn, base=0, others=(), found=None):   # (offset, reason) of
     return sorted((off, why) for off, why in puts if off < OTHER_BASE), ctx.render_scale, in_others, sorted(ctx.capabilities)
 
 
-def host_files():   # the host's tracked sources without its tests: what the build-ID scan below and the title-ID check (test_architecture.py) read
+def host_files():   # the host's tracked sources without its tests: what the build-ID scan below read
     tracked = subprocess.run(['git', 'ls-files', *HOST], cwd=REPO, capture_output=True, text=True, check=True).stdout.split('\n')
     files = sorted(REPO / f for f in set(tracked) if f)   # a set: ls-files lists a file in a merge conflict once per stage
     return [p for p in files if p.suffix in HOST_EXT and 'tests' not in p.relative_to(REPO).parts[1:]]

@@ -1,4 +1,4 @@
-// The picture's shape in games made with sead (android/sead_wide.c): the camera lens (16:9 and 8:9 lenses converted once, others kept, a wider picture shows more at the sides, a narrower
+// The picture's shape in games made with sead (runtime/extras/sead_wide.c): the camera lens (16:9 and 8:9 lenses converted once, others kept, a wider picture shows more at the sides, a narrower
 // one more above and below, the layouts' default lens kept), the 2D projection scaled once (full-canvas panes whole through a stand-in) and its CPU product. Every case runs in its own
 // process (the shape is read once).
 #include "extras/sead_wide.c"

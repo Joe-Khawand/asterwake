@@ -159,7 +159,7 @@ def discover(root, app, version, exe, romfs, control_roots, nros, *, can_create,
     keys = pg.guess(facts, nro_imports=nro_imports)
     # An AArch64 39-bit program (META address-space type 3) with VA memory can reserve
     # sparse regions anywhere in Horizon's 64 GiB alias. Android reserves PROT_NONE
-    # and commits pages on guest requests; the desktop iOS starting layout is smaller.
+    # and commits pages on guest requests.
     if (split_index is not None or ((header[0xc] >> 1) & 7) == 3) and facts['sysres']:
         alias = 64 << 30
         pool = int(keys['app_pool'][0], 0)

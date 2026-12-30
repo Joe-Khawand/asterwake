@@ -1,5 +1,5 @@
 // The frame replayer on the phone: replays a frame captured with DM_NVN_CAPTURE on Android (vka_capture.c) against this build's Vulkan replay, without the game, and compares the
-// presented frame with the live one. It is runtime/vulkan/tests/nvn_replay.m (the Mac's) on the Vulkan replay: the same chunk walk and record relocation (nvn_capture.c), the replay's own
+// presented frame with the live one. It uses the chunk walk and record relocation (nvn_capture.c), the replay's own
 // mtl_* entry points (vka_*.c) and nvn_pools.c's and nvn_program.c's side tables through two setters. It lives in libnxhost.so (nxhost_replay); platform/android/host/nxreplay.c is the executable that runs it
 // from adb shell (platform/android/TESTING.md "Frame capture and replay"):
 //   nxreplay <capture> [--warm n | --sets file] [--repeat n] [--max-pixels n] [--check-pools] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]

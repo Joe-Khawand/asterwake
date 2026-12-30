@@ -59,7 +59,7 @@ public final class PackPolicy {
     /** Whether the job waits for something that ends by itself, including a thermal pause saved by an older version */
     public static boolean waits(String reason) { return "battery".equals(reason) || "play".equals(reason) || "charger".equals(reason) || "thermal".equals(reason); }
 
-    /** A step that a game interrupted leaves up to 1.8 GB in this process (Metroid Prime 4's shaders on the Thor; whose it is was not found, Python's own goes back on the Mac), against 50 to 100 MB of one that only waits */
+    /** A step that a game interrupted leaves up to 1.8 GB in this process (Metroid Prime 4's shaders on the Thor; whose it is was not found), against 50 to 100 MB of one that only waits */
     static final long LEFT_KB = 400 << 10;
 
     /** Whether the job's process ends itself instead of waiting for the game with that memory: started again (sticky), it waits with little. Before, Android ended it while the game loaded */

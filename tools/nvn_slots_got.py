@@ -58,7 +58,7 @@ while w[i] != 0xd65f03c0:
 LOADER_END = i * 4
 by_slot = {s: g for g, (_, s) in slots.items()}
 
-def writes(x, r):   # same conservative register-write test as nvn_slots.py
+def writes(x, r):
     op0 = (x >> 25) & 0xf
     if x & 0xfc000000 == 0x94000000 or x & 0xfffffc1f == 0xd63f0000: return r <= 18
     if op0 in (0b1000, 0b1001, 0b0101, 0b1101): return (x & 31) == r

@@ -1,4 +1,4 @@
-// Mario Tennis Fever scene size gate (android/mtf_size.c): no graphics size leaves the game's own; a smaller one is written into the size record and w9; a size at or above
+// Mario Tennis Fever scene size gate (runtime/extras/mtf_size.c): no graphics size leaves the game's own; a smaller one is written into the size record and w9; a size at or above
 // the game's pick on either side keeps the game's; another nro0 build does nothing. Every build case runs in its own process (the build is checked once).
 #include "extras/mtf_size.c"
 #include <assert.h>

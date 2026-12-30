@@ -1,4 +1,4 @@
-// The Android host's pure audio / picture helpers (android/av_android.h), on the Mac: the AAudio fallback resampler, AAC channel mapping, the SPS size MediaCodec is configured
+// The Android host's pure audio / picture helpers (runtime/media/av_android.h), on the Mac: the AAudio fallback resampler, AAC channel mapping, the SPS size MediaCodec is configured
 // with, MediaCodec output layouts into NV12 / RGBA, and what a stream keeps for a hardware decoder that fails inside it
 #include "media/av_android.h"
 #include <stdio.h>

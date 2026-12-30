@@ -1,6 +1,6 @@
-// Host lifecycle: graceful exit (SIGTERM; on iOS the App termination callback calls dm_host_shutdown).
+// Host lifecycle: graceful exit (SIGTERM).
 // Pause audio, suspend graphics (wait for in-flight NVN calls to end and drain GPU work), then _exit(0); a 1.5 s fallback goes straight to _exit(0).
-// The default action also exits in about 0.08 s (exit code 143); the value of this function is stopping background threads in order, exit code 0, and giving the iOS lifecycle callback an entry.
+// The default action also exits in about 0.08 s (exit code 143); the value of this function is stopping background threads in order and exit code 0.
 #include "guest/hle.h"
 #include <stdatomic.h>
 #include <signal.h>

@@ -1,4 +1,4 @@
-// Pipelines of the Vulkan replay. The device has no extended dynamic state 3 and no shader objects (android/spike results), so a graphics pipeline is keyed on the state those
+// Pipelines of the Vulkan replay. The device has no extended dynamic state 3 and no shader objects, so a graphics pipeline is keyed on the state those
 // would have made dynamic: attachment formats and sample count, blending and write masks per attachment, logic operation, polygon mode, depth clamp, alpha to coverage, the
 // topology class and the depth convention (SpecId 0 on the last pre-raster stage), with vertex input in the key only on a device without VK_EXT_vertex_input_dynamic_state.
 // Everything else is dynamic (EDS1 / EDS2): viewport and scissor (one of each), cull mode, front face, topology, depth and stencil tests, depth bias, rasterizer discard,
@@ -579,10 +579,10 @@ void mtl_pso_line(char *out, size_t n) {
 void mtl_create_stats(uint64_t *lib, uint64_t *pso) { pthread_mutex_lock(&g_mu); if (lib) *lib = 0; if (pso) *pso = g_frame_made; pthread_mutex_unlock(&g_mu); }
 void mtl_create_ns(uint64_t *lib_ns, uint64_t *pso_ns) { pthread_mutex_lock(&g_mu); if (lib_ns) *lib_ns = 0; if (pso_ns) *pso_ns = g_create_ns; pthread_mutex_unlock(&g_mu); }
 // "draws with a hybrid pipeline" of the [longframe] line: on Android, draws recorded with a fast-linked GPL pipeline (before its optimized one took its place); made = pipelines
-// linked. (The Mac's hybrid pipelines are its pulling stand-ins; this stub returned 0 on Android until 2026-11-03, whatever GPL did)
+// linked. (This stub returned 0 on Android until 2026-11-03, whatever GPL did)
 static uint64_t g_nlinked_pub;
 void mtl_hybrid_stats(uint64_t *draws, uint64_t *made, uint64_t *none) { if (draws) *draws = atomic_load(&g_hy_draws); if (made) *made = __atomic_load_n(&g_nlinked_pub, __ATOMIC_RELAXED); if (none) *none = 0; }
-// Pipeline-side attribution for the [longframe] line (vka_extra.c): the saver's time, the frame path's waits for a prewarm thread making the same pipeline
+// Pipeline-side attribution for the [longframe] line (vka_perf.c): the saver's time, the frame path's waits for a prewarm thread making the same pipeline
 void vka_pso_waits(uint64_t *save_ns, uint64_t *pw_wait_ns) { if (save_ns) *save_ns = atomic_load(&g_save_ns_total); if (pw_wait_ns) *pw_wait_ns = atomic_load(&g_pw_wait_ns); }
 
 // ---------- Graphics pipelines ----------
@@ -816,7 +816,7 @@ static int pstate_fill_parts(pstate *P, vka_shader *const sh[VKA_NSTAGE], const 
             P->ts.pNext = &P->domain_origin;
         } else P->ts.patchControlPoints = 3;   // pre-rasterization libraries made speculatively without a draw topology
     }
-    P->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};   // one viewport, as nvn_mtl.m draws, unless
+    P->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};   // one viewport, unless
     if (parts & 1) { vka_shader *last = mesh ? sh[7] : sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0]; if (last && vka_shader_multi_vp(last)) P->vp.viewportCount = P->vp.scissorCount = 16; }   // the last stage before the rasterizer picks one
     if (P->clip.negativeOneToOne) P->vp.pNext = &P->clip;
     P->rs = (VkPipelineRasterizationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .depthClampEnable = k->depth_clamp && V.depth_clamp,
@@ -1690,7 +1690,7 @@ static int gpl_shader_parts(pstate *P, gpl_parts *G, VkPipeline *part, uint32_t 
                 int first = 0;
                 pthread_mutex_lock(&g_mu); int nref = ++g_pre_refused; if (!g_pre_probed) { g_pre_probed = 1; first = 1; } pthread_mutex_unlock(&g_mu);
                 // DM_VK_GPL_PROBE=1 (default 0 since 2026-11-03): the probe makes ~11-13 libraries synchronously on the replay thread, a 1-6 s hitch in the middle of a frame at
-                // every run's first refusal; it is a one-off diagnostic run (android/STUTTER-TEST.md step 1), not something every run should pay for
+                // every run's first refusal; it is a one-off diagnostic run, not something every run should pay for
                 if (first && VKA_ENV("DM_VK_GPL_PROBE", 0)) {
                     unsigned a = pre_probe(&ci_probe, P, pre, npre, fs, (VkResult)refused);
                     if (a) { pthread_mutex_lock(&g_mu); g_pre_adapt = a; for (int i = L_PRE; i < NLIB; i += L_PREFS - L_PRE) { free(g_lib[i].e); g_lib[i].e = NULL; g_lib[i].cap = g_lib[i].n = 0; } pthread_mutex_unlock(&g_mu); }   // (the refused pre-rasterization entries: tried again with the adaptation)
@@ -2867,7 +2867,7 @@ static int pw_order(int saver) {
 // threads stalled for memory maps that do not come back (nothing more gets made), the device lost, or DM_VK_PREPARE_MAX_S passes. That limit is 0 (none) by default,
 // unlike upstream's 90 s: the owner's decision, so that the selected keys can finish before play starts. Upstream holds
 // at the frame path's next pipeline call, inside the graphics gate (dm_gfx_enter), where going to the background (dm_gfx_suspend on the launcher's main thread) waited
-// for the hold to end; here it holds before the submission enters the gate, as the Mac's first-submission prepare step does, so a suspend drains and returns at once.
+// for the hold to end; here it holds before the submission enters the gate, so a suspend drains and returns at once.
 // Meanwhile the gate admits DM_VK_PREPARE_SLOTS compiles at once (gate_cap; Turnip its own 1), the guest clock stands still (prep_clock), the prewarm threads save the
 // pipeline cache themselves (pw_main), and the launcher covers the picture from DM_VK_PREPARE_SHOW_MS (1000) into the hold (nxhost_pso_prepare_status, PrepareScreen).
 // With the pipeline cache warm a key costs milliseconds and the hold is over in a second or two

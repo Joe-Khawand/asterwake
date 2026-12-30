@@ -1,13 +1,13 @@
-// Metal execution layer of the NVN null device (C interface): memory pool = zero-copy MTLBuffer, submit = MTLCommandBuffer, sync = MTLSharedEvent.
+// NVN execution interface, implemented in runtime/vulkan.
 // Ordering convention (to avoid repeating the GO_MAP_SHARE corrupted-picture mistake of the x86 route): every visible effect of "GPU completion" (sync object ready, event values, counters)
-// happens only after the Metal command buffer has actually completed; CPU-side waits look only at the completed value of the MTLSharedEvent.
+// happens only after the command buffer has actually completed.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
 
 void mtl_init(void);
-void mtl_set_depth_zero(int on);          // NVN depth mode: 1 = near is 0 (D3D / Metal), 0 = near is -w (GL, NVN's default); picks the vertex shaders' entry point (see shader_load in nvn_mtl.m)
-void mtl_set_origin_lower_left(int on);   // NVN window origin: 1 = lower left (GL, NVN's default), 0 = upper left (D3D / Metal); see nvn_mtl.m
+void mtl_set_depth_zero(int on);          // NVN depth mode: 1 = near is 0 (D3D), 0 = near is -w (GL, NVN's default)
+void mtl_set_origin_lower_left(int on);   // NVN window origin: 1 = lower left (GL, NVN's default), 0 = upper left (D3D)
 void mtl_set_queue_origin_lower_left(int on); // Raster flip captured at NVN queue creation; selected under the submit lock.
 void bf_want_note(const char *key);
 
@@ -15,12 +15,12 @@ void bf_want_note(const char *key);
 void mtl_pool_add(const void *mem, uint64_t size);
 void mtl_pool_del(const void *mem);
 // The GPU is given an address in [addr, addr+len) (a buffer, a pool's or a texture's address, a linear texture): the Vulkan replay places the pools there that it has not placed
-// yet, or the parts of a large pool that [addr, addr+len) touches (vka_mem.c; why names the ask in its log lines); Metal wraps every pool at mtl_pool_add, so this is a no-op there
+// yet, or the parts of a large pool that [addr, addr+len) touches (vka_mem.c; why names the ask in its log lines)
 void mtl_pool_need(const void *addr, uint64_t len, const char *why);
 int nvn_shader_code_readable(uint64_t a, uint64_t n);   // hle_nvn.c: [a, a+n) lies in one live shader-code pool of its table (read on the CPU as guest memory)
 // memory pool Finalize: evict the textures built on this pool (pool object address) from the storage-sharing table
 void mtl_alias_drop_pool(const void *pool);
-int mtl_addr(uint64_t addr, uint64_t len, void **buf, uint64_t *off);   // 1 on success; buf is a (__bridge) id<MTLBuffer>
+int mtl_addr(uint64_t addr, uint64_t len, void **buf, uint64_t *off);   // 1 on success
 
 typedef struct {
     uint32_t pso, cps, shaders, dss;
@@ -51,9 +51,8 @@ int mtl_wait_acq(uint64_t fence, uint64_t timeout_ns);   // the same for a sync 
 void mtl_finish(void);                               // Wait for all submitted commands to complete
 void mtl_drain(void);                                // Wait for all commands on the queue (including presents) to complete: submit an empty command buffer and wait for it
 void mtl_xv_window_tex(uint64_t serial);   // Register a window (swapchain) texture: the cross-submit validity ledger never collects it
-// External producers (the Vulkan layer, runtime/vk): the shared Metal device; a serial for one of their textures; present it once their event reaches ev_val (ticket for mtl_present_wait)
 void *mtl_device(void);
-void *mtl_device_classic(void);   // the same for a layer that draws only on classic queues: a device without Metal 4 (a virtual Mac) starts too, and its presents are dropped
+void *mtl_device_classic(void);
 uint64_t mtl_ext_tex(void *tex);
 uint64_t mtl_present_ext(uint64_t serial, double period, void *ev, uint64_t ev_val, const int crop[4]);   // crop: x, y, w, h of the texture to show (NULL = all of it)
 void mtl_present_wait(uint64_t ticket);   // as in nvn_obj.h: wait until that present has been handed to the GPU

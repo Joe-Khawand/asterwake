@@ -1,4 +1,4 @@
-// Test runner for libSPIRV-Tools-shared.so on the phone (adb shell; android/ONDEVICE.md): loads the validator as the app's job service does (vk_android_build.py SPIRV_VAL=<.so>,
+// Test runner for libSPIRV-Tools-shared.so on the phone (adb shell): loads the validator as the app's job service does (vk_android_build.py SPIRV_VAL=<.so>,
 // spvValidateWithOptions in the Vulkan 1.3 environment, the check spirv-val --target-env vulkan1.3 makes) and validates SPIR-V files from several threads of one process,
 // then prints the wall time, the bytes checked, the failures and the peak memory of the process.
 // Usage: spv_val_run <libSPIRV-Tools-shared.so> <threads> <file.spv>...   or   spv_val_run <lib> <threads> @<list file>   (one path a line)

@@ -99,7 +99,7 @@ static void ubwc_hint(void) {
 void vka_driver_notes(void) { if (g_ubwc_note[0]) { VLOGQ(dev, "%s", g_ubwc_note); g_ubwc_note[0] = 0; } }   // at device creation, once the log is open
 
 // Our Turnip writes the memory of a submission that took as long as a graphics hang (programs, descriptors, constants) into TU_HANG_DUMP's folder. On only when a
-// test run made the folder "hang" beside ctl.txt (thor-tools/snap.sh); a player never has it, and the variable set by hand wins
+// test run made the folder "hang" beside ctl.txt; a player never has it, and the variable set by hand wins
 static void hang_folder(void) {
     const char *ctl = getenv("DM_CTL"), *sl = ctl ? strrchr(ctl, '/') : NULL; char d[1024];
     if (!sl || getenv("TU_HANG_DUMP") || (size_t)snprintf(d, sizeof d, "%.*s/hang", (int)(sl - ctl), ctl) >= sizeof d) return;

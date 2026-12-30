@@ -7,7 +7,6 @@
 // inputs, the vertex module is rewritten: those inputs become uvec4 / ivec4 (Input variables of the integer vector type), and each load of one, or of a component through an
 // access chain, is followed by an OpBitcast back to the float type the body expects. The bits are then Maxwell's, and the attribute keeps its own integer format.
 // A location in both masks is an integer the state asks to convert (NVN's *32_UI2F and *32_I2F, which have no Vulkan format): an ivec4 whose loads go through OpConvertSToF.
-// nvn_mtl.m reaches the same bits by converting such attributes on the CPU into float32 bits (vconv_int); the Apple chain's dmsh_vin is the reverse case (integer inputs fed float formats).
 #include "vka_spvpatch.h"
 #include <stdlib.h>
 #include <string.h>

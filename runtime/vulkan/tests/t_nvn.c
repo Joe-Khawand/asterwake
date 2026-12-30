@@ -1664,7 +1664,7 @@ int main(void) {
         op_hdr rh; memcpy(&rh, m, sizeof rh); p_draw_idx dt; const p_draw_idx *d = draw_idx_rec(m + 8, rh.size, &dt);
         EXPECT("its handle is the draw record", 1, (const uint8_t *)hd == m && rh.op == OP_DRAW_IDX);
         EXPECT("draw read back: count, base vertex, no indirect address", 1, d->count == 36 && d->base_vertex == 5 && d->ibuf == 0x10000 && !d->ind && !d->mdi_cnt);
-        // No record of a common call may be longer than the driver's own command (its functions of SDK 21 run in an emulator, asterwake-work/nvn-calls/natsize.py): games size heaps by them
+        // No record of a common call may be longer than the driver's own command (its functions of SDK 21 run in an emulator): games size heaps by them
         {   struct { const char *what; size_t max; } own[8] = {{"DrawElements", 24}, {"DrawArrays", 16}, {"DrawArraysInstanced", 24}, {"DrawArraysInstanced with a base instance", 28}, {"DrawElementsInstanced", 44}, {"BindVertexStreamState of 4", 32}, {"BindTexture on a Switch 2", 16}, {"BindStorageBuffer", 24}};
             NVNvertexStreamState vs4[4]; for (int i = 0; i < 4; i++) { P(nvnVertexStreamStateSetDefaults)(&vs4[i]); P(nvnVertexStreamStateSetStride)(&vs4[i], 12 + 4 * i); P(nvnVertexStreamStateSetDivisor)(&vs4[i], i == 3 ? 2 : 0); }
             for (int k = 0; k < 8; k++) {
@@ -2272,7 +2272,7 @@ int main(void) {
     EXPECT("unimplemented function marked as reported ([RED]) after a call", 1, g_unimpl_seen[ui] > 0);
     EXPECT("unimplemented function count 2", 2, nvn_slot[ui].cnt);
 
-    // 8. A texture buffer as 2D rows for wrapped 1D fetches (x & 0x3FFF, x >> 14; nvn_mtl.m tbuf_as_2d): full rows back to back, one short row rounded to the alignment
+    // 8. A texture buffer as 2D rows for wrapped 1D fetches (x & 0x3FFF, x >> 14): full rows back to back, one short row rounded to the alignment
     {
         uint32_t w, h, row;
         EXPECT("256 R32 elements: one row", 1, nvn_tbuf_rows(256, 4, 64, &w, &h, &row) && w == 256 && h == 1 && row == 1024);

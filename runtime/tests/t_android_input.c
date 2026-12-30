@@ -1,4 +1,4 @@
-// The Android host's pure input part (android/input_map.c), on the Mac: gamepad key and axis mapping, the on-screen controls and touchscreen routing, the sensor frame, shakes
+// The Android host's pure input part (runtime/input/input_map.c), on the Mac: gamepad key and axis mapping, the on-screen controls and touchscreen routing, the sensor frame, shakes
 #include "input/input_map.c"
 #include "vulkan/vka_present_fit.h"
 #include <stdio.h>

@@ -2,7 +2,7 @@
 // memory twice: writable there, executable in the game. The game then asks the plugin for code (GenerateCode) and passes it commands (Control).
 // The host has no service process, so it takes over the whole API. The plugin was rewritten offline like every NRO the game registers (prepare/formats/nro_collect.py); it is loaded alone
 // (loader.c nro_load_alone) and runs on the calling thread. Its state lives in the transfer memory the game gives it, as on Horizon.
-// Android lets an app map memory it may both write and run, so plugin and game share one mapping. iOS runs no generated code: creating the environment stops there with a reason.
+// Android lets an app map memory it may both write and run, so plugin and game share one mapping.
 // Generated code is not rewritten. It must not use what the rewriter replaces in the game's own code (supervisor calls, tpidrro_el0; x18 is not looked for): jit_check reports it.
 // Super Mario 64 (3D All-Stars) has neither, nor x18, in the 14 MB it generates at its start (nxnative's notes, docs/reference/services.md).
 // The layouts and the order of the plugin's calls come from nxnative's runtime/guest/hle_jit.c, Copyright (c) 2026 seedds, MIT License (LICENSE-MIT).

@@ -11,7 +11,7 @@ Usage on its own: unity_bucket.py <module>... (what it finds in each)"""
 import struct, sys, os
 
 NAME = b'ALLOC_BUCKET'
-CAP = 256 << 20   # the reservation an iPhone's alias region can spare for it
+CAP = 256 << 20   # the reservation a 4.375 GB alias region can spare for it
 
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)

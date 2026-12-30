@@ -1,4 +1,4 @@
-// Saves through a cloud folder (iCloud Drive): see save_sync.h. Plain C on system calls and the platform layer's inline calls only (plat/plat.h), so the Mac launcher links it as the host does (mac/pack_app.py).
+// Saves through a cloud folder: see save_sync.h.
 // A packed save (<folder>/<title ID>/save.dmsync), little-endian:
 //   header  "DMSYNC1\n", u32 version (1), u32 entries, 32 hex digits of the hash, i64 saved, char title[24], char device[64]
 //   entry   u8 type (1 folder, 2 file), u8 0, u16 path length, u16 guest-name length, u16 0, u64 size, i64 mtime; the path (save/... or save_device/...), the guest name, the contents
@@ -23,7 +23,7 @@
 
 #define SLOG(...) do { fprintf(stderr, "[dm] save sync: " __VA_ARGS__); fputc('\n', stderr); } while (0)
 #define SRED(...) do { fprintf(stderr, "[dm] [RED] save sync: " __VA_ARGS__); fputc('\n', stderr); } while (0)
-// SLOGQ: a status line (on, sent, in step), printed only while the "save" log group is on. dm.h is not included here (the Mac launcher builds this file alone), so the host's
+// SLOGQ: a status line (on, sent, in step), printed only while the "save" log group is on. dm.h is not included here, so the host's
 // hle_fs.c answers dm_save_log_on with LOG_ON(save); this weak one prints, as every group does off Android
 __attribute__((weak)) int dm_save_log_on(void) { return 1; }
 #define SLOGQ(...) do { if (dm_save_log_on()) SLOG(__VA_ARGS__); } while (0)
@@ -116,7 +116,7 @@ static void when(int64_t t, char *out, size_t n) {   // a save's time in the log
     if (!t || !localtime_r(&tt, &tm) || !strftime(out, n, "%Y-%m-%d %H:%M:%S", &tm)) snprintf(out, n, "unknown");
 }
 
-static void device_name(char *out, size_t n) {   // the model ("Mac16,1", "iPhone17,1"): which device a save came from, for the log
+static void device_name(char *out, size_t n) {   // the model: which device a save came from, for the log
     char model[64] = ""; plat_device_model(model, sizeof model);
     snprintf(out, n, "%s", model[0] ? model : "unknown");
 }
@@ -447,7 +447,7 @@ static int sync_space(const char *save, char *tmp, size_t n) {
 }
 
 // What this device committed goes to the cloud, unless the cloud already has it. A cloud save changed since this device's last sync (another device sent it) is kept first.
-// 1 = in step with the cloud, 0 = not: the cloud cannot be read or written now (the next Commit, a flush or the Mac launcher tries again)
+// 1 = in step with the cloud, 0 = not: the cloud cannot be read or written now (the next Commit or a flush tries again)
 static int send_save(const char *save, const char *title, const char *cloud) {
     char tmp[PATH_MAX], snap[PATH_MAX], packed[PATH_MAX], theirs[PATH_MAX], base[SS_HASH + 1], dir[PATH_MAX], kept[PATH_MAX], t[32];
     ss_meta mine, other; int ok = 0, got;
@@ -598,7 +598,7 @@ int save_sync_after_exit(const char *save, const char *title) {   // save: DM_SA
     return !cloud_file(title, cloud, sizeof cloud) || send_save(dd, title, cloud);
 }
 
-// ---------- the platform's parts: these defaults are plain file copies, which the Mac's iCloud Drive takes (it downloads a file a read asks for) ----------
+// ---------- the platform's parts: these defaults are plain file copies ----------
 __attribute__((weak)) int front_save_sync_fetch(const char *cloud, const char *local) {
     int in = open(cloud, O_RDONLY); if (in < 0) return errno == ENOENT ? 0 : -1;
     int out = open(local, O_WRONLY | O_CREAT | O_TRUNC, 0644); if (out < 0) { close(in); return -1; }

@@ -46,7 +46,7 @@ static void touch_apply(const dm_touch *t, int n) {
     for (int id = 0; id < 16; id++) if (!seen[id]) g_gf[id].down = 0;
     pthread_mutex_unlock(&g_tl);
 }
-// The front ends' touches (the Mac mouse, the iPhone's screen) go through dm_touch_set, which DM_REC sees (hle_hid.c sets the observer); DM_KEYS and DM_CTL touch through
+// The front ends' touches go through dm_touch_set, which DM_REC sees (hle_hid.c sets the observer); DM_KEYS and DM_CTL touch through
 // dm_touch_script, which it does not, so a recording never holds scripted input
 void (*_Atomic dm_touch_observer)(const dm_touch *t, int n);
 void dm_touch_set(const dm_touch *t, int n) {

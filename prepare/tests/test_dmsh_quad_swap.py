@@ -74,7 +74,7 @@ class QuadSwap(unittest.TestCase):
                     self.assertEqual(self.swaps(text), [])
                     self.assertIn('OpGroupNonUniformShuffle ', text)
             for mode in (BFLY, IDX):
-                self.assertNotIn('GroupNonUniformQuad', self.translate(make, 1, QUAD, mode, subgroup=32))   # Metal's libraries
+                self.assertNotIn('GroupNonUniformQuad', self.translate(make, 1, QUAD, mode, subgroup=32))
 
     def test_named_pixel_of_the_quad(self):
         for make, lanes in ((maxwell, (0, 1, 2, 3)), (ampere, (0, 1, 2, 3, RZ))):

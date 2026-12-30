@@ -1,4 +1,4 @@
-// Test runner for libnxpack.so in `adb shell` (android/ONDEVICE.md): the app's entry (dm_pack_init + dm_pack_run) from a plain process, so a tool's run on the phone can be
+// Test runner for libnxpack.so in `adb shell`: the app's entry (dm_pack_init + dm_pack_run) from a plain process, so a tool's run on the phone can be
 // timed and compared without the app. Prints the tool's output, then one line: exit code, wall time, CPU time, peak RSS.
 // Usage: dm_pack_cli <python home> <tool.py> [args...]   (the process environment is the tool's: DM_GAME=..., DM_REWRITE_J=1, J=1 ...)
 // The app starts Python with mimalloc_purge_delay=0 (PackEngine): set it here too when memory is measured

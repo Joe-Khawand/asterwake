@@ -1,13 +1,13 @@
 // NVN frame capture on Android (DM_NVN_CAPTURE, vka_capture.c) and its replayer on the phone (vka_replay.c, nxhost_replay): what the two share. The file format is
-// runtime/gpu/nvn_capture.h's, with the Vulkan replay's answers where the Mac's are Metal's: texture contents and the presented frame carry VkFormats, a program's interface hash is
-// its library entries' binding records, and the header says "backend vulkan" (a Mac capture does not replay here, nor this one on the Mac)
+// runtime/gpu/nvn_capture.h's: texture contents and the presented frame carry VkFormats, a program's interface hash is
+// its library entries' binding records, and the header says "backend vulkan"
 #pragma once
 #include "vka.h"
 #include "gpu/nvn_capture.h"
 #include "gpu/nvn_mtl.h"
 #include "versions.h"
 
-#define VCAP_IFACE 101   // header key iface: what vcap_iface hashes (the Mac's cap_iface is 2)
+#define VCAP_IFACE 101   // header key iface: what vcap_iface hashes
 
 // One-off GPU work outside the submissions (texture contents in and out): a command buffer of its own, submitted on the queue and waited for
 VkCommandBuffer vcap_cb_begin(void);

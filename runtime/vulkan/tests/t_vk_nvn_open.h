@@ -73,7 +73,7 @@ static void g_shadersext(void) {   // a program from shaders with the extension 
     NVNboolean (*set)(NVNprogram *, int, const void *) = proc("nvnProgramSetShadersExt"); static NVNprogram p, q; CHECK(P(nvnProgramInitialize)(&p, &dev) && P(nvnProgramInitialize)(&q, &dev)); int ok = P(nvnProgramSetShaders)(&q, 1, &s), ex = set(&p, 1, &x); uint8_t a[8] = {0}, b[8] = {1};
     int ka = prog_key((prog_t *)&q, 0, a), kb = ex && prog_key((prog_t *)&p, 0, b); T(ok && ex && ka && kb && !memcmp(a, b, 8), "a program made with ProgramSetShadersExt: answer %d, its shader %s", ex, kb ? "another" : "missing");
 }
-// Console programs that no compute or pixel test can run (calls/console_spv.py): a mesh workgroup reads its number and writes a quad over four of the 16 columns; behind a task, whose payload holds 3 times the
+// Console programs that no compute or pixel test can run: a mesh workgroup reads its number and writes a quad over four of the 16 columns; behind a task, whose payload holds 3 times the
 // task's number modulo 4, the same; a geometry program's two strips, columns 0 to 3 and 8 to 11, which a lost cut would join
 static void g_consoleprogs(void) {
     static const char *const N[] = {"mesh", "mesh behind a task", "geometry, stream in a register", "geometry, stream in a constant", "geometry, stream as an immediate", "geometry, Switch 2"}; static const int S[] = {S_MSX, S_MSTX, S_GSM1, S_GSM2, S_GSM3, S_GSA};

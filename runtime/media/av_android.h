@@ -184,7 +184,7 @@ static inline void nx_mck_picture(nx_mck *k) { k->given++; }
 #ifdef __ANDROID__   // the Vulkan replay's (vka_present.c), when it is linked in: 1 when the swapchain is BGRA
 __attribute__((weak)) int vka_swap_rb(void);
 #define NX_SWAP_RB() (&vka_swap_rb && vka_swap_rb())
-#else   // Mach-O has no undefined weak reference without -U at link time: the Mac host and the unit tests never swap
+#else   // Mach-O has no undefined weak reference without -U at link time: the unit tests never swap
 #define NX_SWAP_RB() 0
 #endif
 

@@ -115,7 +115,7 @@ For motion estimation, use the [v0.2.1 host and DSP release](https://github.com/
 
 ```sh
 cd app
-./gradlew -PnxApp=nputest -PnxGames=040041E0212AE000,0400486024DEC000,040074A01BF12000 \
+gradle -PnxApp=nputest -PnxGames=040041E0212AE000,0400486024DEC000,040074A01BF12000 \
   -PnxPackStage="$PACK_STAGE" -PnxHexagon="$HEXAGON" \
   -PnxFsr4Files="$STAGE/assets" -PnxFsr4Jni="$STAGE/jni" apk
 ```

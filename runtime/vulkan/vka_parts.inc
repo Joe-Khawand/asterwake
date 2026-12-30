@@ -544,7 +544,7 @@ static void *pt_main(void *a) {
 }
 static uint64_t pt_cpu_ns(void) { struct timespec t; return clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 static int pt_cores(void) {   // the cores Android lets this process use
-#ifdef __BIONIC__   // (the Mac's drawing test defines __ANDROID__)
+#ifdef __BIONIC__
     cpu_set_t c; if (!sched_getaffinity(0, sizeof c, &c)) return CPU_COUNT(&c);
 #endif
     return 0;

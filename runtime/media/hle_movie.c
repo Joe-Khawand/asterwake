@@ -1,6 +1,6 @@
 // The SDK's movie library (subsdk0 = NintendoSDK_movie, Engage): Extractor demuxes, Decoder uses NVIDIA's hardware decoder (NVOMX → NvRmChannelOpen opens the nvdrv device).
 // The host has no nvdrv: the SDK aborts when the decoder thread opens the device. Extractor::SetDataSource returns 0x1000 (the same code the SDK returns when it has no implementation object); Engage's Unity demuxes WebM itself and does not use it.
-// The host takes over Decoder (below; VP8 / VP9 are decoded with libvpx, H.264 with MediaCodec in plat/movie_avc_android.c, Vorbis audio with stb_vorbis): Engage's movies are 103 VP9 WebM files under RomFS/Data/StreamingAssets/Movie (2.7 GB, no audio track), and the game does not go on until the opening movie S01F has played.
+// The host takes over Decoder (below; VP8 / VP9 are decoded with libvpx, H.264 with MediaCodec in movie_avc_android.c, Vorbis audio with stb_vorbis): Engage's movies are 103 VP9 WebM files under RomFS/Data/StreamingAssets/Movie (2.7 GB, no audio track), and the game does not go on until the opening movie S01F has played.
 #include "guest/hle.h"
 #include "guest/arm32_hooks.h"
 #include <arm_neon.h>
@@ -320,7 +320,7 @@ void md_nv12(const vpx_image_t *im, uint8_t *dst, int w, int h) {
 #ifdef __ANDROID__   // the Vulkan replay's (vka_present.c), when it is linked in: 1 when the swapchain is BGRA
 __attribute__((weak)) int vka_swap_rb(void);
 #define MD_SWAP_RB() (&vka_swap_rb && vka_swap_rb())
-#else   // Mach-O has no undefined weak reference without -U at link time: the Mac host and the unit tests never swap
+#else   // Mach-O has no undefined weak reference without -U at link time: the unit tests never swap
 #define MD_SWAP_RB() 0
 #endif
 

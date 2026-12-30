@@ -12,7 +12,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import docs_symptoms   # noqa: E402
 import docs_patches   # noqa: E402
 
-SKIP = ('third_party', 'node_modules', 'wiki')   # wiki/ has its own link rules (page names, no .md): test_wiki.py
+SKIP = ('third_party', 'node_modules', 'wiki')   # wiki/ has its own link rules (page names, no .md)
 
 
 def md_files():

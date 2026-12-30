@@ -94,7 +94,7 @@ static int many_fits(const vka_shader *s) {
     }
     const VkPhysicalDeviceLimits *l = &V.props.limits; const unsigned most = VKA_MEMU_MANY_MAX;
     if (ub + sb > VKA_MEMU_MANY_BINDS) return 0;
-    if (vka_memu_many_now() > 1) return 1;   // (a test: the Mac's drivers take more buffers than the limits they give)
+    if (vka_memu_many_now() > 1) return 1;
     return ub * most <= l->maxPerStageDescriptorUniformBuffers && ub * most <= l->maxDescriptorSetUniformBuffers &&
            sb * most + 4 <= l->maxPerStageDescriptorStorageBuffers && sb * most + 4 <= l->maxDescriptorSetStorageBuffers && (ub + sb) * most + 4 <= l->maxPerStageResources;
 }
@@ -527,7 +527,7 @@ void vka_memu_stats(char *b, size_t n) {
              "%llu submissions of %llu frames (%llu frames since start); arenas %d, %.0f MiB", (unsigned long long)nd, (unsigned long long)nb,
              nb ? (double)nd / (double)nb : 0.0, (unsigned long long)ns, (unsigned long long)nk, (unsigned long long)nc, (unsigned long long)nx, (unsigned long long)nq, (unsigned long long)nqs, (unsigned long long)nr,
              (unsigned long long)nl, (unsigned long long)nlf, (unsigned long long)g_lost_frames, na, mem / 262144.0);
-    // Appended (phases.py reads the line up to here): per frame of this block, what the GPU ran and wrote, as the finished submissions' control words say (counted when
+    // Appended: per frame of this block, what the GPU ran and wrote, as the finished submissions' control words say (counted when
     // their arena is taken again, so a block lags a little), and the entries made component-major
     static uint64_t f0, wm0, wt0, ww0, so0, sn0; uint64_t f = vka_frame();
     double fr = f > f0 ? (double)(f - f0) : 0; uint64_t nso = vka_memu_n_soa - so0, nsn = vka_memu_n_soa_no - sn0;

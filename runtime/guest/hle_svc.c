@@ -20,14 +20,12 @@
 // Reserve one whole block of guest address space, partitioned the Horizon way (address values are the real addresses returned by the host's mmap).
 // It only takes address space, not memory.
 // Size 5 GB: the game needs the first 1 GB (alias region, stacks) + one whole heap block (application memory pool of 3285 MiB, see APP_POOL below),
-// about 4.2 GB in total; on iOS without the "extended virtual addressing" entitlement a single reservation can be at most 6 GB
-// (read on a real device: 6 GB succeeds, 7 GB fails), so it cannot be made any wider --
-// with an 8 GB reservation, builds from developer accounts that cannot sign that entitlement (free accounts) would exit at this step.
-#define RESERVE DM_GAME_MEM_RESERVE   // SMBW: the heap needs only 1.47 GB, so the block stays at 5 GB (the total proven on a real device; a single 6 GB block can be reserved, but Metal etc. still need address space)
+// about 4.2 GB in total.
+#define RESERVE DM_GAME_MEM_RESERVE   // SMBW: the heap needs only 1.47 GB, so the block stays at 5 GB
 static uint8_t *g_as;              // ASLR region base = the whole block
 static size_t g_reserve;           // its size: RESERVE, or more with a DM_ALIAS_SIZE alias region
 static uint8_t *g_heap; static _Atomic size_t g_heap_cur; static size_t g_heap_cap;
-// The address range lies entirely within the currently opened (readable and writable) part of the guest heap: such reads need no kernel trap to check, memcpy directly (used where guest memory is read every tick, such as diag.c tk_rd)
+// The address range lies entirely within the currently opened (readable and writable) part of the guest heap: such reads need no kernel trap to check, memcpy directly (used where guest memory is read every tick)
 int dm_guest_heap_readable(uint64_t a, size_t n) { uint64_t b = (uint64_t)(uintptr_t)g_heap; size_t cur = g_heap_cur; return g_heap && a >= b && n <= cur && a - b <= cur - n; }
 // The opened heap span for callers that address guest memory by region (hle_cheats.c region 1, like dmnt's heap extents): the
 // reservation's base (guest address) and the length the game has actually opened with SetHeapSize right now, which grows and
@@ -132,7 +130,7 @@ static void place_regions(size_t pg) {
         ((RESERVE | DM_GAME_MEM_ALIAS | DM_GAME_MEM_STACK) & (pg - 1)))
         die("guest address-space profile has invalid native boundaries");
     // DM_ALIAS_SIZE=<bytes>: an alias region of that size instead of the profile's, the heap and stacks as they are; the block grows with it. A Switch-sized one (64 GB) holds what
-    // a game reserves unchanged, for measuring its address regions on the Mac (the NSP script's heap check); an iPhone has no room for more than the profile's
+    // a game reserves unchanged, for measuring its address regions
     size_t alias = DM_GAME_MEM_ALIAS;
 #ifndef DM_GENERIC_HOST
     const char *as = getenv("DM_ALIAS_SIZE");
@@ -200,7 +198,7 @@ static void mem_init(void) {
 #if defined(__ANDROID__)   // the Vulkan replay's (vka_tex.c), when it is linked in
 __attribute__((weak)) int vka_low_ram_app_pool_mb(void);
 #define LOW_RAM_APP_POOL_MB() (&vka_low_ram_app_pool_mb ? vka_low_ram_app_pool_mb() : 0)
-#else   // Mach-O has no undefined weak reference without -U at link time: the Mac host and the unit tests report the pool
+#else   // Mach-O has no undefined weak reference without -U at link time: the unit tests report the pool
 #define LOW_RAM_APP_POOL_MB() 0
 #endif
 #ifndef DM_GAME_LOW_RAM_APP_POOL_MB   // a hand-written test profile
@@ -226,7 +224,7 @@ static uint64_t reported_total(void) {
 // NROs are left out: their buffers already belong to the game's heap. Counting every offline-mapped NRO's bss made FFX/X-2's used memory exceed its pool before any LoadModule.
 static size_t big_bss_bytes(void) { size_t n = 0; for (int i = 0; i < g_nmod; i++) if (!g_mod[i].nro && g_mod[i].patch_off < 0) n += g_mod[i].size - g_mod[i].back_len - g_mod[i].file_image_len; return n; }
 
-// For memory accounting (memstat.m): the range of the whole guest address space block (base = NULL when not initialized)
+// For memory accounting: the range of the whole guest address space block (base = NULL when not initialized)
 void svc_guest_range(uint8_t **base, size_t *size) { *base = g_as; *size = g_reserve; }
 
 // The cores the process may use. A game's main.npdm names them: cores 0 to 2 on the Switch, 0 to 5 in Ocarina of Time on the Switch 2. The host answered 0 to 2 to every game, and
@@ -630,7 +628,7 @@ static void *alias_windows_thread(void *arg) {
 // ---- Address regions ----
 // The SDK's VammManager hands out the alias region as address regions. The rewriter's observation gates in the sdk (patch_nso.py "Address regions", placed by its symbols in any
 // build) show each one: its size, where the request returns to in the game (the first return address outside the sdk on the frame chain: the function that asked, or its caller
-// when it tail-called the SDK API, whose frame is gone by then), the SDK API it came through (such as StandardAllocator) and its address. With the page bitmaps that gives how much of each region a game uses, which decides how its reservations can fit an iPhone's alias region.
+// when it tail-called the SDK API, whose frame is gone by then), the SDK API it came through (such as StandardAllocator) and its address. With the page bitmaps that gives how much of each region a game uses, which decides how its reservations can fit the alias region.
 // A region of 256 MB or more is logged when made; DM_REGIONS=<file> writes the live table every 2 s (the NSP script's heap check reads it, with a Switch-sized DM_ALIAS_SIZE)
 typedef struct { uint64_t off, size, via; char who[40]; } region_t;   // via: the outermost sdk return address on the way (the SDK API the request came through)
 static region_t *g_rgn; static int g_nrgn, g_rgn_cap; static pthread_mutex_t g_rgn_lock = PTHREAD_MUTEX_INITIALIZER;   // grows as needed: Unity 6 takes all its memory as regions
@@ -681,7 +679,7 @@ static void region_free(uint64_t *r, int param) {
 // size is more than the alias region has room for, the request would fail (an nn::diag abort in nninitStartup), so the gate at the function's entry (patch_nso.py) gives it the room
 // instead: the alias region less the regions already made (at least the SDK's 62 MB node area) and 256 MB for regions made later, in 32 MB steps; the profile key stdalloc_cap sets
 // it instead (Absolum's .NET garbage collector takes 1.5 GB after it). The SDK lays the region out from that size, so it holds; the pool, not the region, bounds what the heap
-// can map. A workaround for the iPhone's address space, not the game: with room for the request (a Switch-sized DM_ALIAS_SIZE) nothing changes. Found by symbol in every sdk
+// can map. A workaround for limited address space: with room for the request (a Switch-sized DM_ALIAS_SIZE) nothing changes. Found by symbol in every sdk
 #define STDALLOC_LATER 0x10000000ull
 // What the alias region has room for in one more region: past the end of the regions made so far, less STDALLOC_LATER for those made later, in 32 MB steps (0 = none)
 static uint64_t alias_room(void) {
@@ -707,7 +705,7 @@ static void stdalloc_init(uint64_t *r, int param) {
 // Switch's 64 GB alias region. The rewriter's gate on the store of its size right before the reservation (prepare/rewrite/ue_region.py, in any Unreal main) gives it what the alias region
 // has room for, as StandardAllocator's gate above: the size variable (the register the gate number names) and the request (x1) both take it, so the engine lays the region out from
 // the size it got. -SwitchVirtualAddressSpaceSize= gives a size too, but UE 4.26 then skips the reservation (Pikmin 4); a smaller size given that way stays. A workaround for the
-// iPhone's address space, not the game: with room for the request (a Switch-sized DM_ALIAS_SIZE) nothing changes
+// limited address space: with room for the request (a Switch-sized DM_ALIAS_SIZE) nothing changes
 static void ue_region(uint64_t *r, int param) {
     if (param < 1 || param > 28 || param == 18) return;
     uint64_t cap = alias_room();
@@ -789,7 +787,7 @@ __attribute__((weak)) void dm_program_ended(void) {}   // hle_oe.c; the weak def
 // mapping more, so that is no rule). Here one map inside AllocPhy_ is refused as if the pool were full. With nothing to give back the SDK makes no second try and AllocPhy_ fails: it is then
 // called again without a refusal, so the game never sees one. Its state does not change on a failure. An SDK without this function is left alone. DM_MEM_ASK_BACK=0: off
 #ifndef RAM_READ   // (t_svc_memory has its own)
-static void ram_read(uint64_t *total, uint64_t *avail) {   // bytes; 0: not known (the Mac, iOS)
+static void ram_read(uint64_t *total, uint64_t *avail) {   // bytes; 0: not known
     *total = *avail = 0;
 #if PLAT_ANDROID
     int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC); if (fd < 0) return;
@@ -1219,7 +1217,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         }
         if (commit && changed) alias_initialize(off, size);
         if (g_flag.svc) LOG("%sPhysicalMemory %p+%#zx", commit ? "Map" : "Unmap", (void *)a, size);
-        // how deep the alias region is used (one line per 256 MB crossed): for sizing the reservation and alias region (iOS caps a single reservation at 6 GB)
+        // how deep the alias region is used (one line per 256 MB crossed): for sizing the reservation and alias region
         if (num == 0x2C) { static _Atomic uint64_t hw; uint64_t end = off + size, old = atomic_load(&hw);
             while (end > old && !atomic_compare_exchange_weak(&hw, &old, end)) {}
             if (end > old && end >> 28 != old >> 28) LOGQ(mem, "[mem] alias region mapped up to +%.2f GB (alias region %.2f GB)", end / 1073741824.0, g_alias_cap / 1073741824.0); }

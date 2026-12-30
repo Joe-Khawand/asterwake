@@ -1,4 +1,4 @@
-// Ocarina of Time shadow range (android/oot_shadow.c): opt-in and build gate, the last cascade split capped, inner splits pulled below a short range, a live change and a reset
+// Ocarina of Time shadow range (runtime/extras/oot_shadow.c): opt-in and build gate, the last cascade split capped, inner splits pulled below a short range, a live change and a reset
 // while the game copies the splits every frame and while it does not (no accumulation), and depth shadows whose fields are not the game's. Each case runs in its own process.
 #include "extras/oot_shadow.c"
 #include <assert.h>

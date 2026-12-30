@@ -178,7 +178,7 @@ class Discovery(unittest.TestCase):
         other_id = TITLE + 0x200000
         p = self.exe / 'main.npdm'; b = bytearray(p.read_bytes())
         struct.pack_into('<Q', b, 0x90, other_id); p.write_bytes(b)
-        (self.exe / 'main').write_bytes(module('other', ('vkCreateDevice', 'vkCmdDrawMeshTasksEXT')))   # one the Metal layer lacks
+        (self.exe / 'main').write_bytes(module('other', ('vkCreateDevice', 'vkCmdDrawMeshTasksEXT')))
         (self.exe / 'subsdk7').write_bytes(module('loader', (), ('vkCreateDevice', 'vkCmdDrawMeshTasksEXT')))   # the console's Vulkan loader: would take every vk* call
         other = android_profile.discover(self.profiles, other_id, 32, self.exe, self.rom, [self.base], {}, can_create=True)
         self.assertEqual(other.get('modules'), 'main sdk')

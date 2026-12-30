@@ -6,7 +6,7 @@ import dev.nxnative.android.formats.Nup;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-/** The files of one kind of a game's own web pages in its package (Nsp.PAGES), as {@link WebPage} serves them. Without Android, so that the Mac's tests run it */
+/** The files of one kind of a game's own web pages in its package (Nsp.PAGES), as {@link WebPage} serves them. Without Android, so that JVM tests run it */
 final class PageFiles {
     private static final int WIDTH = 1280;   // of the console's screen, which pages are laid out for
     // ponytail: a file of a page is read whole; stream it when a game with longer films than this turns up

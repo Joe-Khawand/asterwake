@@ -44,7 +44,7 @@ layout(set = 0, binding = 0, std430) readonly buffer In { uint w[]; } src;
 layout(set = 0, binding = 1, std430) writeonly buffer Out { uint w[]; } dst;
 shared uint scr[1024];
 '''
-# one call, as test_dmsh_hmma.py's runner reads it: 8 words in (A, B, C), 2 out
+# one call: 8 words in (A, B, C), 2 out
 ONE = HEAD + helper_glsl() + '''
 void main()
 {

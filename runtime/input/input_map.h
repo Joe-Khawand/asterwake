@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "dm_input.h"
 
-// Android's own numbers (android/keycodes.h, android/input.h), repeated so the Mac build needs no NDK
+// Android's own numbers (android/keycodes.h, android/input.h), repeated so the unit test needs no NDK
 enum {
     AK_BACK = 4, AK_DPAD_UP = 19, AK_DPAD_DOWN = 20, AK_DPAD_LEFT = 21, AK_DPAD_RIGHT = 22, AK_DPAD_CENTER = 23,
     AK_BUTTON_A = 96, AK_BUTTON_B = 97, AK_BUTTON_C = 98, AK_BUTTON_X = 99, AK_BUTTON_Y = 100, AK_BUTTON_Z = 101,
@@ -20,7 +20,7 @@ enum { AM_DOWN = 0, AM_UP = 1, AM_MOVE = 2, AM_CANCEL = 3, AM_POINTER_DOWN = 5, 
 
 // ---------- Gamepads ----------
 // Face buttons: Android names them by position as on an Xbox pad (BUTTON_A bottom, B right, X left, Y top), the Switch's layout is right A, bottom B, top X, left Y,
-// so by default a pad maps by position (pad_apple.h does the same). labelled = 1 maps name for name instead, for a pad whose driver reports Nintendo's labels
+// so by default a pad maps by position. labelled = 1 maps name for name instead, for a pad whose driver reports Nintendo's labels
 uint64_t nxin_key_button(int keycode, int labelled);   // DM_BTN_* bit, 0 when the key is not a pad button
 // Button remapping (DM_PAD_MAP, the launcher's Button mapping): each physical source is an Android button by its key name without KEYCODE_ (BUTTON_A … DPAD_RIGHT,
 // BUTTON_C, BUTTON_Z); the analog triggers count as BUTTON_L2 / BUTTON_R2 and the hat as DPAD_*. A source with an entry presses its Switch button (or nothing: NONE),
@@ -93,7 +93,7 @@ int nxin_taps_event(nxin_taps *s, const nxin_touch *t, int action, int id, float
 // Android sensors: x to the right of the natural (portrait) screen, y to its top, z out of it, as CoreMotion; acceleration in m/s² as the specific force (+9.81 on z lying face up),
 // rotation rate in rad/s. Out: the Switch frame for the display rotation (Surface.ROTATION_0..3), acceleration in G as gravity's direction, as dm_motion_set_switch takes them
 void nxin_motion_to_switch(int rotation, const float acc_ms2[3], const float gyro[3], float acc_g[3], float rot[3]);
-// Shaking the phone (DM_BTN_SHAKE), as the iOS front end detects it: gravity followed by a slow low-pass (about 0.8 s), a sample whose acceleration beyond it exceeds thr G is a hit,
+// Shaking the phone (DM_BTN_SHAKE): gravity followed by a slow low-pass (about 0.8 s), a sample whose acceleration beyond it exceeds thr G is a hit,
 // shaking lasts until 120 ms after the last hit. Returns 1 while shaking
 typedef struct { float g[3], thr; int init; uint64_t last_ns, hit_ns; } nxin_shake;
 int nxin_shake_feed(nxin_shake *s, const float acc_g[3], uint64_t t_ns);

@@ -1,7 +1,7 @@
 // Atmosphère-format cheat codes (the dmnt cheat VM) applied to the running game: the `.txt` files that cheat sites share as
 // atmosphere/contents/<title ID>/cheats/<build ID>.txt, loaded by the first 16 hex digits (8 bytes) of the main NSO's
-// build ID (dm_main_build(), from the rewriter's fixups header). The Mac front end shows them in the window's Cheats menu
-// and panel (front_mac.m); toggles are remembered per build in <build>.enabled in the cheats folder and restored at the next launch.
+// build ID (dm_main_build(), from the rewriter's fixups header).
+// Toggles are remembered per build in <build>.enabled in the cheats folder and restored at the next launch.
 // The host applies the enabled cheats once per presented frame (hle_nvn.c dump_frame -> dm_cheats_present) and at a fixed
 // ~60 Hz from its own thread when the game is not presenting (window minimized, graphics suspended, start-up).
 // The cheat VM follows the reference implementation (Atmosphère stratosphere/dmnt/source/cheat/impl/dmnt_cheat_vm.cpp and
@@ -33,7 +33,7 @@
 //   - an entry without code words is a label, never a cheat: a credits line, or EdiZon's [--SectionStart:Name--] /
 //     [--SectionEnd:Name--] markers, which give the entries between them a section; a header glued to the previous line's
 //     last code word ("00000008[Next]", a sloppy site file) still starts a new entry
-//   - <build>.meta.tsv beside the file (prepare/pack/cheat_anchor.py compiles one with it): per entry its section, note, type,
+//   - <build>.meta.tsv beside the file: per entry its section, note, type,
 //     on / off pair, a value the panel may set ("ask", kept in <build>.values), "set" cheats that run one pass and turn
 //     themselves off, and never-decrease, a host action on a typed address that keeps the highest value seen (Atmosphère's
 //     VM keeps no state of a cheat between passes, so its .txt entry is empty and other engines show an inert label)
@@ -100,7 +100,7 @@ typedef struct {
     int junk_line;             // the first line under it that was not code words (an entry left without code is broken, not a label)
     uint8_t nd;                // meta never-decrease: the host keeps the highest value of (nd_region, nd_off), no program
     uint8_t ask;               // meta "ask": the panel may set the value held in the program words vw[]
-    uint8_t weak;              // meta: prepare/pack/cheat_anchor.py resolved one of its anchors weakly
+    uint8_t weak;              // meta: resolved one of its anchors weakly
     uint8_t pair_off;          // the off (restore) half of an on / off pair
     int pair;                  // the other half of an on / off pair, -1 none
     int dup;                   // how many earlier entries carry the same name (its <build>.enabled key is "Name #dup+1")
@@ -152,16 +152,15 @@ void svc_guest_range(uint8_t **base, size_t *size); // hle_svc.c: that block (th
 // the original page mprotect RW -> copy -> RX on every write races with the game's running cores: between the first
 // mprotect and the restore their fetches of any instruction on that page fault (a 16 KB macOS page holds ~4 KB of
 // instructions, found when main+0x305DD98 faulted while the poke page 0x305F3FC was toggled, run xa). With the alias the
-// protections never change, so only the honest mid-word race the reference on Switch itself has is left. NULL on the
-// iPhone and when the remap failed: then no cheat writes code (main_write_check)
+// protections never change, so only the honest mid-word race the reference on Switch itself has is left. NULL
+// when the remap failed: then no cheat writes code (main_write_check)
 static uint8_t *g_alias;       // the alias mapping of main's image (same layout, page rounded up); every offset a
                                // cheat reaches is bounds-checked against main's own span first, so the page-rounded
                                // size needs no variable of its own
 
 // Map main's image a second time, writable. Called once a cheat file is actually picked (at init that is before the
 // guest starts, so nothing protects or tracks these pages yet); the mapping stays for the process's lifetime, the
-// loader's per-page protections never change after load. Not on the iPhone: its SDK has no mach_vm.h, and its code pages
-// are the app's signed pages, which no mapping can make writable; cheats write only data there
+// loader's per-page protections never change after load.
 static void alias_setup(void) {
     module_t *m = g_main_mod;
     long pg = sysconf(_SC_PAGESIZE); if (pg <= 0) pg = 0x4000;   // 16 KB on Apple Silicon, a safe floor elsewhere
@@ -549,8 +548,7 @@ static int changed_hit(uint64_t off, uint64_t len) {
 //     Switch's original word, or would never run (its copy in the patch area runs instead)
 //   - it goes through the writable alias of main (alias_setup), the same physical pages: the game's own mapping stays
 //     executable and untouched. Without the alias there is no text write: toggling the game's pages writable races
-//     with its running cores (their fetches fault while a page is RW), and on the iPhone the pages are the app's own
-//     signed code, which can never be made writable
+//     with its running cores (their fetches fault while a page is RW)
 // Data is written through the alias too when there is one, else directly (those pages are read + write). The checks
 // run in a dry run too (main_write_check, before the description), so the preview says the write would stop the cheat
 static uint64_t main_rx_end(void) { static long pg; if (!pg) pg = getpagesize(); return (g_main_mod->text_end + pg - 1) & ~(uint64_t)(pg - 1); }
@@ -990,7 +988,7 @@ static void note_settle(cheat_t *c) {
 // One pass: the masters first, then the enabled cheats in file order, as the reference's LoadProgram orders them. The
 // keys are read once, then the registers and the saved values are reset, before the first cheat, and shared by every
 // cheat of the pass: the reference's Execute (one GetKeysHeld, then ResetState) over its one concatenated program
-// (docs/reference/cheats.md, "One program per pass"), which cheat_anchor.py's pointer chains rely on when they zero
+// (docs/reference/cheats.md, "One program per pass"), which pointer chains rely on when they zero
 // register 15 behind themselves. Each cheat is still its own program (vm_run): the conditional depth starts at 0 and the
 // loop tops are reset for each (they index the cheat's own words), so an unclosed block cannot swallow the next cheat
 // and a stray loop end stays inside its own cheat. The static registers stay, and so does the previous-keys value of C4,
@@ -1186,8 +1184,7 @@ static void states_load(void) {
 
 // ---------- typed values the panel may set ("ask") ----------
 
-// The number base of a typed value: 16 for a "0x" prefix (after an optional sign), else 10 ("010" is ten, as
-// prepare/pack/cheat_anchor.py reads it, never C's octal)
+// The number base of a typed value: 16 for a "0x" prefix (after an optional sign), else 10 ("010" is ten, never C's octal)
 static int value_base(const char *t) {
     while (isspace((unsigned char)*t)) t++;
     if (*t == '-' || *t == '+') t++;
@@ -1526,7 +1523,7 @@ static int value_word(const cheat_t *c, int k) {
     return 0;
 }
 
-// <txt>.meta.tsv: the companion prepare/pack/cheat_anchor.py writes beside a compiled <build>.txt. Its rows go to the
+// <txt>.meta.tsv: the companion file beside a compiled <build>.txt. Its rows go to the
 // entries of the same name in file order (a duplicate name's rows to its entries in turn); "unresolved" rows (cheats the
 // compiler left out) are listed for the panel. Columns are read by their header names
 static void meta_load(const char *txt_path) {
@@ -1826,9 +1823,9 @@ void dm_cheats_exit(void) {
     if (g_dir[0]) files_drain();
 }
 
-// ---------- the Mac cheats menu and panel (callers: front_mac.m), and the Android in-game panel's dm_cheat_set ----------
-// Cheap accessors read straight from the shared state: the list itself is rebuilt only from the main thread (this
-// menu's own actions, and init on the Mac's main thread), and a VM pass mutates only its own cheat's dead / why / fails /
+// ---------- Android in-game panel ----------
+// Cheap accessors read straight from the shared state: the list itself is rebuilt only from the main thread,
+// and a VM pass mutates only its own cheat's dead / why / fails /
 // noted fields, the on / restore_once flags of a one-pass cheat, the never-decrease state, and (through the files queue)
 // <build>.enabled when a one-pass cheat fired; the worst-case tear shows as one stale row in a
 // row rebuilt in that instant. Each accessor's meaning is in dm.h

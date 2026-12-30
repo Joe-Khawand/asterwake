@@ -2996,7 +2996,7 @@ static void rss_start_once(void) {
 }
 static void rss_start(void) { static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_once(&o, rss_start_once); }
 
-// The hook hle_svc.c calls when it gives guest memory back (weak no-op there for the Apple builds; its region and open hooks stay the weak no-ops)
+// The hook hle_svc.c calls when it gives guest memory back (weak no-op there; its region and open hooks stay the weak no-ops)
 int dm_gfx_guest_release(uintptr_t lo, uintptr_t hi, int (*replace)(uintptr_t, uintptr_t)) {
     if (vka_mem_release(lo, hi)) return 1;
     if (!give_async()) return replace(lo, hi);

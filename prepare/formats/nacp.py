@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# The game name, publisher, display version and languages from a game's control data (control.nacp beside an extraction's RomFS, or a dump folder's control/ in the console's layout): the iOS app name and version come from them (shared by the packing script and build_ipa.sh),
-#   and the packing script checks the game language against the languages the game supports.
+# The game name, publisher, display version and languages from a game's control data (control.nacp beside an extraction's RomFS, or a dump folder's control/ in the console's layout).
+# The packing script checks the game language against the languages the game supports.
 # Usage: nacp.py <control.nacp> (prints the game name), nacp.py --publisher <control.nacp> (prints the publisher), nacp.py --version <control.nacp> (prints the display version), nacp.py --languages <control.nacp> (prints the supported language codes);
 #   each prints an empty line and exits 1 when none can be read. From Python: import nacp; nacp.name(path), nacp.publisher(path), nacp.version(path), nacp.languages(path)
 import re, struct, sys, zlib

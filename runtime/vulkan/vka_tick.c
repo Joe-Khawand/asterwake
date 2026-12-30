@@ -1,4 +1,4 @@
-// The game's pace follows the panel (DM_PRESENT_LINK, live, on; 0 = a clock of the host's own, as before). As with the display link on the Mac (nvn_mtl.m mtl_link_wait_tick),
+// The game's pace follows the panel (DM_PRESENT_LINK, live, on; 0 = a clock of the host's own, as before).
 // AcquireTexture waits for the next vsync, and goes on at once when one has already passed. On a clock of its own the game ran at 60.00 Hz while a panel that calls itself 60 Hz
 // showed 59.75 (AYN Thor): every four seconds one more frame waited in the swapchain, until all of its images did, and each frame of a game that holds 60 fps reached the screen
 // 75 to 111 ms after its last submission (five to seven refreshes; games below 60 fps: 26 ms). The player felt it as late controls. One frame a vsync does not add to the line;

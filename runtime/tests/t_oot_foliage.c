@@ -1,4 +1,4 @@
-// Ocarina of Time foliage distance gate (android/oot_foliage.c): unset, 100 and invalid values leave the game's own load; a percent scales the value the load reads through a copy,
+// Ocarina of Time foliage distance gate (runtime/extras/oot_foliage.c): unset, 100 and invalid values leave the game's own load; a percent scales the value the load reads through a copy,
 // the game's object is never written (repeated gates do not accumulate), the value follows the switch live, and another main build does nothing (its own process: checked once).
 #include "extras/oot_foliage.c"
 #include <assert.h>

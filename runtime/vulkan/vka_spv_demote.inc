@@ -2,8 +2,8 @@
 // (`@P0 KILL`, `@P0 BRA` to one) as a selection whose kill block ends in OpKill and whose other branch is the rest of the shader: the discarded lanes skip the body, so
 // implicit derivatives in B run while the quad's lanes are on different branches (undefined in SPIR-V). Both Turnip and Qualcomm's driver read stale or wrong values from the
 // discarded lane: mips 5-11 on alpha-tested material permutations (foliage among them) in some games, their BC1 alpha cut-outs lost, and on Turnip a different picture from
-// run to run. Demoting to a helper invocation and continuing through the body keeps the discarded lane in its quad so the survivors' implicit LOD is right (as Metal 2.3's
-// discard_fragment does). Taken: a header H (OpSelectionMerge M, OpBranchConditional) to two blocks K and B, K reached only from H and holding nothing but stores to Function
+// run to run. Demoting to a helper invocation and continuing through the body keeps the discarded lane in its quad so the survivors' implicit LOD is right.
+// Taken: a header H (OpSelectionMerge M, OpBranchConditional) to two blocks K and B, K reached only from H and holding nothing but stores to Function
 // variables and OpKill (or OpTerminateInvocation), B reached only from H with no OpPhi, M being K or B, neither the merge or continue target of another header (B of none
 // when M is K), and some implicit-derivative instruction reachable from B while no block reachable from B has a group or subgroup operation (quad operations included), a
 // writing atomic, an invocation interlock or a function call (a helper's part in those is not a live lane's; a callee is not followed), in a fragment entry point's own

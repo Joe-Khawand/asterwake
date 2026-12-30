@@ -81,7 +81,7 @@ class SharedSpill(unittest.TestCase):
         self.assertFalse([b for b in res['sbufs'] if b['cb_slot'] == 0xff], res['sbufs'])
         self.assertNotIn('NumWorkgroups', dis)
 
-    def test_without_a_limit_nothing_moves(self):   # the Apple build: no shared_max
+    def test_without_a_limit_nothing_moves(self):   # no shared_max
         dis, res = self.translate(0xC000)
         self.assertRegex(dis, r'OpVariable %\d+ Workgroup')
         self.assertFalse([b for b in res['sbufs'] if b['cb_slot'] == 0xff], res['sbufs'])

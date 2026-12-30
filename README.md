@@ -170,9 +170,6 @@ devices with 12 GB or less. On phones with 8 GB, demanding games can stutter and
    charging. You can leave the app or turn the screen off.
 4. Tap **Play**.
 
-You can also prepare games [on a PC or Mac](docs/guides/pc-mac-packing.md) and copy the result over. The Mac version is tested.
-The Windows version is not.
-
 ### Updating from 1.3.4
 
 1. Save and close your game, and let any preparation finish or pause it.
@@ -199,7 +196,6 @@ If two versions of a game are prepared, Home shows the newer one. To go back, re
 ## Guides
 
 [Getting started](docs/guides/getting-started.md) ·
-[PC or Mac](docs/guides/pc-mac-packing.md) ·
 [Storage access](docs/guides/storage-access.md) ·
 [Saves](docs/guides/saves.md) ·
 [Packs and app updates](docs/guides/packs-and-updates.md) ·

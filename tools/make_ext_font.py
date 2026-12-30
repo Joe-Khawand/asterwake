@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Generate a stand-in for the "Nintendo extension" shared font (nintendo_ext.ttf): controller-button icons at the original private-use code points (A/B/X/Y, L/R/ZL/ZR/SL/SR, +/−, D-pad, stick direction arrows).
 # The host has no original system fonts; button icons in game text (e.g. Mario's GameMsg/Key.msbt: U+E0E0 = A button) render as "?" when the glyph is missing. Letters come from macOS's Arial Rounded Bold
-# (else the repository's Noto Sans: LETTER_FONTS), knocked out of a solid plate. The iOS app, the Mac app and the Android APK ship the result.
+# (else the repository's Noto Sans: LETTER_FONTS), knocked out of a solid plate. The Android APK ships the result.
 # Usage: make_ext_font.py out.ttf [letter-font.ttf]; needs fontTools (pip install fonttools)
 import math, sys
 from fontTools.ttLib import TTFont

@@ -17,7 +17,7 @@ enum { NSLOT = 4096 };
 void *vka_gl_slot[NSLOT] __attribute__((used, visibility("hidden")));
 static const char *g_name[NSLOT]; static int g_n; static void *g_lib;
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t g_win[2] = {1280, 720};   // the native window Mesa gets: its size (console_window.py)
+static uint32_t g_win[2] = {1280, 720};   // the native window Mesa gets: its size
 
 // dm_bigstack_enter carries only register arguments; glTexSubImage3D and others have more. This entry also copies the first 8 words of the caller's stack arguments (glCopyImageSubData needs 7)
 __asm__(".text\n.p2align 2\n" PLAT_ASM_SYM(vka_gl_enter) ":\n"

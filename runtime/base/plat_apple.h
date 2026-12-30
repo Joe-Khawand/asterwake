@@ -1,4 +1,4 @@
-// Platform layer, Apple side (macOS and iOS): the Mach, CommonCrypto, CoreFoundation and libdispatch calls the host made before plat.h existed, unchanged.
+// Platform layer, Mac unit tests: the Mach, CommonCrypto, CoreFoundation and libdispatch calls the host made before plat.h existed, unchanged.
 // Inline, so that every host file and unit test that includes dm.h links as it did, with no object of its own. Included by plat.h only
 #pragma once
 #include <CommonCrypto/CommonDigest.h>
@@ -20,7 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <mach/mach_vm.h>   // the iPhone SDK has no mach_vm.h
+#include <mach/mach_vm.h>
 
 static inline const void *plat_table(const char *name, unsigned long *size) {
     *size = 0; return getsectiondata(&_mh_execute_header, "__DATA", name, size);
@@ -46,7 +46,7 @@ static inline int plat_mem_write(uint64_t addr, const void *src, size_t len) {
 }
 static inline int plat_mem_region(uint64_t addr, uint64_t *start, uint64_t *size, int *prot) {
     vm_address_t at = (vm_address_t)addr; vm_size_t sz = 0; vm_region_basic_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64; mach_port_t obj;
-    if (vm_region_64(mach_task_self(), &at, &sz, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj) != KERN_SUCCESS) return -1;   // vm_region_64: iOS has no mach_vm.h
+    if (vm_region_64(mach_task_self(), &at, &sz, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj) != KERN_SUCCESS) return -1;   // vm_region_64
     *start = at; *size = sz; *prot = info.protection;   // VM_PROT_* has PROT_*'s bits
     return 0;
 }

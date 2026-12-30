@@ -1,4 +1,4 @@
-// A controller's own motion sensors (android/pad_motion.h): units and sign of the acceleration, the gyro's rest offset (found while still, kept while moving, not found in a hand's
+// A controller's own motion sensors (runtime/input/pad_motion.h): units and sign of the acceleration, the gyro's rest offset (found while still, kept while moving, not found in a hand's
 // tremor), and bad samples. No host, no controller
 #include "input/pad_motion.h"
 #include <stdio.h>

@@ -1,4 +1,4 @@
-// The binding walker (vka_bind.h): nvn_mtl.m encode_args' sources for each binding kind, written once for the Vulkan replay and its Mac test
+// The binding walker (vka_bind.h): sources for each binding kind, written once for the Vulkan replay and its Mac test
 #include "vka_bind.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -234,7 +234,7 @@ static uint32_t driver_handle(const vka_bstate *s, uint64_t h, int pool, enum di
 
 static int c0_ssbo_base(int st) { return st == 0 ? DMSH_C0_SSBO_VS : st == 1 ? DMSH_C0_SSBO_PS : st == 2 ? DMSH_C0_SSBO_GS : st == 5 ? DMSH_C0_SSBO_CS : st == 6 ? DMSH_C0_SSBO_TS : st == 7 ? DMSH_C0_SSBO_MS : -1; }
 
-// The pixel stage's sample table (nvn_mtl.m c0_sample_rows): one byte per sample, x in the low nibble and y in the high one in 1/16 pixel, at Vulkan's standard sample locations
+// The pixel stage's sample table: one byte per sample, x in the low nibble and y in the high one in 1/16 pixel, at Vulkan's standard sample locations
 static void c0_sample_rows(uint8_t *d, uint32_t samples, const uint8_t *own) {
     static const uint8_t pos[5][16] = {
         {0x88},
@@ -348,5 +348,5 @@ void vka_drv_fill(const vka_bstate *s, int st, int bank, int pool, uint8_t *d) {
 
 void vka_support_fill(uint8_t *d, size_t n) {
     memset(d, 0, n);
-    for (size_t o = 192; o + 4 <= n && o < 192 + 16 * 73; o += 16) { const float one = 1.0f; memcpy(d + o, &one, 4); }   // render_scale[73] (nvn_mtl.m support_buf)
+    for (size_t o = 192; o + 4 <= n && o < 192 + 16 * 73; o += 16) { const float one = 1.0f; memcpy(d + o, &one, 4); }   // render_scale[73]
 }

@@ -1,4 +1,4 @@
-// DMROMFS1's index loader, shared by the host mount and iOS startup. Startup must validate the same index before replacing a working folder.
+// DMROMFS1's index loader.
 #pragma once
 #include <errno.h>
 #include <fcntl.h>

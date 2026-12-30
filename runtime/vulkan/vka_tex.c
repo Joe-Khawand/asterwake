@@ -1,7 +1,7 @@
 // NVN textures as Vulkan images, and the texture / sampler pools as update-after-bind descriptor arrays.
 // An image lives in its own device memory, not over the pool: Vulkan's optimal tiling is not the Tegra block-linear layout. A texture the CPU filled (packaged data, WriteTexels,
-// a CPU write the dirty tracker saw: mtl_tex_cpu_written) is deswizzled from its pool storage (nvn_tex.c layout, tex/nvn_deswizzle.c) into scratch memory and copied in;
-// every other texture starts cleared to zero and is GPU content from then on (render targets, copy destinations), as nvn_mtl.m's private textures are.
+// a CPU write the dirty tracker saw: mtl_tex_cpu_written) is deswizzled from its pool storage (nvn_tex.c layout, runtime/gpu/nvn_deswizzle.c) into scratch memory and copied in;
+// every other texture starts cleared to zero and is GPU content from then on (render targets, copy destinations).
 // Images are found by the texture's serial (the game copies texture objects by value). A texture over the same storage and shape as a live one shares its image, so a clear through
 // one object and a present through another meet. Every image stays in VK_IMAGE_LAYOUT_GENERAL after its first use: no layout tracking until the draw path needs it
 #if defined(__ANDROID__)
@@ -889,7 +889,7 @@ static void sub_range(const nvn_texdesc *d, const nvn_texlayout *L, uint32_t lv,
     *off = (uint64_t)ly * L->layer_size + o; *len = e > o ? e - o : 0;
 }
 // The finest level with a mapped page in any layer (the image's base); the coarsest level when nothing is mapped. 3D textures keep every level (their depth halves with the level too).
-// *vmin: the finest level from which every level of every layer is wholly mapped (the coarsest when none is), where views start (nvn_mtl.m sparse_view: the translator drops
+// *vmin: the finest level from which every level of every layer is wholly mapped (the coarsest when none is), where views start (the translator drops
 // TEX's level-of-detail clamp and residency predicate, so a game that clamps its samples to the mapped levels would read the unmapped tiles of a partly mapped level as zeros)
 static uint32_t sparse_base(const void *pool, const uint8_t *mem, const nvn_texdesc *d, const nvn_texlayout *L, uint32_t *vmin) {
     uint32_t n = d->levels ? d->levels : 1, layers = L->layers ? L->layers : 1, b = n - 1, r = n;
@@ -1055,7 +1055,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
         im->d.stride = nvn_linear_pitch(t);
     if (t->pool && pool_sparse(t->pool)) im->vpool = t->pool;
     im->pool = t->pool; im->pfin = nvn_pool_fin(); im->pgen = nvn_pool_live(t->pool, NULL, NULL);   // (the count first: a pool event in between is seen at the next check)
-    // 1D and 1D-array textures are one-row 2D / 2D-array images, as nvn_mtl.m makes them: the translator declares every such read as a 2D one (no Dim1D in any DKB module),
+    // 1D and 1D-array textures are one-row 2D / 2D-array images: the translator declares every such read as a 2D one (no Dim1D in any DKB module),
     // and Vulkan has no 2D view of a 1D image, so a 1D image read as unbound
     im->layers = is3d ? 1 : t->L.layers ? t->L.layers : 1; im->levels = d->levels ? d->levels : 1; im->samples = d->samples > 1 ? (uint32_t)d->samples : 1;
     if (base >= im->levels || is3d) base = 0;
@@ -1189,16 +1189,16 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     return im;
 }
 
-// Where a new image's content comes from (nvn_mtl.m tex_mtl_, tex_from_storage, tex_cpu_content, tex_init_fill, tex_linear). On the Switch a texture is its storage: the GPU reads
+// Where a new image's content comes from. On the Switch a texture is its storage: the GPU reads
 // what the pool holds, whoever wrote it. The replay keeps images in memory of their own, so content the CPU put into the storage is copied in:
 //   ST_TRACK: uploaded now and again whenever the CPU writes its pages (write-protected after each upload, nvn_dirty.c; vka_tex_prepare re-uploads at the next submission):
 //     a packaged layout (BNTX assets: the game loads the file into the pool and sets the layout; only compressed formats used to be uploaded, so every uncompressed asset
 //     texture, font sheets among them, read zeros: Donkey Kong Bananza's menus had their panels but no text), CPU-written ones (WriteTexels, packaged data), linear textures in a
-//     pool the CPU can write (Metal makes those on the pool buffer itself: SMBW's glyph cache, rasterized into an R8 linear texture by the CPU), and block-compressed textures
+//     pool the CPU can write (SMBW's glyph cache, rasterized into an R8 linear texture by the CPU), and block-compressed textures
 //     whose storage holds data at their first use (the GPU cannot render into them)
 //   ST_FILL: uploaded once: what a CPU_NO_ACCESS or CPU_UNCACHED pool, or a range the CPU flushed before the first use, holds (the CPU cannot or did not say it would write it again)
 //   ST_ZERO: GPU content (render targets, copy destinations): cleared
-// The GPU writing an image (gpu_owned) ends its tracking, as on Metal: its content is the GPU's from then on. DM_VK_TEX_TRACK=0 uploads ST_TRACK textures once (no write protection)
+// The GPU writing an image (gpu_owned) ends its tracking: its content is the GPU's from then on. DM_VK_TEX_TRACK=0 uploads ST_TRACK textures once (no write protection)
 enum { ST_ZERO, ST_FILL, ST_TRACK, ST_SPARSE };
 // DM_VK_ID_LOG=<first ID> with DM_VK_ID_LOG_N=<count, default 16> (diagnostic, live, 0 = off): `id log:` lines for the texture IDs first .. first + count - 1: each
 // registration (serial, shape, storage), each pool-slot write (why, and the view it got), and for the serials registered under them the image's first content
@@ -1279,7 +1279,7 @@ static int mem_any_mapped(const uint8_t *c, const tex_t *t) {
 // Mario Kart World stores its terrain tiles (260x260 R16 height, RG8 material, RGBA8 and R11G11B10F colour, 68x68 RGBA16; MINIMAL_LAYOUT, one CPU_CACHED | GPU_CACHED pool,
 // flags 0x24) into reused slots before nvnTextureInitialize and never flushes them: as zero images its ground beside the roads came out flat and untextured. A texture first used
 // as an attachment, a copy destination or a shader image stays GPU content. The rule and the finding follow kartnative (pahorema/kartnative, MIT: "Switch 2: uncompressed storage
-// the CPU wrote before a texture's first sample", nvn_mtl.m tex_cpu_content). DM_VK_STORAGE_FIRST_USE=0 turns it off (to measure it)
+// the CPU wrote before a texture's first sample"). DM_VK_STORAGE_FIRST_USE=0 turns it off (to measure it)
 static _Thread_local int g_first_sampled;
 static int img_pool_dead(vka_img *im);
 static int img_wb_kind(const vka_img *im);
@@ -1321,7 +1321,7 @@ static int g_follow;   // (under g_tmu) stop following on a later GPU draw over 
 static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int cpuw, int sampled) {   // c: the storage's content as the GPU will see it (t->mem or gw_content's copy)
     const nvn_texdesc *d = &t->d; g_follow = 0;
     if (!t->mem || d->samples > 1 || f->kind >= 3 || d->target == NVN_TEXTURE_TARGET_BUFFER) return ST_ZERO;
-    // A sparse virtual pool's texture (nvn_mtl.m tex_from_storage): a sampled one holds what the CPU wrote into the physical pages mapped behind it (streamed textures), read
+    // A sparse virtual pool's texture: a sampled one holds what the CPU wrote into the physical pages mapped behind it (streamed textures), read
     // through the page table and uploaded again when its mappings or those pages change (ST_SPARSE); render targets and images are GPU content. Its address is reserved, inaccessible
     // memory where nothing is mapped (no host alias on Android), so mem_any and the other checks below must not read it
     int sp = 0; unsigned pf = 0; if (t->pool && !nvn_pool_live(t->pool, &pf, &sp)) return ST_ZERO;   // a finalized pool: its memory may be unmapped (treg_dead)
@@ -2117,7 +2117,7 @@ static int upload_beside(vka_img *im, const tex_t *t, VkCommandBuffer cb);
 // staging, and the part they are recorded in waits for them before it goes to the queue (vka_up_flush). Set while the prepare does them (g_tmu, the replay thread)
 static int g_reup_beside;
 static int reup_rows(const tex_t *t, uint32_t lv, uint32_t ly, uint8_t *dst, size_t pitch, uint32_t y0, uint32_t y1, uint32_t rows);
-static int upload_tracked_sync(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {   // stamp, protect, then read (nvn_mtl.m pkg_upload): a write during the copy is seen at the next check
+static int upload_tracked_sync(vka_img *im, const tex_t *t, VkCommandBuffer cb, int first) {   // stamp, protect, then read: a write during the copy is seen at the next check
     uint64_t t0 = first ? now_ns() : 0;
     im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);
     uint64_t t1 = first ? now_ns() : 0;
@@ -5353,8 +5353,8 @@ static void tex_release(tex_t *t) {
     pthread_mutex_unlock(&g_tmu);
     if (t->L.size >= BIG_AHEAD_MIN) vka_imem_ahead_gone(t->serial);   // (after g_tmu: an ask still to be looked at finds no owner)
 }
-// Linear textures the GPU wrote in this submission. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
-// (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is copied back into the storage
+// Linear textures the GPU wrote in this submission.
+// agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level; here the image is copied back into the storage
 static vka_img **g_wb; static int g_nwb, g_wbcap, g_wb_mips;
 // A linear texture whose GPU writes are copied back into its storage (vka_tex_writeback): one level-free, single-sample colour texture of plain texels
 static int img_wb_kind(const vka_img *im) { return (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) && im->mem && im->samples == 1 && im->f.kind < 3 && im->f.bw == 1; }
@@ -6303,7 +6303,7 @@ static VkComponentSwizzle swz1(int n) { return n >= 0 && n <= 5 ? (VkComponentSw
 // The view a registered texture ID stands for: its view_t (levels, layers, format, target, swizzle, depth-stencil mode) over the texture's image. vt: the view type, or -1 for
 // the registration's own target; storage: a storage image view (no sRGB decode, no swizzle)
 // The attachments of the open render pass (vka_draw.c rp_begin): a sampled view of the same image whose levels start below an attached level and include it is cut to the
-// levels below (nvn_mtl.m fb_prepare, "Mip-chain pass sampling the level it renders" in docs/reference/rendering.md). DKB fills its environment cube's mip chain level by level,
+// levels below ("Mip-chain pass sampling the level it renders" in docs/reference/rendering.md). DKB fills its environment cube's mip chain level by level,
 // each drawn from the one above through a view of the whole chain; sampling the attached level is a feedback loop Vulkan leaves undefined (on Adreno: NaN texels, which bloom
 // spread into white blotches and black speckles over the whole level)
 static VkImage g_fb_im[9]; static uint32_t g_fb_lv[9]; static int g_nfb;
@@ -6349,7 +6349,7 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     }
     VkImageViewType vt = vt_want >= 0 ? (VkImageViewType)vt_want : view_type(tgt, na);
     // A sampled cube array can contain just one cube. A plain cube view may also name that
-    // cube as layer 0 + 1 (nvn_mtl.m tex_by_id). Only expand this unambiguous first cube.
+    // cube as layer 0 + 1. Only expand this unambiguous first cube.
     // RegisterImage reaches the pool with storage=0 too. Leave its face addressing alone.
     if (V.cube_views && !storage && !e->img && (im->cflags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)) {
         if (tgt == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY && vt_want < 0 && V.image_cube_array &&
@@ -6396,7 +6396,7 @@ static int storage_able(const vka_img *im, VkFormat need) {
     return !im->no_storage && !im->rs && VKA_ENV("DM_VK_IMG_UPGRADE", 1) && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT &&
            ((feats(im->f.vk) & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) || (need && (feats(need) & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)));
 }
-// A texture made without NVN's IMAGE flag and then bound to a shader image slot (nvn_mtl.m image_prepare: the binding is the image intent; some engines register a texture with
+// A texture made without NVN's IMAGE flag and then bound to a shader image slot (the binding is the image intent; some engines register a texture with
 // RegisterTexture and use its handle in an image slot). Its image was made without storage use (img_create), so the shader's writes went nowhere and what read the texture
 // afterwards saw what was there before: DKB's opening area drew purple (a compute pass writing a 1536x864 R11G11B10 target). The image is remade with storage use, its content
 // copied, and swapped in place, so every serial and view that shares it follows; the old image goes once the submissions that may use it complete. Not while a thread outside
@@ -6672,7 +6672,7 @@ static void tex_ahead_begin(void) {
 }
 static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDescriptorImageInfo *ii, uint64_t *serial) {   // caller holds g_tmu; it is let go while the image is made. serial: the image's (0: the null view)
     treg_ent ent = g_treg[id], *e = &ent;
-    if (e->img && VKA_ENV("DM_VK_IMG_UPGRADE", 1)) e->t.d.flags |= NVN_TEXTURE_FLAGS_IMAGE;   // an image registration is image intent (nvn_mtl.m image_prepare), with or without the texture's IMAGE flag
+    if (e->img && VKA_ENV("DM_VK_IMG_UPGRADE", 1)) e->t.d.flags |= NVN_TEXTURE_FLAGS_IMAGE;   // an image registration is image intent, with or without the texture's IMAGE flag
     // DM_VK_EAGER_TEX=1: the slot's image is made here (and uploaded) when it is not made yet. A texture a shader reads only through the pool (a bindless handle from a
     // record in a storage buffer, as agl / gsys lit materials read their lightmaps) has no other first use, and a slot written while its image is not made stays the null
     // view (reads 0) until something rewrites it (Ocarina of Time's lightmaps: black walls in Link's house). Default 0, only an image already made is named: making one for
@@ -7570,7 +7570,7 @@ static VkImageView id_view_ex(int id, VkCommandBuffer cb, uint8_t dim, int stora
         if (n <= 16 || !(n % 256)) VRED("texture serial %llu %ux%u layers %u format %#x: its image went as overwritten (DM_VK_IMG_SUPERSEDE) and the game samples it without drawing it again: empty; its kind is kept from now on (%d so far)",
                                         (unsigned long long)im->serial, im->w, im->h, im->layers, im->d.format, n); }
     if (storage && (!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT) || need)) { pthread_mutex_lock(&g_tmu); int ok = img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); if (!ok && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; } }
-    // Bound as a shader image the shader writes (the binding's DMSH_VK_BF_RW, or a host pass's output): the GPU writes it (nvn_mtl.m mtl_tex_gpu_owned: ShaderWrite usage), so
+    // Bound as a shader image the shader writes (the binding's DMSH_VK_BF_RW, or a host pass's output): the GPU writes it (ShaderWrite usage), so
     // its storage is no longer its content. Without this a CPU write near a tracked image's pages re-uploaded stale storage over what a compute pass wrote (DKB's 1x1 R16F
     // texture, re-uploaded in the level). A shader image only read is not a write (vka_wbfollow.h wbf_view_writes: Mario Tennis Fever's glyph cache)
     if (writes && !im->is_video) vka_img_written(im, VKA_SUP_BIND);
@@ -8269,7 +8269,7 @@ vka_img *vka_cap_shared(const tex_t *t) {
     pthread_mutex_unlock(&g_tmu);
     return im;
 }
-// ---------- CPU texel reads (nvnTextureReadTexels; the Mac's is mtl_read_texels in nvn_mtl.m) ----------
+// ---------- CPU texel reads (nvnTextureReadTexels) ----------
 // The game reads a texture's texels into its own memory. Two sources:
 // - the GPU never wrote it: its guest storage holds the content, read (and de-swizzled) there;
 // - the GPU wrote it (render target, copy destination, shader image): copied back from its Vulkan image.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prepares a game pack on aarch64 (or x86_64) Linux with the same packer the Android app and the Mac use (prepare/pack/pack_android.py):
+# Prepares a game pack on aarch64 (or x86_64) Linux with the same packer the Android app uses (prepare/pack/pack_android.py):
 # the code rewrite (Python, Capstone 5, lz4, zbic) and the Vulkan shader library (the translator's portable .NET dlls under the .NET 10
 # runtime, SPIRV-Tools' spirv-val). Everything it installs stays in one folder, no root needed.
 #   platform/linux/tools/linux-pack.sh setup                     once: <env>/venv (Python packages), <env>/dotnet (.NET 10 runtime), the translator wrapper

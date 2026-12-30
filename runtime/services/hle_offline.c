@@ -294,10 +294,10 @@ HLE_FORCE("_ZN2nn4bcat25MountDeliveryCacheStorageEv", "mount delivery cache: no 
 HLE_FORCE("_ZN2nn4bcat27UnmountDeliveryCacheStorageEv", "unmount delivery cache", void, h_bcat_Unmount, void) {}
 
 // ---------- album: the capture album (Monster Hunter Rise saves its own photo-mode pictures there). Initialize connects to the capture service (capsrv, an abort in sm::Initialize at the start of
-// nnMain, main+0x6bc5478). A picture a game saves is a PNG in <DM_SAVE>_album, as the console keeps it in its album (Android; the Mac fails); listing answers none and showing it does nothing. GetImageWidth / GetImageHeight only compute and keep running in the SDK ----------
+// nnMain, main+0x6bc5478). A picture a game saves is a PNG in <DM_SAVE>_album, as the console keeps it in its album (Android); listing answers none and showing it does nothing. GetImageWidth / GetImageHeight only compute and keep running in the SDK ----------
 HLE_FORCE("_ZN2nn5album10InitializeEv", "capture album init (capsrv); the host has no album, no-op", void, h_album_Init, void) {}
 HLE_FORCE("_ZN2nn5album8FinalizeEv", "capture album", void, h_album_Fini, void) {}
-#ifndef ALBUM_TEST   // for programs without a renderer; the strong ones are vka_ctl.c's (and nvn_mtl.m's shot)
+#ifndef ALBUM_TEST   // for programs without a renderer; the strong ones are vka_ctl.c's
 __attribute__((weak)) int vka_png_rgb(const char *path, const uint8_t *rgb, int w, int h) { (void)path; (void)rgb; (void)w; (void)h; return 0; }
 __attribute__((weak)) void dm_gfx_shot_at(long k, const char *path) { (void)k; (void)path; }
 #endif

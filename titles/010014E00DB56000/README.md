@@ -67,7 +67,7 @@ SDK 6.4.0 boots, one each:
 
 General host changes first needed here; each applies to every game:
 
-- **The OpenGL layer** (`runtime/gl/hle_gl.m`: EGL, GL on Metal, `mtl_set_origin_lower_left`, `mtl_ext_tex` presents) and **offline GLSL translation** (`prepare/shaders/gl_shaders.py`: glslang `-V -R`, SPIRV-Cross, varyings matched by name, `--fixup-clipspace`; `DM_GL_CAPTURE`): [Games that render with desktop OpenGL through EGL](../../docs/reference/rendering.md#games-that-render-with-desktop-opengl-through-egl), [GLSL source translated offline and found by hash](../../docs/reference/rendering.md#glsl-source-translated-offline-and-found-by-hash).
+- **The OpenGL layer** (`runtime/gl/hle_gl.m`: EGL, GL on Metal, `mtl_set_origin_lower_left`, `mtl_ext_tex` presents) and **offline GLSL translation** (`prepare/shaders/gl_shaders.py`: glslang `-V -R`, SPIRV-Cross, varyings matched by name, `--fixup-clipspace`; `DM_GL_CAPTURE`): [Games that render with desktop OpenGL through EGL](../../docs/reference/rendering.md#games-that-render-with-desktop-opengl-through-egl), GLSL source translated offline and found by hash.
 - **MVGL archives** (`prepare/formats/mvgl.py`).
 - **Loader census** (`prepare/rewrite/loader_census.py`) and the `graphics gl` guess in `profile_guess.py`: [02, NVN surface](../../docs/agents/02-survey.md#nvn-surface).
 - **Add-on content queries on the big host stack** (`HLE_FORCE_BIG`): [Add-on content queries on a small guest stack](../../docs/reference/services.md#add-on-content-queries-on-a-small-guest-stack).

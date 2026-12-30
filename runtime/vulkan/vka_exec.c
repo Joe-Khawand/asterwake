@@ -1,6 +1,6 @@
 // The occlusion queries (vka_oq_*, oq_*) follow Swap2-Native's: Copyright (c) 2026 Swap2-Native contributors, MIT (LICENSE).
 // The command replay: hle_nvn.c records the game's NVN commands into the game's own command memory (nvn_obj.h records); a submission replays its handles here into one
-// Vulkan command buffer (mtl_sub_begin → mtl_exec per handle → mtl_sub_commit), as nvn_mtl.m does into Metal. This milestone covers what a first frame needs: render targets,
+// Vulkan command buffer (mtl_sub_begin → mtl_exec per handle → mtl_sub_commit). This milestone covers what a first frame needs: render targets,
 // colour / depth-stencil / texture clears, buffer and texture copies, inline updates and fills, barriers, events, counters and fences. Draws and dispatches log once and are skipped
 // until the shader side lands. Every transfer op is followed by a full memory barrier: correct, not fast
 #if defined(__ANDROID__)
@@ -78,7 +78,7 @@ static double ms_now(void) { return (now_ns() % 1000000000000ull) / 1e6; }
 // An unknown condition keeps drawing: right for occlusion culling, which only saves work. Before 2026-11-08 only the timestamp reports of the submission being recorded
 // read 0 (an earlier submission's still on the GPU read old memory) and every address a non-timestamp report had ever written read unknown for good; before that a pair of
 // samples-passed reports both read the constant 1 and a RENDER_IF_NOT_EQUAL block on an occlusion query was skipped, and a table of 64 timestamp reports dropped the rest
-// (nvn_mtl.m: Splatoon Raiders' 285 ink queries came before its conditional clears, and the clears wiped the lit scene)
+// (Splatoon Raiders' 285 ink queries came before its conditional clears, and the clears wiped the lit scene)
 enum { RCK_TS = 1, RCK_CONST = 2, RCK_OQ = 3, RCK_OQC = 4 };   // a timestamp report; a counter written as a constant; a counted samples-passed report (OQC: its count goes on from the report before, no reset between)
 typedef struct { uint64_t addr, sub, q0; uint32_t kind; uint16_t nq, lost;
 #ifdef DM_GENERIC_HOST
@@ -276,7 +276,7 @@ static uint64_t tfc_read(uint64_t t) {
 // ---------- Occlusion queries (NVN_COUNTER_TYPE_SAMPLES_PASSED) ----------
 // NVN's samples-passed counter is cumulative: ResetCounter(SAMPLES_PASSED) zeroes it, every draw after it adds the samples that pass the depth and stencil tests, and
 // ReportCounter(SAMPLES_PASSED) writes the count at that point ({count, ticks}) once the GPU gets there; two reports with no reset between keep counting (the second holds the
-// first's samples too). Clears add nothing. nvn_mtl.m counts them through visibility result buffers. On Vulkan a query cannot outlive its render pass, so after a reset the
+// first's samples too). Clears add nothing. On Vulkan a query cannot outlive its render pass, so after a reset the
 // first draw of a pass begins an occlusion query (PRECISE when the device has occlusionQueryPrecise, which vka_dev.c enables with its other features), recorded through the
 // encoder in order with the draws; it ends at the pass end (vka_rp_end), before a clear inside the pass, at a report and at a reset. The queries since the last report (or
 // reset) are the next report's segment, handed to the completion thread with that report's fence: post_run adds their results to the running count (from 0 after a reset),
@@ -284,7 +284,7 @@ static uint64_t tfc_read(uint64_t t) {
 // Nothing waits for the GPU: a result not available after its fence counts 1 sample, and so does a draw made while counting that got no query (the ring was full) or that
 // the replay skipped (no pipeline, no shader, DrawTexture, a GPU hang): what is not known reads as visible. A draw skipped by a render condition counts nothing, as on the
 // GPU. The queries are a ring of OQ_N by sequence number: the replay thread takes them in order and the completion thread gives them back in the same order. One count serves
-// every queue, as on Metal. Until 2026-11-08 every samples-passed report wrote a constant 1; DM_VK_OCCLUSION=0 (read once, at the first samples-passed reset or report)
+// every queue. Until 2026-11-08 every samples-passed report wrote a constant 1; DM_VK_OCCLUSION=0 (read once, at the first samples-passed reset or report)
 // still does. The GPU's counter runs from the queue's creation, so a game that never resets it reads the end report less the begin report: with no reset before it, the first
 // report starts the count and writes 0 (it wrote the constant 1 until 2026-12-24, as did every later one: each difference read 0 and hid what was visible). After Swap2-Native's design and code (vka_oq_*, compile-checked there only; see the file header).
 // Costs: a query pool of OQ_N (a few hundred KB of driver memory), 16 more bytes per posted report, one vkGetQueryPoolResults per counted report on the completion thread.
@@ -784,7 +784,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
         if (ops[i].kind == 1) { volatile uint32_t *v = (volatile uint32_t *)(uintptr_t)ops[i].addr; if (ops[i].mode == NVN_EVENT_SIGNAL_MODE_ADD) __atomic_fetch_add(v, ops[i].v, __ATOMIC_RELEASE); else __atomic_store_n(v, ops[i].v, __ATOMIC_RELEASE);
                                 vka_qtrace(QT_LAND, 0, vka_done(), 0, ops[i].mode, ops[i].v, *v, 0, v); }
         else {
-            // A timestamp report's counter: the time, or 0 under render_cond (as on the GPU, nvn_mtl.m rc_value). Samples passed not counted (oq_report: DM_VK_OCCLUSION=0, no query
+            // A timestamp report's counter: the time, or 0 under render_cond (as on the GPU). Samples passed not counted (oq_report: DM_VK_OCCLUSION=0, no query
             // pool, no GPU): 1, so occlusion culling keeps everything visible
             uint64_t t = ops[i].type; int ts = t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP; uint64_t tk = ts ? nvn_timestamp_from_ns(report_ns(ops[i].mode, g)) : ticks;
             uint64_t rec[2] = {ts ? (DM_GAME_RENDER_COND ? 0 : tk) : t == NVN_COUNTER_TYPE_SAMPLES_PASSED ? 1 : tfc_read(t), t == NVN_COUNTER_TYPE_ZCULL_STATS ? 0 : tk};   // (depth culling statistics are four words and no time)
@@ -3586,7 +3586,7 @@ static void rcl_op(uint32_t op, const void *a) {   // after the op ran
 }
 
 // Indirect mesh draws. NVN2's nvnCommandBufferDrawMeshTasksIndirect record is {count, first} (as its direct form's arguments: task workgroups, or mesh workgroups without a task
-// shader; the Mac path nvn_geometry.inc mesh_tasks_draw / mdx_run), while vkCmdDrawMeshTasksIndirectEXT reads {x, y, z}: drawn from the record itself, x was the count, y the
+// shader), while vkCmdDrawMeshTasksIndirectEXT reads {x, y, z}: drawn from the record itself, x was the count, y the
 // first workgroup (0 in practice, so nothing was drawn) and z the word after the record. The record is usually written on the GPU earlier in the submission (a culling
 // compute: Ocarina of Time's foliage), so it is turned into {count, 1, 1} in scratch memory on the GPU, outside a render pass: when a pass is about to open and no scan was
 // made since the last write that could change a record (a dispatch, buffer copy or fill, texture-to-buffer copy, inline update), mdx_scan looks ahead in replay order (this

@@ -25,7 +25,7 @@ No `fps_target`: the game runs at 60 on the Switch. No `pad_layout`: the virtual
 
 ## Movies and audio
 
-- The opening logos are H.264 (1280×720) into an NVN texture with PCM sound, through `subsdk0` ([H.264 into an RGBA texture and AAC through AudioToolbox](../../docs/reference/movies.md#h264-into-an-rgba-texture-and-aac-through-audiotoolbox)).
+- The opening logos are H.264 (1280×720) into an NVN texture with PCM sound, through `subsdk0` ([H.264 into an RGBA texture and AAC through AudioToolbox](../../docs/reference/movies.md#h264-into-an-rgba-texture-and-aac)).
 - Wwise opens one 6-channel AudioOut. A muted run with `DM_AUDIO_DUMP` had sound under the logos; the language screen is silent.
 
 ## Input

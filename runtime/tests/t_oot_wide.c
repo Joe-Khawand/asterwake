@@ -1,4 +1,4 @@
-// Ocarina of Time camera callback (android/oot_wide.c): opt-in and build gates, Hor+ / Vert+ projections, the horizontal reach kept for a narrower picture, repeated callbacks
+// Ocarina of Time camera callback (runtime/extras/oot_wide.c): opt-in and build gates, Hor+ / Vert+ projections, the horizontal reach kept for a narrower picture, repeated callbacks
 // on one projection, a camera update that writes fresh values again, and objects that are no perspective lens. Every case runs in its own process (the picture shape is read once).
 #include "extras/oot_wide.c"
 #include <assert.h>

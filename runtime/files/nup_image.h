@@ -33,7 +33,7 @@
 #include "base/plat.h"
 
 // zstd's decompressor (third_party/zstd/zstddeclib.c): DM_NUP_ZSTD is defined where it is linked (the Android host, platform/android/host/CMakeLists.txt,
-// and the unit tests). Without it (the Mac and iOS hosts) a zstd file fails to open with a red line (nup_z_get). Raw and LZ4B files still read.
+// and the unit tests). Without it a zstd file fails to open with a red line (nup_z_get). Raw and LZ4B files still read.
 #ifdef DM_NUP_ZSTD
 size_t ZSTD_decompress(void *dst, size_t dst_cap, const void *src, size_t src_size);
 unsigned ZSTD_isError(size_t code);

@@ -1,4 +1,4 @@
-// Exercise the same state interface used by HID and the Apple output, with a recording sink.
+// Exercise the same state interface used by HID, with a recording sink.
 #include "input/hle_haptics.h"
 #include <assert.h>
 #include <math.h>

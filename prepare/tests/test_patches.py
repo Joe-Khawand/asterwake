@@ -49,7 +49,7 @@ def builds_of(g):   # {build ID: module name} of a profile's build rows and nro_
     return out
 
 
-# The games whose own code needs a patch to be stable (profile_vs_791.py, 2026-12-24): a game update must lose the patch, never take it in the wrong place
+# The games whose own code needs a patch to be stable (2026-12-24): a game update must lose the patch, never take it in the wrong place
 OWN_FAULT = ('01001F5010DFA000', '010038B015560000', '01006BB00C6F0000', '01008DB008C2C000', '0100ACD0163D0000', '040015100B514001', '04004D300C5AE001')
 
 
@@ -197,7 +197,7 @@ class Registry(unittest.TestCase):
                         if rule.get('fps_required'): self.assertFalse(ctx.fps_ready, f'{p}: incomplete correction enables a native frame target')
 
     # (upstream nxnative's tests of its Mario Kart World frame-step stub and Ocarina of Time movie cuts are not here: this tree keeps its own profiles of those two games,
-    # whose patches.py drive the same functions through the Android host's fps_steps and the build's own frame step; docs/local/play-local.md group 11)
+    # whose patches.py drive the same functions through the Android host's fps_steps and the build's own frame step)
 
     def test_sdk_wide_rules_change_what_their_names_say(self):
         # the rules were taken from registered SDK cuts, and the builds they reproduce exactly have no row any more: each cut replaces the constant its rule names (0x3fe00000, the node

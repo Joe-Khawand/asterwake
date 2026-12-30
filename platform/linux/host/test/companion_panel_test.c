@@ -4,7 +4,7 @@
 // fitted and centred with black around it. Touches that wait reach the runtime one press or release a tick, at the page's pixels;
 // a long drag keeps its press, its last position and its release, and the tap after it arrives whole; of more taps than can wait, whole taps arrive; a lifted finger
 // that was up already (the touchscreen going away) is not kept, with every slot taken or not.
-// Run by prepare/tests/test_linux_companion_panel.py: companion_panel_test <png path>
+// companion_panel_test <png path>
 #include "platform/linux/host/companion_panel.h"
 #include "extras/companion.h"
 

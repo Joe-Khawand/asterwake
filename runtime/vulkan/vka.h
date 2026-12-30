@@ -1,5 +1,5 @@
 // Internal interface of the NVN → Vulkan replay (runtime/vulkan): the device (vka_dev.c), placed guest memory and pools (vka_mem.c), textures and descriptor tables (vka_tex.c),
-// the command replay (vka_exec.c) and the present (vka_present.c). They stand in for nvn_mtl.m behind the mtl_* interface hle_nvn.c calls (nvn_mtl.h, nvn_obj.h).
+// the command replay (vka_exec.c) and the present (vka_present.c). They implement the mtl_* interface hle_nvn.c calls (nvn_mtl.h, nvn_obj.h).
 // Vulkan comes from the headers in third_party (newer than the NDK's 1.3.275: VK_EXT_map_memory_placed, VK_KHR_present_wait2); every entry point is loaded through vkGetInstanceProcAddr
 #pragma once
 #define VK_NO_PROTOTYPES 1
@@ -927,7 +927,7 @@ void vka_pso_waits(uint64_t *save_ns, uint64_t *pw_wait_ns);   // cumulative: ti
 double vka_gpu_span_ms(uint64_t f);   // frame f's submissions from first part's start to last part's end (vka_exec.c); -1 = not in yet
 
 // ---------- Draws and dispatches (vka_draw.c) ----------
-// The NVN state a queue keeps between submissions, as nvn_mtl.m's S (state_reset gives NVN's defaults)
+// The NVN state a queue keeps between submissions (state_reset gives NVN's defaults)
 typedef struct {
     vka_bstate b;
     const prog_t *bst[VKA_NSTAGE], *cprog;   // the program bound per graphics stage (NVN stage bits; [5] unused, [6] / [7] NVN2's task and mesh bits), the compute program

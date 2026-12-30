@@ -2159,7 +2159,7 @@ public final class Ondevice {
 
         /** The pack folder this job made itself (the app's packs/<id>, an older job's <work>/android-pack, or the simulated engine's ondevice/fake-pack), else null: an adopted pack is the user's */
         File ownPack(Job j) {
-            if (!j.ownsPack()) return null;   // a folder that was there before the job (a Mac pack, an adopted one) is the user's
+            if (!j.ownsPack()) return null;   // a folder that was there before the job (an adopted one) is the user's
             File p = j.pack(), w = j.work();
             boolean ours = p.equals(AppStorage.pack(a, j.dump(), j.titleId())) || p.getParentFile() != null && (p.getParentFile().equals(w) || p.getParentFile().equals(j.dir()));
             return ours && new File(p, "pack.tsv").isFile() ? p : null;

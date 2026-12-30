@@ -37,7 +37,7 @@ class Ue3CacheTests(unittest.TestCase):
     def setUp(self):
         self.real_oodle, self.real_skip = shader_split.oodle, shader_split.KEY_SKIP
         self.calls = []
-        def fake_oodle(comp, n):   # stands in for the game's decoder in the Mac host (DM_OODLE_SERVE): the "compressed" block is the raw one behind a two-byte header
+        def fake_oodle(comp, n):   # stands in for the game's decoder in the host (DM_OODLE_SERVE): the "compressed" block is the raw one behind a two-byte header
             self.calls.append(len(comp)); self.assertEqual(comp[:2], b'\x8c\x0a'); return comp[2:2 + n]
         shader_split.oodle = fake_oodle
 

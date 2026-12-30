@@ -1,7 +1,7 @@
-// nn::hid (controller): on the real device shared memory is read through the hid service; the host takes the current state written by the front end (Mac keyboard / controller, iOS virtual gamepad / controller).
+// nn::hid (controller): on the real device shared memory is read through the hid service; the host takes the current state written by the front end.
 // Player 1 uses the handheld controller (Npad id 0x20) in handheld mode when supported, otherwise No1 (id 0) if allowed;
-// players 2..8 are full-key controllers on No2..No8 (ids 1..7) while the front end reports a controller for them (dm_pad_players; the Mac gives each physical controller a player
-// of its own, front_mac.m). A player whose npad the game does not support (SetSupportedNpadIdType) is not reported: in a one-player game it feeds player 1, otherwise it is not used.
+// players 2..8 are full-key controllers on No2..No8 (ids 1..7) while the front end reports a controller for them (dm_pad_players).
+// A player whose npad the game does not support (SetSupportedNpadIdType) is not reported: in a one-player game it feeds player 1, otherwise it is not used.
 // Six-axis sensor: one per connected controller (two for handheld), at rest lying flat, player 1's shaken side to side while the front end holds DM_BTN_SHAKE (see the six-axis section below).
 // Vibration follows the player assignments through hle_haptics.c. Mouse: not connected; keyboard: only while the modeless software keyboard types; the controller applet reports the connected players with player 1 selected.
 #include "guest/hle.h"
@@ -188,8 +188,8 @@ static void keys_parse(const char *spec) {
     int mixed = 0; for (int i = 1; i < g_nsteps; i++) mixed |= g_steps[i].frame != g_steps[0].frame;
     if (!mixed && g_nsteps > 1) plat_sort_stable(g_steps, (size_t)g_nsteps, sizeof *g_steps, step_cmp);   // stable (BSD libc), and not quadratic for long interleaved repeats
 }
-// DM_KEYS=@<file>: the steps are read from the file (a DM_REC recording as it is). An environment value is capped by ARG_MAX (1 MiB for arguments and environment together on macOS,
-// about 40,000 recorded steps), and iOS's env.txt takes one line per switch; a relative path is from the working directory (Documents on iOS)
+// DM_KEYS=@<file>: the steps are read from the file (a DM_REC recording as it is). An environment value is capped by ARG_MAX;
+// a relative path is from the working directory
 static char *keys_file(const char *path) {
     FILE *f = fopen(path, "rb"); if (!f) return NULL;
     char *text = NULL; size_t len = 0, cap = 0, n;
@@ -672,7 +672,7 @@ HLE_FORCE("_ZN2nn3hid20StopLrAssignmentModeEv", "L/R assignment mode (Joy-Con pa
 // ResultControllerSupportCanceled (2202-3101).
 // With a front end that has a join screen (Android's launcher, front_controller_support), the applet is that screen, as on a console: the controllers join by L + R, A ends it
 // and B or Back cancels it, and the game's thread waits meanwhile; the joined controllers are then its players, player 1's npad selected.
-// Without one (the Mac, iOS), it answers at once with the connected players, player 1's controller selected, the count capped at the maximum. Fewer players than the
+// Without one, it answers at once with the connected players, player 1's controller selected, the count capped at the maximum. Fewer players than the
 // minimum: the host has nothing to wait for, so it answers as the player closing it. An OK with fewer players is an answer a Switch never gives: Mario Kart 8 Deluxe asks for two
 // in 2P and opened the applet again every few frames on it (GitHub issue #550)
 #define RES_CTRL_CANCELED (202u | 3101u << 9)
@@ -726,8 +726,8 @@ HLE_FORCE("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoE
     return ctrl_support(info, arg);
 }
 // Six-axis sensor (accelerometer + gyroscope) of the connected controller. SixAxisSensorState (0x60): acceleration in G, angular velocity in revolutions / s, angle in revolutions,
-// direction = the controller's three axes. At rest it lies flat: gravity (0, 0, -1), no rotation, the identity direction. While shaking (DM_BTN_SHAKE: the iPhone shaken, DmGamepad.m;
-// Space on the Mac; DM_KEYS Shake) it moves side to side, x acceleration ±SHAKE_G with a yaw of ±SHAKE_REV, in whole cycles that end where they began. Samples are 5 ms apart on the
+// direction = the controller's three axes. At rest it lies flat: gravity (0, 0, -1), no rotation, the identity direction. While shaking (DM_BTN_SHAKE:
+// DM_KEYS Shake) it moves side to side, x acceleration ±SHAKE_G with a yaw of ±SHAKE_REV, in whole cycles that end where they began. Samples are 5 ms apart on the
 // guest clock, as the sensor's 200 Hz, and numbered by time, so a history read returns the samples at those times. Super Mario Odyssey reads all 16 entries of GetSixAxisSensorStates
 // whatever count comes back (main+0x93fd84), takes the newest entry's acceleration for its swing detection (main+0x626244) and its angular velocity, angle and direction (main+0x5d72d4)
 typedef struct { int64_t delta_ns, sampling; float acc[3], gyro[3], angle[3], dir[9]; uint32_t attributes, _pad; } SixAxisState;
@@ -736,8 +736,8 @@ enum { SIX_PERIOD_NS = 5000000 };
 #define SHAKE_G 3.0
 #define SHAKE_REV 1.5
 static int shaking(uint64_t t) { return t >= atomic_load(&g_shake_t0) && t < atomic_load(&g_shake_end); }
-// Live motion (dm_motion_set: a controller's gyro and accelerometer, front_mac.m / DmGamepad.m through motion_apple.h; dm_motion_set_switch: the iPhone's own, already in the
-// Switch frame, DmGamepad.m): while a player's samples keep arriving (within
+// Live motion (dm_motion_set: a controller's gyro and accelerometer; dm_motion_set_switch: already in the
+// Switch frame): while a player's samples keep arriving (within
 // MOTION_STALE_NS on the host clock) their six-axis sensor reports them (motion_fusion.h) instead of lying flat; a shake (DM_BTN_SHAKE) still adds its side-to-side acceleration.
 // Each history entry is the sample of its time (motion_live_hist). DM_MOTION=0 ignores live motion; DM_MOTION_AXES / DM_MOTION_ACC_SIGN map Apple's axes (motion_fusion.h);
 // DM_MOTION_GAIN sets the tilt correction (default 0.5); DM_MOTION_SENS scales the phone's rotation rates (a controller's are real turns) and DM_MOTION_DEADZONE (degrees / s) zeroes the small ones (motion_shape); DM_MOTION_LOG=1 logs player 1's mapped sample once a second, for checking the axes
@@ -904,7 +904,7 @@ static void six_sample(SixAxisState *s, int64_t samp, int shakes) {
 }
 // SixAxisSensorHandle: byte 0 the style's bit number + 3, byte 1 the npad id, byte 2 the device: 0 and 1 the left and right Joy-Con, 2 a full-key controller or the handheld console.
 // Only a pair has two sensors (SDK 22, hid::utility::GetSixAxisSensorHandle; libnx). A handle reads as connected while its controller is connected in that style; otherwise its entries are zero (not connected) and the count 0.
-// Only player 1's controller shakes (DM_BTN_SHAKE comes from the keyboard, the iPhone and DM_KEYS, all player 1)
+// Only player 1's controller shakes (DM_BTN_SHAKE comes from the keyboard, the phone and DM_KEYS, all player 1)
 // A single Joy-Con held sideways (sideways_joy_fold): the same turn for its sensor, whose axes stay the Joy-Con's own. Flat on the table it still reads the identity direction
 // ponytail: by the same rule as the stick, not checked on a console; a real Joy-Con used alone would already send its own axes
 static void six_sideways(SixAxisState *s, int n, uint32_t h) {
@@ -1466,7 +1466,7 @@ HLE_FORCE("_ZN2nn3hid24ShowControllerStrapGuideERKNS0_13StrapGuideArgE", "strap 
 HLE_FORCE("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUpdateArgE", "controller firmware update applet; not shown by the host", Result, h_hid_FwUpd, const void *arg) { DM_APPLET("controller firmware update"); (void)arg; return RES_OK; }
 
 // Touch screen: TouchScreenState<N> = { int64 sampling number; int32 count; int32 reserved; TouchState[N] }, filled from the front end's touch points (hle_touch.c touch_states:
-// the Mac's mouse, the phone touches no gamepad control takes, DM_KEYS taps). A docked Switch's screen is out of reach, a phone's never is, so a finger on the picture has to mean
+// the phone touches no gamepad control takes, DM_KEYS taps). A docked Switch's screen is out of reach, a phone's never is, so a finger on the picture has to mean
 // something in console mode too (docs/reference/services.md, "Touch does nothing in console mode"; DM_TOUCH_DOCKED=0: nothing, as on a docked Switch):
 //   - a game that reads touches in console mode as well gets them;
 //   - a game that takes touch and has not read it once in console mode (its pointer is a Joy-Con's gyro there, or it takes buttons only) is taken to handheld mode by two taps in a row on

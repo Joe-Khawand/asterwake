@@ -49,7 +49,7 @@ public final class DumpCheck {
      */
     public static String versionPath(File dump, long version, String sub) { return DumpLayout.path(dump, version, sub); }
 
-    /** The work folder a dump's job uses: <dump>/../<title ID>-work (the Mac's layout; the pack goes to its android-pack) */
+    /** The work folder a dump's job uses: <dump>/../<title ID>-work (the pack goes to its android-pack) */
     public static File workOf(File dump, String titleId) {
         File parent = dump.getAbsoluteFile().getParentFile();
         File root = new File(parent != null ? parent : dump, titleId + "-work");

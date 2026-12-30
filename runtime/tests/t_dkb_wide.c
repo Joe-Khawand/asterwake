@@ -1,4 +1,4 @@
-// Donkey Kong Bananza camera and UI callback (android/dkb_wide.c): opt-in and build gates, Hor+ / Vert+ on the scene camera's updater, repeated callbacks, a game that writes 16:9 back,
+// Donkey Kong Bananza camera and UI callback (runtime/extras/dkb_wide.c): opt-in and build gates, Hor+ / Vert+ on the scene camera's updater, repeated callbacks, a game that writes 16:9 back,
 // the aspect setter's store given a wider picture's aspect (narrower ones left to the camera gate),
 // objects that are no 16:9 lens, and the layout system's perspective projection squeezed into the middle 16:9 (orthographic and other shapes, scaled ones and null pointers untouched). Every case runs in its own process
 // (the picture shape is read once). The layouts' panes: full-screen picture panes made as tall as the canvas and panes near the top and bottom moved to its edges, for shapes narrower

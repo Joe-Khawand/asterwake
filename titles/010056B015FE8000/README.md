@@ -72,8 +72,8 @@ The objects in `data000.cpk/shader.dat` decode as follows:
 | `636a45f7fa065f43` | `xcw.gso` | `0xa0`, `0xa4`, `0xb0`, `0xc0` |
 
 - **Verified from this dump:** all four objects match the committed keys and set `GpPassthrough`. Their ALD instructions load generic attributes only. None loads `PrimitiveID` (`0x60`) or a physical attribute address. The lean kernels retain four capture words each and the visible-index storage writes.
-- **Compute-split follow-up:** the [shared primitive-ID correction](../../docs/reference/shaders.md#split-geometry-primitive-ids) now retains the draw's primitive offset through compute chunks too. The synthetic Maxwell regression covers the ID behavior; these four shaders still do not load it.
-- **General correctness fix found during review:** the mesh composer repeated guest primitive IDs across groups. These four shaders do not consume that ID; their invocation indices address the capture and generated output. The [general finding and GPU regression](../../docs/reference/shaders.md#mesh-geometry-primitive-ids-restart-per-group) distinguish the synthetic failure from this game's verified behavior.
+- **Compute-split follow-up:** the shared primitive-ID correction now retains the draw's primitive offset through compute chunks too. The synthetic Maxwell regression covers the ID behavior; these four shaders still do not load it.
+- **General correctness fix found during review:** the mesh composer repeated guest primitive IDs across groups. These four shaders do not consume that ID; their invocation indices address the capture and generated output. The general finding and GPU regression distinguish the synthetic failure from this game's verified behavior.
 - **Integration:** the lean and mesh paths retain #336's dependency-aware batching, index cache, parallel compaction and upload fixes, reconciled with main through `d0b7c846` (the four-game gameplay comparison below used `3e77816c`; final shader equivalence and native checks cover the subsequent integration). The M1 measurements in PR #416 describe the original implementation; validation of the reconciled host is recorded below.
 
 - **Rebuilt for this reconciliation:** all 1,225 shaders and 96 mesh pairs for Mac and iOS, for both global and Asian profiles in separate stamped directories, on chain `a78f966a7b38`. The native graphics suite (including 1,920 geometry checks), host suite, tool tests, translated geometry GPU tests and 178-source iPhone SDK compile check pass. A further 110 native checks cover restored geometry-feedback capture, pause/resume and raster discard. The original mesh ID mapping fails the strengthened GPU oracle at primitive 32 of a 33-triangle draw; the fix passes all 48 cases.
@@ -88,17 +88,17 @@ The objects in `data000.cpk/shader.dat` decode as follows:
 - Geometry reader viewport masks.
 - Geometry-stage storage-buffer table.
 - [Storage-buffer write flag in translation metadata](../../docs/reference/shaders.md#storage-buffer-write-flag-in-translation-metadata).
-- [Passthrough geometry output bounds follow input topology](../../docs/reference/shaders.md#passthrough-geometry-output-bounds-follow-input-topology).
-- [Passthrough geometry kernels lose raster vertices](../../docs/reference/shaders.md#passthrough-geometry-kernels-lose-raster-vertices).
+- Passthrough geometry output bounds follow input topology.
+- Passthrough geometry kernels lose raster vertices.
 - [Same-pass feedback read through a snapshot](../../docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot).
-- [Geometry capture waits for every indexed draw](../../docs/reference/shaders.md#geometry-capture-waits-for-every-indexed-draw).
-- [Geometry compaction serial prefix scan](../../docs/reference/shaders.md#geometry-compaction-serial-prefix-scan).
-- [Geometry jobs preserve transform-feedback replay](../../docs/reference/shaders.md#geometry-jobs-preserve-transform-feedback-replay), found while checking the integration against main's existing feedback path; the native replay fixture covers the restored behavior.
+- Geometry capture waits for every indexed draw.
+- Geometry compaction serial prefix scan.
+- Geometry jobs preserve transform-feedback replay, found while checking the integration against main's existing feedback path; the native replay fixture covers the restored behavior.
 - [Raw NVN timestamp units](../../docs/reference/frame-rate.md#raw-nvn-timestamp-units).
 - [GPU timestamps per submission segment](../../docs/reference/frame-rate.md#gpu-timestamps-per-submission-segment).
 - Controller haptic engines without advanced players: the game's rumble on a GameSir Super Nova (iPhone).
 - Regression rewrites register copied profiles twice.
-- [Mesh geometry primitive IDs restart per group](../../docs/reference/shaders.md#mesh-geometry-primitive-ids-restart-per-group): the general defect was exposed by a synthetic shader during this review.
+- Mesh geometry primitive IDs restart per group: the general defect was exposed by a synthetic shader during this review.
 - Passthrough geometry shaders drawn by the vertex shader: the lean kernels and dependency-aware batching; the pairs in `geo_mesh.tsv` (shadow-map vertex shaders `zmap_vs_*` with the four `IndexBuildIndependent_*` kernels) as mesh draws.
 
 ## Open
@@ -117,23 +117,23 @@ The following checkpoints and screenshots were reported with PR #336 before the 
 
 ### CPU preparation after query batching
 
-Independent geometry draws share capture and compute encoders across compatible state and query boundaries. Exact-byte index caching reuses primitive maps and capture IDs; CPU edits and GPU writes invalidate reuse. Unknown dependencies and sparse aliases stop reordering. Newer upstream hazard proofs, unaligned-stream preparation and large-draw splitting remain. See geometry runs, [dependencies](../../docs/reference/shaders.md#geometry-runs-retain-external-buffer-dependencies) and [query boundaries](../../docs/reference/shaders.md#geometry-runs-across-occlusion-query-boundaries).
+Independent geometry draws share capture and compute encoders across compatible state and query boundaries. Exact-byte index caching reuses primitive maps and capture IDs; CPU edits and GPU writes invalidate reuse. Unknown dependencies and sparse aliases stop reordering. Newer upstream hazard proofs, unaligned-stream preparation and large-draw splitting remain. See geometry runs, dependencies and query boundaries.
 
 ### Upload stability follow-up
 
-Upload slots retain bounded primary and overflow staging buffers. The integration keeps upstream's batch-memory budget and retirement on upload completion. The warmup seed adds 841 unique shader/pipeline records from later Mac checkpoints and iPhone factory combat. See [staging reuse](../../docs/reference/frame-rate.md#reusing-upload-staging-after-a-slot-completes).
+Upload slots retain bounded primary and overflow staging buffers. The integration keeps upstream's batch-memory budget and retirement on upload completion. The warmup seed adds 841 unique shader/pipeline records from later Mac checkpoints and iPhone factory combat. See staging reuse.
 
 ### Library checkpoint: geometry GPU cost
 
-Small geometry outputs use fused compaction; large outputs use ordered block scans. Capture initializes only missing words. Masked depth draws omit color attachments only when attachment bounds and state prove that safe. Upstream's full 32-attribute map, scratch limits and overflow guards remain. See [capture initialization](../../docs/reference/shaders.md#geometry-capture-initializes-only-missing-words).
+Small geometry outputs use fused compaction; large outputs use ordered block scans. Capture initializes only missing words. Masked depth draws omit color attachments only when attachment bounds and state prove that safe. Upstream's full 32-attribute map, scratch limits and overflow guards remain. See capture initialization.
 
 ### Small light-probe array uploads
 
-The bounded RGBA16F array path uploads every face in one compute dispatch per mip through an integer view, preserving the stored bits. Unsupported formats and sparse pools keep staging. Temporary views survive upload completion; targets participate in dropped-upload recovery. See [small array uploads](../../docs/reference/frame-rate.md#small-array-texture-uploads-without-per-face-staging).
+The bounded RGBA16F array path uploads every face in one compute dispatch per mip through an integer view, preserving the stored bits. Unsupported formats and sparse pools keep staging. Temporary views survive upload completion; targets participate in dropped-upload recovery. See small array uploads.
 
 ### Library shadow sequence and geometry ordering
 
-Geometry encoder boundaries may submit prepared work through the existing segment policy. Queries, events, dependent storage writes and depth coverage retain their order. The independent unwritten-attachment store proof is enabled; broader lookahead/pass merging remains at its upstream default. See [early geometry submission](../../docs/reference/frame-rate.md#geometry-boundaries-submit-prepared-work-early) and [unwritten stores](../../docs/reference/rendering.md#unwritten-attachment-stores-without-lookahead).
+Geometry encoder boundaries may submit prepared work through the existing segment policy. Queries, events, dependent storage writes and depth coverage retain their order. The independent unwritten-attachment store proof is enabled; broader lookahead/pass merging remains at its upstream default. See early geometry submission and unwritten stores.
 
 ### iPhone resolution and frame-rate controls
 

@@ -1,4 +1,4 @@
-// The on-device packer's entry point (android/ONDEVICE.md): the repository's Python tools (pack_android.py, patch_nso.py, shader_split.py, ...) run unchanged
+// The on-device packer's entry point: the repository's Python tools (pack_android.py, patch_nso.py, shader_split.py, ...) run unchanged
 // in CPython 3.14 embedded in the calling process, one tool at a time, each as `python3 <tool> <args>` would run it.
 //
 // Library: libnxpack.so (platform/android/ondevice/build.sh), needs libpython3.14.so (loaded first, or found by the dynamic linker).

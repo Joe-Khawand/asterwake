@@ -19,7 +19,7 @@ static void *emit(seg *s, uint32_t op, size_t payload) {   // as hle_nvn.c rec()
     memcpy(s->p + s->n, &h, 8); memset(s->p + s->n + 8, 0, sz - 8); void *r = s->p + s->n + 8; s->n += sz; return r;
 }
 
-// ---- encode: what nvn_capture.inc does, over plain tables ----
+// ---- encode: what vka_capture.c does, over plain tables ----
 typedef struct { uint64_t lo, size; } rg; static rg regs[4]; static int nregs;
 static const void *objs[CAP_K_N][8]; static int nobj[CAP_K_N];
 static const uint8_t *orig_payload; static seg *segs_by_addr[3];

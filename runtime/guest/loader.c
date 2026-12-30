@@ -1,5 +1,5 @@
 // Multi-module loading (playing the role of Horizon's rtld): mapping, claiming thread slots, gate registration, cross-module relocation, take-over by name, segment permissions.
-// The code area (original text and patch area) is set to read-only+execute as soon as it is copied in, and from then on the loader only writes data: on iOS these two blocks must be embedded as is as signed code segments.
+// The code area (original text and patch area) is set to read-only+execute as soon as it is copied in, and from then on the loader only writes data.
 #include <pthread.h>
 #include "base/dm.h"
 #include <fcntl.h>
@@ -385,8 +385,7 @@ static void oot_patches_apply(void) {
     LOGQ(boot, "main: Ocarina add-ons: Max Resolution %s, Texture Pool x2 %s, FPS Unlock %s",
         max_res ? "on" : "off", pool_x2 ? "on" : "off", fps_unlock ? "on" : "off");
 }
-// The settings in the state page, written when the game starts (main.c, after host loading): on iOS the loading runs at app launch, before the launcher has set DM_FPS_TARGET and
-// DM_RENDER_SCALE (Launcher.swift), and nothing reads the page before the game runs
+// The settings in the state page, written when the game starts (main.c, after host loading).
 __attribute__((weak)) void dm_fps_step_fold(void) {}   // hle_fpslock.c; tests that link the loader alone have no limiter
 void dm_fps_state_apply(void) {
     oot_patches_apply();
@@ -515,11 +514,11 @@ static void relocate(module_t *m) {
 
 // ---- NRO modules (nn::ro, hle_ro.c) ----
 // A game may load modules at run time: nn::ro::LoadModule hands over an NRO image it read from its files (Super Smash Bros. Ultimate: the fighters' code, 98 NROs in data.arc, whose
-// exports main imports: 1,045 lua2cpp::create_agent_* functions). iOS runs no code loaded at run time, so the NROs are rewritten offline like the other modules (prepare/formats/nro_collect.py,
+// exports main imports: 1,045 lua2cpp::create_agent_* functions). The NROs are rewritten offline like the other modules (prepare/formats/nro_collect.py,
 // patch_nso.py) and listed in <patched dir>/nro.tsv with their SHA-256. All are mapped at start (code read-only + execute from then on); none takes part in symbol lookups until the game
 // loads it. A load restores the NRO's data and bss as rewritten (after the first), relocates it against the modules loaded then, in load order (Horizon's rtld does the same), and binds the
 // symbol relocations of the modules loaded before it that it defines and nothing loaded defined (Horizon: BindVariables, and functions bound lazily at their first call): main's lua2cpp
-// imports are stubs until then. Only data is written, so the same works with code embedded in the iOS executable. An unload binds every relocation that pointed into the NRO again
+// imports are stubs until then. Only data is written. An unload binds every relocation that pointed into the NRO again
 static void map_image(module_t *m, const char *dir);
 static uint8_t g_refused[16][32]; static int g_nrefused;   // NROs the pack refused (online SDKs, nro.tsv rows named "refused")
 int nro_refused(const uint8_t sha256[32]) {
@@ -697,7 +696,7 @@ int dm_rt_pool_top(unsigned *w, unsigned *h) { if (!g_rtp_top) return 0; *w = g_
 // The game's window size (profile key window_fn): two leaf functions of main return the width and the height (movz w0,#imm; ret: Donkey Kong Bananza's main+0x5bf770 / +0x5bf780).
 // DM_WINDOW_SIZE=<w>x<h> writes that size into them (the Android launcher's Game resolution); unset, empty or "original" writes the game's own size from the profile, so a pack
 // rewritten with the older cut of the constants gives the game's size too. Only for the main build the row names, while the text is still writable (map_image, before the
-// seal), and after checking each function's shape: fixed addresses never run on another build. Not on iOS: the text is embedded there as signed code (map_image above)
+// seal), and after checking each function's shape: fixed addresses never run on another build.
 // A game with dynamic resolution and no window getter (Pokemon Pokopia) takes the size as a cap on its render size instead (profile key res_levels): the game keeps a table of
 // sizes (u32 widths, then u32 heights, <levels> each) and picks its level from short byte lists of levels, one list per operation mode and graphics scale, stepping down the
 // list when the GPU runs late. Each list whose first level is larger than the cap is rewritten to start at the largest level that fits and step down from there. The table and
@@ -780,7 +779,7 @@ static void window_apply(module_t *m) {
 // the output is below the row's out_h, else the smallest larger size whose max_render holds the render size (rtp_need). A device of more than 12 GB of RAM (vka_low_ram() 0:
 // the same predicate as the low-RAM keys, inverted) gets at least the first larger size; DM_RT_POOL_MB=<MiB> sets it on any device (0: the game's own). Written here, while the
 // text is still writable (map_image, before the seal), and only when the module's build is the row's and the word is the row's; otherwise one [RED] line and the game's own
-// size. render_cfg's max_render takes the written size's only when it was written (dm_rt_pool_max_render). Not on iOS (the text is signed code there)
+// size. render_cfg's max_render takes the written size's only when it was written (dm_rt_pool_max_render).
 #include "rt_pool.h"
 __attribute__((weak)) int vka_low_ram(void);
 static void rt_pool_apply(module_t *m) {
@@ -933,8 +932,7 @@ static uint8_t *slurp(const char *path, size_t *n) {
 // RETAB/RETAA become RET, which is exactly what the failed (NOP) signing leaves
 // valid. The cold PAC instructions stay in crash.c's SIGILL path -- the register
 // forms as NOPs, PACGA computed, since it produces a value and has no
-// single-instruction stand-in. Android only: the Apple hosts always have PAuth (crash.c's dm_host_has_pac returns 1 there), and the
-// host unit tests (runtime/tests, t_nro) compile loader.c without crash.c
+// single-instruction stand-in. Android only: the host unit tests (runtime/tests, t_nro) compile loader.c without crash.c
 static void pac_patch_text(module_t *m) {
 #if PLAT_ANDROID
     int dm_host_has_pac(void);   // crash.c
@@ -954,8 +952,8 @@ static void pac_patch_text(module_t *m) {
 
 // The module arena (Android): modules back to back in load order, as Horizon's loader places them (main, subsdk*, sdk adjacent, each after the last), so a game that
 // reads a little past its own module gets the next one's bytes without a fault. The Legend of Zelda: Link's Awakening builds its main camera actor with actor profile
-// 0xFFFF and indexes the profile table with it unchecked (main+0x1c180): the byte read, main+0x214c889, lies in subsdk0 on the console, and on the Mac too, where
-// vm_allocate hands out ascending addresses and the modules happen to be adjacent; Linux's mmap goes top-down, left the address unmapped, and the read faulted.
+// 0xFFFF and indexes the profile table with it unchecked (main+0x1c180): the byte read, main+0x214c889, lies in subsdk0 on the console.
+// Linux's mmap goes top-down, which left the address unmapped, so the read faulted.
 // One PROT_NONE arena is reserved for the modules' spans (the sizes map_image computes) and each image is placed at the next cursor, so the layout is the console's
 // up to the patch area each module carries. DM_MODULE_ARENA=0: separate mappings, as before (docs/reference/memory.md)
 static uint8_t *g_arena, *g_arena_cur, *g_arena_end;

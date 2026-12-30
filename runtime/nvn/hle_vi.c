@@ -1,5 +1,5 @@
 // nn::vi (display layer): on a real device, the vi service is used to open the display, create a layer and get the native window handle; the handle is passed to NVN's window builder.
-// Host: returns host static objects; when hooking up Metal, the native window corresponds to the front end's CAMetalLayer (front_metal_layer()).
+// Host: returns host static objects.
 #include "guest/hle.h"
 #include "gpu/nvn_present.h"
 #include <stdatomic.h>
@@ -25,7 +25,7 @@ HLE_FORCE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", "create layer; t
     (void)disp; *out = &g_layer; return RES_OK;
 }
 // The overload with the layer's size (SDL3's Switch video driver, Absolum: 1920x1080 docked); the SDK's version calls through the vi service object the host never made (SIGSEGV at +0xe4).
-// An NVN or Vulkan window's textures decide what is presented; an EGL window surface takes the layer's size (runtime/gl/hle_gl.m: Digimon Story Cyber Sleuth sizes its layer
+// An NVN or Vulkan window's textures decide what is presented; an EGL window surface takes the layer's size (vka_guestgl.c: Digimon Story Cyber Sleuth sizes its layer
 // itself and draws into the surface at that size)
 HLE_FORCE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayEii", "create layer of a given size; the host returns a static object", Result, h_vi_CreateLayerWH, void **out, void *disp, int w, int h) {
     (void)disp; LOGQ(hle, "vi::CreateLayer %dx%d", w, h); *out = &g_layer;
@@ -42,7 +42,7 @@ HLE_FORCE("_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE", "native window handle, p
     (void)layer; *out = &g_native; return RES_OK;
 }
 // Link's Awakening also crops its layer and tears the display down on exit; the SDK's versions dereference the vi service objects the host never made (SetLayerCrop: SIGSEGV at +0x64).
-// The crop is kept for the present: the Vulkan present (hle_vk.m), where Super Mario Galaxy keeps a 1920x1080 swapchain in handheld mode, draws into its top-left 1280x720 and
+// The crop is kept for the present: the Vulkan present (vka_guestvk.c), where Super Mario Galaxy keeps a 1920x1080 swapchain in handheld mode, draws into its top-left 1280x720 and
 // crops the layer to that every frame; and the NVN present when the game sets no window crop of its own (nvnWindowSetCrop; present_crop in hle_nvn.c), where Link's Awakening
 // draws 1280x720 into its 1920x1080 window textures in handheld mode and crops the layer to that. Logged only when it changes
 HLE_FORCE("_ZN2nn2vi12SetLayerCropEPNS0_5LayerEiiii", "layer crop; the host records it and the present crops by it", Result, h_vi_SetCrop, void *layer, int x, int y, int w, int h) {
@@ -66,14 +66,14 @@ HLE_FORCE("_ZN2nn2vi20GetLatestFrameNumberEPmPKNS0_5LayerE", "the layer's latest
 // latest flip, which completes the frame-end fences that wait for the swap chain (r.GTSyncType 2). With no history no flip ever came, and the first FlushRenderingCommands, which
 // waits for every fence (FFrameEndSync), waited for ever after the opening logo: nothing was presented again (Orbitals on Android: 7 frames, then only the audio thread).
 // FrameInfo is 40 bytes, as the SDK's ListFrameHistory fills it from the compositor's records: status (2 shown with a present time, 1 queued and not shown yet), frame number (the
-// numbering of GetLatestFrameNumber), the queue tick and the present tick twice; newest first. A frame is shown once the present has handed it on (mtl_present_progress: the Metal
-// present queue, nvn_mtl.m; the Vulkan present thread, vka_present.c), dropped by the system or not; its present time is the presented time when the present reports one (Metal's
-// drawable, Vulkan's display timing), else the time it was first seen handed on, a dropped frame too. After upstream nxnative (Minecraft Dungeons II)
+// numbering of GetLatestFrameNumber), the queue tick and the present tick twice; newest first. A frame is shown once the present has handed it on (mtl_present_progress:
+// the Vulkan present thread, vka_present.c), dropped by the system or not; its present time is the presented time when the present reports one
+// (Vulkan's display timing), else the time it was first seen handed on, a dropped frame too. After upstream nxnative (Minecraft Dungeons II)
 #define VFH 8
 typedef struct { uint64_t frame, ticket, queued_ns, seen_ns; } vfh_ent;
 static vfh_ent g_vfh[VFH]; static pthread_mutex_t g_vfh_mu = PTHREAD_MUTEX_INITIALIZER;
-void mtl_present_progress(uint64_t *queued, uint64_t *done);   // nvn_mtl.m, vka_present.c
-double mtl_presented_time(uint64_t n);                         // the now_ns clock in seconds, 0 not yet, -1 dropped (nvn_mtl.m, vka_present.c)
+void mtl_present_progress(uint64_t *queued, uint64_t *done);   // vka_present.c
+double mtl_presented_time(uint64_t n);                         // the now_ns clock in seconds, 0 not yet, -1 dropped (vka_present.c)
 void dm_vi_frame_queued(uint64_t frame) {   // hle_nvn.c, at each present the game queues: frame = GetLatestFrameNumber's count with it
     uint64_t q, d; mtl_present_progress(&q, &d); (void)d;
     pthread_mutex_lock(&g_vfh_mu); g_vfh[frame % VFH] = (vfh_ent){frame, q, guest_ns(), 0}; pthread_mutex_unlock(&g_vfh_mu);

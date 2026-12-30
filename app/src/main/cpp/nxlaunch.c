@@ -22,7 +22,7 @@
 #include <unistd.h>
 
 #define TAG "nxnative"
-#define HOST_STACK (8u << 20)   // guest code runs on this thread (main.c guest_main): a deep stack, as the Mac's main thread has
+#define HOST_STACK (8u << 20)   // guest code runs on this thread (main.c guest_main): a deep stack
 
 int nxhost_main(int argc, char **argv);
 

@@ -457,9 +457,8 @@ public final class ShaderLibs {
 
     /**
      * The shader keys the shaders step passes to vk_android_build.py for a profile with a selected set ({@link #SELECTED}): its keys that the profile's shader_map.tsv
-     * has (column 4), sorted, each once; the tool adds the pixel shaders paired with them (dmsh_build.py build_keys). null when the profile has no selected set: the
-     * step then builds every shader of the map. The same keys the Mac's selected build takes (docs/development.md, Building selected Mac shaders), so the phone's
-     * library is the Mac's.
+     * has (column 4), sorted, each once; the tool adds the pixel shaders paired with them (shader_job.py build_keys). null when the profile has no selected set: the
+     * step then builds every shader of the map.
      */
     public static List<String> selection(File profile) throws IOException {
         File seen = new File(profile, SELECTED);

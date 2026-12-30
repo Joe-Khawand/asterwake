@@ -1,4 +1,4 @@
-// Games that draw with Vulkan themselves instead of NVN (runtime/vk/hle_vk.m is the same layer on Metal). The game gets the renderer's own instance, device and queue. Its vk*
+// Games that draw with Vulkan themselves instead of NVN. The game gets the renderer's own instance, device and queue. Its vk*
 // imports go straight to the phone's driver through a table filled at vkCreateInstance, so all of the driver's Vulkan is there; only the functions below differ:
 //   · instance and device setup answers with what the shared device has; queue calls take the queue lock the present thread uses;
 //   · the window (VK_NN_vi_surface) and swapchain are the host's: its images are shown by the present thread like NVN window textures, in GENERAL instead of PRESENT_SRC;
@@ -434,8 +434,8 @@ enum { OP_ENTRY = 15, OP_TYPE_ARRAY = 28, OP_TYPE_RTARRAY = 29, OP_TYPE_STRUCT =
 #define EACH_OP(w, n, i) for (size_t i = 5; i < (n) && (w)[i] >> 16 && i + ((w)[i] >> 16) <= (n); i += (w)[i] >> 16)
 #define OPC(w, i) ((w)[i] & 0xffff)
 #define LEN(w, i) ((w)[i] >> 16)
-// ArrayStride given to a struct's member (Super Mario Galaxy's generated shaders), where SPIR-V has no such thing, moved to the member's array type (prepare/shaders/vk_shaders.py fix_strides copies
-// it there for Metal). A new module (free it), or NULL: nothing to do
+// ArrayStride given to a struct's member (Super Mario Galaxy's generated shaders), where SPIR-V has no such thing, moved to the member's array type.
+// A new module (free it), or NULL: nothing to do
 static int member_stride(const uint32_t *w, size_t i) { return OPC(w, i) == OP_MEMBER_DECORATE && LEN(w, i) >= 5 && w[i + 3] == DEC_ARRAY_STRIDE; }
 uint32_t *vka_gvk_strides(const uint32_t *w, size_t n, size_t *out) {
     uint32_t bound = n > 5 ? w[3] : 0, *st, *sd, *o; if (!bound || bound > 1u << 22) return NULL;

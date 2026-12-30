@@ -4,11 +4,11 @@
 //   (1) packing: a save with folders, a guest name and a device save comes back the same (contents, guest name, dates); the hash ignores dates and .DS_Store and sees contents;
 //       a file cut short, a flipped byte, a byte too many and a path out of the save are refused
 //   (2) ss_decide's table
-//   (3) Mac A has a save and the cloud none: A's session sends it; iPhone B has none: B's session brings it in; B saves: the cloud has B's
+//   (3) Device A has a save and the cloud none: A's session sends it; device B has none: B's session brings it in; B saves: the cloud has B's
 //   (4) A starts again: only the cloud's changed: it comes in, and A's old save is kept in A's backups ("local")
 //   (5) both changed, the cloud's newer: B played without sync, A sent a newer save; B starts with sync: A's comes in, B's is kept
 //   (6) both changed, this one newer: A played without sync later than B sent; A starts with sync: A's goes out, B's is kept in A's backups ("cloud")
-//   (7) the Mac launcher's send after the host exited: a save the host committed and did not send goes out
+//   (7) sending after the host exited: a save the host committed and did not send goes out
 //   (8) the game's own folder (<folder>/<title ID>) chosen as the folder
 //   (9) a new backup removes the oldest of its side beyond 10, and leaves the other side's and the player's own folders
 //   (10) the launcher's DM_SAVE with a trailing slash: the same <save>.sync as the host's
@@ -56,8 +56,8 @@ static Result write_save(const char *path, const char *s) {           // create 
     r = h_fs_WriteFile(h, 0, s, strlen(s), NULL); h_fs_CloseFile(h); return r;
 }
 
-// One start of the game on a device: the save mount (the cloud's save comes in), then, with a file, the game writing it and committing, then a flush (the iPhone app
-// going to the background). cloud NULL: sync off. Returns the child's failed steps
+// One start of the game on a device: the save mount (the cloud's save comes in), then, with a file, the game writing it and committing, then a flush.
+// cloud NULL: sync off. Returns the child's failed steps
 static int session(const char *save, const char *cloud, const char *file, const char *value) {
     fflush(stdout); fflush(stderr);
     pid_t p = fork();

@@ -214,7 +214,7 @@ PLAT_FN int plat_removexattr(const char *path, const char *name);
 #endif
 
 // ---- Device ----
-PLAT_FN void plat_device_model(char *out, size_t n);   // "Mac15,3", "iPhone16,1", the Android product model; "" unknown
+PLAT_FN void plat_device_model(char *out, size_t n);   // "Mac15,3", the Android product model; "" unknown
 PLAT_FN void plat_build_commit(char *out, size_t n);   // the commit the packer stamped into the app; unchanged when there is none
 
 // ---- SHA-256 (CommonCrypto on Apple, a small implementation in plat_android.c) ----

@@ -4,7 +4,7 @@ CUTS = {
   # Kingdom Battle 1.9.589692, SDK 4.4.0: the older VammManager reserves a
   # full 1 GB node area (constructor +0x93dd8, occupied range +0x93e98).
   # Snowdrop's compact 3 GB region follows its small metadata reservation;
-  # 1 GB placement alignment still cannot fit it in the iPhone guest block.
+  # 1 GB placement alignment still cannot fit it in the guest block.
   # Platform-limit cuts: 64 MB node area and 32 MB large-region alignment.
   '9de92bad67c4150268943ab4843ace65': [
     (0x93dfc, 'e9030232', '0980a052', 'VammManager node area limit: 1 GB to 64 MB'),
@@ -13,7 +13,7 @@ CUTS = {
   ],
 }
 
-# SDK-wide function patches (prepare/rewrite/nso_match.py): the two fixes above that hold for any game on an iPhone's small address space, for every game's sdk of a build with no CUTS
+# SDK-wide function patches (prepare/rewrite/nso_match.py): the two fixes above that hold for any game with a small address space, for every game's sdk of a build with no CUTS
 # (patch_nso.py "Registered patches"), so a new game or a new version of one gets them without a cut for its build. The Switch's alias region is
 # 64 GB, where neither matters; the host's is about 4.4 GB:
 # - the AddressRegionManager constructor's node area: 0x3fe00000 (about 1 GB) at the start of the alias region → 0x3e00000 (62 MB, about 1.35 million 0x30-byte nodes; a few hundred
@@ -58,11 +58,11 @@ CUTS = {
 # - 574284b4…: SDK 20.5.22 sdk (The Legend of Zelda: Tears of the Kingdom 1.4.3 and Breath of the Wild 1.9.0, the same build): the same node area cut. Tears of the Kingdom's resource heaps
 #   live in address regions after the node area. At the first descent from the Great Sky Island the alias region's high-water mark was +2.25 GB of its 2.375 GB with 1.00 GB mapped, and the
 #   game then took a memory shortage: its frame check (main+0x1fd32ec) logs MSF / R / Rf and plays the memory-shortage Blood Moon, which puts Link back at the start (GitHub issue #70; 7 of 8
-#   Mac runs from the issue's save). With an 8 GB alias region the mark went on to +2.50 GB, with this cut it stays at +1.75 GB, and neither showed the shortage. The constructor is at
+#   runs from the issue's save). With an 8 GB alias region the mark went on to +2.50 GB, with this cut it stays at +1.75 GB, and neither showed the shortage. The constructor is at
 #   sdk+0x145cfc (limit = alias start + 0x3fe00000 at +0x28, a unit heap of 0x30-byte nodes, the area then registered as occupied at +0x145d78); VammManager::AllocateAddressRegion
 #   (sdk+0x145df0) aligns regions to 64 KB or 2 MB only, so no alignment cut is needed
 # - e8cdceb1…: Xenoblade Chronicles 3 2.2.1, SDK 12.3.9: the same AddressRegionManager constructor and size-class alignment as Engage's SDK 12.3.7. Its cut 4 GB malloc reservation must fit
-#   the 4.375 GB alias region on iOS.
+#   the 4.375 GB alias region.
 # - 86a2afd8…: Paper Mario: The Origami King 1.0.1 (v65536) sdk (SDK 8.3.1): the SDK-wide rules' cuts (node area and alignment implementation 1, the constructor at sdk+0xc96e0), registered
 #   because the profile was brought up on this build. nninitStartup initializes a StandardAllocator over 62 GB with virtual address memory (the region returns to main+0x5c05ac); the host's
 #   cap gives it 4.06 GB, which fits the 4.375 GB alias region only after the 62 MB node area and with 32 MB alignment. Blasphemous 1.0.8 ships this build too; it has no virtual address
@@ -75,7 +75,7 @@ CUTS = {
 #   and regions of 1 GB and more aligned to 32 MB instead of 1 GB. VammManager::AllocateAddressRegion (sdk+0x13bfd0) aligns a region by its size: 64 KB under 2 MB, 2 MB under 4 MB, 4 MB
 #   under 32 MB, 32 MB under 1 GB, else 1 GB (+0x13c03c), and places it first-fit after the regions already there. Absolum's two large regions (main's malloc, and the .NET GC's region range
 #   from the game_env) are both over 1 GB, with a 4 KB region between them, so the alignment lost up to 1 GB before each one (measured with a 64 GB alias region: 0.6 GB before malloc's at
-#   that run's alias base, 1 GB before the GC's), which the 64 GB alias region of a Switch never misses and an iPhone's 4.375 GB cannot spare. 32 MB alignment is what the SDK gives regions
+#   that run's alias base, 1 GB before the GC's), which the 64 GB alias region of a Switch never misses and a 4.375 GB region cannot spare. 32 MB alignment is what the SDK gives regions
 #   from 32 MB up; nothing in the SDK or the game reads the region's alignment
 # - 0023a1b0…: FINAL FANTASY RESONANCE 1.0.1 (v65536) sdk (SDK 20.5.17, the build STEINS;GATE RE:BOOT runs, which has no virtual address memory): the AddressRegionManager node area cut, as on the other
 #   Unreal games' SDKs. The constructor is at sdk+0x145cac: +0x145cbc sets the node area limit, +0x145d28 registers it as an occupied region
@@ -85,7 +85,7 @@ CUTS = {
 #   0x1803, even after the node-area cut. Its own pools align to 64 KB / 512 KB and do not require 1 GB alignment of the enclosing address region.
 # - 7bba185a…: Octopath Traveler 0 1.0.5 (v327680) sdk (SDK 19.3.13): the AddressRegionManager node area 0x3fe00000 → 0x3e00000 (62 MB), as Engage's SDK 12 (above). The same constructor (sdk+0x1423ec):
 #   +0x1423fc sets the node area limit, +0x142468 registers it as an occupied region. Unreal's region (what the alias region has room for: prepare/rewrite/ue_region.py) then starts 62 MB into the
-#   alias region, and the guest block stays small enough for an iPhone next to the Unreal heap (hle_uemalloc.c), which lives outside it
+#   alias region, and the guest block stays small enough next to the Unreal heap (hle_uemalloc.c), which lives outside it
 # - 871fb219…: Cult of the Lamb 1.5.28 (v1966080) sdk (SDK 19.3.14, Unity 2022.3.62f3): the same node area cut, the SDK-wide rule's implementation 5 (the constructor at sdk+0x1423ec), registered while
 #   the rules skipped builds a profile was brought up on (not on the game drive to check against them). nninitStartup calls StandardAllocator::Initialize(nullptr, pool − used) with virtual
 #   address memory (the region returns to main+0xb7e45c). Region placement aligns only to 64 KB or 2 MB (sdk+0x142544), as SDK 20, so it needs no alignment cut
@@ -112,15 +112,15 @@ CUTS = {
 # - 5bcf525f…: OCTOPATH TRAVELER II 1.1.1 (v131072) sdk (SDK 12.3.2, Unreal Engine 4.27): the node area cut, as DRAGON QUEST VII Reimagined's, and now the 2 MB alignment (run on the
 #   game, 2026-10-30: its 2 GB region moves from alias +0.75 GB to +0.06 GB). The constructor is at sdk+0x346180 (the limit at +0x346190, the occupied length at +0x34622c), the
 #   placement's constants at sdk+0x346384 / +0x34638c / +0x346390. Unreal's engine region (prepare/rewrite/ue_region.py) starts 62 MB into the alias region
-# - 56ec2474…: Fire Emblem Engage 2.0.0 (v327680) sdk (SDK 12.3.7, Unity 2020.3.18f1): the node area cut, and now the 2 MB alignment (run on the game with the iPhone's alias
+# - 56ec2474…: Fire Emblem Engage 2.0.0 (v327680) sdk (SDK 12.3.7, Unity 2020.3.18f1): the node area cut, and now the 2 MB alignment (run on the game with a 4.375 GB alias
 #   region, DM_ALIAS_SIZE=0x118000000, 2026-11-09: 300 s of the title and attract demo at 60 fps; StandardAllocator's 2.44 GB region moves from alias +0.38 GB to +0.06 GB and the gaps
 #   between live regions from 0.89 to 0.69 GB). The constructor (sdk+0x346420) carves the node area out of the start of the alias region; with the 1 GB node area and the 1 GB-aligned
 #   block, Unity's low-level virtual allocator (main+0x9aa0f4 → AllocateAddressRegion) got no region about 357 s into the prologue battle and wrote at NULL + 0x1fffe0 (main+0x9a4664)
-# - 2d369d99…: Pokémon Brilliant Diamond 1.3.0 (v393216) sdk (SDK 11.4.3, Unity 2019.4): the node area cut, and now the 2 MB alignment (run on the game with the iPhone's alias region,
+# - 2d369d99…: Pokémon Brilliant Diamond 1.3.0 (v393216) sdk (SDK 11.4.3, Unity 2019.4): the node area cut, and now the 2 MB alignment (run on the game with a 4.375 GB alias region,
 #   2026-11-09). nninitStartup (main+0x2c1d5c) gives pool − used to StandardAllocator with virtual address memory, whose first CentralHeap::Init aborted at sdk+0x2f98e4: the 1 GB node
 #   area left no room for the 1 GB-aligned 3.14 GB reservation. The constructor is at sdk+0x34e0b8, the placement's constants at sdk+0x34e2bc / +0x34e2c4 / +0x34e2c8
 # - 311deab1…: Ace Attorney Investigations Collection 1.0.0.2 (v131072) sdk (SDK 17.5.3, Unity 2022.3): the node area cut, and now the 2 MB alignment (run on the game with the
-#   iPhone's alias region, DM_ALIAS_SIZE=0x118000000, 2026-11-09: 240 s from a fresh save to its language dialog, the gaps between live regions 0.33 → 0.19 GB). Without the node area
+#   a 4.375 GB alias region, DM_ALIAS_SIZE=0x118000000, 2026-11-09: 240 s from a fresh save to its language dialog, the gaps between live regions 0.33 → 0.19 GB). Without the node area
 #   cut nninitStartup's StandardAllocator::Initialize(nullptr, pool − used) (main+0x874b6c, virtual address memory) aborted at its first CentralHeap::Init. The constructor is at
 #   sdk+0x139458, the placement's constants at sdk+0x139654 / +0x13965c / +0x139660
 # - 12f16103…: Brain Memory Training Academy 1.0.0 (v0) sdk (SDK 16.2.4, the same build as Unicorn Overlord 1.05's, which has no virtual address memory): the node area cut, and now

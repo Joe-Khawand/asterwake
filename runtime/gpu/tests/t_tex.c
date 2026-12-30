@@ -140,7 +140,7 @@ static void bands_shapes(void) {
     for (unsigned i = 0; i < sizeof d3s / sizeof *d3s; i++) for (unsigned l = 0; l < d3s[i].levels; l++) n3 += bands3d_check(&d3s[i], l);
     printf("  N %u bands, %u 3D bands: each read from its own bytes only\n", n, n3);
 }
-// Tiles (the Vulkan replay's sparse residency images, vk_android/vka_sparse.c): in each tiled level of a sparse texture, 64 KB tile (tx, ty) of tw x th texels (nvn_tex_sparse_tiles)
+// Tiles (the Vulkan replay's sparse residency images, runtime/vulkan/vka_sparse.c): in each tiled level of a sparse texture, 64 KB tile (tx, ty) of tw x th texels (nvn_tex_sparse_tiles)
 // is stored in bytes [(ty * tiles across + tx) * 64 KB, + 64 KB) from the level and layer's start, and a band is one row of tiles (the replay binds a tile per mapped page)
 static unsigned tiles_check(const nvn_texdesc *d, unsigned layer) {
     uint32_t tw, th, td; int ntl = nvn_tex_sparse_tiles(d, &tw, &th, &td); unsigned n = 0;

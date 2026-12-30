@@ -232,7 +232,7 @@ static void ctl_dir(void) {
     const char *c = getenv("DM_CTL"); snprintf(g_ctl_dir, sizeof g_ctl_dir, "%s", c && *c ? c : getenv("HOME") ? getenv("HOME") : "/data/local/tmp/x");
     char *s = strrchr(g_ctl_dir, '/'); if (s) *s = 0;
 }
-void dm_gfx_shot_at(long k, const char *path) {   // the Mac's "shot <path>" too (k: frames ahead; the next frame here)
+void dm_gfx_shot_at(long k, const char *path) {   // "shot <path>" (k: frames ahead; the next frame here)
     (void)k; pthread_mutex_lock(&g_smu); snprintf(g_shot_path, sizeof g_shot_path, "%s", path ? path : ""); pthread_mutex_unlock(&g_smu); atomic_store(&g_shot_want, 1);
 }
 static int shot_buf(VkDeviceSize n) {

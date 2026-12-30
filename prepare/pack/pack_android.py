@@ -26,7 +26,7 @@
 # same library and one that lacks a shader stops the build. --no-shaders leaves them out.
 # For an unlisted Switch 2 title, the launcher sets DM_GAMES_DIR to a private build-specific directory. The rewrite step discovers its profile from its own files.
 # The full split (split_android.py) installs verified shader tables there before translation and the final pack.
-# --in-process (the phone's packer, android/ONDEVICE.md: an app may not start programs, and its process must not fork): the rewriter runs in this Python, one module after the other
+# --in-process (the phone's packer: an app may not start programs, and its process must not fork): the rewriter runs in this Python, one module after the other
 # (runpy, with native scan threads), and the shader library is not built here (it must be current in the cache, or --no-shaders).
 # Each module is rewritten into <out>/.rewrite-<module>/, its <module>.android.key last. The pack keeps its earlier code, whole and playable, until every module is complete;
 # then all of them go in together (swap_in), while no game runs. A stopped run keeps its complete modules for the next one. A module without its key in the pack is
@@ -402,7 +402,7 @@ def optional_keys(g):
 
 
 # A profile whose shader tables are the union of several versions of the game (game.tsv shader_versions, titles/README.md), packed from a dump of one of them.
-# build_ipa_from_nsp.py derives a profile with that version's own tables then; a pack needs less: the map's rows say which shaders only another version has.
+# The map's rows say which shaders only another version has.
 # shader_split.py prefixes the source of a shader that first appears in a later version with that version (/v1507328/Common/..., main@v1507328; the first
 # version's rows carry none), so a dump of one listed version may lack exactly the rows tagged with the other listed versions, and they join the keys the dump
 # may lack. Mario Kart 8 Deluxe's map is the union of 4.0.0 and 4.0.1: 135 of its 29,785 rows are tagged /v1507328/, and a dump of 4.0.0 alone was refused as

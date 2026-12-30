@@ -1,6 +1,6 @@
 // Front end on Android (front.h). The guest runs on the calling thread; the window does not pass through here: the launcher hands its Surface to the NVN → Vulkan replay
 // with nxhost_set_window (runtime/vulkan). Text input goes to the launcher's input box (nxhost_text_input_callback); there is no progress screen and no screen to match; nxhost_main is what the APK's launcher calls, with the
-// arguments dmhost takes on the Mac (main.c)
+// arguments the host takes (main.c)
 #include "base/dm.h"
 #include "base/front.h"
 #include "launcher.h"

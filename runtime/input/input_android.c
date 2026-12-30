@@ -1,5 +1,5 @@
 // The launcher's input, motion and rumble calls (input_android.h) into the host: gamepads → dm_pad_set_player, the on-screen controls and phone shakes → dm_input_set
-// (the touch gamepad's path, as on iOS), touchscreen fingers → dm_touch_set, the phone's sensors → dm_motion_set_switch, game vibration → the launcher's rumble callback
+// (the touch gamepad's path), touchscreen fingers → dm_touch_set, the phone's sensors → dm_motion_set_switch, game vibration → the launcher's rumble callback
 #include "guest/hle.h"
 #include "base/front.h"
 #include "hle_haptics.h"

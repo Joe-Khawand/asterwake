@@ -1,4 +1,4 @@
-// Mario Tennis Fever camera and 2D layer callback (android/mtf_wide.c): the build gate is on nro0 (main is a boot stub); a one-view layout's 16:9 aspect becomes the picture's, two or
+// Mario Tennis Fever camera and 2D layer callback (runtime/extras/mtf_wide.c): the build gate is on nro0 (main is a boot stub); a one-view layout's 16:9 aspect becomes the picture's, two or
 // more views and other aspects keep theirs; a narrower picture's camera 0 gets the Vert+ fovy in the register only (other cameras, a wider picture and the camera's memory untouched);
 // the layout projection is scaled into the middle 16:9 once, a full-canvas pane reads the unscaled one through a stand-in, other projections are left; DM_MTF_HUD=0 leaves the 2D
 // layer stretched; 16:9, no shape or another build change nothing. Every case runs in its own process (the shape, the build and the switch are read once).

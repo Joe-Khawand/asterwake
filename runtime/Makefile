@@ -15,7 +15,7 @@ endif
 endif
 GAME_H = gen/$(GAME)/game_profile.h
 # Makes what the C tests need on the computer: the profile's header, the 32-bit thunks, and the two movie decoders as libraries. The Android build is platform/android/host/CMakeLists.txt
-# Third party: libvpx ships the VP8 and VP9 decoder sources (movie decoding, hle_movie.c), with its configuration headers in config/ (arm64, shared by Mac and iOS). Built separately into a static library, file by file, so host changes do not recompile it
+# Third party: libvpx ships the VP8 and VP9 decoder sources (movie decoding, hle_movie.c), with its configuration headers in config/ (arm64). Built separately into a static library, file by file, so host changes do not recompile it
 VPX=../third_party/libvpx
 VPX_SRC=$(sort $(shell find $(VPX) -name '*.c'))
 VPX_OBJ=$(patsubst $(VPX)/%.c,gen/vpx/%.o,$(VPX_SRC))
@@ -27,7 +27,6 @@ $(VPX_LIB): $(VPX_OBJ)
 	rm -f $@; ar rcs $@ $^
 # Third party: dav1d, the software AV1 decoder (hle_movie_av1.c), with its arm64 NEON assembly and its configuration in config/. Its *_tmpl.c files are built
 # through the per-bit-depth wrappers in config/tmpl, and the assembly files other assembly files include (*_tmpl.S, util.S) are not built on their own: the list meson builds.
-# As upstream's (seedds/nxnative runtime/Makefile): the Android build had brought hle_movie_av1.c and third_party/dav1d but not these rules, so the Mac host did not build
 DAV1D=../third_party/dav1d
 DAV1D_SRC=$(sort $(filter-out %_tmpl.c,$(wildcard $(DAV1D)/src/*.c)) $(DAV1D)/src/arm/cpu.c $(wildcard $(DAV1D)/config/tmpl/*.c) \
           $(filter-out %_tmpl.S %/util.S,$(wildcard $(DAV1D)/src/arm/64/*.S)))

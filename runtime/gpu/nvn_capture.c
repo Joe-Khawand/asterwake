@@ -5,7 +5,7 @@
 #include <string.h>
 #if defined(__APPLE__)
 #include <compression.h>
-__asm__(".linker_option \"-lcompression\"");   // libcompression (LZFSE) links itself: the host, the iOS app and the tests that compile this file need no link flag
+__asm__(".linker_option \"-lcompression\"");   // libcompression (LZFSE) links itself: the tests that compile this file need no link flag
 #else
 // No LZFSE outside Apple: captures are written uncompressed (CAP_RAW), and an LZFSE chunk from a Mac capture does not decode
 #define COMPRESSION_LZFSE 0

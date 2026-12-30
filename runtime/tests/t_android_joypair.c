@@ -1,4 +1,4 @@
-// Two separate Joy-Con as one player in the Android host (android/input_android.c), on the Mac: what the launcher's calls (GameActivity, JoyCons.java) become for the host.
+// Two separate Joy-Con as one player in the Android host (runtime/input/input_android.c), on the Mac: what the launcher's calls (GameActivity, JoyCons.java) become for the host.
 // The NDK headers are stand-ins (android_stub), the host's side is recorded here; how the game sees a pair is t_hid.c's t_joy_pair
 #define CLOCK_BOOTTIME CLOCK_MONOTONIC
 #include "input/input_android.c"

@@ -3,7 +3,7 @@
 # Android library's own files in dmsh_xlate_android/, and the Ryujinx projects it references: Ryujinx.Graphics.Shader, Ryujinx.Common, Spv.Generator), by path from
 # the repository root, in sorted order. dmsh_xlate_android/build.sh embeds it in libdmsh_xlate.so (resource "tree", printed by --tree-sha); vk_android_build.py
 # refuses a translator library whose digest is not this tree's. The program form's check is the lock's dll fingerprints (tool_lock); the library form has no dlls,
-# and its embedded Program.cs digest (--source-sha) alone let a library built before a Ryujinx change pass (found 2026-11-03: a Mac library from before the
+# and its embedded Program.cs digest (--source-sha) alone let a library built before a Ryujinx change pass (found 2026-11-03: a library from before the
 # Ampere tensor fix made 28 compute shaders differ). Not a DMSH_CHAIN file: it changes no translation.
 # The APK build checks the same before it packs a stage's library (app/build.gradle nxPackXlateCheck, --check-lib): the library is arm64 Android code that
 # cannot run on the build machine, but NativeAOT keeps its managed resources verbatim, so the tree digest ("tree": 16 hex digits and a newline) and Program.cs

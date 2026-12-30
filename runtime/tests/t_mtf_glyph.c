@@ -1,4 +1,4 @@
-// Mario Tennis Fever glyph gate (android/mtf_glyph.c): on a frame whose draw flag is 0 the store that marks the dirty-rect ring consumed writes the read index back (w8 :=
+// Mario Tennis Fever glyph gate (runtime/extras/mtf_glyph.c): on a frame whose draw flag is 0 the store that marks the dirty-rect ring consumed writes the read index back (w8 :=
 // read index), so the rects stay pending; on a drawn frame w8 stays the write index; a GOT that does not point at the draw flag, and another nro0 build, change nothing.
 // Every build case runs in its own process (the build is checked once).
 #include "extras/mtf_glyph.c"

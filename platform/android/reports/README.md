@@ -49,14 +49,7 @@ The app scans at most 32 MiB of a log. Oversized game logs retain the beginning 
 ## Set up a relay
 
 1. Create a dedicated **private** repository with Issues enabled and an initial README on `main`. Pre-create the labels `bug`, `game`, `prepare` and `crash`. Use a fine-grained token scoped to that one repository with only Contents and Issues read/write plus the required metadata access.
-2. From this directory use Wrangler 4 with an account that can deploy Workers. The config creates one SQLite-backed Durable Object binding named `INBOX`. Choose a unique Worker name for your deployment. Keep the endpoint paused while configuring it.
-
-```sh
-npx wrangler@4 login
-npx wrangler@4 deploy --keep-vars --var REPO:OWNER/REPOSITORY --var BRANCH:main --var PAUSED:1
-npx wrangler@4 secret put GITHUB_TOKEN
-```
-
+2. Use Wrangler 4 with an account that can deploy Workers. The config creates one SQLite-backed Durable Object binding named `INBOX`. Choose a unique Worker name for your deployment. Keep the endpoint paused while configuring it.
 3. Enter the token only at the secret prompt or in the Worker's secret editor. Never put it in the Android build, source tree, command arguments, ordinary variables or logs. Set `PAUSED` to `0` in the Worker settings and deploy the change. Keep `REPO` set to that private repository. `BRANCH` defaults to `main`. Keep the destination stable across retries. Use `--keep-vars` on subsequent deploys. To rotate the token, replace the secret and verify delivery before revoking the old token.
 4. `GET /` returns `Asterwake reports`. This is a liveness check. It does not use GitHub or prove credentials are valid. A deliberate test submission creates a real private issue and commits attachments. Use synthetic data only with the repository owner’s approval.
 
@@ -87,9 +80,8 @@ Search issue titles for the player’s report ID. The helper checks the private 
 
 Use `--groups` to include older reports. It checks the newest open issues (100 by default) and requests each matching log once. Invalid attachments are listed as skipped. A GitHub request failure stops the scan. **Identical log** lists each submission and flags notes and pictures. **Matching crash frames** highlights distinct logs with the same app build, game ID, game version, main binary, signal and relative game frames. Treat these as leads. Similar frames can have different causes. Neither command edits issues or files.
 
-Run the offline checks with a recent Node.js (with `Uint8Array.fromBase64`), Python 3 and JDK 17. They use synthetic inputs and a mock GitHub API.
+Run the offline checks with Python 3 and JDK 17.
 
 ```sh
-node --test platform/android/reports/worker.test.js
-python3 -m unittest discover -s prepare/tests -p 'test*reports*.py'
+python3 -m unittest discover -s app/tests -p 'test*reports*.py'
 ```

@@ -1,12 +1,11 @@
-// Saves through a cloud folder (iCloud Drive), so the Mac app and the iPhone app of one game play on from the same save. Off unless DM_SAVE_SYNC names the folder
-// (each app's launcher sets the folder the player chose in its Cloud saves: mac/launcher.c from the Mac settings window, CloudSaves.m on the iPhone; "icloud" is iCloud Drive/nxnative Saves).
+// Saves through a cloud folder. Off unless DM_SAVE_SYNC names the folder.
 // The folder holds one file per game, <folder>/<title ID>/save.dmsync (a folder named after the title ID is taken as the game's own): the committed save (DM_SAVE and DM_SAVE_device) packed into one file. iCloud replaces a file as a
 // whole but syncs a folder file by file, and a save that is half one device's and half the other's is worse than either.
 // When: the cloud's copy comes in at the game's first save mount (hle_fs.c, before the work directory is cloned from the committed save); the committed save goes out a few
-// seconds after a Commit, on a thread of its own (the game never waits), when the iPhone app goes to the background, and from the Mac launcher once the host has exited.
+// seconds after a Commit, on a thread of its own (the game never waits).
 // Which way: <DM_SAVE>.sync keeps the hash of the save last known to be the same here and in the cloud. Only the cloud's changed: it comes in; only this one changed: it goes out;
 // both changed (played on both without syncing in between, or the first sync of a device that has a save of its own): the newer one wins and the other is kept.
-// Every save this replaces, here or in the cloud, is kept first in <DM_SAVE>-backups/<date> <side>. On Apple platforms the newest 10 of each side stay.
+// Every save this replaces, here or in the cloud, is kept first in <DM_SAVE>-backups/<date> <side>.
 // On Android a dated folder may be the player's own backup. Leave the player to remove old copies.
 #pragma once
 #include <stdint.h>
@@ -35,14 +34,14 @@ ss_way ss_decide(const char *local, const char *base, const char *remote, int64_
 // ---- the host ----
 void save_sync_mount(const char *save, const char *title);   // the game's first save mount (hle_fs.c): brings the cloud's save in when it is the one to keep, starts the sender
 void save_sync_committed(void);           // a Commit went through (hle_fs.c, under its locks: it only wakes the sender)
-int save_sync_flush(int timeout_ms);      // sends now what was committed and not sent (the iPhone app going to the background): 1 = in step with the cloud, 0 = not (yet)
-int save_sync_after_exit(const char *save, const char *title);   // the Mac launcher once the host has exited (a crash included): 1 = in step, 0 = not
+int save_sync_flush(int timeout_ms);      // sends now what was committed and not sent: 1 = in step with the cloud, 0 = not (yet)
+int save_sync_after_exit(const char *save, const char *title);   // once the host has exited (a crash included): 1 = in step, 0 = not
 // The Android host snapshots both siblings under one path lock. Installation verifies the local backup and uses the same journal as a game commit.
 int dm_fs_sync_pair(const char *save, const char *copy);
 int dm_fs_install_sync(const char *save, const char *incoming, const char *backup, const char *hash);
 
-// ---- what the platform provides (weak defaults in save_sync.c: plain file copies, which the Mac's iCloud Drive takes) ----
-// Copies the cloud's file to a local one; the iPhone app goes through NSFileCoordinator, which downloads a file iCloud has only listed (SaveSync.m).
+// ---- what the platform provides (weak defaults in save_sync.c: plain file copies) ----
+// Copies the cloud's file to a local one.
 // 1 = copied, 0 = there is none, -1 = failed
 int front_save_sync_fetch(const char *cloud, const char *local);
 // Puts a local file at the cloud path, replacing the file there as a whole. 1 = done

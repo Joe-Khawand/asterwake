@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Native 4:3 UI layout rules for Pokemon Pokopia v2.0.1 (kg175 port from analysis/lite3 + analysis/kgshape145).
-// Pure portable C so macOS and host unit tests compile alongside the Android host.
+// Pure portable C so host unit tests compile alongside the Android host.
 #pragma once
 #include <stdint.h>
 

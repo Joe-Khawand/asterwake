@@ -218,14 +218,10 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Check:** `t_audio` checks from inside the AAudio stand-in that the output under construction is absent from the registry. It also exercises output lifetimes and watchdog recovery under TSan.
 - **Found on:** host unit tests; no particular game's failure was attributed to this race.
 
-### Audio across a background round trip on the Mac
-
-`DM_AUDIO=1 DM_AUDIO_MUTE=1` takes the real Core Audio path with the output silenced, and `DM_OE_SCRIPT="bg=1@60,bg=0@66"` runs the same sequence as the iOS lifecycle callbacks (focus, audio take-over, guest clock freeze, graphics suspend). Send `dmhost` `SIGSTOP` / `SIGCONT` between the two to imitate iOS suspending the process. The silent sink that stands in while in the background does not make up the time the process was suspended (it used to pull seconds' worth at once and log hundreds of underruns).
-
 ### Several outputs at once (`audio #N`)
 
 - **Symptom:** combined numbers mislead: one fully fed output plus one fed by nobody look like "every other callback underruns, 2.0 blocks queued".
-- **Cause:** a game may open several outputs. Engage opens one AudioOut from Wwise (`main+0x177d924`, no release event, the game polls); on the phone it opened a second one later, and the Mac runs never did. Unity's FMOD also has an output (`main+0x4aec0c` / `0x4aec4c`).
+- **Cause:** a game may open several outputs. Engage opens one AudioOut from Wwise (`main+0x177d924`, no release event, the game polls); on the phone it opened a second one later. Unity's FMOD also has an output (`main+0x4aec0c` / `0x4aec4c`).
 - **Fix:** the host logs each output as `audio #N`: the open with its call site, Start / Stop / Close (the first 32 per output), and the callback statistics normally every 2000 of that output's callbacks, through the [watchdog](#periodic-diagnostics-outside-the-audio-callback).
 - **Found on:** [Fire Emblem Engage](../../titles/0100A6301214E000/README.md).
 
@@ -286,7 +282,7 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 
 - **Symptom:** `AudioOut sample rate 44100 not supported`, and the game ends at boot.
 - **Cause:** games on early SDKs open their output at their own rate; the host took 48 kHz only.
-- **Fix:** 8 to 96 kHz open (`hle_audio.c`). The queue plays at the game's rate; Core Audio converts on Apple systems, the existing resampler or the device on Android, and the silent sink keeps the rate's pace.
+- **Fix:** 8 to 96 kHz open (`hle_audio.c`). The queue plays at the game's rate; the existing resampler or the device converts on Android, and the silent sink keeps the rate's pace.
 - **Check:** `t_output_stream` (44.1 kHz on the silent sink).
 - **Found on:** Mega Man Legacy Collection (SDK 3.7), from a player's report; not run here.
 
@@ -417,7 +413,7 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
   - `[codec] AV1|VP9|… decoder N at T s`, `started at`, `stopped or flushed at`, `finalized at`: a movie's start and end (a movie's sound is the game's own, not the host's: these times, the Opus lines and the renderer windows together show whether the first movie's sound stopped when the second began).
   - `audio #N OutputStream at T s, the last 5 s: W writes (F frames), R refused; the game asked for room Y times, none left on Z; P purges (Q frames dropped); starts, stops; queued now …` for SDK 21's stream (Star Fox): voice writes that stop show the game side, refusals and a full queue the host side.
 - **Phone run (2026-11-16, 0.3.24's source plus these lines, system driver, new save, 176 s of the opening movies):** the lines print as described. Every movie decoded its sound with six older-interface Opus decoders (3,072 frames per 10 s, none failed, none all zero, peak 3,000 to 10,000), the renderer was not silent in any 15 s window, and each AV1 decoder was stopped, flushed and finalized before the next movie began, with no overlap or mute second movie. So #324 did not reproduce here, and no host fault shows in this path. The game never finalizes its Opus decoders (24 alive after four movies, 0 finalizes): the host keeps a 512-byte state for each, a small leak, not a cause.
-- **Check:** `python3 prepare/pack/issue_digest.py <N>` prints the `-- audio` section. Ask for a 60 s+ log in a music area; with `DM_AUDIO_DUMP=<file>` the output is also recorded (the check in [Checking audio without listening](#checking-audio-without-listening)).
+- **Check:** Ask for a 60 s+ log in a music area; with `DM_AUDIO_DUMP=<file>` the output is also recorded (the check in [Checking audio without listening](#checking-audio-without-listening)).
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../titles/0400486024DEC000/README.md) (#309 no music on Snapdragon 8 Elite Gen 5, #282 distortion on the Odin 3, #324 the second opening cutscene); [Star Fox](../../titles/0400E88025B1A000/README.md) (#238).
 
 ## Timing and catch-up
@@ -427,7 +423,7 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Symptom:** the light limiter crashed on a null state pointer (`ApplyLightLimiterEffect`, `sdk+0x228494` / `sdk+0x228614`).
 - **Cause:** an effect's "needs init" parameter state (`LightLimiterInfo::Update`) is set only in the update where the game flags it new and is consumed by the next command generation; a second `RequestUpdate` before any render copies the game's value over it. On Horizon, `AudioRenderSystem::Update` clears the renderer's `SystemEvent` under its update lock before it returns success (SDK 16 `sdk+0x20c264`), so a signal from a frame rendered before the update is dropped and the game's next `WaitSystemEvent` blocks for a render of the updated state. The host opens the renderer as CPU + manual (`ar_open`): `ExecuteAudioRendererRendering` signals the renderer event the game waits on (`a->ev`), while the SDK's `Update` clears only its own internal event, which nothing signals in that mode. A frame rendered before an update (the render thread's first frame before the game's first update, or one rendered while the sound thread worked between its wait and its update) left a stale signal, the wait returned at once, and the second update came with no render in between.
 - **Fix:** `h_ars_Update` (`hle_audren.c`) runs the SDK's `Update` holding the renderer's lock (`a->mu`, which `render_main` holds over its render and the SDK's signal) and, on success, clears `a->ev`: `hle_clear_system_event` for the bound kernel event (device 0), `nn::os::ClearSystemEvent` for an explicit CPU renderer's local event in auto mode. An explicit CPU + manual renderer's event is left to the game. Since 2026-12-07 this replaces the catch-up frame the hook used to render when nothing was rendered since the last update (and its queue and waits, [An update that waited for the catch-up queue](#an-update-that-waited-for-the-catch-up-queue)).
-- **Found on:** [Super Mario Bros. Wonder](../../titles/010015100B514000/README.md). On Wonder 1.2.1 on the Mac, with the catch-up frames off and no event clear the `sdk+0x228614` crash came back after update 27; with the clear, no back-to-back updates, crashes or underruns in 1,800 frames. Not run on a phone yet.
+- **Found on:** [Super Mario Bros. Wonder](../../titles/010015100B514000/README.md). Not run on a phone yet.
 - **Check:** `t_audren_work` (the event an open records, cleared by a successful update and kept on a failed one or for a manual renderer; an update waiting for the renderer's lock counts as host work) and `t_audren_layout` (polling updates neither render nor block; an event-paced sound thread with a stale signal and a slow step between wait and update always has a render between two updates). `DM_AUDREN_TRACE=1` logs each of the first 200 updates with the number of frames rendered since the previous one.
 
 ### A sound driver that never waits on the renderer event
@@ -443,7 +439,7 @@ The service accepts the fixed REV1–REV4 update layout at 32 or 48 kHz. Its CPU
 - **Symptom:** movies play at about half their rate (16 fps for a 29.97 fps Bink movie), frames of about 62 ms with the GPU at 0.4 ms and the CPU nearly idle; `catch-up renders so far` grows by about 1,800 per 2,000 renders while a movie plays.
 - **Cause:** Bink's sound driver polls the renderer from the game's rendering thread, several times per movie frame: `RequestUpdateAudioRenderer`, then `GetReleasedWaveBuffer` (Batman: Arkham Asylum 1.0.1, `main+0x950a0`). Each poll found nothing rendered since the last, so `h_ars_Update` rendered a catch-up frame; with the 4-frame queue full it waited for the render thread to play one (about 5 ms, at most 50 ms), and before that it waited up to 15 ms for the render thread's next frame (`DM_AUDREN_WAIT`). The rendering thread stalled in those waits. On the console an update never renders or waits for a frame.
 - **Fix:** `h_ars_Update` no longer renders or waits (`hle_audren.c`); the event clear in [At least one rendered frame between two updates](#at-least-one-rendered-frame-between-two-updates) takes the catch-up frames' place, and `render_main` renders every frame. The catch-up queue, its counts (`catch-up renders so far` in the `audren: render time` line, `catch-up` in the thread dump's `audren: renderer` line) and `DM_AUDREN_WAIT` are gone since 2026-12-07.
-- **Found on:** Batman: Arkham Asylum (`0100E870163CA000`, 1.0.1, SDK 14.3.0; not in the games table): with the full-queue wait removed the opening movie went from 16 to 30 fps on the Mac. Not run with this tree.
+- **Found on:** Batman: Arkham Asylum (`0100E870163CA000`, 1.0.1, SDK 14.3.0; not in the games table). Not run with this tree.
 - **Check:** `t_audren_layout` (twelve polling updates neither render nor block). On a run log, the `audren: render time` lines no longer carry a catch-up count.
 
 ### Sound that drags and crackles: frames rendered in the output's bursts (Android)

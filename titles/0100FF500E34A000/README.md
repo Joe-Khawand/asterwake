@@ -23,7 +23,7 @@ the SDK takes the existing function-matched address-region adaptations.
 4.8 GB resident / 5.2 GB GPU while pool and serial counts stayed nearly flat.
 A descriptor census found 3,227 finalized textures' cached views retaining
 1.1 GB of Switch texture storage. With the general
-[descriptor-view retirement fix](../../docs/reference/nvn-objects.md#finalized-textures-kept-by-registered-descriptor-views),
+descriptor-view retirement fix,
 28,643 retired descriptors held zero cached views; the battle stayed near
 2.1 GB resident / 2.5 GB GPU through frame 18,600. Late command replay and
 compatible views are covered by the Metal texture tests.
@@ -83,9 +83,9 @@ the user's request.
 
 ## Found on this game
 
-- [Float32 vertex padding through integer inputs](../../docs/reference/rendering.md#float32-vertex-padding-through-integer-inputs).
+- Float32 vertex padding through integer inputs.
 - [Monolith ARH1, XBC1 and HCPS/SLCT shader containers](../../docs/reference/shaders.md#monolith-arh1-xbc1-and-hcpsslct-shader-containers): loose programs, effects and model/map streams.
-- [Finalized textures kept by registered descriptor views](../../docs/reference/nvn-objects.md#finalized-textures-kept-by-registered-descriptor-views).
+- Finalized textures kept by registered descriptor views.
 
 ## Open
 

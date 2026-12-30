@@ -2,7 +2,6 @@
 # A window for prepare/pack/pack_android.py: pick a game (a .nup file or a dump folder), see what it holds and whether the tools work, then prepare its pack
 # (the rewritten code and the Vulkan shader library) with a progress bar and the packer's log. The packing itself is pack_android.py's, run as a subprocess with
 # the arguments the window shows, so the command line and the window make the same pack.
-# Start it with prepare/pack/bananative.command (macOS) or prepare/pack/bananative.bat (Windows), which find or make the environment it needs (platform/android/environment.yml).
 # Usage: <env python> prepare/pack/pack_gui.py [<game folder | .nup file>]   (exit 1 when Tk is missing)
 import os, queue, re, signal, subprocess, sys, threading, time
 from pathlib import Path

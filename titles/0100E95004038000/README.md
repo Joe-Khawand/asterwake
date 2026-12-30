@@ -67,7 +67,7 @@ A device write watchpoint identifies `udc_note_draw`. The nine-element `g_sd`
 ends exactly where `g_pass` begins in this build. Its tenth, 56-byte stencil
 record overlaps the pass cache: write flags at offsets 34/35 change depth
 `0x00000104` to `0x01010104`. The general correction is
-[ten attachment records for eight colors and depth-stencil](../../docs/reference/rendering.md#ten-attachment-records-for-eight-colors-and-depth-stencil).
+ten attachment records for eight colors and depth-stencil.
 Disabling only the unwritten-store tracking (`g_udc_ab=0`, TBDR still off) in
 the running app clears Rex at the same camera angle; this is a diagnostic
 control, not the shipped fix. AddressSanitizer reproduces the old overflow
@@ -87,7 +87,7 @@ writers (`shd_lgt.wishp` var3: `ef07fd3d5046164f`, `aa9a0923524b7e46`,
 the next free byte and set a bit in an R32Uint image, and every other fragment
 writes 0. The host drew them with COPY, so the list was replaced fragment by
 fragment. Hand-patching the five writers to OR into their target removed the
-boxes; the general fix is [Logic operations through a library of its own](../../docs/reference/rendering.md#logic-operations-through-a-library-of-its-own)
+boxes; the general fix is [Logic operations through a library of its own](../../docs/reference/rendering.md#logic-operations)
 (4,245 `_bl` libraries for this game, 101 MB on the Mac). The reporter's lead,
 3 of 21 64×64 cube-map arrays with few non-zero bytes, counts guest memory the
 CPU wrote and does not bear on it.
@@ -261,11 +261,11 @@ that diagnostic launch did not yet have a shader map configured.
 
 ## Found on this game
 
-- [Ten attachment records for eight colors and depth-stencil](../../docs/reference/rendering.md#ten-attachment-records-for-eight-colors-and-depth-stencil): the iPad character smear and malformed skinning pipeline formats.
+- Ten attachment records for eight colors and depth-stencil: the iPad character smear and malformed skinning pipeline formats.
 - Combined depth-stencil formats stay paired in passes and pipeline keys: combined storage on iPadOS; see [Rendering](#rendering).
 - [Monolith ARH1, XBC1 and HCPS/SLCT shader containers](../../docs/reference/shaders.md#monolith-arh1-xbc1-and-hcpsslct-shader-containers).
 - [Queue initialization captures the raster origin](../../docs/reference/rendering.md#queue-initialization-captures-the-raster-origin).
-- [Logic operations through a library of its own](../../docs/reference/rendering.md#logic-operations-through-a-library-of-its-own): the light probe lists; see [Rendering](#rendering).
+- [Logic operations through a library of its own](../../docs/reference/rendering.md#logic-operations): the light probe lists; see [Rendering](#rendering).
 - [Ordering barriers before a draw that writes](../../docs/reference/rendering.md#ordering-barriers-before-a-draw-that-writes): the skinning draws; see [Rendering](#rendering).
 - Present thread rescues a silent display link: the motion review's windowed timing comparison is confounded by repeated stalls; see [Controller motion review](#controller-motion-review).
 - [Monolith's native frame interval](../../docs/reference/frame-rate.md#monoliths-native-frame-interval) (the same engine implementation; no cap set here until the game is tested at one).

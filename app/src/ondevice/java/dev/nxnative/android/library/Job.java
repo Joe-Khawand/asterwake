@@ -446,7 +446,7 @@ public final class Job {
         return !dir.exists() || l != null && l.length == 0;
     }
 
-    /** Whether the job made its pack folder (own_pack): a folder that was there before, a Mac pack say, is the user's and is never deleted by the app */
+    /** Whether the job made its pack folder (own_pack): a folder that was there before is the user's and is never deleted by the app */
     public synchronized boolean ownsPack() { return o.optBoolean("own_pack", false) && adopted().isEmpty(); }
 
     /** Another pack folder for a new job (Ondevice's ondevice_pack: agents' test runs, never the app's packs/&lt;id&gt; or a pack beside the dump) */

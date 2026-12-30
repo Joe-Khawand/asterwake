@@ -466,7 +466,7 @@ def main(argv=None):
     ap.add_argument('--xlate-batch', type=int, default=0, help='shaders a translator call (DMSH_VK_BATCH for this run; 0: the build\'s default, 64): the launcher\'s background verify takes 16, so a stop (a game starts) lands within seconds')
     ap.add_argument('--max-bytes', type=int, default=0, help='no build when the layer folder holds more than this (the app\'s quota, LayerGuard); 0: no limit')
     a = ap.parse_args(argv)
-    laps = []   # where the setup's time goes (the line before the build): the phone's runs took 3 s of it, the Mac's under 1 s
+    laps = []   # where the setup's time goes (the line before the build): the phone's runs took 3 s of it
     def lap(name): laps.append((name, time.time()))
     play_cores()
     game = G.load(a.game)

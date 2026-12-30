@@ -25,7 +25,7 @@ public final class PrepareText {
     /**
      * The start of vk_android_build.py check_translator's refusal after "[RED] ": the APK's translator library is not the one its own tools expect (a library from
      * another source tree, an embedded source that is not the lock's, a library without --tree-sha). Nothing on the phone can mend it; Gradle's nxPackXlateCheck
-     * stops such a build (android/ONDEVICE.md, In the APK). test_android_preparetext.py checks the tool still prints this text
+     * stops such a build. test_android_preparetext.py checks the tool still prints this text
      */
     static final String XLATE_MISMATCH = "translator does not match the lock file: ";   // the tool's own words (vk_android_build.py check_translator): matched, never translated
 

@@ -1,4 +1,4 @@
-// Diagnostic DM_FD_LOG=<seconds>: every this many seconds log one line with "the number and breakdown of file descriptors the process has in use" (whether long play sessions will hit the open file limit: the iOS soft limit defaults to 256, raised to 4096 at startup in host_preload, main.c).
+// Diagnostic DM_FD_LOG=<seconds>: every this many seconds log one line with "the number and breakdown of file descriptors the process has in use" (whether long play sessions will hit the open file limit).
 // fstat each descriptor to determine its type; for regular files / directories get the path (plat_fd_path: fcntl F_GETPATH, /proc/self/fd) and classify by where it points. Read-only, touches no descriptor; no thread is started when the variable is unset.
 #include "guest/hle.h"
 #include "base/dm.h"

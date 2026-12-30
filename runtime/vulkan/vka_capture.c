@@ -1,7 +1,7 @@
 // DM_NVN_CAPTURE on Android: one frame captured at the replay boundary (nvnQueueSubmitCommands → mtl_exec) into one file, for the replayer on the phone (vka_replay.c,
-// nxhost_replay; platform/android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. It is runtime/nvn/nvn_capture.inc (the Mac's) with the Vulkan
+// nxhost_replay; platform/android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. The Vulkan
 // replay's tables: the pools (vka_mem.c), the texture and sampler registries and the images by serial (vka_tex.c), and the shader library's binding records for the interface hash.
-// The file format is nvn_capture.h's, written uncompressed (no LZFSE here). What a frame holds, and how each later submit adds what changed, is described in nvn_capture.inc.
+// The file format is nvn_capture.h's, written uncompressed (no LZFSE here).
 // Images whose content only the GPU has (render targets, copy and clear destinations, and images filled once from storage that may have changed since) are read back; images that
 // follow their storage (tracked) are made again from the pools at replay. Each capture step waits for the GPU first; that changes the frame's timing, not what it renders.
 //   DM_NVN_CAPTURE=<frame>:1:<path>      the frame-th present (counted from the first, as DM_NVN_SHOT counts them)
@@ -535,8 +535,8 @@ static void cap_registries(uint32_t submit, int high) {
         if (ok == o->ok && (!ok || (has_v == o->has_v && img == o->img && !memcmp(&t, &o->t, sizeof t) && (!has_v || !memcmp(&v, &o->v, sizeof v))))) continue;
         *o = (treg_seen){(uint8_t)ok, has_v, img, t, v};
         cap_treg e = {id, (uint8_t)ok, has_v, 0, img, t, v};   // pad: 1 = RegisterImage
-        // Storage in no live pool: the ID was registered before its pool was finalized (the Vulkan replay keeps such entries and their images, where nvn_mtl.m drops their views:
-        // treg_drop_pool_views). gone = 1 says so; the entry stays registered at replay, without storage
+        // Storage in no live pool: the ID was registered before its pool was finalized (the Vulkan replay keeps such entries and their images).
+        // gone = 1 says so; the entry stays registered at replay, without storage
         if (ok && !cap_in_pool(&t)) { e.gone = 1; g_cap_gone++; }   // kept registered (its image's content is captured by serial), without storage (cap_tex_enc)
         if (ok) reads[nreads++] = t;
         cap_buf_put(&tb, &e, sizeof e);

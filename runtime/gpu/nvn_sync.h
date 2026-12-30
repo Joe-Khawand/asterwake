@@ -10,7 +10,7 @@ static inline uint64_t new_serial(void) { return ++nvn_serial; }
 static inline void serial_floor(uint64_t s) { uint64_t c = atomic_load(&nvn_serial); while (c < s && !atomic_compare_exchange_weak(&nvn_serial, &c, s)) {} }
 // New serial (> 0, globally increasing)
 uint64_t nvn_new_serial(void);
-// Serials handed out from now on are above s (runtime/vulkan/tests/nvn_replay.m: the objects of a capture keep the live run's serials)
+// Serials handed out from now on are above s (runtime/vulkan/vka_replay.c: the objects of a capture keep the live run's serials)
 void nvn_serial_floor(uint64_t s);
 
 extern pthread_mutex_t nvn_susp_mu;
@@ -24,7 +24,7 @@ void dm_gfx_leave(void);
 extern size_t nvn_nfl;
 // Later writes (tex_dirty_upload): a texture first resolved before the CPU filled it stays a GPU-only texture, and the first-use check in hle_nvn.c never runs for it again.
 // Once per submission, when guest memory has changed since the last look, the registered textures whose pages were written since registration become CPU-written
-// (tex_mtl_ in nvn_mtl.m then drops the GPU-only texture and uploads it). Tears of the Kingdom fills its 5120x5120 BC4 roughness atlas from the CPU after first binding it,
+// (the replay then drops the GPU-only texture and uploads it). Tears of the Kingdom fills its 5120x5120 BC4 roughness atlas from the CPU after first binding it,
 // as tiles stream in. A texture the GPU writes (render target, shader-written image) may share pages with data the CPU writes: it leaves the list without an upload, which would
 // replace the GPU's content
 // Each poll looks at no more than FT_POLL_BYTES of registered textures, going on where the last one stopped; any guest write starts another pass over the whole list.

@@ -1413,7 +1413,7 @@ public final class PackService extends Service {
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the
         // tools take where they take the folders (platform/android/NUP.md "Naming a package"); the dump itself goes to pack_android.py as it is, folder or .nup
         String upRomfs = DumpCheck.versionPath(dump, j.version(), "romfs"), upMain = DumpCheck.versionPath(dump, j.version(), "exefs/main");
-        if (j.program() > 0) {   // program n (pack_android.py --program): its own main with program 0's newest RomFS, its "conorig", which the Mac's split reads for it too
+        if (j.program() > 0) {   // program n (pack_android.py --program): its own main with program 0's newest RomFS, its "conorig"
             upRomfs = DumpCheck.versionPath(dump, DumpLayout.originalVersion(dump), "romfs");
             if (Nup.isNup(dump)) upMain = Nup.spec(dump, "program/" + j.program(), "exefs/main");
             else {
@@ -1474,7 +1474,7 @@ public final class PackService extends Service {
                 if (bad != null) return bad;
                 tool = "prepare/shaders/vk_android_build.py";
                 argv = new String[] {"--target", "vulkan", new File(split, "pkg").getPath(), lib.getPath()};
-                // a profile with a selected set (shader_seen.tsv): only its keys, with their paired pixel shaders, as the Mac's selected build (platform/android/SHADERS.md "Selected shaders")
+                // a profile with a selected set (shader_seen.tsv): only its keys, with their paired pixel shaders (platform/android/SHADERS.md "Selected shaders")
                 selected = pair == null ? selection(j) : null;
                 // a split without some of the profile's optional shaders (shader_optional.tsv, splitMatchesProfile): the key list is the map's (or the selection's) other
                 // keys, so vk_android_build.py with DMSH_VK_REQUIRE_ALL=1 neither stops on them nor passes a shader that did not build
@@ -2015,7 +2015,7 @@ public final class PackService extends Service {
     }
 
     /**
-     * null when the split found the shaders the app's profile lists (the rows of its shader_map.tsv, as a Mac split of the same dump writes them), else what to do.
+     * null when the split found the shaders the app's profile lists (the rows of its shader_map.tsv), else what to do.
      * vk_android_build.py builds the keys of the profile's map from the split's package: another map means a dump with other shaders (modified, or incomplete).
      */
     private String splitMatchesProfile(Job j, File split) {

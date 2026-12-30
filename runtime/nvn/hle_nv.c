@@ -3,7 +3,7 @@
 // (on Switch 2 they also set up nn::gs's graphics allocator), which the SDK's movie extractor still allocates with (movies.md, Movie extractor allocations need the SDK graphics allocator)
 #include "guest/hle.h"
 
-// The graphics pool the game installs (nv::MemoryInfo reports on it). Nothing is allocated from it on the host: the graphics layer allocates its own Metal objects
+// The graphics pool the game installs (nv::MemoryInfo reports on it). Nothing is allocated from it on the host: the graphics layer allocates its own objects
 static struct { void *mem; unsigned long size; int inited; } g_nv_pool;
 
 #define WHY "NVN has been replaced wholesale with a host null device, so the driver glue layer has nothing to do"
@@ -27,7 +27,7 @@ HLE_FORCE("_ZN2nn2gs3sdk30CheckGraphicsSystemInitializedEPKcm", "the graphics sy
 // null context faulted at sdk+0x151fb0. The callers time GPU work with their own counter timestamps: Welcome Tour's Bezel profiler passes each render pass's GPU region
 // (main+0x30a8f4) and the whole frame's (main+0x30a808), where the frame load it feeds dynamic resolution is the frame's scheduled time + the time the application was not
 // scheduled since the last frame + 0.36 ms. A busy-time answer would count the GPU's idle time between frames as taken and read every frame as full. The host's counter
-// timestamps are its model of the console GPU's timeline (nvn_mtl.m, ts_mode), on which the application is the only client, so it holds the GPU for the whole interval
+// timestamps are its model of the console GPU's timeline, on which the application is the only client, so it holds the GPU for the whole interval
 HLE_FORCE("_ZN2nn2gs3sdk27QueryApplicationGpuTimeSpanEPNS_8TimeSpanEmm", "application GPU scheduling time: the application is the only client of the host's GPU timeline",
           Result, h_gs_GpuTimeSpan, int64_t *out, uint64_t begin, uint64_t end) { *out = end > begin ? (int64_t)(end - begin) : 0; return RES_OK; }
 // nv::MemoryInfo is 64-bit counters, the SDK fills them from sign-extended 32-bit driver counters. Its size follows the SDK: 0x20 bytes (four counters) on SDK 10 and older,

@@ -13,7 +13,7 @@ GINC = $(if $(strip $(GAME)),-I../gen/$(GAME) -I../../titles/$(GAME),$(error GAM
 $(B)/t_fs $(B)/t_fs_case $(B)/t_fs_commit_list $(B)/t_fs_commit_list_tsan: ../files/romfs_image.h
 $(addprefix $(B)/,t_fs t_fs_case t_fs_commit_list t_fs_commit_list_tsan t_fs_directory t_fs_results t_nup_dump t_mii_sysdata t_save_sync): ../base/swap_tree.h
 GAME_H = ../gen/$(GAME)/game_profile.h
-# hle_movie.c and android/av_android.h ask the Vulkan replay whether the swapchain swaps red and blue (vka_swap_rb, a weak reference the Android host defines); Mach-O links a weak
+# hle_movie.c and runtime/media/av_android.h ask the Vulkan replay whether the swapchain swaps red and blue (vka_swap_rb, a weak reference the Android host defines); Mach-O links a weak
 # reference to an undefined symbol only when it is named as allowed to stay undefined
 WEAK_HOST = -Wl,-U,_vka_swap_rb
 
@@ -298,7 +298,7 @@ $(B)/t_gesture: t_gesture.c ../input/hle_touch.c ../base/front.h ../base/dm.h $(
 	$(CLANG) -O1 -Wall -Wno-unused-function $(GINC) -o $@ t_gesture.c ../input/hle_touch.c
 $(B)/t_thread_leak: t_thread_leak.c ../guest/thread.c ../base/dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -Wno-unused-function $(GINC) -o $@ t_thread_leak.c
-# zstd's decompressor for the NUP container tests (nup_image.h, built with DM_NUP_ZSTD as the Android host is; the Mac host is built without it)
+# zstd's decompressor for the NUP container tests (nup_image.h, built with DM_NUP_ZSTD as the Android host is)
 $(B)/zstddec.o: ../../third_party/zstd/zstddeclib.c | $(B)
 	$(CLANG) -O2 -w -c -o $@ $<
 $(B)/t_fs: t_fs.c t_fs_stub.c ../files/hle_fs.c ../files/save_sync.c ../files/save_sync.h ../guest/hle_bigstack.c ../guest/hle.h ../base/dm.h ../files/nup_image.h ../files/lz4_block.h ../files/nsp_toc.h nup_fixture_zst.h $(B)/zstddec.o $(GAME_H) | $(B)
@@ -658,7 +658,7 @@ $(B)/t_android_movie_end: t_android_movie_end.c ../media/hle_codec_video.c ../me
 	$(CODEC_LOST_C) -Wno-tautological-compare -I../../third_party/dav1d/include $(MOVIE_INC) -o $@ t_android_movie_end.c $(MOVIE_SRC) ../gen/vpx/libvpx.a
 $(B)/t_android_input: t_android_input.c ../input/input_map.c ../input/input_map.h ../vulkan/vka_present_fit.h ../input/motion_fusion.h ../input/dm_input.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -o $@ t_android_input.c
-# Two separate Joy-Con as one player (android/input_android.c, with stand-ins for the NDK's headers)
+# Two separate Joy-Con as one player (runtime/input/input_android.c, with stand-ins for the NDK's headers)
 $(B)/t_android_joypair: t_android_joypair.c ../input/input_android.c ../input/input_android.h ../shell/launcher.c ../shell/dialogs.c ../shell/launcher.h ../input/input_map.c ../input/pad_motion.h ../input/pad_slots.h ../input/hle_haptics.c ../input/hle_haptics.h ../input/dm_input.h $(wildcard android_stub/*/*.h) $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -Wl,-dead_strip -Iandroid_stub $(GINC) -o $@ t_android_joypair.c ../input/hle_haptics.c
 # The Android Vulkan replay's shader library reader and binding walker (runtime/vulkan/vka_shlib.c, vka_bind.c) with the vendored zstd decoder and the write log (vka_gml.h); DM_VK_SHLIB=<dmsh_vk.lib> adds the real library

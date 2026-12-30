@@ -26,7 +26,7 @@ class GfpakTests(unittest.TestCase):
     def setUp(self):
         self.calls = []
         self.real_oodle = shader_split.oodle
-        def fake_oodle(comp, n):   # stands in for the game's decoder in the Mac host (DM_OODLE_SERVE)
+        def fake_oodle(comp, n):   # stands in for the game's decoder in the host (DM_OODLE_SERVE)
             self.calls.append((bytes(comp), n)); return b'K' * n
         shader_split.oodle = fake_oodle
 

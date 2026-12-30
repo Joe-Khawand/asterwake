@@ -1,11 +1,11 @@
 // nn::oe (application operating environment): on the real device the console state is queried through the am/oe services; the host gives fixed state directly.
 // oe::Initialize is in hle_sdkinit.c, not here.
-// Environment switches: DM_OPMODE=0 handheld / 1 console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code; the iOS app sets it from the IPA's DMLanguage, main.m).
+// Environment switches: DM_OPMODE=0 handheld / 1 console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code).
 #include "guest/hle.h"
 #include "guest/hle_wait.h"
 #include <ctype.h>
 
-// The operation mode is runtime state (the front end can change it: iOS overheat downgrade switches to handheld): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
+// The operation mode is runtime state (the front end can change it): the single source is here, taken once from DM_OPMODE at startup, the environment variable is not read again afterwards
 #include <signal.h>
 #include <stdatomic.h>
 #include <unistd.h>
@@ -102,7 +102,7 @@ static _Atomic int g_ntf_opmode, g_ntf_perfmode, g_ntf_gfxscale, g_ntf_resume;  
 // Notification event (Hades main+0x3ed18c polls it every frame and pops one message each time it fires): the SDK's version returns the event oe::Initialize would have
 // created, and the host's oe::Initialize is a no-op, so TryWaitSystemEvent asserted on it. A host-owned auto-clear SystemEvent instead, which follows the queue as the am service's
 // does: signalled while a notification is queued, cleared when the last one is popped. Monster Hunter Rise's MessageSuperviseThread (main+0x6bc8fc4) waits on it with WaitAny,
-// which does not clear it, then pops until the queue is empty; when the event was only ever signalled, the first focus change on iOS left it set and the thread spun on a core
+// which does not clear it, then pops until the queue is empty; when the event was only ever signalled, the first focus change left it set and the thread spun on a core
 // (995 ms/s, 5-6 W on an iPhone). The count is read and the event set or cleared under g_mq_lock, so a push racing a pop cannot leave it cleared over a queued notification
 // (lock order g_mq_lock → G → g_se_lock; nothing takes g_mq_lock while holding G)
 static uint8_t g_mq_ev[0x80] __attribute__((aligned(16)));
@@ -133,7 +133,7 @@ static void mq_push_(uint32_t m) {
 static void oe_state_set(int m, int scale, int64_t size, int in_hand);   // with the graphics scale and size, below
 // Called by the front end (overheat downgrade etc.): change the state and push 30 / 31 (and 300 when the scale follows the mode) according to the switches the game has turned on
 void dm_set_opmode(int m) { oe_state_set(m, -2, -1, 0); }
-// FocusState: 1 InFocus, 2 OutOfFocus, 3 Background. The front end calls dm_focus_set (iOS lifecycle / Mac window losing focus)
+// FocusState: 1 InFocus, 2 OutOfFocus, 3 Background. The front end calls dm_focus_set
 static _Atomic int g_focus = 1; static _Atomic uint64_t g_focus_in_ns;   // the front end's state; time of its most recent entry into InFocus
 // Focus handling mode the game set (-1: none). The SDK's oe::SetFocusHandlingMode (SDK 18 sdk+0x3c5770) turns it into am's SetFocusHandlingMode(notify, ?, suspend) and
 // SetOutOfFocusSuspendingEnabled: 0 → (0, 0, 1), 1 → (1, 1, 0), 2 → (1, 0, 1), 3 → (0, 0, 1) + out-of-focus suspending. Only 1 and 2 ask for focus notifications; under 0 and 3
@@ -160,7 +160,7 @@ static void focus_sync(int applets) {   // applets: +1 an applet opens, -1 one c
 void dm_applet_enter(const char *name) { LOGQ(hle, "oe library applet: %s", name); focus_sync(1); }
 void dm_applet_leave(void) { focus_sync(-1); }
 int dm_focus_now(void) { return atomic_load(&g_focus); }   // the front end's state, not an applet's: the display link follows the window
-uint64_t dm_focus_in_since(void) { return atomic_load(&g_focus_in_ns); }   // graphics layer display link watchdog: stalls are only computed while active, counted from activation (nvn_mtl.m mtl_present_wait)
+uint64_t dm_focus_in_since(void) { return atomic_load(&g_focus_in_ns); }
 void dm_focus_set(int st) {
     if (st < 1 || st > 3) die("dm_focus_set: invalid state %d", st);
     if (st == 1) atomic_store(&g_focus_in_ns, now_ns());
@@ -220,7 +220,7 @@ HLE_FORCE("_ZN2nn2oe15EnableRecordingEv", "video recording switch; the host has 
 HLE_FORCE("_ZN2nn6applet23GetAppletResourceUserIdEv", "applet resource user ID; the host returns a fixed non-zero value", uint64_t, h_applet_Aruid, void) { return 0x80; }
 // ---------- Programs of a multi-program application ----------
 // The host starts once per process, so another program is another process. The front end that can start one registers nxhost_program_callback: asked with the program's index, the
-// parameter and the open users, it answers 1 once it has taken the request and ends this process as its Stop does; the thread that asked never runs on. The new process gets them back in its environment: DM_LAUNCH_PARAM (hex), DM_PREV_PROGRAM and DM_OPEN_USERS (hle_account.c). 0, or no callback (the Mac, iOS): the host ends
+// parameter and the open users, it answers 1 once it has taken the request and ends this process as its Stop does; the thread that asked never runs on. The new process gets them back in its environment: DM_LAUNCH_PARAM (hex), DM_PREV_PROGRAM and DM_OPEN_USERS (hle_account.c). 0, or no callback: the host ends
 enum { PROGRAM_RESTART = -1, PROGRAM_ENDED = -2, LAUNCH_PARAM_MAX = 4096 };   // 4096: the largest parameter am takes
 typedef int (*program_fn)(void *ctx, int index, const void *param, size_t n, const char *users);
 static program_fn g_program_fn; static void *g_program_ctx;
@@ -499,7 +499,7 @@ __attribute__((visibility("default"))) void nxhost_graphics_set(int scale, int m
     g_auto_open = 0; oe_state_set(m < 0 ? DM_GAME_OPMODE : m, scale < 0 ? 3 : scale, w > 0 && h > 0 ? (int64_t)w << 16 | h : 0, 0);
 }
 // The size the player chose for a game that draws below what its graphics scales give (DM_GRAPHICS_SIZE=<w>x<h>: the launcher passes its graphics_scale row's size; the in-game
-// panel sets it live with the scale, nxhost_graphics_set). No Horizon query answers it: only a game's own size gate reads it (android/mtf_size.c), and the gate never goes above the size the
+// panel sets it live with the scale, nxhost_graphics_set). No Horizon query answers it: only a game's own size gate reads it (runtime/extras/mtf_size.c), and the gate never goes above the size the
 // game picked itself. 0x0: the game's own. A change while the game runs posts 300 (the scale changed), which the game answers by sizing its scenes again
 static _Atomic uint32_t g_gfx_size = UINT32_MAX;   // w << 16 | h; UINT32_MAX not read yet
 static uint32_t gfx_size_parse(const char *e) {
@@ -570,8 +570,8 @@ HLE_FORCE("_ZN2nn2oe27SetPerformanceConfigurationEi", "set the CPU/GPU clock con
 // gscale=-1 follows the operation mode again); bg=1 / bg=0 run the whole background round trip (see script_bg); outh= / rscale= / quality= a render_cfg game's setting (hle_render.c)
 // Time counts from the game's first notification fetch. Coexists with front end calls.
 #include <unistd.h>
-// bg=1 / bg=0: the whole "to background / back to foreground" sequence, in the same order as the scene lifecycle in front_ios.m (resign active -> enter background; enter foreground -> become active), minus the audio session reset iOS does on returning.
-// Used to reproduce "after going to the background and back" problems on the Mac (audio take-over and resume, guest clock freeze, graphics suspend); to imitate the process being suspended as well, send dmhost SIGSTOP / SIGCONT between the two items
+// bg=1 / bg=0: the whole "to background / back to foreground" sequence (resign active -> enter background; enter foreground -> become active).
+// Used to reproduce "after going to the background and back" problems (audio take-over and resume, guest clock freeze, graphics suspend); to imitate the process being suspended as well, send dmhost SIGSTOP / SIGCONT between the two items
 static void script_bg(int on) {
     if (on) { dm_focus_set(2); dm_focus_set(3); dm_audio_suspend(1); guest_clock_freeze_for(1, 1); dm_gfx_suspend(1); }
     else { dm_gfx_suspend(0); guest_clock_freeze_for(1, 0); dm_audio_suspend(0); dm_focus_set(2); dm_focus_set(1); }

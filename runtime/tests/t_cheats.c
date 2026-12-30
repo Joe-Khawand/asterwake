@@ -8,7 +8,7 @@
 // module's data but not its code, a mapped page of the guest block but not an unmapped one) and that a failed access is
 // ignored and counted, never turning the cheat off; and the host's own layer over the format: labels and EdiZon
 // sections, a header glued to a code line, duplicate names in <build>.enabled, on / off pairs as one switch, the meta
-// file of prepare/pack/cheat_anchor.py (typed "ask" values kept in <build>.values, "set" cheats that run once, never-decrease,
+// file (typed "ask" values kept in <build>.values, "set" cheats that run once, never-decrease,
 // the compiler's left-outs, the display version), the dry run, the master switch, toggles
 // carried over to a new build, DM_CHEATS_ANY_BUILD's count of build-named files, and the load report. A synthetic main
 // image (text, data, key page), a second module, a heap and a guest block (one mapped page, one PROT_NONE page) live in

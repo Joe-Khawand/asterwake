@@ -8,7 +8,7 @@
 #include <string.h>
 #include "game_profile.h"   // constants of the current game profile (generated from titles/<id>/game.tsv, chosen by the Makefile's GAME)
 
-// Explicit host work does not occupy a guest core (Metal submission, or a blocked native codec lock). A contended host mutex must count as blocked: a signal's same-core handoff
+// Explicit host work does not occupy a guest core (GPU submission, or a blocked native codec lock). A contended host mutex must count as blocked: a signal's same-core handoff
 // can otherwise wait forever for a peer that needs the signaller's native lock. Uncontended locks retain guest ordering; the counter nests inside existing host work.
 extern __thread _Atomic int dm_host_work;
 static inline int dm_host_mutex_lock(pthread_mutex_t *mutex) {
@@ -32,7 +32,7 @@ static inline int dm_host_thread_join(pthread_t thread, void **result) {
 #define LOG(fmt, ...) do { fprintf(stderr, "[dm] " fmt "\n", ##__VA_ARGS__); } while (0)
 #define die(...) do { LOG("FATAL " __VA_ARGS__); abort(); } while (0)
 // Log groups. LOGQ(g, ...) is a line default play would print (status, statistics, one-time notes): it prints only while group g is on. On Android every group starts
-// off, so default play writes none of them; on the Mac and Linux every group starts on. DM_LOG=<group>[,<group>...] | all | none sets them at start (read again when the
+// off, so default play writes none of them; on Linux every group starts on. DM_LOG=<group>[,<group>...] | all | none sets them at start (read again when the
 // launcher's environment is set; DM_LOG=all is the log a run wrote before log groups), the ctl.txt line "logs <group|all> on|off" while the game runs
 // (runtime/vulkan/vka_ctl.c; it also sets the group's log switches of vka_switches.h). LOG stays for what must always reach the log: errors ([RED], FATAL, CRASH), lines behind their own switch, answers to commands, and the lines
 // the launcher reads (tools/log_rules.tsv, LogDigest.java, ExitWatch.java)
@@ -171,22 +171,22 @@ enum { OBS_UE_MALLOC = 21,                                       // Unreal's FMa
        OBS_STDALLOC_INIT = 25,                                         // StandardAllocator::Initialize's entry, the same way: its callback writes the size (hle_svc.c)
        OBS_UE_REGION = 26,                                             // the store of Unreal's engine region size before nninitStartup reserves it: the register its upper bits name (prepare/rewrite/ue_region.py, hle_svc.c)
        OBS_SEAD_RATE = 27,                                             // sead's frame-rate controller's sdiv of 60 by its interval: dividend, divisor and controller registers in its upper bits (prepare/rewrite/nso_code.py sead_find, hle_fpslock.c)
-       OBS_PKP_CAM_SUBMIT = 28, OBS_PKP_PROJ_BUILD = 29, OBS_PKP_PROJ_DONE = 30, // Pokopia exact-build opt-in camera observation gates (android/pkp_aspect.c)
-       OBS_OOT_WIDE = 31,                                               // Ocarina of Time (main v131072): 3D camera projections about to be read (register in the parameter bits 0-4) and the 2D layer sites (kind in bits 5 up: HUD, movie, save picture) (android/oot_wide.c)
-       OBS_DKB_WIDE = 32,                                               // Donkey Kong Bananza (main v458752): the scene camera's updater about to be read (register in the parameter bits 0-4) and, by the kind in bits 5 up, the UI projection copies, a pane just sized and a layout just built (android/dkb_wide.c)
-       OBS_SEAD_WIDE = 33,                                              // sead's camera lenses and nn::ui2d's projections, found by their code in any main (prepare/rewrite/sead_view.py; kind in the parameter bits 5-7, android/sead_wide.c)
-       OBS_MTF_SIZE = 34,                                               // Mario Tennis Fever (nro0 1.1.1): its scenes' size just computed from the graphics scale (android/mtf_size.c)
-       OBS_OOT_SHADOW = 35,                                             // Ocarina of Time (main v131072): the cascade fit's entry, the depth shadow in the register of the parameter bits 0-4 (android/oot_shadow.c)
-       OBS_OOT_FOLIAGE = 36,                                            // Ocarina of Time (main v131072): the foliage update's loads of a LodSetting distance (field offset in the parameter bits; android/oot_foliage.c)
+       OBS_PKP_CAM_SUBMIT = 28, OBS_PKP_PROJ_BUILD = 29, OBS_PKP_PROJ_DONE = 30, // Pokopia exact-build opt-in camera observation gates (runtime/extras/pkp_aspect.c)
+       OBS_OOT_WIDE = 31,                                               // Ocarina of Time (main v131072): 3D camera projections about to be read (register in the parameter bits 0-4) and the 2D layer sites (kind in bits 5 up: HUD, movie, save picture) (runtime/extras/oot_wide.c)
+       OBS_DKB_WIDE = 32,                                               // Donkey Kong Bananza (main v458752): the scene camera's updater about to be read (register in the parameter bits 0-4) and, by the kind in bits 5 up, the UI projection copies, a pane just sized and a layout just built (runtime/extras/dkb_wide.c)
+       OBS_SEAD_WIDE = 33,                                              // sead's camera lenses and nn::ui2d's projections, found by their code in any main (prepare/rewrite/sead_view.py; kind in the parameter bits 5-7, runtime/extras/sead_wide.c)
+       OBS_MTF_SIZE = 34,                                               // Mario Tennis Fever (nro0 1.1.1): its scenes' size just computed from the graphics scale (runtime/extras/mtf_size.c)
+       OBS_OOT_SHADOW = 35,                                             // Ocarina of Time (main v131072): the cascade fit's entry, the depth shadow in the register of the parameter bits 0-4 (runtime/extras/oot_shadow.c)
+       OBS_OOT_FOLIAGE = 36,                                            // Ocarina of Time (main v131072): the foliage update's loads of a LodSetting distance (field offset in the parameter bits; runtime/extras/oot_foliage.c)
        // 37 was Ocarina of Time's fog at the draw-distance cut, removed with that setting: the packs' two gates stay (titles/0400486024DEC000/patches.py), harmless with no callback
-       OBS_MTF_WIDE = 38,                                               // Mario Tennis Fever (nro0 1.1.1): the gameplay camera's aspect store at a layout apply (kind in the parameter bits 5 up; android/mtf_wide.c)
-       OBS_MTF_SKIP = 39,                                               // Mario Tennis Fever (nro0 1.1.1): the frame function's loads of its draw flag (parameter 0 the frame's start, 1 the submit; android/mtf_speed.c)
+       OBS_MTF_WIDE = 38,                                               // Mario Tennis Fever (nro0 1.1.1): the gameplay camera's aspect store at a layout apply (kind in the parameter bits 5 up; runtime/extras/mtf_wide.c)
+       OBS_MTF_SKIP = 39,                                               // Mario Tennis Fever (nro0 1.1.1): the frame function's loads of its draw flag (parameter 0 the frame's start, 1 the submit; runtime/extras/mtf_speed.c)
        OBS_KIRBY_PREVIEW_BUFFER = 40,                                  // Kirby Air Riders 1.3.3: the movie worker chooses whether to recycle a decoder buffer or read its picture
-       OBS_MTF_GLYPH = 41,                                              // Mario Tennis Fever (nro0 1.1.1): the glyph upload's store that marks the dirty-rect ring consumed (android/mtf_glyph.c). Upstream's number is 40, which packs of Kirby Air Riders made by this fork already carry
+       OBS_MTF_GLYPH = 41,                                              // Mario Tennis Fever (nro0 1.1.1): the glyph upload's store that marks the dirty-rect ring consumed (runtime/extras/mtf_glyph.c). Upstream's number is 40, which packs of Kirby Air Riders made by this fork already carry
        OBS_SEAD_STEP = 42,                                              // sead's frame-rate controller in a main whose profile says nothing of it: the interval about to divide 60 (hle_fpslock.c sead_step; registers as OBS_SEAD_RATE's, the interval's field / 4 in bits 15-22)
        OBS_SEAD_JOIN = 43,                                              // the same, where the paths of the controller meet before it hands the rate and the interval on (nso_code.py sead_join): the controller's register, the interval's field / 4 in bits 5-12, the rate's in bits 13-20
        OBS_STEPS = 44,                                                  // a framework of whole 1/60 s steps about to read its mode (sead_view.py step_site, hle_fpslock.c steps_tick): its register in the parameter bits 0-4, the mode's offset / 4 above
-       OBS_MAX = 45 };   // 28-30 are Pokopia's camera gates on its own branch (android/pkp_aspect.c)
+       OBS_MAX = 45 };   // 28-30 are Pokopia's camera gates on its own branch (runtime/extras/pkp_aspect.c)
 // A gate number's bits from 8 up are a parameter for its callback (OBS_REGION_GOT: the register that holds the address). Callbacks read the registers; a write to x0–x29 takes
 // effect when the gate returns (entry.S restores them from the frame), which OBS_STDALLOC_INIT and OBS_UE_REGION do
 void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param));
@@ -269,7 +269,7 @@ uint64_t dm_guest_read_mapped(void *dst, uintptr_t a, size_t n);   // hle_svc.c:
 // Cheats (hle_cheats.c): Atmosphère-format cheat code files applied to the running game (docs/development.md "Cheats")
 void dm_cheats_init(void);            // Called once in host_preload after loading the modules (main.c): reads DM_CHEATS and friends, loads the build's file
 void dm_cheats_present(void);         // Per presented frame (hle_nvn.c presents): applies the enabled cheats once
-// The Cheats submenu's rows (front_mac.m, Mac window only). Readers of the list of cheats; the front end copies the strings out immediately
+// The Cheats submenu's rows. Readers of the list of cheats; the front end copies the strings out immediately
 int dm_cheats_found(void);            // A cheat file is loaded (this build's, or another build's on DM_CHEATS_ANY_BUILD)
 int dm_cheats_ncheats(void);          // The loaded file's cheats, in file order
 const char *dm_cheats_build(void);    // This game's build ID, first 16 hex digits ("" when the main NSO has none)
@@ -284,7 +284,7 @@ void dm_cheat_toggle(int i);          // The click on a plain row: flips the che
 int dm_cheat_set(const char *key, int on);   // The same switch by key ("Name", "Name #2"; any case), taken only when the state differs: 1 now in that state, 0 no plain cheat, -1 no such key
 int nxhost_cheat_set(const char *key, int on);   // dm_cheat_set for the Android launcher's in-game panel (libnxlaunch's Native.cheatSet)
 void dm_cheats_reload(void);          // "Reload cheats": re-reads the file (the same path), so edits during play need no re-launch
-// What the panel shows beyond the menu (hle_cheats.c header: labels and sections, the meta file of prepare/pack/cheat_anchor.py)
+// What the panel shows beyond the menu (hle_cheats.c header: labels and sections)
 enum { DM_CHEAT_LABEL = 1, DM_CHEAT_SECTION_START = 2, DM_CHEAT_SECTION_END = 4, DM_CHEAT_PAIR_ON = 8, DM_CHEAT_PAIR_OFF = 16,
        DM_CHEAT_ONCE = 32, DM_CHEAT_ASK = 64, DM_CHEAT_HOST = 128, DM_CHEAT_WEAK = 256 };   // ONCE: a "set" cheat; HOST: a never-decrease run by this host only
 int dm_cheat_flags_at(int i);         // DM_CHEAT_* of entry i
@@ -307,8 +307,8 @@ const char *dm_cheats_skipped_why(int i);
 int dm_cheats_nsources(void);         // anchored sources (*.cheats.toml) in the cheats folder
 const char *dm_cheats_source(int i);
 void dm_cheats_exit(void);            // the game ends (hle_lifecycle.c, atexit): saved states land first
-// Graphics lifecycle (hle_nvn.c): on=1 suspends (afterwards submit / present block, and in-flight GPU work is drained before returning), on=0 resumes; called by the iOS front end when entering and leaving the background
+// Graphics lifecycle (hle_nvn.c): on=1 suspends (afterwards submit / present block, and in-flight GPU work is drained before returning), on=0 resumes
 void dm_gfx_suspend(int on);
 void dm_gfx_shot_at(long k, const char *path);
-void dm_shot_written(const char *path, int ok);   // The graphics side finished writing a screenshot to disk (diag.c: DM_TICK_HOLD=E:SHOT unfreezes on this)
-void dm_host_shutdown(const char *why);   // Graceful exit (crash.c): stop background threads and audio, drain graphics, then _exit(0); used by SIGTERM and the iOS App termination callback   // graphics side: screenshot of the k-th frame after the current presented frame (nvn_mtl.m)
+void dm_shot_written(const char *path, int ok);   // The graphics side finished writing a screenshot to disk
+void dm_host_shutdown(const char *why);   // Graceful exit (hle_lifecycle.c): stop background threads and audio, drain graphics, then _exit(0); used by SIGTERM

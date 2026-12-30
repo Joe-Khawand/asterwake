@@ -45,14 +45,14 @@
 #define DMSH_VK_STAGE_TS 6
 #define DMSH_VK_STAGE_MS 7
 // Set 1, update-after-bind and partially bound: the NVN texture pool by texture ID (20 bits) and the sampler pool by sampler ID (12 bits). Only shaders whose handle the
-// translator could not trace to a slot read them (dmsh_build.py pool_arrays). Every sampled-image array a shader declares there aliases binding 0, whatever its image type:
+// translator could not trace to a slot read them. Every sampled-image array a shader declares there aliases binding 0, whatever its image type:
 // the descriptor at texture ID i must be a view of the type that shader samples
 #define DMSH_VK_POOL_TEX_BINDING 0
 #define DMSH_VK_POOL_TEX_COUNT 0x100000
 #define DMSH_VK_POOL_SAMP_BINDING 1
 #define DMSH_VK_POOL_SAMP_COUNT 0x1000
 
-// Binding kinds as numbers: the same kinds as dmsh_abi.h's DMSH_KIND_* strings (the comment names each); what fills them is the same as on Metal
+// Binding kinds as numbers: the same kinds as dmsh_abi.h's DMSH_KIND_* strings (the comment names each)
 #define DMSH_VK_KIND_CBUF 1              // cbuf: uniform slot reg (c[3 + reg]), UNIFORM_BUFFER at the bound address and size
 #define DMSH_VK_KIND_C1 2                // c1: the shader's own c1 bytes (entry c1_off / c1_len in the blob), UNIFORM_BUFFER
 #define DMSH_VK_KIND_DRVCB 3             // drvcb: driver segment c[reg] (0 or 2: DMSH_DRV_SIZE bytes filled from the bindings; DMSH_PUSH_BANK: the pushed DMSH_PUSH_SIZE bytes)
@@ -82,7 +82,7 @@
 // Binding record flags
 #define DMSH_VK_BF_RW 1                  // the shader writes it (storage buffer, image)
 #define DMSH_VK_BF_ATOMIC 2              // image atomics on it (R32Uint / R32Sint only)
-#define DMSH_VK_BF_FETCH1D 4             // a 1D integer fetch read as 2D rows of 16384 texels (dmsh_build.py fetch1d): bind a buffer texture there as such rows
+#define DMSH_VK_BF_FETCH1D 4             // a 1D integer fetch read as 2D rows of 16384 texels: bind a buffer texture there as such rows
 #define DMSH_VK_BF_NOSLOT 8              // a slot kind whose slot was not decoded (reg -1)
 #define DMSH_VK_BF_SAMP_RAW 16           // the fixed sampler UBO word holds a local ID in bits 0..11; a standalone sampler takes its texture word at c2 byte soff + 8k (0xffff: none)
 

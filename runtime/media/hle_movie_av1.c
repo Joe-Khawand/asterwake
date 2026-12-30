@@ -1,5 +1,5 @@
 // AV1 for nn::codec (hle_codec_video.c). Configure the phone's hardware decoder through AMediaCodec with the first sequence header's av1C record as csd-0.
-// A changed header opens a new decoder. Read NV12 through the output buffer's stride, slice height and crop (android/av_android.h). dav1d on the CPU could
+// A changed header opens a new decoder. Read NV12 through the output buffer's stride, slice height and crop (runtime/media/av_android.h). dav1d on the CPU could
 // not keep up with Ocarina of Time's 1920x1080 60 fps opening once the phone throttled (a Galaxy S25 at 2 GHz: 87-216 pictures in 5 s, the movie player waiting for them).
 // Only a hardware decoder is taken: Android's own software ones (c2.android.*, OMX.google.*) are not faster than dav1d. MediaCodec gives a picture a few
 // packets after its packet, so a picture carries its packet's time (mav1_picture.has_pts); the end of a stream drains them all. DM_AV1_DAV1D=1 keeps dav1d

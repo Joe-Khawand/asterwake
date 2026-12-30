@@ -22,7 +22,7 @@ class Header(unittest.TestCase):
         for bad in ('#define DMSH_A (0x20 + 8)', '#define DMSH_A 010', '#define A 1', 'enum { DMSH_A = 1 };', '#define DMSH_A 1 /* a */', '#define DMSH_A 1\n#define DMSH_A 2', '// only a comment'):
             with self.assertRaises(ValueError, msg=bad): abi.parse(bad)
 
-    def test_tables_fit(self):   # the same as nvn_mtl.m's _Static_asserts, and what dmsh_build.py's slot decoding relies on
+    def test_tables_fit(self):
         a = abi
         self.assertEqual(a.C2_TEX + a.C2_ROW * a.C2_TEX_SLOTS, a.C2_SEPTEX)
         self.assertEqual(a.C2_TEX + a.C2_ROW * 32, a.C2_IMG, 'combined slot 32 shares its word with image slot 0 (nvn_mtl.m tex_slot_h)')
@@ -41,7 +41,7 @@ class Header(unittest.TestCase):
 class Build(unittest.TestCase):
     def test_every_kind_is_written_by_the_build(self):
         src = (REPO / 'prepare/shaders/vk_android_build.py').read_text() + (REPO / 'prepare/shaders/shader_job.py').read_text()
-        kinds = {k for k in abi.VALUES if k.startswith('KIND_')} - {'KIND_GEOMETRY', 'KIND_BORDER'}   # no Vulkan bindings for the two Metal helpers
+        kinds = {k for k in abi.VALUES if k.startswith('KIND_')} - {'KIND_GEOMETRY', 'KIND_BORDER'}
         self.assertEqual(sorted(k for k in kinds if f'abi.{k}' not in src), [], 'binding kinds in dmsh_abi.h that the build never writes')
 
 

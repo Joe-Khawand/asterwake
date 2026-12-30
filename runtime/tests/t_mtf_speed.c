@@ -1,4 +1,4 @@
-// Mario Tennis Fever frame skip (android/mtf_speed.c): the skip decision (skip_pick) on a synthetic clock — nothing in the grace after a load, at most DM_MTF_SKIP_MAX skips a
+// Mario Tennis Fever frame skip (runtime/extras/mtf_speed.c): the skip decision (skip_pick) on a synthetic clock — nothing in the grace after a load, at most DM_MTF_SKIP_MAX skips a
 // shown frame, none at 60 fps, none for a frame whose jobs differ from the last shown frame's, a slow frame starts again, two stalls after skipped frames end it, and game time
 // keeps up with real time when frames are late; the job signature (order-free, a new job or callable changes it); and the gates on a sparse copy of nro0's layout: another build,
 // a GOT that does not match, the setting off and display presentation write nothing; the SUBMIT gate writes the 0 (DM_MTF_SKIP_EARLY: the FRAME gate); DM_MTF_SKIP_TEST forces

@@ -1,4 +1,4 @@
-// NVN host-side object layout and command record format: shared by hle_nvn.c (interface layer, writes) and nvn_mtl.m (Metal replay layer, reads).
+// NVN host-side object layout and command record format: shared by hle_nvn.c (interface layer, writes) and vka_exec.c (Vulkan replay, reads).
 // Objects are stored in place in the NVN object memory allocated by the game, with size not exceeding the reserved size in nvn.h (FITS static assertion).
 // State objects (Blend / Color / ... 4–0x18 bytes) are small structs the game copies by value; their layout is packed in place with bit-fields.
 #pragma once
@@ -48,7 +48,7 @@ typedef struct {
     const void *pkg_data;                // TextureBuilderSetPackagedTextureData: copied into the storage at TextureInitialize (13 Sentinels)
     uint8_t set_swz : 1, stencil : 1;
     uint8_t storage_extended : 1;   // Device flag 0x10000. Shares the byte with set_swz and stencil.
-    uint16_t swz;   // TextureBuilderSetSwizzle: r | g << 3 | b << 6 | a << 9 (NVN and Metal channel enums have the same values: 0 zero 1 one 2 R 3 G 4 B 5 A);
+    uint16_t swz;   // TextureBuilderSetSwizzle: r | g << 3 | b << 6 | a << 9 (0 zero 1 one 2 R 3 G 4 B 5 A);
                                          // stencil: TextureBuilderSetDepthStencilMode STENCIL (the texture reads the stencil of its depth-stencil storage, as a stencil-mode view does)
     uint32_t gl_name;   // opaque name in the last four bytes of the builder
 } tex_builder_t;                                                                             FITS(tex_builder_t, NVNtextureBuilder);
@@ -59,7 +59,7 @@ typedef struct {
     uint32_t magic; nvn_texdesc d; uint8_t has_layout, set_swz : 1, stencil : 1;
     uint8_t storage_extended : 1;   // Device flag 0x10000. Shares the byte with set_swz and stencil.
     uint16_t swz; nvn_texlayout L; uint8_t *mem; pool_t *pool; int64_t off; uint8_t layout[8];
-    uint64_t serial;                     // Initialization serial: the replay layer uses it to find the MTLTexture in the host table (the game may copy the object by value, so object pointers cannot be stored)
+    uint64_t serial;                     // Initialization serial: the replay layer uses it to find the texture in the host table (the game may copy the object by value, so object pointers cannot be stored)
 } tex_t;                                                                                     FITS(tex_t, NVNtexture);
 _Static_assert(sizeof(tex_t) <= 0x80, "tex_t exceeds the newer SDKs' NVNtexture (0x80)");
 // Linear layout reserves one pitch per pixel row, even for compressed blocks.
@@ -133,7 +133,7 @@ typedef struct {
     uint8_t *cur;                        // Write pointer of the current command memory segment
     uint64_t nvn_flag10;
                                          // +0x10 is left to the game: its inlined NVN header code writes byte 1 here after AddCommandMemory and before BeginRecording / CallCommands (an internal flag of real NVN; main+0x4da5c, main+0xb8dec etc.).
-                                         // This used to be the low byte of end: rewritten to 01 it cut the segment end by up to 254 bytes, and SMBW's material setup handles (512-byte blocks at minimum) kept overflowing into host segments at the iPhone's addresses
+                                         // This used to be the low byte of end: rewritten to 01 it cut the segment end by up to 254 bytes, and SMBW's material setup handles (512-byte blocks at minimum) kept overflowing into host segments
     uint8_t *end;                        // End of the current command memory segment
     uint8_t *begin;                      // First record of this recording (its handle); recording 2 = not written yet
     PFNNVNCOMMANDBUFFERMEMORYCALLBACKPROC cb; void *cb_data;
@@ -180,7 +180,7 @@ enum {
     OP_BIND_UBO, OP_BIND_SSBO, OP_BIND_TEX, OP_BIND_SAMP,
     OP_STENCIL, OP_POLY_OFFSET, OP_DRAW, OP_DRAW_IDX, OP_DISPATCH, OP_BARRIER,
     OP_SET_TEX_POOL, OP_SET_SAMP_POOL, OP_COPY_B2T, OP_COPY_STRIDE, OP_BLEND_COLOR, OP_COPY_T2B, OP_BIND_IMG, OP_COPY_T2T, OP_RESET_COUNTER, OP_CLEAR_TEX, OP_CLEAR_BUF, OP_DEPTH_CLAMP, OP_RENDER_COND, OP_FENCE_SYNC, OP_TF_BIND, OP_TF_STATE, OP_RAST_DISCARD, OP_VP_SWIZZLE, OP_BIND_TEX1, OP_PRIM_RESTART, OP_BIND_UBO_SMALL, OP_BIND_VBUF1, OP_DRAW_TEX, OP_ALPHA_REF, OP_PUSH_CONST,
-    OP_WAIT_EVENT, OP_WAIT_SYNC,   // GPU waits: the queue goes on past them once the event or sync is reached (vk_android/vka_qsched.h; the Metal replay passes them at once)
+    OP_WAIT_EVENT, OP_WAIT_SYNC,   // GPU waits: the queue goes on past them once the event or sync is reached (vka_qsched.h)
     OP_DLSS,   // NVN2's DLSS evaluation (p_dlss; hle_nvn.c "NVN2's DLSS")
     OP_DEPTH_BOUNDS,   // SetDepthBounds (p_depth_bounds; nvn_dbnd.h)
     OP_PATCH_SIZE,     // SetPatchSize: input control points per patch
@@ -256,7 +256,7 @@ typedef struct { int32_t size; } p_patch_size;
 typedef struct { uint32_t value[2]; } p_tess_inner;
 typedef struct { uint32_t value[4]; } p_tess_outer;
 typedef struct { int32_t on; float lo, hi; } p_depth_bounds;   // SetDepthBounds: the enable and the bounds as the game passed them (clamped and checked at replay, nvn_dbnd.h)
-typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
+typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
 typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;   // prog: the host's copy (nvn_keys.h prog_copy), never the game's object
 // Independent raster setters, each with one 32-bit word.
@@ -320,7 +320,7 @@ typedef struct {
     uint64_t src;                 // live guest address, zero in a portable capture
     NVNbufferRange range[16];     // only n entries in the packet, materialized at capture
 } p_deferred_ranges;
-// defer / src: the handles of BindTexturesDeferred are read from src at execution time (h at recording time is only a fallback); the replay layer refreshes them with bh_fresh before reading the record (nvn_mtl.m)
+// defer / src: the handles of BindTexturesDeferred are read from src at execution time (h at recording time is only a fallback)
 typedef struct { int32_t stage, first, n, defer; uint64_t src; uint64_t h[32]; } p_bind_handles; // Separate texture / sampler handles
 // Variable-length bind payload, immediately after its op_hdr. Check the prefix before reading the count.
 static inline int bind_handles_count(const p_bind_handles *b) {
@@ -356,7 +356,7 @@ static inline const p_bind_handles *bind_rec(uint32_t op, const void *a, p_bind_
 typedef struct { int32_t face, value_mask, mask, ref, which; } p_stencil;  // which: 0 value mask 1 write mask 2 reference value
 typedef struct { float factor, units, clamp; } p_poly_offset;
 // p_draw.prim of an NVN2 nvnCommandBufferDrawMeshTasks (first, count: task workgroups, or mesh workgroups for a program without a task shader): outside NVN's primitives.
-// Recorded on Android only, where the Vulkan replay draws it through a mesh pipeline (vka_draw.c); the Mac host keeps the unimplemented stub (after switch2mac, MIT)
+// Recorded on Android only, where the Vulkan replay draws it through a mesh pipeline (vka_draw.c)
 // A draw in three dimensions (nvnCommandBufferDrawMeshTasks3D, *3DIndirect) keeps y | z << 16 in instances and x * y * z in count: its shaders see one flat workgroup number.
 // An indirect one has NVN_MESH_3D_IND there and {x, y, z} at ind. mdi_i is the draw's number in its multi-draw, also without a count (c0 + DMSH_C0_DRAW_NUMBER)
 #define NVN_PRIM_MESH 0x100
@@ -417,7 +417,7 @@ static inline size_t nvn_copy_bytes(size_t wb, size_t rows, size_t nz, int64_t r
 // A host-only bit in flags: DM_COPY_RESOLVE = this is a Downsample (multisample resolve), recorded as a texture copy so everything else treats it as one (reads the source, writes the destination)
 #define DM_COPY_RESOLVE 0x40000000
 // A host-only bit in a buffer-to-texture copy's flags: DM_COPY_KEPT = the recording kept the source bytes (hle_nvn.c copy_keep), described by a p_copy_kept after the texture
-// snapshot. src stays the guest address, so a replay that does not know the bit (the Metal one) reads the guest memory as before. The bytes are laid out with the row and image
+// snapshot. src stays the guest address. The bytes are laid out with the row and image
 // strides of the record, not the replay's copy stride state; they live until the game gives out the command memory the record is in again
 #define DM_COPY_KEPT 0x20000000
 typedef struct { const uint8_t *data; uint64_t n; int64_t row, img; } p_copy_kept;   // row / img: 0 = tightly packed, as without SetCopyRowStride / SetCopyImageStride
@@ -435,26 +435,26 @@ typedef struct { const tex_t *tex[DLSS_TEXTURES]; uint64_t net; int32_t iw, ih, 
 typedef struct { uint64_t addr, size; uint32_t value, _pad; } p_clear_buf;   // buffer filled with a 32-bit value (ClearBuffer)
 typedef struct { float rgba[4]; } p_blend_color;
 typedef struct { float ref; } p_alpha_ref;
-typedef struct { uint16_t compute, offset; uint32_t size; uint8_t data[]; } p_push_const;   // NVN2 push constants: inline bytes or a source address when size carries NVN_PUSH_DEFERRED   // SetAlphaRef: the reference of the alpha test (ColorStateSetAlphaTest; nvn_mtl.m at_bind)
+typedef struct { uint16_t compute, offset; uint32_t size; uint8_t data[]; } p_push_const;   // NVN2 push constants: inline bytes or a source address when size carries NVN_PUSH_DEFERRED   // SetAlphaRef: the reference of the alpha test (ColorStateSetAlphaTest)
 typedef struct { int32_t index, pad; uint64_t addr, size; } p_tf_bind;   // BindTransformFeedbackBuffer(s): one record per buffer (index 0-3)
 typedef struct { int32_t what, pad; uint64_t ctl; } p_tf_state;          // what: 0 begin, 1 end, 2 pause, 3 resume; ctl = the game's 32-byte control buffer
 typedef struct { int32_t on; } p_rast_discard;
 
-// Entry point of the Metal replay layer (nvn_mtl.m): replays a set of command handles into the current submission
+// Entry point of the Vulkan replay layer: replays a set of command handles into the current submission
 void mtl_exec(const uint8_t *handle);
 void mtl_sub_fill(uint64_t dst, uint64_t n, uint32_t value);   // in-order buffer fill within the submission (OP_CLEAR_BUF)
 void mtl_exec_rest(const uint64_t *handles, int n);   // Tells which handles in this submission still follow the current handle (used by the pass lookahead across handles)
-// Present: draw the swapchain texture to the front-end CAMetalLayer (only counts when there is no window)
+// Present: draw the swapchain texture to the window
 uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4]);   // Enqueue a present and return the ticket immediately; period_s: minimum time this image is displayed (= present period, 0 = unlimited)
 void mtl_present_wait(uint64_t ticket);                    // Wait until the present with this ticket has been processed (blit committed to the GPU queue)
 void mtl_present_flush(void);                              // Wait until all enqueued presents have been processed
 void mtl_present_test_stall(uint64_t ns);                  // Unit test: extra pause in ns before each present on the present thread
 int mtl_display_hz(void);                                   // Maximum refresh rate of the screen (Hz) when there is a window, 0 without a window
 void mtl_set_tex_pool_n(int n);                            // Texture descriptor pool capacity: texture IDs outside the pool are treated as 'empty slots' (read 0)
-// Timing instrumentation (shared by Mac / iOS): submissions are tagged with the frame number; GPU time = sum of GPUEnd−GPUStart over all of that frame's command buffers, readable only after all complete (otherwise −1)
+// Timing instrumentation: submissions are tagged with the frame number; GPU time = sum of GPUEnd−GPUStart over all of that frame's command buffers, readable only after all complete (otherwise −1)
 void mtl_set_frame(uint64_t f);
 double mtl_gpu_ms(uint64_t f);
-void mtl_sub_index(const uint64_t *h, int n);   // Start of submission: build the store lookahead index in replay order (nvn_mtl.m)
+void mtl_sub_index(const uint64_t *h, int n);   // Start of submission: build the store lookahead index in replay order
 void xv_test_counts(int *dc, int *viol);
 int mtl_gpu_span(uint64_t f, uint64_t *t0, uint64_t *t1);   // The frame's earliest GPUStart / latest GPUEnd (mach absolute time, ns); returns 0 if not all complete or there is no GPU time
 void mtl_stats(uint64_t *passes, uint64_t *draws);
@@ -483,7 +483,7 @@ void mtl_create_stats(uint64_t *lib, uint64_t *pso);   // Cumulative: number of 
 void mtl_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNcopyRegion *r, uint8_t *dst, size_t row, size_t img);
 // Descriptor pool registration (texture ID / sampler ID → object snapshot), program release
 void mtl_reg_tex(int id, const tex_t *t, const view_t *v);
-void mtl_reg_tex_gone(int id);   // the ID stays registered, its memory pool finalized (runtime/vulkan/tests/nvn_replay.m: a captured registry entry, as the live run left it)
+void mtl_reg_tex_gone(int id);   // the ID stays registered, its memory pool finalized (runtime/vulkan/vka_replay.c: a captured registry entry, as the live run left it)
 void mtl_reg_image(int id, const tex_t *t, const view_t *v);   // RegisterImage declares image use even when the builder omitted IMAGE
 // textures written by WriteTexels (recorded by serial): the replay layer treats them like packaged textures, uploaded from guest memory and re-uploaded on dirty pages
 void mtl_tex_cpu_written(const tex_t *t);
@@ -506,4 +506,4 @@ void mtl_prog_release(prog_t *p);
 void mtl_prog_forget(const prog_t *p);   // program finalize, submit lock held: drop it from every queue's bindings
 void mtl_prog_retire(void *keys);   // a program's replaced or finalized key table (nvn_program.c nvn_pk_publish): freed once no replay work queued before can read it
 void mtl_prog_bound(const prog_t *p);   // a program bound with a compute, task or mesh stage: its prepared pipeline is fetched now (Android)
-void mtl_prog_prefetch(const prog_t *p);   // loads a new program's shader libraries in the background (nvn_mtl.m)
+void mtl_prog_prefetch(const prog_t *p);   // loads a new program's shader libraries in the background
