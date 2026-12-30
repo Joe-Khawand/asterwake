@@ -133,7 +133,98 @@ class Check {
         PackService.job = null;
         assert busy(c, List.of(g), g) != null : "could not identify the running job";
     }
-}''' % (method(panel, 'static String active(Context c)'), method(storage, 'static String busy(Context c, List<Game> games, Game back)')))
+}''' % (method(panel, 'static String active(Context c)'), method(storage, 'static String busy(Context c, List<Game> games, Game back)')
+            + method(storage, 'static String busy(Context c, List<Game> games, boolean others)')))
+
+    def test_removing_a_game_ends_its_preparation_and_no_other(self):
+        service = (PACK / 'PackService.java').read_text()
+        self.run_java('''
+class Check {
+    static final int START_NOT_STICKY = 2, START_STICKY = 1, NOTE = 1;
+    static final String EXTRA_DUMP = "dump", EXTRA_PACK = "pack", EXTRA_DROP_REPLY = "reply";
+    static class android { static class os { static class ResultReceiver { int sent; void send(int code, Object data) { sent++; } } } }
+    static class Intent {
+        final String game; final android.os.ResultReceiver reply = new android.os.ResultReceiver();
+        Intent(String game) { this.game = game; }
+        String getStringExtra(String key) { return "/" + key + "/" + game; }
+    }
+    static class GameList { static boolean samePath(String a, String b) { return a.equals(b); } }
+    static class Job {
+        static File shown;
+        final File file, dump, pack;
+        Job(String game) { file = new File("/job/" + game); dump = new File("/dump/" + game); pack = new File("/pack/" + game); }
+        File dump() { return dump; }
+        File pack() { return pack; }
+        static File remembered(Object c) { return shown; }
+        static void remember(Object c, File f) { shown = f; }
+    }
+    static class PrepareLine {
+        static List<String> line; static String head; static boolean charge;
+        static List<String> queued(Object c) { return new ArrayList<>(line); }
+        static String active(Object c) { return head; }
+        static boolean awaitingCharge(Object c) { return charge; }
+    }
+    static class Notes { int gone; void cancel(int id) { gone++; } }
+    Notes nm = new Notes();
+    Thread worker; Job job; android.os.ResultReceiver dropReply; List<String> programs = new ArrayList<>(); String writeError, stop; int started;
+    static Job readJob(String path) { return new Job(new File(path).getName()); }
+    static Job readJob(List<String> line, String path) { return readJob(path); }
+    static android.os.ResultReceiver replyReceiver(Intent i, String key) { return i.reply; }
+    boolean storeQueue(List<String> paths, String active) { PrepareLine.line = new ArrayList<>(paths); PrepareLine.head = active; return true; }
+    void logPause(Job j, String from) {}
+    void requestStop(String why) { stop = why; }
+    int restartWithQueue() { return START_STICKY; }
+    void stopSelf(int id) {}
+    void publish(Job j, boolean force) { assert j != null && worker == null; }
+    boolean startNext() { assert Job.shown == null : "Home would get a card for the removed game"; started++; PrepareLine.head = PrepareLine.line.remove(0); return true; }
+    void finished() { if (!PrepareLine.line.isEmpty()) startNext(); else storeQueue(PrepareLine.line, null); }
+    %s
+    %s
+    %s
+    static Check with(String running, String... waiting) {
+        Check c = new Check();
+        c.job = running == null ? null : new Job(running);
+        PrepareLine.head = running == null ? null : "/job/" + running;
+        PrepareLine.line = new ArrayList<>();
+        PrepareLine.charge = false;
+        for (String w : waiting) PrepareLine.line.add("/job/" + w);
+        Job.shown = null;
+        return c;
+    }
+    public static void main(String[] args) {
+        Intent a = new Intent("a");   // idle
+        Check c = with(null);
+        assert c.drop(a, 1) == START_NOT_STICKY && a.reply.sent == 1 && c.stop == null;
+
+        a = new Intent("a");   // running: answered only when the worker has ended, and the next game goes on
+        c = with("a", "b", "a2");
+        c.worker = new Thread();
+        c.programs.add("/job/a");
+        Job.shown = new File("/job/a");
+        c.drop(a, 1);
+        assert "user".equals(c.stop) && a.reply.sent == 0;
+        c.finished(c.worker);
+        assert a.reply.sent == 1 && c.job == null && c.started == 1;
+        assert PrepareLine.head.equals("/job/b") && PrepareLine.line.equals(List.of("/job/a2")) : PrepareLine.line;
+
+        a = new Intent("a");   // waiting behind another game, which runs on
+        c = with("b", "a", "c");
+        c.worker = new Thread();
+        c.drop(a, 1);
+        assert c.stop == null && a.reply.sent == 1 && PrepareLine.head.equals("/job/b") && PrepareLine.line.equals(List.of("/job/c"));
+
+        a = new Intent("a");   // its process died while it ran: its place and its notification go
+        c = with("a", "b");
+        Job.shown = new File("/job/a");
+        assert c.drop(a, 1) == START_STICKY && c.nm.gone == 1 && c.started == 1 && a.reply.sent == 1 && PrepareLine.head.equals("/job/b");
+
+        a = new Intent("a");   // held until the phone charges: nothing else starts
+        c = with("a", "b");
+        PrepareLine.charge = true;
+        c.drop(a, 1);
+        assert c.started == 0 && PrepareLine.head == null && PrepareLine.line.equals(List.of("/job/b"));
+    }
+}''' % (method(service, 'private int drop(Intent'), method(service, 'static boolean uses('), method(service, 'private void finished(Thread')))
 
     def test_prepare_after_restore_waits_for_success(self):
         home = (HOME / 'MainActivity.java').read_text()
@@ -557,6 +648,7 @@ class Check {
         static String identifier(Job j) { return j.file.getPath(); }
         static Job queuedJob(Context c, String path) throws IOException { return Job.jobs.get(path); }
         static String ACTION_QUEUE_FIRST = "first", ACTION_CANCEL_QUEUED = "remove", EXTRA_JOB = "job";
+        /*uses*/
     }
     static class Log { static void w(String tag, String text, Exception e) {} }
     static class Ondevice {
@@ -650,7 +742,7 @@ class Check {
         assert Ondevice.taps.equals(List.of("resume"));
     }
 }
-''' % (home[home.index('c.setOnClickListener(', home.index('private Cover cover(')):home.index('c.setOnLongClickListener(', home.index('private Cover cover('))],
+'''.replace('/*uses*/', method((PACK / 'PackService.java').read_text(), 'static boolean uses(')) % (home[home.index('c.setOnClickListener(', home.index('private Cover cover(')):home.index('c.setOnLongClickListener(', home.index('private Cover cover('))],
        next(line for line in home.splitlines() if 'private static boolean inWork(' in line),
        next(line for line in home.splitlines() if 'private static boolean leads(' in line),
        method(panel, 'static boolean waits('), method(panel, 'static List<Job> line(').replace('android.util.Log', 'Log'),

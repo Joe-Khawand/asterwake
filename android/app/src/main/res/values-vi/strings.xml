@@ -1503,7 +1503,6 @@
     <string name="home_delete_game">Gỡ trò chơi…</string>
     <string name="home_delete_game_hint">Gỡ trò chơi khỏi danh sách và xóa gói, shader, tệp làm việc trong ứng dụng cùng bản sao trò chơi nếu ứng dụng đã tạo. Thư mục bản trích xuất gốc và dữ liệu lưu vẫn còn.</string>
     <string name="settings_home_layout">Bố cục Trang chủ</string>
-    <string name="game_delete_prepare_running">Đang chuẩn bị %1$s. Hãy dừng hoặc đợi hoàn tất trước.</string>
     <string name="game_delete_list_only">Chỉ gỡ khỏi danh sách vì ứng dụng không giữ gói hay tệp làm việc nào của trò chơi này.</string>
     <string name="game_delete_what">Gỡ khỏi danh sách và xóa khỏi bộ nhớ ứng dụng:</string>
     <string name="game_delete_copy_line">Bản sao trò chơi trong ứng dụng (%1$s)</string>

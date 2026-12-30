@@ -1484,7 +1484,6 @@
     <string name="home_delete_game">Quitar juego…</string>
     <string name="home_delete_game_hint">Quita el juego de la lista y elimina su pack, shaders y archivos de trabajo en la app (y la copia del juego, si la hizo la app). Tu carpeta de volcado y tus partidas guardadas se quedan.</string>
     <string name="settings_home_layout">Diseño de Inicio</string>
-    <string name="game_delete_prepare_running">%1$s se está preparando: detén o termina eso primero.</string>
     <string name="game_delete_list_only">Solo se quita la entrada de la lista: la app no tiene pack ni archivos de trabajo de este juego.</string>
     <string name="game_delete_what">Se quita de la lista y se elimina del almacenamiento de la app:</string>
     <string name="game_delete_copy_line">La copia del juego en la app (%1$s)</string>

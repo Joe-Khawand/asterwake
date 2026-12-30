@@ -1492,7 +1492,6 @@
     <string name="home_delete_game">Usuń grę…</string>
     <string name="home_delete_game_hint">Usuwa grę z listy oraz jej pakiet, shadery i pliki robocze w aplikacji (i kopię gry, jeśli zrobiła ją aplikacja). Twój folder zrzutu i zapisy zostają.</string>
     <string name="settings_home_layout">Układ ekranu głównego</string>
-    <string name="game_delete_prepare_running">%1$s jest przygotowywana: najpierw to zatrzymaj lub zakończ.</string>
     <string name="game_delete_list_only">Znika tylko wpis z listy: aplikacja nie ma pakietu ani plików roboczych tej gry.</string>
     <string name="game_delete_what">Usunięte z listy i z pamięci aplikacji:</string>
     <string name="game_delete_copy_line">Kopia gry w aplikacji (%1$s)</string>

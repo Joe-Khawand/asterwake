@@ -1503,7 +1503,6 @@
     <string name="home_delete_game">ゲームを削除…</string>
     <string name="home_delete_game_hint">一覧からゲームを外し、アプリ内のパック、シェーダー、作業ファイルを削除します。アプリが作成したゲームのコピーも削除します。元のダンプフォルダとセーブは残ります。</string>
     <string name="settings_home_layout">ホームのレイアウト</string>
-    <string name="game_delete_prepare_running">%1$sを準備中です。先に停止するか完了させてください。</string>
     <string name="game_delete_list_only">このゲームのパックや作業ファイルはアプリ内にないため、一覧から外すだけです。</string>
     <string name="game_delete_what">一覧から外し、アプリのストレージから次の項目を削除します：</string>
     <string name="game_delete_copy_line">アプリ内のゲームのコピー（%1$s）</string>

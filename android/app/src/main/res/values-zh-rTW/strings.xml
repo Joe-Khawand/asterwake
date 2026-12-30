@@ -1466,7 +1466,6 @@
     <string name="home_delete_game">移除遊戲…</string>
     <string name="home_delete_game_hint">將遊戲從列表中移除，並刪除應用程式內它的包、著色器和工作檔案（如果是應用程式製作的遊戲副本，也一並刪除）。你自己的傾印資料夾和存檔會保留。</string>
     <string name="settings_home_layout">首頁佈局</string>
-    <string name="game_delete_prepare_running">%1$s 正在準備：請先停止或等待完成。</string>
     <string name="game_delete_list_only">只移除列表條目：應用程式中沒有此遊戲的包或工作檔案。</string>
     <string name="game_delete_what">從列表中移除，並從應用程式儲存中刪除：</string>
     <string name="game_delete_copy_line">應用程式內的遊戲副本（%1$s）</string>

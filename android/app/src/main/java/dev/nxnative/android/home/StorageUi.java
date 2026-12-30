@@ -52,7 +52,11 @@ public final class StorageUi {
     /** back: the game whose NX copy is turned back into its file, null for anything else. Another game's preparation reads none of its files, so that one does not refuse it */
     public static String busy(Context c, List<Game> games, Game back) {
         String preparing = back == null ? null : Ondevice.active(c);
-        boolean others = preparing != null && !GameList.samePath(preparing, back.gameDir);
+        return busy(c, games, preparing != null && !GameList.samePath(preparing, back.gameDir));
+    }
+
+    /** others: a preparation or shader build may run, as it has nothing to do with the files in question */
+    static String busy(Context c, List<Game> games, boolean others) {
         ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
         if (l != null) for (ActivityManager.RunningAppProcessInfo p : l) {

@@ -1508,7 +1508,6 @@
     <string name="home_delete_game">إزالة اللعبة…</string>
     <string name="home_delete_game_hint">يزيل اللعبة من القائمة ويحذف حزمتها وتظليلاتها وملفات العمل داخل التطبيق (ونسخة اللعبة إن أنشأها التطبيق). يبقى مجلد النسخة الخاص بك وحفظاتك.</string>
     <string name="settings_home_layout">تخطيط الشاشة الرئيسية</string>
-    <string name="game_delete_prepare_running">يجري تجهيز %1$s: أوقف ذلك أو أنهِه أولاً.</string>
     <string name="game_delete_list_only">يُزال إدخال القائمة فقط: لا يملك التطبيق حزمة أو ملفات عمل لهذه اللعبة.</string>
     <string name="game_delete_what">أُزيلت من القائمة وحُذفت من تخزين التطبيق:</string>
     <string name="game_delete_copy_line">نسخة اللعبة داخل التطبيق (%1$s)</string>

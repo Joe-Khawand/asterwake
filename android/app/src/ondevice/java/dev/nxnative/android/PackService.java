@@ -9,6 +9,7 @@ import dev.nxnative.android.library.ComputeProgress;
 import dev.nxnative.android.library.DumpCheck;
 import dev.nxnative.android.library.DumpLayout;
 import dev.nxnative.android.library.Edition;
+import dev.nxnative.android.library.GameList;
 import dev.nxnative.android.library.GpuCacheLease;
 import dev.nxnative.android.library.Job;
 import dev.nxnative.android.library.Outputs;
@@ -103,6 +104,8 @@ public final class PackService extends Service {
     public static final String EXTRA_RESUME_REPLY = "resume_reply";
     public static final String ACTION_GPU_RECHECK = "dev.nxnative.android.pack.GPU_RECHECK", EXTRA_RECHECK_REPLY = "recheck_reply";
     public static final String EXTRA_JOB = "job";
+    /** Remove game: whatever prepares this game file or pack stops and leaves the line, the other games go on; EXTRA_DROP_REPLY is answered once nothing of it runs */
+    public static final String ACTION_DROP = "dev.nxnative.android.pack.DROP", EXTRA_DUMP = "dump", EXTRA_PACK = "pack", EXTRA_DROP_REPLY = "drop_reply";
     /** ACTION_PAUSE's sender, for the logs (a job paused with reason "user"): notification, launcher or adb; missing = an intent from elsewhere */
     public static final String EXTRA_FROM = "from";
     public static final int MSG_REGISTER = 1, MSG_UNREGISTER = 2, MSG_STATE = 3;
@@ -128,6 +131,7 @@ public final class PackService extends Service {
     private volatile Thread worker;
     private boolean gpuRecheckOnly;
     private android.os.ResultReceiver recheckReply;
+    private android.os.ResultReceiver dropReply;   // the running job's game is being removed: answered when its worker has ended
     private static volatile PackService live;
     /** A Prepare job is running in this process (the engine takes one tool at a time: LayerService and the job share PackLock, which is what decides) */
     static boolean busy() { PackService s = live; return s != null && s.worker != null && s.worker.isAlive(); }
@@ -245,6 +249,7 @@ public final class PackService extends Service {
             if (worker == null) stopSelf(startId);
             return worker == null ? START_NOT_STICKY : restartWithQueue();
         }
+        if (ACTION_DROP.equals(action)) return drop(intent, startId);
         if (ACTION_PAUSE.equals(action)) {
             String from = intent.getStringExtra(EXTRA_FROM);
             boolean running = worker != null && worker.isAlive();
@@ -1254,10 +1259,19 @@ public final class PackService extends Service {
         worker = null;
         List<String> next = programs;
         programs = new ArrayList<>();
+        android.os.ResultReceiver removed = dropReply;
+        dropReply = null;
+        if (removed != null) {   // Home hears that it ended; then nothing here may show, record or resume it
+            publish(job, true);
+            if (job.file.equals(Job.remembered(this))) Job.remember(this, null);   // else the next job leaves a card for it (Job.remember)
+            job = null;
+            next.clear();
+        }
         List<String> waiting = PrepareLine.queued(this);
         next.removeAll(waiting);
         if (writeError == null && waiting.addAll(0, next)) storeQueue(waiting, PrepareLine.active(this));
         finished();
+        if (removed != null) removed.send(0, null);
     }
 
     private void finished() {
@@ -1273,7 +1287,7 @@ public final class PackService extends Service {
         if (!(handoff || held) || !PrepareLine.awaitingCharge(this))
             storeQueue(PrepareLine.queued(this), null);
         if (writeError != null && j != null && j == job) showWritePause(j);   // a failed startNext already showed its own pause
-        stopForeground(recheckReply == null ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
+        stopForeground(recheckReply == null && (job != null || writeError != null) ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
         if ((job != null || writeError != null) && recheckReply == null) nm.notify(NOTE, note(job));
         if (recheckReply != null) { recheckReply.send(0, null); recheckReply = null; }
         stopSelf();
@@ -2310,6 +2324,59 @@ public final class PackService extends Service {
             b.addAction(new Notification.Action.Builder(null, Tx.s(state.equals("failed") ? R.string.prepare_retry : R.string.prepare_resume), action).build());
         }
         return b.build();
+    }
+
+    // ---- Remove game (Ondevice.stopFor) ----
+
+    private int drop(Intent intent, int startId) {
+        String dump = intent.getStringExtra(EXTRA_DUMP), pack = intent.getStringExtra(EXTRA_PACK);
+        android.os.ResultReceiver reply = replyReceiver(intent, EXTRA_DROP_REPLY);
+        List<String> waiting = PrepareLine.queued(this), left = new ArrayList<>(waiting);
+        left.removeIf(p -> uses(readJob(waiting, p), dump, pack));
+        String active = PrepareLine.active(this);
+        if (worker != null) {
+            if (left.size() < waiting.size()) storeQueue(left, active);
+            if (uses(job, dump, pack)) {
+                logPause(job, "Remove game");
+                dropReply = reply;
+                requestStop("user");
+            } else if (reply != null) reply.send(0, null);
+            return restartWithQueue();
+        }
+        boolean cut = active != null && uses(readJob(waiting, active), dump, pack), held = PrepareLine.awaitingCharge(this);
+        if (cut || left.size() < waiting.size()) storeQueue(left, cut ? null : active);
+        File shown = Job.remembered(this);
+        if (shown != null && uses(readJob(shown.getPath()), dump, pack)) {
+            nm.cancel(NOTE);   // its "paused" notification would resume it
+            Job.remember(this, null);   // else the next job leaves a card for it on Home (Job.remember)
+        }
+        boolean next = cut && !held && !left.isEmpty() && startNext();
+        if (reply != null) reply.send(0, null);
+        if (next) return restartWithQueue();
+        stopSelf(startId);
+        return START_NOT_STICKY;
+    }
+
+    public static boolean uses(Job j, String dump, String pack) {
+        return j != null && (GameList.samePath(dump, j.dump().getPath()) || GameList.samePath(pack, j.pack().getPath()));
+    }
+
+    /** Ends every preparation of this game and waits for it, off the main thread; false when it did not end */
+    public static boolean drop(Context c, String dump, String pack) {
+        for (int i = 0; i < 2; i++) {   // a tool that hangs goes with the process after 20 s (requestStop), and the answer with it: asked again
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            try {
+                c.startService(new Intent(c, PackService.class).setAction(ACTION_DROP).putExtra(EXTRA_DUMP, dump).putExtra(EXTRA_PACK, pack)
+                        .putExtra(EXTRA_DROP_REPLY, new android.os.ResultReceiver(null) {
+                            @Override protected void onReceiveResult(int code, Bundle data) { done.countDown(); }
+                        }));
+                if (done.await(25, java.util.concurrent.TimeUnit.SECONDS)) return true;
+            } catch (InterruptedException | RuntimeException e) {
+                Log.w(TAG, "Remove game: the preparation was not stopped: " + e);
+                return false;
+            }
+        }
+        return false;
     }
 
     public static int shaderWorkerLimit(Context c, int requested) {

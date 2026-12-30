@@ -3,83 +3,83 @@
 # (android/README.md, Languages), not into this list.
 
 # Stays English on purpose: the Advanced page (switch names and its own words), the Switch button names (PadMap), the bug-report digest (LogDigest), shader-library parsing, Prepare's job log (PackService), the GitHub driver sources and their errors (DriverFetch), the debug-only sample release page and graphics self-test, regexes and keys
-main/java/dev/nxnative/android/AdvancedPage.java	 goes back to Auto.
-main/java/dev/nxnative/android/AdvancedPage.java	Every row you set for 
-main/java/dev/nxnative/android/AdvancedPage.java	Every row you set under Advanced goes back to Auto, for every game.
-main/java/dev/nxnative/android/AdvancedPage.java	Reset all
-main/java/dev/nxnative/android/AdvancedPage.java	Advanced
-main/java/dev/nxnative/android/AdvancedPage.java	Every switch starts at Auto: nothing is written and the app decides. A change applies at the next start; a line in env.txt or Extra environment wins.
-main/java/dev/nxnative/android/AdvancedPage.java	 only; these win over Settings > Advanced. Auto writes nothing. A change applies at the next start.
-main/java/dev/nxnative/android/AdvancedPage.java	For 
-main/java/dev/nxnative/android/AdvancedPage.java	Search a name, a symptom or DM_...
-main/java/dev/nxnative/android/AdvancedPage.java	Experimental  
-main/java/dev/nxnative/android/AdvancedPage.java	Developer  
-main/java/dev/nxnative/android/AdvancedPage.java	. Turn on Developer to search every switch.
-main/java/dev/nxnative/android/AdvancedPage.java	Nothing matches
-main/java/dev/nxnative/android/AdvancedPage.java	. Experimental shows the rest.
-main/java/dev/nxnative/android/AdvancedPage.java	Nothing to set here
-main/java/dev/nxnative/android/AdvancedPage.java	Search finds more switches.
-main/java/dev/nxnative/android/AdvancedPage.java	Auto
-main/java/dev/nxnative/android/AdvancedPage.java	Experimental
-main/java/dev/nxnative/android/AdvancedPage.java	Try this if 
-main/java/dev/nxnative/android/AdvancedPage.java	. Settings: 
-main/java/dev/nxnative/android/AdvancedPage.java	Auto: 
-main/java/dev/nxnative/android/AdvancedPage.java	Set in 
-main/java/dev/nxnative/android/AdvancedPage.java	This one has its own control: 
-main/java/dev/nxnative/android/AdvancedPage.java	Changed
-main/java/dev/nxnative/android/AdvancedPage.java	Save
-main/java/dev/nxnative/android/AdvancedPage.java	Not a value this row takes
-main/java/dev/nxnative/android/AdvancedPage.java	Cancel
-main/java/dev/nxnative/android/AdvancedTable.java	Audio
-main/java/dev/nxnative/android/AdvancedTable.java	Diagnostics
-main/java/dev/nxnative/android/AdvancedTable.java	Game
-main/java/dev/nxnative/android/AdvancedTable.java	Graphics
-main/java/dev/nxnative/android/AdvancedTable.java	Input
-main/java/dev/nxnative/android/AdvancedTable.java	Memory
-main/java/dev/nxnative/android/AdvancedTable.java	Packing
-main/java/dev/nxnative/android/AdvancedTable.java	Performance
-main/java/dev/nxnative/android/DriverFetch.java	Mr. Purple Turnip
-main/java/dev/nxnative/android/DriverFetch.java	whitebelyash Turnip CI
-main/java/dev/nxnative/android/DriverFetch.java	Weab-chan Freedreno CI
-main/java/dev/nxnative/android/DriverFetch.java	GameHub Adreno 8xx
-main/java/dev/nxnative/android/DriverFetch.java	StevenMXZ Qualcomm and Turnip
-main/java/dev/nxnative/android/DriverFetch.java	GitHub rate limit, try again later
-main/java/dev/nxnative/android/DriverFetch.java	GitHub answered HTTP 
-main/java/dev/nxnative/android/DriverFetch.java	No network (cannot reach GitHub)
-main/java/dev/nxnative/android/DriverFetch.java	No network (GitHub did not answer in time)
-main/java/dev/nxnative/android/DriverFetch.java	GitHub's answer could not be read: 
-main/java/dev/nxnative/android/DriverFetch.java	the zip is larger than 512 MB: not a driver package
-main/java/dev/nxnative/android/DriverFetch.java	the download is larger than 512 MB: not a driver package
-main/java/dev/nxnative/android/DriverFetch.java	Reading the releases of 
+main/java/dev/nxnative/android/options/AdvancedPage.java	 goes back to Auto.
+main/java/dev/nxnative/android/options/AdvancedPage.java	Every row you set for 
+main/java/dev/nxnative/android/options/AdvancedPage.java	Every row you set under Advanced goes back to Auto, for every game.
+main/java/dev/nxnative/android/options/AdvancedPage.java	Reset all
+main/java/dev/nxnative/android/options/AdvancedPage.java	Advanced
+main/java/dev/nxnative/android/options/AdvancedPage.java	Every switch starts at Auto: nothing is written and the app decides. A change applies at the next start; a line in env.txt or Extra environment wins.
+main/java/dev/nxnative/android/options/AdvancedPage.java	 only; these win over Settings > Advanced. Auto writes nothing. A change applies at the next start.
+main/java/dev/nxnative/android/options/AdvancedPage.java	For 
+main/java/dev/nxnative/android/options/AdvancedPage.java	Search a name, a symptom or DM_...
+main/java/dev/nxnative/android/options/AdvancedPage.java	Experimental  
+main/java/dev/nxnative/android/options/AdvancedPage.java	Developer  
+main/java/dev/nxnative/android/options/AdvancedPage.java	. Turn on Developer to search every switch.
+main/java/dev/nxnative/android/options/AdvancedPage.java	Nothing matches
+main/java/dev/nxnative/android/options/AdvancedPage.java	. Experimental shows the rest.
+main/java/dev/nxnative/android/options/AdvancedPage.java	Nothing to set here
+main/java/dev/nxnative/android/options/AdvancedPage.java	Search finds more switches.
+main/java/dev/nxnative/android/options/AdvancedPage.java	Auto
+main/java/dev/nxnative/android/options/AdvancedPage.java	Experimental
+main/java/dev/nxnative/android/options/AdvancedPage.java	Try this if 
+main/java/dev/nxnative/android/options/AdvancedPage.java	. Settings: 
+main/java/dev/nxnative/android/options/AdvancedPage.java	Auto: 
+main/java/dev/nxnative/android/options/AdvancedPage.java	Set in 
+main/java/dev/nxnative/android/options/AdvancedPage.java	This one has its own control: 
+main/java/dev/nxnative/android/options/AdvancedPage.java	Changed
+main/java/dev/nxnative/android/options/AdvancedPage.java	Save
+main/java/dev/nxnative/android/options/AdvancedPage.java	Not a value this row takes
+main/java/dev/nxnative/android/options/AdvancedPage.java	Cancel
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Audio
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Diagnostics
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Game
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Graphics
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Input
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Memory
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Packing
+main/java/dev/nxnative/android/settings/AdvancedTable.java	Performance
+main/java/dev/nxnative/android/devices/DriverFetch.java	Mr. Purple Turnip
+main/java/dev/nxnative/android/devices/DriverFetch.java	whitebelyash Turnip CI
+main/java/dev/nxnative/android/devices/DriverFetch.java	Weab-chan Freedreno CI
+main/java/dev/nxnative/android/devices/DriverFetch.java	GameHub Adreno 8xx
+main/java/dev/nxnative/android/devices/DriverFetch.java	StevenMXZ Qualcomm and Turnip
+main/java/dev/nxnative/android/devices/DriverFetch.java	GitHub rate limit, try again later
+main/java/dev/nxnative/android/devices/DriverFetch.java	GitHub answered HTTP 
+main/java/dev/nxnative/android/devices/DriverFetch.java	No network (cannot reach GitHub)
+main/java/dev/nxnative/android/devices/DriverFetch.java	No network (GitHub did not answer in time)
+main/java/dev/nxnative/android/devices/DriverFetch.java	GitHub's answer could not be read: 
+main/java/dev/nxnative/android/devices/DriverFetch.java	the zip is larger than 512 MB: not a driver package
+main/java/dev/nxnative/android/devices/DriverFetch.java	the download is larger than 512 MB: not a driver package
+main/java/dev/nxnative/android/devices/DriverFetch.java	Reading the releases of 
 # Exit reasons parsed from Android diagnostics. These expressions are never displayed.
-main/java/dev/nxnative/android/ExitNotice.java	(?i)\\b(?:(?:lmkd?|low[ _-]?mem(?:ory)?|oom)(?:[ _-]?kill(?:er|ed)?)?|out[ _-]of[ _-]memory)\\b
-main/java/dev/nxnative/android/ExitNotice.java	(?i:out of memory)|scudo::reportMapError|terminating due to uncaught exception .{0,256}bad_alloc
-main/java/dev/nxnative/android/GameLanguage.java	zh-Hans
-main/java/dev/nxnative/android/GameLanguage.java	zh-Hant
-main/java/dev/nxnative/android/GpuDriver.java	libraryName
-main/java/dev/nxnative/android/LogDigest.java	<apk>/
-main/java/dev/nxnative/android/LogDigest.java	<app cache>
-main/java/dev/nxnative/android/LogDigest.java	<app files>
-main/java/dev/nxnative/android/LogDigest.java	<app internal>
-main/java/dev/nxnative/android/LogDigest.java	<sd card>/
-main/java/dev/nxnative/android/LogDigest.java	<sdcard>/
-main/java/dev/nxnative/android/LogDigest.java	<path>
-main/java/dev/nxnative/android/PadMap.java	D-pad down
-main/java/dev/nxnative/android/PadMap.java	D-pad left
-main/java/dev/nxnative/android/PadMap.java	D-pad right
-main/java/dev/nxnative/android/PadMap.java	D-pad up
-main/java/dev/nxnative/android/PadMap.java	L stick click
-main/java/dev/nxnative/android/PadMap.java	R stick click
-main/java/dev/nxnative/android/ReleasePage.java	## What's new in the sample\n\nA page for the notes, with **bold**, *italic*, `code` and a [link](https://example.org/).\n\n
-main/java/dev/nxnative/android/ReleasePage.java	### Highlights\n\n- A full page in place of the small dialog\n- Pictures from the notes, below their text\n  - loaded on their own, never blocking Update\n
-main/java/dev/nxnative/android/ReleasePage.java	- A bar with Later and Update that stays in reach\n\n![The first picture](https://raw.githubusercontent.com/github/explore/main/topics/android/android.png)\n\n
-main/java/dev/nxnative/android/ReleasePage.java	1. A numbered item\n2) Another one that is long enough to wrap onto a second line so that the page shows how a wrapped item looks under its number\n\n
-main/java/dev/nxnative/android/ReleasePage.java	<img src=\"https://raw.githubusercontent.com/github/explore/main/topics/java/java.png\" alt=\"The second picture (HTML)\">\n\n
-main/java/dev/nxnative/android/ReleasePage.java	![A picture that is not there](https://raw.githubusercontent.com/github/explore/main/does-not-exist.png)\n\n
-main/java/dev/nxnative/android/ReleasePage.java	![Refused host](https://example.org/x.png)\n\nThe end of the sample.
-main/java/dev/nxnative/android/SelftestActivity.java	FAIL: cannot open the log 
-main/java/dev/nxnative/android/ShaderLibs.java	(?s).*\"accepted\"\\s*:\\s*true.*
-main/java/dev/nxnative/android/TextInput.java	: the maximum is used as the minimum
+main/java/dev/nxnative/android/base/ExitNotice.java	(?i)\\b(?:(?:lmkd?|low[ _-]?mem(?:ory)?|oom)(?:[ _-]?kill(?:er|ed)?)?|out[ _-]of[ _-]memory)\\b
+main/java/dev/nxnative/android/base/ExitNotice.java	(?i:out of memory)|scudo::reportMapError|terminating due to uncaught exception .{0,256}bad_alloc
+main/java/dev/nxnative/android/settings/GameLanguage.java	zh-Hans
+main/java/dev/nxnative/android/settings/GameLanguage.java	zh-Hant
+main/java/dev/nxnative/android/settings/GpuDriver.java	libraryName
+main/java/dev/nxnative/android/base/LogDigest.java	<apk>/
+main/java/dev/nxnative/android/base/LogDigest.java	<app cache>
+main/java/dev/nxnative/android/base/LogDigest.java	<app files>
+main/java/dev/nxnative/android/base/LogDigest.java	<app internal>
+main/java/dev/nxnative/android/base/LogDigest.java	<sd card>/
+main/java/dev/nxnative/android/base/LogDigest.java	<sdcard>/
+main/java/dev/nxnative/android/base/LogDigest.java	<path>
+main/java/dev/nxnative/android/settings/PadMap.java	D-pad down
+main/java/dev/nxnative/android/settings/PadMap.java	D-pad left
+main/java/dev/nxnative/android/settings/PadMap.java	D-pad right
+main/java/dev/nxnative/android/settings/PadMap.java	D-pad up
+main/java/dev/nxnative/android/settings/PadMap.java	L stick click
+main/java/dev/nxnative/android/settings/PadMap.java	R stick click
+main/java/dev/nxnative/android/updates/ReleasePage.java	## What's new in the sample\n\nA page for the notes, with **bold**, *italic*, `code` and a [link](https://example.org/).\n\n
+main/java/dev/nxnative/android/updates/ReleasePage.java	### Highlights\n\n- A full page in place of the small dialog\n- Pictures from the notes, below their text\n  - loaded on their own, never blocking Update\n
+main/java/dev/nxnative/android/updates/ReleasePage.java	- A bar with Later and Update that stays in reach\n\n![The first picture](https://raw.githubusercontent.com/github/explore/main/topics/android/android.png)\n\n
+main/java/dev/nxnative/android/updates/ReleasePage.java	1. A numbered item\n2) Another one that is long enough to wrap onto a second line so that the page shows how a wrapped item looks under its number\n\n
+main/java/dev/nxnative/android/updates/ReleasePage.java	<img src=\"https://raw.githubusercontent.com/github/explore/main/topics/java/java.png\" alt=\"The second picture (HTML)\">\n\n
+main/java/dev/nxnative/android/updates/ReleasePage.java	![A picture that is not there](https://raw.githubusercontent.com/github/explore/main/does-not-exist.png)\n\n
+main/java/dev/nxnative/android/updates/ReleasePage.java	![Refused host](https://example.org/x.png)\n\nThe end of the sample.
+main/java/dev/nxnative/android/play/SelftestActivity.java	FAIL: cannot open the log 
+main/java/dev/nxnative/android/library/ShaderLibs.java	(?s).*\"accepted\"\\s*:\\s*true.*
+main/java/dev/nxnative/android/play/TextInput.java	: the maximum is used as the minimum
 ondevice/java/dev/nxnative/android/PackService.java	 file(s) out of the shader search: this one tries them before it goes on
 ondevice/java/dev/nxnative/android/PackService.java	the previous search found no shaders, checking again with this app's readers
 ondevice/java/dev/nxnative/android/PackService.java	an older app version left 
@@ -147,74 +147,74 @@ ondevice/java/dev/nxnative/android/PackService.java	a game runs and
 ondevice/java/dev/nxnative/android/PackService.java	 MB stayed in this process: it ends, and a new one waits for the game
 
 # English source arrays of pickers: the UI shows the R.array.arr_* resources (Tx.arr); the constants stay for the tests, logs and the stored index order
-main/java/dev/nxnative/android/DlssTune.java	Nearest neighbor
-main/java/dev/nxnative/android/DlssTune.java	Bilinear
-main/java/dev/nxnative/android/DlssTune.java	Bicubic
-main/java/dev/nxnative/android/DlssTune.java	FSR 1
-main/java/dev/nxnative/android/DlssTune.java	SGSR 1
-main/java/dev/nxnative/android/DlssTune.java	Device (power saving)
-main/java/dev/nxnative/android/DlssTune.java	Balanced
-main/java/dev/nxnative/android/DlssTune.java	Clear
-main/java/dev/nxnative/android/DlssTune.java	Clearest
-main/java/dev/nxnative/android/DlssTune.java	Steadiest
-main/java/dev/nxnative/android/DlssTune.java	Steady
-main/java/dev/nxnative/android/DlssTune.java	 (may flicker in combat)
-main/java/dev/nxnative/android/DlssTune.java	Bilinear (fastest, softest)
-main/java/dev/nxnative/android/DlssTune.java	FSR 1 (sharp, fast)
-main/java/dev/nxnative/android/DlssTune.java	FSR 3.1 (sharp, steady)
-main/java/dev/nxnative/android/DlssTune.java	GSR 2 (smooth images)
-main/java/dev/nxnative/android/GameUpscaler.java	Bilinear (fastest, softest)
-main/java/dev/nxnative/android/GameUpscaler.java	FSR 1 (sharp, fast; too bright on Qualcomm's driver in some games)
-main/java/dev/nxnative/android/GameUpscaler.java	Native (sharpest, slowest)
-main/java/dev/nxnative/android/GameUpscaler.java	Nearest neighbor (fastest, blocky)
-main/java/dev/nxnative/android/GameUpscaler.java	SGSR 1 (sharp, fast, one pass)
-main/java/dev/nxnative/android/GameUpscaler.java	Default
-main/java/dev/nxnative/android/GameUpscaler.java	Max
-main/java/dev/nxnative/android/GameUpscaler.java	Off
-main/java/dev/nxnative/android/GameUpscaler.java	Soft
-main/java/dev/nxnative/android/GameUpscaler.java	Softer
-main/java/dev/nxnative/android/GameUpscaler.java	); it applies at the next start
-main/java/dev/nxnative/android/PadPanel.java	Hold − and + only (half a second)
-main/java/dev/nxnative/android/PadPanel.java	Home button only
-main/java/dev/nxnative/android/PadPanel.java	Home, or hold − and + (half a second)
-main/java/dev/nxnative/android/PadPanel.java	Off
-main/java/dev/nxnative/android/PanelLook.java	Large
-main/java/dev/nxnative/android/PanelLook.java	Normal
-main/java/dev/nxnative/android/PanelLook.java	Small
-main/java/dev/nxnative/android/Prefs.java	Off
-main/java/dev/nxnative/android/Prefs.java	Swap labels for X/Y and A/B
-main/java/dev/nxnative/android/Prefs.java	Swap labels for X/Y, swap buttons A/B
-main/java/dev/nxnative/android/Prefs.java	Automatic
-main/java/dev/nxnative/android/Prefs.java	Landscape
-main/java/dev/nxnative/android/Prefs.java	Fit (keep aspect)
-main/java/dev/nxnative/android/Prefs.java	Stretch to screen
-main/java/dev/nxnative/android/Prefs.java	Dark
-main/java/dev/nxnative/android/Prefs.java	Follow the system
-main/java/dev/nxnative/android/Prefs.java	Light
-main/java/dev/nxnative/android/Prefs.java	Bananas
-main/java/dev/nxnative/android/Prefs.java	My picture
-main/java/dev/nxnative/android/Prefs.java	Plain
-main/java/dev/nxnative/android/TouchControls.java	ZL L −
-main/java/dev/nxnative/android/TouchControls.java	ZR R +
-main/java/dev/nxnative/android/TouchControls.java	left stick
-main/java/dev/nxnative/android/TouchControls.java	right stick
-main/java/dev/nxnative/android/TouchControls.java	Bottom
-main/java/dev/nxnative/android/TouchControls.java	Centre
-main/java/dev/nxnative/android/TouchControls.java	Done
-main/java/dev/nxnative/android/TouchControls.java	Reset
-main/java/dev/nxnative/android/TouchControls.java	Top
-main/java/dev/nxnative/android/TouchControls.java	: a gamepad is connected
-main/java/dev/nxnative/android/TouchControls.java	Auto
-main/java/dev/nxnative/android/TouchControls.java	Off
-main/java/dev/nxnative/android/TouchControls.java	On
-main/java/dev/nxnative/android/TouchControls.java	 by the user
-main/java/dev/nxnative/android/TouchControls.java	, the user's layout
-main/java/dev/nxnative/android/TouchControls.java	 (the automatic one)
+main/java/dev/nxnative/android/settings/DlssTune.java	Nearest neighbor
+main/java/dev/nxnative/android/settings/DlssTune.java	Bilinear
+main/java/dev/nxnative/android/settings/DlssTune.java	Bicubic
+main/java/dev/nxnative/android/settings/DlssTune.java	FSR 1
+main/java/dev/nxnative/android/settings/DlssTune.java	SGSR 1
+main/java/dev/nxnative/android/settings/DlssTune.java	Device (power saving)
+main/java/dev/nxnative/android/settings/DlssTune.java	Balanced
+main/java/dev/nxnative/android/settings/DlssTune.java	Clear
+main/java/dev/nxnative/android/settings/DlssTune.java	Clearest
+main/java/dev/nxnative/android/settings/DlssTune.java	Steadiest
+main/java/dev/nxnative/android/settings/DlssTune.java	Steady
+main/java/dev/nxnative/android/settings/DlssTune.java	 (may flicker in combat)
+main/java/dev/nxnative/android/settings/DlssTune.java	Bilinear (fastest, softest)
+main/java/dev/nxnative/android/settings/DlssTune.java	FSR 1 (sharp, fast)
+main/java/dev/nxnative/android/settings/DlssTune.java	FSR 3.1 (sharp, steady)
+main/java/dev/nxnative/android/settings/DlssTune.java	GSR 2 (smooth images)
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Bilinear (fastest, softest)
+main/java/dev/nxnative/android/settings/GameUpscaler.java	FSR 1 (sharp, fast; too bright on Qualcomm's driver in some games)
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Native (sharpest, slowest)
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Nearest neighbor (fastest, blocky)
+main/java/dev/nxnative/android/settings/GameUpscaler.java	SGSR 1 (sharp, fast, one pass)
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Default
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Max
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Off
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Soft
+main/java/dev/nxnative/android/settings/GameUpscaler.java	Softer
+main/java/dev/nxnative/android/settings/GameUpscaler.java	); it applies at the next start
+main/java/dev/nxnative/android/settings/PadPanel.java	Hold − and + only (half a second)
+main/java/dev/nxnative/android/settings/PadPanel.java	Home button only
+main/java/dev/nxnative/android/settings/PadPanel.java	Home, or hold − and + (half a second)
+main/java/dev/nxnative/android/settings/PadPanel.java	Off
+main/java/dev/nxnative/android/settings/PanelLook.java	Large
+main/java/dev/nxnative/android/settings/PanelLook.java	Normal
+main/java/dev/nxnative/android/settings/PanelLook.java	Small
+main/java/dev/nxnative/android/settings/Prefs.java	Off
+main/java/dev/nxnative/android/settings/Prefs.java	Swap labels for X/Y and A/B
+main/java/dev/nxnative/android/settings/Prefs.java	Swap labels for X/Y, swap buttons A/B
+main/java/dev/nxnative/android/settings/Prefs.java	Automatic
+main/java/dev/nxnative/android/settings/Prefs.java	Landscape
+main/java/dev/nxnative/android/settings/Prefs.java	Fit (keep aspect)
+main/java/dev/nxnative/android/settings/Prefs.java	Stretch to screen
+main/java/dev/nxnative/android/settings/Prefs.java	Dark
+main/java/dev/nxnative/android/settings/Prefs.java	Follow the system
+main/java/dev/nxnative/android/settings/Prefs.java	Light
+main/java/dev/nxnative/android/settings/Prefs.java	Bananas
+main/java/dev/nxnative/android/settings/Prefs.java	My picture
+main/java/dev/nxnative/android/settings/Prefs.java	Plain
+main/java/dev/nxnative/android/play/TouchControls.java	ZL L −
+main/java/dev/nxnative/android/play/TouchControls.java	ZR R +
+main/java/dev/nxnative/android/play/TouchControls.java	left stick
+main/java/dev/nxnative/android/play/TouchControls.java	right stick
+main/java/dev/nxnative/android/play/TouchControls.java	Bottom
+main/java/dev/nxnative/android/play/TouchControls.java	Centre
+main/java/dev/nxnative/android/play/TouchControls.java	Done
+main/java/dev/nxnative/android/play/TouchControls.java	Reset
+main/java/dev/nxnative/android/play/TouchControls.java	Top
+main/java/dev/nxnative/android/play/TouchControls.java	: a gamepad is connected
+main/java/dev/nxnative/android/settings/TouchMode.java	Auto
+main/java/dev/nxnative/android/settings/TouchMode.java	Off
+main/java/dev/nxnative/android/settings/TouchMode.java	On
+main/java/dev/nxnative/android/play/TouchControls.java	 by the user
+main/java/dev/nxnative/android/play/TouchControls.java	, the user's layout
+main/java/dev/nxnative/android/play/TouchControls.java	 (the automatic one)
 
 # Host and launcher log lines, test-app notes, diagnostic labels before a path or a build ID ("Pack: ", "Save: ") shown under a dialog's Details, and the HUD's own short words
-main/java/dev/nxnative/android/Folders.java	 is another app's (
-ondevice/java/dev/nxnative/android/Job.java	), which this app does not change. 
-ondevice/java/dev/nxnative/android/Job.java	Prepare the game again to make this app's own copy.
+main/java/dev/nxnative/android/library/Folders.java	 is another app's (
+ondevice/java/dev/nxnative/android/library/Job.java	), which this app does not change. 
+ondevice/java/dev/nxnative/android/library/Job.java	Prepare the game again to make this app's own copy.
 main/java/dev/nxnative/android/GameActivity.java	a save restore or swap that was stopped was finished first
 main/java/dev/nxnative/android/GameActivity.java	.txt (test app)
 main/java/dev/nxnative/android/GameActivity.java	), using the app's private folder
@@ -246,7 +246,7 @@ main/java/dev/nxnative/android/GameActivity.java	 % (the in-game panel)
 main/java/dev/nxnative/android/GameActivity.java	 (the in-game panel): 
 main/java/dev/nxnative/android/GameActivity.java	 exists but cannot be read (
 main/java/dev/nxnative/android/GameActivity.java	): no switches from it this run; after writing it with adb, chmod 666 it
-main/java/dev/nxnative/android/GameSettings.java	DM_WATCH_STALL=25
+main/java/dev/nxnative/android/home/GameSettings.java	DM_WATCH_STALL=25
 main/java/dev/nxnative/android/MainActivity.java	 ignored: ADB control is off (Settings › Help › ADB control)
 main/java/dev/nxnative/android/MainActivity.java	Donkey Kong Bananza
 main/java/dev/nxnative/android/MainActivity.java	Mario Kart World
@@ -267,32 +267,32 @@ main/java/dev/nxnative/android/MainActivity.java	 by its build IDs
 main/java/dev/nxnative/android/MainActivity.java	Game: 
 main/java/dev/nxnative/android/MainActivity.java	\nPack: 
 main/java/dev/nxnative/android/MainActivity.java	Pack: 
-main/java/dev/nxnative/android/PackUi.java	Pack folder: 
-main/java/dev/nxnative/android/PackUi.java	Into: 
-main/java/dev/nxnative/android/PrepareText.java	translator does not match the lock file: 
-main/java/dev/nxnative/android/SaveUi.java	\nSave: 
-main/java/dev/nxnative/android/SaveUi.java	\nZip: 
-main/java/dev/nxnative/android/SaveUi.java	Zip: 
-main/java/dev/nxnative/android/SidePanel.java	Controls
-main/java/dev/nxnative/android/SidePanel.java	Display
-main/java/dev/nxnative/android/SidePanel.java	General
-main/java/dev/nxnative/android/SidePanel.java	Performance
-main/java/dev/nxnative/android/SidePanel.java	); it applies at the next start
-main/java/dev/nxnative/android/SidePanel.java	: no plain cheat, see the cheats lines above
-main/java/dev/nxnative/android/SidePanel.java	: no such cheat
-main/java/dev/nxnative/android/SidePanel.java	: not in this host
-main/java/dev/nxnative/android/SidePanel.java	: the host did not take it (
-ondevice/java/dev/nxnative/android/Ondevice.java	Pack: 
-ondevice/java/dev/nxnative/android/Ondevice.java	\nLogs: 
-ondevice/java/dev/nxnative/android/Ondevice.java	\nPack: 
-ondevice/java/dev/nxnative/android/Ondevice.java	\nWorking files: 
-ondevice/java/dev/nxnative/android/Ondevice.java	\n\nDump: 
-main/java/dev/nxnative/android/PackUi.java	# the game and the profile inputs this library was built from (dm/gfx/tools/dmsh_chain.py inputs)\ngame\t
-ondevice/java/dev/nxnative/android/Ondevice.java	 moved in, no check
-ondevice/java/dev/nxnative/android/Ondevice.java	; the sampled check decides)
-main/java/dev/nxnative/android/SelftestActivity.java	DM_VK_DRIVER=
+main/java/dev/nxnative/android/prepare/PackUi.java	Pack folder: 
+main/java/dev/nxnative/android/prepare/PackUi.java	Into: 
+main/java/dev/nxnative/android/library/PrepareText.java	translator does not match the lock file: 
+main/java/dev/nxnative/android/saves/SaveUi.java	\nSave: 
+main/java/dev/nxnative/android/saves/SaveUi.java	\nZip: 
+main/java/dev/nxnative/android/saves/SaveUi.java	Zip: 
+main/java/dev/nxnative/android/play/SidePanel.java	Controls
+main/java/dev/nxnative/android/play/SidePanel.java	Display
+main/java/dev/nxnative/android/play/SidePanel.java	General
+main/java/dev/nxnative/android/play/SidePanel.java	Performance
+main/java/dev/nxnative/android/play/SidePanel.java	); it applies at the next start
+main/java/dev/nxnative/android/play/SidePanel.java	: no plain cheat, see the cheats lines above
+main/java/dev/nxnative/android/play/SidePanel.java	: no such cheat
+main/java/dev/nxnative/android/play/SidePanel.java	: not in this host
+main/java/dev/nxnative/android/play/SidePanel.java	: the host did not take it (
+ondevice/java/dev/nxnative/android/prepare/Ondevice.java	Pack: 
+ondevice/java/dev/nxnative/android/prepare/Ondevice.java	\nLogs: 
+ondevice/java/dev/nxnative/android/prepare/Ondevice.java	\nPack: 
+ondevice/java/dev/nxnative/android/prepare/Ondevice.java	\nWorking files: 
+ondevice/java/dev/nxnative/android/prepare/Ondevice.java	\n\nDump: 
+main/java/dev/nxnative/android/prepare/PackUi.java	# the game and the profile inputs this library was built from (dm/gfx/tools/dmsh_chain.py inputs)\ngame\t
+ondevice/java/dev/nxnative/android/prepare/Ondevice.java	 moved in, no check
+ondevice/java/dev/nxnative/android/prepare/Ondevice.java	; the sampled check decides)
+main/java/dev/nxnative/android/play/SelftestActivity.java	DM_VK_DRIVER=
 # A log line (Native.note), not shown in the interface
 main/java/dev/nxnative/android/GameActivity.java	 by the player
 
 # Android's own name for the title view of a pop-up, looked up by name, not shown
-main/java/dev/nxnative/android/GroupsDialog.java	alertTitle
+main/java/dev/nxnative/android/ui/GroupsDialog.java	alertTitle

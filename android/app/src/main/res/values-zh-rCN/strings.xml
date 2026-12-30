@@ -1468,7 +1468,6 @@
     <string name="home_delete_game">移除游戏…</string>
     <string name="home_delete_game_hint">将游戏从列表中移除，并删除应用内它的包、着色器和工作文件（如果是应用制作的游戏副本，也一并删除）。你自己的转储文件夹和存档会保留。</string>
     <string name="settings_home_layout">主页布局</string>
-    <string name="game_delete_prepare_running">%1$s 正在准备：请先停止或等待完成。</string>
     <string name="game_delete_list_only">只移除列表条目：应用中没有此游戏的包或工作文件。</string>
     <string name="game_delete_what">从列表中移除，并从应用存储中删除：</string>
     <string name="game_delete_copy_line">应用内的游戏副本（%1$s）</string>

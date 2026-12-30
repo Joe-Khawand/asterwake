@@ -1527,7 +1527,6 @@
     <string name="home_delete_game">Удалить игру…</string>
     <string name="home_delete_game_hint">Убирает игру из списка и удаляет из приложения её пакет, шейдеры, рабочие файлы и копию игры, если приложение её создавало. Ваша папка дампа и сохранения останутся.</string>
     <string name="settings_home_layout">Вид главного экрана</string>
-    <string name="game_delete_prepare_running">Идёт подготовка %1$s. Сначала остановите или завершите её.</string>
     <string name="game_delete_list_only">Исчезнет только запись в списке. В приложении нет пакета или рабочих файлов этой игры.</string>
     <string name="game_delete_what">Убрано из списка и удалено из хранилища приложения:</string>
     <string name="game_delete_copy_line">Копия игры в приложении (%1$s)</string>

@@ -1492,7 +1492,6 @@
     <string name="home_delete_game">Видалити гру…</string>
     <string name="home_delete_game_hint">Видаляє гру зі списку та стирає її пак, шейдери й робочі файли із застосунку (а також копію гри, якщо застосунок її створив). Ваша власна папка з дампом і збереження залишаться.</string>
     <string name="settings_home_layout">Макет головного екрана</string>
-    <string name="game_delete_prepare_running">%1$s зараз готується: спершу зупиніть або дочекайтеся завершення.</string>
     <string name="game_delete_list_only">Буде видалено лише запис зі списку: у застосунку немає пака чи робочих файлів для цієї гри.</string>
     <string name="game_delete_what">Видалено зі списку та стерто зі сховища застосунку:</string>
     <string name="game_delete_copy_line">Копія гри в застосунку (%1$s)</string>

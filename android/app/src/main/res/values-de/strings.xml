@@ -1476,7 +1476,6 @@
     <string name="home_delete_game">Spiel entfernen…</string>
     <string name="home_delete_game_hint">Entfernt das Spiel aus der Liste und löscht sein Paket, seine Shader und seine Arbeitsdateien in der App (und die Kopie des Spiels, falls die App eine erstellt hat). Dein eigener Dump-Ordner und deine Spielstände bleiben.</string>
     <string name="settings_home_layout">Home-Layout</string>
-    <string name="game_delete_prepare_running">%1$s wird gerade vorbereitet: Stoppe oder beende das zuerst.</string>
     <string name="game_delete_list_only">Nur der Listeneintrag verschwindet: Die App hält kein Paket und keine Arbeitsdateien für dieses Spiel.</string>
     <string name="game_delete_what">Aus der Liste entfernt und aus dem Speicher der App gelöscht:</string>
     <string name="game_delete_copy_line">Die Kopie des Spiels in der App (%1$s)</string>
