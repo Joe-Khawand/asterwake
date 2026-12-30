@@ -166,6 +166,7 @@ int main(void) {
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include "vka_cachefile.h"
 #include "vka_psogate.h"
 #define usleep(n) ((void)0)
 #define VKA_ENV(k, d) (d)
@@ -175,6 +176,9 @@ static _Atomic int g_prep_low, g_pw_checked, g_pw_made, g_pw_compiled, g_pw_rest
 static pthread_mutex_t g_prep_mu = PTHREAD_MUTEX_INITIALIZER;
 static int vka_importing, g_pw_load_n = 10, g_pw_target = 10, g_pw_threads, g_prep_decided, g_pc_path;
 static int saved, closed, full, checks, fail_save;
+static _Atomic size_t g_pc_size;
+static size_t checkpoint;
+static int finish_last;
 static void vka_fp_host(const char *s) {} static int vka_init(void) { return 1; } static void pc_open(void) {}
 static void vka_pck_drop_other(int path) { closed++; }
 static unsigned made_on_disk;
@@ -188,7 +192,14 @@ static uint64_t now_ns(void) { return 1; }
 ''' + section(pso, 'static _Atomic int g_prep;\n', '// Compute pipelines during the boot hold') + r'''
 static void pw_start(int n, int hold) { g_pw_threads = n; }
 static int pw_running(void) { return !g_prep_low && g_pw_checked < g_pw_target; }
-static int limit(void *p) { assert(checks < 3); return ((int *)p)[checks++]; }
+static int limit(void *p) {
+    assert(checks < 3);
+    if (checks == 2) {
+        if (checkpoint) g_pc_size = checkpoint;   // progress saved by the periodic checkpoint
+        if (finish_last) g_pw_checked = g_pw_target;   // last worker finishes as the gate closes
+    }
+    return ((int *)p)[checks++];
+}
 ''' + section(pso, 'int nxhost_vk_prepare_logged(', '// ---------- Graphics pipelines: the lookup') + r'''
 static int run(int first, int last) {
     int limits[] = {first, 1, last};
@@ -215,6 +226,16 @@ int main(void) {
     g_pw_checked = g_pw_made = 6;
     g_pw_restored = 4;
     assert(run(2, -1) == 1 && !closed && !full && saved && made_on_disk == 6);
+    g_pc_size = 128;
+    assert(run(2, -1) == 1 && !closed && !full && saved && !made_on_disk);   // driver hit, no growth
+    assert(run(2, 0) == 0 && closed && full && saved);
+    checkpoint = 256;
+    assert(run(2, 0) == 1 && !closed && !full && saved && made_on_disk == 6);
+    finish_last = 1;
+    checkpoint = 384;
+    assert(run(2, 0) == 0 && closed && full && saved);
+    finish_last = 0;
+    g_pw_checked = 6;
     fail_save = 1;
     assert(run(2, -1) == -3 && !closed && !full && saved);
     assert(run(2, 0) == -3 && !closed && !full && saved);

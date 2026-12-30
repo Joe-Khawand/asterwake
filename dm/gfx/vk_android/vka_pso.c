@@ -3515,6 +3515,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     vka_importing = 1;
     if (!vka_init()) return -1;
     pc_open();
+    size_t before = g_pc_size;
     int workers = !g_pw_load_n || V.qcom_old || g_pw_threads ? 0 : limit(arg);
     if (workers < 0) return 1;   // keep the record open even before the first compile
     if (!workers) { pass_progress("logged", 0, 0, 0); vka_pck_drop_other(g_pc_path); return 0; }   // (closed: left open, the pass would run again at every look)
@@ -3532,10 +3533,13 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     int saved = vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
     uint32_t checked = atomic_load(&g_pw_checked), made = atomic_load(&g_pw_compiled);
     if (made && !saved) return -3;
-    int again = workers < 0 ? checked < g_pw_target : atomic_load(&g_prep_low) && made;
+    // A normal pipeline creation can also hit the driver's cache. Use the same
+    // growth check as save_now, spanning any checkpoints during this pass.
+    if (vka_cache_same_size(saved, before, g_pc_size)) made = 0;
+    int again = checked < g_pw_target && (workers < 0 || (atomic_load(&g_prep_low) && made));
     // Each process starts checking at zero. Two equal batches can extend the cache
     // when the next restores the previous keys. Restores alone never earn a retry.
-    if (again && checked < g_pw_target) {
+    if (again) {
         uint32_t ready = made ? made + atomic_load(&g_pw_restored) : 0;
         pass_progress("logged", checked, g_pw_target, checked > ready ? checked - ready : 0);
     }
