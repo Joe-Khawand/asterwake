@@ -42,7 +42,10 @@ static int saver, floor_mb = 2048, busy, reads, logs;
 static uint64_t avail, after;
 #define VKA_ENV(name, fallback) (!strcmp(name, "DM_VK_RAM_SAVER") ? saver : floor_mb)
 #define VLOGQ(...) logs++
-static uint64_t mem_avail_mb(void) { reads++; return avail; }
+static uint64_t fraction;
+void vka_ram_now(uint64_t *total, uint64_t *available) {
+    reads++; *total = 8ull << 30; *available = (avail << 20) + fraction;
+}
 static int gate_enter(int frame, int heavy, int *cached) { assert(!frame && !busy && !cached); busy++; return heavy; }
 static uint64_t gate_hold(int tok, uint64_t key) { assert(tok == 1 && key == 7); avail = after; return 0; }
 static void gate_leave(int tok) { assert(tok == 1 && busy == 1); busy--; }
@@ -95,6 +98,9 @@ int main(void) {
     worker(702, 2500, 0); worker(2500, 967, 0); worker(2500, 2500, 1);
     saver = 1; worker(702, 400, 1); saver = 2;
     floor_mb = 512; assert(attempt(702, 512) && !attempt(702, 511));
+    fraction = 512 * 1024;   // 512 KiB must still stop work before and after the wait
+    assert(!attempt(0, 702) && !attempt(702, 0));
+    assert(attempt(512, 512) && !attempt(511, 512));
     return 0;
 }
 '''
@@ -117,7 +123,8 @@ class OptCalm(unittest.TestCase):
         main = SRC.index('static void *opt_main(', a)
         start = SRC.index('const vka_shader *pre =', main)
         end = SRC.index('free(j);', start) + len('free(j);')
-        self.check_code(MEM.replace('@WORK@', SRC[start:end]), SRC[a:main])
+        reader = SRC.index('static uint64_t mem_avail_mb(void) {')
+        self.check_code(MEM.replace('@WORK@', SRC[start:end]), SRC[reader:SRC.index('\n}\n', reader) + 3] + SRC[a:main])
 
 
 if __name__ == '__main__':

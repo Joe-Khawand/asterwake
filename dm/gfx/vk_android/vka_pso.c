@@ -2009,7 +2009,7 @@ static void opt_queue(gval *g, vka_shader *const sh[VKA_NSTAGE], const vka_layou
 typedef struct la_job { struct la_job *next; uint64_t serial, key[6]; unsigned n; } la_job;
 static la_job *g_la_head, **g_la_tail = &g_la_head; static pthread_mutex_t g_la_qmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_la_cv = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t g_la_mu = PTHREAD_MUTEX_INITIALIZER; static vkla_state g_la; static int g_la_init;   // the donors and the known programs (vka_libsahead.h), under g_la_mu
-static _Atomic int g_la_up;   // the thread: 0 not started, 1 running, -1 not started (failed)
+static _Atomic int g_la_up;   // at least one worker started, including the sweeper
 static _Atomic uint64_t g_la_seen, g_la_known, g_la_queued, g_la_done, g_la_unres, g_la_budget, g_la_gpl, g_la_nodonor, g_la_other, g_la_left, g_la_flinks, g_la_fready, g_la_stored;   // stored: programs whose two parts are in memory from the store
 static int la_compile(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PSO_LIBS_AHEAD", 0); r = r < 0 ? 0 : r > LA_MAX ? LA_MAX : r; atomic_store(&v, r); } return r; }
 // With the parts made before play (DM_VK_PARTS) one thread loads a new program's from the store and compiles nothing: about a millisecond a program, so its first draw only joins
@@ -2278,17 +2278,21 @@ static void *la_main(void *a) {
 }
 // The first successful worker also sweeps. A demand load may precede the first usable prefetch, or be the only load.
 static void la_start(void) {
-    if (!atomic_load(&g_la_up)) {
-        static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-        pthread_mutex_lock(&mu);
-        if (!atomic_load(&g_la_up)) {
-            int ok = 0;
-            for (int i = 0; i < la_threads(); i++) { pthread_t th; if (!vka_compiler_thread(&th, la_main, (void *)(intptr_t)ok)) { pthread_detach(th); ok++; } }
-            if (!ok) VRED("shader libraries ahead: thread not started, made at the first draw");
-            atomic_store(&g_la_up, ok ? 1 : -1);
+    if (atomic_load(&g_la_up)) return;
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t retry;
+    pthread_mutex_lock(&mu);
+    if (!atomic_load(&g_la_up) && now_ns() >= retry) {
+        int ok = 0;
+        for (int i = 0; i < la_threads(); i++) { pthread_t th; if (!vka_compiler_thread(&th, la_main, (void *)(intptr_t)ok)) { pthread_detach(th); ok++; } }
+        if (ok) atomic_store(&g_la_up, 1);
+        else {
+            // Demand loads continue to install parts. Retry at most once per sweep interval so they can age out.
+            if (!retry) VRED("shader libraries ahead: thread not started, retrying on later loads");
+            retry = now_ns() + 1000000000ull;
         }
-        pthread_mutex_unlock(&mu);
     }
+    pthread_mutex_unlock(&mu);
 }
 // The game's thread (mtl_prog_prefetch): a program set, its n stage keys (n 0: a compute, task or mesh program; n < 0: a stage key not known yet). Only queued: no
 // Vulkan call, no shader looked up, never a wait for the thread
@@ -2297,7 +2301,7 @@ void vka_pso_libs_ahead(uint64_t serial, const uint64_t *key, int n) {
     atomic_fetch_add(&g_la_seen, 1);
     if (n <= 0) { atomic_fetch_add(n ? &g_la_unres : &g_la_other, 1); return; }
     la_start();
-    if (atomic_load(&g_la_up) < 0) return;
+    if (!atomic_load(&g_la_up)) return;
     la_job *j = calloc(1, sizeof *j); if (!j) return;
     j->serial = serial; j->n = (unsigned)(n > 6 ? 6 : n); memcpy(j->key, key, j->n * sizeof *key);
     atomic_fetch_add(&g_la_queued, 1);
@@ -2734,7 +2738,7 @@ static int pw_wait_maps(int *tok, int heavy) {
 // MemAvailable in MiB (/proc/meminfo; 0 = not known)
 static uint64_t mem_avail_mb(void) {
     uint64_t total, avail; vka_ram_now(&total, &avail);
-    return avail >> 20;
+    return avail && avail < (1ull << 20) ? 1 : avail >> 20;   // only a missing sample may bypass the reserve
 }
 // Report the sample that stopped this pass. By the time a replacement process starts,
 // the compiler's memory and maps have already been released.

@@ -76,8 +76,17 @@ static const ptrec *fail;
 static void *pt_cache(const ptrec *r) { loads++; return r == fail ? NULL : (void *)r; }
 static void *t_part_pc[2];
 static uint32_t t_part_raw[2];
-static int started;
-#define la_start() (started = 1)
+static _Atomic int g_la_up;
+static int attempts, started;
+static int la_threads(void) { return 1; }
+static void *la_main(void *slot) { abort(); }
+static int vka_compiler_thread(pthread_t *th, void *(*fn)(void *), void *slot) {
+    assert(fn == la_main && !slot);
+    *th = pthread_self();
+    return ++attempts == 1;
+}
+#define pthread_detach(th) do { assert(pthread_equal((th), pthread_self())); started++; } while (0)
+#define VRED(...) ((void)0)
 enum { L_PRE = 1, L_FS, L_PREFS };
 #define LIB_REFUSED ((void *)(uintptr_t)1)
 #define LIB_BUSY ((void *)(uintptr_t)2)
@@ -94,7 +103,7 @@ class PartsLive(unittest.TestCase):
     def test_memory(self):
         code = MODEL + PARTS[PARTS.index('static uint64_t parts_bytes('):PARTS.index('static int parts_line(')]
         code += PSO[PSO.index('static vkpl_state g_pl;'):PSO.index('static void la_hold(')]
-        code += function(PSO, 'la_sweep') + function(PARTS, 'parts_load')
+        code += function(PSO, 'la_sweep') + function(PSO, 'la_start') + function(PARTS, 'parts_load')
         # Run the worker through shader lookup, stopping before it needs the real layouts and driver.
         code += PSO[PSO.index('typedef struct la_job '):PSO.index('static la_job *g_la_head')]
         code += r'''
@@ -199,9 +208,12 @@ int main(int argc, char **argv) {
     assert(g_pl.n == 3328 && !la_over_budget() && reads == 6);
     // Both a link and the time-limited frame load, each with the next memory reading overdue.
     vka_shader sh = {1}; pstate p = {.sh = {&sh, &sh}}; gpl_parts g = 0; vka_gkey k = 0;
-    for (int i = 0; i < 1000; i++) { now += 1000000000; assert(parts_load(&p, &k, &g, i & 1)); }
+    // A transient thread failure must neither block demand loads nor permanently disable the sweeper.
+    for (int i = 0; i < 10; i++) assert(parts_load(&p, &k, &g, i & 1));
+    assert(attempts == 1 && !started);
+    for (int i = 10; i < 1000; i++) { now += 1000000000; assert(parts_load(&p, &k, &g, i & 1)); }
     assert(loads == 2000 && reads == 6);
-    assert(started);   // even if no prefetch ever supplied a key
+    assert(attempts == 2 && started == 1);   // even if no prefetch ever supplied a key
     p.sh[2] = &sh;
     assert(parts_load(&p, &k, &g, 1) && loads == 2002 && reads == 6);
     // An old store only has the pixel part. The frame defers the draw and the worker
