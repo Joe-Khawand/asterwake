@@ -273,7 +273,7 @@ static aaudio_data_callback_result_t aa_render(AAudioStream *s, void *ctx, void 
             d += (size_t)n * o->ch; left -= n;
         }
     }
-    { static int mute = -1; if (mute < 0) { const char *e = getenv("DM_AUDIO_MUTE"); mute = e && atoi(e); }
+    { static _Atomic int mute = -1; if (mute < 0) { const char *e = getenv("DM_AUDIO_MUTE"); mute = e && atoi(e); }
       if (mute) memset(data, 0, (size_t)frames * fb); }
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
@@ -349,7 +349,7 @@ static out_status out_start(out_stream o) {
 // Stop callbacks before the silent sink takes over the queue. Only one consumer can read it at a time.
 static void out_stop(out_stream o) {
     if (!o || !o->s) return;
-    if (AAudioStream_requestStop(o->s) != AAUDIO_OK) { atomic_store(&o->lost, 1); aa_feed_stop(o); return; }   // feeder stopped, one consumer of the queue at a time
+    if (AAudioStream_requestStop(o->s) != AAUDIO_OK) { aa_close(o); atomic_store(&o->lost, 1); return; }   // closed: its callbacks must not read the queue beside the silent sink
     aaudio_stream_state_t st = AAudioStream_getState(o->s);
     for (int i = 0; i < 20 && st != AAUDIO_STREAM_STATE_STOPPED && st != AAUDIO_STREAM_STATE_DISCONNECTED && st != AAUDIO_STREAM_STATE_CLOSED; i++)
         if (AAudioStream_waitForStateChange(o->s, st, &st, 50000000) != AAUDIO_OK) break;
