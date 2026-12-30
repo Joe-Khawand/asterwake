@@ -1,5 +1,107 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.base.AdbControl;
+import dev.nxnative.android.base.BuildKind;
+import dev.nxnative.android.base.Logs;
+import dev.nxnative.android.base.Tx;
+import dev.nxnative.android.controllers.PadKeys;
+import dev.nxnative.android.controllers.PadMapUi;
+import dev.nxnative.android.devices.DriverUi;
+import dev.nxnative.android.devices.GpuGl;
+import dev.nxnative.android.devices.NpuDevice;
+import dev.nxnative.android.devices.NpuSettings;
+import dev.nxnative.android.devices.NpuSetup;
+import dev.nxnative.android.devices.ReadinessActivity;
+import dev.nxnative.android.formats.CopyPlan;
+import dev.nxnative.android.formats.GameInput;
+import dev.nxnative.android.formats.Nsp;
+import dev.nxnative.android.formats.Nup;
+import dev.nxnative.android.formats.PathUtil;
+import dev.nxnative.android.home.CoverUi;
+import dev.nxnative.android.home.GameDelete;
+import dev.nxnative.android.home.GameSettings;
+import dev.nxnative.android.home.GroupsHome;
+import dev.nxnative.android.home.GroupsNx;
+import dev.nxnative.android.home.GroupsPage;
+import dev.nxnative.android.home.GroupsSettings;
+import dev.nxnative.android.home.HomeLayout;
+import dev.nxnative.android.home.NxApp;
+import dev.nxnative.android.home.PartText;
+import dev.nxnative.android.home.StorageUi;
+import dev.nxnative.android.library.AppStorage;
+import dev.nxnative.android.library.BuildCheck;
+import dev.nxnative.android.library.CompanionFile;
+import dev.nxnative.android.library.ComputeProgress;
+import dev.nxnative.android.library.Covers;
+import dev.nxnative.android.library.DumpCheck;
+import dev.nxnative.android.library.DumpLayout;
+import dev.nxnative.android.library.Edition;
+import dev.nxnative.android.library.Folders;
+import dev.nxnative.android.library.Game;
+import dev.nxnative.android.library.GameCopy;
+import dev.nxnative.android.library.GameFile;
+import dev.nxnative.android.library.GameList;
+import dev.nxnative.android.library.GameMeta;
+import dev.nxnative.android.library.HomeScreen;
+import dev.nxnative.android.library.Job;
+import dev.nxnative.android.library.NetIcons;
+import dev.nxnative.android.library.NspImport;
+import dev.nxnative.android.library.PackFind;
+import dev.nxnative.android.library.PickedNup;
+import dev.nxnative.android.library.PrepareText;
+import dev.nxnative.android.library.SaveStore;
+import dev.nxnative.android.library.SaveWork;
+import dev.nxnative.android.library.ShaderLibs;
+import dev.nxnative.android.library.ShaderState;
+import dev.nxnative.android.library.StorageScan;
+import dev.nxnative.android.options.AdvancedPage;
+import dev.nxnative.android.options.CheatsUi;
+import dev.nxnative.android.options.ModsUi;
+import dev.nxnative.android.options.StickUi;
+import dev.nxnative.android.play.CompanionImport;
+import dev.nxnative.android.play.GameReturn;
+import dev.nxnative.android.play.Overlay;
+import dev.nxnative.android.play.Programs;
+import dev.nxnative.android.play.SelftestActivity;
+import dev.nxnative.android.play.Shortcuts;
+import dev.nxnative.android.play.ThorLowerScreen;
+import dev.nxnative.android.prepare.Ondevice;
+import dev.nxnative.android.prepare.PackUi;
+import dev.nxnative.android.saves.SaveUi;
+import dev.nxnative.android.saves.UsersUi;
+import dev.nxnative.android.settings.AdvancedSettings;
+import dev.nxnative.android.settings.DrsSlider;
+import dev.nxnative.android.settings.GameOrder;
+import dev.nxnative.android.settings.GameUpscaler;
+import dev.nxnative.android.settings.GpuDriver;
+import dev.nxnative.android.settings.Languages;
+import dev.nxnative.android.settings.Lsfg;
+import dev.nxnative.android.settings.PadPanel;
+import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.ThorProfile;
+import dev.nxnative.android.settings.TimeOfDay;
+import dev.nxnative.android.settings.TouchMode;
+import dev.nxnative.android.ui.AppVolume;
+import dev.nxnative.android.ui.BananaBackgroundView;
+import dev.nxnative.android.ui.HintBar;
+import dev.nxnative.android.ui.Look;
+import dev.nxnative.android.ui.PadFocus;
+import dev.nxnative.android.ui.PageTurn;
+import dev.nxnative.android.ui.ProgressRing;
+import dev.nxnative.android.ui.Sky;
+import dev.nxnative.android.ui.Slant;
+import dev.nxnative.android.ui.StepSlider;
+import dev.nxnative.android.ui.Ui;
+import dev.nxnative.android.ui.UiLook;
+import dev.nxnative.android.ui.UiSound;
+import dev.nxnative.android.updates.ExitWatch;
+import dev.nxnative.android.updates.LogProvider;
+import dev.nxnative.android.updates.ReleasePage;
+import dev.nxnative.android.updates.ReportUi;
+import dev.nxnative.android.updates.Reports;
+import dev.nxnative.android.updates.UpdateCheck;
+import dev.nxnative.android.updates.Updater;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -168,15 +270,15 @@ public final class MainActivity extends HomeScreen {
     private boolean onHome() { return !settingsPage && !usersPage && settingsGame == null; }
 
     /** No installer hand-off while a game is about to take the screen or Home is in the background. */
-    @Override boolean canInstall() { return resumed && !returningFromPlay; }
-    @Override boolean checking() { return checks > 0; }
-    @Override boolean preparing() { return Ondevice.busy(this) || PackUi.busy(); }
-    @Override void openWork(Game g) { GameSettings.openWork(this, g); }
-    @Override boolean homeForeground() { return resumed && onHome() && !advancedOpen; }
+    @Override public boolean canInstall() { return resumed && !returningFromPlay; }
+    @Override public boolean checking() { return checks > 0; }
+    @Override public boolean preparing() { return Ondevice.busy(this) || PackUi.busy(); }
+    @Override public void openWork(Game g) { GameSettings.openWork(this, g); }
+    @Override public boolean homeForeground() { return resumed && onHome() && !advancedOpen; }
 
     /** Home ↔ Settings */
     /** The Advanced page in place of the current one (AdvancedPage); Back returns to it */
-    @Override void openAdvanced(String titleId, String name) {
+    @Override public void openAdvanced(String titleId, String name) {
         advancedOpen = true;
         advancedTitleId = titleId;
         advancedName = name;
@@ -190,7 +292,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** The Users page: the players as round pictures (UsersUi); Back returns to where it was opened */
-    void openUsers() {
+    public void openUsers() {
         usersFromSettings = settingsPage;
         advancedOpen = false;
         settingsPage = false;
@@ -202,15 +304,15 @@ public final class MainActivity extends HomeScreen {
         if (resumed) onResumeViews();
     }
 
-    @Override void leaveUsers() { page(usersFromSettings); }
+    @Override public void leaveUsers() { page(usersFromSettings); }
 
     /** UsersUi: a player's own page, back to all players, a changed player (the dock's picture), the page built again */
-    @Override void usersEdit(String uid) { usersEdit = uid; build(); }
-    @Override void usersBack() { usersEdit = null; build(); }
-    @Override void userChanged() { styleUserButton(); }
-    @Override void rebuildUsers() { build(); }
+    @Override public void usersEdit(String uid) { usersEdit = uid; build(); }
+    @Override public void usersBack() { usersEdit = null; build(); }
+    @Override public void userChanged() { styleUserButton(); }
+    @Override public void rebuildUsers() { build(); }
 
-    void page(boolean settings) {
+    public void page(boolean settings) {
         advancedOpen = false;
         settingsOpen = -1;
         boolean wasUsers = usersPage;
@@ -225,7 +327,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** A game's settings page (a tap on its tile, GameSettings): a full page in place of Home; Back returns to Home */
-    void gameSettings(Game g) {
+    public void gameSettings(Game g) {
         advancedOpen = false;
         nxCheck = null;
         settingsGame = g;
@@ -236,7 +338,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** The game's settings page again after a choice changed its rows, scrolled where it was */
-    void gameSettingsAgain() {
+    public void gameSettingsAgain() {
         if (settingsGame == null) return;
         int y = scrollY();
         View f = getCurrentFocus();
@@ -343,7 +445,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** The game's page at its top (another tab) */
-    @Override void gameSettingsTop() { if (settingsGame != null) build(); }
+    @Override public void gameSettingsTop() { if (settingsGame != null) build(); }
 
     /** The page's ScrollView (Ui.page: the first view above the bananas) */
     private android.widget.ScrollView pageScroll() {
@@ -351,13 +453,13 @@ public final class MainActivity extends HomeScreen {
         for (int i = 1; i < Math.min(3, frame.getChildCount()); i++) if (frame.getChildAt(i) instanceof android.widget.ScrollView s) return s;   // the Groups look has its sky in between
         return null;
     }
-    GroupsPage groupsPage;   // a page in the Groups look, else null
+    public GroupsPage groupsPage;   // a page in the Groups look, else null
     private android.widget.ScrollView splitScroll;   // the right pane of a split page (newPane), else null
     private int scrollY() { android.widget.ScrollView s = splitScroll != null ? splitScroll : pageScroll(); return s == null ? 0 : s.getScrollY(); }
     private void scrollTo(int y) { android.widget.ScrollView s = splitScroll != null ? splitScroll : pageScroll(); if (s != null && y > 0) s.post(() -> s.scrollTo(0, y)); }
 
     /** The right pane of a split page: a column in its own scroll view beside the left column in body; returns the column */
-    LinearLayout newPane(LinearLayout body) {
+    public LinearLayout newPane(LinearLayout body) {
         Ui.PadScroll sv = new Ui.PadScroll(this) {
             /** Down past the last row stays on it: Android's search went on to the left column (Settings' list, a game's tabs), off the rows being read */
             @Override public View focusSearch(View focused, int dir) {
@@ -535,24 +637,24 @@ public final class MainActivity extends HomeScreen {
     // ---- Home: the games as one row of artwork tiles, a dock of round buttons under it, and under the dock what is selected (as the console's home screen) ----
 
     /** What a tile says to the dock's label: the game's name, its state (a TextView kept out of sight, the check writes it) and what the state's chip does */
-    static final class TileInfo {
-        final String name;
-        final TextView st;
+    public static final class TileInfo {
+        public final String name;
+        public final TextView st;
         final View.OnClickListener open;
-        View ov;   // the state over the picture
-        TextView ot;   // its words
-        android.widget.ProgressBar pb;   // its moving bar
-        ProgressRing badge, ring;   // the small corner ring (something checked or updated in the background), the big ring (the game is being prepared)
-        boolean work;   // the game is being prepared (workTile): the ring shows the job's progress
-        Job workJob;
-        long editionMs;
-        TextView sub;   // the grid's and the list's second line (HomeLayout.caption)
-        String version, workLine;   // the game's version once read; the step of the job being prepared
-        String id;   // the game's Game.orderId (gameCard; null on the tile of a game being added)
-        Game g;   // for GroupsHome: the game, the action its state needs (check), whether it has to be prepared before it can start (null: not known yet), and what redraws its cover
-        Ui.Action act;
-        Boolean prep;
-        Runnable changed;
+        public View ov;   // the state over the picture
+        public TextView ot;   // its words
+        public android.widget.ProgressBar pb;   // its moving bar
+        public ProgressRing badge, ring;   // the small corner ring (something checked or updated in the background), the big ring (the game is being prepared)
+        public boolean work;   // the game is being prepared (workTile): the ring shows the job's progress
+        public Job workJob;
+        public long editionMs;
+        public TextView sub;   // the grid's and the list's second line (HomeLayout.caption)
+        public String version, workLine;   // the game's version once read; the step of the job being prepared
+        public String id;   // the game's Game.orderId (gameCard; null on the tile of a game being added)
+        public Game g;   // for GroupsHome: the game, the action its state needs (check), whether it has to be prepared before it can start (null: not known yet), and what redraws its cover
+        public Ui.Action act;
+        public Boolean prep;
+        public Runnable changed;
         TileInfo(String name, TextView st, View.OnClickListener open) { this.name = name; this.st = st; this.open = open; }
     }
 
@@ -620,7 +722,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** A small chip beside the logo for a preview ("Preview", the warning tint) or a hotfix or critical build ("Hotfix"); null for a weekly release and a test build (BuildKind) */
-    TextView buildKindChip() {
+    public TextView buildKindChip() {
         String kind = Prefs.buildKind();
         boolean preview = "preview".equals(kind);
         if (!preview && !BuildKind.isHotfix(kind)) return null;
@@ -741,7 +843,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** A banana ring (focused, or selected when withSelected) over a view, and a dim wash while it is pressed */
-    android.graphics.drawable.Drawable ring(int radiusDp, boolean withSelected) {
+    public android.graphics.drawable.Drawable ring(int radiusDp, boolean withSelected) {
         android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
         android.graphics.drawable.Drawable on = Ui.round(0, dp(radiusDp), Ui.col(this, R.color.bn_banana_deep), Ui.dp(this, 3.5f));
         s.addState(new int[]{android.R.attr.state_focused}, on);
@@ -754,7 +856,7 @@ public final class MainActivity extends HomeScreen {
     private void selectTile(View t) { selectTile(t, true); }
 
     /** The tile the focus or a swipe is on grows; with centre, a sideways row also moves so it is in the middle (not just near the edge, then jumping to the next) */
-    void selectTile(View t, boolean centre) {
+    public void selectTile(View t, boolean centre) {
         if (t != null && centre && t.getParent() instanceof LinearLayout && t.getParent().getParent() instanceof android.widget.HorizontalScrollView && t.getTag() instanceof TileInfo) {
             android.widget.HorizontalScrollView hs = (android.widget.HorizontalScrollView) t.getParent().getParent();
             int to = Math.max(0, t.getLeft() + t.getWidth() / 2 - hs.getWidth() / 2);
@@ -785,7 +887,7 @@ public final class MainActivity extends HomeScreen {
      */
     // What a tile's state is, as a value the launcher compares (the words are in the app's language and never matched): ST_SOFT "Ready · note" (a light veil),
     // ST_WORKING something is being made (the moving bar), ST_HIDDEN nothing to say (Ready, Checking…). No flag: the veil with its words (needs preparing, a problem)
-    static final int ST_SOFT = 1, ST_WORKING = 2, ST_HIDDEN = 4, ST_UPDATE = 8, ST_PAUSED = 16;   // ST_UPDATE: the game still needs an update; ST_PAUSED: the player paused it
+    public static final int ST_SOFT = 1, ST_WORKING = 2, ST_HIDDEN = 4, ST_UPDATE = 8, ST_PAUSED = 16;   // ST_UPDATE: the game still needs an update; ST_PAUSED: the player paused it
 
     /** Sets a tile's state words and colour and remembers the kind of state it is (ST_*) */
     private static void state(TextView t, CharSequence words, int colorRes, int kind) {
@@ -793,7 +895,7 @@ public final class MainActivity extends HomeScreen {
         Ui.status(t, words, colorRes);
     }
 
-    static int kindOf(TextView t) { return t.getTag() instanceof Integer ? (Integer) t.getTag() : 0; }
+    public static int kindOf(TextView t) { return t.getTag() instanceof Integer ? (Integer) t.getTag() : 0; }
 
     private final java.util.Map<TextView, Float> shaderProgress = new java.util.WeakHashMap<>();   // a card's background shader update: done / total (none: not known)
 
@@ -925,7 +1027,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** The section label a view is or starts with (Ui.section's tag; "Defaults for all games" has it inside its head row), else null */
-    static TextView sectionLabel(View v) {
+    public static TextView sectionLabel(View v) {
         if ("section".equals(v.getTag()) && v instanceof TextView) return (TextView) v;
         if (v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0) return sectionLabel(((ViewGroup) v).getChildAt(0));
         return null;
@@ -949,7 +1051,7 @@ public final class MainActivity extends HomeScreen {
         return row;
     }
 
-    void buildSettingsInto(LinearLayout content) {
+    public void buildSettingsInto(LinearLayout content) {
         accessCard = null;
         gameBox = null;
         content.addView(Ui.header(this, Ui.back(this, v -> page(false)), Tx.s(R.string.settings_settings), null));
@@ -1422,7 +1524,7 @@ public final class MainActivity extends HomeScreen {
 
     private final Runnable modRun = this::modTick;
 
-    @Override void modTick() {
+    @Override public void modTick() {
         updateUi.removeCallbacks(modRun);
         if (resumed && !isFinishing() && !isDestroyed() && ModsUi.tick(this, settingsGame)) updateUi.postDelayed(modRun, 500);
     }
@@ -1435,10 +1537,10 @@ public final class MainActivity extends HomeScreen {
     private String updateDone;
 
     /** Whether this tile's game still needs an update, or has its shaders checked for one */
-    boolean updating(TextView st) { return updating.containsKey(st) || (kindOf(st) & ST_UPDATE) != 0; }
+    public boolean updating(TextView st) { return updating.containsKey(st) || (kindOf(st) & ST_UPDATE) != 0; }
 
     /** The line of games that wait changed (Ondevice) */
-    @Override void lineChanged() { if (groups != null) groups.lineChanged(); }
+    @Override public void lineChanged() { if (groups != null) groups.lineChanged(); }
     // ---- The quick shader check (Ondevice.sampledKeep, SampleQueue): on Home its pack's tile shows the corner ring with the check's progress (updateTick; its words are the ring's
     // description), on the game's page a card with the bar and Skip (GameSettings.shaderCheckCard). Home is rebuilt when the line changes, a check starts, ends or is skipped ----
     private final java.util.Set<TextView> sampleSeen = new java.util.HashSet<>();   // tiles that showed the quick check of the shaders
@@ -1456,7 +1558,7 @@ public final class MainActivity extends HomeScreen {
     private final java.util.Map<TextView, Game> verifyTiles = new java.util.HashMap<>();
     private final Runnable verifyRun = this::verifyTick;
 
-    @Override void verifyTick() {
+    @Override public void verifyTick() {
         updateUi.removeCallbacks(verifyRun);
         if (!resumed || verifyTiles.isEmpty()) return;
         boolean active = false;
@@ -1540,7 +1642,7 @@ public final class MainActivity extends HomeScreen {
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     /** Home's games: one artwork tile per game in a row that scrolls sideways (also a progress tile while a game is being prepared); with none, a single welcome */
-    @Override void refresh() {
+    @Override public void refresh() {
         updating.clear();
         verifyTiles.clear();
         sampleSig = Ondevice.sampleSignature();
@@ -1607,7 +1709,7 @@ public final class MainActivity extends HomeScreen {
      * A game's options, from a long press on its tile (Hold X or Y on a controller): Move (a reorder mode, below), Set cover image (and Reset cover when it has one: CoverUi)
      * and Remove game (GameDelete). A tile being prepared keeps its job sheet on a long press (workTile)
      */
-    void optionsMenu(Game g) {
+    public void optionsMenu(Game g) {
         if (moveId != null) return;
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
@@ -1621,7 +1723,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** Rename game: a text box with the game's name; Save keeps what was typed (Game.rename), an empty box gives the game's own name back */
-    void renameGame(Game g, Runnable then) {
+    public void renameGame(Game g, Runnable then) {
         android.widget.EditText t = new android.widget.EditText(this);
         t.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         t.setSingleLine(true);
@@ -2336,16 +2438,16 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** The game's Manage sheet, also from its progress card while it is being prepared (Ondevice) */
-    @Override void manageGame(Game g) { manage(g); }
+    @Override public void manageGame(Game g) { manage(g); }
 
     /** The optional shader update from the game's page: Home, then Prepare (Ondevice asks first and says what it will make) */
-    void updateShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), true); }
+    public void updateShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), true); }
 
     /** The optional "Prepare shaders" of a game that starts with no library (GameSettings): Home, then Prepare shaders for the whole set (Ondevice asks first and says what it will make) */
-    void prepareShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), false); }
+    public void prepareShaders(Game g) { page(false); Ondevice.prepareShaders(this, new File(g.gameDir), false); }
 
     /** A game's page (a tap or long press on its tile; GameSettings): its settings, saves and storage under tabs, Play in its header */
-    void manage(Game g) { GameSettings.open(this, g); }
+    public void manage(Game g) { GameSettings.open(this, g); }
 
     /**
      * A game's page, its Saves tab (save backups in &lt;Switch2&gt;/save-backups/&lt;id&gt;/, verified; a restore backs up the current save first: SaveUi, SaveStore) or its
@@ -2353,7 +2455,7 @@ public final class MainActivity extends HomeScreen {
      * it replaces anything), its folders, the home screen shortcut, its log, its facts (title ID, folders) under a closed Details, and Remove from list apart at the
      * bottom (asked first; it deletes nothing on the storage). An action that works on Home's card (Prepare, Remove) goes back to Home first
      */
-    void gameTab(LinearLayout content, Game g, boolean savesTab) {
+    public void gameTab(LinearLayout content, Game g, boolean savesTab) {
         String noProfile = Profile.missing(g.titleId, g.name);
         if (savesTab) {
             LinearLayout saves = Ui.add(content, Ui.listCard(this), 16);
@@ -2429,7 +2531,7 @@ public final class MainActivity extends HomeScreen {
         Ui.add(content, Ui.small(this, Tx.s(R.string.home_delete_game_hint)), 6);   // under the button it explains: between the two it read as Remove from list's words
     }
 
-    void openAccessSettings() {
+    public void openAccessSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
         } catch (Exception e) {
@@ -2438,10 +2540,10 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** A game in app storage (Copy into the app, GameCopy) or a .nup picked in place (PickedNup: its stand-in path is in app storage) is read without All files access */
-    @Override boolean needAccess(File game) { return (game == null || !CopyPlan.inApp(AppStorage.root(this), game.getPath())) && needAccess(); }
+    @Override public boolean needAccess(File game) { return (game == null || !CopyPlan.inApp(AppStorage.root(this), game.getPath())) && needAccess(); }
 
     /** Whether file access is still off and this game cannot be read without it; null: whether it is off at all */
-    boolean lacksAccess(Game g) { return !Environment.isExternalStorageManager() && (g == null || !NxPlayback.appLocal(this, g)); }
+    public boolean lacksAccess(Game g) { return !Environment.isExternalStorageManager() && (g == null || !NxPlayback.appLocal(this, g)); }
 
     /** Whether Home's access card is worth showing: no game yet, or one that is read where it is by its path */
     private boolean listNeedsAccess() {
@@ -2452,28 +2554,28 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** An import that the end of the app cut off goes on by itself */
-    @Override void resumeImport() { if (nspImport == null) nspImport = NspImport.resume(this); }
+    @Override public void resumeImport() { if (nspImport == null) nspImport = NspImport.resume(this); }
 
     /** What Import made: one game goes on as a picked one (its Prepare comes next), several are added together */
-    @Override void imported(List<File> made) {
+    @Override public void imported(List<File> made) {
         if (made.size() == 1) { copied(made.get(0)); return; }
         addAll(made, false);
     }
 
     /** A game copied into the app (Add game › Copy into the app): it is added as a picked one */
-    @Override void copied(File game) {
+    @Override public void copied(File game) {
         Toast.makeText(this, Tx.s(R.string.home_copied_into_the_app, game.getName()), Toast.LENGTH_LONG).show();
         gamePicked(game);
     }
 
-    boolean needAccess() {
+    public boolean needAccess() {
         if (Environment.isExternalStorageManager()) return false;
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_allow_file_access)).setMessage(Tx.s(R.string.home_the_app_needs_all_files))
                 .setPositiveButton(Tx.s(R.string.common_open_settings), (d, w) -> openAccessSettings()).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
         return true;
     }
 
-    @Override void pickFolder(int request, String title) {
+    @Override public void pickFolder(int request, String title) {
         Toast.makeText(this, title, Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
@@ -2485,7 +2587,7 @@ public final class MainActivity extends HomeScreen {
      * (documentPicked). That folder is read where it is, which needs All files access: without it, the app asks for it once and adds the folder when the user comes
      * back with it on (dumpNeedsAccess)
      */
-    @Override void addGame() {
+    @Override public void addGame() {
         if (Environment.isExternalStorageManager()) pickNup(PICK_NUP);
         else pickNupHere(PICK_NUP_HERE);
     }
@@ -2619,7 +2721,7 @@ public final class MainActivity extends HomeScreen {
         startActivityForResult(i, request);
     }
 
-    @Override void askImportFile(File input, String why, boolean base) {
+    @Override public void askImportFile(File input, String why, boolean base) {
         new PadFocus.Builder(this).setTitle(input.getName()).setMessage(why)
                 .setNegativeButton(android.R.string.cancel, (d, w) -> NspImport.forgetRest())
                 .setPositiveButton(base ? R.string.home_pick_base_dump : R.string.home_import_keys_file, (d, w) -> {
@@ -2667,7 +2769,7 @@ public final class MainActivity extends HomeScreen {
 
     private NxCheck nxCheck;
 
-    void nxAdvice(LinearLayout parent, Game g, Runnable storage) {
+    public void nxAdvice(LinearLayout parent, Game g, Runnable storage) {
         boolean shortcut = storage != null;
         LinearLayout panel = Ui.add(parent, shortcut ? Ui.listCard(this) : Ui.inner(this, R.color.bn_tint), shortcut ? 10 : 0);
         TextView title = Ui.text(this, Tx.s(R.string.ready_checking), 16, R.color.bn_accent, 800);
@@ -2693,15 +2795,15 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** The native NUP reader defaults to a temporary file at 64 MiB. This is a reason to test NX for scattered reads, never a prediction of frame rate. */
-    static boolean nxLarge(long largest) { return largest >= (64L << 20); }
-    static int nxHeading(long largest) { return nxLarge(largest) ? R.string.nx_try : largest == 0 ? R.string.nx_stay : R.string.nx_uncertain; }
-    static String nxReason(long largest) {
+    public static boolean nxLarge(long largest) { return largest >= (64L << 20); }
+    public static int nxHeading(long largest) { return nxLarge(largest) ? R.string.nx_try : largest == 0 ? R.string.nx_stay : R.string.nx_uncertain; }
+    public static String nxReason(long largest) {
         return nxLarge(largest) ? Tx.s(R.string.nx_big_file, largest >> 20)
                 : Tx.s(largest < 0 ? R.string.nx_unavailable : largest == 0 ? R.string.nx_raw : R.string.nx_small);
     }
 
     /** Tells display the largest compressed file of the game, at once when it was read before */
-    void nxLargest(Game g, java.util.function.LongConsumer display) {
+    public void nxLargest(Game g, java.util.function.LongConsumer display) {
         long started = System.nanoTime();
         if (nxCheck != null && g.gameDir.equals(nxCheck.game) && g.packDir.equals(nxCheck.pack)) {
             if (nxCheck.result == null) nxCheck.display = display;
@@ -2728,7 +2830,7 @@ public final class MainActivity extends HomeScreen {
         }, "nx-storage-check").start();
     }
 
-    void nxPlaybackCard(LinearLayout content, Game g, NxPlayback.Source source, boolean convertible) {
+    public void nxPlaybackCard(LinearLayout content, Game g, NxPlayback.Source source, boolean convertible) {
         boolean saved = source != NxPlayback.Source.ORIGINAL;
         if (!saved && !convertible && !new File(g.packDir, "pack.tsv").isFile()) return;
         boolean nx = source == NxPlayback.Source.NX;
@@ -2772,7 +2874,7 @@ public final class MainActivity extends HomeScreen {
         }
     }
 
-    void pickNx(Game g) {
+    public void pickNx(Game g) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2781,7 +2883,7 @@ public final class MainActivity extends HomeScreen {
         startActivityForResult(PickedNup.pickIntent(), PICK_NX);
     }
 
-    void manageNx(Game g) {
+    public void manageNx(Game g) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2794,13 +2896,13 @@ public final class MainActivity extends HomeScreen {
         }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    void confirmNxConversion(Game g) {
+    public void confirmNxConversion(Game g) {
         confirmNxConversion(g, CopyPlan.isCopy(AppStorage.root(this), g.gameDir) && NxPlayback.standsAlone(new File(g.gameDir))
                 && CompanionFile.active(this, g.titleId) == null
                 ? NxPlayback.Conversion.REPLACE : NxPlayback.Conversion.EXTERNAL);
     }
 
-    void confirmNxConversion(Game g, NxPlayback.Conversion mode) {
+    public void confirmNxConversion(Game g, NxPlayback.Conversion mode) {
         if (NxPlayback.checking()) {
             Toast.makeText(this, Tx.s(R.string.nx_checking), Toast.LENGTH_SHORT).show();
             return;
@@ -2839,7 +2941,7 @@ public final class MainActivity extends HomeScreen {
      * Prepare of a game only its NX archive is left of: Prepare reads the game's own file, so that is made again first, and Prepare starts when it is there.
      * ask: false for the app's own updates, which leave such a game to the player. true: this file is such a game's, nothing else is to be done
      */
-    @Override boolean backToOriginal(File game, boolean ask) {
+    @Override public boolean backToOriginal(File game, boolean ask) {
         for (Game g : Game.load(this)) {
             if (!GameList.samePath(g.gameDir, game.getPath()) || !NxPlayback.restorable(this, g.titleId, game)) continue;
             if (!ask) return true;
@@ -3257,13 +3359,13 @@ public final class MainActivity extends HomeScreen {
     private static final java.util.Set<String> updates = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** The file whose Prepare makes the game's newer version: a file of its own (Game.newer), else the game's own when the update is in it or beside it; null: none waits */
-    File updateOf(Game g) {
+    public File updateOf(Game g) {
         File own = Game.newer(this, g.titleId);
         return own != null ? own : updates.contains(g.gameDir) ? new File(g.gameDir) : null;
     }
 
     /** The newer version of the game that waits (updateOf): Prepare asks first; its pack then takes the card */
-    void prepareNewer(Game g) {
+    public void prepareNewer(Game g) {
         File f = updateOf(g);
         if (f == null || needAccess(f)) return;
         page(false);
@@ -3275,7 +3377,7 @@ public final class MainActivity extends HomeScreen {
      * and Import pack… put it (the card says "Needs preparing" and its button prepares). An existing entry of the same file, or the same title and build
      * (GameList.matches), is kept as it is; one of another version that can be played keeps the card too (Game.put)
      */
-    @Override Game cardFor(File game, String id) {
+    @Override public Game cardFor(File game, String id) {
         List<Game> list = Game.load(this);
         List<Integer> same = GameList.matches(list, id, game.getPath(), Game.key(game.getPath(), id), Game::key);
         if (!same.isEmpty()) return list.get(same.get(0));
@@ -3286,7 +3388,7 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** Prepare's "Use an existing pack…": the picked pack folder becomes the game's (addWithPack; remembered for this title like a pack picked in Folders) */
-    @Override void pickPackFor(File game, String id) {
+    @Override public void pickPackFor(File game, String id) {
         pendingGame = game;
         pendingId = id;
         pickFolder(PICK_PACK, Tx.s(R.string.common_pick_the_pack_folder_the));
@@ -3374,7 +3476,7 @@ public final class MainActivity extends HomeScreen {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    @Override void launch(Game card) {
+    @Override public void launch(Game card) {
         launch(card, card);
     }
 
@@ -3606,7 +3708,7 @@ public final class MainActivity extends HomeScreen {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    static String capLabel(int v) { return v < 0 ? Tx.s(R.string.home_default) : v == 0 ? Tx.s(R.string.game_the_game_s_own) : v + " fps"; }
+    public static String capLabel(int v) { return v < 0 ? Tx.s(R.string.home_default) : v == 0 ? Tx.s(R.string.game_the_game_s_own) : v + " fps"; }
 
     /** The frame rate cap the next start uses (Prefs.fpsCap, DM_FPS_TARGET); the in-game panel changes it while the game runs */
     private void fpsCap() {
@@ -3648,10 +3750,10 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** One log file */
-    void shareLog(File log) { shareLog(log, null); }
+    public void shareLog(File log) { shareLog(log, null); }
 
     /** One log file, with its digest beside it when there is one (ExitWatch's notice: the log of the run that ended and LogDigest's text of it) */
-    @Override void shareLog(File log, File digest) {
+    @Override public void shareLog(File log, File digest) {
         Uri uri = LogProvider.uri(log);
         Intent send;
         if (digest == null) send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri);
@@ -3668,12 +3770,12 @@ public final class MainActivity extends HomeScreen {
     }
 
     /** A web page (a rule's doc from ExitWatch's notice) in the phone's browser */
-    @Override void openLink(String url) {
+    @Override public void openLink(String url) {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
         catch (android.content.ActivityNotFoundException e) { error(Tx.s(R.string.err_no_app_can_open, url)); }
     }
 
-    @Override void error(String msg) { new PadFocus.Builder(this).setMessage(msg).setPositiveButton(android.R.string.ok, null).show(); }
+    @Override public void error(String msg) { new PadFocus.Builder(this).setMessage(msg).setPositiveButton(android.R.string.ok, null).show(); }
 
     private static String padPanelLabel(int v) {
         return Tx.arr(R.array.arr_pad_open)[v] + Tx.s(R.string.game_by_touch_swipe_or_back);

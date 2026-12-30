@@ -1,5 +1,18 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.base.Verdict;
+import dev.nxnative.android.base.Words;
+import dev.nxnative.android.formats.Streams;
+import dev.nxnative.android.library.BuildCheck;
+import dev.nxnative.android.library.ComputeProgress;
+import dev.nxnative.android.library.DumpCheck;
+import dev.nxnative.android.library.Job;
+import dev.nxnative.android.library.PackZip;
+import dev.nxnative.android.library.PrepareLine;
+import dev.nxnative.android.library.PrepareText;
+import dev.nxnative.android.library.RewriteKey;
+import dev.nxnative.android.settings.Prefs;
+
 import android.content.Context;
 
 import java.io.File;
@@ -27,7 +40,7 @@ import java.util.zip.ZipInputStream;
  *     usually runs; the card says so and Prepare again brings the code up to date (the shaders are kept).</li>
  * </ul>
  */
-final class PackCheck {
+public final class PackCheck {
     private PackCheck() {}
 
     /** A module of the pack's version in a game (BuildCheck.mod) */
@@ -37,7 +50,7 @@ final class PackCheck {
      * null when the pack's code can be started with the game folder, else why not: code that is being replaced now or was cut short in it (Pack.unfinishedModule),
      * or code of another game build (build). An update that is still making the new code does not block: the old code plays until the new one is complete
      */
-    static String blocking(Context c, Pack p, File game) {
+    public static String blocking(Context c, Pack p, File game) {
         Job now = updating(c, p.dir, game, p.titleId);
         if (now != null) return Words.s("err_being_updated", "%1$s is being updated. Wait for the update to finish.", now.name());
         if (p.unfinishedModule() != null || PackZip.withoutLayout(p) != null) return PrepareText.needsPreparing(true, true, false);
@@ -93,7 +106,7 @@ final class PackCheck {
     static String build(Pack p, File game) { return BuildCheck.build(p, game).message; }
 
     /** null when the pack has this APK's shader library, else why not */
-    static String shaders(File packDir, String titleId) { return Pack.libraryProblem(packDir, titleId); }
+    public static String shaders(File packDir, String titleId) { return Pack.libraryProblem(packDir, titleId); }
 
     // ---- The rewriter's key (slow: off the main thread) ----
 
@@ -105,7 +118,7 @@ final class PackCheck {
      * True when every module's &lt;module&gt;.android.key in the pack is the key this APK's rewriter makes from the folder's module, false when one differs,
      * null when it cannot be told (no tools in this APK, or no key file). Cached by the files' sizes and times, in memory and across launches (Verdict, stored per pack with the APK's install time; only true or false).
      */
-    static Boolean code(Context c, Pack p, File game) {
+    public static Boolean code(Context c, Pack p, File game) {
         // A matching rewrite key (even a cached one) cannot vouch for missing output files.
         if (p.unfinishedModule() == null && PackZip.withoutLayout(p) != null) return false;
         String[] mods = p.modules;

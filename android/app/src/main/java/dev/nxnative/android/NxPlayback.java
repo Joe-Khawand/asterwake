@@ -1,5 +1,19 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.base.Tx;
+import dev.nxnative.android.formats.CopyPlan;
+import dev.nxnative.android.formats.Nup;
+import dev.nxnative.android.library.AppStorage;
+import dev.nxnative.android.library.BuildCheck;
+import dev.nxnative.android.library.CompanionFile;
+import dev.nxnative.android.library.Folders;
+import dev.nxnative.android.library.Game;
+import dev.nxnative.android.library.GameList;
+import dev.nxnative.android.library.PickedNup;
+import dev.nxnative.android.library.RomfsCheck;
+import dev.nxnative.android.library.SaveStore;
+import dev.nxnative.android.settings.Prefs;
+
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -23,7 +37,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Per-card RomFS source. Keep the original card and pack paths even when only the converted archive remains. */
-final class NxPlayback {
+public final class NxPlayback {
     private NxPlayback() {}
 
     private static final AtomicBoolean checking = new AtomicBoolean();
@@ -70,9 +84,9 @@ final class NxPlayback {
         }
     }
 
-    enum Source { ORIGINAL, NX, SAVED_NX }
+    public enum Source { ORIGINAL, NX, SAVED_NX }
 
-    static Source source(Context c, Game g) {
+    public static Source source(Context c, Game g) {
         try {
             JSONObject data = read(c, g.titleId, new File(g.gameDir));
             if (data == null) return Source.ORIGINAL;
@@ -82,9 +96,9 @@ final class NxPlayback {
         }
     }
 
-    static boolean checking() { return checking.get(); }
+    public static boolean checking() { return checking.get(); }
 
-    static synchronized void enable(Context c, Game g, boolean on) throws IOException {
+    public static synchronized void enable(Context c, Game g, boolean on) throws IOException {
         File game = new File(g.gameDir);
         JSONObject data = read(c, g.titleId, game);
         if (data == null || checking() || only(data)) return;
@@ -147,7 +161,7 @@ final class NxPlayback {
         return pack.program == 0 && pack.romfsProgram.isEmpty();
     }
 
-    static boolean canConvert(Context c, Game g) {
+    public static boolean canConvert(Context c, Game g) {
         File file = new File(g.gameDir);
         if (!file.getName().endsWith(Nup.EXT) || !(PickedNup.is(c, file) || file.isFile() && file.canRead())) return false;
         try {
@@ -250,7 +264,7 @@ final class NxPlayback {
     static File index(File nx) { return new File(nx.getPath() + ".index"); }
 
     /** The recovery index of a game only its NX archive is left of (Nup.records), null for any other */
-    static File records(Context c, File game) {
+    public static File records(Context c, File game) {
         for (Game g : Game.load(c)) {
             if (!g.gameDir.equals(game.getPath())) continue;
             try {
@@ -262,7 +276,7 @@ final class NxPlayback {
         return null;
     }
 
-    enum Conversion {
+    public enum Conversion {
         EXTERNAL, VERIFY_EXTERNAL, USE_ORIGINAL, REPLACE, KEEP, RESTORE;
 
         boolean verifyExternal() { return this == VERIFY_EXTERNAL || this == USE_ORIGINAL; }
@@ -415,9 +429,9 @@ final class NxPlayback {
     }
 
     /** What else works on the games' files, null for nothing (StorageUi), and whether a game is the one being prepared (Ondevice): the parts above this one, set first in every process (NxApp) */
-    interface Busy { String why(Context c, java.util.List<Game> games, Game back); }
-    static Busy busy;
-    static java.util.function.Predicate<Game> preparing;
+    public interface Busy { String why(Context c, java.util.List<Game> games, Game back); }
+    public static Busy busy;
+    public static java.util.function.Predicate<Game> preparing;
 
     private static void idle(Context c, Game g, Game back) throws IOException {
         java.util.List<Game> games = Game.load(c);
@@ -450,10 +464,10 @@ final class NxPlayback {
         if (previous != null && !uri.toString().equals(previous.optString("uri"))) discard(c, previous);
     }
 
-    static boolean forget(Context c, Game g) { return forget(c, g, false); }
+    public static boolean forget(Context c, Game g) { return forget(c, g, false); }
 
     // Only Delete game can explicitly include the last playable archive.
-    static synchronized boolean forget(Context c, Game g, boolean deleteGame) {
+    public static synchronized boolean forget(Context c, Game g, boolean deleteGame) {
         File game = new File(g.gameDir);
         try {
             JSONObject previous = read(c, g.titleId, game);
@@ -474,7 +488,7 @@ final class NxPlayback {
         release(c, previous.optString("uri"));
     }
 
-    static long localBytes(Context c, Game g) {
+    public static long localBytes(Context c, Game g) {
         try {
             JSONObject data = read(c, g.titleId, new File(g.gameDir));
             if (data == null || !data.has("local")) return 0;
@@ -498,7 +512,7 @@ final class NxPlayback {
         }
     }
 
-    static void release(Context c, String uri) {
+    public static void release(Context c, String uri) {
         if (uri.isEmpty()) return;
         try {
             for (Game g : Game.load(c)) {
@@ -519,7 +533,7 @@ final class NxPlayback {
         return data != null && data.optBoolean("enabled") && data.has("local") && data.has("standalone");
     }
 
-    static boolean only(Context c, String title, File game) {
+    public static boolean only(Context c, String title, File game) {
         try { return only(read(c, title, game)); }
         catch (IOException e) { return false; }
     }
@@ -533,7 +547,7 @@ final class NxPlayback {
     }
 
     /** Whether Prepare can work on this game: its file is there, or can be made again from the NX archive first (MainActivity.backToOriginal) */
-    static boolean canPrepare(Context c, String title, File game) { return Pack.isDump(game) || restorable(c, title, game); }
+    public static boolean canPrepare(Context c, String title, File game) { return Pack.isDump(game) || restorable(c, title, game); }
 
     static boolean appLocal(Context c, Game g) {
         File root = AppStorage.root(c);
@@ -543,7 +557,7 @@ final class NxPlayback {
         return save != null && CopyPlan.inApp(root, save.getPath());
     }
 
-    static boolean converted(Context c, Game g) {
+    public static boolean converted(Context c, Game g) {
         try {
             JSONObject data = read(c, g.titleId, new File(g.gameDir));
             return data != null && data.has("local") && data.optBoolean("enabled");

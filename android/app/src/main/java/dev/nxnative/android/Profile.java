@@ -1,5 +1,9 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.base.Words;
+import dev.nxnative.android.formats.Frontend;
+import dev.nxnative.android.formats.Streams;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -19,60 +23,60 @@ import java.util.Map;
  * Unlisted Switch 2 imports use the generic host. Their minimal launcher records and generated shader inputs are persisted per build in app-private storage.
  * No Android classes: the JVM test (android/app/src/jvmtest) runs it on the Mac.
  */
-final class Profile {
-    final String titleId, name, shaderInputs, builds, reqs, status;
-    final int shaderTotal;
-    boolean noShaders;   // the scan found that the game draws with Vulkan or OpenGL and brings its own shaders: no library (split.tsv "none")
-    boolean asksAll;   // the scan finished and found no shader (a container no reader knows): the game starts without a library and the layer builds everything it asks for
-    boolean openGl;   // it draws with OpenGL (split.tsv "api"): the start unpacks Mesa for it (MesaGl)
-    String reader = "";   // app commit for omitted files, empty-<reader version> for a complete search that found no shaders
-    int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
-    boolean generated;
-    static volatile File registry, packs;   // packs: where the prepared games are (AppStorage.packs)
-    String buildKey;
-    File gamesDir;
+public final class Profile {
+    public final String titleId, name, shaderInputs, builds, reqs, status;
+    public final int shaderTotal;
+    public boolean noShaders;   // the scan found that the game draws with Vulkan or OpenGL and brings its own shaders: no library (split.tsv "none")
+    public boolean asksAll;   // the scan finished and found no shader (a container no reader knows): the game starts without a library and the layer builds everything it asks for
+    public boolean openGl;   // it draws with OpenGL (split.tsv "api"): the start unpacks Mesa for it (MesaGl)
+    public String reader = "";   // app commit for omitted files, empty-<reader version> for a complete search that found no shaders
+    public int unreadable;   // the files and parts a generated profile's scan could not read and left out (split.tsv, scripts/split_android.py)
+    public boolean generated;
+    public static volatile File registry, packs;   // packs: where the prepared games are (AppStorage.packs)
+    public String buildKey;
+    public File gamesDir;
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
-    String stamp = "";   // its "stamp" rows: "version:old SHA-256:new SHA-256", ';' between them (ShaderLibs.restamp)
-    String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window", "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
-    String gpuTs = "segment";   // game.tsv gpu_timestamps (build.gradle gpuTsOf): "segment" or "submission", what the host does without DM_NVN_GPU_TS (Game settings › GPU timing)
-    String window = "";   // game.tsv android_window (build.gradle windowOf): the default Game resolution when the player chose none (Prefs.gameWindow), "" for the main screen's
-    boolean vegetationDetail;
-    int[] fpsProfileCaps = {};
-    List<Option> options = Collections.emptyList();
-    String scenes = "";   // game.tsv scene_scale rows with a scene_scale_palette, then scene_arg rows (build.gradle sceneOf): "name|label|scale|mode" or "name|label|scale|arg|arguments", ';' between them; Game settings › Resolution › Advanced › 3D scene (SceneRes.presets)
-    String presets = "";   // game.tsv res_preset rows with their windows' scene_output rows (build.gradle presetsOf): "id|label|window|mode|height|outW|outH|measured", ';' between them; Game settings › Resolution (ResPresets)
-    boolean steps;   // game.tsv has fps_steps rows (build.gradle stepsOf): a framework of whole fixed steps a frame, which Hold 60 fps keeps at one (Prefs.steps)
-    boolean presentOnly;   // game.tsv fps_limit_present 1 (build.gradle presentOnlyOf): the frame limit only paces the presents, the game's own logic is not known to follow it (Prefs.presentOnly)
-    int fpsLimit;   // game.tsv fps_limit (build.gradle fpsLimitOf): the host's frame limit by default, frames a second (0 = none); the launcher offers a frame limit for it (Prefs.limited)
-    boolean drs;   // game.tsv has drs_ctl rows (build.gradle drsOf): the host can steer the game's dynamic resolution (Prefs.drsGame)
-    String recommend = "";   // game.tsv recommend rows (build.gradle recommendOf): "<match>|<setting>=<value> …", ';' between them; the recommended settings per phone (Recommend, Prefs.recommended)
-    String skipLayers = "";   // game.tsv skip_layers (build.gradle skipLayersOf): pixel shader keys whose draws the Speedhack setting drops (Prefs.skipLayersGame), "" = not offered
-    String presetFrom = "";   // game.tsv res_preset_from rows (build.gradle presetFromOf): "<old id>=<id>", ';' between them; a stored Resolution that the profile no longer has takes the id it maps to (ResPresets.mapStored)
-    boolean cheats;   // game.tsv has cheats rows (build.gradle; Prepare puts the files into the pack): Game settings › Cheats and the in-game panel's Cheats section (Cheats.java)
-    boolean timeOfDay;   // game.tsv time_of_day 1: a day/night cycle that follows the user clock; the Game tab gets the Time of day row (TimeOfDay)
-    boolean ramSaver;   // game.tsv ram_saver on (build.gradle ramSaverOf): RAM saver starts on for it on devices of 12 GB or less (Prefs.ramSaverDefault)
-    boolean texSoft;   // game.tsv tex_soft on (build.gradle texSoftOf): soft textures by default, so Game settings › Texture detail's default is Softer, not Full
+    public String stamp = "";   // its "stamp" rows: "version:old SHA-256:new SHA-256", ';' between them (ShaderLibs.restamp)
+    public String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window", "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
+    public String gpuTs = "segment";   // game.tsv gpu_timestamps (build.gradle gpuTsOf): "segment" or "submission", what the host does without DM_NVN_GPU_TS (Game settings › GPU timing)
+    public String window = "";   // game.tsv android_window (build.gradle windowOf): the default Game resolution when the player chose none (Prefs.gameWindow), "" for the main screen's
+    public boolean vegetationDetail;
+    public int[] fpsProfileCaps = {};
+    public List<Option> options = Collections.emptyList();
+    public String scenes = "";   // game.tsv scene_scale rows with a scene_scale_palette, then scene_arg rows (build.gradle sceneOf): "name|label|scale|mode" or "name|label|scale|arg|arguments", ';' between them; Game settings › Resolution › Advanced › 3D scene (SceneRes.presets)
+    public String presets = "";   // game.tsv res_preset rows with their windows' scene_output rows (build.gradle presetsOf): "id|label|window|mode|height|outW|outH|measured", ';' between them; Game settings › Resolution (ResPresets)
+    public boolean steps;   // game.tsv has fps_steps rows (build.gradle stepsOf): a framework of whole fixed steps a frame, which Hold 60 fps keeps at one (Prefs.steps)
+    public boolean presentOnly;   // game.tsv fps_limit_present 1 (build.gradle presentOnlyOf): the frame limit only paces the presents, the game's own logic is not known to follow it (Prefs.presentOnly)
+    public int fpsLimit;   // game.tsv fps_limit (build.gradle fpsLimitOf): the host's frame limit by default, frames a second (0 = none); the launcher offers a frame limit for it (Prefs.limited)
+    public boolean drs;   // game.tsv has drs_ctl rows (build.gradle drsOf): the host can steer the game's dynamic resolution (Prefs.drsGame)
+    public String recommend = "";   // game.tsv recommend rows (build.gradle recommendOf): "<match>|<setting>=<value> …", ';' between them; the recommended settings per phone (Recommend, Prefs.recommended)
+    public String skipLayers = "";   // game.tsv skip_layers (build.gradle skipLayersOf): pixel shader keys whose draws the Speedhack setting drops (Prefs.skipLayersGame), "" = not offered
+    public String presetFrom = "";   // game.tsv res_preset_from rows (build.gradle presetFromOf): "<old id>=<id>", ';' between them; a stored Resolution that the profile no longer has takes the id it maps to (ResPresets.mapStored)
+    public boolean cheats;   // game.tsv has cheats rows (build.gradle; Prepare puts the files into the pack): Game settings › Cheats and the in-game panel's Cheats section (Cheats.java)
+    public boolean timeOfDay;   // game.tsv time_of_day 1: a day/night cycle that follows the user clock; the Game tab gets the Time of day row (TimeOfDay)
+    public boolean ramSaver;   // game.tsv ram_saver on (build.gradle ramSaverOf): RAM saver starts on for it on devices of 12 GB or less (Prefs.ramSaverDefault)
+    public boolean texSoft;   // game.tsv tex_soft on (build.gradle texSoftOf): soft textures by default, so Game settings › Texture detail's default is Softer, not Full
     boolean handheld;   // game.tsv op_mode handheld (build.gradle handheldOf): the host starts the game in handheld mode; Game settings › Console mode shows it as the default
-    boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
-    static boolean switch2(String id) { return id != null && id.startsWith("0400"); }
-    boolean prepareOnImport(long version) {
+    public boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
+    public static boolean switch2(String id) { return id != null && id.startsWith("0400"); }
+    public boolean prepareOnImport(long version) {
         return generated || buildMap().containsKey(version);
     }
     String cameraAspects = "";   // game.tsv aspect rows (build.gradle aspectsOf): "21:9,4:3", ',' between them; picture shapes the host's own 3D camera patch follows, with no module variant (Game settings › Aspect ratio)
-    String variants = "";   // game.tsv variant rows (build.gradle variantsOf): "<name>=<label>", ',' between them; a native 4:3 mod is "43=4:3" (Game settings › Aspect ratio)
+    public String variants = "";   // game.tsv variant rows (build.gradle variantsOf): "<name>=<label>", ',' between them; a native 4:3 mod is "43=4:3" (Game settings › Aspect ratio)
 
     /** The variant whose label is w:h (a native aspect mod: "43" for "4:3"), or null when the profile has none */
-    String aspectVariant(String label) {
+    public String aspectVariant(String label) {
         for (String v : variants.split(",")) { int eq = v.indexOf('='); if (eq > 0 && v.substring(eq + 1).equals(label)) return v.substring(0, eq); }
         return null;
     }
-    boolean dlss;   // game.tsv has dlss_standin rows (build.gradle dlssOf): the game's DLSS runs on the host's GSR2 stand-in, with its Upscaler modes and sliders (Prefs.dlssGame)
-    boolean decoupled;   // game.tsv has fps_decouple sead (build.gradle decoupleOf "1"): the game's speed follows its measured frame rate, so it gets a frame limit (Prefs.paced)
-    boolean frameSkip;   // game.tsv has fps_decouple skip (decoupleOf "skip"): late frames skip their present through the game's own draw flag (Prefs.frameSkip)
-    String romfsChecks = "";   // game.tsv romfs_check rows (build.gradle romfsChecksOf): "<path>|<line>|<expected or main>", ';' between them (RomfsCheck)
+    public boolean dlss;   // game.tsv has dlss_standin rows (build.gradle dlssOf): the game's DLSS runs on the host's GSR2 stand-in, with its Upscaler modes and sliders (Prefs.dlssGame)
+    public boolean decoupled;   // game.tsv has fps_decouple sead (build.gradle decoupleOf "1"): the game's speed follows its measured frame rate, so it gets a frame limit (Prefs.paced)
+    public boolean frameSkip;   // game.tsv has fps_decouple skip (decoupleOf "skip"): late frames skip their present through the game's own draw flag (Prefs.frameSkip)
+    public String romfsChecks = "";   // game.tsv romfs_check rows (build.gradle romfsChecksOf): "<path>|<line>|<expected or main>", ';' between them (RomfsCheck)
 
     /** Whether Game resolution does something for this game (its profile has window_fn, res_levels or graphics_scale rows) */
-    boolean hasResolution() { return resolution.equals("window") || resolution.startsWith("scale:"); }
+    public boolean hasResolution() { return resolution.equals("window") || resolution.startsWith("scale:"); }
 
     /**
      * The host's environment lines for a Game resolution choice (Prefs.WINDOWS: "original", "2560x1440", "1920x1080", "1280x720", "960x540", "848x480"): DM_WINDOW_SIZE=&lt;choice&gt; for a game with
@@ -176,7 +180,7 @@ final class Profile {
     }
 
     /** Find an enabled option that implies targetOpt, or null */
-    static Option findImpliedBy(List<Option> options, Option targetOpt, java.util.function.Predicate<String> isOptionOn) {
+    public static Option findImpliedBy(List<Option> options, Option targetOpt, java.util.function.Predicate<String> isOptionOn) {
         if (options == null || targetOpt == null) return null;
         for (Option opt : options) {
             if (opt != targetOpt && !opt.implies.isEmpty() && opt.implies.equals(targetOpt.env) && isOptionOn.test(opt.env)) {
@@ -198,14 +202,14 @@ final class Profile {
     }
 
     /** Environment lines ("<ENV>=1") for options enabled for this profile */
-    List<String> optionsEnv(java.util.function.Predicate<String> isOptionOn) {
+    public List<String> optionsEnv(java.util.function.Predicate<String> isOptionOn) {
         return buildOptionsEnv(options, isOptionOn);
     }
 
     private static final Map<String, Boolean> FOUND = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** For a game without a profile written by hand: whether the rewriter found the code a choice needs in a prepared version of it (patch_nso.py: SEAD_LENS, STEPS_FRAME) */
-    boolean found(String marker) { return found(marker, "main"); }
+    public boolean found(String marker) { return found(marker, "main"); }
     private boolean found(String marker, String module) {
         File[] dirs = generated ? packDirs(titleId) : null;
         if (dirs != null) for (File d : dirs) {
@@ -217,16 +221,16 @@ final class Profile {
 
     private static final Map<String, File> chosen = new java.util.concurrent.ConcurrentHashMap<>();
     /** The pack that a game's settings or its start are about: of() reads that one alone, whatever other versions of the game are prepared, and wherever it is */
-    static void pack(String id, String dir) { if (id == null) return; if (dir == null || dir.isEmpty()) chosen.remove(id); else chosen.put(id, new File(dir)); }
+    public static void pack(String id, String dir) { if (id == null) return; if (dir == null || dir.isEmpty()) chosen.remove(id); else chosen.put(id, new File(dir)); }
     private static File[] packDirs(String id) { File one = chosen.get(id); return one != null ? new File[] {one} : packs == null ? null : packs.listFiles((d, n) -> n.equals(id) || n.startsWith(id + "-")); }
 
     /** This version starts at 60 fps when the player wants it (VersionExtras.fps60) */
-    boolean fps60Ready() { return extras != null && extras.fps60Ready(packDirs(titleId)); }
+    public boolean fps60Ready() { return extras != null && extras.fps60Ready(packDirs(titleId)); }
 
-    VersionExtras extras;   // a game without a profile written by hand: the choices only its exact version has, null when it has none
+    public VersionExtras extras;   // a game without a profile written by hand: the choices only its exact version has, null when it has none
 
     /** The picture shapes the host's 3D cameras follow: the profile's aspect rows, or every shape where the rewriter found the engine's camera lenses (sead_wide.c) */
-    String shapes() {
+    public String shapes() {
         if (!cameraAspects.isEmpty() || !generated) return cameraAspects;
         if (extras != null && !extras.gates.isEmpty() && found("VERSION_GATES", extras.gates)) return extras.aspects;
         return found("SEAD_LENS") ? "21:9,4:3,10:9,1:1" : "";
@@ -258,14 +262,14 @@ final class Profile {
      * live and posts the console's notifications (Native.graphicsSet). A window_fn game's window size is written into its code at load, and a res_levels game's level lists
      * are rewritten in its read-only data at load (loader.c): both apply at the next start.
      */
-    boolean resolutionLive() { return resolution.startsWith("scale:"); }
+    public boolean resolutionLive() { return resolution.startsWith("scale:"); }
 
     /**
      * The graphics scale, operation mode and graphics size for a choice while the game runs (Native.graphicsSet): {scale, mode, width, height} of the row resolutionEnv takes, the size
      * 0x0 unless the row has DM_GRAPHICS_SIZE; {-1, -1, 0, 0} where it sets nothing (Original without a row: the game's own, as a start without the lines); null for a game without
      * graphics_scale rows.
      */
-    int[] resolutionLive(String choice) {
+    public int[] resolutionLive(String choice) {
         if (!resolutionLive()) return null;
         int[] m = scaleRow(choice), g = gateSize(scalePick(choice));
         return m == null ? new int[] {-1, -1, 0, 0} : new int[] {m[0], m[1], g != null ? g[0] : 0, g != null ? g[1] : 0};
@@ -301,7 +305,7 @@ final class Profile {
      * A choice's label for this game: Prefs' name, plus the size the game really draws when its graphics_scale rows have no row of that size
      * ("Phone 540p (960x540) · draws 1280x720 here"), so a choice that falls back to another does not look like it did nothing
      */
-    String windowLabel(String choice, String name) {
+    public String windowLabel(String choice, String name) {
         String r = scalePick(choice);
         if (r == null || r.startsWith(choice + "=")) return name;
         String c = r.substring(0, r.indexOf('='));
@@ -309,16 +313,16 @@ final class Profile {
     }
 
     /** The console mode is automatic (DM_AUTO_MODE) unless the player picks one: no profile written by hand speaks for the game */
-    static boolean autoMode(Profile p) { return p == null || p.generated; }
+    public static boolean autoMode(Profile p) { return p == null || p.generated; }
 
-    static String modeName(int k) { return k == 0 ? Words.s("game_docked", "Docked") : Words.s("game_handheld", "Handheld"); }
+    public static String modeName(int k) { return k == 0 ? Words.s("game_docked", "Docked") : Words.s("game_handheld", "Handheld"); }
 
     /**
      * The two-choice form of Game resolution: a game whose graphics_scale rows are one console row and one handheld row, both sizes (the game's docked and handheld
      * outputs, nothing between them), gets the choices Docked and Handheld instead of the phone sizes (Game settings, the in-game panel). {the console row's size,
      * the handheld row's size}: the values the two choices store. Null for any other game
      */
-    String[] modes() {
+    public String[] modes() {
         if (!resolution.startsWith("scale:")) return null;
         String[] rs = resolution.substring(6).split(",");
         if (rs.length != 2) return null;
@@ -335,7 +339,7 @@ final class Profile {
     }
 
     /** A two-choice form's label (k: 0 docked, 1 handheld): "Docked (1152p)" for a console row of 2048x1152, "Handheld (1080p)" for a handheld row of 1920x1080; null without the form */
-    String modeLabel(int k) {
+    public String modeLabel(int k) {
         String[] m = modes();
         return m == null ? null : modeName(k) + " (" + size(m[k])[1] + "p)";
     }
@@ -344,7 +348,7 @@ final class Profile {
      * Which of the two choices a Game resolution value takes (the row resolutionEnv takes): 0 docked, 1 handheld; -1 without the form. Original takes no row and starts the
      * game as its profile's op_mode says; it shows as Docked (an older choice, or Settings' default), and picking Docked stores the console row's size
      */
-    int modeOf(String choice) {
+    public int modeOf(String choice) {
         String[] m = modes();
         if (m == null) return -1;
         String r = scalePick(choice);
@@ -354,14 +358,14 @@ final class Profile {
     }
 
     /** The operation mode a Game resolution value starts the game in: 1 console, 0 handheld; its graphics_scale row's, else the profile's op_mode */
-    int startMode(String choice) { int[] m = scaleRow(choice); return m != null ? m[1] : handheld ? 0 : 1; }
+    public int startMode(String choice) { int[] m = scaleRow(choice); return m != null ? m[1] : handheld ? 0 : 1; }
 
     /**
      * Console mode (Prefs.opMode; mode 1 console, 0 handheld, -1 none) on a game with graphics_scale rows: the Game resolution value that starts the game in the mode. The value
      * itself when it already does (startMode) or for a game without rows, else a sized row of that mode: Docked the smallest console row (the lightest docked picture), Handheld
      * the largest handheld row (the console's own handheld output). Only rows the profile lists, so no scale and mode pair the profile has not checked
      */
-    String inMode(String choice, int mode) {
+    public String inMode(String choice, int mode) {
         if (mode < 0 || !resolution.startsWith("scale:") || startMode(choice) == mode) return choice;
         String best = choice;
         long bestScore = Long.MIN_VALUE;
@@ -379,7 +383,7 @@ final class Profile {
      * The window a Game resolution value gives this game, as a comparable choice (ResPresets.current): the choice of the graphics_scale row it takes (Phone 540p → "1280x720"
      * on a game whose smallest row is 1280x720), null where it takes none; the value itself for a game without graphics_scale rows
      */
-    String windowRow(String choice) {
+    public String windowRow(String choice) {
         if (choice == null || !resolution.startsWith("scale:")) return choice;
         String r = scalePick(choice);
         return r == null ? null : r.substring(0, r.indexOf('='));
@@ -419,20 +423,20 @@ final class Profile {
     /** The launcher's sizes (Prefs.WINDOWS without Original, here because the JVM test has no Prefs), largest first */
     static final String[] SIZES = {"2560x1440", "1920x1080", "1280x720", "960x540", "848x480"};
     /** The upscaling choices, best first: the render size in percent of the output (DM_RENDER_PCT); 100 is the output itself (the upscaler only anti-aliases) */
-    static final int[] RENDER_PCTS = {100, 67, 59, 50, 33};
+    public static final int[] RENDER_PCTS = {100, 67, 59, 50, 33};
     static final int RENDER_PCT_DEFAULT = 50;
 
     /** A render setting: the output (a size of SIZES or "original"), the render scale in percent and the graphics quality (true quality, false performance) */
-    static final class Render {
-        final String out; final int pct; final boolean quality;
-        Render(String out, int pct, boolean quality) { this.out = out; this.pct = pct; this.quality = quality; }
+    public static final class Render {
+        public final String out; public final int pct; public final boolean quality;
+        public Render(String out, int pct, boolean quality) { this.out = out; this.pct = pct; this.quality = quality; }
         @Override public boolean equals(Object o) { return o instanceof Render && ((Render) o).out.equals(out) && ((Render) o).pct == pct && ((Render) o).quality == quality; }
         @Override public int hashCode() { return out.hashCode() * 31 + pct * 2 + (quality ? 1 : 0); }
         @Override public String toString() { return out + "@" + pct + (quality ? "/quality" : "/performance"); }
     }
 
     /** Whether the profile has a render_cfg row: the three rows are shown only then */
-    boolean renderCfg() { return resolution.startsWith("render:"); }
+    public boolean renderCfg() { return resolution.startsWith("render:"); }
     private String renderField(int i) { String[] f = resolution.split(":", -1); return f.length > i ? f[i] : ""; }
     private int renderMin() { try { return Integer.parseInt(renderField(1)); } catch (NumberFormatException e) { return 720; } }
     private int[] renderOriginal() { int[] s = size(renderField(2)); return s != null ? s : new int[] {1920, 1080}; }
@@ -440,7 +444,7 @@ final class Profile {
     private String[] renderTiers() { return renderField(5).isEmpty() ? new String[0] : renderField(5).split("/"); }
 
     /** The Resolution choices, largest first: the launcher's sizes from the row's smallest output height up, and Original (the row's original size) in its place */
-    String[] renderOutputs() {
+    public String[] renderOutputs() {
         int oh = renderOriginal()[1];
         List<String> l = new ArrayList<>();
         boolean orig = false;
@@ -460,14 +464,14 @@ final class Profile {
      * A Resolution choice's label: "<height>p" from heightFmt ("%dp"), Original from originalFmt with its height ("%dp (original docked)"), and heavyFmt around a size above the
      * original ("%s (heavy)"). The formats are the app's string resources (render_res_height, render_res_original, render_heavy)
      */
-    String renderOutLabel(String out, String heightFmt, String originalFmt, String heavyFmt) {
+    public String renderOutLabel(String out, String heightFmt, String originalFmt, String heavyFmt) {
         if (out.equals("original")) return String.format(Locale.ROOT, originalFmt, renderOriginal()[1]);
         int[] s = size(out);
         String l = String.format(Locale.ROOT, heightFmt, s[1]);
         return s[1] > renderOriginal()[1] ? String.format(Locale.ROOT, heavyFmt, l) : l;
     }
     /** An Upscaling quality choice's label: names[i] for RENDER_PCTS[i] (render_upscale), heavyFmt around 100 % */
-    static String renderPctLabel(int pct, String[] names, String heavyFmt) {
+    public static String renderPctLabel(int pct, String[] names, String heavyFmt) {
         for (int i = 0; i < RENDER_PCTS.length; i++) if (RENDER_PCTS[i] == pct) return pct == 100 ? String.format(Locale.ROOT, heavyFmt, names[i]) : names[i];
         return pct + " %";
     }
@@ -478,7 +482,7 @@ final class Profile {
      * a size below the smallest offered (540p, 480p) gives the smallest (720p); a size not offered, or none, gives the profile's default (android_window, else 1080p); unset pct 50,
      * unset quality Performance
      */
-    Render renderSetting(String window, int pct, int quality) {
+    public Render renderSetting(String window, int pct, int quality) {
         List<String> outs = java.util.Arrays.asList(renderOutputs());
         String o = window == null ? "" : window;
         int[] orig = renderOriginal(), s = size(o);
@@ -502,7 +506,7 @@ final class Profile {
      * The in-game panel's live call for a pick (Native.renderSet): the output height (0 for Original), the render scale and the graphics quality (1 Quality, 0 Performance), each
      * -1 when the pick leaves it as it was; null when nothing changed. All three apply at once; the pool size the game started with never changes (renderRestartNote)
      */
-    int[] renderLive(Render was, Render pick) {
+    public int[] renderLive(Render was, Render pick) {
         if (pick.equals(was)) return null;
         return new int[] {pick.out.equals(was.out) ? -1 : renderOutH(pick), pick.pct == was.pct ? -1 : pick.pct, pick.quality == was.quality ? -1 : pick.quality ? 1 : 0};
     }
@@ -546,7 +550,7 @@ final class Profile {
      * In the in-game panel (running: the setting the game started with): the pick's render size is above the started pool's cap, so the host clamps it until the next start
      * (hle_render.c pend_set). In Game settings (running null, no game runs; before: the setting stored before the pick): the pick needs another pool size than the stored one
      */
-    boolean renderRestartNote(Render pick, Render running, Render before, boolean lowRam) {
+    public boolean renderRestartNote(Render pick, Render running, Render before, boolean lowRam) {
         if (renderTiers().length == 0) return false;   // no rt_pool row: no pool to change
         if (running != null) { int[] cap = renderPoolCap(renderPool(running, lowRam)), rs = renderSize(pick); return rs[0] > cap[0] || rs[1] > cap[1]; }
         return before != null && renderPool(before, lowRam) != renderPool(pick, lowRam);
@@ -613,13 +617,13 @@ final class Profile {
     private static List<Profile> all;
 
     /** The games this APK runs, in build.gradle's order (the first is the default) */
-    static synchronized List<Profile> all() {
+    public static synchronized List<Profile> all() {
         if (all == null) all = parse(BuildConfig.NX_PROFILES);
         return all;
     }
 
     /** A file "<title ID>.no-profile" beside the generated ones (general, or made by hand for tests) leaves the game's profile out: the same app then prepares and plays it as any new game */
-    static Profile curated(String titleId) {
+    public static Profile curated(String titleId) {
         for (Profile p : all()) if (p.titleId.equals(titleId)) return registry != null && new File(registry, titleId + ".no-profile").isFile() ? null : p;
         return null;
     }
@@ -634,19 +638,19 @@ final class Profile {
             "040077201BE50000");   // Kirby Air Riders
 
     /** Whether this device has a pack of the game that its own host made: that one stays with its host, or it could not be played until all of it is prepared again (NxApp) */
-    static volatile java.util.function.Predicate<String> owned = id -> false;
+    public static volatile java.util.function.Predicate<String> owned = id -> false;
 
     /** Whether one of these preparations is of this game with its own profile and goes on (open): its work folder has no build in its name, as a game's without a profile has */
-    static boolean ownJob(String id, List<String> jobs, java.util.function.Predicate<File> open) {
+    public static boolean ownJob(String id, List<String> jobs, java.util.function.Predicate<File> open) {
         for (String j : jobs) if (j != null && j.endsWith("/" + id + "-work/ondevice/job.json") && open.test(new File(j))) return true;
         return false;
     }
 
     /** From now on this game runs on the generic host here, unless it is owned. The choice is kept in a file (curated), so it holds after an app update too. → whether it does */
-    static boolean general(String id) { return general(id, false); }
+    public static boolean general(String id) { return general(id, false); }
 
     /** asked: the player was told that the pack its own host made can't be played from then on (DumpLayout.find, anyBuild) */
-    static boolean general(String id, boolean asked) {
+    public static boolean general(String id, boolean asked) {
         if (!mayTurn(id, asked)) return false;
         File f = new File(registry, id + ".no-profile");
         if (f.isFile()) return true;
@@ -658,27 +662,27 @@ final class Profile {
     }
 
     /** general undone: the preparation it was for could not begin, so the game's own host goes on playing its pack */
-    static void back(String id) { new File(registry, id + ".no-profile").delete(); }
+    public static void back(String id) { new File(registry, id + ".no-profile").delete(); }
 
     /** Whether general would take the game off its own host; nothing is written */
-    static boolean mayTurn(String id, boolean asked) {
+    public static boolean mayTurn(String id, boolean asked) {
         return canGenerate(id) && (new File(registry, id + ".no-profile").isFile() || asked || !owned.test(id));
     }
 
     /** Whether the "Try anyway" of an earlier job still holds. Up to Dev 831 it kept the game's own host; where it would now give up a pack made with that host, the player is asked again */
-    static boolean anywayHolds(String id) { return curated(id) == null || !canGenerate(id) || !owned.test(id); }
+    public static boolean anywayHolds(String id) { return curated(id) == null || !canGenerate(id) || !owned.test(id); }
 
     /**
      * At the start of each process: the generic host for the games of GENERAL, for a Switch 2 Edition's program (the phone cannot prepare it with a profile, DumpLayout.find), and for a game this
      * device prepared without a profile before the app had one
      */
-    static void chooseHosts() {
+    public static void chooseHosts() {
         for (Profile p : all())
             if (curated(p.titleId) != null && (GENERAL.contains(p.titleId) || program(p.titleId) > 0 || new File(new File(registry, p.titleId), "title").isFile())) general(p.titleId);
     }
 
     /** Only registration after an actual import makes the generic host available for this title. */
-    static Profile of(String id) {
+    public static Profile of(String id) {
         Profile p = curated(id);
         if (p != null || !canGenerate(id)) return p;
         File title = new File(registry, id);
@@ -694,13 +698,13 @@ final class Profile {
      * The name a game's card gets: for a game without a profile in this APK the one its files gave when it was added (register), since its pack knows only the
      * title ID; else name
      */
-    static String shownName(String id, String name) {
+    public static String shownName(String id, String name) {
         Profile p = curated(id) == null ? of(id) : null;
         return p == null || p.name.equalsIgnoreCase(id) ? name : p.name;
     }
 
     /** The name a game's files give now, for the titles registered here (shownName) */
-    static void retitle(String id, String name) {
+    public static void retitle(String id, String name) {
         if (curated(id) != null || !canGenerate(id)) return;
         File title = new File(new File(registry, id), "title");
         try { if (title.isFile()) writeRegistry(title, name); } catch (IOException e) { /* the card has the name; the next look writes it */ }
@@ -708,12 +712,12 @@ final class Profile {
 
     private static boolean named(String name) { return !name.isEmpty() && name.indexOf('\0') < 0; }   // not what a sudden restart left of the file
 
-    static boolean canGenerate(String id) {
+    public static boolean canGenerate(String id) {
         return registry != null && id != null && id.matches("0[14]00[0-9A-F]{12}");
     }
 
     /** A stable path component for this version and its exact module set. Pack manifests store the first 16 bytes of each NSO ID. */
-    static String buildKey(long version, Map<String, String> modules) {
+    public static String buildKey(long version, Map<String, String> modules) {
         if (version < 0 || !modules.containsKey("main")) return null;
         StringBuilder identity = new StringBuilder();
         for (Map.Entry<String, String> module : new java.util.TreeMap<>(modules).entrySet()) {
@@ -733,7 +737,7 @@ final class Profile {
         } catch (java.security.NoSuchAlgorithmException e) { throw new AssertionError(e); }
     }
 
-    static String dumpKey(File dump, String id) {
+    public static String dumpKey(File dump, String id) {
         if (!canGenerate(id) || curated(id) != null) return null;
         File dir = new File(registry, id);
         String path = dump.getAbsolutePath(), normal = Frontend.normal(path);
@@ -746,7 +750,7 @@ final class Profile {
         } catch (IOException e) { return null; }
     }
 
-    static File gamesDir(String id, String key) {
+    public static File gamesDir(String id, String key) {
         if (!canGenerate(id) || key == null || !key.matches("[0-9]+-[0-9a-f]{64}")) return null;
         return new File(new File(new File(registry, id), key), "games");
     }
@@ -805,13 +809,13 @@ final class Profile {
     }
 
     /** The running game, one without a profile, upscales by DLSS (Native.ndsrStatus 2), which the host's own upscaler answers: Prefs.dlssGame knows it from now on */
-    static void dlssSeen(String id) {
+    public static void dlssSeen(String id) {
         if (!canGenerate(id) || curated(id) != null) return;
         File f = new File(new File(registry, id), "dlss");
         try { if (f.getParentFile().isDirectory()) f.createNewFile(); } catch (IOException e) { /* asked again the next time */ }
     }
 
-    static Profile forBuild(String id, String key) {
+    public static Profile forBuild(String id, String key) {
         Profile p = curated(id);
         if (p != null) return p;
         File games = gamesDir(id, key);
@@ -825,7 +829,7 @@ final class Profile {
         }
     }
 
-    static Profile register(File dump, String id, String name, long version, Map<String, String> modules) throws IOException {
+    public static Profile register(File dump, String id, String name, long version, Map<String, String> modules) throws IOException {
         String key = buildKey(version, modules);
         File games = gamesDir(id, key);
         if (games == null) throw new IOException("Invalid title or module build IDs");
@@ -854,12 +858,12 @@ final class Profile {
     }
 
     /** The default game (the first): the graphics self-test runs its host */
-    static Profile first() { return all().get(0); }
+    public static Profile first() { return all().get(0); }
 
     /**
      * Why the launcher cannot select a host for this title. Add game registers a validated unlisted build before calling this method.
      */
-    static String missing(String titleId, String name) {
+    public static String missing(String titleId, String name) {
         if (of(titleId) != null) return null;
         Profile other = otherPrograms(titleId).isEmpty() ? null : otherPrograms(titleId).get(0);
         if (other != null)   // a dump of the game alone, whose other program (a Switch 2 Edition) this APK runs: say what the dump lacks (Pack.playableIdOf)
@@ -868,15 +872,15 @@ final class Profile {
     }
 
     /** missing's sentence for a title this APK has no profile of, whatever else it has (a dump that holds the other program says only this: DumpLayout.find) */
-    static String notIncluded(String titleId, String name) {
+    public static String notIncluded(String titleId, String name) {
         return Words.s("err_app_does_not_include", "This app version does not include %1$s (%2$s). Install a build that includes it.", name == null || name.isEmpty() || name.equals(titleId) ? Words.s("err_this_game", "this game") : name, titleId);
     }
 
     /** A title ID without its platform byte (01 Switch, 04 Switch 2): scripts/pack_dump.py TITLE_NUMBER */
-    static final long TITLE_NUMBER = 0x00FFFFFFFFFFFFFFL;
+    public static final long TITLE_NUMBER = 0x00FFFFFFFFFFFFFFL;
 
     /** The program index of a program ID: its low byte (0 for the game itself, 1 for a Switch 2 Edition's program beside it) */
-    static int program(String titleId) {
+    public static int program(String titleId) {
         try { return (int) (Long.parseUnsignedLong(titleId, 16) & 0xFF); } catch (NumberFormatException e) { return 0; }
     }
 
@@ -900,24 +904,24 @@ final class Profile {
     }
 
     /** A version of a dump in words: 0 is the base game itself (no update installed; Mario Kart World 1.8.0's supported build), any other an update */
-    static String versionName(long version) { return version == 0 ? Words.s("game_the_base_game", "the base game") : "update " + version; }
+    public static String versionName(long version) { return version == 0 ? Words.s("game_the_base_game", "the base game") : "update " + version; }
 
     /** Which versions of this game the APK supports, as a sentence for a dump it refuses (DumpCheck): its builds, by display version when game.tsv names one */
-    String supported() {
+    public String supported() {
         List<String> all = new ArrayList<>();
         for (Long v : buildMap().keySet()) all.add(buildName(v));
         return Words.s("err_app_supports_only", "This app supports %1$s (%2$s) %3$s only.", name, titleId, String.join(Words.s("err_or_word", " or "), all));
     }
 
     /** The builds this APK supports, in the player's words only ("1.8.0", "update 458752 or the base game"), for a refusal's main text (supported() has the build IDs) */
-    String supportedShort() {
+    public String supportedShort() {
         List<String> all = new ArrayList<>();
         for (Long v : buildMap().keySet()) { String d = display(v); all.add(d != null ? d : versionName(v)); }
         return String.join(" or ", all);
     }
 
     /** One of the profile's builds in words: "1.8.0 (the base game, version 0, main d00e4f399e411d06…)", "update 458752 (main e25c90c1c1366388…)" */
-    String buildName(long v) {
+    public String buildName(long v) {
         String d = display(v), main = buildMap().getOrDefault(v, Map.of()).get("main");
         String ids = main == null ? "" : "main " + main.substring(0, Math.min(16, main.length())) + "…";
         if (d != null) return d + " (" + (v == 0 ? Words.s("game_the_base_game_version_0", "the base game, version 0") : "update " + v) + (ids.isEmpty() ? "" : ", " + ids) + ")";
@@ -925,7 +929,7 @@ final class Profile {
     }
 
     /** The display version game.tsv's build row gives a build ("1.8.0"), null when it gives none ("?", or the number "v131072", which is no version) */
-    String display(long v) {
+    public String display(long v) {
         for (String b : builds.split(";")) {
             String[] c = b.trim().split(" ");
             if (c.length > 1 && c[0].equals(String.valueOf(v))) for (String t : c) if (t.length() > 1 && t.charAt(0) == '@' && Character.isDigit(t.charAt(1))) return t.substring(1);
@@ -934,7 +938,7 @@ final class Profile {
     }
 
     /** The profile's builds: version → module → build ID (the first 16 bytes, lower case, as game.tsv writes them) */
-    Map<Long, Map<String, String>> buildMap() {
+    public Map<Long, Map<String, String>> buildMap() {
         Map<Long, Map<String, String>> out = new LinkedHashMap<>();
         for (String b : builds.split(";")) {
             String[] c = b.trim().split(" ");

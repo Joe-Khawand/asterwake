@@ -1,7 +1,7 @@
 #include <jni.h>
 #include "../../../../../dm/host/companion.h"
 
-#define JNI_METHOD(name) Java_dev_nxnative_android_Companion_##name
+#define JNI_METHOD(name) Java_dev_nxnative_android_play_Companion_##name
 JNIEXPORT void JNICALL JNI_METHOD(arm)(JNIEnv *env, jclass cls) { nxhost_companion_arm(); }
 JNIEXPORT jint JNICALL JNI_METHOD(open)(JNIEnv *env, jclass cls, jstring path, jstring data, jlong title, jstring build, jint w, jint h) {
     const char *dir = (*env)->GetStringUTFChars(env, path, NULL);

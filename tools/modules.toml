@@ -81,7 +81,7 @@ uses = ["base", "formats", "ui", "settings", "library", "devices", "controllers"
 files = ["ExitWatch", "FixOffer", "LogProvider", "PrepareFacts", "ReleaseImages", "ReleaseNotes", "ReleasePage", "ReportData", "ReportEvidence", "ReportLog", "ReportPicture", "ReportQueue", "ReportService", "ReportUi", "Reports", "UpdateBackup", "UpdateBackupUi", "UpdateCheck", "Updater"]
 [launcher.prepare]
 uses = ["base", "formats", "ui", "settings", "library", "devices", "controllers", "saves", "updates"]
-files = ["ChargingPrepare", "FakeEngine", "GpuPrepareService", "LayerService", "ModBuildService", "NxConvertService", "Ondevice", "OodleService", "PackEngine", "PackService", "PackUi", "PrepareResumeActivity", "PrepareScreen", "ShaderResults"]
+files = ["ChargingPrepare", "FakeEngine", "GpuPrepareService", "LayerService", "ModBuildService", "NxConvertService", "Ondevice", "OodleService", "PackEngine", "PackNative", "PackService", "PackUi", "PrepareResumeActivity", "PrepareScreen", "ShaderResults"]
 [launcher.options]
 uses = ["base", "formats", "ui", "settings", "library", "devices", "controllers", "saves", "updates", "prepare"]
 files = ["AdvancedPage", "CheatsUi", "GameFonts", "LinkPlay", "ModsUi", "StickUi"]

@@ -610,7 +610,7 @@ if (nxPackEngine == 'native') {
         inputs.files(fileTree(new File(stage, 'lib')) { include '*.so' })
         inputs.files(fileTree(repo) {
             include 'dm/tools/split_reader.py', 'dm/third_party/ooz/*'
-            ['Nup', 'DumpLayout', 'DumpCheck', 'OodleService'].each { include "android/app/src/*/java/dev/nxnative/android/${it}.java" }
+            ['Nup', 'DumpLayout', 'DumpCheck', 'OodleService'].each { include "android/app/src/*/java/**/${it}.java" }
         })
         outputs.dir out
         doLast {

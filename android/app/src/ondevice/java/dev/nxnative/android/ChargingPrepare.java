@@ -1,5 +1,7 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.library.PrepareLine;
+
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
 import android.app.job.JobScheduler;

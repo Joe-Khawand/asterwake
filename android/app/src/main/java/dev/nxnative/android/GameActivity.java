@@ -1,5 +1,110 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.base.App;
+import dev.nxnative.android.base.BuildKind;
+import dev.nxnative.android.base.ExitNotice;
+import dev.nxnative.android.base.Logs;
+import dev.nxnative.android.base.RunGuard;
+import dev.nxnative.android.base.Tx;
+import dev.nxnative.android.controllers.JoyCons;
+import dev.nxnative.android.controllers.PadKeys;
+import dev.nxnative.android.controllers.PadMotion;
+import dev.nxnative.android.controllers.PadOrder;
+import dev.nxnative.android.controllers.Rumble;
+import dev.nxnative.android.devices.Fsr4Payload;
+import dev.nxnative.android.devices.NpuDevice;
+import dev.nxnative.android.devices.NpuHelper;
+import dev.nxnative.android.devices.NpuPolicy;
+import dev.nxnative.android.devices.NpuSettings;
+import dev.nxnative.android.devices.NpuSetup;
+import dev.nxnative.android.devices.ReadinessActivity;
+import dev.nxnative.android.formats.CopyPlan;
+import dev.nxnative.android.formats.Nup;
+import dev.nxnative.android.formats.PickedPath;
+import dev.nxnative.android.formats.Streams;
+import dev.nxnative.android.library.AppStorage;
+import dev.nxnative.android.library.BuildCheck;
+import dev.nxnative.android.library.ComputeProgress;
+import dev.nxnative.android.library.DumpLayout;
+import dev.nxnative.android.library.Game;
+import dev.nxnative.android.library.GameFile;
+import dev.nxnative.android.library.GameHost;
+import dev.nxnative.android.library.GpuCacheLease;
+import dev.nxnative.android.library.LayerDir;
+import dev.nxnative.android.library.LayerGuard;
+import dev.nxnative.android.library.LayerPending;
+import dev.nxnative.android.library.LayerStatus;
+import dev.nxnative.android.library.LayerWatch;
+import dev.nxnative.android.library.OrigFill;
+import dev.nxnative.android.library.PickedNup;
+import dev.nxnative.android.library.SaveMigrate;
+import dev.nxnative.android.library.SaveStore;
+import dev.nxnative.android.library.ShaderLibs;
+import dev.nxnative.android.library.Users;
+import dev.nxnative.android.options.CheatsUi;
+import dev.nxnative.android.options.GameFonts;
+import dev.nxnative.android.options.LinkPlay;
+import dev.nxnative.android.options.ModsUi;
+import dev.nxnative.android.play.AudioFocus;
+import dev.nxnative.android.play.BigPagesAsk;
+import dev.nxnative.android.play.Companion;
+import dev.nxnative.android.play.CtrlScreen;
+import dev.nxnative.android.play.GameHold;
+import dev.nxnative.android.play.GameMessage;
+import dev.nxnative.android.play.GameOrientation;
+import dev.nxnative.android.play.GameReturn;
+import dev.nxnative.android.play.HomeKeeper;
+import dev.nxnative.android.play.Overlay;
+import dev.nxnative.android.play.OverlayInset;
+import dev.nxnative.android.play.PanelSkin;
+import dev.nxnative.android.play.PlayTime;
+import dev.nxnative.android.play.ProgramLaunch;
+import dev.nxnative.android.play.Programs;
+import dev.nxnative.android.play.Shortcuts;
+import dev.nxnative.android.play.SidePanel;
+import dev.nxnative.android.play.SkipNotice;
+import dev.nxnative.android.play.TextInput;
+import dev.nxnative.android.play.ThorLowerScreen;
+import dev.nxnative.android.play.TouchControls;
+import dev.nxnative.android.play.UserPicker;
+import dev.nxnative.android.play.WebPage;
+import dev.nxnative.android.prepare.PrepareScreen;
+import dev.nxnative.android.saves.MiiStore;
+import dev.nxnative.android.saves.UserImages;
+import dev.nxnative.android.settings.AdvancedSettings;
+import dev.nxnative.android.settings.BigPages;
+import dev.nxnative.android.settings.Cheats;
+import dev.nxnative.android.settings.GameLanguage;
+import dev.nxnative.android.settings.GameUpscaler;
+import dev.nxnative.android.settings.GpuDriver;
+import dev.nxnative.android.settings.Languages;
+import dev.nxnative.android.settings.LayerLabel;
+import dev.nxnative.android.settings.Lsfg;
+import dev.nxnative.android.settings.MesaGl;
+import dev.nxnative.android.settings.Mods;
+import dev.nxnative.android.settings.PadPanel;
+import dev.nxnative.android.settings.PictureFit;
+import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.settings.Readiness;
+import dev.nxnative.android.settings.Recommend;
+import dev.nxnative.android.settings.RendererEnv;
+import dev.nxnative.android.settings.ResPresets;
+import dev.nxnative.android.settings.SceneRes;
+import dev.nxnative.android.settings.ScreenShape;
+import dev.nxnative.android.settings.ThorProfile;
+import dev.nxnative.android.settings.TouchMode;
+import dev.nxnative.android.ui.AppVolume;
+import dev.nxnative.android.ui.GroupsDialog;
+import dev.nxnative.android.ui.PadFocus;
+import dev.nxnative.android.ui.ProgressRing;
+import dev.nxnative.android.ui.Slab;
+import dev.nxnative.android.ui.Ui;
+import dev.nxnative.android.updates.ExitWatch;
+import dev.nxnative.android.updates.LogProvider;
+import dev.nxnative.android.updates.ReportEvidence;
+import dev.nxnative.android.updates.ReportUi;
+import dev.nxnative.android.updates.Reports;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -101,7 +206,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean routeReady;
 
     static boolean fps60Run;   // this process's game started as its version runs at 60 fps (VersionExtras.fps60)
-    static boolean hostPacedRun;   // this process's game started host-paced (Prefs.hostCapped): the in-game panel's 60 fps is then the host's limit of 60, not none. Static: a screen recreated after the start (the Thor's displays) runs no start() of its own
+    public static boolean hostPacedRun;   // this process's game started host-paced (Prefs.hostCapped): the in-game panel's 60 fps is then the host's limit of 60, not none. Static: a screen recreated after the start (the Thor's displays) runs no start() of its own
     private boolean movedToTop;   // this instance only handed its start to the top screen (ThorLowerScreen.moveToTop): nothing of its own to release
 
     @Override protected void onCreate(Bundle saved) {
@@ -307,7 +412,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** The panel's one-tap clean picture: stats, tag, log, touch controls and the panel arrow, saved as one flag. The overlay and log settings are left
      *  alone (the host's present stops drawing because overlayOn() is false); Back / Home still opens the menu and the panel from it, where the same button restores them. */
-    void clean(boolean hidden) {
+    public void clean(boolean hidden) {
         clean = hidden;
         Prefs.clean(this, hidden);
         if (fps != null) fps.setVisibility(hidden || !overlayOn() ? View.GONE : View.VISIBLE);
@@ -725,7 +830,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private static Profile.Render startRender;   // the render setting this run started with (settingsEnv), null for a game without a render_cfg row
-    Profile.Render startRender() { return startRender; }
+    public Profile.Render startRender() { return startRender; }
 
     private String settingsEnv(String id, List<String> env) {
         // Game resolution: the game's own setting, else the main screen's: the window size the host gives the game (window_fn), or the graphics scale and operation
@@ -1007,7 +1112,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private List<Cheats.Entry> cheatList = java.util.Collections.emptyList();
     private String cheatNote;   // the log line of the cheats this run started with (after the start, with the save's)
     /** The cheats this run started with, for the in-game panel's Cheats section: empty while Game settings › Cheats is off (Cheats.panel) */
-    List<Cheats.Entry> cheats() { return cheatList; }
+    public List<Cheats.Entry> cheats() { return cheatList; }
 
     private void cheatsEnv(String id, Pack pack, File packDir, List<String> env) {
         if (!Prefs.cheats(this, id)) return;
@@ -1027,7 +1132,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private Map<String, String> rFacts;
     private List<Readiness.Check> rChecks;
 
-    String readinessDriverName() {
+    public String readinessDriverName() {
         return rFacts == null ? null : rFacts.get("driver.name");
     }
 
@@ -1465,8 +1570,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * The in-game panel's Shaders section (SidePanel › General), only for a game the layer covers: the switch's value and the status line, which is the label's own state
      * (LayerWatch) in words (LayerStatus.panelLine). The switch is Prefs.layerBuild, which the host reads at its start only
      */
-    boolean layerShown() { return ShaderLibs.layerCovers(titleId(), null); }
-    String layerLine() {
+    public boolean layerShown() { return ShaderLibs.layerCovers(titleId(), null); }
+    public String layerLine() {
         if (stats.offline != null) stats.offline = stats.offline.now(this, titleId(), runProfileKey);
         long[] cache = Native.computeCacheReport();
         frameFailure = cache != null && cache[5] > 0;
@@ -1488,28 +1593,28 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private boolean frameFailure;
-    boolean layerIssue() {
+    public boolean layerIssue() {
         return frameFailure || runLayer && layer != null && layer.failed() > 0 || stats.offline != null && stats.offline.skipped > 0;
     }
 
     /** The first failed built.tsv row and the driver of this run, from the same scan. No log reads during play. */
-    String layerDetails() {
+    public String layerDetails() {
         String key = runLayer && layer != null ? layer.firstFailure() : null;
         return titleId() + "\n" + (runDriverLine == null ? Tx.s(R.string.common_system) : runDriverLine)
                 + (key == null ? "" : "\nbuilt.tsv\n" + key + "\tfail\t" + BuildConfig.NX_DMSH_VK_CHAIN);
     }
 
     /** Whether the running game takes live switches (DM_CTL): the in-game panel says "applies at the next start" otherwise */
-    boolean live() { return hostRunning && runCtl != null; }
-    boolean runStretch() { return runStretch; }
-    int runPictureSize() { return runPictureSize; }
+    public boolean live() { return hostRunning && runCtl != null; }
+    public boolean runStretch() { return runStretch; }
+    public int runPictureSize() { return runPictureSize; }
 
     /**
      * The in-game panel's Picture rows: Fit / Stretch and the picture size, kept for this game's next start and sent to the running game as live control lines
      * (DM_CTL, read within 100 ms and applied at the next present: vka_present.c), while the touch mapping takes the same rectangle at once (PictureFit.rect).
      * Without a live control file only the next start changes.
      */
-    void picture(boolean stretch, int sizePct) {
+    public void picture(boolean stretch, int sizePct) {
         String id = titleId();
         int sz = PictureFit.size(sizePct);
         Prefs.stretch(this, id, stretch);
@@ -1527,7 +1632,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * The in-game panel's Rumble: kept for this game (the same setting as Game settings › Rumble) and applied at once. Off mutes the listener (the host's listener is
      * set once a process: Native.setRumbleListener), on unmutes it, or starts it when the game started with rumble off
      */
-    void rumble(boolean on) {
+    public void rumble(boolean on) {
         Prefs.rumble(this, titleId(), on);
         if (!started) return;
         if (rumble == null && on) {
@@ -1538,10 +1643,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** The in-game panel's Player 1 choice: the gamepads connected, the one on player 1 (null: none) */
-    java.util.List<PadOrder.Pad> gamepads() { return order != null ? order.known() : java.util.Collections.emptyList(); }
-    PadOrder.Pad playerOne() { return order != null ? order.first() : null; }
+    public java.util.List<PadOrder.Pad> gamepads() { return order != null ? order.known() : java.util.Collections.emptyList(); }
+    public PadOrder.Pad playerOne() { return order != null ? order.first() : null; }
     /** Player 1: this device from now on and at later starts (a descriptor; "" = automatic, PadOrder) */
-    void choosePlayerOne(String key) {
+    public void choosePlayerOne(String key) {
         Prefs.padFirst(this, key);
         if (order == null) return;
         order.choose(key);
@@ -1550,7 +1655,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** The in-game panel's Button mapping shortcut: this game as Game settings sees it */
-    Game game() {
+    public Game game() {
         android.content.Intent i = getIntent();
         return new Game(titleId(), String.valueOf(i.getStringExtra("name")), String.valueOf(i.getStringExtra("game")), String.valueOf(i.getStringExtra("pack")));
     }
@@ -1610,7 +1715,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (canReport) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> report.run());
     }
 
-    void reportGame() { reports.current(titleId(), null); }
+    public void reportGame() { reports.current(titleId(), null); }
 
     void end() {
         trackPlayTime(false);
@@ -1624,7 +1729,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** Another program of the game takes over (Programs.ask, on the main thread): next, ProgramLaunch, starts it once this process has ended */
-    boolean handOver(Intent next) {
+    public boolean handOver(Intent next) {
         if (isFinishing() || isDestroyed()) return false;
         ThorLowerScreen.coverEnd(this);
         try { startActivity(next); }
@@ -1671,7 +1776,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * Stop (the in-game panel): as the player asked, the game ends with its screen. A game that asked the console to let it finish first (an exit request section, around
      * a save usually) is told and runs on until it is done, 15 s at most, as on a console; every other game ends at once. A tap, or Stop again, ends it without waiting
      */
-    void stop() {
+    public void stop() {
         Native.note("stopped by the user");
         boolean requestExit = started && !stopping;
         stopping = true;
@@ -2004,7 +2109,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean paused, stopped;
     private TextView pausedView;
 
-    String titleId() { return String.valueOf(getIntent().getStringExtra("title_id")); }
+    public String titleId() { return String.valueOf(getIntent().getStringExtra("title_id")); }
 
     /**
      * Once per install: how the in-game panel opens, now that it has no visible button (a pill beside the handle for 8 s, touches pass through it). Settings ›
@@ -2050,7 +2155,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** The in-game menu's Pause */
-    void pause() {
+    public void pause() {
         if (!started || paused) return;
         trackPlayTime(false);
         lastWindowPresent = -1;
@@ -2064,10 +2169,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** The game is paused (the in-game menu offers Resume instead of Pause) */
-    boolean paused() { return paused; }
+    public boolean paused() { return paused; }
 
     /** Continues a paused game: a tap on Paused, A or Start, or the in-game menu's Resume */
-    void unpause() {
+    public void unpause() {
         if (!paused) return;
         paused = false;
         pausedView.setVisibility(View.GONE);
@@ -2451,7 +2556,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     // For CtrlScreen: the view tree it goes into (under the in-game panel), and whether a gamepad is connected (then the on-screen controls are hidden and cannot join)
-    FrameLayout rootView() { return rootView; }
-    View panelView() { return panel; }
-    boolean gamepadConnected() { return !pads.isEmpty(); }
+    public FrameLayout rootView() { return rootView; }
+    public View panelView() { return panel; }
+    public boolean gamepadConnected() { return !pads.isEmpty(); }
 }

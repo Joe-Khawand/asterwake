@@ -294,7 +294,7 @@ static int text_input(void *ctx, const char *title, const char *sub, const char 
 }
 static void text_input_setup(JNIEnv *env) {
     if (!nxhost_text_input_callback) { fprintf(stderr, "[nxlaunch] keyboard: not in this host (the applet cancels)\n"); return; }
-    jclass k = (*env)->FindClass(env, "dev/nxnative/android/TextInput");
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/play/TextInput");
     jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "([B[B[B[BIII)[B") : NULL;
     if (!m || (*env)->GetJavaVM(env, &g_vm) != JNI_OK) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] keyboard: no TextInput.ask: the applet cancels\n"); return; }
     g_ti_class = (*env)->NewGlobalRef(env, k); g_ti_ask = m;
@@ -329,7 +329,7 @@ static int user_select(void *ctx, const char *const *names, const int *offered, 
 }
 static void user_select_setup(JNIEnv *env) {
     if (!nxhost_user_select_callback) { fprintf(stderr, "[nxlaunch] user selector: not in this host (the preselected user)\n"); return; }
-    jclass k = (*env)->FindClass(env, "dev/nxnative/android/UserPicker");
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/play/UserPicker");
     jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "([B[II)I") : NULL;
     if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] user selector: no UserPicker.ask: the preselected user\n"); return; }
     g_up_class = (*env)->NewGlobalRef(env, k); g_up_ask = m;
@@ -362,7 +362,7 @@ static int web_page(void *ctx, int kind, const char *path, int link_ends, char *
 }
 static void web_page_setup(JNIEnv *env) {
     if (!nxhost_web_page_callback) return;
-    jclass k = (*env)->FindClass(env, "dev/nxnative/android/WebPage");
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/play/WebPage");
     jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "(I[BZ)[B") : NULL;
     if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] web page: no WebPage.ask: pages are closed at once\n"); return; }
     g_wp_class = (*env)->NewGlobalRef(env, k); g_wp_ask = m;
@@ -388,7 +388,7 @@ static void message(void *ctx, int kind, const char *title, const char *text) {
 }
 static void message_setup(JNIEnv *env) {
     if (!nxhost_message_callback) return;
-    jclass k = (*env)->FindClass(env, "dev/nxnative/android/GameMessage");
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/play/GameMessage");
     jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "show", "(I[B[B)V") : NULL;
     if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] message: no GameMessage.show: messages only in the log\n"); return; }
     g_gm_class = (*env)->NewGlobalRef(env, k); g_gm_show = m;
@@ -413,7 +413,7 @@ static void ctrl_changed(void *ctx, int open) {
 }
 static void ctrl_setup(JNIEnv *env) {
     if (!nxhost_ctrl_callback) { fprintf(stderr, "[nxlaunch] controller applet: not in this host (it answers at once)\n"); return; }
-    jclass k = (*env)->FindClass(env, "dev/nxnative/android/CtrlScreen");
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/play/CtrlScreen");
     jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "changed", "(Z)V") : NULL;
     if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] controller applet: no CtrlScreen.changed: it answers at once\n"); return; }
     g_cs_class = (*env)->NewGlobalRef(env, k); g_cs_changed = m;
@@ -450,7 +450,7 @@ static int program_ask(void *ctx, int index, const void *param, size_t n, const 
 }
 static void program_setup(JNIEnv *env) {
     if (!nxhost_program_callback) { fprintf(stderr, "[nxlaunch] programs: not in this host (another program of the game does not start)\n"); return; }
-    jclass k = (*env)->FindClass(env, "dev/nxnative/android/Programs");
+    jclass k = (*env)->FindClass(env, "dev/nxnative/android/play/Programs");
     jmethodID m = k ? (*env)->GetStaticMethodID(env, k, "ask", "(I[BLjava/lang/String;)Z") : NULL;
     if (!m || (!g_vm && (*env)->GetJavaVM(env, &g_vm) != JNI_OK)) { (*env)->ExceptionClear(env); fprintf(stderr, "[RED] [nxlaunch] programs: no Programs.ask: another program of the game does not start\n"); return; }
     g_pr_class = (*env)->NewGlobalRef(env, k); g_pr_ask = m;

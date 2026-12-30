@@ -44,7 +44,7 @@
     <!-- NxApp: every process opens a .nup picked in place (PickedNup) -->
     <!-- dataExtractionRules: Android's backup and phone-to-phone transfer take only the settings and the saves (res/xml/backup_rules.xml) -->
     <application
-        android:name=".NxApp"
+        android:name=".home.NxApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -64,7 +64,7 @@
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <activity
-            android:name=".NpuSetup"
+            android:name=".devices.NpuSetup"
             android:exported="false"
             android:theme="@style/Theme.Banana.Setup"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
@@ -114,7 +114,7 @@
         </activity-alias>
         <!-- Before a game on a phone with 16 KiB memory pages, once per game (BigPages); in the game's process, so that GameActivity knows the answer at once -->
         <activity
-            android:name=".BigPagesAsk"
+            android:name=".play.BigPagesAsk"
             android:exported="false"
             android:taskAffinity=""
             android:excludeFromRecents="true"
@@ -123,7 +123,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- After a game, and between two programs of one (Programs): waits for the game's process to end, then shows Home or starts the other program in a new one -->
         <activity
-            android:name=".ProgramLaunch"
+            android:name=".play.ProgramLaunch"
             android:exported="false"
             android:taskAffinity=""
             android:excludeFromRecents="true"
@@ -132,7 +132,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- The Thor's lower screen for as long -->
         <activity
-            android:name=".LowerEnd"
+            android:name=".play.LowerEnd"
             android:exported="false"
             android:taskAffinity=""
             android:excludeFromRecents="true"
@@ -154,7 +154,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- In the game's own process: its foreground service is what keeps that process (GameHold) -->
         <service
-            android:name=".GameHold"
+            android:name=".play.GameHold"
             android:exported="false"
             android:process=":game"
             android:foregroundServiceType="specialUse">
@@ -164,7 +164,7 @@
         </service>
         <!-- No stateNotNeeded: with it Android kept this screen when the game crashed and started :game again for it alone -->
         <activity
-            android:name=".ThorLowerScreen"
+            android:name=".play.ThorLowerScreen"
             android:exported="false"
             android:process=":game"
             android:taskAffinity="${applicationId}.lower"
@@ -173,7 +173,7 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density" />
         <!-- The graphics selftest (nxhost_vk_selftest), in a process of its own so it never meets a running game's Vulkan device -->
         <activity
-            android:name=".SelftestActivity"
+            android:name=".play.SelftestActivity"
             android:exported="false"
             android:process=":selftest"
             android:screenOrientation="sensorLandscape"
@@ -181,30 +181,30 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- The crop screen of a game's cover image (CropActivity, Covers) -->
         <activity
-            android:name=".CropActivity"
+            android:name=".home.CropActivity"
             android:exported="false"
             android:theme="@style/Theme.Banana"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
         <activity
-            android:name=".MiiActivity"
+            android:name=".saves.MiiActivity"
             android:exported="false"
             android:theme="@style/Theme.Banana"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
         <!-- Settings › Display › Companion: the installed companion packages and their import (CompanionImport) -->
         <activity
-            android:name=".CompanionImport"
+            android:name=".play.CompanionImport"
             android:exported="false"
             android:theme="@style/Theme.Banana"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
         <!-- The readiness check (ReadinessActivity), in a process of its own: it loads a host and the GPU driver to ask Vulkan what the phone has -->
         <activity
-            android:name=".ReadinessActivity"
+            android:name=".devices.ReadinessActivity"
             android:exported="false"
             android:process=":readiness"
             android:theme="@style/Theme.Banana"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <provider
-            android:name=".LogProvider"
+            android:name=".updates.LogProvider"
             android:authorities="${applicationId}.logs"
             android:exported="false"
             android:grantUriPermissions="true" />

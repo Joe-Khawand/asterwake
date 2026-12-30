@@ -27,7 +27,7 @@ def version(pack, libs):
         if source.suffix in ('.cpp', '.h') or source.name == 'CMakeLists.txt': add(source.name, source.read_bytes())
     for group, names in [('main', ('Nup', 'DumpLayout')), ('ondevice', ('DumpCheck', 'OodleService'))]:
         for name in names:
-            source = REPO / f'android/app/src/{group}/java/dev/nxnative/android/{name}.java'
+            source, = (REPO / f'android/app/src/{group}/java').rglob(name + '.java')
             add(source.name, source.read_bytes())
     return digest.hexdigest()[:16]
 

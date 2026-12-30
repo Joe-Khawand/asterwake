@@ -1643,7 +1643,7 @@ class ProgressTest {
     def test_reader_update_retries_only_unfinished_work(self):
         service = (SERVICE.parent / 'PackService.java').read_text()
         panel = (SERVICE.parent / 'Ondevice.java').read_text()
-        engine = (SERVICE.parent / 'PackEngine.java').read_text()
+        engine = (SERVICE.parent / 'PackNative.java').read_text()
         stamp = engine[engine.index('    static String reader(Context c)'):engine.index('    static void packInterrupt()')]
         home = panel[panel.index('\n    }', panel.index('static boolean pairsOld(')) + 6:panel.index('        Job adopt(DumpCheck.Result r, File pack)')]
         missing = service.index('                if (p == null || p.shaderInputs.isEmpty())')

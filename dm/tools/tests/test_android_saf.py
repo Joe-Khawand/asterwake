@@ -187,7 +187,7 @@ class Picker {
             adds++;
         };
     }
-    ''' + part('private void pickNup(', '@Override void askImportFile(') + '''
+    ''' + part('private void pickNup(', '@Override public void askImportFile(') + '''
     void result(int result, Intent data) {
         int request = this.request;
         ''' + part('if (request == ReadinessActivity.REQUEST)', 'if (request == PICK_BG)').split('\n', 1)[1] + '''
