@@ -1710,6 +1710,9 @@ int main(void) {
     def test_memory_of_large_textures_ahead(self):
         run_replay("imem", "ahead")
 
+    def test_mixed_image_backing(self):
+        run_replay("imem", "mixed")
+
     def staging_fixture(self):
         worker = (DM / "gfx/vk_android/vka_worker.c").read_text()
         replay = (DM / "gfx/vk_android/vka_exec.c").read_text()

@@ -55,6 +55,6 @@ def run_replay(name, *args, sources=(), capture=False):
 
 def run_texture(*args, capture=False):
     return run_replay("texture", *args, capture=capture, sources=(
-        HERE / "sample_draw.c", VKA / "vka_imgmem.c",
+        HERE / "sample_draw.c", VKA / "vka_imgmem.c", VKA / "vka_hostmem.c",
         DM / "gfx/nvn/nvn_tex.c", DM / "gfx/tex/nvn_deswizzle.c",
     ))

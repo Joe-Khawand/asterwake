@@ -2,10 +2,12 @@
 #include <unistd.h>
 #include <sched.h>
 #include "vka_imgmem.c"
+#include "vka_hostmem.c"
 
 #define MB (1ull << 20)
 static uint64_t avail_mb = 8192, skip_ns;
 static _Atomic int fail, made, mine, live, allocating;
+static int accept_anon, fail_once;
 static pthread_t self;
 uint64_t vka_mem_total(void) { return 16ull << 30; }
 void vka_ram_now(uint64_t *t, uint64_t *a) { *t = 16ull << 30; *a = avail_mb << 20; }
@@ -17,6 +19,13 @@ uint64_t now_ns(void) {
 }
 static void release(VkDevice dev, VkDeviceMemory dm, const VkAllocationCallbacks *a) { live--; }
 static VkResult allocate(VkDevice d, const VkMemoryAllocateInfo *ai, const VkAllocationCallbacks *a, VkDeviceMemory *m) {
+    for (const VkBaseInStructure *p = ai->pNext; p; p = p->pNext) {
+        if (p->sType != VKA_ANON_HINT) continue;
+        const vka_anon_hint *hint = (const vka_anon_hint *)p;
+        assert(!*hint->made);
+        if (accept_anon) *hint->made = 1;
+        if (fail_once) { fail_once = accept_anon = 0; return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
+    }
     allocating = 1;
     usleep(20000);
     if (fail) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -69,6 +78,39 @@ static vka_imem holes_image(uint64_t size, VkImage img) {
     vka_imem m; VkMemoryRequirements mr = {.size = size, .alignment = 4096};
     assert(!vka_imem_bind_kind(img, 0, &mr, 0, &m) && m.size >= size && !(m.off % 4096)); return m;
 }
+static void mixed(void) {
+    V.driver_id = VK_DRIVER_ID_MESA_TURNIP;
+    set_number("DM_VK_IMG_ANON", 1);
+    vka_hostmem_install();
+    accept_anon = 1;
+    VkImage img = (VkImage)(uintptr_t)1;
+    vka_imem a = holes_image(100 * MB, img);
+    assert(vka_imem_own_bytes() == 100 * MB);
+    accept_anon = 0;
+    vka_imem b = holes_image(300 * MB, img);
+    uint64_t slack;
+    assert(vka_imem_cache_bytes(&slack, NULL) == 400 * MB);
+    assert(nxhost_vk_allocated_bytes() == 400 * MB && vka_imem_own_bytes() == 100 * MB);
+    vka_imem_free(&a);
+    assert(nxhost_vk_allocated_bytes() == 300 * MB && !vka_imem_own_bytes());
+    vka_imem_free(&b);
+    assert(!live && !nxhost_vk_allocated_bytes());
+    // The handle keeps its backing while spare and when taken again.
+    accept_anon = 1;
+    vka_imem p = holes_image(12 * MB, VK_NULL_HANDLE);
+    vka_imem_free(&p);
+    assert(live == 1 && vka_imem_own_bytes() == 12 * MB);
+    accept_anon = 0;
+    p = holes_image(12 * MB, VK_NULL_HANDLE);
+    assert(live == 1 && made == 3 && vka_imem_own_bytes() == 12 * MB);
+    vka_imem_free(&p);
+    // The first attempt writes the hint but fails. The retry releases the spare and ignores the hint.
+    accept_anon = fail_once = 1;
+    vka_imem c = holes_image(100 * MB, img);
+    assert(!fail_once && live == 1 && nxhost_vk_allocated_bytes() == 100 * MB && !vka_imem_own_bytes());
+    vka_imem_free(&c);
+    assert(!live && !nxhost_vk_allocated_bytes());
+}
 static void holes(void) {
     vka_imem a = holes_image(12 * MB, VK_NULL_HANDLE); assert(!a.blk && made == 1);           // no block there: an allocation of its own, and none is made for it
     vka_imem s = holes_image(MB, VK_NULL_HANDLE); assert(s.blk && made == 2);
@@ -97,8 +139,13 @@ static void ahead(void) {
     // two textures made ready before their draws: the recording thread asks for no memory
     vka_imem_ahead_want(1, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(2, VK_NULL_HANDLE, 0, &BIG); vka_imem_ahead_want(3, (VkImage)(uintptr_t)1, 0, &BIG);
     assert(g_ba.n == 2 && !made);                                                       // (the driver wants the third one's memory named after its image)
+    uint64_t slack, spares;
+    assert(!vka_imem_cache_bytes(&slack, &spares) && !slack && !spares && !vka_imem_allocations());
     pthread_create(&th, NULL, helper, NULL); pthread_join(th, NULL);
+    assert(vka_imem_cache_bytes(&slack, &spares) == 2 * BIG.size && slack == spares && spares == 2 * BIG.size);
+    assert(vka_imem_spare_bytes() == spares && vka_imem_allocations() == 2);
     m[1] = ahead_image(2, VK_NULL_HANDLE); m[0] = ahead_image(1, VK_NULL_HANDLE); assert(made == 2 && !mine && !g_ba.n && S.ded == 2 && m[0].dm != m[1].dm);
+    assert(vka_imem_cache_bytes(&slack, &spares) == 2 * BIG.size && !slack && !spares && vka_imem_allocations() == 2);
     // drawn while the helper is at it: the memory in work is waited for, and none is asked for twice
     vka_imem_ahead_want(4, VK_NULL_HANDLE, 0, &BIG); allocating = 0;
     assert(!pthread_create(&th, NULL, helper, NULL));
@@ -196,6 +243,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "blocks")) blocks();
     else if (!strcmp(argv[1], "holes")) holes();
     else if (!strcmp(argv[1], "ahead")) ahead();
+    else if (!strcmp(argv[1], "mixed")) mixed();
     else if (!strcmp(argv[1], "load_fit")) load_fit();
     else abort();
 }

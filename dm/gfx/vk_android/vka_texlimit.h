@@ -177,8 +177,8 @@ static inline int vktl_kgsl_update(vktl_kgsl *s, int ok, uint64_t bytes) {
     if (ok) { s->bytes = bytes; s->known = 1; }
     return s->known;
 }
-static inline uint64_t vktl_saver_total(uint64_t cpu_bytes, uint64_t gpu_bytes, int gpu_known, uint64_t cache_allocated) {
-    return cpu_bytes + (gpu_known ? gpu_bytes : cache_allocated);
+static inline uint64_t vktl_saver_total(uint64_t cpu_bytes, uint64_t gpu_bytes, int gpu_known, uint64_t cache_allocated, uint64_t counted_twice) {
+    return cpu_bytes + vktl_sub(gpu_known ? gpu_bytes : cache_allocated, counted_twice);
 }
 // The placed pools count toward the total (DM_VK_RAM_BUDGET_PLACED, live, 1; 0: as before 2026-12-11): the game's memory given to the GPU is pages of a kind neither
 // /proc/self/status nor KGSL's mapped and unmapped counters hold (1.4-2.2 GiB in Ocarina of Time), so a budget without them never bound

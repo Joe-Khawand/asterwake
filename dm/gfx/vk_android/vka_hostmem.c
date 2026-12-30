@@ -53,24 +53,34 @@ GONE(vkDestroyPipeline, VKO_PIPELINE, VkPipeline)
 // the GPU-only and host-visible bytes here is the driver's. Exported memory (the guest pools' alias) is kgsl's imported_mem, not its own pages
 #define DMS_N 64
 #define DMS_SIZE ((1ull << 48) - 1)
-typedef struct { uintptr_t ra; int64_t n, bytes, peak; uint64_t made; uint32_t flags; } dms_site;   // flags: 1 host-visible, 2 exported
+#define DMS_ANON 4u
+typedef struct { uintptr_t ra; int64_t n, bytes, peak; uint64_t made; uint32_t flags; } dms_site;   // flags: 1 host-visible, 2 exported, 4 anonymous image pages
 static dms_site g_dms[DMS_N];
 static int g_dms_n;
 static vka_modmap g_dmh;   // handle -> (site + 1) << 48 | size
 static pthread_mutex_t g_dmu = PTHREAD_MUTEX_INITIALIZER;
 
-// The launcher samples the existing counters. Skip a busy tracker, a full site table (some calls may be missing)
-// or a mismatch with the live handles (e.g. the map could not grow).
-int64_t nxhost_vk_allocated_bytes(void) {
-    if (pthread_mutex_trylock(&g_dmu)) return -1;
+// Under g_dmu. Reject a full site table or a mismatch with the live handles (e.g. the map could not grow).
+static int64_t dms_bytes(uint32_t mask) {
     int64_t bytes = 0, handles = 0;
     for (int i = 0; i < g_dms_n; i++) {
-        bytes += g_dms[i].bytes;
+        if (!mask || (g_dms[i].flags & mask)) bytes += g_dms[i].bytes;
         handles += g_dms[i].n;
     }
     int known = g_dms_n > 0 && g_dms_n < DMS_N && handles == (int64_t)g_dmh.n;
-    pthread_mutex_unlock(&g_dmu);
     return known ? bytes : -1;
+}
+int64_t nxhost_vk_allocated_bytes(void) {
+    if (pthread_mutex_trylock(&g_dmu)) return -1;   // the launcher skips a busy tracker
+    int64_t bytes = dms_bytes(0);
+    pthread_mutex_unlock(&g_dmu);
+    return bytes;
+}
+uint64_t vka_imem_own_bytes(void) {
+    pthread_mutex_lock(&g_dmu);
+    int64_t bytes = dms_bytes(DMS_ANON);
+    pthread_mutex_unlock(&g_dmu);
+    return bytes > 0 ? (uint64_t)bytes : 0;
 }
 
 static VkResult VKAPI_CALL w_vkAllocateMemory(VkDevice d, const VkMemoryAllocateInfo *ai, const VkAllocationCallbacks *a, VkDeviceMemory *o) {
@@ -79,7 +89,10 @@ static VkResult VKAPI_CALL w_vkAllocateMemory(VkDevice d, const VkMemoryAllocate
     if (r) return r;
     vko_made(&g_vo, VKO_MEMORY, 1);
     uint32_t fl = ai->memoryTypeIndex < V.memp.memoryTypeCount && (V.memp.memoryTypes[ai->memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-    for (const VkBaseInStructure *p = ai->pNext; p; p = p->pNext) if (p->sType == VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO) fl |= 2;
+    for (const VkBaseInStructure *p = ai->pNext; p; p = p->pNext) {
+        if (p->sType == VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO) fl |= 2;
+        if (p->sType == VKA_ANON_HINT && *((const vka_anon_hint *)p)->made) fl |= DMS_ANON;
+    }
     pthread_mutex_lock(&g_dmu);
     int k = 0;
     while (k < g_dms_n && (g_dms[k].ra != ra || g_dms[k].flags != fl)) k++;
@@ -107,16 +120,21 @@ static void dms_log(void) {
     dms_site s[DMS_N];
     pthread_mutex_lock(&g_dmu); int n = g_dms_n; memcpy(s, g_dms, sizeof s); pthread_mutex_unlock(&g_dmu);
     for (int i = 1; i < n; i++) for (int j = i; j > 0 && s[j].bytes > s[j - 1].bytes; j--) { dms_site t = s[j]; s[j] = s[j - 1]; s[j - 1] = t; }
-    int64_t tot[4] = {0};
-    for (int i = 0; i < n; i++) tot[s[i].flags & 3] += s[i].bytes;
+    int64_t tot[4] = {0}, anon = 0;
+    for (int i = 0; i < n; i++) {
+        if (s[i].flags & DMS_ANON) anon += s[i].bytes;
+        else tot[s[i].flags & 3] += s[i].bytes;
+    }
     char b[2600]; size_t o = 0;
     o += (size_t)snprintf(b, sizeof b, "device memory by caller: GPU-only %.1f MiB, host-visible %.1f MiB, exported %.1f MiB;", tot[0] / 1048576.0, tot[1] / 1048576.0,
                           (tot[2] + tot[3]) / 1048576.0);
+    if (anon) o += (size_t)snprintf(b + o, sizeof b - o, " anonymous images %.1f MiB;", anon / 1048576.0);
     for (int i = 0; i < n && i < 16 && o < sizeof b; i++) {
         Dl_info di; const char *lib = "?"; uintptr_t off = s[i].ra;
         if (dladdr((void *)s[i].ra, &di) && di.dli_fbase) { lib = di.dli_fname ? (strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname) : "?"; off -= (uintptr_t)di.dli_fbase; }
         o += (size_t)snprintf(b + o, sizeof b - o, " %s+%#lx%s %lld (%.1f MiB, peak %.1f, made %llu)", lib, (unsigned long)off,
-                              s[i].flags & 2 ? " exported" : s[i].flags & 1 ? " host-visible" : "", (long long)s[i].n, s[i].bytes / 1048576.0, s[i].peak / 1048576.0,
+                              s[i].flags & DMS_ANON ? " anonymous" : s[i].flags & 2 ? " exported" : s[i].flags & 1 ? " host-visible" : "",
+                              (long long)s[i].n, s[i].bytes / 1048576.0, s[i].peak / 1048576.0,
                               (unsigned long long)s[i].made);
     }
     VLOGQ(mem, "%s", b);

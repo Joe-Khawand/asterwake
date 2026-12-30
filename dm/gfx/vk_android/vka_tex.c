@@ -3717,9 +3717,9 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         in.saver_budget = vktl_saver_budget(&cfg, VKA_ENV("DM_VK_RAM_BUDGET_MB", 0), vka_mem_total());
         in.cache_allocated = vka_imem_cache_bytes(&g_img_saver.slack, &g_img_saver.spares);
         uint64_t cpu_bytes = g_img_saver.anon + g_img_saver.swap;
-        // Image memory of the app's own pages is in cpu_bytes: only KGSL's counters leave it out, so the other two estimates must not add it again
-        uint64_t own = vka_imem_own_pages() && !g_img_saver.kgsl.known ? in.cache_allocated : 0;
-        in.process_total = vktl_saver_total(cpu_bytes, vktl_sub(gpu_bytes, own), gpu_source != NULL, in.cache_allocated - own);
+        // KGSL already excludes anonymous images. Other estimates can include both kinds of backing.
+        uint64_t own = g_img_saver.cpu_known && !g_img_saver.kgsl.known ? vka_imem_own_bytes() : 0;
+        in.process_total = vktl_saver_total(cpu_bytes, gpu_bytes, gpu_source != NULL, in.cache_allocated, own);
         g_img_saver.budget = in.saver_budget;
         g_img_saver.gpu = in.process_total - cpu_bytes;
         g_img_saver.placed = vktl_saver_total_placed(0, vka_mem_placed_nolock(), VKA_ENV("DM_VK_RAM_BUDGET_PLACED", 1) != 0);

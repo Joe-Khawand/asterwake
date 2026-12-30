@@ -562,7 +562,7 @@ int main(void) {
 
       vktl_in big = {.mem_total = 15 * GIB, .mem_avail = 2 * GIB, .img_bytes = 2400 * MIB, .ws_bytes = 1100 * MIB,
                      .recent_bytes = 1350 * MIB, .cache_allocated = 2400 * MIB};
-      big.process_total = vktl_saver_total(3800 * MIB, 3000 * MIB, 1, big.cache_allocated);
+      big.process_total = vktl_saver_total(3800 * MIB, 3000 * MIB, 1, big.cache_allocated, 0);
       uint64_t natural = vktl_limit(&big, &fix, 0);
       big.saver_budget = vktl_saver_budget(&sv, 6656, big.mem_total);   // (a 6656 MiB budget pinned: the arithmetic below is written for it)
       uint64_t cap = vktl_saver_cap(&big);
@@ -589,7 +589,11 @@ int main(void) {
       CHECK(vktl_saver_cap(&big) == 0 && vktl_saver_limit(natural, vktl_saver_cap(&big)) == natural, "with the saver off the normal limit applies even with an override");
       CHECK(vktl_saver_limit(natural, vktl_saver_live_limit(0, 64 * MIB, vktl_saver_keep(&big))) == natural, "no budget (MemTotal not known): the caller's path leaves the limit, not the keep set");
       big.saver_budget = vktl_saver_budget(&sv, 6656, big.mem_total);
-      big.process_total = vktl_saver_total(5000 * MIB, 0, 0, big.cache_allocated);
+      big.process_total = vktl_saver_total(5000 * MIB, 0, 0, big.cache_allocated, 0);
+      CHECK(vktl_saver_total(500 * MIB, 0, 0, 400 * MIB, 100 * MIB) == 800 * MIB, "count ordinary images alongside anonymous ones");
+      CHECK(vktl_saver_total(500 * MIB, 600 * MIB, 1, 400 * MIB, 100 * MIB) == 1000 * MIB, "the heap estimate includes both kinds");
+      CHECK(vktl_saver_total(500 * MIB, 80 * MIB, 1, 400 * MIB, 100 * MIB) == 500 * MIB, "a stale heap sample cannot subtract CPU memory");
+      CHECK(vktl_saver_total(500 * MIB, 0, 0, 90 * MIB, 100 * MIB) == 500 * MIB, "a stale cache sample cannot subtract CPU memory");
       CHECK(big.process_total == 7400 * MIB && vktl_saver_cap(&big) == 1656 * MIB, "without GPU usage, none of the cache is subtracted from CPU usage");
       big.recent_bytes = 900 * MIB;
       big.process_total = 10000 * MIB;

@@ -409,7 +409,10 @@ uint64_t vka_imem_zbytes(void); uint64_t vka_imem_zbytes_nolock(void);   // byte
 void vka_imem_zowned(void);   // a zero-shared image got memory of its own (vka_tex.c img_own): counted for the stats line
 void vka_imem_free(vka_imem *m);   // after vkDestroyImage, once the GPU is done with the image
 void vka_imem_stats(char *b, size_t n);
-int vka_imem_own_pages(void);   // the driver made image memory of the app's own pages (DM_VK_IMG_ANON): it is in RssAnon and VmSwap, not in KGSL's mapped and unmapped counters
+// Private Turnip extension (android/tools/thor-turnip/anon-pages.patch). Output is per allocation.
+#define VKA_ANON_HINT ((VkStructureType)1000999001)
+typedef struct { VkStructureType sType; const void *pNext; int *made; } vka_anon_hint;
+uint64_t vka_imem_own_bytes(void);   // live image memory already in RssAnon and VmSwap
 uint64_t vka_mem_total(void);   // MemTotal in bytes, read once; 0 = not known (vka_tex.c)
 typedef struct { uint32_t runs, type; uint64_t used, room; int spare; } vka_imem_blkinfo;
 int vka_imem_blk_info(const vka_imem *m, vka_imem_blkinfo *o);   // m's block: its images, used and free bytes, memory type, whether emptying it frees it (0: m is not in a block)
