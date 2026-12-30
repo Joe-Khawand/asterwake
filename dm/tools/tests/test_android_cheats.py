@@ -17,7 +17,7 @@ OOT = REPO / 'dm/games/0400486024DEC000/cheats/E0F3CCFAF50065AE.txt'
 class Wiring(unittest.TestCase):
     def test_panel_reaches_the_host(self):
         self.assertIn('nxhost_cheat_set', (REPO / 'dm/host/hle_cheats.c').read_text(encoding='utf-8'))
-        self.assertIn('Native_cheatSet', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
+        self.assertIn('Native_cheatSet', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
         self.assertIn('native int cheatSet', (SRC / 'Native.java').read_text(encoding='utf-8'))
         self.assertIn('Native.cheatSet', (SRC / 'SidePanel.java').read_text(encoding='utf-8'))
 

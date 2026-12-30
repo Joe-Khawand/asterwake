@@ -217,7 +217,7 @@ class Formats(fx.Base):
             platform = 'darwin' if sys.platform == 'darwin' else 'linux'
             lib = root / ('libnximport_zstd.dylib' if platform == 'darwin' else 'libnximport_zstd.so')
             subprocess.run(['cc', '-O2', '-fPIC', '-shared', '-I' + str(java_home / 'include'), '-I' + str(java_home / 'include' / platform),
-                            '-I' + str(fx.REPO / 'dm/third_party/zstd-zbic/lib'), str(fx.REPO / 'android/app/src/main/cpp/nsp_zstd.c'),
+                            '-I' + str(fx.REPO / 'dm/third_party/zstd-zbic/lib'), str(launcher_src.APP / 'main/cpp/nsp_zstd.c'),
                             str(fx.REPO / 'dm/third_party/zstd/zstddeclib.c'), '-o', str(lib)], check=True)
 
     @classmethod

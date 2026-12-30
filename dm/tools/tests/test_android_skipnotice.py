@@ -17,7 +17,7 @@ class Wiring(unittest.TestCase):
     def test_switch_and_status_are_wired(self):
         self.assertIn('DM_VK_SKIP_WARN\t', (REPO / 'docs/env_switches.tsv').read_text(encoding='utf-8'))
         self.assertIn('nxhost_skip_status', (REPO / 'dm/gfx/vk_android/vka_exec.c').read_text(encoding='utf-8'))
-        self.assertIn('Native_skipStatus', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
+        self.assertIn('Native_skipStatus', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
         self.assertIn('native String skipStatus', (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
 
     def test_the_launcher_reads_the_hosts_cause_names(self):

@@ -171,7 +171,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('ACTION_RESUME_QUEUE', cut[:cut.index('void pause()')])
         self.assertIn('if (alive()) autoTried.remove("cut:" + active);', cut[:cut.index('void pause()')])   # and again if it is cut off again
         self.assertIn('if (activeSeen != null && !activeSeen.equals(active)) worked(new File(activeSeen));', od)   # a finished game leaves the line of those gone over again
-        rule = lambda f, name: re.search(name + r' = (\d+)', (REPO / f).read_text())[1]
+        rule = lambda f, name: re.search(name + r' = (\d+)', launcher_src.path(f).read_text())[1]
         self.assertEqual(rule('android/app/src/main/java/dev/nxnative/android/ShaderLibs.java', 'PAIRS_RULE'), rule('dm/gfx/tools/shader_split.py', 'SOURCE_PAIRS_RULE'))
         self.assertIn('ShaderState.canSkipShaders(', od); self.assertIn('j.redoesCode()', od)
         self.assertIn('Ondevice.prepareShaders(this, new File(g.gameDir), true)', ma)

@@ -2,12 +2,10 @@
 (ActivityNotFoundException; Settings › Display › Companion started CompanionImport, which had no entry)."""
 import re
 import unittest
-from pathlib import Path
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
-MANIFEST = REPO / 'android/app/src/main/AndroidManifest.xml'
+MANIFEST = launcher_src.APP / 'main/AndroidManifest.xml'
 
 
 class ManifestActivities(unittest.TestCase):

@@ -12,7 +12,7 @@ import launcher_src
 REPO = Path(__file__).resolve().parents[3]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/RunGuardJvmTest.java'
-MANIFEST = REPO / 'android/app/src/main/AndroidManifest.xml'
+MANIFEST = launcher_src.APP / 'main/AndroidManifest.xml'
 
 
 class Manifest(unittest.TestCase):

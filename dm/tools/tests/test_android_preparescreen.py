@@ -22,7 +22,7 @@ class Wiring(unittest.TestCase):
         pso = (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8')
         self.assertIn('void nxhost_pso_prepare_status(char *buf, size_t n)', pso)
         self.assertIn('void nxhost_pso_prepare_skip(void)', pso)
-        c = (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8')
+        c = (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8')
         self.assertIn('Native_prepareStatus', c); self.assertIn('Native_prepareSkip', c)
         j = (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8')
         self.assertIn('native String prepareStatus', j); self.assertIn('native void prepareSkip', j)
@@ -53,7 +53,7 @@ class Wiring(unittest.TestCase):
     def test_shader_libraries_line_is_wired(self):
         # the libraries made ahead (DM_VK_PSO_LIBS_AHEAD) show while they build, as the pipelines do
         self.assertIn('int nxhost_pso_libs_progress(void)', (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8'))
-        self.assertIn('Native_psoLibsProgress', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
+        self.assertIn('Native_psoLibsProgress', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text(encoding='utf-8'))
         self.assertIn('native int psoLibsProgress()', (launcher_src.APP / 'main/java/dev/nxnative/android/Native.java').read_text(encoding='utf-8'))
         overlay = (launcher_src.APP / 'main/java/dev/nxnative/android/Overlay.java').read_text(encoding='utf-8')
         self.assertIn('Native.psoLibsProgress()', overlay); self.assertIn('R.string.building_libraries', overlay)

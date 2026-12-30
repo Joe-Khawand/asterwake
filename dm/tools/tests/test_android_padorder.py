@@ -22,7 +22,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('Native.deviceAdded(id, d.getName(), false)', t)   # every device goes through PadOrder
 
     def test_bindings(self):
-        self.assertIn('Java_dev_nxnative_android_Native_deviceFirst', (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text())
+        self.assertIn('Java_dev_nxnative_android_Native_deviceFirst', (launcher_src.APP / 'main/cpp/nxlaunch.c').read_text())
         self.assertIn('"deviceFirst", "(ILjava/lang/String;)I"', (REPO / 'dm/host/android/jni_android.c').read_text())
 
 

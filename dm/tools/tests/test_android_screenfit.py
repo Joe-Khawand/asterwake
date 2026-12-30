@@ -12,7 +12,6 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parent))   # the tests folder,
 import javatext  # noqa: E402
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
 JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
 TESTS = launcher_src.APP / 'jvmtest/java/dev/nxnative/android'
 
@@ -22,7 +21,7 @@ class Wiring(unittest.TestCase):
         t = (JAVA / 'GameActivity.java').read_text()
         self.assertIn('GameOrientation.fixedLandscape(', t)
         self.assertGreaterEqual(t.count('fitOrientation();'), 2)   # onCreate and onConfigurationChanged (a fold)
-        self.assertIn('android:screenOrientation="sensorLandscape"', (REPO / 'android/app/src/main/AndroidManifest.xml').read_text())   # phones keep it
+        self.assertIn('android:screenOrientation="sensorLandscape"', (launcher_src.APP / 'main/AndroidManifest.xml').read_text())   # phones keep it
 
     def test_screen_shape_and_rotation_wiring(self):
         a = (JAVA / 'GameActivity.java').read_text()

@@ -6,13 +6,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/FrontendJvmTest.java'
-MANIFEST = REPO / 'android/app/src/main/AndroidManifest.xml'
+MANIFEST = launcher_src.APP / 'main/AndroidManifest.xml'
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

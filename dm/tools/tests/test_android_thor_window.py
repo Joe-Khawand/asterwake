@@ -273,7 +273,7 @@ class KeyboardOverLowerScreen(unittest.TestCase):
 
     def test_cover_goes_with_a_crashed_game(self):
         """stateNotNeeded makes Android keep the cover of a game that crashed and start the :game process again for it (Dev 818, 2026-12-25)."""
-        manifest = (REPO / 'android/app/src/main/AndroidManifest.xml').read_text()
+        manifest = (launcher_src.APP / 'main/AndroidManifest.xml').read_text()
         cover = manifest[manifest.index('<activity\n            android:name=".ThorLowerScreen"'):]
         self.assertNotIn('stateNotNeeded', cover[:cover.index('/>')])
 
@@ -354,7 +354,7 @@ class AppsOnLowerScreen(unittest.TestCase):
         self.assertNotIn('FLAG_NOT_TOUCHABLE', lower)
         pause = lower[lower.index('    @Override protected void onPause()'):]
         self.assertIn('hideApps();', pause[:pause.index('\n    }')])
-        manifest = (REPO / 'android/app/src/main/AndroidManifest.xml').read_text()
+        manifest = (launcher_src.APP / 'main/AndroidManifest.xml').read_text()
         self.assertIn('android.intent.category.LAUNCHER', manifest[manifest.index('<queries>'):manifest.index('</queries>')])
 
 

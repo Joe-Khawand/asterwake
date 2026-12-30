@@ -9,7 +9,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 import launcher_src
 
-REPO = Path(__file__).resolve().parents[3]
 SRC = launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackPolicy.java'
 TEST = launcher_src.APP / 'jvmtest/java/dev/nxnative/android/PackPolicyJvmTest.java'
 SERVICE = launcher_src.APP / 'ondevice/java/dev/nxnative/android/PackService.java'
@@ -171,7 +170,7 @@ class Job {
                  ('37 paused user', False), ('37 paused battery', False), ('37 done -', False), ('37 failed -', False)]
         out = self.run_on(*(f'charging {args}' for args, _ in cases))
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
-        app = ET.parse(REPO / 'android/app/src/ondevice/AndroidManifest.xml').find('application')
+        app = ET.parse(launcher_src.APP / 'ondevice/AndroidManifest.xml').find('application')
         android = '{http://schemas.android.com/apk/res/android}'
         job, service = (app.find(f"service[@{android}name='.{n}']") for n in ('ChargingPrepare', 'PackService'))
         self.assertEqual(job.get(android + 'permission'), 'android.permission.BIND_JOB_SERVICE')   # else Android refuses the job
@@ -201,7 +200,7 @@ class Job {
         self.assertEqual(out[:-1], [str(expected).lower() for _, expected in cases])
 
     def test_resume_screen_is_private_and_runs_in_the_service_process(self):
-        app = ET.parse(REPO / 'android/app/src/ondevice/AndroidManifest.xml').find('application')
+        app = ET.parse(launcher_src.APP / 'ondevice/AndroidManifest.xml').find('application')
         android = '{http://schemas.android.com/apk/res/android}'
         screen = app.find(f"activity[@{android}name='.PrepareResumeActivity']")
         service = app.find(f"service[@{android}name='.PackService']")
